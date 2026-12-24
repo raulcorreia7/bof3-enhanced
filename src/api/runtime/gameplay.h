@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/feedback.h"
-#include "runtime/scaling_math.h"
+#include "runtime/scaling_constants.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -3,8 +3,8 @@
 #include "../qol/party_swap.h"
 #include "../runtime_lifecycle.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>

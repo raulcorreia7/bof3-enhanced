@@ -1,31 +1,36 @@
-if(TARGET bof3_engine)
+if(TARGET bof3_ui_screens AND ENHANCED_HAS_SDL)
+    add_library(
+        bof3_app_session
+        STATIC
+        doctor.cpp
+        game_main.cpp
+        session_boot.cpp
+        session_loop.cpp
+        session_updater.cpp
+    )
     target_sources(
-        bof3_engine
+        bof3_app_session
         PUBLIC
             FILE_SET HEADERS
             BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
             FILES game_main.h
     )
-    if(ENHANCED_HAS_SDL)
-        target_sources(
-            bof3_engine
-            PRIVATE
-                doctor.cpp
-                game_main.cpp
-                session_boot.cpp
-                session_loop.cpp
-                session_updater.cpp
-        )
-        if(BOF3_PK4 AND BOF3_ENHANCED)
-            target_sources(bof3_engine PRIVATE session_mods.cpp)
-        else()
-            target_sources(bof3_engine PRIVATE session_mods_stub.cpp)
-        endif()
-        if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
-            target_link_libraries(bof3_engine PRIVATE bof3_updater)
-            target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_UPDATER=1)
-        endif()
+    if(BOF3_PK4 AND BOF3_ENHANCED)
+        target_sources(bof3_app_session PRIVATE session_mods.cpp)
+    else()
+        target_sources(bof3_app_session PRIVATE session_mods_stub.cpp)
     endif()
+    target_link_libraries(
+        bof3_app_session
+        PUBLIC bof3_ui_screens bof3_features bof3_engine_core bof3_ui_toolkit bof3_settings bof3_achievements
+        PRIVATE SDL3::SDL3 bof3_toml bof3_warnings
+    )
+    if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+        target_link_libraries(bof3_app_session PRIVATE bof3_updater)
+        target_compile_definitions(bof3_app_session PRIVATE BOF3_HAS_UPDATER=1)
+    endif()
+    target_include_directories(bof3_app_session PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    bof3_reuse_pch(bof3_features bof3_app_session)
 endif()
 
 if(NOT ENHANCED_BUILD_GAME)
@@ -74,7 +79,7 @@ else()
 endif()
 bof3_strip_release(bof3-enhanced)
 
-format_rescan_group(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
+format_rescan_group(_bof3_psx_link bof3_psx bof3_psx_backend bof3_video_sdl bof3_host_io)
 
 if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
     target_link_libraries(bof3-enhanced PRIVATE bof3_updater)
@@ -89,7 +94,7 @@ if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
     )
     target_link_libraries(
         bof3_launcher_core
-        PUBLIC bof3_updater bof3_engine bof3_toml
+        PUBLIC bof3_updater bof3_ui_toolkit bof3_settings bof3_host_io bof3_core bof3_toml
         PRIVATE SDL3::SDL3 bof3_warnings
     )
     add_executable(
@@ -102,8 +107,11 @@ if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
         bof3-launcher
         PRIVATE
             bof3_launcher_core
-            bof3_engine
-            ${_bof3_psx_link}
+            bof3_core
+            bof3_host_io
+            bof3_settings
+            bof3_ui_toolkit
+            bof3_updater
             SDL3::SDL3
             bof3_warnings
     )
@@ -114,7 +122,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
     bof3_export_runtime(bof3-enhanced bof3_machine bof3_psx psyz bof3_core bof3_platform bof3_sim)
     target_link_libraries(
         bof3-enhanced
-        PRIVATE bof3_engine bof3_frontend bof3_psx_backend SDL3::SDL3 bof3_warnings
+        PRIVATE bof3_app_session bof3_video_sdl bof3_host_io bof3_psx_backend SDL3::SDL3 bof3_warnings
     )
     if(BOF3_SIM)
         target_link_libraries(bof3-enhanced PRIVATE bof3_sim)
@@ -178,7 +186,7 @@ elseif(IOS OR EMSCRIPTEN)
         bof3-enhanced
         PRIVATE
             bof3_game bof3_title_menu bof3_dev_room bof3_game_save bof3_game_ui_skin bof3_code_enhanced
-            bof3_engine bof3_machine bof3_frontend ${_bof3_psx_link} SDL3::SDL3 bof3_warnings
+            bof3_app_session bof3_machine bof3_video_sdl bof3_host_io ${_bof3_psx_link} SDL3::SDL3 bof3_warnings
     )
     if(EMSCRIPTEN)
         bof3_configure_wasm_executable(bof3-enhanced BROWSER)

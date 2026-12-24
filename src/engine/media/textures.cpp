@@ -13,7 +13,7 @@
 #include "engine/perf_loading.h"
 #include "engine/settings/options.h"
 #include "platform/video/render_overrides.h"
-#include "platform/video/video.h"
+#include "platform/video/texture_source.h"
 #include "platform/window/host.h"
 
 #include <array>

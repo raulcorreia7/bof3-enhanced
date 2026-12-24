@@ -20,7 +20,7 @@ if(TARGET content::retail AND TARGET bof3_gameplay)
     target_include_directories(shop_stock_test SYSTEM PRIVATE "${_bof3_decomp_resolved}/include")
     target_link_libraries(
         shop_stock_test PRIVATE shop_purchase_fixture content::retail bof3_game bof3_game_save bof3_code
-                                bof3_gameplay bof3_engine bof3_machine ${_engine_psx_link}
+                                bof3_gameplay bof3_features bof3_machine ${_engine_psx_link}
                                 SDL3::SDL3 bof3_warnings
     )
     add_test(

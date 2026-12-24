@@ -722,6 +722,30 @@ bool ParseSingleArg(int& idx, int argc, char** argv, Options& options)
 }
 }
 
+#ifdef ENHANCED_PK4
+namespace
+{
+PackLoaderFn s_pack_loader = nullptr;
+} // namespace
+
+void SetPackLoader(PackLoaderFn fn) noexcept
+{
+    s_pack_loader = fn;
+}
+
+void LoadPacks(Options& options)
+{
+    if (s_pack_loader != nullptr)
+    {
+        s_pack_loader(options);
+    }
+    else
+    {
+        options.parse_error = "pack loading is unavailable in this build";
+    }
+}
+#endif
+
 Options ParseOptions(int argc, char** argv)
 {
     Options options;

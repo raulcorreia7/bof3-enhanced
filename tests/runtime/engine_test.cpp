@@ -8,6 +8,7 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
@@ -18,6 +19,7 @@
 #include "engine_test_common.h"
 #include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/audio/audio_out.h"
@@ -28,6 +30,7 @@
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
+#include "runtime/sim_setup_iface.h"
 #include "ui/screens/overlay.h"
 #ifdef ENHANCED_WITH_SIM
   #include "runtime/sim_setup.h"

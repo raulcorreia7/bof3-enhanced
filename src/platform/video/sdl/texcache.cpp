@@ -4,6 +4,7 @@
 #include "internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/tex_upscale.h"
+#include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 
 #include <algorithm>

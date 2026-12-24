@@ -71,6 +71,7 @@ target_sources(
             geometry.h
             hash.h
             log.h
+            log_core.h
             math.h
             memory.h
             profile.h

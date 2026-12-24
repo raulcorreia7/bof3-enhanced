@@ -8,6 +8,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/feedback/feedback.h"
+#include "features/feature_registry.h"
 #if defined(ENGINE_HAS_SDL)
   #include "engine/feedback/visual_feedback.h"
 #endif

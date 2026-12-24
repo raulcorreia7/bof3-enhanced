@@ -1,5 +1,6 @@
 #include "base/build_info.h"
 #include "base/log.h"
+#include "base/log_core.h"
 #include "base/math.h"
 #include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"

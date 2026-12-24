@@ -32,17 +32,13 @@ inline constexpr int kBossScalingMatched = 1;
 inline constexpr int kBossScalingTiered = 2;
 inline constexpr int kMaxBossScalingMode = 2;
 
-inline constexpr int kEnemyPackOff = 0;
+inline constexpr int kEnemyPackOff = kEnemyPackDefault;
 inline constexpr int kEnemyPackSubtle = 1;
 inline constexpr int kEnemyPackBalanced = 2;
 inline constexpr int kEnemyPackSwarm = 3;
 inline constexpr int kEnemyPackAdaptive = 4;
-inline constexpr int kEnemyPackDefault = kEnemyPackOff;
 inline constexpr int kMaxEnemyPackScaling = 4;
 
-inline constexpr int kDifficultyModeOff = 0;
-inline constexpr int kDifficultyModeDragonTrial = 1;
-inline constexpr int kDifficultyModeEnemyLevel = 2;
 inline constexpr int kMaxDifficultyMode = 2;
 
 [[nodiscard]] constexpr bool IsBossEncounterTier(EnemyEncounterTier tier) noexcept
@@ -66,26 +62,10 @@ inline constexpr int kEnemyApCap = 32767; // s16 cap (65535 is infinite AP senti
 inline constexpr int kEnemyApSentinel = 65535;
 inline constexpr int kEnemyExpCap = 65535; // EnemyBattler.exp is u16
 inline constexpr int kEnemyZennyCap = 65535; // EnemyBattler.zenny is u16
-inline constexpr int kEnemyLevelCap = 255; // Matches kMaxLevelUnlocked (practical RPG cap)
-inline constexpr int kApCostCeiling = 255; // Ability.cost is u8
 inline constexpr int kChanceCeiling = 255; // drop roll is u8
 inline constexpr int kStealCeiling = 256;
 inline constexpr int kEscapeCeiling = 64;
 inline constexpr int kItemStackCeiling = 99; // inventory count ceiling
-
-// Area enemy scaling modes and presets.
-inline constexpr int kAreaScalingUnder = 1;
-inline constexpr int kAreaScalingClose = 2;
-inline constexpr int kAreaScalingEqual = 3;
-inline constexpr int kAreaScalingOver = 4;
-inline constexpr int kAreaScalingHard = 5;
-inline constexpr int kAreaScalingCustom = 6;
-inline constexpr int kAreaScalingDefault = kAreaScalingOff;
-inline constexpr int kAreaScalingOffsetMin = -50;
-inline constexpr int kAreaScalingOffsetMax = 50;
-inline constexpr int kAreaScalingOffsetDefault = 0;
-inline constexpr int kAreaScalingTargetMin = 0;
-inline constexpr int kAreaScalingTargetMax = kEnemyLevelCap;
 
 inline constexpr int kAreaScalingOffsetUiMin = -25;
 inline constexpr int kAreaScalingOffsetUiMax = 25;
@@ -240,13 +220,6 @@ inline constexpr std::array<std::uint8_t, 8> kRetailEncounterSpawnChances = {
 };
 
 // Field step regen/drain modes and presets.
-inline constexpr int kFieldStepRegenOff = 0;
-inline constexpr int kFieldStepRegenLight = 1;
-inline constexpr int kFieldStepRegenMedium = 2;
-inline constexpr int kFieldStepRegenStrong = 3;
-inline constexpr int kFieldStepRegenCustom = 4;
-inline constexpr int kFieldStepRegenPercentMin = -200;
-inline constexpr int kFieldStepRegenPercentMax = 300;
 inline constexpr int kFieldStepRegenPercentUiMin = -100;
 inline constexpr int kFieldStepRegenPercentUiMax = 200;
 
@@ -257,35 +230,19 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenStrong, 200},
 }};
 
-inline constexpr int kFieldStepRegenDefault = kFieldStepRegenLight;
-inline constexpr int kFieldStepRegenDefaultPercent = 50;
-
 // Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
-inline constexpr int kCombatScalingMinPercent = -200;
-inline constexpr int kCombatScalingMaxPercent = 300;
 inline constexpr int kCombatScalingUiMinPercent = -100;
 inline constexpr int kCombatScalingUiMaxPercent = 200;
 inline constexpr int kCombatScalingStepPercent = 5;
 
-inline constexpr int kFastRunSpeedMinPercent = 50;
-inline constexpr int kFastRunSpeedMaxPercent = 300;
 inline constexpr int kFastRunSpeedUiMinPercent = 50;
 inline constexpr int kFastRunSpeedUiMaxPercent = 250;
-inline constexpr int kFastRunSpeedDefaultPercent = 150;
 
-inline constexpr int kLevelingSpeedMinPercent = 0;
-inline constexpr int kLevelingSpeedMaxPercent = 500;
 inline constexpr int kLevelingSpeedUiMinPercent = 0;
 inline constexpr int kLevelingSpeedUiMaxPercent = 400;
-inline constexpr int kLevelingSpeedStepPercent = 25;
-inline constexpr int kLevelingSpeedNeutralPercent = 100;
-inline constexpr int kLevelingSpeedDefaultPercent = 150;
 
-inline constexpr int kMinCheatMultiplier = 0;
-inline constexpr int kMaxCheatMultiplier = 10;
 inline constexpr int kCheatMultiplierUiMin = 0;
 inline constexpr int kCheatMultiplierUiMax = 10;
-inline constexpr int kMaxFishMultiplier = 10;
 inline constexpr int kFishMultiplierUiMin = 0;
 inline constexpr int kFishMultiplierUiMax = 10;
 
@@ -301,12 +258,8 @@ inline constexpr int kBenchExpUiMinPercent = 0;
 inline constexpr int kBenchExpUiMaxPercent = 150;
 inline constexpr int kBenchExpStepPercent = 25;
 
-inline constexpr int kApCostPercentMin = 0;
-inline constexpr int kApCostPercentMax = 300;
 inline constexpr int kApCostPercentUiMin = 0;
 inline constexpr int kApCostPercentUiMax = 200;
-inline constexpr int kApCostPercentDefault = 100;
-inline constexpr int kApCostPercentStep = 25;
 
 inline constexpr int kShopPricePercentMin = 10;
 inline constexpr int kShopPricePercentMax = 300;
@@ -319,7 +272,6 @@ inline constexpr int kFairySpeedMax = 10;
 inline constexpr int kFairySpeedUiMax = 10;
 
 inline constexpr int kRatePercentMin = 0;
-inline constexpr int kRatePercentDefault = 100;
 inline constexpr int kRatePercentStep = 25;
 inline constexpr int kLearnRatePercentMax = 500;
 inline constexpr int kLearnRatePercentUiMax = 400;
@@ -328,7 +280,6 @@ inline constexpr int kStealRatePercentUiMax = 400;
 inline constexpr int kEscapeRatePercentMax = 500;
 inline constexpr int kEscapeRatePercentUiMax = 400;
 
-inline constexpr int kMaxRngMode = 3;
 inline constexpr int kMaxScaleCurve = 8;
 
 // Tiered enemy scaling exponents (DEF < PWR at every tier) shared across stats and abilities.
@@ -4253,10 +4204,6 @@ ScaleElementResistanceRate(std::int64_t rate, std::uint16_t element_mask, bool i
     return mult_pct;
 }
 
-inline constexpr int kDirectorOff = 0;
-inline constexpr int kDirectorGentle = 1;
-inline constexpr int kDirectorStandard = 2;
-inline constexpr int kDirectorAggressive = 3;
 inline constexpr int kMaxDirectorMode = 3;
 inline constexpr int kDirectorCooldownBattles = 2;
 inline constexpr int kDirectorStompTurnsMax = 3;
