@@ -54,6 +54,8 @@ RewardsAbilityCategoryFn s_ability_category_fn = nullptr;
 RewardsAbilityInfoFn s_ability_info_fn = nullptr;
 RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn = nullptr;
 RewardsRebuildStatsFn s_rebuild_stats_fn = nullptr;
+RewardsSpellCritVisualFn s_spell_crit_voice_fn = nullptr;
+RewardsSpellCritVisualFn s_spell_crit_flash_fn = nullptr;
 RewardsSpellCritVisualFn s_spell_crit_visual_fn = nullptr;
 RewardsGameLoadedFn s_game_loaded_fn = nullptr;
 ActiveCombatAction s_active_action{};
@@ -334,6 +336,16 @@ void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
     s_rebuild_stats_fn = fn;
 }
 
+void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
+{
+    s_spell_crit_voice_fn = fn;
+}
+
+void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
+{
+    s_spell_crit_flash_fn = fn;
+}
+
 void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_visual_fn = fn;
@@ -347,6 +359,7 @@ void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
 void ClearActiveCombatAction() noexcept
 {
     s_active_action = {};
+    ClearPrerolledSpellCrit();
 }
 
 void Rewards_ResetRuntime(void)
@@ -516,6 +529,9 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
         return true;
     case HOOK_FAIRY_TICK:
         HandleFairyTickEvent(context);
+        return true;
+    case HOOK_SE_PLAY:
+        HandleBattleSePlayEvent(context);
         return true;
     case HOOK_ABILITY_USE:
         HandleAbilityUseEvent(context);

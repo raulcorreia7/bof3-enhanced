@@ -171,6 +171,8 @@ extern "C"
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
     typedef void (*RewardsGameLoadedFn)(void);
+    void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn);
+    void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn);
     void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
     void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn);
     void Rewards_ResetRuntime(void);
