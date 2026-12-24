@@ -2148,6 +2148,24 @@ void CheckUIFontSettingsRoundTrip()
     Settings invalid{};
     CHECK(!ApplySettingAssignment(invalid, "video.ui_font=bogus"));
     CHECK(invalid.ui_font == 0);
+
+    // UI scale percent defaults, TOML round-trip, assignment, and invalid-range rejection.
+    CHECK(defaults.ui_scale_percent == kDefaultUIScalePercent);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 125\n";
+    CHECK(ReadSettings(file).ui_scale_percent == 125);
+    Settings scaled{};
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=135"));
+    CHECK(scaled.ui_scale_percent == 135);
+    CHECK(SaveSettings(file, scaled));
+    CHECK(ReadSettings(file).ui_scale_percent == 135);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 50\n";
+    CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 300\n";
+    CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=50"));
+    CHECK(scaled.ui_scale_percent == kMinUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=300"));
+    CHECK(scaled.ui_scale_percent == kMaxUIScalePercent);
     fs::remove_all(folder);
 }
 

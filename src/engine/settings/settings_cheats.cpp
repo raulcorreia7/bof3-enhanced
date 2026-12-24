@@ -1096,9 +1096,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Combat Regeneration",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "End-of-round HP/AP regen or drain for party and enemies (-200% to +300%, "
-                "0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, "
-                "party +10% edge, Peco extra +10%)",
+        .help = "Restores or drains a small amount of HP and AP for everyone each turn "
+                "(negative drains, never fatal)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1121,8 +1120,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Healing INT Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale HP healing (and Heal vs undead) for party and enemies with soft-capped "
-                "Intelligence (-200% to +300%, 0% off; uncapped curve, party +10% edge)",
+        .help = "Makes healing stronger or weaker based on Intelligence for both party and "
+                "enemies (0% is original)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1145,8 +1144,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Skill PWR/AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale physical attacks, skills and breath for party and enemies with soft-capped "
-                "Power+Agility/2 (-200% to +300%, 0% off; uncapped curve, party +10% edge)",
+        .help = "Scales physical attacks, skills, and breath damage based on Power and Agility "
+                "(0% is original)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1169,8 +1168,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Crit & Reprisal AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Adjust critical and reprisal chance with soft-capped Agility for party and "
-                "enemies (-200% to +300%, 0% off; clamped 0-100%, party +10% edge)",
+        .help = "Adjusts critical hit and counter chance based on Agility for both sides "
+                "(0% is original)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1193,8 +1192,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Turn Speed AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Adjust how strongly Agility affects turn order for party and enemies "
-                "(-200% to +300%, 0% off)",
+        .help = "Changes how strongly Agility decides who acts first in battle "
+                "(0% is original)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1242,8 +1241,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Difficulty Scaling Mode",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose Off, Dragon Trial (recommended signed tier -5..+16), or Enemy Level "
-                "Scaling (experimental area level bands); modes are mutually exclusive",
+        .help = "Choose Off, Dragon Trial (progressive difficulty), or Area Level Scaling "
+                "(matches enemies to your party)",
         .default_int = runtime::kDifficultyModeOff,
         .choices = kDifficultyScalingModeChoices,
         .get_int = &GetCheatInt<&CheatSettings::difficulty_scaling_mode>,
@@ -1259,8 +1258,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Scaling (Area)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale area enemies up or down to a party-level band or custom offset/target "
-                "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
+        .help = "Matches regular area enemies near your party's level for steadier challenge "
+                "with +10% EXP and Zenny",
         .default_int = runtime::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,

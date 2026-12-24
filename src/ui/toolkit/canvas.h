@@ -25,7 +25,8 @@ struct UIFrame
     [[nodiscard]] float Px(float v) const { return v * scale; }
 };
 
-[[nodiscard]] UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe = {});
+[[nodiscard]] UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe = {},
+                                float ui_scale = 1.0F);
 
 enum class ProbeKind : unsigned char
 {

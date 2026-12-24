@@ -7,6 +7,10 @@ inline constexpr int kDefaultHUDOpacity = 45;
 inline constexpr int kMetricsHUDOff = 0;
 inline constexpr int kMetricsHUDSimple = 1;
 inline constexpr int kMetricsHUDDetailed = 2;
+inline constexpr int kDefaultUIScalePercent = 100;
+inline constexpr int kMinUIScalePercent = 75;
+inline constexpr int kMaxUIScalePercent = 200;
+inline constexpr int kUIScaleStepPercent = 5;
 
 struct UiSettings
 {
@@ -16,6 +20,7 @@ struct UiSettings
     int hud_corner = 0;
     // 0 = game (disc + pixel), 1 = pixel, 2 = modern (Inter), 3 = game_hq
     int ui_font = 0;
+    int ui_scale_percent = kDefaultUIScalePercent;
 };
 
 } // namespace runtime

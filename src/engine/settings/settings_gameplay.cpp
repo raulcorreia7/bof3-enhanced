@@ -228,8 +228,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Fast CD Loading",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Accelerate non-streaming CD loads within the game's sector buffer limit "
-                "([qol] fast_cd_load)",
+        .help = "Speeds up disc loading screens without changing gameplay timing",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::fast_cd_load>,
         .set_bool = &SetBoolField<&Settings::fast_cd_load>,

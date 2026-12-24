@@ -482,7 +482,8 @@ ConfigLocationPair VideoColorHUDLocation(std::string_view id, std::string_view k
     {
         return {"display.hud", "metrics_hud"};
     }
-    if (id == "video.hud_opacity" || id == "video.hud_corner" || id == "video.ui_font")
+    if (id == "video.hud_opacity" || id == "video.hud_corner" || id == "video.ui_font" ||
+        id == "video.ui_scale")
     {
         return {"display.hud", key};
     }
