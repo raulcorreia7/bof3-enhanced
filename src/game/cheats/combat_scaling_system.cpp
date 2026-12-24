@@ -37,6 +37,9 @@ void NoteEncounterTurnEnd() noexcept;
 
 static uint64_t s_battle_hp_regen_acc[COMBATANT_COUNT] = {0};
 static uint64_t s_battle_ap_regen_acc[COMBATANT_COUNT] = {0};
+static int32_t s_dragon_ap_handled_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
+static int32_t s_dragon_reverted_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
+static int64_t s_dragon_deferred_ap_regen[BATTLE_PARTY_CHARACTERS_COUNT] = {0, 0, 0};
 static constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
 static constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
 static constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
@@ -70,10 +73,21 @@ void ClearPrerolledSpellCrit() noexcept
     s_prerolled_spell_crit = {};
 }
 
+static void ResetDragonTurnTracking() noexcept
+{
+    for (int i = 0; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    {
+        s_dragon_ap_handled_round[i] = -1;
+        s_dragon_reverted_round[i] = -1;
+        s_dragon_deferred_ap_regen[i] = 0;
+    }
+}
+
 void ResetCombatScalingRuntime()
 {
     memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
     memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
+    ResetDragonTurnTracking();
     s_battle_regen_sign = 0;
     s_spell_crit_rng = kSpellCritSeed;
     s_spell_crit_seq = 0U;
@@ -85,6 +99,7 @@ void ResetCombatBattleRegen() noexcept
 {
     memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
     memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
+    ResetDragonTurnTracking();
     s_battle_regen_sign = 0;
 }
 
@@ -234,7 +249,7 @@ std::int64_t EvalEvadeHookValue(std::int64_t value, const HitHookContext& ctx,
     const std::int64_t atk_acc =
         atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->accuracy) : sc::kPercent;
     const std::int64_t evade_pct = sc::EvalPhysicalEvadeChancePct({
-        .raw_evasion = value,
+        .raw_evasion = value >= 0 ? (value + 1) : 0,
         .atk_agi = atk_agi,
         .def_agi = def_agi,
         .atk_accuracy = atk_acc,
@@ -718,7 +733,7 @@ static int32_t SpellCritRngBonusPct() noexcept
     }
     if (s_options.rng_mode == kRngModeModern)
     {
-        return sc::kSpellCritModernBonus;
+        return sc::kSpellCritSmoothBonus;
     }
     return 0;
 }
@@ -1045,7 +1060,7 @@ static int64_t EvalCritFlatBonus(int slot, int is_reprisal)
     }
     else if (s_options.rng_mode == kRngModeModern)
     {
-        bonus += kCritModernBonus;
+        bonus += kCritSmoothBonus;
     }
     return bonus;
 }
@@ -1245,9 +1260,22 @@ static int64_t ApplyCombatRegenDelta(const CombatPoolState& pool, uint64_t amoun
     return std::min(value + clamped, max_drain);
 }
 
-static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
+enum class CombatPool : uint8_t
 {
-    if (s_options.battle_regen_percent == 0 || !IsValidCombatant(slot))
+    Hp,
+    Ap,
+};
+
+static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
+                                 int64_t value) noexcept
+{
+    const bool is_hp = pool_kind == CombatPool::Hp;
+    if ((g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U)
+    {
+        return value;
+    }
+    if (is_party &&
+        ((g_Game.members[slot].chr.status & STATUS_KO) != 0U || g_Game.members[slot].chr.hp == 0U))
     {
         return value;
     }
@@ -1256,15 +1284,6 @@ static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
     const Stats* stats = BattlerStatsFor(slot);
     if (stats == nullptr)
     {
-        return value;
-    }
-    const bool is_party = IsPartySlot(slot);
-    constexpr int kDragonRevertMode = 6;
-    constexpr int kDragonRevertStep = 4;
-    if (!is_hp && is_party && g_Game.members[slot].header.mode == kDragonRevertMode &&
-        g_Game.members[slot].header.step == kDragonRevertStep)
-    {
-        s_battle_ap_regen_acc[slot] = 0U;
         return value;
     }
     const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
@@ -1284,14 +1303,96 @@ static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
     return ApplyCombatRegenDelta(pool, amount, healing, value);
 }
 
+void HandleFormChangeEvent(va_list context) noexcept
+{
+    const int slot = va_arg(context, int);
+    if (IsPartySlot(slot) &&
+        (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U)
+    {
+        s_dragon_reverted_round[slot] = static_cast<int32_t>(g_Battle.round);
+        s_dragon_deferred_ap_regen[slot] = 0;
+        s_battle_ap_regen_acc[slot] = 0U;
+    }
+}
+
+int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
+{
+    if (g_GameMode != GAME_MODE_BATTLE || s_options.battle_regen_percent == 0 ||
+        !IsPartySlot(slot) ||
+        (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) == 0U)
+    {
+        return base_upkeep;
+    }
+    const auto round = static_cast<int32_t>(g_Battle.round);
+    s_dragon_ap_handled_round[slot] = round;
+    s_dragon_deferred_ap_regen[slot] = 0;
+    const int64_t ap_delta = ComputeRegenDelta(slot, true, CombatPool::Ap, 0);
+    const int64_t cur_ap = g_Game.members[slot].chr.ap;
+    if (ap_delta > 0)
+    {
+        const int64_t effective = base_upkeep + ap_delta;
+        if (cur_ap < effective)
+        {
+            s_dragon_reverted_round[slot] = round;
+            s_battle_ap_regen_acc[slot] = 0U;
+        }
+        return effective;
+    }
+    if (ap_delta < 0)
+    {
+        if (cur_ap < base_upkeep)
+        {
+            s_dragon_reverted_round[slot] = round;
+            s_battle_ap_regen_acc[slot] = 0U;
+            return base_upkeep;
+        }
+        const int64_t net = base_upkeep + ap_delta;
+        if (net > 0)
+        {
+            return net;
+        }
+        s_dragon_deferred_ap_regen[slot] = net;
+        return 0;
+    }
+    return base_upkeep;
+}
+
+static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
+{
+    const bool is_hp = pool_kind == CombatPool::Hp;
+    if (s_options.battle_regen_percent == 0 || !IsValidCombatant(slot))
+    {
+        return value;
+    }
+    const bool is_party = IsPartySlot(slot);
+    if (!is_hp && is_party)
+    {
+        const auto round = static_cast<int32_t>(g_Battle.round);
+        const bool mid_revert =
+            g_Game.members[slot].header.mode == 6 && g_Game.members[slot].header.step == 4;
+        if (mid_revert || s_dragon_reverted_round[slot] == round)
+        {
+            s_battle_ap_regen_acc[slot] = 0U;
+            return value;
+        }
+        if (s_dragon_ap_handled_round[slot] == round)
+        {
+            const int64_t deferred = s_dragon_deferred_ap_regen[slot];
+            s_dragon_deferred_ap_regen[slot] = 0;
+            return value + deferred;
+        }
+    }
+    return ComputeRegenDelta(slot, is_party, pool_kind, value);
+}
+
 int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
 {
-    return StepCombatPoolRegen(va_arg(context, int), true, value);
+    return ApplyCombatRegen(va_arg(context, int), CombatPool::Hp, value);
 }
 
 int64_t HandleTurnRegenApHook(int64_t value, va_list context)
 {
-    return StepCombatPoolRegen(va_arg(context, int), false, value);
+    return ApplyCombatRegen(va_arg(context, int), CombatPool::Ap, value);
 }
 
 void HandleTurnBoundaryEvent(va_list context, bool is_turn_end)

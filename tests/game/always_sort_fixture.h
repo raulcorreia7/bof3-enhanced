@@ -17,6 +17,10 @@ extern "C"
     int AlwaysSortFixtureAddAbility(int ability_id, int char_index, int to_stock);
     uint8_t AlwaysSortFixtureCharAbility(int char_index, int group, int slot);
     uint8_t AlwaysSortFixtureStockAbility(int slot);
+    void AlwaysSortFixtureSeedItem(int category, int slot, uint8_t item_id, uint8_t count);
+    void AlwaysSortFixtureSeedMemberAbility(int member_slot, int slot, uint8_t ability_id);
+    uint8_t AlwaysSortFixtureMemberAbility(int member_slot, int slot);
+    void AlwaysSortFixtureFireBattleEvent(int event_id, int arg);
 
 #ifdef __cplusplus
 }

@@ -63,9 +63,9 @@ constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
 constexpr unsigned kNoAudioSpeed = 0U;
 
-int EffectiveMotionMode(const Session& app, bool turbo_active) noexcept
+int EffectiveMotionMode(const Session& app) noexcept
 {
-    if (app.options.vanilla || app.achievements.Hardcore() || turbo_active)
+    if (app.options.vanilla || app.achievements.Hardcore())
     {
         return 0;
     }
@@ -549,8 +549,15 @@ void FinishStepAudio(Session& app, runtime::Machine& machine, runtime::VBlankSte
     }
 }
 
+struct VBlankStepConfig
+{
+    double audio_factor = 1.0;
+    bool use_async_spu = false;
+    bool allow_snapshots = true;
+};
+
 runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
-                                  const runtime::Pads& pads, double audio_factor)
+                                  const runtime::Pads& pads, const VBlankStepConfig& config)
 {
     if (std::ranges::binary_search(app.script.card_saves,
                                    static_cast<std::int64_t>(machine.VSync())) &&
@@ -560,20 +567,18 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
         ShutdownSession(app, 1, "recorded card save unavailable");
         std::_Exit(1);
     }
-    UpdateFlightRuntimeSettings(app);
     CCrashReporter* reporter = app.flight.Reporter();
     if (reporter != nullptr)
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
-    const bool use_async_spu = ConfigureAsyncSPU(app, machine, audio_factor);
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
     runtime::VBlankStep step = RunGameStep(app, machine, pads);
     const auto step_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                              std::chrono::steady_clock::now() - step_t0)
                              .count();
-    FinishStepAudio(app, machine, step, use_async_spu, audio_factor,
+    FinishStepAudio(app, machine, step, config.use_async_spu, config.audio_factor,
                     static_cast<float>(step_ns) / kNsPerUs);
     if (reporter != nullptr)
     {
@@ -582,9 +587,12 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
     if (step.running)
     {
         ObserveVBlank(app, machine, step);
-        MaybeCaptureBackgroundSnapshots(app, machine, step);
+        if (config.allow_snapshots)
+        {
+            MaybeCaptureBackgroundSnapshots(app, machine, step);
+        }
     }
-    TraceVBlankEvent(app, step, audio_factor, step_ns);
+    TraceVBlankEvent(app, step, config.audio_factor, step_ns);
     return step;
 }
 
@@ -765,6 +773,8 @@ public:
         return false;
     }
 
+    [[nodiscard]] virtual bool IsLoadingTurboActive() const { return false; }
+
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
     virtual void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned vblanks,
@@ -842,7 +852,7 @@ public:
             {
                 m_was_paused = false;
                 m_loop.ResetClock();
-                const int motion_mode = EffectiveMotionMode(app, IsTurboActive());
+                const int motion_mode = EffectiveMotionMode(app);
                 platform::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
                 platform::SetMotionInterpolationMode(motion_mode);
@@ -897,13 +907,7 @@ public:
         const bool trace_loading = UpdateLoadingTurbo(app);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
-        const bool turbo_active = IsTurboActive();
-        if (turbo_active != m_was_turbo)
-        {
-            m_was_turbo = turbo_active;
-            platform::ResetFieldMotion();
-        }
-        const int motion_mode = EffectiveMotionMode(app, turbo_active);
+        const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
@@ -929,6 +933,8 @@ public:
         return !PerfRuntimePolicy::IsDeterministicMode(app.options) && Windowed(app.options) &&
                (m_loading_turbo.active || m_pacing.mode == TickPacingMode::UncappedFastForward);
     }
+
+    [[nodiscard]] bool IsLoadingTurboActive() const override { return m_loading_turbo.active; }
 
     runtime::Pads PollInput(Session& app) override
     {
@@ -1016,11 +1022,6 @@ private:
                 std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
             app.overlay.ShowToast(text, ev.ok ? "info" : "error");
         }
-    }
-
-    [[nodiscard]] bool IsTurboActive() const noexcept
-    {
-        return m_pacing.speed > 1U || m_loading_turbo.active;
     }
 
     bool UpdateLoadingTurbo(const Session& app)
@@ -1111,7 +1112,6 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
     bool m_was_paused = false;
-    bool m_was_turbo = false;
     double m_audio_factor = kMinAudioFactor;
     double m_audio_ema = kMinAudioFactor;
     bool m_audio_ema_valid = false;
@@ -1275,7 +1275,6 @@ private:
             any_presented = true;
             return true;
         }
-        m_app.overlay.StepPendingCardSave();
         if (m_host.ShouldBreakLoadingBatch(m_app))
         {
             // Ensure the ready frame renders immediately after leaving loading turbo.
@@ -1285,7 +1284,8 @@ private:
         return false;
     }
 
-    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor)
+    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor,
+                                        bool use_async_spu, bool allow_snapshots)
     {
         m_app.features.OnVBlankAll(FeatureVBlankContext{
             .frame = m_app.frame,
@@ -1294,7 +1294,10 @@ private:
             .before_step = true,
         });
         const runtime::VBlankStep step =
-            StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
+            StepOneVBlank(m_app, *m_app.machine, step_pads,
+                          VBlankStepConfig{.audio_factor = audio_factor,
+                                           .use_async_spu = use_async_spu,
+                                           .allow_snapshots = allow_snapshots});
         m_app.features.OnVBlankAll(FeatureVBlankContext{
             .frame = step.frame,
             .vsync = step.vsync,
@@ -1308,13 +1311,16 @@ private:
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
         const bool apply_budget = m_host.ShouldApplyTurboBatchBudget(m_app);
+        const bool allow_snapshots = !m_host.IsLoadingTurboActive();
         const auto batch_start = std::chrono::steady_clock::now();
         bool any_presented = false;
         const double audio_factor = m_host.AudioDecimation();
+        UpdateFlightRuntimeSettings(m_app);
+        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, audio_factor);
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
-            step = RunSingleVBlank(PollStepInput(), audio_factor);
+            step = RunSingleVBlank(PollStepInput(), audio_factor, use_async_spu, allow_snapshots);
             any_presented = any_presented || step.presented;
             m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
             m_app.frame = step.frame;
@@ -1330,6 +1336,7 @@ private:
                 break;
             }
         }
+        m_app.overlay.StepPendingCardSave();
         step.presented = any_presented;
         m_host.AfterStep(step);
         return true;

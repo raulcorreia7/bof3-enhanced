@@ -2,7 +2,6 @@
 #include "game/hooks.h"
 #include "game/qol/hud.h"
 
-#include "../suite.h"
 #include "master_lesson_fixture.h"
 #include "runtime/gameplay.h"
 
@@ -10,9 +9,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <source_location>
+#include <doctest.h>
 #include <utility>
 
 namespace
@@ -25,15 +22,6 @@ constexpr std::uint8_t kNoAbility = 0xFF;
 
 int s_learned_events = 0;
 int s_last_ability = 0;
-
-void Check(bool ok, std::source_location where = std::source_location::current())
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
-        std::exit(1);
-    }
-}
 
 int CountSkillLearned(int id, std::va_list context)
 {
@@ -58,8 +46,8 @@ void Configure(bool learn_all)
 void CheckLesson(int index)
 {
     MasterFixtureLesson(index);
-    Check(std::cmp_equal(s_last_ability, kMasterFixtureAbilities[index]));
-    Check(s_learned_events == index + 1);
+    CHECK(std::cmp_equal(s_last_ability, kMasterFixtureAbilities[index]));
+    CHECK(s_learned_events == index + 1);
 }
 
 void CheckLearnAllInOneTalk(int due)
@@ -72,7 +60,7 @@ void CheckLearnAllInOneTalk(int due)
         CheckLesson(i);
     }
     MasterFixtureFinish();
-    Check(s_learned_events == due);
+    CHECK(s_learned_events == due);
 }
 
 void CheckOneLessonPerTalkWhenOff()
@@ -120,30 +108,28 @@ void CheckAlertOncePerSkill()
     {
         rows[kMygas][static_cast<std::size_t>(i)] = {1, kMasterFixtureAbilities[i]};
     }
-    Check(QolSetMasterLessons(rows[0][0].data(), sizeof(rows)) == 1);
+    CHECK(QolSetMasterLessons(rows[0][0].data(), sizeof(rows)) == 1);
     QolMasterAlert alert{};
     for (int i = 0; i < kMasterFixtureSkills; ++i)
     {
-        Check(QolPollMasterAlert(&alert) == 1);
+        CHECK(QolPollMasterAlert(&alert) == 1);
     }
-    Check(QolPollMasterAlert(&alert) == 0);
+    CHECK(QolPollMasterAlert(&alert) == 0);
     QolResetTelemetry();
     MasterFixtureStart();
     CheckLesson(0);
     MasterFixtureFinish();
     for (int i = 1; i < kMasterFixtureSkills; ++i)
     {
-        Check(QolPollMasterAlert(&alert) == 1);
+        CHECK(QolPollMasterAlert(&alert) == 1);
     }
-    Check(QolPollMasterAlert(&alert) == 0);
-    Check(QolSetMasterLessons(rows[0][0].data(), sizeof(rows) - 1U) == 0);
-    Check(QolPollMasterAlert(&alert) == 0);
+    CHECK(QolPollMasterAlert(&alert) == 0);
+    CHECK(QolSetMasterLessons(rows[0][0].data(), sizeof(rows) - 1U) == 0);
+    CHECK(QolPollMasterAlert(&alert) == 0);
 }
-}
+} // namespace
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("master_lesson_test: learn-all, single-talk, rewind, and alerts")
 {
     CheckLearnAllInOneTalk(0);
     CheckLearnAllInOneTalk(1);
@@ -151,9 +137,4 @@ int RunTest(int /*argc*/, char** /*argv*/)
     CheckOneLessonPerTalkWhenOff();
     CheckRewindMidSequence();
     CheckAlertOncePerSkill();
-    return 0;
 }
-
-const test_suite::Entry kEntry{"master_lesson_test", RunTest};
-
-} // namespace

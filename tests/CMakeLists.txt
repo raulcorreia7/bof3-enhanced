@@ -106,27 +106,27 @@ target_include_directories(
     bof3_base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
 bof3_reuse_pch(bof3_stl_pch bof3_base_suite)
-bof3_suite_add(bof3_base_suite core_test SOURCES base/core_test.cpp TIMEOUT 60)
+bof3_suite_add(bof3_base_suite core_test DOCTEST SOURCES base/core_test.cpp TIMEOUT 60)
 bof3_suite_add(bof3_base_suite build_info_test DOCTEST SOURCES base/build_info_test.cpp)
 bof3_suite_add(bof3_base_suite dev_room_layout_test DOCTEST SOURCES game/dev_room_layout_test.cpp)
 bof3_suite_add(bof3_base_suite mechanics_sim_test DOCTEST SOURCES runtime/engine_test_mechanics_sim.cpp)
 bof3_suite_add(
-    bof3_base_suite mod_dispatch_test SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mod_dispatch.cpp" "${_hook_table}"
+    bof3_base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mod_dispatch.cpp" "${_hook_table}"
 )
 if(EMSCRIPTEN)
-    bof3_suite_add(bof3_base_suite wasm_smoke_test SOURCES wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx)
+    bof3_suite_add(bof3_base_suite wasm_smoke_test DOCTEST SOURCES wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx)
 endif()
 
 # Suite: psx (console, rewind, CPU video conformance, achievements probe)
 add_library(bof3_gpu_cpu_conformance OBJECT console/gpu_conformance_test.cpp) # same source, built with TEST_CPU_VIDEO
 target_compile_definitions(bof3_gpu_cpu_conformance PRIVATE TEST_CPU_VIDEO=1)
-target_link_libraries(bof3_gpu_cpu_conformance PRIVATE bof3_psx bof3_warnings)
+target_link_libraries(bof3_gpu_cpu_conformance PRIVATE bof3_psx bof3_doctest bof3_warnings)
 bof3_add_suite(bof3_psx_suite)
 target_link_libraries(bof3_psx_suite PRIVATE bof3_gpu_cpu_conformance bof3_psx bof3_rewind bof3_achievements bof3_core)
 set_target_properties(bof3_psx_suite PROPERTIES UNITY_BUILD OFF)
 bof3_enable_stl_pch(bof3_psx_suite <chrono>)
 bof3_suite_add(
-    bof3_psx_suite psx_test
+    bof3_psx_suite psx_test DOCTEST
     SOURCES console/psx_test.cpp console/console_test.cpp console/arena_test.cpp console/snapshot_test.cpp console/audio_test.cpp console/disc_test.cpp
 )
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
@@ -134,14 +134,14 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     target_link_libraries(bof3_psx_suite PRIVATE bof3_psx_backend_headers)
     target_compile_definitions(bof3_psx_suite PRIVATE TEST_HAS_PSYZ=1)
 endif()
-bof3_suite_add(bof3_psx_suite gpu_cpu_conformance_test)
-bof3_suite_add(bof3_psx_suite achievements_memory_test ENTRY achievements_probe_test SOURCES features/probe_test.cpp TIMEOUT 15)
+bof3_suite_add(bof3_psx_suite gpu_cpu_conformance_test DOCTEST CASES console/gpu_conformance_test.cpp)
+bof3_suite_add(bof3_psx_suite achievements_memory_test DOCTEST SOURCES features/probe_test.cpp TIMEOUT 15)
 if(BOF3_RETROACHIEVEMENTS)
-    bof3_suite_add(bof3_psx_suite achievements_disc_test ENTRY achievements_probe_test ARGS --disc LABEL medium SKIP)
+    bof3_suite_add(bof3_psx_suite achievements_disc_test ENTRY achievements_disc_test LABEL medium SKIP)
     if(TARGET bof3_rcheevos)
         target_link_libraries(bof3_psx_suite PRIVATE bof3_rcheevos)
     endif()
-    bof3_add_standalone(achievements_test SOURCES features/client_test.cpp LIBS bof3_achievements)
+    bof3_add_standalone(achievements_test SOURCES features/client_test.cpp LIBS bof3_achievements bof3_doctest)
     set_tests_properties(achievements_test PROPERTIES TIMEOUT 10)
 endif()
 
@@ -190,11 +190,11 @@ if(_sdl)
     target_link_libraries(bof3_ui_suite PRIVATE bof3_ui_screens bof3_ui_toolkit bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_enable_stl_pch(bof3_ui_suite <chrono> "engine/settings/options.h" "ui/screens/overlay.h" "ui/screens/views.h")
     bof3_suite_add(
-        bof3_ui_suite overlay_ui_test
+        bof3_ui_suite overlay_ui_test DOCTEST
         SOURCES ui/overlay_ui_test.cpp ui/overlay_ui_test_menus.cpp ui/overlay_ui_test_presets.cpp ui/overlay_ui_test_settings.cpp
     )
-    bof3_suite_add(bof3_ui_suite ui_components_markdown_test SOURCES ui/ui_components_markdown_test.cpp)
-    bof3_suite_add(bof3_ui_suite localization_test SOURCES base/localization_test.cpp)
+    bof3_suite_add(bof3_ui_suite ui_components_markdown_test DOCTEST SOURCES ui/ui_components_markdown_test.cpp)
+    bof3_suite_add(bof3_ui_suite localization_test DOCTEST SOURCES base/localization_test.cpp)
 endif()
 
 # Suite: engine (settings, session, features, mods, updater, game modules)
@@ -231,7 +231,7 @@ if(BOF3_ENHANCED AND TARGET bof3_engine_core)
             target_link_libraries(bof3_test_${_fixture} PRIVATE $<COMPILE_ONLY:bof3_machine> bof3_warnings)
         endforeach()
         bof3_suite_add(
-            bof3_engine_suite engine_test SERIAL # hotplug asserts an 8 ms frame budget
+            bof3_engine_suite engine_test DOCTEST SERIAL # hotplug asserts an 8 ms frame budget
             SOURCES runtime/engine_test.cpp runtime/engine_test_scaling.cpp runtime/engine_test_settings.cpp runtime/input_hotplug_test.cpp
         )
         bof3_suite_add(
@@ -256,7 +256,7 @@ if(BOF3_ENHANCED AND TARGET bof3_engine_core)
                 target_compile_definitions(bof3_engine_suite PRIVATE BOF3_HAS_UPDATER=1)
             endif()
             bof3_suite_add(bof3_engine_suite updater_test DOCTEST SOURCES ${_updater_cases})
-            bof3_suite_add(bof3_engine_suite opening_test SOURCES runtime/opening_test.cpp)
+            bof3_suite_add(bof3_engine_suite opening_test DOCTEST SOURCES runtime/opening_test.cpp)
             bof3_suite_add(bof3_engine_suite mod_manager_test PY features/mod_manager_test.py SOURCES features/mod_manager_test.cpp)
         endif()
     endif()
@@ -285,7 +285,7 @@ if(_sdl AND TARGET bof3_game)
         target_link_libraries(bof3_game_light_suite PRIVATE bof3_engine_core bof3_ui_toolkit)
     endif()
     bof3_suite_add(bof3_game_light_suite game_unit_test DOCTEST SOURCES ${_light_cases})
-    bof3_suite_add(bof3_game_light_suite game_test SOURCES game/game_test.cpp)
+    bof3_suite_add(bof3_game_light_suite game_test DOCTEST SOURCES game/game_test.cpp)
     if(TARGET bof3_symbol_db)
         add_library(symbol_db_test_fixture OBJECT game/symbol_db_test.c)
         set_target_properties(symbol_db_test_fixture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -296,13 +296,13 @@ if(_sdl AND TARGET bof3_game)
     endif()
     if(TARGET bof3-enhanced)
         bof3_suite_add(
-            bof3_game_light_suite desert_directions_test
+            bof3_game_light_suite desert_directions_test DOCTEST
             SOURCES game/desert_directions_test.cpp "${PROJECT_SOURCE_DIR}/src/game/qol/desert_directions.cpp"
         )
     endif()
     if(_text_hooks)
-        bof3_suite_add(bof3_game_light_suite text_hooks_test SOURCES game/text_hooks_test.cpp)
-        bof3_suite_add(bof3_game_light_suite hook_order_test SOURCES game/hook_order_test.cpp)
+        bof3_suite_add(bof3_game_light_suite text_hooks_test DOCTEST SOURCES game/text_hooks_test.cpp)
+        bof3_suite_add(bof3_game_light_suite hook_order_test DOCTEST SOURCES game/hook_order_test.cpp)
     endif()
 endif()
 
@@ -339,9 +339,8 @@ if(ENHANCED_BUILD_GAME)
     set_source_files_properties(
         game/data_tables_bind_test.cpp PROPERTIES OBJECT_DEPENDS "${PROJECT_BINARY_DIR}/src/game/generated/game/mod_hook_table.h"
     )
-    foreach(_name IN ITEMS disc_catalog_test data_tables_bind_test)
-        bof3_suite_add(bof3_game_code_suite ${_name} SOURCES game/${_name}.cpp)
-    endforeach()
+    bof3_suite_add(bof3_game_code_suite disc_catalog_test DOCTEST SOURCES game/disc_catalog_test.cpp)
+    bof3_suite_add(bof3_game_code_suite data_tables_bind_test DOCTEST SOURCES game/data_tables_bind_test.cpp)
     foreach(_name IN ITEMS character_growth_test data_tables_test dragon_gene_test retail_mechanics_test calc_test)
         bof3_suite_add(bof3_game_code_suite ${_name})
     endforeach()
@@ -365,11 +364,13 @@ if(ENHANCED_BUILD_GAME)
         set(_skip "")
         if(_name STREQUAL "menu_help")
             set(_skip SKIP OFFSCREEN)
+        else()
+            set(_skip DOCTEST)
         endif()
         bof3_suite_add(bof3_game_code_suite ${_name}_test SOURCES game/${_name}_test.cpp LIBS ${_name}_fixture ${_skip})
     endforeach()
     if(_sdl AND _text_hooks)
-        bof3_suite_add(bof3_game_code_suite hook_unblock_seams_test SOURCES game/hook_unblock_seams_test.cpp)
+        bof3_suite_add(bof3_game_code_suite hook_unblock_seams_test DOCTEST SOURCES game/hook_unblock_seams_test.cpp)
         # Built with the title menu's port prelude flags, so it gets its own objects.
         add_library(bof3_field_records_test OBJECT game/field_records_test.cpp)
         target_compile_options(bof3_field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")

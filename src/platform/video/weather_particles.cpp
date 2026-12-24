@@ -92,8 +92,6 @@ constexpr float kHalf = 0.5F;
 constexpr float kTwinkleBase = 0.55F;
 constexpr float kTwinkleAmp = 0.45F;
 constexpr float kTwinkleFreq = 7.5F;
-constexpr float kFadeInRate = 5.0F;
-constexpr float kFadeOutRate = 3.5F;
 constexpr float kLightIntensityScale = 0.20F;
 constexpr float kLightIntensityMax = 0.42F;
 constexpr float kLightIntensityMin = 0.02F;
@@ -457,12 +455,10 @@ inline RgbFloat SampleParticleColor(const ParticleSOA& pool, std::size_t i) noex
         return start;
     }
     const float t = std::clamp(pool.life[i] / std::max(kMinLifeSec, pool.max_life[i]), 0.0F, 1.0F);
-    const LabFloat a = SrgbToOklab(start);
-    const LabFloat b = SrgbToOklab({pool.end_r[i], pool.end_g[i], pool.end_b[i]});
     return OklabToSrgb({
-        a.l + ((b.l - a.l) * t),
-        a.a + ((b.a - a.a) * t),
-        a.b + ((b.b - a.b) * t),
+        start.r + ((pool.end_r[i] - start.r) * t),
+        start.g + ((pool.end_g[i] - start.g) * t),
+        start.b + ((pool.end_b[i] - start.b) * t),
     });
 }
 
@@ -522,13 +518,27 @@ void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, fl
     pool.life[i] = 0.0F;
     pool.max_life[i] = std::max(kMinLifeSec, life_sec);
     pool.phase[i] = pool.NextRange(0.0F, kPi2);
-    pool.r[i] = r;
-    pool.g[i] = g;
-    pool.b[i] = b;
     const bool has_shift = end_r >= 0.0F && end_g >= 0.0F && end_b >= 0.0F;
-    pool.end_r[i] = has_shift ? end_r : r;
-    pool.end_g[i] = has_shift ? end_g : g;
-    pool.end_b[i] = has_shift ? end_b : b;
+    if (has_shift)
+    {
+        const LabFloat start_lab = SrgbToOklab({r, g, b});
+        const LabFloat end_lab = SrgbToOklab({end_r, end_g, end_b});
+        pool.r[i] = start_lab.l;
+        pool.g[i] = start_lab.a;
+        pool.b[i] = start_lab.b;
+        pool.end_r[i] = end_lab.l;
+        pool.end_g[i] = end_lab.a;
+        pool.end_b[i] = end_lab.b;
+    }
+    else
+    {
+        pool.r[i] = r;
+        pool.g[i] = g;
+        pool.b[i] = b;
+        pool.end_r[i] = r;
+        pool.end_g[i] = g;
+        pool.end_b[i] = b;
+    }
     pool.a[i] = a;
     pool.emissive[i] = emissive;
     pool.gravity[i] = grav;
@@ -702,8 +712,12 @@ float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
     {
         return pool.a[i] * (1.0F - t);
     }
-    const float fade_in = std::min(1.0F, t * kFadeInRate);
-    const float fade_out = std::min(1.0F, (1.0F - t) * kFadeOutRate);
+    const float raw_in = std::clamp(t / 0.12F, 0.0F, 1.0F);
+    const float ease_in = raw_in * raw_in * (3.0F - (2.0F * raw_in));
+    const float rem = 1.0F - t;
+    const float ease_out = rem * rem * rem;
+    const float fade_in = std::min(ease_in, 1.0F);
+    const float fade_out = (t > 0.12F) ? std::min(1.0F, ease_out / (0.88F * 0.88F * 0.88F)) : 1.0F;
     return pool.a[i] * fade_in * fade_out;
 }
 

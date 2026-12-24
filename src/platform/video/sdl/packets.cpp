@@ -629,7 +629,7 @@ void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int
     SDL_Rect seg_box{0, 0, 0, 0};
     (void)SDL_GetRectIntersection(&raw, &ActiveGPU().batch.scissor, &seg_box);
     const SDL_Rect seg_wide_box = ClipLineBoxToWide(raw);
-    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, seg_box);
+    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, 0U, seg_box);
     FlushForHazard(false, blend, ActiveGPU().cur_tpage, 0, seg_box, seg_wide_box, kQuadVertices,
                    kQuadIndices);
     if (IsHwBlendMode(blend))

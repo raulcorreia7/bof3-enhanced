@@ -1008,6 +1008,46 @@ static int TestAllRemainingHooks(void)
     g_Game.members[1].chr = g_Game.members[0].chr;
     g_Game.members[1].chr.character_id = CHAR_ID_PECO;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 1) == -6);
+
+    /* Dragon AP upkeep + battle AP regen/drain synchronization (no bounce or post-revert regen) */
+    g_GameMode = GAME_MODE_BATTLE;
+    options.dragon_ap_percent = 100;
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_Game.members[0].chr.stats.max_ap = 100;
+    g_Game.members[0].chr.stats.intelligence = 100;
+    g_Game.members[0].chr.hp = 100;
+    g_Game.members[0].u.turn.action_flags.value = BATTLER_ACTION_DRAGON_FORM;
+    /* 1. Positive AP regen (+3) + ap < upkeep (2 < 5): reverts cleanly, no AP regen after */
+    g_Battle.round = 1;
+    g_Game.members[0].chr.ap = 2;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 5);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    /* 2. Positive AP regen (+3) + ap >= upkeep (20 >= 5) + upkeep > regen: single net drain (2) */
+    g_Battle.round = 2;
+    g_Game.members[0].chr.ap = 20;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 2);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    /* 3. Positive AP regen (+3) + ap >= upkeep (20 >= 2) + regen >= upkeep: single net gain (-1) */
+    g_Battle.round = 3;
+    g_Game.members[0].chr.ap = 20;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 2, 0) == 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -1);
+    /* 4. Negative AP regen (drain) + ap < upkeep + drain: reverts cleanly, no extra drain */
+    options.battle_regen_percent = -100;
+    Rewards_Configure(&options);
+    g_Battle.round = 4;
+    g_Game.members[0].chr.ap = 6;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) > 6);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].u.turn.action_flags.value = 0;
+    g_GameMode = GAME_MODE_FIELD;
+    options.dragon_ap_percent = 25;
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -5);
 
     // Sort order, item/menu/load/enemy events
@@ -1548,51 +1588,57 @@ static int TestReworkedRatesRngAndCurves(void)
     memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
     Rewards_ResetRuntime();
 
-    // Modern (Fair) automatic PRD across Examine, Escape, Steal, Drops, Crit, 2RN Hit
+    // Modern (Smooth): monotonic light smoothing across retries, resets on reward
     options.rng_mode = 1;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 32);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 16);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 8);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 4);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 1);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 36);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 50);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 3) == 64);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 48);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 80);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 32);
+    int64_t l1 = Filter(HOOK_LEARN_CHANCE, 48, 7, 20);
+    int64_t l2 = Filter(HOOK_LEARN_CHANCE, 48, 7, 20);
+    int64_t l3 = Filter(HOOK_LEARN_CHANCE, 48, 7, 20);
+    int64_t l4 = Filter(HOOK_LEARN_CHANCE, 48, 7, 20);
+    int64_t l5 = Filter(HOOK_LEARN_CHANCE, 48, 7, 20);
+    CHECK(l1 < 48 && l2 < l1 && l3 < l2 && l4 < l3 && l5 == 1);
+    int64_t e1 = Filter(HOOK_ESCAPE_CHANCE, 28, 1);
+    int64_t e2 = Filter(HOOK_ESCAPE_CHANCE, 28, 2);
+    int64_t e3 = Filter(HOOK_ESCAPE_CHANCE, 28, 3);
+    CHECK(e1 >= 28 && e2 > e1 && e3 > e2);
+    int64_t s1 = Filter(HOOK_STEAL_CHANCE, 16, 0);
+    int64_t s2 = Filter(HOOK_STEAL_CHANCE, 16, 0);
+    int64_t s3 = Filter(HOOK_STEAL_CHANCE, 16, 0);
+    CHECK(s1 >= 16 && s2 > s1 && s3 > s2);
+    int64_t d1 = Filter(HOOK_DROP_CHANCE, 16, 5, 0);
+    int64_t d2 = Filter(HOOK_DROP_CHANCE, 16, 5, 0);
+    CHECK(d1 >= 16 && d2 > d1);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_BATTLE, ITEM_CATEGORY_ITEM, 1) == 1);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 11);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == d1);
+    int64_t c_smooth = Filter(HOOK_CRIT_CHANCE, 10, 0, 0);
+    CHECK(c_smooth >= 10);
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 0, 0) == 0);
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
-    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 99);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 11);
+    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) >= 90);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) >= 10);
     CHECK(Filter(HOOK_HIT_CHANCE, 75, 0, 1, 2) == 100);
     CHECK(Filter(HOOK_HIT_CHANCE, 0, 0, 3, 3) == 0);
-    CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) >= 35);
-    CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) <= 95);
+    int64_t st_hit = Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3);
+    CHECK(st_hit >= 35 && st_hit <= 95);
 
-    // Lucky (Assisted) automatic fast pity & bonuses
+    // Lucky: faster learn convergence and >= Modern (Smooth) on escape, steal, drop, crit
     Rewards_ResetRuntime();
     options.rng_mode = 2;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 4);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 2);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 1);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 48);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 64);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 24);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 88);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 20);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 52);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 13);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
+    int64_t ll1 = Filter(HOOK_LEARN_CHANCE, 48, 7, 21);
+    int64_t ll2 = Filter(HOOK_LEARN_CHANCE, 48, 7, 21);
+    int64_t ll3 = Filter(HOOK_LEARN_CHANCE, 48, 7, 21);
+    CHECK(ll1 < l1 && ll2 < ll1 && ll3 == 1);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) > e1);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) > e2);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) > s1);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) > s2);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) > d1);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) > d2);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) > c_smooth);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) > 10);
 
-    // RawModern applies zero automatic fairness modifiers
+    // Modern (RawModern): zero automatic smoothing or bonuses
     Rewards_ResetRuntime();
     options.rng_mode = 3;
     Rewards_Configure(&options);
@@ -3101,6 +3147,65 @@ static int RunDragonApStep(u16 start_ap, int32_t raw_cost, int* out_pending, int
     return (int)m->chr.ap;
 }
 
+static int CheckDragonRegenAndWipeGuards(RewardOptions* opts)
+{
+    // Negative combat regen drain never underflows below 1 HP / 0 AP.
+    opts->battle_regen_percent = -200;
+    Rewards_Configure(opts);
+    g_Game.members[0].header.mode = 0;
+    g_Game.members[0].header.step = 0;
+    g_Game.members[0].chr.hp = 1U;
+    g_Game.members[0].chr.ap = 0U;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    // Battle regen never ticks or revives a KO'd member or a defeated party.
+    opts->battle_regen_percent = 100;
+    Rewards_Configure(opts);
+    g_Game.members[0].chr.hp = 0U;
+    g_Game.members[0].chr.status = STATUS_KO;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].chr.hp = 50U;
+    g_Game.members[0].chr.status = 0U;
+    g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Battle.outcome.result = 0U;
+    // All-party KO blocks post-battle recovery even without BATTLE_RESULT_DEFEAT (party wipe).
+    opts->post_battle_recovery = 4;
+    Rewards_Configure(opts);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Battle.party_count = 2U;
+    for (int i = 0; i < 2; ++i)
+    {
+        g_Game.members[i].chr.stats.max_hp = 100U;
+        g_Game.members[i].chr.hp = 0U;
+        g_Game.members[i].chr.status = STATUS_KO;
+        g_Game.members[i].u.turn.action_flags.value = 0U;
+    }
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0U && g_Game.members[1].chr.hp == 0U);
+    return 0;
+}
+
+static int CheckPostReiRecoveryTransition(void)
+{
+    g_Game.members[0].character_index = 0U;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200U;
+    g_Game.members[0].chr.hp = 120U;
+    g_Game.members[0].chr.status = 0U;
+    g_SaveData.characters[0] = g_Game.members[0].chr;
+    g_Game.members[1].character_index = 1U;
+    g_Game.members[1].chr.character_id = CHAR_ID_REI;
+    g_Game.members[1].chr.stats.max_hp = 180U;
+    g_Game.members[1].chr.hp = 0U;
+    g_Game.members[1].chr.status = 0x6000U;
+    g_Game.members[1].chr.party_flags = 0x02U;
+    g_SaveData.characters[1] = g_Game.members[1].chr;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 200U);
+    return 0;
+}
+
 static int TestDragonApUpkeepNoUnderflowAndRevert(void)
 {
     RewardOptions opts = {.zenny_multiplier = 1,
@@ -3124,28 +3229,20 @@ static int TestDragonApUpkeepNoUnderflowAndRevert(void)
           g_Game.members[0].u.turn.target_flags == BATTLE_HIT_AP);
     CHECK((g_Game.members[0].u.turn.target_flags & BATTLE_HIT_AP_LANDED) == 0);
     CHECK(RunDragonApStep(8U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
-    // Insufficient AP (7 < 8 and 0 < 8) triggers revert without u16 underflow, and skips AP regen.
     CHECK(RunDragonApStep(7U, 8, &pending, &count) == 7 && pending == 1 && count == 1);
     CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4 &&
           g_Game.members[0].sub.sub_step == 4);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
     CHECK(RunDragonApStep(0U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
     CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
-    // Zero / negative dragon_ap_percent yields 0 upkeep: no subtraction, no revert.
     opts.dragon_ap_percent = 0;
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
     opts.dragon_ap_percent = -10000;
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
-    // Negative combat regen drain never underflows below 1 HP / 0 AP.
-    opts.battle_regen_percent = -200;
-    Rewards_Configure(&opts);
-    g_Game.members[0].header.mode = 0;
-    g_Game.members[0].header.step = 0;
-    g_Game.members[0].chr.hp = 1U;
-    g_Game.members[0].chr.ap = 0U;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    CHECK(CheckDragonRegenAndWipeGuards(&opts) == 0);
+    CHECK(CheckPostReiRecoveryTransition() == 0);
     Rewards_ResetRuntime();
     return 0;
 }

@@ -12,27 +12,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace psx::test
 {
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 class CFakeDisc final : public IDiscSource
 {
@@ -88,8 +77,8 @@ void TestIndependentCdDrives()
     CHECK(drive_a.ControlWrite(0x10U, nullptr, res_a.data()) == 0);
     CHECK(drive_b.ControlWrite(0x10U, nullptr, res_b.data()) == 0);
 
-    CHECK(res_a[2] == 0x03U && res_a[4] == 0x11U);
-    CHECK(res_b[2] == 0x09U && res_b[4] == 0x22U);
+    CHECK((res_a[2] == 0x03U && res_a[4] == 0x11U));
+    CHECK((res_b[2] == 0x09U && res_b[4] == 0x22U));
 
     // Zero-alloc snapshot buffer reuse check
     drive_a.SetSyncCallback(&OnTestCdCb);
@@ -172,7 +161,7 @@ void TestRandBackends()
         const int a = modern_a.NextRand();
         const int b = modern_b.NextRand();
         CHECK(a == b);
-        CHECK(a >= 0 && a <= 0x7FFF);
+        CHECK((a >= 0 && a <= 0x7FFF));
         sum += a;
     }
     const auto state_after = modern_a.XoshiroState();
@@ -182,7 +171,7 @@ void TestRandBackends()
     }
     CHECK(all_four_words_changed);
     const double mean = static_cast<double>(sum) / static_cast<double>(kDraws);
-    CHECK(mean > 14000.0 && mean < 18500.0);
+    CHECK((mean > 14000.0 && mean < 18500.0));
 
     // Switching back to Original leaves Original's LCG stream untouched.
     modern_a.SetRngBackend(RngBackend::Original);
@@ -192,7 +181,7 @@ void TestRandBackends()
 
     modern_a.SetRngBackend(RngBackend::Modern);
     modern_a.Reset();
-    CHECK(modern_a.GetRngBackend() == RngBackend::Modern && modern_a.RandSeed() == 0U);
+    CHECK((modern_a.GetRngBackend() == RngBackend::Modern && modern_a.RandSeed() == 0U));
     EventKernel zero_fresh;
     zero_fresh.SetRngBackend(RngBackend::Modern);
     CHECK(modern_a.NextRand() == zero_fresh.NextRand());
@@ -208,7 +197,7 @@ void TestRandSnapshots()
     kernel.SetRandSeed(kSeed);
     (void)kernel.NextRand();
     std::vector<std::uint8_t> captured;
-    CHECK(kernel.CaptureVSyncSnapshot(captured) && captured.size() == kV2SnapshotBytes);
+    CHECK((kernel.CaptureVSyncSnapshot(captured) && captured.size() == kV2SnapshotBytes));
     if (captured.size() != kV2SnapshotBytes)
     {
         return;
@@ -269,7 +258,7 @@ void TestIndependentEventKernelsAndConsole()
     CHECK(g_vsync_cb_hits == 1);
 
     const std::int32_t ev = k1.OpenEvent(HwVBLANK, EvSpTRAP, EvMdNOINTR, nullptr);
-    CHECK(ev != -1 && k1.EnableEvent(ev) == 1);
+    CHECK((ev != -1 && k1.EnableEvent(ev) == 1));
     std::vector<std::uint8_t> vs_snap;
     CHECK(k1.CaptureVSyncSnapshot(vs_snap));
     const std::size_t cap = vs_snap.capacity();
@@ -381,11 +370,6 @@ int RunConsoleTest()
     TestRandSnapshots();
     TestEncounterRollVarietyAndSeeding();
     TestIndependentEventKernelsAndConsole();
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("console tests: all passed\n");
     return 0;
 }
 

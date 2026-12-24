@@ -344,10 +344,11 @@ enum class PsxBlendMode : std::uint8_t
     HwAdd = 1U,
     HwAddTex = 2U,
     HwSub = 3U,
-    Software = 4U,
+    HwMix50 = 4U,
+    Software = 5U,
 };
 
-inline constexpr std::size_t kPsxBlendPipeCount = 4U;
+inline constexpr std::size_t kPsxBlendPipeCount = 5U;
 
 struct BatchDrawRun
 {
@@ -957,6 +958,8 @@ struct GPUVramTargets
     static constexpr std::size_t kVRAMPageSlots = 32U;
     std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut_row_last_tick{};
     std::array<std::uint8_t, platform::gfx::detail::kVRAMHeight> clut_row_churn{};
+    std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut16_all_stp_mask{};
+    std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut16_all_non_stp_mask{};
     std::array<std::uint64_t, kVRAMPageSlots> page_upload_last_tick{};
     std::array<std::uint8_t, kVRAMPageSlots> page_upload_churn{};
     std::uint64_t upload_cache_clock = 0U;
@@ -1830,6 +1833,10 @@ struct BatchTargetSpec
 
 void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
 
+void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
+                               const std::uint16_t* src_words) noexcept;
+void InvalidateClutStpMask(const SDL_Rect& area) noexcept;
+void RebuildClutStpMaskFromVram(std::span<const std::uint8_t> vram_le16) noexcept;
 [[nodiscard]] bool IsHwBlendMode(PsxBlendMode mode) noexcept;
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
 [[nodiscard]] SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count,
@@ -1838,7 +1845,7 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
 [[nodiscard]] SDL_Rect BatchWideClip(int extra) noexcept;
 void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept;
 [[nodiscard]] PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
-                                            const SDL_Rect& box);
+                                            std::uint16_t clut, const SDL_Rect& box);
 void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, std::uint16_t clut,
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::size_t need_verts,
                     std::size_t need_indices);

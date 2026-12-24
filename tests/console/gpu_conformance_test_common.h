@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <filesystem>
 #include <memory>
 #include <numbers>
@@ -38,8 +39,6 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
 
 namespace psx::test
 {
@@ -60,13 +59,10 @@ inline constexpr std::array<std::array<int, 4>, 4> kPs1Dither = {{
     {3, -1, 2, -2},
 }};
 
-extern int g_failures;
 extern std::array<std::uint8_t, 65536> g_prim_pool;
 extern std::size_t g_prim_pool_used;
 extern FieldEnvironment g_field_environment;
 extern const void* g_light_actor;
-
-void Check(bool ok, const char* what, const char* file, int line);
 
 constexpr std::uint16_t Rgb5551(unsigned r5, unsigned g5, unsigned b5, bool stp = false)
 {

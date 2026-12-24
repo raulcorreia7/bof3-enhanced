@@ -15,26 +15,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <numbers>
 #include <span>
 #include <vector>
-
-#define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
 
 namespace psx::test
 {
 namespace
 {
-int s_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++s_failures;
-    }
-}
 
 constexpr std::uint32_t kVoiceStride = 0x10U;
 constexpr std::uint32_t kRegRevVolL = 0x184U;
@@ -170,7 +159,7 @@ void TestSPUAdsrCurve()
     std::array<std::int16_t, 512> scratch{};
     spu.PullSamples(scratch.data(), 256, nullptr);
     const std::uint16_t env = spu.ReadReg(0x0CU);
-    CHECK(env > 0U && env <= 0x7FFFU);
+    CHECK((env > 0U && env <= 0x7FFFU));
 
     spu.WriteReg(kRegKeyOffLo, 1U);
     for (int b = 0; b < 32; ++b)
@@ -456,7 +445,7 @@ void TestAudioRingResamplerSteadyState()
     }
     const double avg_fill_ms = steady_sum / static_cast<double>(steady_n);
     const ResamplerStats st = r.Stats();
-    CHECK(avg_fill_ms >= 20.0 && avg_fill_ms <= 42.0);
+    CHECK((avg_fill_ms >= 20.0 && avg_fill_ms <= 42.0));
     CHECK(st.total_latency_ms < 45.0F);
     CHECK(st.underruns == 0U);
     CHECK(st.overflows == 0U);
@@ -648,7 +637,7 @@ void TestAudioRingResamplerRequestedRefill()
     CHECK(r.Stats().underruns == 0U);
     CHECK(output[std::size_t{511U} * 2U] == 0);
     const std::uint32_t held = r.FillFrames();
-    CHECK(held > 0U && held < target);
+    CHECK((held > 0U && held < target));
 
     const std::uint32_t add = target - held + 128U;
     CHECK(r.Push(input.data(), add) == add);
@@ -706,7 +695,7 @@ void TestAudioRingResamplerRecoveryFallback()
     recovered.ReserveCallbackFrames(kPeriod);
     std::ranges::fill(output, 0);
     recovered.Pull(output.data(), kPeriod, false, 1.0F);
-    CHECK(recovered.Stats().underruns == 0U && recovered.Stats().overflows == 0U);
+    CHECK((recovered.Stats().underruns == 0U && recovered.Stats().overflows == 0U));
     CHECK(std::abs(output[std::size_t{kPeriod - 1U} * 2U] - 12000) <= 16);
 }
 
@@ -751,8 +740,8 @@ void TestSPUReverbFirNoQuietBias()
     spu.PullSamples(out.data(), 256, cd_dc_provider);
     for (std::size_t i = 200U; i < 256U; ++i)
     {
-        CHECK(out[i * 2U] >= 24 && out[i * 2U] <= 32);
-        CHECK(out[(i * 2U) + 1U] >= 24 && out[(i * 2U) + 1U] <= 32);
+        CHECK((out[i * 2U] >= 24 && out[i * 2U] <= 32));
+        CHECK((out[(i * 2U) + 1U] >= 24 && out[(i * 2U) + 1U] <= 32));
     }
 }
 
@@ -791,7 +780,7 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
             saw_fresh = true;
         }
     }
-    CHECK(!saw_stale && saw_fresh);
+    CHECK((!saw_stale && saw_fresh));
 }
 
 void TestAudioRingResamplerFloorHeadroom()
@@ -1129,7 +1118,7 @@ void TestResamplerDrcDrift()
             r.Pull(out.data(), kPeriod, false, 1.0F);
             const float ratio = r.Stats().drc_ratio;
             CHECK(std::fabs(ratio - prev_ratio) <= 0.00005F);
-            CHECK(ratio >= 0.994F && ratio <= 1.006F);
+            CHECK((ratio >= 0.994F && ratio <= 1.006F));
             prev_ratio = ratio;
             push_accum += nominal * drift;
             const auto to_push = static_cast<std::uint32_t>(push_accum);
@@ -2100,7 +2089,7 @@ void TestSPUVoiceInterpolationFrequencyResponse()
         "interpolation 12kHz response @1.25x (vs 1kHz): Gaussian=%.2f dB, CubicHermite=%.2f "
         "dB, Sinc8=%.2f dB\n",
         g_db, c_db, s_db);
-    CHECK(g_1k > 0.01 && c_1k > 0.01 && s_1k > 0.01);
+    CHECK((g_1k > 0.01 && c_1k > 0.01 && s_1k > 0.01));
     CHECK(c_db > g_db + 1.0);
     CHECK(s_db > g_db + 1.0);
     CheckSincStopBandAttenuation();
@@ -2117,10 +2106,10 @@ void CheckSoftLimiterAndDcBlocker()
     CHECK(core::NearlyEqual(test_vals[2], -0.5F));
     CHECK(core::NearlyEqual(test_vals[3], kThr));
     CHECK(core::NearlyEqual(test_vals[4], -kThr));
-    CHECK(test_vals[5] > kThr && test_vals[5] < 1.0F);
-    CHECK(test_vals[6] < -kThr && test_vals[6] > -1.0F);
-    CHECK(test_vals[7] > test_vals[5] && test_vals[7] < test_vals[8]);
-    CHECK(test_vals[8] < test_vals[9] && test_vals[9] < 1.0F);
+    CHECK((test_vals[5] > kThr && test_vals[5] < 1.0F));
+    CHECK((test_vals[6] < -kThr && test_vals[6] > -1.0F));
+    CHECK((test_vals[7] > test_vals[5] && test_vals[7] < test_vals[8]));
+    CHECK((test_vals[8] < test_vals[9] && test_vals[9] < 1.0F));
 
     constexpr std::size_t kDcFrames = 4096U;
     std::vector<float> dc_buf(kDcFrames * 2U, 0.5F);
@@ -2166,7 +2155,7 @@ void TestSPUStudioFloat32HeadroomAndDcBlocker()
         peak = std::max(peak, std::fabs(sample));
     }
     CHECK(all_finite);
-    CHECK(peak > 0.80F && peak < 1.0F);
+    CHECK((peak > 0.80F && peak < 1.0F));
     std::printf("24-voice hot chord StudioFloat32 peak: %.4f (limit ceiling < 1.0)\n",
                 static_cast<double>(peak));
 }
@@ -2334,11 +2323,6 @@ int RunAudioTest()
     TestResamplerDrcDrift();
     TestResamplerTimeStretch();
     TestResamplerFractionalPitchShift();
-    if (s_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("audio unit tests: all passed\n");
     return 0;
 }
 

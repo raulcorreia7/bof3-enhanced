@@ -58,16 +58,6 @@
 
 namespace runtime::test
 {
-int g_failures = 0;
-
-void CheckMsg(bool ok, const std::string& what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what.c_str());
-        ++g_failures;
-    }
-}
 
 ui::PageFrame& RootFrameFor(ui::MenuState& st, int tab)
 {
@@ -345,20 +335,21 @@ void CheckSelectToEditKeyboard(const ui::Canvas& canvas, MenuFixture& fx, ui::Me
         SetTabFocus(st, kTabPlay, row);
         return ui::Update(canvas, fx.model, st, ui::Bit(key), ui::Mouse{});
     };
-    CHECK(press(kFlagRow, ui::NavKey::Right) == ui::Result::None && !fx.flag);
-    CHECK(press(kLevelRow, ui::NavKey::Right) == ui::Result::None && fx.slider == 50);
-    CHECK(press(kModeRow, ui::NavKey::Right) == ui::Result::None && fx.choice == 0);
-    CHECK(press(kFlagRow, ui::NavKey::Confirm) == ui::Result::Changed && fx.flag);
+    CHECK((press(kFlagRow, ui::NavKey::Right) == ui::Result::None && !fx.flag));
+    CHECK((press(kLevelRow, ui::NavKey::Right) == ui::Result::None && fx.slider == 50));
+    CHECK((press(kModeRow, ui::NavKey::Right) == ui::Result::None && fx.choice == 0));
+    CHECK((press(kFlagRow, ui::NavKey::Confirm) == ui::Result::Changed && fx.flag));
     CHECK(!st.IsEditing());
-    CHECK(press(kLevelRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kLevelRow));
-    CHECK(press(kLevelRow, ui::NavKey::Down) == ui::Result::None &&
-          TabFocus(st, kTabPlay) == kLevelRow);
-    CHECK(press(kLevelRow, ui::NavKey::Right) == ui::Result::Changed && fx.slider == 60);
-    CHECK(press(kLevelRow, ui::NavKey::Back) == ui::Result::Changed && fx.slider == 50);
+    CHECK(
+        (press(kLevelRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kLevelRow)));
+    CHECK((press(kLevelRow, ui::NavKey::Down) == ui::Result::None &&
+           TabFocus(st, kTabPlay) == kLevelRow));
+    CHECK((press(kLevelRow, ui::NavKey::Right) == ui::Result::Changed && fx.slider == 60));
+    CHECK((press(kLevelRow, ui::NavKey::Back) == ui::Result::Changed && fx.slider == 50));
     CHECK(!st.IsEditing());
-    CHECK(press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kModeRow));
-    CHECK(press(kModeRow, ui::NavKey::Right) == ui::Result::Changed && fx.choice == 1);
-    CHECK(press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && fx.choice == 1);
+    CHECK((press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && st.IsEditingRow(kModeRow)));
+    CHECK((press(kModeRow, ui::NavKey::Right) == ui::Result::Changed && fx.choice == 1));
+    CHECK((press(kModeRow, ui::NavKey::Confirm) == ui::Result::None && fx.choice == 1));
     CHECK(!st.IsEditing());
 }
 
@@ -376,8 +367,8 @@ void TestSelectBeforeChangeAndFooterLayout()
 
     const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
     const ui::Rect safe = frame.Safe();
-    CHECK(lay.panel.y1 <= safe.y1 + 0.5F && lay.footer.y1 <= safe.y1 + 0.5F &&
-          lay.footer.y0 >= lay.panel.y0);
+    CHECK((lay.panel.y1 <= safe.y1 + 0.5F && lay.footer.y1 <= safe.y1 + 0.5F &&
+           lay.footer.y0 >= lay.panel.y0));
 
     const auto click = [&](int row, float frac)
     {
@@ -392,7 +383,7 @@ void TestSelectBeforeChangeAndFooterLayout()
         }
     };
     click(kLevelRow, 0.75F);
-    CHECK(st.IsEditingRow(kLevelRow) && fx.slider == 50);
+    CHECK((st.IsEditingRow(kLevelRow) && fx.slider == 50));
     click(kLevelRow, 0.75F);
     CHECK(fx.slider == 60);
     CheckSlideOffCancelsClick(canvas, fx, st, lay, kLevelRow);
@@ -417,14 +408,14 @@ void TestMixedMenuInput()
     CHECK(step(kOk | kBack, click) == ui::Result::Close);
     CHECK(fx.ran == 1);
     step(kD | kR);
-    CHECK(TabFocus(st, kTabPlay) == 2 && !fx.flag);
+    CHECK((TabFocus(st, kTabPlay) == 2 && !fx.flag));
     step(kD, {center(layout.tabs[1])});
-    CHECK(TabFocus(st, kTabPlay) == 3 && st.tab_id == "play");
+    CHECK((TabFocus(st, kTabPlay) == 3 && st.tab_id == "play"));
     step(0, {center(layout.tabs[1])});
     CHECK(st.tab_id == "play");
     const auto& slider = layout.rows.at(3);
     step(0, {{slider.track.x1 - 1, slider.row.y0 + 1}, true});
-    CHECK(st.IsEditingRow(3) && fx.slider == 50);
+    CHECK((st.IsEditingRow(3) && fx.slider == 50));
     step(0, {{slider.track.x1 - 1, slider.row.y0 + 1}, true});
     CHECK(fx.slider == 100);
     st.ClearEdit();
@@ -432,22 +423,22 @@ void TestMixedMenuInput()
     st.dialog_run = [&] { ++fx.ran; };
     layout = ui::ComputeLayout(c, fx.model, st);
     step(0, {center(layout.dialog_btn[1])});
-    CHECK(st.dialog_btn == 1 && fx.ran == 1);
+    CHECK((st.dialog_btn == 1 && fx.ran == 1));
     step(kOk, {{}, false, true});
-    CHECK(!st.dialog && !st.dialog_run && fx.ran == 1);
+    CHECK((!st.dialog && !st.dialog_run && fx.ran == 1));
     fx.model[kTabPlay].rows[3] = ui::LinkRow("Open", "display.filters");
     fx.model[kTabPlay].rows[3].run = [&]
     {
         fx.model.in_subpage = true;
         ShowTestPage(st, "display.filters");
     };
-    CHECK(step(kR) == ui::Result::None && !st.HasSubPage());
+    CHECK((step(kR) == ui::Result::None && !st.HasSubPage()));
     CHECK(step(kOk) == ui::Result::Changed);
     CHECK(OnPage(st, "display.filters"));
     layout = ui::ComputeLayout(c, fx.model, st);
     CHECK(!layout.back.Empty());
     step(0, {center(layout.back), true});
-    CHECK(!st.HasSubPage() && TabFocus(st, kTabPlay) == 3);
+    CHECK((!st.HasSubPage() && TabFocus(st, kTabPlay) == 3));
     gui.End();
 }
 
@@ -480,7 +471,7 @@ void TestDialogActionSurvivesMenuReset()
     CHECK(std::ranges::count(probe.items, "hint-label", &ui::ProbeItem::name) == 3);
     CHECK(ui::Update(canvas, fx.model, st, kOk, {}) == ui::Result::Changed);
     CHECK(survived_reset);
-    CHECK(observed.expired() && !st.dialog && !st.dialog_run);
+    CHECK((observed.expired() && !st.dialog && !st.dialog_run));
     gui.End();
 }
 
@@ -496,8 +487,8 @@ void TestPointerEvents()
     e.pointer.wheel_flipped = true;
     gui.backend->ProcessEvent(e);
     gui.Begin({1280, 720});
-    CHECK(c.Input().mouse_pos.x == 42 && c.Input().mouse_pos.y == 70 &&
-          c.Input().mouse_wheel == -1);
+    CHECK((c.Input().mouse_pos.x == 42 && c.Input().mouse_pos.y == 70 &&
+           c.Input().mouse_wheel == -1));
     gui.End();
     e.type = platform::HostEventType::MouseButtonDown;
     e.pointer.button = platform::kMouseButtonLeft;
@@ -605,20 +596,20 @@ void TestKeyboardAndWheelScrolling()
         return ui::Update(canvas, model, st, ui::NavSampler{}.Sample({}, keys).Held(), {});
     };
     key(SDL_SCANCODE_END);
-    CHECK(TabFocus(st, kTabPlay) == kLastRow && TabScroll(st, 0) > 0.0F);
+    CHECK((TabFocus(st, kTabPlay) == kLastRow && TabScroll(st, 0) > 0.0F));
     key(SDL_SCANCODE_HOME);
-    CHECK(TabFocus(st, kTabPlay) == 1 && TabScroll(st, 0) == 0.0F);
+    CHECK((TabFocus(st, kTabPlay) == 1 && TabScroll(st, 0) == 0.0F));
 
     auto layout = ui::ComputeLayout(canvas, model, st);
     const ui::Vec2 pointer{layout.row_area.x0 + 1.0F, layout.row_area.y0 + 1.0F};
     (void)ui::Update(canvas, model, st, 0U, {pointer, false, false, -2.0F});
     layout = ui::ComputeLayout(canvas, model, st);
-    CHECK(TabScroll(st, 0) > 0.0F && !layout.rows.empty() && layout.rows.front().index >= 6);
+    CHECK((TabScroll(st, 0) > 0.0F && !layout.rows.empty() && layout.rows.front().index >= 6));
     CHECK(layout.focused_rect.Inside(layout.row_area));
 
     key(SDL_SCANCODE_E);
     key(SDL_SCANCODE_Q);
-    CHECK(st.tab_id == "play" && TabFocus(st, kTabPlay) == 1 && TabScroll(st, 0) == 0.0F);
+    CHECK((st.tab_id == "play" && TabFocus(st, kTabPlay) == 1 && TabScroll(st, 0) == 0.0F));
     gui.End();
 }
 
@@ -1129,7 +1120,7 @@ void TestTitleLabel()
     CHECK(original > 0);
     CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'X'\n"));
     const auto translated = draw();
-    CHECK(translated > 0 && translated < original);
+    CHECK((translated > 0 && translated < original));
     settings.title_settings_shortcut = false;
     CHECK(draw() == 0);
 
@@ -1187,26 +1178,26 @@ void CheckTitleSettingsWrapTransitions(OverlayController& controller, OverlaySta
                                        std::vector<runtime::TitleMenuAction>& actions,
                                        runtime::TitleSettingsRow& last_row)
 {
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U &&
-          last_row == runtime::TitleSettingsRow::Idle);
-    CHECK(controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U && ov.title_settings.selected &&
-          last_row == runtime::TitleSettingsRow::Lit && actions.size() == 1U &&
-          actions.back() == runtime::TitleMenuAction::Move);
+    CHECK((controller.FilterTitleSettingsPad(0U) == 0U &&
+           last_row == runtime::TitleSettingsRow::Idle));
+    CHECK((controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U &&
+           ov.title_settings.selected && last_row == runtime::TitleSettingsRow::Lit &&
+           actions.size() == 1U && actions.back() == runtime::TitleMenuAction::Move));
     CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-    CHECK(controller.FilterTitleSettingsPad(psx::detail::kDown) == 0U &&
-          !ov.title_settings.selected && actions.size() == 2U &&
-          actions.back() == runtime::TitleMenuAction::SelectFirst);
+    CHECK((controller.FilterTitleSettingsPad(psx::detail::kDown) == 0U &&
+           !ov.title_settings.selected && actions.size() == 2U &&
+           actions.back() == runtime::TitleMenuAction::SelectFirst));
     CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
 
     menu.first_choice_selected = false;
     menu.last_choice_selected = true;
-    CHECK(controller.FilterTitleSettingsPad(psx::detail::kDown) == 0U &&
-          ov.title_settings.selected && actions.size() == 3U &&
-          actions.back() == runtime::TitleMenuAction::Move);
+    CHECK((controller.FilterTitleSettingsPad(psx::detail::kDown) == 0U &&
+           ov.title_settings.selected && actions.size() == 3U &&
+           actions.back() == runtime::TitleMenuAction::Move));
     CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
-    CHECK(controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U &&
-          !ov.title_settings.selected && actions.size() == 4U &&
-          actions.back() == runtime::TitleMenuAction::SelectLast);
+    CHECK((controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U &&
+           !ov.title_settings.selected && actions.size() == 4U &&
+           actions.back() == runtime::TitleMenuAction::SelectLast));
     CHECK(controller.FilterTitleSettingsPad(0U) == 0U);
 }
 
@@ -1252,8 +1243,8 @@ void TestTitleSettingsNativeSpriteAndWrap()
     CHECK(gui.backend->CaptureDrawData().vertices.empty());
     CheckTitleSettingsWrapTransitions(controller, ov, s_menu, s_actions, s_last_row);
     CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'Ajustes'\n"));
-    CHECK(controller.FilterTitleSettingsPad(0U) == 0U &&
-          s_last_row == runtime::TitleSettingsRow::IdleLocalized);
+    CHECK((controller.FilterTitleSettingsPad(0U) == 0U &&
+           s_last_row == runtime::TitleSettingsRow::IdleLocalized));
     ov.active_backend = nullptr;
     controller.Close();
 }
@@ -1398,19 +1389,20 @@ public:
 void CheckSkinEvictionCycle(OverlayState& ov, ui::Backend* backend, CDummyDisc& disc,
                             CFakeSkinProvider& provider, const std::filesystem::path& cache_dir)
 {
-    CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded() && provider.bake_calls == 0);
+    CHECK(
+        (ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded() && provider.bake_calls == 0));
     CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
-    CHECK(ov.skin_atlas.Loaded() && ov.skin_atlas.AtlasBytes() > 0U &&
-          ov.skin_atlas.SfxBytes() > 0U);
+    CHECK((ov.skin_atlas.Loaded() && ov.skin_atlas.AtlasBytes() > 0U &&
+           ov.skin_atlas.SfxBytes() > 0U));
     CHECK(ov.skin_atlas.TotalBytes() == ov.skin_atlas.AtlasBytes() + ov.skin_atlas.SfxBytes());
     CHECK(provider.bake_calls == 1);
 
     ov.mode = OverlayMode::Hidden;
     ui::detail::TickSkinIdleEviction(ov, 31.0F);
-    CHECK(ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded());
+    CHECK((ov.skin_atlas.TotalBytes() == 0U && !ov.skin_atlas.Loaded()));
 
     CHECK(ov.skin_atlas.EnsureLoaded(backend, &disc, &provider, cache_dir));
-    CHECK(ov.skin_atlas.Loaded() && ov.skin_atlas.SfxBytes() > 0U && provider.bake_calls == 1);
+    CHECK((ov.skin_atlas.Loaded() && ov.skin_atlas.SfxBytes() > 0U && provider.bake_calls == 1));
 }
 
 void CheckSkinCachePixels(const std::filesystem::path& path)
@@ -1723,26 +1715,26 @@ void TestModsMenuNavigation()
     const int parent_focus = TabFocus(ov.menu, kTabSystem);
     const float parent_scroll = TabScroll(ov.menu, kTabSystem);
     StepMenuPad(canvas, ov, kOk);
-    CHECK(OnPage(ov.menu, "system.mods") && ov.menu.FocusIndex() == 0);
+    CHECK((OnPage(ov.menu, "system.mods") && ov.menu.FocusIndex() == 0));
 
     StepMenuPad(canvas, ov, kOk);
     CHECK(enabled.front());
     FocusSubRowByPad(canvas, ov, "Test Mod 24");
-    CHECK(ov.menu.FocusIndex() == kLastMod && ov.menu.CurrentFrame().scroll > 0.0F);
+    CHECK((ov.menu.FocusIndex() == kLastMod && ov.menu.CurrentFrame().scroll > 0.0F));
     StepMenuPad(canvas, ov, kOk);
-    CHECK(enabled.back() && enabled.front());
+    CHECK((enabled.back() && enabled.front()));
     StepMenuPad(canvas, ov, kOk);
-    CHECK(!enabled.back() && enabled.front());
+    CHECK((!enabled.back() && enabled.front()));
     allow_toggle = false;
     StepMenuPad(canvas, ov, kOk);
     CHECK(!enabled.back());
-    CHECK(!ov.toasts.empty() && ov.toasts.back().text == "Could not enable Test Mod 24");
+    CHECK((!ov.toasts.empty() && ov.toasts.back().text == "Could not enable Test Mod 24"));
     StepMenuPad(canvas, ov, kBack);
-    CHECK(!ov.menu.HasSubPage() && TabFocus(ov.menu, kTabSystem) == parent_focus);
+    CHECK((!ov.menu.HasSubPage() && TabFocus(ov.menu, kTabSystem) == parent_focus));
     CHECK(TabScroll(ov.menu, kTabSystem) == parent_scroll);
     StepMenuPad(canvas, ov, kOk);
-    CHECK(OnPage(ov.menu, "system.mods") && ov.menu.FocusIndex() == 0 &&
-          ov.menu.CurrentFrame().scroll == 0.0F);
+    CHECK((OnPage(ov.menu, "system.mods") && ov.menu.FocusIndex() == 0 &&
+           ov.menu.CurrentFrame().scroll == 0.0F));
     gui.End();
 }
 
@@ -1856,9 +1848,7 @@ void RunInputAndTouchTests()
 
 } // namespace runtime::test
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("overlay_ui_test: core overlay, interaction, theme, input, and touch")
 {
     runtime::test::RunCoreOverlayTests();
     runtime::test::RunInteractionAndThemeTests();
@@ -1867,9 +1857,4 @@ int RunTest(int /*argc*/, char** /*argv*/)
     {
         runtime::test::TakeScreenshots(dir);
     }
-    return runtime::test::g_failures == 0 ? 0 : 1;
 }
-
-const test_suite::Entry kEntry{"overlay_ui_test", RunTest};
-
-} // namespace

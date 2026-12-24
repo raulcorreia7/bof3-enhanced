@@ -12,19 +12,15 @@
 #include "ui/toolkit/nav_input.h"
 
 #include <array>
+#include <doctest.h>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#define CHECK(expr) ::runtime::test::CheckMsg((expr), #expr, __FILE__, __LINE__)
-#define CHECK_MSG(expr, msg) ::runtime::test::CheckMsg((expr), (msg), __FILE__, __LINE__)
+#define CHECK_MSG(expr, msg) CHECK_MESSAGE((expr), (msg))
 
 namespace runtime::test
 {
-
-extern int g_failures;
-
-void CheckMsg(bool ok, const std::string& what, const char* file, int line);
 
 struct Gui
 {

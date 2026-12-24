@@ -42,7 +42,7 @@ extern "C"
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
+#include <doctest.h>
 
 namespace psx::test
 {
@@ -127,18 +127,6 @@ void ResetMemCardPacedVBlanks() noexcept
     ActiveConsole()->memcards.ResetPacedVBlanks();
 }
 
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (ok)
-    {
-        return;
-    }
-    std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-    ++g_failures;
-}
-
 bool HasValidChecksum(std::span<const std::uint8_t> card, std::size_t frame)
 {
     const auto slice = card.subspan(frame * kMemCardFrameSize, kMemCardFrameSize);
@@ -152,10 +140,10 @@ void TestFreshFormatAndChecksums()
     _bu_init();
     const auto card0 = MemCardData(0);
     CHECK(card0.size() == kMemCardSize);
-    CHECK(card0[0] == 'M' && card0[1] == 'C');
+    CHECK((card0[0] == 'M' && card0[1] == 'C'));
     CHECK(HasValidChecksum(card0, 0));
     CHECK(HasValidChecksum(card0, 63));
-    CHECK(card0[63 * kMemCardFrameSize] == 'M' && card0[(63 * kMemCardFrameSize) + 1] == 'C');
+    CHECK((card0[63 * kMemCardFrameSize] == 'M' && card0[(63 * kMemCardFrameSize) + 1] == 'C'));
     for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
     {
         const std::uint8_t* entry = card0.data() + ((slot + 1) * kMemCardFrameSize);
@@ -195,7 +183,7 @@ void TestMultiBlockReadWriteAndDirectory()
     CHECK(core::ReadLe16(card.data() + (2 * kMemCardFrameSize) + 8) == 2U);
     CHECK(core::ReadLe32(card.data() + (3 * kMemCardFrameSize)) == 0x53U);
     CHECK(core::ReadLe16(card.data() + (3 * kMemCardFrameSize) + 8) == 0xFFFFU);
-    CHECK(HasValidChecksum(card, 1) && HasValidChecksum(card, 2) && HasValidChecksum(card, 3));
+    CHECK((HasValidChecksum(card, 1) && HasValidChecksum(card, 2) && HasValidChecksum(card, 3)));
 
     const int rfd = PsxBackend_Open("bu00:BASLUS-00422BOF3", FREAD);
     CHECK(rfd >= 0);
@@ -212,8 +200,8 @@ void TestListingCapacityAndFragmentedErase()
     ConfigureMemCards({});
     const int fd1 = PsxBackend_Open("bu00:BASLUS-00422A", (2 << 16) | FCREAT);
     const int fd2 = PsxBackend_Open("bu00:OTHER-SAVE", (1 << 16) | FCREAT);
-    CHECK(fd1 >= 0 && fd2 >= 0);
-    CHECK(PsxBackend_Close(fd1) == 0 && PsxBackend_Close(fd2) == 0);
+    CHECK((fd1 >= 0 && fd2 >= 0));
+    CHECK((PsxBackend_Close(fd1) == 0 && PsxBackend_Close(fd2) == 0));
 
     // Duplicate FCREAT without FTRUNC fails; requesting more than 12 remaining blocks fails.
     CHECK(PsxBackend_Open("bu00:BASLUS-00422A", (1 << 16) | FCREAT) == -1);
@@ -258,14 +246,14 @@ void TestDiskPersistenceRoundTrip()
 
     const int fd0 = PsxBackend_Open("bu00:BASLUS-00422S0", (2 << 16) | FCREAT);
     const int fd1 = PsxBackend_Open("bu10:BASLUS-00422S1", (1 << 16) | FCREAT);
-    CHECK(fd0 >= 0 && fd1 >= 0);
+    CHECK((fd0 >= 0 && fd1 >= 0));
     char msg0[] = "BOF3-SLOT0-DATA";
     char msg1[] = "BOF3-SLOT1-DATA";
     CHECK(PsxBackend_Write(fd0, msg0, static_cast<int>(sizeof(msg0))) ==
           static_cast<int>(sizeof(msg0)));
     CHECK(PsxBackend_Write(fd1, msg1, static_cast<int>(sizeof(msg1))) ==
           static_cast<int>(sizeof(msg1)));
-    CHECK(PsxBackend_Close(fd0) == 0 && PsxBackend_Close(fd1) == 0);
+    CHECK((PsxBackend_Close(fd0) == 0 && PsxBackend_Close(fd1) == 0));
 
     CHECK(std::filesystem::file_size(dir / "card1.mcr", ec) == kMemCardSize);
     CHECK(std::filesystem::file_size(dir / "card2.mcr", ec) == kMemCardSize);
@@ -275,14 +263,14 @@ void TestDiskPersistenceRoundTrip()
     ResetMemCards();
     const int r0 = PsxBackend_Open("bu00:BASLUS-00422S0", FREAD);
     const int r1 = PsxBackend_Open("bu10:BASLUS-00422S1", FREAD);
-    CHECK(r0 >= 0 && r1 >= 0);
+    CHECK((r0 >= 0 && r1 >= 0));
     std::array<char, sizeof(msg0)> out0{};
     std::array<char, sizeof(msg1)> out1{};
     CHECK(PsxBackend_Read(r0, out0.data(), static_cast<long>(out0.size())) ==
           static_cast<long>(out0.size()));
     CHECK(PsxBackend_Read(r1, out1.data(), static_cast<long>(out1.size())) ==
           static_cast<long>(out1.size()));
-    CHECK(PsxBackend_Close(r0) == 0 && PsxBackend_Close(r1) == 0);
+    CHECK((PsxBackend_Close(r0) == 0 && PsxBackend_Close(r1) == 0));
     CHECK(std::string_view(out0.data()) == msg0);
     CHECK(std::string_view(out1.data()) == msg1);
 
@@ -352,12 +340,12 @@ void TestMissingCardCreatesBlank()
 
     const auto& card0 = store.Raw(0);
     const auto& card1 = store.Raw(1);
-    CHECK(store.WriteCount(0) == 1 && store.WriteCount(1) == 1);
-    CHECK(card0.has_value() && card0->size() == kMemCardSize);
-    CHECK(card1.has_value() && card1->size() == kMemCardSize);
+    CHECK((store.WriteCount(0) == 1 && store.WriteCount(1) == 1));
+    CHECK((card0.has_value() && card0->size() == kMemCardSize));
+    CHECK((card1.has_value() && card1->size() == kMemCardSize));
     if (card0.has_value())
     {
-        CHECK((*card0)[0] == 'M' && (*card0)[1] == 'C');
+        CHECK(((*card0)[0] == 'M' && (*card0)[1] == 'C'));
     }
 
     SetMemCardStore(nullptr);
@@ -372,7 +360,7 @@ void TestCorruptCardFallback()
     SetMemCardStore(&store);
     const auto card0 = MemCardData(0);
     CHECK(card0.size() == kMemCardSize);
-    CHECK(card0[0] == 'M' && card0[1] == 'C');
+    CHECK((card0[0] == 'M' && card0[1] == 'C'));
     CHECK(HasValidChecksum(card0, 0));
     CHECK(store.WriteCount(0) == 0);
     CHECK(store.Raw(0) == junk);
@@ -454,8 +442,8 @@ void TestCapacityAndSectorHardening()
     ConfigureMemCards({});
     const int fd_a = PsxBackend_Open("bu00:KEEP-ME", (1 << 16) | FCREAT);
     const int fd_b = PsxBackend_Open("bu00:FILLER", (13 << 16) | FCREAT);
-    CHECK(fd_a >= 0 && fd_b >= 0);
-    CHECK(PsxBackend_Close(fd_a) == 0 && PsxBackend_Close(fd_b) == 0);
+    CHECK((fd_a >= 0 && fd_b >= 0));
+    CHECK((PsxBackend_Close(fd_a) == 0 && PsxBackend_Close(fd_b) == 0));
 
     CHECK(PsxBackend_Open("bu00:KEEP-ME", (3 << 16) | FCREAT | FTRUNC) == -1);
     const int verify_a = PsxBackend_Open("bu00:KEEP-ME", FREAD);
@@ -491,15 +479,15 @@ void TestDirtyFlushAndNewCardEvent()
 
     events.Clear();
     CHECK(_card_info(0x00) == 1);
-    CHECK(events.Events().size() == 2 &&
-          events.Events()[0].second == static_cast<std::uint32_t>(EvSpNEW));
+    CHECK((events.Events().size() == 2 &&
+           events.Events()[0].second == static_cast<std::uint32_t>(EvSpNEW)));
 
     _new_card();
     CHECK(_card_write(0x00, 0x3F, nullptr) == 1);
     events.Clear();
     CHECK(_card_info(0x00) == 1);
-    CHECK(events.Events().size() == 2 &&
-          events.Events()[0].second == static_cast<std::uint32_t>(EvSpIOE));
+    CHECK((events.Events().size() == 2 &&
+           events.Events()[0].second == static_cast<std::uint32_t>(EvSpIOE)));
 
     SetMemCardEventSink(nullptr);
     SetMemCardStore(nullptr);
@@ -654,8 +642,8 @@ void TestMemCardPayloadHelpers()
 
     const auto slots = ListMemCardSlots(card);
     CHECK(slots.size() == 2U);
-    CHECK(slots[0].first_slot == 1 && slots[0].block_count == 1U);
-    CHECK(slots[1].first_slot == 2 && slots[1].block_count == 2U);
+    CHECK((slots[0].first_slot == 1 && slots[0].block_count == 1U));
+    CHECK((slots[1].first_slot == 2 && slots[1].block_count == 2U));
 
     // Continuation block 3 cannot be overwritten as an independent slot.
     CHECK(!WriteMemCardSlotPayload(card, 3, "COLLIDE", one_block));
@@ -708,7 +696,7 @@ int RunMemcardTest()
     TestMemCardExtensionsAndValidation();
     TestMemCardPayloadHelpers();
     ConfigureMemCards({});
-    return g_failures == 0 ? 0 : 1;
+    return 0;
 }
 
 } // namespace psx::test

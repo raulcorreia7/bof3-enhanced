@@ -171,8 +171,8 @@ TEST_CASE("mechanics_sim: learn byte clamp, steal pity, drop rate, escape, econo
     CHECK(sc::ApplyLearnRatePercent(256, 100) == 255);
     CHECK(sc::ApplyLearnRatePercent(0, 100) == 0);
     CHECK(sc::EvalLearnDenomFast(64, 2) == 1);
-    CHECK(sc::EvalLearnDenomSmooth(64, 3) == 1);
-    CHECK(sc::EvalLearnDenomFair(64, 4) == 1);
+    CHECK(sc::EvalLearnDenomPity(64, 3) == 1);
+    CHECK(sc::EvalLearnDenomSmooth(64, 4) == 1);
     CHECK(sc::EvalPityThreshold(16, 256, 8, 32, 8) == 256);
     CHECK(sc::ScaleEconomyPrice({sc::EconomyKind::ApCost, 40, 125, 255}) == 50);
     CHECK(sc::ScaleEconomyPrice({sc::EconomyKind::DragonApCost, 200, 200, 255}) == 255);

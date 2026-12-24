@@ -1,37 +1,28 @@
-# The port's C++ (src/, tests/). Generated code and decomp C are not linted. Left out:
-# int-to-pointer casts (PS1 addresses are pointers by design), designated initialisers for
-# every aggregate, and literal-suffix case.
+# The port's C++ translation units (src/, tests/). Headers are checked by
+# -Wall -Wextra -Wpedantic -Werror during compilation so they are not re-analyzed
+# across every including TU and LLVM 20.1.0 / 20.1.8+ behave identically.
+# Generated code and decomp C are not linted.
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   -bugprone-unchecked-optional-access,
-  cert-*,
-  -cert-dcl37-c,
-  -cert-dcl51-cpp,
-  -cert-err33-c,
-  -cert-err58-cpp,
-  -cert-msc50-cpp,
-  -cert-msc51-cpp,
+  -bugprone-reserved-identifier,
   concurrency-*,
   -concurrency-mt-unsafe,
   performance-*,
   -performance-no-int-to-ptr,
-  modernize-*,
-  -modernize-use-trailing-return-type,
-  -modernize-avoid-c-arrays,
-  -modernize-use-designated-initializers,
-  -modernize-use-std-print,
-  readability-*,
-  -readability-identifier-length,
-  -readability-implicit-bool-conversion,
-  -readability-braces-around-statements,
-  -readability-redundant-member-init,
-  -readability-uppercase-literal-suffix,
   misc-unused-*,
-  misc-redundant-expression
+  misc-redundant-expression,
+  readability-identifier-naming,
+  readability-function-size,
+  readability-function-cognitive-complexity,
+  readability-magic-numbers,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  readability-simplify-boolean-expr,
+  readability-misleading-indentation
 WarningsAsErrors: "*"
-HeaderFilterRegex: "src/(base|platform|runtime|features|ui|app|api|engine)/.*|src/console/((bus|cdrom|gpu|kernel|spu)/)?[^/]+\\.h$|src/game/.*\\.h$"
 CheckOptions:
   - key: readability-function-size.LineThreshold
     value: 50

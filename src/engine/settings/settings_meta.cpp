@@ -109,7 +109,7 @@ constexpr SettingMetadata kMeta[] = {
     {"cheats.escape_rate_percent", "gameplay.balance.survival", "Limits & RNG", 145, "", "",
      "flee escape percent rate", "", false, false, false, false},
     {"cheats.rng_mode", "gameplay.balance.survival", "Limits & RNG", 150, "", "",
-     "random rng rolls original modern lucky unbiased fair", "", false, false, false, false},
+     "random rng rolls classic modern smooth smoothing lucky", "", false, false, false, false},
     {"cheats.difficulty_scaling_mode", "gameplay.balance", "Difficulty Setup", 12, "", "",
      "difficulty scaling mode off dragon trial enemy level mutually exclusive", "", false, false,
      false, false},

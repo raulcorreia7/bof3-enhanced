@@ -207,11 +207,6 @@ jobs:
         || 'ubuntu-26.04'
       }}
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,52 +223,52 @@ jobs:
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: lint-headers
-      - if: runner.environment != 'self-hosted'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: ".github/workflows/check.yml"
       - name: Cache clang-tidy results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/linux-x64/.lint-cache.json
             build/linux-x64/.lint-analyzer-cache.json
-          key: lint-v5-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-${{ github.run_id }}
+          key: lint-v6-ct20-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-${{ github.run_id }}
           restore-keys: |
-            lint-v5-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-
+            lint-v6-ct20-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-
       - name: Run clang-tidy (changed files on PR, full tree + analyzer on dispatch, release, or full-ci)
         env:
-          CLANG_TIDY_VERSION: "20.1.0"
+          CLANG_TIDY_VERSION: "20.1"
         run: |
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
             export UV_CACHE_DIR=/cache/uv
           fi
           resolved_tidy=""
-          for candidate in clang-tidy clang-tidy-20; do
+          for candidate in clang-tidy-20 clang-tidy; do
             if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>/dev/null | grep -q 'version 20\.1\.'; then
               resolved_tidy="$(command -v "$candidate")"
               break
             fi
           done
           if [ -z "$resolved_tidy" ]; then
-            resolved_tidy="$(uvx --quiet --from "clang-tidy==${CLANG_TIDY_VERSION}" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+            if command -v uvx >/dev/null 2>&1; then
+              resolved_tidy="$(uvx --quiet --from "clang-tidy==20.1.0" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+            else
+              echo "error: clang-tidy 20.1.x not found and uvx is unavailable" >&2
+              exit 1
+            fi
           fi
           export CLANG_TIDY="$resolved_tidy"
-          export JOBS="$(( ($(nproc) + 1) / 2 ))"
-          LINT_CACHE_DIR="/cache/bof3-lint/s${{ matrix.shard }}"
+          export JOBS="$(nproc)"
+          LINT_CACHE_DIR="/cache/bof3-lint"
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
             mkdir -p "$LINT_CACHE_DIR"
             cp -f "$LINT_CACHE_DIR/.lint-cache.json" "$LINT_CACHE_DIR/.lint-analyzer-cache.json" build/linux-x64/ 2>/dev/null || true
           fi
           rc=0
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --jobs "$JOBS" || rc=$?
+            python3 tools/lint.py --build build/linux-x64 --jobs "$JOBS" || rc=$?
             if [ "$rc" -eq 0 ]; then
-              python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --analyzer --jobs "$JOBS" || rc=$?
+              python3 tools/lint.py --build build/linux-x64 --analyzer --jobs "$JOBS" || rc=$?
             fi
           else
-            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/2" --jobs "$JOBS" || rc=$?
+            python3 tools/lint.py --build build/linux-x64 --changed --jobs "$JOBS" || rc=$?
           fi
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
             cp -f build/linux-x64/.lint-cache.json build/linux-x64/.lint-analyzer-cache.json "$LINT_CACHE_DIR/" 2>/dev/null || true

@@ -66,29 +66,30 @@ void CheckWidescreenStandardDevices()
     // 4:3 CRT NTSC ConsolePar (~1.309) deadzone stays cleanly at 4:3.
     const float ntsc_near_43 = platform::ConsoleDisplayAspect(275, 240, false);
     const auto crt_ntsc = DetectFull(1024, 768, ntsc_near_43);
-    CHECK(crt_ntsc.extra_cols == 0 && !crt_ntsc.IsWidescreen() && !crt_ntsc.CanAutoFill() &&
-          !crt_ntsc.IsPortrait() && !crt_ntsc.IsClamped());
+    CHECK((crt_ntsc.extra_cols == 0 && !crt_ntsc.IsWidescreen() && !crt_ntsc.CanAutoFill() &&
+           !crt_ntsc.IsPortrait() && !crt_ntsc.IsClamped()));
     // 5:4 monitor and Samsung Z Fold unfolded square inner panel.
     const auto ratio_5_4 = DetectFull(1280, 1024);
-    CHECK(ratio_5_4.extra_cols == 0 && !ratio_5_4.IsWidescreen() && !ratio_5_4.CanAutoFill() &&
-          !ratio_5_4.IsPortrait());
+    CHECK((ratio_5_4.extra_cols == 0 && !ratio_5_4.IsWidescreen() && !ratio_5_4.CanAutoFill() &&
+           !ratio_5_4.IsPortrait()));
     const auto zfold = DetectFull(2176, 1812);
-    CHECK(zfold.extra_cols == 0 && !zfold.IsWidescreen() && !zfold.CanAutoFill() &&
-          !zfold.IsPortrait());
+    CHECK((zfold.extra_cols == 0 && !zfold.IsWidescreen() && !zfold.CanAutoFill() &&
+           !zfold.IsPortrait()));
     // Surface 3:2, Steam Deck 16:10, 1366x768, and 16:9 1080p/4K.
     const auto surface_3_2 = DetectFull(2256, 1504);
-    CHECK(surface_3_2.extra_cols == 20 && surface_3_2.IsWidescreen() &&
-          !surface_3_2.IsUltrawide() && surface_3_2.CanAutoFill() && !surface_3_2.IsClamped());
+    CHECK((surface_3_2.extra_cols == 20 && surface_3_2.IsWidescreen() &&
+           !surface_3_2.IsUltrawide() && surface_3_2.CanAutoFill() && !surface_3_2.IsClamped()));
     const auto deck_16_10 = DetectFull(1280, 800);
-    CHECK(deck_16_10.extra_cols == 32 && deck_16_10.IsWidescreen() && !deck_16_10.IsUltrawide() &&
-          deck_16_10.CanAutoFill() && !deck_16_10.IsClamped());
+    CHECK((deck_16_10.extra_cols == 32 && deck_16_10.IsWidescreen() && !deck_16_10.IsUltrawide() &&
+           deck_16_10.CanAutoFill() && !deck_16_10.IsClamped()));
     const auto laptop_1366 = DetectFull(1366, 768);
-    CHECK(laptop_1366.extra_cols == 53 && laptop_1366.IsWidescreen() && laptop_1366.CanAutoFill());
+    CHECK(
+        (laptop_1366.extra_cols == 53 && laptop_1366.IsWidescreen() && laptop_1366.CanAutoFill()));
     const auto fhd_16_9 = DetectFull(1920, 1080);
     const auto uhd_16_9 = DetectFull(3840, 2160);
-    CHECK(fhd_16_9.extra_cols == 53 && fhd_16_9.IsWidescreen() && !fhd_16_9.IsUltrawide() &&
-          fhd_16_9.CanAutoFill() && !fhd_16_9.IsClamped());
-    CHECK(uhd_16_9.extra_cols == 53 && uhd_16_9.IsWidescreen() && uhd_16_9.CanAutoFill());
+    CHECK((fhd_16_9.extra_cols == 53 && fhd_16_9.IsWidescreen() && !fhd_16_9.IsUltrawide() &&
+           fhd_16_9.CanAutoFill() && !fhd_16_9.IsClamped()));
+    CHECK((uhd_16_9.extra_cols == 53 && uhd_16_9.IsWidescreen() && uhd_16_9.CanAutoFill()));
 }
 
 void CheckWidescreenMobileAndUltrawide()
@@ -96,74 +97,74 @@ void CheckWidescreenMobileAndUltrawide()
     // Android 18:9, 19.5:9, and 20:9 displays with camera-cutout safe areas.
     const auto phone_18_9 = platform::DetectWidescreenLayout(
         2160, 1080, platform::PresentRect{108, 0, 2052, 1080}, kWideTestBaseAspect);
-    CHECK(phone_18_9.extra_cols == 68 && phone_18_9.IsWidescreen() && !phone_18_9.IsUltrawide() &&
-          phone_18_9.CanAutoFill());
+    CHECK((phone_18_9.extra_cols == 68 && phone_18_9.IsWidescreen() && !phone_18_9.IsUltrawide() &&
+           phone_18_9.CanAutoFill()));
     const auto phone_19_5_9 = platform::DetectWidescreenLayout(
         2340, 1080, platform::PresentRect{110, 0, 2230, 1080}, kWideTestBaseAspect);
-    CHECK(phone_19_5_9.extra_cols == 88 && phone_19_5_9.IsWidescreen() &&
-          !phone_19_5_9.IsUltrawide() && phone_19_5_9.CanAutoFill());
+    CHECK((phone_19_5_9.extra_cols == 88 && phone_19_5_9.IsWidescreen() &&
+           !phone_19_5_9.IsUltrawide() && phone_19_5_9.CanAutoFill()));
     const auto phone_20_9 = platform::DetectWidescreenLayout(
         2400, 1080, platform::PresentRect{120, 0, 2220, 1080}, kWideTestBaseAspect);
-    CHECK(phone_20_9.extra_cols == 87 && phone_20_9.IsWidescreen() && !phone_20_9.IsUltrawide() &&
-          phone_20_9.CanAutoFill());
+    CHECK((phone_20_9.extra_cols == 87 && phone_20_9.IsWidescreen() && !phone_20_9.IsUltrawide() &&
+           phone_20_9.CanAutoFill()));
     // 21:9 ultrawide, 32:10, and 32:9 Odyssey G9.
     const auto uw_2560 = DetectFull(2560, 1080);
     const auto uw_3440 = DetectFull(3440, 1440);
     const auto uw_3840 = DetectFull(3840, 1600);
-    CHECK(uw_2560.extra_cols == 124 && uw_2560.IsUltrawide() && uw_2560.CanAutoFill());
-    CHECK(uw_3440.extra_cols == 127 && uw_3440.IsUltrawide() && uw_3440.CanAutoFill());
-    CHECK(uw_3840.extra_cols == 128 && uw_3840.IsUltrawide() && uw_3840.CanAutoFill());
+    CHECK((uw_2560.extra_cols == 124 && uw_2560.IsUltrawide() && uw_2560.CanAutoFill()));
+    CHECK((uw_3440.extra_cols == 127 && uw_3440.IsUltrawide() && uw_3440.CanAutoFill()));
+    CHECK((uw_3840.extra_cols == 128 && uw_3840.IsUltrawide() && uw_3840.CanAutoFill()));
     const auto suw_32_10 = DetectFull(3840, 1200);
-    CHECK(suw_32_10.extra_cols == 224 && suw_32_10.IsUltrawide() && suw_32_10.CanAutoFill());
+    CHECK((suw_32_10.extra_cols == 224 && suw_32_10.IsUltrawide() && suw_32_10.CanAutoFill()));
     const auto g9_32_9 = DetectFull(5120, 1440);
-    CHECK(g9_32_9.extra_cols == 267 && g9_32_9.IsUltrawide() && g9_32_9.CanAutoFill() &&
-          !g9_32_9.IsClamped());
+    CHECK((g9_32_9.extra_cols == 267 && g9_32_9.IsUltrawide() && g9_32_9.CanAutoFill() &&
+           !g9_32_9.IsClamped()));
 }
 
 void CheckWidescreenClampAndEdgeCases()
 {
     // Super-wide beyond 4.4:1 native geometry limit clamps and disables auto-fill stretch.
     const auto extreme_4_5 = DetectFull(4500, 1000);
-    CHECK(extreme_4_5.extra_cols == psx::kMaxWidescreenExtraCols && extreme_4_5.IsClamped() &&
-          !extreme_4_5.CanAutoFill() && extreme_4_5.IsUltrawide());
+    CHECK((extreme_4_5.extra_cols == psx::kMaxWidescreenExtraCols && extreme_4_5.IsClamped() &&
+           !extreme_4_5.CanAutoFill() && extreme_4_5.IsUltrawide()));
     const auto extreme_6_1 = DetectFull(6000, 1000);
-    CHECK(extreme_6_1.extra_cols == psx::kMaxWidescreenExtraCols && extreme_6_1.IsClamped() &&
-          !extreme_6_1.CanAutoFill() && extreme_6_1.IsUltrawide());
+    CHECK((extreme_6_1.extra_cols == psx::kMaxWidescreenExtraCols && extreme_6_1.IsClamped() &&
+           !extreme_6_1.CanAutoFill() && extreme_6_1.IsUltrawide()));
     // Pillarboxed layout preserves exact clamped 4.4:1 aspect with centered bars.
     constexpr platform::PresentRect kMaxWideSrc{0, 240, 320 + (2 * psx::kMaxWidescreenExtraCols),
                                                 240};
     const auto clamped_fit =
         platform::ComputePresentLayout(platform::AspectMode::FourThree, 6000, 1000, kMaxWideSrc,
                                        kMaxWideSrc.w, kMaxWideSrc.h, extreme_6_1.rendered_aspect);
-    CHECK(clamped_fit.dst.x == 800 && clamped_fit.dst.w == 4400 && clamped_fit.dst.h == 1000);
+    CHECK((clamped_fit.dst.x == 800 && clamped_fit.dst.w == 4400 && clamped_fit.dst.h == 1000));
     // Portrait phones stay cleanly at 4:3 with portrait flag set.
     const auto portrait_fhd = DetectFull(1080, 1920);
     const auto portrait_tall = DetectFull(1080, 2400);
-    CHECK(portrait_fhd.extra_cols == 0 && portrait_fhd.IsPortrait() &&
-          !portrait_fhd.IsWidescreen() && !portrait_fhd.CanAutoFill());
-    CHECK(portrait_tall.extra_cols == 0 && portrait_tall.IsPortrait() &&
-          !portrait_tall.IsWidescreen() && !portrait_tall.CanAutoFill());
+    CHECK((portrait_fhd.extra_cols == 0 && portrait_fhd.IsPortrait() &&
+           !portrait_fhd.IsWidescreen() && !portrait_fhd.CanAutoFill()));
+    CHECK((portrait_tall.extra_cols == 0 && portrait_tall.IsPortrait() &&
+           !portrait_tall.IsWidescreen() && !portrait_tall.CanAutoFill()));
     // Non-square pixel aspect ratio adjusts effective aspect cleanly.
     const auto par_wide = DetectFull(1280, 960, kWideTestBaseAspect, 1.3333334F);
-    CHECK(par_wide.extra_cols == 53 && par_wide.IsWidescreen() && par_wide.CanAutoFill());
+    CHECK((par_wide.extra_cols == 53 && par_wide.IsWidescreen() && par_wide.CanAutoFill()));
     const auto par_portrait = DetectFull(1000, 1000, kWideTestBaseAspect, 0.5F);
-    CHECK(par_portrait.extra_cols == 0 && par_portrait.IsPortrait() &&
-          !par_portrait.IsWidescreen());
+    CHECK((par_portrait.extra_cols == 0 && par_portrait.IsPortrait() &&
+           !par_portrait.IsWidescreen()));
     // Degenerate zero, negative, NaN, and infinite inputs fail closed.
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
-    CHECK(DetectFull(0, 1080).extra_cols == 0 && !DetectFull(0, 1080).CanAutoFill());
-    CHECK(DetectFull(1920, 0).extra_cols == 0 && !DetectFull(1920, 0).CanAutoFill());
-    CHECK(DetectFull(1920, 1080, nan).extra_cols == 0 &&
-          !DetectFull(1920, 1080, nan).IsWidescreen());
-    CHECK(DetectFull(1920, 1080, inf).extra_cols == 0 &&
-          !DetectFull(1920, 1080, inf).IsWidescreen());
+    CHECK((DetectFull(0, 1080).extra_cols == 0 && !DetectFull(0, 1080).CanAutoFill()));
+    CHECK((DetectFull(1920, 0).extra_cols == 0 && !DetectFull(1920, 0).CanAutoFill()));
+    CHECK((DetectFull(1920, 1080, nan).extra_cols == 0 &&
+           !DetectFull(1920, 1080, nan).IsWidescreen()));
+    CHECK((DetectFull(1920, 1080, inf).extra_cols == 0 &&
+           !DetectFull(1920, 1080, inf).IsWidescreen()));
     CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, nan).extra_cols == 0);
     CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, 0.0F).extra_cols == 0);
     CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, -1.0F).extra_cols == 0);
     const auto bad_safe = platform::DetectWidescreenLayout(
         1920, 1080, platform::PresentRect{0, 0, 0, 0}, kWideTestBaseAspect);
-    CHECK(bad_safe.extra_cols == 53 && bad_safe.CanAutoFill());
+    CHECK((bad_safe.extra_cols == 53 && bad_safe.CanAutoFill()));
 }
 
 void CheckUnifiedWidescreenLayouts()
@@ -176,8 +177,8 @@ void CheckUnifiedWidescreenLayouts()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
-          off_layout.motion_travel_scale == 1.0F);
+    CHECK((off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
+           off_layout.motion_travel_scale == 1.0F));
     const auto deck = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
         .drawable_w = 1280,
@@ -186,8 +187,8 @@ void CheckUnifiedWidescreenLayouts()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
-          deck.CanAutoFill());
+    CHECK((deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
+           deck.CanAutoFill()));
     CHECK(std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F);
     const auto android_cutout = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
@@ -197,8 +198,8 @@ void CheckUnifiedWidescreenLayouts()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
-          android_cutout.CanAutoFill());
+    CHECK((android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
+           android_cutout.CanAutoFill()));
 }
 
 void CheckUnifiedWidescreenUltrawideAndPortrait()
@@ -211,7 +212,7 @@ void CheckUnifiedWidescreenUltrawideAndPortrait()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide());
+    CHECK((uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide()));
     const auto suw_32_9 = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenMode32x9,
         .drawable_w = 1280,
@@ -220,7 +221,7 @@ void CheckUnifiedWidescreenUltrawideAndPortrait()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide());
+    CHECK((suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide()));
     const auto portrait = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
         .drawable_w = 1080,
@@ -229,7 +230,7 @@ void CheckUnifiedWidescreenUltrawideAndPortrait()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK(portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait());
+    CHECK((portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait()));
     CHECK(platform::WidescreenMotionTravelScale(320) == 1.0F);
     CHECK(platform::WidescreenMotionTravelScale(1280) == 2.0F);
 }
@@ -289,20 +290,20 @@ void CheckAndroidFormatsAndVulkanProfiles()
     CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Ultra));
     const auto desktop = detail::VulkanFallbackProfiles(false);
     const auto android = detail::VulkanFallbackProfiles(true);
-    CHECK(desktop.size() == 5U && desktop.front().api_major == 1U &&
-          desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
-          desktop.front().use_vulkan_options);
-    CHECK(desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
-          !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options);
-    CHECK(android.size() == 5U && android.front().api_major == 1U &&
-          android.front().api_minor == 1U && android.front().features.anisotropy &&
-          android.front().use_vulkan_options);
-    CHECK(android[1].api_major == 1U && android[1].api_minor == 1U &&
-          !android[1].features.anisotropy && android[1].use_vulkan_options);
-    CHECK(android[3].api_major == 1U && android[3].api_minor == 0U &&
-          !android[3].features.anisotropy && android[3].use_vulkan_options);
-    CHECK(android.back().api_major == 1U && android.back().api_minor == 0U &&
-          !android.back().features.anisotropy && !android.back().use_vulkan_options);
+    CHECK((desktop.size() == 5U && desktop.front().api_major == 1U &&
+           desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
+           desktop.front().use_vulkan_options));
+    CHECK((desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
+           !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options));
+    CHECK((android.size() == 5U && android.front().api_major == 1U &&
+           android.front().api_minor == 1U && android.front().features.anisotropy &&
+           android.front().use_vulkan_options));
+    CHECK((android[1].api_major == 1U && android[1].api_minor == 1U &&
+           !android[1].features.anisotropy && android[1].use_vulkan_options));
+    CHECK((android[3].api_major == 1U && android[3].api_minor == 0U &&
+           !android[3].features.anisotropy && android[3].use_vulkan_options));
+    CHECK((android.back().api_major == 1U && android.back().api_minor == 0U &&
+           !android.back().features.anisotropy && !android.back().use_vulkan_options));
 }
 
 void CheckAndroidTierAndLightSources()
@@ -371,32 +372,32 @@ void CheckRadianceAndRenderPassPlan()
     in.features.post_aa_mode = platform::PostAaMode::Cmaa2;
     in.has_layer_overlays = true;
     const auto plan = platform::ResolveRenderPassPlan(in);
-    CHECK(plan.run_composite_lighting && plan.run_field_effects && plan.run_weather_particles);
-    CHECK(plan.bloom_level == 2 &&
-          plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow);
-    CHECK(plan.screen_display_effect == platform::DisplayEffect::None &&
-          plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette);
-    CHECK(plan.post_aa_mode == platform::PostAaMode::Cmaa2 && plan.run_layer_composite &&
-          !plan.run_fsr1);
+    CHECK((plan.run_composite_lighting && plan.run_field_effects && plan.run_weather_particles));
+    CHECK((plan.bloom_level == 2 &&
+           plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow));
+    CHECK((plan.screen_display_effect == platform::DisplayEffect::None &&
+           plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette));
+    CHECK((plan.post_aa_mode == platform::PostAaMode::Cmaa2 && plan.run_layer_composite &&
+           !plan.run_fsr1));
     in.display_effect = platform::DisplayEffect::Crt;
     in.output_filter = platform::OutputFilter::Fsr1;
     const auto crt_plan = platform::ResolveRenderPassPlan(in);
-    CHECK(crt_plan.world_stylistic_effect == platform::DisplayEffect::None &&
-          crt_plan.screen_display_effect == platform::DisplayEffect::Crt && !crt_plan.run_fsr1);
+    CHECK((crt_plan.world_stylistic_effect == platform::DisplayEffect::None &&
+           crt_plan.screen_display_effect == platform::DisplayEffect::Crt && !crt_plan.run_fsr1));
     in.rgb24_video = true;
     in.chroma_smooth = true;
     const auto rgb_plan = platform::ResolveRenderPassPlan(in);
-    CHECK(!rgb_plan.run_composite_lighting && !rgb_plan.run_field_effects &&
-          !rgb_plan.run_weather_particles);
-    CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off &&
-          rgb_plan.run_chroma_smooth &&
-          rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
+    CHECK((!rgb_plan.run_composite_lighting && !rgb_plan.run_field_effects &&
+           !rgb_plan.run_weather_particles));
+    CHECK((rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off &&
+           rgb_plan.run_chroma_smooth &&
+           rgb_plan.screen_display_effect == platform::DisplayEffect::Crt));
     platform::RenderPassPlanInputs candy{};
     candy.can_light_scene = true;
     candy.has_eye_candy = true;
     candy.cinematic_vignette = 2;
     const auto candy_plan = platform::ResolveRenderPassPlan(candy);
-    CHECK(candy_plan.run_composite_lighting && candy_plan.vignette_level == 2);
+    CHECK((candy_plan.run_composite_lighting && candy_plan.vignette_level == 2));
 }
 } // namespace
 
@@ -454,7 +455,7 @@ void TestLeavingWideSceneAllocatesScaledTarget()
     PutDispEnv(&disp);
     platform::PresentDisplay(true);
     const auto& gpu = platform::gfx::detail::ActiveGPU();
-    CHECK(gpu.targets.display_nx && gpu.targets.display_nx_scale == 2U);
+    CHECK((gpu.targets.display_nx && gpu.targets.display_nx_scale == 2U));
     platform::SetWidescreenExtraCols(0);
     platform::SetInternalResolution(1U);
 }
@@ -488,13 +489,13 @@ void TestWidescreenWideTargetAndSnapshot()
     int cw = 0;
     int ch = 0;
     const auto wide_rgb = CaptureFrameVec(cw, ch);
-    CHECK(cw == kWideW && ch == kDispH);
+    CHECK((cw == kWideW && ch == kDispH));
     CheckWidescreenFramePixels(wide_rgb, cw, kExtra16x9);
 
     std::vector<std::uint8_t> vram_wide;
     std::vector<std::uint8_t> gpu_wide;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_wide, gpu_wide));
-    CHECK(vram_wide == vram_43 && gpu_wide == gpu_43);
+    CHECK((vram_wide == vram_43 && gpu_wide == gpu_43));
 
     CheckWidescreenLayerClip(kExtra16x9);
     CHECK(platform::RestoreVRAMAndGPUSnapshot(vram_43, gpu_43));
@@ -590,12 +591,12 @@ void CheckClippedLayerFullscreenFade(int extra, int cw)
     int fw = 0;
     int fh = 0;
     const auto faded = CaptureFrameVec(fw, fh);
-    CHECK(fw == cw && fh == 240);
+    CHECK((fw == cw && fh == 240));
     const auto fade_left = SampleRgbPixel(faded, fw, 6, 120);
     const auto fade_center = SampleRgbPixel(faded, fw, extra + 160, 120);
     const auto fade_right = SampleRgbPixel(faded, fw, fw - 7, 120);
     CHECK(fade_center[0] > 16U);
-    CHECK(fade_left == fade_center && fade_right == fade_center);
+    CHECK((fade_left == fade_center && fade_right == fade_center));
 }
 
 void CheckWidescreenClippedLayerMargins(const std::vector<unsigned char>& rgb, int cw, int extra)
@@ -608,9 +609,9 @@ void CheckWidescreenClippedLayerMargins(const std::vector<unsigned char>& rgb, i
     const auto top_margin = SampleRgbPixel(rgb, cw, extra + 334, 144);
     const auto stripe_left = SampleRgbPixel(rgb, cw, 6, 186);
     const auto stripe_right = SampleRgbPixel(rgb, cw, cw - 7, 186);
-    CHECK(top_margin[0] > 200U && top_margin[1] < 32U && top_margin[2] < 32U);
-    CHECK(stripe_left[1] > 150U && stripe_left[2] > 150U);
-    CHECK(stripe_right[1] > 150U && stripe_right[2] > 150U);
+    CHECK((top_margin[0] > 200U && top_margin[1] < 32U && top_margin[2] < 32U));
+    CHECK((stripe_left[1] > 150U && stripe_left[2] > 150U));
+    CHECK((stripe_right[1] > 150U && stripe_right[2] > 150U));
     CheckClippedLayerFullscreenFade(extra, cw);
 }
 
@@ -621,19 +622,19 @@ void CheckWidescreenClippedLayerForExtra(int extra, const std::vector<std::uint8
     int cw = 0;
     int ch = 0;
     const auto rgb = RenderClippedClearAndSlide(extra, cw, ch);
-    CHECK(cw == 320 + (2 * extra) && ch == 240);
+    CHECK((cw == 320 + (2 * extra) && ch == 240));
 
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram, gpu));
-    CHECK(vram == ref_vram && gpu == ref_gpu);
+    CHECK((vram == ref_vram && gpu == ref_gpu));
 
     constexpr std::array<unsigned char, 3> kBlack{0U, 0U, 0U};
     CHECK(SampleRgbPixel(rgb, cw, extra + 20, 110) == kBlack);
     const auto sliding_inside = SampleRgbPixel(rgb, cw, extra + 315, 70);
     const auto stripe_center = SampleRgbPixel(rgb, cw, extra + 160, 186);
-    CHECK(sliding_inside[1] > 200U && sliding_inside[0] < 32U);
-    CHECK(stripe_center[1] > 150U && stripe_center[2] > 150U);
+    CHECK((sliding_inside[1] > 200U && sliding_inside[0] < 32U));
+    CHECK((stripe_center[1] > 150U && stripe_center[2] > 150U));
 
     if (extra > 0)
     {
@@ -739,7 +740,7 @@ void TestSmaaTargetReuse()
         const auto target_bytes = width * 240U * scale * scale * kRgbaBytes;
         const auto used = platform::GetVideoStats().vram_used_bytes - before;
         CHECK(used == 2U * target_bytes);
-        CHECK(filtered.size() == base.size() && !filtered.empty());
+        CHECK((filtered.size() == base.size() && !filtered.empty()));
         CHECK(CapturePresentVec(kOutW, kOutH) == filtered);
         platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
         CHECK(platform::GetVideoStats().vram_used_bytes == before);
@@ -804,11 +805,11 @@ void TestPausedWidescreenAndScale()
     int width = 0;
     int height = 0;
     const auto native = CaptureFrameVec(width, height);
-    CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
+    CHECK((!native.empty() && width == kNativeWidth && height == kNativeHeight));
     platform::SetWidescreenMode(kExtra, false);
     platform::PresentPausedFrame();
     const auto wide = CaptureFrameVec(width, height);
-    CHECK(!wide.empty() && width == kWideWidth && height == kNativeHeight);
+    CHECK((!wide.empty() && width == kWideWidth && height == kNativeHeight));
     CHECK(wide == wide_reference);
     if (!wide.empty())
     {
@@ -818,20 +819,20 @@ void TestPausedWidescreenAndScale()
     platform::SetInternalResolution(kScale);
     platform::PresentPausedFrame();
     const auto scaled_wide = CaptureFrameVec(width, height);
-    CHECK(width == 2 * kWideWidth && height == 2 * kNativeHeight);
+    CHECK((width == 2 * kWideWidth && height == 2 * kNativeHeight));
     CHECK(scaled_wide == scaled_wide_reference);
     CHECK(platform::GetInternalResolution() == kScale);
 
     platform::SetWidescreenMode(0, false);
     platform::PresentPausedFrame();
     const auto scaled_native = CaptureFrameVec(width, height);
-    CHECK(width == 2 * kNativeWidth && height == 2 * kNativeHeight);
+    CHECK((width == 2 * kNativeWidth && height == 2 * kNativeHeight));
     CHECK(scaled_native == scaled_native_reference);
 
     std::vector<std::uint8_t> vram_after;
     std::vector<std::uint8_t> gpu_after;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_after, gpu_after));
-    CHECK(vram_before == vram_after && gpu_before == gpu_after);
+    CHECK((vram_before == vram_after && gpu_before == gpu_after));
     CHECK(VSyncCount() == vblank);
     platform::SetInternalResolution(1U);
 }
@@ -847,7 +848,7 @@ void TestPausedWidescreenRetainsGeometry()
     int width = 0;
     int height = 0;
     const auto native = CaptureFrameVec(width, height);
-    CHECK(!native.empty() && width == kNativeWidth && height == kNativeHeight);
+    CHECK((!native.empty() && width == kNativeWidth && height == kNativeHeight));
 
     platform::KeepWidescreenOverscan(true);
     platform::SetWidescreenMode(54, false);
@@ -865,7 +866,7 @@ void TestPausedWidescreenRetainsGeometry()
         platform::SetWidescreenMode(extra, false);
         platform::PresentPausedFrame();
         const auto wide = CaptureFrameVec(width, height);
-        CHECK(!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight);
+        CHECK((!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight));
         if (!wide.empty() && width == kNativeWidth + (2 * extra) && height == kNativeHeight)
         {
             CheckWidescreenFramePixels(wide, width, extra);
@@ -877,7 +878,7 @@ void TestPausedWidescreenRetainsGeometry()
     platform::PresentPausedFrame();
     const auto composite = CapturePresentVec(824, 360);
     const auto viewport = platform::GetDisplayViewport();
-    CHECK(!composite.empty() && viewport.x == 124 && viewport.w == 576 && viewport.h == 360);
+    CHECK((!composite.empty() && viewport.x == 124 && viewport.w == 576 && viewport.h == 360));
 
     platform::SetWidescreenMode(0, false);
     platform::PresentPausedFrame();
@@ -935,7 +936,7 @@ void TestWidescreenHoldsWhileGuestIdle()
         ConsumeOneVBlank();
     }
     const auto idle = CaptureFrameVec(width, height);
-    CHECK(!idle.empty() && width == kWideWidth && height == 240);
+    CHECK((!idle.empty() && width == kWideWidth && height == 240));
     if (!idle.empty() && width == kWideWidth && height == 240)
     {
         CheckWidescreenFramePixels(idle, width, kExtra);
@@ -1010,8 +1011,8 @@ void TestPausedResolutionRedrawsLastFrames()
     constexpr unsigned kScale = 4U;
     const SwapFrames reference = DrawSwapFrames(kScale, kScale);
     const SwapFrames paused = DrawSwapFrames(1U, kScale);
-    CHECK(!reference.shown.empty() && paused.shown == reference.shown);
-    CHECK(!reference.next.empty() && paused.next == reference.next);
+    CHECK((!reference.shown.empty() && paused.shown == reference.shown));
+    CHECK((!reference.next.empty() && paused.next == reference.next));
     CHECK(reference.shown != reference.next);
     platform::SetInternalResolution(1U);
 }
@@ -1039,14 +1040,14 @@ void TestTexUpscaleAlgorithm()
     platform::UpscaleTextureRgba(src, kW, kH, 2, no_win, out2);
     for (std::uint32_t px : out2)
     {
-        CHECK(px == 0U || px == kRedStp);
+        CHECK((px == 0U || px == kRedStp));
     }
 
     std::vector<std::uint32_t> out4(wu * 4U * hu * 4U, 0U);
     platform::UpscaleTextureRgba(src, kW, kH, 4, no_win, out4);
     for (std::uint32_t px : out4)
     {
-        CHECK(px == 0U || px == kRedStp);
+        CHECK((px == 0U || px == kRedStp));
     }
     // Check diagonal smoothing: at (3,3) center is red, left/bottom are transparent;
     // bottom-left sub-pixel of (3,3) at 4x is smoothed to transparent.
@@ -1217,7 +1218,7 @@ void CheckTextureScalers(std::uint16_t clut_a, const std::vector<std::uint8_t>& 
         EmitTexScaleDiagSprite(clut_a);
         CHECK(CaptureFrameVec(w_4x, h_4x) != rgb_off);
         CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_4x, gpu_4x));
-        CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
+        CHECK((vram_4x == vram_off && gpu_4x == gpu_off));
     }
 }
 
@@ -1243,21 +1244,22 @@ void TestTextureScalingCacheAndInvariance()
     platform::SetTextureScale(4);
     EmitTexScaleDiagSprite(clut_a);
     const platform::VideoStats st1 = platform::GetVideoStats();
-    CHECK(st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U);
+    CHECK((st1.tex_scale_cache_misses == 1U && st1.tex_scale_cache_bytes > 0U));
     CHECK(st1.vram_used_bytes > bytes_off);
 
     std::vector<std::uint8_t> vram_4x;
     std::vector<std::uint8_t> gpu_4x;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_4x, gpu_4x));
-    CHECK(vram_4x == vram_off && gpu_4x == gpu_off);
+    CHECK((vram_4x == vram_off && gpu_4x == gpu_off));
     int w_4x = 0;
     int h_4x = 0;
     const auto rgb_4x = CaptureFrameVec(w_4x, h_4x);
-    CHECK(w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off);
+    CHECK((w_4x == w_off && h_4x == h_off && rgb_4x != rgb_off));
 
     EmitTexScaleDiagSprite(clut_a);
     const platform::VideoStats st2 = platform::GetVideoStats();
-    CHECK(st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits);
+    CHECK(
+        (st2.tex_scale_cache_misses == 1U && st2.tex_scale_cache_hits > st1.tex_scale_cache_hits));
 
     EmitTexScaleDiagSprite(clut_b);
     CHECK(platform::GetVideoStats().tex_scale_cache_misses == 2U);
@@ -1315,7 +1317,7 @@ void TestGlowPalette()
     CHECK(CapturePresentVec(320, 240) == neutral);
     platform::SetGlowColors({0x0000C0, 0xC00000, -1, -1});
     const auto red = CapturePresentVec(320, 240);
-    CHECK(!neutral.empty() && red.size() == neutral.size() && red != neutral);
+    CHECK((!neutral.empty() && red.size() == neutral.size() && red != neutral));
     CHECK(platform::GetVideoStats().vram_used_bytes == bytes);
     CHECK(ReadVRAM(0, 0, kCanvasSize, kCanvasSize) == raw);
     platform::SetGlowColors({-1, -1, -1, -1});
@@ -1382,16 +1384,16 @@ void CheckBrightmapSprite(const std::vector<std::uint8_t>& base,
         const int x = (kBrightmapSpritePos + 2 + (stripe * 4)) * kRenderScale;
         return (GridIdx(x, kY, kWidth) * 3U) + channel;
     };
-    CHECK(lit.size() == base.size() && lit.size() > sample(3, 2));
+    CHECK((lit.size() == base.size() && lit.size() > sample(3, 2)));
     if (lit.size() != base.size() || lit.size() <= sample(3, 2))
     {
         return;
     }
-    CHECK(base[sample(0, 0)] > 50U && lit[sample(0, 0)] >= 190U);
-    CHECK(base[sample(1, 1)] > 50U && lit[sample(1, 1)] == base[sample(1, 1)]);
-    CHECK(lit[sample(2, 0)] > base[sample(2, 0)] && lit[sample(2, 0)] < lit[sample(0, 0)]);
-    CHECK(lit[sample(2, 2)] == base[sample(2, 2)] && lit[sample(2, 2)] > 0U);
-    CHECK(lit[sample(3, 2)] == base[sample(3, 2)] && lit[sample(3, 0)] == 0U);
+    CHECK((base[sample(0, 0)] > 50U && lit[sample(0, 0)] >= 190U));
+    CHECK((base[sample(1, 1)] > 50U && lit[sample(1, 1)] == base[sample(1, 1)]));
+    CHECK((lit[sample(2, 0)] > base[sample(2, 0)] && lit[sample(2, 0)] < lit[sample(0, 0)]));
+    CHECK((lit[sample(2, 2)] == base[sample(2, 2)] && lit[sample(2, 2)] > 0U));
+    CHECK((lit[sample(3, 2)] == base[sample(3, 2)] && lit[sample(3, 0)] == 0U));
 }
 
 void TestTextureBrightmap()
@@ -1948,14 +1950,14 @@ void TestSelectiveGlow()
     const auto base = CapturePresentVec(640, 480);
     platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
     const auto lit = CapturePresentVec(640, 480);
-    CHECK(!base.empty() && base.size() == lit.size() && base != lit);
+    CHECK((!base.empty() && base.size() == lit.size() && base != lit));
     for (std::size_t i = 0; i < std::min(base.size(), lit.size()); ++i)
     {
-        CHECK(lit[i] >= base[i] && lit[i] - base[i] <= 34);
+        CHECK((lit[i] >= base[i] && lit[i] - base[i] <= 34));
     }
     platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::CoolShadows));
     const auto dark = CapturePresentVec(640, 480);
-    CHECK(dark.size() == base.size() && dark != base && dark != lit);
+    CHECK((dark.size() == base.size() && dark != base && dark != lit));
     for (std::size_t i = 0; i < std::min(base.size(), dark.size()); ++i)
     {
         CHECK(dark[i] <= base[i]);
@@ -2068,7 +2070,7 @@ void TestAaAndCanonicalVRAMInvariance()
         std::vector<std::uint8_t> vram_cur;
         std::vector<std::uint8_t> gpu_cur;
         CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_cur, gpu_cur));
-        CHECK(vram_cur == vram_base && gpu_cur == gpu_base);
+        CHECK((vram_cur == vram_base && gpu_cur == gpu_base));
     }
 
     platform::SetAntiAliasMode(static_cast<int>(platform::AntiAliasMode::Off));
@@ -2328,18 +2330,18 @@ void TestSpriteAtlasIsolation()
     for (const int growth : {-1, 1, 4})
     {
         const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
-        CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
+        CHECK((!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled));
     }
     for (const int scale : {2, 4})
     {
         platform::SetTextureScale(scale);
         platform::SetTextureScaleAlgo(static_cast<int>(platform::TextureScaleAlgo::Mmpx));
         const auto sprite = CaptureSpriteAtlas(3U);
-        CHECK(!sprite.empty() && CaptureSpriteAtlas(4U) == sprite);
+        CHECK((!sprite.empty() && CaptureSpriteAtlas(4U) == sprite));
         for (const int growth : {-1, 1})
         {
             const auto scaled = CaptureSpriteAtlas(3U, 16, growth);
-            CHECK(!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled);
+            CHECK((!scaled.empty() && CaptureSpriteAtlas(4U, 16, growth) == scaled));
         }
     }
     platform::SetTextureScale(0);
@@ -2504,7 +2506,7 @@ void TestDebandReducesDitherVariance()
     const auto img_deband = CapturePresentVec(kOutW, kOutH);
     const double var_deband =
         MeasureGreenLocalDiffSum(img_deband, kOutW, kRoiLo, kRoiLo, kRoiHi, kRoiHi);
-    CHECK(var_auto > 0.0 && var_deband * 2.0 < var_auto);
+    CHECK((var_auto > 0.0 && var_deband * 2.0 < var_auto));
 }
 
 void TestScaledDeband(platform::AntiAliasMode aa)
@@ -2533,7 +2535,7 @@ void TestScaledDeband(platform::AntiAliasMode aa)
     for (int x = 8 * kScale; x < 9 * kScale; ++x)
     {
         const auto green = rgb[(GridIdx(x, 8 * kScale, kWidth) * 3U) + 1U];
-        CHECK(green > 123U && green < 132U);
+        CHECK((green > 123U && green < 132U));
     }
 }
 
@@ -2553,7 +2555,7 @@ void TestTexturedGouraudPrecision()
     int w = 0;
     int h = 0;
     const auto rgb = CaptureFrameVec(w, h);
-    CHECK(w == kCanvasSize && h == 240);
+    CHECK((w == kCanvasSize && h == 240));
     if (!rgb.empty())
     {
         for (int x = 1; x < 16; ++x)
@@ -2687,7 +2689,7 @@ void TestFieldMotion()
     const auto endpoint = CaptureFrameVec(w, h);
     ConsumeOneVBlank();
     const auto midpoint = CaptureFrameVec(w, h);
-    CHECK(w == 320 && h == 240);
+    CHECK((w == 320 && h == 240));
     if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
     {
         for (int x = 10; x < 22; ++x)
@@ -2761,7 +2763,7 @@ void TestDiagonalFieldMotion()
         const auto endpoint = CaptureFrameVec(w, h);
         ConsumeOneVBlank();
         const auto midpoint = CaptureFrameVec(w, h);
-        CHECK(w == 320 * static_cast<int>(scale) && h == 240 * static_cast<int>(scale));
+        CHECK((w == 320 * static_cast<int>(scale) && h == 240 * static_cast<int>(scale)));
         if (!midpoint.empty() && w > 0 && h > 0)
         {
             const auto pixel = [&](int x, int y)
@@ -2797,7 +2799,7 @@ void TestRepeatedTerrainMotion()
     const auto endpoint = CaptureFrameVec(w, h);
     ConsumeOneVBlank();
     const auto midpoint = CaptureFrameVec(w, h);
-    CHECK(w == 320 && h == 240);
+    CHECK((w == 320 && h == 240));
     if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
     {
         for (int x = 10; x < 16; ++x)
@@ -2846,7 +2848,7 @@ void TestNamedTerrainMotion()
     const auto endpoint = CaptureFrameVec(w, h);
     ConsumeOneVBlank();
     const auto midpoint = CaptureFrameVec(w, h);
-    CHECK(w == 320 && h == 240);
+    CHECK((w == 320 && h == 240));
     if (!endpoint.empty() && !midpoint.empty() && w == 320 && h == 240)
     {
         const int half = kStart + (kScroll / 2);
@@ -2891,7 +2893,7 @@ void TestTurningSurfaceMotion()
     const auto midpoint = CaptureFrameVec(w, h);
     ConsumeOneVBlank();
     const auto endpoint = CaptureFrameVec(w, h);
-    CHECK(w == 320 && h == 240);
+    CHECK((w == 320 && h == 240));
     if (!origin.empty() && !midpoint.empty() && !endpoint.empty() && w == 320 && h == 240)
     {
         const auto idx = GridIdx(kProbeX, kProbeY, w) * 3U;
@@ -2936,7 +2938,7 @@ void CheckAnchoredSpriteMotion(int scale)
     int w = 0;
     int h = 0;
     const auto midpoint = CaptureFrameVec(w, h);
-    CHECK(w == 320 * scale && h == 240 * scale);
+    CHECK((w == 320 * scale && h == 240 * scale));
     if (!midpoint.empty() && w == 320 * scale && h == 240 * scale)
     {
         const int half = kStart + (kStep / 2);
@@ -3086,11 +3088,11 @@ void CheckRotMotionMatching(platform::gfx::detail::FieldMotion& motion, const Ro
     motion.vertices.clear();
     motion.pending_preproj = {};
     TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
-    CHECK(motion.tracked == 1U && motion.matched == 1U);
+    CHECK((motion.tracked == 1U && motion.matched == 1U));
     motion.pending_preproj.fill(fx.sample_pre);
     TrackFieldVertices(fx.prev_gouraud.data(), fx.prev_gouraud.size(), false);
     TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
-    CHECK(motion.tracked == 3U && motion.matched == 3U);
+    CHECK((motion.tracked == 3U && motion.matched == 3U));
     motion.pending_preproj = {};
     const std::uint16_t fade_tp = kTpageNoTextureBit | kTpagePolygonBit;
     const std::array<GPUVertex, 4> fade_2d = {{
@@ -3116,7 +3118,7 @@ void CheckStaticRejectAndReproj(platform::gfx::detail::FieldMotion& motion,
     motion.matched = 0U;
     motion.vertices.clear();
     TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
-    CHECK(motion.tracked == 1U && motion.matched == 0U);
+    CHECK((motion.tracked == 1U && motion.matched == 0U));
     motion.prev_camera = fx.prev_cam;
     motion.cur_camera = fx.cur_cam;
     motion.vertices.clear();
@@ -3152,9 +3154,9 @@ void CheckStaticRejectAndReproj(platform::gfx::detail::FieldMotion& motion,
          .a = kOpaqueAlpha},
     }};
     TrackFieldVertices(unmatched.data(), unmatched.size(), true);
-    CHECK(motion.vertices.size() == 4U && motion.vertices[0].projected.depth > 0.0F);
-    CHECK(motion.vertices.size() == 4U &&
-          std::fabs(motion.vertices[0].projected.x - (290.0F * 2.0F)) > 0.5F);
+    CHECK((motion.vertices.size() == 4U && motion.vertices[0].projected.depth > 0.0F));
+    CHECK((motion.vertices.size() == 4U &&
+           std::fabs(motion.vertices[0].projected.x - (290.0F * 2.0F)) > 0.5F));
 }
 
 void CheckFlat2dTightRotationLimit(platform::gfx::detail::FieldMotion& motion,
@@ -3186,7 +3188,7 @@ void CheckFlat2dTightRotationLimit(platform::gfx::detail::FieldMotion& motion,
         {.x = 54, .y = 36, .u = 16, .v = 16, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
     }};
     TrackFieldVertices(flat_cur.data(), flat_cur.size(), true);
-    CHECK(motion.tracked == 1U && motion.matched == 0U);
+    CHECK((motion.tracked == 1U && motion.matched == 0U));
 }
 
 } // namespace
@@ -3275,8 +3277,8 @@ void TestGPUComputeUpscalersMatchCPU()
     for (const auto algo : {platform::TextureScaleAlgo::Mmpx})
     {
         const platform::ITextureUpscaler* default_impl = platform::FindTextureUpscaler(algo);
-        CHECK(default_impl != nullptr &&
-              default_impl->ComputeKind() != platform::UpscalerComputeKind::None);
+        CHECK((default_impl != nullptr &&
+               default_impl->ComputeKind() != platform::UpscalerComputeKind::None));
         const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
         platform::SetTextureScaleAlgo(static_cast<int>(algo));
         for (const int scale : {2, 4, 8, 16})
@@ -3297,7 +3299,7 @@ void TestGPUComputeUpscalersMatchCPU()
             const auto cpu_rgb = CaptureFrameVec(wc, hc);
 
             platform::RegisterTextureUpscalerImpl(algo, nullptr);
-            CHECK(!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb);
+            CHECK((!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb));
         }
     }
     platform::SetTextureScale(0);
@@ -3310,12 +3312,12 @@ void TestGPUBusyCounters()
     constexpr std::string_view kInfo = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t7\n"
                                        "drm-pdev:\t0000:79:00.0\ndrm-engine-gfx:\t250 ns\n";
     const auto client = detail::ParseDrmFdinfo(kInfo, "amdgpu");
-    CHECK(client && client->device == "0000:79:00.0" && client->client == 7U &&
-          client->busy_ns == 250U);
+    CHECK((client && client->device == "0000:79:00.0" && client->client == 7U &&
+           client->busy_ns == 250U));
     CHECK(!detail::ParseDrmFdinfo(kInfo, "i915"));
     CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\ndrm-engine-gfx:\t1 ns\n", "amdgpu"));
     CHECK(!detail::ParseDrmFdinfo("drm-driver:\tamdgpu\n", "amdgpu"));
-    CHECK(detail::DrmDriverFor("radv") == "amdgpu" && detail::DrmDriverFor("NVIDIA").empty());
+    CHECK((detail::DrmDriverFor("radv") == "amdgpu" && detail::DrmDriverFor("NVIDIA").empty()));
     const detail::DrmBusyTotals before{{"a", 100U}};
     const detail::DrmBusyTotals after{{"a", 600U}};
     CHECK(detail::DrmBusyPercent(before, after, 1000U) == 50.0F);
@@ -3477,7 +3479,7 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
     EnableAllKitchenSinkEffects(false, false, platform::PostAaMode::Cmaa2);
     DrawLightScene(true);
     const auto all_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(all_on.size() == baseline.size() && !all_on.empty());
+    CHECK((all_on.size() == baseline.size() && !all_on.empty()));
     CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 10U);
     CHECK(std::abs(MeanRgbLuma(all_on) - MeanRgbLuma(baseline)) < 35.0);
     for (const auto aa : {platform::PostAaMode::Smaa, platform::PostAaMode::Fxaa})
@@ -3485,16 +3487,16 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
         EnableAllKitchenSinkEffects(false, false, aa);
         DrawLightScene(true);
         const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(frame.size() == baseline.size() && MeanRgbLuma(frame) > 1.0);
+        CHECK((frame.size() == baseline.size() && MeanRgbLuma(frame) > 1.0));
     }
     EnableAllKitchenSinkEffects(true, false, platform::PostAaMode::Cmaa2);
     DrawLightScene(true);
     const auto flash_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(flash_muted.size() == baseline.size() && MeanRgbLuma(flash_muted) > 1.0);
+    CHECK((flash_muted.size() == baseline.size() && MeanRgbLuma(flash_muted) > 1.0));
     EnableAllKitchenSinkEffects(false, true, platform::PostAaMode::Cmaa2);
     DrawLightScene(true);
     const auto hdr_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(hdr_on.size() == baseline.size() && MeanRgbLuma(hdr_on) > 1.0);
+    CHECK((hdr_on.size() == baseline.size() && MeanRgbLuma(hdr_on) > 1.0));
     CHECK(CountClippedWhitePixels(hdr_on) < (hdr_on.size() / 3U) / 4U);
     ResetAllComposabilityEffects();
     DrawLightScene(true);
@@ -3562,7 +3564,7 @@ void CheckReactiveWorldLightTemporalDelta()
     g_field_environment.frame = 17U;
     DrawLightScene(true, 100, 0, {140, 140, 140});
     const auto t17 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(!t0.empty() && t0.size() == t17.size());
+    CHECK((!t0.empty() && t0.size() == t17.size()));
     CHECK(t0 != t17);
     const double luma_delta = std::abs(MeanRgbLuma(t17) - MeanRgbLuma(t0));
     CHECK(luma_delta < 25.0);
@@ -3598,7 +3600,7 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
     platform::SetSceneLighting(0, 0, style_only);
     DrawLightScene(true);
     const auto style_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(style_frame.size() == baseline.size() && MeanRgbLuma(style_frame) > 1.0);
+    CHECK((style_frame.size() == baseline.size() && MeanRgbLuma(style_frame) > 1.0));
     CHECK(CountClippedWhitePixels(style_frame) < (style_frame.size() / 3U) / 10U);
     CHECK(platform::GetVideoConfigSnapshot().yoshikawa_style == 2);
     g_field_environment.combatant_count = 2U;
@@ -3617,12 +3619,12 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
         g_field_environment.region = SceneBattle;
         DrawLightScene(true);
         const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0);
+        CHECK((boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0));
         CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
         g_field_environment.region = SceneOutdoor;
         DrawLightScene(true);
         const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0);
+        CHECK((field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0));
         CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
     }
     g_field_environment.region = SceneBattle;
@@ -3648,7 +3650,7 @@ void CheckModernVisualExperimentalAndPrisms(const std::vector<std::uint8_t>& bas
             static_cast<std::uint16_t>(1U << static_cast<unsigned>(mode - 1));
         DrawLightScene(true);
         const auto exp_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(exp_frame.size() == baseline.size() && MeanRgbLuma(exp_frame) > 1.0);
+        CHECK((exp_frame.size() == baseline.size() && MeanRgbLuma(exp_frame) > 1.0));
         CHECK(CountClippedWhitePixels(exp_frame) < (exp_frame.size() / 3U) / 10U);
         const auto esnap = platform::GetVideoConfigSnapshot();
         CHECK(esnap.experimental_pbr_mode == mode);
@@ -3666,7 +3668,7 @@ void CheckModernVisualExperimentalAndPrisms(const std::vector<std::uint8_t>& bas
         g_field_environment.active_element_mask = elem_mask;
         DrawLightScene(true);
         const auto pf = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK(pf.size() == baseline.size() && MeanRgbLuma(pf) > 1.0);
+        CHECK((pf.size() == baseline.size() && MeanRgbLuma(pf) > 1.0));
         CHECK(CountClippedWhitePixels(pf) < (pf.size() / 3U) / 10U);
     }
     g_field_environment.active_element_mask = 0U;
@@ -3682,14 +3684,14 @@ void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& ba
     platform::SetSceneLighting(0, 0, pbr_only);
     DrawLightScene(true);
     const auto pbr_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0);
+    CHECK((pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0));
     CHECK(CountClippedWhitePixels(pbr_frame) < (pbr_frame.size() / 3U) / 10U);
     platform::LightControls smap_only{};
     smap_only.shadow_maps = 2;
     platform::SetSceneLighting(0, 0, smap_only);
     DrawLightScene(true);
     const auto smap_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(smap_frame.size() == baseline.size() && MeanRgbLuma(smap_frame) > 1.0);
+    CHECK((smap_frame.size() == baseline.size() && MeanRgbLuma(smap_frame) > 1.0));
     platform::LightControls modern_lc{};
     modern_lc.battle_modern_fx = 3;
     platform::SetSceneLighting(0, 0, modern_lc);
@@ -3710,7 +3712,7 @@ void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& ba
     DrawLightScene(true);
     const auto wave_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     platform::ClearBattleImpactPulses();
-    CHECK(wave_on.size() == baseline.size() && wave_muted.size() == baseline.size());
+    CHECK((wave_on.size() == baseline.size() && wave_muted.size() == baseline.size()));
     CHECK(CountClippedWhitePixels(wave_on) < (wave_on.size() / 3U) / 10U);
     CHECK(CountClippedWhitePixels(wave_muted) < (wave_muted.size() / 3U) / 10U);
     const auto snap = platform::GetVideoConfigSnapshot();

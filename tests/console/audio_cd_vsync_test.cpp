@@ -16,13 +16,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
 
 namespace
 {
@@ -73,16 +72,6 @@ namespace psx::test
 {
 namespace
 {
-int s_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++s_failures;
-    }
-}
 
 constexpr std::size_t kSectorUserOffset = 24;
 constexpr std::size_t kSectorCodingOffset = 19;
@@ -209,7 +198,7 @@ void TestXaHalfRateResampler()
     std::vector<std::int16_t> pcm(std::size_t{65536U} * 2U, 0);
     const std::size_t frames = XaPullSamples(pcm.data(), 65536);
     // 4 sectors * 18 groups * 4 blocks * 28 samples = 8064 frames at 18.9 kHz -> ~18816 at 44.1 kHz
-    CHECK(frames > 18000 && frames < 19200);
+    CHECK((frames > 18000 && frames < 19200));
     // Sample well past filter startup transient: DC gain of both filters must be unity (~1024).
     const std::size_t probe = (frames / 2) * 2;
     CHECK(std::abs(static_cast<int>(pcm[probe]) - 1024) <= 2);
@@ -282,10 +271,10 @@ void TestCdSeekGetlocLAndFlush()
     s_last_sync_result.fill(0);
     CHECK(CD_cw(0x10U, nullptr, nullptr, 0) == 0);
     CHECK(s_last_sync_intr == 2); // CdlComplete
-    CHECK(s_last_sync_result[0] == 0x00U && s_last_sync_result[1] == 0x02U &&
-          s_last_sync_result[2] == 0x07U && s_last_sync_result[3] == 0x02U &&
-          s_last_sync_result[4] == 0x05U && s_last_sync_result[5] == 0x03U &&
-          s_last_sync_result[6] == 0x64U && s_last_sync_result[7] == 0x05U);
+    CHECK((s_last_sync_result[0] == 0x00U && s_last_sync_result[1] == 0x02U &&
+           s_last_sync_result[2] == 0x07U && s_last_sync_result[3] == 0x02U &&
+           s_last_sync_result[4] == 0x05U && s_last_sync_result[5] == 0x03U &&
+           s_last_sync_result[6] == 0x64U && s_last_sync_result[7] == 0x05U));
 
     std::array<std::uint8_t, 8> sync_copy{};
     CHECK(CD_sync(0, sync_copy.data()) == 2);
@@ -391,7 +380,7 @@ void TestVanillaSingleSpeedCdRate()
         DeliverCdSectors();
     }
     const std::uint32_t delivered_1x = s_fast_ready_calls - after_first;
-    CHECK(delivered_1x >= 12U && delivered_1x <= 13U);
+    CHECK((delivered_1x >= 12U && delivered_1x <= 13U));
 
     CHECK(CD_cw(0x08U, nullptr, nullptr, 0) == 0); // CdlStop
     CHECK(CD_sync(0, nullptr) == 2);
@@ -462,7 +451,7 @@ void TestCdSeekSpinUpAndAsyncRead()
     const std::uint64_t zero_seek = CdDrive::SeekCycles(1000U, 1000U);
     const std::uint64_t near_seek = CdDrive::SeekCycles(1000U, 2000U);
     const std::uint64_t far_seek = CdDrive::SeekCycles(1000U, 200000U);
-    CHECK(zero_seek < near_seek && near_seek < far_seek);
+    CHECK((zero_seek < near_seek && near_seek < far_seek));
 
     CFakeDiscSource disc(32);
     AttachDisc(disc);
@@ -480,7 +469,7 @@ void TestCdSeekSpinUpAndAsyncRead()
         DeliverCdSectors();
         ++spinup_vblanks;
     }
-    CHECK(spinup_vblanks >= 55 && spinup_vblanks <= 65);
+    CHECK((spinup_vblanks >= 55 && spinup_vblanks <= 65));
     CHECK(ActiveConsole()->cd.MotorRunning());
 
     // Async CdRead delivers sectors across VBlanks and decrements CdReadSync(1) to 0.
@@ -496,7 +485,7 @@ void TestCdSeekSpinUpAndAsyncRead()
         ++read_vblanks;
     }
     CHECK(CdReadSync(1, nullptr) == 0);
-    CHECK(read_vblanks >= 4 && read_vblanks <= 15);
+    CHECK((read_vblanks >= 4 && read_vblanks <= 15));
 }
 
 void TestCdReadSnapshot()
@@ -513,7 +502,7 @@ void TestCdReadSnapshot()
     source.fill(1U);
     CHECK(drive.ReadSectors(kSectors, source.data(), CdlModeSpeed) == 1);
     drive.DeliverSectors();
-    CHECK(drive.ReadSync(nullptr) > 0 && drive.ReadSync(nullptr) < kSectors);
+    CHECK((drive.ReadSync(nullptr) > 0 && drive.ReadSync(nullptr) < kSectors));
     std::vector<std::uint8_t> snapshot;
     CHECK(!CaptureCdSnapshot(snapshot));
     RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(source.data()), sizeof(source));
@@ -634,8 +623,8 @@ void TestDeterministicVSync()
     CHECK(VSync(-1) == 0);
     const int first_hblank = VSync(1);
     const int second_hblank = VSync(1);
-    CHECK(first_hblank > 0 && first_hblank < 0xF1);
-    CHECK(second_hblank > first_hblank && second_hblank < 0xF1);
+    CHECK((first_hblank > 0 && first_hblank < 0xF1));
+    CHECK((second_hblank > first_hblank && second_hblank < 0xF1));
     for (int i = 0; i < 32; ++i)
     {
         CHECK(VSync(1) < 0xF1);
@@ -667,11 +656,6 @@ int RunAudioCdVsyncTest()
     TestFastCdBurstCapAndBackpressure();
     TestDeterministicVSync();
     TestGameLoopResumeSite();
-    if (s_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("audio/cd/vsync tests: all passed\n");
     return 0;
 }
 

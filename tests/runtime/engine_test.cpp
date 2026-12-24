@@ -74,17 +74,6 @@ extern "C" [[noreturn]] void machine_unbound_call(std::uint32_t address, const c
 
 namespace runtime::test
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (ok)
-    {
-        return;
-    }
-    std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-    ++g_failures;
-}
 
 Options Parse(std::vector<std::string> args)
 {
@@ -164,7 +153,7 @@ void CheckFind(const runtime::OverlayRegistry& registry,
     CHECK(registry.Find(kWindow, 0) == nullptr);
     CHECK(registry.Find(kWindow, kAssetWord) == nullptr);
     CHECK(registry.Find(kWindow + kFunctionSize, kFirstWordA) == nullptr);
-    CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
+    CHECK((registry.Named("b") == &images[1] && registry.Named("c") == nullptr));
 }
 
 void CheckFirstImage(runtime::OverlayRegistry& registry, const runtime::ProgramImage& image)
@@ -177,7 +166,7 @@ void CheckFirstImage(runtime::OverlayRegistry& registry, const runtime::ProgramI
     std::memcpy(psx::HostPointer(kTable), &second, sizeof(second));
     std::uint32_t pointer = 0;
     std::memcpy(&pointer, psx::HostPointer(kTable), sizeof(pointer));
-    CHECK(pointer == second && CallSlot(s_slot_second) == 2);
+    CHECK((pointer == second && CallSlot(s_slot_second) == 2));
 }
 
 void CheckReplacement(runtime::OverlayRegistry& registry,
@@ -188,7 +177,7 @@ void CheckReplacement(runtime::OverlayRegistry& registry,
 
     registry.ForgetOverlapping(kWindow + kCodeSize - 1, kWindow + kCodeSize);
     CHECK(!registry.IsInstalled(images[0]));
-    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
+    CHECK((s_slot_first == nullptr && s_slot_second == nullptr));
     registry.Activate(images[1]);
     CHECK(registry.IsInstalled(images[1]));
     CHECK(CallSlot(s_slot_first) == 3);
@@ -200,8 +189,8 @@ void CheckForgotten(runtime::OverlayRegistry& registry,
                     std::span<const runtime::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
-    CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
-    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
+    CHECK((!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1])));
+    CHECK((s_slot_first == nullptr && s_slot_second == nullptr));
 }
 
 void CheckSnapshotGuardsAndRestore(runtime::OverlayRegistry& registry,
@@ -212,7 +201,7 @@ void CheckSnapshotGuardsAndRestore(runtime::OverlayRegistry& registry,
     CHECK(registry.ImageIndex(images[1]) == 1U);
 
     registry.SetActiveExecImage(0U);
-    CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
+    CHECK((!registry.CanSnapshot() && registry.ActiveExecImage() == 0U));
     const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
     std::vector<runtime::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
@@ -220,22 +209,22 @@ void CheckSnapshotGuardsAndRestore(runtime::OverlayRegistry& registry,
     CHECK(registry.CanSnapshot());
 
     registry.SetPendingTransferImage(1U);
-    CHECK(!registry.CanSnapshot() && registry.PendingTransferImage() == 1U);
+    CHECK((!registry.CanSnapshot() && registry.PendingTransferImage() == 1U));
     registry.SetPendingTransferImage(std::nullopt);
     CHECK(registry.CanSnapshot());
 
     registry.Activate(images[0]);
     const std::vector<std::uint8_t> valid_chunk = registry.SerializeImagesChunk();
     CHECK(registry.ValidateImagesChunk(valid_chunk, parsed));
-    CHECK(parsed.size() == 1U && parsed[0].index == 0U && parsed[0].first_word == kFirstWordA);
+    CHECK((parsed.size() == 1U && parsed[0].index == 0U && parsed[0].first_word == kFirstWordA));
 
     registry.ForgetAll();
-    CHECK(registry.Installed().empty() && s_slot_first == nullptr && s_slot_second == nullptr);
+    CHECK((registry.Installed().empty() && s_slot_first == nullptr && s_slot_second == nullptr));
     registry.RestoreInstalledImages(parsed);
-    CHECK(registry.IsInstalled(images[0]) && CallSlot(s_slot_first) == 1 &&
-          CallSlot(s_slot_second) == 2);
+    CHECK((registry.IsInstalled(images[0]) && CallSlot(s_slot_first) == 1 &&
+           CallSlot(s_slot_second) == 2));
     registry.ForgetAll();
-    CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
+    CHECK((s_slot_first == nullptr && s_slot_second == nullptr));
 }
 
 void CheckUnboundAbort()
@@ -262,7 +251,7 @@ void CheckUnboundAbort()
     ::close(fds[0]);
     int status = 0;
     CHECK(::waitpid(child, &status, 0) == child);
-    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT); // NOLINT(misc-include-cleaner)
+    CHECK((WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT)); // NOLINT(misc-include-cleaner)
     CHECK(child_err.find("0x800C18FC") != std::string::npos);
     CHECK(child_err.find("func_800C18FC") != std::string::npos);
     CHECK(child_err.find("emi/battle/battle/03") != std::string::npos);
@@ -443,10 +432,10 @@ void CheckRewindScrub()
     }
     std::uint64_t vs = 0;
     std::vector<std::uint8_t> out_state;
-    CHECK(rewind.PeekAt(2U, vs, out_state) && vs == 30U && out_state[0] == 3U);
-    CHECK(rewind.PeekAt(5U, vs, out_state) && vs == 75U && out_state[0] == 6U);
+    CHECK((rewind.PeekAt(2U, vs, out_state) && vs == 30U && out_state[0] == 3U));
+    CHECK((rewind.PeekAt(5U, vs, out_state) && vs == 75U && out_state[0] == 6U));
     rewind.TruncateTo(3U);
-    CHECK(rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U);
+    CHECK((rewind.Size() == 3U && rewind.VSyncAt(2U) == 30U));
 }
 
 void CheckRejectedSlotWrites(const fs::path& slot, const std::vector<std::uint8_t>& bytes)
@@ -479,7 +468,7 @@ void CheckCorruptSaveSlot(const fs::path& slot1)
     psx::SnapshotArchive loaded;
     std::string err;
     const SaveSlotSummary corrupt = InspectSaveSlotFile(slot1, 1);
-    CHECK(corrupt.occupied && corrupt.corrupted);
+    CHECK((corrupt.occupied && corrupt.corrupted));
     CHECK(ReadSaveSlotArchive(slot1, loaded, err) == psx::SnapshotError::TruncatedChunk);
     CHECK(DeleteSaveSlotFile(slot1));
     CHECK(!InspectSaveSlotFile(slot1, 1).occupied);
@@ -539,9 +528,9 @@ void CheckSaveStateSlotsAndRewind()
     CheckRejectedSlotWrites(slot1, with_slot);
 
     const SaveSlotSummary summary = InspectSaveSlotFile(slot1, 1);
-    CHECK(summary.occupied && !summary.corrupted && summary.frame == 420U &&
-          summary.timestamp_sec == 1700000000LL && summary.thumb_w == 2U && summary.thumb_h == 2U &&
-          summary.thumb_rgb == thumb);
+    CHECK((summary.occupied && !summary.corrupted && summary.frame == 420U &&
+           summary.timestamp_sec == 1700000000LL && summary.thumb_w == 2U &&
+           summary.thumb_h == 2U && summary.thumb_rgb == thumb));
 
     psx::SnapshotArchive loaded;
     CHECK(ReadSaveSlotArchive(slot1, loaded, err) == psx::SnapshotError::Ok);
@@ -565,8 +554,8 @@ std::vector<std::string> ReadLines(const fs::path& file, std::size_t mask)
 void CheckLog()
 {
     constexpr std::size_t kStamp = std::string_view("12:04:07.312  ").size();
-    CHECK(core::Log::ParseLevel("warn") == core::Log::Level::Warn &&
-          !core::Log::ParseLevel("loud"));
+    CHECK((core::Log::ParseLevel("warn") == core::Log::Level::Warn &&
+           !core::Log::ParseLevel("loud")));
     CHECK(core::Log::Shift(core::Log::Level::Info, 1) == core::Log::Level::Debug);
     CHECK(core::Log::Shift(core::Log::Level::Info, -1) == core::Log::Level::Warn);
     CHECK(core::Log::Shift(core::Log::Level::Error, -5) == core::Log::Level::Error);
@@ -628,8 +617,8 @@ void CheckDiscSentence()
     };
     const std::optional<std::string> other = "SLES-02834";
     const std::string wrong = WrongDiscSentence(other, test_game, "x");
-    CHECK(wrong.find("SLES-02834") != std::string::npos &&
-          wrong.find("SLUS-00422") != std::string::npos);
+    CHECK((wrong.find("SLES-02834") != std::string::npos &&
+           wrong.find("SLUS-00422") != std::string::npos));
     CHECK(WrongDiscSentence(std::nullopt, test_game, "x")
               .starts_with("This is not a PlayStation disc"));
     CHECK(WrongDiscSentence("SLUS-00422", test_game, "BIN/A.EMI is missing")
@@ -671,14 +660,14 @@ void CheckKeybindings()
     CHECK(custom.keys[static_cast<std::size_t>(PadButton::L3)].empty());
     CHECK(custom.pad[static_cast<std::size_t>(PadButton::Cross)] ==
           std::vector<std::string>{"east"});
-    CHECK(std::abs(custom.sticks.left_deadzone - 0.4F) < 0.001F &&
-          std::abs(custom.sticks.left_diagonal - 0.5F) < 0.001F);
-    CHECK(std::abs(custom.sticks.right_deadzone - 0.45F) < 0.001F &&
-          std::abs(custom.sticks.trigger_threshold - 0.6F) < 0.001F);
+    CHECK((std::abs(custom.sticks.left_deadzone - 0.4F) < 0.001F &&
+           std::abs(custom.sticks.left_diagonal - 0.5F) < 0.001F));
+    CHECK((std::abs(custom.sticks.right_deadzone - 0.45F) < 0.001F &&
+           std::abs(custom.sticks.trigger_threshold - 0.6F) < 0.001F));
 
     CHECK(ParseKeybindings("[disc]\npath = \"/d\"\n", custom, error));
-    CHECK(custom.keys == defaults.keys && custom.pad == defaults.pad &&
-          custom.sticks == defaults.sticks);
+    CHECK((custom.keys == defaults.keys && custom.pad == defaults.pad &&
+           custom.sticks == defaults.sticks));
     CHECK(!ParseKeybindings("[input.keys]\nturbo = \"T\"\n", custom, error));
     CHECK(!ParseKeybindings("[input.keys]\ncross = 4\n", custom, error));
     CHECK(!ParseKeybindings("[input.pad]\ncross = \"bogus\"\n", custom, error));
@@ -706,12 +695,12 @@ void CheckHeldFastForwardBindings()
         ParseKeybindings("[input.pad]\nl3 = \"left_stick\"\nfast_forward = []\n", bindings, error));
     router.Configure(bindings);
     const auto held = router.Update(0U, pad);
-    CHECK(held.shell_active == kHold && held.game_pad == 0U);
+    CHECK((held.shell_active == kHold && held.game_pad == 0U));
 
     CHECK(ParseKeybindings("[input.pad]\ncross = \"left_stick\"\n", bindings, error));
     router.Configure(bindings);
     const auto custom = router.Update(0U, pad);
-    CHECK(custom.shell_active == 0U && (custom.game_pad & Ps1Bit(PadButton::Cross)) != 0U);
+    CHECK((custom.shell_active == 0U && (custom.game_pad & Ps1Bit(PadButton::Cross)) != 0U));
 
     CHECK(ParseKeybindings("[input.pad]\nfast_forward_hold = \"north\"\n", bindings, error));
     router.Configure(bindings);
@@ -806,21 +795,21 @@ void CheckChordsAndLayers()
     pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
     const RouterOutput menu = router.Update(0, pad);
     CHECK((menu.shell_triggers & (1U << static_cast<std::size_t>(InputAction::Menu))) != 0U);
-    CHECK(!menu.radial_held && menu.game_pad == 0U);
+    CHECK((!menu.radial_held && menu.game_pad == 0U));
 
     pad = PadDeviceState{};
     pad.buttons[static_cast<std::size_t>(PadToken::RightStick)] = true;
     pad.right_x = 0.90F;
     const RouterOutput radial = router.Update(0, pad);
-    CHECK(radial.radial_held &&
-          (radial.game_pad & (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::R3))) == 0U);
+    CHECK((radial.radial_held &&
+           (radial.game_pad & (Ps1Bit(PadButton::R1) | Ps1Bit(PadButton::R3))) == 0U));
 
     router.SetLayer(InputLayer::Overlay);
     pad = PadDeviceState{};
     pad.buttons[static_cast<std::size_t>(PadToken::South)] = true;
     const RouterOutput overlay = router.Update(0, pad);
-    CHECK(overlay.game_pad == 0U &&
-          (overlay.overlay_actions & (1U << static_cast<std::size_t>(PadButton::Cross))) != 0U);
+    CHECK((overlay.game_pad == 0U &&
+           (overlay.overlay_actions & (1U << static_cast<std::size_t>(PadButton::Cross))) != 0U));
 
     router.SetLayer(InputLayer::Game);
     CHECK(router.Update(0, pad).game_pad == 0U);
@@ -919,11 +908,11 @@ void CheckRouteAnchorsAndNeutrality()
     }
 
     VBlankAnchor anchor;
-    CHECK(ParseVBlankAnchor("1920", anchor) && anchor.event.empty() && anchor.offset == 1920);
-    CHECK(ParseVBlankAnchor("image:etc/title+30", anchor) && anchor.event == "image:etc/title" &&
-          anchor.offset == 30);
-    CHECK(ParseVBlankAnchor("display:2", anchor) && anchor.event == "display:2" &&
-          anchor.offset == 0);
+    CHECK((ParseVBlankAnchor("1920", anchor) && anchor.event.empty() && anchor.offset == 1920));
+    CHECK((ParseVBlankAnchor("image:etc/title+30", anchor) && anchor.event == "image:etc/title" &&
+           anchor.offset == 30));
+    CHECK((ParseVBlankAnchor("display:2", anchor) && anchor.event == "display:2" &&
+           anchor.offset == 0));
     CHECK(!ParseVBlankAnchor("title+3", anchor));
 
     for (const InputSettingSpec& spec : InputSettingsRegistry())
@@ -981,7 +970,7 @@ void CheckControlsDocMatchesRegistry()
     constexpr std::string_view kEnd = "\n<!-- END GENERATED:controls -->";
     const auto start = content.find(kBegin);
     const auto stop = content.find(kEnd);
-    CHECK(start != std::string::npos && stop != std::string::npos && stop > start);
+    CHECK((start != std::string::npos && stop != std::string::npos && stop > start));
     if (start != std::string::npos && stop != std::string::npos && stop > start)
     {
         const std::string_view actual =
@@ -1033,14 +1022,14 @@ void CheckSimSetupTOML()
     CFakeSimSetup fake;
     runtime::ISimSetup& iface = fake;
     std::string error;
-    CHECK(iface.Load(file, error) && error.empty() && iface.Active());
+    CHECK((iface.Load(file, error) && error.empty() && iface.Active()));
     const runtime::SimSetup& parsed = fake.applied;
-    CHECK(parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
-          parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 && parsed.zenny == 9999999 &&
-          parsed.inventory == "full" && parsed.counters == "max" && parsed.video_mode == "pal" &&
-          parsed.has_rng_seed && parsed.rng_seed == 42U);
+    CHECK((parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
+           parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 &&
+           parsed.zenny == 9999999 && parsed.inventory == "full" && parsed.counters == "max" &&
+           parsed.video_mode == "pal" && parsed.has_rng_seed && parsed.rng_seed == 42U));
     CHECK((parsed.party == std::vector<std::uint8_t>{1U, 0U, 2U}));
-    CHECK(iface.Apply() && fake.calls == 1);
+    CHECK((iface.Apply() && fake.calls == 1));
     std::error_code ec;
     fs::remove_all(folder, ec);
 }
@@ -1075,7 +1064,7 @@ void CheckDecoupledHostLoopMetrics()
             .vblanks = plan.vblanks,
         });
     }
-    CHECK(host_only_frames > 0U && sim_frames > 0U);
+    CHECK((host_only_frames > 0U && sim_frames > 0U));
     const MetricsSummary s = tracker.ComputeSummary();
     CHECK(std::fabs(s.display_fps - 144.0F) < 0.5F);
     CHECK(std::fabs(s.sim_hz - 59.94F) < 0.6F);
@@ -1092,10 +1081,10 @@ void CheckTurboConfirmAndClamp()
     CHECK(ClampCheatMultiplier(10) == 10);
     CHECK(ClampCheatMultiplier(kMaxCheatMultiplier + 1) == kMaxCheatMultiplier);
     CHECK(ClampCheatMultiplier(9) == 9);
-    CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 5 &&
-          NextCheatMultiplier(5) == 10 && NextCheatMultiplier(10) == 25 &&
-          NextCheatMultiplier(25) == 50 && NextCheatMultiplier(50) == 100 &&
-          NextCheatMultiplier(100) == 1);
+    CHECK((NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 5 &&
+           NextCheatMultiplier(5) == 10 && NextCheatMultiplier(10) == 25 &&
+           NextCheatMultiplier(25) == 50 && NextCheatMultiplier(50) == 100 &&
+           NextCheatMultiplier(100) == 1));
 
     constexpr std::uint16_t kCross = 0x4000U;
     constexpr std::uint16_t kUp = 0x0010U;
@@ -1181,7 +1170,7 @@ void CheckFeatureRegistryLifecycle()
         CHECK(registry.Register(reverse_registration ? beta : alpha));
         CHECK(registry.Register(reverse_registration ? alpha : beta));
         CHECK(!registry.Register(duplicate));
-        CHECK(registry.Size() == 2U && registry.Find("alpha") == &alpha);
+        CHECK((registry.Size() == 2U && registry.Find("alpha") == &alpha));
         CHECK(!registry.Start(duplicate));
         CHECK(registry.EnableAll(true));
         registry.OnSettingsAll({}, true);
@@ -1257,7 +1246,7 @@ void CheckDigestLogStartFailure()
     CHECK(registry.Register(digest_log));
     CHECK(registry.Start(feature));
     CHECK(!registry.Start(digest_log));
-    CHECK(registry.EnabledCount() == 0U && registry.TotalHeapBytes() == 0U);
+    CHECK((registry.EnabledCount() == 0U && registry.TotalHeapBytes() == 0U));
     registry.OnVBlankAll({});
     registry.DisableAll();
     const std::vector<std::string> expected = {"start probe", "stop probe"};
@@ -1275,16 +1264,16 @@ std::size_t CurrentHeapUsedBytes()
 
 void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exercise)
 {
-    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    CHECK((feature.HeapBytes() == 0U && !feature.IsEnabled()));
     const std::size_t before = CurrentHeapUsedBytes();
     feature.Enable();
     exercise();
     const std::size_t on_reported = feature.HeapBytes();
     const std::size_t on_heap = CurrentHeapUsedBytes();
-    CHECK(on_reported > 0U && feature.IsEnabled());
+    CHECK((on_reported > 0U && feature.IsEnabled()));
     feature.Disable();
     const std::size_t after = CurrentHeapUsedBytes();
-    CHECK(feature.HeapBytes() == 0U && !feature.IsEnabled());
+    CHECK((feature.HeapBytes() == 0U && !feature.IsEnabled()));
     CHECK(after <= before + 4096U);
     std::printf("pay-for-use %.*s: off=%zu on_reported=%zu on_heap_delta=%td after_delta=%td\n",
                 static_cast<int>(feature.Name().size()), feature.Name().data(), feature.HeapBytes(),
@@ -1326,10 +1315,10 @@ void CheckFeatureCatalogAndVanillaState(std::span<IFeature* const> all)
     {
         const auto it = std::ranges::find_if(catalog, [f](const FeatureModuleEntry& entry)
                                              { return entry.name == f->Name(); });
-        CHECK(it != catalog.end() && it->vanilla_off == f->VanillaDisabled());
+        CHECK((it != catalog.end() && it->vanilla_off == f->VanillaDisabled()));
         if (f->VanillaDisabled())
         {
-            CHECK(!f->IsEnabled() && f->HeapBytes() == 0U);
+            CHECK((!f->IsEnabled() && f->HeapBytes() == 0U));
         }
     }
 }
@@ -1366,11 +1355,11 @@ void CheckVanillaFeaturesOff(const fs::path& tmp)
     {
         CHECK(reg.Register(*f));
     }
-    CHECK(reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U);
+    CHECK((reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U));
     CHECK(reg.EnableAll(/*vanilla=*/true));
     reg.OnSettingsAll(AllFeaturesEnabledSettings(), /*vanilla=*/true);
     CheckFeatureCatalogAndVanillaState(all);
-    CHECK(shot.IsEnabled() && shot.HeapBytes() == 0U);
+    CHECK((shot.IsEnabled() && shot.HeapBytes() == 0U));
     reg.DisableAll();
 }
 
@@ -1445,7 +1434,7 @@ void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t fram
         ok = ok && p.vblanks <= 1U && !p.clamped && p.alpha >= 0.0 && p.alpha < 1.0 &&
              p.time_to_next_tick_ns > 0;
     }
-    CHECK(ok && sum == want && clock.TotalVBlanks() == want);
+    CHECK((ok && sum == want && clock.TotalVBlanks() == want));
 }
 
 void CheckFrameClockCadenceAndPause()
@@ -1458,14 +1447,14 @@ void CheckFrameClockCadenceAndPause()
 
     core::FrameClock clock(core::VideoStandard::Pal);
     const core::StepPlan half = clock.Advance(10 * kMs);
-    CHECK(half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
-          half.time_to_next_tick_ns == 10 * kMs);
+    CHECK((half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
+           half.time_to_next_tick_ns == 10 * kMs));
     clock.RequestSingleStep();
     clock.SetPaused(true);
     const core::StepPlan frozen = clock.Advance(10 * kSec);
-    CHECK(frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9);
+    CHECK((frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9));
     clock.RequestSingleStep();
-    CHECK(clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U);
+    CHECK((clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U));
     CHECK(clock.Advance(20 * kMs).vblanks == 0U);
 
     clock.SetPaused(false);
@@ -1473,13 +1462,13 @@ void CheckFrameClockCadenceAndPause()
     CHECK(clock.Advance(20 * kMs).vblanks == 2U);
     clock.SetSpeedScale(1.0);
     const core::StepPlan stall = clock.Advance(10 * kSec);
-    CHECK(stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
-          stall.alpha >= 0.0 && stall.alpha < 1.0);
+    CHECK((stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
+           stall.alpha >= 0.0 && stall.alpha < 1.0));
     clock.SetTickRate({100'000'000, 1});
     CHECK(clock.Rate() == core::TickRateFor(core::VideoStandard::Ntsc));
     clock.SetMaxFrameDtNs(0);
     const core::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
-    CHECK(overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks);
+    CHECK((overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks));
 
     // A PAL tick is 20 ms, so 200 ms is ten ticks of catch-up debt; the configured
     // cap bounds what one Advance repays instead of letting the debt snowball.
@@ -1487,13 +1476,13 @@ void CheckFrameClockCadenceAndPause()
     core::FrameClock capped(core::VideoStandard::Pal);
     capped.SetMaxCatchupTicks(1U);
     const core::StepPlan catchup_one = capped.Advance(kTenTickStallNs);
-    CHECK(catchup_one.clamped && catchup_one.vblanks == 1U);
+    CHECK((catchup_one.clamped && catchup_one.vblanks == 1U));
     capped.SetMaxCatchupTicks(2U);
     const core::StepPlan catchup_two = capped.Advance(kTenTickStallNs);
-    CHECK(catchup_two.clamped && catchup_two.vblanks == 2U);
+    CHECK((catchup_two.clamped && catchup_two.vblanks == 2U));
     capped.SetMaxCatchupTicks(0U);
     const core::StepPlan catchup_floor = capped.Advance(kTenTickStallNs);
-    CHECK(catchup_floor.clamped && catchup_floor.vblanks == 1U);
+    CHECK((catchup_floor.clamped && catchup_floor.vblanks == 1U));
 }
 
 void CheckPacedLoopFrameLimit()
@@ -1503,19 +1492,19 @@ void CheckPacedLoopFrameLimit()
         PacedLoop loop;
         loop.SetFrameLimit(core::kFrameLimitFps30);
         const platform::PacedPlan plan = loop.BeginTick();
-        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333);
+        CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333));
         loop.ResetClock();
         const platform::PacedPlan idle = loop.BeginTick();
-        CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 33'333'333);
+        CHECK((idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 33'333'333));
     }
     {
         PacedLoop loop;
         loop.SetFrameLimit(core::kFrameLimitUnlimited);
         const platform::PacedPlan plan = loop.BeginTick();
-        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0);
+        CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0));
         loop.ResetClock();
         const platform::PacedPlan idle = loop.BeginTick();
-        CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 0);
+        CHECK((idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 0));
     }
     {
         PacedLoop defaulted;
@@ -1525,16 +1514,16 @@ void CheckPacedLoopFrameLimit()
             PacedLoop loop;
             loop.SetFrameLimit(invalid);
             const platform::PacedPlan plan = loop.BeginTick();
-            CHECK(plan.vblanks == expected.vblanks && plan.present == expected.present &&
-                  plan.present_interval_ns == expected.present_interval_ns);
+            CHECK((plan.vblanks == expected.vblanks && plan.present == expected.present &&
+                   plan.present_interval_ns == expected.present_interval_ns));
         }
     }
     {
         PacedLoop adaptive;
         adaptive.SetFrameLimit(core::kFrameLimitAdaptive);
         const platform::PacedPlan plan = adaptive.BeginTick();
-        CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns > 0 &&
-              plan.present_interval_ns <= 33'333'333);
+        CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns > 0 &&
+               plan.present_interval_ns <= 33'333'333));
     }
 }
 
@@ -1547,19 +1536,19 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
     platform::PacedLoop loop;
     loop.SetFrameLimit(kExplicitCapFps);
     const platform::PacedPlan first = loop.BeginTick();
-    CHECK(first.vblanks == 1U && first.present);
+    CHECK((first.vblanks == 1U && first.present));
     const platform::PacedTickTiming t0 = loop.EndTick(video, first, true, false);
-    CHECK(t0.presented && video.PresentCount() == 1U);
+    CHECK((t0.presented && video.PresentCount() == 1U));
     // Simulate a non-present tick accumulating vblanks into the next presented frame.
     platform::PacedPlan skipped = first;
     skipped.present = false;
     const platform::PacedTickTiming t_skip = loop.EndTick(video, skipped, true, false);
-    CHECK(!t_skip.presented && video.PresentCount() == 1U);
+    CHECK((!t_skip.presented && video.PresentCount() == 1U));
     const platform::PacedTickTiming t1 = loop.EndTick(video, first, true, false);
-    CHECK(t1.presented && t1.vblanks == 2U && video.PresentCount() == 2U);
+    CHECK((t1.presented && t1.vblanks == 2U && video.PresentCount() == 2U));
     // Immediate idle tick after present must sleep rather than busy-spinning with slept=false.
     const platform::PacedPlan idle = loop.BeginTick();
-    CHECK(idle.vblanks == 0U && !idle.present && idle.slept);
+    CHECK((idle.vblanks == 0U && !idle.present && idle.slept));
 }
 
 void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
@@ -1594,8 +1583,8 @@ void CheckPacedLoopHighHzUnlockForSmoothModes()
     platform::PacedLoop hfr;
     hfr.SetFrameLimit(kTargetHz);
     const platform::PacedPlan hfr_plan = hfr.BeginTick(1U, false, true);
-    CHECK(hfr_plan.idle_present && hfr_plan.present_interval_ns > 0 &&
-          hfr_plan.present_interval_ns <= 9'000'000);
+    CHECK((hfr_plan.idle_present && hfr_plan.present_interval_ns > 0 &&
+           hfr_plan.present_interval_ns <= 9'000'000));
 
     platform::NullHostVideo video;
     platform::PacedPlan vblank_plan = hfr_plan;
@@ -1619,7 +1608,7 @@ void CheckPacedLoopFastForwardSmoothAlpha(platform::NullHostVideo& video)
         platform::PacedLoop ff_loop;
         ff_loop.SetFrameLimit(core::kFrameLimitFps60);
         platform::PacedPlan ff_plan = ff_loop.BeginTick(speed, false, true);
-        CHECK(ff_plan.vblanks == speed && ff_plan.present);
+        CHECK((ff_plan.vblanks == speed && ff_plan.present));
         ff_plan.clock_plan.alpha = 0.41;
         (void)ff_loop.EndTick(video, ff_plan, false, false);
         CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.41F) < 0.05F);
@@ -1637,7 +1626,7 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     platform::PacedLoop deck60;
     deck60.SetFrameLimit(core::kFrameLimitFps60);
     const platform::PacedPlan p60 = deck60.BeginTick(1U, false, true);
-    CHECK(!p60.idle_present && p60.present && p60.vblanks == 1U);
+    CHECK((!p60.idle_present && p60.present && p60.vblanks == 1U));
     platform::PacedPlan catchup60 = p60;
     catchup60.vblanks = 2U;
     catchup60.clock_plan.alpha = 0.28;
@@ -1650,7 +1639,7 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     platform::PacedLoop deck90;
     deck90.SetFrameLimit(core::kFrameLimitFps90);
     const platform::PacedPlan first90 = deck90.BeginTick(1U, false, true);
-    CHECK(first90.idle_present && first90.present && first90.present_interval_ns == 11'111'111);
+    CHECK((first90.idle_present && first90.present && first90.present_interval_ns == 11'111'111));
     platform::PacedPlan mid90 = first90;
     mid90.vblanks = 0U;
     mid90.clock_plan.alpha = 0.64;
@@ -1659,14 +1648,15 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
 
     deck90.ResetClock();
     const platform::PacedPlan fresh_idle90 = deck90.BeginTick(1U, false, true);
-    CHECK(fresh_idle90.vblanks == 0U && fresh_idle90.clock_plan.time_to_next_tick_ns > 10'000'000);
+    CHECK(
+        (fresh_idle90.vblanks == 0U && fresh_idle90.clock_plan.time_to_next_tick_ns > 10'000'000));
     platform::PacedPlan overdue90 = fresh_idle90;
     overdue90.vblanks = 0U;
     overdue90.present = false;
     overdue90.slept = true;
     overdue90.clock_plan.time_to_next_tick_ns = 0;
     const platform::PacedTickTiming t_skip = deck90.EndTick(video, overdue90, false, false);
-    CHECK(!t_skip.presented && t_skip.pace_ms < 2.0F);
+    CHECK((!t_skip.presented && t_skip.pace_ms < 2.0F));
 
     CheckPacedLoopFastForwardSmoothAlpha(video);
     platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
@@ -1692,7 +1682,7 @@ void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
             const std::int64_t diff_ns = plan.present_interval_ns >= expected_ns
                                              ? plan.present_interval_ns - expected_ns
                                              : expected_ns - plan.present_interval_ns;
-            CHECK(plan.idle_present && diff_ns <= 1);
+            CHECK((plan.idle_present && diff_ns <= 1));
             platform::PacedPlan present_plan = plan;
             present_plan.vblanks = 1U;
             present_plan.present = true;
@@ -1720,12 +1710,12 @@ void CheckDecoupledUnlimitedAndSmooth(platform::NullHostVideo& video)
     unlimited.SetDecoupledRender(true);
     unlimited.SetFrameLimit(core::kFrameLimitUnlimited);
     const platform::PacedPlan first = unlimited.BeginTick(1U, false, true);
-    CHECK(first.idle_present && first.present && first.present_interval_ns == 0 && !first.slept);
+    CHECK((first.idle_present && first.present && first.present_interval_ns == 0 && !first.slept));
     (void)unlimited.EndTick(video, first, false, false);
     CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
     const platform::PacedPlan second = unlimited.BeginTick(1U, false, true);
-    CHECK(second.idle_present && second.present && second.present_interval_ns == 0 &&
-          !second.slept);
+    CHECK((second.idle_present && second.present && second.present_interval_ns == 0 &&
+           !second.slept));
     (void)unlimited.EndTick(video, second, false, false);
     CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
 
@@ -1736,7 +1726,7 @@ void CheckDecoupledUnlimitedAndSmooth(platform::NullHostVideo& video)
     smooth.SetDecoupledRender(true);
     smooth.SetFrameLimit(120);
     const platform::PacedPlan plan = smooth.BeginTick(1U, false, true);
-    CHECK(plan.idle_present && plan.present_interval_ns > 0);
+    CHECK((plan.idle_present && plan.present_interval_ns > 0));
     platform::PacedPlan vblank_plan = plan;
     vblank_plan.vblanks = 1U;
     vblank_plan.present = true;
@@ -1817,14 +1807,14 @@ void CheckNonBlockingRewind()
     CHECK(settled.memory_bytes > 0U);
     buf.Clear();
     const core::RewindStats cleared = buf.SnapshotStatsNonBlocking();
-    CHECK(cleared.frame_count == 0U && cleared.memory_bytes == 0U);
+    CHECK((cleared.frame_count == 0U && cleared.memory_bytes == 0U));
 }
 
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
     MetricsTracker tracker;
-    CHECK(tracker.Count() == 0U && tracker.ComputeSummary().display_fps == 0.0F);
+    CHECK((tracker.Count() == 0U && tracker.ComputeSummary().display_fps == 0.0F));
     for (std::size_t i = 0U; i < 60U; ++i)
     {
         tracker.PushSample(FrameSample{.total_ms = 100.0F, .vblanks = 1U});
@@ -1836,19 +1826,19 @@ void CheckMetricsRingAndFormatStack()
                                        .vblanks = 1U});
     }
     CHECK(tracker.Count() == MetricsTracker::kHistorySize);
-    CHECK(near(tracker.SampleAt(0U).total_ms, 1.0F) && near(tracker.Latest().total_ms, 240.0F));
+    CHECK((near(tracker.SampleAt(0U).total_ms, 1.0F) && near(tracker.Latest().total_ms, 240.0F)));
     const MetricsSummary s = tracker.ComputeSummary();
-    CHECK(near(s.min_ms, 1.0F) && near(s.max_ms, 240.0F) && near(s.avg_ms, 120.5F));
-    CHECK(near(s.p95_ms, 228.0F) && near(s.p99_ms, 238.0F));
-    CHECK(near(s.one_pct_low_fps, 1000.0F / 239.0F) && s.jitter_ms > 60.0F &&
-          near(s.spu_max_us, 480.0F));
+    CHECK((near(s.min_ms, 1.0F) && near(s.max_ms, 240.0F) && near(s.avg_ms, 120.5F)));
+    CHECK((near(s.p95_ms, 228.0F) && near(s.p99_ms, 238.0F)));
+    CHECK((near(s.one_pct_low_fps, 1000.0F / 239.0F) && s.jitter_ms > 60.0F &&
+           near(s.spu_max_us, 480.0F)));
 
     const std::string_view long_name =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_EXTRA";
     tracker.SetActiveOverlay(long_name);
     CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
     const auto clipped = FormatStack<8>("1234567890");
-    CHECK(clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0');
+    CHECK((clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0'));
 }
 
 void CheckInputStepSummary()
@@ -1856,13 +1846,13 @@ void CheckInputStepSummary()
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
     MetricsTracker tracker;
     const MetricsSummary empty = tracker.ComputeSummary();
-    CHECK(empty.input_step_avg_ms == 0.0F && empty.input_step_max_ms == 0.0F);
+    CHECK((empty.input_step_avg_ms == 0.0F && empty.input_step_max_ms == 0.0F));
     tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 0.5F, .vblanks = 1U});
     tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 99.0F, .vblanks = 0U});
     tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.5F, .vblanks = 3U});
     tracker.PushSample(FrameSample{.total_ms = 16.0F, .input_step_ms = 1.0F, .vblanks = 1U});
     const MetricsSummary s = tracker.ComputeSummary();
-    CHECK(near(s.input_step_avg_ms, 1.0F) && near(s.input_step_max_ms, 1.5F));
+    CHECK((near(s.input_step_avg_ms, 1.0F) && near(s.input_step_max_ms, 1.5F)));
     CHECK(near(tracker.Latest().input_step_ms, 1.0F));
 }
 
@@ -1871,7 +1861,7 @@ void CheckDigestLogAndFnv()
     constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
     constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
     constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
-    CHECK(core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv);
+    CHECK((core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv));
 
     std::array<std::uint8_t, 16> ram{};
     std::array<std::uint8_t, 8> scratch{};
@@ -1881,12 +1871,12 @@ void CheckDigestLogAndFnv()
     const platform::VBlankDigests base =
         platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     const platform::VBlankDigests empty = platform::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
-    CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
+    CHECK((base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis));
 
     ram[7] ^= 0x01U;
     const platform::VBlankDigests mut =
         platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
-    CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
+    CHECK((mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm));
     pcm[2] = 301;
     CHECK(platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
           base.audio_pcm);
@@ -1926,16 +1916,16 @@ template <typename Sample> void CheckTone(Sample peak)
     apply(0);
     CHECK(stereo == dry);
     apply(1);
-    CHECK(stereo[0] == level && stereo[kSamples - 2U] > -level);
+    CHECK((stereo[0] == level && stereo[kSamples - 2U] > -level));
     apply(2);
-    CHECK(stereo[0] < level && stereo[kSamples - 2U] < -level);
+    CHECK((stereo[0] < level && stereo[kSamples - 2U] < -level));
     for (std::size_t i = 1; i < kSamples; i += 2U)
     {
         CHECK(stereo[i] == 0);
     }
     stereo.fill(peak);
     filter.Apply(std::span<Sample>(stereo), 2);
-    CHECK(stereo.front() == peak && stereo.back() == peak);
+    CHECK((stereo.front() == peak && stereo.back() == peak));
     apply(0);
     CHECK(stereo[kSamples - 2U] == -level);
     apply(0);
@@ -1972,7 +1962,7 @@ void CheckAudioLowPass()
     }
 
     const float alpha = platform::LowPassAlphaForRate(44100U);
-    CHECK(alpha > 0.1F && alpha < 0.9F);
+    CHECK((alpha > 0.1F && alpha < 0.9F));
     std::array<float, 32> nyquist{};
     for (std::size_t i = 0; i < nyquist.size(); i += 2U)
     {
@@ -1995,7 +1985,7 @@ void CheckAudioLowPass()
 void CheckDynamicChoices()
 {
     const SettingSpec* dev_spec = FindSettingByKey("audio.output", "device");
-    CHECK(dev_spec != nullptr && dev_spec->has_dynamic_choices);
+    CHECK((dev_spec != nullptr && dev_spec->has_dynamic_choices));
     if (dev_spec != nullptr)
     {
         DynamicChoicesRegistry registry;
@@ -2009,7 +1999,7 @@ void CheckDynamicChoices()
                           { return {{"", "Default"}, {"HDMI", "HDMI Output"}}; });
         const auto resolved = registry.Resolve(*dev_spec);
         CHECK(resolved.size() == 2U);
-        CHECK(resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output");
+        CHECK((resolved[1].config_name == "HDMI" && resolved[1].label == "HDMI Output"));
         registry.Register("audio.device", nullptr);
         CHECK(registry.Resolve(*dev_spec).empty());
     }
@@ -2046,14 +2036,14 @@ void CheckHardenedSettingsBounds()
                         << "[saves]\ncard1 = \"../escape\"\n";
     const Settings loaded = ReadSettings(path);
     const Settings defaults{};
-    CHECK(loaded.window_width == defaults.window_width &&
-          loaded.window_height == defaults.window_height && loaded.cheats == defaults.cheats &&
-          loaded.volume == defaults.volume && loaded.memcard_slot1 == defaults.memcard_slot1);
+    CHECK((loaded.window_width == defaults.window_width &&
+           loaded.window_height == defaults.window_height && loaded.cheats == defaults.cheats &&
+           loaded.volume == defaults.volume && loaded.memcard_slot1 == defaults.memcard_slot1));
     const std::string text = ReadTestText(path);
     CHECK(text.find("schema_version = 1") != std::string::npos);
-    CHECK(text.find("[window]") == std::string::npos &&
-          text.find("[cheats]") == std::string::npos && text.find("[audio]") == std::string::npos &&
-          text.find("../escape") == std::string::npos);
+    CHECK(
+        (text.find("[window]") == std::string::npos && text.find("[cheats]") == std::string::npos &&
+         text.find("[audio]") == std::string::npos && text.find("../escape") == std::string::npos));
     fs::remove_all(folder);
 }
 
@@ -2179,43 +2169,13 @@ int RunEngineTest()
     TestOptions();
     CheckUIFontSettingsRoundTrip();
     CheckUIScaleSettingsRoundTrip();
-    if (RunInputHotplugTest() != 0)
-    {
-        ++g_failures;
-    }
-
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("core tests: all passed\n");
+    CHECK(RunInputHotplugTest() == 0);
     return 0;
 }
 
 } // namespace runtime::test
 
-namespace
+TEST_CASE("engine_test: settings, cli, scaling, features, and input hotplug")
 {
-int RunTest(int argc, char** argv)
-{
-    if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
-    {
-        std::fputs(runtime::FormatSettingsTOMLMarkdown().c_str(), stdout);
-        return 0;
-    }
-    if (argc > 1 && std::string_view(argv[1]) == "--print-controls-doc")
-    {
-        std::fputs(runtime::FormatControlsMarkdown().c_str(), stdout);
-        return 0;
-    }
-    if (argc > 1 && std::string_view(argv[1]) == "--print-tiers-doc")
-    {
-        std::fputs(runtime::FormatFeaturesMarkdown().c_str(), stdout);
-        return 0;
-    }
-    return runtime::test::RunEngineTest();
+    CHECK(runtime::test::RunEngineTest() == 0);
 }
-
-const test_suite::Entry kEntry{"engine_test", RunTest};
-
-} // namespace

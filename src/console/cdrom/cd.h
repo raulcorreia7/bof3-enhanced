@@ -240,8 +240,6 @@ void BumpDiscAssetEpoch();
 
 [[nodiscard]] std::uint64_t DiscAssetEpoch() noexcept;
 
-[[nodiscard]] bool IsCdDataLoading() noexcept;
-
 [[nodiscard]] bool CaptureCdSnapshot(std::vector<std::uint8_t>& out);
 
 [[nodiscard]] bool RestoreCdSnapshot(std::span<const std::uint8_t> data);

@@ -19,8 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-
-#define CHECK(expr) ::runtime::test::Check((expr), #expr, __FILE__, __LINE__)
+#include <doctest.h>
 
 namespace runtime::test
 {
@@ -32,20 +31,10 @@ constexpr int kDetachFrame = 90;
 constexpr int kBurstCount = 2;
 constexpr std::uint64_t kFrameBudgetNs = 8'000'000U;
 constexpr std::uint64_t kNsPerUs = 1'000U;
-int s_failures = 0;
 
 using platform::TouchControl;
 using platform::TouchLayoutInput;
 using platform::TouchPadController;
-
-[[maybe_unused]] void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++s_failures;
-    }
-}
 
 struct RumbleProbe
 {
@@ -229,7 +218,7 @@ void TestRumbleFollowsActivePad()
     }
     const SDL_JoystickID first_id = AttachVirtualPad(&first);
     const SDL_JoystickID second_id = AttachVirtualPad(&second);
-    CHECK(first_id != 0 && second_id != 0);
+    CHECK((first_id != 0 && second_id != 0));
     PollPads(input);
     PollPads(input);
     CHECK(input.ConnectedGamepadCount() == 2);
@@ -241,16 +230,16 @@ void TestRumbleFollowsActivePad()
     PressVirtualPad(input, first_id);
     MoveVirtualPad(input, second_id, 200);
     CHECK(input.Rumble(kLow, kHigh, kDurationMs));
-    CHECK(first.starts == 1 && first.low == kLow && first.high == kHigh);
+    CHECK((first.starts == 1 && first.low == kLow && first.high == kHigh));
     CHECK(second.starts == 0);
 
     MoveVirtualPad(input, second_id, -SDL_JOYSTICK_AXIS_MAX);
-    CHECK(first.stops == 1 && first.low == 0U && first.high == 0U);
+    CHECK((first.stops == 1 && first.low == 0U && first.high == 0U));
     CHECK(input.Rumble(kHigh, kLow, kDurationMs));
-    CHECK(second.starts == 1 && second.low == kHigh && second.high == kLow);
+    CHECK((second.starts == 1 && second.low == kHigh && second.high == kLow));
     input.StopRumble();
     input.StopRumble();
-    CHECK(first.stops == 1 && second.stops == 1 && second.low == 0U && second.high == 0U);
+    CHECK((first.stops == 1 && second.stops == 1 && second.low == 0U && second.high == 0U));
 
     input.Close();
     CHECK(SDL_DetachVirtualJoystick(first_id));
@@ -269,7 +258,7 @@ void TestRumbleDoesNotTransferAfterDisconnect()
     }
     const SDL_JoystickID old_id = AttachVirtualPad(&old);
     const SDL_JoystickID unsupported_id = AttachVirtualPad();
-    CHECK(old_id != 0 && unsupported_id != 0);
+    CHECK((old_id != 0 && unsupported_id != 0));
     PollPads(input);
     PollPads(input);
 
@@ -289,14 +278,14 @@ void TestRumbleDoesNotTransferAfterDisconnect()
     PressVirtualPad(input, replacement_id);
     CHECK(input.Rumble(kIntensity, 0U, kDurationMs));
     PressVirtualPad(input, unsupported_id);
-    CHECK(replacement.starts == 1 && replacement.stops == 1);
+    CHECK((replacement.starts == 1 && replacement.stops == 1));
     CHECK(!input.Rumble(kIntensity, 0U, kDurationMs));
 
     PressVirtualPad(input, replacement_id);
     CHECK(input.Rumble(0U, kIntensity, kDurationMs));
     input.Close();
-    CHECK(replacement.starts == 2 && replacement.stops == 2);
-    CHECK(replacement.low == 0U && replacement.high == 0U);
+    CHECK((replacement.starts == 2 && replacement.stops == 2));
+    CHECK((replacement.low == 0U && replacement.high == 0U));
     CHECK(!input.Rumble(kIntensity, 0U, kDurationMs));
     CHECK(SDL_DetachVirtualJoystick(replacement_id));
     CHECK(SDL_DetachVirtualJoystick(unsupported_id));
@@ -331,7 +320,7 @@ void TestActiveKindFollowsActivePadAndTriggerRumbleNoops()
 
     const SDL_JoystickID ps_id = SDL_AttachVirtualJoystick(&ps_desc);
     const SDL_JoystickID xbox_id = SDL_AttachVirtualJoystick(&xbox_desc);
-    CHECK(ps_id != 0 && xbox_id != 0);
+    CHECK((ps_id != 0 && xbox_id != 0));
     PollPads(input);
     PollPads(input);
     CHECK(input.ConnectedGamepadCount() == 2);
@@ -436,7 +425,7 @@ void CheckLayoutKeepsControlsApart(const Surface& s, bool shortcuts)
         CHECK(r.Inside(safe));
         for (std::size_t j = i + 1U; j < platform::kTouchControlCount; ++j)
         {
-            CHECK(layout.rects[j].Empty() || !r.Overlaps(layout.rects[j]));
+            CHECK((layout.rects[j].Empty() || !r.Overlaps(layout.rects[j])));
         }
     }
     CHECK(layout.Rect(TouchControl::Menu).Empty() == !shortcuts);
@@ -461,7 +450,7 @@ void TestCoveredViewCollapsesAndRecovers()
     pad.Configure(Input(covered, true));
     for (const auto& r : pad.Layout().rects)
     {
-        CHECK(r.Empty() && r.x1 >= r.x0 && r.y1 >= r.y0);
+        CHECK((r.Empty() && r.x1 >= r.x0 && r.y1 >= r.y0));
     }
     pad.Configure(Input(kSurfaces[0], true));
     CHECK(pad.Visible(TouchControl::Cross));
@@ -479,10 +468,10 @@ void TestDPadSlidesThroughDiagonals()
     const auto& d = pad.Layout().Rect(TouchControl::DPad);
     const float reach = d.W() / 3.0F;
     CHECK(pad.FingerDown(1U, d.Centre() + core::Vec2{reach, -reach}));
-    CHECK(Held(pad, PadToken::DpadUp) && Held(pad, PadToken::DpadRight));
+    CHECK((Held(pad, PadToken::DpadUp) && Held(pad, PadToken::DpadRight)));
     pad.FingerMove(1U, d.Centre() + core::Vec2{reach, 0.0F});
     pad.Latch();
-    CHECK(!Held(pad, PadToken::DpadUp) && Held(pad, PadToken::DpadRight));
+    CHECK((!Held(pad, PadToken::DpadUp) && Held(pad, PadToken::DpadRight)));
     pad.FingerMove(1U, d.Centre());
     pad.Latch();
     CHECK(!Held(pad, PadToken::DpadRight));
@@ -503,11 +492,11 @@ void TestSimultaneousHoldsReleaseTogether()
     Press(pad, 2U, TouchControl::L2);
     Press(pad, 3U, TouchControl::FastHold);
     Press(pad, 4U, TouchControl::L1);
-    CHECK(Held(pad, PadToken::South) && Held(pad, PadToken::LeftStick));
-    CHECK(Held(pad, PadToken::LeftShoulder) && pad.State().left_trigger > 0.0F);
+    CHECK((Held(pad, PadToken::South) && Held(pad, PadToken::LeftStick)));
+    CHECK((Held(pad, PadToken::LeftShoulder) && pad.State().left_trigger > 0.0F));
     pad.SetGamepadConnected(true);
-    CHECK(!Held(pad, PadToken::South) && pad.State().left_trigger == 0.0F);
-    CHECK(!pad.Visible(TouchControl::Cross) && pad.Visible(TouchControl::Menu));
+    CHECK((!Held(pad, PadToken::South) && pad.State().left_trigger == 0.0F));
+    CHECK((!pad.Visible(TouchControl::Cross) && pad.Visible(TouchControl::Menu)));
     pad.SetGamepadConnected(false);
     Press(pad, 5U, TouchControl::Menu);
     CHECK(pad.MenuHeld());
@@ -523,9 +512,9 @@ void TestTapWithinOnePollStillCounts()
     pad.FingerUp(1U);
     Press(pad, 2U, TouchControl::Cross);
     pad.FingerUp(2U);
-    CHECK(pad.MenuHeld() && Held(pad, PadToken::South));
+    CHECK((pad.MenuHeld() && Held(pad, PadToken::South)));
     pad.Latch();
-    CHECK(!pad.MenuHeld() && !Held(pad, PadToken::South));
+    CHECK((!pad.MenuHeld() && !Held(pad, PadToken::South)));
 }
 
 void TestToggleKeepsMenuAndToggle()
@@ -534,8 +523,8 @@ void TestToggleKeepsMenuAndToggle()
     pad.Configure(Input(kSurfaces[0], true));
     Press(pad, 1U, TouchControl::Toggle);
     pad.FingerUp(1U);
-    CHECK(!pad.Shown() && !pad.Visible(TouchControl::Start));
-    CHECK(pad.Visible(TouchControl::Menu) && pad.Visible(TouchControl::Toggle));
+    CHECK((!pad.Shown() && !pad.Visible(TouchControl::Start)));
+    CHECK((pad.Visible(TouchControl::Menu) && pad.Visible(TouchControl::Toggle)));
     CHECK(!pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Start).Centre()));
 }
 
@@ -546,10 +535,10 @@ void TestMissedFingerIsOneUITap()
     const core::Vec2 middle = kSurfaces[0].size * 0.5F;
     CHECK(!pad.FingerDown(7U, middle));
     pad.Latch();
-    CHECK(pad.UIPointer().has_value() && pad.UIPointer()->down);
+    CHECK((pad.UIPointer().has_value() && pad.UIPointer()->down));
     pad.FingerUp(7U);
     pad.Latch();
-    CHECK(pad.UIPointer().has_value() && pad.UIPointer()->released);
+    CHECK((pad.UIPointer().has_value() && pad.UIPointer()->released));
     pad.Latch();
     CHECK(!pad.UIPointer().has_value());
     CHECK(!pad.FingerDown(8U, middle));
@@ -619,8 +608,8 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     platform::PollHostEvents();
     (void)input.PollRouter();
     CHECK(!input.GamepadState().buttons[kSouth]);
-    CHECK(input.GamepadState().left_x < kAxisCenterTolerance &&
-          input.GamepadState().left_x > -kAxisCenterTolerance);
+    CHECK((input.GamepadState().left_x < kAxisCenterTolerance &&
+           input.GamepadState().left_x > -kAxisCenterTolerance));
 
     SDL_CloseJoystick(joy);
     CHECK(SDL_DetachVirtualJoystick(id));
@@ -769,7 +758,7 @@ int RunInputHotplugTest()
     TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss();
     TestActiveKindFollowsActivePadAndTriggerRumbleNoops();
     SDL_Quit();
-    return s_failures == 0 ? 0 : 1;
+    return 0;
 }
 
 } // namespace engine::test

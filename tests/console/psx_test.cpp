@@ -1,4 +1,4 @@
-#include "../suite.h"
+#include <doctest.h>
 
 namespace psx::test
 {
@@ -13,23 +13,15 @@ int RunMemcardTest();
 #endif
 } // namespace psx::test
 
-namespace
+TEST_CASE("psx_test: console, arena, snapshot, audio, disc, and psyq")
 {
-int RunTest(int /*argc*/, char** /*argv*/)
-{
-    int rc = 0;
-    rc |= psx::test::RunConsoleTest();
-    rc |= psx::test::RunArenaTest();
-    rc |= psx::test::RunSnapshotTest();
-    rc |= psx::test::RunAudioTest();
-    rc |= psx::test::RunDiscTest();
+    CHECK(psx::test::RunConsoleTest() == 0);
+    CHECK(psx::test::RunArenaTest() == 0);
+    CHECK(psx::test::RunSnapshotTest() == 0);
+    CHECK(psx::test::RunAudioTest() == 0);
+    CHECK(psx::test::RunDiscTest() == 0);
 #ifdef TEST_HAS_PSYZ
-    rc |= psx::test::RunAudioCdVsyncTest();
-    rc |= psx::test::RunMemcardTest();
+    CHECK(psx::test::RunAudioCdVsyncTest() == 0);
+    CHECK(psx::test::RunMemcardTest() == 0);
 #endif
-    return rc == 0 ? 0 : 1;
 }
-
-const test_suite::Entry kEntry{"psx_test", RunTest};
-
-} // namespace

@@ -703,10 +703,18 @@ void main()
 #else
     if (hwBlend)
     {
-        if (doBlend && (((tpage >> 5u) & 3u) == 3u))
+        uint abr = (tpage >> 5u) & 3u;
+        if (doBlend && abr == 3u)
         {
             rgb8 = rgb8 >> 2;
             c5 = c5 >> 2;
+        }
+        else if (abr == 0u && textureMode != 0u)
+        {
+            float outStp = (fragCtrl.x != 0u || texStp) ? 1.0 : 0.0;
+            vec3 outRgb = color24 ? (vec3(rgb8) / 255.0) : (vec3(c5) / 31.0);
+            FragColor = doBlend ? vec4(outRgb * 0.5, 0.5) : vec4(outRgb, outStp);
+            return;
         }
     }
     else if (fragCtrl.y != 0u || doBlend)

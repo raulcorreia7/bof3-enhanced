@@ -98,9 +98,6 @@ struct StoreActionResult
 [[nodiscard]] StoreCatalogResult ParseModCatalog(std::string_view toml_text,
                                                  bool custom_source = false,
                                                  std::string_view base_uri = {});
-[[nodiscard]] StoreCatalogResult
-FetchModCatalog(std::string_view url = kDefaultModCatalogURL, bool custom_source = false,
-                const platform::net::ITransport* transport = nullptr);
 [[nodiscard]] StoreActionResult InstallModFromBytes(const StorePackEntry& entry,
                                                     std::span<const std::byte> data,
                                                     const std::filesystem::path& mods_dir);

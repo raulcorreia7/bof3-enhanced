@@ -319,14 +319,6 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
     return true;
 }
 
-bool ValidateAssetReplacement(const runtime::Game& game, psx::IDiscSource& disc,
-                              const AssetReplacement& entry, std::string& error)
-{
-    runtime::CheckedAsset result;
-    Archive archive;
-    return Resolve(game, disc, entry, archive, result, error);
-}
-
 namespace
 {
 bool ValidBatch(std::span<const AssetReplacement> entries, std::string& error)

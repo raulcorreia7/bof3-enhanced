@@ -241,17 +241,23 @@ bool ReadSectorPayload(psx::IDiscSource& disc, std::uint32_t lba,
 bool ReadEntryBytes(psx::IDiscSource& disc, const ParsedEntry& entry, bool sector_aligned,
                     std::vector<std::uint8_t>& out)
 {
-    const std::uint32_t sector_count = (entry.size + (psx::kSectorSize - 1U)) / psx::kSectorSize;
+    constexpr std::uint32_t kMaxEmiEntryBytes = 4U * 1024U * 1024U;
+    if (entry.size > kMaxEmiEntryBytes)
+    {
+        return false;
+    }
+    const std::uint64_t sector_count =
+        (static_cast<std::uint64_t>(entry.size) + (psx::kSectorSize - 1U)) / psx::kSectorSize;
     const std::size_t total_bytes =
         sector_aligned ? (static_cast<std::size_t>(sector_count) * psx::kSectorSize) : entry.size;
     out.resize(total_bytes);
     std::array<std::uint8_t, psx::kRawSectorSize> raw{};
-    for (std::uint32_t s = 0U; s < sector_count; ++s)
+    for (std::uint64_t s = 0U; s < sector_count; ++s)
     {
         const std::size_t off = static_cast<std::size_t>(s) * psx::kSectorSize;
         const std::size_t remaining = total_bytes - off;
         const std::size_t copy_bytes = std::min<std::size_t>(psx::kSectorSize, remaining);
-        if (!ReadSectorPayload(disc, entry.start_lba + s, raw,
+        if (!ReadSectorPayload(disc, entry.start_lba + static_cast<std::uint32_t>(s), raw,
                                std::span<std::uint8_t>(out).subspan(off, copy_bytes), copy_bytes))
         {
             return false;
@@ -292,13 +298,21 @@ bool ParseAndValidateToc(std::span<const std::uint8_t> toc_sector, std::uint32_t
         entry.first_word = core::ReadLe32(row + kEmiOffFirstWord);
         entry.type = core::ReadLe16(row + kEmiOffType);
         entry.start_lba = next_lba;
-        if (!IsKnownEntryType(entry.type))
+        constexpr std::uint32_t kMaxEmiEntryBytes = 4U * 1024U * 1024U;
+        if (!IsKnownEntryType(entry.type) || entry.size > kMaxEmiEntryBytes)
         {
             entries.clear();
             return false;
         }
         entries.push_back(entry);
-        next_lba += (entry.size + (psx::kSectorSize - 1U)) / psx::kSectorSize;
+        const std::uint64_t sectors =
+            (static_cast<std::uint64_t>(entry.size) + (psx::kSectorSize - 1U)) / psx::kSectorSize;
+        if (sectors > std::numeric_limits<std::uint32_t>::max() - next_lba)
+        {
+            entries.clear();
+            return false;
+        }
+        next_lba += static_cast<std::uint32_t>(sectors);
     }
     return true;
 }
@@ -478,7 +492,7 @@ bool ApplyVabHeaderEntry(const ParsedEntry& entry, std::uint32_t slot,
     if (g_SelectionEffectVoices[bank_index] != -1)
     {
         SsUtAllKeyOff(0);
-        SsSepClose(g_SelectionEffectVoices[g_EmiStream.upload_bank]);
+        SsSepClose(g_SelectionEffectVoices[bank_index]);
         g_SelectionEffectVoices[bank_index] = -1;
     }
     if (!IsGuestRamRange(dest_addr, entry.size))
@@ -523,6 +537,13 @@ bool ApplyVabBodyEntry(std::uint32_t slot, std::span<const std::uint8_t> payload
         return false;
     }
     EMIBank& bank = g_EmiBanks[bank_idx];
+    constexpr std::uint32_t kVabHeaderMinBytes = 32U;
+    if (!IsGuestRamRange(bank.vab_header, kVabHeaderMinBytes))
+    {
+        g_EmiReadStatus = 2U;
+        g_EmiStream.state = 0U;
+        return false;
+    }
     SsVabClose(bank.vab_id);
     if (SsVabOpenHeadSticky(MEM_PTR(std::uint8_t, bank.vab_header), bank.vab_id,
                             bank.spu_address) == -1)
@@ -557,6 +578,10 @@ void ApplySeEntry(const ParsedEntry& entry, std::span<const std::uint8_t> payloa
         return;
     }
     std::uint8_t* dest = PSX_UNPACK_ADDR(std::uint8_t, g_EmiBanks[bank_idx].se_records);
+    if (dest == nullptr)
+    {
+        return;
+    }
     std::memcpy(dest, payload.data(), entry.size);
 }
 

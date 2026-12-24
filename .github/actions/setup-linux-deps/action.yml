@@ -27,7 +27,7 @@ runs:
         )
         case "$PROFILE" in
           lint-headers)
-            pkgs=("${base_headers[@]}")
+            pkgs=(clang-tidy-20 "${base_headers[@]}")
             ;;
           gcc15)
             pkgs=(ninja-build ccache cmake mold gcc-15 g++-15 python3-yaml mesa-vulkan-drivers "${base_headers[@]}")

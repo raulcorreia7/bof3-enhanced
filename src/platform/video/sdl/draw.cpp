@@ -220,6 +220,22 @@ SDL_GPUTexture* DstTextureForRun(const BatchTargetSpec& spec, PsxBlendMode blend
     return spec.dst_tex;
 }
 
+void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, PsxBlendMode blend,
+                       SDL_GPUGraphicsPipeline*& bound_pipe) noexcept
+{
+    if (pipe == bound_pipe)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    if (blend == PsxBlendMode::HwMix50)
+    {
+        constexpr SDL_FColor kHalfBlend{0.5F, 0.5F, 0.5F, 1.0F};
+        SDL_SetGPUBlendConstants(pass, kHalfBlend);
+    }
+    bound_pipe = pipe;
+}
+
 void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                            const BatchTargetSpec& spec, bool use_msaa, bool use_msaa_blend)
 {
@@ -235,11 +251,7 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     for (const BatchTexRun& run : ActiveGPU().batch.batch_tex_runs)
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
-        if (pipe != bound_pipe)
-        {
-            SDL_BindGPUGraphicsPipeline(pass, pipe);
-            bound_pipe = pipe;
-        }
+        BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
         SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
         if (!bound_any || run.tex != bound_tex || dst != bound_dst)
         {
@@ -280,6 +292,11 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
         if (pipe != bound_pipe)
         {
             SDL_BindGPUGraphicsPipeline(pass, pipe);
+            if (run.blend == PsxBlendMode::HwMix50)
+            {
+                constexpr SDL_FColor kHalfBlend{0.5F, 0.5F, 0.5F, 1.0F};
+                SDL_SetGPUBlendConstants(pass, kHalfBlend);
+            }
             bound_pipe = pipe;
         }
         SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
@@ -1375,9 +1392,8 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GPUVertex& top_ref,
     {
         return;
     }
-    const PsxBlendMode blend =
-        ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, {0, 0, 0, 0});
-    FlushForHazard(false, blend, ActiveGPU().cur_tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
+    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, top_ref.tpage, 0U, {0, 0, 0, 0});
+    FlushForHazard(false, blend, top_ref.tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
                    kQuadIndices);
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     AppendVertices(wing.data(), wing.size(), kIdx.data(), kIdx.size(), false, is_semi, blend,
@@ -1397,66 +1413,115 @@ void ComputeQuadExtents(const GPUVertex* verts, int& min_x, int& max_x, int& min
     }
 }
 
-bool BackdropExtentsMatch(int min_x, int max_x, int min_y, int max_y, bool is_semi) noexcept
+struct ScreenQuadExtents
 {
-    constexpr int kWideMinCoverW = 319;
-    constexpr int kWideMinCoverH = 239;
-    constexpr int kWideMinStripH = 16;
-    const bool full_height = min_y <= 0 && max_y >= kWideMinCoverH;
-    const bool opaque_strip = !is_semi && (max_y - min_y) >= kWideMinStripH;
-    return min_x <= 0 && max_x >= kWideMinCoverW && (full_height || opaque_strip);
-}
-
-bool FindAlignedBackdropCorners(const GPUVertex* verts, int& min_x, int& max_x, int& min_y,
-                                int& max_y, std::array<const GPUVertex*, kQuadVertices>& corners,
-                                bool is_semi)
-{
-    ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
-    if (!BackdropExtentsMatch(min_x, max_x, min_y, max_y, is_semi))
-    {
-        return false;
-    }
-    corners.fill(nullptr);
-    for (std::size_t i = 0; i < kQuadVertices; ++i)
-    {
-        const bool is_left = verts[i].x == min_x;
-        const bool is_right = verts[i].x == max_x;
-        const bool is_top = verts[i].y == min_y;
-        const bool is_bot = verts[i].y == max_y;
-        if ((!is_left && !is_right) || (!is_top && !is_bot))
-        {
-            return false;
-        }
-        const std::size_t slot =
-            static_cast<std::size_t>(is_right) | (static_cast<std::size_t>(is_bot) << 1U);
-        corners[slot] = &verts[i];
-    }
-    return std::ranges::all_of(corners, [](const GPUVertex* p) { return p != nullptr; });
-}
-
-void MaybeAppendWideFadeWings(const GPUVertex* verts, std::size_t n_verts, bool is_textured,
-                              bool is_semi)
-{
-    const int extra = psx::WidescreenHostExtraCols();
-    if (extra <= 0 || is_textured || n_verts != kQuadVertices || ActiveGPU().draw_offset_x != 0 ||
-        !IsFullWidthMainDisplayScissor(ActiveGPU().batch.scissor))
-    {
-        return;
-    }
     int min_x = 0;
     int max_x = 0;
     int min_y = 0;
     int max_y = 0;
+    int draw_offset_x = 0;
+    int draw_offset_y = 0;
+    int screen_left = 0;
+    int screen_right = 0;
+    int page_top = 0;
+    int page_bottom = 0;
+};
+
+ScreenQuadExtents ComputeScreenQuadExtents(const GPUVertex* vertices) noexcept
+{
+    ScreenQuadExtents extents{};
+    ComputeQuadExtents(vertices, extents.min_x, extents.max_x, extents.min_y, extents.max_y);
+    extents.draw_offset_x = ActiveGPU().draw_offset_x;
+    extents.draw_offset_y = ActiveGPU().draw_offset_y;
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const int page_y = (ActiveGPU().batch.scissor.y / kPageHeight) * kPageHeight;
+    extents.screen_left = extents.min_x + extents.draw_offset_x;
+    extents.screen_right = extents.max_x + extents.draw_offset_x;
+    extents.page_top = extents.min_y + extents.draw_offset_y - page_y;
+    extents.page_bottom = extents.max_y + extents.draw_offset_y - page_y;
+    return extents;
+}
+
+constexpr int kWideMinCoverW = kWideBaseWidth - 1;
+constexpr int kWideMinCoverH = 223;
+constexpr int kWideShakeTolerance = 16;
+
+bool SpansRetailViewportWidth(const ScreenQuadExtents& extents) noexcept
+{
+    const int width = extents.max_x - extents.min_x;
+    return width >= kWideMinCoverW && extents.screen_left <= kWideShakeTolerance &&
+           extents.screen_right >= (kWideMinCoverW - kWideShakeTolerance);
+}
+
+bool SpansRetailViewportHeight(const ScreenQuadExtents& extents) noexcept
+{
+    const int height = extents.max_y - extents.min_y;
+    return height >= kWideMinCoverH && extents.page_top <= kWideShakeTolerance &&
+           extents.page_bottom >= (kWideMinCoverH - kWideShakeTolerance);
+}
+
+bool IsFullWidthBackdropQuad(const ScreenQuadExtents& extents) noexcept
+{
+    constexpr int kWideMinStripH = 16;
+    const int height = extents.max_y - extents.min_y;
+    return SpansRetailViewportWidth(extents) &&
+           (SpansRetailViewportHeight(extents) || height >= kWideMinStripH);
+}
+
+struct BackdropQuad
+{
+    ScreenQuadExtents extents{};
     std::array<const GPUVertex*, kQuadVertices> corners{};
-    if (!FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, is_semi))
+};
+
+std::optional<BackdropQuad> FindBackdropQuad(const GPUVertex* vertices) noexcept
+{
+    BackdropQuad quad{.extents = ComputeScreenQuadExtents(vertices)};
+    if (!IsFullWidthBackdropQuad(quad.extents))
+    {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < kQuadVertices; ++i)
+    {
+        const bool is_left = vertices[i].x == quad.extents.min_x;
+        const bool is_right = vertices[i].x == quad.extents.max_x;
+        const bool is_top = vertices[i].y == quad.extents.min_y;
+        const bool is_bot = vertices[i].y == quad.extents.max_y;
+        if ((!is_left && !is_right) || (!is_top && !is_bot))
+        {
+            return std::nullopt;
+        }
+        const std::size_t slot =
+            static_cast<std::size_t>(is_right) | (static_cast<std::size_t>(is_bot) << 1U);
+        quad.corners[slot] = &vertices[i];
+    }
+    if (!std::ranges::all_of(quad.corners, [](const GPUVertex* ptr) { return ptr != nullptr; }))
+    {
+        return std::nullopt;
+    }
+    return quad;
+}
+
+void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex_count,
+                                   bool is_textured, bool is_semi)
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    if (extra <= 0 || is_textured || vertex_count != kQuadVertices ||
+        !IsFullWidthMainDisplayScissor(ActiveGPU().batch.scissor))
+    {
+        return;
+    }
+    const auto quad = FindBackdropQuad(vertices);
+    if (!quad)
     {
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    EmitWideWingQuad(-extra, min_x, min_y, max_y, *corners[0], *corners[2], is_semi);
-    const int right_x0 = max_x;
-    EmitWideWingQuad(right_x0, kWideBaseWidth + extra, min_y, max_y, *corners[1],
-                     *corners[kCornerBR], is_semi);
+    EmitWideWingQuad(-extra - quad->extents.draw_offset_x, quad->extents.min_x, quad->extents.min_y,
+                     quad->extents.max_y, *quad->corners[0], *quad->corners[2], is_semi);
+    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - quad->extents.draw_offset_x,
+                     quad->extents.min_y, quad->extents.max_y, *quad->corners[1],
+                     *quad->corners[kCornerBR], is_semi);
 }
 
 template <typename Point>
@@ -1482,23 +1547,19 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     const int extra = psx::WidescreenHostExtraCols();
     const auto& gpu = ActiveGPU();
     if (!gpu.batch.clip_to_viewport || extra <= 0 || textured || n_verts != kQuadVertices ||
-        gpu.draw_offset_x != 0 || !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+        !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
     {
         return false;
     }
-    int min_x = 0;
-    int max_x = 0;
-    int min_y = 0;
-    int max_y = 0;
-    ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
+    const ScreenQuadExtents extents = ComputeScreenQuadExtents(verts);
     const int vis_extra = GetWidescreenExtraCols();
     const int bypass_extra = vis_extra > 0 ? vis_extra : extra;
-    if (min_x <= -bypass_extra && max_x >= kWideBaseWidth + bypass_extra - 1)
+    if (extents.screen_left <= -bypass_extra &&
+        extents.screen_right >= kWideBaseWidth + bypass_extra - 1)
     {
         return true;
     }
-    std::array<const GPUVertex*, kQuadVertices> corners{};
-    return FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, true);
+    return FindBackdropQuad(verts).has_value();
 }
 
 void UpdateScissor()
@@ -1715,7 +1776,7 @@ void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
 bool IsHwBlendMode(PsxBlendMode mode) noexcept
 {
     return mode == PsxBlendMode::HwAdd || mode == PsxBlendMode::HwAddTex ||
-           mode == PsxBlendMode::HwSub;
+           mode == PsxBlendMode::HwSub || mode == PsxBlendMode::HwMix50;
 }
 
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
@@ -1881,8 +1942,83 @@ bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept
     return !gpu.present.color_24bit || gpu.res.headless_mode || !gpu.res.window_claim;
 }
 
+namespace
+{
+bool ClutRowMaskCovers(const std::array<std::uint64_t, kVRAMHeight>& table, std::uint16_t tpage,
+                       std::uint16_t clut) noexcept
+{
+    constexpr unsigned kTpShift = 7U;
+    constexpr unsigned kTpMask = 3U;
+    constexpr unsigned kClutYShift = 6U;
+    constexpr unsigned kClutYMask = 0x1FFU;
+    constexpr unsigned kClutXMask = 0x3FU;
+    constexpr unsigned kMax8BitBlockX = 48U;
+    constexpr std::uint64_t kFull16BlocksMask = 0xFFFFULL;
+    const unsigned tp = (static_cast<unsigned>(tpage) >> kTpShift) & kTpMask;
+    const unsigned cy = (static_cast<unsigned>(clut) >> kClutYShift) & kClutYMask;
+    const unsigned bx = static_cast<unsigned>(clut) & kClutXMask;
+    const std::uint64_t row_mask = table[cy];
+    if (tp == 0U)
+    {
+        return (row_mask & (1ULL << bx)) != 0ULL;
+    }
+    if (tp == 1U)
+    {
+        return bx <= kMax8BitBlockX && ((row_mask >> bx) & kFull16BlocksMask) == kFull16BlocksMask;
+    }
+    return false;
+}
+
+bool IsClutFullySemiTransparent(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_stp_mask, tpage, clut);
+}
+
+bool IsClutFullyOpaque(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_non_stp_mask, tpage, clut);
+}
+} // namespace
+
+PsxBlendMode ResolveAbr0BlendMode(const GPUContext& gpu, bool is_textured) noexcept
+{
+    if (is_textured)
+    {
+        return (NeedsHwBlendSnap5(gpu) || gpu.set_mask) ? PsxBlendMode::Software
+                                                        : PsxBlendMode::HwAddTex;
+    }
+    return NeedsHwBlendSnap5(gpu) ? PsxBlendMode::Software : PsxBlendMode::HwMix50;
+}
+
+PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, std::uint16_t tpage,
+                                       std::uint16_t clut) noexcept
+{
+    constexpr unsigned kAbrShift = 5U;
+    constexpr unsigned kAbrSub = 2U;
+    const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
+    const bool no_pending = is_textured && !gpu.set_mask && !PrimSamplesPendingTiles(tpage, clut);
+    if (no_pending && IsClutFullyOpaque(tpage, clut))
+    {
+        return PsxBlendMode::Opaque;
+    }
+    if (abr == 0U)
+    {
+        return ResolveAbr0BlendMode(gpu, is_textured);
+    }
+    if (abr == kAbrSub)
+    {
+        const bool clut_all_stp = no_pending && IsClutFullySemiTransparent(tpage, clut);
+        return (!is_textured || clut_all_stp) ? PsxBlendMode::HwSub : PsxBlendMode::Software;
+    }
+    if (!is_textured)
+    {
+        return PsxBlendMode::HwAdd;
+    }
+    return gpu.set_mask ? PsxBlendMode::Software : PsxBlendMode::HwAddTex;
+}
+
 PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
-                              const SDL_Rect& box)
+                              std::uint16_t clut, const SDL_Rect& box)
 {
     const GPUContext& gpu = ActiveGPU();
     if (gpu.check_mask)
@@ -1893,26 +2029,7 @@ PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpag
     {
         return PsxBlendMode::Opaque;
     }
-    constexpr unsigned kAbrShift = 5U;
-    constexpr unsigned kAbrSub = 2U;
-    const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
-    if (abr == 0U)
-    {
-        return PsxBlendMode::Software;
-    }
-    PsxBlendMode candidate = PsxBlendMode::Software;
-    if (abr == kAbrSub)
-    {
-        candidate = is_textured ? PsxBlendMode::Software : PsxBlendMode::HwSub;
-    }
-    else if (!is_textured)
-    {
-        candidate = PsxBlendMode::HwAdd;
-    }
-    else
-    {
-        candidate = gpu.set_mask ? PsxBlendMode::Software : PsxBlendMode::HwAddTex;
-    }
+    const PsxBlendMode candidate = ResolveCandidateBlendMode(gpu, is_textured, tpage, clut);
     if (IsHwBlendMode(candidate) && NeedsHwBlendSnap5(gpu) && !HwBlendDepthAllows(box))
     {
         Draw_FlushBuffer();
@@ -2032,12 +2149,59 @@ void FlushForOverlaySubTransition(bool textured, bool semi, std::uint16_t tpage)
     }
 }
 
+std::optional<std::array<GPUVertex, kQuadVertices>>
+StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertices,
+                              std::size_t vertex_count, bool is_textured, bool is_semi) noexcept
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    const auto& gpu = ActiveGPU();
+    if (extra <= 0 || !is_textured || !is_semi || vertex_count != kQuadVertices ||
+        !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+    {
+        return std::nullopt;
+    }
+    const ScreenQuadExtents extents = ComputeScreenQuadExtents(vertices.data());
+    if (!IsFullWidthBackdropQuad(extents))
+    {
+        return std::nullopt;
+    }
+    std::array<GPUVertex, kQuadVertices> stretched = vertices;
+    const auto left_x = static_cast<std::int16_t>(-extra - extents.draw_offset_x);
+    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - extents.draw_offset_x);
+    for (GPUVertex& v : stretched)
+    {
+        if (v.x == extents.min_x)
+        {
+            v.x = left_x;
+            v.projected = {};
+        }
+        else if (v.x == extents.max_x)
+        {
+            v.x = right_x;
+            v.projected = {};
+        }
+    }
+    return stretched;
+}
+
+PsxBlendMode ResolvePrimitiveBlend(const std::array<GPUVertex, kQuadVertices>& active_vertices,
+                                   std::size_t n_idx, bool textured, bool semi, std::uint16_t tpage,
+                                   std::uint16_t clut, const SDL_Rect& box)
+{
+    const bool overlap =
+        textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(active_vertices);
+    return overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
+}
+
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
 {
-    const auto* verts = vertices.data();
-    const bool bypass_clip = BypassesViewportClip(verts, n_verts, textured);
+    const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
+    const bool did_stretch = stretched.has_value();
+    const auto& active_vertices = did_stretch ? *stretched : vertices;
+    const auto* verts = active_vertices.data();
+    const bool bypass_clip = did_stretch || BypassesViewportClip(verts, n_verts, textured);
     const SDL_Rect box = VerticesBounds(verts, n_verts);
     const SDL_Rect pre_wide_box =
         bypass_clip ? SDL_Rect{0, 0, 0, 0} : WideVerticesBounds(verts, n_verts);
@@ -2052,10 +2216,8 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     }
     FlushForOverlaySubTransition(textured, semi, tpage);
     const SDL_Rect wide_box = bypass_clip ? WideVerticesBounds(verts, n_verts) : pre_wide_box;
-    const bool overlap =
-        textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
     const auto blend =
-        overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, box);
+        ResolvePrimitiveBlend(active_vertices, n_idx, textured, semi, tpage, clut, box);
     FlushForHazard(textured, blend, tpage, clut, box, wide_box, n_verts, n_idx);
     if (textured)
     {
@@ -2066,7 +2228,7 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
         RecordHwBlendDepth(box, wide_box);
     }
     AppendVertices(verts, n_verts, idx, n_idx, textured, semi, blend, box, wide_box, item_key);
-    MaybeAppendWideFadeWings(verts, n_verts, textured, semi);
+    AppendWidescreenBackdropWings(verts, n_verts, textured, semi);
     if (bypass_clip)
     {
         Draw_FlushBuffer();
@@ -2622,6 +2784,7 @@ extern "C"
             static_cast<std::uint32_t>(gpu.batch.index_count / kTriIndices);
         const SDL_Rect dirty_box = ClampToVRAM(gpu.batch.pending_box);
         MarkShadowTilesInvalid(dirty_box);
+        InvalidateClutStpMask(dirty_box);
         MarkVRAMDirty(dirty_box);
         Draw_ResetBuffer();
     }

@@ -3,7 +3,6 @@
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 
-#include "../suite.h"
 #include "base/endian.h"
 #include "base/os.h"
 
@@ -11,13 +10,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <span>
 #include <string_view>
 #include <vector>
-
-#define CHECK(expr) Check((expr), #expr, __LINE__)
 
 namespace
 {
@@ -33,16 +30,6 @@ constexpr std::array<std::size_t, 2> kActions{6153U, 6173U};
 constexpr std::size_t kStarBearing = 6140U;
 
 std::uint16_t g_area = 0U;
-int g_failures = 0;
-
-void Check(bool ok, const char* expression, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", __FILE__, line, expression);
-        ++g_failures;
-    }
-}
 
 void CheckUnloadedAndUnrecognizedText(std::span<std::uint8_t> table)
 {
@@ -118,14 +105,13 @@ extern "C" std::uint16_t ObservedArea(void)
     return g_area;
 }
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("desert_directions_test: unloaded, unrecognized, and retail camp text")
 {
     auto* const guest_text = psx::HostPointer(kAreaTextAddress);
+    CHECK(guest_text != nullptr);
     if (guest_text == nullptr)
     {
-        return 1;
+        return;
     }
     const std::span<std::uint8_t> table(guest_text, kCampTableSize);
     CheckUnloadedAndUnrecognizedText(table);
@@ -133,21 +119,22 @@ int RunTest(int /*argc*/, char** /*argv*/)
     const char* const cue = core::GetEnv("BOF3_DISC");
     if (cue == nullptr || *cue == '\0')
     {
-        std::puts("Retail camps skipped (BOF3_DISC is unset)");
-        return g_failures == 0 ? 0 : 1;
+        MESSAGE("Retail camps skipped (BOF3_DISC is unset)");
+        return;
     }
     const std::array paths{std::filesystem::path(cue)};
     auto disc = psx::LocateDisc(paths, "SLUS_004.22");
-    if (!disc || !psx::VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok)
+    CHECK(disc);
+    if (!disc)
     {
-        std::fputs("BOF3_DISC must name an original US disc\n", stderr);
-        return 1;
+        return;
+    }
+    const bool verified = psx::VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok;
+    CHECK(verified);
+    if (!verified)
+    {
+        return;
     }
     CheckCampText(*disc, "BIN/WORLD04/AREA191.EMI", kFirstDesertCamp, table);
     CheckCampText(*disc, "BIN/WORLD04/AREA192.EMI", kSecondDesertCamp, table);
-    return g_failures == 0 ? 0 : 1;
 }
-
-const test_suite::Entry kEntry{"desert_directions_test", RunTest};
-
-} // namespace

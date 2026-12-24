@@ -6,7 +6,6 @@
 #include "game/native_runtime.h"
 #include "game/ui_skin.h"
 
-#include "../suite.h"
 #include "base/endian.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
@@ -20,13 +19,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <limits>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#define CHECK(expr) ::bof3::test::Check((expr), #expr, __FILE__, __LINE__)
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -74,17 +72,6 @@ void NativeResetAll() {}
 
 namespace bof3::test
 {
-inline int g_failures = 0;
-
-inline void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
-
 std::vector<std::uint8_t> MakeSyntheticFirstEmi()
 {
     constexpr std::uint32_t kSec = 0x800U;
@@ -122,7 +109,7 @@ void CheckRetailArchive(psx::IDiscSource& disc)
     constexpr std::size_t kDataOffset = 24U;
     const auto file = disc.Find(kPath);
     const auto bytes = disc.ReadFile(kPath);
-    CHECK(file && bytes && file->size == bytes->size());
+    CHECK((file && bytes && file->size == bytes->size()));
     if (!file || !bytes || file->size != bytes->size())
     {
         return;
@@ -214,10 +201,10 @@ void TestEmiAssets()
     std::uint32_t size = 0;
     const auto resolve = [&](std::size_t slot)
     { return bof3::ResolveEmiAsset("BIN/TEST.EMI", slot, emi, offset, size); };
-    CHECK(resolve(0) && offset == psx::kSectorSize);
+    CHECK((resolve(0) && offset == psx::kSectorSize));
     const auto second = offset + size;
-    CHECK(resolve(1) && offset == second);
-    CHECK(!resolve(2) && !resolve(4));
+    CHECK((resolve(1) && offset == second));
+    CHECK((!resolve(2) && !resolve(4)));
     CHECK(!bof3::ResolveEmiAsset("BIN/TEST.STR", 0, emi, offset, size));
 
     constexpr std::size_t kRowBytes = 16;
@@ -228,10 +215,10 @@ void TestEmiAssets()
     emi[kHeader + kType] = 6;
     emi[kBody + kType] = 7;
     std::memcpy(emi.data() + offset + size, "pBAV", 4);
-    CHECK(!resolve(2) && !resolve(3));
+    CHECK((!resolve(2) && !resolve(3)));
     core::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
     core::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
-    CHECK(resolve(3) && size == 512U);
+    CHECK((resolve(3) && size == 512U));
 
     TestSequenceAsset(emi, offset, kBody + kType);
 
@@ -267,16 +254,16 @@ void TestEmiRanges()
         std::span(emi).first(emi.size() - psx::kSectorSize + kLastEntrySize - 1U);
     std::vector<bof3::EmiTocEntry> entries;
     CHECK(bof3::ParseEmiToc(emi, entries));
-    CHECK(!bof3::ParseEmiToc(truncated, entries) && entries.empty());
+    CHECK((!bof3::ParseEmiToc(truncated, entries) && entries.empty()));
 
     constexpr std::size_t kFirstSize = 16U;
     constexpr std::uint32_t kNextSector = 3U;
     core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize, psx::kSectorSize + 1U);
     CHECK(bof3::ParseEmiToc(emi, entries));
-    CHECK(entries.size() > 1U && entries[1].data_offset == kNextSector * psx::kSectorSize);
+    CHECK((entries.size() > 1U && entries[1].data_offset == kNextSector * psx::kSectorSize));
     core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize,
                                          std::numeric_limits<std::uint32_t>::max());
-    CHECK(!bof3::ParseEmiToc(emi, entries) && entries.empty());
+    CHECK((!bof3::ParseEmiToc(emi, entries) && entries.empty()));
 }
 
 void TestFieldCameraSampling()
@@ -301,15 +288,15 @@ void TestFieldCameraSampling()
     CHECK(history.HasPair());
     const auto first = history.At(10U);
     const auto last = history.At(12U);
-    CHECK(first && last && first->yaw == a.yaw && last->yaw == b.yaw);
+    CHECK((first && last && first->yaw == a.yaw && last->yaw == b.yaw));
     const auto mid = history.At(11U);
-    CHECK(mid && mid->yaw == 0 && mid->pitch == 0 && mid->offset_z == -2);
-    CHECK(mid && mid->x == -2 && mid->y == 90U);
+    CHECK((mid && mid->yaw == 0 && mid->pitch == 0 && mid->offset_z == -2));
+    CHECK((mid && mid->x == -2 && mid->y == 90U));
     b.x = 5000;
     const auto saved = history.At(12U);
-    CHECK(saved && saved->x == 8);
+    CHECK((saved && saved->x == 8));
     history.Reset();
-    CHECK(!history.HasPair() && !history.At(11U));
+    CHECK((!history.HasPair() && !history.At(11U)));
     CHECK(history.Epoch() == 2U);
 }
 
@@ -324,7 +311,7 @@ void TestFieldCameraCuts()
         CHECK(!history.HasPair());
         CHECK(history.Epoch() == initial_epoch + 1U);
         const auto current = history.At(11U);
-        CHECK(current && current->frame == next.frame);
+        CHECK((current && current->frame == next.frame));
     };
     Bof3FieldCamera next{};
     next.frame = 1U;
@@ -371,7 +358,7 @@ void TestFontCorners()
             static_cast<std::size_t>(x + dx);
         return skin.rgba[(pixel * 4U) + 3U];
     };
-    CHECK(digit.advance >= 7U && digit.advance <= 8U);
+    CHECK((digit.advance >= 7U && digit.advance <= 8U));
     CHECK(alpha(2, 2) == 0U);
     CHECK(alpha(3, 2) > 0U);
     CHECK(alpha(2, 3) > 0U);
@@ -436,13 +423,13 @@ void TestEmiSkinBaker()
     {
         if (!glyph.Valid())
         {
-            CHECK(glyph.advance == 0U && glyph.ink_w == 0U);
+            CHECK((glyph.advance == 0U && glyph.ink_w == 0U));
             continue;
         }
-        CHECK(glyph.uv.width == 16 && glyph.uv.height == 24);
-        CHECK(glyph.advance <= 8U && glyph.ink_w <= 8U);
-        CHECK(glyph.uv.u0 >= 0.0F && glyph.uv.u1 <= 1.0F);
-        CHECK(glyph.uv.v0 >= 0.0F && glyph.uv.v1 <= 1.0F);
+        CHECK((glyph.uv.width == 16 && glyph.uv.height == 24));
+        CHECK((glyph.advance <= 8U && glyph.ink_w <= 8U));
+        CHECK((glyph.uv.u0 >= 0.0F && glyph.uv.u1 <= 1.0F));
+        CHECK((glyph.uv.v0 >= 0.0F && glyph.uv.v1 <= 1.0F));
     }
     CHECK(!skin.font_ascii[static_cast<std::size_t>('~') - runtime::kSkinAsciiStart].Valid());
     std::vector<std::uint8_t> bad = emi;
@@ -487,9 +474,7 @@ void TestAppendedResidentState()
 
 } // namespace bof3::test
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("game_test")
 {
     bof3::test::TestAppendedResidentState();
     bof3::test::TestFieldCameraSampling();
@@ -499,14 +484,4 @@ int RunTest(int /*argc*/, char** /*argv*/)
 #ifdef PORT_SYMBOL_DB
     CHECK(SymbolDbTest() == 0);
 #endif
-    if (bof3::test::g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("game tests: all passed\n");
-    return 0;
 }
-
-const test_suite::Entry kEntry{"game_test", RunTest};
-
-} // namespace
