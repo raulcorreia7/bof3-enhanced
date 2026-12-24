@@ -331,8 +331,8 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     const std::size_t beta_row = index_of("mod.setting.1.1");
     const std::size_t header_alpha = index_of("mod.section.0.0.group");
     const std::size_t header_beta = index_of("mod.section.1.0.group");
-    CHECK(header_alpha < disabled && disabled < alpha_row && alpha_row < alpha_page &&
-          alpha_page < header_beta && header_beta < beta_row);
+    CHECK((header_alpha < disabled && disabled < alpha_row && alpha_row < alpha_page &&
+           alpha_page < header_beta && header_beta < beta_row));
     CHECK(!FindRowByID(audio.rows, "mod.setting.0.4"));
     CHECK(FindRow(audio.rows, "mod.setting.0.5.disabled")->label == "Disabled Row (disabled)");
     CHECK(FindRow(audio.rows, "mod.setting.0.1")->help == "Alpha audio help");
@@ -340,10 +340,10 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     const ui::PageSpec* alpha_tools = registry.FindPage("mod.0.page.page_tools");
     const ui::PageSpec* beta_tools = registry.FindPage("mod.1.page.page_tools");
     const ui::PageSpec* alpha_sub = registry.FindPage("mod.0.page.subpage");
-    CHECK(alpha_tools && alpha_tools->parent_id == "audio" && alpha_tools->tab_id == "audio");
-    CHECK(beta_tools && beta_tools->parent_id == "display" && beta_tools->tab_id == "display");
-    CHECK(alpha_sub && alpha_sub->parent_id == "mod.0.page.page_tools" &&
-          alpha_sub->tab_id == "audio");
+    CHECK((alpha_tools && alpha_tools->parent_id == "audio" && alpha_tools->tab_id == "audio"));
+    CHECK((beta_tools && beta_tools->parent_id == "display" && beta_tools->tab_id == "display"));
+    CHECK((alpha_sub && alpha_sub->parent_id == "mod.0.page.page_tools" &&
+           alpha_sub->tab_id == "audio"));
     const ui::BuiltPage tools = registry.BuildPage("mod.0.page.page_tools", ctx);
     CHECK(FindRow(tools.rows, "mod.setting.0.3") != nullptr);
     CHECK(FindRow(tools.rows, "mod.setting.0.4") == nullptr);
@@ -431,14 +431,14 @@ void TestInternalsModDisclosure()
     FocusRowByPad(canvas, ov, kTabSystem, "Mods");
     StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kOk);
-    CHECK(ov.menu.dialog && !accepted && !enabled);
+    CHECK((ov.menu.dialog && !accepted && !enabled));
     CHECK(ov.menu.dialog_text.find("internal data") != std::string::npos);
     StepMenuPad(canvas, ov, kBack);
-    CHECK(!ov.menu.dialog && !accepted && !enabled);
+    CHECK((!ov.menu.dialog && !accepted && !enabled));
     StepMenuPad(canvas, ov, kOk);
     ov.menu.dialog_btn = 1;
     StepMenuPad(canvas, ov, kOk);
-    CHECK(accepted && enabled);
+    CHECK((accepted && enabled));
     gui.End();
 }
 
@@ -448,8 +448,8 @@ void TestModsMenuAvailability()
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods") &&
-          !HasRowLabel(model[kTabSystem], "Mods"));
+    CHECK((!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods") &&
+           !HasRowLabel(model[kTabSystem], "Mods")));
 
     ov.cfg.mod_count = [] { return std::size_t{0}; };
     ov.cfg.mod_name = [](std::size_t /*index*/) { return std::string{}; };
@@ -463,18 +463,18 @@ void TestModsMenuAvailability()
     FocusRowByPad(canvas, ov, kTabSystem, "Mods");
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Mods" && model.sub_rows.size() == 1U);
+    CHECK((model.sub_title == "Mods" && model.sub_rows.size() == 1U));
     if (!model.sub_rows.empty())
     {
         const ui::Row& empty = model.sub_rows.front();
-        CHECK(empty.label == "No mods installed" && !empty.Focusable());
+        CHECK((empty.label == "No mods installed" && !empty.Focusable()));
         CHECK(empty.help.find(".pk4") != std::string::npos);
     }
 
     ov.cfg.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods"));
-    CHECK(!ov.menu.HasSubPage() && model.sub_rows.empty());
+    CHECK((!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods")));
+    CHECK((!ov.menu.HasSubPage() && model.sub_rows.empty()));
     gui.End();
 }
 
@@ -500,26 +500,26 @@ void TestEmptyPaneNavigation()
     {
         ShowTestPage(st, pane);
         const auto layout = ui::ComputeLayout(canvas, fx.model, st);
-        CHECK(!layout.back.Empty() && layout.focused_rect.Empty());
+        CHECK((!layout.back.Empty() && layout.focused_rect.Empty()));
         probe.items.clear();
         ui::Draw(canvas, fx.model, st, device, bindings, 1.0F, "Menu");
         CHECK(std::ranges::count(probe.items, "hint-label", &ui::ProbeItem::name) == 1);
 
         CHECK(ui::Update(canvas, fx.model, st, kD, {}) == ui::Result::None);
         CHECK(ui::Update(canvas, fx.model, st, kOk, {}) == ui::Result::None);
-        CHECK(OnPage(st, pane) && st.FocusIndex() == 0);
+        CHECK((OnPage(st, pane) && st.FocusIndex() == 0));
         CHECK(ui::Update(canvas, fx.model, st, kL, {}) == ui::Result::None);
-        CHECK(!st.HasSubPage() && TabFocus(st, kTabPlay) == 2);
+        CHECK((!st.HasSubPage() && TabFocus(st, kTabPlay) == 2));
 
         ShowTestPage(st, pane);
         CHECK(ui::Update(canvas, fx.model, st, kBack, {}) == ui::Result::None);
-        CHECK(!st.HasSubPage() && TabFocus(st, kTabPlay) == 2);
+        CHECK((!st.HasSubPage() && TabFocus(st, kTabPlay) == 2));
 
         ShowTestPage(st, pane);
         const ui::Mouse back{.pos = {layout.back.x0 + 1.0F, layout.back.y0 + 1.0F},
                              .clicked = true};
         CHECK(ui::Update(canvas, fx.model, st, 0U, back) == ui::Result::None);
-        CHECK(!st.HasSubPage() && TabFocus(st, kTabPlay) == 2);
+        CHECK((!st.HasSubPage() && TabFocus(st, kTabPlay) == 2));
         fx.model.sub_rows.clear();
     }
     gui.End();
@@ -572,16 +572,16 @@ void TestModsRuntimeSettings()
 
     const int startup_applies = applied;
     step(kOk);
-    CHECK(OnPage(ov.menu, "system.mods") && applied == startup_applies);
+    CHECK((OnPage(ov.menu, "system.mods") && applied == startup_applies));
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings.");
+    CHECK((!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings."));
     step(kOk);
-    CHECK(enabled && applied == startup_applies + 1);
+    CHECK((enabled && applied == startup_applies + 1));
     CHECK(platform::MotionInterpolationEnabled());
     step(kOk);
-    CHECK(!enabled && applied == startup_applies + 2 && !ov.settings_save_dirty);
+    CHECK((!enabled && applied == startup_applies + 2 && !ov.settings_save_dirty));
     CHECK(!platform::MotionInterpolationEnabled());
     ov.active_backend = nullptr;
     controller.Close();
@@ -602,12 +602,12 @@ void CheckPresets(const ui::Row& preset)
 void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, int rim, int shafts,
                                  int water, int sheen)
 {
-    CHECK(settings.radiance_cascades == quality && settings.soft_shadows == quality);
-    CHECK(settings.light_shafts == shafts && settings.rim_lighting == rim &&
-          settings.ambient_occlusion == ao);
-    CHECK(settings.ambient_particles == 0 && !settings.environment_light &&
-          settings.water_effects == water && settings.surface_sheen == sheen &&
-          settings.footstep_particles == 0);
+    CHECK((settings.radiance_cascades == quality && settings.soft_shadows == quality));
+    CHECK((settings.light_shafts == shafts && settings.rim_lighting == rim &&
+           settings.ambient_occlusion == ao));
+    CHECK((settings.ambient_particles == 0 && !settings.environment_light &&
+           settings.water_effects == water && settings.surface_sheen == sheen &&
+           settings.footstep_particles == 0));
 }
 
 void TestAtmosphereDisplay()
@@ -680,7 +680,7 @@ void TestLocalizedSubmenus()
     const auto& rows = model[kTabDisplay].rows;
     const auto filters = std::ranges::find(rows, "Filtros de imagem", &ui::Row::label);
     const auto reset = std::ranges::find(rows, "Repor imagem", &ui::Row::label);
-    CHECK(reset != rows.end() && reset->confirm == "Repor?");
+    CHECK((reset != rows.end() && reset->confirm == "Repor?"));
     CHECK(filters == rows.end());
     ui::detail::NavigateMenuPage(ov, "display.rendering");
     ui::detail::BuildMenuModel(ov, model);
@@ -723,12 +723,12 @@ void TestLanguageRow()
     ov.cfg.select_language(2);
     ui::detail::BuildMenuModel(ov, model);
     const auto row = std::ranges::find(model.sub_rows, "Language / Idioma", &ui::Row::label);
-    CHECK(model[kTabGameplay].name == "Jogo" && row != model.sub_rows.end() &&
-          row->help == "Mude o idioma dos menus." &&
-          row->ValueText(row->get()) == "Português (Brasil)");
+    CHECK((model[kTabGameplay].name == "Jogo" && row != model.sub_rows.end() &&
+           row->help == "Mude o idioma dos menus." &&
+           row->ValueText(row->get()) == "Português (Brasil)"));
     ov.cfg.select_language(1);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(language == 1 && model[kTabGameplay].name == "Gameplay");
+    CHECK((language == 1 && model[kTabGameplay].name == "Gameplay"));
     ov.cfg.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!HasRowLabel(model[kTabGameplay], "Language"));
@@ -810,9 +810,9 @@ void TestVibrationControl()
     CHECK(vibration != rows.end());
     if (vibration != rows.end())
     {
-        CHECK(vibration->slider && vibration->min == 0 && vibration->max == 100);
+        CHECK((vibration->slider && vibration->min == 0 && vibration->max == 100));
         vibration->set(75);
-        CHECK(settings.vibration_strength == 75 && vibration->get() == 75);
+        CHECK((settings.vibration_strength == 75 && vibration->get() == 75));
     }
     ov.cfg.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
@@ -859,8 +859,8 @@ void CheckFilterChoices()
     {
         Settings profile;
         const auto simple = ui::MakeSettingRow(*post, profile);
-        CHECK(simple.options.size() == 4U && simple.options[1] == "FXAA" &&
-              simple.options[2] == "SMAA" && simple.options.back() == "CMAA2");
+        CHECK((simple.options.size() == 4U && simple.options[1] == "FXAA" &&
+               simple.options[2] == "SMAA" && simple.options.back() == "CMAA2"));
         simple.set(1);
         CHECK(profile.post_aa_mode == 1);
         profile.post_aa_mode = 1;
@@ -900,7 +900,7 @@ void CheckSoundTabPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     ui::detail::BuildMenuModel(ov, model);
     const auto dev = std::ranges::find_if(model[kTabSound].rows, [](const ui::Row& r)
                                           { return r.label == "Output Device"; });
-    CHECK(dev != model[kTabSound].rows.end() && dev->options.size() == 4U);
+    CHECK((dev != model[kTabSound].rows.end() && dev->options.size() == 4U));
     StepMenuPad(canvas, ov, kOk);
     StepMenuPad(canvas, ov, kL);
     StepMenuPad(canvas, ov, kOk);
@@ -923,8 +923,8 @@ void CheckChoiceRowFullScroll(const ui::Canvas& canvas, OverlayState& ov, std::s
         return;
     }
     const auto count = it->options.size();
-    CHECK(count == expected_count && count >= 3U);
-    CHECK(it->min == 0 && it->max == static_cast<int>(count) - 1);
+    CHECK((count == expected_count && count >= 3U));
+    CHECK((it->min == 0 && it->max == static_cast<int>(count) - 1));
     const int initial = it->get();
     StepMenuPad(canvas, ov, kOk);
     for (std::size_t i = 0U; i < count; ++i)
@@ -985,7 +985,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Screen-Space Anti-Aliasing"));
     CHECK(has_sub("Display Effect"));
-    CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
+    CHECK((has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry")));
     CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 9U);
     ov.menu.expanders["display.rendering:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
@@ -996,7 +996,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere & Lighting");
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(has_sub("Scene Preset") && has_sub("Light Intensity"));
+    CHECK((has_sub("Scene Preset") && has_sub("Light Intensity")));
     StepMenuPad(canvas, ov, kBack);
     CheckSoundTabPad(canvas, ov, settings);
 }
@@ -1085,8 +1085,8 @@ void CheckRadialSlotsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
 
     const ui::detail::OverlayCommandInfo* fast_run_info =
         ui::detail::FindOverlayCommand("fast_run");
-    CHECK(fast_run_info != nullptr && fast_run_info->radial_assignable &&
-          fast_run_info->vanilla_disabled);
+    CHECK((fast_run_info != nullptr && fast_run_info->radial_assignable &&
+           fast_run_info->vanilla_disabled));
     ui::ExecuteConsoleCommand(ov.console, "fast_run", ov);
     CHECK(settings.cheats.fast_run);
     ui::ExecuteConsoleCommand(ov.console, "fast_run", ov);
@@ -1100,14 +1100,14 @@ void CheckCheatMultiplierCommands(OverlayState& ov, Settings& settings)
                                         "cycle_drop_rate_multiplier", "cycle_item_multiplier"})
     {
         const ui::detail::OverlayCommandInfo* info = ui::detail::FindOverlayCommand(name);
-        CHECK(info != nullptr && info->radial_assignable && info->vanilla_disabled);
+        CHECK((info != nullptr && info->radial_assignable && info->vanilla_disabled));
     }
     ui::ExecuteConsoleCommand(ov.console, "cycle_leveling_speed", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_zenny_multiplier", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_drop_rate_multiplier", ov);
     ui::ExecuteConsoleCommand(ov.console, "cycle_item_multiplier", ov);
-    CHECK(settings.cheats.leveling_speed == 175 && settings.cheats.zenny_multiplier == 2 &&
-          settings.cheats.drop_rate_multiplier == 2 && settings.cheats.item_multiplier == 2);
+    CHECK((settings.cheats.leveling_speed == 175 && settings.cheats.zenny_multiplier == 2 &&
+           settings.cheats.drop_rate_multiplier == 2 && settings.cheats.item_multiplier == 2));
     settings.cheats.leveling_speed = 150;
     settings.cheats.zenny_multiplier = 1;
     settings.cheats.drop_rate_multiplier = 1;
@@ -1128,7 +1128,7 @@ void CheckPadSearch(const Gui& gui, OverlayState& ov, const auto& step)
     ov.last_input_gamepad = true;
     step(kOk);
     step(kOk);
-    CHECK(!ov.menu.search_typing && ov.menu.FocusIndex() == 2);
+    CHECK((!ov.menu.search_typing && ov.menu.FocusIndex() == 2));
     step(kU);
     step(kU);
     step(kOk);
@@ -1137,11 +1137,11 @@ void CheckPadSearch(const Gui& gui, OverlayState& ov, const auto& step)
     text.text = "zzz";
     gui.backend->ProcessEvent(text);
     step(kOk);
-    CHECK(!ov.menu.search_typing && ov.menu.FocusIndex() == 0);
+    CHECK((!ov.menu.search_typing && ov.menu.FocusIndex() == 0));
     CHECK(ov.menu.SearchQuery() == "Output filterzzz");
     step(kOk);
     step(kBack);
-    CHECK(!ov.menu.search_typing && ov.menu.FocusIndex() == 0);
+    CHECK((!ov.menu.search_typing && ov.menu.FocusIndex() == 0));
     CHECK(ov.menu.SearchQuery() == "Output filterzzz");
 }
 
@@ -1164,7 +1164,7 @@ void CheckSearchInput(const Gui& gui, OverlayState& ov)
     gui.backend->ProcessEvent(text);
     step(kD);
     CHECK(ov.menu.SearchQuery() == "Output filter");
-    CHECK(ov.menu.search_typing && ov.menu.FocusIndex() == 0);
+    CHECK((ov.menu.search_typing && ov.menu.FocusIndex() == 0));
 
     platform::HostEvent key{};
     key.type = platform::HostEventType::KeyDown;
@@ -1188,13 +1188,13 @@ void CheckSearchInput(const Gui& gui, OverlayState& ov)
     key.key.key = platform::KeyCode::Escape;
     gui.backend->ProcessEvent(key);
     step(kBack);
-    CHECK(!ov.menu.search_typing && OnPage(ov.menu, "ui.search"));
+    CHECK((!ov.menu.search_typing && OnPage(ov.menu, "ui.search")));
     CHECK(ov.menu.SearchQuery() == "Output filter");
     CHECK(ov.menu.FocusIndex() == 0);
 
     CheckPadSearch(gui, ov, step);
     step(kBack);
-    CHECK(!ov.menu.HasSubPage() && ov.mode == OverlayMode::MainMenu);
+    CHECK((!ov.menu.HasSubPage() && ov.mode == OverlayMode::MainMenu));
 }
 
 void TestSearchInput()
@@ -1291,8 +1291,8 @@ void WalkSubView(const ui::Canvas& canvas, OverlayState& ov, int tab, int row_id
     }
     ui::detail::BuildMenuModel(ov, model);
     (void)ui::Update(canvas, model, ov.menu, kBack, ui::Mouse{}, ui::detail::ActiveTheme(ov));
-    CHECK(!ov.menu.HasSubPage() && ov.menu.tab_id == kTabIds[static_cast<std::size_t>(tab)] &&
-          TabFocus(ov.menu, tab) == row_idx);
+    CHECK((!ov.menu.HasSubPage() && ov.menu.tab_id == kTabIds[static_cast<std::size_t>(tab)] &&
+           TabFocus(ov.menu, tab) == row_idx));
 }
 
 void CheckWholeTreeWalk(const ui::Canvas& canvas, OverlayState& ov)
@@ -1421,8 +1421,8 @@ void CheckRadialAdjustment(const Gui& gui, OverlayState& ov, const Settings& set
     }
     CHECK(changed == initial_changes + 8);
     DrawRadialStep(gui, ov, kBack);
-    CHECK(ov.mode == OverlayMode::Hidden && settings.message_speed == 4 &&
-          changed == initial_changes + 8);
+    CHECK((ov.mode == OverlayMode::Hidden && settings.message_speed == 4 &&
+           changed == initial_changes + 8));
 
     // Confirming Text Speed twice should recover the speed selected with the shoulders.
     for (const int expected : {kInstantMessageSpeed, 4})
@@ -1430,7 +1430,7 @@ void CheckRadialAdjustment(const Gui& gui, OverlayState& ov, const Settings& set
         ui::detail::SetMode(ov, OverlayMode::Radial);
         ov.radial.hovered = 4;
         DrawRadialStep(gui, ov, kOk);
-        CHECK(ov.mode == OverlayMode::Hidden && settings.message_speed == expected);
+        CHECK((ov.mode == OverlayMode::Hidden && settings.message_speed == expected));
     }
     CHECK(changed == initial_changes + 10);
 
@@ -1439,7 +1439,7 @@ void CheckRadialAdjustment(const Gui& gui, OverlayState& ov, const Settings& set
     ov.radial.hovered = 4;
     DrawRadialStep(gui, ov, kPrev);
     DrawRadialStep(gui, ov, kOk);
-    CHECK(ov.mode == OverlayMode::Hidden && settings.message_speed == 2);
+    CHECK((ov.mode == OverlayMode::Hidden && settings.message_speed == 2));
     CHECK(changed == initial_changes + 11);
 }
 
@@ -1455,17 +1455,17 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     pad.buttons[static_cast<std::size_t>(PadToken::LeftShoulder)] = true;
     DrawRadialStep(gui, ov, ui::NavSampler{}.Sample(pad).Held());
     CHECK(settings.fast_forward_speed == kUncappedFastForwardSpeed);
-    CHECK(!ov.fast_forward_active && ov.active_slot == slot);
-    CHECK(ov.mode == OverlayMode::Radial && ov.radial.hovered == 3);
+    CHECK((!ov.fast_forward_active && ov.active_slot == slot));
+    CHECK((ov.mode == OverlayMode::Radial && ov.radial.hovered == 3));
 
     ov.last_input_gamepad = false;
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_E] = true;
     DrawRadialStep(gui, ov, ui::NavSampler{}.Sample({}, keys).Held());
-    CHECK(settings.fast_forward_speed == 2U && changed == initial_changes + 2);
-    CHECK(!ov.fast_forward_active && ov.active_slot == slot);
+    CHECK((settings.fast_forward_speed == 2U && changed == initial_changes + 2));
+    CHECK((!ov.fast_forward_active && ov.active_slot == slot));
     DrawRadialStep(gui, ov, kOk);
-    CHECK(ov.mode == OverlayMode::Hidden && ov.fast_forward_active);
+    CHECK((ov.mode == OverlayMode::Hidden && ov.fast_forward_active));
 
     std::swap(settings.radial_slots[3], settings.radial_slots[5]);
     ui::detail::SetMode(ov, OverlayMode::Radial);
@@ -1474,16 +1474,16 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     keys[SDL_SCANCODE_Q] = true;
     DrawRadialStep(gui, ov, ui::NavSampler{}.Sample({}, keys).Held());
     CHECK(settings.fast_forward_speed == kUncappedFastForwardSpeed);
-    CHECK(ov.fast_forward_active && ov.active_slot == slot);
+    CHECK((ov.fast_forward_active && ov.active_slot == slot));
     ov.last_input_gamepad = true;
     pad = {};
     pad.buttons[static_cast<std::size_t>(PadToken::RightShoulder)] = true;
     const auto next = ui::NavSampler{}.Sample(pad).Held();
     DrawRadialStep(gui, ov, next);
     DrawRadialStep(gui, ov, next);
-    CHECK(settings.fast_forward_speed == 3U && changed == initial_changes + 5);
+    CHECK((settings.fast_forward_speed == 3U && changed == initial_changes + 5));
     DrawRadialStep(gui, ov, kOk);
-    CHECK(ov.mode == OverlayMode::Hidden && !ov.fast_forward_active);
+    CHECK((ov.mode == OverlayMode::Hidden && !ov.fast_forward_active));
     std::swap(settings.radial_slots[3], settings.radial_slots[5]);
 
     ov.cfg.vanilla = true;
@@ -1491,8 +1491,8 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     ov.radial.hovered = 3;
     DrawRadialStep(gui, ov, next);
     DrawRadialStep(gui, ov, kOk);
-    CHECK(settings.fast_forward_speed == 3U && changed == initial_changes + 5);
-    CHECK(!ov.fast_forward_active && ov.active_slot == slot);
+    CHECK((settings.fast_forward_speed == 3U && changed == initial_changes + 5));
+    CHECK((!ov.fast_forward_active && ov.active_slot == slot));
     ov.cfg.vanilla = false;
 }
 
@@ -1570,7 +1570,7 @@ void CheckRadialPointer(const Gui& gui, OverlayState& ov, Settings& settings)
     event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
     gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     DrawRadialStep(gui, ov, 0);
-    CHECK(ov.radial.hovered == 3 && settings.fast_forward_speed == 3U);
+    CHECK((ov.radial.hovered == 3 && settings.fast_forward_speed == 3U));
     CHECK(ov.mode == OverlayMode::Radial);
     DrawRadialStep(gui, ov, kR);
     CHECK(ov.radial.hovered == 4);
@@ -1608,11 +1608,11 @@ void CheckRadialClick(const Gui& gui, OverlayState& ov)
     ui::detail::SetMode(ov, OverlayMode::Radial);
     const bool before = ov.fast_forward_active;
     click_at(320.0F, 280.0F);
-    CHECK(ov.mode == OverlayMode::Hidden && ov.fast_forward_active != before);
+    CHECK((ov.mode == OverlayMode::Hidden && ov.fast_forward_active != before));
     ui::detail::SetMode(ov, OverlayMode::Radial);
     const bool after = ov.fast_forward_active;
     click_at(5.0F, 5.0F);
-    CHECK(ov.mode == OverlayMode::Hidden && ov.fast_forward_active == after);
+    CHECK((ov.mode == OverlayMode::Hidden && ov.fast_forward_active == after));
     ui::detail::UpdateRadial(ov, {});
 }
 
@@ -1622,11 +1622,11 @@ void CheckRadialConfirm(const Gui& gui, OverlayState& ov, Settings& settings)
     ov.radial.hovered = 0;
     settings.message_speed = 1;
     DrawRadialStep(gui, ov, kOk);
-    CHECK(settings.message_speed == 2 && ov.mode == OverlayMode::Radial);
+    CHECK((settings.message_speed == 2 && ov.mode == OverlayMode::Radial));
     ov.radial.hovered = 3;
     const bool before = ov.fast_forward_active;
     DrawRadialStep(gui, ov, kOk);
-    CHECK(ov.mode == OverlayMode::Hidden && ov.fast_forward_active != before);
+    CHECK((ov.mode == OverlayMode::Hidden && ov.fast_forward_active != before));
     RouterOutput held;
     held.radial_held = true;
     for (int i = 0; i < 6; ++i)
@@ -1658,10 +1658,10 @@ void TestRadialCheatsWithoutToasts()
     }
     cheats.BeforeFrame();
 
-    CHECK(s_applied.no_random_encounters && s_applied.fast_run && s_applied.restore_party &&
-          s_applied.max_currency);
-    CHECK(s_applied.leveling_speed == 175 && s_applied.currency_multiplier == 2 &&
-          s_applied.drop_rate_multiplier == 2 && s_applied.item_multiplier == 2);
+    CHECK((s_applied.no_random_encounters && s_applied.fast_run && s_applied.restore_party &&
+           s_applied.max_currency));
+    CHECK((s_applied.leveling_speed == 175 && s_applied.currency_multiplier == 2 &&
+           s_applied.drop_rate_multiplier == 2 && s_applied.item_multiplier == 2));
     CHECK_MSG(ov.toasts.empty(), std::to_string(ov.toasts.size()) + " cheat toasts");
 }
 
@@ -1699,7 +1699,7 @@ void TestFastRunControls()
     DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::TabNext));
     CHECK(settings.cheats.fast_run_speed == 155);
     DrawRadialStep(gui, ov, ui::Bit(ui::NavKey::Confirm));
-    CHECK(ov.mode == OverlayMode::Hidden && settings.cheats.fast_run);
+    CHECK((ov.mode == OverlayMode::Hidden && settings.cheats.fast_run));
 
     ov.skin_atlas.Release(gui.backend.get());
     ov.active_backend = nullptr;
@@ -2071,7 +2071,7 @@ void CheckCompactMenuTabs(const Gui& gui, OverlayState& ov, const ui::UITheme& u
         const ui::Rect tab = lay.tabs[i];
         CHECK(tab.H() >= lay.font);
         CHECK(tab.Inside(lay.rail));
-        CHECK(i == 0U || tab.y0 >= lay.tabs[i - 1U].y1);
+        CHECK((i == 0U || tab.y0 >= lay.tabs[i - 1U].y1));
     }
 
     const ui::Rect last = lay.tabs.back();

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -23,22 +24,10 @@
 #include <utility>
 #include <vector>
 
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace psx::test
 {
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 namespace fs = std::filesystem;
 
@@ -106,10 +95,10 @@ void CheckTree(bool upper)
     disc->BindSlotLbas(slot_lbas);
 
     const auto exe = disc->Find("\\slus_004.22;1");
-    CHECK(exe && exe->lba == kExeLba && exe->size == ExeBytes().size());
+    CHECK((exe && exe->lba == kExeLba && exe->size == ExeBytes().size()));
     CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
     const auto stream = disc->Find("BIN/A.STR");
-    CHECK(stream && stream->lba == kStreamLba && stream->size == 2 * kSectorSize);
+    CHECK((stream && stream->lba == kStreamLba && stream->size == 2 * kSectorSize));
 
     std::array<std::uint8_t, kRawSectorSize> raw{};
     std::array<std::uint8_t, kRawSectorSize> expected{};
@@ -121,11 +110,11 @@ void CheckTree(bool upper)
         const auto count = std::min<std::size_t>(kSectorSize, executable.size() - offset);
         const auto lba = kExeLba + sector;
         ComposeSector(lba, std::span(executable).subspan(offset, count), expected.data());
-        CHECK(disc->ReadSector(lba, raw.data()) && raw == expected);
+        CHECK((disc->ReadSector(lba, raw.data()) && raw == expected));
     }
     CHECK(disc->ReadSector(kStreamLba + 1, raw.data()));
-    CHECK(raw[15] == 2 && raw[16] == kStreamFill && raw[16 + kXaSectorSize - 1] == kStreamFill);
-    CHECK(raw[12] == 0x00 && raw[13] == 0x02 && raw[14] == 0x31);
+    CHECK((raw[15] == 2 && raw[16] == kStreamFill && raw[16 + kXaSectorSize - 1] == kStreamFill));
+    CHECK((raw[12] == 0x00 && raw[13] == 0x02 && raw[14] == 0x31));
     CHECK(!disc->ReadSector(kStreamLba - 5, raw.data()));
     disc.reset();
     fs::remove_all(root);
@@ -168,7 +157,7 @@ void CheckDuplicatePaths()
         const std::array candidates = {root};
         {
             auto disc = LocateDisc(candidates, "SLUS_004.22");
-            CHECK(disc && disc->ReadFile("BIN/ETC/START.EMI") == Bytes("original"));
+            CHECK((disc && disc->ReadFile("BIN/ETC/START.EMI") == Bytes("original")));
         }
         WriteFile(root / alias, Bytes("ambiguous"));
         CHECK(!LocateDisc(candidates, "SLUS_004.22"));
@@ -187,7 +176,7 @@ void CheckOversizedTreeFile()
     fs::resize_file(root / "NOTES", kMaxSize + 2U);
     {
         auto disc = OpenExtractedTree(root, "SLUS_004.22");
-        CHECK(disc && !disc->Find("NOTES") && disc->ReadFile("SLUS_004.22") == ExeBytes());
+        CHECK((disc && !disc->Find("NOTES") && disc->ReadFile("SLUS_004.22") == ExeBytes()));
     }
     fs::resize_file(root / "SLUS_004.22", kMaxSize + 2U);
     CHECK(!OpenExtractedTree(root, "SLUS_004.22"));
@@ -269,7 +258,7 @@ void CheckBinDirectory()
     CHECK(!LocateDisc(std::array{bin / "BIN"}, "SLUS_004.22"));
     {
         auto disc = LocateDisc(candidates, "SLUS_004.22");
-        CHECK(disc && disc->ReadFile("SLUS_004.22") == Bytes("inner"));
+        CHECK((disc && disc->ReadFile("SLUS_004.22") == Bytes("inner")));
     }
     fs::remove_all(root);
 }
@@ -323,7 +312,7 @@ void CheckDiscImages()
     CHECK(!LocateDisc(std::array{folder}, "SLUS_004.22"));
     {
         auto image = LocateDisc(bin, {}, "SLUS_004.22");
-        CHECK(image && image->Cue() == bin && image->TotalSectors() == kExeLba + 1U);
+        CHECK((image && image->Cue() == bin && image->TotalSectors() == kExeLba + 1U));
         if (image)
         {
             CHECK(VerifyDisc(*image, "SLUS-00422", "SLUS_004.22").ok);
@@ -340,7 +329,7 @@ void CheckDiscImages()
     CHECK(LocateDisc(std::array{cue}, "SLUS_004.22") != nullptr);
     const std::array candidates = {folder};
     auto disc = LocateDisc(candidates, "SLUS_004.22");
-    CHECK(disc != nullptr && disc->Cue() == cue);
+    CHECK((disc != nullptr && disc->Cue() == cue));
     if (!disc)
     {
         fs::remove_all(folder);
@@ -384,23 +373,23 @@ void CheckMixedFolder()
     { return LocateDisc(path, {}, "SLUS_004.22", catalog); };
     {
         auto disc = open(root);
-        CHECK(disc && disc->Cue() == root && disc->TotalSectors() == kExeLba + 1U);
+        CHECK((disc && disc->Cue() == root && disc->TotalSectors() == kExeLba + 1U));
         if (disc)
         {
             CHECK(disc->ReadFile("\\slus_004.22;1") == Bytes("abc"));
             CHECK(disc->ReadFile("/system.cnf;1") == Bytes(kCnf));
             CHECK(!disc->Find("BIN/MISSING.EMI"));
             std::array<std::uint8_t, kRawSectorSize> raw{};
-            CHECK(disc->ReadSector(kCnfLba, raw.data()) && raw[kSectorDataOffset] == 'B');
+            CHECK((disc->ReadSector(kCnfLba, raw.data()) && raw[kSectorDataOffset] == 'B'));
             const auto view = disc->SectorView(kExeLba, raw);
-            CHECK(view.size() == raw.size() && view[kSectorDataOffset + 2U] == 'c' &&
-                  view[kSectorDataOffset + 3U] == 0U);
+            CHECK((view.size() == raw.size() && view[kSectorDataOffset + 2U] == 'c' &&
+                   view[kSectorDataOffset + 3U] == 0U));
         }
         for (const auto& image : {cue, bin})
         {
             auto direct = open(image);
-            CHECK(direct &&
-                  direct->ReadFile("SLUS_004.22") == std::vector<std::uint8_t>{kStreamFill});
+            CHECK((direct &&
+                   direct->ReadFile("SLUS_004.22") == std::vector<std::uint8_t>{kStreamFill}));
         }
     }
     WriteFile(exe, Bytes("bad"));
@@ -408,7 +397,8 @@ void CheckMixedFolder()
     WriteFile(root / "SYSTEM.CNF", Bytes(kCnf));
     std::ofstream(cue) << "stale";
     auto complete = open(root);
-    CHECK(complete && complete->Cue().empty() && complete->ReadFile("SLUS_004.22") == Bytes("bad"));
+    CHECK(
+        (complete && complete->Cue().empty() && complete->ReadFile("SLUS_004.22") == Bytes("bad")));
     complete.reset();
     fs::remove_all(root);
 }
@@ -455,7 +445,7 @@ void CheckMixedStreams()
     const auto open = [&] { return LocateDisc(root, {}, "SLUS_004.22", {"SLUS-00422", entries}); };
     {
         auto disc = open();
-        CHECK(disc && disc->Cue() == root);
+        CHECK((disc && disc->Cue() == root));
         if (disc)
         {
             for (const auto& [path, fill] :
@@ -464,14 +454,14 @@ void CheckMixedStreams()
             {
                 const auto file = disc->Find(path);
                 const auto timing = disc->TimingExtent(path);
-                CHECK(file && timing && file->size == kSectorSize && file->size == timing->size &&
-                      file->lba == timing->lba);
+                CHECK((file && timing && file->size == kSectorSize && file->size == timing->size &&
+                       file->lba == timing->lba));
                 CHECK(disc->ReadFile(path) ==
                       std::vector<std::uint8_t>(kSectorSize, static_cast<std::uint8_t>(fill)));
             }
             std::array<std::uint8_t, kRawSectorSize> raw{};
             CHECK(!disc->ReadSector(kLocal + 1U, raw.data()));
-            CHECK(disc->ReadSector(kRemote, raw.data()) && raw[kSectorDataOffset] == kStreamFill);
+            CHECK((disc->ReadSector(kRemote, raw.data()) && raw[kSectorDataOffset] == kStreamFill));
         }
     }
     fs::resize_file(stream, kXaSectorSize - 1U);
@@ -508,7 +498,7 @@ void CheckSectorImages()
         const std::array entries = {
             DiscCatalogEntry{"VIDEO.STR", kCnfLba - 1U, kXaSectorSize, "", true}};
         auto disc = LocateDisc(path, {}, "SLUS_004.22", {"SLUS-00422", entries});
-        CHECK(disc && VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok);
+        CHECK((disc && VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok));
         if (disc)
         {
             CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
@@ -523,14 +513,14 @@ void CheckSectorImages()
     const auto bin = root / "adapter.bin";
     WriteFile(bin, track);
     auto wrapped = OpenSectorImage(OpenBinImage(bin));
-    CHECK(wrapped && wrapped->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
+    CHECK((wrapped && wrapped->ReadFile("SYSTEM.CNF") == Bytes(kCnf)));
     wrapped.reset();
     auto umd = track;
     const auto record = Record("UMD_DATA.BIN;1", kCnfLba, 1U);
     WriteAt(umd, kDirectoryOffset, record);
     WriteFile(bin, umd);
     auto psp = LocateDisc(bin, {}, "SLUS_004.22");
-    CHECK(psp && VerifyDisc(*psp, "SLUS-00422", "SLUS_004.22").reason.contains("PSP UMD"));
+    CHECK((psp && VerifyDisc(*psp, "SLUS-00422", "SLUS_004.22").reason.contains("PSP UMD")));
     psp.reset();
     fs::remove_all(root);
 }
@@ -564,7 +554,7 @@ void CheckInvalidImages()
         WriteFile(bin, IsoTrack());
         fs::resize_file(bin, std::uintmax_t{kExeLba} * kRawSectorSize);
         auto disc = LocateDisc(candidates, "SLUS_004.22");
-        CHECK(disc && !VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok);
+        CHECK((disc && !VerifyDisc(*disc, "SLUS-00422", "SLUS_004.22").ok));
     }
     fs::remove_all(folder);
 }
@@ -590,9 +580,9 @@ void CheckBindSlotLbasBounds()
     const auto a = disc->Find("BIN/A.STR");
     const auto cnf = disc->Find("SYSTEM.CNF");
     const auto exe = disc->Find("SLUS_004.22");
-    CHECK(a && a->lba == kStreamLba);
-    CHECK(cnf && cnf->lba == kCnfLba);
-    CHECK(exe && exe->lba == kExeLba);
+    CHECK((a && a->lba == kStreamLba));
+    CHECK((cnf && cnf->lba == kCnfLba));
+    CHECK((exe && exe->lba == kExeLba));
     CHECK(!disc->Find("BIN/B.STR"));
     CHECK(!disc->Find("BIN/C.STR"));
     CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(kCnf));
@@ -627,7 +617,7 @@ void CheckCustomBootExe()
     const std::array<std::uint32_t, 3> slot_lbas = {kStreamLba, kCnfLba, kExeLba};
     disc->BindSlotLbas(slot_lbas);
     const auto exe = disc->Find("\\slps_009.90;1");
-    CHECK(exe && exe->lba == kExeLba && exe->size == ExeBytes().size());
+    CHECK((exe && exe->lba == kExeLba && exe->size == ExeBytes().size()));
     CHECK(disc->ReadFile("SLPS_009.90") == ExeBytes());
     CHECK(!disc->Find("SLUS_004.22"));
     disc.reset();
@@ -764,7 +754,7 @@ void CheckPhysicalArchive()
     const std::array slots = {kStreamLba, kCnfLba, kExeLba};
     disc->BindSlotLbas(slots);
     const auto file = disc->Find("bin/etc/start.emi;1");
-    CHECK(file && file->lba == kStreamLba && file->size == backing.size());
+    CHECK((file && file->lba == kStreamLba && file->size == backing.size()));
     CHECK(disc->ReadFile(kArchivePath) == backing);
     std::array<std::uint8_t, kRawSectorSize> expected{};
     std::array<std::uint8_t, kRawSectorSize> actual{};
@@ -773,7 +763,7 @@ void CheckPhysicalArchive()
         const auto offset = static_cast<std::size_t>(i) * kSectorSize;
         const auto lba = kStreamLba + i;
         ComposeSector(lba, std::span(backing).subspan(offset, kSectorSize), expected.data());
-        CHECK(disc->ReadSector(lba, actual.data()) && actual == expected);
+        CHECK((disc->ReadSector(lba, actual.data()) && actual == expected));
         actual.fill(0U);
         CHECK(std::ranges::equal(disc->SectorView(lba, actual), expected));
     }
@@ -801,14 +791,14 @@ void CheckVirtualFileDisc()
     const std::array<std::uint32_t, 3> slots = {kStreamLba, kCnfLba, kExeLba};
     disc->BindSlotLbas(slots);
     const auto emi = disc->Find("bin/etc/start.emi;1");
-    CHECK(emi && emi->lba == kStreamLba && emi->size == kSectorSize + 1U);
+    CHECK((emi && emi->lba == kStreamLba && emi->size == kSectorSize + 1U));
     const std::vector<std::uint8_t> expected(kSectorSize + 1U, kStreamFill);
     CHECK(disc->ReadFile("BIN/ETC/START.EMI") == expected);
     CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());
     CHECK(!disc->Find("BIN/ETC/MISSING.EMI"));
     std::array<std::uint8_t, kRawSectorSize> raw{};
     CHECK(disc->ReadSector(kStreamLba + 1U, raw.data()));
-    CHECK(raw[24] == kStreamFill && raw[25] == 0U);
+    CHECK((raw[24] == kStreamFill && raw[25] == 0U));
     CHECK(!disc->ReadSector(kStreamLba + 2U, raw.data()));
     CHECK(OpenFileDisc(nullptr, "SLUS_004.22") == nullptr);
 }
@@ -821,8 +811,8 @@ void CheckLargeBootFiles()
                       {.path = "SLUS_004.22", .size = kMax},
                       {.path = "LOGO/LOGO.EXE", .size = kMax}};
     auto disc = OpenFileDisc(std::move(files), "SLUS_004.22");
-    CHECK(disc && !disc->Find("SYSTEM.CNF") && !disc->Find("SLUS_004.22") &&
-          !disc->Find("LOGO/LOGO.EXE"));
+    CHECK((disc && !disc->Find("SYSTEM.CNF") && !disc->Find("SLUS_004.22") &&
+           !disc->Find("LOGO/LOGO.EXE")));
 }
 
 void CheckVirtualFileBounds()
@@ -840,10 +830,10 @@ void CheckVirtualFileBounds()
     if (disc)
     {
         const auto exe = disc->Find("SLUS_004.22");
-        CHECK(exe && exe->lba == kLargeSectors);
+        CHECK((exe && exe->lba == kLargeSectors));
         CHECK(disc->TotalSectors() == kLargeSectors + 3U);
         const auto emi = disc->Find("BIN/ETC/START.EMI");
-        CHECK(emi && emi->lba == 0U && emi->size == kMax);
+        CHECK((emi && emi->lba == 0U && emi->size == kMax));
     }
 
     disc = OpenFileDisc(std::make_unique<CMemoryDiscFiles>(), "SLUS_004.22");
@@ -872,7 +862,7 @@ void CheckVirtualFileBounds()
     disc->BindSlotLbas(last);
     CHECK(disc->TotalSectors() == kMax);
     CHECK(disc->ReadSector(kMax - 1U, raw.data()));
-    CHECK(raw[13] == 0x12 && raw[14] == 0x44);
+    CHECK((raw[13] == 0x12 && raw[14] == 0x44));
 }
 
 void TestDiscSources()
@@ -902,11 +892,6 @@ void TestDiscSources()
 int RunDiscTest()
 {
     TestDiscSources();
-    if (g_failures != 0)
-    {
-        return 1;
-    }
-    std::printf("disc tests: all passed\n");
     return 0;
 }
 

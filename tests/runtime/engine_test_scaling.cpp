@@ -138,9 +138,9 @@ void CheckFastRunSpeedSettings()
     CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.message_speed == 2 && modern.cheats.fast_run && modern.cheats.always_run &&
-          modern.cheats.always_sort && modern.cheats.master_learn_all &&
-          modern.cheats.fast_run_speed == 125 && modern.vibration_strength == 75);
+    CHECK((modern.message_speed == 2 && modern.cheats.fast_run && modern.cheats.always_run &&
+           modern.cheats.always_sort && modern.cheats.master_learn_all &&
+           modern.cheats.fast_run_speed == 125 && modern.vibration_strength == 75));
     Settings vanilla_haptic{};
     vanilla_haptic.vibration_strength = 90;
     ApplyGameplayPreset(vanilla_haptic, static_cast<int>(GameplayPreset::Vanilla));
@@ -151,67 +151,67 @@ void CheckAreaScalingPresetsSecondary()
 {
     Settings story{};
     ApplyGameplayPreset(story, static_cast<int>(GameplayPreset::Story));
-    CHECK(story.cheats.leveling_speed == 200 &&
-          story.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          story.cheats.monster_level_offset == 0 && story.cheats.monster_level_target == 0 &&
-          story.cheats.world_tier == runtime::detail::kWorldTierNeutral);
+    CHECK((story.cheats.leveling_speed == 200 &&
+           story.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           story.cheats.monster_level_offset == 0 && story.cheats.monster_level_target == 0 &&
+           story.cheats.world_tier == runtime::detail::kWorldTierNeutral));
     Settings fast_grind{};
     ApplyGameplayPreset(fast_grind, static_cast<int>(GameplayPreset::FastGrind));
-    CHECK(fast_grind.cheats.leveling_speed == 200 &&
-          fast_grind.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          fast_grind.cheats.monster_level_offset == 0 &&
-          fast_grind.cheats.monster_level_target == 0 &&
-          fast_grind.cheats.world_tier == runtime::detail::kWorldTierNeutral);
+    CHECK((fast_grind.cheats.leveling_speed == 200 &&
+           fast_grind.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           fast_grind.cheats.monster_level_offset == 0 &&
+           fast_grind.cheats.monster_level_target == 0 &&
+           fast_grind.cheats.world_tier == runtime::detail::kWorldTierNeutral));
     Settings hardcore{};
     ApplyGameplayPreset(hardcore, static_cast<int>(GameplayPreset::Hardcore));
-    CHECK(hardcore.cheats.leveling_speed == 100 &&
-          hardcore.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-          hardcore.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          hardcore.cheats.monster_level_offset == 0 && hardcore.cheats.monster_level_target == 0 &&
-          hardcore.cheats.world_tier == 3 &&
-          hardcore.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative);
+    CHECK((hardcore.cheats.leveling_speed == 100 &&
+           hardcore.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+           hardcore.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           hardcore.cheats.monster_level_offset == 0 && hardcore.cheats.monster_level_target == 0 &&
+           hardcore.cheats.world_tier == 3 &&
+           hardcore.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative));
     Settings sandbox{};
     ApplyGameplayPreset(sandbox, static_cast<int>(GameplayPreset::Sandbox));
-    CHECK(sandbox.cheats.leveling_speed == 200 &&
-          sandbox.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          sandbox.cheats.monster_level_offset == 0 && sandbox.cheats.monster_level_target == 0 &&
-          sandbox.cheats.world_tier == runtime::detail::kWorldTierNeutral);
+    CHECK((sandbox.cheats.leveling_speed == 200 &&
+           sandbox.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           sandbox.cheats.monster_level_offset == 0 && sandbox.cheats.monster_level_target == 0 &&
+           sandbox.cheats.world_tier == runtime::detail::kWorldTierNeutral));
 }
 
 void CheckAreaScalingPresets()
 {
     Settings vanilla{};
     ApplyGameplayPreset(vanilla, static_cast<int>(GameplayPreset::Vanilla));
-    CHECK(vanilla.cheats.leveling_speed == 100 &&
-          vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0 &&
-          vanilla.cheats.world_tier == runtime::detail::kWorldTierNeutral);
+    CHECK((vanilla.cheats.leveling_speed == 100 &&
+           vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0 &&
+           vanilla.cheats.world_tier == runtime::detail::kWorldTierNeutral));
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 125 && modern.cheats.zenny_multiplier == 2 &&
-          modern.cheats.drop_rate_multiplier == 3 && modern.cheats.item_multiplier == 2 &&
-          modern.cheats.bench_exp_percent == 25 && modern.cheats.fish_multiplier == 3 &&
-          modern.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          modern.cheats.monster_level_offset == 0 && modern.cheats.monster_level_target == 0 &&
-          modern.cheats.world_tier == runtime::detail::kWorldTierNeutral);
-    CHECK(modern.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
-          modern.cheats.scaling_curve == 1 && !modern.cheats.overdrive_scaling &&
-          modern.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackOff &&
-          modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative &&
-          modern.cheats.magic_int_scaling == 125 && modern.cheats.battle_regen_percent == 125 &&
-          modern.cheats.healing_int_scaling == 125 && modern.cheats.skill_pwr_scaling == 125 &&
-          modern.cheats.crit_agi_scaling == 100 && modern.cheats.turn_speed_scaling == 125 &&
-          modern.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
+    CHECK((modern.cheats.leveling_speed == 125 && modern.cheats.zenny_multiplier == 2 &&
+           modern.cheats.drop_rate_multiplier == 3 && modern.cheats.item_multiplier == 2 &&
+           modern.cheats.bench_exp_percent == 25 && modern.cheats.fish_multiplier == 3 &&
+           modern.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           modern.cheats.monster_level_offset == 0 && modern.cheats.monster_level_target == 0 &&
+           modern.cheats.world_tier == runtime::detail::kWorldTierNeutral));
+    CHECK((modern.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
+           modern.cheats.scaling_curve == 1 && !modern.cheats.overdrive_scaling &&
+           modern.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackOff &&
+           modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative &&
+           modern.cheats.magic_int_scaling == 125 && modern.cheats.battle_regen_percent == 125 &&
+           modern.cheats.healing_int_scaling == 125 && modern.cheats.skill_pwr_scaling == 125 &&
+           modern.cheats.crit_agi_scaling == 100 && modern.cheats.turn_speed_scaling == 125 &&
+           modern.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern));
     CheckAreaScalingPresetsSecondary();
 }
 
 void CheckAreaScalingSettings()
 {
     Settings s{};
-    CHECK(s.cheats.leveling_speed == 150 &&
-          s.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
-    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenLight &&
-          s.cheats.field_step_regen_percent == 50);
+    CHECK((s.cheats.leveling_speed == 150 &&
+           s.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
+    CHECK((s.cheats.field_step_regen == runtime::kFieldStepRegenLight &&
+           s.cheats.field_step_regen_percent == 50));
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=400"));
@@ -227,17 +227,17 @@ void CheckAreaScalingSettings()
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
     CHECK(s.cheats.leveling_speed == 1);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=hard"));
-    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingHard &&
-          s.cheats.monster_level_offset == 4 && s.cheats.monster_level_target == 0);
+    CHECK((s.cheats.monster_level_scaling == runtime::kAreaScalingHard &&
+           s.cheats.monster_level_offset == 4 && s.cheats.monster_level_target == 0));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=under"));
-    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingUnder &&
-          s.cheats.monster_level_offset == -2 && s.cheats.monster_level_target == 0);
+    CHECK((s.cheats.monster_level_scaling == runtime::kAreaScalingUnder &&
+           s.cheats.monster_level_offset == -2 && s.cheats.monster_level_target == 0));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
-    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
-          s.cheats.monster_level_offset == -50);
+    CHECK((s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
+           s.cheats.monster_level_offset == -50));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
-    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
-          s.cheats.monster_level_target == 255);
+    CHECK((s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
+           s.cheats.monster_level_target == 255));
     CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
     CHECK(s.cheats.world_tier == 16);
     CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=-5"));
@@ -247,11 +247,11 @@ void CheckAreaScalingSettings()
     CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=300"));
     CHECK(s.cheats.battle_regen_percent == 300);
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-200"));
-    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
-          s.cheats.field_step_regen_percent == -200);
+    CHECK((s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
+           s.cheats.field_step_regen_percent == -200));
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen=strong"));
-    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenStrong &&
-          s.cheats.field_step_regen_percent == 200);
+    CHECK((s.cheats.field_step_regen == runtime::kFieldStepRegenStrong &&
+           s.cheats.field_step_regen_percent == 200));
     CHECK(!ApplySettingAssignment(s, "cheats.monster_level_scaling=bogus"));
     CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
     CHECK(!ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
@@ -288,14 +288,14 @@ void CheckCheatFeatureHooks()
     CHECK(spy.story_on == 0);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
-    CHECK(spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
-          spy.story_on == 1);
-    CHECK(spy.leveling == 500 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4);
+    CHECK((spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
+           spy.story_on == 1));
+    CHECK((spy.leveling == 500 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4));
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
-    CHECK(spy.restore == 1 && spy.zenny_req == 1);
+    CHECK((spy.restore == 1 && spy.zenny_req == 1));
     reg.OnSettingsAll(s, true);
-    CHECK(!spy.no_enc && spy.story_off == 1);
+    CHECK((!spy.no_enc && spy.story_off == 1));
     reg.DisableAll();
 }
 
@@ -314,15 +314,16 @@ void CheckScalingRateSettingsAndHardcoreLock()
     CHECK(ApplySettingAssignment(rate_settings, "cheats.enemy_pack_scaling=swarm"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.boss_scaling_mode=tiered"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.max_level=200"));
-    CHECK(rate_settings.rng_mode == runtime::RngMode::Lucky &&
-          rate_settings.cheats.learn_rate_mode == 4 && rate_settings.cheats.escape_rate_mode == 3 &&
-          rate_settings.cheats.learn_rate_percent == 250 &&
-          rate_settings.cheats.steal_rate_percent == 300 &&
-          rate_settings.cheats.escape_rate_percent == 175 &&
-          rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.overdrive_scaling &&
-          rate_settings.cheats.enemy_pack_scaling == sc::kEnemyPackSwarm &&
-          rate_settings.cheats.boss_scaling_mode == sc::kBossScalingTiered &&
-          rate_settings.cheats.max_level == 200);
+    CHECK((rate_settings.rng_mode == runtime::RngMode::Lucky &&
+           rate_settings.cheats.learn_rate_mode == 4 &&
+           rate_settings.cheats.escape_rate_mode == 3 &&
+           rate_settings.cheats.learn_rate_percent == 250 &&
+           rate_settings.cheats.steal_rate_percent == 300 &&
+           rate_settings.cheats.escape_rate_percent == 175 &&
+           rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.overdrive_scaling &&
+           rate_settings.cheats.enemy_pack_scaling == sc::kEnemyPackSwarm &&
+           rate_settings.cheats.boss_scaling_mode == sc::kBossScalingTiered &&
+           rate_settings.cheats.max_level == 200));
     CCheats rng_cheats;
     rng_cheats.OnSettings(rate_settings);
     CHECK(rng_cheats.RngMode() == static_cast<int>(runtime::RngMode::Lucky));
@@ -342,14 +343,14 @@ void CheckScalingRateSettingsAndHardcoreLock()
     CHECK(sc::FieldRegenModeForPercent(-100) == sc::kFieldStepRegenCustom);
     CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenOff, 50) == 0);
     CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenCustom, -250) == -250);
-    CHECK(NextLevelingSpeed(150) == 175 && NextLevelingSpeed(1000) == 50);
+    CHECK((NextLevelingSpeed(150) == 175 && NextLevelingSpeed(1000) == 50));
 }
 
 void CheckScalingCurveAndRetailHelpers()
 {
     namespace sc = runtime::detail;
     const sc::StageCurveSpec lvl_dyn = sc::LevelCurveSpec(sc::ScaleCurve::Dynamic);
-    CHECK(sc::EvalStageCurve(1.0, lvl_dyn) == 1.0 && sc::EvalStageCurve(22.0, lvl_dyn) == 22.0);
+    CHECK((sc::EvalStageCurve(1.0, lvl_dyn) == 1.0 && sc::EvalStageCurve(22.0, lvl_dyn) == 22.0));
     CHECK(sc::EvalStageCurve(50.0, lvl_dyn) > 50.0);
     CHECK(sc::EvalStageCurve(150.0, lvl_dyn) > sc::EvalStageCurve(99.0, lvl_dyn));
     CHECK(sc::EvalStageCurve(255.0, lvl_dyn) > sc::EvalStageCurve(150.0, lvl_dyn));
@@ -357,8 +358,8 @@ void CheckScalingCurveAndRetailHelpers()
           sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Dynamic));
     CHECK(sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Dynamic) >
           sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Balanced));
-    CHECK(sc::EvalTrueHit2RN(90) == 98 && sc::EvalTrueHit2RN(50) == 50 &&
-          sc::EvalTrueHit2RN(10) == 2);
+    CHECK((sc::EvalTrueHit2RN(90) == 98 && sc::EvalTrueHit2RN(50) == 50 &&
+           sc::EvalTrueHit2RN(10) == 2));
     CHECK(sc::EvalRationalMitigation(100.0, 100.0) == 0.5);
     CHECK(sc::EvalComebackBonusPct(100, 1000, true, sc::ScaleCurve::Balanced) > 0);
     CHECK(sc::EvalComebackBonusPct(500, 1000, true, sc::ScaleCurve::Balanced) == 0);
@@ -367,36 +368,36 @@ void CheckScalingCurveAndRetailHelpers()
     CHECK(std::abs(sc::EvalHyperbolicCap(100.0, 40.0, 100.0) - 20.0) < 1e-9);
     CHECK(sc::EvalHyperbolicCap(0.0, 40.0, 100.0) == 0.0);
     CHECK(sc::ComposeScaleMultipliers(100, 120, 125) == 150);
-    CHECK(sc::EvalRetailDamageVariance(100, 0) == 85 &&
-          sc::EvalRetailDamageVariance(100, 3) == 100 &&
-          sc::EvalRetailDamageVariance(100, 7) == 120);
+    CHECK((sc::EvalRetailDamageVariance(100, 0) == 85 &&
+           sc::EvalRetailDamageVariance(100, 3) == 100 &&
+           sc::EvalRetailDamageVariance(100, 7) == 120));
     CHECK(sc::EvalRetailPhysicalDamage(120, 80, 3) == 32);
     CHECK(sc::EvalRetailPhysicalDamage(120, 80, 0) < sc::EvalRetailPhysicalDamage(120, 80, 3));
     CHECK(sc::EvalRetailPhysicalDamage(120, 80, 7) > sc::EvalRetailPhysicalDamage(120, 80, 3));
     CHECK(sc::EvalRetailMagicDamage(100, 100, 0, 3) == 200);
     CHECK(sc::EvalRetailMagicDamage(100, 100, 100, 3) == 160);
     CHECK(sc::EvalRetailMagicDamage(100, 100, 500, 3) == 100);
-    CHECK(sc::EvalRetailMagicDamage(100, 100, 0, 0) == 170 &&
-          sc::EvalRetailMagicDamage(100, 100, 0, 7) == 240);
-    CHECK(static_cast<int>(sc::EnemyFamily::Dragon) == 1 &&
-          static_cast<int>(sc::EnemyFamily::Demon) == 4);
+    CHECK((sc::EvalRetailMagicDamage(100, 100, 0, 0) == 170 &&
+           sc::EvalRetailMagicDamage(100, 100, 0, 7) == 240));
+    CHECK((static_cast<int>(sc::EnemyFamily::Dragon) == 1 &&
+           static_cast<int>(sc::EnemyFamily::Demon) == 4));
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 5,
                               .effective_level = 50,
                               .tier = sc::EnemyEncounterTier::ScriptedEvent}) == 100);
-    CHECK(sc::EvalLearnDenomSmooth(48, 0) == 32 && sc::EvalLearnDenomSmooth(48, 4) == 1);
-    CHECK(sc::EvalLearnDenomPity(48, 0) == 8 && sc::EvalLearnDenomPity(48, 3) == 1);
-    CHECK(sc::EvalLearnDenomFast(48, 0) == 4 && sc::EvalLearnDenomFast(48, 2) == 1);
-    CHECK(sc::ApplyLearnRatePercent(48, 0) == 0 && sc::ApplyLearnRatePercent(48, 1) == 255);
-    CHECK(sc::ApplyEscapeRatePercent(32, 0) == -1 && sc::ApplyEscapeRatePercent(40, 200) == 64);
-    CHECK(sc::ApplyStealRatePercent(16, 0) == 0 && sc::ApplyStealRatePercent(200, 200) == 256);
+    CHECK((sc::EvalLearnDenomSmooth(48, 0) == 32 && sc::EvalLearnDenomSmooth(48, 4) == 1));
+    CHECK((sc::EvalLearnDenomPity(48, 0) == 8 && sc::EvalLearnDenomPity(48, 3) == 1));
+    CHECK((sc::EvalLearnDenomFast(48, 0) == 4 && sc::EvalLearnDenomFast(48, 2) == 1));
+    CHECK((sc::ApplyLearnRatePercent(48, 0) == 0 && sc::ApplyLearnRatePercent(48, 1) == 255));
+    CHECK((sc::ApplyEscapeRatePercent(32, 0) == -1 && sc::ApplyEscapeRatePercent(40, 200) == 64));
+    CHECK((sc::ApplyStealRatePercent(16, 0) == 0 && sc::ApplyStealRatePercent(200, 200) == 256));
 }
 
 void CheckScalingMathPrimitives()
 {
     namespace sc = runtime::detail;
-    CHECK(sc::SoftCap(500, 200) == 350 && sc::SoftCap(150, 200) == 150);
+    CHECK((sc::SoftCap(500, 200) == 350 && sc::SoftCap(150, 200) == 150));
     CHECK(sc::CombatScalePercent(350, 400, 100, false) == 188);
     CHECK(sc::CombatScalePercent(350, 400, 100, true) == 207);
     CHECK(sc::CombatScalePercent(350, 400, -1000, false) == 1);
@@ -432,7 +433,7 @@ void CheckHarmonicSpeedCadence()
             for (int step = 0; step < kSteps; ++step)
             {
                 const int idx = sc::SelectHarmonicSpeedIndex(base_idx, speed_pct, accum);
-                CHECK(idx >= 1 && idx <= 5);
+                CHECK((idx >= 1 && idx <= 5));
                 total_frames += 16.0 / static_cast<double>(kRates[static_cast<std::size_t>(idx)]);
             }
             const double actual_pct =
@@ -466,9 +467,9 @@ void CheckEncounterPackScalingMath()
         sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 8, sc::kEnemyPackAdaptive);
     const auto adaptive_max =
         sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 16, sc::kEnemyPackAdaptive);
-    CHECK(adaptive_neg[0] == 0x10U && adaptive_neg[1] <= 0x02U && adaptive_neg[7] == 0U);
-    CHECK(adaptive_pos[0] == 0x10U && adaptive_pos[3] == 0x10U &&
-          adaptive_pos[7] > sc::kRetailEncounterSpawnChances[7]);
+    CHECK((adaptive_neg[0] == 0x10U && adaptive_neg[1] <= 0x02U && adaptive_neg[7] == 0U));
+    CHECK((adaptive_pos[0] == 0x10U && adaptive_pos[3] == 0x10U &&
+           adaptive_pos[7] > sc::kRetailEncounterSpawnChances[7]));
     for (const std::uint8_t chance : adaptive_max)
     {
         CHECK(chance == 0x10U);
@@ -499,24 +500,24 @@ void CheckEncounterPackScalingMath()
 void CheckUnifiedEnemyStatExponents()
 {
     namespace sc = runtime::detail;
-    CHECK(sc::kNormalTierExponents.defense < sc::kNormalTierExponents.power &&
-          sc::kMiniBossTierExponents.defense < sc::kMiniBossTierExponents.power &&
-          sc::kMajorBossTierExponents.defense < sc::kMajorBossTierExponents.power &&
-          sc::kSuperBossTierExponents.defense < sc::kSuperBossTierExponents.power);
-    CHECK(sc::kBossHpExponent > sc::kEnemyHpExponent &&
-          sc::kBossApExponent > sc::kEnemyApExponent &&
-          sc::kBossCoreStatExponent > sc::kEnemyCoreStatExponent &&
-          sc::kBossAgiExponent > sc::kEnemyAgiExponent &&
-          sc::kBossAbilityExponent > sc::kEnemyAbilityExponent);
+    CHECK((sc::kNormalTierExponents.defense < sc::kNormalTierExponents.power &&
+           sc::kMiniBossTierExponents.defense < sc::kMiniBossTierExponents.power &&
+           sc::kMajorBossTierExponents.defense < sc::kMajorBossTierExponents.power &&
+           sc::kSuperBossTierExponents.defense < sc::kSuperBossTierExponents.power));
+    CHECK((sc::kBossHpExponent > sc::kEnemyHpExponent &&
+           sc::kBossApExponent > sc::kEnemyApExponent &&
+           sc::kBossCoreStatExponent > sc::kEnemyCoreStatExponent &&
+           sc::kBossAgiExponent > sc::kEnemyAgiExponent &&
+           sc::kBossAbilityExponent > sc::kEnemyAbilityExponent));
     using K = sc::EnemyStatKind;
     const auto sc_stat = [](std::int64_t val, K k, int base, int eff)
     {
         return sc::ScaleEnemyStat(
             {.value = val, .kind = k, .base_level = base, .effective_level = eff});
     };
-    CHECK(sc_stat(100, K::Hp, 20, 20) == 100 && sc_stat(100, K::Hp, 10, 20) == 192 &&
-          sc_stat(100, K::Hp, 10, 60) == 443);
-    CHECK(sc_stat(100, K::Ap, 10, 20) == 162 && sc_stat(100, K::Power, 10, 20) == 168);
+    CHECK((sc_stat(100, K::Hp, 20, 20) == 100 && sc_stat(100, K::Hp, 10, 20) == 192 &&
+           sc_stat(100, K::Hp, 10, 60) == 443));
+    CHECK((sc_stat(100, K::Ap, 10, 20) == 162 && sc_stat(100, K::Power, 10, 20) == 168));
     CHECK(sc_stat(100, K::Defense, 10, 20) < sc_stat(100, K::Power, 10, 20));
     CHECK(sc_stat(100, K::Agility, 10, 20) == 135);
     CHECK(sc::ScaleEnemyStat({.value = 100,
@@ -543,11 +544,11 @@ void CheckLoweredCritAndAdditivePlan()
 {
     namespace sc = runtime::detail;
     // Lowered physical and spell crit bounds (Lv 15 / Lv 35 Nina Modern profile).
-    CHECK(sc::kCritAgiMaxBonusPct == 8.0 && sc::kCritAgiHalfK == 300.0);
+    CHECK((sc::kCritAgiMaxBonusPct == 8.0 && sc::kCritAgiHalfK == 300.0));
     CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).crit_cap_pct == 6.0);
     CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).crit_cap_pct == 8.0);
-    CHECK(sc::kSpellCritDefaultModern == 5 && sc::kSpellCritIntDivisor == 45 &&
-          sc::kSpellCritPhysicalShareDivisor == 6 && sc::kSpellCritMaxNonGuaranteedPct == 45);
+    CHECK((sc::kSpellCritDefaultModern == 5 && sc::kSpellCritIntDivisor == 45 &&
+           sc::kSpellCritPhysicalShareDivisor == 6 && sc::kSpellCritMaxNonGuaranteedPct == 45));
     const std::int32_t nina_lv15 = sc::EvalSpellCritChancePct({
         .base_pct = sc::kSpellCritDefaultModern,
         .caster_int = 45,
@@ -566,8 +567,8 @@ void CheckLoweredCritAndAdditivePlan()
         .curve = sc::ScaleCurve::Balanced,
         .rng_bonus_pct = sc::kSpellCritSmoothBonus,
     });
-    CHECK(nina_lv15 >= 6 && nina_lv15 <= 12);
-    CHECK(nina_lv35 >= 10 && nina_lv35 <= 16);
+    CHECK((nina_lv15 >= 6 && nina_lv15 <= 12));
+    CHECK((nina_lv35 >= 10 && nina_lv35 <= 16));
     // Negative scaling never grants a positive party edge, and combined edge caps at 15%.
     CHECK(sc::PartyEdgePercent(-100) == 0);
     CHECK(sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Balanced, -100, true) == 0);
@@ -750,7 +751,7 @@ void CheckDebuffCaps()
                                                   .is_party_caster = true,
                                                   .overdrive_scaling = true,
                                                   .scaling_active = true});
-    CHECK(buff_mid >= 10 && buff_mid <= 15 && buff_od >= buff_mid && buff_od <= 15);
+    CHECK((buff_mid >= 10 && buff_mid <= 15 && buff_od >= buff_mid && buff_od <= 15));
     CHECK(sc::EvalStatChangeDelta(
               {.delta = 48, .atk_int = 400, .is_party_caster = true, .scaling_active = true}) ==
           sc::kBuffStepCapPct);
@@ -766,8 +767,8 @@ void CheckDebuffCaps()
                                                       .is_party_caster = true,
                                                       .is_boss_target = true,
                                                       .scaling_active = true});
-    CHECK(debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1 &&
-          debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1);
+    CHECK((debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1 &&
+           debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1));
 }
 
 void CheckStatusAndStatChangeDeltas()
@@ -796,10 +797,10 @@ void CheckStatusAndStatChangeDeltas()
                                                                  .resistance_pct = 100,
                                                                  .is_party_caster = true,
                                                                  .lucky_rng = true});
-    CHECK(high_int_status >= sc::kStatusMinPct && high_int_status <= sc::kStatusMaxPct &&
-          maxed_status == sc::kStatusMaxPct);
-    CHECK(static_cast<int>(sc::HitChanceMode::StatChangeDelta) == 4 &&
-          sc::EvalStatChangeDelta({.delta = 10, .atk_int = 200, .scaling_active = false}) == 10);
+    CHECK((high_int_status >= sc::kStatusMinPct && high_int_status <= sc::kStatusMaxPct &&
+           maxed_status == sc::kStatusMaxPct));
+    CHECK((static_cast<int>(sc::HitChanceMode::StatChangeDelta) == 4 &&
+           sc::EvalStatChangeDelta({.delta = 10, .atk_int = 200, .scaling_active = false}) == 10));
     CheckDebuffCaps();
 }
 
@@ -820,8 +821,8 @@ void CheckHitAndStatChangeContracts()
                                   .defender = weak_party,
                                   .magic_int_scaling = 125,
                                   .is_party = false}) <= 112);
-    CHECK(static_cast<int>(sc::HitChanceMode::Revive) == 2 &&
-          static_cast<int>(sc::HitChanceMode::StatusOrAbility) == 3);
+    CHECK((static_cast<int>(sc::HitChanceMode::Revive) == 2 &&
+           static_cast<int>(sc::HitChanceMode::StatusOrAbility) == 3));
     CHECK(sc::EvalReviveHitChancePct({.raw_hit_pct = 75, .is_party_target = true}) == 75);
     CHECK(sc::EvalReviveHitChancePct(
               {.raw_hit_pct = 75, .is_party_target = true, .modern_rng = true}) == 100);
@@ -842,21 +843,21 @@ void CheckWorldTierAndHyperbolicCap()
     CHECK(sc::EvalHyperbolicCap(100000.0, 1.0, sc::kMagicWardHalfK) < 1.0);
     const sc::WorldTierProfile std99 = sc::EvalWorldTierProfile(0, 99, 99);
     const sc::WorldTierProfile std200 = sc::EvalWorldTierProfile(0, 200, 255);
-    CHECK(std99.hp_mult == 1.0 && std99.exp_mult == 1.0 && std99.pack_delta == 0);
-    CHECK(std200.hp_mult == 1.0 && std200.core_mult == 1.0 && std200.rate_bonus_pct == 0);
+    CHECK((std99.hp_mult == 1.0 && std99.exp_mult == 1.0 && std99.pack_delta == 0));
+    CHECK((std200.hp_mult == 1.0 && std200.core_mult == 1.0 && std200.rate_bonus_pct == 0));
     const sc::WorldTierProfile whelp5 = sc::EvalWorldTierProfile(-5, 30, 99);
-    CHECK(whelp5.hp_mult < 0.55 && whelp5.core_mult < 0.70 && whelp5.exp_mult >= 0.70);
+    CHECK((whelp5.hp_mult < 0.55 && whelp5.core_mult < 0.70 && whelp5.exp_mult >= 0.70));
     const sc::WorldTierProfile brood8_30 = sc::EvalWorldTierProfile(8, 30, 99);
     const sc::WorldTierProfile brood8_99 = sc::EvalWorldTierProfile(8, 99, 99);
     const sc::WorldTierProfile kaiser16_180 = sc::EvalWorldTierProfile(16, 180, 255);
-    CHECK(brood8_30.hp_mult > 2.0 && brood8_30.def_mult < brood8_30.hp_mult &&
-          brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64);
-    CHECK(brood8_99.hp_mult == brood8_30.hp_mult && brood8_99.exp_mult == brood8_30.exp_mult);
-    CHECK(kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult);
+    CHECK((brood8_30.hp_mult > 2.0 && brood8_30.def_mult < brood8_30.hp_mult &&
+           brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64));
+    CHECK((brood8_99.hp_mult == brood8_30.hp_mult && brood8_99.exp_mult == brood8_30.exp_mult));
+    CHECK((kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult));
     CHECK(sc::EvalEffectiveGrowthLevel(40.0) == 42.0);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(99.0) - 58.52) < 1e-6);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(255.0) - 80.36) < 1e-6);
-    CHECK(sc::EvalTrueHitAboveHalf(40) == 40 && sc::EvalTrueHitAboveHalf(90) == 98);
+    CHECK((sc::EvalTrueHitAboveHalf(40) == 40 && sc::EvalTrueHitAboveHalf(90) == 98));
     CHECK(sc::EvalPhysicalHitChancePct({.raw_accuracy = 90,
                                         .atk_agi = 40,
                                         .def_agi = 20,
@@ -877,16 +878,16 @@ void CheckWorldTierAndHyperbolicCap()
 void CheckOrthogonalityAndBossRewards()
 {
     namespace sc = runtime::detail;
-    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).enemy_stat_mult == 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).enemy_stat_mult == 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).enemy_stat_mult == 1.0);
-    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).boss_pressure_mult == 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).boss_pressure_mult == 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).boss_pressure_mult == 1.0);
-    CHECK(!sc::HeroicBoostActive(sc::ScaleCurve::Overdrive, true) &&
-          sc::HeroicBoostActive(sc::ScaleCurve::Balanced, true));
-    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Classic, false) == 10 &&
-          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Dynamic, false) > 10);
+    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).enemy_stat_mult == 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).enemy_stat_mult == 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).enemy_stat_mult == 1.0));
+    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).boss_pressure_mult == 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).boss_pressure_mult == 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).boss_pressure_mult == 1.0));
+    CHECK((!sc::HeroicBoostActive(sc::ScaleCurve::Overdrive, true) &&
+           sc::HeroicBoostActive(sc::ScaleCurve::Balanced, true)));
+    CHECK((sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Classic, false) == 10 &&
+           sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Dynamic, false) > 10));
     CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, true) ==
           sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, false));
     CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced, true) >
@@ -909,7 +910,7 @@ void CheckOrthogonalityAndBossRewards()
                                                   .boss_scaling_mode = sc::kBossScalingTiered,
                                                   .party_avg_level = 50,
                                                   .max_level = 99});
-    CHECK(native_boss_exp > 1000 && tiered_boss_exp > native_boss_exp);
+    CHECK((native_boss_exp > 1000 && tiered_boss_exp > native_boss_exp));
 }
 
 void CheckItemSourceWeaponVsConsumable()
@@ -955,7 +956,7 @@ void CheckCurveDiffsAndItemSources()
                                                         .is_boss_target = true,
                                                         .scaling_active = true,
                                                         .curve = sc::ScaleCurve::Tactical});
-    CHECK(bdeb_tactical < bdeb_classic && bdeb_tactical >= sc::kDebuffCapBoss);
+    CHECK((bdeb_tactical < bdeb_classic && bdeb_tactical >= sc::kDebuffCapBoss));
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
@@ -984,42 +985,42 @@ void CheckExclusiveModesAndFormations()
     namespace sc = runtime::detail;
     Settings excl{};
     CHECK(ApplySettingAssignment(excl, "cheats.difficulty_scaling_mode=dragon_trial"));
-    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-          excl.cheats.world_tier == 1 && excl.cheats.monster_level_scaling == 0);
+    CHECK((excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+           excl.cheats.world_tier == 1 && excl.cheats.monster_level_scaling == 0));
     CHECK(ApplySettingAssignment(excl, "cheats.monster_level_scaling=hard"));
-    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel &&
-          excl.cheats.world_tier == 0 &&
-          excl.cheats.monster_level_scaling == runtime::kAreaScalingHard);
+    CHECK((excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel &&
+           excl.cheats.world_tier == 0 &&
+           excl.cheats.monster_level_scaling == runtime::kAreaScalingHard));
     CHECK(ApplySettingAssignment(excl, "cheats.dragon_trial=6"));
-    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-          excl.cheats.world_tier == 6 && excl.cheats.monster_level_scaling == 0);
+    CHECK((excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+           excl.cheats.world_tier == 6 && excl.cheats.monster_level_scaling == 0));
     CHECK(ApplySettingAssignment(excl, "cheats.difficulty_scaling_mode=off"));
-    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeOff &&
-          excl.cheats.world_tier == 0 && excl.cheats.monster_level_scaling == 0);
-    CHECK(sc::kMaxScaleCurve == 8 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::ArcaneSurge).spell_crit_dmg_pct == 175 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::GlassCannon).enemy_hp_mult < 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::IronVanguard).enemy_hp_mult > 1.0 &&
-          sc::GetScaleCurveProfile(sc::ScaleCurve::ChaosTrial).reprisal_bias_pct == 20 &&
-          sc::ApplySpellCritDamage(100, sc::kDamageCapUncapped, 175) == 175);
-    CHECK(sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
-                                         sc::ScaleCurve::Classic) == 100 &&
-          sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
-                                         sc::ScaleCurve::GlassCannon) > 100 &&
-          sc::EvalFormationCurveBonusPct(2, 0, true, sc::FormationBonusKind::Defense,
-                                         sc::ScaleCurve::IronVanguard) < 100 &&
-          sc::EvalFormationCurveBonusPct(5, 2, true, sc::FormationBonusKind::Regen,
-                                         sc::ScaleCurve::IronVanguard) > 100);
-    CHECK(sc::ScaleElementResistanceRate(0, 1U << 0U, false, false, sc::ScaleCurve::ChaosTrial) ==
-              0 &&
-          sc::ScaleElementResistanceRate(50, 1U << 8U, false, true, sc::ScaleCurve::ChaosTrial) ==
-              50);
-    CHECK(sc::EvalElementalPropertyScalePct(0, true, false, false, sc::ScaleCurve::ArcaneSurge) ==
-              100 &&
-          sc::EvalElementalPropertyScalePct(150, true, false, false, sc::ScaleCurve::ArcaneSurge) >
-              100 &&
-          sc::EvalElementalPropertyScalePct(50, true, false, false, sc::ScaleCurve::ArcaneSurge) >
-              100);
+    CHECK((excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeOff &&
+           excl.cheats.world_tier == 0 && excl.cheats.monster_level_scaling == 0));
+    CHECK((sc::kMaxScaleCurve == 8 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::ArcaneSurge).spell_crit_dmg_pct == 175 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::GlassCannon).enemy_hp_mult < 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::IronVanguard).enemy_hp_mult > 1.0 &&
+           sc::GetScaleCurveProfile(sc::ScaleCurve::ChaosTrial).reprisal_bias_pct == 20 &&
+           sc::ApplySpellCritDamage(100, sc::kDamageCapUncapped, 175) == 175));
+    CHECK((sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
+                                          sc::ScaleCurve::Classic) == 100 &&
+           sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
+                                          sc::ScaleCurve::GlassCannon) > 100 &&
+           sc::EvalFormationCurveBonusPct(2, 0, true, sc::FormationBonusKind::Defense,
+                                          sc::ScaleCurve::IronVanguard) < 100 &&
+           sc::EvalFormationCurveBonusPct(5, 2, true, sc::FormationBonusKind::Regen,
+                                          sc::ScaleCurve::IronVanguard) > 100));
+    CHECK((sc::ScaleElementResistanceRate(0, 1U << 0U, false, false, sc::ScaleCurve::ChaosTrial) ==
+               0 &&
+           sc::ScaleElementResistanceRate(50, 1U << 8U, false, true, sc::ScaleCurve::ChaosTrial) ==
+               50));
+    CHECK((sc::EvalElementalPropertyScalePct(0, true, false, false, sc::ScaleCurve::ArcaneSurge) ==
+               100 &&
+           sc::EvalElementalPropertyScalePct(150, true, false, false, sc::ScaleCurve::ArcaneSurge) >
+               100 &&
+           sc::EvalElementalPropertyScalePct(50, true, false, false, sc::ScaleCurve::ArcaneSurge) >
+               100));
 }
 
 void CheckOverdriveVsClassicCurves()
@@ -1070,8 +1071,9 @@ void CheckDynamicDifficultyCoupling()
     namespace sc = runtime::detail;
     const auto ddc0 = sc::EvalDynamicDifficultyCoupling(0, 50, sc::ScaleCurve::Balanced);
     const auto ddc16 = sc::EvalDynamicDifficultyCoupling(16, 50, sc::ScaleCurve::Balanced);
-    CHECK(ddc0.growth_bonus_pct == 0 && ddc0.heal_item_mult == 1.0 && ddc0.regen_dt_mult == 1.0);
-    CHECK(ddc16.growth_bonus_pct == 4 && ddc16.heal_item_mult > 1.2 && ddc16.regen_dt_mult == 1.2);
+    CHECK((ddc0.growth_bonus_pct == 0 && ddc0.heal_item_mult == 1.0 && ddc0.regen_dt_mult == 1.0));
+    CHECK(
+        (ddc16.growth_bonus_pct == 4 && ddc16.heal_item_mult > 1.2 && ddc16.regen_dt_mult == 1.2));
     CHECK(sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 16) >
           sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 0));
     CHECK(sc::ScaleHealAmount({.value = 150,
@@ -1192,8 +1194,8 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
     backup.Configure(tmp / "bak");
     backup.Enable();
     backup.ScratchBuffer().assign(32768U, 0xA5U);
-    CHECK(backup.CommitCapture(nullptr, 100U, 1U) && backup.HeapBytes() == 0U &&
-          fs::exists(backup.BackupPath()));
+    CHECK((backup.CommitCapture(nullptr, 100U, 1U) && backup.HeapBytes() == 0U &&
+           fs::exists(backup.BackupPath())));
     Settings minutely{};
     minutely.crash_backup_minutes = 1;
     backup.OnSettings(minutely);
@@ -1203,12 +1205,12 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
     fs::last_write_time(backup.MarkerPath(),
                         fs::last_write_time(backup.BackupPath()) + std::chrono::seconds(2));
     backup.BeginSession(true, false);
-    CHECK(!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath()));
+    CHECK((!backup.HasPendingPrompt() && fs::exists(backup.MarkerPath())));
     // The played session crashes after capturing; a tool run must not consume the recovery.
     fs::last_write_time(backup.BackupPath(),
                         fs::last_write_time(backup.MarkerPath()) + std::chrono::seconds(2));
     backup.BeginSession(false, false);
-    CHECK(!backup.HasPendingPrompt() && !backup.ShouldCapture(1000000U, 1U));
+    CHECK((!backup.HasPendingPrompt() && !backup.ShouldCapture(1000000U, 1U)));
     backup.EndSession();
     CHECK(fs::exists(backup.MarkerPath()));
     const auto crashed_marker = fs::last_write_time(backup.MarkerPath());
@@ -1217,18 +1219,18 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
     // Until the recovery is decided the crashed session's marker stays, even across a settings
     // change, and nothing is captured over the backup.
     backup.OnSettings(minutely);
-    CHECK(fs::last_write_time(backup.MarkerPath()) == crashed_marker &&
-          !backup.ShouldCapture(1000000U, 1U) && !backup.MarkerUnwritable());
+    CHECK((fs::last_write_time(backup.MarkerPath()) == crashed_marker &&
+           !backup.ShouldCapture(1000000U, 1U) && !backup.MarkerUnwritable()));
     backup.ResolvePendingRecovery();
     // A rewind restarts the interval instead of waiting for the old clock.
     backup.RecordCapture(1000000U, 1U);
     CHECK(!backup.ShouldCapture(1000U, 1U));
     CHECK(backup.ShouldCapture(1000U + CCrashBackupFeature::kVBlanksPerMinute, 1U));
     const fs::path kept = backup.SetAsideFailedBackup();
-    CHECK(!kept.empty() && fs::exists(kept) && !fs::exists(backup.BackupPath()));
+    CHECK((!kept.empty() && fs::exists(kept) && !fs::exists(backup.BackupPath())));
     // An earlier failed backup is never replaced; the new one stays and is not captured over.
     std::ofstream(backup.BackupPath()) << "second";
-    CHECK(backup.SetAsideFailedBackup().empty() && fs::exists(backup.BackupPath()));
+    CHECK((backup.SetAsideFailedBackup().empty() && fs::exists(backup.BackupPath())));
     CHECK(!backup.ShouldCapture(1000U + (2U * CCrashBackupFeature::kVBlanksPerMinute), 1U));
     // Turning backups off releases the marker; turning them on mid-play claims it again.
     backup.OnSettings(Settings{});
@@ -1259,10 +1261,10 @@ void CheckAreaAutoSaveAndBackup()
     battle_ff.OnSettings(s);
     ov.Activate(imgs[0]);
     battle_ff.OnImagesChanged(ov);
-    CHECK(!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U);
+    CHECK((!battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == 0U));
     ov.Activate(imgs[1]);
     battle_ff.OnImagesChanged(ov);
-    CHECK(battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed);
+    CHECK((battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed));
 
     const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
     fs::remove_all(tmp);
@@ -1278,7 +1280,7 @@ void CheckAreaAutoSaveAndBackup()
     const std::array<std::uint8_t, 4> snap_bytes = {1U, 2U, 3U, 4U};
     CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, snap_bytes));
     area_save.MarkCaptured();
-    CHECK(fs::exists(AutoSaveStatePath(tmp / "auto")) && !area_save.ShouldCapture(500U));
+    CHECK((fs::exists(AutoSaveStatePath(tmp / "auto")) && !area_save.ShouldCapture(500U)));
 
     CheckCrashBackupRecovery(tmp);
     fs::remove_all(tmp);
@@ -1299,21 +1301,21 @@ void CheckVanillaLookPresetMatchesVanilla()
     vanilla.post_aa_mode = 1;
     vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
-    CHECK(!preset.precise_geometry && !vanilla.precise_geometry);
-    CHECK(preset.widescreen_mode == 4 && vanilla.widescreen_mode == 4);
-    CHECK(preset.internal_res == vanilla.internal_res &&
-          preset.aspect_mode == vanilla.aspect_mode && preset.aa_mode == vanilla.aa_mode &&
-          preset.texture_scale == vanilla.texture_scale &&
-          preset.tex_3d_filter == vanilla.tex_3d_filter &&
-          preset.present_shader == vanilla.present_shader &&
-          preset.post_aa_mode == vanilla.post_aa_mode &&
-          preset.display_effect == vanilla.display_effect &&
-          preset.dither_mode == vanilla.dither_mode && preset.color_24bit == vanilla.color_24bit &&
-          preset.chroma_smooth == vanilla.chroma_smooth &&
-          preset.linear_filter == vanilla.linear_filter &&
-          preset.texture_policy == vanilla.texture_policy &&
-          preset.battle_occlusion_reveal == vanilla.battle_occlusion_reveal &&
-          preset.motion_interpolation == vanilla.motion_interpolation);
+    CHECK((!preset.precise_geometry && !vanilla.precise_geometry));
+    CHECK((preset.widescreen_mode == 4 && vanilla.widescreen_mode == 4));
+    CHECK((preset.internal_res == vanilla.internal_res &&
+           preset.aspect_mode == vanilla.aspect_mode && preset.aa_mode == vanilla.aa_mode &&
+           preset.texture_scale == vanilla.texture_scale &&
+           preset.tex_3d_filter == vanilla.tex_3d_filter &&
+           preset.present_shader == vanilla.present_shader &&
+           preset.post_aa_mode == vanilla.post_aa_mode &&
+           preset.display_effect == vanilla.display_effect &&
+           preset.dither_mode == vanilla.dither_mode && preset.color_24bit == vanilla.color_24bit &&
+           preset.chroma_smooth == vanilla.chroma_smooth &&
+           preset.linear_filter == vanilla.linear_filter &&
+           preset.texture_policy == vanilla.texture_policy &&
+           preset.battle_occlusion_reveal == vanilla.battle_occlusion_reveal &&
+           preset.motion_interpolation == vanilla.motion_interpolation));
     CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
     // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
     CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::ModernHd));
@@ -1365,7 +1367,7 @@ void CheckFeatureBehaviors()
     s.widescreen_mode = 2;
     s.texture_scale = 4;
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 1);
+    CHECK((s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 1));
     s.widescreen_mode = 4;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == CWidescreenFeature::kExtraColsAuto);
@@ -1379,7 +1381,7 @@ void CheckFeatureBehaviors()
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x9);
     host_reg.OnSettingsAll(s, true);
-    CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1);
+    CHECK((s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1));
     CheckLookPresetDetection();
 }
 
@@ -1434,7 +1436,7 @@ fast_forward_speed = 50
     Settings preset_out{};
     std::string err;
     CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 0 && preset_out.cheats.zenny_multiplier == 0);
+    CHECK((preset_out.cheats.leveling_speed == 0 && preset_out.cheats.zenny_multiplier == 0));
     CHECK(preset_out.fast_forward_speed == 50U);
     const std::string_view inline_presets = R"(
 schema = 1
@@ -1444,7 +1446,7 @@ schema = 1
 "qol.message_speed" = 16
 )";
     CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
-    CHECK(preset_out.cheats.zenny_multiplier == 10 && preset_out.message_speed == 16);
+    CHECK((preset_out.cheats.zenny_multiplier == 10 && preset_out.message_speed == 16));
     Settings unchanged = preset_out;
     CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
                           &err));
@@ -1456,7 +1458,7 @@ schema = 1
         pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
                                              pbody.size())));
     const auto names = ListCustomPresets(tmp / "presets");
-    CHECK(names.size() == 1U && names[0] == "turbo");
+    CHECK((names.size() == 1U && names[0] == "turbo"));
     CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
     CHECK(preset_out.cheats.item_multiplier == 7);
     CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
@@ -1478,34 +1480,34 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     const fs::path cfg = tmp / "bof3.toml";
     CHECK(SaveSettings(cfg, s));
     const Settings loaded = ReadSettings(cfg);
-    CHECK(loaded.fast_forward_speed == 77U && loaded.message_speed == 32);
-    CHECK(loaded.cheats.zenny_multiplier == 10 && loaded.cheats.drop_rate_multiplier == 10);
-    CHECK(loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 10);
-    CHECK(loaded.cheats.shop_buy_percent == 10 && loaded.cheats.shop_sell_percent == 300);
-    CHECK(loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300);
+    CHECK((loaded.fast_forward_speed == 77U && loaded.message_speed == 32));
+    CHECK((loaded.cheats.zenny_multiplier == 10 && loaded.cheats.drop_rate_multiplier == 10));
+    CHECK((loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 10));
+    CHECK((loaded.cheats.shop_buy_percent == 10 && loaded.cheats.shop_sell_percent == 300));
+    CHECK((loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300));
     CHECK(loaded.cheats.spell_crit_percent == 35);
-    CHECK(loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255);
+    CHECK((loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255));
     CHECK(loaded.cheats.world_tier == 16);
     CHECK(loaded.cheats.fairy_speed == 10);
     if constexpr (runtime::kSaveStatesEnabled)
     {
-        CHECK(loaded.rewind_memory_mb == 4096 && loaded.crash_backup_minutes == 1440);
+        CHECK((loaded.rewind_memory_mb == 4096 && loaded.crash_backup_minutes == 1440));
     }
     Settings vanilla = loaded;
     ApplyVanillaSettings(vanilla);
-    CHECK(vanilla.cheats.zenny_multiplier == 1 && vanilla.cheats.leveling_speed == 100);
-    CHECK(vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-          vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0);
-    CHECK(vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0);
+    CHECK((vanilla.cheats.zenny_multiplier == 1 && vanilla.cheats.leveling_speed == 100));
+    CHECK((vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+           vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0));
+    CHECK((vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0));
     CHECK(vanilla.cheats.spell_crit_percent == 0);
     CHECK(vanilla.cheats.world_tier == 0);
-    CHECK(vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1);
+    CHECK((vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1));
     CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
     CCheats cheats;
     cheats.SetHardcoreLocked(true);
     cheats.SetSettings(loaded.cheats);
     cheats.Enable();
-    CHECK(cheats.IsHardcoreLocked() && !cheats.IsEnabled());
+    CHECK((cheats.IsHardcoreLocked() && !cheats.IsEnabled()));
     CheckCustomPresetTOMLLoading(tmp, cfg);
     fs::remove_all(tmp);
 }
@@ -1533,7 +1535,7 @@ void CheckUnboundCheatsAndCustomPresets()
     CHECK(s.cheats.fish_multiplier == 10);
     CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=10"));
     CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=300"));
-    CHECK(s.cheats.shop_buy_percent == 10 && s.cheats.shop_sell_percent == 300);
+    CHECK((s.cheats.shop_buy_percent == 10 && s.cheats.shop_sell_percent == 300));
     AssignUnboundScalingCheats(s);
     if constexpr (runtime::kSaveStatesEnabled)
     {
@@ -1610,33 +1612,34 @@ void CheckDragonTrialDirectorFsm()
     st.baseline_tier = 2;
     const sc::DirectorBattleSample stomp{.turns = 2, .avg_party_hp_pct = 90, .ko_count = 0};
     sc::StepDragonTrialDirector(st, runtime::kDirectorOff, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2);
+    CHECK((st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2));
     sc::DirectorBattleSample scripted = stomp;
     scripted.is_scripted = true;
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, scripted);
-    CHECK(st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2);
+    CHECK((st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2));
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
-    CHECK(st.active_tier == 2 && st.stomp_streak == 2);
+    CHECK((st.active_tier == 2 && st.stomp_streak == 2));
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3 &&
-          st.cooldown_battles == sc::kDirectorCooldownBattles);
+    CHECK((st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3 &&
+           st.cooldown_battles == sc::kDirectorCooldownBattles));
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Cooldown && st.active_tier == 3 &&
-          st.cooldown_battles == 1);
+    CHECK((st.phase == sc::DirectorPhase::Cooldown && st.active_tier == 3 &&
+           st.cooldown_battles == 1));
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Steady && st.active_tier == 3 && st.cooldown_battles == 0);
+    CHECK(
+        (st.phase == sc::DirectorPhase::Steady && st.active_tier == 3 && st.cooldown_battles == 0));
     const sc::DirectorBattleSample wipe{
         .turns = 4, .avg_party_hp_pct = 0, .ko_count = 3, .party_wiped = true};
     sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, wipe);
-    CHECK(st.phase == sc::DirectorPhase::Relief && st.active_tier == 2 &&
-          st.cooldown_battles == sc::kDirectorCooldownBattles);
+    CHECK((st.phase == sc::DirectorPhase::Relief && st.active_tier == 2 &&
+           st.cooldown_battles == sc::kDirectorCooldownBattles));
     sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
     sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
-    CHECK(st.cooldown_battles == 0 && st.active_tier == 2);
+    CHECK((st.cooldown_battles == 0 && st.active_tier == 2));
     sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
     sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3);
+    CHECK((st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3));
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
     for (int i = 0; i < 3; ++i)
@@ -1645,14 +1648,14 @@ void CheckDragonTrialDirectorFsm()
         CHECK(st.active_tier == 3);
     }
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
-    CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 4);
+    CHECK((st.phase == sc::DirectorPhase::Escalating && st.active_tier == 4));
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
     const sc::DirectorBattleSample grueling{.turns = 12, .avg_party_hp_pct = 20, .ko_count = 2};
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, grueling);
-    CHECK(st.active_tier == 4 && st.struggle_streak == 1);
+    CHECK((st.active_tier == 4 && st.struggle_streak == 1));
     sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, grueling);
-    CHECK(st.phase == sc::DirectorPhase::Relief && st.active_tier == 3);
+    CHECK((st.phase == sc::DirectorPhase::Relief && st.active_tier == 3));
 }
 
 void CheckScalingPresetRoundTrips()
@@ -1670,18 +1673,18 @@ void CheckScalingPresetRoundTrips()
     }
     Settings ch{};
     ApplyScalingPreset(ch, static_cast<int>(ScalingPreset::ChallengePlus));
-    CHECK(ch.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-          ch.cheats.world_tier == 4 &&
-          ch.cheats.dragon_trial_director == runtime::kDirectorStandard &&
-          ch.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
-          ch.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSubtle);
+    CHECK((ch.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+           ch.cheats.world_tier == 4 &&
+           ch.cheats.dragon_trial_director == runtime::kDirectorStandard &&
+           ch.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
+           ch.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSubtle));
     ch.cheats.world_tier = 5;
     CHECK(DetectScalingPreset(ch) == static_cast<int>(ScalingPreset::Custom));
     Settings hc{};
     ApplyScalingPreset(hc, static_cast<int>(ScalingPreset::Hardcore));
-    CHECK(hc.cheats.world_tier == 6 &&
-          hc.cheats.dragon_trial_director == runtime::kDirectorAggressive &&
-          hc.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackAdaptive);
+    CHECK((hc.cheats.world_tier == 6 &&
+           hc.cheats.dragon_trial_director == runtime::kDirectorAggressive &&
+           hc.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackAdaptive));
 }
 } // namespace
 
@@ -1705,11 +1708,11 @@ void CheckDrainHpAndContextHelpers(runtime::detail::AbilityScaleRequest& drain_r
     CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
     drain_req.primary_axis = sc::AbilityStatAxis::Intelligence;
     CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
-    CHECK(sc::ShouldRouteToHealScaling(sc::OutcomeKind::Heal) &&
-          sc::ShouldRouteToHealScaling(sc::OutcomeKind::RestoreAp) &&
-          !sc::ShouldRouteToHealScaling(sc::OutcomeKind::Damage) &&
-          !sc::ShouldRouteToHealScaling(sc::OutcomeKind::AbsorbedElement));
-    CHECK(sc::kCritAgiSoftCap == 120 && sc::kTurnSpeedAgiSoftCap == 120);
+    CHECK((sc::ShouldRouteToHealScaling(sc::OutcomeKind::Heal) &&
+           sc::ShouldRouteToHealScaling(sc::OutcomeKind::RestoreAp) &&
+           !sc::ShouldRouteToHealScaling(sc::OutcomeKind::Damage) &&
+           !sc::ShouldRouteToHealScaling(sc::OutcomeKind::AbsorbedElement)));
+    CHECK((sc::kCritAgiSoftCap == 120 && sc::kTurnSpeedAgiSoftCap == 120));
     const sc::ScalingContext ctx{.curve = sc::ScaleCurve::Tactical,
                                  .world_tier = 4,
                                  .boss_scaling_mode = sc::kBossScalingTiered,
@@ -1784,12 +1787,12 @@ void CheckScalingPlanInvariants(const runtime::detail::AbilityScaleRequest& drai
     CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 195);
     const sc::ScalingPlan absorbed =
         sc::ScalingSystem::BuildAbilityPlan(drain_req, true).WithTriage(1.50).WithBossPressure(2.0);
-    CHECK(absorbed.outcome == sc::OutcomeKind::AbsorbedElement &&
-          sc::ScalingSystem::ResolveOnce(absorbed) == 120);
+    CHECK((absorbed.outcome == sc::OutcomeKind::AbsorbedElement &&
+           sc::ScalingSystem::ResolveOnce(absorbed) == 120));
     const sc::ScalingPlan enemy_baked = sc::ScalingSystem::BuildAbilityPlan(drain_req, false)
                                             .WithBaseTier(2.0)
                                             .WithBossPressure(2.0);
-    CHECK(enemy_baked.enemy_stats_scaled && sc::ScalingSystem::ResolveOnce(enemy_baked) == 120);
+    CHECK((enemy_baked.enemy_stats_scaled && sc::ScalingSystem::ResolveOnce(enemy_baked) == 120));
     const sc::ScalingPlan enemy_heal =
         sc::ScalingPlan{.base_value = -200, .outcome = sc::OutcomeKind::Heal, .is_party = false}
             .WithTriage(1.50);
@@ -1804,8 +1807,8 @@ void CheckScalingPlanInvariants(const runtime::detail::AbilityScaleRequest& drai
                                              .percent = 125,
                                              .ceiling = sc::kApCostCeiling,
                                              .curve_mult = 1.05});
-    CHECK(econ_plan.economy_curve_mult == 1.05 && econ_plan.curve_edge_mult == 1.0 &&
-          sc::ScalingSystem::ResolveOnce(econ_plan) == 53);
+    CHECK((econ_plan.economy_curve_mult == 1.05 && econ_plan.curve_edge_mult == 1.0 &&
+           sc::ScalingSystem::ResolveOnce(econ_plan) == 53));
 }
 
 void CheckRewardStatAndMagicPlans()
@@ -1821,8 +1824,8 @@ void CheckRewardStatAndMagicPlans()
                                             .is_boss = true,
                                             .tier = sc::EnemyEncounterTier::MajorBoss,
                                             .boss_scaling_mode = sc::kBossScalingTiered});
-    CHECK(rew_plan.difficulty_bonus_mult > 1.0 && rew_plan.crit_mult == 1.0 &&
-          sc::ScalingSystem::ResolveOnce(rew_plan) > 100);
+    CHECK((rew_plan.difficulty_bonus_mult > 1.0 && rew_plan.crit_mult == 1.0 &&
+           sc::ScalingSystem::ResolveOnce(rew_plan) > 100));
     const sc::ScalingPlan stat_plan =
         sc::ScalingSystem::BuildEnemyStatPlan({.value = 1000,
                                                .kind = sc::EnemyStatKind::Hp,
@@ -1833,8 +1836,8 @@ void CheckRewardStatAndMagicPlans()
                                                .is_boss = true,
                                                .tier = sc::EnemyEncounterTier::MajorBoss,
                                                .boss_scaling_mode = sc::kBossScalingTiered});
-    CHECK(stat_plan.base_tier_mult > 1.0 && stat_plan.boss_pressure_mult > 1.0 &&
-          sc::ScalingSystem::ResolveOnce(stat_plan) > 1000);
+    CHECK((stat_plan.base_tier_mult > 1.0 && stat_plan.boss_pressure_mult > 1.0 &&
+           sc::ScalingSystem::ResolveOnce(stat_plan) > 1000));
     const sc::ScalingPlan mag_plan =
         sc::ScalingSystem::BuildAbilityPlan(
             {.value = 10,
@@ -1846,8 +1849,8 @@ void CheckRewardStatAndMagicPlans()
              .curve = sc::ScaleCurve::Balanced})
             .WithElemental(1.25)
             .WithCrit(1.50);
-    CHECK(mag_plan.stat_ratio_mult > 1.0 && mag_plan.curve_edge_mult > 1.0 &&
-          sc::ScalingSystem::ResolveOnce(mag_plan) > 10);
+    CHECK((mag_plan.stat_ratio_mult > 1.0 && mag_plan.curve_edge_mult > 1.0 &&
+           sc::ScalingSystem::ResolveOnce(mag_plan) > 10));
 }
 
 void CheckUndeadTriageAndS16Caps()
@@ -1864,9 +1867,9 @@ void CheckUndeadTriageAndS16Caps()
     undead_heal_dmg.value = -200;
     sc::HealScaleRequest no_triage_heal = ally_heal_low;
     no_triage_heal.allow_triage = false;
-    CHECK(sc::ScalingSystem::BuildHealPlan(ally_heal_low).triage_mult > 1.0 &&
-          sc::ScalingSystem::BuildHealPlan(undead_heal_dmg).triage_mult == 1.0 &&
-          sc::ScalingSystem::BuildHealPlan(no_triage_heal).triage_mult == 1.0);
+    CHECK((sc::ScalingSystem::BuildHealPlan(ally_heal_low).triage_mult > 1.0 &&
+           sc::ScalingSystem::BuildHealPlan(undead_heal_dmg).triage_mult == 1.0 &&
+           sc::ScalingSystem::BuildHealPlan(no_triage_heal).triage_mult == 1.0));
     static_assert(sc::kEnemyHpCap == 32767 && sc::kEnemyApCap == 32767);
     static_assert(sc::kEnemyHpSentinel == 65535 && sc::kEnemyApSentinel == 65535);
     const sc::ScalingPlan capped_hp =
@@ -1893,10 +1896,10 @@ void CheckUndeadTriageAndS16Caps()
                                                .base_level = 4,
                                                .effective_level = 20,
                                                .at_sentinel = true});
-    CHECK(sc::ScalingSystem::ResolveOnce(capped_hp) == 32767 &&
-          sc::ScalingSystem::ResolveOnce(capped_ap) == 32767 &&
-          sc::ScalingSystem::ResolveOnce(sentinel_hp) == sc::kEnemyHpSentinel &&
-          sc::ScalingSystem::ResolveOnce(sentinel_ap) == sc::kEnemyApSentinel);
+    CHECK((sc::ScalingSystem::ResolveOnce(capped_hp) == 32767 &&
+           sc::ScalingSystem::ResolveOnce(capped_ap) == 32767 &&
+           sc::ScalingSystem::ResolveOnce(sentinel_hp) == sc::kEnemyHpSentinel &&
+           sc::ScalingSystem::ResolveOnce(sentinel_ap) == sc::kEnemyApSentinel));
 }
 } // namespace
 
@@ -1907,8 +1910,8 @@ void CheckGameplayPresets()
     CHECK(DetectGameplayPreset(Settings{}) == static_cast<int>(GameplayPreset::Custom));
     Settings vanilla{};
     ApplyVanillaSettings(vanilla);
-    CHECK(vanilla.cheats.field_step_regen == runtime::kFieldStepRegenOff &&
-          vanilla.cheats.field_step_regen_percent == 0);
+    CHECK((vanilla.cheats.field_step_regen == runtime::kFieldStepRegenOff &&
+           vanilla.cheats.field_step_regen_percent == 0));
     CHECK(DetectGameplayPreset(vanilla) == static_cast<int>(GameplayPreset::Vanilla));
     for (int preset = static_cast<int>(GameplayPreset::Vanilla);
          preset <= static_cast<int>(GameplayPreset::Sandbox); ++preset)
@@ -1929,9 +1932,9 @@ void CheckGameplayPresets()
     CheckScalingPresetRoundTrips();
     Settings ov{};
     ApplyScalingPreset(ov, static_cast<int>(ScalingPreset::Overdrive));
-    CHECK(ov.cheats.scaling_curve == static_cast<int>(runtime::detail::ScaleCurve::Overdrive) &&
-          !ov.cheats.overdrive_scaling && ov.cheats.world_tier == 5 &&
-          ov.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSwarm);
+    CHECK((ov.cheats.scaling_curve == static_cast<int>(runtime::detail::ScaleCurve::Overdrive) &&
+           !ov.cheats.overdrive_scaling && ov.cheats.world_tier == 5 &&
+           ov.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSwarm));
     Settings van{};
     ApplyVanillaSettings(van);
     CHECK(van.cheats.dragon_trial_director == runtime::kDirectorOff);

@@ -14,11 +14,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <span>
 #include <utility>
 #include <vector>
-
-#define CHECK(...) ::psx::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
 
 namespace psx::test
 {
@@ -30,16 +29,6 @@ using core::XorRleEncode;
 
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 std::vector<std::uint8_t> MakeBytes(std::size_t n, std::uint32_t s)
 {
@@ -66,12 +55,12 @@ void TestGPURegisters()
     {
         return;
     }
-    CHECK(state->disp_x == 4 && state->disp_w == 320 && state->disp_h == 240);
-    CHECK(state->draw_offset_x == -1 && state->draw_offset_y == 7);
-    CHECK(state->area_start_x == 80 && state->area_end_x == 8);
-    CHECK(state->cur_twin == 0xFFFFU && state->cur_tpage == 0x118U);
-    CHECK(state->disp_on && !state->display_rgb24 && state->tex_flip_x && !state->tex_flip_y);
-    CHECK(state->dither_flag && !state->set_mask && state->check_mask);
+    CHECK((state->disp_x == 4 && state->disp_w == 320 && state->disp_h == 240));
+    CHECK((state->draw_offset_x == -1 && state->draw_offset_y == 7));
+    CHECK((state->area_start_x == 80 && state->area_end_x == 8));
+    CHECK((state->cur_twin == 0xFFFFU && state->cur_tpage == 0x118U));
+    CHECK((state->disp_on && !state->display_rgb24 && state->tex_flip_x && !state->tex_flip_y));
+    CHECK((state->dither_flag && !state->set_mask && state->check_mask));
     std::vector<std::uint8_t> encoded;
     CHECK(state->Encode(encoded));
     CHECK(encoded == bytes);
@@ -103,17 +92,17 @@ void TestCorruption(const std::vector<std::uint8_t>& blob, SnapshotReader& r)
     bad_payload.back() ^= 0xFFU;
     trailing.push_back(0xAAU);
     std::memcpy(dup.data() + 108U, kChunkRam.bytes.data(), 4U);
-    CHECK(r.Header().payload_crc32 != 0U &&
-          SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
-          SnapshotReader::Open(bad_crc, r) == SnapshotError::InvalidPayload &&
-          SnapshotReader::Open(bad_payload, r) == SnapshotError::InvalidPayload &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
-              SnapshotError::TruncatedHeader &&
-          SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
-          SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
-          SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
-              SnapshotError::TruncatedChunk &&
-          SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk);
+    CHECK((r.Header().payload_crc32 != 0U &&
+           SnapshotReader::Open(legacy_v1, r) == SnapshotError::Ok &&
+           SnapshotReader::Open(bad_crc, r) == SnapshotError::InvalidPayload &&
+           SnapshotReader::Open(bad_payload, r) == SnapshotError::InvalidPayload &&
+           SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(31U), r) ==
+               SnapshotError::TruncatedHeader &&
+           SnapshotReader::Open(bad_magic, r) == SnapshotError::BadMagic &&
+           SnapshotReader::Open(trailing, r) == SnapshotError::TrailingData &&
+           SnapshotReader::Open(std::span<const std::uint8_t>(blob).first(blob.size() - 10U), r) ==
+               SnapshotError::TruncatedChunk &&
+           SnapshotReader::Open(dup, r) == SnapshotError::DuplicateChunk));
 }
 
 void TestSnapshotCrc32Compatibility()
@@ -130,8 +119,8 @@ void TestSnapshotCrc32Compatibility()
         CHECK(writer.AddChunk(MakeChunkID('T', 'E', 'S', 'T'), prefix, 1U) == SnapshotError::Ok);
         const auto bytes = writer.Finish();
         SnapshotReader reader;
-        CHECK(SnapshotReader::Open(bytes, reader) == SnapshotError::Ok &&
-              reader.Header().payload_crc32 == kExpected[i]);
+        CHECK((SnapshotReader::Open(bytes, reader) == SnapshotError::Ok &&
+               reader.Header().payload_crc32 == kExpected[i]));
     }
 }
 
@@ -156,15 +145,15 @@ void TestChunksAndCorruption()
     SnapshotReader r;
     ImgsPod pod{};
     std::uint32_t ver = 0;
-    CHECK(SnapshotReader::Open(blob, r) == SnapshotError::Ok &&
-          r.Header().vsync_count == 123456789ULL && r.Chunks().size() == 10U &&
-          r.ReadPod(kChunkImages, pod, &ver) && ver == 2U && pod.entry == 7U && pod.count == 3U);
+    CHECK((SnapshotReader::Open(blob, r) == SnapshotError::Ok &&
+           r.Header().vsync_count == 123456789ULL && r.Chunks().size() == 10U &&
+           r.ReadPod(kChunkImages, pod, &ver) && ver == 2U && pod.entry == 7U && pod.count == 3U));
     for (std::size_t i = 0; i < ids.size(); ++i)
     {
         const auto want = MakeBytes(64U + (i * 37U), static_cast<std::uint32_t>(100U + i));
         const auto v = r.FindChunk(ids[i]);
-        CHECK(v && v->data.size() == want.size() &&
-              std::memcmp(v->data.data(), want.data(), want.size()) == 0);
+        CHECK((v && v->data.size() == want.size() &&
+               std::memcmp(v->data.data(), want.data(), want.size()) == 0));
     }
     TestCorruption(blob, r);
 }
@@ -175,9 +164,9 @@ void TestXorRle()
     {
         std::vector<std::uint8_t> d;
         std::vector<std::uint8_t> o;
-        CHECK(XorRleEncode(a, b, d) && d.size() <= a.size() + 5U && XorRleDecode(a, d, o) &&
-              std::memcmp(o.data(), b.data(), b.size()) == 0 && XorRleDecode(b, d, o) &&
-              std::memcmp(o.data(), a.data(), a.size()) == 0);
+        CHECK((XorRleEncode(a, b, d) && d.size() <= a.size() + 5U && XorRleDecode(a, d, o) &&
+               std::memcmp(o.data(), b.data(), b.size()) == 0 && XorRleDecode(b, d, o) &&
+               std::memcmp(o.data(), a.data(), a.size()) == 0));
         return d.size();
     };
     constexpr std::size_t kFrame = std::size_t{3} * 1024U * 1024U;
@@ -187,14 +176,14 @@ void TestXorRle()
     {
         sparse[(i * 4093U) + 17U] ^= 0x5AU;
     }
-    CHECK(rt(base, base) == 5U && rt(base, sparse) < kFrame / 20U);
+    CHECK((rt(base, base) == 5U && rt(base, sparse) < kFrame / 20U));
     (void)rt(MakeBytes(8192U, 101U), MakeBytes(8192U, 202U));
     const std::vector<std::uint8_t> s(4U, 0U);
     std::vector<std::uint8_t> o;
-    CHECK(!XorRleEncode(s, std::vector<std::uint8_t>(5U, 0U), o) &&
-          !XorRleDecode(s, std::array<std::uint8_t, 2>{0x7FU, 0x01U}, o) &&
-          !XorRleDecode(s, std::array<std::uint8_t, 1>{0x07U}, o) &&
-          !XorRleDecode(s, std::array<std::uint8_t, 3>{0x83U, 0xAAU, 0xBBU}, o));
+    CHECK((!XorRleEncode(s, std::vector<std::uint8_t>(5U, 0U), o) &&
+           !XorRleDecode(s, std::array<std::uint8_t, 2>{0x7FU, 0x01U}, o) &&
+           !XorRleDecode(s, std::array<std::uint8_t, 1>{0x07U}, o) &&
+           !XorRleDecode(s, std::array<std::uint8_t, 3>{0x83U, 0xAAU, 0xBBU}, o)));
 }
 
 void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
@@ -206,18 +195,18 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
     {
         frame[(i * 97U) % 4096U] ^= static_cast<std::uint8_t>((i + 1U) * 13U);
         hist.push_back(frame);
-        CHECK(buf.Push(1000ULL + i, frame) && buf.MemoryBytes() <= budget);
+        CHECK((buf.Push(1000ULL + i, frame) && buf.MemoryBytes() <= budget));
     }
     const std::size_t kept = buf.Size();
-    CHECK(evict ? (kept >= 5U && kept < pushes && buf.GopCount() >= 2U)
-                : (kept == pushes && buf.GopCount() == 4U && buf.MemoryBytes() < pushes * 2048U));
+    CHECK((evict ? (kept >= 5U && kept < pushes && buf.GopCount() >= 2U)
+                 : (kept == pushes && buf.GopCount() == 4U && buf.MemoryBytes() < pushes * 2048U)));
     std::uint64_t vs = 0;
     for (std::size_t k = 0; k < kept; ++k)
     {
         const std::size_t idx = pushes - 1U - k;
-        CHECK(buf.Pop(vs, frame) && vs == 1000ULL + idx && frame == hist[idx]);
+        CHECK((buf.Pop(vs, frame) && vs == 1000ULL + idx && frame == hist[idx]));
     }
-    CHECK(!buf.CanRewind() && buf.MemoryBytes() == 0U);
+    CHECK((!buf.CanRewind() && buf.MemoryBytes() == 0U));
     buf.Clear();
     CHECK(core::SharedScratchUserCount() == 0U);
 }
@@ -233,22 +222,22 @@ void TestRewindBudgetEvictsOldestGops()
         frames.push_back(frame);
         CHECK(buf.Push(1000ULL + i, frame));
     }
-    CHECK(buf.Size() == 9U && buf.GopCount() == 3U);
+    CHECK((buf.Size() == 9U && buf.GopCount() == 3U));
     const auto stored = buf.MemoryBytes();
     buf.SetMemoryBudget(131072U);
-    CHECK(buf.Size() == frames.size() && buf.MemoryBytes() == stored);
+    CHECK((buf.Size() == frames.size() && buf.MemoryBytes() == stored));
     buf.SetMemoryBudget(stored / 2U);
-    CHECK(buf.MemoryBudgetBytes() == stored / 2U && buf.MemoryBytes() <= stored / 2U);
-    CHECK(buf.Size() == 3U && buf.GopCount() == 1U);
+    CHECK((buf.MemoryBudgetBytes() == stored / 2U && buf.MemoryBytes() <= stored / 2U));
+    CHECK((buf.Size() == 3U && buf.GopCount() == 1U));
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> decoded;
     for (std::size_t i = 0; i < buf.Size(); ++i)
     {
         CHECK(buf.PeekAt(i, vsync, decoded));
-        CHECK(vsync == 1006ULL + i && decoded == frames[i + 6U]);
+        CHECK((vsync == 1006ULL + i && decoded == frames[i + 6U]));
     }
     CHECK(buf.Push(1009U, frame));
-    CHECK(buf.PeekAt(buf.Size() - 1U, vsync, decoded) && vsync == 1009U && decoded == frame);
+    CHECK((buf.PeekAt(buf.Size() - 1U, vsync, decoded) && vsync == 1009U && decoded == frame));
 }
 
 void TestRewindBudgetRekeysLatest()
@@ -260,18 +249,18 @@ void TestRewindBudgetRekeysLatest()
         frame[i] ^= 0x5AU;
         CHECK(buf.Push(1000ULL + i, frame));
     }
-    CHECK(buf.GopCount() == 1U && buf.MemoryBytes() > frame.size());
+    CHECK((buf.GopCount() == 1U && buf.MemoryBytes() > frame.size()));
     buf.SetMemoryBudget(frame.size());
-    CHECK(buf.Size() == 1U && buf.GopCount() == 1U && buf.MemoryBytes() <= frame.size());
+    CHECK((buf.Size() == 1U && buf.GopCount() == 1U && buf.MemoryBytes() <= frame.size()));
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> decoded;
-    CHECK(buf.PeekAt(0U, vsync, decoded) && vsync == 1008U && decoded == frame);
+    CHECK((buf.PeekAt(0U, vsync, decoded) && vsync == 1008U && decoded == frame));
     frame[0] ^= 0x5AU;
     CHECK(buf.Push(1009U, frame));
-    CHECK(buf.Pop(vsync, decoded) && vsync == 1009U && decoded == frame);
+    CHECK((buf.Pop(vsync, decoded) && vsync == 1009U && decoded == frame));
     CHECK(buf.Push(1010U, frame));
     buf.SetMemoryBudget(1U);
-    CHECK(buf.Size() == 0U && buf.MemoryBytes() == 0U && buf.MemoryBudgetBytes() == 1U);
+    CHECK((buf.Size() == 0U && buf.MemoryBytes() == 0U && buf.MemoryBudgetBytes() == 1U));
 }
 
 void TestLz4DeltaCodec()
@@ -345,18 +334,18 @@ void TestRewindTruncateAcrossGopsAndSmallBudget()
         frames.push_back(frame);
         CHECK(buf.Push(2000ULL + i, frame));
     }
-    CHECK(buf.Size() == 10U && buf.GopCount() == 4U);
+    CHECK((buf.Size() == 10U && buf.GopCount() == 4U));
     buf.TruncateTo(5U);
-    CHECK(buf.Size() == 5U && buf.GopCount() == 2U);
+    CHECK((buf.Size() == 5U && buf.GopCount() == 2U));
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> decoded;
     for (std::size_t i = 0; i < 5U; ++i)
     {
-        CHECK(buf.PeekAt(i, vsync, decoded) && vsync == 2000ULL + i && decoded == frames[i]);
+        CHECK((buf.PeekAt(i, vsync, decoded) && vsync == 2000ULL + i && decoded == frames[i]));
     }
     frame[0] ^= 0x33U;
     CHECK(buf.Push(2005U, frame));
-    CHECK(buf.Pop(vsync, decoded) && vsync == 2005U && decoded == frame);
+    CHECK((buf.Pop(vsync, decoded) && vsync == 2005U && decoded == frame));
 
     RewindBuffer tight({.max_memory_bytes = 12000U, .keyframe_interval = 16U});
     auto noisy = MakeBytes(4096U, 17U);
@@ -368,7 +357,7 @@ void TestRewindTruncateAcrossGopsAndSmallBudget()
         }
         CHECK(tight.Push(3000ULL + i, noisy));
     }
-    CHECK(tight.Size() >= 2U && tight.MemoryBytes() <= 12000U);
+    CHECK((tight.Size() >= 2U && tight.MemoryBytes() <= 12000U));
 }
 
 void AllowedVSyncHandler() {}
@@ -405,14 +394,14 @@ void TestEventKernelSnapshotGuards()
     kernel.VSyncCallback(&AllowedVSyncHandler);
     CHECK(kernel.OpenEvent(0xF0000001U, 0x0002U, 0x1000, &AllowedEventHandler) != -1);
     std::vector<std::uint8_t> base;
-    CHECK(kernel.CaptureVSyncSnapshot(base) && EventKernel::ValidateVSyncSnapshot(base));
+    CHECK((kernel.CaptureVSyncSnapshot(base) && EventKernel::ValidateVSyncSnapshot(base)));
 
     const std::uint32_t bad_cb = PackableGuestAddress(
         reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredVSyncHandler)));
     const std::uint32_t bad_ev = PackableGuestAddress(
         reinterpret_cast<const void*>(reinterpret_cast<std::uintptr_t>(&UnregisteredEventHandler)));
     const std::uint32_t ram_ptr = kRamBase + 0x100U;
-    CHECK(bad_cb != 0U && bad_ev != 0U);
+    CHECK((bad_cb != 0U && bad_ev != 0U));
 
     const std::size_t pod_end = base.size() - (4U * sizeof(std::uint64_t));
     const std::size_t irq0 =
@@ -436,7 +425,7 @@ void TestEventKernelSnapshotGuards()
     {
         auto bad = base;
         WritePodField(bad, offset, value);
-        CHECK(!EventKernel::ValidateVSyncSnapshot(bad) && !kernel.RestoreVSyncSnapshot(bad));
+        CHECK((!EventKernel::ValidateVSyncSnapshot(bad) && !kernel.RestoreVSyncSnapshot(bad)));
     }
     CHECK(kernel.RestoreVSyncSnapshot(base));
 }
@@ -483,6 +472,6 @@ int RunSnapshotTest()
     TestRewindBudgetEvictsOldestGops();
     TestRewindBudgetRekeysLatest();
     TestRewindTruncateAcrossGopsAndSmallBudget();
-    return g_failures == 0 ? 0 : 1;
+    return 0;
 }
 }

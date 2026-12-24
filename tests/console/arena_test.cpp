@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <doctest.h>
 #include <limits>
 #include <memory>
 #include <span>
@@ -19,22 +20,10 @@
 
 extern "C" void PsxBackend_SpuDmaWrite(unsigned int offset, const void* src, unsigned int size);
 
-#define CHECK(expr) ::psx::test::Check((expr), #expr, __FILE__, __LINE__)
-
 namespace psx::test
 {
 namespace
 {
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 void TestSixteenArenas()
 {
@@ -47,7 +36,7 @@ void TestSixteenArenas()
         const ArenaDesc& desc = kArenaTable[i];
         CHECK(static_cast<std::size_t>(desc.id) == i);
         CHECK(desc.ps1_base == expected_base);
-        CHECK(desc.size > 0U && (desc.ps1_base % kArenaAlign) == 0U);
+        CHECK((desc.size > 0U && (desc.ps1_base % kArenaAlign) == 0U));
         CHECK((desc.size % kArenaAlign) == 0U);
 
         const std::span<std::uint8_t> region = arenas.Region(desc.id);
@@ -72,7 +61,7 @@ void TestSixteenArenas()
     {
         const auto marker = static_cast<std::uint8_t>(0xA0U + i);
         const std::span<const std::uint8_t> region = arenas.Region(static_cast<ArenaID>(i));
-        CHECK(region.front() == marker && region.back() == static_cast<std::uint8_t>(~marker));
+        CHECK((region.front() == marker && region.back() == static_cast<std::uint8_t>(~marker)));
     }
 }
 
@@ -514,11 +503,6 @@ int RunArenaTest()
     TestExternalScratchpadBinding();
     TestCAbiAndAddressSpace();
     TestGPUTagHostFallback();
-    if (g_failures != 0)
-    {
-        std::fprintf(stderr, "arena_test: %d failure(s)\n", g_failures);
-        return 1;
-    }
     return 0;
 }
 

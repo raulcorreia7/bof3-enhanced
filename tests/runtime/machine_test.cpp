@@ -150,7 +150,7 @@ void operator delete[](void* ptr, std::size_t size, std::align_val_t align) noex
 }
 #endif
 
-#define CHECK(expr) ::runtime::test::Check((expr), #expr, __FILE__, __LINE__)
+#include <doctest.h>
 
 namespace runtime::test
 {
@@ -161,16 +161,7 @@ constexpr int kTotalVBlanks = 600;
 constexpr int kSnapshotAfterVBlanks = 300;
 constexpr int kBoundarySearchLimit = 60;
 
-int g_failures = 0;
-
-void Check(bool ok, const char* expr, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, expr);
-        ++g_failures;
-    }
-}
+std::string_view s_active_mode;
 
 struct RunResult
 {
@@ -286,10 +277,10 @@ void VerifySnapshotRules(runtime::Machine& machine)
     events = {};
     machine.SetSnapshotRules("text=1 scripts=def");
     CHECK(machine.Restore(snapshot) == psx::SnapshotError::RulesMismatch);
-    CHECK(machine.VSync() == vsync && HashRam() == hash);
+    CHECK((machine.VSync() == vsync && HashRam() == hash));
     machine.SetSnapshotRules("text=1 scripts=abc");
     CHECK(machine.Restore(snapshot) == psx::SnapshotError::Ok);
-    CHECK(events.area == 24U && events.round == 2U && events.commands_pending == 1U);
+    CHECK((events.area == 24U && events.round == 2U && events.commands_pending == 1U));
     machine.BindPluginEvents(nullptr);
     machine.SetSnapshotRules("mods=bounty@1.0#0123456789abcdef");
     std::vector<std::uint8_t> modded_snapshot;
@@ -422,7 +413,7 @@ void VerifyNonGPUResidentPointers(psx::IDiscSource& disc, runtime::Game game, ps
     auto machine = runtime::Machine::Create(disc, game, video);
     if (!machine || !StepToSnapshotBoundary(*machine, kTotalVBlanks))
     {
-        CHECK(machine && machine->CanSnapshot());
+        CHECK((machine && machine->CanSnapshot()));
         return;
     }
     psx::RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(&target_value),
@@ -450,7 +441,7 @@ void VerifyNonGPUResidentPointers(psx::IDiscSource& disc, runtime::Game game, ps
         bad.data = corrupt;
         CheckRejectedChunk(*machine, reader, psx::kChunkResident, &bad);
     }
-    CHECK(ptrs[0] == &target_value && ptrs[1] == nullptr);
+    CHECK((ptrs[0] == &target_value && ptrs[1] == nullptr));
 }
 
 void VerifySndSnapshotGuards(runtime::Machine& machine, const psx::SnapshotReader& reader)
@@ -522,7 +513,7 @@ void VerifyResidentGPUTags(psx::IDiscSource& disc, runtime::Game game, psx::IVid
     auto machine = runtime::Machine::Create(disc, game, video);
     if (!machine || !StepToSnapshotBoundary(*machine, kTotalVBlanks))
     {
-        CHECK(machine && machine->CanSnapshot());
+        CHECK((machine && machine->CanSnapshot()));
         return;
     }
     std::vector<std::uint8_t> snapshot;
@@ -580,7 +571,7 @@ void VerifyInvalidChunks(runtime::Machine& machine, const psx::SnapshotReader& r
         auto changed = reader.FindChunk(id);
         if (!changed || changed->data.empty())
         {
-            CHECK(changed && !changed->data.empty());
+            CHECK((changed && !changed->data.empty()));
             return;
         }
         CheckRejectedChunk(machine, reader, id, nullptr);
@@ -674,7 +665,7 @@ void VerifyRestoreDeterminism(psx::IDiscSource& disc, const runtime::Game& game,
     std::vector<std::uint8_t> vram;
     std::vector<std::uint8_t> gpu;
     CHECK(video.CaptureSnapshot(vram, gpu));
-    CHECK(vram == ref.final_vram && gpu == ref.final_gpu);
+    CHECK((vram == ref.final_vram && gpu == ref.final_gpu));
     VerifyNoSteadyAllocs(*machine);
 
     VerifyFailedRestore(*machine, reader, ref.mid_snapshot);
@@ -727,17 +718,17 @@ void VerifyVideoExchange(psx::IVideo& cpu, psx::IVideo& display)
         CHECK(target->RestoreSnapshot(vram, gpu));
         CHECK(target->GetFrameInfo().display_w == 512);
         CHECK(target->CaptureSnapshot(restored_vram, restored_gpu));
-        CHECK(restored_vram == vram && restored_gpu == gpu);
+        CHECK((restored_vram == vram && restored_gpu == gpu));
         vram.swap(restored_vram);
         gpu.swap(restored_gpu);
     }
     const auto registers = psx::GPURegisters::Decode(vram, gpu);
-    CHECK(registers && registers->cur_tpage == 0x83U && registers->cur_twin == 0x0828E7C7U &&
-          registers->tex_flip_y && registers->dither_flag && registers->set_mask);
+    CHECK((registers && registers->cur_tpage == 0x83U && registers->cur_twin == 0x0828E7C7U &&
+           registers->tex_flip_y && registers->dither_flag && registers->set_mask));
 
     CHECK(!cpu.RestoreSnapshot(vram, {}));
     CHECK(cpu.CaptureSnapshot(restored_vram, restored_gpu));
-    CHECK(restored_vram == vram && restored_gpu == gpu);
+    CHECK((restored_vram == vram && restored_gpu == gpu));
 }
 
 bool CheckBoundary(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video)
@@ -755,11 +746,6 @@ bool CheckBoundary(psx::IDiscSource& disc, const runtime::Game& game, psx::IVide
         VerifyRestoreDeterminism(disc, game, video, run1);
     }
 
-    if (g_failures != 0)
-    {
-        std::fprintf(stderr, "machine_test: %d failure(s)\n", g_failures);
-        return false;
-    }
     std::printf("machine_test: passed (ram=%016llx audio=%016llx)\n",
                 static_cast<unsigned long long>(run1.ram_hash),
                 static_cast<unsigned long long>(run1.audio_hash));
@@ -779,7 +765,7 @@ void VerifySoftwareRaster(psx::IVideo& video)
     // The translucent quad's shared diagonal must be blended exactly once.
     constexpr std::uint32_t kQuad[] = {0x2A0000F8, 0, 4, 0x40000, 0x40004};
     CHECK(video.PushPrim(kQuad, 5) == 5);
-    CHECK(pixel(0, 0) == 15 && pixel(2, 2) == 15 && pixel(3, 3) == 15);
+    CHECK((pixel(0, 0) == 15 && pixel(2, 2) == 15 && pixel(3, 3) == 15));
     CHECK(pixel(4, 4) == 0);
 
     // Texture index 1 in the first 4-bit texel samples the second entry in CLUT row 8.
@@ -821,7 +807,7 @@ bool CheckSoftwareRenderer(psx::IDiscSource& disc, const runtime::Game& game,
         CHECK(!run.mid_snapshot.empty());
         VerifyRestoreDeterminism(disc, game, video, run);
     }
-    return g_failures == 0;
+    return true;
 }
 
 constexpr std::size_t kTitleEntry = 1U;
@@ -879,7 +865,7 @@ void CheckCancelledTitleTransfer(runtime::Machine& machine, const TitleTransfer&
                                  const bof3::EmiTocEntry& entry)
 {
     auto* loader = bof3::EmiLoader::Active();
-    CHECK(loader != nullptr && *bof3::NativeEmiStepPtr() != 0U);
+    CHECK((loader != nullptr && *bof3::NativeEmiStepPtr() != 0U));
     if (loader == nullptr)
     {
         return;
@@ -911,7 +897,7 @@ void CheckLoadedTitle(const runtime::Machine& machine, const TitleTransfer& titl
               nullptr);
     }
     const auto* copied = static_cast<const std::uint8_t*>(psx::HostPointer(entry.load_arg));
-    CHECK(copied != nullptr && std::ranges::equal(payload, std::span(copied, payload.size())));
+    CHECK((copied != nullptr && std::ranges::equal(payload, std::span(copied, payload.size()))));
 }
 
 enum class TitleRun : std::uint8_t
@@ -985,7 +971,7 @@ bool CheckRetailEmi(psx::IDiscSource& disc, const runtime::Game& game, psx::IVid
     CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Complete));
     CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Cancel));
     CHECK(RunTitleTransfer(disc, game, video, entry, payload, TitleRun::Complete));
-    return g_failures == 0;
+    return true;
 }
 
 int RunMachineBoundaryTest(std::string_view mode)
@@ -1021,27 +1007,52 @@ int RunMachineBoundaryTest(std::string_view mode)
         return kSkipExitCode;
     }
 
-    psx::IVideo& video = platform::DefaultVideo();
-    auto check = CheckBoundary;
-    if (mode == "--emi")
-    {
-        check = CheckRetailEmi;
-    }
-    else if (mode == "--software")
-    {
-        check = CheckSoftwareRenderer;
-    }
-    else if (mode == "--replay")
-    {
-        check = runtime::test::CheckSchedules;
-    }
-    const bool ok = check(*disc, game, video);
+    s_active_mode = mode;
+    doctest::Context ctx;
+    ctx.addFilter("test-case", "machine_test");
+    const int rc = ctx.run();
     platform::ShutdownPlatform();
-    return ok ? 0 : 1;
+    return rc;
 }
 
 } // namespace
-} // namespace engine::test
+} // namespace runtime::test
+
+TEST_CASE("machine_test")
+{
+    const char* env_disc = std::getenv("BOF3_DISC");
+    CHECK(env_disc != nullptr);
+    if (env_disc == nullptr)
+    {
+        return;
+    }
+    const runtime::Game& game = bof3::GameDescriptor();
+    const std::array<std::filesystem::path, 1> candidates{std::filesystem::path(env_disc)};
+    const auto disc = psx::LocateDisc(candidates, game.boot_exe);
+    CHECK(disc != nullptr);
+    if (!disc)
+    {
+        return;
+    }
+    psx::IVideo& video = platform::DefaultVideo();
+    const std::string_view mode = runtime::test::s_active_mode;
+    if (mode == "--emi")
+    {
+        CHECK(runtime::test::CheckRetailEmi(*disc, game, video));
+    }
+    else if (mode == "--software")
+    {
+        CHECK(runtime::test::CheckSoftwareRenderer(*disc, game, video));
+    }
+    else if (mode == "--replay")
+    {
+        CHECK(runtime::test::CheckSchedules(*disc, game, video));
+    }
+    else
+    {
+        CHECK(runtime::test::CheckBoundary(*disc, game, video));
+    }
+}
 
 namespace
 {

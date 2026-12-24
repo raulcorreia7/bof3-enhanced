@@ -173,15 +173,15 @@ void TestFontAtlasCacheFitAndDirtyRect()
     ui::FontAtlas atlas;
     CHECK(atlas.Init());
     const ui::AtlasDirtyRect init_dirty = atlas.DirtyRect();
-    CHECK(atlas.Dirty() && init_dirty.x == 0 && init_dirty.y == 0 &&
-          init_dirty.w == atlas.Width() && init_dirty.h == atlas.Height());
+    CHECK((atlas.Dirty() && init_dirty.x == 0 && init_dirty.y == 0 &&
+           init_dirty.w == atlas.Width() && init_dirty.h == atlas.Height()));
     atlas.ClearDirty();
-    CHECK(!atlas.Dirty() && atlas.DirtyRect().Empty());
+    CHECK((!atlas.Dirty() && atlas.DirtyRect().Empty()));
 
     CHECK(atlas.GetGlyph(U'M', 16.0F, false, ui::FontLayout::Default) != nullptr);
     const ui::AtlasDirtyRect single_dirty = atlas.DirtyRect();
-    CHECK(atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
-          single_dirty.h < atlas.Height());
+    CHECK((atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
+           single_dirty.h < atlas.Height()));
 
     constexpr std::array<std::string_view, 5> kSamples = {
         "Breath of Fire III Enhanced",
@@ -219,17 +219,17 @@ void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
         std::ranges::find(model.sub_rows, "cheats.shop_buy_percent", &ui::Row::setting_id);
     const auto sell =
         std::ranges::find(model.sub_rows, "cheats.shop_sell_percent", &ui::Row::setting_id);
-    CHECK(buy != model.sub_rows.end() && sell != model.sub_rows.end());
-    CHECK(buy->min == 25 && buy->max == 200 && buy->HardMin() == 10 && buy->HardMax() == 300 &&
-          buy->step == 5 && buy->get() == 100);
-    CHECK(sell->min == 25 && sell->max == 200 && sell->HardMin() == 10 && sell->HardMax() == 300 &&
-          sell->step == 5 && sell->get() == 100);
+    CHECK((buy != model.sub_rows.end() && sell != model.sub_rows.end()));
+    CHECK((buy->min == 25 && buy->max == 200 && buy->HardMin() == 10 && buy->HardMax() == 300 &&
+           buy->step == 5 && buy->get() == 100));
+    CHECK((sell->min == 25 && sell->max == 200 && sell->HardMin() == 10 && sell->HardMax() == 300 &&
+           sell->step == 5 && sell->get() == 100));
     buy->set(10);
     sell->set(10);
-    CHECK(settings.cheats.shop_buy_percent == 10 && settings.cheats.shop_sell_percent == 10);
+    CHECK((settings.cheats.shop_buy_percent == 10 && settings.cheats.shop_sell_percent == 10));
     buy->set(300);
     sell->set(300);
-    CHECK(settings.cheats.shop_buy_percent == 300 && settings.cheats.shop_sell_percent == 300);
+    CHECK((settings.cheats.shop_buy_percent == 300 && settings.cheats.shop_sell_percent == 300));
     buy->set(100);
     sell->set(100);
 }
@@ -248,15 +248,15 @@ void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
     }
     const auto speed_it =
         std::ranges::find(model.sub_rows, "qol.fast_run_speed", &ui::Row::setting_id);
-    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 50 && speed_it->max == 250 &&
-          speed_it->step == 5 && speed_it->get() == 150);
+    CHECK((speed_it != model.sub_rows.end() && speed_it->min == 50 && speed_it->max == 250 &&
+           speed_it->step == 5 && speed_it->get() == 150));
 }
 
 void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model)
 {
     ui::detail::NavigateMenuPage(ov, "gameplay.balance");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_breadcrumb == "Gameplay" && model.sub_title == "Balance & Scaling");
+    CHECK((model.sub_breadcrumb == "Gameplay" && model.sub_title == "Balance & Scaling"));
     CHECK(FindSubRowByLabel(model, "Per-Character Level Lock") == nullptr);
     CHECK(std::ranges::find(model.sub_rows, "cheats.second_wind", &ui::Row::setting_id) ==
           model.sub_rows.end());
@@ -264,14 +264,14 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
         std::ranges::find(model.sub_rows, "cheats.scaling_curve", &ui::Row::setting_id);
     const auto max_lvl =
         std::ranges::find(model.sub_rows, "cheats.max_level", &ui::Row::setting_id);
-    CHECK(curve != model.sub_rows.end() && max_lvl != model.sub_rows.end());
+    CHECK((curve != model.sub_rows.end() && max_lvl != model.sub_rows.end()));
     curve->set(1);
     max_lvl->set(200);
 
     ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");
     ui::detail::BuildMenuModel(ov, model);
     const auto rng_it = std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id);
-    CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls");
+    CHECK((rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls"));
     rng_it->set(1);
     CHECK(settings.rng_mode != runtime::RngMode::Original);
     rng_it->set(0);
@@ -287,12 +287,12 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
         std::ranges::find(model.sub_rows, "cheats.magic_int_scaling", &ui::Row::setting_id);
     const auto heal =
         std::ranges::find(model.sub_rows, "cheats.healing_int_scaling", &ui::Row::setting_id);
-    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end());
+    CHECK((magic != model.sub_rows.end() && heal != model.sub_rows.end()));
     magic->set(100);
     heal->set(100);
-    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_scaling == 100 &&
-          settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve == 1 &&
-          settings.cheats.max_level == 200);
+    CHECK((settings.cheats.uncapped_damage && settings.cheats.magic_int_scaling == 100 &&
+           settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve == 1 &&
+           settings.cheats.max_level == 200));
 }
 
 void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
@@ -301,8 +301,8 @@ void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
-    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 300 &&
-          enc->HardMin() == 0 && enc->HardMax() == 400 && enc->step == 10);
+    CHECK((enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 300 &&
+           enc->HardMin() == 0 && enc->HardMax() == 400 && enc->step == 10));
     for (const int rate : {0, 50, 100, 200, 300, 400})
     {
         enc->set(rate);
@@ -327,8 +327,8 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     ov.menu.tab_id = "gameplay";
     ui::detail::NavigateMenuPage(ov, "gameplay.party_tools");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(OnPage(ov.menu, "gameplay.party_tools") &&
-          FindSubRowByLabel(model, "Combat & Survival") == nullptr);
+    CHECK((OnPage(ov.menu, "gameplay.party_tools") &&
+           FindSubRowByLabel(model, "Combat & Survival") == nullptr));
     constexpr std::array<std::string_view, 7> kChars = {
         "Level Lock: Ryu", "Level Lock: Nina", "Level Lock: Garr", "Level Lock: Teepo",
         "Level Lock: Rei", "Level Lock: Momo", "Level Lock: Peco",
@@ -337,10 +337,10 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     for (std::size_t i = 0U; i < kChars.size(); ++i)
     {
         const ui::Row* row = FindSubRowByLabel(model, kChars[i]);
-        CHECK(row != nullptr && row->get() == 0);
+        CHECK((row != nullptr && row->get() == 0));
         row->set(1);
         const unsigned bit = 1U << static_cast<unsigned>(i);
-        CHECK((static_cast<unsigned>(settings.cheats.level_lock) & bit) != 0U && row->get() == 1);
+        CHECK(((static_cast<unsigned>(settings.cheats.level_lock) & bit) != 0U && row->get() == 1));
     }
     CHECK(settings.cheats.level_lock == 0x7F);
     for (const std::string_view label : kChars)
@@ -354,12 +354,12 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     ui::detail::NavigateMenuPage(ov, "system.mods");
     ui::detail::BuildMenuModel(ov, model);
     const ui::Row* native_row = FindSubRowByLabel(model, "Allow Native Code Mods");
-    CHECK(native_row != nullptr && !native_row->confirm.empty() && !settings.allow_native_mods);
+    CHECK((native_row != nullptr && !native_row->confirm.empty() && !settings.allow_native_mods));
     native_row->run();
     CHECK(settings.allow_native_mods);
     ui::detail::BuildMenuModel(ov, model);
     native_row = FindSubRowByLabel(model, "Allow Native Code Mods");
-    CHECK(native_row != nullptr && native_row->confirm.empty());
+    CHECK((native_row != nullptr && native_row->confirm.empty()));
     native_row->run();
     CHECK(!settings.allow_native_mods);
 }
@@ -390,8 +390,8 @@ void CheckActiveModsBannerAndLegacyRejection()
         out << "[cheats]\nsecond_wind = true\nshared_training = true\n";
     }
     const Settings rejected = ReadSettings(cfg_path);
-    CHECK(rejected.cheats.post_battle_recovery == 0 && !rejected.cheats.second_wind);
-    CHECK(rejected.cheats.bench_exp_percent == 0 && !rejected.cheats.shared_training);
+    CHECK((rejected.cheats.post_battle_recovery == 0 && !rejected.cheats.second_wind));
+    CHECK((rejected.cheats.bench_exp_percent == 0 && !rejected.cheats.shared_training));
     std::filesystem::remove_all(temp);
 }
 
@@ -417,25 +417,25 @@ void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
     cheats.Enable();
     CHECK(cheats.IsEnabled());
     cheats.BeforeFrame();
-    CHECK(s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 100 &&
-          s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0x7FU);
+    CHECK((s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 100 &&
+           s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0x7FU));
 
     cheats.SetHardcoreLocked(true);
-    CHECK(cheats.IsHardcoreLocked() && !cheats.IsEnabled());
+    CHECK((cheats.IsHardcoreLocked() && !cheats.IsEnabled()));
     cheats.Enable();
     CHECK(!cheats.IsEnabled());
     cheats.RequestRestoreParty();
     cheats.RequestMaxZenny();
     cheats.BeforeFrame();
-    CHECK(!s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 0 &&
-          !s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0U &&
-          s_last_cheat_frame.rng_mode == 0 && s_last_cheat_frame.learn_rate_percent == 100 &&
-          s_last_cheat_frame.steal_rate_percent == 100 &&
-          s_last_cheat_frame.escape_rate_percent == 100 &&
-          s_last_cheat_frame.encounter_rate_percent == 100 &&
-          s_last_cheat_frame.shop_buy_percent == 100 &&
-          s_last_cheat_frame.shop_sell_percent == 100 && !s_last_cheat_frame.restore_party &&
-          !s_last_cheat_frame.max_currency);
+    CHECK((!s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 0 &&
+           !s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0U &&
+           s_last_cheat_frame.rng_mode == 0 && s_last_cheat_frame.learn_rate_percent == 100 &&
+           s_last_cheat_frame.steal_rate_percent == 100 &&
+           s_last_cheat_frame.escape_rate_percent == 100 &&
+           s_last_cheat_frame.encounter_rate_percent == 100 &&
+           s_last_cheat_frame.shop_buy_percent == 100 &&
+           s_last_cheat_frame.shop_sell_percent == 100 && !s_last_cheat_frame.restore_party &&
+           !s_last_cheat_frame.max_currency));
 }
 
 void CheckHardcoreOverlayLockout(Settings& settings, CCheats& cheats)
@@ -454,24 +454,24 @@ void CheckHardcoreOverlayLockout(Settings& settings, CCheats& cheats)
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(ui::detail::AssistsLocked(ov));
-    CHECK(!HasRowLabel(model[kTabPlay], "Save States") &&
-          !HasRowLabel(model[kTabPlay], "Rewind Timeline") &&
-          !HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabPlay], "Pocket Guide"));
+    CHECK((!HasRowLabel(model[kTabPlay], "Save States") &&
+           !HasRowLabel(model[kTabPlay], "Rewind Timeline") &&
+           !HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabPlay], "Pocket Guide")));
     CHECK(HasRowLabel(model[kTabSystem], "Guides & Pocket Guide"));
-    CHECK(!HasRowLabel(model[kTabGameplay], "Cheats & Assists") &&
-          !HasRowLabel(model[kTabGameplay], "Quality of Life") &&
-          !HasRowLabel(model[kTabGameplay], "Mods"));
+    CHECK((!HasRowLabel(model[kTabGameplay], "Cheats & Assists") &&
+           !HasRowLabel(model[kTabGameplay], "Quality of Life") &&
+           !HasRowLabel(model[kTabGameplay], "Mods")));
 
     ui::detail::DispatchCommand(ov, ui::detail::OverlayCommand::ToggleFastForward);
     ui::detail::DispatchCommand(ov, ui::detail::OverlayCommand::OpenRewind);
-    CHECK(!ov.fast_forward_active && ov.mode == OverlayMode::Hidden);
+    CHECK((!ov.fast_forward_active && ov.mode == OverlayMode::Hidden));
     ui::detail::DispatchCommand(ov, ui::detail::OverlayCommand::TogglePocketGuide);
     CHECK(ov.mode == OverlayMode::PocketGuide);
     ui::detail::CloseAllMenus(ov);
 
     ui::ConsoleState con{};
     ui::ExecuteConsoleCommand(con, "heal_party", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    CHECK((!con.output.empty() && con.output.back().contains("disabled")));
     settings.cheats.uncapped_damage = false;
     ui::ExecuteConsoleCommand(con, "set cheats.uncapped_damage true", ov);
     CHECK(!settings.cheats.uncapped_damage);
@@ -523,7 +523,8 @@ void CheckBuiltInCodexContent()
     const ui::UITheme theme = ui::MakeNeutralTheme();
     for (const ui::CodexSection& sec : sections)
     {
-        CHECK(!sec.id.empty() && !sec.title.empty() && !sec.subtitle.empty() && !sec.lines.empty());
+        CHECK(
+            (!sec.id.empty() && !sec.title.empty() && !sec.subtitle.empty() && !sec.lines.empty()));
         CHECK(!ui::CodexCategoryLabel(sec.category).empty());
         const ui::Color4 cat_col = ui::CodexCategoryColor(sec.category, theme);
         CHECK(cat_col.a > 0.0F);
@@ -548,7 +549,7 @@ void CheckBuiltInCodexContent()
                          SectionHasToken(sec, "Skill Mule"));
         found_formats = found_formats || (sec.id == "start" && sec.lines.front().starts_with("# "));
     }
-    CHECK(found_east && found_infinity && found_bunyan && found_advisor && found_formats);
+    CHECK((found_east && found_infinity && found_bunyan && found_advisor && found_formats));
     for (const std::string_view id :
          {"start", "walkthrough", "characters", "genes", "forms", "masters", "build_advisor",
           "skills", "examine", "combat", "bosses", "equipment", "items", "shops", "desert",
@@ -576,7 +577,7 @@ void CheckPocketGuideResponsiveViewports()
         guide.Open({}, {});
         const ui::PocketGuideLayout index_lay =
             ui::ComputePocketGuideLayout(canvas, guide, ui_theme);
-        CHECK(index_lay.ui_scale >= 0.85F && index_lay.ui_scale <= 1.45F);
+        CHECK((index_lay.ui_scale >= 0.85F && index_lay.ui_scale <= 1.45F));
         CHECK(!index_lay.summary_banner.Empty());
         CHECK(index_lay.summary_banner.y0 >= index_lay.header.y1);
         CHECK(index_lay.sidebar.y0 >= index_lay.summary_banner.y1);
@@ -590,7 +591,7 @@ void CheckPocketGuideResponsiveViewports()
             ui::ComputePocketGuideLayout(canvas, guide, ui_theme);
         CHECK(reader_lay.content.y0 >= reader_lay.header.y1);
         CHECK(reader_lay.content.y1 <= reader_lay.footer.y0);
-        CHECK(reader_lay.content.W() > 0.0F && reader_lay.content.H() > 0.0F);
+        CHECK((reader_lay.content.W() > 0.0F && reader_lay.content.H() > 0.0F));
         ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, ui_theme);
         gui.End();
     }
@@ -613,8 +614,8 @@ void CheckGuideWrapping()
     };
     const auto marked = ui::WrapMonospaceLines(styled, 72U);
     CHECK(marked.size() == styled.size());
-    CHECK(marked[0].kind == ui::GuideLineKind::Heading && marked[0].text == "Heading");
-    CHECK(marked[1].kind == ui::GuideLineKind::Bullet && marked[1].text == "- bullet item");
+    CHECK((marked[0].kind == ui::GuideLineKind::Heading && marked[0].text == "Heading"));
+    CHECK((marked[1].kind == ui::GuideLineKind::Bullet && marked[1].text == "- bullet item"));
     CHECK(marked[2].kind == ui::GuideLineKind::TableHeader);
     CHECK(marked[3].kind == ui::GuideLineKind::TableRule);
     CHECK(marked[4].kind == ui::GuideLineKind::Body);
@@ -652,22 +653,22 @@ int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& binding
     const ui::UITheme ui_theme = ui::MakeNeutralTheme();
     auto guide = std::make_unique<ui::PocketGuideState>();
     guide->Open({guides_dir}, bookmarks_file);
-    CHECK(guide->tab == ui::PocketGuideTab::Codex && !guide->in_reader &&
-          guide->files.size() == 2U);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Down), {}, ui_theme) &&
-          guide->codex_section == 1 && !guide->in_reader);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Confirm), {}, ui_theme) &&
-          guide->in_reader);
+    CHECK((guide->tab == ui::PocketGuideTab::Codex && !guide->in_reader &&
+           guide->files.size() == 2U));
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Down), {}, ui_theme) &&
+           guide->codex_section == 1 && !guide->in_reader));
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Confirm), {}, ui_theme) &&
+           guide->in_reader));
     ui::DrawPocketGuide(canvas, *guide, ui::Device::Keyboard, bindings, ui_theme);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
-          !guide->in_reader && guide->codex_section == 1);
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+           !guide->in_reader && guide->codex_section == 1));
 
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
-          guide->tab == ui::PocketGuideTab::LocalGuides);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
-          guide->tab == ui::PocketGuideTab::Codex);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabPrev), {}, ui_theme) &&
-          guide->tab == ui::PocketGuideTab::LocalGuides);
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
+           guide->tab == ui::PocketGuideTab::LocalGuides));
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabNext), {}, ui_theme) &&
+           guide->tab == ui::PocketGuideTab::Codex));
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::TabPrev), {}, ui_theme) &&
+           guide->tab == ui::PocketGuideTab::LocalGuides));
 
     guide->SelectFile(1);
     guide->OpenReader();
@@ -686,14 +687,14 @@ int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& binding
     guide->SetSearchQuery("Kai", true);
     ui::TextInputEvent bs_ev{};
     bs_ev.backspace = true;
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, bs_ev, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
-          guide->search_active && guide->search_query == "Ka");
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, bs_ev, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+           guide->search_active && guide->search_query == "Ka"));
     ui::TextInputEvent esc_ev{};
     esc_ev.escape = true;
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, esc_ev, 0U, {}, ui_theme) &&
-          !guide->search_active);
-    CHECK(!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
-          !guide->in_reader && guide->file_index == 1);
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, esc_ev, 0U, {}, ui_theme) &&
+           !guide->search_active));
+    CHECK((!ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+           !guide->in_reader && guide->file_index == 1));
     CHECK(ui::UpdatePocketGuide(canvas, *guide, {}, ui::Bit(ui::NavKey::Back), {}, ui_theme));
     guide->FlushBookmarks();
     CHECK(std::filesystem::exists(bookmarks_file));
@@ -712,8 +713,8 @@ void CheckPocketGuideInteraction(const std::filesystem::path& guides_dir,
 
     auto reopened = std::make_unique<ui::PocketGuideState>();
     reopened->Open({guides_dir}, bookmarks_file);
-    CHECK(reopened->tab == ui::PocketGuideTab::LocalGuides && reopened->file_index == 1 &&
-          reopened->CurrentScroll() == saved_scroll);
+    CHECK((reopened->tab == ui::PocketGuideTab::LocalGuides && reopened->file_index == 1 &&
+           reopened->CurrentScroll() == saved_scroll));
     gui.End();
 }
 
@@ -724,8 +725,8 @@ void TestPocketGuideCodexAndLocalReader()
     const auto guides_dir = CreateTestGuidesDir(temp);
     const std::array<std::filesystem::path, 1> dirs{guides_dir};
     const auto scanned = ui::ScanLocalGuides(dirs);
-    CHECK(scanned.size() == 2U && scanned[0].name == "masters.md" &&
-          scanned[1].name == "walkthrough.txt");
+    CHECK((scanned.size() == 2U && scanned[0].name == "masters.md" &&
+           scanned[1].name == "walkthrough.txt"));
     CheckPocketGuideInteraction(guides_dir, temp / "guide_bookmarks.toml");
     std::filesystem::remove_all(temp);
 }
@@ -790,9 +791,9 @@ void CheckAnalogNavRepeatCadence()
             break;
         }
     }
-    CHECK(repeated && !fired_before_analog_delay);
-    CHECK(elapsed >= ui::kUIRepeatDelayAnalogSec - kTolerance &&
-          elapsed <= ui::kUIRepeatDelayAnalogSec + kTolerance);
+    CHECK((repeated && !fired_before_analog_delay));
+    CHECK((elapsed >= ui::kUIRepeatDelayAnalogSec - kTolerance &&
+           elapsed <= ui::kUIRepeatDelayAnalogSec + kTolerance));
 }
 
 void CheckNavRepeatCadence()
@@ -807,19 +808,19 @@ void CheckNavSampling()
     PadDeviceState dpad{};
     dpad.buttons[static_cast<std::size_t>(PadToken::DpadDown)] = true;
     const ui::NavSample dpad_sample = sampler.Sample(dpad);
-    CHECK(dpad_sample.digital == ui::Bit(ui::NavKey::Down) && dpad_sample.analog == 0U);
+    CHECK((dpad_sample.digital == ui::Bit(ui::NavKey::Down) && dpad_sample.analog == 0U));
 
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_UP] = true;
     const ui::NavSample key_sample = sampler.Sample({}, keys);
-    CHECK((key_sample.digital & ui::Bit(ui::NavKey::Up)) != 0U && key_sample.analog == 0U);
+    CHECK(((key_sample.digital & ui::Bit(ui::NavKey::Up)) != 0U && key_sample.analog == 0U));
 
     PadDeviceState stick{};
     stick.left_x = 0.40F;
     CHECK(sampler.Sample(stick).analog == 0U);
     stick.left_x = 0.55F;
     ui::NavSample sample = sampler.Sample(stick);
-    CHECK(sample.analog == ui::Bit(ui::NavKey::Right) && sample.digital == 0U);
+    CHECK((sample.analog == ui::Bit(ui::NavKey::Right) && sample.digital == 0U));
     stick.left_x = 0.40F;
     CHECK(sampler.Sample(stick).analog == ui::Bit(ui::NavKey::Right));
     stick.left_x = 0.25F;
@@ -830,7 +831,7 @@ void CheckNavSampling()
     both.left_x = 0.80F;
     both.buttons[static_cast<std::size_t>(PadToken::DpadUp)] = true;
     sample = mixed.Sample(both);
-    CHECK(sample.digital == ui::Bit(ui::NavKey::Up) && sample.analog == 0U);
+    CHECK((sample.digital == ui::Bit(ui::NavKey::Up) && sample.analog == 0U));
 
     PadDeviceState diagonal{};
     diagonal.left_x = 0.70F;
@@ -858,8 +859,8 @@ void CheckKeyRepeatFiltering()
         key.key.key = code;
         ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(key)), event);
     }
-    CHECK(!event.enter && !event.escape && !event.tab && !event.up && !event.down &&
-          !event.page_up && !event.page_down);
+    CHECK((!event.enter && !event.escape && !event.tab && !event.up && !event.down &&
+           !event.page_up && !event.page_down));
     key.key.key = SDLK_BACKSPACE;
     ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(key)), event);
     CHECK(event.backspace);
@@ -929,11 +930,11 @@ void CheckMenuInteractionStateMachine(const ui::Canvas& canvas)
     st.dialog_text = "Return to the title screen?";
     st.dialog_run = [&ran] { ++ran; };
     CHECK(ui::Update(canvas, fx.model, st, kD, {}) == ui::Result::None);
-    CHECK(st.dialog && st.dialog_btn == 1);
+    CHECK((st.dialog && st.dialog_btn == 1));
     CHECK(ui::Update(canvas, fx.model, st, kU, {}) == ui::Result::None);
-    CHECK(st.dialog && st.dialog_btn == 0);
+    CHECK((st.dialog && st.dialog_btn == 0));
     CHECK(ui::Update(canvas, fx.model, st, kBack, {}) == ui::Result::None);
-    CHECK(!st.dialog && !st.dialog_run && ran == 0);
+    CHECK((!st.dialog && !st.dialog_run && ran == 0));
 
     st.dialog = true;
     st.dialog_btn = 1;
@@ -942,14 +943,14 @@ void CheckMenuInteractionStateMachine(const ui::Canvas& canvas)
     const ui::Layout lay = ui::ComputeLayout(canvas, fx.model, st);
     const ui::Mouse scrim{{lay.panel.x0 + 1.0F, lay.panel.y0 + 1.0F}, true};
     CHECK(ui::Update(canvas, fx.model, st, 0U, scrim) == ui::Result::None);
-    CHECK(!st.dialog && ran == 0);
+    CHECK((!st.dialog && ran == 0));
 
     SetFocus(st, 3);
     st.BeginEdit(3, fx.slider);
     CHECK(ui::Update(canvas, fx.model, st, kR, {}) == ui::Result::Changed);
     CHECK(fx.slider == 60);
     CHECK(ui::Update(canvas, fx.model, st, kBack, {}) == ui::Result::Changed);
-    CHECK(fx.slider == 50 && !st.IsEditing());
+    CHECK((fx.slider == 50 && !st.IsEditing()));
 }
 
 void CheckUnlockedLevelingSpeedSlider(const ui::Canvas& canvas)
@@ -964,8 +965,8 @@ void CheckUnlockedLevelingSpeedSlider(const ui::Canvas& canvas)
     Settings profile;
     profile.cheats.leveling_speed = 250;
     const auto row = ui::MakeSettingRow(*leveling, profile);
-    CHECK(row.min == leveling->int_min && row.max == leveling->int_max);
-    CHECK(row.has_hard_bounds && row.HardMin() == 0 && row.HardMax() == 500 && row.step == 25);
+    CHECK((row.min == leveling->int_min && row.max == leveling->int_max));
+    CHECK((row.has_hard_bounds && row.HardMin() == 0 && row.HardMax() == 500 && row.step == 25));
     ui::Model model;
     ui::Tab tab{.id = "play", .root_page = "play", .name = "Play", .help = {}, .rows = {row}};
     model.tabs.push_back(std::move(tab));
@@ -990,7 +991,7 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
     ui::NavInput nav;
     constexpr ui::NavMask kRight = ui::Bit(ui::NavKey::Right);
     constexpr ui::NavSample kDigital{.digital = kRight};
-    CHECK(nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1);
+    CHECK((nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1));
     bool hit_mid = false;
     bool hit_fast = false;
     bool hit_ultra = false;
@@ -1007,9 +1008,9 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
     // Unlocked IntRange settings keep UI slider hints separate from hard bounds and never snap
     // out-of-range values back down on focus, step, or draw.
     CheckUnlockedLevelingSpeedSlider(canvas);
-    CHECK(hit_mid && hit_fast && hit_ultra);
+    CHECK((hit_mid && hit_fast && hit_ultra));
     CHECK(nav.Update({}, 0.016F) == 0U);
-    CHECK(nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1);
+    CHECK((nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1));
 
     ui::Model model;
 
@@ -1213,28 +1214,29 @@ void CheckPocketGuideTitleClickGate(OverlayController& controller, OverlayState&
     CHECK(backend.Input().mouse_left_clicked);
 
     ui::detail::OpenPocketGuide(ov);
-    CHECK(ov.mode == OverlayMode::PocketGuide && ov.menu_alpha == 0.0F);
+    CHECK((ov.mode == OverlayMode::PocketGuide && ov.menu_alpha == 0.0F));
     CHECK(ov.title_settings.confirm_sound_vblanks == 0U);
     CHECK(!backend.Input().mouse_left_clicked);
 
     ui::detail::CloseAllMenus(ov);
-    CHECK(ov.mode == OverlayMode::Hidden && !ov.title_settings.opened &&
-          ov.title_settings.selected);
+    CHECK((ov.mode == OverlayMode::Hidden && !ov.title_settings.opened &&
+           ov.title_settings.selected));
     CHECK(last_row == runtime::TitleSettingsRow::Lit);
-    CHECK(ov.title_settings.last_pad == 0U && ov.title_settings.consumed_pad == 0U);
+    CHECK((ov.title_settings.last_pad == 0U && ov.title_settings.consumed_pad == 0U));
     CHECK(!backend.Input().mouse_left_clicked);
 
     // Drawing title settings while suppressed must not latch a click even when Hidden and ready.
     QueueLeftClick(backend, size, row_pos);
     ui::detail::DrawTitleSettings(ov, frame, false);
-    CHECK(!ov.title_settings.clicked && !ov.title_settings.hovered);
+    CHECK((!ov.title_settings.clicked && !ov.title_settings.hovered));
 
     // Re-enabling input lets a click on the title row latch normally.
     QueueLeftClick(backend, size, row_pos);
     ui::detail::DrawTitleSettings(ov, frame, true);
-    CHECK(ov.title_settings.hovered && ov.title_settings.clicked);
+    CHECK((ov.title_settings.hovered && ov.title_settings.clicked));
     ov.title_settings.clicked = false;
-    CHECK(controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U && !ov.title_settings.selected);
+    CHECK(
+        (controller.FilterTitleSettingsPad(psx::detail::kUp) == 0U && !ov.title_settings.selected));
 }
 
 void TestPocketGuideOverlayTransitionAndTitleMenu()
@@ -1315,17 +1317,17 @@ void TestConsoleReplAndScriptCommands()
 
     // Gated off without developer_mode.
     ui::ExecuteConsoleCommand(con, "lua return 1 + 1", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("Developer mode"));
+    CHECK((!con.output.empty() && con.output.back().contains("Developer mode")));
 
     settings.developer_mode = true;
     ui::ExecuteConsoleCommand(con, "lua return 2 + 2", ov);
-    CHECK(!con.output.empty() && con.output.back() == "eval:return 2 + 2");
+    CHECK((!con.output.empty() && con.output.back() == "eval:return 2 + 2"));
     ui::ExecuteConsoleCommand(con, "mods", ov);
-    CHECK(!con.output.empty() && con.output.back() == "mods: demo@1.0");
+    CHECK((!con.output.empty() && con.output.back() == "mods: demo@1.0"));
     ui::ExecuteConsoleCommand(con, "mods reload", ov);
-    CHECK(!con.output.empty() && con.output.back() == "reloaded 1 script mod(s)");
+    CHECK((!con.output.empty() && con.output.back() == "reloaded 1 script mod(s)"));
     ui::ExecuteConsoleCommand(con, "greet Ryu", ov);
-    CHECK(!con.output.empty() && con.output.back() == "hello Ryu");
+    CHECK((!con.output.empty() && con.output.back() == "hello Ryu"));
     ui::ExecuteConsoleCommand(con, "help", ov);
     const bool saw_greet = std::ranges::any_of(con.output, [](const std::string& line)
                                                { return line.contains("greet"); });
@@ -1334,9 +1336,9 @@ void TestConsoleReplAndScriptCommands()
     // Gated off in vanilla/hardcore mode.
     ov.cfg.vanilla = true;
     ui::ExecuteConsoleCommand(con, "lua return 3", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    CHECK((!con.output.empty() && con.output.back().contains("disabled")));
     ui::ExecuteConsoleCommand(con, "mods reload", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    CHECK((!con.output.empty() && con.output.back().contains("disabled")));
     controller.Close();
 }
 
@@ -1409,27 +1411,27 @@ void CheckTouchPadGesturesAndAutoHide(platform::TouchPadController& pad,
     CHECK(pad.FingerDown(1U, {dpad.x1 - 6.0F, dpad.Centre().y}));
     CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
     pad.Latch();
-    CHECK(pad.State().left_x > 0.5F && pad.StickOffset().x > 0.5F);
-    CHECK(pad.TakeTactilePulse() && !pad.TakeTactilePulse());
+    CHECK((pad.State().left_x > 0.5F && pad.StickOffset().x > 0.5F));
+    CHECK((pad.TakeTactilePulse() && !pad.TakeTactilePulse()));
     pad.FingerUp(1U);
     pad.SetAutoDim(false);
     pad.TickFade(10.0F);
     CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
     pad.SetAutoDim(true);
     CHECK(pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Cross).Centre()));
-    CHECK(pad.TakeTactilePulse() && pad.Pressed(TouchControl::Cross));
+    CHECK((pad.TakeTactilePulse() && pad.Pressed(TouchControl::Cross)));
     pad.FingerMove(2U, pad.Layout().Rect(TouchControl::Circle).Centre());
-    CHECK(!pad.Pressed(TouchControl::Cross) && pad.Pressed(TouchControl::Circle));
+    CHECK((!pad.Pressed(TouchControl::Cross) && pad.Pressed(TouchControl::Circle)));
     CHECK(pad.TakeTactilePulse());
     pad.FingerUp(2U);
     pad.SetGamepadConnected(true);
     pad.TickFade(0.125F);
-    CHECK(pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity());
+    CHECK((pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity()));
     pad.TickFade(0.25F);
     CHECK(pad.EffectiveOpacity() == 0.0F);
     const ui::Rect full_play = runtime::ComputeTouchSafePlayRect(safe_screen, pad);
-    CHECK(full_play.x0 == safe_screen.x0 && full_play.x1 == safe_screen.x1 &&
-          full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1);
+    CHECK((full_play.x0 == safe_screen.x0 && full_play.x1 == safe_screen.x1 &&
+           full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1));
     pad.SetGamepadConnected(false);
     CHECK(std::fabs(pad.EffectiveOpacity() - pad.BaseOpacity()) < 0.001F);
 }
@@ -1453,19 +1455,19 @@ void TestTouchGamepadFeaturesAndScroll()
     const ui::Rect l1 = standard.Rect(TouchControl::L1);
     const ui::Rect menu = standard.Rect(TouchControl::Menu);
     const ui::Rect ff = standard.Rect(TouchControl::FastHold);
-    CHECK(l1.H() < l1.W() * 0.5F && menu.H() < l1.H() && ff.H() < menu.H());
+    CHECK((l1.H() < l1.W() * 0.5F && menu.H() < l1.H() && ff.H() < menu.H()));
     CHECK(standard.Rect(TouchControl::Cross).y1 < screen.y - 20.0F);
     TouchPadController pad;
     pad.Configure(TouchLayoutInput{.size = screen, .shortcuts = true});
     pad.SetStickMode(TouchStickMode::Analog);
     pad.SetOpacity(0.75F);
     CHECK(std::fabs(pad.BaseOpacity() - 0.75F) < 0.001F);
-    CHECK(pad.AutoDim() && std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    CHECK((pad.AutoDim() && std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F));
     pad.TickFade(2.0F);
     CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
     pad.TickFade(2.0F);
-    CHECK(std::fabs(pad.IdleDimFactor() - 0.34F) < 0.02F &&
-          pad.EffectiveOpacity() < pad.BaseOpacity());
+    CHECK((std::fabs(pad.IdleDimFactor() - 0.34F) < 0.02F &&
+           pad.EffectiveOpacity() < pad.BaseOpacity()));
     CheckTouchPadGesturesAndAutoHide(pad, {0.0F, 0.0F, screen.x, screen.y});
     TestTouchBackendTapDragAndCancel();
 }
@@ -1663,9 +1665,9 @@ void TestDevModeConsoleTabAndOverlays()
     (void)ui::UpdateConsole(con, tab_ev, 0U, ov);
     CHECK(con.input == "profiler");
     ui::ExecuteConsoleCommand(con, "reload shaders", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("reloaded:shaders"));
+    CHECK((!con.output.empty() && con.output.back().contains("reloaded:shaders")));
     ui::ExecuteConsoleCommand(con, "watch status", ov);
-    CHECK(!con.output.empty() && con.output.back().contains("watch:status"));
+    CHECK((!con.output.empty() && con.output.back().contains("watch:status")));
     ui::ExecuteConsoleCommand(con, "find volume", ov);
     CHECK(!con.output.empty());
     ui::ExecuteConsoleCommand(con, "profiler on", ov);
@@ -1771,9 +1773,9 @@ void CheckPerPageCursorAndScrollMemory()
     SetFrameCursor(st, kSubRow, "cheats.battle", kSubScroll);
     st.PushPage("cheats.battle");
     SetFrameCursor(st, kNestedRow, "cheats.rng_mode", kNestedScroll);
-    CHECK(st.PopPage() &&
-          FrameMatches(st, "gameplay.cheats", kSubRow, "cheats.battle", kSubScroll));
-    CHECK(st.PopPage() && FrameMatches(st, "play", kPlayRow, "play.row3", kPlayScroll));
+    CHECK((st.PopPage() &&
+           FrameMatches(st, "gameplay.cheats", kSubRow, "cheats.battle", kSubScroll)));
+    CHECK((st.PopPage() && FrameMatches(st, "play", kPlayRow, "play.row3", kPlayScroll)));
     st.SetTab("display", "display");
     SetFrameCursor(st, kDisplayRow, "display.filters", kDisplayScroll);
     st.SetTab("play", "play");
@@ -1793,21 +1795,21 @@ void CheckEditingAndSearchFooterHints(ui::Model& model, ui::MenuState& st, int s
     st.CurrentFrame().focus_index = 1;
     st.BeginEdit(1, slider);
     const std::size_t pad_n = ui::BuildFooterHints(hints, model, st, ui::Device::Xbox);
-    CHECK(HasFooterHint(std::span(hints).first(pad_n), "Done") &&
-          HasFooterHint(std::span(hints).first(pad_n), "Change") &&
-          HasFooterHint(std::span(hints).first(pad_n), "Coarse") &&
-          HasFooterHint(std::span(hints).first(pad_n), "Accelerate", "Hold") &&
-          HasFooterHint(std::span(hints).first(pad_n), "Cancel"));
+    CHECK((HasFooterHint(std::span(hints).first(pad_n), "Done") &&
+           HasFooterHint(std::span(hints).first(pad_n), "Change") &&
+           HasFooterHint(std::span(hints).first(pad_n), "Coarse") &&
+           HasFooterHint(std::span(hints).first(pad_n), "Accelerate", "Hold") &&
+           HasFooterHint(std::span(hints).first(pad_n), "Cancel")));
     const std::size_t kb_n = ui::BuildFooterHints(hints, model, st, ui::Device::Keyboard);
-    CHECK(HasFooterHint(std::span(hints).first(kb_n), "Coarse", "Shift") &&
-          HasFooterHint(std::span(hints).first(kb_n), "Accelerate", "Hold"));
+    CHECK((HasFooterHint(std::span(hints).first(kb_n), "Coarse", "Shift") &&
+           HasFooterHint(std::span(hints).first(kb_n), "Accelerate", "Hold")));
     st.ClearEdit();
     model.in_subpage = true;
     model.page_layout = ui::PageLayoutKind::Search;
     st.search_typing = true;
     const std::size_t search_n = ui::BuildFooterHints(hints, model, st, ui::Device::Xbox);
-    CHECK(search_n == 2U && HasFooterHint(std::span(hints).first(search_n), "Browse") &&
-          HasFooterHint(std::span(hints).first(search_n), "Cancel"));
+    CHECK((search_n == 2U && HasFooterHint(std::span(hints).first(search_n), "Browse") &&
+           HasFooterHint(std::span(hints).first(search_n), "Cancel")));
 }
 
 void CheckDynamicRowAwareFooterHints()
@@ -1880,29 +1882,30 @@ void CheckSubmenuModifiedBadgesAndSectionReset()
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     const ui::Row* rendering_link = FindLinkByPage(model, "display", "display.rendering");
-    CHECK(rendering_link != nullptr && rendering_link->detail && rendering_link->detail().empty());
+    CHECK(
+        (rendering_link != nullptr && rendering_link->detail && rendering_link->detail().empty()));
     settings.texture_scale = 2;
     ui::detail::BuildMenuModel(ov, model);
     rendering_link = FindLinkByPage(model, "display", "display.rendering");
-    CHECK(rendering_link != nullptr && rendering_link->detail &&
-          rendering_link->detail() == "1 modified");
+    CHECK((rendering_link != nullptr && rendering_link->detail &&
+           rendering_link->detail() == "1 modified"));
     const ui::Row* sticks_link = FindLinkByPage(model, "controls", "controls.sticks");
-    CHECK(sticks_link != nullptr && sticks_link->detail && sticks_link->detail().empty());
+    CHECK((sticks_link != nullptr && sticks_link->detail && sticks_link->detail().empty()));
     ov.bindings.sticks.left_deadzone = 0.35F;
     sticks_link = FindLinkByPage(model, "controls", "controls.sticks");
-    CHECK(sticks_link != nullptr && sticks_link->detail && sticks_link->detail() == "1 modified");
+    CHECK((sticks_link != nullptr && sticks_link->detail && sticks_link->detail() == "1 modified"));
     ui::detail::NavigateMenuPage(ov, "display.rendering");
     ui::detail::BuildMenuModel(ov, model);
     const auto reset_it =
         std::ranges::find(model.sub_rows, "action:reset_display.rendering", &ui::Row::id);
-    CHECK(reset_it != model.sub_rows.end() && !reset_it->confirm.empty());
+    CHECK((reset_it != model.sub_rows.end() && !reset_it->confirm.empty()));
     reset_it->run();
     CHECK(settings.texture_scale == Settings{}.texture_scale);
     ui::detail::NavigateMenuPage(ov, "controls.sticks");
     ui::detail::BuildMenuModel(ov, model);
     const auto reset_sticks =
         std::ranges::find(model.sub_rows, "action:reset_controls.sticks", &ui::Row::id);
-    CHECK(reset_sticks != model.sub_rows.end() && !reset_sticks->confirm.empty());
+    CHECK((reset_sticks != model.sub_rows.end() && !reset_sticks->confirm.empty()));
     reset_sticks->run();
     CHECK(ov.bindings.sticks == StickConfig{});
     controller.Close();
@@ -1920,7 +1923,7 @@ void CheckExpanderRowInput(OverlayState& ov, const ui::Canvas& canvas)
         return;
     }
     CHECK(!adv->expanded);
-    CHECK(adv->detail && adv->detail().contains("setting"));
+    CHECK((adv->detail && adv->detail().contains("setting")));
     ov.menu.CurrentFrame().focus_index = static_cast<int>(adv - model.sub_rows.begin());
     const ui::Result open_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Right),
                                            ui::Mouse{}, ui::detail::ActiveTheme(ov));
@@ -1954,7 +1957,7 @@ void CheckSixTabIA(OverlayState& ov, Settings& settings)
     CHECK(balance_chain == expected_chain);
     const ui::BuiltPage sys_root = ia_reg.BuildPage("system", ia_ctx);
     const auto first_link = std::ranges::find(sys_root.rows, ui::Row::Kind::Link, &ui::Row::kind);
-    CHECK(first_link != sys_root.rows.end() && first_link->link_page == "system.accessibility");
+    CHECK((first_link != sys_root.rows.end() && first_link->link_page == "system.accessibility"));
     const ui::BuiltPage a11y = ia_reg.BuildPage("system.accessibility", ia_ctx);
     CHECK(std::ranges::any_of(a11y.rows, [](const ui::Row& r)
                               { return r.setting_id == "video.flash_reduction"; }));
@@ -2007,7 +2010,6 @@ void CheckExpanderResetAndInput()
     const ui::UIFrame frame = ui::MakeFrame(ui::Vec2{1280.0F, 720.0F}, 1.0F, {});
     const ui::Canvas canvas(gui.backend.get(), frame, nullptr);
 
-    // 1. Expanding Advanced on a subpage resets when popped and re-entered.
     ov.menu.SetTab("gameplay", "gameplay");
     ov.menu.PushPage("gameplay.pacing");
     CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
@@ -2017,19 +2019,13 @@ void CheckExpanderResetAndInput()
     CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
     ov.menu.PushPage("gameplay.pacing");
     CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
-
-    // 2. Advanced expander shows setting count detail and responds to Right/Left.
     CheckExpanderRowInput(ov, canvas);
     CheckRenderingGroupsPromoted(ov);
-
-    // 3. Switching tabs clears section expanders and resets Atmosphere defaults.
     ui::detail::NavigateMenuPage(ov, "display.atmosphere");
     ov.menu.ToggleExpander("display.atmosphere:section:Time & Weather", false);
     CHECK(ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
     ov.menu.SetTab("audio", "audio");
     CHECK(!ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
-
-    // 4. Section resets clear only their targeted atmosphere section.
     settings.weather = 5;
     settings.depth_fog = 2;
     settings.color_grade = 6;
@@ -2037,11 +2033,13 @@ void CheckExpanderResetAndInput()
     settings.depth_of_field = 2;
     ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Time & Weather",
                                      "Time & Weather reset");
-    CHECK(settings.weather == 0 && settings.depth_fog == 0);
-    CHECK(settings.color_grade == 6 && settings.surface_sheen == 2 && settings.depth_of_field == 2);
+    CHECK((settings.weather == 0 && settings.depth_fog == 0));
+    CHECK(
+        (settings.color_grade == 6 && settings.surface_sheen == 2 && settings.depth_of_field == 2));
     ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Color & Surfaces",
                                      "Color & Surfaces reset");
-    CHECK(settings.color_grade == 0 && settings.surface_sheen == 0 && settings.depth_of_field == 0);
+    CHECK(
+        (settings.color_grade == 0 && settings.surface_sheen == 0 && settings.depth_of_field == 0));
 
     CheckSixTabIA(ov, settings);
     controller.Close();
@@ -2070,12 +2068,12 @@ void CheckDeveloperPageUXRework(OverlayState& ov, Settings& settings)
     const int dev_room_idx = idx_of("group:dev_room");
     const int debug_idx = idx_of("group:debug");
     const int diag_idx = idx_of("group:diagnostics");
-    CHECK(dev_room_idx >= 0 && debug_idx > dev_room_idx && diag_idx > debug_idx);
+    CHECK((dev_room_idx >= 0 && debug_idx > dev_room_idx && diag_idx > debug_idx));
     CHECK(idx_of("action:dev_console_toggle") >= 0);
     CHECK(idx_of("dev.build.version") >= 0);
     const int prof_idx = idx_of("action:dev_profiler_toggle");
     const int insp_idx = idx_of("action:dev_inspector_toggle");
-    CHECK(prof_idx >= 0 && insp_idx >= 0);
+    CHECK((prof_idx >= 0 && insp_idx >= 0));
     if (prof_idx >= 0)
     {
         CHECK(!ov.dev_hud.profiler_visible);
@@ -2108,7 +2106,7 @@ void CheckUpdatesPageUXRework(OverlayState& ov, Settings& settings)
     const int actions_idx = idx_of(closed, "group:update_actions");
     const int status_idx = idx_of(closed, "group:installed_build");
     const int prefs_idx = idx_of(closed, "group:updates");
-    CHECK(actions_idx >= 0 && status_idx > actions_idx && prefs_idx > status_idx);
+    CHECK((actions_idx >= 0 && status_idx > actions_idx && prefs_idx > status_idx));
     CHECK(idx_of(closed, "action:updates_force_reinstall") < 0);
 
     ctx.expander_open = [](std::string_view key, bool) { return key == "system.updates:advanced"; };
@@ -2144,21 +2142,21 @@ void CheckLoadedModCatalogAndEmptyState(OverlayState& ov, const ui::PageRegistry
     };
     const ui::BuiltPage mods = reg.BuildPage("system.mods", ctx);
     const auto summary_it = std::ranges::find(mods.rows, "mods.summary", &ui::Row::id);
-    CHECK(summary_it != mods.rows.end() && summary_it->label == "1 Active / 2 Installed");
-    CHECK(summary_it != mods.rows.end() && !summary_it->badges.empty());
+    CHECK((summary_it != mods.rows.end() && summary_it->label == "1 Active / 2 Installed"));
+    CHECK((summary_it != mods.rows.end() && !summary_it->badges.empty()));
     CHECK(std::ranges::any_of(mods.rows,
                               [](const ui::Row& r) { return r.id == "group:active_packs"; }));
     CHECK(std::ranges::any_of(mods.rows, [](const ui::Row& r)
                               { return r.id == "group:disabled_store_packs"; }));
     const auto rm_it = std::ranges::find(mods.rows, "mods.store.remove:a", &ui::Row::id);
-    CHECK(rm_it != mods.rows.end() && !rm_it->confirm.empty());
+    CHECK((rm_it != mods.rows.end() && !rm_it->confirm.empty()));
     const ui::BuiltPage store = reg.BuildPage("system.mod_store", ctx);
     const auto filter_it = std::ranges::find(store.rows, "store.filter", &ui::Row::id);
     CHECK(filter_it != store.rows.end());
     if (filter_it != store.rows.end())
     {
-        CHECK(filter_it->options.size() == 6U && filter_it->options[0] == "All (3)");
-        CHECK(filter_it->options[1] == "Installed (2)" && filter_it->options[2] == "Updates (1)");
+        CHECK((filter_it->options.size() == 6U && filter_it->options[0] == "All (3)"));
+        CHECK((filter_it->options[1] == "Installed (2)" && filter_it->options[2] == "Updates (1)"));
         CHECK(filter_it->options[5] == "Languages (1)");
     }
     local_mods.clear();
@@ -2219,8 +2217,8 @@ void CheckUpdatePromptInteractions(OverlayState& ov, const ui::Vec2& size, const
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RETURN;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
-          ov.update_prompt.IsVisible());
+    CHECK((!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
+           ov.update_prompt.IsVisible()));
     const auto& later_rect = ov.update_prompt.button_rects[3];
     const float bx = (later_rect.x0 + later_rect.x1) * 0.5F;
     const float by = (later_rect.y0 + later_rect.y1) * 0.5F;
@@ -2276,13 +2274,13 @@ void CheckUpdatePromptFocusAndSuppress(OverlayState& ov)
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RIGHT;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
-          ov.update_prompt.focused == 1);
+    CHECK((ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
+           ov.update_prompt.focused == 1));
     key_ev.key.key = SDLK_ESCAPE;
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))));
-    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed &&
-          !ov.update_prompt.IsVisible() &&
-          ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner);
+    CHECK((ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed &&
+           !ov.update_prompt.IsVisible() &&
+           ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner));
 }
 
 void CheckDevHudBudgetPills(Gui& gui, const ui::UIFrame& frame, const ui::UITheme& theme)
@@ -2328,7 +2326,7 @@ void CheckDevHudAndDevRoomUX(OverlayState& ov, Gui& gui, const ui::UIFrame& fram
     ui::TextInputEvent jump_ev{};
     jump_ev.text = "2";
     CHECK(!ui::UpdateDevRoom(dr, jump_ev, 0U, ov));
-    CHECK(dr.focus_state == ui::DevRoomUiFocusState::ListPane && dr.map_room == 1);
+    CHECK((dr.focus_state == ui::DevRoomUiFocusState::ListPane && dr.map_room == 1));
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
     ov.fast_forward_active = true;
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::PlayingFastForward);
@@ -2375,8 +2373,8 @@ void CheckTouchSafeAreaAndPresetPills(OverlayState& ov, Settings& settings)
     for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
     {
         const core::Rect& r = layout.rects[i];
-        CHECK(r.x0 >= safe.left && r.y0 >= safe.top && r.x1 <= 1280.0F - safe.right &&
-              r.y1 <= 720.0F - safe.bottom);
+        CHECK((r.x0 >= safe.left && r.y0 >= safe.top && r.x1 <= 1280.0F - safe.right &&
+               r.y1 <= 720.0F - safe.bottom));
     }
     ov.mode = OverlayMode::Hidden;
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
@@ -2399,14 +2397,14 @@ void CheckTouchSafeAreaAndPresetPills(OverlayState& ov, Settings& settings)
     {
         const ui::BuiltPage built = reg.BuildPage(page_id, ctx);
         const auto it = std::ranges::find(built.rows, pill_id, &ui::Row::id);
-        CHECK(it != built.rows.end() && !it->badges.empty());
+        CHECK((it != built.rows.end() && !it->badges.empty()));
     }
     ApplyAudioPreset(settings, static_cast<int>(AudioPreset::WideCinema));
     CHECK(ui::detail::ActivePresetSummaryLabel("audio.preset", settings) == "Wide Cinema");
     const ui::BuiltPage disp = reg.BuildPage("display", ctx);
     const auto reset_disp = std::ranges::find(disp.rows, "action:reset_display", &ui::Row::id);
-    CHECK(reset_disp != disp.rows.end() && !reset_disp->badges.empty() &&
-          reset_disp->badges.front() == "Page");
+    CHECK((reset_disp != disp.rows.end() && !reset_disp->badges.empty() &&
+           reset_disp->badges.front() == "Page"));
 }
 
 void CheckTouchAutoHidePresetPillsAndMasterPreview()
@@ -2420,9 +2418,9 @@ void CheckTouchAutoHidePresetPillsAndMasterPreview()
     CheckTouchSafeAreaAndPresetPills(controller.State(), settings);
     const ui::detail::MasterGrowthPreview bunyan_start =
         ui::detail::FormatMasterGrowthPreview(0, 10, 10);
-    CHECK(bunyan_start.stat_deltas.contains("PWR +2") &&
-          bunyan_start.stat_deltas.contains("INT +0") &&
-          bunyan_start.next_skill == "Next skill in 3 lv");
+    CHECK((bunyan_start.stat_deltas.contains("PWR +2") &&
+           bunyan_start.stat_deltas.contains("INT +0") &&
+           bunyan_start.next_skill == "Next skill in 3 lv"));
     const ui::detail::MasterGrowthPreview bunyan_done =
         ui::detail::FormatMasterGrowthPreview(0, 20, 10);
     CHECK(bunyan_done.next_skill == "All learned");

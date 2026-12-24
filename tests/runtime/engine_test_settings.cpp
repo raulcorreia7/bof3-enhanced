@@ -52,13 +52,13 @@ void CheckOptionHelp()
         .config_name = "bof3",
     };
     const std::string plain = HelpText(false, test_game);
-    CHECK(plain.starts_with("Usage: bof3 [options] [DISC]") &&
-          plain.find("--headless") == std::string::npos);
+    CHECK((plain.starts_with("Usage: bof3 [options] [DISC]") &&
+           plain.find("--headless") == std::string::npos));
     CHECK(plain.find("--build-info") != std::string::npos);
     const std::string full = HelpText(true, test_game, "bof3-enhanced");
     CHECK(full.find("--headless") != std::string::npos);
     CHECK(full.find("bof3-enhanced ~/games/bof3-files") != std::string::npos);
-    CHECK(Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all);
+    CHECK((Parse({"bof3", "-h"}).help && Parse({"bof3", "--help-all"}).help_all));
 
     const BuildInfo& build = GetBuildInfo();
     const std::string version = VersionText("bof3-enhanced");
@@ -80,14 +80,14 @@ void CheckBasicOptions()
 
     const Options flags = Parse({"bof3", "--disc", "/tree", "--config", "/cfg/bof3.toml",
                                  "--list-missing", "--dump-vram", "90", "out.ppm", "--load-only"});
-    CHECK(flags.disc == "/tree" && flags.config == "/cfg/bof3.toml");
-    CHECK(flags.list_missing && flags.load_only);
-    CHECK(flags.dump_at.size() == 1 && flags.dump_at[0].offset == 90 &&
-          flags.dump_path == "out.ppm");
-    CHECK(flags.internal_res == 1 && !flags.internal_res_given);
+    CHECK((flags.disc == "/tree" && flags.config == "/cfg/bof3.toml"));
+    CHECK((flags.list_missing && flags.load_only));
+    CHECK((flags.dump_at.size() == 1 && flags.dump_at[0].offset == 90 &&
+           flags.dump_path == "out.ppm"));
+    CHECK((flags.internal_res == 1 && !flags.internal_res_given));
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
-    CHECK(scaled.internal_res == 4 && scaled.internal_res_given);
+    CHECK((scaled.internal_res == 4 && scaled.internal_res_given));
     CHECK(Parse({"bof3", "--seed", "7"}).soak_seed == 7);
 
     const std::string temp_dir = fs::temp_directory_path().string();
@@ -95,8 +95,8 @@ void CheckBasicOptions()
 
     const Options quiet = Parse({"bof3", "-q", "-q", "--log-level", "debug", "--log-channel",
                                  "cd=debug,spu=off", "--log-file", "/l.log"});
-    CHECK(quiet.verbosity == -2 && quiet.log_level == "debug" &&
-          quiet.log_channels == "cd=debug,spu=off" && quiet.log_file == "/l.log");
+    CHECK((quiet.verbosity == -2 && quiet.log_level == "debug" &&
+           quiet.log_channels == "cd=debug,spu=off" && quiet.log_file == "/l.log"));
     CHECK(Parse({"bof3", "--verbose", "-v"}).verbosity == 2);
 
     CHECK(Parse({"bof3", "notes.txt"}).disc == "notes.txt");
@@ -114,8 +114,8 @@ void CheckBasicOptions()
     CHECK(Parse({"bof3", "--renderer", "vulkan"}).renderer == "vulkan");
     CHECK(!Parse({"bof3", "--renderer=bogus"}).parse_error.empty());
     const Options none = Parse({"bof3"});
-    CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_at.empty() &&
-          none.internal_res == 0 && none.soak_seed == 0 && none.renderer.empty());
+    CHECK((none.disc.empty() && none.config.empty() && !none.load_only && none.dump_at.empty() &&
+           none.internal_res == 0 && none.soak_seed == 0 && none.renderer.empty()));
 }
 
 void CheckObserveOptions()
@@ -124,33 +124,33 @@ void CheckObserveOptions()
         Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
                "image:emi/title/game/01", "--shot", "10,image:emi/title/game/01+20", "--vram-dump",
                "--fast-cd-load", "--vanilla"});
-    CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
-    CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump && observed.vanilla);
+    CHECK((observed.headless && observed.soak_seed == 3 && observed.frames == 600));
+    CHECK((observed.until_image == "emi/title/game/01" && observed.vram_dump && observed.vanilla));
     CHECK(observed.fast_cd_load);
     CHECK(!observed.shot_present);
     const Options presented = Parse({"bof3", "--headless", "--shot-present=1920x1080", "--shot",
                                      "60,120", "--internal-res", "4"});
-    CHECK(presented.parse_error.empty() && presented.shots.size() == 2 &&
-          presented.internal_res == 4 && presented.shot_present &&
-          presented.shot_present->width == 1920 && presented.shot_present->height == 1080);
+    CHECK((presented.parse_error.empty() && presented.shots.size() == 2 &&
+           presented.internal_res == 4 && presented.shot_present &&
+           presented.shot_present->width == 1920 && presented.shot_present->height == 1080));
     CHECK(Parse({"bof3", "--shot", "1", "--shot-present", "1x4096"}).parse_error.empty());
-    CHECK(observed.shots.size() == 2 && observed.shots[0].event.empty() &&
-          observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
-          observed.shots[1].offset == 20 && observed.internal_res == 1);
-    CHECK(observed.out_dir == "build/observe/run" &&
-          observed.report == "build/observe/run/report.json");
+    CHECK((observed.shots.size() == 2 && observed.shots[0].event.empty() &&
+           observed.shots[0].offset == 10 && observed.shots[1].event == "image:emi/title/game/01" &&
+           observed.shots[1].offset == 20 && observed.internal_res == 1));
+    CHECK((observed.out_dir == "build/observe/run" &&
+           observed.report == "build/observe/run/report.json"));
     CHECK(Parse({"bof3", "--mute-audio"}).mute_audio);
     CHECK(Parse({"bof3", "--mute-audio=false"}).mute_audio == false);
     const Options sim = Parse({"bof3", "--load-snapshot", "a.bin", "--save-snapshot", "b.bin",
                                "--sim-setup", "case.toml"});
-    CHECK(sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
-          sim.sim_setup == "case.toml");
+    CHECK((sim.load_snapshot == "a.bin" && sim.save_snapshot == "b.bin" &&
+           sim.sim_setup == "case.toml"));
     CHECK(!Parse({"bof3"}).fast_cd_load);
 }
 
 void CheckSwitchErrorsAndSaveFlags()
 {
-    CHECK(Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version);
+    CHECK((Parse({"bof3", "-V"}).version && Parse({"bof3", "--version"}).version));
     CHECK(Parse({"bof3", "--build-info"}).build_info);
     CHECK(Parse({"bof3", "--internal-res=4"}).internal_res == 4);
     CHECK(Parse({"bof3", "--fullscreen"}).fullscreen_override == true);
@@ -158,9 +158,9 @@ void CheckSwitchErrorsAndSaveFlags()
 
     const Options save_opt =
         Parse({"bof3", "--save-export", "c.mcr", "out.toml", "--slot", "2", "--format", "json"});
-    CHECK(save_opt.save_cmd == "export" && save_opt.save_mcr == "c.mcr" &&
-          save_opt.save_io == "out.toml" && save_opt.save_slot == 2 &&
-          save_opt.save_format == "json");
+    CHECK((save_opt.save_cmd == "export" && save_opt.save_mcr == "c.mcr" &&
+           save_opt.save_io == "out.toml" && save_opt.save_slot == 2 &&
+           save_opt.save_format == "json"));
 
     const Options typo = Parse({"bof3", "--headles"});
     CHECK(typo.parse_error.find("--headless") != std::string::npos);
@@ -356,12 +356,12 @@ void CheckRuntimeVideoDefaults(const Settings& def)
 {
     ApplyRuntimeSettings(def);
     const platform::VideoConfigSnapshot v = platform::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 4U && v.aspect_mode == platform::AspectMode::FourThree &&
-          v.output_filter == platform::OutputFilter::PixelArtAA &&
-          v.tex_3d_filter == platform::TextureFilter::PixelArtAA &&
-          platform::GetTextureScale() == 4 && v.dither_mode == platform::DitherMode::Deband &&
-          v.color_24bit && !v.present_linear && !v.flash_reduction &&
-          v.vsync_mode == platform::VsyncMode::Off && !psx::IsFastCdLoadEnabled());
+    CHECK((v.internal_res == 4U && v.aspect_mode == platform::AspectMode::FourThree &&
+           v.output_filter == platform::OutputFilter::PixelArtAA &&
+           v.tex_3d_filter == platform::TextureFilter::PixelArtAA &&
+           platform::GetTextureScale() == 4 && v.dither_mode == platform::DitherMode::Deband &&
+           v.color_24bit && !v.present_linear && !v.flash_reduction &&
+           v.vsync_mode == platform::VsyncMode::Off && !psx::IsFastCdLoadEnabled()));
 }
 
 void CheckCompatPreservation(const fs::path& folder)
@@ -374,53 +374,53 @@ void CheckCompatPreservation(const fs::path& folder)
                           << "[cheats.scaling]\nmonster_level_scaling = \"close\"\n"
                           << "[audio.volume]\nvolume = 0.75\n";
     Settings loaded = ReadSettings(compat);
-    CHECK(loaded.internal_res == 4U && loaded.texture_scale == 2 &&
-          loaded.cheats.leveling_speed == 200 &&
-          loaded.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
-          std::abs(loaded.volume - 0.75F) < 0.01F);
+    CHECK((loaded.internal_res == 4U && loaded.texture_scale == 2 &&
+           loaded.cheats.leveling_speed == 200 &&
+           loaded.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
+           std::abs(loaded.volume - 0.75F) < 0.01F));
     loaded.volume = 0.5F;
     CHECK(SaveSettings(compat, loaded));
     const Settings saved = ReadSettings(compat);
-    CHECK(saved.internal_res == 4U && saved.cheats.leveling_speed == 200 &&
-          saved.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
-          std::abs(saved.volume - 0.5F) < 0.01F);
+    CHECK((saved.internal_res == 4U && saved.cheats.leveling_speed == 200 &&
+           saved.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
+           std::abs(saved.volume - 0.5F) < 0.01F));
     const fs::path legacy = folder / "legacy_drop.toml";
     std::ofstream(legacy) << "schema_version = 1\n"
                           << "[cheats.rewards]\nexp_multiplier = 4\n"
                           << "[cheats.scaling]\narea_exp_scaling = 75\n";
     CHECK(ReadSettings(legacy).cheats == Settings{}.cheats);
     const std::string legacy_text = ReadTestText(legacy);
-    CHECK(legacy_text.find("exp_multiplier") == std::string::npos &&
-          legacy_text.find("area_exp_scaling") == std::string::npos);
+    CHECK((legacy_text.find("exp_multiplier") == std::string::npos &&
+           legacy_text.find("area_exp_scaling") == std::string::npos));
 }
 
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK(def.internal_res == 4U && def.window_width == 0U && def.window_height == 0U &&
-          def.fullscreen && def.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
-          def.widescreen_mode == 4 && !def.linear_filter &&
-          def.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
-          def.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
-          def.pixel_art_smoothing == 2 &&
-          def.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
-          def.dither_mode == static_cast<int>(platform::DitherMode::Deband) && def.color_24bit &&
-          def.chroma_smooth && def.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x) &&
-          def.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
-          def.display_effect == 0 && !def.flash_reduction &&
-          def.vsync_mode == platform::kVsyncOff && def.frame_limit == core::kFrameLimitFps90 &&
-          def.decoupled_render && def.metrics_hud_mode == 0 && def.precise_geometry &&
-          def.motion_interpolation ==
-              static_cast<int>(platform::MotionInterpolationMode::Standard) &&
-          def.battle_occlusion_reveal ==
-              static_cast<int>(platform::BattleOcclusionMode::Translucent) &&
-          def.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
-          !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
-          !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
-          def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward && !def.skip_logo &&
-          !def.auto_save_area && !def.turbo_confirm && def.cheats == CheatSettings{} &&
-          def.cheats.leveling_speed == 150 &&
-          def.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
+    CHECK((def.internal_res == 4U && def.window_width == 0U && def.window_height == 0U &&
+           def.fullscreen && def.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
+           def.widescreen_mode == 4 && !def.linear_filter &&
+           def.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+           def.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
+           def.pixel_art_smoothing == 2 &&
+           def.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
+           def.dither_mode == static_cast<int>(platform::DitherMode::Deband) && def.color_24bit &&
+           def.chroma_smooth && def.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x) &&
+           def.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
+           def.display_effect == 0 && !def.flash_reduction &&
+           def.vsync_mode == platform::kVsyncOff && def.frame_limit == core::kFrameLimitFps90 &&
+           def.decoupled_render && def.metrics_hud_mode == 0 && def.precise_geometry &&
+           def.motion_interpolation ==
+               static_cast<int>(platform::MotionInterpolationMode::Standard) &&
+           def.battle_occlusion_reveal ==
+               static_cast<int>(platform::BattleOcclusionMode::Translucent) &&
+           def.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
+           !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
+           !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
+           def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward &&
+           !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
+           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
+           def.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
     CHECK(DetectLookPreset(def) == static_cast<int>(LookPreset::ModernHd));
     CheckRuntimeVideoDefaults(def);
     CheckCompatPreservation(folder);
@@ -439,7 +439,7 @@ void TestCardWriteReportsTheCommit(const fs::path& dir)
     store.Configure(dir / "saves", &worker);
     CHECK(store.Write(0, card));
     std::vector<std::uint8_t> read;
-    CHECK(store.Read(0, read) == psx::CardReadStatus::Ok && read == card);
+    CHECK((store.Read(0, read) == psx::CardReadStatus::Ok && read == card));
     worker.Shutdown();
 }
 
@@ -458,10 +458,10 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     CHECK(settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x));
     CHECK(settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest));
     CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
-    CHECK(settings.texture_scale == 2 &&
-          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
-          settings.display_effect == 0);
-    CHECK(settings.color_24bit && settings.chroma_smooth && settings.precise_geometry);
+    CHECK((settings.texture_scale == 2 &&
+           settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
+           settings.display_effect == 0));
+    CHECK((settings.color_24bit && settings.chroma_smooth && settings.precise_geometry));
     CHECK(DetectLookPreset(settings) == enhanced);
 
     ApplyLookPreset(settings, custom);
@@ -494,62 +494,62 @@ void CheckSteamDeckLookPreset()
                                    "video.look_preset=steam_deck"});
     CHECK(ApplyCliSettingOverrides(options, settings));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
-    CHECK(settings.internal_res == 2U &&
-          settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x) &&
-          settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
-          settings.display_effect == 0 && settings.decoupled_render);
-    CHECK(settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest) &&
-          settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
-    CHECK(settings.widescreen_mode == 4 &&
-          settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree));
+    CHECK((settings.internal_res == 2U &&
+           settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x) &&
+           settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
+           settings.display_effect == 0 && settings.decoupled_render));
+    CHECK((settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest) &&
+           settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA)));
+    CHECK((settings.widescreen_mode == 4 &&
+           settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree)));
     settings.widescreen_mode = 0;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
-          settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1);
+    CHECK((settings.window_width == 1100U && settings.window_height == 700U &&
+           settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
+           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1));
     ApplyVanillaSettings(settings);
-    CHECK(settings.motion_interpolation == 0 && !settings.precise_geometry &&
-          !settings.decoupled_render && settings.frame_limit == kFrameLimitFollowVsync &&
-          settings.texture_policy == 0 &&
-          DetectLookPreset(settings) == static_cast<int>(LookPreset::Vanilla));
+    CHECK((settings.motion_interpolation == 0 && !settings.precise_geometry &&
+           !settings.decoupled_render && settings.frame_limit == kFrameLimitFollowVsync &&
+           settings.texture_policy == 0 &&
+           DetectLookPreset(settings) == static_cast<int>(LookPreset::Vanilla)));
 }
 
 void CheckModernHdCleanScene(const Settings& settings)
 {
-    CHECK(!settings.environment_light && !settings.area_atmospheres &&
-          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
-          settings.weather == 0 && settings.bloom == 0 && settings.depth_of_field == 0 &&
-          settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
-          settings.rim_lighting == 0 && settings.light_shafts == 0 && settings.surface_sheen == 0 &&
-          settings.footstep_particles == 0);
-    CHECK(settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
-          settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
-          settings.water_effects == 0 && settings.scene_detail == 0 &&
-          settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
-          settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
-          settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
-          settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
-          settings.gi_bounce == 0 && settings.character_micro_fx == 0 &&
-          settings.transition_polish == 0 && settings.reactive_world_light == 0);
+    CHECK((!settings.environment_light && !settings.area_atmospheres &&
+           settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+           settings.weather == 0 && settings.bloom == 0 && settings.depth_of_field == 0 &&
+           settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
+           settings.rim_lighting == 0 && settings.light_shafts == 0 &&
+           settings.surface_sheen == 0 && settings.footstep_particles == 0));
+    CHECK((settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
+           settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
+           settings.water_effects == 0 && settings.scene_detail == 0 &&
+           settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
+           settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
+           settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
+           settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
+           settings.gi_bounce == 0 && settings.character_micro_fx == 0 &&
+           settings.transition_polish == 0 && settings.reactive_world_light == 0));
 }
 
 void CheckAllSceneEffectsOff(const Settings& settings)
 {
-    CHECK(settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
-          settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
-          settings.water_effects == 0 && settings.scene_detail == 0 &&
-          !settings.environment_light && !settings.area_atmospheres &&
-          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
-          settings.weather == 0 && settings.color_grade == 0 && settings.mist == 0 &&
-          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
-          settings.surface_sheen == 0 && settings.depth_of_field == 0 && settings.bloom == 0 &&
-          settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
-          settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
-          settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
-          settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
-          settings.gi_bounce == 0 && settings.footstep_particles == 0 &&
-          settings.character_micro_fx == 0 && settings.transition_polish == 0 &&
-          settings.reactive_world_light == 0);
+    CHECK((settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
+           settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
+           settings.water_effects == 0 && settings.scene_detail == 0 &&
+           !settings.environment_light && !settings.area_atmospheres &&
+           settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+           settings.weather == 0 && settings.color_grade == 0 && settings.mist == 0 &&
+           settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
+           settings.surface_sheen == 0 && settings.depth_of_field == 0 && settings.bloom == 0 &&
+           settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
+           settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
+           settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
+           settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
+           settings.gi_bounce == 0 && settings.footstep_particles == 0 &&
+           settings.character_micro_fx == 0 && settings.transition_polish == 0 &&
+           settings.reactive_world_light == 0));
 }
 
 void CheckSmoothingAndLegacyLookPresets(Settings& settings)
@@ -570,8 +570,8 @@ void CheckSmoothingAndLegacyLookPresets(Settings& settings)
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     Settings untouched = settings;
     CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
-    CHECK(untouched.present_shader == settings.present_shader &&
-          untouched.internal_res == settings.internal_res);
+    CHECK((untouched.present_shader == settings.present_shader &&
+           untouched.internal_res == settings.internal_res));
 }
 
 void CheckNonModernAndLegacyLookPresets(Settings& settings)
@@ -637,19 +637,19 @@ void CheckHdPresets(const fs::path& folder)
     settings.bloom = 2;
     settings.depth_of_field = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
-    CHECK(settings.internal_res == 4U &&
-          settings.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
-          settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x));
+    CHECK((settings.internal_res == 4U &&
+           settings.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
+           settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x)));
     CHECK(settings.battle_occlusion_reveal ==
           static_cast<int>(platform::BattleOcclusionMode::Translucent));
-    CHECK(settings.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
-          settings.widescreen_mode == 4 && settings.motion_interpolation == 1 &&
-          settings.decoupled_render && settings.precise_geometry && settings.vsync_mode == 2);
-    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
-          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
-          settings.pixel_art_smoothing == 2 &&
-          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
-          settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
+    CHECK((settings.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
+           settings.widescreen_mode == 4 && settings.motion_interpolation == 1 &&
+           settings.decoupled_render && settings.precise_geometry && settings.vsync_mode == 2));
+    CHECK((settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
+           settings.pixel_art_smoothing == 2 &&
+           settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
+           settings.dither_mode == static_cast<int>(platform::DitherMode::Deband)));
     CheckModernHdCleanScene(settings);
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
@@ -669,17 +669,17 @@ void CheckHdPresets(const fs::path& folder)
 void CheckQuickLookPresets()
 {
     const SettingSpec* spec = FindSetting("video.look_preset");
-    CHECK(spec != nullptr && spec->choices.size() == 6U);
+    CHECK((spec != nullptr && spec->choices.size() == 6U));
     if (spec == nullptr || spec->choices.size() < 6U)
     {
         return;
     }
-    CHECK(spec->choices[0].label == "Vanilla" && spec->choices[0].config_name == "vanilla");
-    CHECK(spec->choices[1].label == "Enhanced" && spec->choices[1].config_name == "enhanced");
-    CHECK(spec->choices[2].label == "Smooth" && spec->choices[2].config_name == "smooth");
-    CHECK(spec->choices[3].label == "Steam Deck" && spec->choices[3].config_name == "steam_deck");
-    CHECK(spec->choices[4].label == "Modern HD" && spec->choices[4].config_name == "modern_hd");
-    CHECK(spec->choices[5].label == "Custom" && spec->choices[5].config_name == "custom");
+    CHECK((spec->choices[0].label == "Vanilla" && spec->choices[0].config_name == "vanilla"));
+    CHECK((spec->choices[1].label == "Enhanced" && spec->choices[1].config_name == "enhanced"));
+    CHECK((spec->choices[2].label == "Smooth" && spec->choices[2].config_name == "smooth"));
+    CHECK((spec->choices[3].label == "Steam Deck" && spec->choices[3].config_name == "steam_deck"));
+    CHECK((spec->choices[4].label == "Modern HD" && spec->choices[4].config_name == "modern_hd"));
+    CHECK((spec->choices[5].label == "Custom" && spec->choices[5].config_name == "custom"));
 
     Settings settings{};
     ApplyLookPreset(settings, static_cast<int>(LookPreset::ModernHd));
@@ -688,11 +688,11 @@ void CheckQuickLookPresets()
     settings.memcard_slot1 = "keep.mcr";
     CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
-    CHECK(settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit);
-    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
-          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest));
-    CHECK(settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
-          settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr");
+    CHECK((settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit));
+    CHECK((settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest)));
+    CHECK((settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
+           settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr"));
 }
 
 void CheckHardwareProbeBudgets()
@@ -735,10 +735,10 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
     ApplyHardwareDefaultSettings(
         capable,
         {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = false});
-    CHECK(capable.internal_res == 4U &&
-          capable.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
-          capable.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
-          capable.texture_scale == 4 && capable.rewind_memory_mb == kDefaultRewindMemoryMb);
+    CHECK((capable.internal_res == 4U &&
+           capable.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
+           capable.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
+           capable.texture_scale == 4 && capable.rewind_memory_mb == kDefaultRewindMemoryMb));
     CHECK(DetectLookPreset(capable) == static_cast<int>(LookPreset::ModernHd));
 
     Settings low_end{};
@@ -748,7 +748,7 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
     ApplyHardwareDefaultSettings(
         low_end,
         {.logical_cpus = kDualCore, .system_ram_mib = kRam4Gb, .software_renderer = false});
-    CHECK(low_end.internal_res == 2U && low_end.widescreen_mode == 2 && low_end.rewind_enabled);
+    CHECK((low_end.internal_res == 2U && low_end.widescreen_mode == 2 && low_end.rewind_enabled));
     CHECK(low_end.rewind_memory_mb == kRewind8Mb);
 
     Settings deck{};
@@ -811,12 +811,12 @@ void CheckSettingLookupInvariants(const std::string& help_all)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
-        CHECK(FindSetting(spec.id) == &spec &&
-              FindSettingByKey(SettingConfigSection(spec), SettingConfigKey(spec)) == &spec);
+        CHECK((FindSetting(spec.id) == &spec &&
+               FindSettingByKey(SettingConfigSection(spec), SettingConfigKey(spec)) == &spec));
         if (!spec.cli_flag.empty())
         {
-            CHECK(FindSettingByCliFlag(spec.cli_flag) == &spec &&
-                  help_all.find(spec.cli_flag) != std::string::npos);
+            CHECK((FindSettingByCliFlag(spec.cli_flag) == &spec &&
+                   help_all.find(spec.cli_flag) != std::string::npos));
         }
     }
 }
@@ -909,20 +909,20 @@ void CheckSafeAreaEdgeCases()
     CHECK(platform::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, -10, -10) == kEmptyDst);
     const platform::PresentRect hidpi125 =
         platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1000, 562);
-    CHECK(hidpi125.x >= 0 && hidpi125.y >= 0 && hidpi125.w > 0 && hidpi125.h > 0 &&
-          hidpi125.x + hidpi125.w <= 1000 && hidpi125.y + hidpi125.h <= 562);
+    CHECK((hidpi125.x >= 0 && hidpi125.y >= 0 && hidpi125.w > 0 && hidpi125.h > 0 &&
+           hidpi125.x + hidpi125.w <= 1000 && hidpi125.y + hidpi125.h <= 562));
     const platform::PresentRect hidpi150 =
         platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1200, 675);
-    CHECK(hidpi150.x >= 0 && hidpi150.y >= 0 && hidpi150.w > 0 && hidpi150.h > 0 &&
-          hidpi150.x + hidpi150.w <= 1200 && hidpi150.y + hidpi150.h <= 675);
+    CHECK((hidpi150.x >= 0 && hidpi150.y >= 0 && hidpi150.w > 0 && hidpi150.h > 0 &&
+           hidpi150.x + hidpi150.w <= 1200 && hidpi150.y + hidpi150.h <= 675));
     const platform::PresentRect hidpi250 =
         platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 2000, 1125);
-    CHECK(hidpi250.x >= 0 && hidpi250.y >= 0 && hidpi250.w > 0 && hidpi250.h > 0 &&
-          hidpi250.x + hidpi250.w <= 2000 && hidpi250.y + hidpi250.h <= 1125);
+    CHECK((hidpi250.x >= 0 && hidpi250.y >= 0 && hidpi250.w > 0 && hidpi250.h > 0 &&
+           hidpi250.x + hidpi250.w <= 2000 && hidpi250.y + hidpi250.h <= 1125));
     const platform::PresentRect overflow = platform::MapSafeAreaToDrawable(
         {std::numeric_limits<int>::max() - 4, 0, 100, 100}, 800, 450, 1600, 900);
-    CHECK(overflow.x >= 0 && overflow.y >= 0 && overflow.w > 0 && overflow.h > 0 &&
-          overflow.x + overflow.w <= 1600 && overflow.y + overflow.h <= 900);
+    CHECK((overflow.x >= 0 && overflow.y >= 0 && overflow.w > 0 && overflow.h > 0 &&
+           overflow.x + overflow.w <= 1600 && overflow.y + overflow.h <= 900));
 }
 
 void CheckPresentLayoutEdgeCases(const platform::PresentRect& full, float aspect_4x3)
@@ -954,8 +954,8 @@ void CheckPresentLayoutEdgeCases(const platform::PresentRect& full, float aspect
         {
             const platform::PresentLayout got =
                 platform::ComputePresentLayout(mode, 1280, 720, full, 320, 240, bad_aspect);
-            CHECK(got.dst.x >= 0 && got.dst.y >= 0 && got.dst.w >= 1 && got.dst.h >= 1 &&
-                  got.dst.x + got.dst.w <= 1280 && got.dst.y + got.dst.h <= 720);
+            CHECK((got.dst.x >= 0 && got.dst.y >= 0 && got.dst.w >= 1 && got.dst.h >= 1 &&
+                   got.dst.x + got.dst.w <= 1280 && got.dst.y + got.dst.h <= 720));
         }
     }
     // 32:9 ultrawide, 9:32 portrait, and 1x1 micro-window stay strictly bounded.
@@ -964,15 +964,15 @@ void CheckPresentLayoutEdgeCases(const platform::PresentRect& full, float aspect
     {
         const platform::PresentLayout wide =
             platform::ComputePresentLayout(mode, 5120, 1440, full, 854, 240, kWide32x9Aspect);
-        CHECK(wide.dst.x >= 0 && wide.dst.y >= 0 && wide.dst.w >= 1 && wide.dst.h >= 1 &&
-              wide.dst.x + wide.dst.w <= 5120 && wide.dst.y + wide.dst.h <= 1440);
+        CHECK((wide.dst.x >= 0 && wide.dst.y >= 0 && wide.dst.w >= 1 && wide.dst.h >= 1 &&
+               wide.dst.x + wide.dst.w <= 5120 && wide.dst.y + wide.dst.h <= 1440));
         const platform::PresentLayout tall =
             platform::ComputePresentLayout(mode, 1080, 3840, full, 320, 240, aspect_4x3);
-        CHECK(tall.dst.x >= 0 && tall.dst.y >= 0 && tall.dst.w >= 1 && tall.dst.h >= 1 &&
-              tall.dst.x + tall.dst.w <= 1080 && tall.dst.y + tall.dst.h <= 3840);
+        CHECK((tall.dst.x >= 0 && tall.dst.y >= 0 && tall.dst.w >= 1 && tall.dst.h >= 1 &&
+               tall.dst.x + tall.dst.w <= 1080 && tall.dst.y + tall.dst.h <= 3840));
         const platform::PresentLayout tiny =
             platform::ComputePresentLayout(mode, 1, 1, full, 320, 240, kWide32x9Aspect);
-        CHECK(tiny.dst.x == 0 && tiny.dst.y == 0 && tiny.dst.w == 1 && tiny.dst.h == 1);
+        CHECK((tiny.dst.x == 0 && tiny.dst.y == 0 && tiny.dst.w == 1 && tiny.dst.h == 1));
     }
     CheckSafeAreaEdgeCases();
 }
@@ -1023,7 +1023,7 @@ void CheckPresentLayout()
     {
         const PresentLayout got =
             platform::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
-        CHECK(got.src == c.src && got.dst == c.dst);
+        CHECK((got.src == c.src && got.dst == c.dst));
     }
     CheckPresentLayoutEdgeCases(kFull, k4x3);
 }
@@ -1044,8 +1044,8 @@ void CheckMultiLevelAtmosphereAssignments(Settings& s)
         CHECK(ApplySettingAssignment(s, std::format("video.radiance_cascades={}", name)));
         CHECK(ApplySettingAssignment(s, std::format("video.soft_shadows={}", name)));
         CHECK(ApplySettingAssignment(s, std::format("video.ambient_occlusion={}", name)));
-        CHECK(s.radiance_cascades == expected && s.soft_shadows == expected &&
-              s.ambient_occlusion == expected);
+        CHECK((s.radiance_cascades == expected && s.soft_shadows == expected &&
+               s.ambient_occlusion == expected));
     }
     constexpr std::array<std::pair<std::string_view, int>, 4> kIntensityLevels = {{
         {"off", 0},
@@ -1062,9 +1062,9 @@ void CheckMultiLevelAtmosphereAssignments(Settings& s)
         CHECK(ApplySettingAssignment(s, std::format("video.water_effects={}", name)));
         CHECK(ApplySettingAssignment(s, std::format("video.ambient_particles={}", name)));
         CHECK(ApplySettingAssignment(s, std::format("video.footstep_particles={}", name)));
-        CHECK(s.rim_lighting == expected && s.light_shafts == expected && s.mist == expected &&
-              s.scene_detail == expected && s.water_effects == expected &&
-              s.ambient_particles == expected && s.footstep_particles == expected);
+        CHECK((s.rim_lighting == expected && s.light_shafts == expected && s.mist == expected &&
+               s.scene_detail == expected && s.water_effects == expected &&
+               s.ambient_particles == expected && s.footstep_particles == expected));
     }
 }
 
@@ -1103,37 +1103,37 @@ void CheckNewAtmosphereModesAndVanillaReset()
     CHECK(ApplySettingAssignment(s, "video.surface_sheen=strong"));
     CHECK(ApplySettingAssignment(s, "video.depth_of_field=subtle"));
     CHECK(ApplySettingAssignment(s, "video.bloom=balanced"));
-    CHECK(s.depth_fog == 2 && s.surface_sheen == 3 && s.depth_of_field == 1 && s.bloom == 2);
+    CHECK((s.depth_fog == 2 && s.surface_sheen == 3 && s.depth_of_field == 1 && s.bloom == 2));
     CHECK(!ApplySettingAssignment(s, "video.bloom=true"));
     CHECK(!ApplySettingAssignment(s, "video.depth_fog=false"));
     CheckMultiLevelAtmosphereAssignments(s);
 
     ApplyVanillaSettings(s);
-    CHECK(!s.depth_fog && !s.surface_sheen && !s.depth_of_field && !s.bloom);
-    CHECK(s.cas_sharpness == 0 && s.tonemap_mode == 0 && s.post_aa_mode == 0);
-    CHECK(s.day_night_cycle == 0 && s.weather == 0 && s.color_grade == 0);
+    CHECK((!s.depth_fog && !s.surface_sheen && !s.depth_of_field && !s.bloom));
+    CHECK((s.cas_sharpness == 0 && s.tonemap_mode == 0 && s.post_aa_mode == 0));
+    CHECK((s.day_night_cycle == 0 && s.weather == 0 && s.color_grade == 0));
 }
 
 void CheckHd2dScenePresets()
 {
     Settings hd{};
     CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 50 &&
-          hd.light_reach == 80 && hd.shadow_strength == 75);
-    CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
-          hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
-          hd.scene_detail == 2);
-    CHECK(hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
+    CHECK((hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 50 &&
+           hd.light_reach == 80 && hd.shadow_strength == 75));
+    CHECK((hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
+           hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
+           hd.scene_detail == 2));
+    CHECK((hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0));
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
-    CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
-          hd_plus.light_intensity == 50 && hd_plus.light_reach == 80 &&
-          hd_plus.shadow_strength == 80);
-    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
-          !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
-          hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2);
-    CHECK(hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
-          hd_plus.footstep_particles == 0);
+    CHECK((hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
+           hd_plus.light_intensity == 50 && hd_plus.light_reach == 80 &&
+           hd_plus.shadow_strength == 80));
+    CHECK((hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
+           !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
+           hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2));
+    CHECK((hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
+           hd_plus.footstep_particles == 0));
 
     // Toggling environment_light and area_atmospheres directly works and vanilla resets them.
     Settings toggled{};
@@ -1170,16 +1170,16 @@ void CheckCoreScenePresets(const SettingSpec* spec)
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
         CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
-        CHECK(preset_s.color_grade == 0 && preset_s.weather == 0 && preset_s.day_night_cycle == 0 &&
-              preset_s.bloom == 0 && preset_s.depth_of_field == 0 && preset_s.depth_fog == 0 &&
-              preset_s.mist == 0);
+        CHECK((preset_s.color_grade == 0 && preset_s.weather == 0 &&
+               preset_s.day_night_cycle == 0 && preset_s.bloom == 0 &&
+               preset_s.depth_of_field == 0 && preset_s.depth_fog == 0 && preset_s.mist == 0));
     }
     CheckHd2dScenePresets();
     Settings vanilla{};
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=hd2d_plus"));
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
-    CHECK(vanilla.depth_fog == 0 && vanilla.surface_sheen == 0 && vanilla.depth_of_field == 0 &&
-          vanilla.bloom == 0 && vanilla.weather == 0 && vanilla.color_grade == 0);
+    CHECK((vanilla.depth_fog == 0 && vanilla.surface_sheen == 0 && vanilla.depth_of_field == 0 &&
+           vanilla.bloom == 0 && vanilla.weather == 0 && vanilla.color_grade == 0));
     Settings legacy{};
     CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
     CHECK(spec->get_int(legacy) == 2);
@@ -1215,35 +1215,36 @@ void CheckCuratedScenePresets()
 
 void VerifySceneLightingSavedValues(const Settings& saved)
 {
-    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
-    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
-    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
-    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
-    CHECK(saved.pbr_shading == 2 && saved.shadow_maps == 3);
-    CHECK(saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2);
-    CHECK(saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
-          saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2);
+    CHECK((saved.radiance_cascades == 3 && saved.soft_shadows == 1));
+    CHECK((saved.light_intensity == 140 && saved.light_reach == 115));
+    CHECK((saved.shadow_strength == 80 && saved.rim_lighting == 1));
+    CHECK((saved.light_shafts == 3 && saved.ambient_occlusion == 3));
+    CHECK((saved.pbr_shading == 2 && saved.shadow_maps == 3));
+    CHECK(
+        (saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2));
+    CHECK((saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
+           saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2));
     for (const std::string_view exp_id :
          {"video.experimental_pbr_mode", "video.experimental_shadow_mode",
           "video.experimental_spell_aura_mode"})
     {
         const auto* es = FindSetting(exp_id);
         CHECK(es != nullptr);
-        CHECK(es != nullptr && es->experimental);
+        CHECK((es != nullptr && es->experimental));
     }
 }
 
 void VerifySceneLightingVanillaReset(Settings& saved)
 {
     ApplyVanillaSettings(saved);
-    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
-    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
-    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
-    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
-    CHECK(saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
-          saved.status_aura_fx == 0 && saved.battle_modern_fx == 0);
-    CHECK(saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
-          saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0);
+    CHECK((saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0));
+    CHECK((saved.radiance_cascades == 0 && saved.soft_shadows == 0));
+    CHECK((saved.ambient_particles == 0 && !saved.environment_light));
+    CHECK((saved.water_effects == 0 && saved.footstep_particles == 0));
+    CHECK((saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
+           saved.status_aura_fx == 0 && saved.battle_modern_fx == 0));
+    CHECK((saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
+           saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0));
 }
 
 void CheckSceneLightingRoundTrip(const fs::path& file)
@@ -1275,13 +1276,13 @@ yoshikawa_style = "balanced"
     const auto loaded = ReadSettings(file);
     CHECK(loaded.radiance_cascades == 3);
     CHECK(loaded.soft_shadows == 1);
-    CHECK(loaded.ambient_particles == 2 && loaded.environment_light);
-    CHECK(loaded.water_effects == 1 && loaded.footstep_particles == 3);
-    CHECK(loaded.pbr_shading == 2 && loaded.shadow_maps == 3);
-    CHECK(loaded.combat_particles == 3 && loaded.status_aura_fx == 1 &&
-          loaded.battle_modern_fx == 2);
-    CHECK(loaded.experimental_pbr_mode == 2 && loaded.experimental_shadow_mode == 2 &&
-          loaded.experimental_spell_aura_mode == 3 && loaded.yoshikawa_style == 2);
+    CHECK((loaded.ambient_particles == 2 && loaded.environment_light));
+    CHECK((loaded.water_effects == 1 && loaded.footstep_particles == 3));
+    CHECK((loaded.pbr_shading == 2 && loaded.shadow_maps == 3));
+    CHECK((loaded.combat_particles == 3 && loaded.status_aura_fx == 1 &&
+           loaded.battle_modern_fx == 2));
+    CHECK((loaded.experimental_pbr_mode == 2 && loaded.experimental_shadow_mode == 2 &&
+           loaded.experimental_spell_aura_mode == 3 && loaded.yoshikawa_style == 2));
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
     VerifySceneLightingSavedValues(saved);
@@ -1294,8 +1295,8 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(defaults.texture_policy == static_cast<int>(platform::TexturePolicy::Smart));
     CHECK(defaults.motion_interpolation ==
           static_cast<int>(platform::MotionInterpolationMode::Standard));
-    CHECK(defaults.light_intensity == 65 && defaults.light_reach == 80 &&
-          defaults.shadow_strength == 80);
+    CHECK((defaults.light_intensity == 65 && defaults.light_reach == 80 &&
+           defaults.shadow_strength == 80));
 
     const auto file = folder / "motion-compat.toml";
     std::ofstream(file) << "schema_version = 1\n[display.rendering]\n"
@@ -1334,15 +1335,15 @@ void CheckScenePresetAtmosphereDefaults()
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK(!s.environment_light && s.ambient_particles == 0 && s.footstep_particles == 0 &&
-              s.weather == 0 && s.day_night_cycle == 0 && s.color_grade == 0 && s.mist == 0 &&
-              s.depth_fog == 0 && s.depth_of_field == 0 && s.bloom == 0);
+        CHECK((!s.environment_light && s.ambient_particles == 0 && s.footstep_particles == 0 &&
+               s.weather == 0 && s.day_night_cycle == 0 && s.color_grade == 0 && s.mist == 0 &&
+               s.depth_fog == 0 && s.depth_of_field == 0 && s.bloom == 0));
         if (preset == "crisp_hd")
         {
-            CHECK(s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 50 &&
-                  s.light_reach == 70 && s.shadow_strength == 60 && s.ambient_occlusion == 0 &&
-                  s.scene_detail == 0 && s.rim_lighting == 0 && s.light_shafts == 0 &&
-                  s.surface_sheen == 0 && s.yoshikawa_style == 0);
+            CHECK((s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 50 &&
+                   s.light_reach == 70 && s.shadow_strength == 60 && s.ambient_occlusion == 0 &&
+                   s.scene_detail == 0 && s.rim_lighting == 0 && s.light_shafts == 0 &&
+                   s.surface_sheen == 0 && s.yoshikawa_style == 0));
         }
     }
     Settings legacy_scene{};
@@ -1358,10 +1359,10 @@ void CheckSceneLighting(const fs::path& folder)
     CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
-    CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
+    CHECK((ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0));
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto defaults = ReadSettings(file);
-    CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && defaults.mist == 0);
+    CHECK((defaults.day_night_cycle == 0 && defaults.weather == 0 && defaults.mist == 0));
     CheckCuratedScenePresets();
 }
 
@@ -1418,7 +1419,7 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
     CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
     CHECK(ApplySettingAssignment(settings, "video.aspect=integer"));
     CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
-    CHECK(settings.rng_mode == runtime::RngMode::Modern && settings.fix_item_rollback);
+    CHECK((settings.rng_mode == runtime::RngMode::Modern && settings.fix_item_rollback));
 
     const fs::path legacy_file = folder / "legacy-only.toml";
     std::ofstream(legacy_file) << "[gameplay]\n"
@@ -1429,12 +1430,12 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
                                << "fast_run = true\n"
                                << "fairy_speed = 3\n";
     const Settings legacy = ReadSettings(legacy_file);
-    CHECK(!legacy.fix_desert_notes && !legacy.fast_cd_load &&
-          legacy.rng_mode == runtime::RngMode::Original && legacy.cheats == defaults.cheats);
+    CHECK((!legacy.fix_desert_notes && !legacy.fast_cd_load &&
+           legacy.rng_mode == runtime::RngMode::Original && legacy.cheats == defaults.cheats));
     const std::string text = ReadTestText(legacy_file);
     CHECK(text.find("schema_version = 1") != std::string::npos);
-    CHECK(text.find("[gameplay]") == std::string::npos &&
-          text.find("[cheats]") == std::string::npos);
+    CHECK((text.find("[gameplay]") == std::string::npos &&
+           text.find("[cheats]") == std::string::npos));
 }
 
 void CheckInvalidSettingsOverwrite(const fs::path& folder)
@@ -1454,10 +1455,10 @@ void CheckInvalidSettingsOverwrite(const fs::path& folder)
     {
         std::ofstream(file) << text;
         const Settings loaded = ReadSettings(file);
-        CHECK(loaded.internal_res == defaults.internal_res &&
-              loaded.fast_cd_load == defaults.fast_cd_load &&
-              loaded.rng_mode == defaults.rng_mode && loaded.cheats == defaults.cheats &&
-              loaded.glow_colors == defaults.glow_colors);
+        CHECK((loaded.internal_res == defaults.internal_res &&
+               loaded.fast_cd_load == defaults.fast_cd_load &&
+               loaded.rng_mode == defaults.rng_mode && loaded.cheats == defaults.cheats &&
+               loaded.glow_colors == defaults.glow_colors));
         const std::string rewritten = ReadTestText(file);
         CHECK(rewritten.find("schema_version = 1") != std::string::npos);
         CHECK(rewritten.find(stale_token) == std::string::npos);
@@ -1471,13 +1472,13 @@ void CheckInvalidSettingsOverwrite(const fs::path& folder)
     desired.fast_cd_load = true;
     CHECK(SaveSettings(save_bad, desired));
     const Settings saved = ReadSettings(save_bad);
-    CHECK(saved.internal_res == 4U && saved.metrics_hud_mode == 1 && saved.fast_cd_load);
+    CHECK((saved.internal_res == 4U && saved.metrics_hud_mode == 1 && saved.fast_cd_load));
 
     const fs::path section_bad = folder / "section-invalid.toml";
     std::ofstream(section_bad) << "schema_version = 2\n";
     CHECK(UpdateConfigSection(section_bad, "display.resolution", "internal_res = 2\n"));
     const Settings section_saved = ReadSettings(section_bad);
-    CHECK(section_saved.internal_res == 2U && section_saved.metrics_hud_mode == 0);
+    CHECK((section_saved.internal_res == 2U && section_saved.metrics_hud_mode == 0));
     CHECK(ReadTestText(section_bad).find("schema_version = 1") != std::string::npos);
     CHECK(!UpdateConfigSection(section_bad, "display.resolution", "internal_res = 99\n"));
     CHECK(ReadSettings(section_bad).internal_res == 2U);
@@ -1541,20 +1542,20 @@ void CheckGameplayReplayHeaders()
     Settings replay_settings{};
     Options replay_options{};
     ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
-    CHECK(replay_settings.cheats.leveling_speed == 125 &&
-          replay_settings.cheats.monster_level_scaling == runtime::kAreaScalingOver);
+    CHECK((replay_settings.cheats.leveling_speed == 125 &&
+           replay_settings.cheats.monster_level_scaling == runtime::kAreaScalingOver));
 
     ReplayHeader replay;
-    CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
-    CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
-    CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern));
-    CHECK(ParseReplayHeader("rng=lucky", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Lucky));
-    CHECK(ParseReplayHeader("rng=raw_modern", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::RawModern));
-    CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(runtime::RngMode::Original));
+    CHECK((ParseReplayHeader("rng=lively", replay) && !replay.rng_mode));
+    CHECK((ParseReplayHeader("rng=2", replay) && !replay.rng_mode));
+    CHECK((ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
+           *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern)));
+    CHECK((ParseReplayHeader("rng=lucky", replay) && replay.rng_mode &&
+           *replay.rng_mode == static_cast<int>(runtime::RngMode::Lucky)));
+    CHECK((ParseReplayHeader("rng=raw_modern", replay) && replay.rng_mode &&
+           *replay.rng_mode == static_cast<int>(runtime::RngMode::RawModern)));
+    CHECK((ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
+           *replay.rng_mode == static_cast<int>(runtime::RngMode::Original)));
 }
 
 void CheckGameplayRules(const fs::path& folder)
@@ -1706,22 +1707,24 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
     CHECK(def.vsync_mode == platform::kVsyncOn);
     CHECK(SaveSettings(file, def));
     const std::string saved = ReadTestText(file);
-    CHECK(saved.find("[display]") != std::string::npos &&
-          saved.find("frame_limit = '144'") != std::string::npos &&
-          saved.find("vsync = 'on'") != std::string::npos);
+    CHECK((saved.find("[display]") != std::string::npos &&
+           saved.find("frame_limit = '144'") != std::string::npos &&
+           saved.find("vsync = 'on'") != std::string::npos));
     CHECK(saved.find("[video]") == std::string::npos);
     const Settings reread = ReadSettings(file);
-    CHECK(reread.frame_limit == core::kFrameLimitFps144 && reread.vsync_mode == platform::kVsyncOn);
+    CHECK(
+        (reread.frame_limit == core::kFrameLimitFps144 && reread.vsync_mode == platform::kVsyncOn));
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
-    CHECK(legacy.vsync_mode == platform::kVsyncOff && legacy.frame_limit == core::kFrameLimitFps90);
+    CHECK(
+        (legacy.vsync_mode == platform::kVsyncOff && legacy.frame_limit == core::kFrameLimitFps90));
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
     std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
     const Settings canonical = ReadSettings(file);
-    CHECK(canonical.vsync_mode == platform::kVsyncOn &&
-          canonical.frame_limit == core::kFrameLimitFps90);
+    CHECK((canonical.vsync_mode == platform::kVsyncOn &&
+           canonical.frame_limit == core::kFrameLimitFps90));
 }
 
 void CheckFrameLimitCliAndPresets()
@@ -1731,7 +1734,7 @@ void CheckFrameLimitCliAndPresets()
     CHECK(cli.frame_limit == core::kFrameLimitFps120);
     CHECK(ApplyCliSettingOverrides(
         Parse({"bof3", "--set", "video.frame_limit=unlimited", "--set", "video.vsync=auto"}), cli));
-    CHECK(cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == platform::kVsyncAuto);
+    CHECK((cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == platform::kVsyncAuto));
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "45"}), cli));
 
     for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
@@ -1756,7 +1759,7 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");
     const SettingSpec* vsync = FindSetting("video.vsync");
     const SettingSpec* decoupled = FindSetting("video.decoupled_render");
-    CHECK(frame_limit != nullptr && vsync != nullptr && decoupled != nullptr);
+    CHECK((frame_limit != nullptr && vsync != nullptr && decoupled != nullptr));
     if (frame_limit == nullptr || vsync == nullptr || decoupled == nullptr)
     {
         return;
@@ -1771,8 +1774,8 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
     const fs::path dec_file = folder / "decoupled.toml";
     CHECK(SaveSettings(dec_file, dec));
     const std::string dec_saved = ReadTestText(dec_file);
-    CHECK(dec_saved.find("[display]") != std::string::npos &&
-          dec_saved.find("decoupled_render = true") != std::string::npos);
+    CHECK((dec_saved.find("[display]") != std::string::npos &&
+           dec_saved.find("decoupled_render = true") != std::string::npos));
     CHECK(ReadSettings(dec_file).decoupled_render);
 
     Settings cli_dec{};
@@ -1837,7 +1840,7 @@ void CheckSettingsFile()
     const Settings good = ReadSettings(folder / "good.toml");
     CHECK(good.disc == "/games/bof3");
     CHECK(good.internal_res == 2);
-    CHECK(good.window_width == 960 && good.window_height == 720 && good.log_level == "warn");
+    CHECK((good.window_width == 960 && good.window_height == 720 && good.log_level == "warn"));
     CHECK(ReadSettings(folder / "absent.toml").disc.empty());
     CHECK(ReadSettings({}).disc.empty());
 
@@ -1852,12 +1855,12 @@ void CheckSettingsFile()
     CHECK(SaveWindowSize(cached, 800, 600));
     CHECK(!fs::exists(fs::path(cached.string() + ".tmp")));
     const Settings resized = ReadSettings(cached);
-    CHECK(resized.disc == "/discs/bof3" && resized.window_width == 800 &&
-          resized.window_height == 600);
+    CHECK((resized.disc == "/discs/bof3" && resized.window_width == 800 &&
+           resized.window_height == 600));
     CHECK(SaveDiscSetting(folder / "good.toml", "/discs/updated"));
     const Settings updated = ReadSettings(folder / "good.toml");
-    CHECK(updated.disc == "/discs/updated" && updated.window_width == 960 &&
-          updated.window_height == 720);
+    CHECK((updated.disc == "/discs/updated" && updated.window_width == 960 &&
+           updated.window_height == 720));
     CHECK(updated.internal_res == 2);
     Keybindings kept;
     std::string error;
@@ -1885,8 +1888,8 @@ void CheckAudioAndFeedbackPresets()
     }
     Settings audio_s;
     ApplyAudioPreset(audio_s, static_cast<int>(AudioPreset::WideCinema));
-    CHECK(audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
-          audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F);
+    CHECK((audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
+           audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F));
     audio_s.audio_low_pass = true;
     CHECK(DetectAudioPreset(audio_s) == static_cast<int>(AudioPreset::Custom));
     for (int preset = static_cast<int>(FeedbackPreset::VanillaOff);
@@ -1898,11 +1901,12 @@ void CheckAudioAndFeedbackPresets()
     }
     Settings fb_s;
     ApplyFeedbackPreset(fb_s, static_cast<int>(FeedbackPreset::ModernImpact));
-    CHECK(fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50);
+    CHECK(
+        (fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50));
     fb_s.screen_shake = 33;
     CHECK(DetectFeedbackPreset(fb_s) == static_cast<int>(FeedbackPreset::Custom));
     ApplyVanillaSettings(fb_s);
-    CHECK(!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0);
+    CHECK((!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0));
 }
 
 void CheckCliOverridesAndConfigPath()
@@ -1919,7 +1923,7 @@ void CheckCliOverridesAndConfigPath()
     CHECK(ApplyCliSettingOverrides(override_opt, cli_applied, &override_err));
     CHECK(!cli_applied.title_settings_shortcut);
     constexpr float kHalfVolume = 0.5F;
-    CHECK(cli_applied.fullscreen && std::abs(cli_applied.volume - kHalfVolume) < 0.01F);
+    CHECK((cli_applied.fullscreen && std::abs(cli_applied.volume - kHalfVolume) < 0.01F));
     constexpr int kCropAspectMode = 3;
     CHECK(cli_applied.aspect_mode == kCropAspectMode);
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
@@ -1935,7 +1939,7 @@ void CheckCliOverridesAndConfigPath()
     session.volume = 1.0F;
     CHECK(SaveSettings(file, session, &launch));
     const Settings saved = ReadSettings(file);
-    CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
+    CHECK((!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F));
     fs::remove_all(folder);
     CheckAudioAndFeedbackPresets();
     ISettingsRegistry& registry = DefaultSettingsRegistry();
