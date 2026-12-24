@@ -51,11 +51,14 @@ make package                      # package bof3-enhanced under build/linux-x64-
 ```
 
 For local development, run `make setup` once to fetch pinned submodules. Then configure with
-`cmake --preset linux-x64 -DBOF3_PREFER_SYSTEM_LIBS=ON`. CMake looks for SDL3 3.4.20 or newer and
-toml++ 3.4 or newer and falls back to the pinned source for each missing package. The notices and
-tests still use the pinned checkout. Keep this option off for distribution builds so the package
-uses the dependencies recorded in the release inventory. Enhanced uses the shared `formats::memcard`
-leaf from an installed `Formats` package, a sibling `formats/` source tree, or the pinned public
+`cmake --preset linux-x64 -DBOF3_LINK_POLICY=SYSTEM` (or the compatibility alias
+`-DBOF3_PREFER_SYSTEM_LIBS=ON`, or use `linux-dev`). Under `SYSTEM`, CMake looks for SDL3 3.4.20+,
+ZLIB, libzip 1.12.1+, PhysFS 3.2+, lz4 1.10+, md4c 0.5.2+, toml++ 3.4+, and doctest 2.4+ and falls
+back cleanly to the vendored source for each missing or older package. The default `PORTABLE` policy
+uses static vendored libraries for release distribution builds (with dynamic system linking for
+OS/ABI/driver libraries, shared `libSDL3.so` on Android, and the dynamic game module DSO). The
+notices and tests still use the pinned checkout. Enhanced uses the shared `formats::memcard` leaf
+from an installed `Formats` package, a sibling `formats/` source tree, or the pinned public
 `bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`, `BOF3_FORMATS_DIR`,
 or `CMAKE_PREFIX_PATH` to choose a local package.
 
@@ -185,8 +188,8 @@ command-line executables; `make android` builds the shared libraries for the SDL
 provides `backtrace` starting at API 33, so builds targeting older APIs omit current-thread
 backtraces. SDL uses OpenSL ES when AAudio is unavailable.
 
-On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 35, SDK Build Tools
-35.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
+On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 36, SDK Build Tools
+36.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
 packages `bof3-enhanced` with test signatures. The standalone Classic source also has Android build
 support, and Enhanced release drafts attach test-signed APKs for both ABIs.
 

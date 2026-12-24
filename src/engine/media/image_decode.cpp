@@ -7,20 +7,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
-
-#ifdef ENGINE_ENABLE_WUFFS
-  #define WUFFS_IMPLEMENTATION
-  #define WUFFS_CONFIG__STATIC_FUNCTIONS
-  #define WUFFS_CONFIG__MODULES
-  #define WUFFS_CONFIG__MODULE__ADLER32
-  #define WUFFS_CONFIG__MODULE__BASE
-  #define WUFFS_CONFIG__MODULE__CRC32
-  #define WUFFS_CONFIG__MODULE__DEFLATE
-  #define WUFFS_CONFIG__MODULE__PNG
-  #define WUFFS_CONFIG__MODULE__ZLIB
-  #include <wuffs-v0.4.c>
-#endif
 
 #ifdef ENGINE_HAS_STB_IMAGE
 extern "C"
@@ -53,70 +39,6 @@ bool DimensionsAllowed(int width, int height, const ImageDecodeLimits& limits) n
     const std::size_t pixels = w * h;
     return pixels <= std::numeric_limits<std::size_t>::max() / kRgbaChannels;
 }
-
-#ifdef ENGINE_ENABLE_WUFFS
-std::optional<DecodedImage> TryDecodeWuffs(std::span<const std::uint8_t> encoded,
-                                           const ImageDecodeLimits& limits)
-{
-    auto decoder = std::make_unique<wuffs_png__decoder>();
-    if (!wuffs_base__status__is_ok(wuffs_png__decoder__initialize(
-            decoder.get(), sizeof(*decoder), WUFFS_VERSION, WUFFS_INITIALIZE__DEFAULT_OPTIONS)))
-    {
-        return std::nullopt;
-    }
-
-    wuffs_base__io_buffer src =
-        wuffs_base__ptr_u8__reader(const_cast<std::uint8_t*>(encoded.data()), encoded.size(), true);
-    wuffs_base__image_config imgcfg{};
-    if (!wuffs_base__status__is_ok(
-            wuffs_png__decoder__decode_image_config(decoder.get(), &imgcfg, &src)))
-    {
-        return std::nullopt;
-    }
-
-    const std::uint32_t w = wuffs_base__pixel_config__width(&imgcfg.pixcfg);
-    const std::uint32_t h = wuffs_base__pixel_config__height(&imgcfg.pixcfg);
-    if (w > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
-        h > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
-        !DimensionsAllowed(static_cast<int>(w), static_cast<int>(h), limits))
-    {
-        return std::nullopt;
-    }
-
-    wuffs_base__pixel_config__set(&imgcfg.pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL,
-                                  WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, w, h);
-
-    const std::size_t byte_count =
-        static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * kRgbaChannels;
-    std::vector<std::uint8_t> rgba(byte_count);
-    wuffs_base__pixel_buffer pixbuf{};
-    if (!wuffs_base__status__is_ok(wuffs_base__pixel_buffer__set_from_slice(
-            &pixbuf, &imgcfg.pixcfg, wuffs_base__make_slice_u8(rgba.data(), rgba.size()))))
-    {
-        return std::nullopt;
-    }
-
-    const std::uint64_t workbuf_len = wuffs_png__decoder__workbuf_len(decoder.get()).max_incl;
-    constexpr std::uint64_t kMaxWorkbuf = 64ULL * 1024ULL * 1024ULL;
-    if (workbuf_len > kMaxWorkbuf)
-    {
-        return std::nullopt;
-    }
-    std::vector<std::uint8_t> workbuf(static_cast<std::size_t>(workbuf_len));
-    if (!wuffs_base__status__is_ok(wuffs_png__decoder__decode_frame(
-            decoder.get(), &pixbuf, &src, WUFFS_BASE__PIXEL_BLEND__SRC,
-            wuffs_base__make_slice_u8(workbuf.data(), workbuf.size()), nullptr)))
-    {
-        return std::nullopt;
-    }
-
-    return DecodedImage{
-        .width = static_cast<int>(w),
-        .height = static_cast<int>(h),
-        .rgba = std::move(rgba),
-    };
-}
-#endif
 
 #ifdef ENGINE_HAS_STB_IMAGE
 struct StbImageFreer
@@ -173,9 +95,7 @@ std::optional<DecodedImage> TryDecodeStb(std::span<const std::uint8_t> encoded,
 
 ImageDecoderBackend ActiveImageDecoderBackend() noexcept
 {
-#ifdef ENGINE_ENABLE_WUFFS
-    return ImageDecoderBackend::Wuffs;
-#elifdef ENGINE_HAS_STB_IMAGE
+#ifdef ENGINE_HAS_STB_IMAGE
     return ImageDecoderBackend::StbImage;
 #else
     return ImageDecoderBackend::None;
@@ -189,12 +109,6 @@ std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
     {
         return std::nullopt;
     }
-#ifdef ENGINE_ENABLE_WUFFS
-    if (auto decoded = TryDecodeWuffs(encoded, limits))
-    {
-        return decoded;
-    }
-#endif
 #ifdef ENGINE_HAS_STB_IMAGE
     return TryDecodeStb(encoded, limits);
 #else

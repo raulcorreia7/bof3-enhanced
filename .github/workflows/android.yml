@@ -23,7 +23,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && (vars.SELF_HOSTED_ANDROID_RUNNER != '' || vars.SELF_HOSTED_LINUX_RUNNER != ''))
         && (vars.SELF_HOSTED_ANDROID_RUNNER || vars.SELF_HOSTED_LINUX_RUNNER)
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 60
     strategy:
