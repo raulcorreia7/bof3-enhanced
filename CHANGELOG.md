@@ -6,6 +6,30 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-24
+
+### Fixed
+
+- **World Map & Overlays**
+  - Fixed a crash when leaving the Rei/Weretiger battle toward the Yraal world map caused by wrong
+    native overlay module IDs (all 424 native images now match retail EMI tables, including
+    `area016`).
+  - Fixed an off-by-one evasion threshold in combat scaling and a dragon AP upkeep/revert race.
+  - Fixed `always_sort` so saved user sort orders apply immediately and stay synced across battle
+    members and turns.
+  - Hardened CD read bounds, EMI fast loader limits and sound bank closing, desert direction text
+    range, and mod table expansion.
+- **Graphics, Turbo & UI**
+  - Smoothed turbo acceleration and frame pacing without screen flicker or graphics glitches.
+  - Added GPU blend paths (`HwSub` and `HwMix50`), live actor anchors for spell effects, and
+    widescreen scaling for 4:3 spell bands, screen shake, and weather.
+  - Placed `Adaptive` first among active scaling curve and enemy pack options and refined RNG
+    smoothing order (`Modern`, `Modern (Smooth)`, `Lucky`).
+- **Maintenance & Testing**
+  - Migrated C++ test suites to `doctest`, removed dead code across `src/` and UI toolkit, and fixed
+    `machine_test` calling `CHECK` before its `doctest` context starts.
+  - Updated seam names and cleared archive header warnings.
+
 ## [0.8.5] - 2026-12-24
 
 ### Fixed
@@ -1201,4 +1225,5 @@ All user-visible changes to the port. The format follows
 [0.8.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...v0.8.3
 [0.8.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...v0.8.4
 [0.8.5]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...v0.8.5
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...HEAD
+[0.8.6]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...v0.8.6
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...HEAD
