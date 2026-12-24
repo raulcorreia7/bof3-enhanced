@@ -6,6 +6,8 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
 ### Added
 
 - **For Players**
@@ -29,8 +31,8 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **For Players**
-  - Fixed a startup crash when packaged language bundles are present by indexing merged locale
-    packs correctly.
+  - Fixed a startup crash when packaged language bundles are present by indexing merged locale packs
+    correctly.
 
 ## [0.8.0] - 2026-12-23
 
@@ -1070,4 +1072,5 @@ All user-visible changes to the port. The format follows
 [0.7.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0...v0.7.1
 [0.7.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.1...v0.7.2
 [0.8.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.2...v0.8.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.0...HEAD
+[0.8.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.0...v0.8.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...HEAD
