@@ -62,28 +62,8 @@ constexpr std::size_t kMaxPromptSummaryChars = 160U;
 
 [[nodiscard]] std::string MakePromptSummary(std::string_view notes, std::string_view fallback)
 {
-    const std::string_view src = notes.empty() ? fallback : notes;
-    if (src.size() <= kMaxPromptSummaryChars)
-    {
-        return std::string(src);
-    }
-    constexpr std::size_t kEllipsisLen = 3U;
-    const std::size_t max_prefix = kMaxPromptSummaryChars - kEllipsisLen;
-    std::size_t pos = 0U;
-    std::size_t cut = 0U;
-    while (pos < src.size())
-    {
-        std::size_t probe = pos;
-        if (core::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
-        {
-            break;
-        }
-        cut = probe;
-        pos = probe;
-    }
-    std::string out(src.substr(0U, cut));
-    out.append("...");
-    return out;
+    const std::string formatted = FormatPlayerChangelog(notes, kMaxPromptSummaryChars);
+    return formatted.empty() ? std::string(fallback) : formatted;
 }
 } // namespace
 
@@ -419,8 +399,8 @@ struct SessionUpdater::Impl
             check.release_title.empty() ? ("Release " + check.latest_version) : check.release_title;
         PushPrompt(
             UpdatePromptInfo{
-                .current_version = current,
-                .latest_version = check.latest_version,
+                .current_version = StripVersionBuildMetadata(current),
+                .latest_version = StripVersionBuildMetadata(check.latest_version),
                 .title = title,
                 .summary = MakePromptSummary(check.release_notes,
                                              "A verified update is ready to download."),

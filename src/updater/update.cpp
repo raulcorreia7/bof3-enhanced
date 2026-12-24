@@ -4,6 +4,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "base/strings.h"
+#include "base/utf8.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 #include <picosha2.h>
@@ -1195,6 +1196,238 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     ReportUpdatePhase(progress, UpdatePhase::Ready);
     return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir,
                                download.archive_sha256);
+}
+
+namespace
+{
+[[nodiscard]] bool IsHexChar(char ch) noexcept
+{
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+
+[[nodiscard]] bool LooksLikeHexToken(std::string_view token, std::size_t min_len) noexcept
+{
+    if (token.size() < min_len)
+    {
+        return false;
+    }
+    return std::all_of(token.begin(), token.end(), IsHexChar);
+}
+
+[[nodiscard]] bool ContainsTechnicalNoise(std::string_view line) noexcept
+{
+    return line.find("SHA256") != std::string_view::npos ||
+           line.find("sha256") != std::string_view::npos ||
+           line.find("SHA-256") != std::string_view::npos ||
+           line.find("Full Changelog") != std::string_view::npos ||
+           line.find("http://") != std::string_view::npos ||
+           line.find("https://") != std::string_view::npos ||
+           line.find("sbom.spdx") != std::string_view::npos ||
+           line.find(".tar.gz") != std::string_view::npos ||
+           line.find(".zip") != std::string_view::npos ||
+           line.find(".apk") != std::string_view::npos;
+}
+
+[[nodiscard]] std::string TruncateUtf8Ellipsis(std::string_view src, std::size_t max_chars)
+{
+    if (src.size() <= max_chars)
+    {
+        return std::string(src);
+    }
+    constexpr std::size_t kEllipsisLen = 3U;
+    const std::size_t max_prefix = max_chars > kEllipsisLen ? max_chars - kEllipsisLen : 0U;
+    std::size_t pos = 0U;
+    std::size_t cut = 0U;
+    while (pos < src.size())
+    {
+        std::size_t probe = pos;
+        if (core::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
+        {
+            break;
+        }
+        cut = probe;
+        pos = probe;
+    }
+    std::string out(src.substr(0U, cut));
+    if (max_chars > kEllipsisLen)
+    {
+        out.append("...");
+    }
+    return out;
+}
+
+[[nodiscard]] bool IsPrTagToken(std::string_view tok) noexcept
+{
+    // Matches "(#123)" with optional trailing punctuation.
+    while (!tok.empty() && (tok.back() == ',' || tok.back() == '.' || tok.back() == ';'))
+    {
+        tok.remove_suffix(1U);
+    }
+    if (tok.size() < 4U || !tok.starts_with("(#") || tok.back() != ')')
+    {
+        return false;
+    }
+    const std::string_view digits = tok.substr(2U, tok.size() - 3U);
+    return !digits.empty() &&
+           std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+[[nodiscard]] std::string CleanChangelogLine(std::string_view line, bool& had_bullet)
+{
+    had_bullet = false;
+    while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+    {
+        line.remove_prefix(1U);
+    }
+    if (line.starts_with("- ") || line.starts_with("* "))
+    {
+        had_bullet = true;
+        line.remove_prefix(2U);
+    }
+    while (!line.empty() && line.back() == ' ')
+    {
+        line.remove_suffix(1U);
+    }
+    // Filter out PR tags like "(#216)" and long hex commit/checksum tokens anywhere in the line.
+    std::string cleaned;
+    cleaned.reserve(line.size());
+    std::size_t pos = 0U;
+    while (pos < line.size())
+    {
+        while (pos < line.size() && line[pos] == ' ')
+        {
+            ++pos;
+        }
+        const std::size_t start = pos;
+        while (pos < line.size() && line[pos] != ' ')
+        {
+            ++pos;
+        }
+        const std::string_view tok = line.substr(start, pos - start);
+        if (tok.empty() || IsPrTagToken(tok))
+        {
+            continue;
+        }
+        std::string_view core_tok = tok;
+        while (!core_tok.empty() &&
+               (core_tok.front() == '`' || core_tok.front() == '(' || core_tok.front() == '['))
+        {
+            core_tok.remove_prefix(1U);
+        }
+        while (!core_tok.empty() &&
+               (core_tok.back() == '`' || core_tok.back() == ')' || core_tok.back() == ']' ||
+                core_tok.back() == ',' || core_tok.back() == '.'))
+        {
+            core_tok.remove_suffix(1U);
+        }
+        if (LooksLikeHexToken(core_tok, 7U) &&
+            std::any_of(core_tok.begin(), core_tok.end(),
+                        [](char c) { return c >= '0' && c <= '9'; }))
+        {
+            continue;
+        }
+        if (!cleaned.empty())
+        {
+            cleaned.push_back(' ');
+        }
+        cleaned.append(tok);
+    }
+    return cleaned;
+}
+} // namespace
+
+std::string StripVersionBuildMetadata(std::string_view version)
+{
+    while (!version.empty() && (version.front() == ' ' || version.front() == '\t'))
+    {
+        version.remove_prefix(1U);
+    }
+    if (const std::size_t plus = version.find('+'); plus != std::string_view::npos)
+    {
+        version = version.substr(0U, plus);
+    }
+    if (const std::size_t gpos = version.find("-g"); gpos != std::string_view::npos)
+    {
+        const std::string_view tail = version.substr(gpos + 2U);
+        if (LooksLikeHexToken(tail, 7U))
+        {
+            version = version.substr(0U, gpos);
+        }
+    }
+    return std::string(version);
+}
+
+std::string FormatPlayerChangelog(std::string_view raw_notes, std::size_t max_chars)
+{
+    std::string out;
+    std::size_t pos = 0U;
+    bool in_fence = false;
+    while (pos < raw_notes.size())
+    {
+        std::size_t end = raw_notes.find('\n', pos);
+        if (end == std::string_view::npos)
+        {
+            end = raw_notes.size();
+        }
+        std::string_view line = raw_notes.substr(pos, end - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1U);
+        }
+        pos = end < raw_notes.size() ? end + 1U : raw_notes.size();
+
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+        {
+            line.remove_prefix(1U);
+        }
+        if (line.starts_with("```"))
+        {
+            in_fence = !in_fence;
+            continue;
+        }
+        if (in_fence || line.empty() || line == "---" || ContainsTechnicalNoise(line))
+        {
+            continue;
+        }
+        std::string formatted;
+        bool had_bullet = false;
+        if (line.starts_with('#'))
+        {
+            while (!line.empty() && (line.front() == '#' || line.front() == ' '))
+            {
+                line.remove_prefix(1U);
+            }
+            formatted = CleanChangelogLine(line, had_bullet);
+            if (formatted.empty())
+            {
+                continue;
+            }
+        }
+        else
+        {
+            const std::string item = CleanChangelogLine(line, had_bullet);
+            if (item.empty())
+            {
+                continue;
+            }
+            formatted = had_bullet ? ("- " + item) : item;
+        }
+        const std::size_t add_len = (out.empty() ? 0U : 1U) + formatted.size();
+        if (max_chars > 0U && out.size() + add_len > max_chars)
+        {
+            if (out.empty())
+            {
+                out = TruncateUtf8Ellipsis(formatted, max_chars);
+            }
+            break;
+        }
+        if (!out.empty())
+        {
+            out.push_back('\n');
+        }
+        out.append(formatted);
+    }
+    return out;
 }
 
 } // namespace runtime

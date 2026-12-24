@@ -140,10 +140,10 @@ void main()
     if (isUiOrEdge(px, maskMax))
         return;
 
-    // Only reveal behind foreground opaque geometry (mask.a > 0.91), never over visible
-    // actors (0.1..0.9) or weighted translucent spell emissions (253 / 255).
-    float maskA = texelFetch(mask, px, 0).a;
-    if (!isOpaqueOccluderAlpha(maskA))
+    // Only reveal behind foreground opaque terrain geometry (mask.a > 0.91), never over visible
+    // actors (0.1..0.9), emissive spells, or weighted translucent spell emissions (253 / 255).
+    vec4 maskTex = texelFetch(mask, px, 0);
+    if (!isOpaqueOccluderAlpha(maskTex.a) || max3(maskTex.rgb) > 0.04)
         return;
 
     float partyCov = sampleSideBilinear(ap, actorMax, true);

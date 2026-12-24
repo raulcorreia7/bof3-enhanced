@@ -11,12 +11,10 @@
 [Wiki](https://github.com/raulcorreia7/bof3-wiki) ·
 [Status](https://github.com/raulcorreia7/bof3-status)
 
-A native port of *Breath of Fire III* for the USA release (`SLUS-00422`) with optional features:
-widescreen, filters, a settings overlay, and data packs. Bring your own disc image or extracted disc
-files. The download contains the port and its documentation.
+A native port of *Breath of Fire III* (`SLUS-00422`) with widescreen, modern visuals,
+quality-of-life options, and mod pack support.
 
-**No game data is included.** This is a fan project, not affiliated with or endorsed by Capcom.
-*Breath of Fire* is a Capcom trademark.
+Fan project, not affiliated with Capcom; no game data is included.
 
 [Gamers](#gamers) · [Modders](#modders) · [Developers](#developers) · [Requirements](#requirements)
 · [Docs](#docs)

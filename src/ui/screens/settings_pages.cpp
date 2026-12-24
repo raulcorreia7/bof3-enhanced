@@ -1373,9 +1373,9 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         AppendUpdateActionRow(
             builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
-            "Re-download and SHA-256 verify even if already on the latest version.",
+            "Re-download and verify even if already on the latest version.",
             ov.cfg.update_force_reinstall_async, "Starting force reinstall...",
-            "Re-download and SHA-256 verify this installation? Saves and settings are kept.");
+            "Re-download and verify this installation? Saves and settings are kept.");
         (void)builder.Setting("updates.channel");
         (void)builder.Setting("updates.target");
         (void)builder.Setting("updates.repository");

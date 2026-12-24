@@ -224,6 +224,10 @@ void main()
         writeSceneDepth(vViewDepth);
         return;
     }
-    FragColor = vec4(additive ? color : vec3(0.0), coverage);
+    bool isBattleFxPage =
+        battle && (pageKey == 0x35u || pageKey == 0xB5u || pageKey == 0x3Du || pageKey == 0xBDu ||
+                   pageKey == 0x3Eu || pageKey == 0xBEu);
+    float outAlpha = (semi || isBattleFxPage) ? (253.0 / 255.0) : coverage;
+    FragColor = vec4(additive ? color : vec3(0.0), outAlpha);
     writeSceneDepth(vViewDepth);
 }

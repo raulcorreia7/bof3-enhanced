@@ -539,7 +539,7 @@ std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
     }
     if (item.category == "movie")
     {
-        help += " - optional download, not bundled; restart to play";
+        help += " - optional download; restart to play";
     }
     else if (item.restart_required)
     {
@@ -736,8 +736,7 @@ void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
     std::string confirm;
     if (!lc.IsBusy())
     {
-        confirm = std::format(
-            "{} {} from catalog? The download is verified against its SHA-256 digest.", verb, name);
+        confirm = std::format("{} {} from catalog? Files are verified before install.", verb, name);
     }
     ui::Row row = ui::Action(
         name,
@@ -1105,7 +1104,7 @@ std::string FormatModCardSubtitle(const ModStoreItem& item)
     if (!item.incompatible)
     {
         spec.badges.push_back(
-            {.label = "SHA-256 Verified", .tone = ::ui::Tone::Success, .id = "mod.verified_badge"});
+            {.label = "Verified", .tone = ::ui::Tone::Success, .id = "mod.verified_badge"});
     }
     return spec;
 }
@@ -1156,7 +1155,7 @@ void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
         return;
     }
     builder.Link("Browse & Install Mod Packs", "system.mod_store", BrowseSummary(ov),
-                 "Download and SHA-256 verify official packs from GitHub and custom sources.");
+                 "Download and install official packs and custom sources.");
 }
 
 struct ModsSummaryCounts

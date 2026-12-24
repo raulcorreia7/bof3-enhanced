@@ -51,6 +51,10 @@ constexpr float kDouble = 2.0F;
 
 [[nodiscard]] std::string NormalizeVersionTag(std::string_view raw, std::string_view fallback)
 {
+    if (const std::size_t plus = raw.find('+'); plus != std::string_view::npos)
+    {
+        raw = raw.substr(0U, plus);
+    }
     if (raw.empty())
     {
         return std::string(fallback);
@@ -330,7 +334,7 @@ void DrawBadgeRow(const ui::Canvas& c, float x, float y, float inner_w, bool pen
                              .tone = pending_ready ? ui::StatusTone::Info : ui::StatusTone::Success,
                              .font = badge_font},
                             theme);
-    const std::string_view verify_text = "SHA-256 Verified";
+    const std::string_view verify_text = "Verified";
     const float verify_w = ui::MeasureStatusBadge(c, verify_text, badge_font);
     if (status_w + kBadgeGapPx + verify_w <= inner_w)
     {
