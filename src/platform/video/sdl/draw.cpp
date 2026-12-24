@@ -1413,39 +1413,60 @@ void ComputeQuadExtents(const GPUVertex* verts, int& min_x, int& max_x, int& min
     }
 }
 
-bool BackdropExtentsMatch(int min_x, int max_x, int min_y, int max_y, bool is_semi) noexcept
+struct ScreenQuadExtents
+{
+    int min_x = 0;
+    int max_x = 0;
+    int min_y = 0;
+    int max_y = 0;
+    int ox = 0;
+    int oy = 0;
+    int sx0 = 0;
+    int sx1 = 0;
+    int sy0 = 0;
+    int sy1 = 0;
+};
+
+ScreenQuadExtents ComputeScreenQuadExtents(const GPUVertex* verts) noexcept
+{
+    ScreenQuadExtents e{};
+    ComputeQuadExtents(verts, e.min_x, e.max_x, e.min_y, e.max_y);
+    e.ox = ActiveGPU().draw_offset_x;
+    e.oy = ActiveGPU().draw_offset_y;
+    e.sx0 = e.min_x + e.ox;
+    e.sx1 = e.max_x + e.ox;
+    e.sy0 = e.min_y + e.oy;
+    e.sy1 = e.max_y + e.oy;
+    return e;
+}
+
+bool BackdropExtentsMatch(const ScreenQuadExtents& e, bool is_semi) noexcept
 {
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
     constexpr int kWideMinStripH = 16;
-    const int ox = ActiveGPU().draw_offset_x;
-    const int oy = ActiveGPU().draw_offset_y;
-    const int sx0 = min_x + ox;
-    const int sx1 = max_x + ox;
-    const int sy0 = min_y + oy;
-    const int sy1 = max_y + oy;
-    const bool full_height = sy0 <= 0 && sy1 >= kWideMinCoverH;
-    const bool wide_band =
-        (max_y - min_y) >= kWideMinStripH && (!is_semi || (max_y - min_y) >= 100);
-    return sx0 <= 0 && sx1 >= kWideMinCoverW && (full_height || wide_band);
+    constexpr int kWideMinSemiBandH = 100;
+    const int height = e.max_y - e.min_y;
+    const bool full_height = e.sy0 <= 0 && e.sy1 >= kWideMinCoverH;
+    const bool wide_band = height >= kWideMinStripH && (!is_semi || height >= kWideMinSemiBandH);
+    return e.sx0 <= 0 && e.sx1 >= kWideMinCoverW && (full_height || wide_band);
 }
 
-bool FindAlignedBackdropCorners(const GPUVertex* verts, int& min_x, int& max_x, int& min_y,
-                                int& max_y, std::array<const GPUVertex*, kQuadVertices>& corners,
-                                bool is_semi)
+bool FindAlignedBackdropCorners(const GPUVertex* verts, ScreenQuadExtents& e,
+                                std::array<const GPUVertex*, kQuadVertices>& corners, bool is_semi)
 {
-    ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
-    if (!BackdropExtentsMatch(min_x, max_x, min_y, max_y, is_semi))
+    e = ComputeScreenQuadExtents(verts);
+    if (!BackdropExtentsMatch(e, is_semi))
     {
         return false;
     }
     corners.fill(nullptr);
     for (std::size_t i = 0; i < kQuadVertices; ++i)
     {
-        const bool is_left = verts[i].x == min_x;
-        const bool is_right = verts[i].x == max_x;
-        const bool is_top = verts[i].y == min_y;
-        const bool is_bot = verts[i].y == max_y;
+        const bool is_left = verts[i].x == e.min_x;
+        const bool is_right = verts[i].x == e.max_x;
+        const bool is_top = verts[i].y == e.min_y;
+        const bool is_bot = verts[i].y == e.max_y;
         if ((!is_left && !is_right) || (!is_top && !is_bot))
         {
             return false;
@@ -1466,20 +1487,15 @@ void MaybeAppendWideFadeWings(const GPUVertex* verts, std::size_t n_verts, bool 
     {
         return;
     }
-    int min_x = 0;
-    int max_x = 0;
-    int min_y = 0;
-    int max_y = 0;
+    ScreenQuadExtents e{};
     std::array<const GPUVertex*, kQuadVertices> corners{};
-    if (!FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, is_semi))
+    if (!FindAlignedBackdropCorners(verts, e, corners, is_semi))
     {
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    const int ox = ActiveGPU().draw_offset_x;
-    EmitWideWingQuad(-extra - ox, min_x, min_y, max_y, *corners[0], *corners[2], is_semi);
-    const int right_x0 = max_x;
-    EmitWideWingQuad(right_x0, kWideBaseWidth + extra - ox, min_y, max_y, *corners[1],
+    EmitWideWingQuad(-extra - e.ox, e.min_x, e.min_y, e.max_y, *corners[0], *corners[2], is_semi);
+    EmitWideWingQuad(e.max_x, kWideBaseWidth + extra - e.ox, e.min_y, e.max_y, *corners[1],
                      *corners[kCornerBR], is_semi);
 }
 
@@ -1510,20 +1526,15 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     {
         return false;
     }
-    int min_x = 0;
-    int max_x = 0;
-    int min_y = 0;
-    int max_y = 0;
-    ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
-    const int ox = gpu.draw_offset_x;
+    ScreenQuadExtents e = ComputeScreenQuadExtents(verts);
     const int vis_extra = GetWidescreenExtraCols();
     const int bypass_extra = vis_extra > 0 ? vis_extra : extra;
-    if (min_x + ox <= -bypass_extra && max_x + ox >= kWideBaseWidth + bypass_extra - 1)
+    if (e.sx0 <= -bypass_extra && e.sx1 >= kWideBaseWidth + bypass_extra - 1)
     {
         return true;
     }
     std::array<const GPUVertex*, kQuadVertices> corners{};
-    return FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, true);
+    return FindAlignedBackdropCorners(verts, e, corners, true);
 }
 
 void UpdateScissor()
@@ -2124,31 +2135,24 @@ bool TryStretchFullscreenGlowQuad(std::array<GPUVertex, kQuadVertices>& stretche
     {
         return false;
     }
-    int min_x = 0;
-    int max_x = 0;
-    int min_y = 0;
-    int max_y = 0;
-    ComputeQuadExtents(vertices.data(), min_x, max_x, min_y, max_y);
+    const ScreenQuadExtents e = ComputeScreenQuadExtents(vertices.data());
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
-    const int ox = gpu.draw_offset_x;
-    const int oy = gpu.draw_offset_y;
-    if (min_x + ox > 0 || max_x + ox < kWideMinCoverW || min_y + oy > 0 ||
-        max_y + oy < kWideMinCoverH)
+    if (e.sx0 > 0 || e.sx1 < kWideMinCoverW || e.sy0 > 0 || e.sy1 < kWideMinCoverH)
     {
         return false;
     }
     stretched = vertices;
-    const auto left_x = static_cast<std::int16_t>(-extra - ox);
-    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - ox);
+    const auto left_x = static_cast<std::int16_t>(-extra - e.ox);
+    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - e.ox);
     for (GPUVertex& v : stretched)
     {
-        if (v.x == min_x)
+        if (v.x == e.min_x)
         {
             v.x = left_x;
             v.projected = {};
         }
-        else if (v.x == max_x)
+        else if (v.x == e.max_x)
         {
             v.x = right_x;
             v.projected = {};

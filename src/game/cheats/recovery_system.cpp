@@ -530,24 +530,29 @@ void ApplyFieldStepRegen()
 
 void HandleBattleEndRecovery(int result)
 {
-    if (result == kBattleVictory)
+    switch (result)
     {
-        ApplyBenchExpShare();
+    case kBattleVictory:
+    case kBattleEndToArea:
+        if (s_recovery_state == PostBattleRecoveryState::Defeated ||
+            (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U)
+        {
+            ClearBattleKoSnapshot();
+            s_recovery_state = PostBattleRecoveryState::Defeated;
+            return;
+        }
+        if (result == kBattleVictory)
+        {
+            ApplyBenchExpShare();
+        }
         CaptureBattleKoSnapshot();
         s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
-    }
-    else if (result == kBattleDefeat)
-    {
+        break;
+    case kBattleDefeat:
         ClearBattleKoSnapshot();
         s_recovery_state = PostBattleRecoveryState::Defeated;
-    }
-    else if (result == kBattleEndToArea)
-    {
-        CaptureBattleKoSnapshot();
-        s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
-    }
-    else if (result == kBattleWriteBackComplete)
-    {
+        break;
+    case kBattleWriteBackComplete:
         if (!IsBattleDefeatOutcome())
         {
             ApplyPostBattleRecovery();
@@ -557,5 +562,8 @@ void HandleBattleEndRecovery(int result)
             ClearBattleKoSnapshot();
             s_recovery_state = PostBattleRecoveryState::Idle;
         }
+        break;
+    default:
+        break;
     }
 }
