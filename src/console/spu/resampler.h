@@ -101,9 +101,19 @@ private:
     void BuildResampleFilter(double cutoff) noexcept;
     void BuildDecimFilter(std::uint32_t factor) noexcept;
     void ResetBufferState(std::uint32_t target);
+    void ResetEpochAtomics() noexcept;
+    void ResetFilterAndRateState(std::uint32_t target) noexcept;
+    void InitStretchWindow() noexcept;
     void StartCalibration() noexcept;
     void ResetDecimator() noexcept;
     void ResetStretchState() noexcept;
+    [[nodiscard]] IntFrame ComputeDecimSample(std::uint64_t base, std::size_t half_size,
+                                              std::size_t coeff_first) const noexcept;
+    [[nodiscard]] double ComputeStretchTargetEnergy() const noexcept;
+    [[nodiscard]] double ScoreStretchCandidate(std::int64_t start,
+                                               double target_energy) const noexcept;
+    [[nodiscard]] std::int32_t FindStretchOffset(double target_energy) const noexcept;
+    void EmitStretchHop(std::uint64_t start, std::int16_t* out) noexcept;
     void MarkInputMode(InputMode mode, std::uint32_t factor, double ratio = 0.0);
     void MarkDiscontinuity(std::uint32_t position) noexcept;
     void LoadDiscontinuities() noexcept;
@@ -112,10 +122,16 @@ private:
     [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx, bool float_mode) const noexcept;
     void PrimeFilter(std::uint32_t w, std::uint32_t& r, bool float_mode) noexcept;
     [[nodiscard]] Frame ComputeResampled(std::uint32_t pos, double frac) const noexcept;
+    void AdvanceBoundaryQueue(std::uint32_t pos, double frac) noexcept;
+    [[nodiscard]] double ApplyBoundaryFadeIn(double gain) noexcept;
     [[nodiscard]] float BoundaryGain(std::uint32_t pos, double frac, double step) noexcept;
     [[nodiscard]] Frame NextUnderrunFrame(float target_gain);
     [[nodiscard]] Frame NextGainScaled(float left, float right, float target_gain);
+    void ResetRateServo() noexcept;
+    [[nodiscard]] double UpdateRateCalibration(std::uint32_t avail) noexcept;
     [[nodiscard]] double UpdateRateStep(std::uint32_t avail, bool active) noexcept;
+    void ApplyTargetFillEpoch(std::uint32_t w, std::uint32_t& r, bool paused) noexcept;
+    bool HandleBufferOverrun(std::uint32_t w, std::uint32_t& r) noexcept;
     [[nodiscard]] double PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused) noexcept;
     void ApplyFlushEpoch(std::uint32_t w, std::uint32_t& r);
     void ApplyRecoveryEpoch();
@@ -124,6 +140,9 @@ private:
     void ApplyPendingRequests(std::uint32_t w, std::uint32_t& r);
     void StartCrossfade() noexcept;
     void EnterUnderrun(bool paused);
+    bool EnsureStreamReady(std::uint32_t w, std::uint32_t& r, bool float_mode);
+    bool FillFilterToCurrentPos(std::uint32_t w, std::uint32_t& r, bool float_mode);
+    [[nodiscard]] Frame ApplyFadeIn(Frame raw) noexcept;
     [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
                                            float target_gain, double step, bool float_mode);
     template <typename SampleT>

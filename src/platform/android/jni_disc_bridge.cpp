@@ -141,7 +141,7 @@ extern "C"
     {
         const std::string dir = CopyJString(env, files_dir);
         AndroidDiscStatus status{};
-        (void)bof3_android_disc_inspect(dir.c_str(), &status);
+        (void)android_disc_inspect(dir.c_str(), &status);
         return BuildJavaStatus(env, status);
     }
 
@@ -150,8 +150,7 @@ extern "C"
     {
         const std::string dir = CopyJString(env, files_dir);
         std::array<char, ANDROID_DISC_PATH_MAX> path{};
-        if (bof3_android_disc_primary_path(dir.c_str(), path.data(), path.size()) !=
-            ANDROID_DISC_OK)
+        if (android_disc_primary_path(dir.c_str(), path.data(), path.size()) != ANDROID_DISC_OK)
         {
             return env->NewStringUTF("");
         }
@@ -166,8 +165,8 @@ extern "C"
         JniCallbackState cb = BindCallback(env, callback);
         AndroidDiscStatus status{};
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
-        const int32_t rc = bof3_android_disc_verify(
-            dir.c_str(), &OnProgressThunk, &IsCancelledThunk, &cb, &status, err.data(), err.size());
+        const int32_t rc = android_disc_verify(dir.c_str(), &OnProgressThunk, &IsCancelledThunk,
+                                               &cb, &status, err.data(), err.size());
         if (rc != ANDROID_DISC_OK)
         {
             ThrowIoError(env, err.data());
@@ -226,9 +225,9 @@ extern "C"
         JniCallbackState cb = BindCallback(env, callback);
         AndroidDiscStatus status{};
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
-        const int32_t rc = bof3_android_disc_import_fds(dir.c_str(), entries.data(), entries.size(),
-                                                        &OnProgressThunk, &IsCancelledThunk, &cb,
-                                                        &status, err.data(), err.size());
+        const int32_t rc =
+            android_disc_import_fds(dir.c_str(), entries.data(), entries.size(), &OnProgressThunk,
+                                    &IsCancelledThunk, &cb, &status, err.data(), err.size());
         if (rc != ANDROID_DISC_OK)
         {
             ThrowIoError(env, err.data());
@@ -242,7 +241,7 @@ extern "C"
     {
         const std::string dir = CopyJString(env, files_dir);
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
-        if (bof3_android_disc_clear(dir.c_str(), err.data(), err.size()) != ANDROID_DISC_OK)
+        if (android_disc_clear(dir.c_str(), err.data(), err.size()) != ANDROID_DISC_OK)
         {
             ThrowIoError(env, err.data());
         }
@@ -254,28 +253,27 @@ extern "C"
     {
         const std::string raw = CopyJString(env, mode);
         return env->NewStringUTF(
-            bof3_android_disc_sanitize_renderer(mode != nullptr ? raw.c_str() : nullptr));
+            android_disc_sanitize_renderer(mode != nullptr ? raw.c_str() : nullptr));
     }
 
     JNIEXPORT jstring JNICALL
     Java_org_bof3_port_NativeDisc_nativeDefaultRenderer(JNIEnv* env, jclass, jboolean has_vulkan)
     {
-        return env->NewStringUTF(
-            bof3_android_disc_default_renderer(has_vulkan == JNI_TRUE ? 1 : 0));
+        return env->NewStringUTF(android_disc_default_renderer(has_vulkan == JNI_TRUE ? 1 : 0));
     }
 
     JNIEXPORT jboolean JNICALL Java_org_bof3_port_NativeDisc_nativeIsCandidate(JNIEnv* env, jclass,
                                                                                jstring name)
     {
         const std::string raw = CopyJString(env, name);
-        return bof3_android_disc_is_candidate(raw.c_str()) != 0 ? JNI_TRUE : JNI_FALSE;
+        return android_disc_is_candidate(raw.c_str()) != 0 ? JNI_TRUE : JNI_FALSE;
     }
 
     JNIEXPORT jstring JNICALL Java_org_bof3_port_NativeDisc_nativeFormatSize(JNIEnv* env, jclass,
                                                                              jlong bytes)
     {
         std::array<char, 64> buf{};
-        bof3_android_disc_format_size(static_cast<int64_t>(bytes), buf.data(), buf.size());
+        android_disc_format_size(static_cast<int64_t>(bytes), buf.data(), buf.size());
         return env->NewStringUTF(buf.data());
     }
 

@@ -19,7 +19,6 @@ src/platform/classic/window/host_events.h sdl SDL_Event*2
 src/platform/input/pad_input.h sdl SDL_Event SDL_Gamepad*6
 src/platform/net/curl_process.h sdl <SDL3/SDL_iostream.h> <SDL3/SDL_process.h> <SDL3/SDL_properties.h> <SDL3/SDL_timer.h> SDL_CreateProcessWithProperties SDL_CreateProperties SDL_Delay SDL_DestroyProperties SDL_GetIOStatus SDL_IOStatus SDL_IOStream SDL_IO_STATUS_EOF SDL_IO_STATUS_NOT_READY SDL_PROCESS_STDIO_APP SDL_PROCESS_STDIO_NULL*2 SDL_PROP_PROCESS_CREATE_ARGS_POINTER SDL_PROP_PROCESS_CREATE_STDERR_NUMBER SDL_PROP_PROCESS_CREATE_STDIN_NUMBER SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER SDL_Process*2 SDL_PropertiesID SDL_ReadIO SDL_SetNumberProperty*3 SDL_SetPointerProperty
 src/platform/video/sdl/packets.cpp sdk "console/psyq/precision.h"
-src/platform/video/sdl/touch_overlay.cpp boundary "console/pad_bits.h"
 src/platform/video/sdl/vram.cpp sdk "console/bus/address_space.h" HostPointer InRam InScratchpad
 src/platform/video/ui2d_sdl3.h sdl SDL_GPUCommandBuffer*4 SDL_GPUDevice*2 SDL_GPURenderPass*2 SDL_GPUTexture*5
 src/platform/video/video.h sdl SDL_GPUCommandBuffer*3 SDL_GPUDevice*2 SDL_GPURenderPass*2 SDL_Window*2

@@ -253,6 +253,9 @@ private:
                                  std::int32_t vr_cur, std::uint32_t step) noexcept;
     [[nodiscard]] bool StepSimpleVoiceEnvelope(std::size_t voice, int run,
                                                std::int64_t& stuck_cycles);
+    template <typename Ctx>
+    void RenderSimpleVoiceBlockImpl(std::size_t voice, int block, const Ctx& ctx,
+                                    const VoiceBlockParams& p);
     void RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
                                 const VoiceBlockParams& p);
     void RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
@@ -270,6 +273,16 @@ private:
     void RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
     void RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
+
+    struct VoiceCaptureBufs
+    {
+        std::int16_t* v1 = nullptr;
+        std::int16_t* v3 = nullptr;
+    };
+
+    template <typename SampleT, typename Ctx>
+    void RenderActiveVoicesImpl(int block, SampleT* dry_l, SampleT* dry_r, SampleT* rev_l,
+                                SampleT* rev_r, VoiceCaptureBufs cap);
     void RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);

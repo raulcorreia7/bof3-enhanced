@@ -167,12 +167,8 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     ResetBufferState(target);
 }
 
-// NOLINTNEXTLINE(readability-function-size)
-void AudioRingResampler::ResetBufferState(std::uint32_t target)
+void AudioRingResampler::ResetEpochAtomics() noexcept
 {
-    m_callback_frames_remaining = 0U;
-    m_callback_step = m_base_step;
-    m_callback_step_valid = false;
     m_write_pos.store(0U, std::memory_order_relaxed);
     m_read_pos.store(0U, std::memory_order_relaxed);
     m_ramp_epoch.store(0U, std::memory_order_relaxed);
@@ -194,9 +190,11 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_dropped_frames.store(0U, std::memory_order_relaxed);
     m_recovery_pending = false;
     m_seen_recovery_epoch = m_recovery_epoch.load(std::memory_order_relaxed);
-    std::ranges::fill(m_ring, 0);
-    std::ranges::fill(m_float_ring, 0.0F);
-    m_float_mode.store(false, std::memory_order_relaxed);
+    m_seen_target_epoch = m_target_epoch.load(std::memory_order_relaxed);
+}
+
+void AudioRingResampler::ResetFilterAndRateState(std::uint32_t target) noexcept
+{
     m_hist = {};
     m_primed = false;
     m_has_played = false;
@@ -220,12 +218,13 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     m_boundary_active = false;
     m_boundary_pos = 0U;
     m_boundary_fade_in_rem = 0U;
-    m_seen_target_epoch = m_target_epoch.load(std::memory_order_relaxed);
     m_input_mode = InputMode::None;
     m_input_factor = 0U;
     m_input_ratio = 0.0;
-    ResetDecimator();
-    ResetStretchState();
+}
+
+void AudioRingResampler::InitStretchWindow() noexcept
+{
     for (std::uint32_t n = 0U; n < kStretchWindow; ++n)
     {
         const double angle =
@@ -234,6 +233,21 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     }
     m_decim_coeff.fill(0.0F);
     std::ranges::fill(m_decim_hist, IntFrame{});
+}
+
+void AudioRingResampler::ResetBufferState(std::uint32_t target)
+{
+    m_callback_frames_remaining = 0U;
+    m_callback_step = m_base_step;
+    m_callback_step_valid = false;
+    ResetEpochAtomics();
+    std::ranges::fill(m_ring, 0);
+    std::ranges::fill(m_float_ring, 0.0F);
+    m_float_mode.store(false, std::memory_order_relaxed);
+    ResetFilterAndRateState(target);
+    ResetDecimator();
+    ResetStretchState();
+    InitStretchWindow();
 }
 
 void AudioRingResampler::ResetDecimator() noexcept
@@ -521,7 +535,23 @@ std::uint32_t AudioRingResampler::PushFloat(const float* src, std::uint32_t fram
     return WriteRingFloat(src, frames);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
+AudioRingResampler::IntFrame
+AudioRingResampler::ComputeDecimSample(std::uint64_t base, std::size_t half_size,
+                                       std::size_t coeff_first) const noexcept
+{
+    float sum_l = 0.0F;
+    float sum_r = 0.0F;
+    for (std::size_t t = 0U; t <= (2U * half_size); ++t)
+    {
+        const IntFrame& frame =
+            m_decim_hist[(base + static_cast<std::uint64_t>(t)) & kDecimHistoryMask];
+        const float coeff = m_decim_coeff[coeff_first + t];
+        sum_l += static_cast<float>(frame[0]) * coeff;
+        sum_r += static_cast<float>(frame[1]) * coeff;
+    }
+    return {ClampSample(sum_l), ClampSample(sum_r)};
+}
+
 std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::uint32_t frames,
                                                 unsigned factor)
 {
@@ -553,19 +583,10 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
         ++m_decim_received;
         while (m_decim_received > (m_decim_center + half))
         {
-            const std::uint64_t base = m_decim_center - half;
-            float sum_l = 0.0F;
-            float sum_r = 0.0F;
-            for (std::size_t t = 0U; t <= (2U * half_size); ++t)
-            {
-                const IntFrame& frame =
-                    m_decim_hist[(base + static_cast<std::uint64_t>(t)) & kDecimHistoryMask];
-                const float coeff = m_decim_coeff[coeff_first + t];
-                sum_l += static_cast<float>(frame[0]) * coeff;
-                sum_r += static_cast<float>(frame[1]) * coeff;
-            }
-            out[static_cast<std::size_t>(out_count) * kChannels] = ClampSample(sum_l);
-            out[(static_cast<std::size_t>(out_count) * kChannels) + 1U] = ClampSample(sum_r);
+            const IntFrame sample =
+                ComputeDecimSample(m_decim_center - half, half_size, coeff_first);
+            out[static_cast<std::size_t>(out_count) * kChannels] = sample[0];
+            out[(static_cast<std::size_t>(out_count) * kChannels) + 1U] = sample[1];
             ++out_count;
             if (out_count == kDecimOutChunkFrames)
             {
@@ -575,11 +596,7 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
             m_decim_center += factor64;
         }
     }
-    if (out_count > 0U)
-    {
-        accepted += WriteRing(out.data(), out_count);
-    }
-    return accepted;
+    return out_count > 0U ? accepted + WriteRing(out.data(), out_count) : accepted;
 }
 
 namespace
@@ -639,7 +656,92 @@ std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std:
     return out_count > 0U ? accepted + WriteRing(out.data(), out_count) : accepted;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
+double AudioRingResampler::ComputeStretchTargetEnergy() const noexcept
+{
+    double target_energy = 0.0;
+    for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
+    {
+        const auto l = static_cast<double>(m_stretch_match[j][0]);
+        const auto r = static_cast<double>(m_stretch_match[j][1]);
+        target_energy += (l * l) + (r * r);
+    }
+    return target_energy;
+}
+
+double AudioRingResampler::ScoreStretchCandidate(std::int64_t start,
+                                                 double target_energy) const noexcept
+{
+    double dot = 0.0;
+    double energy = 0.0;
+    for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
+    {
+        const auto idx = static_cast<std::uint64_t>(start + j);
+        const IntFrame& c = m_stretch_ring[idx & (kStretchRingFrames - 1U)];
+        const auto cl = static_cast<double>(c[0]);
+        const auto cr = static_cast<double>(c[1]);
+        dot += (static_cast<double>(m_stretch_match[j][0]) * cl) +
+               (static_cast<double>(m_stretch_match[j][1]) * cr);
+        energy += (cl * cl) + (cr * cr);
+    }
+    return dot / std::sqrt((energy * target_energy) + kEnergyDenominatorEpsilon);
+}
+
+std::int32_t AudioRingResampler::FindStretchOffset(double target_energy) const noexcept
+{
+    if (!m_stretch_have_match || target_energy <= kStretchMinTargetEnergy)
+    {
+        return 0;
+    }
+    const auto center = static_cast<std::int64_t>(std::llround(m_stretch_center));
+    double best_score = kStretchDefaultScore;
+    std::int32_t best_offset = 0;
+    const auto try_offset = [&](std::int32_t offset)
+    {
+        const double candidate = ScoreStretchCandidate(center + offset, target_energy) -
+                                 (kStretchOffsetBias * static_cast<double>(std::abs(offset)));
+        if (candidate > best_score)
+        {
+            best_score = candidate;
+            best_offset = offset;
+        }
+    };
+    for (std::int32_t offset = -kStretchSearch; offset <= kStretchSearch;
+         offset += kStretchCoarseStride)
+    {
+        try_offset(offset);
+    }
+    const std::int32_t coarse = best_offset;
+    for (std::int32_t offset = coarse - (kStretchCoarseStride - 1);
+         offset <= coarse + (kStretchCoarseStride - 1); ++offset)
+    {
+        if (offset >= -kStretchSearch && offset <= kStretchSearch)
+        {
+            try_offset(offset);
+        }
+    }
+    return best_score < kStretchMinConfidence ? 0 : best_offset;
+}
+
+void AudioRingResampler::EmitStretchHop(std::uint64_t start, std::int16_t* out) noexcept
+{
+    for (std::uint32_t j = 0U; j < kStretchHop; ++j)
+    {
+        const IntFrame& c = m_stretch_ring[(start + j) & (kStretchRingFrames - 1U)];
+        const float h = m_stretch_hann[j];
+        out[static_cast<std::size_t>(j) * kChannels] =
+            ClampSample(m_stretch_tail[j][0] + (static_cast<float>(c[0]) * h));
+        out[(static_cast<std::size_t>(j) * kChannels) + 1U] =
+            ClampSample(m_stretch_tail[j][1] + (static_cast<float>(c[1]) * h));
+    }
+    for (std::uint32_t j = 0U; j < kStretchHop; ++j)
+    {
+        const IntFrame& c = m_stretch_ring[(start + kStretchHop + j) & (kStretchRingFrames - 1U)];
+        const float h = m_stretch_hann[kStretchHop + j];
+        m_stretch_tail[j] = {static_cast<float>(c[0]) * h, static_cast<float>(c[1]) * h};
+        m_stretch_match[j] = c;
+    }
+}
+
 std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std::uint32_t frames,
                                                     double factor)
 {
@@ -657,8 +759,6 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
     const auto need_ahead = static_cast<double>(kStretchSearch + kStretchWindow);
     std::array<std::int16_t, std::size_t{kStretchHop} * kChannels> out{};
     std::uint32_t accepted = 0U;
-    const auto ring_at = [&](std::uint64_t index) -> const IntFrame&
-    { return m_stretch_ring[index & (kStretchRingFrames - 1U)]; };
     for (std::uint32_t i = 0U; i < frames; ++i)
     {
         const std::size_t pos = static_cast<std::size_t>(i) * kChannels;
@@ -672,89 +772,11 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
         {
             continue;
         }
-        double target_energy = 0.0;
-        for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
-        {
-            const auto l = static_cast<double>(m_stretch_match[j][0]);
-            const auto r = static_cast<double>(m_stretch_match[j][1]);
-            target_energy += (l * l) + (r * r);
-        }
-        const auto score_at = [&](std::int64_t start) -> double
-        {
-            double dot = 0.0;
-            double energy = 0.0;
-            for (std::uint32_t j = 0U; j < kStretchHop; j += 2U)
-            {
-                const IntFrame& c = ring_at(static_cast<std::uint64_t>(start + j));
-                const auto cl = static_cast<double>(c[0]);
-                const auto cr = static_cast<double>(c[1]);
-                dot += (static_cast<double>(m_stretch_match[j][0]) * cl) +
-                       (static_cast<double>(m_stretch_match[j][1]) * cr);
-                energy += (cl * cl) + (cr * cr);
-            }
-            return dot / std::sqrt((energy * target_energy) + kEnergyDenominatorEpsilon);
-        };
-        std::int32_t best_offset = 0;
-        if (m_stretch_have_match)
-        {
-            const auto center = static_cast<std::int64_t>(std::llround(m_stretch_center));
-            double best_score = kStretchDefaultScore;
-            if (target_energy > kStretchMinTargetEnergy)
-            {
-                for (std::int32_t offset = -kStretchSearch; offset <= kStretchSearch;
-                     offset += kStretchCoarseStride)
-                {
-                    const double candidate =
-                        score_at(center + offset) -
-                        (kStretchOffsetBias * static_cast<double>(std::abs(offset)));
-                    if (candidate > best_score)
-                    {
-                        best_score = candidate;
-                        best_offset = offset;
-                    }
-                }
-                const std::int32_t coarse = best_offset;
-                for (std::int32_t offset = coarse - (kStretchCoarseStride - 1);
-                     offset <= coarse + (kStretchCoarseStride - 1); ++offset)
-                {
-                    if (offset < -kStretchSearch || offset > kStretchSearch)
-                    {
-                        continue;
-                    }
-                    const double candidate =
-                        score_at(center + offset) -
-                        (kStretchOffsetBias * static_cast<double>(std::abs(offset)));
-                    if (candidate > best_score)
-                    {
-                        best_score = candidate;
-                        best_offset = offset;
-                    }
-                }
-                if (best_score < kStretchMinConfidence)
-                {
-                    best_offset = 0;
-                }
-            }
-        }
+        const std::int32_t best_offset = FindStretchOffset(ComputeStretchTargetEnergy());
         const auto start = static_cast<std::uint64_t>(std::max<std::int64_t>(
             0, static_cast<std::int64_t>(std::llround(m_stretch_center)) + best_offset));
-        for (std::uint32_t j = 0U; j < kStretchHop; ++j)
-        {
-            const IntFrame& c = ring_at(start + j);
-            const float h = m_stretch_hann[j];
-            const float left = m_stretch_tail[j][0] + (static_cast<float>(c[0]) * h);
-            const float right = m_stretch_tail[j][1] + (static_cast<float>(c[1]) * h);
-            out[static_cast<std::size_t>(j) * kChannels] = ClampSample(left);
-            out[(static_cast<std::size_t>(j) * kChannels) + 1U] = ClampSample(right);
-        }
+        EmitStretchHop(start, out.data());
         accepted += WriteRing(out.data(), kStretchHop);
-        for (std::uint32_t j = 0U; j < kStretchHop; ++j)
-        {
-            const IntFrame& c = ring_at(start + kStretchHop + j);
-            const float h = m_stretch_hann[kStretchHop + j];
-            m_stretch_tail[j] = {static_cast<float>(c[0]) * h, static_cast<float>(c[1]) * h};
-            m_stretch_match[j] = c;
-        }
         m_stretch_have_match = true;
         m_stretch_center += hop;
     }
@@ -879,29 +901,44 @@ void AudioRingResampler::LoadDiscontinuities() noexcept
     m_disc_read.store(rcount, std::memory_order_release);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void AudioRingResampler::AdvanceBoundaryQueue(std::uint32_t pos, double frac) noexcept
+{
+    while (!m_boundary_active && m_pending_disc_count > 0U)
+    {
+        const std::uint32_t candidate = m_pending_disc[m_pending_disc_head];
+        m_pending_disc_head = (m_pending_disc_head + 1U) % kDiscontinuityQueue;
+        --m_pending_disc_count;
+        const double distance =
+            static_cast<double>(static_cast<std::int32_t>(candidate - pos)) - frac;
+        if (distance > 0.0)
+        {
+            m_boundary_active = true;
+            m_boundary_pos = candidate;
+        }
+    }
+}
+
+double AudioRingResampler::ApplyBoundaryFadeIn(double gain) noexcept
+{
+    if (m_boundary_fade_in_rem > 0U)
+    {
+        const float a = static_cast<float>(kFadeFrames - m_boundary_fade_in_rem + 1U) /
+                        static_cast<float>(kFadeFrames);
+        gain *= static_cast<double>(a);
+        --m_boundary_fade_in_rem;
+    }
+    return gain;
+}
+
 float AudioRingResampler::BoundaryGain(std::uint32_t pos, double frac, double step) noexcept
 {
     double gain = 1.0;
     for (;;)
     {
+        AdvanceBoundaryQueue(pos, frac);
         if (!m_boundary_active)
         {
-            if (m_pending_disc_count == 0U)
-            {
-                break;
-            }
-            const std::uint32_t candidate = m_pending_disc[m_pending_disc_head];
-            m_pending_disc_head = (m_pending_disc_head + 1U) % kDiscontinuityQueue;
-            --m_pending_disc_count;
-            const double distance =
-                static_cast<double>(static_cast<std::int32_t>(candidate - pos)) - frac;
-            if (distance > 0.0)
-            {
-                m_boundary_active = true;
-                m_boundary_pos = candidate;
-            }
-            continue;
+            break;
         }
         const double distance =
             static_cast<double>(static_cast<std::int32_t>(m_boundary_pos - pos)) - frac;
@@ -918,55 +955,56 @@ float AudioRingResampler::BoundaryGain(std::uint32_t pos, double frac, double st
         }
         break;
     }
-    if (m_boundary_fade_in_rem > 0U)
-    {
-        const float a = static_cast<float>(kFadeFrames - m_boundary_fade_in_rem + 1U) /
-                        static_cast<float>(kFadeFrames);
-        gain *= static_cast<double>(a);
-        --m_boundary_fade_in_rem;
-    }
-    return static_cast<float>(core::Clamp(gain, 0.0, 1.0));
+    return static_cast<float>(core::Clamp(ApplyBoundaryFadeIn(gain), 0.0, 1.0));
 }
 
-// NOLINTNEXTLINE(readability-function-size)
+void AudioRingResampler::ResetRateServo() noexcept
+{
+    m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
+    m_center_valid = false;
+    m_cal_ema_valid = false;
+    m_calibration_remaining = 0U;
+    m_smoothed_skew = 0.0;
+    m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+}
+
+double AudioRingResampler::UpdateRateCalibration(std::uint32_t avail) noexcept
+{
+    const double fast_alpha =
+        1.0 - std::exp(-std::max(kMinCallbackSeconds, m_callback_seconds) / kCalibrationTauSeconds);
+    if (!m_cal_ema_valid)
+    {
+        m_cal_ema = static_cast<double>(avail);
+        m_cal_ema_valid = true;
+    }
+    else
+    {
+        m_cal_ema += fast_alpha * (static_cast<double>(avail) - m_cal_ema);
+    }
+    if (m_calibration_remaining > 0U)
+    {
+        --m_calibration_remaining;
+    }
+    if (m_calibration_remaining == 0U)
+    {
+        m_center_fill = m_cal_ema;
+        m_ema_avail = m_cal_ema;
+        m_center_valid = true;
+    }
+    m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+    return m_base_step;
+}
+
 double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active) noexcept
 {
     if (!active)
     {
-        m_ema_avail = static_cast<double>(m_target_fill.load(std::memory_order_relaxed));
-        m_center_valid = false;
-        m_cal_ema_valid = false;
-        m_calibration_remaining = 0U;
-        m_smoothed_skew = 0.0;
-        m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
+        ResetRateServo();
         return m_base_step;
     }
     if (!m_center_valid)
     {
-        const double fast_alpha =
-            1.0 -
-            std::exp(-std::max(kMinCallbackSeconds, m_callback_seconds) / kCalibrationTauSeconds);
-        if (!m_cal_ema_valid)
-        {
-            m_cal_ema = static_cast<double>(avail);
-            m_cal_ema_valid = true;
-        }
-        else
-        {
-            m_cal_ema += fast_alpha * (static_cast<double>(avail) - m_cal_ema);
-        }
-        if (m_calibration_remaining > 0U)
-        {
-            --m_calibration_remaining;
-        }
-        if (m_calibration_remaining == 0U)
-        {
-            m_center_fill = m_cal_ema;
-            m_ema_avail = m_cal_ema;
-            m_center_valid = true;
-        }
-        m_last_drc_ratio.store(1.0F, std::memory_order_relaxed);
-        return m_base_step;
+        return UpdateRateCalibration(avail);
     }
     m_ema_avail += m_ema_alpha * (static_cast<double>(avail) - m_ema_avail);
     const double diff = m_ema_avail - m_center_fill;
@@ -1065,108 +1103,108 @@ void AudioRingResampler::ApplyPendingRequests(std::uint32_t w, std::uint32_t& r)
     LoadDiscontinuities();
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void AudioRingResampler::ApplyTargetFillEpoch(std::uint32_t w, std::uint32_t& r,
+                                              bool paused) noexcept
+{
+    const std::uint32_t target_epoch = m_target_epoch.load(std::memory_order_acquire);
+    if (target_epoch == m_seen_target_epoch)
+    {
+        return;
+    }
+    m_seen_target_epoch = target_epoch;
+    if (paused || !m_has_played)
+    {
+        return;
+    }
+    const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
+    const std::uint32_t avail = w - r;
+    if (avail > target + kTargetChangeSlackFrames)
+    {
+        r += avail - target;
+        m_primed = false;
+        m_frac = 0.0;
+        if (!m_in_underrun)
+        {
+            StartCrossfade();
+        }
+    }
+    else if (avail + kTargetChangeSlackFrames < target)
+    {
+        EnterUnderrun(true);
+        m_primed = false;
+        m_frac = 0.0;
+    }
+}
+
+bool AudioRingResampler::HandleBufferOverrun(std::uint32_t w, std::uint32_t& r) noexcept
+{
+    const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
+    const std::uint32_t avail = w - r;
+    if (avail <= target + kHighWaterHeadroom)
+    {
+        return false;
+    }
+    m_overflow_count.fetch_add(1U, std::memory_order_relaxed);
+    r += avail - target;
+    m_primed = false;
+    m_frac = 0.0;
+    if (m_has_played && !m_in_underrun)
+    {
+        StartCrossfade();
+    }
+    return true;
+}
+
 double AudioRingResampler::PrepareCallback(std::uint32_t w, std::uint32_t& r, bool paused) noexcept
 {
     if (m_callback_step_valid)
     {
         return m_callback_step;
     }
-    const std::uint32_t target_epoch = m_target_epoch.load(std::memory_order_acquire);
-    if (target_epoch != m_seen_target_epoch)
-    {
-        m_seen_target_epoch = target_epoch;
-        const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
-        const std::uint32_t avail = w - r;
-        if (!paused && m_has_played)
-        {
-            if (avail > target + kTargetChangeSlackFrames)
-            {
-                r += avail - target;
-                m_primed = false;
-                m_frac = 0.0;
-                if (!m_in_underrun)
-                {
-                    StartCrossfade();
-                }
-            }
-            else if (avail + kTargetChangeSlackFrames < target)
-            {
-                EnterUnderrun(true);
-                m_primed = false;
-                m_frac = 0.0;
-            }
-        }
-    }
-    const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
-    const std::uint32_t avail = w - r;
-    const std::uint32_t high_water = target + kHighWaterHeadroom;
-    const bool overrun = avail > high_water;
-    if (overrun)
-    {
-        m_overflow_count.fetch_add(1U, std::memory_order_relaxed);
-        r += avail - target;
-        m_primed = false;
-        m_frac = 0.0;
-        if (m_has_played && !m_in_underrun)
-        {
-            StartCrossfade();
-        }
-    }
+    ApplyTargetFillEpoch(w, r, paused);
+    const bool overrun = HandleBufferOverrun(w, r);
     m_callback_step =
         UpdateRateStep(w - r, !paused && !overrun && !m_in_underrun && m_primed && w != r);
     m_callback_step_valid = true;
     return m_callback_step;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity, readability-function-size)
-AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w, std::uint32_t& r,
-                                                                 bool paused, float target_gain,
-                                                                 double step, bool float_mode)
+bool AudioRingResampler::EnsureStreamReady(std::uint32_t w, std::uint32_t& r, bool float_mode)
 {
-    if (paused)
-    {
-        EnterUnderrun(true);
-        return NextUnderrunFrame(target_gain);
-    }
+    const std::uint32_t avail = w - r;
     if (m_in_underrun)
     {
-        const std::uint32_t avail = w - r;
         const std::uint32_t target = m_target_fill.load(std::memory_order_relaxed);
         const std::uint32_t start_fill =
             m_recovery_pending ? std::min(target, kRecoveryFillFrames) : target;
         if (avail < start_fill || avail < kResampleTaps)
         {
-            return NextUnderrunFrame(target_gain);
+            return false;
         }
         m_recovery_pending = false;
         // Drop prefill overshoot before playback starts so the slow pitch servo
         // starts balanced instead of bending pitch for seconds to drain it.
-        const std::uint32_t excess = avail - start_fill;
-        if (excess > 0U)
-        {
-            r += excess;
-        }
-        m_in_underrun = false;
-        m_has_played = true;
-        PrimeFilter(w, r, float_mode);
-        StartCalibration();
-        StartCrossfade();
+        r += avail - start_fill;
     }
-    else if (!m_primed)
+    else if (m_primed)
     {
-        const std::uint32_t avail = w - r;
-        if (avail < kResampleTaps)
-        {
-            EnterUnderrun(true);
-            return NextUnderrunFrame(target_gain);
-        }
-        m_in_underrun = false;
-        m_has_played = true;
-        PrimeFilter(w, r, float_mode);
-        StartCalibration();
-        StartCrossfade();
+        return true;
     }
+    else if (avail < kResampleTaps)
+    {
+        EnterUnderrun(true);
+        return false;
+    }
+    m_in_underrun = false;
+    m_has_played = true;
+    PrimeFilter(w, r, float_mode);
+    StartCalibration();
+    StartCrossfade();
+    return true;
+}
+
+bool AudioRingResampler::FillFilterToCurrentPos(std::uint32_t w, std::uint32_t& r, bool float_mode)
+{
     if (m_frac >= 1.0)
     {
         const auto advance = static_cast<std::uint32_t>(m_frac);
@@ -1178,7 +1216,7 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
         if (r == w)
         {
             EnterUnderrun(false);
-            return NextUnderrunFrame(target_gain);
+            return false;
         }
         const Frame sample = ReadRingFrame(r, float_mode);
         const std::size_t slot = r & kResampleHistoryMask;
@@ -1189,21 +1227,11 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
         }
         ++r;
     }
-    Frame raw;
-    if (m_frac == 0.0)
-    {
-        raw = m_hist[m_pos & kResampleHistoryMask];
-    }
-    else
-    {
-        raw = ComputeResampled(m_pos, m_frac);
-    }
-    const float boundary_gain = BoundaryGain(m_pos, m_frac, step);
-    if (boundary_gain != 1.0F)
-    {
-        raw[0] *= boundary_gain;
-        raw[1] *= boundary_gain;
-    }
+    return true;
+}
+
+AudioRingResampler::Frame AudioRingResampler::ApplyFadeIn(Frame raw) noexcept
+{
     if (m_fade_in_rem > 0U)
     {
         const float alpha =
@@ -1213,6 +1241,31 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
         raw[1] = (m_fade_anchor[1] * inv) + (raw[1] * alpha);
         --m_fade_in_rem;
     }
+    return raw;
+}
+
+AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w, std::uint32_t& r,
+                                                                 bool paused, float target_gain,
+                                                                 double step, bool float_mode)
+{
+    if (paused)
+    {
+        EnterUnderrun(true);
+        return NextUnderrunFrame(target_gain);
+    }
+    if (!EnsureStreamReady(w, r, float_mode) || !FillFilterToCurrentPos(w, r, float_mode))
+    {
+        return NextUnderrunFrame(target_gain);
+    }
+    Frame raw =
+        (m_frac == 0.0) ? m_hist[m_pos & kResampleHistoryMask] : ComputeResampled(m_pos, m_frac);
+    const float boundary_gain = BoundaryGain(m_pos, m_frac, step);
+    if (boundary_gain != 1.0F)
+    {
+        raw[0] *= boundary_gain;
+        raw[1] *= boundary_gain;
+    }
+    raw = ApplyFadeIn(raw);
     m_frac += step;
     return NextGainScaled(raw[0], raw[1], target_gain);
 }
