@@ -774,8 +774,8 @@ TEST_CASE("updater: pending update manifest roundtrip, validation and rollback c
     CHECK(applied.status == runtime::PendingApplyStatus::Applied);
     CHECK(applied.version == "2.0.0");
     CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(data)));
-    CHECK(ReadText(install / exe) == "v2-binary");
-    CHECK(ReadText(backup / exe) == "v1-binary");
+    CHECK(test_util::ReadText(install / exe) == "v2-binary");
+    CHECK(test_util::ReadText(backup / exe) == "v1-binary");
 
     // Corrupted staging (empty executable) must clean staging, restore backup if install broken,
     // and clear marker.
@@ -791,7 +791,7 @@ TEST_CASE("updater: pending update manifest roundtrip, validation and rollback c
     CHECK(cleaned.status == runtime::PendingApplyStatus::InvalidCleaned);
     CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(data)));
     CHECK_FALSE(std::filesystem::exists(bad_staging));
-    CHECK(ReadText(install / exe) == "v1-binary");
+    CHECK(test_util::ReadText(install / exe) == "v1-binary");
 
     // Invalid SHA-256 digest is rejected.
     manifest.staging_dir = staging;
