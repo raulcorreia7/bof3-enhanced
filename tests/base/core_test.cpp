@@ -1,4 +1,3 @@
-#include "../suite.h"
 #include "base/arena.h"
 #include "base/bits.h"
 #include "base/clock.h"
@@ -26,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <filesystem>
 #include <limits>
 #include <span>
@@ -35,24 +35,12 @@
 #include <utility>
 #include <vector>
 
-#define CHECK(...) ::core::test::Check((__VA_ARGS__), #__VA_ARGS__, __FILE__, __LINE__)
-
 namespace core::test
 {
 namespace
 {
 namespace fs = std::filesystem;
 namespace u = core;
-int g_failures = 0;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 struct CORE_ALIGN_N(16) AlignedProbe
 {
@@ -118,17 +106,17 @@ static_assert(u::AlignUp(13U, 4U) == 16U && u::AlignDown(13U, 4U) == 12U &&
 
 CORE_NOINLINE void TestStringsAndFs()
 {
-    CHECK(u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty());
-    CHECK(u::LowerAscii("AbC-1_z!") == "abc-1_z!" && u::UpperAscii("AbC-1_z!") == "ABC-1_Z!");
-    CHECK(u::EqualsIgnoreCaseAscii("SLUS_004.22", "slus_004.22") &&
-          !u::EqualsIgnoreCaseAscii("abc", "abd") &&
-          u::StartsWithIgnoreCaseAscii("BOOT = cdrom:", "boot =") &&
-          !u::StartsWithIgnoreCaseAscii("ab", "abc"));
+    CHECK((u::TrimAscii(" \t hi \r\n") == "hi" && u::TrimAscii(" \t ").empty()));
+    CHECK((u::LowerAscii("AbC-1_z!") == "abc-1_z!" && u::UpperAscii("AbC-1_z!") == "ABC-1_Z!"));
+    CHECK((u::EqualsIgnoreCaseAscii("SLUS_004.22", "slus_004.22") &&
+           !u::EqualsIgnoreCaseAscii("abc", "abd") &&
+           u::StartsWithIgnoreCaseAscii("BOOT = cdrom:", "boot =") &&
+           !u::StartsWithIgnoreCaseAscii("ab", "abc")));
     const auto split = u::SplitTrimmed(" , alpha , , beta , ", ',');
-    CHECK(split.size() == 2 && split[0] == "alpha" && split[1] == "beta" &&
-          u::SplitTrimmed("A ++ B", '+', false).size() == 3);
+    CHECK((split.size() == 2 && split[0] == "alpha" && split[1] == "beta" &&
+           u::SplitTrimmed("A ++ B", '+', false).size() == 3));
     const std::array<std::uint8_t, 4> hex = {0x00, 0x0A, 0xDE, 0xAF};
-    CHECK(u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF");
+    CHECK((u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF"));
     CHECK(u::PathUTF8(fs::path{}).empty());
     CHECK(u::PathUTF8(fs::path("dir/file name.bin")) == "dir/file name.bin");
     CHECK(u::PathUTF8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
@@ -142,10 +130,10 @@ CORE_NOINLINE void TestStringsAndFs()
     const fs::path file = dir / "a" / "b" / "data.bin";
     const std::vector<std::uint8_t> v1 = {0x00, 0x01, 0xFF};
     const std::vector<std::uint8_t> v2 = {0x42, 0x43};
-    CHECK(u::WriteFileAtomic(file, v1, &err) && err.empty() && u::ReadFileBytes(file) == v1 &&
-          !fs::exists(fs::path(file.string() + ".tmp"), ec));
-    CHECK(u::WriteFileAtomic(file, v2, &err) && u::ReadFileBytes(file) == v2 &&
-          !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty());
+    CHECK((u::WriteFileAtomic(file, v1, &err) && err.empty() && u::ReadFileBytes(file) == v1 &&
+           !fs::exists(fs::path(file.string() + ".tmp"), ec)));
+    CHECK((u::WriteFileAtomic(file, v2, &err) && u::ReadFileBytes(file) == v2 &&
+           !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty()));
     const fs::path out_path = dir / "out" / "audio.bin";
     CHECK(u::EnsureParentDir(out_path, &err));
     if (u::UniqueFile out = u::OpenFile(out_path, "wb"))
@@ -153,8 +141,8 @@ CORE_NOINLINE void TestStringsAndFs()
         (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
     CHECK(!u::OpenFile(out_path, "wbx"));
-    CHECK(u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
-          !u::OpenFile(dir, "wb"));
+    CHECK((u::ReadFileBytes(out_path) == std::vector<std::uint8_t>{'R', 'I', 'F', 'F'} &&
+           !u::OpenFile(dir, "wb")));
     fs::remove_all(dir, ec);
 }
 
@@ -196,13 +184,13 @@ void TestRaii()
     DummyResource r2{.id = 9};
     {
         DummyBound h(&owner, &r1);
-        CHECK(static_cast<bool>(h) && h.Get() == &r1 && h.OwnerPtr() == &owner);
+        CHECK((static_cast<bool>(h) && h.Get() == &r1 && h.OwnerPtr() == &owner));
         DummyBound h2 = std::move(h);
-        CHECK(owner.release_count == 0 && h2.Get() == &r1);
+        CHECK((owner.release_count == 0 && h2.Get() == &r1));
         h2.Reset(&owner, &r2);
-        CHECK(owner.release_count == 1 && owner.last_id == 7);
+        CHECK((owner.release_count == 1 && owner.last_id == 7));
     }
-    CHECK(owner.release_count == 2 && owner.last_id == 9);
+    CHECK((owner.release_count == 2 && owner.last_id == 9));
 
     core::UniqueMalloc<int> mem(static_cast<int*>(std::malloc(sizeof(int))));
     CHECK(mem != nullptr);
@@ -216,7 +204,7 @@ void TestAsyncLog()
         fs::temp_directory_path(ec) / ("bof3-log-test-" + std::to_string(stamp) + ".log");
     u::Log::SetStderr(false);
     u::Log::SetLevel(u::LogLevel::Debug);
-    CHECK(u::Log::Open(log_file) && u::Log::Path() == log_file);
+    CHECK((u::Log::Open(log_file) && u::Log::Path() == log_file));
     constexpr int kThreads = 4;
     constexpr int kPerThread = 64;
     std::vector<std::thread> workers;
@@ -245,7 +233,7 @@ void TestAsyncLog()
     CHECK(u::Log::CopyTailUnsafe(tail) > 0U);
     u::Log::Close();
     const auto bytes = u::ReadFileBytes(log_file);
-    CHECK(bytes.has_value() && !bytes->empty());
+    CHECK((bytes.has_value() && !bytes->empty()));
     fs::remove(log_file, ec);
     u::Log::SetStderr(true);
 }
@@ -303,34 +291,34 @@ void TestLogRingAndRotation()
 void CheckBorrowedStorageArena()
 {
     u::BasicArena<u::BorrowedStorage> empty;
-    CHECK(empty.Capacity() == 0U && empty.Used() == 0U && empty.Remaining() == 0U);
-    CHECK(empty.AllocBytes(1U) == nullptr && !empty.Owns(&empty));
+    CHECK((empty.Capacity() == 0U && empty.Used() == 0U && empty.Remaining() == 0U));
+    CHECK((empty.AllocBytes(1U) == nullptr && !empty.Owns(&empty)));
 
     alignas(std::max_align_t) std::array<std::byte, 128U> buf{};
     u::BasicArena<u::BorrowedStorage> arena(std::span<std::byte>(buf.data(), buf.size()));
-    CHECK(arena.Capacity() == 128U && arena.Remaining() == 128U && arena.Peak() == 0U);
-    CHECK(arena.Owns(buf.data()) && arena.Owns(buf.data() + 127U));
-    CHECK(!arena.Owns(buf.data() + 128U) && !arena.Owns(nullptr) && !arena.Owns(&arena));
+    CHECK((arena.Capacity() == 128U && arena.Remaining() == 128U && arena.Peak() == 0U));
+    CHECK((arena.Owns(buf.data()) && arena.Owns(buf.data() + 127U)));
+    CHECK((!arena.Owns(buf.data() + 128U) && !arena.Owns(nullptr) && !arena.Owns(&arena)));
 
     const auto* first = arena.Alloc<std::uint32_t>(2U);
-    CHECK(first != nullptr && arena.Owns(first) && arena.Used() == 8U && arena.Peak() == 8U);
+    CHECK((first != nullptr && arena.Owns(first) && arena.Used() == 8U && arena.Peak() == 8U));
     CHECK(arena.AllocSpan<std::uint32_t>(0U).empty());
     const std::string_view empty_dup = arena.DupString("");
-    CHECK(empty_dup.empty() && empty_dup.data() != nullptr && *empty_dup.data() == '\0');
+    CHECK((empty_dup.empty() && empty_dup.data() != nullptr && *empty_dup.data() == '\0'));
     CHECK(arena.Used() == 9U);
     CHECK(arena.DupString("hello") == "hello");
     const std::size_t peak = arena.Peak();
     arena.Reset();
-    CHECK(arena.Used() == 0U && arena.Peak() == peak);
+    CHECK((arena.Used() == 0U && arena.Peak() == peak));
     arena.ResetPeak();
     CHECK(arena.Peak() == 0U);
 
     auto* p = arena.Alloc<std::uint32_t>(2U);
     const std::size_t used_before = arena.Used();
     u::BasicArena<u::BorrowedStorage> moved(std::move(arena));
-    CHECK(moved.Used() == used_before && moved.Owns(p) && moved.Capacity() == 128U);
+    CHECK((moved.Used() == used_before && moved.Owns(p) && moved.Capacity() == 128U));
     // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-    CHECK(arena.Capacity() == 0U && arena.Used() == 0U);
+    CHECK((arena.Capacity() == 0U && arena.Used() == 0U));
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 }
 
@@ -338,7 +326,7 @@ void CheckStackArenaAndScope()
 {
     u::StackArena<256> stack_arena;
     u::Arena& arena = stack_arena.Get();
-    CHECK(arena.Capacity() == 256U && arena.Used() == 0U);
+    CHECK((arena.Capacity() == 256U && arena.Used() == 0U));
 
     auto* a = stack_arena.Alloc<std::uint32_t>(4U);
     CHECK(a != nullptr);
@@ -348,7 +336,7 @@ void CheckStackArenaAndScope()
     {
         u::ArenaScope scope(stack_arena);
         const std::string_view dup = arena.DupString("bof3-arena");
-        CHECK(dup == "bof3-arena" && arena.Used() > mark.offset);
+        CHECK((dup == "bof3-arena" && arena.Used() > mark.offset));
         {
             u::ArenaScope inner(arena);
             CHECK(arena.AllocBytes(17U, 32U) != nullptr);
@@ -356,7 +344,7 @@ void CheckStackArenaAndScope()
         }
         CHECK(arena.Used() < arena.Peak());
     }
-    CHECK(arena.Used() == mark.offset && arena.Peak() > mark.offset);
+    CHECK((arena.Used() == mark.offset && arena.Peak() > mark.offset));
     CHECK(arena.AllocBytes(512U) == nullptr);
     arena.Reset();
     CHECK(arena.Used() == 0U);
@@ -365,7 +353,7 @@ void CheckStackArenaAndScope()
 void CheckHeapArenaMoveSemantics()
 {
     u::HeapArena empty_heap(0U);
-    CHECK(empty_heap.Capacity() == 0U && empty_heap.Alloc<std::uint8_t>() == nullptr);
+    CHECK((empty_heap.Capacity() == 0U && empty_heap.Alloc<std::uint8_t>() == nullptr));
 
     u::HeapArena heap_arena(128U);
     const u::ArenaMark start = heap_arena.Mark();
@@ -373,26 +361,26 @@ void CheckHeapArenaMoveSemantics()
     CHECK(span.size() == 4U);
     const std::size_t used_before = heap_arena.Used();
     const std::size_t peak_before = heap_arena.Peak();
-    CHECK(used_before == 32U && peak_before == 32U);
+    CHECK((used_before == 32U && peak_before == 32U));
 
     u::HeapArena moved(std::move(heap_arena));
-    CHECK(moved.Capacity() == 128U && moved.Used() == used_before && moved.Peak() == peak_before);
-    CHECK(moved.Remaining() == 128U - used_before && moved.Owns(span.data()));
+    CHECK((moved.Capacity() == 128U && moved.Used() == used_before && moved.Peak() == peak_before));
+    CHECK((moved.Remaining() == 128U - used_before && moved.Owns(span.data())));
     // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-    CHECK(heap_arena.Capacity() == 0U && heap_arena.Used() == 0U);
+    CHECK((heap_arena.Capacity() == 0U && heap_arena.Used() == 0U));
     CHECK(heap_arena.Alloc<std::uint32_t>() == nullptr);
     CHECK(!heap_arena.Rewind(start));
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     CHECK(moved.AllocSpan<std::uint64_t>(4U).size() == 4U);
-    CHECK(moved.Used() == 64U && moved.Rewind(start) && moved.Used() == 0U);
+    CHECK((moved.Used() == 64U && moved.Rewind(start) && moved.Used() == 0U));
 
     CHECK(moved.AllocBytes(24U) != nullptr);
     u::HeapArena assigned(64U);
     CHECK(assigned.AllocBytes(8U) != nullptr);
     assigned = std::move(moved);
-    CHECK(assigned.Capacity() == 128U && assigned.Used() == 24U && assigned.Peak() == 64U);
+    CHECK((assigned.Capacity() == 128U && assigned.Used() == 24U && assigned.Peak() == 64U));
     // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-    CHECK(moved.Capacity() == 0U && moved.Used() == 0U);
+    CHECK((moved.Capacity() == 0U && moved.Used() == 0U));
     // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 }
 
@@ -412,19 +400,19 @@ void CheckArenaMarkAndRewind()
 
     // Wrong owner rejected.
     CHECK(b.Alloc<std::uint8_t>(48U) != nullptr);
-    CHECK(!b.Rewind(m1) && b.Used() == 48U);
+    CHECK((!b.Rewind(m1) && b.Used() == 48U));
 
     // Rewind with keep_bytes preserves prefix and rejects out-of-range keeps.
-    CHECK(!a.Rewind(m1, 33U) && a.Used() == 48U);
+    CHECK((!a.Rewind(m1, 33U) && a.Used() == 48U));
     CHECK(!a.Rewind(m1, std::numeric_limits<std::size_t>::max()));
-    CHECK(a.Rewind(m1, 8U) && a.Used() == 24U);
-    CHECK(!a.Rewind(m2) && a.Used() == 24U);
-    CHECK(a.Rewind(m1) && a.Used() == 16U);
+    CHECK((a.Rewind(m1, 8U) && a.Used() == 24U));
+    CHECK((!a.Rewind(m2) && a.Used() == 24U));
+    CHECK((a.Rewind(m1) && a.Used() == 16U));
 
     // Reset bumps generation and invalidates prior marks even after re-allocating.
     a.Reset();
     CHECK(a.Alloc<std::uint8_t>(32U) != nullptr);
-    CHECK(!a.Rewind(m1) && a.Used() == 32U);
+    CHECK((!a.Rewind(m1) && a.Used() == 32U));
 }
 
 void CheckArenaOverflowAndAlignment()
@@ -446,12 +434,12 @@ void CheckArenaOverflowAndAlignment()
     const std::string exact_fill(64U, 'x');
     CHECK(arena.DupString(exact_fill).empty());
     const std::string max_fit(63U, 'y');
-    CHECK(arena.DupString(max_fit) == max_fit && arena.Remaining() == 0U);
+    CHECK((arena.DupString(max_fit) == max_fit && arena.Remaining() == 0U));
     CHECK(arena.DupString("").empty());
 
     arena.Reset();
     auto* aligned = arena.AllocBytes(4U, 32U);
-    CHECK(aligned != nullptr && reinterpret_cast<std::uintptr_t>(aligned) % 32U == 0U);
+    CHECK((aligned != nullptr && reinterpret_cast<std::uintptr_t>(aligned) % 32U == 0U));
 }
 
 void CheckArenaAsanPoisoning()
@@ -467,7 +455,7 @@ void CheckArenaAsanPoisoning()
         CHECK(byte_ptr != nullptr);
         const u::ArenaMark mark = arena.Mark();
         auto* aligned = static_cast<std::byte*>(arena.AllocBytes(8U, 16U));
-        CHECK(aligned != nullptr && aligned > byte_ptr + 1U);
+        CHECK((aligned != nullptr && aligned > byte_ptr + 1U));
         if constexpr (u::kArenaAsanEnabled)
         {
             CHECK(!u::detail::IsAddressPoisoned(byte_ptr));
@@ -488,7 +476,7 @@ void CheckArenaAsanPoisoning()
     }
     buf[0] = std::byte{0x42};
     buf[127] = std::byte{0x24};
-    CHECK(buf[0] == std::byte{0x42} && buf[127] == std::byte{0x24});
+    CHECK((buf[0] == std::byte{0x42} && buf[127] == std::byte{0x24}));
 }
 
 void CheckArenaZeroAndNoZero()
@@ -498,46 +486,46 @@ void CheckArenaZeroAndNoZero()
     u::Arena arena(buf);
 
     const std::span<std::byte> raw(static_cast<std::byte*>(arena.AllocBytesNoZero(8U, 8U)), 8U);
-    CHECK(raw.data() != nullptr && raw[0] == std::byte{0xAB} && raw[7] == std::byte{0xAB});
+    CHECK((raw.data() != nullptr && raw[0] == std::byte{0xAB} && raw[7] == std::byte{0xAB}));
     const auto* raw_typed = arena.AllocNoZero<std::uint8_t>(4U);
-    CHECK(raw_typed != nullptr && raw_typed[0] == 0xABU);
+    CHECK((raw_typed != nullptr && raw_typed[0] == 0xABU));
     const std::span<std::uint8_t> raw_span = arena.AllocSpanNoZero<std::uint8_t>(4U);
-    CHECK(raw_span.size() == 4U && raw_span[0] == 0xABU);
+    CHECK((raw_span.size() == 4U && raw_span[0] == 0xABU));
 
     arena.Reset();
     const std::span<std::byte> zeroed(static_cast<std::byte*>(arena.AllocBytes(8U, 8U)), 8U);
-    CHECK(zeroed.data() != nullptr && zeroed[0] == std::byte{0} && zeroed[7] == std::byte{0});
+    CHECK((zeroed.data() != nullptr && zeroed[0] == std::byte{0} && zeroed[7] == std::byte{0}));
     const auto* zero_u32 = arena.Alloc<std::uint32_t>(2U);
-    CHECK(zero_u32 != nullptr && zero_u32[0] == 0U && zero_u32[1] == 0U);
+    CHECK((zero_u32 != nullptr && zero_u32[0] == 0U && zero_u32[1] == 0U));
     const std::span<std::uint64_t> zero_span = arena.AllocSpan<std::uint64_t>(2U);
-    CHECK(zero_span.size() == 2U && zero_span[0] == 0U && zero_span[1] == 0U);
+    CHECK((zero_span.size() == 2U && zero_span[0] == 0U && zero_span[1] == 0U));
 }
 
 void CheckArenaRealloc()
 {
     u::HeapArena heap(128U);
     auto* null_alloc = static_cast<std::uint32_t*>(heap.ReallocBytes(nullptr, 0U, 8U, 4U));
-    CHECK(null_alloc != nullptr && null_alloc[0] == 0U && null_alloc[1] == 0U);
+    CHECK((null_alloc != nullptr && null_alloc[0] == 0U && null_alloc[1] == 0U));
     null_alloc[0] = 0x11223344U;
     null_alloc[1] = 0x55667788U;
 
     // In-place grow after move preserves m_last_alloc.
     u::HeapArena moved(std::move(heap));
     auto* grown = moved.Realloc<std::uint32_t>(null_alloc, 2U, 4U);
-    CHECK(grown == null_alloc && grown[0] == 0x11223344U && grown[1] == 0x55667788U);
-    CHECK(grown[2] == 0U && grown[3] == 0U && moved.Used() == 16U);
+    CHECK((grown == null_alloc && grown[0] == 0x11223344U && grown[1] == 0x55667788U));
+    CHECK((grown[2] == 0U && grown[3] == 0U && moved.Used() == 16U));
 
     // In-place shrink reclaims tail and updates Used().
     auto* shrunk = moved.Realloc<std::uint32_t>(grown, 4U, 2U);
-    CHECK(shrunk == grown && moved.Used() == 8U && moved.Peak() == 16U);
-    CHECK(moved.Realloc<std::uint32_t>(shrunk, 2U, 1024U) == nullptr && moved.Used() == 8U);
+    CHECK((shrunk == grown && moved.Used() == 8U && moved.Peak() == 16U));
+    CHECK((moved.Realloc<std::uint32_t>(shrunk, 2U, 1024U) == nullptr && moved.Used() == 8U));
 
     // Non-tail allocation forces relocate fallback and zeroes extended tail.
     CHECK(moved.Alloc<std::uint32_t>(2U) != nullptr);
     auto* relocated = moved.Realloc<std::uint32_t>(shrunk, 2U, 4U);
-    CHECK(relocated != nullptr && relocated != shrunk);
-    CHECK(relocated[0] == 0x11223344U && relocated[1] == 0x55667788U);
-    CHECK(relocated[2] == 0U && relocated[3] == 0U);
+    CHECK((relocated != nullptr && relocated != shrunk));
+    CHECK((relocated[0] == 0x11223344U && relocated[1] == 0x55667788U));
+    CHECK((relocated[2] == 0U && relocated[3] == 0U));
 
     // Overflow count check and bad alignment rejection.
     constexpr std::size_t kMaxCount = std::numeric_limits<std::size_t>::max();
@@ -553,15 +541,15 @@ void CheckArenaCallocAndFree()
     CHECK(arena.Calloc(4U, 0U) != nullptr);
     arena.Reset();
     auto* cptr = static_cast<std::uint32_t*>(arena.Calloc(3U, sizeof(std::uint32_t)));
-    CHECK(cptr != nullptr && cptr[0] == 0U && cptr[2] == 0U && arena.Used() == 12U);
-    CHECK(arena.ReallocBytes(cptr, 12U, 0U) == nullptr && arena.Used() == 0U);
+    CHECK((cptr != nullptr && cptr[0] == 0U && cptr[2] == 0U && arena.Used() == 12U));
+    CHECK((arena.ReallocBytes(cptr, 12U, 0U) == nullptr && arena.Used() == 0U));
     auto* first = arena.Alloc<std::uint32_t>(2U);
     auto* second = arena.Alloc<std::uint32_t>(2U);
-    CHECK(first != nullptr && second != nullptr && arena.Used() == 16U);
-    CHECK(!arena.FreeLast(first) && arena.Used() == 16U);
+    CHECK((first != nullptr && second != nullptr && arena.Used() == 16U));
+    CHECK((!arena.FreeLast(first) && arena.Used() == 16U));
     arena.Free(first);
     CHECK(arena.Used() == 16U);
-    CHECK(arena.FreeLast(second) && arena.Used() == 8U);
+    CHECK((arena.FreeLast(second) && arena.Used() == 8U));
 }
 
 void CheckArenaNewAndClone()
@@ -574,12 +562,12 @@ void CheckArenaNewAndClone()
 
     u::StackArena<64> arena;
     const Pair* p = arena.New<Pair>(10U, 20U);
-    CHECK(p != nullptr && p->a == 10U && p->b == 20U);
+    CHECK((p != nullptr && p->a == 10U && p->b == 20U));
 
     const std::array<std::uint16_t, 4> src = {1U, 2U, 3U, 4U};
     const std::span<std::uint16_t> cloned = arena.Clone<std::uint16_t>(src);
-    CHECK(cloned.size() == src.size() && cloned.data() != src.data());
-    CHECK(cloned[0] == 1U && cloned[3] == 4U);
+    CHECK((cloned.size() == src.size() && cloned.data() != src.data()));
+    CHECK((cloned[0] == 1U && cloned[3] == 4U));
     CHECK(arena.Clone<std::uint16_t>({}).empty());
 
     const std::array<std::uint64_t, 16> too_big{};
@@ -610,7 +598,7 @@ void TestArenaAndMappedFile()
         CHECK(mapped.IsOpen());
         CHECK(mapped.Size() == payload.size());
         CHECK(mapped.Bytes().size() == payload.size());
-        CHECK(mapped.Data()[0] == 1U && mapped.Data()[4] == 5U);
+        CHECK((mapped.Data()[0] == 1U && mapped.Data()[4] == 5U));
     }
     std::error_code ec;
     fs::remove(map_file, ec);
@@ -626,7 +614,7 @@ void TestSharedScratchLease()
         CHECK(!lease_a.IsHeld());
         lease_a.Acquire();
         lease_a.Acquire();
-        CHECK(lease_a.IsHeld() && u::SharedScratchUserCount() == 1U);
+        CHECK((lease_a.IsHeld() && u::SharedScratchUserCount() == 1U));
         CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
         {
             u::ScratchLease lease_b;
@@ -635,20 +623,20 @@ void TestSharedScratchLease()
             CHECK(!u::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
             u::ScratchLease moved(std::move(lease_b));
             // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-            CHECK(!lease_b.IsHeld() && moved.IsHeld());
+            CHECK((!lease_b.IsHeld() && moved.IsHeld()));
             // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
             CHECK(u::SharedScratchUserCount() == 2U);
             u::ScratchLease replaced;
             replaced.Acquire();
             CHECK(u::SharedScratchUserCount() == 3U);
             replaced = std::move(moved);
-            CHECK(replaced.IsHeld() && u::SharedScratchUserCount() == 2U);
+            CHECK((replaced.IsHeld() && u::SharedScratchUserCount() == 2U));
         }
         CHECK(u::SharedScratchUserCount() == 1U);
         CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
         lease_a.Release();
         lease_a.Release();
-        CHECK(!lease_a.IsHeld() && u::SharedScratchUserCount() == 0U);
+        CHECK((!lease_a.IsHeld() && u::SharedScratchUserCount() == 0U));
     }
     CHECK(u::SharedScratchUserCount() == 0U);
     CHECK(u::SharedScratchCapacity() == 0U);
@@ -713,7 +701,7 @@ void CheckStrings()
     CHECK(std::strcmp(buf.data(), "hi") == 0);
     buf.fill('z');
     CHECK(u::StringCopyN(buf.data(), "hi", 5) == buf.data());
-    CHECK(buf[0] == 'h' && buf[1] == 'i' && buf[2] == '\0' && buf[3] == '\0' && buf[4] == '\0');
+    CHECK((buf[0] == 'h' && buf[1] == 'i' && buf[2] == '\0' && buf[3] == '\0' && buf[4] == '\0'));
     CHECK(u::StringAppend(buf.data(), "!") == buf.data());
     CHECK(std::strcmp(buf.data(), "hi!") == 0);
     CHECK(u::StringCompare("a", "a") == 0);
@@ -764,12 +752,12 @@ void TestClockRatesAndPause()
 {
     const auto ntsc = u::TickRateFor(u::VideoStandard::Ntsc);
     const auto pal = u::TickRateFor(u::VideoStandard::Pal);
-    CHECK(ntsc.num == 29913 && ntsc.den == 500 && pal.num == 50 && pal.den == 1);
+    CHECK((ntsc.num == 29913 && ntsc.den == 500 && pal.num == 50 && pal.den == 1));
     u::FrameClock clock(u::VideoStandard::Pal);
     clock.SetPaused(true);
     CHECK(clock.Advance(u::FrameClock::kNsPerSecond).vblanks == 0U);
     clock.RequestSingleStep();
-    CHECK(clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U);
+    CHECK((clock.Advance(0).vblanks == 1U && clock.Advance(0).vblanks == 0U));
 }
 
 void CheckMetricsPausedScope()
@@ -921,7 +909,7 @@ void CheckInteractionSummary(const u::InteractionRecord& first, const u::Interac
     CHECK(summary.count == 2U);
     CHECK(summary.total_interactions == 2U);
     CHECK(summary.dropped == 0U);
-    CHECK(summary.total_us.max == first.total_us || summary.total_us.max == second.total_us);
+    CHECK((summary.total_us.max == first.total_us || summary.total_us.max == second.total_us));
     CHECK(summary.total_us.p50 > 0U);
     CHECK(summary.total_frames.max == 2U);
     CHECK(summary.present_wait_frames.max == 1U);
@@ -1289,21 +1277,21 @@ void CheckFileWatcherModifyAndDebounce(const fs::path& dir)
     u::FileWatcher watcher;
     constexpr std::uint32_t kDebounceMs = 150U;
     const std::uint64_t id = watcher.AddFile("config", target, kDebounceMs);
-    CHECK(id != 0U && watcher.Count() == 1U);
+    CHECK((id != 0U && watcher.Count() == 1U));
     CHECK(watcher.Poll(100U).empty());
 
     WriteTextFile(target, "a=12345\n");
     CHECK(watcher.Poll(200U).empty());
     auto snap = watcher.Snapshot();
-    CHECK(snap.size() == 1U && snap[0].pending && !snap[0].missing);
+    CHECK((snap.size() == 1U && snap[0].pending && !snap[0].missing));
 
     CHECK(watcher.Poll(300U).empty());
     const auto fired = watcher.Poll(350U);
-    CHECK(fired.size() == 1U && fired[0] == id);
+    CHECK((fired.size() == 1U && fired[0] == id));
     CHECK(watcher.Poll(500U).empty());
 
     snap = watcher.Snapshot();
-    CHECK(!snap[0].pending && snap[0].change_count == 1U);
+    CHECK((!snap[0].pending && snap[0].change_count == 1U));
 }
 
 void CheckFileWatcherCreateDeleteAndForce(const fs::path& dir)
@@ -1317,18 +1305,18 @@ void CheckFileWatcherCreateDeleteAndForce(const fs::path& dir)
 
     WriteTextFile(target, "created");
     const auto created = watcher.Poll(20U);
-    CHECK(created.size() == 1U && created[0] == id && !watcher.Snapshot()[0].missing);
+    CHECK((created.size() == 1U && created[0] == id && !watcher.Snapshot()[0].missing));
 
     std::error_code ec;
     fs::remove(target, ec);
     const auto removed = watcher.Poll(30U);
-    CHECK(removed.size() == 1U && removed[0] == id && watcher.Snapshot()[0].missing);
+    CHECK((removed.size() == 1U && removed[0] == id && watcher.Snapshot()[0].missing));
 
     CHECK(watcher.ForceTrigger(id));
     CHECK(!watcher.ForceTrigger(9999U));
     const auto forced = watcher.Poll(31U);
-    CHECK(forced.size() == 1U && forced[0] == id);
-    CHECK(watcher.Remove(id) && !watcher.Remove(id) && watcher.Count() == 0U);
+    CHECK((forced.size() == 1U && forced[0] == id));
+    CHECK((watcher.Remove(id) && !watcher.Remove(id) && watcher.Count() == 0U));
 }
 
 void CheckFileWatcherDirectoryFilters(const fs::path& dir)
@@ -1349,12 +1337,12 @@ void CheckFileWatcherDirectoryFilters(const fs::path& dir)
 
     WriteTextFile(sub / "inner.lua", "return 1");
     const auto nested_hit = watcher.Poll(30U);
-    CHECK(nested_hit.size() == 1U && nested_hit[0] == deep_id);
+    CHECK((nested_hit.size() == 1U && nested_hit[0] == deep_id));
 
     WriteTextFile(dir / "root.lua", "return 2");
     const auto both_hit = watcher.Poll(40U);
     CHECK(both_hit.size() == 2U);
-    CHECK(both_hit[0] == flat_id && both_hit[1] == deep_id);
+    CHECK((both_hit[0] == flat_id && both_hit[1] == deep_id));
 
     watcher.Clear();
     CHECK(watcher.Count() == 0U);
@@ -1390,28 +1378,29 @@ CORE_NOINLINE void TestMathEpsilon()
 
     const double qnan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    CHECK(!u::NearZero(qnan) && !u::NearZero(inf) && !u::NearZero(-inf));
-    CHECK(!u::NearlyEqual(qnan, 0.0) && !u::NearlyEqual(0.0, qnan) && !u::NearlyEqual(qnan, qnan));
+    CHECK((!u::NearZero(qnan) && !u::NearZero(inf) && !u::NearZero(-inf)));
+    CHECK(
+        (!u::NearlyEqual(qnan, 0.0) && !u::NearlyEqual(0.0, qnan) && !u::NearlyEqual(qnan, qnan)));
     CHECK(!u::NearlyEqual(inf, inf));
 }
 
 CORE_NOINLINE void TestHex()
 {
-    CHECK(u::IsHexDigest("", 0U) && !u::IsHexDigest("", 1U));
+    CHECK((u::IsHexDigest("", 0U) && !u::IsHexDigest("", 1U)));
     CHECK(u::IsHexDigest("0123456789abcdef", 16U));
     CHECK(u::IsHexDigest("0123456789ABCDEF", 16U));
     CHECK(u::IsHexDigest("0123456789ABCDEF", 16U, true));
     CHECK(!u::IsHexDigest("0123456789ABCDEF", 16U, false));
     CHECK(u::IsHexDigest("0123456789abcdef", 16U, false));
-    CHECK(!u::IsHexDigest("abcd", 6U) && !u::IsHexDigest("abcdef", 4U));
-    CHECK(!u::IsHexDigest("abg0", 4U) && !u::IsHexDigest("ab 0", 4U));
+    CHECK((!u::IsHexDigest("abcd", 6U) && !u::IsHexDigest("abcdef", 4U)));
+    CHECK((!u::IsHexDigest("abg0", 4U) && !u::IsHexDigest("ab 0", 4U)));
 
     const auto empty_hex = u::HexDecode("");
-    CHECK(empty_hex.has_value() && empty_hex->empty());
+    CHECK((empty_hex.has_value() && empty_hex->empty()));
     const auto decoded = u::HexDecode("000aDeAF");
-    CHECK(decoded.has_value() && *decoded == (std::vector<std::uint8_t>{0x00, 0x0A, 0xDE, 0xAF}));
-    CHECK(!u::HexDecode("a").has_value() && !u::HexDecode("abc").has_value());
-    CHECK(!u::HexDecode("zz").has_value() && !u::HexDecode("0g").has_value());
+    CHECK((decoded.has_value() && *decoded == (std::vector<std::uint8_t>{0x00, 0x0A, 0xDE, 0xAF})));
+    CHECK((!u::HexDecode("a").has_value() && !u::HexDecode("abc").has_value()));
+    CHECK((!u::HexDecode("zz").has_value() && !u::HexDecode("0g").has_value()));
 }
 
 CORE_NOINLINE void TestUTF8()
@@ -1453,9 +1442,7 @@ CORE_NOINLINE void TestUTF8()
 }
 }
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("core_test")
 {
     core::test::TestStringsAndFs();
     core::test::TestMathEpsilon();
@@ -1474,9 +1461,4 @@ int RunTest(int /*argc*/, char** /*argv*/)
     core::test::TestTaskPool();
     core::test::TestMemory();
     core::test::TestFileWatcher();
-    return core::test::g_failures == 0 ? 0 : 1;
 }
-
-const test_suite::Entry kEntry{"core_test", RunTest};
-
-} // namespace

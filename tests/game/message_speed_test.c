@@ -1008,6 +1008,46 @@ static int TestAllRemainingHooks(void)
     g_Game.members[1].chr = g_Game.members[0].chr;
     g_Game.members[1].chr.character_id = CHAR_ID_PECO;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 1) == -6);
+
+    /* Dragon AP upkeep + battle AP regen/drain synchronization (no bounce or post-revert regen) */
+    g_GameMode = GAME_MODE_BATTLE;
+    options.dragon_ap_percent = 100;
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_Game.members[0].chr.stats.max_ap = 100;
+    g_Game.members[0].chr.stats.intelligence = 100;
+    g_Game.members[0].chr.hp = 100;
+    g_Game.members[0].u.turn.action_flags.value = BATTLER_ACTION_DRAGON_FORM;
+    /* 1. Positive AP regen (+3) + ap < upkeep (2 < 5): reverts cleanly, no AP regen after */
+    g_Battle.round = 1;
+    g_Game.members[0].chr.ap = 2;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 5);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    /* 2. Positive AP regen (+3) + ap >= upkeep (20 >= 5) + upkeep > regen: single net drain (2) */
+    g_Battle.round = 2;
+    g_Game.members[0].chr.ap = 20;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 2);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    /* 3. Positive AP regen (+3) + ap >= upkeep (20 >= 2) + regen >= upkeep: single net gain (-1) */
+    g_Battle.round = 3;
+    g_Game.members[0].chr.ap = 20;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 2, 0) == 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -1);
+    /* 4. Negative AP regen (drain) + ap < upkeep + drain: reverts cleanly, no extra drain */
+    options.battle_regen_percent = -100;
+    Rewards_Configure(&options);
+    g_Battle.round = 4;
+    g_Game.members[0].chr.ap = 6;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) > 6);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].u.turn.action_flags.value = 0;
+    g_GameMode = GAME_MODE_FIELD;
+    options.dragon_ap_percent = 25;
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -5);
 
     // Sort order, item/menu/load/enemy events

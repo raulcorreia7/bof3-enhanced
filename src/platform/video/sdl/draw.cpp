@@ -220,6 +220,22 @@ SDL_GPUTexture* DstTextureForRun(const BatchTargetSpec& spec, PsxBlendMode blend
     return spec.dst_tex;
 }
 
+void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, PsxBlendMode blend,
+                       SDL_GPUGraphicsPipeline*& bound_pipe) noexcept
+{
+    if (pipe == bound_pipe)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    if (blend == PsxBlendMode::HwMix50)
+    {
+        constexpr SDL_FColor kHalfBlend{0.5F, 0.5F, 0.5F, 1.0F};
+        SDL_SetGPUBlendConstants(pass, kHalfBlend);
+    }
+    bound_pipe = pipe;
+}
+
 void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                            const BatchTargetSpec& spec, bool use_msaa, bool use_msaa_blend)
 {
@@ -235,11 +251,7 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     for (const BatchTexRun& run : ActiveGPU().batch.batch_tex_runs)
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
-        if (pipe != bound_pipe)
-        {
-            SDL_BindGPUGraphicsPipeline(pass, pipe);
-            bound_pipe = pipe;
-        }
+        BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
         SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
         if (!bound_any || run.tex != bound_tex || dst != bound_dst)
         {
@@ -280,6 +292,11 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
         if (pipe != bound_pipe)
         {
             SDL_BindGPUGraphicsPipeline(pass, pipe);
+            if (run.blend == PsxBlendMode::HwMix50)
+            {
+                constexpr SDL_FColor kHalfBlend{0.5F, 0.5F, 0.5F, 1.0F};
+                SDL_SetGPUBlendConstants(pass, kHalfBlend);
+            }
             bound_pipe = pipe;
         }
         SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
@@ -1376,7 +1393,7 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GPUVertex& top_ref,
         return;
     }
     const PsxBlendMode blend =
-        ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, {0, 0, 0, 0});
+        ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, 0U, {0, 0, 0, 0});
     FlushForHazard(false, blend, ActiveGPU().cur_tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
                    kQuadIndices);
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
@@ -1715,7 +1732,7 @@ void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
 bool IsHwBlendMode(PsxBlendMode mode) noexcept
 {
     return mode == PsxBlendMode::HwAdd || mode == PsxBlendMode::HwAddTex ||
-           mode == PsxBlendMode::HwSub;
+           mode == PsxBlendMode::HwSub || mode == PsxBlendMode::HwMix50;
 }
 
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
@@ -1881,8 +1898,60 @@ bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept
     return !gpu.present.color_24bit || gpu.res.headless_mode || !gpu.res.window_claim;
 }
 
+namespace
+{
+bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    constexpr unsigned kTpShift = 7U;
+    constexpr unsigned kTpMask = 3U;
+    constexpr unsigned kClutYShift = 6U;
+    constexpr unsigned kClutYMask = 0x1FFU;
+    constexpr unsigned kClutXMask = 0x3FU;
+    constexpr unsigned kMax8BitBlockX = 48U;
+    constexpr std::uint64_t kFull16BlocksMask = 0xFFFFULL;
+    const unsigned tp = (static_cast<unsigned>(tpage) >> kTpShift) & kTpMask;
+    const unsigned cy = (static_cast<unsigned>(clut) >> kClutYShift) & kClutYMask;
+    const unsigned bx = static_cast<unsigned>(clut) & kClutXMask;
+    const std::uint64_t row_mask = ActiveGPU().targets.clut16_all_stp_mask[cy];
+    if (tp == 0U)
+    {
+        return (row_mask & (1ULL << bx)) != 0ULL;
+    }
+    if (tp == 1U)
+    {
+        return bx <= kMax8BitBlockX && ((row_mask >> bx) & kFull16BlocksMask) == kFull16BlocksMask;
+    }
+    return false;
+}
+} // namespace
+
+PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, std::uint16_t tpage,
+                                       std::uint16_t clut) noexcept
+{
+    constexpr unsigned kAbrShift = 5U;
+    constexpr unsigned kAbrSub = 2U;
+    const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
+    const bool clut_all_stp = is_textured && !gpu.set_mask &&
+                              ClutAllVisibleEntriesStp(tpage, clut) &&
+                              !PrimSamplesPendingTiles(tpage, clut);
+    if (abr == 0U)
+    {
+        return (NeedsHwBlendSnap5(gpu) || (is_textured && !clut_all_stp)) ? PsxBlendMode::Software
+                                                                          : PsxBlendMode::HwMix50;
+    }
+    if (abr == kAbrSub)
+    {
+        return (!is_textured || clut_all_stp) ? PsxBlendMode::HwSub : PsxBlendMode::Software;
+    }
+    if (!is_textured)
+    {
+        return PsxBlendMode::HwAdd;
+    }
+    return gpu.set_mask ? PsxBlendMode::Software : PsxBlendMode::HwAddTex;
+}
+
 PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
-                              const SDL_Rect& box)
+                              std::uint16_t clut, const SDL_Rect& box)
 {
     const GPUContext& gpu = ActiveGPU();
     if (gpu.check_mask)
@@ -1893,26 +1962,7 @@ PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpag
     {
         return PsxBlendMode::Opaque;
     }
-    constexpr unsigned kAbrShift = 5U;
-    constexpr unsigned kAbrSub = 2U;
-    const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
-    if (abr == 0U)
-    {
-        return PsxBlendMode::Software;
-    }
-    PsxBlendMode candidate = PsxBlendMode::Software;
-    if (abr == kAbrSub)
-    {
-        candidate = is_textured ? PsxBlendMode::Software : PsxBlendMode::HwSub;
-    }
-    else if (!is_textured)
-    {
-        candidate = PsxBlendMode::HwAdd;
-    }
-    else
-    {
-        candidate = gpu.set_mask ? PsxBlendMode::Software : PsxBlendMode::HwAddTex;
-    }
+    const PsxBlendMode candidate = ResolveCandidateBlendMode(gpu, is_textured, tpage, clut);
     if (IsHwBlendMode(candidate) && NeedsHwBlendSnap5(gpu) && !HwBlendDepthAllows(box))
     {
         Draw_FlushBuffer();
@@ -2055,7 +2105,7 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     const bool overlap =
         textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
     const auto blend =
-        overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, box);
+        overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
     FlushForHazard(textured, blend, tpage, clut, box, wide_box, n_verts, n_idx);
     if (textured)
     {
@@ -2622,6 +2672,7 @@ extern "C"
             static_cast<std::uint32_t>(gpu.batch.index_count / kTriIndices);
         const SDL_Rect dirty_box = ClampToVRAM(gpu.batch.pending_box);
         MarkShadowTilesInvalid(dirty_box);
+        InvalidateClutStpMask(dirty_box);
         MarkVRAMDirty(dirty_box);
         Draw_ResetBuffer();
     }

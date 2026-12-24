@@ -1,9 +1,11 @@
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "features/achievements/client.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <doctest.h>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,19 +36,6 @@ constexpr auto kGame = R"({
         }]
     }]
 })";
-
-int s_failures = 0;
-
-void Check(bool ok, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "Achievement check failed at line %d\n", line);
-        ++s_failures;
-    }
-}
-
-#define CHECK(expr) Check((expr), __LINE__)
 
 struct Fixture
 {
@@ -140,12 +129,12 @@ void CheckSession()
 {
     Fixture fixture;
     auto client = fixture.MakeClient();
-    CHECK(!client.Hardcore() && !client.Ready() && fixture.requests == 0);
+    CHECK((!client.Hardcore() && !client.Ready() && fixture.requests == 0));
     client.Login("Fixture", std::string(1, 'x'));
     CHECK(fixture.logged_in);
     client.LoadGame(kHash);
     client.Idle();
-    CHECK(fixture.loaded && client.Ready() && !client.Hardcore());
+    CHECK((fixture.loaded && client.Ready() && !client.Hardcore()));
     client.Frame();
     const auto progress = client.SaveProgress();
     CHECK(!progress.empty());
@@ -156,9 +145,9 @@ void CheckSession()
     CHECK(fixture.awards == 0);
     client.Frame();
     client.Frame();
-    CHECK(fixture.notifications == 1 && fixture.awards == 1 && fixture.errors == 0);
+    CHECK((fixture.notifications == 1 && fixture.awards == 1 && fixture.errors == 0));
     client.Unload();
-    CHECK(!client.Ready() && client.SaveProgress().empty());
+    CHECK((!client.Ready() && client.SaveProgress().empty()));
     client.Logout();
     CHECK(!client.Hardcore());
 }
@@ -174,7 +163,7 @@ void CheckUnmappedMemory()
     client.Frame();
     fixture.value = 1;
     client.Frame();
-    CHECK(fixture.awards == 0 && fixture.notifications == 0);
+    CHECK((fixture.awards == 0 && fixture.notifications == 0));
 }
 
 void CheckDeferredLogin()
@@ -197,7 +186,7 @@ void CheckDeferredLogin()
                   [&](Event event, std::string_view text) { fixture.Notify(event, text); });
     client.Login("Fixture", std::string(1, 'x'));
     client.LoadGame(kHash);
-    CHECK(!client.Ready() && !fixture.loaded && !fixture.logged_in);
+    CHECK((!client.Ready() && !fixture.loaded && !fixture.logged_in));
     if (!sign_in)
     {
         CHECK(false);
@@ -205,7 +194,7 @@ void CheckDeferredLogin()
     }
     sign_in(std::move(login));
     client.Idle();
-    CHECK(client.Ready() && fixture.loaded && fixture.logged_in && fixture.errors == 0);
+    CHECK((client.Ready() && fixture.loaded && fixture.logged_in && fixture.errors == 0));
     client.Logout();
     CHECK(!client.Ready());
 }
@@ -223,9 +212,9 @@ void CheckAsync()
                 ++errors;
             });
         client.LoadGame("invalid");
-        CHECK(!pending && errors == 1);
+        CHECK((!pending && errors == 1));
         client.Login("Fixture", std::string(1, 'x'));
-        CHECK(pending && !client.Ready());
+        CHECK((pending && !client.Ready()));
         pending({});
         pending({});
         CHECK(errors == 2);
@@ -259,12 +248,12 @@ void CheckHardcoreSession()
                   },
                   [&](Event event, std::string_view text) { fixture.Notify(event, text); });
     client.SetHardcore(true);
-    CHECK(client.CurrentState() == runtime::State::Offline && client.Hardcore());
+    CHECK((client.CurrentState() == runtime::State::Offline && client.Hardcore()));
     client.Login("Fixture", std::string(1, 'x'));
     CHECK(client.CurrentState() == runtime::State::Ready);
     client.LoadGame(kHash);
     client.Idle();
-    CHECK(client.CurrentState() == runtime::State::Active && client.Ready());
+    CHECK((client.CurrentState() == runtime::State::Active && client.Ready()));
     client.Frame();
     // Save-state progress serialization is blocked in hardcore mode.
     CHECK(client.SaveProgress().empty());
@@ -273,18 +262,17 @@ void CheckHardcoreSession()
     fixture.value = 1;
     client.Frame();
     client.Frame();
-    CHECK(fixture.awards == 1 && fixture.notifications == 1);
+    CHECK((fixture.awards == 1 && fixture.notifications == 1));
     client.SetEnabled(false);
-    CHECK(client.CurrentState() == runtime::State::Disabled && !client.Ready());
+    CHECK((client.CurrentState() == runtime::State::Disabled && !client.Ready()));
 }
 } // namespace
 
-int main()
+TEST_CASE("achievements_client")
 {
     CheckSession();
     CheckHardcoreSession();
     CheckUnmappedMemory();
     CheckDeferredLogin();
     CheckAsync();
-    return s_failures == 0 ? 0 : 1;
 }

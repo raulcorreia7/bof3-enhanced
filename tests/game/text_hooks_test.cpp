@@ -7,7 +7,6 @@
 #include "game/text/text_service.h"
 #include "game/text_presentation.h"
 
-#include "../suite.h"
 #include "base/endian.h"
 #include "runtime/text_output.h"
 
@@ -15,11 +14,9 @@
 #include <array>
 #include <cstdarg>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include <doctest.h>
 #include <hooks/mods.h>
 #include <optional>
-#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,15 +32,6 @@ extern "C"
 
 namespace
 {
-void Check(bool ok, std::source_location where = std::source_location::current())
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
-        std::abort();
-    }
-}
-
 constexpr std::array<std::uint8_t, 3> kMessage{'X', 0xff, 0};
 
 class Output final : public runtime::TextOutput
@@ -53,7 +41,7 @@ public:
 
     [[nodiscard]] std::string_view Lookup(std::string_view key) const override
     {
-        Check(key.starts_with("slus-00422.bin.temp.emi.0.dialogue."));
+        CHECK(key.starts_with("slus-00422.bin.temp.emi.0.dialogue."));
         return key == "slus-00422.bin.temp.emi.0.dialogue.0" ? "PQ{END}" : "Z{END}";
     }
 
@@ -65,7 +53,7 @@ public:
     bool Draw(std::string_view text, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
               int palette = 0) override
     {
-        Check(text == "Z" && palette == 3);
+        CHECK((text == "Z" && palette == 3));
         return true;
     }
 };
@@ -77,13 +65,13 @@ public:
 
     std::optional<psx::DiscFile> Find(std::string_view path) override
     {
-        Check(path == "BIN/TEMP.EMI");
+        CHECK(path == "BIN/TEMP.EMI");
         return psx::DiscFile{0, psx::kSectorSize * 2};
     }
 
     bool ReadSector(std::uint32_t lba, std::uint8_t* raw) override
     {
-        Check(lba < 2);
+        CHECK(lba < 2);
         const auto offset =
             static_cast<std::size_t>(lba) * static_cast<std::size_t>(psx::kSectorSize);
         psx::ComposeSector(lba, std::span{bytes}.subspan(offset).first<psx::kSectorSize>(), raw);
@@ -117,7 +105,7 @@ public:
 
     bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override
     {
-        Check(x == 8 && y == 16 && width == 6 && height == 12 && palette == 3);
+        CHECK((x == 8 && y == 16 && width == 6 && height == 12 && palette == 3));
         rendered += text;
         return true;
     }
@@ -132,15 +120,15 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     { return Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7); };
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
     bof3::TextTransfer(0x80010000U, 7, 0, 0);
-    Check(draw() == 0);
+    CHECK(draw() == 0);
     layer.localized = "QP{END}";
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
-    Check(draw() == 1 && layer.rendered == "Q");
+    CHECK((draw() == 1 && layer.rendered == "Q"));
     layer.localized = "R{END}";
     bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
-    Check(draw() == 1 && layer.rendered == "QR");
+    CHECK((draw() == 1 && layer.rendered == "QR"));
     bof3::TextTransfer(0x80010000U, 7, 1, 0);
-    Check(draw() == 0);
+    CHECK(draw() == 0);
     bof3::ConnectText(nullptr, {}, nullptr);
 }
 
@@ -156,7 +144,7 @@ void TestArchive()
     core::WriteLe32(bytes.data() + 20, kBase);
     std::ranges::copy(kPayload, bytes.begin() + psx::kSectorSize);
     auto* ram = psx::HostPointer(kBase);
-    Check(ram != nullptr);
+    CHECK(ram != nullptr);
     std::ranges::copy(kPayload, ram);
     const auto* source = ram + 4;
     TestSelection(disc, source);
@@ -164,16 +152,16 @@ void TestArchive()
     bof3::TextRuntime runtime(output, 64);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
     bof3::HookSystem::SetTextPresentation(&runtime);
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
-    Check(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
-    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7) == 1);
-    Check(std::equal(kPayload.begin(), kPayload.end(), ram));
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
+    CHECK(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7) == 1);
+    CHECK(std::equal(kPayload.begin(), kPayload.end(), ram));
     ram[4] = 'Y';
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'Y', HOOK_TEXT_NORMAL, source) == 8);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'Y', HOOK_TEXT_NORMAL, source) == 8);
     ram[4] = 'X';
     runtime.Forget(kBase, kPayload.size());
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
     bof3::HookSystem::SetTextPresentation(nullptr);
 }
 
@@ -186,37 +174,35 @@ public:
 
     void Observe(const std::uint8_t* source, bof3::TextRequest request) override
     {
-        Check(source == kMessage.data());
-        Check(request.family == HOOK_TEXT_SHARED && request.group == 2 && request.slot == 19 &&
-              request.area == 41);
+        CHECK(source == kMessage.data());
+        CHECK((request.family == HOOK_TEXT_SHARED && request.group == 2 && request.slot == 19 &&
+               request.area == 41));
         ++observations;
     }
 
     const bof3::TextCell* Find(const std::uint8_t* source, int style) const override
     {
-        Check(style == HOOK_TEXT_NORMAL);
+        CHECK(style == HOOK_TEXT_NORMAL);
         return source == kMessage.data() + 1 ? &cell : nullptr;
     }
 
     [[nodiscard]] int Right(int y, int style) const override
     {
-        Check(y == 16 && style == HOOK_TEXT_NORMAL);
+        CHECK((y == 16 && style == HOOK_TEXT_NORMAL));
         return 64;
     }
 
     bool Draw(const bof3::TextCell& selected, bof3::TextPosition pos) override
     {
-        Check(&selected == &cell && pos.x == 8 && pos.y == 16 && pos.glyph == 255);
-        Check(pos.style == HOOK_TEXT_NORMAL && pos.palette == 3 && pos.layer == 7);
+        CHECK((&selected == &cell && pos.x == 8 && pos.y == 16 && pos.glyph == 255));
+        CHECK((pos.style == HOOK_TEXT_NORMAL && pos.palette == 3 && pos.layer == 7));
         ++draws;
         return true;
     }
 };
 }
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("text_hooks_test: archive selection, runtime, and presentation hooks")
 {
     TestArchive();
     const auto* start = kMessage.data();
@@ -226,34 +212,29 @@ int RunTest(int /*argc*/, char** /*argv*/)
         bof3::HookSlot::Gameplay,
         [](int id, std::int64_t value, std::va_list args)
         {
-            Check(id == HOOK_REWARD_EXP);
+            CHECK(id == HOOK_REWARD_EXP);
             return value + va_arg(args, int);
         },
         [](int id, std::va_list args)
         {
-            Check(id == HOOK_FIELD_STEP);
+            CHECK(id == HOOK_FIELD_STEP);
             return va_arg(args, int);
         });
     bof3::HookSystem::SetTextPresentation(&presentation);
-    Check(Port_HookEvent(HOOK_TEXT_GET, start, HOOK_TEXT_SHARED, 2, 19, 41) == 0);
-    Check(presentation.observations == 1);
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, start) == 8);
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 12);
-    Check(Port_HookValue(HOOK_TEXT_WRAP, 0, 56, 16, 8, HOOK_TEXT_NORMAL, space) == 1);
-    Check(Port_HookValue(HOOK_TEXT_WRAP, 0, 52, 16, 8, HOOK_TEXT_NORMAL, space) == 0);
-    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
+    CHECK(Port_HookEvent(HOOK_TEXT_GET, start, HOOK_TEXT_SHARED, 2, 19, 41) == 0);
+    CHECK(presentation.observations == 1);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, start) == 8);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 12);
+    CHECK(Port_HookValue(HOOK_TEXT_WRAP, 0, 56, 16, 8, HOOK_TEXT_NORMAL, space) == 1);
+    CHECK(Port_HookValue(HOOK_TEXT_WRAP, 0, 52, 16, 8, HOOK_TEXT_NORMAL, space) == 0);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
     presentation.cell = {};
-    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
-    Check(presentation.draws == 1);
-    Check(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
-    Check(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
+    CHECK(presentation.draws == 1);
+    CHECK(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
+    CHECK(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
     bof3::HookSystem::SetTextPresentation(nullptr);
-    Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
-    Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
     bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
-    return 0;
 }
-
-const test_suite::Entry kEntry{"text_hooks_test", RunTest};
-
-} // namespace

@@ -847,13 +847,18 @@ int64_t HandleApCostHook(int64_t value, va_list context)
 
 int64_t HandleDragonApCostHook(int64_t value, va_list context)
 {
-    (void)context;
-    return sc::ScaleEconomyPrice({
+    const int64_t upkeep = sc::ScaleEconomyPrice({
         .kind = sc::EconomyKind::DragonApCost,
         .value = value,
         .percent = s_options.dragon_ap_percent,
         .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult,
     });
+    if (g_GameMode != GAME_MODE_BATTLE || s_options.battle_regen_percent == 0)
+    {
+        return upkeep;
+    }
+    const int slot = va_arg(context, int);
+    return ResolveDragonTurnApCost(slot, upkeep);
 }
 
 int64_t HandleShopBuyHook(int64_t value, va_list context)

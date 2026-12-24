@@ -4,7 +4,6 @@
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
-#include "../suite.h"
 #include "mod/mod_api.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -12,25 +11,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <limits>
-#include <source_location>
 #include <string_view>
 #include <vector>
 
 namespace
 {
-void Check(bool ok, std::source_location where = std::source_location::current())
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
-        std::exit(1);
-    }
-}
-
 void TestDataTablesBindEveryAppliedRow()
 {
     for (const ModTable& table : bof3::kModTables)
@@ -40,9 +28,26 @@ void TestDataTablesBindEveryAppliedRow()
             continue;
         }
         const DataTable* bound = DataTables_Find(table.row);
-        Check(bound != nullptr);
-        Check(bound == nullptr || bound->row == table.row);
+        CHECK(bound != nullptr);
+        if (bound == nullptr)
+        {
+            return;
+        }
+        CHECK(bound->row == table.row);
     }
+}
+
+void CheckInvalidFieldTables(const psx::NativeAsset& setup, const psx::NativeAsset& exits,
+                             std::span<const std::uint8_t> stream,
+                             std::span<const std::uint8_t> exit_bytes)
+{
+    CHECK(bof3::BuildFieldTable(std::array{setup, setup}) == nullptr);
+    CHECK(bof3::BuildFieldTable(std::array{exits, exits}) == nullptr);
+    CHECK(bof3::BuildFieldTable(std::array{psx::NativeAsset{exits.key, stream}}) == nullptr);
+    CHECK(bof3::BuildFieldTable(std::array{psx::NativeAsset{setup.key, exit_bytes}}) == nullptr);
+    CHECK(bof3::BuildFieldTable(std::array{psx::NativeAsset{bof3::kFieldAreas * 2, stream}}) ==
+          nullptr);
+    CHECK(bof3::BuildFieldTable(std::array{psx::NativeAsset{}}) == nullptr);
 }
 
 void TestNativeFieldsAreBoundPerBoot()
@@ -56,10 +61,12 @@ void TestNativeFieldsAreBoundPerBoot()
             break;
         }
     }
-    Check(retail != nullptr && retail->count == bof3::kFieldAreas);
-
-    // The native area 007 table has 17 exit rows. No retail bytes are needed to
-    // verify its span and that the game clones just the patched native record.
+    CHECK(retail != nullptr);
+    if (retail == nullptr)
+    {
+        return;
+    }
+    CHECK(retail->count == bof3::kFieldAreas);
     constexpr std::uint32_t kArea = 7;
     constexpr std::size_t kCount = 17;
     constexpr std::array<std::uint8_t, 1> kStream = {0xFF};
@@ -69,24 +76,25 @@ void TestNativeFieldsAreBoundPerBoot()
     const auto* original = static_cast<const std::uint8_t*>(retail->base);
     const auto* current =
         static_cast<const std::uint8_t*>(bof3::BuildFieldTable(std::array{setup, exits}));
-    Check(current != nullptr);
+    CHECK(current != nullptr);
+    if (current == nullptr)
+    {
+        return;
+    }
     for (std::size_t i = 0; i < retail->count; ++i)
     {
         const auto offset = i * retail->size;
-        Check((std::memcmp(original + offset, current + offset, retail->size) != 0) ==
+        CHECK((std::memcmp(original + offset, current + offset, retail->size) != 0) ==
               (i == kArea));
     }
     const auto* reset = bof3::BuildFieldTable({});
-    Check(reset != nullptr &&
-          std::memcmp(original, reset, static_cast<std::size_t>(retail->count) * retail->size) ==
-              0);
-    Check(bof3::BuildFieldTable(std::array{setup, setup}) == nullptr);
-    Check(bof3::BuildFieldTable(std::array{exits, exits}) == nullptr);
-    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{exits.key, kStream}}) == nullptr);
-    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{setup.key, kExits}}) == nullptr);
-    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{bof3::kFieldAreas * 2, kStream}}) ==
-          nullptr);
-    Check(bof3::BuildFieldTable(std::array{psx::NativeAsset{}}) == nullptr);
+    CHECK(reset != nullptr);
+    if (reset != nullptr)
+    {
+        CHECK(std::memcmp(original, reset,
+                          static_cast<std::size_t>(retail->count) * retail->size) == 0);
+    }
+    CheckInvalidFieldTables(setup, exits, kStream, kExits);
 }
 
 struct OneRow
@@ -134,7 +142,7 @@ void TestDataTableOverrideSurvivesResidentActivation()
 {
     const ModTable& first = bof3::kModTables.front();
     const DataTable* table = DataTables_Find(first.row);
-    Check(table != nullptr);
+    CHECK(table != nullptr);
     if (table == nullptr)
     {
         return;
@@ -142,15 +150,15 @@ void TestDataTableOverrideSurvivesResidentActivation()
     auto* base = static_cast<std::uint8_t*>(table->base);
     const std::vector<std::uint8_t> retail(base, base + table->size);
     std::vector<std::uint8_t> changed = retail;
-    Check(changed.data() != nullptr && !changed.empty());
-    if (changed.data() == nullptr || changed.empty())
+    CHECK_FALSE(changed.empty());
+    if (changed.empty())
     {
         return;
     }
     changed.front() ^= std::numeric_limits<std::uint8_t>::max();
     OneRow one{{changed.data(), 0, table->size}, first.row};
     const ModHost host = MakeRowHost(one);
-    Check(DataTables_Apply(&host, table) == 1);
+    CHECK(DataTables_Apply(&host, table) == 1);
 
     runtime::OverlayRegistry overlays(bof3::NativeProgramImages());
     overlays.SetSlotHooks(bof3::NativeSlotHooks());
@@ -161,22 +169,15 @@ void TestDataTableOverrideSurvivesResidentActivation()
             overlays.Activate(image, true);
         }
     }
-    Check(std::memcmp(base, changed.data(), table->size) == 0);
+    CHECK(std::memcmp(base, changed.data(), table->size) == 0);
     std::memcpy(base, retail.data(), table->size);
 }
 
-}
+} // namespace
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("data_tables_bind_test: bindings, resident overrides, and native fields")
 {
     TestDataTablesBindEveryAppliedRow();
     TestDataTableOverrideSurvivesResidentActivation();
     TestNativeFieldsAreBoundPerBoot();
-    return 0;
 }
-
-const test_suite::Entry kEntry{"data_tables_bind_test", RunTest};
-
-} // namespace

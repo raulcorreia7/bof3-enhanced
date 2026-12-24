@@ -550,7 +550,8 @@ void FinishStepAudio(Session& app, runtime::Machine& machine, runtime::VBlankSte
 }
 
 runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
-                                  const runtime::Pads& pads, double audio_factor)
+                                  const runtime::Pads& pads, double audio_factor,
+                                  bool use_async_spu, bool allow_snapshots)
 {
     if (std::ranges::binary_search(app.script.card_saves,
                                    static_cast<std::int64_t>(machine.VSync())) &&
@@ -560,13 +561,11 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
         ShutdownSession(app, 1, "recorded card save unavailable");
         std::_Exit(1);
     }
-    UpdateFlightRuntimeSettings(app);
     CCrashReporter* reporter = app.flight.Reporter();
     if (reporter != nullptr)
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
     }
-    const bool use_async_spu = ConfigureAsyncSPU(app, machine, audio_factor);
     constexpr float kNsPerUs = 1000.0F;
     const auto step_t0 = std::chrono::steady_clock::now();
     runtime::VBlankStep step = RunGameStep(app, machine, pads);
@@ -582,7 +581,10 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
     if (step.running)
     {
         ObserveVBlank(app, machine, step);
-        MaybeCaptureBackgroundSnapshots(app, machine, step);
+        if (allow_snapshots)
+        {
+            MaybeCaptureBackgroundSnapshots(app, machine, step);
+        }
     }
     TraceVBlankEvent(app, step, audio_factor, step_ns);
     return step;
@@ -765,6 +767,8 @@ public:
         return false;
     }
 
+    [[nodiscard]] virtual bool IsLoadingTurboActive() const { return false; }
+
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
     virtual void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned vblanks,
@@ -929,6 +933,8 @@ public:
         return !PerfRuntimePolicy::IsDeterministicMode(app.options) && Windowed(app.options) &&
                (m_loading_turbo.active || m_pacing.mode == TickPacingMode::UncappedFastForward);
     }
+
+    [[nodiscard]] bool IsLoadingTurboActive() const override { return m_loading_turbo.active; }
 
     runtime::Pads PollInput(Session& app) override
     {
@@ -1275,7 +1281,6 @@ private:
             any_presented = true;
             return true;
         }
-        m_app.overlay.StepPendingCardSave();
         if (m_host.ShouldBreakLoadingBatch(m_app))
         {
             // Ensure the ready frame renders immediately after leaving loading turbo.
@@ -1285,7 +1290,8 @@ private:
         return false;
     }
 
-    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor)
+    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor,
+                                        bool use_async_spu, bool allow_snapshots)
     {
         m_app.features.OnVBlankAll(FeatureVBlankContext{
             .frame = m_app.frame,
@@ -1293,8 +1299,8 @@ private:
             .presented = false,
             .before_step = true,
         });
-        const runtime::VBlankStep step =
-            StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
+        const runtime::VBlankStep step = StepOneVBlank(
+            m_app, *m_app.machine, step_pads, audio_factor, use_async_spu, allow_snapshots);
         m_app.features.OnVBlankAll(FeatureVBlankContext{
             .frame = step.frame,
             .vsync = step.vsync,
@@ -1308,13 +1314,16 @@ private:
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
         const bool apply_budget = m_host.ShouldApplyTurboBatchBudget(m_app);
+        const bool allow_snapshots = !m_host.IsLoadingTurboActive();
         const auto batch_start = std::chrono::steady_clock::now();
         bool any_presented = false;
         const double audio_factor = m_host.AudioDecimation();
+        UpdateFlightRuntimeSettings(m_app);
+        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, audio_factor);
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
-            step = RunSingleVBlank(PollStepInput(), audio_factor);
+            step = RunSingleVBlank(PollStepInput(), audio_factor, use_async_spu, allow_snapshots);
             any_presented = any_presented || step.presented;
             m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
             m_app.frame = step.frame;
@@ -1330,6 +1339,7 @@ private:
                 break;
             }
         }
+        m_app.overlay.StepPendingCardSave();
         step.presented = any_presented;
         m_host.AfterStep(step);
         return true;

@@ -536,6 +536,9 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
     case HOOK_ENEMY_SPAWN:
         HandleEnemySpawnEvent(context);
         return true;
+    case HOOK_FORM_CHANGE:
+        HandleFormChangeEvent(context);
+        return true;
     case HOOK_BATTLE_END:
         HandleBattleEndEvent(context);
         return true;

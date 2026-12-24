@@ -1,4 +1,3 @@
-#include "../suite.h"
 #include "platform/video/mpeg1.h"
 #include "platform/video/video.h"
 
@@ -6,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <doctest.h>
 #include <span>
 #include <vector>
 
@@ -40,19 +40,13 @@ std::vector<std::byte> BlackOpening()
     return bytes;
 }
 
-int CheckMalformedOpenings(std::vector<std::byte>& input)
+void CheckMalformedOpenings(std::vector<std::byte>& input)
 {
     input.front() = std::byte{1};
-    if (platform::media::OpenMovie(input))
-    {
-        return 1;
-    }
+    CHECK_FALSE(platform::media::OpenMovie(input));
     input.front() = std::byte{0};
     input.pop_back();
-    if (platform::media::OpenMovie(input))
-    {
-        return 1;
-    }
+    CHECK_FALSE(platform::media::OpenMovie(input));
     constexpr std::array<std::byte, 4> kTruncatedHeader{std::byte{0}, std::byte{0}, std::byte{1},
                                                         std::byte{0xb3}};
     constexpr std::array<std::byte, 16> kGarbage{std::byte{0xde}, std::byte{0xad}, std::byte{0xbe},
@@ -65,52 +59,49 @@ int CheckMalformedOpenings(std::vector<std::byte>& input)
     };
     for (const auto bytes : malformed)
     {
-        if (platform::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())))
-        {
-            return 1;
-        }
+        CHECK_FALSE(platform::media::OpenMovie(std::vector<std::byte>(bytes.begin(), bytes.end())));
     }
-    return 0;
 }
-}
+} // namespace
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("opening_test: decode, repeat, and reject malformed streams")
 {
     auto input = BlackOpening();
     constexpr int kWrongHeight = 1440;
     constexpr int kSmallDisplay = 480;
-    if (platform::media::OpenMovie(input, kWrongHeight) ||
-        platform::media::OpenMovie(input, 0, false, kSmallDisplay))
-    {
-        return 5;
-    }
+    CHECK_FALSE(platform::media::OpenMovie(input, kWrongHeight));
+    CHECK_FALSE(platform::media::OpenMovie(input, 0, false, kSmallDisplay));
     auto movie = platform::media::OpenMovie(input);
+    CHECK(movie);
     if (!movie)
     {
-        return 1;
+        return;
     }
     constexpr unsigned kPictureWidth = 960;
     constexpr unsigned kPictureHeight = 720;
     constexpr std::uint32_t kBlack = 0xff000000U;
     const auto frame = movie->Frame(0);
-    if (frame.width != kPictureWidth || frame.height != kPictureHeight || frame.pixels.empty() ||
-        frame.pixels.front() != kBlack || movie->Frame(2).pixels.empty() ||
-        !movie->Frame(1).pixels.empty() || movie->Frame(kFrameCount - 1).pixels.empty() ||
-        !movie->Frame(kFrameCount).pixels.empty())
+    CHECK(frame.width == kPictureWidth);
+    CHECK(frame.height == kPictureHeight);
+    CHECK_FALSE(frame.pixels.empty());
+    if (frame.pixels.empty())
     {
-        return 2;
+        return;
     }
+    CHECK(frame.pixels.front() == kBlack);
+    CHECK_FALSE(movie->Frame(2).pixels.empty());
+    CHECK(movie->Frame(1).pixels.empty());
+    CHECK_FALSE(movie->Frame(kFrameCount - 1).pixels.empty());
+    CHECK(movie->Frame(kFrameCount).pixels.empty());
     auto queued = platform::media::OpenMovie(input, 0, false, 0, true);
-    if (!queued || queued->Frame(0).pixels.empty() || queued->Repeats() != 0 ||
-        queued->Frame(kFrameCount - 1).pixels.empty() || queued->Repeats() != 1)
+    CHECK(queued);
+    if (!queued)
     {
-        return 1;
+        return;
     }
-    return CheckMalformedOpenings(input);
+    CHECK_FALSE(queued->Frame(0).pixels.empty());
+    CHECK(queued->Repeats() == 0);
+    CHECK_FALSE(queued->Frame(kFrameCount - 1).pixels.empty());
+    CHECK(queued->Repeats() == 1);
+    CheckMalformedOpenings(input);
 }
-
-const test_suite::Entry kEntry{"opening_test", RunTest};
-
-} // namespace
