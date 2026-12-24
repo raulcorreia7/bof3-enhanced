@@ -52,7 +52,8 @@ public:
     virtual void StartTextInput(WindowHandle window) const = 0;
     virtual void StopTextInput(WindowHandle window) const = 0;
     virtual bool WindowSize(WindowHandle window, int& width, int& height) const noexcept = 0;
-    virtual bool WindowSizeInPixels(WindowHandle window, int& width, int& height) const noexcept = 0;
+    virtual bool WindowSizeInPixels(WindowHandle window, int& width,
+                                    int& height) const noexcept = 0;
     [[nodiscard]] virtual float WindowDisplayScale(WindowHandle window) const noexcept = 0;
     virtual void SetWindowSize(WindowHandle window, int width, int height) const = 0;
     [[nodiscard]] virtual TextureFormat
