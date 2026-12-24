@@ -22,7 +22,6 @@
 #include <utility>
 
 #ifdef BOF3_HAS_UPDATER
-  #include "base/utf8.h"
   #include "platform/window/update_process.h"
   #include "updater/update.h"
 #endif

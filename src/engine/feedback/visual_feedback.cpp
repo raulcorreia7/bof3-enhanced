@@ -1333,9 +1333,10 @@ void EmitGentleRegenPulse(const NormPos& target, const Gates& gates) noexcept
     (void)platform::DispatchVisualMotif(motif, gates);
 }
 
-void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& origin, int plevel,
-                           std::uint8_t power, bool aoe, int exp_spell_aura_mode,
-                           const Gates& gates) noexcept
+platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisualProfile& prof,
+                                                             const NormPos& origin, int plevel,
+                                                             std::uint8_t power, bool aoe,
+                                                             int exp_spell_aura_mode) noexcept
 {
     constexpr std::uint8_t kAnticipationPowerDiv = 60U;
     constexpr std::size_t kAnticipationMinCount = 2U;
@@ -1350,22 +1351,15 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
     constexpr float kAnticipationConeRad = 1.2F;
     constexpr float kAnticipationGravity = -0.04F;
     constexpr float kAnticipationDrag = 2.4F;
-    constexpr float kAnticipationImpulsePeak = 0.08F;
-    constexpr float kAnticipationImpulseRadius = 34.0F;
-    constexpr float kAnticipationImpulseDurationSec = 0.22F;
     const std::size_t power_bonus =
         static_cast<std::size_t>(power / kAnticipationPowerDiv) + (aoe ? 1U : 0U);
     const std::size_t aura_bonus = exp_spell_aura_mode >= 2 ? kAnticipationAuraBonus : 0U;
-    platform::VisualMotifDesc motif{};
-    motif.anchor = origin;
-    motif.luminance = ToPlatformLum(prof.luminance);
-    motif.emit_primary = true;
-    motif.primary = platform::ParticleEmitParams{
+    const std::size_t base_count = static_cast<std::size_t>(
+        std::max<int>(static_cast<int>(kAnticipationMinCount), plevel + 1));
+    return platform::ParticleEmitParams{
         .kind = prof.primary_kind,
         .layer = platform::ParticleLayer::EffectFront,
-        .count = static_cast<std::size_t>(
-                     std::max<int>(static_cast<int>(kAnticipationMinCount), plevel + 1)) +
-                 power_bonus + aura_bonus,
+        .count = base_count + power_bonus + aura_bonus,
         .origin_x = origin.norm_x,
         .origin_y = origin.norm_y,
         .spread_x = kAnticipationSpreadX,
@@ -1384,6 +1378,21 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
         .velocity_aligned = false,
         .world_anchored = true,
     };
+}
+
+void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& origin, int plevel,
+                           std::uint8_t power, bool aoe, int exp_spell_aura_mode,
+                           const Gates& gates) noexcept
+{
+    constexpr float kAnticipationImpulsePeak = 0.08F;
+    constexpr float kAnticipationImpulseRadius = 34.0F;
+    constexpr float kAnticipationImpulseDurationSec = 0.22F;
+    platform::VisualMotifDesc motif{};
+    motif.anchor = origin;
+    motif.luminance = ToPlatformLum(prof.luminance);
+    motif.emit_primary = true;
+    motif.primary =
+        BuildSpellAnticipationParticles(prof, origin, plevel, power, aoe, exp_spell_aura_mode);
     if (prof.luminance != LuminanceClass::NonLuminous)
     {
         motif.custom_impulse_peak = kAnticipationImpulsePeak;
@@ -1448,7 +1457,8 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
                              exp_spell_aura_mode);
         return;
     }
-    if (ev.cue == FeedbackCueID::Heal && ev.intensity <= 0.65F)
+    constexpr float kPassiveRegenMaxIntensity = 0.65F;
+    if (ev.cue == FeedbackCueID::Heal && ev.intensity <= kPassiveRegenMaxIntensity)
     {
         // Passive turn regen uses a soft, shimmer-free rising glow instead of a full burst.
         EmitGentleRegenPulse(target, gates);

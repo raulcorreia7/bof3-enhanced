@@ -1,5 +1,6 @@
 #include "runtime/machine.h"
 
+#include "console/bus/arena.h"
 #include "console/bus/console.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"

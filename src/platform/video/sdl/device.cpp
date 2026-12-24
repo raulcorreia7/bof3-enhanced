@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "internal.h"
 #include "platform/api/handles.h"
+#include "platform/api/video_types.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/hdr_color.h"

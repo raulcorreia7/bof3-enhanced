@@ -1,5 +1,6 @@
 #include "runtime/diagnostics/digest_log.h"
 
+#include "console/bus/arena.h"
 #include "console/bus/console.h"
 #include "console/gpu/video.h"
 #include "console/spu/spu.h"

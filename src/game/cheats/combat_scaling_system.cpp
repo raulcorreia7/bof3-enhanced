@@ -13,15 +13,19 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <utility>
 extern "C"
 {
 #include "game/character.h"
+#include "game/game.h"
 #include "game/item.h"
 #include "game/records.h"
 #include "game/state.h"
 
 #include "audio/se.h"
 #include "battle/records.h"
+#include "common/util.h"
+#include "menu/gameui.h"
 #include "slus/exports.h"
 
 #include <platform/native/types.h>
@@ -762,7 +766,7 @@ static bool RollSpellCritForPair(int actor, int target, int ability_id,
     s_active_action.id = ability_id;
     const uint64_t roll = NextSpellCritRoll(actor, target);
     s_active_action.id = saved_id;
-    return roll < static_cast<uint64_t>(chance);
+    return std::cmp_less(roll, chance);
 }
 
 static int ResolvePrerollTarget(int actor) noexcept
@@ -1299,6 +1303,33 @@ void HandleTurnBoundaryEvent(va_list context, bool is_turn_end)
     ClearActiveCombatAction();
 }
 
+static bool MatchesPartyCastSe(int se_id, int actor) noexcept
+{
+    if (!IsPartySlot(actor))
+    {
+        return false;
+    }
+    const uint8_t bank_slot = g_Game.members[actor].script_section.value;
+    if (bank_slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return false;
+    }
+    const int expected_cast_se =
+        static_cast<int>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kPartyCastSeIndex));
+    return se_id == expected_cast_se;
+}
+
+static bool IsEligiblePrerollCast(int ability_id) noexcept
+{
+    CalcAbilityInfo info{};
+    if (!LookupAbilityInfo(ability_id, info))
+    {
+        return false;
+    }
+    return IsSpellCritEligible(ToAbilityScaleCategory(info.category),
+                               ToAbilityStatAxis(info.primary_stat));
+}
+
 void HandleBattleSePlayEvent(va_list context)
 {
     const int se_id = va_arg(context, int);
@@ -1308,47 +1339,24 @@ void HandleBattleSePlayEvent(va_list context)
         return;
     }
     const int actor = static_cast<int>(g_Battle.active_battler);
-    if (!IsPartySlot(actor))
-    {
-        return;
-    }
-    const uint8_t bank_slot = g_Game.members[actor].script_section.value;
-    if (bank_slot >= BATTLE_PARTY_CHARACTERS_COUNT)
-    {
-        return;
-    }
-    const int expected_cast_se =
-        static_cast<int>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kPartyCastSeIndex));
-    if (se_id != expected_cast_se)
-    {
-        return;
-    }
     const int ability_id = static_cast<int>(g_Battle.action_id);
-    if (ability_id <= 0)
+    const int round = static_cast<int>(g_Battle.round);
+    if (!MatchesPartyCastSe(se_id, actor) || ability_id <= 0)
     {
         return;
     }
-    const int round = static_cast<int>(g_Battle.round);
     if (s_prerolled_spell_crit.valid && s_prerolled_spell_crit.round == round &&
         s_prerolled_spell_crit.actor == actor && s_prerolled_spell_crit.ability_id == ability_id)
     {
         return;
     }
-    CalcAbilityInfo info{};
-    if (!LookupAbilityInfo(ability_id, info))
-    {
-        return;
-    }
-    const sc::AbilityScaleCategory category = ToAbilityScaleCategory(info.category);
-    const sc::AbilityStatAxis primary_axis = ToAbilityStatAxis(info.primary_stat);
-    if (!IsSpellCritEligible(category, primary_axis))
+    if (!IsEligiblePrerollCast(ability_id))
     {
         return;
     }
     const int target = ResolvePrerollTarget(actor);
-    const sc::CombatantSnapshot atk = SnapshotCombatant(actor);
-    const sc::CombatantSnapshot def = SnapshotCombatant(target);
-    const bool is_crit = RollSpellCritForPair(actor, target, ability_id, atk, def);
+    const bool is_crit = RollSpellCritForPair(actor, target, ability_id, SnapshotCombatant(actor),
+                                              SnapshotCombatant(target));
     s_prerolled_spell_crit = PrerolledSpellCrit{
         .valid = true,
         .is_crit = is_crit,
@@ -1369,11 +1377,10 @@ void HandleAbilityUseEvent(va_list context)
     const int ability_id = va_arg(context, int);
     if (IsValidCombatant(attacker) && ability_id > 0)
     {
-        const bool keep_preroll =
-            s_prerolled_spell_crit.valid &&
-            s_prerolled_spell_crit.round == static_cast<int>(g_Battle.round) &&
-            s_prerolled_spell_crit.actor == attacker &&
-            s_prerolled_spell_crit.ability_id == ability_id;
+        const bool keep_preroll = s_prerolled_spell_crit.valid &&
+                                  s_prerolled_spell_crit.round == g_Battle.round &&
+                                  s_prerolled_spell_crit.actor == attacker &&
+                                  s_prerolled_spell_crit.ability_id == ability_id;
         if (!keep_preroll)
         {
             ClearPrerolledSpellCrit();
