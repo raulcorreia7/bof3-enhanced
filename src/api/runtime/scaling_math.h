@@ -405,12 +405,12 @@ inline constexpr double kHealIntMaxBonusPct = 42.0;
 inline constexpr double kHealIntHalfK = 200.0;
 inline constexpr double kBreathHpMaxBonusPct = 36.0;
 inline constexpr double kBreathHpHalfK = 1000.0;
-inline constexpr double kCritAgiMaxBonusPct = 15.0;
-inline constexpr double kCritAgiHalfK = 220.0;
+inline constexpr double kCritAgiMaxBonusPct = 8.0;
+inline constexpr double kCritAgiHalfK = 300.0;
 inline constexpr double kTurnSpeedMaxBonusPct = 20.0;
 inline constexpr double kTurnSpeedHalfK = 240.0;
 inline constexpr double kOverdriveCapBonusPct = 20.0;
-inline constexpr std::int32_t kOverdriveSpellCritBonusPct = 4;
+inline constexpr std::int32_t kOverdriveSpellCritBonusPct = 2;
 inline constexpr std::int32_t kOverdriveComebackBonusPct = 6;
 inline constexpr std::int32_t kOverdrivePartyEdgeBonusPct = 4;
 inline constexpr double kOverdriveBossPressureMult = 1.03;
@@ -420,12 +420,12 @@ inline constexpr int kSpellCritPercentMin = 0;
 inline constexpr int kSpellCritPercentMax = 100;
 inline constexpr int kSpellCritUiMax = 50;
 inline constexpr int kSpellCritStep = 5;
-inline constexpr int kSpellCritDefaultModern = 10;
-inline constexpr std::int64_t kSpellCritIntDivisor = 20;
-inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 4;
-inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 75;
-inline constexpr std::int32_t kSpellCritModernBonus = 2;
-inline constexpr std::int32_t kSpellCritLuckyBonus = 4;
+inline constexpr int kSpellCritDefaultModern = 5;
+inline constexpr std::int64_t kSpellCritIntDivisor = 45;
+inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 6;
+inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 45;
+inline constexpr std::int32_t kSpellCritModernBonus = 1;
+inline constexpr std::int32_t kSpellCritLuckyBonus = 2;
 inline constexpr std::int64_t kSpellCritDamagePercent = 150;
 
 // Shared combat, consumable, breath, equipment regen, and field hazard reference constants.
@@ -517,9 +517,10 @@ struct CombatantSnapshot
     }
 };
 
-inline constexpr std::int32_t kDefaultSpellCritBonusPct = 3;
+inline constexpr std::int32_t kDefaultSpellCritBonusPct = 1;
 inline constexpr std::int32_t kDefaultComebackPeakPct = 10;
 inline constexpr std::int32_t kDefaultPartyEdgePct = 10;
+inline constexpr std::int32_t kPartyEdgeHardCapPct = 15;
 inline constexpr double kDefaultPostTableExp = 1.12;
 inline constexpr double kDrainApCapScale = 0.5;
 inline constexpr std::int64_t kComebackHpThresholdDivisor = 4;
@@ -584,7 +585,7 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 32.0,
          .heal_cap_pct = 30.0,
          .breath_cap_pct = 28.0,
-         .crit_cap_pct = 12.0,
+         .crit_cap_pct = 6.0,
          .spell_crit_bonus_pct = 0,
          .comeback_peak_pct = 0,
          .party_edge_pct = 4,
@@ -624,8 +625,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 36.0,
          .heal_cap_pct = 38.0,
          .breath_cap_pct = 32.0,
-         .crit_cap_pct = 16.0,
-         .spell_crit_bonus_pct = 3,
+         .crit_cap_pct = 8.0,
+         .spell_crit_bonus_pct = 1,
          .comeback_peak_pct = 10,
          .party_edge_pct = 10,
          .opposed_min_pct = 82,
@@ -664,8 +665,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 44.0,
          .heal_cap_pct = 44.0,
          .breath_cap_pct = 38.0,
-         .crit_cap_pct = 18.0,
-         .spell_crit_bonus_pct = 4,
+         .crit_cap_pct = 9.0,
+         .spell_crit_bonus_pct = 2,
          .comeback_peak_pct = 12,
          .party_edge_pct = 7,
          .opposed_min_pct = 80,
@@ -704,8 +705,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 42.0,
          .heal_cap_pct = 42.0,
          .breath_cap_pct = 36.0,
-         .crit_cap_pct = 14.0,
-         .spell_crit_bonus_pct = 2,
+         .crit_cap_pct = 7.0,
+         .spell_crit_bonus_pct = 1,
          .comeback_peak_pct = 8,
          .party_edge_pct = 6,
          .opposed_min_pct = 78,
@@ -744,8 +745,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 75.0,
          .heal_cap_pct = 70.0,
          .breath_cap_pct = 58.0,
-         .crit_cap_pct = 22.0,
-         .spell_crit_bonus_pct = 8,
+         .crit_cap_pct = 11.0,
+         .spell_crit_bonus_pct = 4,
          .comeback_peak_pct = 18,
          .party_edge_pct = 10,
          .opposed_min_pct = 84,
@@ -784,8 +785,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 60.0,
          .heal_cap_pct = 32.0,
          .breath_cap_pct = 55.0,
-         .crit_cap_pct = 24.0,
-         .spell_crit_bonus_pct = 10,
+         .crit_cap_pct = 12.0,
+         .spell_crit_bonus_pct = 5,
          .comeback_peak_pct = 20,
          .party_edge_pct = 10,
          .opposed_min_pct = 76,
@@ -824,8 +825,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 60.0,
          .heal_cap_pct = 54.0,
          .breath_cap_pct = 50.0,
-         .crit_cap_pct = 14.0,
-         .spell_crit_bonus_pct = 12,
+         .crit_cap_pct = 7.0,
+         .spell_crit_bonus_pct = 6,
          .comeback_peak_pct = 10,
          .party_edge_pct = 6,
          .opposed_min_pct = 82,
@@ -864,8 +865,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 42.0,
          .heal_cap_pct = 58.0,
          .breath_cap_pct = 44.0,
-         .crit_cap_pct = 14.0,
-         .spell_crit_bonus_pct = 2,
+         .crit_cap_pct = 7.0,
+         .spell_crit_bonus_pct = 1,
          .comeback_peak_pct = 14,
          .party_edge_pct = 7,
          .opposed_min_pct = 86,
@@ -904,8 +905,8 @@ inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries
          .magic_cap_pct = 64.0,
          .heal_cap_pct = 52.0,
          .breath_cap_pct = 52.0,
-         .crit_cap_pct = 26.0,
-         .spell_crit_bonus_pct = 11,
+         .crit_cap_pct = 13.0,
+         .spell_crit_bonus_pct = 5,
          .comeback_peak_pct = 22,
          .party_edge_pct = 8,
          .opposed_min_pct = 74,
@@ -1035,7 +1036,7 @@ ScalePlayerLevelUpGain(std::int64_t gain, ScaleCurve curve, bool overdrive_scali
 [[nodiscard]] constexpr int EffectivePartyEdgeForCurve(ScaleCurve curve, std::int32_t setting_pct,
                                                        bool overdrive_scaling) noexcept
 {
-    if (setting_pct == 0)
+    if (setting_pct <= 0)
     {
         return 0;
     }
@@ -1304,12 +1305,11 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
 
 [[nodiscard]] constexpr std::int32_t PartyEdgePercent(std::int32_t setting_pct) noexcept
 {
-    const std::int64_t wide = static_cast<std::int64_t>(setting_pct);
-    const std::int64_t mag = wide < 0 ? -wide : wide;
-    if (mag == 0)
+    if (setting_pct <= 0)
     {
         return 0;
     }
+    const std::int64_t mag = static_cast<std::int64_t>(setting_pct);
     constexpr std::int64_t kHalf = kPercent / 2;
     if (mag > (std::numeric_limits<std::int64_t>::max() - kHalf) / kPartyEdgeMaxPct)
     {
@@ -1861,8 +1861,14 @@ struct StatChangeScaleRequest
                                                          std::int32_t extra_edge_pct = 0,
                                                          std::int32_t comeback_pct = 0) noexcept
 {
-    return EffectivePartyEdgeForCurve(curve, setting_pct, overdrive_scaling) +
-           std::max<std::int32_t>(0, extra_edge_pct) + std::max<std::int32_t>(0, comeback_pct);
+    if (setting_pct <= 0)
+    {
+        return 0;
+    }
+    const std::int32_t total = EffectivePartyEdgeForCurve(curve, setting_pct, overdrive_scaling) +
+                               std::max<std::int32_t>(0, extra_edge_pct) +
+                               std::max<std::int32_t>(0, comeback_pct);
+    return std::min(total, kPartyEdgeHardCapPct);
 }
 
 [[nodiscard]] constexpr std::int32_t ResolvePartyEdgePct(const ScalingContext& ctx,
@@ -1910,7 +1916,7 @@ EvalBoundedStatBonusPct(std::int64_t raw_stat, std::int64_t soft_cap, double max
     }
     const std::int32_t edge =
         ResolvePartyEdgePct(curve, setting_pct, overdrive_scaling, extra_edge_pct, comeback_pct);
-    return edge > 0 ? ApplyPartyFactor(sym_pct, kPercent + edge) : sym_pct;
+    return edge > 0 ? (sym_pct + edge) : sym_pct;
 }
 
 [[nodiscard]] inline std::int64_t
@@ -2874,20 +2880,22 @@ struct SpellCritRequest
     const std::int64_t eff_int = EvalEffectiveStat(req.caster_int, kMagicIntSoftCap, req.curve);
     const std::int64_t phys_share =
         std::max<std::int32_t>(0, req.caster_phys_crit) / kSpellCritPhysicalShareDivisor;
-    const std::int64_t raw =
-        static_cast<std::int64_t>(req.base_pct) + (eff_int / kSpellCritIntDivisor) + phys_share;
+    constexpr std::int64_t kSpellCritOpposedDivisor = 4;
+    constexpr std::int64_t kSpellCritOpposedMaxShift = 3;
+    constexpr std::int32_t kSpellCritPartyBonusCap = 3;
     const std::int64_t opposed_pct =
         EvalOpposedFactorPct(req.caster_int, req.target_int, kPercent, req.curve);
-    const std::int64_t opposed = ScalePercentRoundPositive(raw, opposed_pct, kPercent);
-    std::int64_t chance = opposed;
+    const std::int64_t opposed_shift =
+        std::clamp<std::int64_t>((opposed_pct - kPercent) / kSpellCritOpposedDivisor,
+                                 -kSpellCritOpposedMaxShift, kSpellCritOpposedMaxShift);
+    std::int64_t chance = static_cast<std::int64_t>(req.base_pct) +
+                          (eff_int / kSpellCritIntDivisor) + phys_share + opposed_shift;
     if (req.is_party)
     {
-        const std::int32_t edge =
-            EffectivePartyEdgeForCurve(req.curve, kPercent, req.overdrive_scaling);
-        chance = ApplyPartyFactor(opposed, kPercent + edge);
-        chance +=
+        const std::int32_t party_bonus =
             req.rng_bonus_pct + profile.spell_crit_bonus_pct +
-            (HeroicBoostActive(req.curve, req.overdrive_scaling) ? kOverdriveSpellCritBonusPct : 0);
+            (HeroicBoostActive(req.curve, req.overdrive_scaling) ? 1 : 0);
+        chance += std::min<std::int32_t>(party_bonus, kSpellCritPartyBonusCap);
     }
     return static_cast<std::int32_t>(
         std::clamp<std::int64_t>(chance, 1, kSpellCritMaxNonGuaranteedPct));
@@ -3033,10 +3041,13 @@ struct RewardScaleRequest
             const double exp = is_exp ? kEnemyExpExponent : kEnemyZennyExponent;
             out = ScaleRelativeLevel(out, req.effective_level, req.base_level, exp, req.curve, 1,
                                      cap);
-            out = ClampScaledResult(
-                ApplyPartyFactor(out, kPercent + kPartyEdgeMaxPct +
-                                          std::max<std::int32_t>(0, req.extra_edge_pct)),
-                1, cap);
+            if (req.effective_level > req.base_level)
+            {
+                const std::int32_t reward_edge =
+                    std::min(kPartyEdgeMaxPct + std::max<std::int32_t>(0, req.extra_edge_pct),
+                             kPartyEdgeHardCapPct);
+                out = ClampScaledResult(ApplyPartyFactor(out, kPercent + reward_edge), 1, cap);
+            }
         }
         if (req.world_tier != kWorldTierNeutral)
         {
@@ -3463,25 +3474,38 @@ EvalPartyDrainHpRatios(const AbilityScaleRequest& req, const ScaleCurveProfile& 
                                                          ScalingPlan plan) noexcept
 {
     const ScaleCurveProfile profile = GetScaleCurveProfile(req.curve);
-    double stat_mult = EvalConsumablePoolMult(req, profile);
+    const std::int64_t ref_pool =
+        req.kind == ItemEffectKind::RestoreAp ? kRetailPoolRefAp : kRetailPoolRefHp;
+    const double pool_mult =
+        (ref_pool > 0 && req.target_max_pool > ref_pool)
+            ? std::sqrt(static_cast<double>(req.target_max_pool) / static_cast<double>(ref_pool))
+            : 1.0;
+    const double int_mult = req.healing_int_scaling != 0
+                                ? EvalPercentMult(EvalBoundedStatBonusPct(
+                                      req.user_int, kHealIntSoftCap, profile.heal_cap_pct,
+                                      kHealIntHalfK * kConsumableIntScaleFactor,
+                                      req.healing_int_scaling, false, req.curve, 0, 0, false))
+                                : 1.0;
     if (!req.is_party || req.healing_int_scaling == 0)
     {
-        return stat_mult != 1.0 ? plan.WithStatAxis(stat_mult) : plan;
+        const double non_party_mult = std::max(0.25, 1.0 + (pool_mult - 1.0) + (int_mult - 1.0));
+        return non_party_mult != 1.0 ? plan.WithStatAxis(non_party_mult) : plan;
     }
     const double src_mult = req.source == ItemUseSource::WeaponEffect ? profile.weapon_effect_mult
                                                                       : profile.item_effect_mult;
     const std::int32_t edge =
         ResolvePartyEdgePct(req.curve, req.healing_int_scaling, req.overdrive_scaling,
                             req.extra_edge_pct, req.comeback_pct);
-    if (edge > 0)
+    const double edge_frac =
+        edge > 0 ? (static_cast<double>(edge) / static_cast<double>(kPercent)) : 0.0;
+    constexpr double kConsumableFloor = 0.25;
+    const double stat_mult = std::max(kConsumableFloor, 1.0 + (pool_mult - 1.0) + (int_mult - 1.0) +
+                                                            edge_frac + (src_mult - 1.0));
+    const double diff_mult =
+        EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
+    if (diff_mult != 1.0)
     {
-        stat_mult *= EvalPercentMult(kPercent + edge);
-    }
-    const double curve_mult =
-        src_mult * EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
-    if (curve_mult != 1.0)
-    {
-        plan = plan.WithCurveEdge(curve_mult);
+        plan = plan.WithCurveEdge(diff_mult);
     }
     if (req.kind == ItemEffectKind::HealHp)
     {
@@ -3614,9 +3638,14 @@ ScalingSystem::BuildRewardPlan(const RewardScaleRequest& req) noexcept
     if (level_changed)
     {
         const double exp = is_exp ? kEnemyExpExponent : kEnemyZennyExponent;
-        base_mult *= EvalLevelRatioMult(req.effective_level, req.base_level, exp) *
-                     EvalPercentMult(kPercent + kPartyEdgeMaxPct +
-                                     std::max<std::int32_t>(0, req.extra_edge_pct));
+        base_mult *= EvalLevelRatioMult(req.effective_level, req.base_level, exp);
+        if (req.effective_level > req.base_level)
+        {
+            const std::int32_t reward_edge =
+                std::min(kPartyEdgeMaxPct + std::max<std::int32_t>(0, req.extra_edge_pct),
+                         kPartyEdgeHardCapPct);
+            base_mult *= EvalPercentMult(kPercent + reward_edge);
+        }
     }
     if (req.world_tier != kWorldTierNeutral)
     {

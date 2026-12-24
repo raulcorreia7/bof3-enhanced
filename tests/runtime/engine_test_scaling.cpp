@@ -200,7 +200,7 @@ void CheckAreaScalingPresets()
           modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative &&
           modern.cheats.magic_int_scaling == 125 && modern.cheats.battle_regen_percent == 125 &&
           modern.cheats.healing_int_scaling == 125 && modern.cheats.skill_pwr_scaling == 125 &&
-          modern.cheats.crit_agi_scaling == 125 && modern.cheats.turn_speed_scaling == 125 &&
+          modern.cheats.crit_agi_scaling == 100 && modern.cheats.turn_speed_scaling == 125 &&
           modern.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
     CheckAreaScalingPresetsSecondary();
 }
@@ -539,6 +539,56 @@ void CheckUnifiedEnemyStatExponents()
                               .at_sentinel = true}) == 65535);
 }
 
+void CheckLoweredCritAndAdditivePlan()
+{
+    namespace sc = runtime::detail;
+    // Lowered physical and spell crit bounds (Lv 15 / Lv 35 Nina Modern profile).
+    CHECK(sc::kCritAgiMaxBonusPct == 8.0 && sc::kCritAgiHalfK == 300.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).crit_cap_pct == 6.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).crit_cap_pct == 8.0);
+    CHECK(sc::kSpellCritDefaultModern == 5 && sc::kSpellCritIntDivisor == 45 &&
+          sc::kSpellCritPhysicalShareDivisor == 6 && sc::kSpellCritMaxNonGuaranteedPct == 45);
+    const std::int32_t nina_lv15 = sc::EvalSpellCritChancePct({
+        .base_pct = sc::kSpellCritDefaultModern,
+        .caster_int = 45,
+        .target_int = 25,
+        .caster_phys_crit = 12,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Balanced,
+        .rng_bonus_pct = sc::kSpellCritModernBonus,
+    });
+    const std::int32_t nina_lv35 = sc::EvalSpellCritChancePct({
+        .base_pct = sc::kSpellCritDefaultModern,
+        .caster_int = 110,
+        .target_int = 45,
+        .caster_phys_crit = 18,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Balanced,
+        .rng_bonus_pct = sc::kSpellCritModernBonus,
+    });
+    CHECK(nina_lv15 >= 6 && nina_lv15 <= 12);
+    CHECK(nina_lv35 >= 10 && nina_lv35 <= 16);
+    // Negative scaling never grants a positive party edge, and combined edge caps at 15%.
+    CHECK(sc::PartyEdgePercent(-100) == 0);
+    CHECK(sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Balanced, -100, true) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Balanced, -100, true, 10, 10) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Overdrive, 125, true, 10, 10) ==
+          sc::kPartyEdgeHardCapPct);
+    // Combat modifier slots compose additively in ResolveOnce while crit stays multiplicative.
+    const sc::ScalingPlan additive_plan =
+        sc::ScalingPlan{
+            .base_value = 100,
+            .outcome = sc::OutcomeKind::Damage,
+            .is_party = true,
+        }
+            .WithStatAxis(1.10)
+            .WithCurveEdge(1.10)
+            .WithFormation(1.10)
+            .WithElemental(1.20)
+            .WithCrit(1.50);
+    CHECK(sc::ScalingSystem::ResolveOnce(additive_plan) == 225);
+}
+
 void CheckSpellCritChanceAndDamage()
 {
     namespace sc = runtime::detail;
@@ -551,7 +601,7 @@ void CheckSpellCritChanceAndDamage()
         .target_int = 100,
         .caster_phys_crit = 16,
         .is_party = true,
-        .curve = sc::ScaleCurve::Classic,
+        .curve = sc::ScaleCurve::Balanced,
     });
     const std::int32_t enemy_spell_crit = sc::EvalSpellCritChancePct({
         .base_pct = 10,
@@ -559,7 +609,7 @@ void CheckSpellCritChanceAndDamage()
         .target_int = 100,
         .caster_phys_crit = 16,
         .is_party = false,
-        .curve = sc::ScaleCurve::Classic,
+        .curve = sc::ScaleCurve::Balanced,
     });
     CHECK(party_spell_crit > enemy_spell_crit);
     CHECK(party_spell_crit <= sc::kSpellCritMaxNonGuaranteedPct);
@@ -578,6 +628,7 @@ void CheckSpellCritChanceAndDamage()
         .rng_bonus_pct = sc::kSpellCritLuckyBonus,
     });
     CHECK(lucky_bonus == modern_bonus + (sc::kSpellCritLuckyBonus - sc::kSpellCritModernBonus));
+    CheckLoweredCritAndAdditivePlan();
     CHECK(sc::ApplySpellCritDamage(100) == 150);
     CHECK(sc::ApplySpellCritDamage(30000, sc::kDamageCapUncapped) == sc::kDamageCapUncapped);
     CHECK(sc::ApplySpellCritDamage(0) == 0);
@@ -1730,7 +1781,7 @@ void CheckScalingPlanInvariants(const runtime::detail::AbilityScaleRequest& drai
                                             .WithFormation(2.50)
                                             .WithElemental(1.20)
                                             .WithCrit(1.50);
-    CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 198);
+    CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 195);
     const sc::ScalingPlan absorbed =
         sc::ScalingSystem::BuildAbilityPlan(drain_req, true).WithTriage(1.50).WithBossPressure(2.0);
     CHECK(absorbed.outcome == sc::OutcomeKind::AbsorbedElement &&
