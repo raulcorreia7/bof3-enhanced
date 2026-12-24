@@ -659,15 +659,6 @@ int64_t Rewards_MasterLevels(int64_t required)
     }
 }
 
-static int64_t FilterApCost(int64_t cost, int32_t percent)
-{
-    return sc::ScaleEconomyPrice({
-        .kind = sc::EconomyKind::ApCost,
-        .value = cost,
-        .percent = percent,
-    });
-}
-
 static int64_t FilterShopPrice(int64_t price, int32_t percent)
 {
     return sc::ScaleEconomyPrice({

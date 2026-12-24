@@ -236,7 +236,23 @@ bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest
     return (!mod.localization.empty() || !mod.localization_tables.empty()) && !mod.font_hex.empty();
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+bool IsTextureDimensionSpan(std::string_view dims, std::size_t sep) noexcept
+{
+    for (std::size_t i = 0; i < dims.size(); ++i)
+    {
+        if (i != sep && (dims[i] < '0' || dims[i] > '9'))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool IsLowerHexChar(char c) noexcept
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+}
+
 bool TextureFileName(std::string_view name) noexcept
 {
     constexpr std::size_t kPNGSuffixLength = 4U;
@@ -254,23 +270,13 @@ bool TextureFileName(std::string_view name) noexcept
         return false;
     }
     const auto dash = name.find('-', sep + 1U);
-    if (dash == std::string_view::npos || dash == sep + 1U)
+    if (dash == std::string_view::npos || dash == sep + 1U ||
+        !IsTextureDimensionSpan(name.substr(0, dash), sep) ||
+        name.size() - dash - 1U != kTextureHashLength)
     {
         return false;
     }
-    for (std::size_t i = 0; i < dash; ++i)
-    {
-        if (i != sep && (name[i] < '0' || name[i] > '9'))
-        {
-            return false;
-        }
-    }
-    if (name.size() - dash - 1U != kTextureHashLength)
-    {
-        return false;
-    }
-    return std::ranges::all_of(name.substr(dash + 1U), [](char c)
-                               { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+    return std::ranges::all_of(name.substr(dash + 1U), IsLowerHexChar);
 }
 
 bool PNGFormat(std::span<const std::uint8_t> bytes, std::uint8_t color_type)

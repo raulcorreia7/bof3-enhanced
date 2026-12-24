@@ -1,4 +1,5 @@
 #include "../formulas/encounter_tiers.h"
+#include "../port.h"
 #include "rewards.h"
 #include "rewards_internal.h"
 #include "runtime/scaling_math.h"
@@ -837,7 +838,6 @@ CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
     const int tmpl_lvl = static_cast<int>(tmpl_rec.level);
     const int max_lvl_diff = std::max(kCompanionMinLevelBand, tmpl_lvl / 2);
     const EncounterFormation* const formations = ENCOUNTER_FORMATIONS;
-    // NOLINTNEXTLINE(misc-include-cleaner)
     const uint32_t formation_count = HOOK_TABLE_COUNT(formations, 8U);
     for (uint32_t fi = 0U; fi < formation_count; ++fi)
     {

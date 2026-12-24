@@ -40,6 +40,7 @@ extern "C"
 // area/map.h defines WorldMapPoint consumed while parsing engine data.h.
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "area/map.h"
+#include "audio/bgm.h"
 #include "battle/records.h"
 #include "engine/area/collision/collision.h"
 #include "engine/area/encounter/encounter.h"
@@ -1368,16 +1369,41 @@ bool ClearWorldRoomHeights(u8* base, int cells)
     return true;
 }
 
+bool PaintWorldRoomMap(u8* base, int cells, std::size_t grid_offset, std::size_t code_offset)
+{
+    auto* grid = reinterpret_cast<u16*>(base + grid_offset);
+    u8* codes = g_AreaMap.cell_codes;
+    if (codes == nullptr)
+    {
+        codes = base + code_offset;
+        g_AreaMap.cell_codes = codes;
+    }
+    // Clear stale corner heights, floor codes, and tile indices before painting.
+    std::memset(base + kDevWorldCornerHeightOffset, 0,
+                static_cast<std::size_t>(cells) * kDevWorldCornerHeightStride);
+    ClearWorldRoomGrid(codes, grid, cells);
+    const std::size_t tile_offset =
+        grid_offset + (((static_cast<std::size_t>(cells) + 1U) / 2U) * sizeof(u32));
+    if (tile_offset + ((static_cast<std::size_t>(layout::kTileMaxUsed) + 1U) * sizeof(u32)) >
+        kDevWorldMapArenaBytes)
+    {
+        return false;
+    }
+    PaintWorldRoomTiles(reinterpret_cast<u32*>(base + tile_offset));
+    FillWorldRoomCells(codes, grid);
+    OutlineWorldRoomWalls(codes, grid);
+    return ClearWorldRoomHeights(base, cells);
+}
+
 // The retail area 190 slot is unused. Its 100x80 empty map bundle is repurposed
 // at runtime as a walkable plus-shaped Dev Room with five halls around a hub.
-// NOLINTNEXTLINE(readability-function-size)
 bool PrepareWorldRoomMap()
 {
     if (g_AreaMapBundle.width != kDevWorldMapWidth || g_AreaMapBundle.height != kDevWorldMapHeight)
     {
         return false;
     }
-    u8* const base = reinterpret_cast<u8*>(&g_AreaMapBundle);
+    auto* const base = reinterpret_cast<u8*>(&g_AreaMapBundle);
     if (base == nullptr)
     {
         return false;
@@ -1392,33 +1418,7 @@ bool PrepareWorldRoomMap()
     {
         return false;
     }
-    auto* grid = reinterpret_cast<u16*>(base + grid_offset);
-    u8* codes = g_AreaMap.cell_codes;
-    if (codes == nullptr)
-    {
-        codes = base + code_offset;
-        g_AreaMap.cell_codes = codes;
-    }
-    // The unused area 190 bundle is a placeholder: clear stale corner heights,
-    // floor codes and tile indices before painting the den floor.
-    std::memset(base + kDevWorldCornerHeightOffset, 0,
-                static_cast<std::size_t>(cells) * kDevWorldCornerHeightStride);
-    ClearWorldRoomGrid(codes, grid, cells);
-
-    const std::size_t tile_offset =
-        grid_offset + (((static_cast<std::size_t>(cells) + 1U) / 2U) * sizeof(u32));
-    if (tile_offset + ((static_cast<std::size_t>(layout::kTileMaxUsed) + 1U) * sizeof(u32)) >
-        kDevWorldMapArenaBytes)
-    {
-        return false;
-    }
-    auto* tiles = reinterpret_cast<u32*>(base + tile_offset);
-    PaintWorldRoomTiles(tiles);
-    FillWorldRoomCells(codes, grid);
-    OutlineWorldRoomWalls(codes, grid);
-    // The stub bundle ends at the height table offset; zero the cell heights so
-    // the engine's height sampler sees a flat floor instead of adjacent RAM.
-    if (!ClearWorldRoomHeights(base, cells))
+    if (!PaintWorldRoomMap(base, cells, grid_offset, code_offset))
     {
         return false;
     }
@@ -1881,7 +1881,21 @@ void DecodeCharacterName(const Character& chr, char* out, std::size_t cap)
 
 const std::vector<CatalogEnemy>& EnemyCatalog();
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+int FindEnemyFormation(int slot)
+{
+    for (int f = 0; f < kDevFormationSlots; ++f)
+    {
+        for (int s = 0; s < ENCOUNTER_ENEMY_COUNT; ++s)
+        {
+            if (ENCOUNTER_FORMATIONS[f].enemies[s] == (u8)slot)
+            {
+                return f;
+            }
+        }
+    }
+    return -1;
+}
+
 void RebuildLiveEnemies(int area)
 {
     s_live_enemies.clear();
@@ -1901,22 +1915,7 @@ void RebuildLiveEnemies(int area)
         row.id = (int)enemy.enemy_id.value;
         row.area = area;
         row.slot = slot;
-        row.formation = -1;
-        for (int f = 0; f < kDevFormationSlots; ++f)
-        {
-            for (int s = 0; s < ENCOUNTER_ENEMY_COUNT; ++s)
-            {
-                if (ENCOUNTER_FORMATIONS[f].enemies[s] == (u8)slot)
-                {
-                    row.formation = f;
-                    break;
-                }
-            }
-            if (row.formation >= 0)
-            {
-                break;
-            }
-        }
+        row.formation = FindEnemyFormation(slot);
         row.level = (int)enemy.level;
         row.hp = (int)enemy.hp;
         row.ap = (int)enemy.ap;
@@ -1926,12 +1925,13 @@ void RebuildLiveEnemies(int area)
         row.defense = (int)enemy.defense;
         row.agility = (int)enemy.agility;
         row.intelligence = (int)enemy.intelligence;
-        const s32 drop = (s32)enemy.drops[0].item;
+        const auto drop = (s32)enemy.drops[0].item;
         if (drop != 0)
         {
-            const int category = drop >> 8;
-            const int id = drop & 0xFF;
-            DecodeItemName(category, id, row.drop_name, sizeof(row.drop_name));
+            constexpr int kDropCategoryShift = 8;
+            constexpr s32 kDropIdMask = 0xFF;
+            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
+                           sizeof(row.drop_name));
         }
         s_live_enemies.push_back(row);
     }
@@ -2520,18 +2520,18 @@ bool DevRoomSetBgm(int bgm_id)
     {
         return false;
     }
-    if (bgm_id == BGM_NONE) // NOLINT(misc-include-cleaner)
+    if (bgm_id == BGM_NONE)
     {
-        if (g_SaveData.snd_bgm_id != BGM_NONE) // NOLINT(misc-include-cleaner)
+        if (g_SaveData.snd_bgm_id != BGM_NONE)
         {
             SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, // NOLINT(misc-include-cleaner)
-                           BGM_CUE_SHAPE_DEFAULT); // NOLINT(misc-include-cleaner)
-            g_SaveData.snd_bgm_id = BGM_NONE; // NOLINT(misc-include-cleaner)
+                           BGM_CUE_SHAPE_DEFAULT);
+            g_SaveData.snd_bgm_id = BGM_NONE;
         }
         return true;
     }
     SND_BGMPlay(bgm_id, BGM_CUE_LEVEL_DEFAULT, // NOLINT(misc-include-cleaner)
-                BGM_CUE_SHAPE_DEFAULT); // NOLINT(misc-include-cleaner)
+                BGM_CUE_SHAPE_DEFAULT);
     return true;
 }
 
@@ -3180,16 +3180,12 @@ bool DevRoomLearnMasterSkills(int character_index, int master_id)
         return false;
     }
     const DevMasterCatalog& row = kDevMasters[master_id];
-    // NOLINTNEXTLINE(modernize-loop-convert)
-    for (int i = 0; i < kDevRoomMasterSkillCount; ++i)
-    {
-        const int ability = row.skill_ability[i];
-        if (ability > 0 && ability < ABILITY_COUNT && !LearnAbilityFor(character_index, ability))
-        {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(row.skill_ability,
+                               [character_index](int ability)
+                               {
+                                   return ability <= 0 || ability >= ABILITY_COUNT ||
+                                          LearnAbilityFor(character_index, ability);
+                               });
 }
 
 int DevRoomZenny()

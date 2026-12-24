@@ -485,14 +485,16 @@ LinearRgb Rgb24ToLinear(std::uint32_t rgb) noexcept
             Rgb24ChannelToLinear(rgb, 0U)};
 }
 
-SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
+constexpr std::size_t kFallbackPixelBytes = 4U;
+
+SDL_GPUTexture* EnsureFallbackTex(SDL_GPUCommandBuffer* cmd, GPUTextureHandle& slot,
+                                  const std::array<std::uint8_t, kFallbackPixelBytes>& pixel)
 {
-    auto& gpu = ActiveGPU();
-    if (gpu.targets.normal_fallback_tex)
+    if (slot)
     {
-        return gpu.targets.normal_fallback_tex.Get();
+        return slot.Get();
     }
-    SDL_GPUDevice* dev = gpu.res.device.get();
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     if (dev == nullptr)
     {
         return nullptr;
@@ -508,32 +510,36 @@ SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
         .sample_count = SDL_GPU_SAMPLECOUNT_1,
         .props = 0U,
     };
-    gpu.targets.normal_fallback_tex.Reset(dev, SDL_CreateGPUTexture(dev, &info));
-    if (!gpu.targets.normal_fallback_tex)
+    slot.Reset(dev, SDL_CreateGPUTexture(dev, &info));
+    if (!slot)
     {
         return nullptr;
     }
-    const std::array<std::uint8_t, 4> neutral{128U, 128U, 217U, 0U};
     const SDL_GPUTransferBufferCreateInfo tinfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4U, 0U};
     GPUTransferBufferHandle xfer(dev, SDL_CreateGPUTransferBuffer(dev, &tinfo));
     if (!xfer)
     {
-        return gpu.targets.normal_fallback_tex.Get();
+        return slot.Get();
     }
     void* mapped = SDL_MapGPUTransferBuffer(dev, xfer.Get(), false);
     if (mapped != nullptr)
     {
-        std::memcpy(mapped, neutral.data(), neutral.size());
+        std::memcpy(mapped, pixel.data(), pixel.size());
         SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
         if (const ScopedCopyPass copy{cmd}; copy)
         {
             const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-            const SDL_GPUTextureRegion dst{
-                gpu.targets.normal_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+            const SDL_GPUTextureRegion dst{slot.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
             SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
         }
     }
-    return gpu.targets.normal_fallback_tex.Get();
+    return slot.Get();
+}
+
+SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
+{
+    constexpr std::array<std::uint8_t, 4> kNeutral{128U, 128U, 217U, 0U};
+    return EnsureFallbackTex(cmd, ActiveGPU().targets.normal_fallback_tex, kNeutral);
 }
 
 LightSceneModUbo BuildLightSceneModUbo(const FieldEnvironment& field, int margin)
@@ -753,53 +759,8 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
 
 SDL_GPUTexture* EnsureDepthFallbackTex(SDL_GPUCommandBuffer* cmd)
 {
-    auto& gpu = ActiveGPU();
-    if (gpu.targets.depth_fallback_tex)
-    {
-        return gpu.targets.depth_fallback_tex.Get();
-    }
-    SDL_GPUDevice* dev = gpu.res.device.get();
-    if (dev == nullptr)
-    {
-        return nullptr;
-    }
-    const SDL_GPUTextureCreateInfo info{
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
-        .width = 1U,
-        .height = 1U,
-        .layer_count_or_depth = 1U,
-        .num_levels = 1U,
-        .sample_count = SDL_GPU_SAMPLECOUNT_1,
-        .props = 0U,
-    };
-    gpu.targets.depth_fallback_tex.Reset(dev, SDL_CreateGPUTexture(dev, &info));
-    if (!gpu.targets.depth_fallback_tex)
-    {
-        return nullptr;
-    }
-    const std::array<std::uint8_t, 4> zero{0U, 0U, 0U, 0U};
-    const SDL_GPUTransferBufferCreateInfo tinfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4U, 0U};
-    GPUTransferBufferHandle xfer(dev, SDL_CreateGPUTransferBuffer(dev, &tinfo));
-    if (!xfer)
-    {
-        return gpu.targets.depth_fallback_tex.Get();
-    }
-    void* mapped = SDL_MapGPUTransferBuffer(dev, xfer.Get(), false);
-    if (mapped != nullptr)
-    {
-        std::memcpy(mapped, zero.data(), zero.size());
-        SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        if (const ScopedCopyPass copy{cmd}; copy)
-        {
-            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-            const SDL_GPUTextureRegion dst{
-                gpu.targets.depth_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
-        }
-    }
-    return gpu.targets.depth_fallback_tex.Get();
+    constexpr std::array<std::uint8_t, 4> kZero{0U, 0U, 0U, 0U};
+    return EnsureFallbackTex(cmd, ActiveGPU().targets.depth_fallback_tex, kZero);
 }
 
 SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, std::size_t page,

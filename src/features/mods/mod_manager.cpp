@@ -781,42 +781,43 @@ bool ApplyLocalizationPayload(const std::shared_ptr<ui::LocalizationLayers>& loc
         ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
-                              LaunchOverrides& overrides)
+bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
 {
-    const auto& pack = item.pack;
-    if (pack.native && !ApplyNativePlugin(item))
-    {
-        return false;
-    }
-    if (!pack.theme.empty() && !ApplyModTheme(item.enabled ? std::string_view{} : pack.theme))
+    if (!pack.theme.empty() && !ApplyModTheme(disabling ? std::string_view{} : pack.theme))
     {
         return false;
     }
     if (!pack.ui_layout.empty() &&
-        !ApplyWidescreenHUDLayout(item.enabled ? std::string_view{} : pack.ui_layout))
+        !ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
     {
         return false;
     }
-    if (!pack.brightmaps.empty() &&
-        !(item.enabled ? ApplyBrightmapRules({})
-                       : ApplyBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)))
+    if (pack.brightmaps.empty())
+    {
+        return true;
+    }
+    return disabling ? ApplyBrightmapRules({})
+                     : ApplyBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping);
+}
+
+bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
+                              LaunchOverrides& overrides)
+{
+    const auto& pack = item.pack;
+    if ((pack.native && !ApplyNativePlugin(item)) || !ApplyVisualModPayload(pack, item.enabled) ||
+        !ApplyLocalizationPayload(m_localization, pack, item.enabled))
     {
         return false;
     }
-    if (!ApplyLocalizationPayload(m_localization, pack, item.enabled))
+    if (pack.profile.empty())
     {
-        return false;
+        return true;
     }
-    if (!pack.profile.empty())
+    if (!item.enabled)
     {
-        if (!item.enabled)
-        {
-            return m_profile.Enable(pack.profile, settings, overrides);
-        }
-        m_profile.Disable(settings, overrides);
+        return m_profile.Enable(pack.profile, settings, overrides);
     }
+    m_profile.Disable(settings, overrides);
     return true;
 }
 

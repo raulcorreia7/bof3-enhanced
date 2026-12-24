@@ -2954,8 +2954,9 @@ bool SPU::StepSimpleVoiceEnvelope(std::size_t voice, int run, std::int64_t& stuc
     return true;
 }
 
-void SPU::RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
-                                 const VoiceBlockParams& p)
+template <typename Ctx>
+void SPU::RenderSimpleVoiceBlockImpl(std::size_t voice, int block, const Ctx& ctx,
+                                     const VoiceBlockParams& p)
 {
     SPUVoice& v = m_voices[voice];
     v.vol_l.current = p.fixed_vl_val;
@@ -2974,7 +2975,14 @@ void SPU::RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockC
             std::min({rem, until_block, ComputeEnvRunLimit(v.env_wait, rem, stuck_cycles > 0)});
         const std::uint32_t last_counter = v.counter + (static_cast<std::uint32_t>(run - 1) * step);
         v.pushed = static_cast<std::uint8_t>((last_counter >> kPitchShift) + 1U);
-        EmitSimpleVoiceRun(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, step);
+        if constexpr (std::is_same_v<Ctx, VoiceBlockCtx>)
+        {
+            EmitSimpleVoiceRun(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, step);
+        }
+        else
+        {
+            EmitSimpleVoiceRunFloat(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, step);
+        }
         if (!StepSimpleVoiceEnvelope(voice, run, stuck_cycles))
         {
             return;
@@ -2986,6 +2994,12 @@ void SPU::RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockC
     {
         AdvanceStationaryWait(v.env_wait, i, stuck_cycles);
     }
+}
+
+void SPU::RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
+                                 const VoiceBlockParams& p)
+{
+    RenderSimpleVoiceBlockImpl(voice, block, ctx, p);
 }
 
 template <bool SimpleVoice>
@@ -3179,35 +3193,7 @@ void SPU::EmitSimpleVoiceRunFloat(std::size_t voice, int start, int run,
 void SPU::RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
                                       const VoiceBlockParams& p)
 {
-    SPUVoice& v = m_voices[voice];
-    v.vol_l.current = p.fixed_vl_val;
-    v.vol_r.current = p.fixed_vr_val;
-    const std::uint32_t step = p.clamped_pitch;
-    std::int64_t stuck_cycles = StationarySustainCycles(voice);
-
-    int i = 0;
-    while (i < block && AdvanceToReadyBlock(voice))
-    {
-        const int rem = block - i;
-        const int until_block =
-            (step == 0U) ? rem
-                         : (static_cast<int>((kBlockCounterLimit - 1U - v.counter) / step) + 1);
-        const int run =
-            std::min({rem, until_block, ComputeEnvRunLimit(v.env_wait, rem, stuck_cycles > 0)});
-        const std::uint32_t last_counter = v.counter + (static_cast<std::uint32_t>(run - 1) * step);
-        v.pushed = static_cast<std::uint8_t>((last_counter >> kPitchShift) + 1U);
-        EmitSimpleVoiceRunFloat(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, step);
-        if (!StepSimpleVoiceEnvelope(voice, run, stuck_cycles))
-        {
-            return;
-        }
-        i += run;
-    }
-
-    if (stuck_cycles > 0)
-    {
-        AdvanceStationaryWait(v.env_wait, i, stuck_cycles);
-    }
+    RenderSimpleVoiceBlockImpl(voice, block, ctx, p);
 }
 
 template <bool SimpleVoice>
@@ -3602,9 +3588,9 @@ void SPU::FillNoiseBuffer(int block, std::uint32_t noise_mask, std::int16_t* noi
     }
 }
 
-void SPU::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
-                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
-                             std::int16_t* cap_v3)
+template <typename SampleT, typename Ctx>
+void SPU::RenderActiveVoicesImpl(int block, SampleT* dry_l, SampleT* dry_r, SampleT* rev_l,
+                                 SampleT* rev_r, VoiceCaptureBufs cap)
 {
     std::array<std::int16_t, kBlockMaxFrames> prev_voice{};
     std::array<std::int16_t, kBlockMaxFrames> noise_buf{};
@@ -3630,7 +3616,7 @@ void SPU::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r
         }
         const bool record_prev =
             (voice + 1U < kSPUNumVoices) && ((pmon_mask & (1U << (voice + 1U))) != 0U);
-        const VoiceBlockCtx ctx{
+        const Ctx ctx{
             .use_noise = (noise_mask & (1U << voice)) != 0U,
             .use_pmon = use_pmon,
             .record_prev = record_prev,
@@ -3641,12 +3627,27 @@ void SPU::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r
             .dry_r = dry_r,
             .rev_l = rev_l,
             .rev_r = rev_r,
-            .cap_v1 = cap_v1,
-            .cap_v3 = cap_v3,
+            .cap_v1 = cap.v1,
+            .cap_v3 = cap.v3,
         };
-        RenderVoiceBlock(voice, block, ctx);
+        if constexpr (std::is_same_v<Ctx, VoiceBlockCtx>)
+        {
+            RenderVoiceBlock(voice, block, ctx);
+        }
+        else
+        {
+            RenderVoiceBlockFloat(voice, block, ctx);
+        }
         last_recorded = record_prev ? voice : last_recorded;
     }
+}
+
+void SPU::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
+                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
+                             std::int16_t* cap_v3)
+{
+    RenderActiveVoicesImpl<std::int32_t, VoiceBlockCtx>(block, dry_l, dry_r, rev_l, rev_r,
+                                                        {.v1 = cap_v1, .v3 = cap_v3});
 }
 
 void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
@@ -3681,47 +3682,8 @@ void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
 void SPU::RenderActiveVoicesFloat(int block, float* dry_l, float* dry_r, float* rev_l, float* rev_r,
                                   std::int16_t* cap_v1, std::int16_t* cap_v3)
 {
-    std::array<std::int16_t, kBlockMaxFrames> prev_voice{};
-    std::array<std::int16_t, kBlockMaxFrames> noise_buf{};
-    const auto mask32 = [&](std::size_t lo, std::size_t hi)
-    {
-        return static_cast<std::uint32_t>(m_regs[lo]) |
-               (static_cast<std::uint32_t>(m_regs[hi]) << kHalfwordBits);
-    };
-    const std::uint32_t pmon_mask = mask32(kRegPmonLo, kRegPmonHi);
-    const std::uint32_t noise_mask = mask32(kRegNonLo, kRegNonHi);
-    const std::uint32_t rev_mask = mask32(kRegEonLo, kRegEonHi);
-    FillNoiseBuffer(block, noise_mask, noise_buf.data());
-    std::uint32_t active = m_active_mask;
-    std::size_t last_recorded = kSPUNumVoices;
-    while (active != 0U)
-    {
-        const auto voice = static_cast<std::size_t>(std::countr_zero(active));
-        active &= (active - 1U);
-        const bool use_pmon = (voice > 0U) && ((pmon_mask & (1U << voice)) != 0U);
-        if (use_pmon && last_recorded != voice - 1U)
-        {
-            prev_voice.fill(0);
-        }
-        const bool record_prev =
-            (voice + 1U < kSPUNumVoices) && ((pmon_mask & (1U << (voice + 1U))) != 0U);
-        const VoiceBlockCtxFloat ctx{
-            .use_noise = (noise_mask & (1U << voice)) != 0U,
-            .use_pmon = use_pmon,
-            .record_prev = record_prev,
-            .reverb_send = (rev_mask & (1U << voice)) != 0U,
-            .noise_buf = noise_buf.data(),
-            .prev_voice_buf = prev_voice.data(),
-            .dry_l = dry_l,
-            .dry_r = dry_r,
-            .rev_l = rev_l,
-            .rev_r = rev_r,
-            .cap_v1 = cap_v1,
-            .cap_v3 = cap_v3,
-        };
-        RenderVoiceBlockFloat(voice, block, ctx);
-        last_recorded = record_prev ? voice : last_recorded;
-    }
+    RenderActiveVoicesImpl<float, VoiceBlockCtxFloat>(block, dry_l, dry_r, rev_l, rev_r,
+                                                      {.v1 = cap_v1, .v3 = cap_v3});
 }
 
 namespace

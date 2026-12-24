@@ -94,8 +94,7 @@
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)
   - Android host: `android/` (see [docs/building.md](docs/building.md#android-cross-build))
-  - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `Makefile`,
-    `justfile`
+  - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `Makefile`
   - Developer tooling docs: [docs/developer-mode.md](docs/developer-mode.md) (hotkeys, hot reload,
     console, Profiler HUD, Inspector) and fast preset `linux-dev` in
     [docs/building.md](docs/building.md#fast-iterative-preset-linux-dev)

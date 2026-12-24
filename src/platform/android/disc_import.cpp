@@ -2010,7 +2010,7 @@ ScopedRedumpTracksForTest::~ScopedRedumpTracksForTest() noexcept
 
 extern "C"
 {
-    int32_t bof3_android_disc_inspect(const char* files_dir, AndroidDiscStatus* out_status)
+    int32_t android_disc_inspect(const char* files_dir, AndroidDiscStatus* out_status)
     {
         if (files_dir == nullptr || out_status == nullptr)
         {
@@ -2020,7 +2020,7 @@ extern "C"
         return ANDROID_DISC_OK;
     }
 
-    int32_t bof3_android_disc_primary_path(const char* files_dir, char* out_path, size_t out_cap)
+    int32_t android_disc_primary_path(const char* files_dir, char* out_path, size_t out_cap)
     {
         if (files_dir == nullptr || out_path == nullptr || out_cap == 0UZ)
         {
@@ -2046,9 +2046,9 @@ extern "C"
         return ANDROID_DISC_OK;
     }
 
-    int32_t bof3_android_disc_verify(const char* files_dir, AndroidDiscProgressFn on_progress,
-                                     AndroidDiscCancelFn is_cancelled, void* user,
-                                     AndroidDiscStatus* out_status, char* err_buf, size_t err_cap)
+    int32_t android_disc_verify(const char* files_dir, AndroidDiscProgressFn on_progress,
+                                AndroidDiscCancelFn is_cancelled, void* user,
+                                AndroidDiscStatus* out_status, char* err_buf, size_t err_cap)
     {
         if (files_dir == nullptr)
         {
@@ -2074,11 +2074,10 @@ extern "C"
         return FinalizeResult(ok, err, err_buf, err_cap);
     }
 
-    int32_t bof3_android_disc_import_fds(const char* files_dir, const AndroidDiscFdEntry* entries,
-                                         size_t entry_count, AndroidDiscProgressFn on_progress,
-                                         AndroidDiscCancelFn is_cancelled, void* user,
-                                         AndroidDiscStatus* out_status, char* err_buf,
-                                         size_t err_cap)
+    int32_t android_disc_import_fds(const char* files_dir, const AndroidDiscFdEntry* entries,
+                                    size_t entry_count, AndroidDiscProgressFn on_progress,
+                                    AndroidDiscCancelFn is_cancelled, void* user,
+                                    AndroidDiscStatus* out_status, char* err_buf, size_t err_cap)
     {
         const std::vector<OwnedEntry> owned = CollectOwnedEntries(entries, entry_count);
         if (files_dir == nullptr)
@@ -2098,7 +2097,7 @@ extern "C"
         return FinalizeResult(ok, err, err_buf, err_cap);
     }
 
-    int32_t bof3_android_disc_clear(const char* files_dir, char* err_buf, size_t err_cap)
+    int32_t android_disc_clear(const char* files_dir, char* err_buf, size_t err_cap)
     {
         if (files_dir == nullptr)
         {
@@ -2119,7 +2118,7 @@ extern "C"
         return ANDROID_DISC_OK;
     }
 
-    const char* bof3_android_disc_sanitize_renderer(const char* mode)
+    const char* android_disc_sanitize_renderer(const char* mode)
     {
         if (mode == nullptr)
         {
@@ -2142,12 +2141,12 @@ extern "C"
         return "auto";
     }
 
-    const char* bof3_android_disc_default_renderer(int32_t /*has_vulkan*/)
+    const char* android_disc_default_renderer(int32_t /*has_vulkan*/)
     {
         return "auto";
     }
 
-    int32_t bof3_android_disc_is_candidate(const char* name)
+    int32_t android_disc_is_candidate(const char* name)
     {
         if (name == nullptr || name[0] == '\0')
         {
@@ -2163,12 +2162,12 @@ extern "C"
         return is_redump ? 1 : 0;
     }
 
-    int32_t bof3_android_disc_track_count(void)
+    int32_t android_disc_track_count(void)
     {
         return static_cast<int32_t>(s_active_tracks.size());
     }
 
-    void bof3_android_disc_format_size(int64_t bytes, char* out_buf, size_t out_cap)
+    void android_disc_format_size(int64_t bytes, char* out_buf, size_t out_cap)
     {
         if (out_buf == nullptr || out_cap == 0UZ)
         {

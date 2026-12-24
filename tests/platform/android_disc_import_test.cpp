@@ -31,8 +31,8 @@ struct TempDir
     explicit TempDir(std::string_view tag)
     {
         std::error_code ec;
-        path = fs::temp_directory_path(ec) / (std::string("bof3_android_disc_") + std::string(tag) +
-                                              "_" + std::to_string(::getpid()));
+        path = fs::temp_directory_path(ec) /
+               (std::string("android_disc_") + std::string(tag) + "_" + std::to_string(::getpid()));
         fs::remove_all(path, ec);
         fs::create_directories(path, ec);
         CHECK(!ec);
@@ -136,13 +136,13 @@ TEST_CASE("android_disc: default Redump US table and size-damaged CUE guard")
 {
     const auto defaults = platform::DefaultRedumpTracks();
     CHECK(defaults.size() == 3UZ);
-    CHECK(bof3_android_disc_track_count() == 3);
+    CHECK(android_disc_track_count() == 3);
     CHECK(defaults[0].name == "Breath of Fire III (USA).cue");
     CHECK(defaults[0].size == 218ULL);
 
     const TempDir root("redump_guard");
     AndroidDiscStatus status{};
-    CHECK(bof3_android_disc_inspect(root.path.c_str(), &status) == ANDROID_DISC_OK);
+    CHECK(android_disc_inspect(root.path.c_str(), &status) == ANDROID_DISC_OK);
     CHECK(status.installed == 0);
     CHECK(status.redump_exact == 0);
     CHECK(status.present_tracks == 0);
@@ -157,15 +157,15 @@ TEST_CASE("android_disc: default Redump US table and size-damaged CUE guard")
     WriteBytes(disc_dir / defaults[1].name, "bad1");
     WriteBytes(disc_dir / defaults[2].name, "bad2");
 
-    CHECK(bof3_android_disc_inspect(root.path.c_str(), &status) == ANDROID_DISC_OK);
+    CHECK(android_disc_inspect(root.path.c_str(), &status) == ANDROID_DISC_OK);
     CHECK(status.installed == 0);
     CHECK(status.redump_exact == 0);
     CHECK(std::string_view(status.format_label) == "Redump US");
     CHECK(status.present_tracks == 3);
 
     std::array<char, ANDROID_DISC_MSG_MAX> err{};
-    CHECK(bof3_android_disc_verify(root.path.c_str(), nullptr, nullptr, nullptr, &status,
-                                   err.data(), err.size()) == ANDROID_DISC_ERR);
+    CHECK(android_disc_verify(root.path.c_str(), nullptr, nullptr, nullptr, &status, err.data(),
+                              err.size()) == ANDROID_DISC_ERR);
     CHECK(std::string(err.data()).find("Wrong size") != std::string::npos);
 }
 
@@ -192,9 +192,9 @@ TEST_CASE("android_disc: Redump US valid import, progress, cancel, and corruptio
         }};
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
         AndroidDiscStatus status{};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), bad_entries.data(), bad_entries.size(),
-                                           nullptr, nullptr, nullptr, &status, err.data(),
-                                           err.size()) == ANDROID_DISC_ERR);
+        CHECK(android_disc_import_fds(app.c_str(), bad_entries.data(), bad_entries.size(), nullptr,
+                                      nullptr, nullptr, &status, err.data(),
+                                      err.size()) == ANDROID_DISC_ERR);
         CHECK(status.installed == 0);
         CHECK(!fs::exists(app / "disc"));
         CHECK(!fs::exists(app / "disc-import"));
@@ -211,9 +211,9 @@ TEST_CASE("android_disc: Redump US valid import, progress, cancel, and corruptio
             {"first.bin", "", 0, OpenReadFd(src / "first.bin"), 1},
             {"second.bin", "", 0, OpenReadFd(src / "second.bin"), 1},
         }};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), good_entries.data(), good_entries.size(),
-                                           &RecordProgress, &CheckCancel, &log, &ready, err.data(),
-                                           err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), good_entries.data(), good_entries.size(),
+                                      &RecordProgress, &CheckCancel, &log, &ready, err.data(),
+                                      err.size()) == ANDROID_DISC_OK);
     }
     CHECK(log.callbacks.load() > 0);
     CHECK(log.monotonic);
@@ -225,12 +225,12 @@ TEST_CASE("android_disc: Redump US valid import, progress, cancel, and corruptio
     CHECK(ready.installed_bytes == 9);
 
     std::array<char, ANDROID_DISC_PATH_MAX> primary{};
-    CHECK(bof3_android_disc_primary_path(app.c_str(), primary.data(), primary.size()) ==
+    CHECK(android_disc_primary_path(app.c_str(), primary.data(), primary.size()) ==
           ANDROID_DISC_OK);
     CHECK(fs::path(primary.data()).filename() == "sample.cue");
 
-    CHECK(bof3_android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
-                                   err.size()) == ANDROID_DISC_OK);
+    CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
+                              err.size()) == ANDROID_DISC_OK);
 
     // Cancelled replacement preserves existing valid disc and cleans up staging.
     ProgressLog cancel_log;
@@ -241,28 +241,28 @@ TEST_CASE("android_disc: Redump US valid import, progress, cancel, and corruptio
             {"first.bin", "", 0, OpenReadFd(src / "first.bin"), 1},
             {"second.bin", "", 0, OpenReadFd(src / "second.bin"), 1},
         }};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), good_entries.data(), good_entries.size(),
-                                           &RecordProgress, &CheckCancel, &cancel_log, &ready,
-                                           err.data(), err.size()) == ANDROID_DISC_CANCELLED);
+        CHECK(android_disc_import_fds(app.c_str(), good_entries.data(), good_entries.size(),
+                                      &RecordProgress, &CheckCancel, &cancel_log, &ready,
+                                      err.data(), err.size()) == ANDROID_DISC_CANCELLED);
     }
     CHECK(!fs::exists(app / "disc-import"));
     CHECK(!fs::exists(app / "disc-backup"));
-    CHECK(bof3_android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
-                                   err.size()) == ANDROID_DISC_OK);
+    CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
+                              err.size()) == ANDROID_DISC_OK);
     CHECK(ready.redump_exact == 1);
 
     // Corrupting a track on disk is caught by verify.
     WriteBytes(app / "disc/second.bin", "xyz");
-    CHECK(bof3_android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
-                                   err.size()) == ANDROID_DISC_ERR);
+    CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
+                              err.size()) == ANDROID_DISC_ERR);
     CHECK(std::string(err.data()).find("Checksum") != std::string::npos);
 
     // Truncating a track fails inspect and verify.
     WriteBytes(app / "disc/second.bin", "ab");
-    CHECK(bof3_android_disc_inspect(app.c_str(), &ready) == ANDROID_DISC_OK);
+    CHECK(android_disc_inspect(app.c_str(), &ready) == ANDROID_DISC_OK);
     CHECK(ready.installed == 0);
-    CHECK(bof3_android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
-                                   err.size()) == ANDROID_DISC_ERR);
+    CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &ready, err.data(),
+                              err.size()) == ANDROID_DISC_ERR);
     CHECK(std::string(err.data()).find("second.bin") != std::string::npos);
 }
 
@@ -292,9 +292,8 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
             {"my_bof3.cue", "sub", 1, OpenReadFd(src / "my_bof3.cue"), 1},
             {"custom track.bin", "sub", 1, OpenReadFd(src / "custom track.bin"), 1},
         }};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), entries.data(), entries.size(), nullptr,
-                                           nullptr, nullptr, &status, err.data(),
-                                           err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), entries.data(), entries.size(), nullptr, nullptr,
+                                      nullptr, &status, err.data(), err.size()) == ANDROID_DISC_OK);
     }
     CHECK(status.installed == 1);
     CHECK(status.redump_exact == 0);
@@ -303,18 +302,18 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     CHECK(status.save_count == 2);
     CHECK(status.mod_count == 1);
     CHECK(fs::is_regular_file(app / "disc/Custom Track.BIN"));
-    CHECK(bof3_android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &status, err.data(),
-                                   err.size()) == ANDROID_DISC_OK);
+    CHECK(android_disc_verify(app.c_str(), nullptr, nullptr, nullptr, &status, err.data(),
+                              err.size()) == ANDROID_DISC_OK);
 
     // Incomplete CUE fails without clobbering existing install.
     WriteBytes(src / "broken.cue", "FILE \"missing.bin\" BINARY\n");
     {
         const AndroidDiscFdEntry broken{"broken.cue", "", 0, OpenReadFd(src / "broken.cue"), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &broken, 1, nullptr, nullptr, nullptr,
-                                           &status, err.data(), err.size()) == ANDROID_DISC_ERR);
+        CHECK(android_disc_import_fds(app.c_str(), &broken, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_ERR);
     }
     std::array<char, ANDROID_DISC_PATH_MAX> primary{};
-    CHECK(bof3_android_disc_primary_path(app.c_str(), primary.data(), primary.size()) ==
+    CHECK(android_disc_primary_path(app.c_str(), primary.data(), primary.size()) ==
           ANDROID_DISC_OK);
     CHECK(fs::path(primary.data()).filename() == "my_bof3.cue");
 
@@ -322,8 +321,8 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     WriteBytes(src / "bof3.iso", "ISOIMAGE");
     {
         const AndroidDiscFdEntry iso{"bof3.iso", "", 0, OpenReadFd(src / "bof3.iso"), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &iso, 1, nullptr, nullptr, nullptr, &status,
-                                           err.data(), err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), &iso, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_OK);
     }
     CHECK(status.installed == 1);
     CHECK(std::string_view(status.format_label) == "ISO");
@@ -333,15 +332,15 @@ TEST_CASE("android_disc: custom cue case mismatch, iso, bfs, saves/mods, and cle
     WriteBytes(src / "bof3.bfs", "BFSIMAGE");
     {
         const AndroidDiscFdEntry bfs{"bof3.bfs", "", 0, OpenReadFd(src / "bof3.bfs"), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &bfs, 1, nullptr, nullptr, nullptr, &status,
-                                           err.data(), err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), &bfs, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_OK);
     }
     CHECK(status.installed == 1);
     CHECK(std::string_view(status.format_label) == "BFS");
     CHECK(std::string_view(status.primary_name) == "bof3.bfs");
 
-    CHECK(bof3_android_disc_clear(app.c_str(), err.data(), err.size()) == ANDROID_DISC_OK);
-    CHECK(bof3_android_disc_inspect(app.c_str(), &status) == ANDROID_DISC_OK);
+    CHECK(android_disc_clear(app.c_str(), err.data(), err.size()) == ANDROID_DISC_OK);
+    CHECK(android_disc_inspect(app.c_str(), &status) == ANDROID_DISC_OK);
     CHECK(status.installed == 0);
     CHECK(status.save_count == 2);
     CHECK(status.mod_count == 1);
@@ -367,8 +366,8 @@ TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")
     std::array<char, ANDROID_DISC_MSG_MAX> err{};
     {
         const AndroidDiscFdEntry entry{"custom.zip", "", 0, OpenReadFd(custom_zip), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr,
-                                           &status, err.data(), err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_OK);
     }
     CHECK(status.installed == 1);
     CHECK(std::string_view(status.format_label) == "CUE + BIN");
@@ -384,8 +383,8 @@ TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")
                              });
     {
         const AndroidDiscFdEntry entry{"redump.zip", "", 0, OpenReadFd(redump_zip), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr,
-                                           &status, err.data(), err.size()) == ANDROID_DISC_OK);
+        CHECK(android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_OK);
     }
     CHECK(status.installed == 1);
     CHECK(status.redump_exact == 1);
@@ -403,8 +402,8 @@ TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")
         const fs::path bad_zip = src / ("evil_" + std::to_string(i) + ".zip");
         BuildZipFile(bad_zip, {{evil_paths[i], "pwn"}});
         const AndroidDiscFdEntry entry{"evil.zip", "", 0, OpenReadFd(bad_zip), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr,
-                                           &status, err.data(), err.size()) == ANDROID_DISC_ERR);
+        CHECK(android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_ERR);
         CHECK(std::string(err.data()).find("unsafe") != std::string::npos);
         CHECK(!fs::exists(app.parent_path() / "evil.bin"));
         CHECK(!fs::exists(app / "disc-zip-tmp"));
@@ -421,39 +420,39 @@ TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")
     BuildZipFile(bomb_zip, many_entries);
     {
         const AndroidDiscFdEntry entry{"many.zip", "", 0, OpenReadFd(bomb_zip), 1};
-        CHECK(bof3_android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr,
-                                           &status, err.data(), err.size()) == ANDROID_DISC_ERR);
+        CHECK(android_disc_import_fds(app.c_str(), &entry, 1, nullptr, nullptr, nullptr, &status,
+                                      err.data(), err.size()) == ANDROID_DISC_ERR);
         CHECK(std::string(err.data()).find("too many entries") != std::string::npos);
     }
 }
 
 TEST_CASE("android_disc: auto-default renderer sanitization, candidate check, and format size")
 {
-    CHECK(std::string_view(bof3_android_disc_default_renderer(1)) == "auto");
-    CHECK(std::string_view(bof3_android_disc_default_renderer(0)) == "auto");
+    CHECK(std::string_view(android_disc_default_renderer(1)) == "auto");
+    CHECK(std::string_view(android_disc_default_renderer(0)) == "auto");
 
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer(nullptr)) == "auto");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("bogus")) == "auto");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer(" Vulkan ")) == "vulkan");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("opengles")) == "opengles");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("gles")) == "opengles");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("OpenGL")) == "opengles");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer(" AUTO ")) == "auto");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("SOFTWARE")) == "software");
+    CHECK(std::string_view(android_disc_sanitize_renderer(nullptr)) == "auto");
+    CHECK(std::string_view(android_disc_sanitize_renderer("bogus")) == "auto");
+    CHECK(std::string_view(android_disc_sanitize_renderer(" Vulkan ")) == "vulkan");
+    CHECK(std::string_view(android_disc_sanitize_renderer("opengles")) == "opengles");
+    CHECK(std::string_view(android_disc_sanitize_renderer("gles")) == "opengles");
+    CHECK(std::string_view(android_disc_sanitize_renderer("OpenGL")) == "opengles");
+    CHECK(std::string_view(android_disc_sanitize_renderer(" AUTO ")) == "auto");
+    CHECK(std::string_view(android_disc_sanitize_renderer("SOFTWARE")) == "software");
 
-    CHECK(bof3_android_disc_is_candidate("game.cue") == 1);
-    CHECK(bof3_android_disc_is_candidate("disc.ISO") == 1);
-    CHECK(bof3_android_disc_is_candidate("pack.zip") == 1);
-    CHECK(bof3_android_disc_is_candidate("image.bfs") == 1);
-    CHECK(bof3_android_disc_is_candidate("Breath of Fire III (USA) (Track 1).bin") == 1);
-    CHECK(bof3_android_disc_is_candidate("readme.txt") == 0);
-    CHECK(bof3_android_disc_is_candidate(nullptr) == 0);
+    CHECK(android_disc_is_candidate("game.cue") == 1);
+    CHECK(android_disc_is_candidate("disc.ISO") == 1);
+    CHECK(android_disc_is_candidate("pack.zip") == 1);
+    CHECK(android_disc_is_candidate("image.bfs") == 1);
+    CHECK(android_disc_is_candidate("Breath of Fire III (USA) (Track 1).bin") == 1);
+    CHECK(android_disc_is_candidate("readme.txt") == 0);
+    CHECK(android_disc_is_candidate(nullptr) == 0);
 
     std::array<char, 64> buf{};
-    bof3_android_disc_format_size(512, buf.data(), buf.size());
+    android_disc_format_size(512, buf.data(), buf.size());
     CHECK(std::string_view(buf.data()) == "512 B");
-    bof3_android_disc_format_size(static_cast<int64_t>(4) * 1024 * 1024, buf.data(), buf.size());
+    android_disc_format_size(static_cast<int64_t>(4) * 1024 * 1024, buf.data(), buf.size());
     CHECK(std::string_view(buf.data()) == "4 MB");
-    bof3_android_disc_format_size(-10, buf.data(), buf.size());
+    android_disc_format_size(-10, buf.data(), buf.size());
     CHECK(std::string_view(buf.data()) == "0 B");
 }
