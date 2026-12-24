@@ -410,7 +410,7 @@ static bool CheckEditorResetToDefaults(void)
     return true;
 }
 
-int run_character_growth_test(void)
+int RunCharacterGrowthTest(void)
 {
     return CheckLearnPurify() && CheckMasterGrowth() && CheckEditorResetKeepsAbilitiesAndMaster() &&
                    CheckEditorLevelRoundTrip() && CheckEditorResetAll() &&

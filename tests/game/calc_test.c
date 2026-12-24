@@ -764,7 +764,7 @@ static bool CheckReplaceableOps(void)
     return true;
 }
 
-int run_calc_test(void)
+int RunCalcTest(void)
 {
     return CheckPresets() && CheckCanonicalValuesAndHooks() && CheckScaling() &&
                    CheckFieldRegen() && CheckChanceAndEconomy() && CheckLevelProgress() &&

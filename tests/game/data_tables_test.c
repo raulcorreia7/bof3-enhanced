@@ -165,7 +165,7 @@ static void TestInvalidRowsAreRejected(void)
     }
 }
 
-int run_data_tables_test(void)
+int RunDataTablesTest(void)
 {
     TestOverrideReplacesOneRow();
     TestNoHostKeepsRetail();
