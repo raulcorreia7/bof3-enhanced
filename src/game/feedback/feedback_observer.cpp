@@ -106,6 +106,7 @@ void SetFeedbackEnabled(std::uint32_t mask) noexcept
 
 bool PollFeedback(runtime::FeedbackEvent& out) noexcept
 {
+    Bof3FeedbackBattlePollEarlyCast();
     Bof3FeedbackEvent raw{};
     if (!Bof3FeedbackPoll(&raw))
     {

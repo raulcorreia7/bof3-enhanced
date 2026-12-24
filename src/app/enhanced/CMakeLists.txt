@@ -152,9 +152,10 @@ if(ENHANCED_SHARED_GAME_MODULE)
         $<TARGET_FILE:bof3_game>
         $<TARGET_FILE:bof3_game_save>
         $<TARGET_FILE:bof3_game_ui_skin>
+        $<TARGET_FILE:bof3_scaling_math>
         bof3_code
     )
-    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin bof3_build_commit)
+    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin bof3_scaling_math bof3_build_commit)
     target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
     if(BOF3_SIM)
         target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)

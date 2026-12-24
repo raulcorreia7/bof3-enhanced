@@ -1051,6 +1051,81 @@ Console* SetActiveConsole(Console* console) noexcept
     return prev;
 }
 
+std::span<const std::uint8_t> ActiveArenaRamSpan() noexcept
+{
+    const MemoryArenas* arenas = ActiveArenas();
+    if (arenas == nullptr)
+    {
+        return {};
+    }
+    return {arenas->Resolve(kArenaRangeBase), kArenaTotalBytes};
+}
+
+bool CanonicalizeActiveScratchpad(std::span<std::uint8_t> out) noexcept
+{
+    const MemoryArenas* arenas = ActiveArenas();
+    if (arenas == nullptr || out.size() < kArenaScratchpadBytes)
+    {
+        return false;
+    }
+    return arenas->CanonicalizeScratchpad(out.first<kArenaScratchpadBytes>());
+}
+
+std::uint8_t* ResolveGuestByte(std::uint32_t address) noexcept
+{
+    return HostPointer(address);
+}
+
+std::uint32_t TryPackGuestAddress(const void* host) noexcept
+{
+    return PackableGuestAddress(host);
+}
+
+bool IsValidConsoleGuestAddress(std::uint32_t address) noexcept
+{
+    return IsValidGuestAddress(address);
+}
+
+bool FitsConsoleSnapshotRegion(std::uint32_t address, std::uint64_t size) noexcept
+{
+    return FitsSnapshotRegion(address, size);
+}
+
+std::span<const std::uint8_t> ConsoleLowGuestRam() noexcept
+{
+    return LowGuestRam();
+}
+
+bool RestoreConsoleLowGuestRam(std::span<const std::uint8_t> bytes) noexcept
+{
+    return RestoreLowGuestRam(bytes);
+}
+
+void ResetConsoleGuestRam() noexcept
+{
+    ResetGuestRam();
+}
+
+void SeedConsoleKernelRam()
+{
+    SeedKernelRam();
+}
+
+void SetConsoleStaticImageAnchor(const void* anchor) noexcept
+{
+    SetStaticImageAnchor(anchor);
+}
+
+bool ConsoleHasGPUTagHostFallback() noexcept
+{
+    return HasGPUTagHostFallback();
+}
+
+void ClearConsoleGPUTagHostFallback() noexcept
+{
+    ClearGPUTagHostFallback();
+}
+
 }
 
 // NOLINTBEGIN(readability-identifier-naming)

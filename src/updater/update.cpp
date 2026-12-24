@@ -4,6 +4,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "base/strings.h"
+#include "base/utf8.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 #include <picosha2.h>
@@ -1195,6 +1196,269 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     ReportUpdatePhase(progress, UpdatePhase::Ready);
     return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir,
                                download.archive_sha256);
+}
+
+namespace
+{
+constexpr std::size_t kMinPrTagLen = 4U;
+constexpr std::size_t kMinHexTokenLen = 7U;
+constexpr std::size_t kEllipsisLen = 3U;
+constexpr std::size_t kPrTagPrefixLen = 2U;
+constexpr std::size_t kPrTagAffixLen = 3U;
+
+[[nodiscard]] bool IsHexChar(char ch) noexcept
+{
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+
+[[nodiscard]] bool IsAsciiDigit(char ch) noexcept
+{
+    return ch >= '0' && ch <= '9';
+}
+
+[[nodiscard]] bool LooksLikeHexToken(std::string_view token, std::size_t min_len) noexcept
+{
+    return token.size() >= min_len && std::ranges::all_of(token, IsHexChar);
+}
+
+[[nodiscard]] std::string_view TrimLeadingSpace(std::string_view text) noexcept
+{
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+    {
+        text.remove_prefix(1U);
+    }
+    return text;
+}
+
+[[nodiscard]] std::string_view TrimTokenAffixes(std::string_view tok) noexcept
+{
+    while (!tok.empty() && (tok.front() == '`' || tok.front() == '(' || tok.front() == '['))
+    {
+        tok.remove_prefix(1U);
+    }
+    while (!tok.empty() && (tok.back() == '`' || tok.back() == ')' || tok.back() == ']' ||
+                            tok.back() == ',' || tok.back() == '.'))
+    {
+        tok.remove_suffix(1U);
+    }
+    return tok;
+}
+
+[[nodiscard]] bool ContainsTechnicalNoise(std::string_view line) noexcept
+{
+    return line.find("SHA256") != std::string_view::npos ||
+           line.find("sha256") != std::string_view::npos ||
+           line.find("SHA-256") != std::string_view::npos ||
+           line.find("Full Changelog") != std::string_view::npos ||
+           line.find("http://") != std::string_view::npos ||
+           line.find("https://") != std::string_view::npos ||
+           line.find("sbom.spdx") != std::string_view::npos ||
+           line.find(".tar.gz") != std::string_view::npos ||
+           line.find(".zip") != std::string_view::npos ||
+           line.find(".apk") != std::string_view::npos;
+}
+
+[[nodiscard]] std::string TruncateUtf8Ellipsis(std::string_view src, std::size_t max_chars)
+{
+    if (src.size() <= max_chars)
+    {
+        return std::string(src);
+    }
+    const std::size_t max_prefix = max_chars > kEllipsisLen ? max_chars - kEllipsisLen : 0U;
+    std::size_t pos = 0U;
+    std::size_t cut = 0U;
+    while (pos < src.size())
+    {
+        std::size_t probe = pos;
+        if (core::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
+        {
+            break;
+        }
+        cut = probe;
+        pos = probe;
+    }
+    std::string out(src.substr(0U, cut));
+    if (max_chars > kEllipsisLen)
+    {
+        out.append("...");
+    }
+    return out;
+}
+
+[[nodiscard]] bool IsPrTagToken(std::string_view tok) noexcept
+{
+    // Matches "(#123)" with optional trailing punctuation.
+    while (!tok.empty() && (tok.back() == ',' || tok.back() == '.' || tok.back() == ';'))
+    {
+        tok.remove_suffix(1U);
+    }
+    if (tok.size() < kMinPrTagLen || !tok.starts_with("(#") || tok.back() != ')')
+    {
+        return false;
+    }
+    const std::string_view digits = tok.substr(kPrTagPrefixLen, tok.size() - kPrTagAffixLen);
+    return !digits.empty() && std::ranges::all_of(digits, IsAsciiDigit);
+}
+
+[[nodiscard]] bool ShouldSkipChangelogToken(std::string_view tok) noexcept
+{
+    if (tok.empty() || IsPrTagToken(tok))
+    {
+        return true;
+    }
+    const std::string_view core_tok = TrimTokenAffixes(tok);
+    return LooksLikeHexToken(core_tok, kMinHexTokenLen) &&
+           std::ranges::any_of(core_tok, IsAsciiDigit);
+}
+
+[[nodiscard]] std::string_view TrimTrailingSpace(std::string_view text) noexcept
+{
+    while (!text.empty() && text.back() == ' ')
+    {
+        text.remove_suffix(1U);
+    }
+    return text;
+}
+
+[[nodiscard]] std::string_view NextChangelogToken(std::string_view& rest) noexcept
+{
+    rest = TrimLeadingSpace(rest);
+    if (rest.empty())
+    {
+        return {};
+    }
+    const std::size_t end = rest.find(' ');
+    const std::string_view tok = rest.substr(0U, end);
+    rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end);
+    return tok;
+}
+
+[[nodiscard]] std::string CleanChangelogLine(std::string_view line, bool& had_bullet)
+{
+    had_bullet = false;
+    line = TrimTrailingSpace(TrimLeadingSpace(line));
+    if (line.starts_with("- ") || line.starts_with("* "))
+    {
+        had_bullet = true;
+        line.remove_prefix(2U);
+    }
+    std::string cleaned;
+    cleaned.reserve(line.size());
+    for (std::string_view tok = NextChangelogToken(line); !tok.empty();
+         tok = NextChangelogToken(line))
+    {
+        if (ShouldSkipChangelogToken(tok))
+        {
+            continue;
+        }
+        if (!cleaned.empty())
+        {
+            cleaned.push_back(' ');
+        }
+        cleaned.append(tok);
+    }
+    return cleaned;
+}
+
+[[nodiscard]] std::string FormatChangelogLine(std::string_view line)
+{
+    bool had_bullet = false;
+    if (line.starts_with('#'))
+    {
+        while (!line.empty() && (line.front() == '#' || line.front() == ' '))
+        {
+            line.remove_prefix(1U);
+        }
+        return CleanChangelogLine(line, had_bullet);
+    }
+    const std::string item = CleanChangelogLine(line, had_bullet);
+    if (item.empty())
+    {
+        return {};
+    }
+    return had_bullet ? ("- " + item) : item;
+}
+
+[[nodiscard]] bool AppendChangelogLine(std::string& out, std::string_view formatted,
+                                       std::size_t max_chars)
+{
+    const std::size_t add_len = (out.empty() ? 0U : 1U) + formatted.size();
+    if (max_chars > 0U && out.size() + add_len > max_chars)
+    {
+        if (out.empty())
+        {
+            out = TruncateUtf8Ellipsis(formatted, max_chars);
+        }
+        return false;
+    }
+    if (!out.empty())
+    {
+        out.push_back('\n');
+    }
+    out.append(formatted);
+    return true;
+}
+
+[[nodiscard]] std::string_view TakeNextChangelogLine(std::string_view text,
+                                                     std::size_t& pos) noexcept
+{
+    std::size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos)
+    {
+        end = text.size();
+    }
+    std::string_view line = text.substr(pos, end - pos);
+    if (!line.empty() && line.back() == '\r')
+    {
+        line.remove_suffix(1U);
+    }
+    pos = end < text.size() ? end + 1U : text.size();
+    return TrimLeadingSpace(line);
+}
+} // namespace
+
+std::string StripVersionBuildMetadata(std::string_view version)
+{
+    version = TrimLeadingSpace(version);
+    if (const std::size_t plus = version.find('+'); plus != std::string_view::npos)
+    {
+        version = version.substr(0U, plus);
+    }
+    if (const std::size_t gpos = version.find("-g"); gpos != std::string_view::npos)
+    {
+        const std::string_view tail = version.substr(gpos + 2U);
+        if (LooksLikeHexToken(tail, kMinHexTokenLen))
+        {
+            version = version.substr(0U, gpos);
+        }
+    }
+    return std::string(version);
+}
+
+std::string FormatPlayerChangelog(std::string_view raw_notes, std::size_t max_chars)
+{
+    std::string out;
+    std::size_t pos = 0U;
+    bool in_fence = false;
+    while (pos < raw_notes.size())
+    {
+        const std::string_view line = TakeNextChangelogLine(raw_notes, pos);
+        if (line.starts_with("```"))
+        {
+            in_fence = !in_fence;
+            continue;
+        }
+        if (in_fence || line.empty() || line == "---" || ContainsTechnicalNoise(line))
+        {
+            continue;
+        }
+        const std::string formatted = FormatChangelogLine(line);
+        if (!formatted.empty() && !AppendChangelogLine(out, formatted, max_chars))
+        {
+            break;
+        }
+    }
+    return out;
 }
 
 } // namespace runtime

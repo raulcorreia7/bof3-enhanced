@@ -33,6 +33,8 @@ extern "C"
     void CheatsReset(void);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
+    void CheatPlaySpellCritVoice(int actor);
+    void CheatTriggerSpellCritFlash(int actor);
     void CheatTriggerSpellCritVisual(int actor);
     // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier)
     extern std::uint32_t Battle_AllocEffect__emi_battle_battle_03(BattleEffectMode mode,
@@ -75,27 +77,42 @@ void CheatsReset(void)
     s_message_reveal_armed = 0;
 }
 
-void CheatTriggerSpellCritVisual(int actor)
+namespace
+{
+constexpr std::uint32_t kPartyFirstSeBank = 3U;
+constexpr std::uint32_t kRetailCritSfxIndex = 3U;
+constexpr std::uint32_t kRetailScreenFlashEffectType = 2U;
+} // namespace
+
+void CheatPlaySpellCritVoice(int actor)
+{
+    if (actor < 0 || actor >= BATTLE_PARTY_CHARACTERS_COUNT ||
+        g_Battle.active_battler != static_cast<u8>(actor))
+    {
+        return;
+    }
+    const u8 bank_slot = g_Game.members[actor].script_section.value;
+    if (bank_slot < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        // NOLINTNEXTLINE(misc-include-cleaner)
+        SND_SEPlay(static_cast<u16>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kRetailCritSfxIndex)));
+    }
+}
+
+void CheatTriggerSpellCritFlash(int actor)
 {
     if (actor < 0 || actor >= COMBATANT_COUNT || g_Battle.active_battler != static_cast<u8>(actor))
     {
         return;
     }
-    constexpr std::uint32_t kPartyFirstSeBank = 3U;
-    constexpr std::uint32_t kRetailCritSfxIndex = 3U;
-    constexpr std::uint32_t kRetailScreenFlashEffectType = 2U;
-    if (actor < BATTLE_PARTY_CHARACTERS_COUNT)
-    {
-        const u8 bank_slot = g_Game.members[actor].script_section.value;
-        if (bank_slot < BATTLE_PARTY_CHARACTERS_COUNT)
-        {
-            // NOLINTNEXTLINE(misc-include-cleaner)
-            SND_SEPlay(
-                static_cast<u16>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kRetailCritSfxIndex)));
-        }
-    }
     (void)Battle_AllocEffect__emi_battle_battle_03(BATTLE_EFFECT_MODE_BATTLER,
                                                    kRetailScreenFlashEffectType);
+}
+
+void CheatTriggerSpellCritVisual(int actor)
+{
+    CheatPlaySpellCritVoice(actor);
+    CheatTriggerSpellCritFlash(actor);
 }
 
 void CheatRestorePartyHpAp(void)

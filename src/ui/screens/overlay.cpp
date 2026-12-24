@@ -2139,7 +2139,11 @@ void TraceRuntimeSettings(const Settings& settings)
 
 void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
 {
-    constexpr std::array<int, 3> kLatencyTargetsMs = {45, 55, 75};
+    constexpr int kAudioLatencyLowMs = 32;
+    constexpr int kAudioLatencyBalancedMs = 40;
+    constexpr int kAudioLatencySafeMs = 60;
+    constexpr std::array<int, 3> kLatencyTargetsMs = {kAudioLatencyLowMs, kAudioLatencyBalancedMs,
+                                                      kAudioLatencySafeMs};
     const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
     ApplyRuntimeVideoSettings(settings);
     psx::SetFastCdLoad(settings.fast_cd_load || settings.loading_turbo);

@@ -2176,12 +2176,15 @@ void VerifyBattleRevealRims(const std::vector<std::uint8_t>& sil_frame,
     CHECK(pixel_luma(sil_frame, 135 + sx, 112) > pixel_luma(sil_frame, 126 + sx, 112));
     CHECK(pixel_luma(sil_frame, 180 + sx, 112) > pixel_luma(sil_frame, 190 + sx, 112));
     CHECK(b_minus_r(trn_frame, 135 + sx, 112) > b_minus_r(trn_frame, 180 + sx, 112));
-    // 32 keeps HDR scRGB 8-bit readback covered while ensuring rim pixels avoid gray washout.
-    constexpr int kMinRimChroma = 32;
-    CHECK(std::abs(b_minus_r(sil_frame, 135 + sx, 112)) >= kMinRimChroma);
-    CHECK(std::abs(b_minus_r(sil_frame, 180 + sx, 112)) >= kMinRimChroma);
-    CHECK(std::abs(b_minus_r(trn_frame, 135 + sx, 112)) >= kMinRimChroma);
-    CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinRimChroma);
+    // Keep strong silhouette separation while allowing softer translucent occlusion borders
+    // that tint the sprite edge without overpowering the character's own palette.
+    constexpr int kMinSilhouetteRimChroma = 32;
+    constexpr int kMinTranslucentRimShift = 24;
+    CHECK(std::abs(b_minus_r(sil_frame, 135 + sx, 112)) >= kMinSilhouetteRimChroma);
+    CHECK(std::abs(b_minus_r(sil_frame, 180 + sx, 112)) >= kMinSilhouetteRimChroma);
+    CHECK(b_minus_r(trn_frame, 135 + sx, 112) - b_minus_r(trn_frame, 126 + sx, 112) >=
+          kMinTranslucentRimShift);
+    CHECK(std::abs(b_minus_r(trn_frame, 180 + sx, 112)) >= kMinTranslucentRimShift);
 }
 
 void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,

@@ -553,9 +553,7 @@ void ReplaySkippedHostFrame()
     {
         return;
     }
-    constexpr unsigned kMaxReplaySkippedFrames = 2U;
-    if (!gpu.motion_state.frame_replay.CanReplay() ||
-        skip.skipped_display_frames > kMaxReplaySkippedFrames)
+    if (!gpu.motion_state.frame_replay.CanReplay())
     {
         SyncDisplayFromCanonicalVram(gpu);
         skip.ClearDirty();

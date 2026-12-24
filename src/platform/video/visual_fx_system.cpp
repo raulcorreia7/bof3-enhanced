@@ -57,7 +57,7 @@ constexpr float kMinCustomImpulsePeak = 0.01F;
 constexpr float kFallbackImpulseRadius = 42.0F;
 constexpr float kFallbackImpulsePeakBase = 0.16F;
 constexpr float kFallbackImpulseDurationSec = 0.22F;
-constexpr float kImpulseAttackSec = 0.025F;
+constexpr float kImpulseAttackSec = 0.028F;
 constexpr float kImpulseDecayPower = 2.0F;
 constexpr float kMinCustomImpulseRadius = 28.0F;
 
@@ -75,9 +75,9 @@ struct CascadeLayerTuning
 };
 
 constexpr CascadeLayerTuning kBeamTuning{
-    ParticleKind::LightBeam, 0.032F, 0.016F, 0.10F, 0.72F, 0.18F, -0.16F, 1.4F};
+    ParticleKind::LightBeam, 0.032F, 0.016F, 0.12F, 0.34F, 0.18F, -0.16F, 1.8F};
 constexpr CascadeLayerTuning kGlimmerTuning{
-    ParticleKind::StarGlimmer, 0.044F, 0.034F, 0.20F, 0.58F, 0.95F, -0.18F, 2.2F};
+    ParticleKind::StarGlimmer, 0.044F, 0.034F, 0.22F, 0.28F, 0.95F, -0.18F, 2.8F};
 constexpr float kGlimmerEmissiveScale = 0.90F;
 constexpr float kGlimmerAlpha = 0.76F;
 constexpr float kPillarBeamSize = 0.95F;
@@ -101,12 +101,12 @@ struct StreamAccentTuning
     float alpha_scale;
 };
 
-constexpr StreamAccentTuning kBeamAccentTuning{0.06F, 0.03F, 0.92F, 0.66F, 0.36F};
-constexpr StreamAccentTuning kElementalAccentTuning{0.12F, 0.08F, 0.78F, 0.52F, 0.70F};
+constexpr StreamAccentTuning kBeamAccentTuning{0.06F, 0.03F, 0.92F, 0.30F, 0.34F};
+constexpr StreamAccentTuning kElementalAccentTuning{0.12F, 0.08F, 0.78F, 0.26F, 0.66F};
 constexpr float kStreamSpreadX = 0.14F;
 constexpr float kStreamSpreadY = 0.10F;
 constexpr float kStreamSize = 0.92F;
-constexpr float kStreamLifeSec = 0.68F;
+constexpr float kStreamLifeSec = 0.32F;
 constexpr float kStreamAlpha = 0.84F;
 constexpr float kAccentSpeed = 0.16F;
 constexpr float kAccentEmissive = 0.74F;

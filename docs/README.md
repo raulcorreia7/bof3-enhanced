@@ -40,17 +40,18 @@ its owning code, the source wins and this index should be updated.
 
 ## Building, testing, and measurement
 
-| Document                               | Purpose                                                                                | Owner subsystem                                               |
-| -------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [building.md](building.md)             | Requirements, CMake presets, quick builds, Android cross-build, and check commands.    | `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `android/` |
-| [porting.md](porting.md)               | Adding a platform preset and running lockstep parity/divergence workflows.             | `src/platform/`, `tools/reference/`                           |
-| [testing.md](testing.md)               | Test layer selection, unit-test framework, gameplay checks, and checkpoint replay.     | `tests/`, `tools/checkpoints.py`                              |
-| [routes.md](routes.md)                 | Scripted simulation route syntax, crash bundle replay, and retail test cases.          | `tests/routes/`, `tools/route.py`, `tools/simulate.py`        |
-| [observe.md](observe.md)               | Headless capture outputs (`report.json` schema 1), runtime tracing, and profiling.     | `tools/simulate.py`, `src/engine/diagnostics/`                |
-| [timing.md](timing.md)                 | Interpreting seven-column VBlank digest logs and display cadence runs.                 | `tools/reference/`, `src/engine/diagnostics/`                 |
-| [benchmarking.md](benchmarking.md)     | Local gameplay benchmarks, scenarios, metrics, and baseline comparison.                | `tools/bench.py`                                              |
-| [dev-room.md](dev-room.md)             | Developer-mode debugging workbench, world room layout, and registration API.           | `src/api/runtime/dev_room.h`, `src/ui/screens/dev_room.h`     |
-| [developer-mode.md](developer-mode.md) | `--dev-mode`, hotkeys, hot reload, console commands, Profiler HUD, and Inspector tabs. | `src/engine/dev/`, `src/ui/screens/{console,dev_hud}.*`       |
+| Document                                         | Purpose                                                                                | Owner subsystem                                               |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [building.md](building.md)                       | Requirements, CMake presets, quick builds, Android cross-build, and check commands.    | `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `android/` |
+| [porting.md](porting.md)                         | Adding a platform preset and running lockstep parity/divergence workflows.             | `src/platform/`, `tools/reference/`                           |
+| [testing.md](testing.md)                         | Test layer selection, unit-test framework, gameplay checks, and checkpoint replay.     | `tests/`, `tools/checkpoints.py`                              |
+| [ui-graphics-testing.md](ui-graphics-testing.md) | Graphics permutation matrix, visual FX checks, and overlay UI verification steps.      | `src/platform/video/`, `src/ui/`, `tests/console/`            |
+| [routes.md](routes.md)                           | Scripted simulation route syntax, crash bundle replay, and retail test cases.          | `tests/routes/`, `tools/route.py`, `tools/simulate.py`        |
+| [observe.md](observe.md)                         | Headless capture outputs (`report.json` schema 1), runtime tracing, and profiling.     | `tools/simulate.py`, `src/engine/diagnostics/`                |
+| [timing.md](timing.md)                           | Interpreting seven-column VBlank digest logs and display cadence runs.                 | `tools/reference/`, `src/engine/diagnostics/`                 |
+| [benchmarking.md](benchmarking.md)               | Local gameplay benchmarks, scenarios, metrics, and baseline comparison.                | `tools/bench.py`                                              |
+| [dev-room.md](dev-room.md)                       | Developer-mode debugging workbench, world room layout, and registration API.           | `src/api/runtime/dev_room.h`, `src/ui/screens/dev_room.h`     |
+| [developer-mode.md](developer-mode.md)           | `--dev-mode`, hotkeys, hot reload, console commands, Profiler HUD, and Inspector tabs. | `src/engine/dev/`, `src/ui/screens/{console,dev_hud}.*`       |
 
 ## Releases, CI, and deployment
 

@@ -158,38 +158,39 @@ def compile_table(
 
 
 def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
-    """Render Enhanced ``psx_spv.h`` and ``psx_spv.cpp`` contents."""
+    """Render Enhanced C/C++ ``psx_spv.h`` and plain C ``psx_spv.c`` contents."""
     header_lines = [
         "// clang-format off",
         "#pragma once",
-        "#include <cstddef>",
-        "#include <cstdint>",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
         "",
+        "#ifdef __cplusplus",
         "namespace platform",
         "{",
+        'extern "C"',
+        "{",
+        "#endif",
     ]
     source_lines = [
         "// clang-format off",
         '#include "platform/video/shaders/psx_spv.h"',
-        "#include <cstddef>",
-        "#include <cstdint>",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
         "",
-        "namespace platform",
-        "{",
     ]
     for _, symbol, _ in ENHANCED_SHADERS:
         data = compiled[symbol]
-        header_lines.append(f"extern const std::uint8_t {symbol}[];")
-        header_lines.append(f"extern const std::size_t {symbol}Len;")
-        source_lines.append(f"extern const std::uint8_t {symbol}[] = {{")
+        header_lines.append(f"extern const uint8_t {symbol}[];")
+        header_lines.append(f"extern const size_t {symbol}Len;")
+        source_lines.append(f"const uint8_t {symbol}[] = {{")
         formatted = format_xxd_bytes(data)
         if formatted:
             source_lines.append(formatted)
         source_lines.append("};")
-        source_lines.append(f"extern const std::size_t {symbol}Len = {len(data)}U;")
+        source_lines.append(f"const size_t {symbol}Len = {len(data)}U;")
         source_lines.append("")
-    header_lines.append("}")
-    source_lines.append("}")
+    header_lines.extend(["#ifdef __cplusplus", "}", "}", "#endif"])
     return "\n".join(header_lines) + "\n", "\n".join(source_lines) + "\n"
 
 
@@ -230,11 +231,11 @@ def write_if_changed(path: Path, text: str) -> None:
         raise
 
 
-def sibling_cpp_path(header_path: Path) -> Path:
-    """Map an Enhanced header path to its generated ``.cpp`` companion."""
+def sibling_c_path(header_path: Path) -> Path:
+    """Map an Enhanced header path to its generated ``.c`` companion."""
     if header_path.suffix == ".h":
-        return header_path.with_suffix(".cpp")
-    return Path(f"{header_path}.cpp")
+        return header_path.with_suffix(".c")
+    return Path(f"{header_path}.c")
 
 
 def check_outputs(expected: list[tuple[Path, str]], target: str) -> int:
@@ -279,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         outputs = [(header_out, render_classic(compiled))]
     else:
         header_text, source_text = render_enhanced(compiled)
-        outputs = [(header_out, header_text), (sibling_cpp_path(header_out), source_text)]
+        outputs = [(header_out, header_text), (sibling_c_path(header_out), source_text)]
 
     if args.check:
         return check_outputs(outputs, args.target)

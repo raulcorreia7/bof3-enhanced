@@ -10,6 +10,7 @@ which binaries you compare.
 | Input, overlay, or retail behavior  | Reproduce it with a [route](routes.md) and inspect the [offscreen capture](observe.md) | Report, shots, and log                           |
 | PS1 hardware parity                 | Follow [lockstep](porting.md#lockstep-parity-and-divergence-workflow)                  | First differing VBlank and state domain          |
 | An archive or toolchain change      | Use the [release checks](releasing.md)                                                 | Package contents and binary compatibility checks |
+| Graphics, FX, or overlay UI         | Follow [UI and graphics testing](ui-graphics-testing.md)                               | Permutation matrix and conformance suites        |
 
 Keep tests and test-only dependencies out of shipped game binaries and original PS1 builds. Prefer
 concise, table-driven unit tests under `tests/` and keep retail routes, GPU conformance, allocation

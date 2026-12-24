@@ -46,6 +46,14 @@ extern "C"
     constexpr std::size_t kOffCdState = 0x3AU;
     constexpr std::size_t kOffState = 0x44U;
 
+    struct SndXAView
+    {
+        uint8_t bytes[0x28];
+    };
+
+    constexpr std::size_t kOffXaServiceState = 0x21U;
+
+    extern SndXAView g_SndXA;
     extern DiscLba g_EmiSlotLbas[EMI_SLOT_COUNT + 1];
     extern EmiStreamView g_EmiStream;
     extern uint8_t g_EmiStreamMode;
@@ -446,7 +454,10 @@ void TestFallbacks(MemoryDisc& disc)
     psx::SetDeterministicMode(false);
 
     g_EmiStreamMode = 2U;
+    g_SndXA.bytes[kOffXaServiceState] = 1U; // SND_XA_STATE_SEEK
     Check(Port_FastEmiArchiveLoad(0U) == 0);
+    g_SndXA.bytes[kOffXaServiceState] = 0U; // SND_XA_STATE_IDLE
+    Check(Port_FastEmiArchiveLoad(0U) == 1);
     g_EmiStreamMode = 0U;
 
     Check(Port_FastEmiArchiveLoad(EMI_SLOT_COUNT) == 0);

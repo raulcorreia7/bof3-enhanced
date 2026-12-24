@@ -113,15 +113,15 @@ constexpr std::array<std::pair<std::string_view, LightImpulsePreset>, 8> kImpuls
 }};
 
 constexpr std::array<RenderImpulseProfile, 9> kDefaultImpulseProfiles = {{
-    {LightImpulsePreset::Custom, 0xFFFFFFU, 64.0F, 1.00F, 0.35F, 0.03F, 2.0F, 0.00F, 0.0F},
-    {LightImpulsePreset::Fire, 0xFF7A1AU, 78.0F, 1.45F, 0.55F, 0.04F, 1.8F, 0.22F, 14.0F},
-    {LightImpulsePreset::Thunder, 0x7CE8FFU, 110.0F, 2.10F, 0.22F, 0.01F, 3.0F, 0.35F, 20.0F},
-    {LightImpulsePreset::Frost, 0x9EE7FFU, 82.0F, 1.20F, 0.65F, 0.06F, 1.6F, 0.08F, 6.0F},
-    {LightImpulsePreset::Holy, 0xFFE699U, 112.0F, 1.65F, 0.75F, 0.10F, 1.5F, 0.05F, 4.0F},
-    {LightImpulsePreset::Earth, 0xD48A3BU, 96.0F, 1.35F, 0.60F, 0.05F, 2.2F, 0.12F, 8.0F},
-    {LightImpulsePreset::Dragon, 0xFF9C3AU, 132.0F, 1.95F, 0.95F, 0.12F, 1.7F, 0.18F, 10.0F},
-    {LightImpulsePreset::Wind, 0x8CFFCEU, 72.0F, 0.95F, 0.45F, 0.04F, 1.8F, 0.10F, 9.0F},
-    {LightImpulsePreset::Heal, 0xA8FFBEU, 74.0F, 1.00F, 0.60F, 0.12F, 1.5F, 0.04F, 3.0F},
+    {LightImpulsePreset::Custom, 0xFFFFFFU, 64.0F, 1.00F, 0.22F, 0.02F, 2.4F, 0.00F, 0.0F},
+    {LightImpulsePreset::Fire, 0xFF7A1AU, 78.0F, 1.45F, 0.30F, 0.025F, 2.4F, 0.18F, 12.0F},
+    {LightImpulsePreset::Thunder, 0x7CE8FFU, 110.0F, 2.10F, 0.16F, 0.01F, 3.0F, 0.30F, 18.0F},
+    {LightImpulsePreset::Frost, 0x9EE7FFU, 82.0F, 1.20F, 0.32F, 0.03F, 2.2F, 0.06F, 5.0F},
+    {LightImpulsePreset::Holy, 0xFFE699U, 112.0F, 1.65F, 0.36F, 0.04F, 2.2F, 0.04F, 4.0F},
+    {LightImpulsePreset::Earth, 0xD48A3BU, 96.0F, 1.35F, 0.30F, 0.025F, 2.6F, 0.10F, 8.0F},
+    {LightImpulsePreset::Dragon, 0xFF9C3AU, 132.0F, 1.95F, 0.44F, 0.045F, 2.3F, 0.14F, 9.0F},
+    {LightImpulsePreset::Wind, 0x8CFFCEU, 72.0F, 0.95F, 0.26F, 0.025F, 2.4F, 0.08F, 8.0F},
+    {LightImpulsePreset::Heal, 0xA8FFBEU, 74.0F, 1.00F, 0.30F, 0.04F, 2.2F, 0.00F, 0.0F},
 }};
 
 constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{

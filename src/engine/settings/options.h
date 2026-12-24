@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/settings/audio_settings.h" // IWYU pragma: export
+#include "engine/settings/cheat_settings.h" // IWYU pragma: export
 #include "engine/settings/cli_options.h" // IWYU pragma: export
 #include "engine/settings/debug_settings.h" // IWYU pragma: export
 #include "engine/settings/gameplay_settings.h" // IWYU pragma: export
@@ -8,7 +9,6 @@
 #include "engine/settings/paths.h" // IWYU pragma: export
 #include "engine/settings/ui_settings.h" // IWYU pragma: export
 #include "engine/settings/video_settings.h" // IWYU pragma: export
-#include "features/cheats/cheat_settings.h" // IWYU pragma: export
 
 #include <cstdint>
 #include <filesystem>

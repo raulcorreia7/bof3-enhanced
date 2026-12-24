@@ -199,6 +199,8 @@ void SND_SEPlay(uint16_t se_id)
     s_last_se_id = se_id;
 }
 
+extern void CheatPlaySpellCritVoice(int actor);
+extern void CheatTriggerSpellCritFlash(int actor);
 extern void CheatTriggerSpellCritVisual(int actor);
 
 s16 Area_HeightSample(s32 x, s32 y)
@@ -2181,6 +2183,56 @@ static int TestReinforcementPlacementLogic(void)
         CHECK(s_crit_flash_calls == 1);
         CHECK(g_Game.current == &sentinel_actor);
         g_Game.current = NULL;
+    }
+    // 9. Spell crit voice fires immediately on cast SE (HOOK_SE_PLAY) and never replays at impact;
+    // impact (HOOK_HIT_HP) triggers only the screen flash and still applies the pre-rolled 1.5x
+    // crit.
+    {
+        RewardOptions opts = {0};
+        opts.spell_crit_percent = 100;
+        memset(&g_Battle, 0, sizeof(g_Battle));
+        memset(&g_Game, 0, sizeof(g_Game));
+        memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+        Rewards_ResetRuntime();
+        Rewards_SetAbilityCategoryFn(TestAbilityCategoryMap);
+        Rewards_SetAbilityMagicFn(NULL);
+        Rewards_SetSpellCritVoiceFn(CheatPlaySpellCritVoice);
+        Rewards_SetSpellCritFlashFn(CheatTriggerSpellCritFlash);
+        Rewards_Configure(&opts);
+        g_GameMode = GAME_MODE_BATTLE;
+        g_Battle.party_count = 1;
+        g_Battle.round = 2;
+        g_Battle.active_battler = 0U;
+        g_Battle.action_type = BATTLE_ACTION_ABILITY;
+        g_Battle.action_id = 1;
+        g_Battle.target = 3;
+        g_Game.party_size = 1;
+        g_Game.members[0].script_section.value = 1U;
+        g_Game.members[0].chr.stats.intelligence = 50;
+        g_BattleEnemyBattlers[0].type = 1U;
+        g_BattleEnemyBattlers[0].hp = 500;
+        g_BattleEnemyBattlers[0].stats.intelligence = 50;
+        s_se_play_calls = 0;
+        s_last_se_id = 0U;
+        s_crit_flash_calls = 0;
+        CHECK(Event(HOOK_SE_PLAY, 0x0405) == 0);
+        CHECK(s_se_play_calls == 1);
+        CHECK(s_last_se_id == 0x0403U);
+        CHECK(s_crit_flash_calls == 0);
+        // Second SE replay for the same cast must not duplicate voice.
+        CHECK(Event(HOOK_SE_PLAY, 0x0405) == 0);
+        CHECK(s_se_play_calls == 1);
+        // Impact applies pre-rolled 1.5x crit and flashes ONLY (zero delayed voice call).
+        s_se_play_calls = 0;
+        CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
+        CHECK(Filter(HOOK_HIT_HP, 200, 3) == 300);
+        CHECK(Rewards_ConsumeLastSpellCrit());
+        CHECK(s_se_play_calls == 0);
+        CHECK(s_crit_flash_calls == 1);
+        Rewards_SetSpellCritVoiceFn(NULL);
+        Rewards_SetSpellCritFlashFn(NULL);
+        Rewards_SetAbilityCategoryFn(NULL);
+        Rewards_ResetRuntime();
     }
     return 0;
 }

@@ -1282,6 +1282,170 @@ SustainedStatusKind PickPrimaryAilmentOrAura(const BattleCombatantVisual& c,
     return PickAuraKind(c, out_found);
 }
 
+void EmitGentleRegenPulse(const NormPos& target, const Gates& gates) noexcept
+{
+    constexpr std::uint32_t kRegenMoteStartRgb = 0xB8FFD8U;
+    constexpr std::uint32_t kRegenMoteEndRgb = 0xFFEFA8U;
+    constexpr std::size_t kRegenMoteCount = 3U;
+    constexpr float kRegenSpreadX = 0.022F;
+    constexpr float kRegenSpreadY = 0.016F;
+    constexpr float kRegenSpeed = 0.045F;
+    constexpr float kRegenSize = 0.58F;
+    constexpr float kRegenLifeSec = 0.44F;
+    constexpr float kRegenEmissive = 0.36F;
+    constexpr float kRegenAlpha = 0.48F;
+    constexpr float kRegenConeRad = 0.45F;
+    constexpr float kRegenGravity = -0.05F;
+    constexpr float kRegenDrag = 2.0F;
+    constexpr float kRegenImpulsePeak = 0.05F;
+    constexpr float kRegenImpulseRadius = 28.0F;
+    constexpr float kRegenImpulseDurationSec = 0.28F;
+    platform::VisualMotifDesc motif{};
+    motif.anchor = target;
+    motif.luminance = platform::VisualLuminanceTier::SubtleGlint;
+    motif.emit_primary = true;
+    motif.primary = platform::ParticleEmitParams{
+        .kind = platform::ParticleKind::HolyMote,
+        .layer = platform::ParticleLayer::EffectFront,
+        .count = kRegenMoteCount,
+        .origin_x = target.norm_x,
+        .origin_y = target.norm_y,
+        .spread_x = kRegenSpreadX,
+        .spread_y = kRegenSpreadY,
+        .speed = kRegenSpeed,
+        .size = kRegenSize,
+        .life_sec = kRegenLifeSec,
+        .emissive = kRegenEmissive,
+        .color_rgb = kRegenMoteStartRgb,
+        .end_color_rgb = kRegenMoteEndRgb,
+        .alpha_scale = kRegenAlpha,
+        .dir_angle_rad = kUpAngle,
+        .cone_half_angle_rad = kRegenConeRad,
+        .gravity = kRegenGravity,
+        .drag = kRegenDrag,
+        .velocity_aligned = false,
+        .world_anchored = true,
+    };
+    motif.custom_impulse_peak = kRegenImpulsePeak;
+    motif.custom_impulse_radius = kRegenImpulseRadius;
+    motif.custom_impulse_rgb = kRegenMoteStartRgb;
+    motif.custom_impulse_duration_sec = kRegenImpulseDurationSec;
+    (void)platform::DispatchVisualMotif(motif, gates);
+}
+
+platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisualProfile& prof,
+                                                             const NormPos& origin, int plevel,
+                                                             std::uint8_t power, bool aoe,
+                                                             int exp_spell_aura_mode) noexcept
+{
+    constexpr std::uint8_t kAnticipationPowerDiv = 60U;
+    constexpr std::size_t kAnticipationMinCount = 2U;
+    constexpr std::size_t kAnticipationAuraBonus = 2U;
+    constexpr float kAnticipationSpreadX = 0.032F;
+    constexpr float kAnticipationSpreadY = 0.028F;
+    constexpr float kAnticipationSpeed = 0.06F;
+    constexpr float kAnticipationSize = 0.62F;
+    constexpr float kAnticipationLifeSec = 0.30F;
+    constexpr float kAnticipationEmissive = 0.45F;
+    constexpr float kAnticipationAlpha = 0.52F;
+    constexpr float kAnticipationConeRad = 1.2F;
+    constexpr float kAnticipationGravity = -0.04F;
+    constexpr float kAnticipationDrag = 2.4F;
+    const std::size_t power_bonus =
+        static_cast<std::size_t>(power / kAnticipationPowerDiv) + (aoe ? 1U : 0U);
+    const std::size_t aura_bonus = exp_spell_aura_mode >= 2 ? kAnticipationAuraBonus : 0U;
+    const std::size_t base_count = static_cast<std::size_t>(
+        std::max<int>(static_cast<int>(kAnticipationMinCount), plevel + 1));
+    return platform::ParticleEmitParams{
+        .kind = prof.primary_kind,
+        .layer = platform::ParticleLayer::EffectFront,
+        .count = base_count + power_bonus + aura_bonus,
+        .origin_x = origin.norm_x,
+        .origin_y = origin.norm_y,
+        .spread_x = kAnticipationSpreadX,
+        .spread_y = kAnticipationSpreadY,
+        .speed = kAnticipationSpeed,
+        .size = kAnticipationSize,
+        .life_sec = kAnticipationLifeSec,
+        .emissive = kAnticipationEmissive,
+        .color_rgb = prof.start_rgb,
+        .end_color_rgb = prof.end_rgb,
+        .alpha_scale = kAnticipationAlpha,
+        .dir_angle_rad = kUpAngle,
+        .cone_half_angle_rad = kAnticipationConeRad,
+        .gravity = kAnticipationGravity,
+        .drag = kAnticipationDrag,
+        .velocity_aligned = false,
+        .world_anchored = true,
+    };
+}
+
+void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& origin, int plevel,
+                           std::uint8_t power, bool aoe, int exp_spell_aura_mode,
+                           const Gates& gates) noexcept
+{
+    constexpr float kAnticipationImpulsePeak = 0.08F;
+    constexpr float kAnticipationImpulseRadius = 34.0F;
+    constexpr float kAnticipationImpulseDurationSec = 0.22F;
+    platform::VisualMotifDesc motif{};
+    motif.anchor = origin;
+    motif.luminance = ToPlatformLum(prof.luminance);
+    motif.emit_primary = true;
+    motif.primary =
+        BuildSpellAnticipationParticles(prof, origin, plevel, power, aoe, exp_spell_aura_mode);
+    if (prof.luminance != LuminanceClass::NonLuminous)
+    {
+        motif.custom_impulse_peak = kAnticipationImpulsePeak;
+        motif.custom_impulse_radius = kAnticipationImpulseRadius;
+        motif.custom_impulse_rgb = prof.start_rgb;
+        motif.custom_impulse_duration_sec = kAnticipationImpulseDurationSec;
+    }
+    (void)platform::DispatchVisualMotif(motif, gates);
+}
+
+void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
+                        const Gates& gates) noexcept
+{
+    constexpr std::size_t kAfterglowCount = 2U;
+    constexpr float kAfterglowSpreadX = 0.032F;
+    constexpr float kAfterglowSpreadY = 0.024F;
+    constexpr float kAfterglowSpeed = 0.055F;
+    constexpr float kAfterglowSize = 0.52F;
+    constexpr float kAfterglowLifeSec = 0.22F;
+    constexpr float kAfterglowEmissive = 0.32F;
+    constexpr float kAfterglowAlpha = 0.28F;
+    constexpr float kAfterglowConeRad = 1.4F;
+    constexpr float kAfterglowGravityMul = 0.25F;
+    constexpr float kAfterglowDrag = 3.6F;
+    platform::VisualMotifDesc motif{};
+    motif.anchor = target;
+    motif.luminance = platform::VisualLuminanceTier::SubtleGlint;
+    motif.emit_primary = true;
+    motif.primary = platform::ParticleEmitParams{
+        .kind = prof.secondary_kind,
+        .layer = platform::ParticleLayer::EffectFront,
+        .count = kAfterglowCount,
+        .origin_x = target.norm_x,
+        .origin_y = target.norm_y,
+        .spread_x = kAfterglowSpreadX,
+        .spread_y = kAfterglowSpreadY,
+        .speed = kAfterglowSpeed,
+        .size = kAfterglowSize,
+        .life_sec = kAfterglowLifeSec,
+        .emissive = kAfterglowEmissive,
+        .color_rgb = prof.end_rgb,
+        .end_color_rgb = prof.start_rgb,
+        .alpha_scale = kAfterglowAlpha,
+        .dir_angle_rad = kUpAngle,
+        .cone_half_angle_rad = kAfterglowConeRad,
+        .gravity = prof.gravity * kAfterglowGravityMul,
+        .drag = kAfterglowDrag,
+        .velocity_aligned = false,
+        .world_anchored = true,
+    };
+    (void)platform::DispatchVisualMotif(motif, gates);
+}
+
 void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
                              int plevel, int battle_modern_fx_level, int exp_spell_aura_mode,
                              const Gates& gates) noexcept
@@ -1291,6 +1455,13 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
         DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, plevel, false,
                              false, battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
                              exp_spell_aura_mode);
+        return;
+    }
+    constexpr float kPassiveRegenMaxIntensity = 0.65F;
+    if (ev.cue == FeedbackCueID::Heal && ev.intensity <= kPassiveRegenMaxIntensity)
+    {
+        // Passive turn regen uses a soft, shimmer-free rising glow instead of a full burst.
+        EmitGentleRegenPulse(target, gates);
         return;
     }
     if (ev.cue == FeedbackCueID::Heal && ev.status_mask == kHealStatusMask)
@@ -1342,11 +1513,11 @@ void DispatchHitCue(const FeedbackEvent& ev, const NormPos& target, const NormPo
                     int plevel, int battle_modern_fx_level, int exp_spell_aura_mode,
                     const Gates& gates) noexcept
 {
+    (void)origin;
+    (void)exp_spell_aura_mode;
     if (ev.spell_id != 0U)
     {
-        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, plevel, false,
-                             true, battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
-                             exp_spell_aura_mode);
+        // Spell impacts emit their own single profile burst via SpellImpact.
         return;
     }
     HandleBasicHitBurst(ev, target, plevel, false, battle_modern_fx_level, gates);
@@ -1356,11 +1527,11 @@ void DispatchCritCue(const FeedbackEvent& ev, const NormPos& target, const NormP
                      int plevel, int battle_modern_fx_level, int exp_spell_aura_mode,
                      const Gates& gates) noexcept
 {
+    (void)origin;
+    (void)exp_spell_aura_mode;
     if (ev.spell_id != 0U && ev.cue != FeedbackCueID::SuperComboStep)
     {
-        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, plevel, true,
-                             true, battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
-                             exp_spell_aura_mode);
+        // Spell crit bursts are emitted once via SpellImpact carrying the severe/crit flag.
         return;
     }
     HandleBasicHitBurst(ev, target, plevel, true, battle_modern_fx_level, gates);
@@ -1387,12 +1558,21 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         HandleParryBurst(ev, target, plevel, gates);
         return true;
     case FeedbackCueID::SpellCast:
+        if (ev.spell_id != 0U)
+        {
+            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id), origin, plevel, ev.power,
+                                  ev.aoe != 0U, exp_spell_aura_mode, gates);
+        }
+        return true;
     case FeedbackCueID::SpellImpact:
         if (ev.spell_id != 0U)
         {
-            DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, plevel,
-                                 ev.aoe, false, battle_modern_fx_level, gates, ev.power,
-                                 ev.aoe != 0U, exp_spell_aura_mode);
+            const auto& prof = LookupAbilityVisualProfile(ev.spell_id);
+            const bool crit_or_heavy = ev.aoe || ((ev.style & runtime::kFeedbackFlagSevere) != 0U);
+            DispatchProfileBurst(prof, target, origin, plevel, crit_or_heavy, false,
+                                 battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
+                                 exp_spell_aura_mode);
+            EmitSpellAfterglow(prof, target, gates);
         }
         return true;
     case FeedbackCueID::Heal:

@@ -10,7 +10,9 @@
 #include <string_view>
 #include <vector>
 
-namespace core::detail
+namespace core
+{
+namespace detail
 {
 inline constexpr std::size_t kMaxStack = 32;
 inline constexpr int kHelperWaitAttempts = 600;
@@ -31,4 +33,5 @@ void MarkExecutable(const std::filesystem::path& path) noexcept;
                                        const std::vector<std::string>& helper_args,
                                        std::string& error_out);
 void CleanupUpdateHelperDir(char** argv) noexcept;
-} // namespace core::detail
+} // namespace detail
+} // namespace core

@@ -277,6 +277,16 @@ void TestMouseHover()
     Gui gui;
     gui.Begin(ui::Vec2(1280.0F, 720.0F));
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}));
+    {
+        const ui::UIFrame f75 = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}, {}, 0.75F);
+        const ui::UIFrame f100 = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}, {}, 1.0F);
+        const ui::UIFrame f150 = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}, {}, 1.5F);
+        const ui::UIFrame f200 = ui::MakeFrame(ui::Vec2(1280.0F, 720.0F), 1.0F, {}, {}, 2.0F);
+        CHECK_MSG(f75.scale < f100.scale && f100.scale < f150.scale && f150.scale <= f200.scale,
+                  "UI scale percentage monotonically scales overlay frames");
+        CHECK_MSG(f200.scale <= 720.0F / 300.0F && f200.scale <= 1280.0F / 480.0F,
+                  "UI scale stays clamped within safe screen bounds");
+    }
     MenuFixture fx;
     ui::MenuState st;
     ResetTabFocus(st);

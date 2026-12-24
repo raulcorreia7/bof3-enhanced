@@ -55,11 +55,13 @@ const Rect* LastOverlap(const Rect& cand, std::span<const Rect> boxes) noexcept
 }
 } // namespace
 
-UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe)
+UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, float ui_scale)
 {
     constexpr float kRefHeight = 720.0F;
-    constexpr float kMinScale = 0.6F;
+    constexpr float kMinScale = 0.5F;
     constexpr float kMaxScale = 3.0F;
+    constexpr float kMinUserUiScale = 0.75F;
+    constexpr float kMaxUserUiScale = 2.0F;
     constexpr float kFitHeight = 300.0F;
     constexpr float kFitWidth = 480.0F;
     UIFrame f;
@@ -74,7 +76,9 @@ UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe)
     {
         f.safe = window;
     }
-    const float base = core::Clamp(f.safe.H() / kRefHeight, kMinScale, kMaxScale);
+    const float user_scale =
+        std::isfinite(ui_scale) ? core::Clamp(ui_scale, kMinUserUiScale, kMaxUserUiScale) : 1.0F;
+    const float base = core::Clamp((f.safe.H() / kRefHeight) * user_scale, kMinScale, kMaxScale);
     f.scale = std::min({base, f.safe.H() / kFitHeight, f.safe.W() / kFitWidth});
     return f;
 }

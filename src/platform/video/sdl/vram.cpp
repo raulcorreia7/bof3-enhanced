@@ -1,4 +1,3 @@
-#include "console/bus/address_space.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -19,7 +18,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -2269,7 +2267,7 @@ extern "C"
         {
             return;
         }
-        if (HasDisplayTarget())
+        if (HasDisplayTarget() && IsMainDisplayScissor(area))
         {
             const unsigned rs = ActiveRenderScale();
             const SDL_Rect scaled = ScaleRect(area, rs);
@@ -2365,16 +2363,7 @@ extern "C"
 
     const std::uint16_t* ResolveLoadImageSource(const GPUPacketWord* p)
     {
-        const auto raw_addr = reinterpret_cast<std::uintptr_t>(p);
-        if (raw_addr <= std::numeric_limits<std::uint32_t>::max())
-        {
-            const auto guest = static_cast<std::uint32_t>(raw_addr);
-            if (psx::InRam(guest) || psx::InScratchpad(guest))
-            {
-                return reinterpret_cast<const std::uint16_t*>(psx::HostPointer(guest));
-            }
-        }
-        return reinterpret_cast<const std::uint16_t*>(p);
+        return psx::ResolveLoadImagePointer(p);
     }
 
     void MirrorLoadImageToDisplayTargets(const SDL_Rect& area)
@@ -2384,7 +2373,7 @@ extern "C"
         {
             return;
         }
-        if (HasDisplayTarget())
+        if (HasDisplayTarget() && IsMainDisplayScissor(area))
         {
             const SDL_Rect scaled = ScaleRect(area, ActiveRenderScale());
             BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.display_nx.Get(), scaled,

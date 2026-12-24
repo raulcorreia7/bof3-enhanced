@@ -2,8 +2,7 @@
 
 <!-- The Enhanced archive installs this file as README.md at its root. -->
 
-Use your own copy of the USA release of *Breath of Fire III* (`SLUS-00422`). The Enhanced archive
-contains the native port and its documentation.
+Targets the USA release of *Breath of Fire III* (`SLUS-00422`).
 
 Save states, rewind, suspend and crash backup are disabled in this build; use memory cards to keep
 progress between sessions.

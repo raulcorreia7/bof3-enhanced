@@ -21,9 +21,11 @@
 
 extern "C"
 {
+#include "console/psyq/libcd.h"
 #include "game/port.h"
 
 #include "area/area.h"
+#include "audio/audio.h"
 #include "audio/bank.h"
 #include "engine/slus/slus.h"
 #include "hooks/overlay.h"
@@ -781,22 +783,40 @@ void ResetFastEmiStats() noexcept
     s_stats = {};
 }
 
+bool IsCdStreamingBusy() noexcept
+{
+    if (g_EmiStreamMode != 2U)
+    {
+        return false;
+    }
+    constexpr std::size_t kCdSyncResultBytes = 8U;
+    std::array<std::uint8_t, kCdSyncResultBytes> sync_result{};
+    const bool xa_busy = g_SndXA.emi_service_state != SND_XA_STATE_IDLE;
+    const bool cd_active = CdSync(1, sync_result.data()) != CdlNoIntr &&
+                           (sync_result[0] & (CdlStatPlay | CdlStatSeek | CdlStatRead)) != 0U;
+    return xa_busy || cd_active;
+}
+
+int FailFastEmiLoad() noexcept
+{
+    ++s_stats.fallbacks;
+    return 0;
+}
+
 } // namespace bof3
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" int Port_FastEmiArchiveLoad(std::uint32_t emi_id)
 {
     if (!psx::IsFastCdLoadEnabled() || bof3::HookSystem::IsVanillaMode() ||
-        psx::IsDeterministicMode() || g_EmiStreamMode == 2U || emi_id >= EMI_SLOT_COUNT)
+        psx::IsDeterministicMode() || emi_id >= EMI_SLOT_COUNT || bof3::IsCdStreamingBusy())
     {
-        ++s_stats.fallbacks;
-        return 0;
+        return bof3::FailFastEmiLoad();
     }
     psx::IDiscSource* disc = psx::AttachedDisc();
     if (disc == nullptr)
     {
-        ++s_stats.fallbacks;
-        return 0;
+        return bof3::FailFastEmiLoad();
     }
     const std::uint64_t epoch = psx::DiscAssetEpoch();
     s_cache.SyncEpoch(epoch);
@@ -809,18 +829,12 @@ extern "C" int Port_FastEmiArchiveLoad(std::uint32_t emi_id)
         !ParseAndValidateToc(toc_sector, archive_lba, entries) ||
         !PrefetchAndValidateEntries(*disc, entries, payloads))
     {
-        ++s_stats.fallbacks;
-        return 0;
+        return bof3::FailFastEmiLoad();
     }
     InitStreamState(emi_id, archive_lba, toc_sector, entries);
     if (!RunArchiveEntries(archive_lba, entries, payloads, epoch))
     {
-        if (g_EmiReadStatus != 0U)
-        {
-            return 1;
-        }
-        ++s_stats.fallbacks;
-        return 0;
+        return g_EmiReadStatus != 0U ? 1 : bof3::FailFastEmiLoad();
     }
     FinalizeReadyState(emi_id);
     ++s_stats.loads;

@@ -1527,4 +1527,25 @@ target = "mods/bad.pk4"
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("updater: StripVersionBuildMetadata and FormatPlayerChangelog hide SHAs and noise")
+{
+    CHECK(runtime::StripVersionBuildMetadata("0.8.3+ba5cfa5944") == "0.8.3");
+    CHECK(runtime::StripVersionBuildMetadata("0.8.3-gba5cfa5944") == "0.8.3");
+    CHECK(runtime::StripVersionBuildMetadata("0.8.3") == "0.8.3");
+
+    const std::string raw = "### Highlights\n"
+                            "- Faster loading (#216) abc1234\n"
+                            "- Checksums in SHA256SUMS.txt\n"
+                            "- Full Changelog: https://github.com/example/compare/v1...v2\n"
+                            "- Cleaner water reflections.\n";
+    const std::string formatted = runtime::FormatPlayerChangelog(raw);
+    CHECK(formatted.find("Highlights") != std::string::npos);
+    CHECK(formatted.find("Faster loading") != std::string::npos);
+    CHECK(formatted.find("Cleaner water reflections.") != std::string::npos);
+    CHECK(formatted.find("SHA256") == std::string::npos);
+    CHECK(formatted.find("https://") == std::string::npos);
+    CHECK(formatted.find("#216") == std::string::npos);
+    CHECK(formatted.find("abc1234") == std::string::npos);
+}
+
 }

@@ -287,4 +287,12 @@ struct UpdateDirectories
 [[nodiscard]] UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                                                const std::filesystem::path& backup_dir);
 
+/// Strip `+build` / `-g<hex>` suffixes so player-facing version labels never leak commit SHAs.
+[[nodiscard]] std::string StripVersionBuildMetadata(std::string_view version);
+
+/// Convert raw release notes into concise, player-facing highlights (Valve / Embark style),
+/// removing checksums, commit hashes, PR tags, URLs, and internal build metadata.
+[[nodiscard]] std::string FormatPlayerChangelog(std::string_view raw_notes,
+                                                std::size_t max_chars = 0U);
+
 } // namespace runtime

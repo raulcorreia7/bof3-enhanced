@@ -1,4 +1,5 @@
 #include "engine/media/textures.h"
+#include "platform/api/video_types.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"

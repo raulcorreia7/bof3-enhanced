@@ -13,7 +13,6 @@ set(_machine_headers
     ../api/runtime/gameplay.h
     ../api/runtime/scaling_constants.h
     ../api/runtime/scaling_system.h
-    ../api/runtime/scaling_math.h
     ../api/runtime/sim_setup_iface.h
     ../api/runtime/images.h
     ../api/runtime/overlay_registry.h
@@ -28,6 +27,21 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _machine_headers machine.h)
 endif()
 
+add_library(bof3_scaling_math STATIC scaling_math.cpp)
+target_sources(
+    bof3_scaling_math
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES ../api/runtime/scaling_math.h
+)
+target_include_directories(bof3_scaling_math PUBLIC "${PROJECT_SOURCE_DIR}/src/api")
+target_link_libraries(bof3_scaling_math PRIVATE bof3_warnings)
+target_compile_features(bof3_scaling_math PUBLIC cxx_std_23)
+if(ENHANCED_SHARED_GAME_MODULE)
+    set_target_properties(bof3_scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 add_library(bof3_machine STATIC ${_machine_sources})
 target_sources(
     bof3_machine
@@ -38,7 +52,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_machine
-    PUBLIC bof3_psx bof3_core
+    PUBLIC bof3_psx bof3_core bof3_scaling_math
     PRIVATE bof3_warnings
 )
 target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
