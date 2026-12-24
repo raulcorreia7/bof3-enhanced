@@ -53,8 +53,8 @@ target_sources(
 )
 target_link_libraries(
     bof3_ui_toolkit
-    PUBLIC bof3_settings bof3_host_io bof3_core bof3_image_decode
-    PRIVATE bof3_toml SDL3::SDL3 bof3_warnings
+    PUBLIC bof3_settings bof3_host_io bof3_core bof3_image_decode SDL3::SDL3
+    PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_ui_toolkit PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(BOF3_MD4C_TARGET)
