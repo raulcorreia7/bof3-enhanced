@@ -4,6 +4,7 @@
 #include "console/pad_bits.h"
 #include "game/descriptor.h"
 
+#include "../suite.h"
 #include "base/fs.h"
 #include "base/os.h"
 #include "base/raii.h"
@@ -443,7 +444,9 @@ bool VerifyClassicParity(psx::IDiscSource& disc, const runtime::Game& game,
 
 }
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     const bool continue_camp = argc > 1 && std::string_view(argv[1]) == "--continue-camp";
     const char* camp_card = core::GetEnv("TEST_CLASSIC_CAMP_CARD");
@@ -473,3 +476,7 @@ int main(int argc, char** argv)
 
     return VerifyClassicParity(*disc, game, disc_env, ParseEnhancedBinArg(argc, argv)) ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"classic_parity_test", RunTest};
+
+} // namespace

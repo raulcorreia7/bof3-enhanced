@@ -1,6 +1,7 @@
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 
+#include "../suite.h"
 #include "base/os.h"
 #include "features/achievements/client.h"
 #include "features/achievements/probe.h"
@@ -273,7 +274,9 @@ int CheckDiscHash()
 #endif
 } // namespace
 
-int main(int argc, char** /*argv*/)
+namespace
+{
+int RunTest(int argc, char** /*argv*/)
 {
     if (argc == 1)
     {
@@ -291,3 +294,7 @@ int main(int argc, char** /*argv*/)
     return 77;
 #endif
 }
+
+const test_suite::Entry kEntry{"achievements_probe_test", RunTest};
+
+} // namespace

@@ -52,9 +52,11 @@ endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     set(CMAKE_PCH_INSTANTIATE_TEMPLATES ON)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        add_compile_options(
-            $<$<AND:$<COMPILE_LANGUAGE:C>,$<C_COMPILER_ID:GNU>>:-fpch-preprocess>
-            $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpch-preprocess>
+        target_compile_options(
+            bof3_project_options
+            INTERFACE
+                $<$<AND:$<COMPILE_LANGUAGE:C>,$<C_COMPILER_ID:GNU>>:-fpch-preprocess>
+                $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpch-preprocess>
         )
     endif()
 endif()
@@ -130,15 +132,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_BUI
         include(CheckCXXCompilerFlag)
         check_cxx_compiler_flag("-gsplit-dwarf" _has_sd)
         if(_has_sd)
-            add_compile_options($<$<CONFIG:Debug>:-gsplit-dwarf>)
+            target_compile_options(bof3_project_options INTERFACE $<$<CONFIG:Debug>:-gsplit-dwarf>)
             check_cxx_compiler_flag("-gz=zstd" _has_gz)
             if(_has_gz)
-                add_compile_options($<$<CONFIG:Debug>:-gz=zstd>)
+                target_compile_options(bof3_project_options INTERFACE $<$<CONFIG:Debug>:-gz=zstd>)
             endif()
             if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 check_cxx_compiler_flag("-gsimple-template-names" _has_stn)
                 if(_has_stn)
-                    add_compile_options($<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:-gsimple-template-names>)
+                    target_compile_options(
+                        bof3_project_options INTERFACE $<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:-gsimple-template-names>
+                    )
                 endif()
             endif()
         endif()
@@ -160,6 +164,7 @@ endif()
 
 set(_bof3_port_rel_flags "")
 add_library(bof3_warnings INTERFACE)
+target_link_libraries(bof3_warnings INTERFACE bof3_project_options)
 target_compile_features(bof3_warnings INTERFACE cxx_std_23)
 if(MSVC)
     target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:/W4 /WX /permissive- /Zc:inline> $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /EHs-c- /GR->)
@@ -357,7 +362,27 @@ function(bof3_enable_hot_opt target)
     target_compile_options("${target}" PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_hot}>)
 endfunction()
 
+# Links bof3_project_options into every first-party target below <dir>. Vendored dependencies
+# (third_party/ other than the decomp checkout, and fetched _deps) are left untouched.
+function(bof3_link_project_options dir)
+    get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_target IN LISTS _targets)
+        get_target_property(_type ${_target} TYPE)
+        if(_type MATCHES "^(STATIC_LIBRARY|OBJECT_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|EXECUTABLE)$")
+            target_link_libraries(${_target} PRIVATE bof3_project_options)
+        endif()
+    endforeach()
+    get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(_subdir IN LISTS _subdirs)
+        if(_subdir STREQUAL "${_bof3_decomp_resolved}" OR NOT (_subdir MATCHES "^${PROJECT_SOURCE_DIR}/third_party/"
+                                                              OR _subdir MATCHES "^${CMAKE_BINARY_DIR}/"))
+            bof3_link_project_options("${_subdir}")
+        endif()
+    endforeach()
+endfunction()
+
 function(apply_target_tuning)
+    bof3_link_project_options("${PROJECT_SOURCE_DIR}")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BOF3_LINKER_MAP AND CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT _bof3_fast_ld_name STREQUAL "wild")
         foreach(_mt IN ITEMS bof3-enhanced bof3_game_module)
             if(TARGET ${_mt})

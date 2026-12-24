@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "../test_util.h"
 #include "engine/localization.h"
 #include "engine/utf8.h"
@@ -826,7 +827,9 @@ int RenderVulkanShots(const std::filesystem::path& out_dir)
 }
 } // namespace
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     if (argc == 3 && std::string_view(argv[1]) == "--render-shots")
     {
@@ -870,3 +873,7 @@ int main(int argc, char** argv)
     }
     return 0;
 }
+
+const test_suite::Entry kEntry{"localization_test", RunTest};
+
+} // namespace

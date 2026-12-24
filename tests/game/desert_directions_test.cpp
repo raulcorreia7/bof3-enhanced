@@ -3,6 +3,7 @@
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 
+#include "../suite.h"
 #include "base/endian.h"
 #include "base/os.h"
 
@@ -117,7 +118,9 @@ extern "C" std::uint16_t ObservedArea(void)
     return g_area;
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     auto* const guest_text = psx::HostPointer(kAreaTextAddress);
     if (guest_text == nullptr)
@@ -144,3 +147,7 @@ int main()
     CheckCampText(*disc, "BIN/WORLD04/AREA192.EMI", kSecondDesertCamp, table);
     return g_failures == 0 ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"desert_directions_test", RunTest};
+
+} // namespace

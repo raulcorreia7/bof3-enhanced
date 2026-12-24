@@ -3,6 +3,7 @@
 #include "game/mod_host_adapter.h"
 #include "game/mod_records.h"
 
+#include "../suite.h"
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
 #include "hooks/mods.h"
@@ -688,7 +689,9 @@ void TestExtendedStateAndEnemyScaling()
 
 } // namespace
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     TestTableBaseAndVanillaBypass();
     TestGeneratedRowBindings();
@@ -722,3 +725,7 @@ int main()
     bof3::HookSystem::ResetAll();
     return 0;
 }
+
+const test_suite::Entry kEntry{"hook_unblock_seams_test", RunTest};
+
+} // namespace

@@ -7,6 +7,7 @@
 #include "game/text/text_service.h"
 #include "game/text_presentation.h"
 
+#include "../suite.h"
 #include "base/endian.h"
 #include "runtime/text_output.h"
 
@@ -213,7 +214,9 @@ public:
 };
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     TestArchive();
     const auto* start = kMessage.data();
@@ -248,4 +251,9 @@ int main()
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
     Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
     bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
+    return 0;
 }
+
+const test_suite::Entry kEntry{"text_hooks_test", RunTest};
+
+} // namespace

@@ -4,6 +4,7 @@
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
+#include "../suite.h"
 #include "mod/mod_api.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -166,10 +167,16 @@ void TestDataTableOverrideSurvivesResidentActivation()
 
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     TestDataTablesBindEveryAppliedRow();
     TestDataTableOverrideSurvivesResidentActivation();
     TestNativeFieldsAreBoundPerBoot();
     return 0;
 }
+
+const test_suite::Entry kEntry{"data_tables_bind_test", RunTest};
+
+} // namespace

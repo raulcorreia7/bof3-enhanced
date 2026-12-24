@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "../test_util.h"
 #include "base/geometry.h"
 #include "engine/input/keybindings.h"
@@ -731,7 +732,9 @@ void TestMarkdownSemanticCalloutsAndHeadings()
 } // namespace
 } // namespace ui_test_suite
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     ui_test_suite::TestMarkdownParsingAndCache();
     ui_test_suite::TestMarkdownSemanticCalloutsAndHeadings();
@@ -753,3 +756,7 @@ int main(int argc, char** argv)
     std::printf("ui_components_markdown_test: PASS\n");
     return 0;
 }
+
+const test_suite::Entry kEntry{"ui_components_markdown_test", RunTest};
+
+} // namespace

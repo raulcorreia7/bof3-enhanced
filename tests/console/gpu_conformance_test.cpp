@@ -1,3 +1,5 @@
+#include "../suite.h"
+
 #if defined(TEST_CPU_VIDEO)
 
   #include "console/gpu/video.h"
@@ -43,7 +45,9 @@ bool RejectsOutOfBoundsTransfer(psx::IVideo& video)
 
 } // namespace
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     const auto video = psx::MakeHeadlessVideo();
     constexpr psx::VideoRect kRect{200, 100, 3, 2};
@@ -87,6 +91,10 @@ int main()
     std::printf("cpu video readback: %016llx\n", static_cast<unsigned long long>(hash));
     return 0;
 }
+
+const test_suite::Entry kEntry{"gpu_cpu_conformance_test", RunTest};
+
+} // namespace
 
 #else
 
@@ -2114,9 +2122,15 @@ int RunGPUConformanceTest()
 
 } // namespace psx::test
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     return psx::test::RunGPUConformanceTest();
 }
+
+const test_suite::Entry kEntry{"gpu_conformance_test", RunTest};
+
+} // namespace
 
 #endif

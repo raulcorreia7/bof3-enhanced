@@ -1,6 +1,7 @@
 #include "console/cdrom/disc.h"
 #include "console/pad_bits.h"
 
+#include "../suite.h"
 #include "base/geometry.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
@@ -1844,7 +1845,9 @@ void RunInputAndTouchTests()
 
 } // namespace runtime::test
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     runtime::test::RunCoreOverlayTests();
     runtime::test::RunInteractionAndThemeTests();
@@ -1855,3 +1858,7 @@ int main()
     }
     return runtime::test::g_failures == 0 ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"overlay_ui_test", RunTest};
+
+} // namespace

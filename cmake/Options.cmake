@@ -182,7 +182,9 @@ if(EMSCRIPTEN)
     set(BOF3_LTO OFF CACHE BOOL "Managed by Emscripten flags" FORCE)
     set(ENHANCED_SHARED_GAME_MODULE OFF)
     if(BOF3_WASM_THREADS)
-        add_compile_options(-pthread)
+        # Threads change the wasm ABI (atomics, shared memory), so every object must agree.
+        string(APPEND CMAKE_C_FLAGS " -pthread")
+        string(APPEND CMAKE_CXX_FLAGS " -pthread")
         add_link_options(-pthread)
     endif()
     if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
@@ -194,7 +196,10 @@ if(EMSCRIPTEN)
     find_program(BOF3_WASM_OPT_EXECUTABLE wasm-opt)
 endif()
 
-add_compile_definitions(ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
+# Flags for first-party code only. Every first-party target links bof3_warnings, which carries this
+# target, so third_party/ targets never inherit them.
+add_library(bof3_project_options INTERFACE)
+target_compile_definitions(bof3_project_options INTERFACE ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
 
 function(bof3_configure_wasm_executable target)
     if(NOT EMSCRIPTEN)
