@@ -550,30 +550,9 @@ runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
 
 void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
 {
-#if defined(ENHANCED_BUILTIN_ATMOSPHERES) && ENHANCED_BUILTIN_ATMOSPHERES
-    if (vanilla || !area_atmospheres)
-    {
-        platform::ClearBuiltinAreaAtmosphere();
-        return;
-    }
-    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 27> kAreaAtmospheres = {{
-        {1U, "dauna-mine"},  {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
-        {32U, "dauna-mine"}, {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
-        {3U, "cedar-woods"}, {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
-        {9U, "cedar-woods"}, {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
-        {72U, "rhapala"},    {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
-        {97U, "volcano"},    {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
-        {148U, "caer-xhan"}, {149U, "caer-xhan"},  {157U, "caer-xhan"},
-    }};
-    for (const auto& [area_id, preset] : kAreaAtmospheres)
-    {
-        platform::SetBuiltinAreaAtmosphere(area_id, preset);
-    }
-#else
     (void)vanilla;
     (void)area_atmospheres;
     platform::ClearBuiltinAreaAtmosphere();
-#endif
 }
 
 void OnOverlaySettingsChanged(Session& app)

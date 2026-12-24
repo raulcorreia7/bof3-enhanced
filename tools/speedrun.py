@@ -45,8 +45,7 @@ def verify_checkout(source):
     revision = git_output(source, "rev-parse", "HEAD")
     if revision != DECOMP_COMMIT:
         raise ValueError(
-            f"{source} is at {revision}. Use --decomp or -DBOF3_SPEEDRUN_DECOMP_DIR "
-            f"with a clean checkout of {DECOMP_COMMIT}."
+            f"{source} is at {revision}. Use --decomp with a clean checkout of {DECOMP_COMMIT}."
         )
     if git_output(
         source, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"
@@ -75,7 +74,7 @@ def main(argv=None):
     parser.add_argument("--timer", type=Path, help="Optional external manual timer executable")
     args = parser.parse_args(argv)
     if args.decomp == "":
-        parser.error(f"Set BOF3_SPEEDRUN_DECOMP_DIR to a clean checkout of {DECOMP_COMMIT}.")
+        parser.error(f"Pass --decomp with a clean checkout of {DECOMP_COMMIT}.")
     try:
         if args.decomp:
             directory = build_matching(Path(args.decomp).resolve())

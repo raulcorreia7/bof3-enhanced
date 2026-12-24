@@ -862,9 +862,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Area Atmospheres (Experimental)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Apply experimental built-in per-area lighting, weather, and fog presets (disabled "
-                "unless built with -DENHANCED_EXPERIMENTAL_BUILTIN_ATMOSPHERES=ON). Mod overrides "
-                "still apply.",
+        .help = "Built-in per-area atmosphere presets are disabled; mod overrides still apply.",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::area_atmospheres>,
         .set_bool = &SetBoolField<&Settings::area_atmospheres>,
