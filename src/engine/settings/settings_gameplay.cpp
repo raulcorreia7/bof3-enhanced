@@ -1,10 +1,10 @@
 #include "console/memcard.h"
 
 #include "base/math.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheat_settings.h"
 #include "runtime/gameplay.h"
 
 #include <array>

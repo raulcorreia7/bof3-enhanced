@@ -51,8 +51,14 @@ def second_mod_api() -> list[str]:
     return found
 
 
-def layer(path: str) -> str:
-    return next((name for name, prefix in LAYERS if path.startswith(prefix)), "")
+def layer(path: str, layers: list[tuple[str, str]] = LAYERS) -> str:
+    best_name = ""
+    best_len = -1
+    for name, prefix in layers:
+        if path.startswith(prefix) and len(prefix) > best_len:
+            best_name = name
+            best_len = len(prefix)
+    return best_name
 
 
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"}
@@ -63,8 +69,7 @@ def unassigned_sources(paths: list[str], layers: list[tuple[str, str]] = LAYERS)
     return [
         path
         for path in paths
-        if Path(path).suffix in SOURCE_SUFFIXES
-        and not next((name for name, prefix in layers if path.startswith(prefix)), "")
+        if Path(path).suffix in SOURCE_SUFFIXES and not layer(path, layers)
     ]
 
 

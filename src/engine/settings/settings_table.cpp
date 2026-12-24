@@ -5,10 +5,10 @@
 #include "api/runtime/scaling_math.h"
 #include "api/runtime/scaling_system.h"
 #include "engine/feature_flags.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
-#include "features/cheats/cheat_settings.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 

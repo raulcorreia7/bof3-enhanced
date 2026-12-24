@@ -25,6 +25,7 @@ target_sources(
             feature_flags.h
             input/keybindings.h
             settings/audio_settings.h
+            settings/cheat_settings.h
             settings/cli_options.h
             settings/debug_settings.h
             settings/gameplay_settings.h
@@ -131,13 +132,11 @@ if(ENHANCED_HAS_SDL)
         diagnostics/spu_log.cpp
         visuals/mechanic_catalog.cpp
         mod_manifest.cpp
-        ../ui/toolkit/hud_layout.cpp
     )
     list(
         APPEND _engine_core_headers
         feedback/visual_feedback.h
         visuals/mechanic_catalog.h
-        ../ui/toolkit/hud_layout.h
     )
     # localization.cpp is compiled in bof3_ui_toolkit when SDL is enabled so the
     # launcher can use UI toolkit without linking bof3_psx/bof3_engine_core.

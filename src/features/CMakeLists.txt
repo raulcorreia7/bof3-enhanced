@@ -14,7 +14,6 @@ target_sources(
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
-            cheats/cheat_settings.h
             cheats/cheats.h
             feature_registry.h
             registry.h

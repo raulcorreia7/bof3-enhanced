@@ -1,6 +1,6 @@
 #include "runtime/diagnostics/digest_log.h"
 
-#include "console/bus/arena.h"
+#include "console/bus/console.h"
 #include "console/gpu/video.h"
 #include "console/spu/spu.h"
 
@@ -49,11 +49,9 @@ void DigestLogger::RecordVBlank(std::uint64_t vblank, std::span<const std::int16
     {
         return;
     }
-    const psx::MemoryArenas* arenas = psx::ActiveArenas();
-    const std::span<const std::uint8_t> ram(arenas->Resolve(psx::kArenaRangeBase),
-                                            psx::kArenaTotalBytes);
+    const std::span<const std::uint8_t> ram = psx::ActiveArenaRamSpan();
     std::array<std::uint8_t, psx::kArenaScratchpadBytes> sp_buf{};
-    const std::span<const std::uint8_t> scratchpad = arenas->CanonicalizeScratchpad(sp_buf)
+    const std::span<const std::uint8_t> scratchpad = psx::CanonicalizeActiveScratchpad(sp_buf)
                                                          ? std::span<const std::uint8_t>(sp_buf)
                                                          : std::span<const std::uint8_t>{};
     const bool vram_ok = ReadCanonicalVRAM16(m_vram_buf);

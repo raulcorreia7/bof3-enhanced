@@ -1,6 +1,5 @@
 #include "console/gpu/precision.h"
 #include "console/gpu/video.h"
-#include "console/psyq/precision.h"
 
 #include "base/bits.h"
 #include "base/math.h"

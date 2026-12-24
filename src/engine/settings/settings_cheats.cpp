@@ -2,10 +2,10 @@
 #include "api/runtime/scaling_constants.h"
 #include "api/runtime/scaling_math.h"
 #include "base/math.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheat_settings.h"
 
 #include <algorithm>
 #include <array>

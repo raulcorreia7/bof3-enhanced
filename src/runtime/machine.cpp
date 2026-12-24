@@ -1,7 +1,5 @@
 #include "runtime/machine.h"
 
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
 #include "console/bus/console.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
@@ -248,7 +246,7 @@ void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
 
 [[nodiscard]] std::uint8_t* ResolveHostByte(std::uint32_t address) noexcept
 {
-    return psx::HostPointer(address);
+    return psx::ResolveGuestByte(address);
 }
 
 bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
@@ -280,7 +278,7 @@ bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
     {
         return true;
     }
-    const std::uint32_t guest = psx::PackableGuestAddress(reinterpret_cast<const void*>(raw));
+    const std::uint32_t guest = psx::TryPackGuestAddress(reinterpret_cast<const void*>(raw));
     if (guest == 0U)
     {
         return false;
@@ -346,14 +344,14 @@ bool ValidResidentPointerSlot(std::uintptr_t raw) noexcept
         if ((raw >> kRelocPtrShift) == kRelocPtrMagic)
         {
             const auto guest = static_cast<std::uint32_t>(raw & kRelocGuestMask);
-            return guest != 0U && psx::IsValidGuestAddress(guest);
+            return guest != 0U && psx::IsValidConsoleGuestAddress(guest);
         }
         return (static_cast<std::uint64_t>(raw) >> kGuestAddrShift) == 0U &&
-               psx::FitsSnapshotRegion(static_cast<std::uint32_t>(raw), 1U);
+               psx::FitsConsoleSnapshotRegion(static_cast<std::uint32_t>(raw), 1U);
     }
     else
     {
-        return psx::IsValidGuestAddress(static_cast<std::uint32_t>(raw));
+        return psx::IsValidConsoleGuestAddress(static_cast<std::uint32_t>(raw));
     }
 }
 
@@ -653,7 +651,7 @@ bool ValidateHardwareChunks(const psx::SnapshotReader& reader, const psx::IVideo
     };
     const auto sized = [](std::size_t size)
     { return [size](auto data) { return data.size() == size; }; };
-    return valid(psx::kChunkLowRam, sized(psx::LowGuestRam().size())) &&
+    return valid(psx::kChunkLowRam, sized(psx::ConsoleLowGuestRam().size())) &&
            valid(psx::kChunkSPU, sized(psx::SPU::SnapshotSize())) &&
            valid(psx::kChunkCd, psx::CdDrive::ValidateSnapshot) &&
            valid(psx::kChunkMemCard, psx::MemoryCards::ValidateSnapshot) &&
@@ -689,7 +687,7 @@ bool RestoreVideo(const psx::SnapshotReader& reader, psx::IVideo& video)
 
 bool RestoreHardwareChunks(const psx::SnapshotReader& reader, psx::Console& console)
 {
-    return RestoreChunk(reader, psx::kChunkLowRam, psx::RestoreLowGuestRam) &&
+    return RestoreChunk(reader, psx::kChunkLowRam, psx::RestoreConsoleLowGuestRam) &&
            RestoreChunk(reader, psx::kChunkGPUExt, psx::RestoreGPUGlobalsSnapshot) &&
            RestoreChunk(reader, psx::kChunkSPU, psx::RestoreSPUSnapshot) &&
            RestoreChunk(reader, psx::kChunkSnd, psx::RestoreSndSnapshot) &&
@@ -829,10 +827,10 @@ void ResetMachineSubsystems(psx::Console& console, psx::IVideo& video, const Gam
     console.arenas.Reset();
     console.events.Reset();
     console.xa.Reset();
-    psx::ResetGuestRam();
+    psx::ResetConsoleGuestRam();
     video.HardReset();
     psx::ResetGPUGlobals();
-    psx::ClearGPUTagHostFallback();
+    psx::ClearConsoleGPUTagHostFallback();
     psx::ResetStubs();
     psx::SetPalVideoMode(game.is_pal);
     psx::InitSPU();
@@ -890,7 +888,7 @@ void Machine::RunGameTrampoline()
 {
     if (s_active_machine != nullptr)
     {
-        psx::SeedKernelRam();
+        psx::SeedConsoleKernelRam();
         s_active_machine->m_game.main();
     }
 }
@@ -910,7 +908,7 @@ std::unique_ptr<Machine> Machine::Create(psx::IDiscSource& disc, const Game& gam
     }
     std::unique_ptr<Machine> machine{new Machine(game, video)};
     ResetMachineSubsystems(machine->m_console, machine->m_video, game);
-    psx::SetStaticImageAnchor(
+    psx::SetConsoleStaticImageAnchor(
         game.resident_state.empty() ? nullptr : game.resident_state.front().ResolvedPtr());
     if (game.on_boot != nullptr && !game.on_boot(disc, machine->m_overlays))
     {
@@ -1037,7 +1035,7 @@ psx::SnapshotError AddMemoryChunks(psx::SnapshotWriter& sink, const OverlayRegis
     psx::SnapshotError err = sink.AddChunk(psx::kChunkRam, scratch);
     if (err == psx::SnapshotError::Ok)
     {
-        err = sink.AddChunk(psx::kChunkLowRam, psx::LowGuestRam());
+        err = sink.AddChunk(psx::kChunkLowRam, psx::ConsoleLowGuestRam());
     }
     if (err == psx::SnapshotError::Ok && !game.resident_state.empty())
     {
@@ -1109,7 +1107,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
     {
         return psx::SnapshotError::NotAtBoundary;
     }
-    if (psx::HasGPUTagHostFallback())
+    if (psx::ConsoleHasGPUTagHostFallback())
     {
         core::Log::Warn("state",
                         "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
@@ -1248,7 +1246,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
         return StopAfterFailedRestore();
     }
     m_rng_mode = ResolveRestoredRngMode(m_console.events.GetRngBackend(), m_rng_mode);
-    psx::ClearGPUTagHostFallback();
+    psx::ClearConsoleGPUTagHostFallback();
     if (plan.sites && !psx::RestoreWorkers(*plan.sites, m_game.resume_game_loop))
     {
         return StopAfterFailedRestore();
