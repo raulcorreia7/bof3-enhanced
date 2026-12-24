@@ -186,7 +186,9 @@ void CheckAreaScalingPresets()
           vanilla.cheats.world_tier == runtime::detail::kWorldTierNeutral);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 150 &&
+    CHECK(modern.cheats.leveling_speed == 125 && modern.cheats.zenny_multiplier == 2 &&
+          modern.cheats.drop_rate_multiplier == 3 && modern.cheats.item_multiplier == 2 &&
+          modern.cheats.bench_exp_percent == 25 && modern.cheats.fish_multiplier == 3 &&
           modern.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
           modern.cheats.monster_level_offset == 0 && modern.cheats.monster_level_target == 0 &&
           modern.cheats.world_tier == runtime::detail::kWorldTierNeutral);
@@ -1261,7 +1263,7 @@ void CheckVanillaLookPresetMatchesVanilla()
           preset.motion_interpolation == vanilla.motion_interpolation);
     CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
     // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
-    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
+    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::ModernHd));
 }
 
 void CheckLookPresetDetection()
@@ -1498,48 +1500,35 @@ namespace
 {
 void CheckModernPresetCustomTransitions()
 {
-    Settings custom{};
-    ApplyGameplayPreset(custom, static_cast<int>(GameplayPreset::Modern));
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
-    custom.cheats.zenny_multiplier = 2;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.zenny_multiplier = 1;
-    custom.cheats.always_sort = false;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.always_sort = true;
-    custom.cheats.master_learn_all = false;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.master_learn_all = true;
-    custom.cheats.fast_run_speed = 150;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.fast_run_speed = 125;
+    auto check_flip = [](auto mutate)
+    {
+        Settings s{};
+        ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Modern));
+        mutate(s);
+        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Custom));
+    };
+    check_flip([](Settings& s) { s.cheats.zenny_multiplier = 3; });
+    check_flip([](Settings& s) { s.cheats.drop_rate_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.item_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.fish_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.bench_exp_percent = 0; });
+    check_flip([](Settings& s) { s.cheats.always_sort = false; });
+    check_flip([](Settings& s) { s.cheats.master_learn_all = false; });
+    check_flip([](Settings& s) { s.cheats.fast_run_speed = 150; });
+    check_flip([](Settings& s) { s.cheats.leveling_speed = 200; });
+    check_flip([](Settings& s) { s.cheats.monster_level_scaling = runtime::kAreaScalingEqual; });
+    check_flip([](Settings& s) { s.cheats.monster_level_offset = 2; });
+    check_flip([](Settings& s) { s.cheats.monster_level_target = 25; });
+    check_flip([](Settings& s) { s.cheats.world_tier = 1; });
+    check_flip([](Settings& s) { s.cheats.max_level = runtime::detail::kMaxLevelRetail; });
+    check_flip([](Settings& s) { s.cheats.magic_int_scaling = 100; });
+    check_flip([](Settings& s) { s.cheats.spell_crit_percent = 0; });
     // Tweaking vibration_strength in Controls must NOT flip Gameplay Preset to Custom.
-    custom.vibration_strength = 42;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
-    custom.vibration_strength = 75;
-    custom.cheats.leveling_speed = 200;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.leveling_speed = 150;
-    custom.cheats.monster_level_scaling = runtime::kAreaScalingEqual;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_scaling = runtime::kAreaScalingClose;
-    custom.cheats.monster_level_offset = 0;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_offset = runtime::kAreaScalingOffsetDefault;
-    custom.cheats.monster_level_target = 25;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_target = 0;
-    custom.cheats.world_tier = 1;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.world_tier = runtime::detail::kWorldTierNeutral;
-    custom.cheats.max_level = runtime::detail::kMaxLevelRetail;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.max_level = runtime::detail::kMaxLevelUnlocked;
-    custom.cheats.magic_int_scaling = 100;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.magic_int_scaling = 125;
-    custom.cheats.spell_crit_percent = 0;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    Settings modern{};
+    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
+    modern.vibration_strength = 42;
+    CHECK(DetectGameplayPreset(modern) == static_cast<int>(GameplayPreset::Modern));
 }
 
 void CheckPresetSpellCritDefaults()

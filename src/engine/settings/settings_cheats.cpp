@@ -396,7 +396,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fast Run Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Field walking and running speed (50%-300%, default 150%; exact harmonic cadence)",
+        .help = "Field walking and running speed (50% to 300%)",
         .default_int = runtime::kFastRunSpeedDefaultPercent,
         .int_min = runtime::detail::kFastRunSpeedUiMinPercent,
         .int_max = runtime::detail::kFastRunSpeedUiMaxPercent,
@@ -680,8 +680,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Uncapped Damage (32767)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level "
-                "(99 -> 255) limits via HOOK_CAP",
+        .help = "Raise damage (9999 to 32767), battle stat (999 to 32767), and enemy level "
+                "(99 to 255) caps",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::uncapped_damage>,
         .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
@@ -1193,8 +1193,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Turn Speed AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale turn-order priority for party and enemies with soft-capped Agility "
-                "(-200% to +300%, 0% off; s16 max 32767, party +10% edge)",
+        .help = "Adjust how strongly Agility affects turn order for party and enemies "
+                "(-200% to +300%, 0% off)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -1348,8 +1348,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Trial Director",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Optional adaptive Dragon Trial state machine that shifts active tier +1 on clean "
-                "stomp streaks and -1 on wipes or grueling wins with a 2-battle cooldown",
+        .help = "Automatically shifts Dragon Trial up by 1 after easy win streaks and down by 1 "
+                "after tough battles or defeats, with a 2-battle cooldown",
         .default_int = runtime::kDirectorOff,
         .choices = kDragonTrialDirectorChoices,
         .get_int = &GetCheatInt<&CheatSettings::dragon_trial_director>,

@@ -180,7 +180,8 @@ enum class WidescreenMode : int
 inline constexpr int kDefaultAspectMode = static_cast<int>(platform::AspectMode::ConsolePar);
 inline constexpr int kDefaultWidescreenMode = static_cast<int>(WidescreenMode::Auto);
 inline constexpr int kDefaultTexturePolicy = static_cast<int>(platform::TexturePolicy::All);
-inline constexpr unsigned kDefaultInternalRes = kInternalRes1x;
+inline constexpr unsigned kDefaultInternalRes = kInternalRes4x;
+inline constexpr int kDefaultPixelArtSmoothing = 2;
 inline constexpr int kFastForwardAudioTimeStretch =
     static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
 inline constexpr int kFastForwardAudioPitchShift =
@@ -201,25 +202,25 @@ struct Settings
     std::string log_level{};
     std::string log_channels{};
 
-    bool fullscreen = false;
-    int aspect_mode = kDefaultAspectMode;
+    bool fullscreen = true;
+    int aspect_mode = static_cast<int>(platform::AspectMode::FourThree);
     int widescreen_mode = kDefaultWidescreenMode;
     bool linear_filter = false;
-    int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
-    int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
-    int pixel_art_smoothing = 0;
-    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
-    int texture_scale = static_cast<int>(platform::TextureScale::Off);
-    int texture_policy = kDefaultTexturePolicy;
-    int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
-    int dither_mode = static_cast<int>(platform::DitherMode::Auto);
-    bool color_24bit = false;
-    bool chroma_smooth = false;
+    int present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA);
+    int tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA);
+    int pixel_art_smoothing = kDefaultPixelArtSmoothing;
+    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent);
+    int texture_scale = static_cast<int>(platform::TextureScale::Scale4x);
+    int texture_policy = static_cast<int>(platform::TexturePolicy::Smart);
+    int aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x);
+    int dither_mode = static_cast<int>(platform::DitherMode::Deband);
+    bool color_24bit = true;
+    bool chroma_smooth = true;
     int hdr_mode = 0; // 0=off, 1=auto, 2=on
     int hdr_peak_nits = 1000;
     int hdr_paper_white_nits = 200;
     int tonemap_mode = 0; // 0=none, 1=reinhard, 2=aces, 3=agx, 4=khronos_pbr_neutral
-    int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
+    int post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2);
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int cas_sharpness = 0;
     int radiance_cascades = 0;
@@ -269,8 +270,8 @@ struct Settings
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     bool flash_reduction = false;
     int vsync_mode = platform::kVsyncOff;
-    int frame_limit = kFrameLimitFollowVsync;
-    bool decoupled_render = false;
+    int frame_limit = core::kFrameLimitFps90;
+    bool decoupled_render = true;
     int metrics_hud_mode = kMetricsHUDOff;
     bool debug_vram = false;
     bool debug_noclip = false;
@@ -278,8 +279,8 @@ struct Settings
     int hud_corner = 0;
     int ui_font =
         0; // 0 = game (disc + BOF3 pixel), 1 = pixel (BOF3), 2 = modern (Inter), 3 = game_hq
-    bool precise_geometry = false;
-    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    bool precise_geometry = true;
+    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard);
 
     float volume = 1.0F;
     float music_volume = 1.0F;
@@ -293,7 +294,7 @@ struct Settings
     bool muted = false;
     bool mute_output = false;
     bool mute_on_focus_loss = false;
-    bool pause_on_focus_loss = false;
+    bool pause_on_focus_loss = true;
     std::string audio_device{};
 
     unsigned fast_forward_speed = kDefaultFastForwardSpeed;

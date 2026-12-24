@@ -358,7 +358,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "EMI/Asset LRU Cache",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Cache decompressed EMI/VFS entries in a bounded LRU with background prefetch",
+        .help = "Keep recently loaded game files in memory for faster area changes and loading",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::asset_cache>,
         .set_bool = &SetBoolField<&Settings::asset_cache>,
@@ -373,7 +373,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Async Mod Texture Decode",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Decode mod replacement textures off-thread into a bounded LRU cache",
+        .help = "Prepare replacement textures in the background to reduce stutters while playing",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::async_texture_decode>,
         .set_bool = &SetBoolField<&Settings::async_texture_decode>,
@@ -388,7 +388,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Async Rewind Compression",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Compress rewind snapshots with LZ4 on a background worker thread",
+        .help = "Save rewind history in the background so gameplay stays smooth",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::async_rewind>,
         .set_bool = &SetBoolField<&Settings::async_rewind>,
@@ -406,9 +406,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Legacy (PS1) uses the retail LCG; Modern (Fair) adds stateful xoshiro256++ and "
-                "gentle smoothing/pity; Lucky (Assisted) adds restrained player-favored rolls and "
-                "faster pity; Modern (xoshiro) uses pure unbiased stateful xoshiro256++",
+        .help = "Classic (PS1) uses the original game luck. Modern (Fair) gives smoother, fairer "
+                "rolls with gentle bad-luck protection. Lucky (Assisted) leans slightly in your "
+                "favor. Modern (Unbiased) uses clean modern random rolls with no bad-luck boost.",
         .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,

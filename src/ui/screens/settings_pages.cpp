@@ -494,8 +494,8 @@ void BuildPlayPage(ui::PageBuilder& builder, ui::MenuContext& context)
         "Reboot the game to its title screen."};
     static constexpr CmdRowSpec kSoftReset{
         "Soft Reset", OverlayCommand::SoftReset,
-        "Restart the console from boot? Unsaved progress is lost.",
-        "Restart the emulated console from boot."};
+        "Restart the game from the beginning? Unsaved progress is lost.",
+        "Restart the game from the opening boot screen."};
     static constexpr CmdRowSpec kExit{"Exit Game", OverlayCommand::ExitGame, "Exit the game?",
                                       "Close the port and return to the desktop."};
     static constexpr CmdRowSpec kShot{"Screenshot", OverlayCommand::TakeScreenshot, "",
@@ -1848,7 +1848,7 @@ void RegisterDisplayPages(ui::PageRegistry& registry)
         .label_key = "submenu.textures.label",
         .title = "Rendering & Anti-Aliasing",
         .help_key = "submenu.textures.help",
-        .help = "Textures, geometry, MSAA, CMAA2/SMAA/FXAA, output filters, CAS and motion.",
+        .help = "Texture scaling and filtering, edge smoothing, screen filters, and motion.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderFirst,
         .advanced_disclosure = true,

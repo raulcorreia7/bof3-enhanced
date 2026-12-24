@@ -263,7 +263,7 @@ void NoteInputTimestamp(const SDL_Event& event) noexcept
 void ApplyFullscreenState(bool fullscreen)
 {
     s_host.fullscreen = fullscreen;
-    if (!s_host.window)
+    if (!s_host.window || s_host.headless_mode || IsWindowlessVideoDriver())
     {
         return;
     }
@@ -1211,7 +1211,8 @@ bool InitHostPlatform()
         SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
         platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     }
-    if (s_host.pending_fullscreen || s_host.fullscreen)
+    if ((s_host.pending_fullscreen || s_host.fullscreen) && !s_host.headless_mode &&
+        !IsWindowlessVideoDriver())
     {
         s_host.fullscreen_dirty = false;
         ApplyFullscreenState(true);

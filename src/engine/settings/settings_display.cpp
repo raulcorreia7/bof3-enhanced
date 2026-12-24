@@ -245,11 +245,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help =
-            "Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)",
-        .menu_help = "Vanilla is faithful; Enhanced adds pixel-art upscaling and CMAA2; Modern HD "
-                     "adds widescreen, CMAA2, and debanding.",
-        .default_int = 0,
+        .help = "Visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)",
+        .menu_help = "Vanilla matches the original PS1 look. Modern HD gives sharp 4x visuals, "
+                     "smooth edges, widescreen, and cleaner color without altering game lighting.",
+        .default_int = static_cast<int>(LookPreset::ModernHd),
         .choices = kLookPresetChoices,
         .get_int = &GetLookPresetField,
         .set_int = &SetLookPresetField,
@@ -268,9 +267,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Draw at N times the PS1 resolution (default: 1x 240p; Auto matches the window)",
-        .menu_help = "Higher resolution sharpens the image. Auto (Native) follows the monitor and "
-                     "window size.",
+        .help = "Draw at N times the PS1 resolution (default: 4x 960p; Auto matches the window)",
+        .menu_help = "Higher resolution makes 3D scenes and edges sharper. Auto (Native) matches "
+                     "your monitor and window size.",
         .default_int = kDefaultInternalRes,
         .choices = kInternalResChoices,
         .get_int = &GetUIntField<&Settings::internal_res>,
@@ -341,11 +340,11 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Frame Limit",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change "
-                "game speed; driver VSync or the display can still limit frames.",
-        .menu_help = "Follow VSync leaves pacing to VSync. Adaptive matches the detected display "
-                     "refresh. Higher limits use motion interpolation when enabled.",
-        .default_int = kFrameLimitFollowVsync,
+        .help = "Frame rate cap (vsync, adaptive, 30 to 240, or unlimited). Game speed stays the "
+                "same.",
+        .menu_help = "Limits how many frames per second are shown on screen without speeding up "
+                     "or slowing down gameplay.",
+        .default_int = core::kFrameLimitFps90,
         .choices = kFrameLimitChoices,
         .get_int = &GetIntField<&Settings::frame_limit>,
         .set_int = &SetIntField<&Settings::frame_limit>,
@@ -363,9 +362,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Decoupled Render",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Render and present frames at the frame limit or display refresh rate "
-                "independently of Motion Smoothing (keeps PS1 simulation speed unchanged)",
-        .default_bool = false,
+        .help = "Draw frames at your frame limit or monitor refresh rate for smoother motion "
+                "while keeping original game speed",
+        .default_bool = true,
         .get_bool = &GetBoolField<&Settings::decoupled_render>,
         .set_bool = &SetBoolField<&Settings::decoupled_render>,
     },
@@ -379,7 +378,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Fullscreen",
         .apply_mode = ApplyMode::Immediate,
         .help = "Borderless fullscreen window",
-        .default_bool = false,
+        .default_bool = true,
         .get_bool = &GetBoolField<&Settings::fullscreen>,
         .set_bool = &SetBoolField<&Settings::fullscreen>,
     },
@@ -412,10 +411,11 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Output Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
-                "lanczos, cas, fsr1, or pixel_art_smooth)",
-        .menu_help = "Choose how smooth or sharp the scaled image looks.",
-        .default_int = static_cast<int>(platform::OutputFilter::Nearest),
+        .help = "Scaling filter applied to the final image (nearest, bilinear, bicubic, "
+                "sharp_bilinear, pixel_art_aa, lanczos, cas, fsr1, or pixel_art_smooth)",
+        .menu_help =
+            "Controls how sharp or smooth the final image looks when scaled to your screen.",
+        .default_int = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
@@ -430,10 +430,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Texture Filter",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, "
+        .help = "Texture filter for 3D surfaces, sprites, and 2D art (nearest, bilinear, "
                 "sharp_bilinear, pixel_art_aa, or pixel_art_smooth)",
-        .menu_help = "Blend texture pixels for a smoother look or keep them sharp.",
-        .default_int = static_cast<int>(platform::TextureFilter::Nearest),
+        .menu_help = "Smooths surface textures or keeps pixels sharp.",
+        .default_int = static_cast<int>(platform::TextureFilter::PixelArtAA),
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
@@ -448,10 +448,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Pixel Art Smoothing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Analytical 3x3 diagonal corner-rounding for sprites and pixel-art textures "
+        .help = "Soften diagonal stair-step edges on sprites and pixel art "
                 "(off, subtle, balanced, or strong).",
-        .menu_help = "Round diagonal stair-steps on sprites while preserving crisp 1px details.",
-        .default_int = 0,
+        .menu_help = "Rounds diagonal jagged edges on sprites while keeping fine pixel details.",
+        .default_int = kDefaultPixelArtSmoothing,
         .choices = kPixelArtSmoothingChoices,
         .get_int = &GetIntField<&Settings::pixel_art_smoothing>,
         .set_int = &SetIntField<&Settings::pixel_art_smoothing>,
@@ -466,9 +466,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Texture Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)",
-        .menu_help = "Enlarge sprites and textures to smooth their edges.",
-        .default_int = static_cast<int>(platform::TextureScale::Off),
+        .help = "Increase sprite and texture detail for smoother edges (off, 2x, 4x, 8x, or 16x)",
+        .menu_help = "Enlarges sprites and textures cleanly to smooth blocky edges.",
+        .default_int = static_cast<int>(platform::TextureScale::Scale4x),
         .choices = kTexScaleChoices,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
@@ -483,9 +483,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Anti-Aliasing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)",
-        .menu_help = "Smooth jagged edges in the game scene.",
-        .default_int = static_cast<int>(platform::AntiAliasMode::Off),
+        .help = "Smooth jagged 3D edges inside the scene (off, msaa_2x, msaa_4x, or ssaa_2x)",
+        .menu_help = "Reduces stair-step jaggedness on 3D edges.",
+        .default_int = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .choices = kAaModeChoices,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
@@ -500,10 +500,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Post AA",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Anti-aliasing pass before scaling (off, fxaa, smaa, or cmaa2); combines freely "
-                "with the display effect",
-        .menu_help = "Smooth edges in the finished image. Text may look softer.",
-        .default_int = static_cast<int>(platform::PostAaMode::None),
+        .help = "Extra edge smoothing pass applied before scaling (off, fxaa, smaa, or cmaa2)",
+        .menu_help = "Softens remaining jagged edges across the finished image.",
+        .default_int = static_cast<int>(platform::PostAaMode::Cmaa2),
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
@@ -518,7 +517,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "CAS Sharpness",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Sharpening strength when Output Filter is set to CAS (0 uses shader default).",
+        .help = "Sharpening strength when Output Filter is set to Sharpen (0 uses the default).",
         .default_int = 0,
         .int_min = 0,
         .int_max = 100,
@@ -539,8 +538,9 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
                 "(off, silhouette, or translucent).",
-        .menu_help = "Silhouette draws a tinted rimmed outline. Translucent blends the sprite.",
-        .default_int = static_cast<int>(platform::BattleOcclusionMode::Off),
+        .menu_help = "Silhouette draws an outline. Translucent makes the hidden character show "
+                     "through obstacles.",
+        .default_int = static_cast<int>(platform::BattleOcclusionMode::Translucent),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,
