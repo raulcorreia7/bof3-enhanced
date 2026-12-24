@@ -6,6 +6,7 @@
 #include "game/hooks/hook_internal.h"
 
 #include "base/log.h"
+#include "base/log_core.h"
 #include "base/os.h"
 
 #include <cstdint>

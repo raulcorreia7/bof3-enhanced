@@ -5,6 +5,7 @@
 #include "base/math.h"
 #include "runtime/game.h"
 #include "runtime/sim_setup.h"
+#include "runtime/sim_setup_iface.h"
 
 #include <cstdint>
 #include <cstdlib>

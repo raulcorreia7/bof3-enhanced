@@ -152,6 +152,9 @@ private:
 
 class IOverlayHooks;
 
+using TouchOverlayFactory = std::unique_ptr<IOverlayHooks> (*)(const TouchPadController&);
+void SetTouchOverlayFactory(TouchOverlayFactory factory) noexcept;
+
 class DefaultPadHost final : public IEventListener
 {
 public:

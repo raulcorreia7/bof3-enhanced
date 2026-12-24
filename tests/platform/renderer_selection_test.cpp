@@ -2,6 +2,7 @@
 
 #include "base/raii.h"
 #include "platform/video/sdl/internal.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 

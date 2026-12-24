@@ -12,7 +12,9 @@
 #include "platform/video/mpeg1.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/sdl/internal.h"
+#include "platform/video/shader_hot_reload.h"
 #include "platform/video/tex_upscale.h"
+#include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 

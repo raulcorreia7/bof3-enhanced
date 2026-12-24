@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "base/raii.h"
+#include "base/scratch_arena.h"
 #include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
 
@@ -15,12 +16,14 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string>
@@ -282,6 +285,88 @@ void VisitRecordedSpans(std::span<const RoutePress> ring, std::size_t total,
 
 }
 
+struct CCrashReporter::Impl
+{
+    std::array<char, kPathBufSize> m_crash_root{};
+    std::array<char, kPathBufSize> m_executable{};
+    std::array<char, kPathBufSize> m_binary_path{};
+    std::array<char, kBuildIDBufSize> m_build_id{};
+    std::array<char, kBuildIDBufSize> m_image_id_hex{};
+    std::array<char, kBuildIDBufSize> m_source_kind{};
+    std::array<char, kBuildIDBufSize> m_asset_fingerprint{};
+    std::array<char, kPathBufSize> m_disc{};
+    std::array<char, kPathBufSize> m_backup_state{};
+    std::array<char, kPathBufSize> m_bundle_dir{};
+    std::array<char, kReplayBufSize> m_replay_cmd{};
+    std::array<char, kLogBufSize> m_log_scratch{};
+    std::filesystem::path m_record_input_out;
+    std::string m_replay_header;
+    std::vector<RoutePress> m_recording;
+    bool m_recording_truncated = false;
+    std::atomic<std::uintptr_t> m_module_base{0U};
+
+    std::atomic<std::uint32_t> m_internal_res{1U};
+    std::atomic<bool> m_fast_cd_load{false};
+    std::atomic<bool> m_vanilla{false};
+    std::atomic<bool> m_unthrottled{false};
+    std::atomic<bool> m_ff_active{false};
+    std::atomic<bool> m_ff_uncapped{false};
+    std::atomic<std::uint32_t> m_ff_speed{kDefaultCrashFfSpeed};
+    std::atomic<bool> m_cheat_no_encounters{false};
+    std::atomic<bool> m_cheat_fast_run{false};
+    std::atomic<int> m_cheat_leveling_speed{150};
+    std::atomic<int> m_cheat_zenny_mult{1};
+    std::atomic<int> m_cheat_drop_mult{1};
+    std::atomic<int> m_cheat_item_mult{1};
+    std::atomic<int> m_rng_mode{0};
+
+    std::array<RoutePress, kSpanRingCapacity> m_spans{};
+    std::atomic<std::size_t> m_span_write_index{0};
+    bool m_has_open_span = false;
+    RoutePress m_open_span{};
+    std::array<RoutePress, 2> m_open_span_bufs{};
+    std::atomic<int> m_open_span_slot{-1};
+
+    std::array<std::vector<std::uint8_t>, 2> m_snap_bufs;
+    std::array<std::uint64_t, 2> m_snap_vsyncs{};
+    std::array<std::int64_t, 2> m_snap_frames{};
+    std::atomic<int> m_snap_active{-1};
+    core::ScratchLease m_scratch_lease;
+
+    std::array<std::array<char, kImagesBufSize>, 2> m_images_bufs{};
+    std::atomic<int> m_images_active{0};
+
+    std::atomic<std::uint64_t> m_last_vsync{0};
+    std::atomic<std::int64_t> m_last_frame{0};
+    std::atomic<bool> m_paused{false};
+    std::atomic<bool> m_timeline_restored{false};
+    std::atomic<bool> m_dumped{false};
+    std::atomic<bool> m_stop_watchdog{false};
+    std::atomic<ReplayState> m_state{ReplayState::Idle};
+
+    int m_hang_timeout_seconds = 0;
+    int m_hang_poll_ms = 0;
+    bool m_handlers_installed = false;
+    bool m_capture_snapshots = false;
+    void (*m_on_hang_exit)(int status, const char* reason, void* user) = nullptr;
+    void* m_on_hang_exit_user = nullptr;
+    std::mutex m_watchdog_mutex;
+    std::condition_variable m_watchdog_cv;
+    std::thread m_watchdog;
+};
+
+CCrashReporter::CCrashReporter() : m_impl(std::make_unique<Impl>()) {}
+
+bool CCrashReporter::CapturesSnapshots() const noexcept
+{
+    return m_impl->m_capture_snapshots;
+}
+
+ReplayState CCrashReporter::State() const noexcept
+{
+    return m_impl->m_state.load(std::memory_order_acquire);
+}
+
 CCrashReporter::~CCrashReporter()
 {
     Stop();
@@ -349,37 +434,37 @@ void InitShareIdentity(std::array<char, CCrashReporter::kBuildIDBufSize>& image_
 
 void CCrashReporter::ResetState() noexcept
 {
-    m_dumped.store(false, std::memory_order_relaxed);
-    m_stop_watchdog.store(false, std::memory_order_relaxed);
-    m_paused.store(false, std::memory_order_relaxed);
-    m_timeline_restored.store(false, std::memory_order_relaxed);
-    m_image_id_hex[0] = '\0';
-    m_source_kind[0] = '\0';
-    m_asset_fingerprint[0] = '\0';
-    m_last_vsync.store(0U, std::memory_order_relaxed);
-    m_last_frame.store(0, std::memory_order_relaxed);
-    m_snap_active.store(-1, std::memory_order_relaxed);
-    for (auto& buf : m_snap_bufs)
+    m_impl->m_dumped.store(false, std::memory_order_relaxed);
+    m_impl->m_stop_watchdog.store(false, std::memory_order_relaxed);
+    m_impl->m_paused.store(false, std::memory_order_relaxed);
+    m_impl->m_timeline_restored.store(false, std::memory_order_relaxed);
+    m_impl->m_image_id_hex[0] = '\0';
+    m_impl->m_source_kind[0] = '\0';
+    m_impl->m_asset_fingerprint[0] = '\0';
+    m_impl->m_last_vsync.store(0U, std::memory_order_relaxed);
+    m_impl->m_last_frame.store(0, std::memory_order_relaxed);
+    m_impl->m_snap_active.store(-1, std::memory_order_relaxed);
+    for (auto& buf : m_impl->m_snap_bufs)
     {
         std::vector<std::uint8_t>().swap(buf);
     }
-    m_images_active.store(0, std::memory_order_relaxed);
-    m_images_bufs[0][0] = '\0';
-    m_images_bufs[1][0] = '\0';
-    m_bundle_dir[0] = '\0';
-    m_span_write_index.store(0U, std::memory_order_relaxed);
-    m_has_open_span = false;
-    m_open_span_slot.store(-1, std::memory_order_relaxed);
+    m_impl->m_images_active.store(0, std::memory_order_relaxed);
+    m_impl->m_images_bufs[0][0] = '\0';
+    m_impl->m_images_bufs[1][0] = '\0';
+    m_impl->m_bundle_dir[0] = '\0';
+    m_impl->m_span_write_index.store(0U, std::memory_order_relaxed);
+    m_impl->m_has_open_span = false;
+    m_impl->m_open_span_slot.store(-1, std::memory_order_relaxed);
 }
 
 void CCrashReporter::InitBinaryIdentity() noexcept
 {
     const core::ProcessBinaryInfo bin = core::ReadProcessBinaryInfo();
-    CopyTruncated(m_build_id, bin.build_id);
-    CopyTruncated(m_binary_path, bin.executable_path.empty()
-                                     ? std::string_view(m_executable.data())
-                                     : std::string_view(bin.executable_path));
-    m_module_base.store(bin.module_base, std::memory_order_release);
+    CopyTruncated(m_impl->m_build_id, bin.build_id);
+    CopyTruncated(m_impl->m_binary_path, bin.executable_path.empty()
+                                             ? std::string_view(m_impl->m_executable.data())
+                                             : std::string_view(bin.executable_path));
+    m_impl->m_module_base.store(bin.module_base, std::memory_order_release);
 }
 
 void CCrashReporter::Start(const CrashReporterConfig& config)
@@ -391,35 +476,36 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
         std::error_code ec;
         std::filesystem::create_directories(config.crash_root, ec);
     }
-    CopyTruncated(m_crash_root, config.crash_root.string());
-    CopyTruncated(m_executable, config.executable.empty() ? std::string(kEnhancedCommand)
-                                                          : config.executable.string());
-    CopyTruncated(m_disc, config.disc.string());
-    CopyTruncated(m_backup_state, config.backup_state_path.string());
-    InitShareIdentity(m_image_id_hex, m_source_kind, m_asset_fingerprint, config);
-    m_record_input_out = config.record_input_out;
-    m_recording.clear();
-    m_recording_truncated = false;
-    m_replay_header =
+    CopyTruncated(m_impl->m_crash_root, config.crash_root.string());
+    CopyTruncated(m_impl->m_executable, config.executable.empty() ? std::string(kEnhancedCommand)
+                                                                  : config.executable.string());
+    CopyTruncated(m_impl->m_disc, config.disc.string());
+    CopyTruncated(m_impl->m_backup_state, config.backup_state_path.string());
+    InitShareIdentity(m_impl->m_image_id_hex, m_impl->m_source_kind, m_impl->m_asset_fingerprint,
+                      config);
+    m_impl->m_record_input_out = config.record_input_out;
+    m_impl->m_recording.clear();
+    m_impl->m_recording_truncated = false;
+    m_impl->m_replay_header =
         config.replay_rules.empty() ? "" : "# bof3-replay-v1 " + config.replay_rules + "\n";
-    m_hang_timeout_seconds = config.hang_timeout_seconds;
-    m_hang_poll_ms = config.hang_poll_ms > 0 ? config.hang_poll_ms : kWatchdogPollMs;
-    m_capture_snapshots = config.capture_snapshots;
-    m_on_hang_exit = config.on_hang_exit;
-    m_on_hang_exit_user = config.on_hang_exit_user;
+    m_impl->m_hang_timeout_seconds = config.hang_timeout_seconds;
+    m_impl->m_hang_poll_ms = config.hang_poll_ms > 0 ? config.hang_poll_ms : kWatchdogPollMs;
+    m_impl->m_capture_snapshots = config.capture_snapshots;
+    m_impl->m_on_hang_exit = config.on_hang_exit;
+    m_impl->m_on_hang_exit_user = config.on_hang_exit_user;
     SetRuntimeSettings(config.settings);
     InitBinaryIdentity();
-    ProcessPendingCrashBundles(config, m_build_id.data(), m_binary_path.data());
+    ProcessPendingCrashBundles(config, m_impl->m_build_id.data(), m_impl->m_binary_path.data());
     s_active_recorder.store(this, std::memory_order_release);
     core::RecordObservedThread();
     if (config.install_handlers)
     {
         core::InstallCrashHandlers(&CCrashReporter::HandleCrashSignal);
-        m_handlers_installed = true;
+        m_impl->m_handlers_installed = true;
     }
-    if (m_hang_timeout_seconds > 0)
+    if (m_impl->m_hang_timeout_seconds > 0)
     {
-        m_watchdog = std::thread(&CCrashReporter::WatchdogLoop, this);
+        m_impl->m_watchdog = std::thread(&CCrashReporter::WatchdogLoop, this);
     }
     (void)TransitionTo(ReplayState::Recording);
 }
@@ -427,100 +513,101 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
 void CCrashReporter::Stop()
 {
     {
-        const std::scoped_lock lock(m_watchdog_mutex);
-        m_stop_watchdog.store(true, std::memory_order_release);
+        const std::scoped_lock lock(m_impl->m_watchdog_mutex);
+        m_impl->m_stop_watchdog.store(true, std::memory_order_release);
     }
-    m_watchdog_cv.notify_all();
-    if (m_watchdog.joinable())
+    m_impl->m_watchdog_cv.notify_all();
+    if (m_impl->m_watchdog.joinable())
     {
-        if (m_watchdog.get_id() == std::this_thread::get_id())
+        if (m_impl->m_watchdog.get_id() == std::this_thread::get_id())
         {
-            m_watchdog.detach();
+            m_impl->m_watchdog.detach();
         }
         else
         {
-            m_watchdog.join();
+            m_impl->m_watchdog.join();
         }
     }
-    if (m_handlers_installed)
+    if (m_impl->m_handlers_installed)
     {
         core::UninstallCrashHandlers();
-        m_handlers_installed = false;
+        m_impl->m_handlers_installed = false;
     }
     CCrashReporter* expected = this;
     s_active_recorder.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
-    if (!m_record_input_out.empty() && !m_dumped.load(std::memory_order_acquire))
+    if (!m_impl->m_record_input_out.empty() && !m_impl->m_dumped.load(std::memory_order_acquire))
     {
-        (void)WriteInputScript(m_record_input_out);
-        m_record_input_out.clear();
+        (void)WriteInputScript(m_impl->m_record_input_out);
+        m_impl->m_record_input_out.clear();
     }
-    m_capture_snapshots = false;
-    m_snap_active.store(-1, std::memory_order_release);
-    for (auto& buf : m_snap_bufs)
+    m_impl->m_capture_snapshots = false;
+    m_impl->m_snap_active.store(-1, std::memory_order_release);
+    for (auto& buf : m_impl->m_snap_bufs)
     {
         std::vector<std::uint8_t>().swap(buf);
     }
-    m_scratch_lease.Release();
+    m_impl->m_scratch_lease.Release();
     (void)TransitionTo(ReplayState::Idle);
 }
 
 void CCrashReporter::PushSpan(const RoutePress& span)
 {
-    if (!m_record_input_out.empty())
+    if (!m_impl->m_record_input_out.empty())
     {
-        if (m_recording.size() < kMaxRecordedSpans)
+        if (m_impl->m_recording.size() < kMaxRecordedSpans)
         {
-            m_recording.push_back(span);
+            m_impl->m_recording.push_back(span);
         }
-        else if (!m_recording_truncated)
+        else if (!m_impl->m_recording_truncated)
         {
-            m_recording_truncated = true;
+            m_impl->m_recording_truncated = true;
             core::Log::Warn("crash",
                             "input recording reached {} spans; further input is not recorded",
                             kMaxRecordedSpans);
         }
     }
-    const std::size_t write_idx = m_span_write_index.load(std::memory_order_relaxed);
-    m_spans[write_idx % kSpanRingCapacity] = span;
-    m_span_write_index.store(write_idx + 1U, std::memory_order_release);
+    const std::size_t write_idx = m_impl->m_span_write_index.load(std::memory_order_relaxed);
+    m_impl->m_spans[write_idx % kSpanRingCapacity] = span;
+    m_impl->m_span_write_index.store(write_idx + 1U, std::memory_order_release);
 }
 
 void CCrashReporter::PublishOpenSpan(const RoutePress& span) noexcept
 {
-    const int cur = m_open_span_slot.load(std::memory_order_relaxed);
+    const int cur = m_impl->m_open_span_slot.load(std::memory_order_relaxed);
     const int next = (cur == 0) ? 1 : 0;
-    m_open_span_bufs[static_cast<std::size_t>(next)] = span;
-    m_open_span_slot.store(next, std::memory_order_release);
+    m_impl->m_open_span_bufs[static_cast<std::size_t>(next)] = span;
+    m_impl->m_open_span_slot.store(next, std::memory_order_release);
 }
 
 void CCrashReporter::TrimFutureInput(std::int64_t tick)
 {
-    if (m_has_open_span)
+    if (m_impl->m_has_open_span)
     {
-        PushSpan(m_open_span);
-        m_has_open_span = false;
-        m_open_span_slot.store(-1, std::memory_order_release);
+        PushSpan(m_impl->m_open_span);
+        m_impl->m_has_open_span = false;
+        m_impl->m_open_span_slot.store(-1, std::memory_order_release);
     }
-    const auto total = m_span_write_index.exchange(0U, std::memory_order_acq_rel);
-    const auto start = total - std::min(total, m_spans.size());
-    std::ranges::rotate(m_spans,
-                        m_spans.begin() + static_cast<std::ptrdiff_t>(start % m_spans.size()));
+    const auto total = m_impl->m_span_write_index.exchange(0U, std::memory_order_acq_rel);
+    const auto start = total - std::min(total, m_impl->m_spans.size());
+    std::ranges::rotate(m_impl->m_spans,
+                        m_impl->m_spans.begin() +
+                            static_cast<std::ptrdiff_t>(start % m_impl->m_spans.size()));
     std::size_t kept = 0;
-    while (kept < total - start && m_spans[kept].from < tick)
+    while (kept < total - start && m_impl->m_spans[kept].from < tick)
     {
-        m_spans[kept].until = std::min(m_spans[kept].until, tick);
+        m_impl->m_spans[kept].until = std::min(m_impl->m_spans[kept].until, tick);
         ++kept;
     }
-    m_span_write_index.store(kept, std::memory_order_release);
-    while (!m_recording.empty() && m_recording.back().from >= tick)
+    m_impl->m_span_write_index.store(kept, std::memory_order_release);
+    while (!m_impl->m_recording.empty() && m_impl->m_recording.back().from >= tick)
     {
-        m_recording.pop_back();
+        m_impl->m_recording.pop_back();
     }
-    if (!m_recording.empty())
+    if (!m_impl->m_recording.empty())
     {
-        m_recording.back().until = std::min(m_recording.back().until, tick);
+        m_impl->m_recording.back().until = std::min(m_impl->m_recording.back().until, tick);
     }
-    m_snap_active.store(-1, std::memory_order_release);
+    m_impl->m_snap_active.store(-1, std::memory_order_release);
 }
 
 void CCrashReporter::RecordCardSave(std::uint64_t vsync)
@@ -528,116 +615,118 @@ void CCrashReporter::RecordCardSave(std::uint64_t vsync)
     RecordVBlank(vsync, 0U);
     const auto tick = static_cast<std::int64_t>(vsync);
     PushSpan({.from = tick, .until = tick});
-    m_last_vsync.store(vsync, std::memory_order_release);
+    m_impl->m_last_vsync.store(vsync, std::memory_order_release);
 }
 
 void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
 {
-    if (vsync < m_last_vsync.load(std::memory_order_relaxed))
+    if (vsync < m_impl->m_last_vsync.load(std::memory_order_relaxed))
     {
         TrimFutureInput(static_cast<std::int64_t>(vsync));
     }
-    m_last_vsync.store(vsync + 1U, std::memory_order_release);
+    m_impl->m_last_vsync.store(vsync + 1U, std::memory_order_release);
     const auto tick = static_cast<std::int64_t>(vsync);
     if (port1 == 0U)
     {
-        if (m_has_open_span)
+        if (m_impl->m_has_open_span)
         {
-            PushSpan(m_open_span);
-            m_has_open_span = false;
-            m_open_span_slot.store(-1, std::memory_order_release);
+            PushSpan(m_impl->m_open_span);
+            m_impl->m_has_open_span = false;
+            m_impl->m_open_span_slot.store(-1, std::memory_order_release);
         }
         return;
     }
-    if (m_has_open_span && m_open_span.mask == port1 && m_open_span.until == tick)
+    if (m_impl->m_has_open_span && m_impl->m_open_span.mask == port1 &&
+        m_impl->m_open_span.until == tick)
     {
-        m_open_span.until = tick + 1;
-        PublishOpenSpan(m_open_span);
+        m_impl->m_open_span.until = tick + 1;
+        PublishOpenSpan(m_impl->m_open_span);
         return;
     }
-    if (m_has_open_span)
+    if (m_impl->m_has_open_span)
     {
-        PushSpan(m_open_span);
+        PushSpan(m_impl->m_open_span);
     }
-    m_open_span = RoutePress{.mask = port1, .from = tick, .until = tick + 1};
-    m_has_open_span = true;
-    PublishOpenSpan(m_open_span);
+    m_impl->m_open_span = RoutePress{.mask = port1, .from = tick, .until = tick + 1};
+    m_impl->m_has_open_span = true;
+    PublishOpenSpan(m_impl->m_open_span);
 }
 
 void CCrashReporter::NoteFrame(std::int64_t frame) noexcept
 {
-    m_last_frame.store(frame, std::memory_order_release);
+    m_impl->m_last_frame.store(frame, std::memory_order_release);
 }
 
 void CCrashReporter::SetPaused(bool paused) noexcept
 {
-    m_paused.store(paused, std::memory_order_release);
+    m_impl->m_paused.store(paused, std::memory_order_release);
 }
 
 void CCrashReporter::SetLoadedImages(std::string_view summary) noexcept
 {
-    const int next = 1 - m_images_active.load(std::memory_order_relaxed);
-    CopyTruncated(m_images_bufs[static_cast<std::size_t>(next)], summary);
-    m_images_active.store(next, std::memory_order_release);
+    const int next = 1 - m_impl->m_images_active.load(std::memory_order_relaxed);
+    CopyTruncated(m_impl->m_images_bufs[static_cast<std::size_t>(next)], summary);
+    m_impl->m_images_active.store(next, std::memory_order_release);
 }
 
 void CCrashReporter::MarkRestoredTimeline() noexcept
 {
-    m_timeline_restored.store(true, std::memory_order_release);
+    m_impl->m_timeline_restored.store(true, std::memory_order_release);
 }
 
 void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept
 {
-    m_internal_res.store(settings.internal_res, std::memory_order_relaxed);
-    m_fast_cd_load.store(settings.fast_cd_load, std::memory_order_relaxed);
-    m_vanilla.store(settings.vanilla, std::memory_order_relaxed);
-    m_unthrottled.store(settings.unthrottled, std::memory_order_relaxed);
-    m_ff_active.store(settings.fast_forward_active, std::memory_order_relaxed);
-    m_ff_uncapped.store(settings.fast_forward_uncapped, std::memory_order_relaxed);
-    m_ff_speed.store(settings.fast_forward_speed, std::memory_order_relaxed);
-    m_cheat_no_encounters.store(settings.cheat_no_encounters, std::memory_order_relaxed);
-    m_cheat_fast_run.store(settings.cheat_fast_run, std::memory_order_relaxed);
-    m_cheat_leveling_speed.store(settings.cheat_leveling_speed, std::memory_order_relaxed);
-    m_cheat_zenny_mult.store(settings.cheat_zenny_mult, std::memory_order_relaxed);
-    m_cheat_drop_mult.store(settings.cheat_drop_mult, std::memory_order_relaxed);
-    m_cheat_item_mult.store(settings.cheat_item_mult, std::memory_order_release);
+    m_impl->m_internal_res.store(settings.internal_res, std::memory_order_relaxed);
+    m_impl->m_fast_cd_load.store(settings.fast_cd_load, std::memory_order_relaxed);
+    m_impl->m_vanilla.store(settings.vanilla, std::memory_order_relaxed);
+    m_impl->m_unthrottled.store(settings.unthrottled, std::memory_order_relaxed);
+    m_impl->m_ff_active.store(settings.fast_forward_active, std::memory_order_relaxed);
+    m_impl->m_ff_uncapped.store(settings.fast_forward_uncapped, std::memory_order_relaxed);
+    m_impl->m_ff_speed.store(settings.fast_forward_speed, std::memory_order_relaxed);
+    m_impl->m_cheat_no_encounters.store(settings.cheat_no_encounters, std::memory_order_relaxed);
+    m_impl->m_cheat_fast_run.store(settings.cheat_fast_run, std::memory_order_relaxed);
+    m_impl->m_cheat_leveling_speed.store(settings.cheat_leveling_speed, std::memory_order_relaxed);
+    m_impl->m_cheat_zenny_mult.store(settings.cheat_zenny_mult, std::memory_order_relaxed);
+    m_impl->m_cheat_drop_mult.store(settings.cheat_drop_mult, std::memory_order_relaxed);
+    m_impl->m_cheat_item_mult.store(settings.cheat_item_mult, std::memory_order_release);
     constexpr int kMaxRngMode = 3;
-    m_rng_mode.store(std::clamp(settings.rng_mode, 0, kMaxRngMode), std::memory_order_release);
+    m_impl->m_rng_mode.store(std::clamp(settings.rng_mode, 0, kMaxRngMode),
+                             std::memory_order_release);
 }
 
 std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
 {
-    m_scratch_lease.Acquire();
-    const int active = m_snap_active.load(std::memory_order_relaxed);
+    m_impl->m_scratch_lease.Acquire();
+    const int active = m_impl->m_snap_active.load(std::memory_order_relaxed);
     const std::size_t next = (active == 0) ? 1U : 0U;
-    return m_snap_bufs[next];
+    return m_impl->m_snap_bufs[next];
 }
 
 void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept
 {
-    const int active = m_snap_active.load(std::memory_order_relaxed);
+    const int active = m_impl->m_snap_active.load(std::memory_order_relaxed);
     const int next = (active == 0) ? 1 : 0;
-    m_snap_vsyncs[static_cast<std::size_t>(next)] = vsync;
-    m_snap_frames[static_cast<std::size_t>(next)] = frame;
-    m_snap_active.store(next, std::memory_order_release);
+    m_impl->m_snap_vsyncs[static_cast<std::size_t>(next)] = vsync;
+    m_impl->m_snap_frames[static_cast<std::size_t>(next)] = frame;
+    m_impl->m_snap_active.store(next, std::memory_order_release);
 }
 
 std::string CCrashReporter::FormatInputScript() const
 {
-    std::string out = m_replay_header;
+    std::string out = m_impl->m_replay_header;
     std::array<char, kSpanLineBufSize> buf{};
-    const bool full = !m_record_input_out.empty();
-    const auto spans =
-        full ? std::span<const RoutePress>(m_recording) : std::span<const RoutePress>(m_spans);
-    VisitRecordedSpans(spans,
-                       full ? spans.size() : m_span_write_index.load(std::memory_order_acquire),
-                       m_open_span_bufs, m_open_span_slot.load(std::memory_order_acquire),
-                       [&](const RoutePress& press)
-                       {
-                           FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
-                           w.PutPress(press);
-                           out.append(w.View());
-                       });
+    const bool full = !m_impl->m_record_input_out.empty();
+    const auto spans = full ? std::span<const RoutePress>(m_impl->m_recording)
+                            : std::span<const RoutePress>(m_impl->m_spans);
+    VisitRecordedSpans(
+        spans, full ? spans.size() : m_impl->m_span_write_index.load(std::memory_order_acquire),
+        m_impl->m_open_span_bufs, m_impl->m_open_span_slot.load(std::memory_order_acquire),
+        [&](const RoutePress& press)
+        {
+            FixedWriter w{.data = buf.data(), .cap = buf.size(), .len = 0U};
+            w.PutPress(press);
+            out.append(w.View());
+        });
     return out;
 }
 
@@ -658,35 +747,37 @@ bool CCrashReporter::WriteInputScript(const std::filesystem::path& path) const
 
 void CCrashReporter::WatchdogLoop()
 {
-    std::uint64_t seen = m_last_vsync.load(std::memory_order_acquire);
+    std::uint64_t seen = m_impl->m_last_vsync.load(std::memory_order_acquire);
     int still_polls = 0;
-    const int limit_polls = m_hang_timeout_seconds * kPollsPerSecond;
-    std::unique_lock lock(m_watchdog_mutex);
-    while (!m_stop_watchdog.load(std::memory_order_acquire))
+    const int limit_polls = m_impl->m_hang_timeout_seconds * kPollsPerSecond;
+    std::unique_lock lock(m_impl->m_watchdog_mutex);
+    while (!m_impl->m_stop_watchdog.load(std::memory_order_acquire))
     {
-        if (m_watchdog_cv.wait_for(lock, std::chrono::milliseconds(m_hang_poll_ms), [this]
-                                   { return m_stop_watchdog.load(std::memory_order_acquire); }))
+        if (m_impl->m_watchdog_cv.wait_for(
+                lock, std::chrono::milliseconds(m_impl->m_hang_poll_ms),
+                [this] { return m_impl->m_stop_watchdog.load(std::memory_order_acquire); }))
         {
             return;
         }
         lock.unlock();
-        if (m_paused.load(std::memory_order_acquire))
+        if (m_impl->m_paused.load(std::memory_order_acquire))
         {
             still_polls = 0;
-            seen = m_last_vsync.load(std::memory_order_acquire);
+            seen = m_impl->m_last_vsync.load(std::memory_order_acquire);
             lock.lock();
             continue;
         }
-        const std::uint64_t now = m_last_vsync.load(std::memory_order_acquire);
+        const std::uint64_t now = m_impl->m_last_vsync.load(std::memory_order_acquire);
         still_polls = (now == seen) ? still_polls + 1 : 0;
         seen = now;
         if (still_polls >= limit_polls)
         {
             const auto stack = core::SampleObservedThreadStack();
             (void)DumpFault("hang", stack);
-            if (m_on_hang_exit != nullptr)
+            if (m_impl->m_on_hang_exit != nullptr)
             {
-                m_on_hang_exit(kHangExitStatus, "hang: no VBlank progress", m_on_hang_exit_user);
+                m_impl->m_on_hang_exit(kHangExitStatus, "hang: no VBlank progress",
+                                       m_impl->m_on_hang_exit_user);
                 return;
             }
             std::_Exit(kHangExitStatus);
@@ -715,22 +806,23 @@ void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
     WithRawFile(dir, "input.txt",
                 [this](int fd)
                 {
-                    core::WriteTextRaw(fd, m_replay_header);
+                    core::WriteTextRaw(fd, m_impl->m_replay_header);
                     VisitRecordedSpans(
-                        m_spans, m_span_write_index.load(std::memory_order_acquire),
-                        m_open_span_bufs, m_open_span_slot.load(std::memory_order_acquire),
+                        m_impl->m_spans, m_impl->m_span_write_index.load(std::memory_order_acquire),
+                        m_impl->m_open_span_bufs,
+                        m_impl->m_open_span_slot.load(std::memory_order_acquire),
                         [fd](const RoutePress& press) noexcept { WritePressLineRaw(fd, press); });
                 });
 }
 
 void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
 {
-    const int slot = m_snap_active.load(std::memory_order_acquire);
+    const int slot = m_impl->m_snap_active.load(std::memory_order_acquire);
     if (slot < 0 || slot > 1)
     {
         return;
     }
-    const auto& buf = m_snap_bufs[static_cast<std::size_t>(slot)];
+    const auto& buf = m_impl->m_snap_bufs[static_cast<std::size_t>(slot)];
     if (buf.empty())
     {
         return;
@@ -749,10 +841,27 @@ void CCrashReporter::WriteLogFileRaw(const char* dir) noexcept
     WithRawFile(dir, "log.txt",
                 [this](int fd)
                 {
-                    const std::size_t bytes = core::Log::CopyTailUnsafe(m_log_scratch);
-                    core::WriteBytesRaw(fd, std::span<const char>(m_log_scratch.data(), bytes));
+                    const std::size_t bytes = core::Log::CopyTailUnsafe(m_impl->m_log_scratch);
+                    core::WriteBytesRaw(fd,
+                                        std::span<const char>(m_impl->m_log_scratch.data(), bytes));
                 });
 }
+
+namespace
+{
+void AppendBuildFields(FixedWriter& w, const BuildInfo& build, std::string_view build_id,
+                       std::string_view image_id_hex, std::string_view source_kind,
+                       std::string_view asset_fingerprint) noexcept
+{
+    w.PutField("\ncommit: ", build.git_commit);
+    w.PutField("\nbuild_type: ", build.build_type);
+    w.PutField("\ncompiler: ", build.compiler);
+    w.PutField("\nbuild_id: ", build_id);
+    w.PutField("\nimage_id: ", image_id_hex);
+    w.PutField("\nsource_kind: ", source_kind);
+    w.PutField("\nasset_fingerprint: ", asset_fingerprint);
+}
+} // namespace
 
 void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const char* reason,
                                               std::size_t& out_len) const noexcept
@@ -760,49 +869,49 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
     FixedWriter w{.data = buf, .cap = cap, .len = 0U};
     const BuildInfo& build = GetBuildInfo();
     w.PutField("reason: ", reason != nullptr ? reason : "fault");
-    w.PutNumField("\nframe: ", m_last_frame.load(std::memory_order_acquire));
-    w.PutNumField("\nvsync: ", m_last_vsync.load(std::memory_order_acquire));
-    if (const int snap_slot = m_snap_active.load(std::memory_order_acquire);
+    w.PutNumField("\nframe: ", m_impl->m_last_frame.load(std::memory_order_acquire));
+    w.PutNumField("\nvsync: ", m_impl->m_last_vsync.load(std::memory_order_acquire));
+    if (const int snap_slot = m_impl->m_snap_active.load(std::memory_order_acquire);
         snap_slot == 0 || snap_slot == 1)
     {
-        w.PutNumField("\nsnapshot_frame: ", m_snap_frames[static_cast<std::size_t>(snap_slot)]);
-        w.PutNumField("\nsnapshot_vsync: ", m_snap_vsyncs[static_cast<std::size_t>(snap_slot)]);
+        w.PutNumField("\nsnapshot_frame: ",
+                      m_impl->m_snap_frames[static_cast<std::size_t>(snap_slot)]);
+        w.PutNumField("\nsnapshot_vsync: ",
+                      m_impl->m_snap_vsyncs[static_cast<std::size_t>(snap_slot)]);
     }
-    w.PutField("\ncommit: ", build.git_commit);
-    w.PutField("\nbuild_type: ", build.build_type);
-    w.PutField("\ncompiler: ", build.compiler);
-    w.PutField("\nbuild_id: ", std::string_view(m_build_id.data()));
-    w.PutField("\nimage_id: ", std::string_view(m_image_id_hex.data()));
-    w.PutField("\nsource_kind: ", std::string_view(m_source_kind.data()));
-    w.PutField("\nasset_fingerprint: ", std::string_view(m_asset_fingerprint.data()));
-    w.PutField("\nhistory: ", m_span_write_index.load(std::memory_order_acquire) > kSpanRingCapacity
-                                  ? std::string_view("truncated")
-                                  : std::string_view("complete"));
-    w.PutField("\nstart: ", m_timeline_restored.load(std::memory_order_acquire)
+    AppendBuildFields(w, build, std::string_view(m_impl->m_build_id.data()),
+                      std::string_view(m_impl->m_image_id_hex.data()),
+                      std::string_view(m_impl->m_source_kind.data()),
+                      std::string_view(m_impl->m_asset_fingerprint.data()));
+    w.PutField("\nhistory: ",
+               m_impl->m_span_write_index.load(std::memory_order_acquire) > kSpanRingCapacity
+                   ? std::string_view("truncated")
+                   : std::string_view("complete"));
+    w.PutField("\nstart: ", m_impl->m_timeline_restored.load(std::memory_order_acquire)
                                 ? std::string_view("restored")
                                 : std::string_view("boot"));
     w.Put("\nmodule_base: ");
-    w.PutHexPtr(m_module_base.load(std::memory_order_acquire));
-    w.PutField("\nexecutable: ", std::string_view(m_binary_path.data()));
-    w.PutNumField("\ninternal_res: ", m_internal_res.load(std::memory_order_relaxed));
+    w.PutHexPtr(m_impl->m_module_base.load(std::memory_order_acquire));
+    w.PutField("\nexecutable: ", std::string_view(m_impl->m_binary_path.data()));
+    w.PutNumField("\ninternal_res: ", m_impl->m_internal_res.load(std::memory_order_relaxed));
     w.Put("x\nfast_cd_load: ");
-    w.PutBool(m_fast_cd_load.load(std::memory_order_relaxed));
+    w.PutBool(m_impl->m_fast_cd_load.load(std::memory_order_relaxed));
     w.Put("\nspeed: ");
-    AppendSpeedValue(w, m_unthrottled.load(std::memory_order_relaxed),
-                     m_ff_active.load(std::memory_order_relaxed),
-                     m_ff_uncapped.load(std::memory_order_relaxed),
-                     m_ff_speed.load(std::memory_order_relaxed));
+    AppendSpeedValue(w, m_impl->m_unthrottled.load(std::memory_order_relaxed),
+                     m_impl->m_ff_active.load(std::memory_order_relaxed),
+                     m_impl->m_ff_uncapped.load(std::memory_order_relaxed),
+                     m_impl->m_ff_speed.load(std::memory_order_relaxed));
     w.Put("\ncheats: ");
-    AppendCheatsValue(w, m_vanilla.load(std::memory_order_relaxed),
-                      m_cheat_no_encounters.load(std::memory_order_relaxed),
-                      m_cheat_fast_run.load(std::memory_order_relaxed),
-                      m_cheat_leveling_speed.load(std::memory_order_relaxed),
-                      m_cheat_zenny_mult.load(std::memory_order_relaxed),
-                      m_cheat_drop_mult.load(std::memory_order_relaxed),
-                      m_cheat_item_mult.load(std::memory_order_relaxed));
+    AppendCheatsValue(w, m_impl->m_vanilla.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_no_encounters.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_fast_run.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_leveling_speed.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_zenny_mult.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_drop_mult.load(std::memory_order_relaxed),
+                      m_impl->m_cheat_item_mult.load(std::memory_order_relaxed));
     w.Put("\nvanilla: ");
-    w.PutBool(m_vanilla.load(std::memory_order_relaxed));
-    w.PutField("\nrng_mode: ", RngModeName(m_rng_mode.load(std::memory_order_relaxed)));
+    w.PutBool(m_impl->m_vanilla.load(std::memory_order_relaxed));
+    w.PutField("\nrng_mode: ", RngModeName(m_impl->m_rng_mode.load(std::memory_order_relaxed)));
     w.Put("\nimages: ");
     out_len = w.len;
 }
@@ -810,42 +919,44 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
 void CCrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
                                            std::span<const std::uintptr_t> stack) const noexcept
 {
-    WithRawFile(dir, "backtrace.txt",
-                [this, reason, stack](int fd)
-                {
-                    std::array<char, kBacktraceHeaderBufSize> hdr{};
-                    std::size_t hdr_len = 0U;
-                    FormatBacktraceHeaderRaw(hdr.data(), hdr.size(), reason, hdr_len);
-                    core::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
-                    const auto& imgs =
-                        m_images_bufs[static_cast<std::size_t>(m_images_active.load())];
-                    core::WriteTextRaw(fd, std::string_view(imgs.data()));
-                    core::WriteTextRaw(fd, "\n\nStack:\n");
-                    core::WriteStackTraceRaw(fd, stack);
-                });
+    WithRawFile(
+        dir, "backtrace.txt",
+        [this, reason, stack](int fd)
+        {
+            std::array<char, kBacktraceHeaderBufSize> hdr{};
+            std::size_t hdr_len = 0U;
+            FormatBacktraceHeaderRaw(hdr.data(), hdr.size(), reason, hdr_len);
+            core::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
+            const auto& imgs =
+                m_impl->m_images_bufs[static_cast<std::size_t>(m_impl->m_images_active.load())];
+            core::WriteTextRaw(fd, std::string_view(imgs.data()));
+            core::WriteTextRaw(fd, "\n\nStack:\n");
+            core::WriteStackTraceRaw(fd, stack);
+        });
 }
 
 std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcept
 {
-    FixedWriter cmd{.data = m_replay_cmd.data(), .cap = m_replay_cmd.size(), .len = 0U};
-    cmd.Put(std::string_view(m_executable.data()));
-    if (m_disc[0] != '\0')
+    FixedWriter cmd{
+        .data = m_impl->m_replay_cmd.data(), .cap = m_impl->m_replay_cmd.size(), .len = 0U};
+    cmd.Put(std::string_view(m_impl->m_executable.data()));
+    if (m_impl->m_disc[0] != '\0')
     {
-        cmd.PutField(" --disc \"", std::string_view(m_disc.data()));
+        cmd.PutField(" --disc \"", std::string_view(m_impl->m_disc.data()));
         cmd.Put("\"");
     }
     cmd.PutField(" --headless --input \"", dir);
     cmd.PutNumField("/input.txt\" --frames ",
-                    m_last_vsync.load(std::memory_order_acquire) + kReplayTrailingFrames);
-    if (m_vanilla.load(std::memory_order_relaxed))
+                    m_impl->m_last_vsync.load(std::memory_order_acquire) + kReplayTrailingFrames);
+    if (m_impl->m_vanilla.load(std::memory_order_relaxed))
     {
         cmd.Put(" --vanilla");
     }
-    if (m_fast_cd_load.load(std::memory_order_relaxed))
+    if (m_impl->m_fast_cd_load.load(std::memory_order_relaxed))
     {
         cmd.Put(" --fast-cd-load");
     }
-    cmd.PutField(" --rng-mode ", RngModeName(m_rng_mode.load(std::memory_order_relaxed)));
+    cmd.PutField(" --rng-mode ", RngModeName(m_impl->m_rng_mode.load(std::memory_order_relaxed)));
     return cmd.View();
 }
 
@@ -856,10 +967,10 @@ void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) c
                 {
                     core::WriteTextRaw(fd, cmd);
                     core::WriteTextRaw(fd, "\n");
-                    if (m_backup_state[0] != '\0')
+                    if (m_impl->m_backup_state[0] != '\0')
                     {
                         core::WriteTextRaw(fd, "backup_state: ");
-                        core::WriteTextRaw(fd, std::string_view(m_backup_state.data()));
+                        core::WriteTextRaw(fd, std::string_view(m_impl->m_backup_state.data()));
                         core::WriteTextRaw(fd, "\n");
                     }
                 });
@@ -871,8 +982,8 @@ void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
     std::array<char, kReplayBufSize> msg{};
     FixedWriter w{.data = msg.data(), .cap = msg.size(), .len = 0U};
     w.PutField("\n[flight-recorder] fault (", reason != nullptr ? reason : "fault");
-    w.PutNumField(") at frame ", m_last_frame.load(std::memory_order_acquire));
-    w.PutNumField(" (vsync ", m_last_vsync.load(std::memory_order_acquire));
+    w.PutNumField(") at frame ", m_impl->m_last_frame.load(std::memory_order_acquire));
+    w.PutNumField(" (vsync ", m_impl->m_last_vsync.load(std::memory_order_acquire));
     w.PutField(")\n[flight-recorder] bundle: ", dir);
     w.PutField("\n[flight-recorder] replay: ", cmd);
     w.Put("\n");
@@ -882,32 +993,33 @@ void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
 std::string_view CCrashReporter::DumpFault(const char* reason,
                                            std::span<const std::uintptr_t> stack) noexcept
 {
-    if (m_dumped.exchange(true, std::memory_order_acq_rel))
+    if (m_impl->m_dumped.exchange(true, std::memory_order_acq_rel))
     {
         return LastBundleDir();
     }
-    const std::string_view root(m_crash_root.data());
+    const std::string_view root(m_impl->m_crash_root.data());
     const std::string_view why = reason != nullptr ? std::string_view(reason) : "fault";
-    FormatBundleDirRaw(m_bundle_dir, root, why, m_last_frame.load(std::memory_order_acquire),
-                       m_last_vsync.load(std::memory_order_acquire));
-    (void)core::MakeDirectoryRaw(m_bundle_dir.data());
-    WriteInputFileRaw(m_bundle_dir.data());
-    WriteSnapshotFileRaw(m_bundle_dir.data());
-    WriteLogFileRaw(m_bundle_dir.data());
-    WriteBacktraceFileRaw(m_bundle_dir.data(), reason, stack);
-    const std::string_view cmd = FormatReplayCommandRaw(m_bundle_dir.data());
-    WriteReplayFileRaw(m_bundle_dir.data(), cmd);
+    FormatBundleDirRaw(m_impl->m_bundle_dir, root, why,
+                       m_impl->m_last_frame.load(std::memory_order_acquire),
+                       m_impl->m_last_vsync.load(std::memory_order_acquire));
+    (void)core::MakeDirectoryRaw(m_impl->m_bundle_dir.data());
+    WriteInputFileRaw(m_impl->m_bundle_dir.data());
+    WriteSnapshotFileRaw(m_impl->m_bundle_dir.data());
+    WriteLogFileRaw(m_impl->m_bundle_dir.data());
+    WriteBacktraceFileRaw(m_impl->m_bundle_dir.data(), reason, stack);
+    const std::string_view cmd = FormatReplayCommandRaw(m_impl->m_bundle_dir.data());
+    WriteReplayFileRaw(m_impl->m_bundle_dir.data(), cmd);
     AnnounceFaultRaw(reason, LastBundleDir(), cmd);
     return LastBundleDir();
 }
 
 bool CCrashReporter::TransitionTo(ReplayState next) noexcept
 {
-    ReplayState current = m_state.load(std::memory_order_acquire);
+    ReplayState current = m_impl->m_state.load(std::memory_order_acquire);
     while (CanTransitionReplayState(current, next))
     {
-        if (m_state.compare_exchange_weak(current, next, std::memory_order_acq_rel,
-                                          std::memory_order_acquire))
+        if (m_impl->m_state.compare_exchange_weak(current, next, std::memory_order_acq_rel,
+                                                  std::memory_order_acquire))
         {
             return true;
         }
@@ -917,14 +1029,14 @@ bool CCrashReporter::TransitionTo(ReplayState next) noexcept
 
 std::string_view CCrashReporter::LastBundleDir() const noexcept
 {
-    return {m_bundle_dir.data()};
+    return {m_impl->m_bundle_dir.data()};
 }
 
 std::size_t CCrashReporter::RecordedSpanCount() const noexcept
 {
-    const std::size_t total = m_span_write_index.load(std::memory_order_acquire);
+    const std::size_t total = m_impl->m_span_write_index.load(std::memory_order_acquire);
     const std::size_t closed = std::min(total, kSpanRingCapacity);
-    const int open_slot = m_open_span_slot.load(std::memory_order_acquire);
+    const int open_slot = m_impl->m_open_span_slot.load(std::memory_order_acquire);
     return closed + ((open_slot == 0 || open_slot == 1) ? 1U : 0U);
 }
 

@@ -362,23 +362,6 @@ void HandleSystemEvent(const SDL_Event& event)
 
 } // namespace
 
-bool ReadPointerButtonEvent(const SDL_Event& event, PointerButtonEvent& out) noexcept
-{
-    if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN && event.type != SDL_EVENT_MOUSE_BUTTON_UP)
-    {
-        return false;
-    }
-    out = PointerButtonEvent{
-        .is_down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
-        .is_up = event.type == SDL_EVENT_MOUSE_BUTTON_UP,
-        .is_left = event.button.button == SDL_BUTTON_LEFT,
-        .is_right = event.button.button == SDL_BUTTON_RIGHT,
-        .x = event.button.x,
-        .y = event.button.y,
-    };
-    return true;
-}
-
 void SetHostEventListener(HostEventPriority slot, IEventListener* listener) noexcept
 {
     const auto idx = static_cast<std::size_t>(slot);

@@ -1,13 +1,13 @@
 #include "api/runtime/gameplay.h"
+#include "api/runtime/scaling_constants.h"
 #include "api/runtime/scaling_math.h"
-#include "api/runtime/scaling_system.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheat_settings.h"
-#include "features/cheats/cheats.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -24,7 +24,7 @@ template <int CheatSettings::* Field> int GetCheatInt(const Settings& s)
 
 template <int CheatSettings::* Field> void SetCheatInt(Settings& s, int v)
 {
-    s.cheats.*Field = ClampCheatMultiplier(v);
+    s.cheats.*Field = std::clamp(v, kMinCheatMultiplier, kMaxCheatMultiplier);
 }
 
 template <int CheatSettings::* Field> void SetCheatValue(Settings& s, int v)

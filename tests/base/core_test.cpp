@@ -6,6 +6,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "base/log_core.h"
 #include "base/math.h"
 #include "base/memory.h"
 #include "base/metrics.h"

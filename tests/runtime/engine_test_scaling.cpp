@@ -9,6 +9,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "features/cheats/cheats.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -17,6 +18,7 @@
 #include "runtime/images.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 

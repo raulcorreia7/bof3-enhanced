@@ -22,7 +22,6 @@
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/text_layer.h"
 #include "ui/toolkit/theme.h"
-#include <SDL3/SDL_gpu.h>
 
 #include <array>
 #include <cstddef>
@@ -35,6 +34,8 @@
 #include <string_view>
 #include <vector>
 
+struct SDL_GPUDevice;
+struct SDL_GPUTexture;
 struct SDL_Window;
 union SDL_Event;
 struct SDL_KeyboardEvent;

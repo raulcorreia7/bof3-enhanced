@@ -7,7 +7,6 @@
 #include "base/math.h"
 #include "base/raii.h"
 #include "platform/input/touch_pad.h"
-#include "platform/video/touch_overlay.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
@@ -818,9 +817,22 @@ DefaultPadHost::~DefaultPadHost()
     }
 }
 
+namespace
+{
+TouchOverlayFactory s_touch_overlay_factory = nullptr;
+} // namespace
+
+void SetTouchOverlayFactory(TouchOverlayFactory factory) noexcept
+{
+    s_touch_overlay_factory = factory;
+}
+
 void DefaultPadHost::ShowTouchOverlay()
 {
-    m_overlay = MakeTouchOverlay(m_touch.Pad());
+    if (s_touch_overlay_factory != nullptr)
+    {
+        m_overlay = s_touch_overlay_factory(m_touch.Pad());
+    }
     SetOverlayHooks(m_overlay.get());
 }
 

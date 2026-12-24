@@ -45,7 +45,9 @@ bool ReadEntry(const PackSet& files, const std::filesystem::path& path, std::siz
 }
 }
 
-void LoadPacks(Options& options)
+namespace
+{
+void LoadPacksImpl(Options& options)
 {
     if (options.packs.size() > kMaxPacks)
     {
@@ -76,5 +78,11 @@ void LoadPacks(Options& options)
         options.parse_error = std::format("cannot read settings '{}'", options.config.string());
     }
     options.pack_files = std::move(files);
+}
+} // namespace
+
+void RegisterPackLoader() noexcept
+{
+    SetPackLoader(&LoadPacksImpl);
 }
 }

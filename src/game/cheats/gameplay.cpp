@@ -15,6 +15,7 @@
 #include "game/runtime_lifecycle.h"
 
 #include "qol/party_swap.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 

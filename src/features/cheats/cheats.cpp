@@ -3,10 +3,11 @@
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "features/cheats/cheat_settings.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "runtime/gameplay.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
 
 #include <array>
 #include <cstddef>

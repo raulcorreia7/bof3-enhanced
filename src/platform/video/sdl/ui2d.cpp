@@ -3,7 +3,9 @@
 #include "base/raii.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/ui2d_sdl3.h"
+#include "platform/window/host_events.h"
 #include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>
@@ -18,6 +20,26 @@
 #include <memory>
 #include <span>
 #include <utility>
+
+namespace platform
+{
+bool ReadPointerButtonEvent(const SDL_Event& event, PointerButtonEvent& out) noexcept
+{
+    if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN && event.type != SDL_EVENT_MOUSE_BUTTON_UP)
+    {
+        return false;
+    }
+    out = PointerButtonEvent{
+        .is_down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
+        .is_up = event.type == SDL_EVENT_MOUSE_BUTTON_UP,
+        .is_left = event.button.button == SDL_BUTTON_LEFT,
+        .is_right = event.button.button == SDL_BUTTON_RIGHT,
+        .x = event.button.x,
+        .y = event.button.y,
+    };
+    return true;
+}
+} // namespace platform
 
 namespace platform::gfx::detail
 {

@@ -11,8 +11,10 @@ set(_machine_headers
     ../api/runtime/game_module.h
     game_module_loader.h
     ../api/runtime/gameplay.h
+    ../api/runtime/scaling_constants.h
     ../api/runtime/scaling_system.h
     ../api/runtime/scaling_math.h
+    ../api/runtime/sim_setup_iface.h
     ../api/runtime/images.h
     ../api/runtime/overlay_registry.h
     ../api/runtime/save_codec.h
@@ -56,7 +58,7 @@ if(ENHANCED_HAS_SDL)
     )
     target_link_libraries(
         bof3_digest_log
-        PUBLIC bof3_frontend bof3_psx bof3_core
+        PUBLIC bof3_video_sdl bof3_host_io bof3_psx bof3_core
         PRIVATE bof3_warnings
     )
     bof3_reuse_pch(bof3_stl_pch bof3_digest_log)
