@@ -25,6 +25,7 @@ extern "C"
 #include "menu/save_data.h"
 #include "party_lineup_sync.h"
 #include "qol/party_swap.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 

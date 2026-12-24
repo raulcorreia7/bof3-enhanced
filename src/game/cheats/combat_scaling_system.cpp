@@ -2,6 +2,7 @@
 #include "../formulas/calc_rules.h"
 #include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 

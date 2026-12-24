@@ -1,6 +1,7 @@
 #include "base/log.h"
 
 #include "base/fs.h"
+#include "base/log_core.h"
 #include "base/math.h"
 #include "base/os.h"
 #include "base/raii.h"
