@@ -31,6 +31,9 @@
 #include <utility>
 #include <vector>
 #include <zipconf.h>
+#ifdef _WIN32
+  #include <io.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -44,6 +47,15 @@ constexpr int kOpenReadFlags = O_RDONLY | O_BINARY;
 #else
 constexpr int kOpenReadFlags = O_RDONLY;
 #endif
+
+int OpenReadFd(const fs::path& path)
+{
+#ifdef _WIN32
+    return ::_wopen(path.c_str(), kOpenReadFlags);
+#else
+    return ::open(path.c_str(), kOpenReadFlags);
+#endif
+}
 
 std::ptrdiff_t ReadFd(int fd, void* dst, std::size_t count) noexcept
 {
@@ -1624,7 +1636,7 @@ bool RecordExtractedEntry(const fs::path& dest, std::string_view safe_rel, const
     {
         return true;
     }
-    const int file_fd = ::open(dest.c_str(), kOpenReadFlags);
+    const int file_fd = OpenReadFd(dest);
     if (file_fd < 0)
     {
         err.Fail("Cannot reopen extracted file: " + leaf);
@@ -1868,7 +1880,7 @@ bool VerifyRedumpTracks(const fs::path& dir, const ProgressCtx& progress, ErrorO
         }
         const auto& track = s_active_tracks[i];
         const fs::path path = dir / track.name;
-        const FdGuard fd(::open(path.c_str(), kOpenReadFlags), true);
+        const FdGuard fd(OpenReadFd(path), true);
         if (fd.Get() < 0)
         {
             err.Fail("Missing " + std::string(track.name));
