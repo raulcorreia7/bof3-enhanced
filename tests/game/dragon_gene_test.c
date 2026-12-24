@@ -60,7 +60,7 @@ static int CheckAccession(const struct GeneCase* test)
     return 0;
 }
 
-int main(void)
+int run_dragon_gene_test(void)
 {
     const u32 transformed = BATTLER_ACTION_DRAGON_FORM;
     const u32 controlled = transformed | BATTLER_ACTION_DRAGON_FORM_CONTROLLED;

@@ -11,5 +11,7 @@ else()
     )
 endif()
 
-add_library(bof3_doctest_main STATIC "${CMAKE_CURRENT_LIST_DIR}/doctest_main.cpp")
-target_link_libraries(bof3_doctest_main PUBLIC bof3_doctest PRIVATE bof3_warnings)
+# Shared `main` for every suite executable: `<suite> <entry> [args]` runs a registered
+# test_suite::Entry, anything else (including doctest flags) runs the doctest cases.
+add_library(bof3_test_main STATIC "${CMAKE_CURRENT_LIST_DIR}/suite_main.cpp")
+target_link_libraries(bof3_test_main PUBLIC bof3_doctest PRIVATE bof3_warnings)

@@ -4,6 +4,7 @@
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 
+#include "../suite.h"
 #include "base/clock.h"
 #include "base/hash.h"
 #include "base/log.h"
@@ -2168,7 +2169,9 @@ int RunEngineTest()
 
 } // namespace runtime::test
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
     {
@@ -2187,3 +2190,7 @@ int main(int argc, char** argv)
     }
     return runtime::test::RunEngineTest();
 }
+
+const test_suite::Entry kEntry{"engine_test", RunTest};
+
+} // namespace

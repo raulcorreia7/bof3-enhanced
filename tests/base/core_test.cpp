@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "base/arena.h"
 #include "base/bits.h"
 #include "base/clock.h"
@@ -1452,7 +1453,9 @@ CORE_NOINLINE void TestUTF8()
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     core::test::TestStringsAndFs();
     core::test::TestMathEpsilon();
@@ -1473,3 +1476,7 @@ int main()
     core::test::TestFileWatcher();
     return core::test::g_failures == 0 ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"core_test", RunTest};
+
+} // namespace

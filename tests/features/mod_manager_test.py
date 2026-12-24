@@ -200,7 +200,7 @@ def main() -> None:
                     manifest.replace("void", key) + f'emblem = "{path}"\n',
                     **{"theme.toml": THEME},
                 )
-        subprocess.run([sys.argv[1]], cwd=root, check=True)
+        subprocess.run(sys.argv[1:], cwd=root, check=True)
 
 
 if __name__ == "__main__":

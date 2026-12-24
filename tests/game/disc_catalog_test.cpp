@@ -1,5 +1,7 @@
 #include "game/disc_catalog.h"
 
+#include "../suite.h"
+
 #include <cstddef>
 #include <cstdio>
 #include <sys/cd_format.h>
@@ -8,7 +10,9 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 extern "C" DiscLba g_EmiSlotLbas[EMI_SLOT_COUNT + 1];
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     static_assert(bof3::kDiscCatalog.size() == EMI_SLOT_COUNT);
     for (std::size_t slot = 0; slot < bof3::kDiscCatalog.size(); ++slot)
@@ -24,3 +28,7 @@ int main()
     }
     return 0;
 }
+
+const test_suite::Entry kEntry{"disc_catalog_test", RunTest};
+
+} // namespace

@@ -2,6 +2,7 @@
 #include "game/listener.h"
 #include "game/mod_dispatch.h"
 
+#include "../suite.h"
 #include "mod/mod_api.h"
 
 #include <array>
@@ -409,7 +410,9 @@ void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     Recorder recorder;
     recorder.toggle_answer = 1;
@@ -447,3 +450,7 @@ int main()
     TestHostVersionAndAbsence(recorder, host);
     return 0;
 }
+
+const test_suite::Entry kEntry{"mod_dispatch_test", RunTest};
+
+} // namespace
