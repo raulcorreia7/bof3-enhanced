@@ -156,6 +156,23 @@ void TestChunksAndCorruption()
                std::memcmp(v->data.data(), want.data(), want.size()) == 0));
     }
     TestCorruption(blob, r);
+
+    // Explicit skip_crc writes zero CRC header for in-memory rewind; default keeps CRC32.
+    std::vector<std::uint8_t> storage(blob.size() + 64U);
+    SnapshotWriter in_place(77ULL, 0U);
+    in_place.AttachBuffer(storage);
+    CHECK(in_place.AddChunk(kChunkRam, MakeBytes(128U, 99U)) == SnapshotError::Ok);
+    const auto skip_view = in_place.FinishInPlace(true);
+    SnapshotReader skip_reader;
+    CHECK((SnapshotReader::Open(skip_view, skip_reader) == SnapshotError::Ok &&
+           skip_reader.Header().payload_crc32 == 0U));
+    const auto crc_view = in_place.FinishInPlace();
+    SnapshotReader crc_reader;
+    CHECK((SnapshotReader::Open(crc_view, crc_reader) == SnapshotError::Ok &&
+           crc_reader.Header().payload_crc32 != 0U));
+    std::vector<std::uint8_t> tampered(crc_view.begin(), crc_view.end());
+    tampered.back() ^= 0xFFU;
+    CHECK(SnapshotReader::Open(tampered, crc_reader) == SnapshotError::InvalidPayload);
 }
 
 void TestXorRle()
@@ -208,6 +225,7 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
     }
     CHECK((!buf.CanRewind() && buf.MemoryBytes() == 0U));
     buf.Clear();
+    CHECK(buf.AllocatedBytes() == 0U);
     CHECK(core::memory::SharedScratchUserCount() == 0U);
 }
 

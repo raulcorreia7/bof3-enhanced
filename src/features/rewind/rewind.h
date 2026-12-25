@@ -33,6 +33,23 @@ class RewindBuffer
 public:
     static constexpr std::size_t kMaxPendingAsyncSnapshots = 2U;
 
+    struct CaptureBuffer
+    {
+        std::unique_ptr<std::uint8_t[]> data;
+        std::size_t capacity = 0U;
+        std::size_t size = 0U;
+
+        [[nodiscard]] std::span<std::uint8_t> WritableSpan() noexcept
+        {
+            return {data.get(), capacity};
+        }
+
+        [[nodiscard]] std::span<const std::uint8_t> View() const noexcept
+        {
+            return {data.get(), size};
+        }
+    };
+
     explicit RewindBuffer(RewindConfig config = {});
     ~RewindBuffer();
 
@@ -47,8 +64,11 @@ public:
 
     void FlushAsync() const;
 
+    [[nodiscard]] CaptureBuffer AcquireCaptureBuffer(std::size_t min_bytes);
+    void ReleaseCaptureBuffer(CaptureBuffer&& buffer) noexcept;
     bool Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
     bool TryPush(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
+    bool TryPushOwned(std::uint64_t vsync, CaptureBuffer&& buffer);
     [[nodiscard]] RewindStats SnapshotStatsNonBlocking() const noexcept;
 
     [[nodiscard]] bool CanRewind() const;
@@ -69,6 +89,8 @@ public:
     [[nodiscard]] std::size_t Size() const;
 
     [[nodiscard]] std::size_t MemoryBytes() const;
+
+    [[nodiscard]] std::size_t AllocatedBytes() const noexcept;
 
     [[nodiscard]] std::size_t GopCount() const;
 

@@ -320,7 +320,7 @@ std::size_t RewindSystem::HeapBytes() const noexcept
     {
         return 0U;
     }
-    return sizeof(RewindBuffer) + m_buffer->MemoryBytes();
+    return sizeof(RewindBuffer) + m_buffer->AllocatedBytes();
 }
 
 void CrashRecorderSystem::Enable()

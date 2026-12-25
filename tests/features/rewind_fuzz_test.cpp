@@ -429,6 +429,44 @@ TEST_CASE("rewind_fuzz: async sync lockstep")
     }
     sync_buf.Clear();
     async_buf.Clear();
+    CHECK(sync_buf.AllocatedBytes() == 0U);
+    CHECK(async_buf.AllocatedBytes() == 0U);
+    CHECK(core::memory::SharedScratchUserCount() == 0U);
+}
+
+TEST_CASE("rewind_fuzz: owned capture reuse and accounting")
+{
+    runtime::RewindBuffer buf(runtime::RewindConfig{
+        .max_memory_bytes = 64UZ * 1024UZ,
+        .keyframe_interval = 4U,
+        .async_compress = true,
+    });
+    constexpr std::size_t kFrameBytes = 4096U;
+    std::vector<std::vector<std::uint8_t>> expected;
+    for (std::size_t i = 0U; i < 6U; ++i)
+    {
+        auto cap = buf.AcquireCaptureBuffer(kFrameBytes);
+        CHECK(cap.capacity >= kFrameBytes);
+        for (std::size_t j = 0U; j < kFrameBytes; ++j)
+        {
+            cap.data[j] = static_cast<std::uint8_t>((j + (i * 17U)) & 0xFFU);
+        }
+        cap.size = kFrameBytes;
+        expected.emplace_back(cap.data.get(), cap.data.get() + cap.size);
+        CHECK(buf.TryPushOwned(500ULL + i, std::move(cap)));
+        buf.FlushAsync();
+        CHECK(buf.AllocatedBytes() >= buf.MemoryBytes());
+    }
+    CHECK(buf.Size() == expected.size());
+    CHECK(core::memory::SharedScratchUserCount() == 0U);
+    std::uint64_t vs = 0U;
+    std::vector<std::uint8_t> out;
+    for (std::size_t i = 0U; i < expected.size(); ++i)
+    {
+        CHECK((buf.PeekAt(i, vs, out) && vs == 500ULL + i && out == expected[i]));
+    }
+    buf.Clear();
+    CHECK(buf.AllocatedBytes() == 0U);
 }
 
 void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)

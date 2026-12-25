@@ -1037,13 +1037,26 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     {
         rewind->Clear();
     }
-    const core::memory::ScopedScratch scratch;
-    std::span<const std::uint8_t> snap;
-    if (ov.cfg.host.machine->SnapshotToArena(scratch.Get(), snap) == psx::SnapshotError::Ok)
+    if (rewind->MemoryBudgetBytes() == 0U)
     {
-        (void)rewind->TryPush(vsync, snap);
+        return;
+    }
+    runtime::RewindBuffer::CaptureBuffer capture =
+        rewind->AcquireCaptureBuffer(runtime::kMaxSnapshotWriteBytes);
+    core::memory::Arena capture_arena(reinterpret_cast<std::byte*>(capture.data.get()),
+                                      capture.capacity);
+    std::span<const std::uint8_t> snap;
+    if (ov.cfg.host.machine->SnapshotToArena(capture_arena, snap, true) == psx::SnapshotError::Ok &&
+        snap.data() == capture.data.get())
+    {
+        capture.size = snap.size();
+        (void)rewind->TryPushOwned(vsync, std::move(capture));
         ov.last_rewind_vsync = vsync;
         ov.last_rewind_sites = cur_sites;
+    }
+    else
+    {
+        rewind->ReleaseCaptureBuffer(std::move(capture));
     }
 }
 
