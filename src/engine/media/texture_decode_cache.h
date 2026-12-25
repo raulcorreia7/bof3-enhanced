@@ -5,6 +5,7 @@
 #include "engine/assets/lru_cache.h"
 #include "engine/media/image_decode.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -85,6 +86,9 @@ public:
                             ImageDecodeLimits limits = {},
                             core::TaskPriority priority = core::TaskPriority::Normal);
 
+    bool DecodeTextureAsync(std::string key, EncodedLoaderFn loader, ImageDecodeLimits limits = {},
+                            core::TaskPriority priority = core::TaskPriority::Normal);
+
     void Clear();
 
     [[nodiscard]] TextureDecodeCacheStats Stats() const;
@@ -100,9 +104,11 @@ private:
 
     [[nodiscard]] std::function<void()> PrepareAsyncDecode(std::string key, EncodedLoaderFn loader,
                                                            ImageDecodeLimits limits);
-    void CompleteAsyncDecode(const std::string& key, std::optional<DecodedImage> decoded);
+    void CompleteAsyncDecode(const std::string& key, std::uint64_t expected_generation,
+                             std::optional<DecodedImage> decoded);
 
     runtime::BoundedLruCache<DecodedImage, ImageSize> m_cache;
+    std::atomic<std::uint64_t> m_generation{0U};
 };
 
 } // namespace platform::media
