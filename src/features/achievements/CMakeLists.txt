@@ -5,17 +5,12 @@
 #   2. FETCHCONTENT_SOURCE_DIR_RCHEEVOS or BOF3_DEPS_CACHE/rcheevos[-12.5.0]
 #   3. FetchContent download pinned to tag v12.5.0 and its SHA-256 hash.
 
-add_library(bof3_achievements STATIC probe.cpp)
-target_sources(
+bof3_add_library(
     bof3_achievements
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES
-            client.h
-            probe.h
+    SOURCES probe.cpp
+    HEADERS client.h probe.h
+    PRIVATE_LIBS bof3_psx bof3_core
 )
-target_link_libraries(bof3_achievements PRIVATE bof3_psx bof3_core bof3_warnings)
 
 if(NOT BOF3_RETROACHIEVEMENTS)
     bof3_reuse_pch(bof3_stl_pch bof3_achievements)

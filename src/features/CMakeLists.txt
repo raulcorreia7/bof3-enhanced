@@ -2,28 +2,18 @@ if(NOT TARGET bof3_engine_core)
     return()
 endif()
 
-add_library(
+bof3_add_library(
     bof3_features
-    STATIC
-    cheats/cheats.cpp
-    registry.cpp
+    SOURCES
+        cheats/cheats.cpp
+        registry.cpp
+    HEADERS
+        cheats/cheats.h
+        feature_registry.h
+        registry.h
+    PUBLIC_LIBS bof3_engine_core bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind
+    PRIVATE_LIBS bof3_toml
 )
-target_sources(
-    bof3_features
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES
-            cheats/cheats.h
-            feature_registry.h
-            registry.h
-)
-target_link_libraries(
-    bof3_features
-    PUBLIC bof3_engine_core bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind
-    PRIVATE bof3_toml bof3_warnings
-)
-target_include_directories(bof3_features PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(ENHANCED_HAS_SDL)
     target_link_libraries(bof3_features PUBLIC bof3_ui_toolkit)
     target_compile_definitions(bof3_features PUBLIC ENGINE_HAS_SDL=1)

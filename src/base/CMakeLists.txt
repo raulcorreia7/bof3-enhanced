@@ -1,12 +1,10 @@
-add_library(bof3_build_info STATIC build_info.cpp)
-target_sources(
+bof3_add_library(
     bof3_build_info
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES build_info.h
+    NO_WARNINGS
+    SOURCES build_info.cpp
+    HEADERS build_info.h
+    PRIVATE_INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
-target_include_directories(bof3_build_info PUBLIC "${PROJECT_SOURCE_DIR}/src")
 set(_build_commit_header "${CMAKE_CURRENT_BINARY_DIR}/generated/build_commit.h")
 set(ENGINE_BUILD_COMMIT_INCLUDE_DIR
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -16,7 +14,6 @@ set(_decomp_commit_dir "${BOF3_DECOMP_DIR}")
 if(NOT _decomp_commit_dir)
     set(_decomp_commit_dir "${PROJECT_SOURCE_DIR}/third_party/bof3-decomp")
 endif()
-target_include_directories(bof3_build_info PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_target(
     bof3_build_commit
     COMMAND
@@ -40,79 +37,65 @@ set_source_files_properties(
         OBJECT_DEPENDS "${_build_commit_header}"
 )
 
-add_library(
+bof3_add_library(
     bof3_core
-    STATIC
-    arena.cpp
-    clock.cpp
-    file_watcher.cpp
-    fs.cpp
-    log.cpp
-    memory.cpp
-    strings.cpp
-    sys_stats.cpp
-    task_pool.cpp
-    metrics.cpp
-    scratch_arena.cpp
-    utf8.cpp
-)
-target_sources(
-    bof3_core
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES
-            arena.h
-            bits.h
-            clock.h
-            cpu.h
-            endian.h
-            file_watcher.h
-            fs.h
-            geometry.h
-            hash.h
-            log.h
-            log_core.h
-            math.h
-            memory.h
-            memory_view.h
-            profile.h
-            raii.h
-            scratch_arena.h
-            state_machine.h
-            strings.h
-            sys_stats.h
-            task_pool.h
-            metrics.h
-            trace.h
-            utf8.h
-)
-target_link_libraries(
-    bof3_core
-    PUBLIC bof3_platform
-    PRIVATE bof3_warnings
+    SOURCES
+        arena.cpp
+        clock.cpp
+        file_watcher.cpp
+        fs.cpp
+        log.cpp
+        memory.cpp
+        strings.cpp
+        sys_stats.cpp
+        task_pool.cpp
+        metrics.cpp
+        scratch_arena.cpp
+        utf8.cpp
+    HEADERS
+        arena.h
+        bits.h
+        clock.h
+        cpu.h
+        endian.h
+        file_watcher.h
+        fs.h
+        geometry.h
+        hash.h
+        log.h
+        log_core.h
+        math.h
+        memory.h
+        memory_view.h
+        profile.h
+        raii.h
+        scratch_arena.h
+        state_machine.h
+        strings.h
+        sys_stats.h
+        task_pool.h
+        metrics.h
+        trace.h
+        utf8.h
+    PUBLIC_LIBS bof3_platform
 )
 bof3_add_pch_anchor(bof3_stl_pch)
 bof3_enable_stl_pch(bof3_core <chrono>)
 
-add_library(bof3_platform STATIC os.cpp os_symbolize.cpp)
+set(_platform_src os_posix.cpp)
 if(EMSCRIPTEN)
-    target_sources(bof3_platform PRIVATE os_wasm.cpp)
+    set(_platform_src os_wasm.cpp)
 elseif(WIN32)
-    target_sources(bof3_platform PRIVATE os_win32.cpp)
-else()
-    target_sources(bof3_platform PRIVATE os_posix.cpp)
+    set(_platform_src os_win32.cpp)
 endif()
-target_sources(
-    bof3_platform
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES os.h
-)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
-target_link_libraries(bof3_platform PUBLIC Threads::Threads PRIVATE bof3_warnings)
+bof3_add_library(
+    bof3_platform
+    SOURCES os.cpp os_symbolize.cpp "${_platform_src}"
+    HEADERS os.h
+    PUBLIC_LIBS Threads::Threads
+)
 if(WIN32)
     target_link_libraries(bof3_platform PRIVATE psapi)
 endif()

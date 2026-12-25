@@ -18,9 +18,11 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Options)
 bof3_resolve_build_info()
 include(Toolchain)
+include(Targets)
 include(CTest)
 include(Dependencies)
 
+# Foundation
 add_subdirectory(src/base)
 if(BOF3_TRACY)
     find_package(Tracy REQUIRED)
@@ -32,6 +34,8 @@ add_subdirectory(src/platform)
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     add_subdirectory(src/updater)
 endif()
+
+# Runtime & Engine
 add_subdirectory(src/features/rewind)
 add_subdirectory(src/runtime)
 if(BOF3_ENHANCED)
@@ -43,6 +47,8 @@ add_subdirectory(src/features/achievements)
 if(BOF3_PK4 AND BOF3_ENHANCED)
     add_subdirectory(src/features/mods)
 endif()
+
+# Game & App
 add_subdirectory(src/game)
 add_subdirectory(src/app/enhanced)
 

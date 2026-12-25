@@ -3,21 +3,28 @@ if(ENHANCED_SHARED_GAME_MODULE)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
-add_library(bof3_game_save STATIC save_codec.cpp)
-target_sources(bof3_game_save PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES save_codec.h)
-target_link_libraries(bof3_game_save PUBLIC bof3_machine PRIVATE bof3_toml bof3_warnings)
+bof3_add_library(
+    bof3_game_save
+    SOURCES save_codec.cpp
+    HEADERS save_codec.h
+    PUBLIC_LIBS bof3_machine
+    PRIVATE_LIBS bof3_toml
+)
 
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
-    add_library(bof3_game STATIC
-        emi.cpp emi_archive.cpp extended_state.cpp field_animation.cpp field_assets.cpp
-        field_setup.cpp runtime_lifecycle.cpp
-        text/text_aliases.cpp text/text_codec.cpp text/text_export.cpp
-        text/text_inventory.cpp text/text_provider.cpp text/text_table.cpp)
-    target_sources(bof3_game PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES
-        descriptor.h emi.h extended_state.h field_assets.h runtime_lifecycle.h native_runtime.h
-        text/text_aliases.h text/text_codec.h text/text_export.h
-        text/text_inventory.h text/text_provider.h text/text_table.h)
-    target_link_libraries(bof3_game PUBLIC bof3_machine PRIVATE bof3_warnings)
+    bof3_add_library(
+        bof3_game
+        SOURCES
+            emi.cpp emi_archive.cpp extended_state.cpp field_animation.cpp field_assets.cpp
+            field_setup.cpp runtime_lifecycle.cpp
+            text/text_aliases.cpp text/text_codec.cpp text/text_export.cpp
+            text/text_inventory.cpp text/text_provider.cpp text/text_table.cpp
+        HEADERS
+            descriptor.h emi.h extended_state.h field_assets.h runtime_lifecycle.h native_runtime.h
+            text/text_aliases.h text/text_codec.h text/text_export.h
+            text/text_inventory.h text/text_provider.h text/text_table.h
+        PUBLIC_LIBS bof3_machine
+    )
     bof3_enable_stl_pch(bof3_game)
     bof3_add_pch_anchor(bof3_game_pic_pch)
     bof3_reuse_pch(bof3_game_pic_pch bof3_game_save)
@@ -40,9 +47,13 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
 endif()
 
 if(ENHANCED_HAS_SDL)
-    add_library(bof3_game_ui_skin STATIC ui_skin.cpp)
-    target_sources(bof3_game_ui_skin PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES ui_skin.h)
-    target_link_libraries(bof3_game_ui_skin PUBLIC bof3_machine PRIVATE bof3_game bof3_warnings)
+    bof3_add_library(
+        bof3_game_ui_skin
+        SOURCES ui_skin.cpp
+        HEADERS ui_skin.h
+        PUBLIC_LIBS bof3_machine
+        PRIVATE_LIBS bof3_game
+    )
     if(NOT TARGET modding)
         bof3_reuse_pch(bof3_game_pic_pch bof3_game_ui_skin)
     endif()

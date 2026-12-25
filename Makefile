@@ -3,28 +3,38 @@ PRESET ?= linux-x64
 RELEASE_PRESET ?= linux-x64-release
 ASAN_PRESET ?= linux-x64-asan
 BENCH_PRESET ?= $(RELEASE_PRESET)
+PKG_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
+HW_PRESET := $(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
 BUILD_DIR := build/$(PRESET)
+DEV_BUILD_DIR := build/linux-dev
 GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 PYTHON ?= python3
 DEV_TASKS := $(PYTHON) tools/dev_tasks.py
+
 ANDROID_HOME ?= $(HOME)/Android/sdk
 ANDROID_NDK_VERSION := 30.0.16248370
 ANDROID_NDK_HOME ?= $(if $(wildcard $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)/build/cmake/android.toolchain.cmake),$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION),$(if $(wildcard /opt/android-ndk/build/cmake/android.toolchain.cmake),/opt/android-ndk,$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)))
 ANDROID_ABI ?= arm64-v8a
 ANDROID_PRESET := $(if $(filter x86_64,$(ANDROID_ABI)),android-x86_64,android-arm64)
 ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
+
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
 
+define run_hw_profile
+	$(MAKE) build PRESET=$(HW_PRESET)
+	$(PYTHON) tools/hw_profile.py --profile $(1) --binary build/$(HW_PRESET)/bin/bof3-enhanced --out build/$(HW_PRESET)/hw-profile/$(1) $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
+endef
+
 .DEFAULT_GOAL := help
-.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev headers tests package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench format format-check check-luau check-boundaries lint check-fast preflight check clean distclean distclean-all
 
 ##@ Start
+.PHONY: help doctor setup sync presets decomp-bump
 help: ## Show available targets.
-	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-17s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-19s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 doctor: ## Report host tools, submodules, decomp, and disc status.
 	@cmake -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -P tools/doctor.cmake
 setup: ## Initialize third-party submodules.
@@ -39,6 +49,7 @@ decomp-bump: ## Advance third_party/bof3-decomp to its tracked remote branch.
 	git submodule update --init --remote third_party/bof3-decomp
 
 ##@ Build
+.PHONY: dev build release debug headers tests package deploy android android-test bof3-classic-psx
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 dev: ## Configure and build the fast linux-dev inner-loop preset.
@@ -54,8 +65,8 @@ headers: $(BUILD_DIR)/build.ninja ## Verify interface header sets for PRESET.
 tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
 	cmake --build --preset $(PRESET) -j $(JOBS)
 package: ## Package Enhanced release archive via CPack.
-	$(MAKE) build PRESET=$(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
-	tools/package.sh build/$(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
+	$(MAKE) build PRESET=$(PKG_PRESET)
+	tools/package.sh build/$(PKG_PRESET)
 deploy: ## Build, package, verify, and sync to remote target.
 	tools/deploy.sh update $(DEPLOY_ARGS)
 android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
@@ -67,11 +78,12 @@ android-test: ## Test Android packaging, Material XML resources, Java/DEX compil
 	@if command -v javac >/dev/null 2>&1 && [ -d "$(ANDROID_HOME)/build-tools" ] && [ -d "$(ANDROID_HOME)/platforms" ]; then \
 		ANDROID_HOME="$(ANDROID_HOME)" $(PYTHON) android/build.py --check-java; \
 	fi
-	@if [ -x build/linux-dev/tests/bof3_platform_suite ]; then ctest --test-dir build/linux-dev -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
+	@if [ -x $(DEV_BUILD_DIR)/tests/bof3_platform_suite ]; then ctest --test-dir $(DEV_BUILD_DIR) -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 
 ##@ WebAssembly
+.PHONY: wasm-dev wasm-release test-wasm wasm-web-image
 wasm-dev: ## Configure and build WebAssembly dev targets (Emscripten).
 	$(DEV_TASKS) wasm --preset wasm-dev --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)
 wasm-release: ## Configure and build optimized WebAssembly targets (Emscripten -O3).
@@ -82,6 +94,7 @@ wasm-web-image: ## Build the public WebAssembly static web container image.
 	$(DEV_TASKS) wasm-web-image --tag "$(or $(WASM_WEB_IMAGE),bof3-enhanced-web:local)"
 
 ##@ Release notes and tags
+.PHONY: changelog release-check release-notes release-prepare
 changelog: ## Draft CHANGELOG bullets since last tag (SINCE=ref).
 	@$(GIT_CLIFF) --unreleased --strip all $(if $(SINCE),-- $(SINCE)..HEAD)
 release-check: ## Validate CHANGELOG.md and optional TAG=vX.Y.Z readiness.
@@ -92,22 +105,21 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
+.PHONY: run run-dev test test-dev test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
-	build/linux-dev/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
+	$(DEV_BUILD_DIR)/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
 test: tests ## Build and run unit tests for PRESET.
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS)
 test-dev: dev ## Run unit tests for linux-dev.
-	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir build/linux-dev --output-on-failure -j $(JOBS)
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir $(DEV_BUILD_DIR) --output-on-failure -j $(JOBS)
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)
 test-rpi3: ## Run Raspberry Pi 3B+ hardware profile check.
-	$(MAKE) build PRESET=$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
-	$(PYTHON) tools/hw_profile.py --profile rpi3 --binary build/$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))/bin/bof3-enhanced --out build/$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))/hw-profile/rpi3 $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
+	$(call run_hw_profile,rpi3)
 test-steamdeck: ## Run Steam Deck 1280x800 hardware profile check.
-	$(MAKE) build PRESET=$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))
-	$(PYTHON) tools/hw_profile.py --profile steamdeck --binary build/$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))/bin/bof3-enhanced --out build/$(or $(HW_PROFILE_PRESET),$(BENCH_PRESET))/hw-profile/steamdeck $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
+	$(call run_hw_profile,steamdeck)
 slice: build ## Boot to the title screen on DISC.
 	$(PYTHON) tools/simulate.py --suite slice --binary $(GAME_BIN) --out $(BUILD_DIR)/observe/slice
 sim: build ## Run quick simulation cases.
@@ -116,9 +128,12 @@ balance-sim: ## Build and run the opt-in C++23 data-driven balance simulator.
 	cmake --preset $(PRESET) -B build/balance-sim-build -DBOF3_GAME=OFF -DBALANCE_SIM=ON $(CMAKE_ARGS)
 	cmake --build build/balance-sim-build --target balance-sim -j $(JOBS)
 	build/balance-sim-build/bin/balance-sim --config tools/balance_sim/config.toml --out build/balance-sim $(BALANCE_SIM_ARGS)
-
 balance-sim-report: balance-sim ## Run balance-sim and generate interactive Plotly dashboard and SVGs.
-	uv run tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim
+	@if $(PYTHON) -c "import plotly" >/dev/null 2>&1; then \
+		$(PYTHON) tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim; \
+	else \
+		uv run tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim; \
+	fi
 soak: build ## Run headless random-input soak test (DISC, SEED=1, FRAMES=6000).
 	$(PYTHON) tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
 bench: ## Run local gameplay benchmarks on BENCH_PRESET.
@@ -126,6 +141,7 @@ bench: ## Run local gameplay benchmarks on BENCH_PRESET.
 	$(DEV_TASKS) bench --preset $(BENCH_PRESET) --disc "$(DISC)" --bench-args "$(BENCH_ARGS)"
 
 ##@ Check
+.PHONY: format format-check check-boundaries check-luau lint check-fast preflight check
 format: ## Format C++, Python, and Markdown; CHECK=1 only verifies.
 	$(if $(CLANG_FORMAT),CLANG_FORMAT="$(CLANG_FORMAT)") $(DEV_TASKS) format $(if $(filter 1,$(CHECK)),--check) --jobs $(JOBS)
 format-check: ## Verify formatting without modifying files.
@@ -144,6 +160,7 @@ check: format-check build lint test ## Full gate: format, build, lint, tests, an
 	$(if $(DISC),$(MAKE) slice DISC="$(DISC)")
 
 ##@ Housekeeping
+.PHONY: clean distclean distclean-all
 clean: ## Remove the active PRESET build directory (build/<PRESET>).
 	rm -rf "$(BUILD_DIR)"
 distclean: ## Remove build/ contents while preserving build/.ccache.

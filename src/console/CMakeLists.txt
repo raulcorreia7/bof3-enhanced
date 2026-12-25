@@ -69,19 +69,13 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     )
 endif()
 
-add_library(bof3_psx STATIC ${_psx_sources})
-target_include_directories(bof3_psx SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/sha1")
-target_sources(
+bof3_add_library(
     bof3_psx
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_psx_headers}
-)
-target_link_libraries(
-    bof3_psx
-    PUBLIC bof3_core
-    PRIVATE bof3_warnings bof3_minicoro
+    SOURCES ${_psx_sources}
+    HEADERS ${_psx_headers}
+    PUBLIC_LIBS bof3_core
+    PRIVATE_LIBS bof3_minicoro
+    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sha1"
 )
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     target_link_libraries(bof3_psx PRIVATE bof3_psx_backend_headers)

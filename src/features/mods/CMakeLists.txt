@@ -13,9 +13,11 @@ block()
     bof3_disable_ipo(Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM)
 endblock()
 
-add_library(modding STATIC script/vm.cpp script/vm_codec.cpp script/runtime.cpp)
-target_include_directories(modding PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(modding PRIVATE Luau.VM Luau.Compiler bof3_warnings)
+bof3_add_library(
+    modding
+    SOURCES script/vm.cpp script/vm_codec.cpp script/runtime.cpp
+    PRIVATE_LIBS Luau.VM Luau.Compiler
+)
 bof3_enable_stl_pch(modding <expected> <functional> <map> <set> <variant>)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS script/api.luau)

@@ -27,63 +27,45 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _machine_headers machine.h)
 endif()
 
-add_library(bof3_scaling_math STATIC scaling_math.cpp)
-target_sources(
+bof3_add_library(
     bof3_scaling_math
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ../api/runtime/scaling_math.h
+    SOURCES scaling_math.cpp
+    HEADERS ../api/runtime/scaling_math.h
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_include_directories(bof3_scaling_math PUBLIC "${PROJECT_SOURCE_DIR}/src/api")
-target_link_libraries(bof3_scaling_math PRIVATE bof3_warnings)
 target_compile_features(bof3_scaling_math PUBLIC cxx_std_23)
 if(ENHANCED_SHARED_GAME_MODULE)
     set_target_properties(bof3_scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
-add_library(bof3_machine STATIC ${_machine_sources})
-target_sources(
+bof3_add_library(
     bof3_machine
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_machine_headers}
+    SOURCES ${_machine_sources}
+    HEADERS ${_machine_headers}
+    PUBLIC_LIBS bof3_psx bof3_core bof3_scaling_math
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
+    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
-target_link_libraries(
-    bof3_machine
-    PUBLIC bof3_psx bof3_core bof3_scaling_math
-    PRIVATE bof3_warnings
-)
-target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
-target_include_directories(bof3_machine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 bof3_enable_stl_pch(bof3_machine)
 bof3_reuse_pch(bof3_machine bof3_platform)
 bof3_reuse_pch(bof3_stl_pch bof3_rewind)
 
 if(ENHANCED_HAS_SDL)
-    add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)
-    target_sources(
+    bof3_add_library(
         bof3_digest_log
-        PUBLIC
-            FILE_SET HEADERS
-            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-            FILES diagnostics/digest_log.h
-    )
-    target_link_libraries(
-        bof3_digest_log
-        PUBLIC bof3_video_sdl bof3_host_io bof3_psx bof3_core
-        PRIVATE bof3_warnings
+        SOURCES diagnostics/digest_log.cpp
+        HEADERS diagnostics/digest_log.h
+        PUBLIC_LIBS bof3_video_sdl bof3_host_io bof3_psx bof3_core
     )
     bof3_reuse_pch(bof3_stl_pch bof3_digest_log)
 endif()
 
 if(BOF3_SIM)
-    add_library(bof3_sim STATIC sim_setup.cpp)
-    target_link_libraries(
+    bof3_add_library(
         bof3_sim
-        PUBLIC bof3_machine
-        PRIVATE bof3_toml bof3_warnings
+        SOURCES sim_setup.cpp
+        PUBLIC_LIBS bof3_machine
+        PRIVATE_LIBS bof3_toml
     )
     bof3_reuse_pch(bof3_machine bof3_sim)
 endif()

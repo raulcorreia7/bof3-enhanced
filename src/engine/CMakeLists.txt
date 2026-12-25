@@ -1,51 +1,42 @@
 # Settings layer: options, TOML serialization, and keybindings.
-add_library(
+bof3_add_library(
     bof3_settings
-    STATIC
-    input/keybindings.cpp
-    settings/options.cpp
-    settings/setting_text.cpp
-    settings/settings_audio.cpp
-    settings/settings_cheats.cpp
-    settings/settings_display.cpp
-    settings/settings_gameplay.cpp
-    settings/settings_io.cpp
-    settings/settings_meta.cpp
-    settings/settings_registry.cpp
-    settings/settings_scene.cpp
-    settings/settings_table.cpp
-    settings/settings_updates.cpp
+    SOURCES
+        input/keybindings.cpp
+        settings/options.cpp
+        settings/setting_text.cpp
+        settings/settings_audio.cpp
+        settings/settings_cheats.cpp
+        settings/settings_display.cpp
+        settings/settings_gameplay.cpp
+        settings/settings_io.cpp
+        settings/settings_meta.cpp
+        settings/settings_registry.cpp
+        settings/settings_scene.cpp
+        settings/settings_table.cpp
+        settings/settings_updates.cpp
+    HEADERS
+        feature_flags.h
+        input/keybindings.h
+        settings/audio_settings.h
+        settings/cheat_settings.h
+        settings/cli_options.h
+        settings/debug_settings.h
+        settings/gameplay_settings.h
+        settings/mod_settings.h
+        settings/options.h
+        settings/paths.h
+        settings/setting_text.h
+        settings/settings_detail.h
+        settings/settings_meta.h
+        settings/settings_registry.h
+        settings/settings_table.h
+        settings/ui_settings.h
+        settings/video_settings.h
+    PUBLIC_LIBS bof3_core bof3_build_info
+    PRIVATE_LIBS bof3_toml
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_sources(
-    bof3_settings
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES
-            feature_flags.h
-            input/keybindings.h
-            settings/audio_settings.h
-            settings/cheat_settings.h
-            settings/cli_options.h
-            settings/debug_settings.h
-            settings/gameplay_settings.h
-            settings/mod_settings.h
-            settings/options.h
-            settings/paths.h
-            settings/setting_text.h
-            settings/settings_detail.h
-            settings/settings_meta.h
-            settings/settings_registry.h
-            settings/settings_table.h
-            settings/ui_settings.h
-            settings/video_settings.h
-)
-target_link_libraries(
-    bof3_settings
-    PUBLIC bof3_core bof3_build_info
-    PRIVATE bof3_toml bof3_warnings
-)
-target_include_directories(bof3_settings PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 if(ENHANCED_HAS_SDL)
     target_compile_definitions(bof3_settings PUBLIC ENGINE_HAS_SDL=1)
 endif()
@@ -143,33 +134,24 @@ if(ENHANCED_HAS_SDL)
 endif()
 
 # Small pure-image decode library shared by bof3_engine_core and bof3_ui_toolkit without pulling bof3_psx.
-add_library(bof3_image_decode STATIC media/image_decode.cpp)
-target_sources(
+bof3_add_library(
     bof3_image_decode
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES media/image_decode.h
+    SOURCES media/image_decode.cpp
+    HEADERS media/image_decode.h
+    PUBLIC_LIBS bof3_core
 )
-target_link_libraries(bof3_image_decode PUBLIC bof3_core PRIVATE bof3_warnings)
-target_include_directories(bof3_image_decode PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(TARGET bof3_stb_image)
     target_link_libraries(bof3_image_decode PRIVATE bof3_stb_image)
     target_compile_definitions(bof3_image_decode PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 
-add_library(bof3_engine_core STATIC ${_engine_core_sources})
-target_sources(
+bof3_add_library(
     bof3_engine_core
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_engine_core_headers}
-)
-target_link_libraries(
-    bof3_engine_core
-    PUBLIC bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind bof3_build_info bof3_image_decode
-    PRIVATE bof3_toml bof3_warnings
+    SOURCES ${_engine_core_sources}
+    HEADERS ${_engine_core_headers}
+    PUBLIC_LIBS bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind bof3_build_info bof3_image_decode
+    PRIVATE_LIBS bof3_toml
+    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)
@@ -189,8 +171,6 @@ if(TARGET bof3_stb_image)
     target_link_libraries(bof3_engine_core PRIVATE bof3_stb_image)
     target_compile_definitions(bof3_engine_core PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
-target_include_directories(bof3_engine_core SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-target_include_directories(bof3_engine_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_engine_core

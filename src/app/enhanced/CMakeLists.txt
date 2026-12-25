@@ -1,35 +1,25 @@
 if(TARGET bof3_ui_screens AND ENHANCED_HAS_SDL)
-    add_library(
+    bof3_add_library(
         bof3_app_session
-        STATIC
-        doctor.cpp
-        game_main.cpp
-        session_boot.cpp
-        session_loop.cpp
-        session_updater.cpp
-    )
-    target_sources(
-        bof3_app_session
-        PUBLIC
-            FILE_SET HEADERS
-            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-            FILES game_main.h
+        SOURCES
+            doctor.cpp
+            game_main.cpp
+            session_boot.cpp
+            session_loop.cpp
+            session_updater.cpp
+        HEADERS game_main.h
+        PUBLIC_LIBS bof3_ui_screens bof3_features bof3_engine_core bof3_ui_toolkit bof3_settings bof3_achievements
+        PRIVATE_LIBS SDL3::SDL3 bof3_toml
     )
     if(BOF3_PK4 AND BOF3_ENHANCED)
         target_sources(bof3_app_session PRIVATE session_mods.cpp)
     else()
         target_sources(bof3_app_session PRIVATE session_mods_stub.cpp)
     endif()
-    target_link_libraries(
-        bof3_app_session
-        PUBLIC bof3_ui_screens bof3_features bof3_engine_core bof3_ui_toolkit bof3_settings bof3_achievements
-        PRIVATE SDL3::SDL3 bof3_toml bof3_warnings
-    )
     if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
         target_link_libraries(bof3_app_session PRIVATE bof3_updater)
         target_compile_definitions(bof3_app_session PRIVATE BOF3_HAS_UPDATER=1)
     endif()
-    target_include_directories(bof3_app_session PUBLIC "${PROJECT_SOURCE_DIR}/src")
     bof3_reuse_pch(bof3_features bof3_app_session)
 endif()
 
