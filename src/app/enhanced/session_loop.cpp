@@ -529,9 +529,12 @@ bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, unsigned vblanks
     constexpr double kUnitAudioFactorEpsilon = 1e-4;
     const bool normal_pace =
         vblanks <= 1U && std::fabs(audio_factor - kMinAudioFactor) <= kUnitAudioFactorEpsilon;
+    const bool live_audio = Windowed(app.options) && !app.options.offscreen &&
+                            !app.options.unthrottled && !app.settings.mute_output;
     const bool use_async =
-        normal_pace && !app.audio_out.IsOpen() &&
-        (app.digest_log.Logger() == nullptr || !app.digest_log.Logger()->IsOpen());
+        normal_pace && live_audio && !app.audio_out.IsOpen() &&
+        (app.digest_log.Logger() == nullptr || !app.digest_log.Logger()->IsOpen()) &&
+        app.options.spu_log.empty();
     if (use_async)
     {
         machine.SetAsyncAudioReady(&PushAsyncAudio, &app.Audio(), audio_factor);

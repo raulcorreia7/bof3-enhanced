@@ -1140,6 +1140,30 @@ void CheckTaskPoolWorkStealingStress()
     CHECK(pool.IsShutdown());
 }
 
+void CheckTaskPoolDrainPendingWaits()
+{
+    u::jobs::TaskPool default_pool;
+    const auto default_stats = default_pool.Stats();
+    CHECK(default_stats.workers >= 1U);
+    CHECK(default_stats.workers <= 8U);
+    default_pool.DrainPending();
+
+    u::jobs::TaskPool pool(2, 64);
+    std::atomic<bool> entered{false};
+    std::atomic<bool> finished{false};
+    CHECK(pool.Submit(
+        [&entered, &finished]
+        {
+            entered.store(true, std::memory_order_release);
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            finished.store(true, std::memory_order_release);
+        }));
+    WaitForTaskPoolEntered(entered);
+    pool.DrainPending();
+    CHECK(finished.load(std::memory_order_acquire));
+    CHECK(pool.Stats().queued == 0U);
+}
+
 void TestTaskPool()
 {
     CheckTaskPoolCompletion();
@@ -1150,6 +1174,7 @@ void TestTaskPool()
     CheckTaskPoolParallelForEdges();
     CheckTaskPoolParallelForNested();
     CheckTaskPoolWorkStealingStress();
+    CheckTaskPoolDrainPendingWaits();
 }
 
 void TestMemory()
@@ -1244,6 +1269,31 @@ void CheckFileWatcherDirectoryFilters(const fs::path& dir)
     CHECK(watcher.Count() == 0U);
 }
 
+void CheckFileWatcherNestedSubdirAndIgnore(const fs::path& dir)
+{
+    const fs::path root = dir / "dynamic";
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    u::FileWatcher watcher;
+    constexpr std::uint32_t kZeroDebounceMs = 0U;
+    const std::uint64_t id = watcher.AddDirectory("dyn", root, {".lua"}, true, kZeroDebounceMs);
+    CHECK(watcher.Poll(10U).empty());
+
+    WriteTextFile(root / "notes.txt", "ignored");
+    CHECK(watcher.Poll(20U).empty());
+
+    const fs::path late_dir = root / "late" / "deep";
+    fs::create_directories(late_dir, ec);
+    WriteTextFile(late_dir / "mod.lua", "return 42");
+    const auto added = watcher.Poll(30U);
+    CHECK((added.size() == 1U && added[0] == id));
+    CHECK(watcher.Poll(40U).empty());
+
+    fs::remove(late_dir / "mod.lua", ec);
+    const auto deleted = watcher.Poll(50U);
+    CHECK((deleted.size() == 1U && deleted[0] == id));
+}
+
 void TestFileWatcher()
 {
     std::error_code ec;
@@ -1255,6 +1305,7 @@ void TestFileWatcher()
     CheckFileWatcherModifyAndDebounce(dir);
     CheckFileWatcherCreateDeleteAndForce(dir);
     CheckFileWatcherDirectoryFilters(dir);
+    CheckFileWatcherNestedSubdirAndIgnore(dir);
 
     fs::remove_all(dir, ec);
 }
