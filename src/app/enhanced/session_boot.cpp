@@ -19,6 +19,9 @@
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
+#ifdef ENHANCED_PK4
+  #include "engine/assets/pack_archive.h"
+#endif
 #include "engine/assets/perf_loading.h"
 #include "engine/data/data_loaders.h"
 #include "engine/dev/hot_reload.h"
@@ -1988,8 +1991,26 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
     auto vfs = std::make_shared<AssetSource>();
+    bool packs_mounted_from_set = false;
+#ifdef ENHANCED_PK4
+    if (app.options.pack_files && !app.options.pack_files->Archives().empty())
+    {
+        std::string error;
+        if (vfs->MountPackSet(app.options.pack_files, MountPriority::Prepend, &error))
+        {
+            packs_mounted_from_set = true;
+        }
+        else
+        {
+            core::Log::Warn("vfs", "cannot mount pack set: {}", error);
+        }
+    }
+#endif
     std::vector<std::filesystem::path> packs = SessionMediaPacks(app);
-    packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
+    if (!packs_mounted_from_set)
+    {
+        packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
+    }
     // Explicit overrides have first claim on the bounded search path, last pack first.
     std::ranges::reverse(packs);
     for (const auto& path : packs)
