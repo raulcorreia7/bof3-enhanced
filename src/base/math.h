@@ -15,13 +15,14 @@ template <> inline constexpr long double kEpsilon<long double> = 1e-12L;
 template <std::floating_point T>
 [[nodiscard]] constexpr bool NearZero(T value, T eps = kEpsilon<T>) noexcept
 {
-    return std::abs(value) <= eps;
+    return value >= -eps && value <= eps;
 }
 
 template <std::floating_point T>
 [[nodiscard]] constexpr bool NearlyEqual(T a, T b, T eps = kEpsilon<T>) noexcept
 {
-    return std::abs(a - b) <= eps;
+    const T diff = a - b;
+    return diff >= -eps && diff <= eps;
 }
 
 template <typename T>
