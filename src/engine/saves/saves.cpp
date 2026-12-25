@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -168,20 +169,29 @@ bool WriteModSidecar(const std::filesystem::path& path, std::string_view content
 SaveSlotModManifestStatus CompareManifestBytes(std::FILE* file, std::string_view manifest)
 {
     using Status = SaveSlotModManifestStatus;
-    for (const char expected : manifest)
+    constexpr std::size_t kChunkBytes = 8192U;
+    std::array<char, kChunkBytes> buf{};
+    std::size_t offset = 0U;
+    while (offset < manifest.size())
     {
-        const int actual = std::fgetc(file);
-        if (std::cmp_not_equal(actual, static_cast<unsigned char>(expected)))
+        const std::size_t want = std::min(kChunkBytes, manifest.size() - offset);
+        const std::size_t got = std::fread(buf.data(), 1U, want, file);
+        if (std::ferror(file))
         {
-            return std::ferror(file) ? Status::Unreadable : Status::Mismatch;
+            return Status::Unreadable;
         }
+        if (got != want || std::memcmp(buf.data(), manifest.data() + offset, got) != 0)
+        {
+            return Status::Mismatch;
+        }
+        offset += got;
     }
-    const int extra = std::fgetc(file);
+    const std::size_t extra = std::fread(buf.data(), 1U, 1U, file);
     if (std::ferror(file))
     {
         return Status::Unreadable;
     }
-    return extra == EOF ? Status::Match : Status::Mismatch;
+    return extra == 0U ? Status::Match : Status::Mismatch;
 }
 
 SaveSlotModManifestStatus CompareModSidecar(std::FILE* file, std::span<const std::uint8_t> snapshot,

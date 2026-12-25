@@ -1976,6 +1976,43 @@ void CheckDigestLogAndFnv()
                   "cbf29ce484222325\n");
 }
 
+void CheckLargeManifestCompare()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = fs::temp_directory_path() / ("bof3-manifest-cmp-" + std::to_string(stamp));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path save_path = dir / "slot_1.b3s";
+    const std::vector<std::uint8_t> snapshot(128U, 0x42U);
+    // Span multiple 8 KiB read chunks with a ragged tail.
+    constexpr std::size_t kChunk = 8192U;
+    std::string manifest((kChunk * 2U) + 37U, 'm');
+    manifest[kChunk - 1U] = 'A';
+    manifest[kChunk] = 'B';
+    manifest.back() = '\n';
+
+    std::string err;
+    CHECK(runtime::WriteSaveSlotWithModManifest(save_path, snapshot, manifest, err) ==
+          runtime::SaveSlotWriteStatus::Saved);
+    using Status = runtime::SaveSlotModManifestStatus;
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, manifest) == Status::Match);
+
+    for (const std::size_t pos : {std::size_t{0U}, kChunk - 1U, kChunk, manifest.size() - 1U})
+    {
+        std::string flipped = manifest;
+        flipped[pos] = 'Z';
+        CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, flipped) == Status::Mismatch);
+    }
+    CHECK(runtime::CheckSaveSlotModManifest(
+              save_path, snapshot, std::string_view(manifest.data(), manifest.size() - 1U)) ==
+          Status::Mismatch);
+    std::string longer = manifest;
+    longer.push_back('x');
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, longer) == Status::Mismatch);
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, {}) == Status::Mismatch);
+    fs::remove_all(dir, ec);
+}
+
 template <typename Sample> void CheckTone(Sample peak)
 {
     platform::audio::ToneFilter filter;
@@ -2165,6 +2202,7 @@ void TestOptions()
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();
+    CheckLargeManifestCompare();
     CheckTurboConfirmAndClamp();
     CheckPresentLayout();
     CheckFeatureRegistryLifecycle();

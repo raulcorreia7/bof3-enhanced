@@ -642,5 +642,106 @@ TEST_CASE("save_store: unlimited modern card discovery and creation")
     fs::remove_all(dir);
 }
 
+TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max index")
+{
+    const fs::path dir = test_util::MakeTempDir("save_store_header_backup");
+    const fs::path store_dir = dir / "slots";
+    const fs::path bak_dir = dir / "backups";
+    CHECK(fs::create_directories(bak_dir));
+    runtime::ModernSaveStore store(store_dir);
+
+    runtime::SaveRecord large = MakeRichPreviewRecord("large", "Wyndia", 777);
+    large.retail_payload.assign(128U * 1024U, 0x5AU);
+    large.UpsertSection({.id = "mod.a", .schema_version = 1U, .payload = {1U, 2U}});
+    large.UpsertSection({.id = "mod.b", .schema_version = 2U, .payload = {3U}});
+    CHECK(store.SaveSlot(large).has_value());
+
+    runtime::SaveRecord bad_hash = MakeRichPreviewRecord("bad-hash", "Desert", 99);
+    bad_hash.retail_payload.assign(16U * 1024U, 0x33U);
+    CHECK(store.SaveSlot(bad_hash).has_value());
+    // Flip a payload byte so LoadSlot rejects SHA-256 while ListSlots still lists header metadata.
+    fs::path bad_hash_path;
+    for (const auto& entry : fs::directory_iterator(store_dir))
+    {
+        if (entry.path().filename().string().find("6261642d68617368") != std::string::npos)
+        {
+            bad_hash_path = entry.path();
+        }
+    }
+    CHECK_FALSE(bad_hash_path.empty());
+    auto tampered = core::ReadFileBytes(bad_hash_path);
+    CHECK(tampered.has_value());
+    if (tampered)
+    {
+        // Flip a retail payload byte (before the trailing 8-byte section_count).
+        (*tampered)[tampered->size() - 16U] ^= 0xFFU;
+        CHECK(core::WriteFileAtomic(bad_hash_path, *tampered));
+    }
+    const auto loaded_bad = store.LoadSlot("bad-hash");
+    CHECK_FALSE(loaded_bad.has_value());
+    if (!loaded_bad)
+    {
+        CHECK(loaded_bad.error().code == runtime::SaveStoreErrorCode::ChecksumMismatch);
+    }
+
+    // Metadata exceeding the initial 4 KiB stack prefix should grow and succeed.
+    runtime::SaveRecord long_meta = MakeRichPreviewRecord("long-meta", "Myria", 555);
+    long_meta.meta.title.assign(10U * 1024U, 'T');
+    long_meta.retail_payload.assign(8U * 1024U, 0x22U);
+    long_meta.UpsertSection({.id = "mod.c", .schema_version = 1U, .payload = {}});
+    CHECK(store.SaveSlot(long_meta).has_value());
+
+    // Corrupt header, truncated file, and out-of-bounds retail_len must be skipped.
+    CHECK(core::WriteFileAtomic(store_dir / "bad_magic.bof3save",
+                                std::vector<std::uint8_t>(64U, 0xAAU)));
+    CHECK(core::WriteFileAtomic(store_dir / "tiny.bof3save", std::vector<std::uint8_t>(8U, 0U)));
+    auto bad_len = runtime::SerializeModernSave(large);
+    CHECK(bad_len.has_value());
+    if (bad_len)
+    {
+        // Truncate right after metadata + retail_len + 4 bytes so section_count cannot fit.
+        bad_len->resize(1024U);
+        CHECK(core::WriteFileAtomic(store_dir / "truncated_payload.bof3save", *bad_len));
+    }
+
+    const auto listed = store.ListSlots();
+    CHECK(listed.has_value());
+    if (listed)
+    {
+        CHECK(listed->size() == 3U);
+        if (listed->size() == 3U)
+        {
+            CHECK((*listed)[0].meta.slot_id == "bad-hash");
+            CHECK((*listed)[0].retail_bytes == 16U * 1024U);
+            CHECK((*listed)[0].section_count == 0U);
+            CHECK((*listed)[1].meta.slot_id == "large");
+            CHECK((*listed)[1].retail_bytes == 128U * 1024U);
+            CHECK((*listed)[1].section_count == 2U);
+            CHECK((*listed)[2].meta.slot_id == "long-meta");
+            CHECK((*listed)[2].meta.title.size() == 10U * 1024U);
+            CHECK((*listed)[2].retail_bytes == 8U * 1024U);
+            CHECK((*listed)[2].section_count == 1U);
+        }
+    }
+
+    // Sparse backup indices plus malformed and unrelated names must advance past max numeric index.
+    const std::string stem = "slot_6c61726765"; // hex("large")
+    const std::vector<std::uint8_t> stub = {0U};
+    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.1.bof3save"), stub));
+    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.1000.bof3save"), stub));
+    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.01.bof3save"), stub));
+    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.09999.bof3save"), stub));
+    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.abc.bof3save"), stub));
+    CHECK(core::WriteFileAtomic(bak_dir / "slot_6f74686572.bak.5000.bof3save", stub));
+
+    const auto bak_path = runtime::BackupSaveSlot(store, "large", {.backup_dir = bak_dir});
+    CHECK(bak_path.has_value());
+    if (bak_path)
+    {
+        CHECK(bak_path->filename() == stem + ".bak.1001.bof3save");
+    }
+    fs::remove_all(dir);
+}
+
 } // namespace
 } // namespace engine::test
