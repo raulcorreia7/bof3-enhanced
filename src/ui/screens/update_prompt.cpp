@@ -351,27 +351,27 @@ void DispatchChoiceCallback(OverlayState& ov, UpdatePromptChoice choice)
     switch (choice)
     {
     case UpdatePromptChoice::UpdateNow:
-        if (ov.cfg.update_apply_now_async)
+        if (ov.cfg.updater.apply_now_async)
         {
-            ov.cfg.update_apply_now_async();
+            ov.cfg.updater.apply_now_async();
         }
         PushToast(ov, "Starting update...", ActiveTheme(ov).accent);
         break;
     case UpdatePromptChoice::ApplyOnNextLaunch:
-        if (ov.cfg.update_stage_next_launch_async)
+        if (ov.cfg.updater.stage_next_launch_async)
         {
-            ov.cfg.update_stage_next_launch_async();
+            ov.cfg.updater.stage_next_launch_async();
         }
         PushToast(ov, "Staging update for next launch...", ActiveTheme(ov).accent);
         break;
     case UpdatePromptChoice::SkipVersion:
-        if (ov.cfg.update_skip_version)
+        if (ov.cfg.updater.skip_version)
         {
-            ov.cfg.update_skip_version(ov.update_prompt.info.latest_version);
+            ov.cfg.updater.skip_version(ov.update_prompt.info.latest_version);
         }
-        else if (ov.cfg.settings != nullptr)
+        else if (ov.cfg.host.settings != nullptr)
         {
-            ov.cfg.settings->update_skip_version = ov.update_prompt.info.latest_version;
+            ov.cfg.host.settings->update_skip_version = ov.update_prompt.info.latest_version;
             SaveCurrentSettings(ov);
         }
         PushToast(ov, std::format("Skipped version {}", ov.update_prompt.info.latest_version),
@@ -437,11 +437,11 @@ UpdatePromptChoice ApplyUpdatePromptChoice(OverlayState& ov, UpdatePromptChoice 
 
 void PollUpdatePrompt(OverlayState& ov)
 {
-    if (!ov.cfg.update_poll)
+    if (!ov.cfg.updater.poll)
     {
         return;
     }
-    if (auto polled = ov.cfg.update_poll())
+    if (auto polled = ov.cfg.updater.poll())
     {
         if (ov.update_prompt.ShouldPresent(*polled))
         {

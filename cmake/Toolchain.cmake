@@ -38,6 +38,10 @@ set(BOF3_LINK_JOBS "2" CACHE STRING "Max concurrent Ninja link jobs for Release 
 if(NOT BOF3_LINK_JOBS STREQUAL "" AND NOT BOF3_LINK_JOBS MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "Invalid BOF3_LINK_JOBS='${BOF3_LINK_JOBS}'; expected a positive integer or empty")
 endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_GENERATOR MATCHES "Ninja" AND NOT BOF3_LINK_JOBS STREQUAL "")
+    set(CMAKE_JOB_POOLS "link=${BOF3_LINK_JOBS}")
+    set(CMAKE_JOB_POOL_LINK link)
+endif()
 
 if(BOF3_CCACHE AND NOT DEFINED CMAKE_C_COMPILER_LAUNCHER AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
     find_program(_bof3_launcher NAMES ccache sccache HINTS "$ENV{MSYSTEM_PREFIX}/../mingw64/bin" "C:/msys64/mingw64/bin")
@@ -253,19 +257,20 @@ else()
 endif()
 
 # Precompiled header helpers.
-function(bof3_enable_pch target)
+set(BOF3_STL_PCH_HEADERS
+    <algorithm> <array> <atomic> <cmath> <cstddef> <cstdint> <cstring> <filesystem> <format>
+    <functional> <limits> <memory> <optional> <span> <string> <string_view> <unordered_map>
+    <utility> <vector>
+)
+
+function(bof3_enable_stl_pch target)
     if(NOT TARGET "${target}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS)
         return()
     endif()
-    set(_hdrs "")
-    foreach(_hdr IN LISTS ARGN)
-        list(APPEND _hdrs "$<$<COMPILE_LANGUAGE:CXX>:${_hdr}>")
-    endforeach()
+    set(_hdrs ${BOF3_STL_PCH_HEADERS} ${ARGN})
+    list(TRANSFORM _hdrs PREPEND "$<$<COMPILE_LANGUAGE:CXX>:")
+    list(TRANSFORM _hdrs APPEND ">")
     target_precompile_headers("${target}" PRIVATE ${_hdrs})
-endfunction()
-
-function(bof3_enable_stl_pch target)
-    bof3_enable_pch("${target}" <algorithm> <array> <atomic> <cmath> <cstddef> <cstdint> <cstring> <filesystem> <format> <functional> <limits> <memory> <optional> <span> <string> <string_view> <unordered_map> <utility> <vector> ${ARGN})
 endfunction()
 
 function(bof3_reuse_pch anchor)
@@ -288,12 +293,11 @@ function(bof3_add_pch_anchor anchor)
     file(CONFIGURE OUTPUT "${_stub}" CONTENT "// Empty stub for shared PCH anchor.\n")
     add_library("${anchor}" OBJECT EXCLUDE_FROM_ALL "${_stub}")
     set_target_properties("${anchor}" PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    set(_libs ${ARG_LIBS})
     if(NOT ARG_NO_WARNINGS AND TARGET project_warnings)
-        list(APPEND _libs project_warnings)
+        list(APPEND ARG_LIBS project_warnings)
     endif()
-    if(_libs)
-        target_link_libraries("${anchor}" PRIVATE ${_libs})
+    if(ARG_LIBS)
+        target_link_libraries("${anchor}" PRIVATE ${ARG_LIBS})
     endif()
     if(ARG_COMPILE_OPTIONS)
         target_compile_options("${anchor}" PRIVATE ${ARG_COMPILE_OPTIONS})

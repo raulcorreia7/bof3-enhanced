@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -49,8 +50,22 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> ImageIndex(const ProgramImage& image) const;
 
     void SetIdentity(std::size_t index, std::uint32_t destination, std::uint32_t first_word);
+    void SetEmiKey(std::size_t index, std::int32_t emi_slot, std::int32_t emi_entry);
     [[nodiscard]] const ProgramImage* Find(std::uint32_t destination,
                                            std::uint32_t first_word) const;
+    [[nodiscard]] const ProgramImage* FindByEmi(std::int32_t emi_slot,
+                                                std::int32_t emi_entry) const;
+
+    /// Helper for HOOK_EMI_NEXT_ENTRY which passes a 1-indexed entry_slot.
+    [[nodiscard]] const ProgramImage* FindByEmi1Based(std::int32_t emi_slot,
+                                                      std::int32_t entry_slot_1based) const
+    {
+        return entry_slot_1based > 0 ? FindByEmi(emi_slot, entry_slot_1based - 1) : nullptr;
+    }
+
+    void RegisterEmiOverride(std::int32_t emi_slot, std::int32_t emi_entry,
+                             ProgramImage override_image);
+    bool UnregisterEmiOverride(std::int32_t emi_slot, std::int32_t emi_entry);
     [[nodiscard]] const ProgramImage* FindProgram(std::uint32_t first_word,
                                                   std::uint32_t entry) const;
     [[nodiscard]] const ProgramImage* Named(const char* name) const;
@@ -125,9 +140,19 @@ private:
         return nullptr;
     }
 
+    struct EmiOverrideEntry
+    {
+        EmiModuleKey key{};
+        ProgramImage image{};
+        std::vector<std::uint8_t> initial_mutable;
+    };
+
     void Forget(const ProgramImage& image);
+    [[nodiscard]] const EmiOverrideEntry*
+    FindOverrideEntry(const ProgramImage& image) const noexcept;
 
     std::vector<ProgramImage> m_images;
+    std::vector<std::unique_ptr<EmiOverrideEntry>> m_emi_overrides;
     std::vector<const ProgramImage*> m_installed;
     std::vector<std::vector<std::uint8_t>> m_initial_mutable;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> m_by_address;

@@ -222,8 +222,8 @@ void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
     {
         ui->sync_restored_rng(machine, &app.settings, app.options.vanilla);
     }
-    app.live_audio.Flush();
-    app.live_audio.ArmSmoothRamp();
+    app.Audio().Flush();
+    app.Audio().ArmSmoothRamp();
     app.overlay.ResetRewindHistory(machine.VSync());
     if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
     {
@@ -481,7 +481,7 @@ void TraceVBlankEvent(const Session& app, const runtime::VBlankStep& step, doubl
     {
         return;
     }
-    const psx::AudioStats as = app.live_audio.Stats();
+    const psx::AudioStats as = app.Audio().Stats();
     core::Trace::Get().Event(
         "vblank",
         "vblank={} frame={} sim_us={:.1f} factor={:.3f} fill_ms={:.2f} target_ms={:.2f} drc={:.5f} "
@@ -515,7 +515,7 @@ void TraceTickBegin(unsigned vblanks, double audio_factor)
 
 void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user)
 {
-    static_cast<platform::audio::AudioOut*>(user)->PushVBlank(pcm, factor);
+    static_cast<platform::audio::IAudioOutput*>(user)->PushVBlank(pcm, factor);
 }
 
 bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_factor)
@@ -524,7 +524,7 @@ bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_fac
                                                        !app.digest_log.Logger()->IsOpen());
     if (use_async)
     {
-        machine.SetAsyncAudioReady(&PushAsyncAudio, &app.live_audio, audio_factor);
+        machine.SetAsyncAudioReady(&PushAsyncAudio, &app.Audio(), audio_factor);
     }
     else
     {
@@ -538,11 +538,11 @@ void FinishStepAudio(Session& app, runtime::Machine& machine, runtime::VBlankSte
 {
     if (!use_async_spu)
     {
-        app.live_audio.SetStepStats(step_us, psx::ActiveSPUVoices());
+        app.Audio().SetStepStats(step_us, psx::ActiveSPUVoices());
         if (step.running)
         {
             const std::span<const std::int16_t> pcm = machine.Audio();
-            app.live_audio.PushVBlank(pcm, audio_factor);
+            app.Audio().PushVBlank(pcm, audio_factor);
             app.audio_out.Write(pcm);
             UpdateSnapshotTimeline(app, machine, step);
         }
@@ -660,7 +660,7 @@ FrameSample CaptureFrameSample(const Session& app, const platform::PacedTickTimi
                                unsigned vblanks, unsigned audio_factor)
 {
     const platform::gfx::FrameVideoStats vs = platform::gfx::GetFrameVideoStats();
-    const psx::AudioStats as = app.live_audio.Stats();
+    const psx::AudioStats as = app.Audio().Stats();
     const auto gpu_ms = timing.presented ? static_cast<float>(vs.draw_time_ms) : 0.0F;
     return FrameSample{
         .total_ms = timing.total_ms,

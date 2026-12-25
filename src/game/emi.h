@@ -38,6 +38,7 @@ public:
     bool Install(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,
                  const EmiLoaderBindings& bindings);
     void ResetPending();
+    void OnNextEntry(std::uint32_t emi_slot, std::uint8_t entry_slot) noexcept;
     int OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::uint32_t bytes_left);
 
     static EmiLoader* Active() noexcept;
@@ -51,6 +52,8 @@ private:
     runtime::OverlayRegistry* m_registry = nullptr;
     EmiLoaderBindings m_bindings{};
     const runtime::ProgramImage* m_entry_image = nullptr;
+    std::int32_t m_pending_emi_slot = -1;
+    std::int32_t m_pending_entry_slot = -1;
 };
 
 bool InstallEmiLoader(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,

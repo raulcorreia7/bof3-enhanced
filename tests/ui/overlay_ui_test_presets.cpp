@@ -70,7 +70,7 @@ void TestSaveThumbnailBackendLifetime()
 {
     OverlayState ov;
     Settings settings{};
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ov.slots.front().summary = {
         .slot = 1, .occupied = true, .thumb_w = 1U, .thumb_h = 1U, .thumb_rgb = {12U, 34U, 56U}};
     ov.slot_dirty.front() = true;
@@ -115,8 +115,8 @@ void TestSaveThumbnailBackendLifetime()
 
 void CheckDeferredSlotCancellation(OverlayState& ov)
 {
-    CHECK(ov.cfg.machine->RunVBlank({}).running);
-    CHECK((ov.cfg.machine->RunVBlank({}).running && !ov.cfg.machine->CanSnapshot()));
+    CHECK(ov.cfg.host.machine->RunVBlank({}).running);
+    CHECK((ov.cfg.host.machine->RunVBlank({}).running && !ov.cfg.host.machine->CanSnapshot()));
     ui::detail::DoLoadSlot(ov, 1);
     CHECK(!ui::detail::ProcessPendingSlot(ov, 5U));
     CHECK(ov.slot_operation.has_value());
@@ -153,8 +153,8 @@ void CheckCrossSessionSlotLoad(runtime::Machine& machine, const std::filesystem:
 
     Settings session_settings;
     int reapplied = 0;
-    ov.cfg.settings = &session_settings;
-    ov.cfg.on_settings_changed = [&] { ++reapplied; };
+    ov.cfg.host.settings = &session_settings;
+    ov.cfg.host.on_settings_changed = [&] { ++reapplied; };
     machine.SetSnapshotRules({});
     CHECK(machine.RunVBlank({}).running);
     if (!machine.CanSnapshot())
@@ -166,16 +166,16 @@ void CheckCrossSessionSlotLoad(runtime::Machine& machine, const std::filesystem:
     CHECK(ui::detail::ProcessPendingSlot(ov, kCrossLoadNowNs));
     CHECK((!ov.slot_operation && machine.VSync() == cross_vsync &&
            ov.active_slot == kCrossSessionSlot && reapplied == 1));
-    ov.cfg.settings = nullptr;
-    ov.cfg.on_settings_changed = {};
+    ov.cfg.host.settings = nullptr;
+    ov.cfg.host.on_settings_changed = {};
 }
 
 void CheckDeferredSlotSaveAndLoad(runtime::Machine& machine, const std::filesystem::path& folder)
 {
     const auto path = SaveStatePath(folder, 1);
     OverlayState ov;
-    ov.cfg.machine = &machine;
-    ov.cfg.data_dir = folder;
+    ov.cfg.host.machine = &machine;
+    ov.cfg.host.data_dir = folder;
     ov.mode = OverlayMode::MainMenu;
 
     CHECK((machine.RunVBlank({}).running && !machine.CanSnapshot()));
@@ -269,8 +269,8 @@ void TestRewindSecondsReadLiveBuffer()
     std::unique_ptr<runtime::RewindBuffer> buffer;
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    config.host.settings = &settings;
+    config.host.rewind_buffer = [&buffer]() { return buffer.get(); };
     controller.Install(config);
     const OverlayState& ov = controller.State();
     CHECK(ui::detail::ActiveRewind(ov) == nullptr);
@@ -324,14 +324,14 @@ void TestSaveAlwaysSettleQueueAndCancel()
     int suspend_calls = 0;
     OverlayController controller;
     OverlayConfig config;
-    config.game = &game;
-    config.settings = &settings;
-    config.open_card_save = [&open_calls]()
+    config.host.game = &game;
+    config.host.settings = &settings;
+    config.host.open_card_save = [&open_calls]()
     {
         ++open_calls;
         return s_readiness == runtime::CardSaveReadiness::Ready;
     };
-    config.save_suspend = [&suspend_calls]()
+    config.host.save_suspend = [&suspend_calls]()
     {
         ++suspend_calls;
         return true;
@@ -372,8 +372,8 @@ void TestRewindResetCancelAndLiveOffset()
     auto buffer = std::make_unique<runtime::RewindBuffer>();
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    config.host.settings = &settings;
+    config.host.rewind_buffer = [&buffer]() { return buffer.get(); };
     controller.Install(config);
     OverlayState& ov = controller.State();
     const std::vector<std::uint8_t> snap(4096U, 0x5AU);
@@ -589,8 +589,8 @@ void TestRewindUIScrubHUDAndRouting()
     auto buffer = std::make_unique<runtime::RewindBuffer>();
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.rewind_buffer = [&buffer]() { return buffer.get(); };
+    config.host.settings = &settings;
+    config.host.rewind_buffer = [&buffer]() { return buffer.get(); };
     controller.Install(config);
     OverlayState& ov = controller.State();
 
@@ -899,8 +899,8 @@ void TestPartyEditorSubView()
 
     Settings settings{};
     OverlayState ov{};
-    ov.cfg.game = &game;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.game = &game;
+    ov.cfg.host.settings = &settings;
     ui::detail::NavigateMenuPage(ov, "gameplay.party_tools");
 
     ui::Model model{};
@@ -1023,7 +1023,7 @@ void TestGamerOverlayErgonomics()
 
     Settings settings;
     OverlayState ov;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ov.active_backend = gui.backend.get();
     ov.menu_alpha = 1.0F;
 
@@ -1201,17 +1201,17 @@ ui::MenuContext MakeTestMenuContext(OverlayState& ov, Settings& settings)
     ctx.localization = &ov.localization;
     ctx.choices = &ov.dynamic_choices;
     ctx.overlay = &ov;
-    ctx.conditions.vanilla = ov.cfg.vanilla;
+    ctx.conditions.vanilla = ov.cfg.host.vanilla;
     ctx.conditions.assists_locked = ui::detail::AssistsLocked(ov);
     ctx.conditions.developer = settings.developer_mode;
     ctx.conditions.save_states = runtime::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = ui::detail::CanManageMods(ov);
-    ctx.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
-                               (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+    ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
+                               (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
     ctx.conditions.party_editor = ui::detail::HasPartyEditor(ov);
-    ctx.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
-                              ov.cfg.language_index && ov.cfg.select_language;
-    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    ctx.conditions.language = !ov.cfg.host.vanilla && !ov.cfg.host.languages.empty() &&
+                              ov.cfg.host.language_index && ov.cfg.host.select_language;
+    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.host.open_card_save);
     ctx.expander_open = [](std::string_view, bool) { return true; };
     ctx.expander_toggle = [](std::string_view, bool) {};
     ctx.advanced_open = true;
@@ -1517,8 +1517,8 @@ void CheckLockedCheatVisibility()
 {
     Settings locked_settings{};
     OverlayState locked_ov;
-    locked_ov.cfg.settings = &locked_settings;
-    locked_ov.cfg.vanilla = true;
+    locked_ov.cfg.host.settings = &locked_settings;
+    locked_ov.cfg.host.vanilla = true;
     ui::MenuContext locked_ctx = MakeTestMenuContext(locked_ov, locked_settings);
     ui::PageRegistry locked_registry = ui::detail::BuildOverlayPageRegistry(locked_ov, locked_ctx);
     for (const ui::PageSpec* page : locked_registry.Pages(locked_ctx))
@@ -1539,7 +1539,7 @@ void TestSettingsSchemaCoverageAndDynamicVisibility()
     Settings settings{};
     settings.developer_mode = true;
     OverlayState ov;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
     ctx.conditions.developer = true;
     ctx.conditions.save_states = true;
@@ -1588,12 +1588,12 @@ void CheckModSearchHit()
 {
     OverlayState mod_ov;
     Settings mod_settings{};
-    mod_ov.cfg.settings = &mod_settings;
-    mod_ov.cfg.mod_count = [] { return std::size_t{1}; };
-    mod_ov.cfg.mod_name = [](std::size_t) { return std::string("Test Mod"); };
-    mod_ov.cfg.mod_help = [](std::size_t) { return std::string("Changes speed settings."); };
-    mod_ov.cfg.mod_enabled = [](std::size_t) { return true; };
-    mod_ov.cfg.toggle_mod = [](std::size_t) { return true; };
+    mod_ov.cfg.host.settings = &mod_settings;
+    mod_ov.cfg.mods.count = [] { return std::size_t{1}; };
+    mod_ov.cfg.mods.name = [](std::size_t) { return std::string("Test Mod"); };
+    mod_ov.cfg.mods.help = [](std::size_t) { return std::string("Changes speed settings."); };
+    mod_ov.cfg.mods.enabled = [](std::size_t) { return true; };
+    mod_ov.cfg.mods.toggle = [](std::size_t) { return true; };
     ui::MenuContext mod_ctx = MakeTestMenuContext(mod_ov, mod_settings);
     ui::PageRegistry mod_registry = ui::detail::BuildOverlayPageRegistry(mod_ov, mod_ctx);
     const std::vector<ui::SearchHit> mod_hits = mod_registry.Search("Changes speed", mod_ctx);
@@ -1604,8 +1604,8 @@ void CheckModSearchHit()
 void CheckSearchNavigation(OverlayController& controller, Settings& settings)
 {
     OverlayConfig config;
-    config.settings = &settings;
-    config.offscreen = true;
+    config.host.settings = &settings;
+    config.host.offscreen = true;
     controller.Install(config);
     OverlayState& menu_ov = controller.State();
     ui::detail::OpenMenuOnTab(menu_ov, "play");
@@ -1656,7 +1656,7 @@ void CheckModifiedOnlyFilterAndReset()
     Settings modified{};
     modified.present_shader = static_cast<int>(platform::gfx::OutputFilter::Nearest);
     OverlayState modified_ov;
-    modified_ov.cfg.settings = &modified;
+    modified_ov.cfg.host.settings = &modified;
     modified_ov.menu.modified_only = true;
     ui::detail::NavigateMenuPage(modified_ov, "display.rendering");
     ui::Model model;
@@ -1676,7 +1676,7 @@ void TestGlobalSearchAndNavigation()
 {
     Settings settings{};
     OverlayState ov;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
     ctx.conditions.developer = true;
     ui::PageRegistry registry = ui::detail::BuildOverlayPageRegistry(ov, ctx);
@@ -1824,8 +1824,8 @@ void TestNewPagesLayoutProbes()
     settings.developer_mode = true;
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.offscreen = true;
+    config.host.settings = &settings;
+    config.host.offscreen = true;
     controller.Install(config);
     OverlayState& ov = controller.State();
     Gui gui;
@@ -2023,27 +2023,27 @@ void TestResponsiveTextAndResizeStress()
     settings.developer_mode = true;
     OverlayController controller;
     OverlayConfig config{};
-    config.settings = &settings;
-    config.offscreen = true;
-    config.mod_count = [] { return 1UZ; };
-    config.mod_name = [](std::size_t)
+    config.host.settings = &settings;
+    config.host.offscreen = true;
+    config.mods.count = [] { return 1UZ; };
+    config.mods.name = [](std::size_t)
     {
         return std::string(
             "Ein außergewöhnlich langer Name einer benutzerdefinierten Modifikation");
     };
-    config.mod_help = [](std::size_t)
+    config.mods.help = [](std::size_t)
     {
         return std::string("Eine ausführliche Beschreibung der Modifikation mit vielen "
                            "zusätzlichen Informationen und Hinweisen.");
     };
-    config.mod_enabled = [](std::size_t) { return true; };
-    config.toggle_mod = [](std::size_t) { return true; };
-    config.mod_store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
-    config.mod_store_install = [](std::string_view)
+    config.mods.enabled = [](std::size_t) { return true; };
+    config.mods.toggle = [](std::size_t) { return true; };
+    config.mods.store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
+    config.mods.store_install = [](std::string_view)
     { return std::pair<bool, std::string>{false, ""}; };
-    config.languages = {"Auto", "Deutsch"};
-    config.language_index = [] { return 1; };
-    config.select_language = [](int) { return false; };
+    config.host.languages = {"Auto", "Deutsch"};
+    config.host.language_index = [] { return 1; };
+    config.host.select_language = [](int) { return false; };
     controller.Install(config);
     OverlayState& ov = controller.State();
     CHECK(ov.localization.LoadCatalog(MakeStressCatalog()));
@@ -2096,7 +2096,7 @@ void TestDiscPickerRecents()
 {
     OverlayState ov;
     Settings settings;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     const auto temp = test_util::MakeTempDir("bof3-picker-recent");
     settings.disc = temp;
     ov.boot.message.clear();
@@ -2165,8 +2165,8 @@ void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settin
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
     CHECK((settings.flash_reduction && settings.hud_opacity == 80));
     CHECK(ov.boot.accessibility_status.find("Vision Preset applied") != std::string::npos);
-    CHECK(std::filesystem::exists(ov.cfg.settings_file));
-    CHECK(ReadSettings(ov.cfg.settings_file).flash_reduction);
+    CHECK(std::filesystem::exists(ov.cfg.host.settings_file));
+    CHECK(ReadSettings(ov.cfg.host.settings_file).flash_reduction);
     ov.nav_fired = kR;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
     CHECK(ov.boot.picker_focus == 1);
@@ -2233,8 +2233,8 @@ void TestDiscPickerAccessibilityAndInput()
     const auto temp = test_util::MakeTempDir("bof3-picker-a11y");
     Settings settings;
     OverlayState ov;
-    ov.cfg.settings = &settings;
-    ov.cfg.settings_file = temp / "bof3.toml";
+    ov.cfg.host.settings = &settings;
+    ov.cfg.host.settings_file = temp / "bof3.toml";
     ov.boot_phase = BootPhase::Picker;
     ov.boot.title = "Breath of Fire III";
     ov.boot.subtitle = "USA (SLUS-00422)";
@@ -2298,7 +2298,7 @@ void TestPickerUpdateResponsiveLayout()
     Gui gui;
     Settings settings;
     OverlayState ov;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ov.boot_phase = BootPhase::Picker;
     ov.boot.title = "Breath of Fire III";
     ov.boot.subtitle = "USA (SLUS-00422)";

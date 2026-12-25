@@ -127,19 +127,20 @@ void ToastParty(OverlayState& ov, std::string message)
         "Lock Level (0 EXP)", {"Off", "On"},
         [&ov, bit]
         {
-            return ov.cfg.settings != nullptr &&
-                           (static_cast<unsigned>(ov.cfg.settings->cheats.level_lock) & bit) != 0U
+            return ov.cfg.host.settings != nullptr &&
+                           (static_cast<unsigned>(ov.cfg.host.settings->cheats.level_lock) & bit) !=
+                               0U
                        ? 1
                        : 0;
         },
         [&ov, bit](int locked)
         {
-            if (ov.cfg.settings == nullptr)
+            if (ov.cfg.host.settings == nullptr)
             {
                 return;
             }
-            const auto cur = static_cast<unsigned>(ov.cfg.settings->cheats.level_lock);
-            ov.cfg.settings->cheats.level_lock =
+            const auto cur = static_cast<unsigned>(ov.cfg.host.settings->cheats.level_lock);
+            ov.cfg.host.settings->cheats.level_lock =
                 static_cast<int>(locked != 0 ? (cur | bit) : (cur & ~bit));
         },
         "Hold EXP at next level - 1 for this character until unlocked (safe for waiting on "
@@ -155,7 +156,7 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const runtime::PartyEditor& pe
         rows.push_back(PartyLevelRow(ov, pe, char_idx));
     }
     constexpr int kMaxLevelLockChars = 8;
-    if (ov.cfg.settings != nullptr && char_idx >= 0 && char_idx < kMaxLevelLockChars)
+    if (ov.cfg.host.settings != nullptr && char_idx >= 0 && char_idx < kMaxLevelLockChars)
     {
         rows.push_back(PartyLevelLockRow(ov, char_idx));
     }
@@ -443,7 +444,7 @@ void AppendPartyEditorPartyRows(OverlayState& ov, const runtime::PartyEditor& pe
     {
         rows.push_back(PartyResetAllDefaultsRow(ov, pe));
     }
-    if (ov.cfg.open_card_save)
+    if (ov.cfg.host.open_card_save)
     {
         rows.push_back(
             LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave)));
@@ -543,8 +544,8 @@ void AppendActivePartySwapRows(OverlayState& ov, const runtime::PartyEditor& pe,
         return;
     }
     const bool allow_all =
-        ov.cfg.settings != nullptr &&
-        ov.cfg.settings->cheats.party_change_anywhere == runtime::kPartyChangeAll;
+        ov.cfg.host.settings != nullptr &&
+        ov.cfg.host.settings->cheats.party_change_anywhere == runtime::kPartyChangeAll;
     const PartySwapChoices choices = BuildPartySwapChoices(pe, roster, allow_all);
     if (choices.indices.empty())
     {
@@ -622,9 +623,9 @@ MasterGrowthPreview FormatMasterGrowthPreview(int master_id, int current_level,
 
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept
 {
-    return !AssistsLocked(ov) && ov.cfg.game != nullptr &&
-           ov.cfg.game->gameplay.party_editor.character_count != nullptr &&
-           ov.cfg.game->gameplay.party_editor.read_character != nullptr;
+    return !AssistsLocked(ov) && ov.cfg.host.game != nullptr &&
+           ov.cfg.host.game->gameplay.party_editor.character_count != nullptr &&
+           ov.cfg.host.game->gameplay.party_editor.read_character != nullptr;
 }
 
 void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -639,7 +640,7 @@ void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context)
         builder.Empty("Party editor unavailable", "Party editing is disabled in this mode.");
         return;
     }
-    const runtime::PartyEditor& pe = ov.cfg.game->gameplay.party_editor;
+    const runtime::PartyEditor& pe = ov.cfg.host.game->gameplay.party_editor;
     PartyRoster roster = ReadPartyRoster(pe);
     if (roster.indices.empty())
     {

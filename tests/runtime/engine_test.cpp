@@ -2171,12 +2171,128 @@ void CheckUIScaleSettingsRoundTrip()
     fs::remove_all(folder);
 }
 
+void CheckEmiRegistryOverrides()
+{
+    static const void* s_slot = nullptr;
+    static int s_base_fn = 1;
+    static int s_override_fn = 2;
+    static std::uint32_t s_override_state = 0x1234U;
+    static const ImageFunction kBaseFns[] = {
+        {.address = 0x80100000U,
+         .size = 16U,
+         .name = "BaseFn",
+         .native = &s_base_fn,
+         .import_slot = &s_slot},
+    };
+    static const ImageFunction kOverrideFns[] = {
+        {.address = 0x80100000U,
+         .size = 16U,
+         .name = "OverrideFn",
+         .native = &s_override_fn,
+         .import_slot = &s_slot},
+    };
+    static const StateRegion kOverrideRegions[] = {
+        {.ptr = &s_override_state, .size = sizeof(s_override_state)},
+    };
+    const ProgramImage base_images[] = {
+        {
+            .name = "emi/area/test/00",
+            .functions = kBaseFns,
+            .code_begin = 0x80100000U,
+            .code_end = 0x80100100U,
+            .emi_key = {.emi_slot = 3, .emi_entry = 0},
+        },
+    };
+    OverlayRegistry reg(base_images);
+    CHECK(reg.FindByEmi(3, 0) != nullptr);
+    CHECK(reg.FindByEmi1Based(3, 1) == reg.FindByEmi(3, 0));
+    CHECK(reg.FindByEmi1Based(3, 0) == nullptr);
+
+    reg.RegisterEmiOverride(3, 0,
+                            ProgramImage{
+                                .name = "mod/override/test",
+                                .functions = kOverrideFns,
+                                .mutable_regions = kOverrideRegions,
+                                .code_begin = 0x80100000U,
+                                .code_end = 0x80100100U,
+                            });
+    const ProgramImage* resolved = reg.FindByEmi1Based(3, 1);
+    CHECK(resolved != nullptr);
+    CHECK(std::string_view(resolved->name) == "mod/override/test");
+    s_override_state = 0x9999U;
+    reg.Activate(*resolved, true);
+    CHECK(s_slot == &s_override_fn);
+    CHECK(s_override_state == 0x1234U);
+
+    CHECK(reg.UnregisterEmiOverride(3, 0));
+    CHECK(s_slot == nullptr);
+    const ProgramImage* restored = reg.FindByEmi(3, 0);
+    CHECK(restored != nullptr);
+    CHECK(std::string_view(restored->name) == "emi/area/test/00");
+}
+
+void CheckEngineServicesFaultIsolation()
+{
+    struct TestSubsystem final : ISubsystem
+    {
+        std::string_view label;
+        bool optional = true;
+        bool init_ok = true;
+        int ticks = 0;
+        int shutdowns = 0;
+
+        TestSubsystem(std::string_view name, bool is_optional, bool ok)
+            : label(name), optional(is_optional), init_ok(ok)
+        {
+        }
+
+        [[nodiscard]] std::string_view Name() const noexcept override { return label; }
+
+        [[nodiscard]] bool IsOptional() const noexcept override { return optional; }
+
+        [[nodiscard]] bool Init() override { return init_ok; }
+
+        void Tick(std::uint64_t /*now_ms*/) override { ++ticks; }
+
+        void OnSettingsChanged(const Settings& /*settings*/) override {}
+
+        void Shutdown() override { ++shutdowns; }
+    };
+
+    core::EventBus bus;
+    int toast_count = 0;
+    const auto sub =
+        bus.Subscribe<ToastRequestedEvent>([&](const ToastRequestedEvent&) { ++toast_count; });
+    EngineServices services;
+    services.events = &bus;
+    auto ok_sub = std::make_unique<TestSubsystem>("ok", true, true);
+    auto* ok_ptr = ok_sub.get();
+    services.Register(std::move(ok_sub));
+    services.Register(std::make_unique<TestSubsystem>("broken_opt", true, false));
+    CHECK(services.InitAll());
+    CHECK(services.HealthOf("ok") == SubsystemHealth::Active);
+    CHECK(services.HealthOf("broken_opt") == SubsystemHealth::Degraded);
+    CHECK(services.DegradedCount() == 1U);
+    CHECK(toast_count == 1);
+    services.TickAll(100U);
+    CHECK(ok_ptr->ticks == 1);
+    services.ShutdownAll();
+    CHECK(services.HealthOf("ok") == SubsystemHealth::Disabled);
+
+    EngineServices required_fail;
+    required_fail.events = &bus;
+    required_fail.Register(std::make_unique<TestSubsystem>("critical", false, false));
+    CHECK(!required_fail.InitAll());
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
     TestOptions();
     CheckUIFontSettingsRoundTrip();
     CheckUIScaleSettingsRoundTrip();
+    CheckEmiRegistryOverrides();
+    CheckEngineServicesFaultIsolation();
     CHECK(RunInputHotplugTest() == 0);
     return 0;
 }

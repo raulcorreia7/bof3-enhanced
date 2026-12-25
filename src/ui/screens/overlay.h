@@ -19,7 +19,7 @@
 
 namespace platform::audio
 {
-class AudioOut;
+class IAudioOutput;
 } // namespace platform::audio
 
 namespace psx
@@ -109,7 +109,7 @@ struct UpdatePromptInfo
     std::uint64_t prompt_id = 0U;
 };
 
-struct OverlayConfig
+struct OverlayHostConfig
 {
     const runtime::Game* game = nullptr;
     runtime::Machine* machine = nullptr;
@@ -118,7 +118,7 @@ struct OverlayConfig
     runtime::CheatSystem* cheats = nullptr;
     std::function<runtime::MetricsTracker*()> metrics = {};
     runtime::IInput* input = nullptr;
-    platform::audio::AudioOut* audio = nullptr;
+    platform::audio::IAudioOutput* audio = nullptr;
     runtime::DiskWorker* disk_worker = nullptr;
     std::function<runtime::CrashReporter*()> crash_reporter = {};
     Localization* localization = nullptr;
@@ -129,36 +129,7 @@ struct OverlayConfig
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
     std::function<runtime::RewindBuffer*()> rewind_buffer = {};
-    std::function<bool()> script_hud_visible = {};
-    std::function<void(const Canvas&)> script_hud = {};
-    std::function<std::size_t()> mod_count = {};
-    std::function<std::string(std::size_t)> mod_name = {};
-    std::function<std::string(std::size_t)> mod_help = {};
-    std::function<bool(std::size_t)> mod_enabled = {};
-    std::function<const modding::Manifest*(std::size_t)> mod_info = {};
-    std::function<bool(std::size_t)> mod_needs_consent = {};
-    std::function<bool(std::size_t)> consent_mod = {};
-    std::function<int(std::size_t, std::size_t)> mod_setting = {};
-    std::function<void(std::size_t, std::size_t)> mod_action = {};
-    std::function<void(std::size_t)> reset_mod_settings = {};
-    std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
-    std::function<bool(std::size_t)> toggle_mod = {};
-    std::function<std::string()> mod_manifest = {};
     std::function<runtime::SaveStateEnvelope()> save_envelope = {};
-    std::function<std::string(std::vector<ModStoreItem>&)> mod_store_refresh = {};
-    std::function<std::pair<bool, std::string>(std::string_view)> mod_store_install = {};
-    std::function<std::pair<bool, std::string>(std::string_view)> mod_store_remove = {};
-    /// Background mod store operations: start a job, poll completed updates, and query busy state.
-    std::function<bool()> mod_store_refresh_async = {};
-    std::function<bool(std::string_view)> mod_store_install_async = {};
-    std::function<std::vector<ModStoreUpdate>()> mod_store_poll = {};
-    std::function<bool()> mod_store_busy = {};
-    std::function<std::pair<bool, std::string>(std::string_view)> console_eval_lua = {};
-    std::function<std::optional<std::string>(std::string_view, std::string_view)>
-        console_script_cmd = {};
-    std::function<std::vector<std::pair<std::string, std::string>>()> console_script_cmds = {};
-    std::function<std::string()> console_mods_list = {};
-    std::function<std::string()> console_mods_reload = {};
     std::function<void()> on_settings_changed = {};
     std::function<void()> test_feedback = {};
     std::function<void(const runtime::FeedbackEvent&)> push_feedback = {};
@@ -166,13 +137,6 @@ struct OverlayConfig
     const runtime::LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
-    bool force_fast_cd_load = false;
-    bool offscreen = false;
-    bool vanilla = false;
-    bool ra_hardcore = false;
-    std::function<bool()> is_hardcore = {};
-    std::function<std::string()> achievements_status = {};
-    std::function<void()> achievements_logout = {};
     std::filesystem::path guides_dir = {};
     std::filesystem::path guide_bookmarks_file = {};
     std::string initial_surface;
@@ -180,18 +144,74 @@ struct OverlayConfig
     std::vector<std::string> languages = {};
     std::function<int()> language_index = {};
     std::function<bool(int)> select_language = {};
-    std::function<std::pair<bool, std::string>(std::string_view)> dev_reload = {};
-    std::function<std::string(std::string_view)> dev_watch_cmd = {};
-    std::function<runtime::InspectorSnapshot()> read_dev_inspector = {};
-    std::function<void()> dev_metrics_reset = {};
-    std::function<std::string()> update_status = {};
-    std::function<void()> update_check_async = {};
-    std::function<void()> update_stage_next_launch_async = {};
-    std::function<void()> update_force_reinstall_async = {};
-    std::function<void()> update_verify_files_async = {};
-    std::function<void()> update_apply_now_async = {};
-    std::function<void(std::string_view)> update_skip_version = {};
-    std::function<std::optional<UpdatePromptInfo>()> update_poll = {};
+    bool force_fast_cd_load = false;
+    bool offscreen = false;
+    bool vanilla = false;
+    bool ra_hardcore = false;
+    std::function<bool()> is_hardcore = {};
+    std::function<std::string()> achievements_status = {};
+    std::function<void()> achievements_logout = {};
+};
+
+struct OverlayModsConfig
+{
+    std::function<bool()> script_hud_visible = {};
+    std::function<void(const Canvas&)> script_hud = {};
+    std::function<std::size_t()> count = {};
+    std::function<std::string(std::size_t)> name = {};
+    std::function<std::string(std::size_t)> help = {};
+    std::function<bool(std::size_t)> enabled = {};
+    std::function<const modding::Manifest*(std::size_t)> info = {};
+    std::function<bool(std::size_t)> needs_consent = {};
+    std::function<bool(std::size_t)> consent = {};
+    std::function<int(std::size_t, std::size_t)> setting = {};
+    std::function<void(std::size_t, std::size_t)> action = {};
+    std::function<void(std::size_t)> reset_settings = {};
+    std::function<bool(std::size_t, std::size_t, int)> set_setting = {};
+    std::function<bool(std::size_t)> toggle = {};
+    std::function<std::string()> manifest = {};
+    std::function<std::string(std::vector<ModStoreItem>&)> store_refresh = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> store_install = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> store_remove = {};
+    /// Background mod store operations: start a job, poll completed updates, and query busy state.
+    std::function<bool()> store_refresh_async = {};
+    std::function<bool(std::string_view)> store_install_async = {};
+    std::function<std::vector<ModStoreUpdate>()> store_poll = {};
+    std::function<bool()> store_busy = {};
+};
+
+struct OverlayDevConfig
+{
+    std::function<std::pair<bool, std::string>(std::string_view)> console_eval_lua = {};
+    std::function<std::optional<std::string>(std::string_view, std::string_view)>
+        console_script_cmd = {};
+    std::function<std::vector<std::pair<std::string, std::string>>()> console_script_cmds = {};
+    std::function<std::string()> console_mods_list = {};
+    std::function<std::string()> console_mods_reload = {};
+    std::function<std::pair<bool, std::string>(std::string_view)> reload = {};
+    std::function<std::string(std::string_view)> watch_cmd = {};
+    std::function<runtime::InspectorSnapshot()> read_inspector = {};
+    std::function<void()> metrics_reset = {};
+};
+
+struct OverlayUpdaterConfig
+{
+    std::function<std::string()> status = {};
+    std::function<void()> check_async = {};
+    std::function<void()> stage_next_launch_async = {};
+    std::function<void()> force_reinstall_async = {};
+    std::function<void()> verify_files_async = {};
+    std::function<void()> apply_now_async = {};
+    std::function<void(std::string_view)> skip_version = {};
+    std::function<std::optional<UpdatePromptInfo>()> poll = {};
+};
+
+struct OverlayConfig
+{
+    OverlayHostConfig host{};
+    OverlayModsConfig mods{};
+    OverlayDevConfig dev{};
+    OverlayUpdaterConfig updater{};
 };
 
 class OverlayController final : public IOverlayRuntime
@@ -241,7 +261,7 @@ private:
 };
 
 void ApplyRuntimeSettings(const runtime::Settings& settings,
-                          platform::audio::AudioOut* audio = nullptr);
+                          platform::audio::IAudioOutput* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 

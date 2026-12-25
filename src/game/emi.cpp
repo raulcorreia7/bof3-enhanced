@@ -64,6 +64,12 @@ void EmiLoader::ForgetClamped(std::uint32_t destination, std::uint32_t size) con
     m_registry->ForgetOverlapping(destination, static_cast<std::uint32_t>(end));
 }
 
+void EmiLoader::OnNextEntry(std::uint32_t emi_slot, std::uint8_t entry_slot) noexcept
+{
+    m_pending_emi_slot = static_cast<std::int32_t>(emi_slot);
+    m_pending_entry_slot = static_cast<std::int32_t>(entry_slot);
+}
+
 int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
                            std::uint32_t bytes_left)
 {
@@ -99,6 +105,8 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
     {
         m_registry->Activate(*m_entry_image);
         m_entry_image = nullptr;
+        m_pending_emi_slot = -1;
+        m_pending_entry_slot = -1;
         m_registry->SetPendingTransferImage(std::nullopt);
         m_registry->NotifyChanged();
     }
@@ -108,7 +116,15 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
 void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
                                      std::uint32_t bytes_left)
 {
-    const runtime::ProgramImage* candidate = m_registry->Find(load_arg, first_word);
+    const runtime::ProgramImage* candidate = nullptr;
+    if (m_pending_emi_slot >= 0 && m_pending_entry_slot > 0)
+    {
+        candidate = m_registry->FindByEmi1Based(m_pending_emi_slot, m_pending_entry_slot);
+    }
+    if (candidate == nullptr)
+    {
+        candidate = m_registry->Find(load_arg, first_word);
+    }
     if (candidate == nullptr)
     {
         return;
@@ -156,6 +172,8 @@ bool EmiLoader::Install(runtime::OverlayRegistry& registry, psx::IDiscSource& di
 void EmiLoader::ResetPending()
 {
     m_entry_image = nullptr;
+    m_pending_emi_slot = -1;
+    m_pending_entry_slot = -1;
     if (m_registry != nullptr)
     {
         m_registry->SetPendingTransferImage(std::nullopt);

@@ -119,7 +119,7 @@ void AddLine(ConsoleCommandContext& ctx, ConsoleSeverity severity, std::string t
 
 [[nodiscard]] bool IsDevEnabled(const OverlayState& ov) noexcept
 {
-    return ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode;
+    return ov.cfg.host.settings != nullptr && ov.cfg.host.settings->developer_mode;
 }
 
 [[nodiscard]] std::vector<std::string> CompleteSettingPrefix(std::string_view prefix)
@@ -166,7 +166,7 @@ void AddLine(ConsoleCommandContext& ctx, ConsoleSeverity severity, std::string t
 
 void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr || ctx.args.size() < 2U)
+    if (ov.cfg.host.settings == nullptr || ctx.args.size() < 2U)
     {
         AddLine(ctx, ConsoleSeverity::Warn, "usage: get <id> | set <id> <value>");
         return;
@@ -180,8 +180,9 @@ void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
     }
     if (core::EqualsIgnoreCaseAscii(ctx.args[0], "get"))
     {
-        AddLine(ctx, ConsoleSeverity::Info,
-                std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.settings, spec->id)));
+        AddLine(
+            ctx, ConsoleSeverity::Info,
+            std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.host.settings, spec->id)));
         return;
     }
     if (ui::detail::AssistsLocked(ov) && spec->vanilla_off)
@@ -193,7 +194,7 @@ void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
     constexpr std::size_t kSetMinArgs = 3U;
     std::string err;
     if (ctx.args.size() < kSetMinArgs ||
-        !ApplySettingText(*ov.cfg.settings, spec->id, ctx.args[2], err))
+        !ApplySettingText(*ov.cfg.host.settings, spec->id, ctx.args[2], err))
     {
         AddLine(ctx, ConsoleSeverity::Error,
                 err.empty() ? std::format("invalid value for {}", spec->id) : std::move(err));
@@ -201,7 +202,7 @@ void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
     }
     ui::detail::SaveCurrentSettings(ov);
     AddLine(ctx, ConsoleSeverity::Success,
-            std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.settings, spec->id)));
+            std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.host.settings, spec->id)));
 }
 
 void CmdFind(ConsoleCommandContext& ctx, OverlayState& ov)
@@ -216,8 +217,9 @@ void CmdFind(ConsoleCommandContext& ctx, OverlayState& ov)
     for (std::size_t i = 0U; i < shown; ++i)
     {
         const std::string_view id = matches[i];
-        const std::string val =
-            ov.cfg.settings != nullptr ? FormatSettingValue(*ov.cfg.settings, id) : std::string{};
+        const std::string val = ov.cfg.host.settings != nullptr
+                                    ? FormatSettingValue(*ov.cfg.host.settings, id)
+                                    : std::string{};
         AddLine(ctx, ConsoleSeverity::Info,
                 val.empty() ? std::string(id) : std::format("{} = {}", id, val));
     }
@@ -242,11 +244,11 @@ std::optional<int> ParseDecimalInt(std::string_view text) noexcept
 
 void CmdHUD(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    Settings& s = *ov.cfg.settings;
+    Settings& s = *ov.cfg.host.settings;
     if (ctx.args.size() < 2U)
     {
         ui::detail::DispatchCommand(ov, ui::detail::OverlayCommand::CycleMetricsHUD);
@@ -270,14 +272,14 @@ void CmdHUD(ConsoleCommandContext& ctx, OverlayState& ov)
 
 void CmdVRAM(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    ov.cfg.settings->debug_vram = !ov.cfg.settings->debug_vram;
+    ov.cfg.host.settings->debug_vram = !ov.cfg.host.settings->debug_vram;
     ui::detail::SaveCurrentSettings(ov);
     AddLine(ctx, ConsoleSeverity::Success,
-            std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
+            std::string("debug_vram = ") + (ov.cfg.host.settings->debug_vram ? "true" : "false"));
     ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
 }
 
@@ -347,7 +349,7 @@ void CmdLayer(ConsoleCommandContext& ctx, OverlayState& ov)
 
 void CmdStatus(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    const Settings* s = ov.cfg.settings;
+    const Settings* s = ov.cfg.host.settings;
     AddLine(ctx, ConsoleSeverity::Info,
             std::format("skin={} slot={} hud={} profiler={} inspector={}",
                         ov.skin_atlas.Loaded() ? "loaded" : "none", ov.active_slot,
@@ -366,9 +368,9 @@ void CmdLog(ConsoleCommandContext& ctx, OverlayState& ov)
     }
     core::Log::SetLevel(*lvl);
     const std::string lower = core::LowerAscii(ctx.args[1]);
-    if (ov.cfg.settings != nullptr)
+    if (ov.cfg.host.settings != nullptr)
     {
-        ov.cfg.settings->log_level = lower;
+        ov.cfg.host.settings->log_level = lower;
         ui::detail::SaveCurrentSettings(ov);
     }
     AddLine(ctx, ConsoleSeverity::Success, "log.level = " + lower);
@@ -455,12 +457,13 @@ bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const runtime::DevRoom& svc
 
 void CmdDevRoom(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (!IsDevEnabled(ov) || ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    if (!IsDevEnabled(ov) || ov.cfg.host.game == nullptr ||
+        ov.cfg.host.game->dev_room.area_count == nullptr)
     {
         AddLine(ctx, ConsoleSeverity::Error, "Developer mode required");
         return;
     }
-    const runtime::DevRoom& svc = ov.cfg.game->dev_room;
+    const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
     if (TryHandleDevRoomSub(ctx, svc, ov) || TryEnterDevRoomHall(svc, ov))
     {
         return;
@@ -477,14 +480,15 @@ void CmdMods(ConsoleCommandContext& ctx, OverlayState& ov)
             AddLine(ctx, ConsoleSeverity::Warn, "disabled in vanilla/hardcore mode");
             return;
         }
-        AddLine(ctx, ov.cfg.console_mods_reload ? ConsoleSeverity::Success : ConsoleSeverity::Warn,
-                ov.cfg.console_mods_reload ? ov.cfg.console_mods_reload()
-                                           : std::string("mods reload unavailable"));
+        AddLine(ctx,
+                ov.cfg.dev.console_mods_reload ? ConsoleSeverity::Success : ConsoleSeverity::Warn,
+                ov.cfg.dev.console_mods_reload ? ov.cfg.dev.console_mods_reload()
+                                               : std::string("mods reload unavailable"));
         return;
     }
     AddLine(ctx, ConsoleSeverity::Info,
-            ov.cfg.console_mods_list ? ov.cfg.console_mods_list()
-                                     : std::string("no script mods loaded"));
+            ov.cfg.dev.console_mods_list ? ov.cfg.dev.console_mods_list()
+                                         : std::string("no script mods loaded"));
 }
 
 void CmdReload(ConsoleCommandContext& ctx, OverlayState& ov)
@@ -495,24 +499,24 @@ void CmdReload(ConsoleCommandContext& ctx, OverlayState& ov)
         return;
     }
     const std::string_view target = ctx.args.size() >= 2U ? std::string_view(ctx.args[1]) : "all";
-    if (!ov.cfg.dev_reload)
+    if (!ov.cfg.dev.reload)
     {
         AddLine(ctx, ConsoleSeverity::Warn, "hot reload unavailable");
         return;
     }
-    const auto [ok, msg] = ov.cfg.dev_reload(target);
+    const auto [ok, msg] = ov.cfg.dev.reload(target);
     AddLine(ctx, ok ? ConsoleSeverity::Success : ConsoleSeverity::Error, msg);
     ui::detail::PlayUISfx(ov, ok ? runtime::SkinSfxID::Confirm : runtime::SkinSfxID::Error);
 }
 
 void CmdWatch(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (!ov.cfg.dev_watch_cmd)
+    if (!ov.cfg.dev.watch_cmd)
     {
         AddLine(ctx, ConsoleSeverity::Warn, "watch controller unavailable");
         return;
     }
-    AddLine(ctx, ConsoleSeverity::Info, ov.cfg.dev_watch_cmd(ctx.raw_args));
+    AddLine(ctx, ConsoleSeverity::Info, ov.cfg.dev.watch_cmd(ctx.raw_args));
 }
 
 void CmdProfiler(ConsoleCommandContext& ctx, OverlayState& ov)
@@ -589,9 +593,9 @@ void CmdMetrics(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ctx.args.size() >= 2U && core::LowerAscii(ctx.args[1]) == "reset")
     {
-        if (ov.cfg.dev_metrics_reset)
+        if (ov.cfg.dev.metrics_reset)
         {
-            ov.cfg.dev_metrics_reset();
+            ov.cfg.dev.metrics_reset();
             AddLine(ctx, ConsoleSeverity::Success, "metrics reset");
         }
         else
@@ -623,12 +627,12 @@ void CmdLua(ConsoleCommandContext& ctx, OverlayState& ov)
         AddLine(ctx, ConsoleSeverity::Warn, "usage: lua <code>");
         return;
     }
-    if (!ov.cfg.console_eval_lua)
+    if (!ov.cfg.dev.console_eval_lua)
     {
         AddLine(ctx, ConsoleSeverity::Error, "Luau REPL unavailable");
         return;
     }
-    const auto [ok, text] = ov.cfg.console_eval_lua(ctx.raw_args);
+    const auto [ok, text] = ov.cfg.dev.console_eval_lua(ctx.raw_args);
     AddLine(ctx, ok ? ConsoleSeverity::Success : ConsoleSeverity::Error,
             ok ? text : ("error: " + text));
     ui::detail::PlayUISfx(ov, ok ? runtime::SkinSfxID::Decide : runtime::SkinSfxID::Error);
@@ -784,11 +788,11 @@ void RegisterDevAndModCommands(ConsoleRegistry& reg, OverlayState& ov)
 
 void RegisterDynamicScriptCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
-    if (!ov.cfg.console_script_cmds)
+    if (!ov.cfg.dev.console_script_cmds)
     {
         return;
     }
-    for (const auto& [name, help] : ov.cfg.console_script_cmds())
+    for (const auto& [name, help] : ov.cfg.dev.console_script_cmds())
     {
         std::string cmd_name = name;
         reg.Register({name,
@@ -800,11 +804,11 @@ void RegisterDynamicScriptCommands(ConsoleRegistry& reg, OverlayState& ov)
                       {},
                       [&ov, cmd_name = std::move(cmd_name)](ConsoleCommandContext& ctx)
                       {
-                          if (!ov.cfg.console_script_cmd)
+                          if (!ov.cfg.dev.console_script_cmd)
                           {
                               return;
                           }
-                          const auto res = ov.cfg.console_script_cmd(cmd_name, ctx.raw_args);
+                          const auto res = ov.cfg.dev.console_script_cmd(cmd_name, ctx.raw_args);
                           if (res && !res->empty())
                           {
                               AddLine(ctx, ConsoleSeverity::Info, *res);
@@ -1103,7 +1107,8 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
             .out = &out,
             .developer_mode = IsDevEnabled(ov),
             .vanilla = ui::detail::AssistsLocked(ov),
-            .hardcore = ov.cfg.ra_hardcore || (ov.cfg.is_hardcore && ov.cfg.is_hardcore()),
+            .hardcore =
+                ov.cfg.host.ra_hardcore || (ov.cfg.host.is_hardcore && ov.cfg.host.is_hardcore()),
         };
         (void)reg.Execute(raw_line, ctx);
         FlushLines(st, out);

@@ -131,8 +131,8 @@ void LinkIfVisible(ui::PageBuilder& builder, ui::MenuContext& context, std::stri
 
 void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
 {
-    if (ov.cfg.vanilla || ov.cfg.languages.empty() || !ov.cfg.language_index ||
-        !ov.cfg.select_language)
+    if (ov.cfg.host.vanilla || ov.cfg.host.languages.empty() || !ov.cfg.host.language_index ||
+        !ov.cfg.host.select_language)
     {
         return;
     }
@@ -145,10 +145,10 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         "Change the menu and in-game text language (items, equipment, abilities, characters, "
         "masters, areas). Story dialogue uses localization/ tables or imported regional discs.");
     ui::Row row = ui::Choice(
-        std::move(label), ov.cfg.languages, ov.cfg.language_index,
+        std::move(label), ov.cfg.host.languages, ov.cfg.host.language_index,
         [&ov](int index)
         {
-            if (!ov.cfg.select_language(index))
+            if (!ov.cfg.host.select_language(index))
             {
                 PushToast(ov, "Could not change language", ui::kDanger);
             }
@@ -391,9 +391,9 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
         {
             const auto lvl = static_cast<core::LogLevel>(core::Clamp(idx, 0, 3));
             core::Log::SetLevel(lvl);
-            if (ov.cfg.settings != nullptr)
+            if (ov.cfg.host.settings != nullptr)
             {
-                ov.cfg.settings->log_level = kLogNames[static_cast<std::size_t>(lvl)];
+                ov.cfg.host.settings->log_level = kLogNames[static_cast<std::size_t>(lvl)];
             }
         },
         "Set runtime log verbosity immediately.");
@@ -425,7 +425,7 @@ void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder
 {
     if constexpr (!runtime::kSaveStatesEnabled)
     {
-        if (!ov.cfg.open_card_save)
+        if (!ov.cfg.host.open_card_save)
         {
             return;
         }
@@ -444,7 +444,7 @@ void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder
     {
         builder.LinkPage("play.save_states");
     }
-    if (ov.cfg.open_card_save)
+    if (ov.cfg.host.open_card_save)
     {
         ui::Row card =
             LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave));
@@ -791,10 +791,10 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("gameplay.vibration_ui");
     (void)builder.Setting("gameplay.screen_shake");
     (void)builder.Setting("feedback.audio_ducking");
-    if (ov.cfg.test_feedback)
+    if (ov.cfg.host.test_feedback)
     {
         ui::Row test_row = ui::Action(
-            "Test Vibration", [&ov] { ov.cfg.test_feedback(); }, {}, "",
+            "Test Vibration", [&ov] { ov.cfg.host.test_feedback(); }, {}, "",
             "Play a short test pulse on the active controller.");
         test_row.id = "action:test_vibration";
         builder.Add(std::move(test_row));
@@ -1224,21 +1224,21 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     builder.Group("Status", "group:achievements_status");
-    const std::string status =
-        ov.cfg.achievements_status ? ov.cfg.achievements_status() : std::string("Disabled");
+    const std::string status = ov.cfg.host.achievements_status ? ov.cfg.host.achievements_status()
+                                                               : std::string("Disabled");
     ui::Row summary = ui::Header(std::format("Status: {}", status));
     summary.id = "achievements.status";
     summary.help = "Current RetroAchievements session state, mode, and loaded set.";
     builder.Add(std::move(summary));
-    if (ov.cfg.achievements_logout)
+    if (ov.cfg.host.achievements_logout)
     {
         ui::Row sign_out = ui::Action(
             "Sign Out",
             [&ov]
             {
-                if (ov.cfg.achievements_logout)
+                if (ov.cfg.host.achievements_logout)
                 {
-                    ov.cfg.achievements_logout();
+                    ov.cfg.host.achievements_logout();
                 }
             },
             {}, {}, "Clear the saved token from the private local credentials file and sign out.");
@@ -1286,7 +1286,7 @@ void AppendInstalledBuildGroup(ui::PageBuilder& builder, OverlayState& ov)
 {
     builder.Group("Status & Installed Build", "group:installed_build");
     ui::Row status_row =
-        ui::Header(ov.cfg.update_status ? ov.cfg.update_status() : std::string("Status: Ready"));
+        ui::Header(ov.cfg.updater.status ? ov.cfg.updater.status() : std::string("Status: Ready"));
     status_row.id = "updates.status";
     status_row.help = "Current updater state and any pending update staged for next launch.";
     builder.Add(std::move(status_row));
@@ -1309,25 +1309,25 @@ void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
     row.options = {"Stable", "Beta", "Dev"};
     row.get = [&ov]
     {
-        if (ov.cfg.settings == nullptr)
+        if (ov.cfg.host.settings == nullptr)
         {
             return 0;
         }
         const auto it = std::ranges::find(std::span<const std::string_view>(kChannels),
-                                          ov.cfg.settings->update_channel);
+                                          ov.cfg.host.settings->update_channel);
         return it == std::span<const std::string_view>(kChannels).end()
                    ? 0
                    : static_cast<int>(it - std::span<const std::string_view>(kChannels).begin());
     };
     row.set = [&ov](int value)
     {
-        if (ov.cfg.settings == nullptr)
+        if (ov.cfg.host.settings == nullptr)
         {
             return;
         }
         const auto idx =
             static_cast<std::size_t>(std::clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
-        ov.cfg.settings->update_channel = std::string(kChannels[idx]);
+        ov.cfg.host.settings->update_channel = std::string(kChannels[idx]);
         SaveCurrentSettings(ov);
     };
     builder.Add(std::move(row));
@@ -1364,14 +1364,14 @@ void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
     builder.Group("Update Actions", "group:update_actions");
     AppendUpdateActionRow(builder, ov, "action:updates_check", "Check for Updates",
                           "Check the selected release channel for a newer version.",
-                          ov.cfg.update_check_async, "Checking for updates...");
+                          ov.cfg.updater.check_async, "Checking for updates...");
     AppendUpdateActionRow(builder, ov, "action:updates_stage_next_launch", "Stage for Next Launch",
                           "Download, verify, and prepare an update to apply on the next launch.",
-                          ov.cfg.update_stage_next_launch_async,
+                          ov.cfg.updater.stage_next_launch_async,
                           "Staging update for next launch...");
     AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
                           "Verify installation integrity and any staged next-launch update.",
-                          ov.cfg.update_verify_files_async, "Verifying files...");
+                          ov.cfg.updater.verify_files_async, "Verifying files...");
     builder.EndGroup();
 }
 
@@ -1402,7 +1402,7 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         AppendUpdateActionRow(
             builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
             "Re-download and verify even if already on the latest version.",
-            ov.cfg.update_force_reinstall_async, "Starting force reinstall...",
+            ov.cfg.updater.force_reinstall_async, "Starting force reinstall...",
             "Re-download and verify this installation? Saves and settings are kept.");
         (void)builder.Setting("updates.target");
         (void)builder.Setting("updates.repository");
@@ -1543,14 +1543,15 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
 {
     if (AssistsLocked(ov))
     {
-        ui::Row locked = ui::Header(ov.cfg.vanilla ? "Dev Room unavailable in vanilla mode"
-                                                   : "Dev Room disabled in Hardcore mode");
+        ui::Row locked = ui::Header(ov.cfg.host.vanilla ? "Dev Room unavailable in vanilla mode"
+                                                        : "Dev Room disabled in Hardcore mode");
         locked.id = "action:dev_room_locked";
         locked.help = "Disable Hardcore mode to use Dev Room tools.";
         builder.Add(std::move(locked));
         return;
     }
-    const runtime::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
+    const runtime::DevRoom* svc =
+        ov.cfg.host.game != nullptr ? &ov.cfg.host.game->dev_room : nullptr;
     runtime::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
                                svc->diagnostics(diag) && diag.in_world_room;
@@ -2178,21 +2179,22 @@ ui::PageRegistry BuildOverlayPageRegistry(OverlayState& ov, ui::MenuContext& con
 ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
 {
     ui::MenuContext context;
-    context.settings = ov.cfg.settings != nullptr ? ov.cfg.settings : &fallback;
+    context.settings = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings : &fallback;
     context.localization = &ov.localization;
     context.choices = &ov.dynamic_choices;
     context.overlay = &ov;
-    context.conditions.vanilla = ov.cfg.vanilla;
+    context.conditions.vanilla = ov.cfg.host.vanilla;
     context.conditions.assists_locked = AssistsLocked(ov);
-    context.conditions.developer = ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode;
+    context.conditions.developer =
+        ov.cfg.host.settings != nullptr && ov.cfg.host.settings->developer_mode;
     context.conditions.save_states = runtime::kSaveStatesEnabled;
     context.conditions.mods_manageable = CanManageMods(ov);
-    context.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
-                                   (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+    context.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
+                                   (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
     context.conditions.party_editor = HasPartyEditor(ov);
-    context.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
-                                  ov.cfg.language_index && ov.cfg.select_language;
-    context.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    context.conditions.language = !ov.cfg.host.vanilla && !ov.cfg.host.languages.empty() &&
+                                  ov.cfg.host.language_index && ov.cfg.host.select_language;
+    context.conditions.open_card_save = static_cast<bool>(ov.cfg.host.open_card_save);
     const int dmode = context.settings->cheats.difficulty_scaling_mode;
     context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;

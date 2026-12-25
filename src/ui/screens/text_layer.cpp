@@ -105,11 +105,11 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
 
 bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height, int palette)
 {
-    if (m_owner.cfg.machine == nullptr || m_owner.active_backend == nullptr)
+    if (m_owner.cfg.host.machine == nullptr || m_owner.active_backend == nullptr)
     {
         return false;
     }
-    const auto frame = m_owner.cfg.machine->FrameCount();
+    const auto frame = m_owner.cfg.host.machine->FrameCount();
     if (m_frame != frame)
     {
         m_runs.clear();
@@ -121,11 +121,11 @@ bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height,
 
 void TextLayer::Render()
 {
-    if (m_runs.empty() || m_owner.cfg.machine == nullptr || m_owner.active_backend == nullptr)
+    if (m_runs.empty() || m_owner.cfg.host.machine == nullptr || m_owner.active_backend == nullptr)
     {
         return;
     }
-    const auto current = m_owner.cfg.machine->FrameCount();
+    const auto current = m_owner.cfg.host.machine->FrameCount();
     if (current < m_frame || current > m_frame + 1)
     {
         m_runs.clear();

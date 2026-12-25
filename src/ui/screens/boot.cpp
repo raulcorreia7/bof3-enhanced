@@ -431,10 +431,10 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.game = &game;
-    cfg.input = &input;
-    cfg.settings = editable_settings;
-    cfg.settings_file = std::move(settings_file);
+    cfg.host.game = &game;
+    cfg.host.input = &input;
+    cfg.host.settings = editable_settings;
+    cfg.host.settings_file = std::move(settings_file);
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ResetBootPromptFields(ov);
@@ -582,9 +582,9 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
     while (ov.boot.IsPending() && !platform::QuitRequested())
     {
         platform::PollHostEvents();
-        if (ov.cfg.input != nullptr)
+        if (ov.cfg.host.input != nullptr)
         {
-            (void)ov.cfg.input->PollRouter();
+            (void)ov.cfg.host.input->PollRouter();
         }
         StepBootLoopNav(ov, ui::detail::ActivePadState(ov));
         platform::gfx::PresentPausedFrame();

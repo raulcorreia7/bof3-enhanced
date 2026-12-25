@@ -72,7 +72,7 @@ std::map<const OverlayState*, StoreView>& StoreViews()
 
 bool IsStoreBusy(const OverlayState& ov) noexcept
 {
-    return ov.cfg.mod_store_busy && ov.cfg.mod_store_busy();
+    return ov.cfg.mods.store_busy && ov.cfg.mods.store_busy();
 }
 
 void MarkPendingAction(PackState& lc, const ModStoreItem& item)
@@ -198,14 +198,14 @@ bool MatchesFilter(const ModStoreItem& item, const PackState& lc, StoreFilter fi
 
 std::optional<std::size_t> FindModIndex(const OverlayState& ov, const ModStoreItem& item)
 {
-    if (!ov.cfg.mod_count)
+    if (!ov.cfg.mods.count)
     {
         return std::nullopt;
     }
-    const std::size_t count = ov.cfg.mod_count();
+    const std::size_t count = ov.cfg.mods.count();
     for (std::size_t i = 0U; i < count; ++i)
     {
-        if (ov.cfg.mod_name && ov.cfg.mod_name(i) == item.name)
+        if (ov.cfg.mods.name && ov.cfg.mods.name(i) == item.name)
         {
             return i;
         }
@@ -215,12 +215,12 @@ std::optional<std::size_t> FindModIndex(const OverlayState& ov, const ModStoreIt
 
 bool IsModEnabled(const OverlayState& ov, const ModStoreItem& item)
 {
-    if (!ov.cfg.mod_enabled)
+    if (!ov.cfg.mods.enabled)
     {
         return false;
     }
     const auto idx = FindModIndex(ov, item);
-    return idx.has_value() && ov.cfg.mod_enabled(*idx);
+    return idx.has_value() && ov.cfg.mods.enabled(*idx);
 }
 
 void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
@@ -260,14 +260,14 @@ void MarkStoreInstallPending(OverlayState& ov, std::string_view id, bool pending
 void RefreshModStoreCatalog(OverlayState& ov)
 {
     StoreView& vm = ViewFor(ov);
-    if (ov.cfg.mod_store_refresh_async)
+    if (ov.cfg.mods.store_refresh_async)
     {
         if (IsStoreBusy(ov) || vm.catalog.IsBusy())
         {
             PushToast(ov, "Mod store is busy; wait for the current job", ActiveTheme(ov).accent);
             return;
         }
-        if (!vm.catalog.Transition(CatalogStatus::Refreshing) || !ov.cfg.mod_store_refresh_async())
+        if (!vm.catalog.Transition(CatalogStatus::Refreshing) || !ov.cfg.mods.store_refresh_async())
         {
             (void)vm.catalog.Transition(CatalogStatus::Error, "Could not start catalog refresh");
             ++vm.ui_revision;
@@ -279,13 +279,13 @@ void RefreshModStoreCatalog(OverlayState& ov)
         PushToast(ov, "Refreshing mod catalogs in background...", ActiveTheme(ov).accent);
         return;
     }
-    if (!ov.cfg.mod_store_refresh)
+    if (!ov.cfg.mods.store_refresh)
     {
         return;
     }
     (void)vm.catalog.Transition(CatalogStatus::Refreshing);
     ov.mod_store_items.clear();
-    ov.mod_store_status = ov.cfg.mod_store_refresh(ov.mod_store_items);
+    ov.mod_store_status = ov.cfg.mods.store_refresh(ov.mod_store_items);
     ov.mod_store_loaded = true;
     if (!ov.mod_store_status.empty())
     {
@@ -351,7 +351,7 @@ void StartPackAction(OverlayState& ov, StoreView& vm, PackState& lc, const std::
                   ActiveTheme(ov).danger);
         return;
     }
-    if (!ov.cfg.mod_store_install_async(id))
+    if (!ov.cfg.mods.store_install_async(id))
     {
         (void)lc.Fail(std::format("{} is not available in the loaded catalog", id));
         (void)lc.Revert();
@@ -369,7 +369,7 @@ void RunPackAction(OverlayState& ov, StoreView& vm, PackState& lc, const std::st
                    PackAction kind)
 {
     const bool is_remove = kind == PackAction::Remove;
-    const auto& action = is_remove ? ov.cfg.mod_store_remove : ov.cfg.mod_store_install;
+    const auto& action = is_remove ? ov.cfg.mods.store_remove : ov.cfg.mods.store_install;
     if (!action)
     {
         return;
@@ -406,7 +406,7 @@ void RunAction(OverlayState& ov, const std::string& id, PackAction kind)
                   ActiveTheme(ov).accent);
         return;
     }
-    if (kind != PackAction::Remove && ov.cfg.mod_store_install_async)
+    if (kind != PackAction::Remove && ov.cfg.mods.store_install_async)
     {
         StartPackAction(ov, vm, lc, id, kind);
         return;
@@ -437,7 +437,7 @@ void QueueStoreUpdates(OverlayState& ov, StoreView& vm, const std::vector<std::s
         {
             continue;
         }
-        if (ov.cfg.mod_store_install_async(id))
+        if (ov.cfg.mods.store_install_async(id))
         {
             MarkStoreInstallPending(ov, id, true);
             ++queued;
@@ -464,7 +464,7 @@ void InstallStoreUpdatesSync(OverlayState& ov, StoreView& vm, const std::vector<
         {
             continue;
         }
-        const auto [ok, msg] = ov.cfg.mod_store_install(id);
+        const auto [ok, msg] = ov.cfg.mods.store_install(id);
         if (ok)
         {
             (void)lc.Finish();
@@ -492,7 +492,7 @@ void UpdateAllStoreItems(OverlayState& ov)
     {
         return;
     }
-    if (ov.cfg.mod_store_install_async)
+    if (ov.cfg.mods.store_install_async)
     {
         QueueStoreUpdates(ov, vm, ids);
         return;
@@ -619,22 +619,22 @@ std::string ActionLabel(const ModStoreItem& item, const PackState& lc)
 
 void ToggleMod(OverlayState& ov, StoreView& vm, std::size_t mod_index, const std::string& name)
 {
-    if (!ov.cfg.toggle_mod)
+    if (!ov.cfg.mods.toggle)
     {
         return;
     }
-    if (ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(mod_index) && ov.cfg.consent_mod)
+    if (ov.cfg.mods.needs_consent && ov.cfg.mods.needs_consent(mod_index) && ov.cfg.mods.consent)
     {
-        (void)ov.cfg.consent_mod(mod_index);
+        (void)ov.cfg.mods.consent(mod_index);
     }
-    const bool ok = ov.cfg.toggle_mod(mod_index);
+    const bool ok = ov.cfg.mods.toggle(mod_index);
     ++vm.ui_revision;
     if (!ok)
     {
         PushToast(ov, std::format("Could not toggle {}", name), ActiveTheme(ov).danger);
         return;
     }
-    const bool enabled = ov.cfg.mod_enabled && ov.cfg.mod_enabled(mod_index);
+    const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(mod_index);
     PushToast(ov, std::format("{} {}", name, enabled ? "enabled" : "disabled"),
               ActiveTheme(ov).accent);
 }
@@ -651,7 +651,7 @@ std::string EnabledBadgeLabel(const ModStoreItem& item, bool enabled)
 void AddToggleRow(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
                   const ModStoreItem& item, std::size_t mod_idx, std::string_view id_prefix)
 {
-    const bool enabled = ov.cfg.mod_enabled && ov.cfg.mod_enabled(mod_idx);
+    const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(mod_idx);
     const std::string name = item.name;
     ui::Row toggle = ui::Action(
         std::format("  {} {}", enabled ? "Disable" : "Enable", name),
@@ -666,11 +666,11 @@ void AddToggleRow(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
 void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
                      std::size_t mod_idx)
 {
-    if (!ov.cfg.mod_info)
+    if (!ov.cfg.mods.info)
     {
         return;
     }
-    const auto* info = ov.cfg.mod_info(mod_idx);
+    const auto* info = ov.cfg.mods.info(mod_idx);
     if (info == nullptr || info->settings.empty())
     {
         return;
@@ -683,7 +683,7 @@ void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, const Mod
 void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
                      const PackState& lc, std::string_view id_prefix)
 {
-    if (!ov.cfg.mod_store_remove || lc.IsBusy())
+    if (!ov.cfg.mods.store_remove || lc.IsBusy())
     {
         return;
     }
@@ -872,11 +872,11 @@ void ApplyInstallUpdate(OverlayState& ov, ModStoreUpdate& update)
 
 void PollModStore(OverlayState& ov)
 {
-    if (!ov.cfg.mod_store_poll)
+    if (!ov.cfg.mods.store_poll)
     {
         return;
     }
-    for (ModStoreUpdate& update : ov.cfg.mod_store_poll())
+    for (ModStoreUpdate& update : ov.cfg.mods.store_poll())
     {
         if (update.kind == ModStoreUpdateKind::Catalog)
         {
@@ -891,8 +891,8 @@ void PollModStore(OverlayState& ov)
 
 bool CanManageMods(const OverlayState& ov) noexcept
 {
-    return !AssistsLocked(ov) && ov.cfg.mod_count && ov.cfg.mod_name && ov.cfg.mod_enabled &&
-           ov.cfg.toggle_mod;
+    return !AssistsLocked(ov) && ov.cfg.mods.count && ov.cfg.mods.name && ov.cfg.mods.enabled &&
+           ov.cfg.mods.toggle;
 }
 
 namespace
@@ -998,7 +998,7 @@ void AppendCategoryFilterRow(const OverlayState& ov, StoreView& vm, ui::PageBuil
 void AppendUpdateAllRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t update_count,
                         std::string_view id)
 {
-    if (update_count == 0U || (!ov.cfg.mod_store_install && !ov.cfg.mod_store_install_async))
+    if (update_count == 0U || (!ov.cfg.mods.store_install && !ov.cfg.mods.store_install_async))
     {
         return;
     }
@@ -1145,8 +1145,8 @@ std::function<std::string()> BrowseSummary(const OverlayState& ov)
 
 bool HasModStore(const OverlayState& ov) noexcept
 {
-    return (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
-           (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+    return (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
+           (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
 }
 
 void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
@@ -1168,11 +1168,11 @@ struct ModsSummaryCounts
 ModsSummaryCounts ComputeModsSummary(const OverlayState& ov,
                                      const std::vector<const ModStoreItem*>& installed_store)
 {
-    const std::size_t mod_total = ov.cfg.mod_count ? ov.cfg.mod_count() : 0U;
+    const std::size_t mod_total = ov.cfg.mods.count ? ov.cfg.mods.count() : 0U;
     std::size_t active = 0U;
     for (std::size_t i = 0U; i < mod_total; ++i)
     {
-        if (ov.cfg.mod_enabled && ov.cfg.mod_enabled(i))
+        if (ov.cfg.mods.enabled && ov.cfg.mods.enabled(i))
         {
             ++active;
         }
@@ -1283,7 +1283,7 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         AppendModStoreBrowseRow(builder, ov);
     }
     AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
-    if (ov.cfg.mod_count() == 0U && installed_store.empty())
+    if (ov.cfg.mods.count() == 0U && installed_store.empty())
     {
         builder.Empty(
             "No mods installed",

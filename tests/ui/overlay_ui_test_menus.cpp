@@ -62,18 +62,18 @@ void TestModSettingsPage()
     int value = 0;
     bool rest = false;
     OverlayState ov;
-    ov.cfg.mod_count = [] { return std::size_t{1}; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string("Inn"); };
-    ov.cfg.mod_info = [&](std::size_t) { return &info; };
-    ov.cfg.mod_enabled = [](std::size_t) { return true; };
-    ov.cfg.toggle_mod = [](std::size_t) { return false; };
-    ov.cfg.mod_setting = [&](std::size_t, std::size_t) { return value; };
-    ov.cfg.set_mod_setting = [&](std::size_t, std::size_t, int v)
+    ov.cfg.mods.count = [] { return std::size_t{1}; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string("Inn"); };
+    ov.cfg.mods.info = [&](std::size_t) { return &info; };
+    ov.cfg.mods.enabled = [](std::size_t) { return true; };
+    ov.cfg.mods.toggle = [](std::size_t) { return false; };
+    ov.cfg.mods.setting = [&](std::size_t, std::size_t) { return value; };
+    ov.cfg.mods.set_setting = [&](std::size_t, std::size_t, int v)
     {
         value = v;
         return true;
     };
-    ov.cfg.mod_action = [&](std::size_t, std::size_t s) { rest = s == 2; };
+    ov.cfg.mods.action = [&](std::size_t, std::size_t s) { rest = s == 2; };
     Gui gui;
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
@@ -112,8 +112,8 @@ void AddModSetting(modding::Manifest& manifest, std::string_view text)
 
 void ConfigureModContributorToggle(ModContributorFixture& fx)
 {
-    fx.ov.cfg.mod_enabled = [&fx](std::size_t i) { return i < 2U && fx.enabled[i]; };
-    fx.ov.cfg.toggle_mod = [&fx](std::size_t i)
+    fx.ov.cfg.mods.enabled = [&fx](std::size_t i) { return i < 2U && fx.enabled[i]; };
+    fx.ov.cfg.mods.toggle = [&fx](std::size_t i)
     {
         if (i >= 2U)
         {
@@ -126,9 +126,9 @@ void ConfigureModContributorToggle(ModContributorFixture& fx)
 
 void ConfigureModContributorValues(ModContributorFixture& fx)
 {
-    fx.ov.cfg.mod_setting = [&fx](std::size_t i, std::size_t s)
+    fx.ov.cfg.mods.setting = [&fx](std::size_t i, std::size_t s)
     { return i < 2U && s < 8U ? fx.values[i][s] : 0; };
-    fx.ov.cfg.set_mod_setting = [&fx](std::size_t i, std::size_t s, int value)
+    fx.ov.cfg.mods.set_setting = [&fx](std::size_t i, std::size_t s, int value)
     {
         if (i >= 2U || s >= 8U)
         {
@@ -137,17 +137,17 @@ void ConfigureModContributorValues(ModContributorFixture& fx)
         fx.values[i][s] = value;
         return true;
     };
-    fx.ov.cfg.reset_mod_settings = [](std::size_t) {};
-    fx.ov.cfg.mod_action = [](std::size_t, std::size_t) {};
+    fx.ov.cfg.mods.reset_settings = [](std::size_t) {};
+    fx.ov.cfg.mods.action = [](std::size_t, std::size_t) {};
 }
 
 void ConfigureModContributor(ModContributorFixture& fx)
 {
-    fx.ov.cfg.settings = &fx.settings;
-    fx.ov.cfg.mod_count = [&fx] { return fx.count; };
-    fx.ov.cfg.mod_name = [](std::size_t i) { return i == 0U ? "Alpha Mod" : "Beta Mod"; };
-    fx.ov.cfg.mod_help = [](std::size_t i) { return i == 0U ? "Alpha help" : "Beta help"; };
-    fx.ov.cfg.mod_info = [&fx](std::size_t i) { return i < 2U ? fx.infos[i] : nullptr; };
+    fx.ov.cfg.host.settings = &fx.settings;
+    fx.ov.cfg.mods.count = [&fx] { return fx.count; };
+    fx.ov.cfg.mods.name = [](std::size_t i) { return i == 0U ? "Alpha Mod" : "Beta Mod"; };
+    fx.ov.cfg.mods.help = [](std::size_t i) { return i == 0U ? "Alpha help" : "Beta help"; };
+    fx.ov.cfg.mods.info = [&fx](std::size_t i) { return i < 2U ? fx.infos[i] : nullptr; };
     ConfigureModContributorToggle(fx);
     ConfigureModContributorValues(fx);
 }
@@ -415,13 +415,13 @@ void TestInternalsModDisclosure()
     modding::Manifest info;
     info.internals = {"party.gold"};
     OverlayState ov;
-    ov.cfg.mod_count = [] { return std::size_t{1}; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string("Internals Mod"); };
-    ov.cfg.mod_enabled = [&](std::size_t) { return enabled; };
-    ov.cfg.toggle_mod = [&](std::size_t) { return accepted && (enabled = !enabled, true); };
-    ov.cfg.mod_info = [&](std::size_t) { return &info; };
-    ov.cfg.mod_needs_consent = [&](std::size_t) { return !accepted; };
-    ov.cfg.consent_mod = [&](std::size_t) { return accepted = true; };
+    ov.cfg.mods.count = [] { return std::size_t{1}; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string("Internals Mod"); };
+    ov.cfg.mods.enabled = [&](std::size_t) { return enabled; };
+    ov.cfg.mods.toggle = [&](std::size_t) { return accepted && (enabled = !enabled, true); };
+    ov.cfg.mods.info = [&](std::size_t) { return &info; };
+    ov.cfg.mods.needs_consent = [&](std::size_t) { return !accepted; };
+    ov.cfg.mods.consent = [&](std::size_t) { return accepted = true; };
 
     Gui gui;
     const ui::Vec2 size{640.0F, 360.0F};
@@ -451,10 +451,10 @@ void TestModsMenuAvailability()
     CHECK((!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods") &&
            !HasRowLabel(model[kTabSystem], "Mods")));
 
-    ov.cfg.mod_count = [] { return std::size_t{0}; };
-    ov.cfg.mod_name = [](std::size_t /*index*/) { return std::string{}; };
-    ov.cfg.mod_enabled = [](std::size_t /*index*/) { return false; };
-    ov.cfg.toggle_mod = [](std::size_t /*index*/) { return false; };
+    ov.cfg.mods.count = [] { return std::size_t{0}; };
+    ov.cfg.mods.name = [](std::size_t /*index*/) { return std::string{}; };
+    ov.cfg.mods.enabled = [](std::size_t /*index*/) { return false; };
+    ov.cfg.mods.toggle = [](std::size_t /*index*/) { return false; };
     Gui gui;
     const ui::Vec2 size{640.0F, 360.0F};
     gui.Begin(size);
@@ -471,7 +471,7 @@ void TestModsMenuAvailability()
         CHECK(empty.help.find(".pk4") != std::string::npos);
     }
 
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK((!HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabGameplay], "Mods")));
     CHECK((!ov.menu.HasSubPage() && model.sub_rows.empty()));
@@ -527,17 +527,17 @@ void TestEmptyPaneNavigation()
 
 void ConfigureTestMod(OverlayConfig& cfg, Settings& settings, bool& enabled, int& applied)
 {
-    cfg.mod_count = [] { return std::size_t{1}; };
-    cfg.mod_name = [](std::size_t) { return std::string("Test Profile"); };
-    cfg.mod_help = [](std::size_t) { return std::string("Changes video settings."); };
-    cfg.mod_enabled = [&](std::size_t) { return enabled; };
-    cfg.toggle_mod = [&](std::size_t)
+    cfg.mods.count = [] { return std::size_t{1}; };
+    cfg.mods.name = [](std::size_t) { return std::string("Test Profile"); };
+    cfg.mods.help = [](std::size_t) { return std::string("Changes video settings."); };
+    cfg.mods.enabled = [&](std::size_t) { return enabled; };
+    cfg.mods.toggle = [&](std::size_t)
     {
         enabled = !enabled;
         settings.motion_interpolation = enabled ? 1 : 0;
         return true;
     };
-    cfg.on_settings_changed = [&] { ++applied; };
+    cfg.host.on_settings_changed = [&] { ++applied; };
 }
 
 void TestModsRuntimeSettings()
@@ -547,9 +547,9 @@ void TestModsRuntimeSettings()
     Settings settings;
     OverlayController controller;
     OverlayConfig cfg;
-    cfg.settings = &settings;
-    cfg.settings_file = temp / "bof3.toml";
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.settings_file = temp / "bof3.toml";
+    cfg.host.offscreen = true;
     bool enabled = false;
     int applied = 0;
     ConfigureTestMod(cfg, settings, enabled, applied);
@@ -585,7 +585,7 @@ void TestModsRuntimeSettings()
     CHECK(!platform::gfx::MotionInterpolationEnabled());
     ov.active_backend = nullptr;
     controller.Close();
-    CHECK(!std::filesystem::exists(cfg.settings_file));
+    CHECK(!std::filesystem::exists(cfg.host.settings_file));
     std::filesystem::remove_all(temp);
 }
 
@@ -612,7 +612,7 @@ void TestAtmosphereDisplay()
 {
     OverlayState ov;
     Settings settings;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
@@ -649,7 +649,7 @@ void TestAtmosphereDisplay()
         CHECK(std::ranges::find(model.sub_rows, "Day / Night Cycle", &ui::Row::label) !=
               model.sub_rows.end());
     }
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_rows.empty());
 }
@@ -658,11 +658,11 @@ void TestLocalizedSubmenus()
 {
     OverlayState ov;
     Settings settings;
-    ov.cfg.settings = &settings;
-    ov.cfg.mod_count = [] { return 1UZ; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string("Screen Filters"); };
-    ov.cfg.mod_enabled = [](std::size_t) { return false; };
-    ov.cfg.toggle_mod = [](std::size_t) { return true; };
+    ov.cfg.host.settings = &settings;
+    ov.cfg.mods.count = [] { return 1UZ; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string("Screen Filters"); };
+    ov.cfg.mods.enabled = [](std::size_t) { return false; };
+    ov.cfg.mods.toggle = [](std::size_t) { return true; };
     CHECK(ov.localization.LoadCatalog(R"(version = 1
 [strings]
 "submenu.display_filters.label" = "Filtros de imagem"
@@ -698,11 +698,11 @@ void TestLanguageRow()
     OverlayState ov;
     Settings settings;
     ov.active_backend = gui.backend.get();
-    ov.cfg.settings = &settings;
-    ov.cfg.languages = {"Auto", "English", "Português (Brasil)"};
+    ov.cfg.host.settings = &settings;
+    ov.cfg.host.languages = {"Auto", "English", "Português (Brasil)"};
     int language = 1;
-    ov.cfg.language_index = [&] { return language; };
-    ov.cfg.select_language = [&](int index)
+    ov.cfg.host.language_index = [&] { return language; };
+    ov.cfg.host.select_language = [&](int index)
     {
         ov.localization = {};
         language = index;
@@ -718,16 +718,16 @@ void TestLanguageRow()
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(std::ranges::find(model.sub_rows, "Language", &ui::Row::label) != model.sub_rows.end());
-    ov.cfg.select_language(2);
+    ov.cfg.host.select_language(2);
     ui::detail::BuildMenuModel(ov, model);
     const auto row = std::ranges::find(model.sub_rows, "Language / Idioma", &ui::Row::label);
     CHECK((model[kTabGameplay].name == "Jogo" && row != model.sub_rows.end() &&
            row->help == "Mude o idioma dos menus." &&
            row->ValueText(row->get()) == "Português (Brasil)"));
-    ov.cfg.select_language(1);
+    ov.cfg.host.select_language(1);
     ui::detail::BuildMenuModel(ov, model);
     CHECK((language == 1 && model[kTabGameplay].name == "Gameplay"));
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!HasRowLabel(model[kTabGameplay], "Language"));
     gui.End();
@@ -780,7 +780,7 @@ void TestGameFixes()
 {
     OverlayState ov;
     Settings settings;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ui::Model model;
     InitManualTabs(model);
     CheckGameFixesSubpage(ov, settings, model);
@@ -789,7 +789,7 @@ void TestGameFixes()
     CheckGameplaySchemaSubpage(ov, model, "gameplay.pacing", "Pacing & QoL", "Fast CD Loading");
     CheckCheatsGrouping(ov, model);
     ui::detail::NavigateMenuPage(ov, "gameplay.pacing");
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_rows.empty());
 }
@@ -798,7 +798,7 @@ void TestVibrationControl()
 {
     OverlayState ov;
     Settings settings;
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
@@ -812,7 +812,7 @@ void TestVibrationControl()
         vibration->set(75);
         CHECK((settings.vibration_strength == 75 && vibration->get() == 75));
     }
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(std::ranges::find(model[kTabControls].rows, "gameplay.vibration_strength",
                             &ui::Row::setting_id) == model[kTabControls].rows.end());
@@ -1005,7 +1005,7 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
         std::filesystem::temp_directory_path() / "bof3-ui-memcards-pad-test";
     std::filesystem::remove_all(mc_dir);
     std::filesystem::create_directories(mc_dir);
-    ov.cfg.save_dir = mc_dir;
+    ov.cfg.host.save_dir = mc_dir;
     FocusRowByPad(canvas, ov, kTabPlay, "Memory Cards");
     StepMenuPad(canvas, ov, kOk);
     CHECK(OnPage(ov.menu, "play.memory_cards"));
@@ -1039,7 +1039,7 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kBack);
     CHECK(!ov.menu.HasSubPage());
     ov.menu.expanders.erase("play:advanced");
-    ov.cfg.save_dir.clear();
+    ov.cfg.host.save_dir.clear();
     std::filesystem::remove_all(mc_dir);
 }
 
@@ -1201,8 +1201,8 @@ void TestSearchInput()
     Settings settings;
     OverlayController controller;
     OverlayConfig cfg;
-    cfg.settings = &settings;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1222,8 +1222,8 @@ void TestSubviewBackRearmsHeldNavigation()
     Settings settings;
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.offscreen = true;
+    config.host.settings = &settings;
+    config.host.offscreen = true;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1354,9 +1354,9 @@ void RunPadOnlySimulation()
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg;
-    cfg.settings = &settings;
-    cfg.input = &input;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.input = &input;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();
@@ -1484,14 +1484,14 @@ void CheckRadialFastForward(const Gui& gui, OverlayState& ov, Settings& settings
     CHECK((ov.mode == OverlayMode::Hidden && !ov.fast_forward_active));
     std::swap(settings.radial_slots[3], settings.radial_slots[5]);
 
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::detail::SetMode(ov, OverlayMode::Radial);
     ov.radial.hovered = 3;
     DrawRadialStep(gui, ov, next);
     DrawRadialStep(gui, ov, kOk);
     CHECK((settings.fast_forward_speed == 3U && changed == initial_changes + 5));
     CHECK((!ov.fast_forward_active && ov.active_slot == slot));
-    ov.cfg.vanilla = false;
+    ov.cfg.host.vanilla = false;
 }
 
 void CheckRadialSettingBounds(const Gui& gui, OverlayState& ov, Settings& settings)
@@ -1641,8 +1641,8 @@ void TestRadialCheatsWithoutToasts()
     Settings settings;
     CheatSystem cheats;
     OverlayState ov;
-    ov.cfg.settings = &settings;
-    ov.cfg.cheats = &cheats;
+    ov.cfg.host.settings = &settings;
+    ov.cfg.host.cheats = &cheats;
     static runtime::CheatFrame s_applied;
     cheats.BindApply([](const runtime::CheatFrame& frame) { s_applied = frame; });
 
@@ -1673,11 +1673,11 @@ void TestFastRunControls()
     FakeInputController input;
     input.Install({});
     OverlayConfig config;
-    config.settings = &settings;
-    config.cheats = &cheats;
-    config.input = &input;
-    config.settings_file = temp / "bof3.toml";
-    config.offscreen = true;
+    config.host.settings = &settings;
+    config.host.cheats = &cheats;
+    config.host.input = &input;
+    config.host.settings_file = temp / "bof3.toml";
+    config.host.offscreen = true;
     OverlayController controller;
     controller.Install(config);
     OverlayState& ov = controller.State();
@@ -1715,11 +1715,11 @@ void TestRadialSettingsAndBounds()
     FakeInputController input;
     input.Install({});
     OverlayConfig cfg;
-    cfg.settings_file = temp / "bof3.toml";
-    cfg.settings = &settings;
-    cfg.input = &input;
-    cfg.offscreen = true;
-    cfg.on_settings_changed = [&] { ++changed; };
+    cfg.host.settings_file = temp / "bof3.toml";
+    cfg.host.settings = &settings;
+    cfg.host.input = &input;
+    cfg.host.offscreen = true;
+    cfg.host.on_settings_changed = [&] { ++changed; };
     OverlayController controller;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
@@ -1751,8 +1751,8 @@ void TestRadialSettingsAndBounds()
     ov.skin_atlas.Release(gui.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
-    CHECK(ReadSettings(cfg.settings_file).message_speed == 2);
-    CHECK(ReadSettings(cfg.settings_file).fast_forward_speed == 3U);
+    CHECK(ReadSettings(cfg.host.settings_file).message_speed == 2);
+    CHECK(ReadSettings(cfg.host.settings_file).fast_forward_speed == 3U);
     std::filesystem::remove_all(temp);
 }
 
@@ -2163,8 +2163,8 @@ void TestStructuralThemes()
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg;
-    cfg.settings = &settings;
-    cfg.input = &input;
+    cfg.host.settings = &settings;
+    cfg.host.input = &input;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();

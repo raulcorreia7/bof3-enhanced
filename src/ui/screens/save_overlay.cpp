@@ -56,9 +56,9 @@ constexpr std::uint32_t kCardSaveCancelHold = 4U;
 
 runtime::CardSaveReadiness QueryCardSaveReadiness(const OverlayState& ov) noexcept
 {
-    if (ov.cfg.game != nullptr && ov.cfg.game->card_save_readiness != nullptr)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->card_save_readiness != nullptr)
     {
-        return ov.cfg.game->card_save_readiness();
+        return ov.cfg.host.game->card_save_readiness();
     }
     return runtime::CardSaveReadiness::Ready;
 }
@@ -88,7 +88,7 @@ std::string_view CardSavePhaseLabel(runtime::CardSaveReadiness readiness) noexce
 
 bool TryOpenCardSaveNow(OverlayState& ov)
 {
-    if (!ov.cfg.open_card_save || !ov.cfg.open_card_save())
+    if (!ov.cfg.host.open_card_save || !ov.cfg.host.open_card_save())
     {
         return false;
     }
@@ -98,14 +98,14 @@ bool TryOpenCardSaveNow(OverlayState& ov)
 
 void DeferCardSaveWithSuspend(OverlayState& ov, std::string_view phase)
 {
-    const bool can_snap = ov.cfg.machine == nullptr || ov.cfg.machine->CanSnapshot();
-    const bool saved_suspend = can_snap && ov.cfg.save_suspend && ov.cfg.save_suspend();
+    const bool can_snap = ov.cfg.host.machine == nullptr || ov.cfg.host.machine->CanSnapshot();
+    const bool saved_suspend = can_snap && ov.cfg.host.save_suspend && ov.cfg.host.save_suspend();
     ov.card_save = PendingCardSave{
         .phase = CardSavePhase::Queued,
         .settle_vblanks = 0U,
         .cancel_pulse = 0U,
         .close_field_menu = false,
-        .suspend_pending = !saved_suspend && static_cast<bool>(ov.cfg.save_suspend),
+        .suspend_pending = !saved_suspend && static_cast<bool>(ov.cfg.host.save_suspend),
         .status_label = "Card save queued",
     };
     if (saved_suspend)
@@ -173,7 +173,8 @@ psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& m
     lease.Acquire();
     core::ArenaScope scope(core::SharedScratchArena());
     std::span<const std::uint8_t> raw_snapshot;
-    if (const auto err = ov.cfg.machine->SnapshotToArena(core::SharedScratchArena(), raw_snapshot);
+    if (const auto err =
+            ov.cfg.host.machine->SnapshotToArena(core::SharedScratchArena(), raw_snapshot);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -182,10 +183,10 @@ psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& m
     {
         return err;
     }
-    if (ov.cfg.save_envelope)
+    if (ov.cfg.host.save_envelope)
     {
         std::vector<std::uint8_t> wrapped;
-        if (const auto err = AttachSaveEnvelope(out, ov.cfg.save_envelope(), wrapped);
+        if (const auto err = AttachSaveEnvelope(out, ov.cfg.host.save_envelope(), wrapped);
             err != psx::SnapshotError::Ok)
         {
             return err;
@@ -219,7 +220,7 @@ void UpdateSavedSlotCard(OverlayState& ov, int slot, const SnapshotSlotMeta& met
 void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& path,
                       std::span<const std::uint8_t> snapshot)
 {
-    if (ov.cfg.save_envelope)
+    if (ov.cfg.host.save_envelope)
     {
         SaveStateEnvelope saved;
         const SaveEnvelopeStatus env_status = ReadSaveEnvelope(snapshot, saved);
@@ -231,7 +232,7 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
         }
         if (env_status == SaveEnvelopeStatus::Match)
         {
-            const SaveEnvelopeCheck check = CompareSaveEnvelope(saved, ov.cfg.save_envelope());
+            const SaveEnvelopeCheck check = CompareSaveEnvelope(saved, ov.cfg.host.save_envelope());
             if (check.status == SaveEnvelopeStatus::Mismatch)
             {
                 core::Log::Warn("state", "slot {}: {}", slot, check.warning);
@@ -240,7 +241,7 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
             }
         }
     }
-    const auto manifest = ov.cfg.mod_manifest ? ov.cfg.mod_manifest() : std::string{};
+    const auto manifest = ov.cfg.mods.manifest ? ov.cfg.mods.manifest() : std::string{};
     switch (CheckSaveSlotModManifest(path, snapshot, manifest))
     {
     case SaveSlotModManifestStatus::Match:
@@ -277,15 +278,16 @@ void WriteScreenshotPNG(const std::filesystem::path& path, int width, int height
 
 void FlushDiskWorker(const OverlayState& ov)
 {
-    if (ov.cfg.disk_worker != nullptr)
+    if (ov.cfg.host.disk_worker != nullptr)
     {
-        ov.cfg.disk_worker->Flush();
+        ov.cfg.host.disk_worker->Flush();
     }
 }
 
 void MarkTimelineRestored(const OverlayState& ov) noexcept
 {
-    if (CrashReporter* reporter = ov.cfg.crash_reporter ? ov.cfg.crash_reporter() : nullptr;
+    if (CrashReporter* reporter =
+            ov.cfg.host.crash_reporter ? ov.cfg.host.crash_reporter() : nullptr;
         reporter != nullptr)
     {
         reporter->MarkRestoredTimeline();
@@ -297,7 +299,8 @@ bool PreviewRewindCursor(OverlayState& ov, std::size_t cursor)
     const runtime::RewindBuffer* rewind = ActiveRewind(ov);
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
-    if (ov.cfg.machine == nullptr || rewind == nullptr || !rewind->PeekAt(cursor, vsync, bytes) ||
+    if (ov.cfg.host.machine == nullptr || rewind == nullptr ||
+        !rewind->PeekAt(cursor, vsync, bytes) ||
         !PreviewSnapshotVisuals(bytes, platform::gfx::DefaultVideo()))
     {
         PushToast(ov, "Failed to preview rewind snapshot", ui::kDanger);
@@ -310,7 +313,7 @@ bool PreviewRewindCursor(OverlayState& ov, std::size_t cursor)
 void ConfirmRewindBar(OverlayState& ov)
 {
     runtime::RewindBuffer* rewind = ActiveRewind(ov);
-    if (ov.cfg.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
+    if (ov.cfg.host.machine == nullptr || rewind == nullptr || rewind->Size() == 0U)
     {
         CancelRewindBar(ov);
         return;
@@ -318,9 +321,9 @@ void ConfirmRewindBar(OverlayState& ov)
     std::uint64_t vsync = 0;
     std::vector<std::uint8_t> bytes;
     if (!rewind->PeekAt(ov.rewind_cursor, vsync, bytes) ||
-        ov.cfg.machine->Restore(bytes) != psx::SnapshotError::Ok)
+        ov.cfg.host.machine->Restore(bytes) != psx::SnapshotError::Ok)
     {
-        if (!ov.cfg.machine->IsRunning())
+        if (!ov.cfg.host.machine->IsRunning())
         {
             ov.rewind_cancel.reset();
             CloseAllMenus(ov);
@@ -331,16 +334,16 @@ void ConfirmRewindBar(OverlayState& ov)
         CancelRewindBar(ov);
         return;
     }
-    SyncRestoredRng(*ov.cfg.machine, ov.cfg.settings, ov.cfg.vanilla);
+    SyncRestoredRng(*ov.cfg.host.machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
     MarkTimelineRestored(ov);
-    if (ov.cfg.settings != nullptr)
+    if (ov.cfg.host.settings != nullptr)
     {
         ApplyOverlayRuntimeSettings(ov);
     }
-    if (ov.cfg.audio != nullptr)
+    if (ov.cfg.host.audio != nullptr)
     {
-        ov.cfg.audio->Flush();
-        ov.cfg.audio->ArmSmoothRamp();
+        ov.cfg.host.audio->Flush();
+        ov.cfg.host.audio->ArmSmoothRamp();
     }
     const std::uint64_t cancel_vsync = ov.rewind_cancel ? ov.rewind_cancel->vsync : 0U;
     const auto newest_vsync =
@@ -348,7 +351,7 @@ void ConfirmRewindBar(OverlayState& ov)
     const float rewound_sec = VBlankSpanSeconds(vsync, newest_vsync);
     rewind->TruncateTo(ov.rewind_cursor + 1U);
     ov.last_rewind_vsync = vsync;
-    ov.last_rewind_sites = ov.cfg.machine->CurrentResumeSites();
+    ov.last_rewind_sites = ov.cfg.host.machine->CurrentResumeSites();
     ov.rewind_cancel.reset();
     CloseAllMenus(ov);
     PushToast(ov, std::format("Rewound -{:.1f}s", rewound_sec), ui::kAccent);
@@ -442,7 +445,7 @@ SlotResult SaveSlotNow(OverlayState& ov, int slot)
     std::vector<std::uint8_t> thumb = CaptureSaveThumbnail();
     const std::int64_t now_sec = core::WallClockSecondsPlatform();
     SnapshotSlotMeta meta{
-        .frame = static_cast<std::uint32_t>(ov.cfg.machine->FrameCount()),
+        .frame = static_cast<std::uint32_t>(ov.cfg.host.machine->FrameCount()),
         .timestamp_sec = now_sec,
         .thumb_w = thumb.empty() ? 0U : kSaveThumbWidth,
         .thumb_h = thumb.empty() ? 0U : kSaveThumbHeight,
@@ -462,7 +465,7 @@ SlotResult SaveSlotNow(OverlayState& ov, int slot)
     }
     const auto path = SaveStatePath(OverlayDataDir(ov), slot);
     std::string write_err;
-    const auto manifest = ov.cfg.mod_manifest ? ov.cfg.mod_manifest() : std::string{};
+    const auto manifest = ov.cfg.mods.manifest ? ov.cfg.mods.manifest() : std::string{};
     // A user-requested save must report the actual atomic write result, not queue acceptance.
     FlushDiskWorker(ov);
     const auto result =
@@ -508,18 +511,18 @@ std::optional<std::vector<std::uint8_t>> ReadSlotForLoad(OverlayState& ov,
 void FinishSlotLoad(OverlayState& ov, int slot, const std::filesystem::path& path,
                     std::span<const std::uint8_t> bytes)
 {
-    auto& machine = *ov.cfg.machine;
+    auto& machine = *ov.cfg.host.machine;
     ov.active_slot = slot;
-    SyncRestoredRng(machine, ov.cfg.settings, ov.cfg.vanilla);
+    SyncRestoredRng(machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
     MarkTimelineRestored(ov);
-    if (ov.cfg.settings != nullptr)
+    if (ov.cfg.host.settings != nullptr)
     {
         ApplyOverlayRuntimeSettings(ov);
     }
-    if (ov.cfg.audio != nullptr)
+    if (ov.cfg.host.audio != nullptr)
     {
-        ov.cfg.audio->Flush();
-        ov.cfg.audio->ArmSmoothRamp();
+        ov.cfg.host.audio->Flush();
+        ov.cfg.host.audio->ArmSmoothRamp();
     }
     ClearRewindHistory(ov, machine.VSync());
     CloseAllMenus(ov);
@@ -528,7 +531,7 @@ void FinishSlotLoad(OverlayState& ov, int slot, const std::filesystem::path& pat
 
 SlotResult LoadSlotNow(OverlayState& ov, PendingSlotOperation& operation)
 {
-    auto& machine = *ov.cfg.machine;
+    auto& machine = *ov.cfg.host.machine;
     if (operation.snapshot && !machine.CanResume(*operation.snapshot))
     {
         return SlotResult::Wait;
@@ -560,7 +563,7 @@ SlotResult LoadSlotNow(OverlayState& ov, PendingSlotOperation& operation)
 
 void QueueSlotOperation(OverlayState& ov, int slot, bool load)
 {
-    if (ov.cfg.machine != nullptr && slot >= 1 && slot <= kSaveStateSlotCount)
+    if (ov.cfg.host.machine != nullptr && slot >= 1 && slot <= kSaveStateSlotCount)
     {
         ov.slot_operation = PendingSlotOperation{.slot = slot, .load = load};
     }
@@ -572,8 +575,8 @@ void DoSaveSlot(OverlayState& ov, int slot)
     if (AssistsLocked(ov))
     {
         PushToast(ov,
-                  ov.cfg.vanilla ? "Save states are unavailable in vanilla mode"
-                                 : "Save states are disabled in Hardcore mode",
+                  ov.cfg.host.vanilla ? "Save states are unavailable in vanilla mode"
+                                      : "Save states are disabled in Hardcore mode",
                   ui::kAccent);
         return;
     }
@@ -585,8 +588,8 @@ void DoLoadSlot(OverlayState& ov, int slot)
     if (AssistsLocked(ov))
     {
         PushToast(ov,
-                  ov.cfg.vanilla ? "Save states are unavailable in vanilla mode"
-                                 : "Save states are disabled in Hardcore mode",
+                  ov.cfg.host.vanilla ? "Save states are unavailable in vanilla mode"
+                                      : "Save states are disabled in Hardcore mode",
                   ui::kAccent);
         return;
     }
@@ -595,7 +598,7 @@ void DoLoadSlot(OverlayState& ov, int slot)
 
 bool ProcessPendingSlot(OverlayState& ov, std::uint64_t now_ns)
 {
-    if (!ov.slot_operation || ov.cfg.machine == nullptr)
+    if (!ov.slot_operation || ov.cfg.host.machine == nullptr)
     {
         return false;
     }
@@ -611,7 +614,7 @@ bool ProcessPendingSlot(OverlayState& ov, std::uint64_t now_ns)
         return false;
     }
     auto result = SlotResult::Wait;
-    if (ov.cfg.machine->CanSnapshot())
+    if (ov.cfg.host.machine->CanSnapshot())
     {
         result = operation.load ? LoadSlotNow(ov, operation) : SaveSlotNow(ov, operation.slot);
     }
@@ -657,10 +660,10 @@ void CancelPendingCardSave(OverlayState& ov)
 
 void RequestCardSave(OverlayState& ov)
 {
-    if (AssistsLocked(ov) || !ov.cfg.open_card_save)
+    if (AssistsLocked(ov) || !ov.cfg.host.open_card_save)
     {
-        PushToast(ov, ov.cfg.vanilla ? "Save to Card is unavailable in vanilla mode."
-                                     : "Save to Card is disabled in Hardcore mode.");
+        PushToast(ov, ov.cfg.host.vanilla ? "Save to Card is unavailable in vanilla mode."
+                                          : "Save to Card is disabled in Hardcore mode.");
         return;
     }
     if (ov.card_save.phase != CardSavePhase::Idle)
@@ -671,7 +674,7 @@ void RequestCardSave(OverlayState& ov)
     }
     CloseAllMenus(ov);
     const runtime::CardSaveReadiness readiness = QueryCardSaveReadiness(ov);
-    const bool can_snap = ov.cfg.machine == nullptr || ov.cfg.machine->CanSnapshot();
+    const bool can_snap = ov.cfg.host.machine == nullptr || ov.cfg.host.machine->CanSnapshot();
     if (readiness == runtime::CardSaveReadiness::Ready && can_snap && TryOpenCardSaveNow(ov))
     {
         return;
@@ -731,7 +734,8 @@ void StepSettlingCardSave(OverlayState& ov, runtime::CardSaveReadiness readiness
 
 void StepQueuedCardSave(OverlayState& ov, runtime::CardSaveReadiness readiness, bool can_snap)
 {
-    if (ov.card_save.suspend_pending && can_snap && ov.cfg.save_suspend && ov.cfg.save_suspend())
+    if (ov.card_save.suspend_pending && can_snap && ov.cfg.host.save_suspend &&
+        ov.cfg.host.save_suspend())
     {
         ov.card_save.suspend_pending = false;
     }
@@ -749,7 +753,7 @@ void StepPendingCardSave(OverlayState& ov)
     {
         return;
     }
-    const bool can_snap = ov.cfg.machine == nullptr || ov.cfg.machine->CanSnapshot();
+    const bool can_snap = ov.cfg.host.machine == nullptr || ov.cfg.host.machine->CanSnapshot();
     const runtime::CardSaveReadiness readiness = QueryCardSaveReadiness(ov);
     if (ov.card_save.phase == CardSavePhase::Settling)
     {
@@ -823,20 +827,21 @@ void DoScreenshot(OverlayState& ov)
     const auto now = static_cast<std::time_t>(core::WallClockSecondsPlatform());
     std::tm tm_val{};
     (void)core::LocalTimePlatform(now, tm_val);
-    const std::string_view prefix = (ov.cfg.game != nullptr && !ov.cfg.game->config_name.empty())
-                                        ? ov.cfg.game->config_name
-                                        : std::string_view("shot");
+    const std::string_view prefix =
+        (ov.cfg.host.game != nullptr && !ov.cfg.host.game->config_name.empty())
+            ? ov.cfg.host.game->config_name
+            : std::string_view("shot");
     const std::string name = std::format(
         "{}_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png", prefix, tm_val.tm_year + kTmYearBase,
         tm_val.tm_mon + 1, tm_val.tm_mday, tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
     const std::filesystem::path path = dir / "screenshots" / name;
-    if (ov.cfg.disk_worker == nullptr)
+    if (ov.cfg.host.disk_worker == nullptr)
     {
         WriteScreenshotPNG(path, width, height, std::move(pixels));
         PushToast(ov, std::format("Screenshot saved ({})", name), ui::kAccent);
         return;
     }
-    if (ov.cfg.disk_worker->EnqueueTask(
+    if (ov.cfg.host.disk_worker->EnqueueTask(
             [path, width, height, px = std::move(pixels)]() mutable
             { WriteScreenshotPNG(path, width, height, std::move(px)); }))
     {
@@ -857,23 +862,23 @@ void OpenRewindBar(OverlayState& ov)
     if (AssistsLocked(ov))
     {
         PushToast(ov,
-                  ov.cfg.vanilla ? "Rewind is unavailable in vanilla mode"
-                                 : "Rewind is disabled in Hardcore mode",
+                  ov.cfg.host.vanilla ? "Rewind is unavailable in vanilla mode"
+                                      : "Rewind is disabled in Hardcore mode",
                   ui::kAccent);
         return;
     }
-    if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
+    if (ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->rewind_enabled)
     {
         PushToast(ov, "Rewind is off (enable in Gameplay > Autosave & Rewind)", ui::kAccent);
         return;
     }
-    if (ov.cfg.machine == nullptr || RewindFrameCount(ov) == 0U)
+    if (ov.cfg.host.machine == nullptr || RewindFrameCount(ov) == 0U)
     {
         PushToast(ov, "Rewind buffer is empty", ui::kAccent);
         return;
     }
-    RewindCancelPreview preview{.vsync = ov.cfg.machine->VSync(), .snap = {}};
-    if (ov.cfg.machine->Snapshot(preview.snap) != psx::SnapshotError::Ok)
+    RewindCancelPreview preview{.vsync = ov.cfg.host.machine->VSync(), .snap = {}};
+    if (ov.cfg.host.machine->Snapshot(preview.snap) != psx::SnapshotError::Ok)
     {
         ov.rewind_cancel.reset();
         PushToast(ov, "Cannot open rewind at this frame", ui::kDanger);
@@ -890,7 +895,7 @@ void OpenRewindBar(OverlayState& ov)
 
 void DiscardRewindCancelPreview(OverlayState& ov)
 {
-    if (ov.cfg.machine != nullptr && ov.rewind_cancel &&
+    if (ov.cfg.host.machine != nullptr && ov.rewind_cancel &&
         !PreviewSnapshotVisuals(ov.rewind_cancel->snap, platform::gfx::DefaultVideo()))
     {
         PushToast(ov, "Failed to restore rewind preview", ui::kDanger);
@@ -966,7 +971,7 @@ float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept
 
 runtime::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept
 {
-    return ov.cfg.rewind_buffer ? ov.cfg.rewind_buffer() : nullptr;
+    return ov.cfg.host.rewind_buffer ? ov.cfg.host.rewind_buffer() : nullptr;
 }
 
 std::size_t RewindFrameCount(const OverlayState& ov) noexcept
@@ -986,11 +991,11 @@ float RewindBufferedSeconds(const OverlayState& ov) noexcept
     const auto oldest = rewind->VSyncAt(0U).value_or(0U);
     if (n == 1U)
     {
-        if (ov.cfg.machine == nullptr)
+        if (ov.cfg.host.machine == nullptr)
         {
             return 0.0F;
         }
-        return VBlankSpanSeconds(oldest, std::max(oldest, ov.cfg.machine->VSync()));
+        return VBlankSpanSeconds(oldest, std::max(oldest, ov.cfg.host.machine->VSync()));
     }
     return VBlankSpanSeconds(oldest, rewind->VSyncAt(n - 1U).value_or(oldest));
 }
@@ -998,20 +1003,21 @@ float RewindBufferedSeconds(const OverlayState& ov) noexcept
 void MaybeCaptureRewindSnapshot(OverlayState& ov)
 {
     runtime::RewindBuffer* rewind = ActiveRewind(ov);
-    if (AssistsLocked(ov) || ov.cfg.machine == nullptr || ov.cfg.settings == nullptr ||
-        rewind == nullptr || !ov.cfg.settings->rewind_enabled || ov.mode != OverlayMode::Hidden)
+    if (AssistsLocked(ov) || ov.cfg.host.machine == nullptr || ov.cfg.host.settings == nullptr ||
+        rewind == nullptr || !ov.cfg.host.settings->rewind_enabled ||
+        ov.mode != OverlayMode::Hidden)
     {
         return;
     }
-    const std::uint64_t vsync = ov.cfg.machine->VSync();
+    const std::uint64_t vsync = ov.cfg.host.machine->VSync();
     ov.last_rewind_vsync = std::min(ov.last_rewind_vsync, vsync);
     if (vsync < ov.last_rewind_vsync + kRewindCaptureIntervalVBlanks ||
-        !ov.cfg.machine->CanSnapshot())
+        !ov.cfg.host.machine->CanSnapshot())
     {
         return;
     }
-    const auto cur_sites = ov.cfg.machine->CurrentResumeSites();
-    if (ov.last_rewind_sites && !ov.cfg.machine->CanResume(*ov.last_rewind_sites))
+    const auto cur_sites = ov.cfg.host.machine->CurrentResumeSites();
+    if (ov.last_rewind_sites && !ov.cfg.host.machine->CanResume(*ov.last_rewind_sites))
     {
         rewind->Clear();
     }
@@ -1019,7 +1025,8 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     lease.Acquire();
     core::ArenaScope scope(core::SharedScratchArena());
     std::span<const std::uint8_t> snap;
-    if (ov.cfg.machine->SnapshotToArena(core::SharedScratchArena(), snap) == psx::SnapshotError::Ok)
+    if (ov.cfg.host.machine->SnapshotToArena(core::SharedScratchArena(), snap) ==
+        psx::SnapshotError::Ok)
     {
         (void)rewind->TryPush(vsync, snap);
         ov.last_rewind_vsync = vsync;

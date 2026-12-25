@@ -74,6 +74,16 @@ struct StatePointerSpan
     bool gpu_tag = false;
 };
 
+struct EmiModuleKey
+{
+    std::int32_t emi_slot = -1;
+    std::int32_t emi_entry = -1;
+
+    [[nodiscard]] constexpr bool Valid() const noexcept { return emi_slot >= 0 && emi_entry >= 0; }
+
+    [[nodiscard]] constexpr bool operator==(const EmiModuleKey&) const noexcept = default;
+};
+
 struct ProgramImage
 {
     const char* name = nullptr;
@@ -86,6 +96,7 @@ struct ProgramImage
     std::uint32_t code_begin = 0;
     std::uint32_t code_end = 0;
     bool is_resident = false;
+    EmiModuleKey emi_key{};
 
     [[nodiscard]] bool HasCodeRange() const { return code_end > code_begin; }
 

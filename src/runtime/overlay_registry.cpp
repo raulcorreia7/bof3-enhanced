@@ -186,6 +186,14 @@ void OverlayRegistry::SetIdentity(std::size_t index, std::uint32_t destination,
     }
 }
 
+void OverlayRegistry::SetEmiKey(std::size_t index, std::int32_t emi_slot, std::int32_t emi_entry)
+{
+    if (index < m_images.size())
+    {
+        m_images[index].emi_key = {.emi_slot = emi_slot, .emi_entry = emi_entry};
+    }
+}
+
 const ProgramImage* OverlayRegistry::Find(std::uint32_t destination, std::uint32_t first_word) const
 {
     if (first_word == 0)
@@ -198,6 +206,85 @@ const ProgramImage* OverlayRegistry::Find(std::uint32_t destination, std::uint32
             return image.IsActivatable() && image.destination == destination &&
                    image.first_word == first_word;
         });
+}
+
+const ProgramImage* OverlayRegistry::FindByEmi(std::int32_t emi_slot, std::int32_t emi_entry) const
+{
+    const EmiModuleKey key{.emi_slot = emi_slot, .emi_entry = emi_entry};
+    if (!key.Valid())
+    {
+        return nullptr;
+    }
+    for (const auto& entry : m_emi_overrides)
+    {
+        if (entry->key == key && entry->image.IsActivatable())
+        {
+            return &entry->image;
+        }
+    }
+    return FindImage([&](const ProgramImage& image)
+                     { return image.IsActivatable() && image.emi_key == key; });
+}
+
+void OverlayRegistry::RegisterEmiOverride(std::int32_t emi_slot, std::int32_t emi_entry,
+                                          ProgramImage override_image)
+{
+    const EmiModuleKey key{.emi_slot = emi_slot, .emi_entry = emi_entry};
+    if (!key.Valid())
+    {
+        return;
+    }
+    override_image.emi_key = key;
+    std::vector<std::uint8_t> initial = CaptureInitialMutable(override_image.mutable_regions);
+    for (const auto& entry : m_emi_overrides)
+    {
+        if (entry->key == key)
+        {
+            if (IsInstalled(entry->image))
+            {
+                Forget(entry->image);
+            }
+            entry->image = override_image;
+            entry->initial_mutable = std::move(initial);
+            return;
+        }
+    }
+    m_emi_overrides.push_back(std::make_unique<EmiOverrideEntry>(EmiOverrideEntry{
+        .key = key,
+        .image = override_image,
+        .initial_mutable = std::move(initial),
+    }));
+}
+
+bool OverlayRegistry::UnregisterEmiOverride(std::int32_t emi_slot, std::int32_t emi_entry)
+{
+    const EmiModuleKey key{.emi_slot = emi_slot, .emi_entry = emi_entry};
+    for (auto it = m_emi_overrides.begin(); it != m_emi_overrides.end(); ++it)
+    {
+        if ((*it)->key == key)
+        {
+            if (IsInstalled((*it)->image))
+            {
+                Forget((*it)->image);
+            }
+            m_emi_overrides.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+const OverlayRegistry::EmiOverrideEntry*
+OverlayRegistry::FindOverrideEntry(const ProgramImage& image) const noexcept
+{
+    for (const auto& entry : m_emi_overrides)
+    {
+        if (&entry->image == &image)
+        {
+            return entry.get();
+        }
+    }
+    return nullptr;
 }
 
 const ProgramImage* OverlayRegistry::FindProgram(std::uint32_t first_word,
@@ -234,6 +321,10 @@ void OverlayRegistry::Activate(const ProgramImage& image, bool reset_mutable)
         {
             m_slot_hooks.on_activate(*idx, reset_mutable);
         }
+    }
+    else if (const EmiOverrideEntry* ov = FindOverrideEntry(image); ov != nullptr && reset_mutable)
+    {
+        RestoreInitialMutable(image.mutable_regions, ov->initial_mutable);
     }
     ApplyImageBindings(image);
     m_installed.push_back(&image);

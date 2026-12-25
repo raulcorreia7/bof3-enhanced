@@ -308,7 +308,8 @@ inline constexpr float kHalf = 0.5F;
 
 [[nodiscard]] inline bool AssistsLocked(const OverlayState& ov) noexcept
 {
-    return ov.cfg.vanilla || ov.cfg.ra_hardcore || (ov.cfg.is_hardcore && ov.cfg.is_hardcore());
+    return ov.cfg.host.vanilla || ov.cfg.host.ra_hardcore ||
+           (ov.cfg.host.is_hardcore && ov.cfg.host.is_hardcore());
 }
 
 [[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;

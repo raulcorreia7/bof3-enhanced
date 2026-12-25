@@ -84,6 +84,28 @@ const char* HostPlatformName() noexcept
 
 namespace
 {
+#if defined(__ANDROID__)
+inline constexpr bool kIsAndroid = true;
+#else
+inline constexpr bool kIsAndroid = false;
+#endif
+#if defined(__EMSCRIPTEN__)
+inline constexpr bool kIsWasm = true;
+#else
+inline constexpr bool kIsWasm = false;
+#endif
+inline constexpr bool kSupportsGles = kIsWasm || kIsAndroid;
+inline constexpr bool kSupportsVulkan = !kIsWasm;
+
+const char* HostExecutableBasePath() noexcept
+{
+#ifdef __ANDROID__
+    return SDL_GetAndroidInternalStoragePath();
+#else
+    return SDL_GetBasePath();
+#endif
+}
+
 constexpr std::string_view kPsyzMarkers = "DIWE";
 
 core::Log::Level SDLLevelOf(SDL_LogPriority priority)
@@ -468,18 +490,6 @@ HostHardwareInfo ProbeHostHardware() noexcept
     };
 }
 
-AndroidPlatformContext GetAndroidPlatformContext() noexcept
-{
-#ifdef __ANDROID__
-    return {
-        .jni_env = SDL_GetAndroidJNIEnv(),
-        .activity = SDL_GetAndroidActivity(),
-    };
-#else
-    return {};
-#endif
-}
-
 #ifdef __ANDROID__
 namespace
 {
@@ -546,10 +556,7 @@ jobject AcquireAndroidVibrator(JNIEnv* env, jobject activity) noexcept
     }
     return vibrator;
 }
-} // namespace
-#endif
 
-#ifdef __ANDROID__
 bool VibrateWithEffectOrLegacy(JNIEnv* env, jobject vibrator, jclass vib_cls, jlong ms,
                                int amplitude) noexcept
 {
@@ -591,12 +598,19 @@ bool VibrateWithEffectOrLegacy(JNIEnv* env, jobject vibrator, jclass vib_cls, jl
     env->ExceptionClear();
     return ok;
 }
-#endif
+} // namespace
+
+AndroidPlatformContext GetAndroidPlatformContext() noexcept
+{
+    return {
+        .jni_env = SDL_GetAndroidJNIEnv(),
+        .activity = SDL_GetAndroidActivity(),
+    };
+}
 
 bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency,
                        std::uint32_t duration_ms) noexcept
 {
-#ifdef __ANDROID__
     if (duration_ms == 0U || (low_frequency == 0U && high_frequency == 0U))
     {
         StopHostVibration();
@@ -633,17 +647,10 @@ bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency
     }
     env->DeleteLocalRef(vibrator);
     return ok;
-#else
-    (void)low_frequency;
-    (void)high_frequency;
-    (void)duration_ms;
-    return false;
-#endif
 }
 
 void StopHostVibration() noexcept
 {
-#ifdef __ANDROID__
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr)
@@ -667,8 +674,20 @@ void StopHostVibration() noexcept
         env->DeleteLocalRef(vib_cls);
     }
     env->DeleteLocalRef(vibrator);
-#endif
 }
+#else
+AndroidPlatformContext GetAndroidPlatformContext() noexcept
+{
+    return {};
+}
+
+bool VibrateHostDevice(std::uint16_t, std::uint16_t, std::uint32_t) noexcept
+{
+    return false;
+}
+
+void StopHostVibration() noexcept {}
+#endif
 
 std::string ProbeGPUDrivers()
 {
@@ -806,14 +825,15 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         return RendererMode::Vulkan;
     }
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-    if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
-        core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
-        core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
+    if constexpr (kSupportsGles)
     {
-        return RendererMode::OpenGLES;
+        if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
+            core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
+            core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
+        {
+            return RendererMode::OpenGLES;
+        }
     }
-#endif
     if (core::EqualsIgnoreCaseAscii(trimmed, "software"))
     {
         return RendererMode::Software;
@@ -921,7 +941,6 @@ std::string_view ActiveRendererName() noexcept
 
 namespace
 {
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 std::unique_ptr<gfx::IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
                                                   std::string& active_driver_out,
                                                   std::string& error_out)
@@ -963,7 +982,6 @@ TryHardwareGlesVideo(SDL_Window* window, std::string& active_driver_out, std::st
     error_out = last_err.empty() ? "no hardware OpenGL ES driver available" : last_err;
     return nullptr;
 }
-#endif
 
 bool InitSoftwareFallback(RendererMode mode)
 {
@@ -983,7 +1001,6 @@ bool InitSoftwareFallback(RendererMode mode)
     return true;
 }
 
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 bool InitHardwareGlesFallback(RendererMode mode)
 {
     std::string active_driver;
@@ -1003,9 +1020,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
                     s_host.active_renderer_name, RendererModeName(mode));
     return true;
 }
-#endif
 
-#if !defined(__EMSCRIPTEN__)
 bool TryInitVulkanBackend(RendererMode mode)
 {
     if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
@@ -1021,58 +1036,48 @@ bool TryInitVulkanBackend(RendererMode mode)
     platform::gfx::detail::ShutdownGPUDevice();
     return false;
 }
-#endif
-} // namespace
 
-namespace
-{
 bool TryVulkanCandidate(RendererMode mode, bool has_fallback, ActiveRendererBackend next,
                         std::string& prior_vulkan_error)
 {
-#if !defined(__EMSCRIPTEN__)
-    if (TryInitVulkanBackend(mode))
+    if constexpr (kSupportsVulkan)
     {
-        return true;
+        if (TryInitVulkanBackend(mode))
+        {
+            return true;
+        }
+        if (has_fallback)
+        {
+            prior_vulkan_error = s_host.last_init_error;
+            const std::string_view next_name = next == ActiveRendererBackend::HardwareGLES
+                                                   ? std::string_view("hardware OpenGL ES")
+                                                   : std::string_view("software rendering");
+            core::Log::Warn("video", "Vulkan unavailable ({}), trying {}", s_host.last_init_error,
+                            next_name);
+        }
     }
-    if (has_fallback)
-    {
-        prior_vulkan_error = s_host.last_init_error;
-        const std::string_view next_name = next == ActiveRendererBackend::HardwareGLES
-                                               ? std::string_view("hardware OpenGL ES")
-                                               : std::string_view("software rendering");
-        core::Log::Warn("video", "Vulkan unavailable ({}), trying {}", s_host.last_init_error,
-                        next_name);
-    }
-#else
-    (void)mode;
-    (void)has_fallback;
-    (void)next;
-    (void)prior_vulkan_error;
-#endif
     return false;
 }
 
 bool TryGlesCandidateBackend(RendererMode mode, bool has_fallback, bool& tried_gles)
 {
-#if defined(__ANDROID__)
-    tried_gles = true;
-#else
-    (void)tried_gles;
-#endif
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-    if (InitHardwareGlesFallback(mode))
+    if constexpr (kIsAndroid)
     {
-        return true;
+        tried_gles = true;
     }
-    if (has_fallback)
+    if constexpr (kSupportsGles)
     {
-        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
-                        s_host.last_init_error);
+        if (InitHardwareGlesFallback(mode))
+        {
+            return true;
+        }
+        if (has_fallback)
+        {
+            core::Log::Warn("video",
+                            "Hardware OpenGL ES unavailable ({}), trying software rendering",
+                            s_host.last_init_error);
+        }
     }
-#else
-    (void)mode;
-    (void)has_fallback;
-#endif
     return false;
 }
 
@@ -1082,21 +1087,21 @@ bool TrySoftwareCandidate(RendererMode mode, bool tried_gles)
     {
         return true;
     }
-#if defined(__ANDROID__)
-    if (!tried_gles)
+    if constexpr (kIsAndroid)
     {
-        const std::string software_error = s_host.last_init_error;
-        core::Log::Warn("video", "Software renderer unavailable ({}), trying hardware OpenGL ES",
-                        software_error);
-        if (InitHardwareGlesFallback(mode))
+        if (!tried_gles)
         {
-            return true;
+            const std::string software_error = s_host.last_init_error;
+            core::Log::Warn("video",
+                            "Software renderer unavailable ({}), trying hardware OpenGL ES",
+                            software_error);
+            if (InitHardwareGlesFallback(mode))
+            {
+                return true;
+            }
+            s_host.last_init_error = std::format("{} {}", software_error, s_host.last_init_error);
         }
-        s_host.last_init_error = std::format("{} {}", software_error, s_host.last_init_error);
     }
-#else
-    (void)tried_gles;
-#endif
     return false;
 }
 
@@ -1136,16 +1141,6 @@ void AppendPriorVulkanError(std::string&& prior_vulkan_error)
 
 RendererFallbackPlan ResolvePlatformFallbackPlan(RendererMode mode) noexcept
 {
-#if defined(__EMSCRIPTEN__)
-    constexpr bool kSupportsVulkan = false;
-#else
-    constexpr bool kSupportsVulkan = true;
-#endif
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-    constexpr bool kSupportsGles = true;
-#else
-    constexpr bool kSupportsGles = false;
-#endif
     return ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
 }
 } // namespace
@@ -1158,25 +1153,23 @@ static bool InitRenderer()
         ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
     if (!resolved.has_value())
     {
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
         s_host.last_init_error =
-            "Renderer must be auto, vulkan, opengles (or gles/opengl), or software.";
-#else
-        s_host.last_init_error = "Renderer must be auto, vulkan, or software.";
-#endif
+            kSupportsGles ? "Renderer must be auto, vulkan, opengles (or gles/opengl), or software."
+                          : "Renderer must be auto, vulkan, or software.";
         return false;
     }
     const RendererMode mode = *resolved;
     const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
     if (plan.count == 0U)
     {
-#if defined(__EMSCRIPTEN__)
-        if (mode == RendererMode::Vulkan)
+        if constexpr (kIsWasm)
         {
-            s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
-            return false;
+            if (mode == RendererMode::Vulkan)
+            {
+                s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
+                return false;
+            }
         }
-#endif
         s_host.last_init_error =
             std::format("Renderer '{}' is unavailable on this platform.", RendererModeName(mode));
         return false;
@@ -1511,21 +1504,13 @@ bool SaveRgba32PNG(const std::filesystem::path& path, std::span<const std::uint8
 
 std::filesystem::path ExecutableDir()
 {
-#ifdef __ANDROID__
-    const char* base = SDL_GetAndroidInternalStoragePath();
-#else
-    const char* base = SDL_GetBasePath();
-#endif
+    const char* base = HostExecutableBasePath();
     return base != nullptr ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
 std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir)
 {
-#ifdef __ANDROID__
-    return exe_dir / "bundled-mods";
-#else
-    return exe_dir / "mods";
-#endif
+    return kIsAndroid ? (exe_dir / "bundled-mods") : (exe_dir / "mods");
 }
 
 std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string_view extra_marker)
@@ -1609,11 +1594,11 @@ constexpr std::int64_t kMinPresentIntervalNs = 1;
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
-#if defined(__EMSCRIPTEN__)
     // Browser requestAnimationFrame paces the main loop; blocking inside a tick stalls JS.
-    (void)sleep_ns;
-    return;
-#else
+    if constexpr (kIsWasm)
+    {
+        return;
+    }
     if (sleep_ns <= 0)
     {
         return;
@@ -1630,7 +1615,6 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         SDL_CPUPauseInstruction();
     }
-#endif
 }
 
 bool IsHighHzInterpolationEnabled() noexcept
