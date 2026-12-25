@@ -355,11 +355,13 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
                     runtime::GameModuleSlot* slot)
 {
     const auto started = std::chrono::steady_clock::now();
+    // Module slots must outlive Session so OverlayHost::Destroy() runs before unloading
+    // UI/upscaler.
+    std::unique_ptr<UiModuleSlot> owned_ui_slot;
+    std::unique_ptr<UpscalerModuleSlot> owned_upscaler_slot;
     auto app = std::make_unique<Session>();
     app->game = &game;
     app->game_module_slot = slot;
-    std::unique_ptr<UiModuleSlot> owned_ui_slot;
-    std::unique_ptr<UpscalerModuleSlot> owned_upscaler_slot;
     app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
                           ? std::filesystem::path(argv[0])
                           : std::filesystem::path(core::kEnhancedCommand);
