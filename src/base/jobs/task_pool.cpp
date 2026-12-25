@@ -11,6 +11,10 @@
 #include <thread>
 #include <utility>
 
+#if defined(__linux__)
+  #include <sched.h>
+#endif
+
 namespace core::jobs
 {
 namespace
@@ -64,6 +68,23 @@ void CompleteDroppedJob(TaskCounter* counter) noexcept
     {
         counter->Done(1U);
     }
+}
+
+unsigned int AvailableHardwareThreads() noexcept
+{
+#if defined(__linux__)
+    cpu_set_t mask{};
+    CPU_ZERO(&mask);
+    if (sched_getaffinity(0, sizeof(mask), &mask) == 0)
+    {
+        const int count = CPU_COUNT(&mask);
+        if (count > 0)
+        {
+            return static_cast<unsigned int>(count);
+        }
+    }
+#endif
+    return std::thread::hardware_concurrency();
 }
 
 } // namespace
@@ -265,7 +286,7 @@ TaskPool::TaskPool(std::size_t worker_count, std::size_t capacity_per_queue)
     }
     if (worker_count == 0U)
     {
-        const unsigned int hardware = std::thread::hardware_concurrency();
+        const unsigned int hardware = AvailableHardwareThreads();
         const std::size_t available = hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
         worker_count =
             std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U, kMaxDefaultWorkers);
@@ -388,7 +409,10 @@ bool TaskPool::SubmitNode(JobNode* job, TaskPriority priority) noexcept
         BoundedQueue& queue = priority == TaskPriority::High ? m_high : m_normal;
         if (!queue.Enqueue(job))
         {
-            m_queued.fetch_sub(1U, std::memory_order_relaxed);
+            if (m_queued.fetch_sub(1U, std::memory_order_acq_rel) == 1U)
+            {
+                m_queued.notify_all();
+            }
             m_submitted.fetch_sub(1U, std::memory_order_relaxed);
             m_dropped.fetch_add(1U, std::memory_order_relaxed);
             m_active_submits.fetch_sub(1U, std::memory_order_acq_rel);
@@ -472,7 +496,10 @@ void TaskPool::ExecuteJob(JobNode* job) noexcept
     std::shared_ptr<TaskCounter> owned = std::move(job->owned_counter);
     ReleaseJobNode(job);
     m_completed.fetch_add(1U, std::memory_order_release);
-    m_queued.fetch_sub(1U, std::memory_order_release);
+    if (m_queued.fetch_sub(1U, std::memory_order_acq_rel) == 1U)
+    {
+        m_queued.notify_all();
+    }
     if (raw != nullptr)
     {
         raw->Done(1U);
@@ -567,10 +594,22 @@ void TaskPool::Drain()
 void TaskPool::DrainPending() noexcept
 {
     const std::size_t worker_index = CurrentWorkerIndex();
-    while (m_queued.load(std::memory_order_acquire) != 0U ||
-           m_active_submits.load(std::memory_order_acquire) != 0U)
+    for (;;)
     {
-        if (!TryRunOne(worker_index))
+        const std::uint64_t q = m_queued.load(std::memory_order_acquire);
+        if (q == 0U && m_active_submits.load(std::memory_order_acquire) == 0U)
+        {
+            return;
+        }
+        if (TryRunOne(worker_index))
+        {
+            continue;
+        }
+        if (q != 0U)
+        {
+            m_queued.wait(q, std::memory_order_acquire);
+        }
+        else
         {
             std::this_thread::yield();
         }

@@ -1001,8 +1001,17 @@ void SetupHotReload(Session& app)
                                    [&app]() { return ReloadUIModuleTarget(app); });
     app.hot_reload.RegisterHandler(ReloadCategory::UpscalerModule,
                                    [&app]() { return ReloadUpscalerModuleTarget(app); });
-    RegisterHotReloadWatches(app);
-    app.hot_reload.SetWatchingEnabled(app.settings.developer_mode || app.options.watch_mods);
+    const bool watch_enabled = app.settings.developer_mode || app.options.watch_mods;
+    if (watch_enabled)
+    {
+        RegisterHotReloadWatches(app);
+    }
+    else if (const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
+             !shader_dir.empty())
+    {
+        platform::gfx::SetShaderOverrideDirectory(shader_dir);
+    }
+    app.hot_reload.SetWatchingEnabled(watch_enabled);
 }
 
 std::pair<bool, std::string> FormatReloadAllResult(std::span<const ReloadEvent> events)
@@ -1044,6 +1053,11 @@ std::string HandleDevWatchCommand(Session& app, std::string_view args)
 {
     if (args == "on")
     {
+        const auto status = app.hot_reload.Status();
+        if (std::ranges::none_of(status, [](const auto& st) { return st.watched; }))
+        {
+            RegisterHotReloadWatches(app);
+        }
         app.hot_reload.SetWatchingEnabled(true);
         return "hot-reload watching: ON";
     }

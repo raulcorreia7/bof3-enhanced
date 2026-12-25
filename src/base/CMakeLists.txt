@@ -101,8 +101,8 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 bof3_add_library(
     platform
-    SOURCES os/os.cpp os/os_symbolize.cpp "${_platform_src}"
-    HEADERS os/os.h
+    SOURCES os/file_watcher_os.cpp os/os.cpp os/os_symbolize.cpp "${_platform_src}"
+    HEADERS os/file_watcher_os.h os/os.h
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)

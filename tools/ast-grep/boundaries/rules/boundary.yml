@@ -58,7 +58,7 @@ id: os
 language: Cpp
 severity: info
 message: Check OS use outside its backend.
-ignores: ['src/base/os/os.cpp', 'src/base/os/os_internal.h', 'src/base/os/os_posix.cpp', 'src/base/os/os_wasm.cpp', 'src/base/os/os_win32.cpp', 'src/base/os/os_symbolize.cpp', 'src/platform/android/disc_import.cpp', 'src/platform/net/http_client_os.cpp', 'src/platform/window/shared_library.cpp', 'src/console/psyq/**']
+ignores: ['src/base/os/file_watcher_os.cpp', 'src/base/os/os.cpp', 'src/base/os/os_internal.h', 'src/base/os/os_posix.cpp', 'src/base/os/os_wasm.cpp', 'src/base/os/os_win32.cpp', 'src/base/os/os_symbolize.cpp', 'src/platform/android/disc_import.cpp', 'src/platform/net/http_client_os.cpp', 'src/platform/window/shared_library.cpp', 'src/console/psyq/**']
 rule:
   any:
     - any:
