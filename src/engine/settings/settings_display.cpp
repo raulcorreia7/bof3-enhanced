@@ -325,7 +325,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Vertical sync (auto, off, or on). Auto matches the display refresh; On forces "
                 "driver vsync.",
-        .default_int = platform::gfx::kVsyncOff,
+        .default_int = platform::gfx::kVsyncAuto,
         .choices = kVsyncChoices,
         .get_int = &GetIntField<&Settings::vsync_mode>,
         .set_int = &SetIntField<&Settings::vsync_mode>,
@@ -347,7 +347,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
                 "same.",
         .menu_help = "Limits how many frames per second are shown on screen without speeding up "
                      "or slowing down gameplay.",
-        .default_int = core::kFrameLimitFps90,
+        .default_int = core::kFrameLimitFollowVsync,
         .choices = kFrameLimitChoices,
         .get_int = &GetIntField<&Settings::frame_limit>,
         .set_int = &SetIntField<&Settings::frame_limit>,

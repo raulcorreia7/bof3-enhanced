@@ -334,6 +334,10 @@ void FlushPersistentSavesPlatform()
     emscripten_flush_idbfs();
 }
 
+void ConfigureCurrentThreadForPacing() noexcept {}
+
+void ConfigureCurrentThreadForBackground() noexcept {}
+
 namespace detail
 {
 

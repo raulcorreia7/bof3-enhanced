@@ -574,6 +574,8 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
     const int max_w = static_cast<int>(fb_w);
     const int max_h = static_cast<int>(fb_h);
     FragBindState frag_state{};
+    bool has_scissor = false;
+    SDL_Rect last_scissor{};
     for (const UI2dDrawCmd& c : cmds)
     {
         SDL_Rect scissor{};
@@ -581,7 +583,13 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
         {
             continue;
         }
-        SDL_SetGPUScissor(pass, &scissor);
+        if (!has_scissor || scissor.x != last_scissor.x || scissor.y != last_scissor.y ||
+            scissor.w != last_scissor.w || scissor.h != last_scissor.h)
+        {
+            SDL_SetGPUScissor(pass, &scissor);
+            last_scissor = scissor;
+            has_scissor = true;
+        }
         SDL_GPUTexture* tex =
             c.texture ? static_cast<SDL_GPUTexture*>(c.texture.value) : m_impl->white_tex.Get();
         SDL_GPUSampler* samp = c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()

@@ -377,6 +377,13 @@ void MountPersistentSavesPlatform(std::string_view /*mount_path*/) {}
 
 void FlushPersistentSavesPlatform() {}
 
+void ConfigureCurrentThreadForPacing() noexcept {}
+
+void ConfigureCurrentThreadForBackground() noexcept
+{
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+}
+
 namespace detail
 {
 unsigned long ProcessIDForNames() noexcept

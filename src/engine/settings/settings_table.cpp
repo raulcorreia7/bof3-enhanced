@@ -81,7 +81,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
     },
     {
@@ -102,7 +102,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
     },
     {
@@ -121,7 +121,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
     },
     {
@@ -142,7 +142,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .decoupled_render = true,
     },
 }};

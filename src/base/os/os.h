@@ -307,4 +307,10 @@ void MountPersistentSavesPlatform(std::string_view mount_path);
 /// Flush buffered persistent saves (IDBFS syncfs on WebAssembly; no-op on native platforms).
 void FlushPersistentSavesPlatform();
 
+/// Configure the current thread for low-jitter interactive frame pacing (zero privilege).
+void ConfigureCurrentThreadForPacing() noexcept;
+
+/// Configure the current thread for low-power background work (timer coalescing / E-core QoS).
+void ConfigureCurrentThreadForBackground() noexcept;
+
 }

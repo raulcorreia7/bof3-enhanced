@@ -359,7 +359,7 @@ void CheckRuntimeVideoDefaults(const Settings& def)
            platform::gfx::GetTextureScale() == 4 &&
            v.dither_mode == platform::gfx::DitherMode::Deband && v.color_24bit &&
            !v.present_linear && !v.flash_reduction &&
-           v.vsync_mode == platform::gfx::VsyncMode::Off && !psx::IsFastCdLoadEnabled()));
+           v.vsync_mode == platform::gfx::VsyncMode::Auto && !psx::IsFastCdLoadEnabled()));
 }
 
 void CheckCompatPreservation(const fs::path& folder)
@@ -395,32 +395,33 @@ void CheckCompatPreservation(const fs::path& folder)
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK((
-        def.internal_res == kAutoInternalRes && def.window_width == 0U && def.window_height == 0U &&
-        def.fullscreen && def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
-        def.widescreen_mode == static_cast<int>(WidescreenMode::Auto) && !def.linear_filter &&
-        def.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
-        def.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
-        def.pixel_art_smoothing == 2 &&
-        def.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
-        def.dither_mode == static_cast<int>(platform::gfx::DitherMode::Deband) && def.color_24bit &&
-        def.chroma_smooth &&
-        def.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
-        def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
-        def.display_effect == 0 && !def.flash_reduction &&
-        def.vsync_mode == platform::gfx::kVsyncOff && def.frame_limit == core::kFrameLimitFps90 &&
-        def.decoupled_render && def.metrics_hud_mode == 0 && def.precise_geometry &&
-        def.motion_interpolation ==
-            static_cast<int>(platform::gfx::MotionInterpolationMode::Standard) &&
-        def.battle_occlusion_reveal ==
-            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
-        def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
-        !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
-        !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
-        def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward && !def.skip_logo &&
-        !def.auto_save_area && !def.turbo_confirm && def.cheats == CheatSettings{} &&
-        def.cheats.leveling_speed == 150 &&
-        def.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
+    CHECK((def.internal_res == kAutoInternalRes && def.window_width == 0U &&
+           def.window_height == 0U && def.fullscreen &&
+           def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
+           def.widescreen_mode == static_cast<int>(WidescreenMode::Auto) && !def.linear_filter &&
+           def.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
+           def.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
+           def.pixel_art_smoothing == 2 &&
+           def.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
+           def.dither_mode == static_cast<int>(platform::gfx::DitherMode::Deband) &&
+           def.color_24bit && def.chroma_smooth &&
+           def.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
+           def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
+           def.display_effect == 0 && !def.flash_reduction &&
+           def.vsync_mode == platform::gfx::kVsyncAuto &&
+           def.frame_limit == core::kFrameLimitFollowVsync && def.decoupled_render &&
+           def.metrics_hud_mode == 0 && def.precise_geometry &&
+           def.motion_interpolation ==
+               static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
+           def.battle_occlusion_reveal ==
+               static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
+           def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
+           !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
+           !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
+           def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward &&
+           !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
+           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
+           def.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
     CHECK(DetectLookPreset(def) == static_cast<int>(LookPreset::ModernHd));
     CheckRuntimeVideoDefaults(def);
     CheckCompatPreservation(folder);
@@ -507,7 +508,7 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK((settings.window_width == 1100U && settings.window_height == 700U &&
            settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1));
+           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 2));
     ApplyVanillaSettings(settings);
     CHECK((settings.motion_interpolation == 0 && !settings.precise_geometry &&
            !settings.decoupled_render && settings.frame_limit == kFrameLimitFollowVsync &&
@@ -573,7 +574,7 @@ void CheckNonModernAndLegacyLookPresets(Settings& settings)
         CHECK(cleared.battle_occlusion_reveal ==
               static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
         CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
-        CHECK(cleared.motion_interpolation == 1);
+        CHECK(cleared.motion_interpolation == 2);
         cleared.radiance_cascades = 2;
         cleared.soft_shadows = 2;
         cleared.ambient_occlusion = 2;
@@ -585,7 +586,7 @@ void CheckNonModernAndLegacyLookPresets(Settings& settings)
         const int expected_motion =
             std::string_view(non_modern) == "vanilla"
                 ? static_cast<int>(platform::gfx::MotionInterpolationMode::Off)
-                : static_cast<int>(platform::gfx::MotionInterpolationMode::Standard);
+                : static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
         CHECK(cleared.motion_interpolation == expected_motion);
         CheckAllSceneEffectsOff(cleared);
         const int expected_reveal =
@@ -633,7 +634,7 @@ void CheckHdPresets(const fs::path& folder)
           static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
     CHECK((settings.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
            settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
-           settings.motion_interpolation == 1 && settings.decoupled_render &&
+           settings.motion_interpolation == 2 && settings.decoupled_render &&
            settings.precise_geometry && settings.vsync_mode == 2));
     CHECK((settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
            settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
@@ -1376,7 +1377,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     const Settings defaults{};
     CHECK(defaults.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart));
     CHECK(defaults.motion_interpolation ==
-          static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+          static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
     CHECK((defaults.light_intensity == 65 && defaults.light_reach == 80 &&
            defaults.shadow_strength == 80));
 
@@ -1408,7 +1409,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=true"));
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=false"));
     CHECK(invalid_motion.motion_interpolation ==
-          static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+          static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
 }
 
 void CheckScenePresetAtmosphereDefaults()
@@ -1598,6 +1599,22 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = -1\n"));
     CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = 101\n"));
     CHECK(ReadSettings(speed_file).fast_forward_speed == 100U);
+
+    // Adaptive low-power frame-pacing sleep margin convergence, spike, decay, and handheld cap.
+    platform::detail::AdaptiveSleepMargin margin{};
+    CHECK(
+        (margin.EffectiveMarginNs(false) == 180'000 && margin.EffectiveMarginNs(true) == 150'000));
+    margin.ObserveOversleep(320'000);
+    CHECK((margin.margin_ns >= 320'000 && margin.margin_ns <= 500'000 &&
+           margin.EffectiveMarginNs(true) == 150'000));
+    margin.ObserveOversleep(900'000);
+    CHECK((margin.margin_ns == 500'000 && margin.EffectiveMarginNs(true) == 150'000));
+    for (int i = 0; i < 64; ++i)
+    {
+        margin.ObserveOversleep(40'000);
+    }
+    CHECK((margin.margin_ns >= 80'000 && margin.margin_ns < 140'000 &&
+           margin.EffectiveMarginNs(true) == margin.margin_ns));
     for (const int msg_speed : {0, 1, 2, 4, 10, 32, 64})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay.qol",
@@ -1816,8 +1833,8 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
-    CHECK((legacy.vsync_mode == platform::gfx::kVsyncOff &&
-           legacy.frame_limit == core::kFrameLimitFps90));
+    CHECK((legacy.vsync_mode == platform::gfx::kVsyncAuto &&
+           legacy.frame_limit == core::kFrameLimitFollowVsync));
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
     std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
@@ -1854,8 +1871,8 @@ void CheckFrameLimitCliAndPresets()
 void CheckFrameLimitAndVsync(const fs::path& folder)
 {
     Settings def{};
-    CHECK(def.vsync_mode == platform::gfx::kVsyncOff);
-    CHECK(def.frame_limit == core::kFrameLimitFps90);
+    CHECK(def.vsync_mode == platform::gfx::kVsyncAuto);
+    CHECK(def.frame_limit == core::kFrameLimitFollowVsync);
     CHECK(def.decoupled_render);
     CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");

@@ -65,11 +65,12 @@ automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recov
 Enhanced ships ready to play with tuned **Modern** defaults (use `--vanilla` or the **Vanilla**
 preset for original presentation and rules):
 
-- **Display and pacing**: borderless fullscreen, automatic window resolution, 90 fps frame limit,
-  VSync off, decoupled renderer enabled, pause when unfocused.
+- **Display and pacing**: borderless fullscreen, automatic window resolution, Follow VSync frame
+  limit with Auto VSync (harmonic VSync lock on 60/90/120/150/180/240 Hz displays), decoupled
+  renderer enabled, pause when unfocused.
 - **Rendering**: Auto render resolution (matches display cleanly: 4x on 800p, 5x on 1080p, 6x on
   1440p, 8x on 4K), 4x texture scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and
-  Standard (60 fps) motion smoothing.
+  Smooth high-refresh motion smoothing.
 - **Safety and QoL**: rewind and save states disabled by default; Modern progression rates default
   to XP 125%, Zeny 2×, drops 3×, items 2×, bench XP 25%, and fish 3×.
 

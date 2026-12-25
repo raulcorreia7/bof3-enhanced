@@ -40,6 +40,9 @@ struct PacedPlan
     bool input_polled = false;
 };
 
+[[nodiscard]] int ResolveHarmonicVsyncHalfRatio(double display_hz, double console_hz) noexcept;
+[[nodiscard]] bool ShouldSkipIdleForVBlank(bool driver_vsync, unsigned vblanks, bool idle_present,
+                                           std::int64_t time_to_next_tick_ns) noexcept;
 [[nodiscard]] bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed,
                                        int frame_limit, double display_hz, double console_hz,
                                        std::int64_t dt_ns, std::int64_t vblank_ns) noexcept;
@@ -98,6 +101,7 @@ private:
     std::uint64_t m_display_hz_gen = 0U;
     int m_frame_limit = 0;
     bool m_decoupled_render = false;
+    std::int64_t m_harmonic_rem_ns = 0;
     unsigned m_pending_vblanks = 0U;
     float m_pending_sim_ms = 0.0F;
     float m_pending_input_step_ms = 0.0F;

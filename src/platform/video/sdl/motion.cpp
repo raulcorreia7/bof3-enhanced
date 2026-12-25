@@ -345,13 +345,33 @@ bool ProjectViewPoint(Vec3d view, float focal, float cx, float cy, float& out_x,
     return std::isfinite(out_x) && std::isfinite(out_y) && out_depth > 0.0F;
 }
 
+Mat3d MulMatMatTranspose(const Mat3d& a, const Mat3d& b) noexcept
+{
+    Mat3d out{};
+    for (std::size_t row = 0; row < 3U; ++row)
+    {
+        for (std::size_t col = 0; col < 3U; ++col)
+        {
+            out.m[row][col] = (a.m[row][0] * b.m[col][0]) + (a.m[row][1] * b.m[col][1]) +
+                              (a.m[row][2] * b.m[col][2]);
+        }
+    }
+    return out;
+}
+
 struct CameraPairContext
 {
     CameraTransform prev{};
     CameraTransform cur{};
     CameraTransform interp{};
+    Mat3d cur_to_prev_r{};
+    Vec3d cur_to_prev_t{};
+    int travel_boost = 0;
+    bool camera_rotating = false;
     bool valid = false;
 };
+
+int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept;
 
 CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
                                   const psx::FieldCameraSnapshot& cur_snap, float alpha) noexcept
@@ -366,12 +386,20 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
     {
         return {};
     }
-    return CameraPairContext{
+    const Mat3d rel_r = MulMatMatTranspose(prev.r, cur.r);
+    const Vec3d rc = MulMatVec(rel_r, cur.t);
+    CameraPairContext pair{
         .prev = prev,
         .cur = cur,
         .interp = InterpolateCamera(prev, cur, alpha),
+        .cur_to_prev_r = rel_r,
+        .cur_to_prev_t = {prev.t.x - rc.x, prev.t.y - rc.y, prev.t.z - rc.z},
+        .travel_boost = 0,
+        .camera_rotating = IsCameraRotating(prev_snap, cur_snap),
         .valid = true,
     };
+    pair.travel_boost = CameraTranslationTravelBoost(pair);
+    return pair;
 }
 
 struct PredictedSurface
@@ -402,9 +430,10 @@ PredictPreviousSurface(const CameraPairContext& cam, std::span<const GPUVertex> 
         {
             return {};
         }
-        const Vec3d world =
-            WorldFromView(cam.cur, {cur_pre[i].view_x, cur_pre[i].view_y, cur_pre[i].view_z});
-        const Vec3d prev_view = ViewFromWorld(cam.prev, world);
+        const Vec3d rv =
+            MulMatVec(cam.cur_to_prev_r, {cur_pre[i].view_x, cur_pre[i].view_y, cur_pre[i].view_z});
+        const Vec3d prev_view{rv.x + cam.cur_to_prev_t.x, rv.y + cam.cur_to_prev_t.y,
+                              rv.z + cam.cur_to_prev_t.z};
         float px = 0.0F;
         float py = 0.0F;
         float pz = 0.0F;
@@ -1065,10 +1094,11 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
     {
         return;
     }
-    const bool camera_rotating = IsCameraRotating(motion.prev_camera, motion.cur_camera);
     const CameraPairContext cam = GetCachedMidpointCamera(motion);
+    const bool camera_rotating =
+        cam.valid ? cam.camera_rotating : IsCameraRotating(motion.prev_camera, motion.cur_camera);
     const PredictedSurface pred = PredictPreviousSurface(cam, points, cur_pre);
-    const int travel_boost = CameraTranslationTravelBoost(cam);
+    const int travel_boost = cam.travel_boost;
     FieldMotion::Surface* match = nullptr;
     if (name != 0U)
     {
@@ -1434,7 +1464,7 @@ bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
     const float raw =
         std::clamp((static_cast<float>(dt - 1U) + va) / static_cast<float>(stride), 0.0F, 1.0F);
     constexpr float kSkipMinAlpha = 0.005F;
-    constexpr float kMaxAlpha = 0.99F;
+    constexpr float kMaxAlpha = 0.999F;
     const bool has_frac = motion.fractional.valid &&
                           motion.fractional.tex_cache_gen == gpu.tex_cache.tex_scale_generation;
     if (!has_frac)
@@ -1478,12 +1508,87 @@ void InterpolateSingleVertex(GPUVertex& v, const FieldMotion::MotionDelta& d, fl
     v.projected = ProjectedPoint{ix, iy, depth > 0.0F ? depth : -1.0F};
 }
 
+CameraTransform FromCachedXform(const FieldMotion::FractionalCameraXform& c) noexcept
+{
+    return CameraTransform{
+        .r = Mat3d{c.r},
+        .t = {c.tx, c.ty, c.tz},
+        .focal = c.focal,
+        .cx = c.cx,
+        .cy = c.cy,
+        .valid = c.valid,
+    };
+}
+
+FieldMotion::FractionalCameraXform ToCachedXform(const CameraTransform& c) noexcept
+{
+    return FieldMotion::FractionalCameraXform{
+        .r = c.r.m,
+        .tx = c.t.x,
+        .ty = c.t.y,
+        .tz = c.t.z,
+        .focal = c.focal,
+        .cx = c.cx,
+        .cy = c.cy,
+        .valid = c.valid,
+    };
+}
+
+CameraPairContext BuildCachedFractionalCameraPair(FieldMotion::FractionalFrame& frac,
+                                                  float alpha) noexcept
+{
+    if (!frac.has_camera_pair)
+    {
+        return {};
+    }
+    if (!frac.cam_pair_cached)
+    {
+        const CameraTransform prev = BuildCameraTransform(frac.prev_camera);
+        const CameraTransform cur = BuildCameraTransform(frac.cur_camera);
+        frac.prev_cam_xform = ToCachedXform(prev);
+        frac.cur_cam_xform = ToCachedXform(cur);
+        if (prev.valid && cur.valid)
+        {
+            const Quatd pq = Mat3ToQuat(prev.r);
+            const Quatd cq = Mat3ToQuat(cur.r);
+            frac.prev_cam_quat = {pq.w, pq.x, pq.y, pq.z};
+            frac.cur_cam_quat = {cq.w, cq.x, cq.y, cq.z};
+        }
+        frac.cam_pair_cached = true;
+    }
+    if (!frac.prev_cam_xform.valid || !frac.cur_cam_xform.valid)
+    {
+        return {};
+    }
+    const CameraTransform prev = FromCachedXform(frac.prev_cam_xform);
+    const CameraTransform cur = FromCachedXform(frac.cur_cam_xform);
+    const Quatd pq{frac.prev_cam_quat[0], frac.prev_cam_quat[1], frac.prev_cam_quat[2],
+                   frac.prev_cam_quat[3]};
+    const Quatd cq{frac.cur_cam_quat[0], frac.cur_cam_quat[1], frac.cur_cam_quat[2],
+                   frac.cur_cam_quat[3]};
+    const auto t = static_cast<double>(alpha);
+    const Quatd q = SlerpQuat(pq, cq, t);
+    return CameraPairContext{
+        .prev = prev,
+        .cur = cur,
+        .interp =
+            CameraTransform{
+                .r = QuatToMat3(q),
+                .t = {prev.t.x + ((cur.t.x - prev.t.x) * t), prev.t.y + ((cur.t.y - prev.t.y) * t),
+                      prev.t.z + ((cur.t.z - prev.t.z) * t)},
+                .focal = prev.focal + ((cur.focal - prev.focal) * alpha),
+                .cx = prev.cx + ((cur.cx - prev.cx) * alpha),
+                .cy = prev.cy + ((cur.cy - prev.cy) * alpha),
+                .valid = true,
+            },
+        .valid = true,
+    };
+}
+
 void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alpha, bool snap,
                                    bool reproject_unmatched)
 {
-    const CameraPairContext cam = frac.has_camera_pair
-                                      ? BuildCameraPair(frac.prev_camera, frac.cur_camera, alpha)
-                                      : CameraPairContext{};
+    const CameraPairContext cam = BuildCachedFractionalCameraPair(frac, alpha);
     const std::size_t vertex_count = frac.vertices.size();
     frac.scratch_vertices.resize(vertex_count);
     if (vertex_count == 0U)
@@ -1890,7 +1995,7 @@ bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept
 
 bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
 {
-    constexpr float kAlphaEps = 0.015F;
+    constexpr float kAlphaEps = 0.004F;
     const float rendered = motion.target_is_midpoint ? kMidpointAlpha : motion.rendered_alpha;
     return std::fabs(alpha - rendered) > kAlphaEps;
 }

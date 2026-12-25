@@ -14,6 +14,7 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -169,23 +170,25 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            SDL_GPUTexture* target_tex, bool clear_target,
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
-                           Uint32 ubo_size)
+                           Uint32 ubo_size, bool cycle_target)
 {
     DrawFullscreenPassUbos(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo,
-                           ubo_size, nullptr, 0U);
+                           ubo_size, nullptr, 0U, cycle_target);
 }
 
 void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                             SDL_GPUTexture* target_tex, bool clear_target,
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size)
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
+                            bool cycle_target)
 {
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target_tex;
     color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color_target.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
+    color_target.cycle = cycle_target && !clear_target;
     const ScopedRenderPass pass(cmd, &color_target, 1);
     if (!pass)
     {
@@ -215,20 +218,21 @@ void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeli
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
                                 std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                                const PresentUbo& ubo)
+                                const PresentUbo& ubo, bool cycle_target)
 {
     DrawFullscreenPassUbo(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, &ubo,
-                          static_cast<Uint32>(sizeof(ubo)));
+                          static_cast<Uint32>(sizeof(ubo)), cycle_target);
 }
 
 void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                         SDL_GPUTexture* target_tex, bool clear_target,
                         const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
-                        const PresentUbo& ubo)
+                        const PresentUbo& ubo, bool cycle_target)
 {
     const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
         {{src_tex, ActiveGPU().res.linear_sampler.Get()}}};
-    DrawFullscreenPassBindings(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo);
+    DrawFullscreenPassBindings(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo,
+                               cycle_target);
 }
 
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
@@ -503,11 +507,65 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     }
 }
 
+bool EnsurePausedSceneTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
+{
+    auto& t = ActiveGPU().targets;
+    if (t.paused_scene_tex && t.paused_scene_w == sc_w && t.paused_scene_h == sc_h &&
+        t.paused_scene_fmt == fmt)
+    {
+        return true;
+    }
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    t.paused_scene_tex.Reset(
+        dev, CreateTexture2D(dev, sc_w, sc_h, fmt,
+                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    t.paused_scene_cached_gen = 0U;
+    if (!t.paused_scene_tex)
+    {
+        t.paused_scene_w = 0U;
+        t.paused_scene_h = 0U;
+        t.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+        return false;
+    }
+    t.paused_scene_w = sc_w;
+    t.paused_scene_h = sc_h;
+    t.paused_scene_fmt = fmt;
+    return true;
+}
+
+void BlitCachedPausedScene(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src, SDL_GPUTexture* dst,
+                           Uint32 w, Uint32 h) noexcept
+{
+    SDL_GPUBlitInfo blit{};
+    blit.source.texture = src;
+    blit.source.w = w;
+    blit.source.h = h;
+    blit.destination.texture = dst;
+    blit.destination.w = w;
+    blit.destination.h = h;
+    blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    blit.filter = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &blit);
+}
+
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
-                        SDL_GPUTexture* rgb24)
+                        SDL_GPUTexture* rgb24, PresentMode mode = PresentMode::Running)
 {
-    if (!ActiveGPU().disp_on)
+    GPUContext& gpu = ActiveGPU();
+    if (mode == PresentMode::Running)
+    {
+        InvalidatePausedSceneCache();
+        if (gpu.targets.paused_scene_tex)
+        {
+            gpu.targets.paused_scene_tex.Reset();
+            gpu.targets.paused_scene_w = 0U;
+            gpu.targets.paused_scene_h = 0U;
+            gpu.targets.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+            gpu.targets.paused_scene_cached_gen = 0U;
+        }
+    }
+    if (!gpu.disp_on)
     {
         SDL_GPUColorTargetInfo blank{};
         blank.texture = swapchain;
@@ -517,13 +575,29 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
         const ScopedRenderPass clear_pass(cmd, &blank, 1);
         (void)clear_pass;
     }
+    else if (mode == PresentMode::Paused && !gpu.present.debug_show_vram &&
+             EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
+    {
+        auto& t = gpu.targets;
+        if (t.paused_scene_cached_gen != t.paused_scene_gen)
+        {
+            if (rgb24 == nullptr)
+            {
+                PrepareFractionalMotionForPresent(cmd);
+            }
+            ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
+            BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h, rgb24);
+            t.paused_scene_cached_gen = t.paused_scene_gen;
+        }
+        BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
+    }
     else
     {
         if (rgb24 == nullptr)
         {
             PrepareFractionalMotionForPresent(cmd);
         }
-        ResolveAllActiveMsaaTargets(cmd);
+        ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
         BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, rgb24);
     }
     RenderSwapchainOverlay(cmd, swapchain);
@@ -531,15 +605,23 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
 
 void PreparePausedTargets(const RasterSettings& applied)
 {
+    const int prev_ws = GetWidescreenExtraCols();
+    const bool prev_wide = static_cast<bool>(ActiveGPU().targets.wide_target);
     ApplyPendingWidescreen();
     const GPUContext& gpu = ActiveGPU();
     if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
     {
         (void)EnsureWideTarget();
     }
-    if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
+    const bool replayed = CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty;
+    if (replayed)
     {
         ReplayRecordedFrames();
+    }
+    if (replayed || prev_ws != GetWidescreenExtraCols() ||
+        prev_wide != static_cast<bool>(ActiveGPU().targets.wide_target))
+    {
+        InvalidatePausedSceneCache();
     }
 }
 
@@ -661,7 +743,7 @@ bool HasVisibleSwapchain() noexcept
     return (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
 }
 
-void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
+void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24, PresentMode mode)
 {
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
@@ -693,7 +775,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
             SDL_GetGPUSwapchainTextureFormat(ActiveGPU().res.device.get(), ActiveGPU().res.window);
         if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
         {
-            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24, mode);
         }
     }
 }
@@ -722,7 +804,7 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         {
             return;
         }
-        PresentToVisibleSwapchain(cmd, rgb24);
+        PresentToVisibleSwapchain(cmd, rgb24, mode);
     }
     UpdateFlashDamping();
     if (ActiveGPU().present.frame_batches > 0U || ActiveGPU().present.frame_triangles > 0U)
@@ -800,6 +882,12 @@ void PresentDisplay(bool flush_pending)
 void PresentPausedFrame()
 {
     PresentWithTiming(false, PresentMode::Paused);
+    if (!HasVisibleSwapchain())
+    {
+        constexpr int kMinimizedPausedWaitMs = 50;
+        SDL_WaitEventTimeout(nullptr, kMinimizedPausedWaitMs);
+        return;
+    }
     if (!ActiveGPU().present.use_driver_vsync)
     {
         const double hz = DisplayRefreshHz();
@@ -991,7 +1079,7 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     }
     else if (gpu.layer_composite_fn != nullptr)
     {
-        gpu.layer_composite_fn(cmd, src, orig_src, page_y);
+        gpu.layer_composite_fn(cmd, src, orig_src, orig_src, page_y);
     }
     width = src.rect.w;
     height = src.rect.h;

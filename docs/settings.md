@@ -455,16 +455,19 @@ For one run, use `--set video.look_preset=modern_hd` or write `look_preset` unde
 - **Screen Scaling** (`aspect` under `[display.resolution]`) controls how the rendered frame fits
   the window: **Fit** (`fit`), **Fit (CRT 4:3)** (`fit_crt`), **Integer** (`integer`), **Fill
   (Zoom)** (`zoom_fill`), and **Stretch** (`stretch`).
-- **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`) uses the display refresh when it
-  matches the console rate, forces driver VSync off, or forces driver VSync on.
+- **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`, default `auto`) keeps driver VSync
+  active on matching 60 Hz displays and on high-refresh displays (90/120/144/180/240 Hz) when
+  **Motion Smoothing** is `smooth` or `fluid`, engaging Harmonic VSync Lock on 60/90/120/150/180/240
+  Hz displays for zero phase-walk stutter.
 - **Frame Limit**
   (`frame_limit = "vsync" | "adaptive" | "30" | "60" | "90" | "120" | "144" | "240" | "unlimited"`
-  under `[display]`, CLI `--frame-limit MODE`) caps presentation rate without changing game speed.
-  Follow VSync leaves pacing to VSync and uses software pacing when the display refresh differs.
-  Adaptive matches the detected display refresh. Explicit limits present at the target interval when
-  work is due and can present interpolated frames while idle. Unlimited skips host-only frames
-  unless motion interpolation is active; the game still advances at its console rate and the driver
-  or display can limit output.
+  under `[display]`, default `vsync`, CLI `--frame-limit MODE`) caps presentation rate without
+  changing game speed. Follow VSync leaves pacing to hardware VSync (with harmonic lock on
+  60/90/120/150/180/240 Hz displays) and uses adaptive software pacing when the display refresh
+  differs. Adaptive matches the detected display refresh. Explicit limits present at the target
+  interval when work is due and can present interpolated frames while idle. Unlimited skips
+  host-only frames unless motion interpolation is active; the game still advances at its console
+  rate and the driver or display can limit output.
 - **Display → Rendering & Textures → Decoupled Render** (`decoupled_render = false | true` under
   `[display]`, CLI `--decoupled-render`) renders and presents frames at the configured **Frame
   Limit** or display refresh rate independently of **Motion Smoothing**. With **Motion Smoothing**

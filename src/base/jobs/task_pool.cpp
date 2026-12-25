@@ -1,5 +1,7 @@
 #include "base/jobs/task_pool.h"
 
+#include "base/os/os.h"
+
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -24,7 +26,7 @@ constexpr std::uint32_t kRngSeedBase = 0x9E3779B9U;
 constexpr std::uint32_t kXorShiftA = 13U;
 constexpr std::uint32_t kXorShiftB = 17U;
 constexpr std::uint32_t kXorShiftC = 5U;
-constexpr std::uint32_t kWaitSpinBudget = 32U;
+constexpr std::uint32_t kWaitSpinBudget = 4U;
 
 struct WorkerSlot
 {
@@ -265,7 +267,8 @@ TaskPool::TaskPool(std::size_t worker_count, std::size_t capacity_per_queue)
     {
         const unsigned int hardware = std::thread::hardware_concurrency();
         const std::size_t available = hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
-        worker_count = std::clamp<std::size_t>(available, 1U, kMaxDefaultWorkers);
+        worker_count =
+            std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U, kMaxDefaultWorkers);
     }
     m_deques.reserve(worker_count);
     for (std::size_t i = 0; i < worker_count; ++i)
@@ -521,6 +524,7 @@ void TaskPool::NotifyWorker() noexcept
 
 void TaskPool::WorkerLoop(std::size_t worker_index)
 {
+    core::ConfigureCurrentThreadForBackground();
     s_worker_slot.pool = this;
     s_worker_slot.index = worker_index;
     s_worker_slot.rng = kRngSeedBase ^ static_cast<std::uint32_t>(worker_index + 1U);

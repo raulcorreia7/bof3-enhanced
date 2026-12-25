@@ -443,6 +443,12 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.composite_tex.Reset();
     ActiveGPU().targets.composite_tex_w = 0;
     ActiveGPU().targets.composite_tex_h = 0;
+    ActiveGPU().targets.paused_scene_tex.Reset();
+    ActiveGPU().targets.paused_scene_w = 0U;
+    ActiveGPU().targets.paused_scene_h = 0U;
+    ActiveGPU().targets.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    ActiveGPU().targets.paused_scene_cached_gen = 0U;
+    InvalidatePausedSceneCache();
     ActiveGPU().targets.composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
 }
 
@@ -570,9 +576,14 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
 
 void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
 {
+#ifdef __ANDROID__
+    constexpr Uint32 kTargetFramesInFlight = 1U;
+#else
     constexpr Uint32 kTargetFramesInFlight = 2U;
+#endif
     constexpr Uint32 kFallbackFramesInFlight = 1U;
-    if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight))
+    if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight) &&
+        kTargetFramesInFlight != kFallbackFramesInFlight)
     {
         (void)SDL_SetGPUAllowedFramesInFlight(dev, kFallbackFramesInFlight);
     }
@@ -1184,7 +1195,11 @@ void ConfigureVSync(double target_fps)
         return;
     }
     const double detected = DetectDisplayRefreshHz();
-    if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && target_fps > 0.0 &&
+    const bool smooth_high_hz = ActiveGPU().motion_state.motion_interpolation_mode >=
+                                    static_cast<int>(MotionInterpolationMode::Smooth) &&
+                                target_fps > 0.0 &&
+                                detected >= target_fps * (1.0 - kRefreshTolerance);
+    if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && !smooth_high_hz && target_fps > 0.0 &&
         std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
         ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
@@ -2318,6 +2333,7 @@ void SetAspectMode(int mode)
     }
     gpu.present.present_aspect_mode = next;
     gpu.present.display_target_dirty = true;
+    InvalidatePausedSceneCache();
     if (gpu.present.widescreen_auto)
     {
         gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
@@ -2354,6 +2370,7 @@ void SetWidescreenMode(int extra_cols, bool automatic)
 {
     ActiveGPU().present.widescreen_auto = automatic;
     ActiveGPU().present.pending_widescreen_extra_cols = extra_cols;
+    InvalidatePausedSceneCache();
 }
 
 void SetWidescreenExtraCols(int extra_cols)
@@ -2403,6 +2420,7 @@ void MarkWidescreenWorld(std::uint64_t vblank)
 void SetPresentLinearFilter(bool linear)
 {
     ActiveGPU().present.present_linear = linear;
+    InvalidatePausedSceneCache();
 }
 
 void SetOutputFilter(int mode)
@@ -2413,6 +2431,7 @@ void SetOutputFilter(int mode)
         return;
     }
     ActiveGPU().present.present_shader = clamped;
+    InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
 
@@ -2429,6 +2448,7 @@ void SetPostAaMode(int mode)
         return;
     }
     ActiveGPU().present.post_aa_mode = next;
+    InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
 
@@ -2440,6 +2460,7 @@ void SetDisplayEffect(int mode)
         return;
     }
     ActiveGPU().present.display_effect = next;
+    InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
 
@@ -2460,6 +2481,7 @@ void SetFieldEffects(FieldEffects effects)
     }
     Draw_FlushBuffer();
     gpu.present.field_effects = effects;
+    InvalidatePausedSceneCache();
     SyncVisualFxFieldControls(effects);
     gpu.present.scene_fade.Reset();
     gpu.motion_state.replay_dirty = true;
@@ -2485,6 +2507,7 @@ void SetPostEffects(PostEffects effects)
     const bool depth_changed =
         (gpu.present.post_effects.depth_of_field != 0) != (effects.depth_of_field != 0);
     gpu.present.post_effects = effects;
+    InvalidatePausedSceneCache();
     if (depth_changed)
     {
         gpu.motion_state.replay_dirty = true;
@@ -2508,6 +2531,7 @@ void SetHdrConfig(const HdrConfig& config) noexcept
         return;
     }
     gpu.present.hdr = clamped;
+    InvalidatePausedSceneCache();
     gpu.present.applied_swapchain_composition = -1;
     if (clamped.mode == HdrMode::Off)
     {
@@ -2567,6 +2591,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
+    InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
     if (was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
@@ -2618,6 +2643,7 @@ void SetPostFilter(int mode)
     ActiveGPU().present.post_filter = next;
     ActiveGPU().present.post_aa_mode = aa;
     ActiveGPU().present.display_effect = eff;
+    InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
 
@@ -2657,6 +2683,7 @@ void SetChromaSmoothing(bool enabled)
         return;
     }
     ActiveGPU().present.chroma_smooth = enabled;
+    InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
 
@@ -2803,10 +2830,18 @@ std::uint64_t GetTextureScaleCacheBudgetBytes()
 void SetMotionInterpolationMode(int mode)
 {
     const int clamped = core::Clamp(mode, 0, kMotionInterpolationModeMax);
-    if (clamped != ActiveGPU().motion_state.motion_interpolation_mode)
+    auto& gpu = ActiveGPU();
+    const int prev = gpu.motion_state.motion_interpolation_mode;
+    if (clamped != prev)
     {
         ResetFieldMotion();
-        ActiveGPU().motion_state.motion_interpolation_mode = clamped;
+        gpu.motion_state.motion_interpolation_mode = clamped;
+        constexpr int kSmoothMode = static_cast<int>(MotionInterpolationMode::Smooth);
+        if ((prev >= kSmoothMode) != (clamped >= kSmoothMode) &&
+            gpu.present.vsync_mode == PSYZ_VSYNC_AUTO && gpu.res.IsDeviceReady())
+        {
+            gpu.present.pending_vsync_mode = PSYZ_VSYNC_AUTO;
+        }
         ReleaseUnusedPostPasses();
     }
 }

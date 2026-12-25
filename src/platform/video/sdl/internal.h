@@ -752,11 +752,24 @@ struct FieldMotion
         bool check_mask = false;
     };
 
+    struct FractionalCameraXform
+    {
+        std::array<std::array<double, 3U>, 3U> r{};
+        double tx = 0.0;
+        double ty = 0.0;
+        double tz = 0.0;
+        float focal = 0.0F;
+        float cx = 0.0F;
+        float cy = 0.0F;
+        bool valid = false;
+    };
+
     struct FractionalFrame
     {
         bool valid = false;
         bool has_light_mask = false;
         bool has_camera_pair = false;
+        bool cam_pair_cached = false;
         std::uint8_t clear_r = 0;
         std::uint8_t clear_g = 0;
         std::uint8_t clear_b = 0;
@@ -764,6 +777,10 @@ struct FieldMotion
         std::uint64_t tex_cache_gen = 0;
         psx::FieldCameraSnapshot prev_camera{};
         psx::FieldCameraSnapshot cur_camera{};
+        FractionalCameraXform prev_cam_xform{};
+        FractionalCameraXform cur_cam_xform{};
+        std::array<double, 4U> prev_cam_quat{1.0, 0.0, 0.0, 0.0};
+        std::array<double, 4U> cur_cam_quat{1.0, 0.0, 0.0, 0.0};
         std::vector<GPUVertex> vertices;
         std::vector<MotionDelta> deltas;
         std::vector<std::uint16_t> indices;
@@ -1060,6 +1077,12 @@ struct GPUVramTargets
     unsigned composite_tex_w = 0;
     unsigned composite_tex_h = 0;
     SDL_GPUTextureFormat composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    platform::gfx::detail::GPUTextureHandle paused_scene_tex;
+    unsigned paused_scene_w = 0;
+    unsigned paused_scene_h = 0;
+    SDL_GPUTextureFormat paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::uint64_t paused_scene_gen = 1U;
+    std::uint64_t paused_scene_cached_gen = 0U;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
@@ -1678,7 +1701,7 @@ struct GPUContext : psx::GPURegisters
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
     void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
-                               const SDL_Rect&, int) = nullptr;
+                               const SDL_Rect&, const SDL_Rect&, int) = nullptr;
     void (*flatten_layer_pages_fn)(SDL_GPUCommandBuffer*, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
@@ -1898,7 +1921,14 @@ void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
 void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_tex,
                                SDL_GPUTexture* resolved_tex, unsigned target_w, unsigned target_h,
                                SDL_Rect& dirty_rect, bool& needs_resolve);
+
+inline void InvalidatePausedSceneCache() noexcept
+{
+    ++ActiveGPU().targets.paused_scene_gen;
+}
+
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
+void ResolvePresentedMsaaTarget(SDL_GPUCommandBuffer* cmd, bool midpoint, bool wide);
 
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
@@ -2102,21 +2132,22 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            SDL_GPUTexture* target_tex, bool clear_target,
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
-                           Uint32 ubo_size);
+                           Uint32 ubo_size, bool cycle_target = false);
 void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                             SDL_GPUTexture* target_tex, bool clear_target,
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size);
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
+                            bool cycle_target = false);
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
                                 std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                                const PresentUbo& ubo);
+                                const PresentUbo& ubo, bool cycle_target = false);
 void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                         SDL_GPUTexture* target_tex, bool clear_target,
                         const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
-                        const PresentUbo& ubo);
+                        const PresentUbo& ubo, bool cycle_target = false);
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept;
 

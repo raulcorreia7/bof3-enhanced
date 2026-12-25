@@ -1556,6 +1556,8 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
 
 void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
 {
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
     platform::gfx::NullHostVideo video;
     platform::PacedLoop loop;
     loop.SetFrameLimit(120);
@@ -1792,6 +1794,41 @@ void CheckVsyncLock()
                                          ntsc_hz, vblank_ns * 2, vblank_ns));
     CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
                                          ntsc_hz, vblank_ns / 3, vblank_ns));
+
+    // Harmonic VSync half-ratio detection for NTSC (60/90/120/150/180/240 Hz) & PAL (50/75/100 Hz).
+    constexpr double pal_hz = 50.0;
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(60.0, ntsc_hz) == 2);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(90.0, ntsc_hz) == 3);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(120.0, ntsc_hz) == 4);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(144.0, ntsc_hz) == 0);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(150.0, ntsc_hz) == 5);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(180.0, ntsc_hz) == 6);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(240.0, ntsc_hz) == 8);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(50.0, pal_hz) == 2);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(75.0, pal_hz) == 3);
+    CHECK(platform::ResolveHarmonicVsyncHalfRatio(100.0, pal_hz) == 4);
+
+    // Exact zero-drift rational stepping on 90 Hz (k=3: 2 VBlanks / 3 refreshes) & 120 Hz (k=4).
+    for (const int k : {3, 4})
+    {
+        core::FrameClock clk(core::VideoStandard::Ntsc);
+        std::int64_t rem = 0;
+        std::uint64_t total_vblanks = 0U;
+        const int frames = k * 300;
+        for (int i = 0; i < frames; ++i)
+        {
+            const std::int64_t num = (2 * vblank_ns) + rem;
+            const std::int64_t step = num / k;
+            rem = num % k;
+            total_vblanks += clk.Advance(step).vblanks;
+        }
+        CHECK(rem == 0);
+        CHECK(total_vblanks == static_cast<std::uint64_t>(2 * 300));
+    }
+
+    // Hardware VSync must never skip idle presents even when next VBlank is within 1.5 ms.
+    CHECK(!platform::ShouldSkipIdleForVBlank(true, 0U, true, 500'000));
+    CHECK(platform::ShouldSkipIdleForVBlank(false, 0U, true, 500'000));
 }
 
 void CheckNonBlockingRewind()

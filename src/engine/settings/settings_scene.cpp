@@ -1057,7 +1057,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
                 "or fluid). Uses original poses at cuts and keeps game timing.",
-        .default_int = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .default_int = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .choices = kMotionChoices,
         .get_int = &GetIntField<&Settings::motion_interpolation>,
         .set_int = &SetIntField<&Settings::motion_interpolation>,

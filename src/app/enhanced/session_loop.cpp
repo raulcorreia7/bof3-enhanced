@@ -960,6 +960,12 @@ public:
         m_loop.ResetClock();
         m_audio_pace.Reset();
         m_latched_port1 = 0U;
+        if (platform::IsHostInBackground())
+        {
+            constexpr int kBackgroundPauseWaitMs = 50;
+            platform::WaitHostEventsTimeoutMs(kBackgroundPauseWaitMs);
+            return true;
+        }
         app.overlay.StepPaused();
         return true;
     }

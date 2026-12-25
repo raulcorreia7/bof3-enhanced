@@ -31,6 +31,8 @@
   #include <pthread.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
+  #include <sys/prctl.h>
+  #include <sys/resource.h>
   #include <sys/stat.h>
   #include <sys/types.h>
   #include <sys/uio.h>
@@ -42,6 +44,7 @@
   #include <execinfo.h>
   #include <fcntl.h>
   #include <mach/mach.h>
+  #include <pthread/qos.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
   #include <sys/stat.h>
@@ -838,4 +841,26 @@ void CleanupUpdateHelperDir(char** argv) noexcept
     }
 }
 } // namespace detail
+
+void ConfigureCurrentThreadForPacing() noexcept
+{
+#if defined(__linux__)
+    (void)prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
+#elif defined(__APPLE__)
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+}
+
+void ConfigureCurrentThreadForBackground() noexcept
+{
+#if defined(__linux__)
+    constexpr unsigned long kBackgroundTimerSlackNs = 1'000'000UL;
+    constexpr int kBackgroundNiceValue = 10;
+    (void)prctl(PR_SET_TIMERSLACK, kBackgroundTimerSlackNs, 0, 0, 0);
+    (void)setpriority(PRIO_PROCESS, 0, kBackgroundNiceValue);
+#elif defined(__APPLE__)
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+}
+
 } // namespace core

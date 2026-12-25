@@ -97,11 +97,11 @@ struct VideoSettings
     int surface_sheen = 0;
     int depth_of_field = 0;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
-    int vsync_mode = platform::gfx::kVsyncOff;
-    int frame_limit = core::kFrameLimitFps90;
+    int vsync_mode = platform::gfx::kVsyncAuto;
+    int frame_limit = core::kFrameLimitFollowVsync;
     bool decoupled_render = true;
     bool precise_geometry = true;
-    int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard);
+    int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
 };
 
 } // namespace runtime

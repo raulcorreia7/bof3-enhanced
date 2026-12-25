@@ -55,8 +55,25 @@ All user-visible changes to the port. The format follows
     `Viewport (Widescreen)` with sequential `Off`/`Auto`/`16:10`/`16:9`/`21:9`/`32:9`, and
     `Screen Scaling` with `Fit`/`FitCrt`/`Integer`/`ZoomFill`/`Stretch`), upgraded `ModernHd`,
     `SteamDeck`, `Smooth`, and `Enhanced` look presets to crisp `Auto (Match Display)` resolution
-    out of the box, and capped pre-scale post-FX and SMAA/CMAA2 passes to output resolution to cut
-    supersampled GPU fill-rate waste.
+    and `Smooth` fractional motion interpolation out of the box, and capped pre-scale post-FX,
+    Bloom, layer composite, and SMAA/CMAA2 passes to output resolution to cut supersampled GPU
+    fill-rate waste.
+- **CPU, GPU, High-Hz VSync & Handheld Power Efficiency**
+  - Added a paused scene cache (`paused_scene_tex`) to eliminate redundant paused-frame GPU
+    post-FX/lighting passes while keeping the overlay UI live at full refresh rate, fixed
+    minimized/background paused spin loops, added hardware `LOADOP_CLEAR` fast-clears and targeted
+    MSAA resolves, deduplicated `UI2dBatcher` scissor calls, cached per-frame motion-tracking camera
+    transforms and sub-frame SLERP quaternions, tightened 144-360 Hz fractional alpha precision, and
+    cut redundant fragment shader texture fetches in `psx.frag.glsl` and
+    `post_cmaa2_blend.frag.glsl`.
+  - Added Harmonic VSync Lock for 60/90/120/150/180/240 Hz displays (`kVsyncAuto` keeping driver
+    VSync active on high-Hz displays in `Smooth` mode without idle-present drops), enabled native
+    SDL3 GPU transient post-target cycling and Android `frames_in_flight = 1`, replaced the fixed 1
+    ms software pacing busy-spin with an adaptive OS-jitter sleep margin (capped on battery and
+    handheld/Gamescope sessions), added native OS thread QoS/timer-slack tuning and screensaver
+    release on background/minimize, skipped idle cursor syscalls during gamepad play, added a
+    lock-free audio callback fast-path for idle UI SFX, and reduced background `DiskWorker` and
+    `TaskPool` wakeups.
 
 ### Fixed
 
