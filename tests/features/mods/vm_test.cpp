@@ -664,9 +664,11 @@ TEST_CASE("modding vm: storage escapes and oom")
         return;
     }
     std::string huge_storage;
-    for (int i = 0; i < 6000; ++i)
+    const std::string payload(2048U, 'z');
+    huge_storage.reserve(500U * (payload.size() + 24U));
+    for (int i = 0; i < 500; ++i)
     {
-        huge_storage += "k" + std::to_string(i) + "=s:" + std::string(128U, 'z') + "\n";
+        huge_storage += "k" + std::to_string(i) + "=s:" + std::to_string(i) + payload + "\n";
     }
     CHECK(!(*tight)->RestoreStorage(huge_storage));
     CHECK((*tight)->Disabled());

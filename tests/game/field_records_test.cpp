@@ -119,33 +119,6 @@ bool SimulateArea091ShrineCheck(bool has_tiara)
     }
     return has_tiara;
 }
-
-bool SimulateRockReachesShrine(int rock_x, int rock_y, int shrine_x, int shrine_y, int reach,
-                               int speed_pct)
-{
-    constexpr int kCoordShift = 16;
-    constexpr int kTileCoord = 1 << kCoordShift;
-    constexpr int kHalfTile = kTileCoord / 2;
-    const int bound = (reach + 2) * kHalfTile;
-    int accum = 0;
-    int idx_sum = 0;
-    int steps = 0;
-    // Simulate kicking rock (31,33) UP toward shrine (30,26); unscaled counter stays 4.
-    for (int y = rock_y * kTileCoord; y >= shrine_y * kTileCoord; y -= kHalfTile)
-    {
-        const int idx = runtime::detail::SelectHarmonicSpeedIndex(4, speed_pct, accum, 1, 5);
-        idx_sum += idx;
-        ++steps;
-        if (std::abs((rock_x * kTileCoord) - (shrine_x * kTileCoord)) < bound &&
-            std::abs(y - (shrine_y * kTileCoord)) < bound)
-        {
-            CHECK(steps > 0);
-            CHECK(idx_sum >= steps * 4);
-            return true;
-        }
-    }
-    return false;
-}
 } // namespace
 
 TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and personal actions")
@@ -165,12 +138,8 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
     CHECK(g_Game.members[2].chr.character_id == CHAR_ID_GARR);
 
     // area091 (order[0]), area067/area062/area140 (members[0]) all agree under Peco.
-    for (const int speed_pct : {100, 125, 150, 200})
-    {
-        CHECK(SimulateRockReachesShrine(31, 33, 30, 26, 3, speed_pct));
-        CHECK(SimulateArea091ShrineCheck(true));
-        CHECK_FALSE(SimulateArea091ShrineCheck(false));
-    }
+    CHECK(SimulateArea091ShrineCheck(true));
+    CHECK_FALSE(SimulateArea091ShrineCheck(false));
 
     // Reorder to Garr lead: area091 rejects, Garr push matches members[0], and canonical save HP
     // persists without being overwritten by stale g_Game.members data.

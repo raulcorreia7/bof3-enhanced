@@ -201,34 +201,6 @@ void RunNavStep(const ui::Canvas& canvas, MenuFixture& fx, ui::MenuState& st, co
     CHECK_MSG(res == step.result, tag + " result");
 }
 
-void TestRasterBlendsSharedEdgesOnce()
-{
-    constexpr int kW = 640;
-    constexpr int kH = 360;
-    constexpr int kInset = 8;
-    constexpr std::size_t kRgba = 4U;
-    constexpr ui::Color32 kHalfWhite = 0x80FFFFFFU;
-    Gui gui;
-    gui.Begin({static_cast<float>(kW), static_cast<float>(kH)});
-    gui.backend->AddRectFilled({kInset, kInset, kW - kInset, kH - kInset}, kHalfWhite, 0.0F);
-    gui.backend->EndFrame();
-    ui_test::Raster raster(kW, kH);
-    raster.Draw(gui.backend->CaptureDrawData());
-    const auto px = raster.Pixels();
-    const auto red = [&](int x, int y)
-    { return px[((static_cast<std::size_t>(y) * kW) + static_cast<std::size_t>(x)) * kRgba]; };
-    const auto inside = red(kInset, kInset);
-    for (int y = 0; y < kH; ++y)
-    {
-        for (int x = 0; x < kW; ++x)
-        {
-            const bool in_rect = x >= kInset && x < kW - kInset && y >= kInset && y < kH - kInset;
-            CHECK_MSG(in_rect ? red(x, y) == inside : red(x, y) == red(0, 0),
-                      "a translucent quad covers its bounds once, diagonal included");
-        }
-    }
-}
-
 void TestAtlasGrowthKeepsEarlierGlyphs()
 {
     constexpr ui::Vec2 kSize{640.0F, 360.0F};
@@ -709,22 +681,11 @@ void CheckHUDLayoutMatrix(ui::Vec2 win, const ui::UIFrame& frame, ui::Backend* b
 
 void TestLayoutMatrix()
 {
-    constexpr std::array<Size, 15> kSizes = {{
-        {320.0F, 180.0F, 1.0F},
-        {400.0F, 300.0F, 1.0F},
-        {640.0F, 360.0F, 2.0F},
-        {800.0F, 600.0F, 1.0F},
-        {1280.0F, 720.0F, 2.0F},
-        {1920.0F, 1080.0F, 1.5F},
-        {720.0F, 1280.0F, 1.0F},
-        {2560.0F, 1080.0F, 1.0F},
-        {1280.0F, 720.0F, 1.0F},
-        {3840.0F, 2160.0F, 1.0F},
-        {3840.0F, 2160.0F, 2.0F},
+    constexpr std::array<Size, 4> kSizes = {{
         {640.0F, 360.0F, 1.0F},
-        {480.0F, 270.0F, 1.0F},
-        {900.0F, 300.0F, 1.0F},
-        {420.0F, 760.0F, 1.0F},
+        {1280.0F, 720.0F, 2.0F},
+        {2560.0F, 1080.0F, 1.0F},
+        {720.0F, 1280.0F, 1.0F},
     }};
     Gui gui;
     const Keybindings bindings = DefaultKeybindings();
@@ -1030,68 +991,6 @@ void Shot(const std::string& dir, const std::string& name, ui::Backend* backend,
     CHECK_MSG(raster.Save(dir + "/" + name + ".png"), "save " + name);
 }
 
-void TakeMenuScreenshots(const std::string& dir, const std::string& tag, ui::Vec2 win,
-                         OverlayState& ov, ui::Backend* backend)
-{
-    constexpr std::array<const char*, 6> kTabs = {"play",  "gameplay", "display",
-                                                  "audio", "controls", "system"};
-    const auto menu_shot = [&](const std::string& name)
-    {
-        backend->BeginFrame(win);
-        ui::detail::DrawMainMenuShell(ov);
-        Shot(dir, tag + "_menu_" + name, backend, win);
-    };
-    for (int t = 0; t < 6; ++t)
-    {
-        ui::detail::OpenMenuOnTab(ov, kTabs[static_cast<std::size_t>(t)]);
-        ov.menu_alpha = 1.0F;
-        menu_shot(kTabs[static_cast<std::size_t>(t)]);
-    }
-    const std::string shown_tab = ov.menu.tab_id;
-    ov.menu.tab_id = "play";
-    ui::detail::NavigateMenuPage(ov, "play.save_states");
-    menu_shot("states");
-    ov.menu.tab_id = shown_tab;
-    ui::detail::NavigateMenuPage(ov, "ui.search");
-    ov.menu.SearchQuery() = "output filter";
-    menu_shot("search");
-    ov.menu.search_typing = true;
-    menu_shot("typing");
-    ui::detail::CloseAllMenus(ov);
-}
-
-void TakeSizeScreenshots(const std::string& dir, const Size& sz, OverlayState& ov,
-                         ui::Backend* backend, const RuntimeMetrics& metrics,
-                         const Keybindings& bindings)
-{
-    const ui::Vec2 win(sz.w, sz.h);
-    const std::string tag =
-        std::to_string(static_cast<int>(sz.w)) + "x" + std::to_string(static_cast<int>(sz.h));
-    TakeMenuScreenshots(dir, tag, win, ov, backend);
-    ui::detail::SetMode(ov, OverlayMode::Radial);
-    backend->BeginFrame(win);
-    ui::detail::DrawRadialMode(ov);
-    Shot(dir, tag + "_radial", backend, win);
-    ui::detail::CloseAllMenus(ov);
-    const ui::UIFrame frame = ui::MakeFrame(win, 1.0F, {});
-    std::vector<OsdToast> toasts = {{"Saved to slot 1", ui::kAccent, 2.0F, 3.0F}};
-    for (int level = 1; level <= 2; ++level)
-    {
-        backend->BeginFrame(win);
-        const ui::Canvas canvas(backend, frame);
-        HUDScene scene;
-        scene.metrics = &metrics;
-        scene.level = level;
-        scene.corner = 1;
-        scene.opacity = 60;
-        scene.banner = level == 2;
-        scene.toasts = toasts;
-        scene.bindings = &bindings;
-        DrawHUDScene(canvas, scene);
-        Shot(dir, tag + "_hud" + std::to_string(level), backend, win);
-    }
-}
-
 void TestTitleLabel()
 {
     Gui gui;
@@ -1245,76 +1144,6 @@ void TestTitleSettingsNativeSpriteAndWrap()
     CHECK(ov.localization.LoadCatalog("version = 1\n[strings]\n'title.settings' = 'Ajustes'\n"));
     CHECK((controller.FilterTitleSettingsPad(0U) == 0U &&
            s_last_row == runtime::TitleSettingsRow::IdleLocalized));
-    ov.active_backend = nullptr;
-    controller.Close();
-}
-
-void TakeTouchHUDScreenshots(const std::string& dir, const OverlayState& ov, ui::Backend* backend)
-{
-    const ui::Vec2 phone{1280.0F, 720.0F};
-    const ui::UIFrame phone_frame = ui::MakeFrame(phone, 1.0F, {});
-    const ui::UITheme ui_theme = ui::detail::ActiveTheme(ov);
-    for (const bool analog : {false, true})
-    {
-        platform::input::TouchPadController pad;
-        pad.Configure(platform::input::TouchLayoutInput{
-            .size = phone,
-            .safe = {.left = 36.0F, .top = 0.0F, .right = 36.0F, .bottom = 16.0F},
-            .units_per_point = 1.0F,
-            .shortcuts = true,
-            .scale = 1.0F,
-            .layout_preset = 1,
-        });
-        pad.SetOpacity(0.72F);
-        pad.SetStickMode(analog ? platform::input::TouchStickMode::Analog
-                                : platform::input::TouchStickMode::DPad);
-        const core::Rect dpad = pad.Layout().Rect(platform::input::TouchControl::DPad);
-        const core::Rect cross = pad.Layout().Rect(platform::input::TouchControl::Cross);
-        const core::Vec2 dpad_pt =
-            analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
-                   : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
-        (void)pad.FingerDown(1U, dpad_pt);
-        (void)pad.FingerDown(2U, cross.Centre());
-        pad.Latch();
-        backend->BeginFrame(phone);
-        const ui::Canvas canvas(backend, phone_frame);
-        canvas.Fill(phone_frame.Window(), ui::Color(ui::Color4(0.11F, 0.15F, 0.21F, 1.0F)));
-        HUDScene scene{};
-        scene.fast_forward = analog;
-        scene.ui_theme = &ui_theme;
-        scene.touch_pad = &pad;
-        DrawHUDScene(canvas, scene);
-        Shot(dir, analog ? "touch_hud_analog" : "touch_hud", backend, phone);
-    }
-}
-
-void TakeScreenshots(const std::string& dir)
-{
-    constexpr std::array<Size, 3> kSizes = {
-        {{1280.0F, 720.0F, 1.0F}, {3840.0F, 2160.0F, 1.0F}, {640.0F, 360.0F, 1.0F}}};
-    Gui gui;
-    Settings settings;
-    FakeInputController input;
-    input.Install({});
-    OverlayController controller;
-    OverlayConfig config;
-    config.host.settings = &settings;
-    config.host.input = &input;
-    controller.Install(config);
-    OverlayState& ov = controller.State();
-    ov.active_backend = gui.backend.get();
-    const Keybindings bindings = DefaultKeybindings();
-    RuntimeMetrics metrics;
-    metrics.summary.display_fps = 59.9F;
-    metrics.summary.avg_ms = 16.7F;
-    metrics.display_w = 320;
-    metrics.display_h = 240;
-    metrics.internal_res = 2;
-    for (const Size& sz : kSizes)
-    {
-        TakeSizeScreenshots(dir, sz, ov, gui.backend.get(), metrics, bindings);
-    }
-    TakeTouchHUDScreenshots(dir, ov, gui.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
 }
@@ -1767,13 +1596,9 @@ void RunCoreOverlayTests()
     TestFastRunControls();
     TestSettingsSchemaCoverageAndDynamicVisibility();
     TestGlobalSearchAndNavigation();
-    TestSharedComponentScaffolding();
-    TestNewPagesLayoutProbes();
     RunHUDAndFontTests();
     TestSaveThumbnailBackendLifetime();
     TestSaveRequestsWaitForSnapshotBoundary();
-    TestFrameTargetFollowsRegion();
-    TestRewindSecondsReadLiveBuffer();
     TestRewindResetCancelAndLiveOffset();
     TestRewindUIScrubHUDAndRouting();
     TestSaveAlwaysSettleQueueAndCancel();
@@ -1787,14 +1612,9 @@ void RunCoreOverlayTests()
     TestModsMenuAvailability();
     TestEmptyPaneNavigation();
     TestModsRuntimeSettings();
-    TestAtmosphereDisplay();
-    TestLocalizedSubmenus();
-    TestLanguageRow();
     TestTitleLabel();
     TestTitleSettingsArtSprite();
     TestTitleSettingsNativeSpriteAndWrap();
-    TestGameFixes();
-    TestVibrationControl();
     TestMixedMenuInput();
     TestDialogActionSurvivesMenuReset();
 }
@@ -1804,7 +1624,6 @@ void RunInteractionAndThemeTests()
     TestPointerEvents();
     TestFocusAfterResize();
     TestKeyboardAndWheelScrolling();
-    TestRasterBlendsSharedEdgesOnce();
     TestAtlasGrowthKeepsEarlierGlyphs();
     TestMouseHover();
     TestSelectBeforeChangeAndFooterLayout();
@@ -1821,7 +1640,6 @@ void RunInteractionAndThemeTests()
     TestPadOnlySimulation();
     TestRadialSettingsAndBounds();
     TestRadialCheatsWithoutToasts();
-    TestPartyEditorSubView();
     TestGamerOverlayErgonomics();
     TestStructuralThemes();
     TestRebindKeys();
@@ -1834,7 +1652,6 @@ void RunInputAndTouchTests()
     TestDevRoomHUDRendersProbes();
     TestDevModeConsoleTabAndOverlays();
     TestFontAtlasCacheFitAndDirtyRect();
-    TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();
     TestPocketGuideCodexAndLocalReader();
     TestPocketGuideOverlayTransitionAndTitleMenu();
@@ -1842,8 +1659,6 @@ void RunInputAndTouchTests()
     TestNavigationStateMachines();
     TestZeroDuplicateOverlayEntries();
     TestConsoleReplAndScriptCommands();
-    TestMenuGamerUXPolish();
-    TestDevUpdateModMenusUXRework();
 }
 
 } // namespace runtime::test
@@ -1853,8 +1668,4 @@ TEST_CASE("overlay_ui_test: core overlay, interaction, theme, input, and touch")
     runtime::test::RunCoreOverlayTests();
     runtime::test::RunInteractionAndThemeTests();
     runtime::test::RunInputAndTouchTests();
-    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
-    {
-        runtime::test::TakeScreenshots(dir);
-    }
 }

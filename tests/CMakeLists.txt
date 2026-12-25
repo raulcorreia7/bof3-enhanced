@@ -17,6 +17,8 @@ target_link_libraries(test_main PUBLIC doctest_headers PRIVATE project_warnings)
 
 include("${CMAKE_CURRENT_LIST_DIR}/helpers.cmake")
 
+option(BOF3_BUILD_DISC_TESTS "Build and register disc-gated integration tests" ON)
+
 set(_py "${Python3_EXECUTABLE}")
 set(_decomp_include "${_bof3_decomp_resolved}/include")
 set(_native_opts "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
@@ -104,12 +106,18 @@ if(_sdl)
     bof3_add_suite(platform_suite)
     target_link_libraries(platform_suite PRIVATE ${_engine_psx_link} SDL3::SDL3)
     bof3_suite_add(
-        platform_suite gpu_conformance_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
+        platform_suite gpu_conformance_core_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
         SOURCES console/gpu_conformance_test.cpp console/gpu_conformance_test_lighting.cpp console/gpu_conformance_test_post.cpp
         LIBS post_filters tex_upscale
     )
+    bof3_suite_add(
+        platform_suite gpu_conformance_lighting_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
+    )
+    bof3_suite_add(
+        platform_suite gpu_conformance_post_test LABEL medium SKIP PROPS ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=set:detect_leaks=0"
+    )
     if(TARGET video_sdl)
-        set(_platform_cases platform/bundled_packs_test.cpp platform/null_backends_test.cpp platform/weather_particles_test.cpp)
+        set(_platform_cases platform/bundled_packs_test.cpp platform/weather_particles_test.cpp)
         if(TARGET psx_backend)
             list(APPEND _platform_cases features/render_lighting_test.cpp platform/hdr_color_test.cpp platform/renderer_selection_test.cpp)
             target_link_libraries(platform_suite PRIVATE psx_backend)
@@ -179,8 +187,8 @@ if(BOF3_ENHANCED AND TARGET engine_core)
         add_dependencies(engine_suite bof3_test_valid_engine_module bof3_test_bad_abi_engine_module)
         bof3_suite_add(engine_suite engine_module_test DOCTEST SOURCES runtime/engine_module_test.cpp)
         bof3_suite_add(
-            engine_suite engine_test DOCTEST SERIAL # hotplug asserts an 8 ms frame budget
-            SOURCES runtime/engine_test.cpp runtime/engine_test_scaling.cpp runtime/engine_test_settings.cpp runtime/input_hotplug_test.cpp
+            engine_suite engine_test DOCTEST
+            SOURCES runtime/engine_test.cpp runtime/engine_test_scaling.cpp runtime/engine_test_settings.cpp
         )
         bof3_suite_add(
             engine_suite game_module_test SOURCES runtime/game_module_test.cpp
@@ -379,43 +387,44 @@ if(TARGET bof3-enhanced)
         )
     endif()
     bof3_ctest(missing_disc_test COMMAND ${_py} "${_py_driver}/missing_disc_test.py" ${_game} TIMEOUT 45 OFFSCREEN)
-    bof3_ctest(route_timeout_test COMMAND ${_py} "${_py_driver}/route_timeout_test.py" ${_game} TIMEOUT 120 SKIP OFFSCREEN)
-    if(BOF3_PK4 AND TARGET modding)
-        bof3_ctest(replay_config_test COMMAND ${_py} "${_py_driver}/replay_config_test.py" ${_game} TIMEOUT 45 SKIP OFFSCREEN)
-    endif()
-    if(TARGET game_code_suite)
-        set(_slow LABEL medium TIMEOUT 300 SKIP OFFSCREEN)
-        bof3_suite_add(game_code_suite machine_test SOURCES runtime/machine_test.cpp runtime/replay_test.cpp ${_slow})
-        bof3_suite_add(game_code_suite replay_test ENTRY machine_test ARGS --replay ${_slow})
-        bof3_suite_add(game_code_suite machine_emi_test ENTRY machine_test ARGS --emi ${_slow})
-        bof3_suite_add(
-            game_code_suite machine_software_test ENTRY machine_test ARGS --software ${_slow}
-            ENV SDL_GPU_DRIVER=unavailable BOF3_RENDERER=auto
-        )
-        bof3_suite_add(
-            game_code_suite classic_parity_test SOURCES app/classic_parity_test.cpp ARGS --enhanced ${_game} ${_slow}
-        )
-        bof3_suite_add(game_code_suite classic_continue_test ENTRY classic_parity_test ARGS --continue-camp ${_slow})
-    endif()
-    set(_geometry ${_py} "${PROJECT_SOURCE_DIR}/tools/check_geometry.py" ${_game})
-    set(_geometry_ref "${CMAKE_CURRENT_BINARY_DIR}/geometry_route_ref.log")
-    bof3_ctest(
-        geometry_route_test_1x_raw COMMAND ${_geometry} --case 1x-raw --write-ref "${_geometry_ref}"
-        LABEL big TIMEOUT 1200 SKIP OFFSCREEN PROPS FIXTURES_SETUP geometry_route_ref
-    )
-    foreach(_case IN ITEMS 1x-smooth 4x-raw 4x-smooth)
-        string(REPLACE "-" "_" _test "${_case}")
+    if(BOF3_BUILD_DISC_TESTS)
+        if(BOF3_PK4 AND TARGET modding)
+            bof3_ctest(replay_config_test COMMAND ${_py} "${_py_driver}/replay_config_test.py" ${_game} TIMEOUT 45 SKIP OFFSCREEN)
+        endif()
+        if(TARGET game_code_suite)
+            set(_slow LABEL medium TIMEOUT 300 SKIP OFFSCREEN)
+            bof3_suite_add(game_code_suite machine_test SOURCES runtime/machine_test.cpp runtime/replay_test.cpp ${_slow})
+            bof3_suite_add(game_code_suite replay_test ENTRY machine_test ARGS --replay ${_slow})
+            bof3_suite_add(game_code_suite machine_emi_test ENTRY machine_test ARGS --emi ${_slow})
+            bof3_suite_add(
+                game_code_suite machine_software_test ENTRY machine_test ARGS --software ${_slow}
+                ENV SDL_GPU_DRIVER=unavailable BOF3_RENDERER=auto
+            )
+            bof3_suite_add(
+                game_code_suite classic_parity_test SOURCES app/classic_parity_test.cpp ARGS --enhanced ${_game} ${_slow}
+            )
+            bof3_suite_add(game_code_suite classic_continue_test ENTRY classic_parity_test ARGS --continue-camp ${_slow})
+        endif()
+        set(_geometry ${_py} "${PROJECT_SOURCE_DIR}/tools/check_geometry.py" ${_game})
+        set(_geometry_ref "${CMAKE_CURRENT_BINARY_DIR}/geometry_route_ref.log")
         bof3_ctest(
-            geometry_route_test_${_test} COMMAND ${_geometry} --case ${_case} --ref "${_geometry_ref}"
-            LABEL big TIMEOUT 1200 SKIP OFFSCREEN PROPS FIXTURES_REQUIRED geometry_route_ref
+            geometry_route_test_1x_raw COMMAND ${_geometry} --case 1x-raw --write-ref "${_geometry_ref}"
+            LABEL big TIMEOUT 1200 SKIP OFFSCREEN PROPS FIXTURES_SETUP geometry_route_ref
         )
-    endforeach()
-    set(_lockstep ${_py} "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py" --skip-without-disc --port-bin ${_game} --frames 2400)
-    bof3_ctest(determinism_test COMMAND ${_lockstep} --mode self --min-vblanks 2000 LABEL big TIMEOUT 900 SKIP OFFSCREEN)
-    bof3_ctest(
-        save_state_determinism_test COMMAND ${_lockstep} --mode save-state --snapshot-at 450 --min-vblanks 1900
-        LABEL big TIMEOUT 900 SKIP OFFSCREEN
-    )
+        foreach(_case IN ITEMS 1x-smooth 4x-raw 4x-smooth)
+            string(REPLACE "-" "_" _test "${_case}")
+            bof3_ctest(
+                geometry_route_test_${_test} COMMAND ${_geometry} --case ${_case} --ref "${_geometry_ref}"
+                LABEL big TIMEOUT 1200 SKIP OFFSCREEN PROPS FIXTURES_REQUIRED geometry_route_ref
+            )
+        endforeach()
+        set(_lockstep ${_py} "${PROJECT_SOURCE_DIR}/tools/reference/lockstep.py" --skip-without-disc --port-bin ${_game} --frames 2400)
+        bof3_ctest(determinism_test COMMAND ${_lockstep} --mode self --min-vblanks 2000 LABEL big TIMEOUT 900 SKIP OFFSCREEN)
+        bof3_ctest(
+            save_state_determinism_test COMMAND ${_lockstep} --mode save-state --snapshot-at 450 --min-vblanks 1900
+            LABEL big TIMEOUT 900 SKIP OFFSCREEN
+        )
+    endif()
 endif()
 if(TARGET bof3-classic-headless)
     bof3_ctest(

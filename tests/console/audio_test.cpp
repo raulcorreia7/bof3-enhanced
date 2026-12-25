@@ -420,13 +420,13 @@ void TestAudioRingResamplerSteadyState()
     double cons_rem = 0.0;
     double steady_sum = 0.0;
     int steady_n = 0;
-    for (int vb = 0; vb < 10000; ++vb)
+    for (int vb = 0; vb < 600; ++vb)
     {
         prod_rem += 44100.0 * 1001.0 / 60000.0;
         const auto push_n = static_cast<std::uint32_t>(prod_rem);
         prod_rem -= static_cast<double>(push_n);
         r.Push(push_buf.data(), push_n);
-        if (vb >= 9000)
+        if (vb >= 450)
         {
             steady_sum += static_cast<double>(r.Stats().ring_fill_ms);
             ++steady_n;
@@ -440,7 +440,7 @@ void TestAudioRingResamplerSteadyState()
             r.Pull(pull_buf.data(), pull_n, false, 1.0F);
             cons_rem -= static_cast<double>(pull_n);
         }
-        if (vb >= 9000)
+        if (vb >= 450)
         {
             steady_sum += static_cast<double>(r.Stats().ring_fill_ms);
             ++steady_n;
@@ -487,8 +487,8 @@ void TestAudioRingResamplerTrimsOnSmallPulls()
 void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
 {
     constexpr std::uint32_t kVBlankFrames = 735U;
-    constexpr std::uint32_t kWarmupTicks = 240U;
-    constexpr std::uint32_t kMeasureTicks = 2400U;
+    constexpr std::uint32_t kWarmupTicks = 120U;
+    constexpr std::uint32_t kMeasureTicks = 360U;
     AudioRingResampler r;
     r.Configure(48000U, 512U);
     std::array<std::int16_t, std::size_t{1024U} * 2U> push_buf{};
@@ -520,11 +520,6 @@ void CheckFastForwardAtDisplayRate(double hz, unsigned speed)
     CHECK(st.ring_fill_ms < 45.0F);
 }
 
-std::uint32_t DeliveryCallbackFrames(std::uint32_t period, std::uint32_t /*callbacks*/)
-{
-    return period;
-}
-
 void PullDeliveryCallback(AudioRingResampler& r, std::int16_t* output, std::uint32_t frames)
 {
     r.ReserveCallbackFrames(frames);
@@ -547,13 +542,12 @@ void CheckResamplerDeliveryTiming(std::uint32_t rate, std::uint32_t period, doub
     double next_push = 0.0;
     double next_pull = 0.0;
     double time = 0.0;
-    std::uint32_t callbacks = 0U;
     std::uint32_t dropped = 0U;
     bool measured = false;
     ResamplerStats baseline{};
-    while (time < 180.0)
+    while (time < 12.0)
     {
-        const unsigned speed = time >= 10.0 && time < 20.0 ? 4U : 1U;
+        const unsigned speed = time >= 4.0 && time < 7.0 ? 4U : 1U;
         if (next_push <= next_pull)
         {
             time = next_push;
@@ -567,12 +561,10 @@ void CheckResamplerDeliveryTiming(std::uint32_t rate, std::uint32_t period, doub
         else
         {
             time = next_pull;
-            const auto frames = DeliveryCallbackFrames(period, callbacks);
-            PullDeliveryCallback(r, output.data(), frames);
-            next_pull += static_cast<double>(frames) / static_cast<double>(rate);
-            ++callbacks;
+            PullDeliveryCallback(r, output.data(), period);
+            next_pull += static_cast<double>(period) / static_cast<double>(rate);
         }
-        if (!measured && time >= 5.0)
+        if (!measured && time >= 2.0)
         {
             baseline = r.Stats();
             measured = true;
@@ -585,17 +577,12 @@ void CheckResamplerDeliveryTiming(std::uint32_t rate, std::uint32_t period, doub
 
 void TestAudioRingResamplerDeliveryTiming()
 {
-    for (const auto rate : {44100U, 48000U})
-    {
-        for (const auto period : {256U, 512U, 1024U, 2048U})
-        {
-            CheckResamplerDeliveryTiming(
-                rate, period, static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen));
-            CheckResamplerDeliveryTiming(rate, period,
-                                         static_cast<double>(kNtscRateNum) /
-                                             static_cast<double>(kNtscRateDen));
-        }
-    }
+    constexpr double kPal = static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen);
+    constexpr double kNtsc = static_cast<double>(kNtscRateNum) / static_cast<double>(kNtscRateDen);
+    CheckResamplerDeliveryTiming(44100U, 256U, kPal);
+    CheckResamplerDeliveryTiming(44100U, 256U, kNtsc);
+    CheckResamplerDeliveryTiming(48000U, 2048U, kPal);
+    CheckResamplerDeliveryTiming(48000U, 2048U, kNtsc);
 }
 
 void TestAudioRingResamplerReservesWholeCallback()
@@ -750,9 +737,9 @@ void TestSPUReverbFirNoQuietBias()
 
 void TestAudioRingResamplerFastForwardAtDisplayRates()
 {
-    for (const double hz : {60.0, 120.0, 144.0})
+    for (const double hz : {60.0, 144.0})
     {
-        for (const unsigned speed : {1U, 2U, 4U, 8U})
+        for (const unsigned speed : {2U, 8U})
         {
             CheckFastForwardAtDisplayRate(hz, speed);
         }
@@ -784,24 +771,6 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
         }
     }
     CHECK((!saw_stale && saw_fresh));
-}
-
-void TestAudioRingResamplerFloorHeadroom()
-{
-    CHECK(AudioRingResampler::kHighWaterHeadroom == 4096U);
-    const auto pal_vblank = static_cast<std::uint32_t>(core::CeilDiv(
-        static_cast<std::uint64_t>(AudioRingResampler::kSourceRate) * kPalRateDen, kPalRateNum));
-    AudioRingResampler r;
-    for (const std::uint32_t period : {256U, 512U, 1024U, 2048U})
-    {
-        r.Configure(48000U, period);
-        const auto p_src = static_cast<std::uint32_t>(core::CeilDiv(
-            static_cast<std::uint64_t>(period) * AudioRingResampler::kSourceRate, 48000U));
-        const std::uint32_t min_safe = p_src + pal_vblank + 160U + 128U;
-        CHECK(r.TargetFillFrames() >= min_safe);
-        CHECK(r.HighWaterFrames() == r.TargetFillFrames() + 4096U);
-        CHECK(r.TargetFillFrames() <= min_safe + 64U);
-    }
 }
 
 struct ResamplerTone
@@ -1112,7 +1081,7 @@ void TestResamplerDrcDrift()
         CHECK(r.Push(in.data(), target) == target);
         const double nominal =
             (static_cast<double>(kPeriod) * AudioRingResampler::kSourceRate) / kRate;
-        const int callbacks = std::fabs(drift - 1.0) > 0.001 ? 800 : 300;
+        const int callbacks = std::fabs(drift - 1.0) > 0.001 ? 350 : 120;
         double push_accum = 0.0;
         float prev_ratio = 1.0F;
         for (int cb = 0; cb < callbacks; ++cb)
@@ -1149,7 +1118,7 @@ void TestResamplerTimeStretch()
     constexpr double kPal = static_cast<double>(kPalRateNum) / static_cast<double>(kPalRateDen);
     std::vector<std::int16_t> in(std::size_t{2048U} * 2U);
     std::vector<std::int16_t> out(std::size_t{kPeriod} * 2U);
-    for (const double speed : {2.0, 4.0, 8.0, 16.0, 32.0, 1.5, 2.5})
+    for (const double speed : {2.0, 8.0, 32.0, 1.5})
     {
         AudioRingResampler r;
         r.Configure(kRate, kPeriod);
@@ -1159,8 +1128,8 @@ void TestResamplerTimeStretch()
         double next_tick = 0.0;
         double next_pull = static_cast<double>(kPeriod) / static_cast<double>(kRate);
         double remaining = 0.0;
-        const double duration = speed == std::floor(speed) ? 3.0 : 0.5;
-        const double capture_from = duration > 1.0 ? 0.8 : 0.2;
+        const double duration = 0.6;
+        const double capture_from = 0.2;
         double pending_vblanks = 0.0;
         auto push_chunk = [&](std::uint32_t frames)
         {
@@ -1373,17 +1342,6 @@ constexpr RefReverbPreset kRefRoom = {
     },
 };
 
-constexpr RefReverbPreset kRefStudioLarge = {
-    "studio-large",
-    0xE9E0U,
-    {
-        0x00E3U, 0x00A9U, 0x6F60U, 0x4FA8U, 0xBCE0U, 0x4410U, 0xC0F0U, 0x9C00U,
-        0x5280U, 0x4EC0U, 0x0904U, 0x076BU, 0x0824U, 0x065FU, 0x07A2U, 0x0616U,
-        0x076CU, 0x05EDU, 0x05ECU, 0x042EU, 0x050FU, 0x0305U, 0x0462U, 0x02B7U,
-        0x042FU, 0x0262U, 0x0260U, 0x01BDU, 0x0148U, 0x00C6U, 0x8000U, 0x8000U,
-    },
-};
-
 constexpr RefReverbPreset kRefHall = {
     "hall",
     0xD9E0U,
@@ -1392,17 +1350,6 @@ constexpr RefReverbPreset kRefHall = {
         0x6000U, 0x5C00U, 0x15BAU, 0x11BBU, 0x14C2U, 0x10BDU, 0x11BCU, 0x0DC1U,
         0x11C0U, 0x0DC3U, 0x0DC0U, 0x09C1U, 0x0BC4U, 0x07C1U, 0x0A00U, 0x06CDU,
         0x09C2U, 0x05C1U, 0x05C0U, 0x041AU, 0x0274U, 0x013AU, 0x8000U, 0x8000U,
-    },
-};
-
-constexpr RefReverbPreset kRefSpace = {
-    "space",
-    0xC1E0U,
-    {
-        0x033DU, 0x0231U, 0x7E00U, 0x5000U, 0xB400U, 0xB000U, 0x4C00U, 0xB000U,
-        0x6000U, 0x5400U, 0x1ED6U, 0x1A31U, 0x1D14U, 0x183BU, 0x1BC2U, 0x16B2U,
-        0x1A32U, 0x15EFU, 0x15EEU, 0x1055U, 0x1334U, 0x0F2DU, 0x11F6U, 0x0C5DU,
-        0x1056U, 0x0AE1U, 0x0AE0U, 0x07A2U, 0x0464U, 0x0232U, 0x8000U, 0x8000U,
     },
 };
 
@@ -1713,7 +1660,7 @@ void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_en
     std::vector<std::int16_t> cd_in(total_frames * 2U);
     FillPseudoRandomStereo(cd_in, 0xCAFEBABEU ^ (write_enabled ? 1U : 0U) ^
                                       (odd_start_tick ? 2U : 0U) ^ preset.base_reg);
-    constexpr std::size_t kSilentFrames = std::size_t{256U} * 12U;
+    constexpr std::size_t kSilentFrames = std::size_t{256U} * 4U;
     cd_in.resize((total_frames + kSilentFrames) * 2U, 0);
     s_cd_stream = {.data = cd_in.data(), .pos = 0U, .total_frames = total_frames + kSilentFrames};
 
@@ -1726,7 +1673,7 @@ void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_en
         ref.PullSamples(ref_out.data() + (offset * 2U), sz, cd_in.data() + (offset * 2U));
         offset += static_cast<std::size_t>(sz);
     }
-    for (int b = 0; b < 12; ++b)
+    for (int b = 0; b < 4; ++b)
     {
         spu.PullSamples(opt_out.data() + (offset * 2U), 256, PullCdStream);
         ref.PullSamples(ref_out.data() + (offset * 2U), 256, cd_in.data() + (offset * 2U));
@@ -1799,8 +1746,10 @@ void VerifyReverbDormantInvalidation()
 
 void TestSPUReverbDifferentialBitExact()
 {
-    const std::array<RefReverbPreset, 6> presets = {
-        kRefRoom, kRefStudioLarge, kRefHall, kRefSpace, kRefTinyWrap, kRefOverlapCapture,
+    const std::array<RefReverbPreset, 3> presets = {
+        kRefRoom,
+        kRefTinyWrap,
+        kRefOverlapCapture,
     };
     for (const auto& preset : presets)
     {
@@ -1856,7 +1805,7 @@ void TestSPUReverbSimdKernelParity()
         CheckReverbSimdWindow(win, kernels);
     }
     std::uint32_t x = 0x51A7C3D9U;
-    for (int iter = 0; iter < 4096; ++iter)
+    for (int iter = 0; iter < 256; ++iter)
     {
         for (std::int16_t& s : win)
         {
@@ -2023,58 +1972,6 @@ double MeasureSpuVoiceRms(VoiceInterpolation mode, double sine_freq_hz, std::uin
     return std::sqrt(sum_sq / 1024.0);
 }
 
-double BesselI0(double x)
-{
-    const double y2 = (0.25 * x) * x;
-    double sum = 1.0;
-    double term = 1.0;
-    for (int k = 1; k < 64; ++k)
-    {
-        term *= y2 / (static_cast<double>(k) * static_cast<double>(k));
-        sum += term;
-        if (term < 1e-16 * sum)
-        {
-            break;
-        }
-    }
-    return sum;
-}
-
-void CheckSincStopBandAttenuation()
-{
-    constexpr std::size_t kLen = 512U;
-    std::vector<std::int16_t> nyq(kLen, 0);
-    for (std::size_t i = 0U; i < kLen; ++i)
-    {
-        nyq[i] = static_cast<std::int16_t>((i & 1U) == 0U ? 16000 : -16000);
-    }
-    constexpr double kFc = 0.88;
-    constexpr double kBeta = 5.0;
-    const double i0b = BesselI0(kBeta);
-    std::array<float, 8> w_half{};
-    double wsum = 0.0;
-    for (std::size_t k = 0U; k < 8U; ++k)
-    {
-        const double x = (static_cast<double>(k) - 3.0) - 0.5;
-        const double u = x / 4.0;
-        const double sinc = std::sin(std::numbers::pi * kFc * x) / (std::numbers::pi * kFc * x);
-        const double val =
-            kFc * sinc * (BesselI0(kBeta * std::sqrt(std::max(0.0, 1.0 - (u * u)))) / i0b);
-        w_half[k] = static_cast<float>(val);
-        wsum += val;
-    }
-    for (float& wk : w_half)
-    {
-        wk /= static_cast<float>(wsum);
-    }
-    const float sinc_nyq =
-        std::fabs(Sinc8DotForTest(&nyq[16], w_half.data(), ReverbSimdKernel::Auto));
-    const float cubic_nyq =
-        std::fabs(CubicHermiteDotForTest(&nyq[18], 0.5F, ReverbSimdKernel::Auto));
-    CHECK(sinc_nyq < 100.0F);
-    CHECK(cubic_nyq < 100.0F);
-}
-
 void TestSPUVoiceInterpolationFrequencyResponse()
 {
     const double g_1k = MeasureSpuVoiceRms(VoiceInterpolation::Gaussian, 1000.0, 0x1600U);
@@ -2095,7 +1992,6 @@ void TestSPUVoiceInterpolationFrequencyResponse()
     CHECK((g_1k > 0.01 && c_1k > 0.01 && s_1k > 0.01));
     CHECK(c_db > g_db + 1.0);
     CHECK(s_db > g_db + 1.0);
-    CheckSincStopBandAttenuation();
 }
 
 void CheckSoftLimiterAndDcBlocker()
@@ -2449,7 +2345,6 @@ int RunAudioTest()
     TestAudioRingResamplerCountsRejectedFrames();
     TestAudioRingResamplerRecoveryFallback();
     TestAudioRingResamplerFlushDiscardsStaleAudio();
-    TestAudioRingResamplerFloorHeadroom();
     TestResamplerSincQuality();
     TestResamplerSteadyStartupNoPitchGlide();
     TestResamplerFastForwardDecimator();

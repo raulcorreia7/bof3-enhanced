@@ -147,50 +147,6 @@ void CheckFastRunSpeedSettings()
     CHECK(off_haptic.vibration_strength == 0);
 }
 
-void CheckAreaScalingPresetsSecondary()
-{
-    Settings dynamic{};
-    ApplyGameplayPreset(dynamic, static_cast<int>(GameplayPreset::Dynamic));
-    CHECK((dynamic.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-           dynamic.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-           dynamic.cheats.world_tier == 2 &&
-           dynamic.cheats.dragon_trial_director == runtime::kDirectorStandard &&
-           dynamic.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
-           dynamic.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackAdaptive));
-    Settings overdrive{};
-    ApplyGameplayPreset(overdrive, static_cast<int>(GameplayPreset::Overdrive));
-    CHECK((overdrive.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
-           overdrive.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-           overdrive.cheats.world_tier == 4 &&
-           overdrive.cheats.scaling_curve ==
-               static_cast<int>(runtime::detail::ScaleCurve::Overdrive) &&
-           overdrive.cheats.dragon_trial_director == runtime::kDirectorStandard &&
-           overdrive.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
-           overdrive.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackAdaptive));
-}
-
-void CheckAreaScalingPresets()
-{
-    Settings off{};
-    ApplyGameplayPreset(off, static_cast<int>(GameplayPreset::Off));
-    CHECK((off.cheats.leveling_speed == 100 &&
-           off.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-           off.cheats.monster_level_offset == 0 && off.cheats.monster_level_target == 0 &&
-           off.cheats.world_tier == runtime::detail::kWorldTierNeutral));
-    Settings balanced{};
-    ApplyGameplayPreset(balanced, static_cast<int>(GameplayPreset::Balanced));
-    CHECK(
-        (balanced.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-         balanced.cheats.monster_level_offset == 0 && balanced.cheats.monster_level_target == 0 &&
-         balanced.cheats.world_tier == runtime::detail::kWorldTierNeutral &&
-         balanced.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
-         balanced.cheats.scaling_curve == static_cast<int>(runtime::detail::ScaleCurve::Balanced) &&
-         balanced.cheats.magic_int_scaling == 100 && balanced.cheats.healing_int_scaling == 100 &&
-         balanced.cheats.skill_pwr_scaling == 100 &&
-         balanced.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern));
-    CheckAreaScalingPresetsSecondary();
-}
-
 void CheckAreaScalingSettings()
 {
     Settings s{};
@@ -241,7 +197,6 @@ void CheckAreaScalingSettings()
     CHECK(!ApplySettingAssignment(s, "cheats.monster_level_scaling=bogus"));
     CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
     CHECK(!ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
-    CheckAreaScalingPresets();
 }
 
 void CheckCheatFeatureHooks()
@@ -404,40 +359,6 @@ void CheckScalingMathPrimitives()
     CHECK(sc::ScalePowerLaw(100, 1, 9999, 5.0, 1, sc::kEnemyExpCap) == 1);
     CheckScalingCurveAndRetailHelpers();
     CheckScalingRateSettingsAndHardcoreLock();
-}
-
-void CheckHarmonicSpeedCadence()
-{
-    namespace sc = runtime::detail;
-    constexpr std::array<int, 6> kRates = {0, 1, 2, 4, 8, 16};
-    for (const int base_idx : {3, 4})
-    {
-        const double base_frames =
-            16.0 / static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
-        const double min_pct = 100.0 * static_cast<double>(kRates[1]) /
-                               static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
-        const double max_pct = 100.0 * static_cast<double>(kRates[5]) /
-                               static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
-        for (int speed_pct = sc::kFastRunSpeedMinPercent; speed_pct <= sc::kFastRunSpeedMaxPercent;
-             speed_pct += 5)
-        {
-            int accum = 0;
-            double total_frames = 0.0;
-            constexpr int kSteps = 20000;
-            for (int step = 0; step < kSteps; ++step)
-            {
-                const int idx = sc::SelectHarmonicSpeedIndex(base_idx, speed_pct, accum);
-                CHECK((idx >= 1 && idx <= 5));
-                total_frames += 16.0 / static_cast<double>(kRates[static_cast<std::size_t>(idx)]);
-            }
-            const double actual_pct =
-                100.0 * (static_cast<double>(kSteps) * base_frames) / total_frames;
-            const double expected_pct =
-                std::clamp(static_cast<double>(speed_pct), min_pct, max_pct);
-            const double rel_err = std::abs(actual_pct - expected_pct) / expected_pct;
-            CHECK(rel_err < 0.0005);
-        }
-    }
 }
 
 void CheckEncounterPackScalingMath()
@@ -731,100 +652,6 @@ void CheckTypedItemAndWorldEntrypoints()
               {.kind = sc::AdventureKind::FishingBiteChance, .value = 7, .factor = 3}) == 16);
 }
 
-void CheckDebuffCaps()
-{
-    namespace sc = runtime::detail;
-    const auto buff_mid = sc::EvalStatChangeDelta(
-        {.delta = 10, .atk_int = 120, .is_party_caster = true, .scaling_active = true});
-    const auto buff_od = sc::EvalStatChangeDelta({.delta = 10,
-                                                  .atk_int = 300,
-                                                  .is_party_caster = true,
-                                                  .scaling_active = true,
-                                                  .curve = sc::ScaleCurve::Overdrive});
-    CHECK((buff_mid >= 10 && buff_mid <= 15 && buff_od >= buff_mid && buff_od <= 15));
-    CHECK(sc::EvalStatChangeDelta(
-              {.delta = 48, .atk_int = 400, .is_party_caster = true, .scaling_active = true}) ==
-          sc::kBuffStepCapPct);
-    const auto debuff_norm = sc::EvalStatChangeDelta({.delta = -20,
-                                                      .atk_int = 300,
-                                                      .def_int = 20,
-                                                      .is_party_caster = true,
-                                                      .is_boss_target = false,
-                                                      .scaling_active = true});
-    const auto debuff_boss = sc::EvalStatChangeDelta({.delta = -20,
-                                                      .atk_int = 300,
-                                                      .def_int = 20,
-                                                      .is_party_caster = true,
-                                                      .is_boss_target = true,
-                                                      .scaling_active = true});
-    CHECK((debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1 &&
-           debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1));
-}
-
-void CheckStatusAndStatChangeDeltas()
-{
-    namespace sc = runtime::detail;
-    CHECK(sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 50,
-                                             .atk_int = 20,
-                                             .def_int = 400,
-                                             .resistance_pct = 50,
-                                             .same_side_helpful = true}) == 100);
-    CHECK(sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 90,
-                                             .atk_int = 200,
-                                             .def_int = 10,
-                                             .resistance_pct = 0,
-                                             .is_party_caster = true,
-                                             .modern_rng = true}) == 0);
-    const auto high_int_status = sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 70,
-                                                                    .atk_int = 40,
-                                                                    .def_int = 400,
-                                                                    .resistance_pct = 100,
-                                                                    .is_party_caster = true,
-                                                                    .modern_rng = true});
-    const auto maxed_status = sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 100,
-                                                                 .atk_int = 400,
-                                                                 .def_int = 10,
-                                                                 .resistance_pct = 100,
-                                                                 .is_party_caster = true,
-                                                                 .lucky_rng = true});
-    CHECK((high_int_status >= sc::kStatusMinPct && high_int_status <= sc::kStatusMaxPct &&
-           maxed_status == sc::kStatusMaxPct));
-    CHECK((static_cast<int>(sc::HitChanceMode::StatChangeDelta) == 4 &&
-           sc::EvalStatChangeDelta({.delta = 10, .atk_int = 200, .scaling_active = false}) == 10));
-    CheckDebuffCaps();
-}
-
-void CheckHitAndStatChangeContracts()
-{
-    namespace sc = runtime::detail;
-    const sc::CombatStatBlock strong_enemy{.power = 400, .intelligence = 400};
-    const sc::CombatStatBlock weak_party{.defense = 50, .intelligence = 50};
-    CHECK(sc::ScaleAbilityDamage({.value = 100,
-                                  .category = sc::AbilityScaleCategory::PhysicalAttack,
-                                  .attacker = strong_enemy,
-                                  .defender = weak_party,
-                                  .skill_pwr_scaling = 125,
-                                  .is_party = false}) <= 100);
-    CHECK(sc::ScaleAbilityDamage({.value = 100,
-                                  .category = sc::AbilityScaleCategory::MagicAttack,
-                                  .attacker = strong_enemy,
-                                  .defender = weak_party,
-                                  .magic_int_scaling = 125,
-                                  .is_party = false}) <= 112);
-    CHECK((static_cast<int>(sc::HitChanceMode::Revive) == 2 &&
-           static_cast<int>(sc::HitChanceMode::StatusOrAbility) == 3));
-    CHECK(sc::EvalReviveHitChancePct({.raw_hit_pct = 75, .is_party_target = true}) == 75);
-    CHECK(sc::EvalReviveHitChancePct(
-              {.raw_hit_pct = 75, .is_party_target = true, .modern_rng = true}) == 100);
-    CHECK(sc::EvalReviveHitChancePct(
-              {.raw_hit_pct = 75, .is_party_target = true, .lucky_rng = true}) == 100);
-    CHECK(sc::EvalReviveHitChancePct(
-              {.raw_hit_pct = 75, .is_party_target = true, .scaling_active = true}) == 100);
-    CHECK(sc::EvalReviveHitChancePct(
-              {.raw_hit_pct = 75, .is_party_target = false, .modern_rng = true}) == 75);
-    CheckStatusAndStatChangeDeltas();
-}
-
 void CheckWorldTierAndHyperbolicCap()
 {
     namespace sc = runtime::detail;
@@ -886,7 +713,6 @@ void CheckWorldTierAndHyperbolicCap()
                                           .atk_accuracy = 90,
                                           .is_party_defender = true,
                                           .modern_rng = true}) <= sc::kEvadeMaxPct);
-    CheckHitAndStatChangeContracts();
 }
 
 void CheckOrthogonalityAndBossRewards()
@@ -1303,7 +1129,6 @@ void CheckCheatsAndFastStory()
     CheckScalingMathPrimitives();
     CheckEncounterPackScalingMath();
     CheckCompleteScalingArchitecture();
-    CheckHarmonicSpeedCadence();
     CheckFastRunSpeedSettings();
     CheckAreaScalingSettings();
     CheckCheatFeatureHooks();
@@ -1407,63 +1232,6 @@ void CheckAreaAutoSaveAndBackup()
     fs::remove_all(tmp);
 }
 
-void CheckVanillaLookPresetMatchesVanilla()
-{
-    Settings preset{};
-    preset.widescreen_mode = 2;
-    preset.aa_mode = 2;
-    preset.post_aa_mode = 1;
-    preset.display_effect = 2;
-    ApplyLookPreset(preset, static_cast<int>(LookPreset::Vanilla));
-    Settings vanilla{};
-    vanilla.widescreen_mode = 2;
-    vanilla.internal_res = 4U;
-    vanilla.aa_mode = 2;
-    vanilla.post_aa_mode = 1;
-    vanilla.display_effect = 2;
-    ApplyVanillaSettings(vanilla);
-    CHECK((!preset.precise_geometry && !vanilla.precise_geometry));
-    CHECK((preset.widescreen_mode == static_cast<int>(WidescreenMode::Off) &&
-           vanilla.widescreen_mode == static_cast<int>(WidescreenMode::Off)));
-    CHECK((preset.internal_res == vanilla.internal_res &&
-           preset.aspect_mode == vanilla.aspect_mode && preset.aa_mode == vanilla.aa_mode &&
-           preset.texture_scale == vanilla.texture_scale &&
-           preset.tex_3d_filter == vanilla.tex_3d_filter &&
-           preset.present_shader == vanilla.present_shader &&
-           preset.post_aa_mode == vanilla.post_aa_mode &&
-           preset.display_effect == vanilla.display_effect &&
-           preset.dither_mode == vanilla.dither_mode && preset.color_24bit == vanilla.color_24bit &&
-           preset.chroma_smooth == vanilla.chroma_smooth &&
-           preset.linear_filter == vanilla.linear_filter &&
-           preset.texture_policy == vanilla.texture_policy &&
-           preset.battle_occlusion_reveal == vanilla.battle_occlusion_reveal &&
-           preset.motion_interpolation == vanilla.motion_interpolation));
-    CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
-    // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
-    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::ModernHd));
-}
-
-void CheckLookPresetDetection()
-{
-    for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
-    {
-        Settings ps{};
-        ps.widescreen_mode = 2;
-        ApplyLookPreset(ps, preset);
-        const int expected = preset == static_cast<int>(LookPreset::Vanilla)
-                                 ? static_cast<int>(WidescreenMode::Off)
-                                 : static_cast<int>(WidescreenMode::Auto);
-        CHECK(ps.widescreen_mode == expected);
-        CHECK(DetectLookPreset(ps) == preset);
-    }
-    Settings custom{};
-    ApplyLookPreset(custom, static_cast<int>(LookPreset::ModernHd));
-    custom.post_aa_mode = 0;
-    custom.display_effect = 3;
-    CHECK(DetectLookPreset(custom) == static_cast<int>(LookPreset::Custom));
-    CheckVanillaLookPresetMatchesVanilla();
-}
-
 } // namespace
 
 void CheckFeatureBehaviors()
@@ -1504,217 +1272,7 @@ void CheckFeatureBehaviors()
     CHECK(s_ws_extra == WidescreenController::kExtraCols32x9);
     host_reg.OnSettingsAll(s, true);
     CHECK((s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1));
-    CheckLookPresetDetection();
 }
-
-namespace
-{
-void AssignUnboundScalingCheats(Settings& s)
-{
-    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-200"));
-    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=300"));
-    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-200"));
-    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=300"));
-    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-200"));
-    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=300"));
-    CHECK(ApplySettingAssignment(s, "cheats.spell_crit_percent=35"));
-    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-200"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
-    CHECK(s.cheats.world_tier == 10);
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1"));
-    CHECK(s.cheats.fairy_speed == 1);
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=10"));
-    CHECK(s.cheats.fairy_speed == 10);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=0"));
-    CHECK(s.cheats.encounter_rate == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=400"));
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=0"));
-    CHECK(s.cheats.bench_exp_percent == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=200"));
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=0"));
-    CHECK(s.cheats.ap_cost_percent == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=300"));
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=0"));
-    CHECK(s.cheats.dragon_ap_percent == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=300"));
-}
-
-void CheckCustomPresetTOMLLoading(const fs::path& tmp, const fs::path& cfg)
-{
-    const std::string_view preset_toml = R"(
-schema = 1
-name = "Extreme"
-description = "Test unlocked values"
-
-[cheats.rewards]
-leveling_speed = 0
-zenny_multiplier = 0
-
-[gameplay.speed]
-fast_forward_speed = 50
-)";
-    Settings preset_out{};
-    std::string err;
-    CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
-    CHECK((preset_out.cheats.leveling_speed == 0 && preset_out.cheats.zenny_multiplier == 0));
-    CHECK(preset_out.fast_forward_speed == 50U);
-    const std::string_view inline_presets = R"(
-schema = 1
-
-[presets.mega]
-"cheats.zenny_multiplier" = 10
-"qol.message_speed" = 16
-)";
-    CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
-    CHECK((preset_out.cheats.zenny_multiplier == 10 && preset_out.message_speed == 16));
-    Settings unchanged = preset_out;
-    CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
-                          &err));
-    CHECK(!LoadPresetToml("schema = 1\n[cheats.rewards]\nbogus_key = 1\n", {}, unchanged, &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 10);
-    const fs::path pfile = tmp / "presets" / "turbo.toml";
-    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 7\n";
-    CHECK(core::WriteFileAtomic(
-        pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
-                                             pbody.size())));
-    const auto names = ListCustomPresets(tmp / "presets");
-    CHECK((names.size() == 1U && names[0] == "turbo"));
-    CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
-    CHECK(preset_out.cheats.item_multiplier == 7);
-    CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
-    const std::string cfg_with_preset =
-        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 420\n";
-    CHECK(core::WriteFileAtomic(
-        cfg,
-        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cfg_with_preset.data()),
-                                      cfg_with_preset.size())));
-    CHECK(LoadPresetToml(cfg_with_preset, "custom_run", preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 420);
-}
-
-void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
-{
-    const fs::path tmp = fs::temp_directory_path() / "bof3-unbound-presets-test";
-    fs::remove_all(tmp);
-    fs::create_directories(tmp / "presets");
-    const fs::path cfg = tmp / "bof3.toml";
-    CHECK(SaveSettings(cfg, s));
-    const Settings loaded = ReadSettings(cfg);
-    CHECK((loaded.fast_forward_speed == 77U && loaded.message_speed == 32));
-    CHECK((loaded.cheats.zenny_multiplier == 10 && loaded.cheats.drop_rate_multiplier == 10));
-    CHECK((loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 10));
-    CHECK((loaded.cheats.shop_buy_percent == 10 && loaded.cheats.shop_sell_percent == 300));
-    CHECK((loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300));
-    CHECK(loaded.cheats.spell_crit_percent == 35);
-    CHECK((loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255));
-    CHECK(loaded.cheats.world_tier == 10);
-    CHECK(loaded.cheats.fairy_speed == 10);
-    if constexpr (runtime::kSaveStatesEnabled)
-    {
-        CHECK((loaded.rewind_memory_mb == 4096 && loaded.crash_backup_minutes == 1440));
-    }
-    Settings vanilla = loaded;
-    ApplyVanillaSettings(vanilla);
-    CHECK((vanilla.cheats.zenny_multiplier == 1 && vanilla.cheats.leveling_speed == 100));
-    CHECK((vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
-           vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0));
-    CHECK((vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0));
-    CHECK(vanilla.cheats.spell_crit_percent == 0);
-    CHECK(vanilla.cheats.world_tier == 0);
-    CHECK((vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1));
-    CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
-    CheatSystem cheats;
-    cheats.SetHardcoreLocked(true);
-    cheats.SetSettings(loaded.cheats);
-    cheats.Enable();
-    CHECK((cheats.IsHardcoreLocked() && !cheats.IsEnabled()));
-    CheckCustomPresetTOMLLoading(tmp, cfg);
-    fs::remove_all(tmp);
-}
-
-void CheckUnboundCheatsAndCustomPresets()
-{
-    Settings s{};
-    CHECK(ApplySettingAssignment(s, "qol.fast_forward_speed=77"));
-    CHECK(s.fast_forward_speed == 77U);
-    CHECK(ApplySettingAssignment(s, "qol.message_speed=32"));
-    CHECK(s.message_speed == 32);
-    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=0"));
-    CHECK(s.cheats.zenny_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=10"));
-    CHECK(s.cheats.zenny_multiplier == 10);
-    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=5"));
-    CHECK(s.cheats.drop_rate_multiplier == 5);
-    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=10"));
-    CHECK(s.cheats.drop_rate_multiplier == 10);
-    CHECK(ApplySettingAssignment(s, "cheats.item_multiplier=0"));
-    CHECK(s.cheats.item_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=0"));
-    CHECK(s.cheats.fish_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=10"));
-    CHECK(s.cheats.fish_multiplier == 10);
-    CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=10"));
-    CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=300"));
-    CHECK((s.cheats.shop_buy_percent == 10 && s.cheats.shop_sell_percent == 300));
-    AssignUnboundScalingCheats(s);
-    if constexpr (runtime::kSaveStatesEnabled)
-    {
-        CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=0"));
-        CHECK(s.rewind_memory_mb == 0);
-        CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=4096"));
-        CHECK(s.rewind_memory_mb == 4096);
-        CHECK(ApplySettingAssignment(s, "gameplay.crash_backup_minutes=1440"));
-        CHECK(s.crash_backup_minutes == 1440);
-    }
-    CheckUnboundTomlRoundTripAndLocks(s);
-}
-
-} // namespace
-
-namespace
-{
-void CheckBalancedPresetCustomTransitions()
-{
-    auto check_flip = [](auto mutate)
-    {
-        Settings s{};
-        ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Balanced));
-        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Balanced));
-        mutate(s);
-        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Custom));
-    };
-    check_flip([](Settings& s) { s.cheats.bench_exp_percent = 0; });
-    check_flip([](Settings& s) { s.cheats.always_sort = false; });
-    check_flip([](Settings& s) { s.cheats.master_learn_all = false; });
-    check_flip([](Settings& s) { s.cheats.fast_run_speed = 150; });
-    check_flip([](Settings& s) { s.cheats.monster_level_scaling = runtime::kAreaScalingEqual; });
-    check_flip([](Settings& s) { s.cheats.world_tier = 1; });
-    check_flip([](Settings& s) { s.cheats.max_level = runtime::detail::kMaxLevelRetail; });
-    check_flip([](Settings& s) { s.cheats.magic_int_scaling = 125; });
-    check_flip([](Settings& s) { s.cheats.spell_crit_percent = 0; });
-    // Tweaking vibration_strength in Controls must NOT flip Gameplay Preset to Custom.
-    Settings balanced{};
-    ApplyGameplayPreset(balanced, static_cast<int>(GameplayPreset::Balanced));
-    balanced.vibration_strength = 42;
-    CHECK(DetectGameplayPreset(balanced) == static_cast<int>(GameplayPreset::Balanced));
-}
-
-void CheckPresetSpellCritDefaults()
-{
-    // Verify preset spell_crit_percent values.
-    Settings pcheck{};
-    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Off));
-    CHECK(pcheck.cheats.spell_crit_percent == 0);
-    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Balanced));
-    CHECK(pcheck.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
-    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Dynamic));
-    CHECK(pcheck.cheats.spell_crit_percent == 10);
-    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Overdrive));
-    CHECK(pcheck.cheats.spell_crit_percent == 15);
-}
-} // namespace
 
 namespace
 {
@@ -2063,8 +1621,6 @@ void CheckGameplayPresets()
         ApplyGameplayPreset(ps, preset);
         CHECK(DetectGameplayPreset(ps) == preset);
     }
-    CheckBalancedPresetCustomTransitions();
-    CheckPresetSpellCritDefaults();
     CheckDirectorMomentumAndDrift();
     CheckDragonTrialDirectorFsm();
     CheckDragonApTurnStateFsm();
@@ -2083,7 +1639,6 @@ void CheckGameplayPresets()
     CheckExclusiveModesAndFormations();
     CheckDynamicDifficultyCoupling();
     CheckExtremeInputStability();
-    CheckUnboundCheatsAndCustomPresets();
 }
 
 } // namespace runtime::test

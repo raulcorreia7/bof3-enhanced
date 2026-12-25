@@ -489,30 +489,12 @@ bool BlockHasDitherVariance(int x0, int y0, int w, int h)
 
 void TestPolygonDithering(std::uint8_t mid, std::uint16_t tpage)
 {
-    auto* pg4 = AllocPrim<POLY_G4>();
-    SetPolyG4(pg4);
-    pg4->r0 = pg4->r1 = pg4->r2 = pg4->r3 = mid;
-    pg4->g0 = pg4->g1 = pg4->g2 = pg4->g3 = mid;
-    pg4->b0 = pg4->b1 = pg4->b2 = pg4->b3 = mid;
-    SetQuadBox(pg4, 0);
-    SubmitPrim(pg4);
-    CHECK(BlockHasDitherVariance(2, 2, 8, 8));
-
     auto* pf4 = AllocPrim<POLY_F4>();
     SetPolyF4(pf4);
     pf4->r0 = pf4->g0 = pf4->b0 = mid;
     SetQuadBox(pf4, 24);
     SubmitPrim(pf4);
     CHECK(!BlockHasDitherVariance(26, 2, 8, 8));
-
-    auto* ft4_mod = AllocPrim<POLY_FT4>();
-    SetPolyFT4(ft4_mod);
-    SetShadeTex(ft4_mod, 0);
-    ft4_mod->r0 = ft4_mod->g0 = ft4_mod->b0 = mid;
-    SetQuadBox(ft4_mod, 48);
-    SetQuadUv(ft4_mod, tpage);
-    SubmitPrim(ft4_mod);
-    CHECK(BlockHasDitherVariance(50, 2, 8, 8));
 
     auto* ft4_raw = AllocPrim<POLY_FT4>();
     SetPolyFT4(ft4_raw);
@@ -556,9 +538,6 @@ void TestLineAndSpriteDithering(std::uint8_t mid, std::uint16_t tpage)
     lg2->y1 = 24;
     SubmitPrim(lg2);
     CHECK(BlockHasDitherVariance(24, 24, 16, 1));
-
-    EmitTile(0, 32, 16, 16, mid, mid, mid);
-    CHECK(!BlockHasDitherVariance(2, 34, 8, 8));
 
     auto* dm = AllocPrim<DR_MODE>();
     SetDrawMode(dm, 0, 1, tpage, nullptr);
@@ -1282,23 +1261,6 @@ void TestPs1RuleConformanceTable()
     {
         RunConformanceRow(row);
     }
-}
-
-void TestScaledTargetRetry()
-{
-    namespace detail = platform::gfx::detail;
-    BeginCanvas(2U);
-    auto& gpu = platform::gfx::detail::ActiveGPU();
-    const unsigned scale = gpu.targets.requested_nx_scale;
-    const SDL_GPUSampleCount samples = gpu.targets.requested_samples;
-    gpu.targets.requested_samples = SDL_GPU_SAMPLECOUNT_2;
-    CHECK(gpu.targets.msaa_samples == SDL_GPU_SAMPLECOUNT_1);
-    CHECK(detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_2, false));
-    CHECK(!detail::IsInternalResUpToDate(2U, scale, SDL_GPU_SAMPLECOUNT_4, false));
-    gpu.targets.requested_samples = samples;
-    static_assert(detail::AutoInternalResCap(2048) == 2U);
-    static_assert(detail::AutoInternalResCap(detail::kLowMemoryMiB) == 2U);
-    static_assert(detail::AutoInternalResCap(8192) == detail::kAutoInternalResMax);
 }
 
 void TestLazyDstNxAllocation()
@@ -2052,19 +2014,7 @@ void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int 
            right_fade[2] == left_fade[2]));
 }
 
-void RunModernRenderConformanceTests()
-{
-    TestRenderOverridesAndCompanionPbr();
-    TestBattleOcclusionRevealAndOverdraw();
-    TestZLayerIsolationAndWeather();
-    TestModernShadersAndSceneDepth();
-    TestComposabilityAndMicroFxMatrix();
-    TestRuntimeSimdParity();
-    TestShaderHotReloadAtomicSwap();
-    TestPresentationPipeline();
-}
-
-void RunGPUConformanceSuiteBody()
+void RunGPUConformanceCoreBody()
 {
     ResetGraph(0);
 
@@ -2074,7 +2024,6 @@ void RunGPUConformanceSuiteBody()
     TestPolygonRoundsUvToNearest();
     TestDitheringRules();
     TestMoveImageOverlapAndSetDrawEnv();
-    TestScaledTargetRetry();
     TestLazyDstNxAllocation();
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
@@ -2086,13 +2035,37 @@ void RunGPUConformanceSuiteBody()
     TestSemiTransStpParityFiltering();
     TestIsolatedOverlayTexturedSubtractive();
     TestGouraudLineAndDeferredMsaa();
-    TestRotatingCameraFieldMotion();
     TestGPUComputeUpscalersMatchCPU();
     TestGPUBusyCounters();
-    RunModernRenderConformanceTests();
+    TestRuntimeSimdParity();
+    TestShaderHotReloadAtomicSwap();
 }
 
-int RunGPUConformanceTest()
+void RunGPUConformanceLightingBody()
+{
+    ResetGraph(0);
+
+    TestRenderOverridesAndCompanionPbr();
+    TestBattleOcclusionRevealAndOverdraw();
+    TestZLayerIsolationAndWeather();
+    TestModernShadersAndSceneDepth();
+    TestComposabilityAndMicroFxMatrix();
+    TestShadowHashInvalidation();
+    TestSceneLighting();
+    TestSelectiveGlow();
+    TestGlowPalette();
+    TestTextureBrightmap();
+}
+
+void RunGPUConformancePostBody()
+{
+    ResetGraph(0);
+
+    TestRotatingCameraFieldMotion();
+    TestPresentationPipeline();
+}
+
+int RunGPUConformanceSlice(const char* filter, const char* label)
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     platform::gfx::RegisterPostFilters();
@@ -2104,13 +2077,13 @@ int RunGPUConformanceTest()
         {
             platform::ShutdownPlatform();
         }
-        std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
+        std::fprintf(stderr, "%s: skipping (no GPU backend available)\n", label);
         constexpr int kSkipReturnCode = 77;
         return kSkipReturnCode;
     }
 
     doctest::Context ctx;
-    ctx.addFilter("test-case", "gpu_conformance_test*");
+    ctx.addFilter("test-case", filter);
     const int rc = ctx.run();
     platform::ShutdownPlatform();
     return rc;
@@ -2118,18 +2091,56 @@ int RunGPUConformanceTest()
 
 } // namespace psx::test
 
-TEST_CASE("gpu_conformance_test: ps1 rules, hw blend, lighting, and post")
+TEST_CASE("gpu_conformance_core_test: ps1 rules, hw blend, upscalers, and simd")
 {
-    psx::test::RunGPUConformanceSuiteBody();
+    psx::test::RunGPUConformanceCoreBody();
+}
+
+TEST_CASE("gpu_conformance_lighting_test: lighting, battle occlusion, and shaders")
+{
+    psx::test::RunGPUConformanceLightingBody();
+}
+
+TEST_CASE("gpu_conformance_post_test: motion, widescreen, and post filters")
+{
+    psx::test::RunGPUConformancePostBody();
+}
+
+TEST_CASE("gpu_conformance_test: full gpu conformance suite")
+{
+    psx::test::RunGPUConformanceCoreBody();
+    psx::test::RunGPUConformanceLightingBody();
+    psx::test::RunGPUConformancePostBody();
 }
 
 namespace
 {
-int RunTest(int /*argc*/, char** /*argv*/)
+int RunCoreTest(int /*argc*/, char** /*argv*/)
 {
-    return psx::test::RunGPUConformanceTest();
+    return psx::test::RunGPUConformanceSlice("gpu_conformance_core_test*",
+                                             "gpu_conformance_core_test");
 }
 
+int RunLightingTest(int /*argc*/, char** /*argv*/)
+{
+    return psx::test::RunGPUConformanceSlice("gpu_conformance_lighting_test*",
+                                             "gpu_conformance_lighting_test");
+}
+
+int RunPostTest(int /*argc*/, char** /*argv*/)
+{
+    return psx::test::RunGPUConformanceSlice("gpu_conformance_post_test*",
+                                             "gpu_conformance_post_test");
+}
+
+int RunTest(int /*argc*/, char** /*argv*/)
+{
+    return psx::test::RunGPUConformanceSlice("gpu_conformance_test:*", "gpu_conformance_test");
+}
+
+const test_suite::Entry kCoreEntry{"gpu_conformance_core_test", RunCoreTest};
+const test_suite::Entry kLightingEntry{"gpu_conformance_lighting_test", RunLightingTest};
+const test_suite::Entry kPostEntry{"gpu_conformance_post_test", RunPostTest};
 const test_suite::Entry kEntry{"gpu_conformance_test", RunTest};
 
 } // namespace

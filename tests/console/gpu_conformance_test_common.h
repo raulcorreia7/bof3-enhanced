@@ -546,7 +546,6 @@ void TestSmaaTargetReuse();
 void TestWidescreenReleases43Targets();
 void TestPausedWidescreenAndScale();
 void TestPausedWidescreenRetainsGeometry();
-void TestPausedWidescreenRescalesGeometry();
 void TestWidescreenHoldsWhileGuestIdle();
 void TestPausedResolutionRedrawsLastFrames();
 void TestTexUpscaleAlgorithm();
@@ -580,7 +579,6 @@ void TestDebandReducesDitherVariance();
 void TestScaledDeband(platform::gfx::AntiAliasMode aa);
 void TestTexturedGouraudPrecision();
 void TestMmpxScratchMatchesOwned();
-void TestFaithfulMatchesOff();
 void TestFieldMotion();
 void TestDiagonalFieldMotion();
 void TestRepeatedTerrainMotion();
@@ -593,6 +591,7 @@ void TestGPUComputeUpscalersMatchCPU();
 void TestGPUBusyCounters();
 
 // Entrypoints from gpu_conformance_test_post.cpp
+void TestSceneLighting();
 void TestPresentationPipeline();
 void TestHwBlendChainedExactnessForMode(std::uint32_t scale, platform::gfx::AntiAliasMode aa);
 void TestFoldedTexturedQuad();

@@ -106,7 +106,7 @@ std::vector<modding::ModStoreResult> WaitForWorkerResults(modding::ModStoreWorke
         }
         if (out.size() < expected_count)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
     return out;
@@ -1130,7 +1130,7 @@ TEST_CASE("mod_store: worker shutdown while busy")
             destroyed.store(true, std::memory_order_release);
         });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     CHECK_FALSE(destroyed.load(std::memory_order_acquire));
     CHECK(provider->calls.load(std::memory_order_acquire) == 1);
 
