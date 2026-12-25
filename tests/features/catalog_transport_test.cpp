@@ -24,7 +24,11 @@
 #include <zip.h>
 
 #ifndef _WIN32
+  #include <algorithm>
+  #include <mutex>
   #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <poll.h>
   #include <sys/socket.h>
   #include <unistd.h>
 #endif
@@ -408,6 +412,506 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
     {
         server.join();
     }
+}
+
+bool WriteAllFd(int fd, const void* data, std::size_t bytes) noexcept
+{
+    const auto* ptr = static_cast<const char*>(data);
+    std::size_t written = 0U;
+    while (written < bytes)
+    {
+        const auto rc = write(fd, ptr + written, bytes - written);
+        if (rc <= 0)
+        {
+            return false;
+        }
+        written += static_cast<std::size_t>(rc);
+    }
+    return true;
+}
+
+std::vector<std::byte> MakePatternBytes(std::size_t size)
+{
+    std::vector<std::byte> out(size);
+    for (std::size_t i = 0U; i < size; ++i)
+    {
+        out[i] = static_cast<std::byte>((i * 131U + 17U) & 0xFFU);
+    }
+    return out;
+}
+
+std::string ReadHTTPRequest(int client)
+{
+    std::string req;
+    char buf[2048]{};
+    while (!req.contains("\r\n\r\n") && req.size() < 8192U)
+    {
+        const auto n = read(client, buf, sizeof(buf));
+        if (n <= 0)
+        {
+            return {};
+        }
+        req.append(buf, static_cast<std::size_t>(n));
+    }
+    return req;
+}
+
+std::string ExtractRequestPath(std::string_view req)
+{
+    if (!req.starts_with("GET "))
+    {
+        return {};
+    }
+    const std::size_t end = req.find(' ', 4U);
+    if (end == std::string_view::npos)
+    {
+        return {};
+    }
+    return std::string(req.substr(4U, end - 4U));
+}
+
+std::string ExtractHeaderValue(std::string_view req, std::string_view header_name)
+{
+    std::size_t pos = 0U;
+    while (pos < req.size())
+    {
+        const std::size_t line_end = req.find("\r\n", pos);
+        if (line_end == std::string_view::npos || line_end == pos)
+        {
+            break;
+        }
+        const std::string_view line = req.substr(pos, line_end - pos);
+        pos = line_end + 2U;
+        if (line.size() > header_name.size() + 1U &&
+            line.substr(0U, header_name.size()) == header_name && line[header_name.size()] == ':')
+        {
+            std::string_view value = line.substr(header_name.size() + 1U);
+            while (!value.empty() && value.front() == ' ')
+            {
+                value.remove_prefix(1U);
+            }
+            return std::string(value);
+        }
+    }
+    return {};
+}
+
+class ResilientLoopbackServer
+{
+public:
+    static constexpr std::size_t kDropPayloadBytes = 2UZ * 1024UZ * 1024UZ;
+    static constexpr std::size_t kDropCutBytes = 1UZ * 1024UZ * 1024UZ;
+
+    ResilientLoopbackServer() : m_drop_payload(MakePatternBytes(kDropPayloadBytes))
+    {
+        m_server_fd = socket(AF_INET, SOCK_STREAM, 0);
+        CHECK(m_server_fd >= 0);
+        if (m_server_fd < 0)
+        {
+            return;
+        }
+        int opt = 1;
+        // NOLINTNEXTLINE(misc-include-cleaner): SOL_SOCKET/SO_REUSEADDR come from <sys/socket.h>
+        setsockopt(m_server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        CHECK(bind(m_server_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+        socklen_t len = sizeof(addr);
+        CHECK(getsockname(m_server_fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+        m_port = ntohs(addr.sin_port);
+        CHECK(listen(m_server_fd, 8) == 0);
+        m_thread = std::thread([this] { Serve(); });
+    }
+
+    ~ResilientLoopbackServer()
+    {
+        m_stop.store(true);
+        if (m_server_fd >= 0)
+        {
+            shutdown(m_server_fd, SHUT_RDWR);
+            close(m_server_fd);
+            m_server_fd = -1;
+        }
+        if (m_thread.joinable())
+        {
+            m_thread.join();
+        }
+    }
+
+    ResilientLoopbackServer(const ResilientLoopbackServer&) = delete;
+    ResilientLoopbackServer& operator=(const ResilientLoopbackServer&) = delete;
+    ResilientLoopbackServer(ResilientLoopbackServer&&) = delete;
+    ResilientLoopbackServer& operator=(ResilientLoopbackServer&&) = delete;
+
+    [[nodiscard]] unsigned short Port() const noexcept { return m_port; }
+
+    [[nodiscard]] const std::vector<std::byte>& DropPayload() const noexcept
+    {
+        return m_drop_payload;
+    }
+
+    void ResetCounters()
+    {
+        const std::lock_guard lock(m_mutex);
+        m_accepts = 0;
+        m_not_found_hits = 0;
+        m_drop206_hits = 0;
+        m_drop200_hits = 0;
+        m_drop_no_range_hits = 0;
+        m_drop_mismatch_hits = 0;
+        m_range_headers.clear();
+    }
+
+    [[nodiscard]] int Accepts() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_accepts;
+    }
+
+    [[nodiscard]] int NotFoundHits() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_not_found_hits;
+    }
+
+    [[nodiscard]] int Drop200Hits() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_drop200_hits;
+    }
+
+    [[nodiscard]] std::vector<std::string> RangeHeaders() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_range_headers;
+    }
+
+private:
+    static bool SendResponse(int client, std::string_view status, std::string_view extra_headers,
+                             const void* body, std::size_t body_len) noexcept
+    {
+        const std::string header = std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\n{}\r\n",
+                                               status, body_len, extra_headers);
+        if (!WriteAllFd(client, header.data(), header.size()))
+        {
+            return false;
+        }
+        return body_len == 0U || WriteAllFd(client, body, body_len);
+    }
+
+    void RecordRange(std::string range)
+    {
+        if (!range.empty())
+        {
+            const std::lock_guard lock(m_mutex);
+            m_range_headers.push_back(std::move(range));
+        }
+    }
+
+    bool HandleDropRoute(int client, const std::string& path, const std::string& range)
+    {
+        if (path == "/drop206")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop206_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            const std::size_t rem = m_drop_payload.size() - kDropCutBytes;
+            const std::string extra =
+                std::format("Accept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\n",
+                            kDropCutBytes, m_drop_payload.size() - 1U, m_drop_payload.size());
+            return SendResponse(client, "206 Partial Content", extra,
+                                m_drop_payload.data() + kDropCutBytes, rem);
+        }
+        if (path == "/drop200")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop200_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            return SendResponse(client, "200 OK", "", m_drop_payload.data(), m_drop_payload.size());
+        }
+        if (path == "/drop_no_range")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop_no_range_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: none\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            return SendResponse(client, "200 OK", "Accept-Ranges: none\r\n", m_drop_payload.data(),
+                                m_drop_payload.size());
+        }
+        if (path == "/drop_mismatch")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop_mismatch_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            const std::string extra =
+                std::format("Accept-Ranges: bytes\r\nContent-Range: bytes 5-{}/{}\r\n",
+                            m_drop_payload.size() - 1U, m_drop_payload.size());
+            return SendResponse(client, "206 Partial Content", extra, m_drop_payload.data() + 5U,
+                                m_drop_payload.size() - 5U);
+        }
+        return false;
+    }
+
+    bool HandleRequest(int client, const std::string& req)
+    {
+        const std::string path = ExtractRequestPath(req);
+        const std::string range = ExtractHeaderValue(req, "Range");
+        if (path == "/item")
+        {
+            constexpr std::string_view kBody = "reuse-ok";
+            return SendResponse(client, "200 OK", "", kBody.data(), kBody.size());
+        }
+        if (path == "/r0" || path == "/r1" || path == "/r2")
+        {
+            const std::string_view next = path == "/r0" ? "/r1" : (path == "/r1" ? "/r2" : "/ok");
+            const std::string extra = std::format("Location: {}\r\n", next);
+            return SendResponse(client, "302 Found", extra, "redir", 5U);
+        }
+        if (path == "/ok")
+        {
+            constexpr std::string_view kBody = "final-ok";
+            return SendResponse(client, "200 OK", "", kBody.data(), kBody.size());
+        }
+        if (path == "/redir_remote")
+        {
+            return SendResponse(client, "302 Found", "Location: http://example.org/blocked\r\n", "",
+                                0U);
+        }
+        if (path == "/redir_file")
+        {
+            return SendResponse(client, "302 Found", "Location: file:///etc/passwd\r\n", "", 0U);
+        }
+        if (path == "/loop")
+        {
+            return SendResponse(client, "302 Found", "Location: /loop\r\n", "", 0U);
+        }
+        if (path == "/huge_hdr")
+        {
+            constexpr std::string_view kHead =
+                "HTTP/1.1 200 OK\r\nContent-Length: 52428800\r\nConnection: close\r\n\r\n";
+            (void)WriteAllFd(client, kHead.data(), kHead.size());
+            return false;
+        }
+        if (path == "/exact128k")
+        {
+            constexpr std::size_t kSize = 128UZ * 1024UZ;
+            return SendResponse(client, "200 OK", "", m_drop_payload.data(), kSize);
+        }
+        if (path == "/notfound")
+        {
+            {
+                const std::lock_guard lock(m_mutex);
+                ++m_not_found_hits;
+            }
+            (void)SendResponse(client, "404 Not Found", "Connection: close\r\n", "missing", 7U);
+            return false;
+        }
+        if (path == "/stall")
+        {
+            pollfd pfd{};
+            pfd.fd = client;
+            pfd.events = POLLIN;
+            // Wait up to 25s, returning early as soon as the client times out and disconnects.
+            (void)poll(&pfd, 1U, 25000);
+            return false;
+        }
+        if (path.starts_with("/drop"))
+        {
+            return HandleDropRoute(client, path, range);
+        }
+        (void)SendResponse(client, "404 Not Found", "Connection: close\r\n", "", 0U);
+        return false;
+    }
+
+    void Serve()
+    {
+        while (!m_stop.load())
+        {
+            const int client = accept(m_server_fd, nullptr, nullptr);
+            if (client < 0)
+            {
+                break;
+            }
+            int nodelay = 1;
+            setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+            {
+                const std::lock_guard lock(m_mutex);
+                ++m_accepts;
+            }
+            for (;;)
+            {
+                const std::string req = ReadHTTPRequest(client);
+                if (req.empty() || !HandleRequest(client, req))
+                {
+                    break;
+                }
+            }
+            close(client);
+        }
+    }
+
+    int m_server_fd = -1;
+    unsigned short m_port = 0U;
+    std::atomic<bool> m_stop{false};
+    std::thread m_thread;
+    std::vector<std::byte> m_drop_payload;
+    mutable std::mutex m_mutex;
+    int m_accepts = 0;
+    int m_not_found_hits = 0;
+    int m_drop206_hits = 0;
+    int m_drop200_hits = 0;
+    int m_drop_no_range_hits = 0;
+    int m_drop_mismatch_hits = 0;
+    std::vector<std::string> m_range_headers;
+};
+
+TEST_CASE("catalog_transport: reuse, redirect policy, Content-Length cap, Range resume")
+{
+    ResilientLoopbackServer server;
+    if (server.Port() == 0U)
+    {
+        return;
+    }
+    const std::string base = std::format("http://127.0.0.1:{}", server.Port());
+    auto transport = platform::net::MakeDefaultTransport();
+    constexpr auto kPolicy = platform::net::TransferPolicy::UserConfigured;
+
+    // Repeated GETs reuse the same keep-alive connection.
+    server.ResetCounters();
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto res = transport->Fetch(base + "/item", 1024U, kPolicy);
+        CHECK(res.ok);
+        CHECK(res.body == ToBytes("reuse-ok"));
+    }
+    CHECK(server.Accepts() == 1);
+
+    // Valid 3-hop redirect succeeds; disallowed targets and loops fail.
+    const auto redir_ok = transport->Fetch(base + "/r0", 1024U, kPolicy);
+    CHECK(redir_ok.ok);
+    CHECK(redir_ok.body == ToBytes("final-ok"));
+    CHECK(!transport->Fetch(base + "/redir_remote", 1024U, kPolicy).ok);
+    CHECK(!transport->Fetch(base + "/redir_file", 1024U, kPolicy).ok);
+    const auto loop_res = transport->Fetch(base + "/loop", 1024U, kPolicy);
+    CHECK(!loop_res.ok);
+    CHECK(loop_res.error == "Too many HTTP redirects");
+
+    // Oversized Content-Length is rejected upfront; exact Content-Length returns all bytes.
+    const auto huge_res = transport->Fetch(base + "/huge_hdr", 64UZ * 1024UZ, kPolicy);
+    CHECK(!huge_res.ok);
+    CHECK(huge_res.error.contains("maximum allowed size"));
+    const auto exact_res = transport->Fetch(base + "/exact128k", 256UZ * 1024UZ, kPolicy);
+    CHECK(exact_res.ok);
+    CHECK(exact_res.body.size() == 128UZ * 1024UZ);
+    CHECK(std::equal(exact_res.body.begin(), exact_res.body.end(), server.DropPayload().begin()));
+
+    // Dropped mid-body download resumes via Range: bytes=<offset>- with 206 Partial Content.
+    server.ResetCounters();
+    const auto resumed = transport->Fetch(base + "/drop206", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(resumed.ok);
+    CHECK(resumed.body == server.DropPayload());
+    const auto ranges = server.RangeHeaders();
+    CHECK(ranges.size() == 1U);
+    if (ranges.size() == 1U)
+    {
+        CHECK(ranges[0] == std::format("bytes={}-", ResilientLoopbackServer::kDropCutBytes));
+    }
+
+    // Server ignoring Range with 200 OK restarts cleanly from byte 0 with no duplication.
+    server.ResetCounters();
+    const auto restarted = transport->Fetch(base + "/drop200", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(restarted.ok);
+    CHECK(restarted.body == server.DropPayload());
+    CHECK(server.Drop200Hits() == 2);
+
+    // Server advertising Accept-Ranges: none restarts cleanly without sending Range.
+    server.ResetCounters();
+    const auto no_range = transport->Fetch(base + "/drop_no_range", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(no_range.ok);
+    CHECK(no_range.body == server.DropPayload());
+    CHECK(server.RangeHeaders().empty());
+
+    // Mismatched Content-Range on 206 is rejected instead of corrupting output.
+    const auto mismatch = transport->Fetch(base + "/drop_mismatch", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(!mismatch.ok);
+
+    // 4xx responses are never retried.
+    server.ResetCounters();
+    const auto not_found = transport->Fetch(base + "/notfound", 1024U, kPolicy);
+    CHECK(!not_found.ok);
+    CHECK(server.NotFoundHits() == 1);
+}
+
+TEST_CASE("catalog_transport: low-speed stall fails before legacy 300s cap")
+{
+    ResilientLoopbackServer server;
+    if (server.Port() == 0U)
+    {
+        return;
+    }
+    const std::string base = std::format("http://127.0.0.1:{}", server.Port());
+    auto transport = platform::net::MakeDefaultTransport();
+    const auto start = std::chrono::steady_clock::now();
+    const auto res = transport->Fetch(base + "/stall", 32UZ * 1024UZ * 1024UZ,
+                                      platform::net::TransferPolicy::UserConfigured);
+    const auto elapsed_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    CHECK(!res.ok);
+    CHECK(elapsed_s >= 14.0);
+    CHECK(elapsed_s < 22.0);
 }
 #endif
 
