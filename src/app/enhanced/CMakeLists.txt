@@ -8,9 +8,15 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
             session_loop.cpp
             session_updater.cpp
         HEADERS game_main.h
-        PUBLIC_LIBS ui_screens features engine_core ui_toolkit settings achievements
+        PUBLIC_LIBS features engine_core ui_toolkit settings achievements
         PRIVATE_LIBS SDL3::SDL3 tomlpp
     )
+    if(ENHANCED_HOT_RELOAD_MODULES)
+        target_link_libraries(app_session PUBLIC $<COMPILE_ONLY:ui_screens>)
+        target_compile_definitions(app_session PUBLIC BOF3_DYNAMIC_UI_MODULE=1)
+    else()
+        target_link_libraries(app_session PUBLIC ui_screens)
+    endif()
     if(BOF3_PK4 AND BOF3_ENHANCED)
         target_sources(app_session PRIVATE session_mods.cpp)
     else()
@@ -109,7 +115,14 @@ endif()
 
 if(ENHANCED_SHARED_GAME_MODULE)
     bof3_configure_shared_engine(bof3-enhanced)
-    bof3_export_runtime(bof3-enhanced machine psx psyz core platform sim)
+    set(_exported_runtime machine psx psyz core platform sim)
+    if(ENHANCED_HOT_RELOAD_MODULES)
+        list(APPEND _exported_runtime
+            ui_toolkit features engine_core settings image_decode
+            video_sdl post_filters tex_upscale digest_log achievements modding
+        )
+    endif()
+    bof3_export_runtime(bof3-enhanced ${_exported_runtime})
     target_link_libraries(
         bof3-enhanced
         PRIVATE app_session video_sdl host_io psx_backend SDL3::SDL3 project_warnings
@@ -117,68 +130,22 @@ if(ENHANCED_SHARED_GAME_MODULE)
     if(BOF3_SIM)
         target_link_libraries(bof3-enhanced PRIVATE sim)
     endif()
-
-    add_library(
-        bof3_game_module
-        SHARED
-        ../../game/qol/desert_directions.cpp
-        ../../game/title/enhanced.cpp
-        ../../game/module_entry.cpp
-    )
-    bof3_strip_release(bof3_game_module)
-    target_link_libraries(
-        bof3_game_module
-        PRIVATE
-            $<COMPILE_ONLY:bof3_game>
-            $<COMPILE_ONLY:bof3_game_save>
-            $<COMPILE_ONLY:bof3_game_ui_skin>
-            bof3_title_menu
-            bof3_dev_room
-            project_warnings
-    )
-    # The game archives reference each other (bof3_code calls the Port_* bridge in bof3_game), so
-    # GNU ld needs them rescanned as one group. Other linkers resolve archives order-independently.
-    set(_bof3_module_archives
-        $<TARGET_FILE:bof3_game>
-        $<TARGET_FILE:bof3_game_save>
-        $<TARGET_FILE:bof3_game_ui_skin>
-        $<TARGET_FILE:scaling_math>
-        bof3_code
-    )
-    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin scaling_math build_commit)
-    target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
-    if(BOF3_SIM)
-        target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)
-        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_game_sim> bof3_sim_glue)
-        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_game_sim>)
-        add_dependencies(bof3_game_module bof3_game_sim)
+    bof3_define_shared_game_module(ENGINE bof3-enhanced)
+    if(ENHANCED_HOT_RELOAD_MODULES)
+        bof3_define_shared_ui_module(ENGINE bof3-enhanced)
+        bof3_define_shared_upscaler_module(ENGINE bof3-enhanced)
     endif()
-    if(TARGET bof3_gameplay)
-        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_gameplay>)
-        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_gameplay>)
-        add_dependencies(bof3_game_module bof3_gameplay)
-    endif()
-    format_rescan_group(_bof3_module_link ${_bof3_module_archives})
-    target_link_libraries(bof3_game_module PRIVATE ${_bof3_module_link})
-    if(TARGET content::retail)
-        target_link_libraries(bof3_game_module PRIVATE content::retail)
-    endif()
-    bof3_configure_shared_game_module(bof3_game_module ENGINE bof3-enhanced)
 elseif(IOS OR EMSCRIPTEN)
-    target_sources(bof3-enhanced PRIVATE ../../game/qol/desert_directions.cpp ../../game/title/enhanced.cpp)
+    target_link_libraries(
+        bof3-enhanced
+        PRIVATE
+            bof3_game_entry bof3_code_enhanced app_session machine
+            video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
+    )
     if(BOF3_SIM)
         target_compile_definitions(bof3-enhanced PRIVATE ENHANCED_WITH_SIM=1)
         target_link_libraries(bof3-enhanced PRIVATE bof3_game_sim bof3_sim_glue)
     endif()
-    if(TARGET bof3_gameplay)
-        target_link_libraries(bof3-enhanced PRIVATE bof3_gameplay)
-    endif()
-    target_link_libraries(
-        bof3-enhanced
-        PRIVATE
-            bof3_game bof3_title_menu bof3_dev_room bof3_game_save bof3_game_ui_skin bof3_code_enhanced
-            app_session machine video_sdl host_io ${_bof3_psx_link} SDL3::SDL3 project_warnings
-    )
     if(EMSCRIPTEN)
         bof3_configure_wasm_executable(bof3-enhanced BROWSER)
     endif()

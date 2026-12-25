@@ -216,7 +216,11 @@ void FinishSuspendRestore(Session& app, psx::SnapshotError result, std::string_v
 
 void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
 {
-    SyncRestoredRng(machine, &app.settings, app.options.vanilla);
+    if (const auto* ui = app.overlay.Descriptor();
+        ui != nullptr && ui->sync_restored_rng != nullptr)
+    {
+        ui->sync_restored_rng(machine, &app.settings, app.options.vanilla);
+    }
     app.live_audio.Flush();
     app.live_audio.ArmSmoothRamp();
     app.overlay.ResetRewindHistory(machine.VSync());

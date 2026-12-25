@@ -86,6 +86,7 @@ bof3_add_library(
         screens/settings.cpp
         screens/settings_pages.cpp
         screens/title_menu.cpp
+        screens/ui_module_entry.cpp
         screens/update_prompt.cpp
         screens/views.cpp
         screens/widescreen_gap.cpp
@@ -100,6 +101,7 @@ bof3_add_library(
         screens/menu.h
         screens/overlay.h
         screens/pocket_guide.h
+        screens/ui_module_abi.h
         screens/update_prompt.h
         screens/views.h
         screens/widescreen_gap.h
@@ -107,3 +109,25 @@ bof3_add_library(
     PRIVATE_LIBS tomlpp
 )
 bof3_reuse_pch(features ui_screens)
+
+function(bof3_define_shared_ui_module)
+    cmake_parse_arguments(ARG "" "ENGINE" "" ${ARGN})
+    get_target_property(_ui_sources ui_screens SOURCES)
+    add_library(ui_overlay_module SHARED)
+    target_sources(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/screens/ui_module_entry.cpp")
+    foreach(_src IN LISTS _ui_sources)
+        if(_src MATCHES "\\.cpp$" AND NOT _src MATCHES "ui_module_entry\\.cpp$")
+            target_sources(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src/ui/${_src}")
+        endif()
+    endforeach()
+    target_include_directories(ui_overlay_module PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+    target_compile_definitions(ui_overlay_module PRIVATE ENHANCED_VERSION="${ENHANCED_DISPLAY_VERSION}")
+    target_link_libraries(ui_overlay_module PRIVATE $<COMPILE_ONLY:ui_screens> $<COMPILE_ONLY:tomlpp> project_warnings)
+    if(APPLE)
+        target_link_options(ui_overlay_module PRIVATE -Wl,-undefined,dynamic_lookup)
+    elseif(UNIX AND NOT ANDROID)
+        target_link_options(ui_overlay_module PRIVATE -Wl,--allow-shlib-undefined)
+    endif()
+    bof3_strip_release(ui_overlay_module)
+    bof3_configure_shared_engine_module(ui_overlay_module ENGINE "${ARG_ENGINE}" OUTPUT_NAME ui_overlay)
+endfunction()

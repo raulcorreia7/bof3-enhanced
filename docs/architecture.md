@@ -87,6 +87,15 @@ flowchart TD
   interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
 - **Subsystem composition (`src/app/enhanced/engine_services.h`)**: `EngineServices` and
   `ISubsystem` organize session initialization, settings notifications, and shutdown hooks.
+- **Game/engine separation and hot-reloadable modules**: `src/game/CMakeLists.txt` owns
+  `bof3_define_shared_game_module` (`game.so` / `game.dll`), keeping `src/app/enhanced/` free of
+  game-archive sources. Generic shadow-copy loading lives in `src/api/runtime/module_abi.h` and
+  `src/runtime/dynamic_module.{h,cpp}` (`DynamicLibrary` and `DynamicModuleSlot<HostT, DescT>`),
+  supporting both static fallback (`CreateStatic`) and live fail-safe reload (`LoadReloadCandidate`
+  plus `SwapActive`). When `BOF3_HOT_RELOAD_MODULES=ON` (enabled by default in `linux-dev`),
+  `ui_overlay.so` (`src/ui/screens/ui_module_abi.h`) and `tex_upscale.so`
+  (`src/platform/video/upscaler_module_abi.h`) also build as hot-reloadable shared modules watched
+  by `HotReloadManager`.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
 with `-DTARGET_PSX=0` against `src/console/psyq/` (`psyq_compat`). Code uses the seven flat C++

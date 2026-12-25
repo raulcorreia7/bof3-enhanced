@@ -26,6 +26,8 @@ enum class ReloadCategory : std::uint8_t
     Shaders,
     Textures,
     GameModule,
+    UiModule,
+    UpscalerModule,
     Count,
 };
 

@@ -24,7 +24,7 @@ namespace
 {
 
 constexpr std::array<std::string_view, kReloadCategoryCount> kCategoryNames = {
-    "mods", "locales", "shaders", "textures", "game",
+    "mods", "locales", "shaders", "textures", "game", "ui", "upscaler",
 };
 
 [[nodiscard]] bool IsValidCategory(ReloadCategory category) noexcept
@@ -77,6 +77,14 @@ std::optional<ReloadCategory> ParseReloadCategory(std::string_view text) noexcep
     if (lower == "game" || lower == "module" || lower == "game_module")
     {
         return ReloadCategory::GameModule;
+    }
+    if (lower == "ui" || lower == "overlay" || lower == "ui_module")
+    {
+        return ReloadCategory::UiModule;
+    }
+    if (lower == "upscaler" || lower == "tex_upscale" || lower == "upscaler_module")
+    {
+        return ReloadCategory::UpscalerModule;
     }
     return std::nullopt;
 }

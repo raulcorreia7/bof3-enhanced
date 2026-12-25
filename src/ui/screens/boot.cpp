@@ -611,24 +611,6 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const run
                        game.serial, reason);
 }
 
-std::filesystem::path ExecutableDir()
-{
-    return platform::ExecutableDir();
-}
-
-bool IsPortableMode()
-{
-    constexpr std::string_view kPortableMarker = "portable.txt";
-    std::error_code ec;
-    const std::filesystem::path exe_dir = platform::ExecutableDir();
-    return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
-}
-
-std::filesystem::path SettingsDir(std::string_view config_name)
-{
-    return platform::ResolveConfigDir(config_name);
-}
-
 bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file, Settings* settings)
 {

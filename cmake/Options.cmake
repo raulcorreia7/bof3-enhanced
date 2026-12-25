@@ -164,6 +164,12 @@ if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS AND NOT EMSCRIPTEN
     set(ENHANCED_SHARED_GAME_MODULE ON)
 endif()
 
+option(BOF3_HOT_RELOAD_MODULES "Build hot-reloadable engine subsystem shared modules (ui_overlay, tex_upscale)" OFF)
+set(ENHANCED_HOT_RELOAD_MODULES OFF)
+if(BOF3_HOT_RELOAD_MODULES AND ENHANCED_SHARED_GAME_MODULE AND NOT ANDROID)
+    set(ENHANCED_HOT_RELOAD_MODULES ON)
+endif()
+
 # Emscripten / WebAssembly defaults and helper.
 if(EMSCRIPTEN)
     option(BOF3_WASM_OPT "Optimize Release WebAssembly outputs with wasm-opt" ON)

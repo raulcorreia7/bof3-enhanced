@@ -317,7 +317,14 @@ endfunction()
 
 function(bof3_configure_shared_engine target)
     cmake_parse_arguments(ARG "" "OUTPUT_DIR" "" ${ARGN})
-    foreach(_t core platform machine psx psyz host_io video_sdl)
+    set(_export_targets core platform machine psx psyz host_io video_sdl)
+    if(ENHANCED_HOT_RELOAD_MODULES)
+        list(APPEND _export_targets
+            post_filters tex_upscale digest_log settings image_decode engine_core
+            ui_toolkit features achievements modding
+        )
+    endif()
+    foreach(_t IN LISTS _export_targets)
         if(TARGET ${_t})
             set_target_properties(${_t} PROPERTIES ENHANCED_EXPORT_SYMBOLS ON)
         endif()
@@ -394,4 +401,16 @@ function(bof3_configure_shared_game_module target)
         add_dependencies(${ARG_ENGINE} ${target})
     endif()
     _bof3_apply_static_cpp_runtime(${target})
+endfunction()
+
+function(bof3_configure_shared_engine_module target)
+    cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR;OUTPUT_NAME;VERSION_DEFINE;VERSION" "" ${ARGN})
+    bof3_configure_shared_game_module(
+        ${target}
+        ENGINE "${ARG_ENGINE}"
+        OUTPUT_DIR "${ARG_OUTPUT_DIR}"
+        OUTPUT_NAME "${ARG_OUTPUT_NAME}"
+        VERSION_DEFINE "${ARG_VERSION_DEFINE}"
+        VERSION "${ARG_VERSION}"
+    )
 endfunction()

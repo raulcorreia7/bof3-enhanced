@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/enhanced/engine_services.h"
+#include "app/enhanced/game_main.h"
 #include "app/enhanced/session_mods.h"
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
@@ -21,10 +22,13 @@
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "platform/audio/audio_out.h"
+#include "platform/video/upscaler_module_abi.h"
 #include "runtime/diagnostics/digest_log.h"
+#include "runtime/dynamic_module.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/ui_module_abi.h"
 
 #include <chrono>
 #include <cstddef>
@@ -46,6 +50,10 @@ class IHostVideo;
 namespace runtime
 {
 class GameModuleSlot;
+
+using UiModuleSlot = DynamicModuleSlot<UiModuleHost, UiModuleDescriptor>;
+using UpscalerModuleSlot =
+    DynamicModuleSlot<platform::UpscalerModuleHost, platform::UpscalerModuleDescriptor>;
 }
 
 namespace psx
@@ -128,12 +136,190 @@ private:
     std::unique_ptr<platform::DigestLogger> m_logger;
 };
 
+class OverlayHost
+{
+public:
+    void Bind(const UiModuleDescriptor* descriptor)
+    {
+        Destroy();
+        m_descriptor = descriptor;
+        if (m_descriptor != nullptr && m_descriptor->create_overlay != nullptr)
+        {
+            m_instance = m_descriptor->create_overlay();
+        }
+    }
+
+    void Destroy() noexcept
+    {
+        if (m_instance != nullptr && m_descriptor != nullptr &&
+            m_descriptor->destroy_overlay != nullptr)
+        {
+            m_descriptor->destroy_overlay(m_instance);
+        }
+        m_instance = nullptr;
+        m_descriptor = nullptr;
+    }
+
+    OverlayHost() = default;
+
+    ~OverlayHost() { Destroy(); }
+
+    OverlayHost(const OverlayHost&) = delete;
+    OverlayHost& operator=(const OverlayHost&) = delete;
+
+    [[nodiscard]] bool HasInstance() const noexcept { return m_instance != nullptr; }
+
+    [[nodiscard]] const UiModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
+
+    void Install(const OverlayConfig& config)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->Install(config);
+        }
+    }
+
+    void Close()
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->Close();
+        }
+    }
+
+    [[nodiscard]] bool IsInstalled() const noexcept
+    {
+        return m_instance != nullptr && m_instance->IsInstalled();
+    }
+
+    [[nodiscard]] CrashRecoveryChoice RunCrashRecovery(std::string_view summary,
+                                                       const std::filesystem::path& crash_folder,
+                                                       const std::filesystem::path& resume_zip,
+                                                       bool can_resume)
+    {
+        return m_instance != nullptr
+                   ? m_instance->RunCrashRecovery(summary, crash_folder, resume_zip, can_resume)
+                   : CrashRecoveryChoice::Dismiss;
+    }
+
+    [[nodiscard]] bool IsPaused() const { return m_instance != nullptr && m_instance->IsPaused(); }
+
+    [[nodiscard]] unsigned FastForwardSteps() const
+    {
+        return m_instance != nullptr ? m_instance->FastForwardSteps() : 1U;
+    }
+
+    [[nodiscard]] bool IsUncappedFastForward() const
+    {
+        return m_instance != nullptr && m_instance->IsUncappedFastForward();
+    }
+
+    void ShowMessage(std::string_view message)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->ShowMessage(message);
+        }
+    }
+
+    void ShowToast(std::string_view message, std::string_view style = "info")
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->ShowToast(message, style);
+        }
+    }
+
+    void PlayCue(std::string_view cue)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->PlayCue(cue);
+        }
+    }
+
+    void StepPaused()
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->StepPaused();
+        }
+    }
+
+    [[nodiscard]] bool ProcessPendingSaveState()
+    {
+        return m_instance != nullptr && m_instance->ProcessPendingSaveState();
+    }
+
+    void StepPendingCardSave()
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->StepPendingCardSave();
+        }
+    }
+
+    [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept
+    {
+        return m_instance != nullptr && m_instance->ApplyCardSavePadOverride(pad_port1);
+    }
+
+    std::uint16_t FilterTitleSettingsPad(std::uint16_t pad)
+    {
+        return m_instance != nullptr ? m_instance->FilterTitleSettingsPad(pad) : pad;
+    }
+
+    void PollFastForward(const RouterOutput& router)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->PollFastForward(router);
+        }
+    }
+
+    void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
+                     bool allow_rewind_capture = true)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->AfterVBlank(router, presented, sample, allow_rewind_capture);
+        }
+    }
+
+    void ResetRewindHistory(std::uint64_t current_vsync)
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->ResetRewindHistory(current_vsync);
+        }
+    }
+
+    [[nodiscard]] UiHotReloadSnapshot CaptureHotReloadState() const noexcept
+    {
+        return m_instance != nullptr ? m_instance->CaptureHotReloadState() : UiHotReloadSnapshot{};
+    }
+
+    void RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept
+    {
+        if (m_instance != nullptr)
+        {
+            m_instance->RestoreHotReloadState(state);
+        }
+    }
+
+private:
+    const UiModuleDescriptor* m_descriptor = nullptr;
+    IOverlayRuntime* m_instance = nullptr;
+};
+
 struct Session
 {
     runtime::Probe achievements;
     platform::AudioOut live_audio;
     const runtime::Game* game = nullptr;
     runtime::GameModuleSlot* game_module_slot = nullptr;
+    UiModuleSlot* ui_module_slot = nullptr;
+    UpscalerModuleSlot* upscaler_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
     platform::IHostVideo* active_video = nullptr;
     HotReloadManager hot_reload;
@@ -148,7 +334,7 @@ struct Session
     bool safe_mode_active = false;
     bool boot_lock_cleared = false;
     std::filesystem::path boot_lock_path;
-    OverlayController overlay;
+    OverlayHost overlay;
     SessionUpdater updater;
     SPULogger spu_log;
     CHudFeature hud;

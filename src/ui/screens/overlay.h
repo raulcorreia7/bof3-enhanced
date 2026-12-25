@@ -5,6 +5,7 @@
 #include "engine/settings/options.h"
 #include "features/mods/script/manifest.h"
 #include "runtime/game.h"
+#include "ui/screens/ui_module_abi.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -203,39 +204,42 @@ struct OverlayConfig
     std::function<std::optional<UpdatePromptInfo>()> update_poll = {};
 };
 
-class OverlayController
+class OverlayController final : public IOverlayRuntime
 {
 public:
     OverlayController();
-    ~OverlayController();
+    ~OverlayController() override;
 
     OverlayController(const OverlayController&) = delete;
     OverlayController& operator=(const OverlayController&) = delete;
 
-    void Install(const OverlayConfig& config);
-    void Close();
-    [[nodiscard]] bool IsInstalled() const noexcept;
+    void Install(const OverlayConfig& config) override;
+    void Close() override;
+    [[nodiscard]] bool IsInstalled() const noexcept override;
     [[nodiscard]] CrashRecoveryChoice RunCrashRecovery(std::string_view summary,
                                                        const std::filesystem::path& crash_folder,
                                                        const std::filesystem::path& resume_zip,
-                                                       bool can_resume);
+                                                       bool can_resume) override;
 
-    [[nodiscard]] bool IsPaused() const;
-    [[nodiscard]] unsigned FastForwardSteps() const;
-    [[nodiscard]] bool IsUncappedFastForward() const;
+    [[nodiscard]] bool IsPaused() const override;
+    [[nodiscard]] unsigned FastForwardSteps() const override;
+    [[nodiscard]] bool IsUncappedFastForward() const override;
 
-    void ShowMessage(std::string_view message);
-    void ShowToast(std::string_view message, std::string_view style = "info");
-    void PlayCue(std::string_view cue);
-    void StepPaused();
-    [[nodiscard]] bool ProcessPendingSaveState();
-    void StepPendingCardSave();
-    [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept;
-    std::uint16_t FilterTitleSettingsPad(std::uint16_t pad);
-    void PollFastForward(const RouterOutput& router);
+    void ShowMessage(std::string_view message) override;
+    void ShowToast(std::string_view message, std::string_view style = "info") override;
+    void PlayCue(std::string_view cue) override;
+    void StepPaused() override;
+    [[nodiscard]] bool ProcessPendingSaveState() override;
+    void StepPendingCardSave() override;
+    [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept override;
+    std::uint16_t FilterTitleSettingsPad(std::uint16_t pad) override;
+    void PollFastForward(const RouterOutput& router) override;
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
-                     bool allow_rewind_capture = true);
-    void ResetRewindHistory(std::uint64_t current_vsync);
+                     bool allow_rewind_capture = true) override;
+    void ResetRewindHistory(std::uint64_t current_vsync) override;
+
+    [[nodiscard]] UiHotReloadSnapshot CaptureHotReloadState() const noexcept override;
+    void RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept override;
 
     [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
 

@@ -328,3 +328,48 @@ if(TARGET bof3_game)
 endif()
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
+
+function(bof3_define_shared_game_module)
+    cmake_parse_arguments(ARG "" "ENGINE" "" ${ARGN})
+    add_library(bof3_game_module SHARED "${PROJECT_SOURCE_DIR}/src/game/module_entry.cpp"
+        "${PROJECT_SOURCE_DIR}/src/game/qol/desert_directions.cpp" "${PROJECT_SOURCE_DIR}/src/game/title/enhanced.cpp")
+    bof3_strip_release(bof3_game_module)
+    target_link_libraries(
+        bof3_game_module
+        PRIVATE
+            $<COMPILE_ONLY:bof3_game>
+            $<COMPILE_ONLY:bof3_game_save>
+            $<COMPILE_ONLY:bof3_game_ui_skin>
+            bof3_title_menu
+            bof3_dev_room
+            project_warnings
+    )
+    # The game archives reference each other (bof3_code calls the Port_* bridge in bof3_game), so
+    # GNU ld needs them rescanned as one group. Other linkers resolve archives order-independently.
+    set(_bof3_module_archives
+        $<TARGET_FILE:bof3_game>
+        $<TARGET_FILE:bof3_game_save>
+        $<TARGET_FILE:bof3_game_ui_skin>
+        $<TARGET_FILE:scaling_math>
+        bof3_code
+    )
+    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin scaling_math build_commit)
+    target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
+    if(BOF3_SIM)
+        target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)
+        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_game_sim> bof3_sim_glue)
+        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_game_sim>)
+        add_dependencies(bof3_game_module bof3_game_sim)
+    endif()
+    if(TARGET bof3_gameplay)
+        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_gameplay>)
+        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_gameplay>)
+        add_dependencies(bof3_game_module bof3_gameplay)
+    endif()
+    format_rescan_group(_bof3_module_link ${_bof3_module_archives})
+    target_link_libraries(bof3_game_module PRIVATE ${_bof3_module_link})
+    if(TARGET content::retail)
+        target_link_libraries(bof3_game_module PRIVATE content::retail)
+    endif()
+    bof3_configure_shared_game_module(bof3_game_module ENGINE "${ARG_ENGINE}")
+endfunction()

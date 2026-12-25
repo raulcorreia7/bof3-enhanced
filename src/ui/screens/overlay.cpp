@@ -2160,4 +2160,36 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     TraceRuntimeSettings(settings);
 }
 
+UiHotReloadSnapshot OverlayController::CaptureHotReloadState() const noexcept
+{
+    if (!m_state)
+    {
+        return {};
+    }
+    return UiHotReloadSnapshot{
+        .menu_open = m_state->mode == OverlayMode::MainMenu,
+        .console_open = m_state->mode == OverlayMode::Console,
+        .ff_steps = FastForwardSteps(),
+        .ff_uncapped = IsUncappedFastForward(),
+    };
+}
+
+void OverlayController::RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept
+{
+    if (!m_state)
+    {
+        return;
+    }
+    if (state.menu_open)
+    {
+        m_state->mode = OverlayMode::MainMenu;
+    }
+    else if (state.console_open)
+    {
+        m_state->mode = OverlayMode::Console;
+    }
+    m_state->fast_forward_toggled = state.ff_steps > 1U;
+    m_state->fast_forward_active = state.ff_uncapped;
+}
+
 }

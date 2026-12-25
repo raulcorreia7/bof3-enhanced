@@ -1,4 +1,5 @@
 set(_machine_sources
+    dynamic_module.cpp
     game_module_loader.cpp
     overlay_registry.cpp
     saves/save_store.cpp
@@ -9,6 +10,8 @@ set(_machine_headers
     ../api/runtime/feedback.h
     ../api/runtime/game.h
     ../api/runtime/game_module.h
+    ../api/runtime/module_abi.h
+    dynamic_module.h
     game_module_loader.h
     ../api/runtime/gameplay.h
     ../api/runtime/scaling_constants.h

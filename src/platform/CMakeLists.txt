@@ -177,10 +177,29 @@ bof3_add_library(
 
 bof3_add_library(
     tex_upscale
-    SOURCES video/tex_upscale.cpp
+    SOURCES video/tex_upscale.cpp video/upscaler_module_entry.cpp
+    HEADERS video/upscaler_module_abi.h
     PUBLIC_LIBS video_sdl
 )
 bof3_reuse_pch(stl_pch post_filters tex_upscale)
+
+function(bof3_define_shared_upscaler_module)
+    cmake_parse_arguments(ARG "" "ENGINE" "" ${ARGN})
+    add_library(tex_upscale_module SHARED
+        "${PROJECT_SOURCE_DIR}/src/platform/video/upscaler_module_entry.cpp"
+        "${PROJECT_SOURCE_DIR}/src/platform/video/tex_upscale.cpp"
+    )
+    target_include_directories(tex_upscale_module PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+    target_compile_definitions(tex_upscale_module PRIVATE ENHANCED_VERSION="${ENHANCED_DISPLAY_VERSION}")
+    target_link_libraries(tex_upscale_module PRIVATE $<COMPILE_ONLY:video_sdl> project_warnings)
+    if(APPLE)
+        target_link_options(tex_upscale_module PRIVATE -Wl,-undefined,dynamic_lookup)
+    elseif(UNIX AND NOT ANDROID)
+        target_link_options(tex_upscale_module PRIVATE -Wl,--allow-shlib-undefined)
+    endif()
+    bof3_strip_release(tex_upscale_module)
+    bof3_configure_shared_engine_module(tex_upscale_module ENGINE "${ARG_ENGINE}" OUTPUT_NAME tex_upscale)
+endfunction()
 
 if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
     bof3_ensure_libzip()

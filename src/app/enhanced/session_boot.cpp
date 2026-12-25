@@ -38,7 +38,9 @@
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/shader_hot_reload.h"
+#include "platform/video/tex_upscale.h"
 #include "platform/video/texture_source.h"
+#include "platform/video/upscaler_module_abi.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
@@ -103,14 +105,24 @@ void SyncEffectiveMotion(const Session& app) noexcept
     platform::SetMotionInterpolationMode(mode);
 }
 
-std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game)
+std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game,
+                                 const UiModuleDescriptor* ui)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
-    return res.ok ? std::string{} : WrongDiscSentence(res.found_serial, game, res.reason);
+    if (res.ok)
+    {
+        return {};
+    }
+    if (ui != nullptr && ui->wrong_disc_sentence != nullptr)
+    {
+        return ui->wrong_disc_sentence(res.found_serial, game, res.reason);
+    }
+    return res.reason;
 }
 
 std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
-                                             const runtime::Game& game, std::string& problem)
+                                             const runtime::Game& game,
+                                             const UiModuleDescriptor* ui, std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe, game.catalog);
@@ -121,7 +133,7 @@ std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
             path.string(), game.title);
         return nullptr;
     }
-    problem = VerifyDiscOrSentence(*disc, game);
+    problem = VerifyDiscOrSentence(*disc, game, ui);
     return problem.empty() ? std::move(disc) : nullptr;
 }
 
@@ -223,7 +235,7 @@ std::unique_ptr<psx::IDiscSource> LocateVerifiedDisc(const Session& app,
             game.title, command, command, cfg_path.string(), game.serial);
         return nullptr;
     }
-    problem = VerifyDiscOrSentence(*disc, game);
+    problem = VerifyDiscOrSentence(*disc, game, app.overlay.Descriptor());
     if (!problem.empty())
     {
         core::Log::Error("disc", R"("{}" is not the supported disc: {})", disc->Describe(),
@@ -773,6 +785,74 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     return {true, std::format("reloaded game module (gen {})", app.game_module_slot->Generation())};
 }
 
+OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video);
+
+ReloadOutcome ReloadUiModuleTarget(Session& app)
+{
+#ifdef __ANDROID__
+    (void)app;
+    return {false, "ui module hot-reload is unavailable on Android"};
+#else
+    if (app.ui_module_slot == nullptr || !app.ui_module_slot->IsDynamic())
+    {
+        return {false, "ui module is statically linked"};
+    }
+    if (app.active_disc == nullptr || app.active_video == nullptr)
+    {
+        return {false, "active runtime session is unavailable"};
+    }
+    std::string reason;
+    auto candidate = app.ui_module_slot->LoadReloadCandidate(reason);
+    if (!candidate)
+    {
+        return {false, reason.empty() ? "failed to load ui module candidate" : reason};
+    }
+    const UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
+    app.overlay.Close();
+    app.overlay.Destroy();
+    app.ui_module_slot->SwapActive(std::move(candidate));
+    app.overlay.Bind(&app.ui_module_slot->Active());
+    app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
+    app.overlay.RestoreHotReloadState(snapshot);
+    return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
+#endif
+}
+
+ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
+{
+#ifdef __ANDROID__
+    (void)app;
+    return {false, "upscaler module hot-reload is unavailable on Android"};
+#else
+    if (app.upscaler_module_slot == nullptr || !app.upscaler_module_slot->IsDynamic())
+    {
+        return {false, "upscaler module is statically linked"};
+    }
+    std::string reason;
+    auto candidate = app.upscaler_module_slot->LoadReloadCandidate(reason);
+    if (!candidate)
+    {
+        return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
+    }
+    const platform::UpscalerModuleHost host{
+        .register_impl = &platform::RegisterTextureUpscalerImpl,
+    };
+    const auto& old_desc = app.upscaler_module_slot->Active();
+    if (old_desc.unregister_upscalers != nullptr)
+    {
+        old_desc.unregister_upscalers(&host);
+    }
+    app.upscaler_module_slot->SwapActive(std::move(candidate));
+    const auto& new_desc = app.upscaler_module_slot->Active();
+    if (new_desc.register_upscalers != nullptr)
+    {
+        new_desc.register_upscalers(&host);
+    }
+    return {true, std::format("reloaded upscaler module (gen {})",
+                              app.upscaler_module_slot->Generation())};
+#endif
+}
+
 void RegisterHotReloadWatches(Session& app)
 {
     constexpr std::uint32_t kFastDebounceMs = 150U;
@@ -803,6 +883,18 @@ void RegisterHotReloadWatches(Session& app)
         (void)app.hot_reload.WatchFile(ReloadCategory::GameModule, "game",
                                        app.game_module_slot->SourcePath(), kModuleDebounceMs);
     }
+    if (app.ui_module_slot != nullptr && app.ui_module_slot->IsDynamic() &&
+        !app.ui_module_slot->SourcePath().empty())
+    {
+        (void)app.hot_reload.WatchFile(ReloadCategory::UiModule, "ui",
+                                       app.ui_module_slot->SourcePath(), kModuleDebounceMs);
+    }
+    if (app.upscaler_module_slot != nullptr && app.upscaler_module_slot->IsDynamic() &&
+        !app.upscaler_module_slot->SourcePath().empty())
+    {
+        (void)app.hot_reload.WatchFile(ReloadCategory::UpscalerModule, "upscaler",
+                                       app.upscaler_module_slot->SourcePath(), kModuleDebounceMs);
+    }
 }
 
 void SetupHotReload(Session& app)
@@ -817,6 +909,10 @@ void SetupHotReload(Session& app)
                                    [&app]() { return ReloadShadersTarget(app); });
     app.hot_reload.RegisterHandler(ReloadCategory::GameModule,
                                    [&app]() { return ReloadGameModuleTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::UiModule,
+                                   [&app]() { return ReloadUiModuleTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::UpscalerModule,
+                                   [&app]() { return ReloadUpscalerModuleTarget(app); });
     RegisterHotReloadWatches(app);
     app.hot_reload.SetWatchingEnabled(app.settings.developer_mode || app.options.watch_mods);
 }
@@ -1798,19 +1894,23 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     std::optional<std::filesystem::path> picked;
     if (!disc && app.options.disc.empty() && Windowed(app.options))
     {
-        AskForDisc(
-            game, problem,
-            [&](const std::filesystem::path& path)
-            {
-                std::string why;
-                disc = OpenChosen(path, game, why);
-                if (disc)
+        const UiModuleDescriptor* ui = app.overlay.Descriptor();
+        if (ui != nullptr && ui->ask_for_disc != nullptr)
+        {
+            ui->ask_for_disc(
+                game, problem,
+                [&](const std::filesystem::path& path)
                 {
-                    picked = path;
-                }
-                return why;
-            },
-            app.settings_file, &app.settings);
+                    std::string why;
+                    disc = OpenChosen(path, game, ui, why);
+                    if (disc)
+                    {
+                        picked = path;
+                    }
+                    return why;
+                },
+                app.settings_file, &app.settings);
+        }
     }
     if (!disc)
     {
@@ -2150,7 +2250,11 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
         app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     }
     platform::SetHeadlessMode(!Windowed(app.options));
-    ApplyRuntimeSettings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
+    if (const auto* ui = app.overlay.Descriptor();
+        ui != nullptr && ui->apply_runtime_settings != nullptr)
+    {
+        ui->apply_runtime_settings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
+    }
     SyncEffectiveMotion(app);
     app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
                                   app.settings.mute_output);
@@ -2227,7 +2331,10 @@ void FatalSessionError(const Session& app, std::string_view sentence)
     core::Log::Error("game", "{}", sentence);
     if (Windowed(app.options))
     {
-        ShowFatal(*app.game, sentence);
+        if (const auto* ui = app.overlay.Descriptor(); ui != nullptr && ui->show_fatal != nullptr)
+        {
+            ui->show_fatal(*app.game, sentence);
+        }
     }
 }
 

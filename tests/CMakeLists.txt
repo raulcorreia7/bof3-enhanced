@@ -155,6 +155,16 @@ if(BOF3_ENHANCED AND TARGET engine_core)
             add_library(bof3_test_${_fixture} SHARED runtime/fixtures/${_fixture}.cpp)
             target_link_libraries(bof3_test_${_fixture} PRIVATE $<COMPILE_ONLY:machine> project_warnings)
         endforeach()
+        foreach(_fixture IN ITEMS valid_engine_module bad_abi_engine_module)
+            add_library(bof3_test_${_fixture} SHARED runtime/fixtures/${_fixture}.cpp)
+            target_link_libraries(bof3_test_${_fixture} PRIVATE $<COMPILE_ONLY:core> project_warnings)
+        endforeach()
+        target_compile_definitions(
+            engine_suite PRIVATE "TEST_VALID_ENGINE_MODULE_PATH=\"$<TARGET_FILE:bof3_test_valid_engine_module>\""
+                                 "TEST_BAD_ABI_ENGINE_MODULE_PATH=\"$<TARGET_FILE:bof3_test_bad_abi_engine_module>\""
+        )
+        add_dependencies(engine_suite bof3_test_valid_engine_module bof3_test_bad_abi_engine_module)
+        bof3_suite_add(engine_suite engine_module_test DOCTEST SOURCES runtime/engine_module_test.cpp)
         bof3_suite_add(
             engine_suite engine_test DOCTEST SERIAL # hotplug asserts an 8 ms frame budget
             SOURCES runtime/engine_test.cpp runtime/engine_test_scaling.cpp runtime/engine_test_settings.cpp runtime/input_hotplug_test.cpp

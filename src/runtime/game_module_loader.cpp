@@ -2,10 +2,10 @@
 
 #include "base/fs.h"
 #include "base/os.h"
+#include "runtime/dynamic_module.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
-#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -20,42 +20,6 @@ namespace runtime
 {
 namespace
 {
-std::atomic<std::uint64_t> s_shadow_seq{0U};
-
-std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_path,
-                                         std::uint64_t generation, std::string& error_out)
-{
-    std::error_code ec;
-    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "game-reload";
-    if (ec)
-    {
-        error_out = "failed to resolve temp directory for game module shadow copy";
-        return {};
-    }
-    std::filesystem::create_directories(dir, ec);
-    if (ec)
-    {
-        error_out = std::format(R"(failed to create shadow copy directory "{}": {})",
-                                core::PathUTF8(dir), ec.message());
-        return {};
-    }
-    const std::int64_t stamp = core::WallClockSecondsPlatform();
-    const std::uint64_t seq = s_shadow_seq.fetch_add(1U, std::memory_order_relaxed);
-    const std::string filename =
-        std::format("{}.reload-{}-{}-{}{}", core::PathUTF8(source_path.stem()), stamp, generation,
-                    seq, core::PathUTF8(source_path.extension()));
-    return dir / filename;
-}
-
-void RemoveShadowFileQuietly(const std::filesystem::path& path) noexcept
-{
-    if (path.empty())
-    {
-        return;
-    }
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
-}
 
 std::expected<void, GameModuleError> ValidateDescriptor(const std::filesystem::path& module_path,
                                                         const GameModuleHost& host,
@@ -108,26 +72,98 @@ std::expected<void, GameModuleError> ValidateDescriptor(const std::filesystem::p
     }
     return {};
 }
+
+std::string FormatGameModuleErrorMessage(std::string msg)
+{
+    constexpr std::string_view kLoadPrefix = "failed to load module ";
+    constexpr std::string_view kEmptyMsg = "module path is empty";
+    if (msg.starts_with(kLoadPrefix))
+    {
+        return "failed to load game module " + msg.substr(kLoadPrefix.size());
+    }
+    if (msg == kEmptyMsg)
+    {
+        return "game module path is empty";
+    }
+    return msg;
 }
+
+GameModuleError MapModuleError(const ModuleError& err)
+{
+    GameModuleErrorCode code = GameModuleErrorCode::OpenFailed;
+    switch (err.code)
+    {
+    case ModuleErrorCode::InvalidArgument:
+        code = GameModuleErrorCode::InvalidArgument;
+        break;
+    case ModuleErrorCode::OpenFailed:
+    case ModuleErrorCode::InitFailed:
+        code = GameModuleErrorCode::OpenFailed;
+        break;
+    case ModuleErrorCode::MissingEntrySymbol:
+        code = GameModuleErrorCode::MissingEntrySymbol;
+        break;
+    case ModuleErrorCode::HostABIRejected:
+        code = GameModuleErrorCode::HostABIRejected;
+        break;
+    case ModuleErrorCode::MagicMismatch:
+        code = GameModuleErrorCode::MagicMismatch;
+        break;
+    case ModuleErrorCode::ABIVersionMismatch:
+        code = GameModuleErrorCode::ABIVersionMismatch;
+        break;
+    case ModuleErrorCode::EditionMismatch:
+        code = GameModuleErrorCode::EditionMismatch;
+        break;
+    case ModuleErrorCode::StructSizeMismatch:
+        code = GameModuleErrorCode::StructSizeMismatch;
+        break;
+    case ModuleErrorCode::InvalidDescriptor:
+        code = GameModuleErrorCode::InvalidDescriptor;
+        break;
+    }
+    return {.code = code, .message = FormatGameModuleErrorMessage(err.message)};
+}
+
+std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::path& module_path,
+                                                       const DynamicLibrary& lib,
+                                                       const GameModuleHost& host,
+                                                       GameModuleDescriptor& descriptor_out)
+{
+    std::string loader_error;
+    const auto init_fn = lib.FindSymbol<GameModuleInitFn>(kGameModuleEntrySymbol, loader_error);
+    const std::string display_path = core::PathUTF8(module_path);
+    if (init_fn == nullptr)
+    {
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::MissingEntrySymbol,
+            .message = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
+                                   display_path, kGameModuleEntrySymbol, loader_error),
+        });
+    }
+    if (!init_fn(&host, &descriptor_out))
+    {
+        return std::unexpected(GameModuleError{
+            .code = GameModuleErrorCode::HostABIRejected,
+            .message = std::format(
+                R"(game module "{}" rejected host ABI (edition={} magic={:#x} version={} host_size={} game_size={}))",
+                display_path, GameModuleEditionName(host.edition), kGameModuleMagic,
+                kGameModuleABIVersion, sizeof(GameModuleHost), sizeof(Game)),
+        });
+    }
+    return ValidateDescriptor(module_path, host, descriptor_out);
+}
+
+} // namespace
 
 void LoadedGameModule::Release() noexcept
 {
-    if (m_handle != nullptr && m_descriptor.on_shutdown != nullptr)
+    if (m_library.IsOpen() && m_descriptor.on_shutdown != nullptr)
     {
         m_descriptor.on_shutdown();
     }
-    if (m_handle != nullptr && m_ops.close != nullptr)
-    {
-        m_ops.close(m_handle);
-    }
-    if (m_is_shadow_copy)
-    {
-        RemoveShadowFileQuietly(m_path);
-    }
-    m_handle = nullptr;
-    m_ops = {};
+    m_library.Close();
     m_descriptor = {};
-    m_is_shadow_copy = false;
 }
 
 LoadedGameModule::~LoadedGameModule()
@@ -136,14 +172,9 @@ LoadedGameModule::~LoadedGameModule()
 }
 
 LoadedGameModule::LoadedGameModule(LoadedGameModule&& other) noexcept
-    : m_handle(other.m_handle), m_ops(other.m_ops), m_descriptor(other.m_descriptor),
-      m_path(std::move(other.m_path)), m_source_path(std::move(other.m_source_path)),
-      m_is_shadow_copy(other.m_is_shadow_copy)
+    : m_library(std::move(other.m_library)), m_descriptor(other.m_descriptor)
 {
-    other.m_handle = nullptr;
-    other.m_ops = {};
     other.m_descriptor = {};
-    other.m_is_shadow_copy = false;
 }
 
 LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
@@ -151,16 +182,9 @@ LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
     if (this != &other)
     {
         Release();
-        m_handle = other.m_handle;
-        m_ops = other.m_ops;
+        m_library = std::move(other.m_library);
         m_descriptor = other.m_descriptor;
-        m_path = std::move(other.m_path);
-        m_source_path = std::move(other.m_source_path);
-        m_is_shadow_copy = other.m_is_shadow_copy;
-        other.m_handle = nullptr;
-        other.m_ops = {};
         other.m_descriptor = {};
-        other.m_is_shadow_copy = false;
     }
     return *this;
 }
@@ -190,7 +214,6 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
     }
 
 #if defined(__ANDROID__)
-    // Android packages libgame.so in the APK nativeLibraryDir and resolves bare sonames via bionic.
     (void)executable_path;
     return {DefaultGameModuleFilename(true)};
 #else
@@ -210,80 +233,24 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
 #endif
 }
 
-namespace
-{
-std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::path& module_path,
-                                                       void* handle, const GameModuleHost& host,
-                                                       const SharedLibraryOps& ops,
-                                                       GameModuleDescriptor& descriptor_out)
-{
-    std::string loader_error;
-    const SharedLibraryOps::FunctionPtr raw_symbol =
-        ops.find_function(handle, kGameModuleEntrySymbol, loader_error);
-    const std::string display_path = core::PathUTF8(module_path);
-    if (raw_symbol == nullptr)
-    {
-        return std::unexpected(GameModuleError{
-            .code = GameModuleErrorCode::MissingEntrySymbol,
-            .message = std::format(R"(game module "{}" is missing entry symbol "{}": {})",
-                                   display_path, kGameModuleEntrySymbol, loader_error),
-        });
-    }
-    const auto init_fn = reinterpret_cast<GameModuleInitFn>(raw_symbol);
-    if (!init_fn(&host, &descriptor_out))
-    {
-        return std::unexpected(GameModuleError{
-            .code = GameModuleErrorCode::HostABIRejected,
-            .message = std::format(
-                R"(game module "{}" rejected host ABI (edition={} magic={:#x} version={} host_size={} game_size={}))",
-                display_path, GameModuleEditionName(host.edition), kGameModuleMagic,
-                kGameModuleABIVersion, sizeof(GameModuleHost), sizeof(Game)),
-        });
-    }
-    return ValidateDescriptor(module_path, host, descriptor_out);
-}
-
-} // namespace
-
 std::expected<LoadedGameModule, GameModuleError>
 LoadedGameModule::Load(const std::filesystem::path& module_path, const GameModuleHost& host,
                        const SharedLibraryOps& ops)
 {
-    if (module_path.empty() || ops.open == nullptr || ops.find_function == nullptr ||
-        ops.close == nullptr)
+    auto lib = DynamicLibrary::Open(module_path, ops);
+    if (!lib)
     {
-        return std::unexpected(GameModuleError{
-            .code = GameModuleErrorCode::InvalidArgument,
-            .message = module_path.empty() ? "game module path is empty"
-                                           : "shared library backend is not configured",
-        });
+        return std::unexpected(MapModuleError(lib.error()));
     }
-
-    std::string loader_error;
-    void* const handle = ops.open(module_path, loader_error);
-    if (handle == nullptr)
-    {
-        return std::unexpected(GameModuleError{
-            .code = GameModuleErrorCode::OpenFailed,
-            .message = std::format(R"(failed to load game module "{}": {})",
-                                   core::PathUTF8(module_path), loader_error),
-        });
-    }
-
     GameModuleDescriptor descriptor{};
-    auto resolved = ResolveDescriptor(module_path, handle, host, ops, descriptor);
+    auto resolved = ResolveDescriptor(module_path, *lib, host, descriptor);
     if (!resolved)
     {
-        ops.close(handle);
         return std::unexpected(std::move(resolved.error()));
     }
-
     LoadedGameModule loaded;
-    loaded.m_handle = handle;
-    loaded.m_ops = ops;
+    loaded.m_library = std::move(*lib);
     loaded.m_descriptor = descriptor;
-    loaded.m_path = module_path;
-    loaded.m_source_path = loaded.m_path;
     return loaded;
 }
 
@@ -307,35 +274,22 @@ LoadedGameModule::LoadShadowCopy(const std::filesystem::path& source_path,
                                  const GameModuleHost& host, const SharedLibraryOps& ops,
                                  std::string& error_out, std::uint64_t generation)
 {
-    error_out.clear();
-    if (source_path.empty())
+    auto lib = DynamicLibrary::OpenShadowCopy(source_path, "game-reload", ops, generation);
+    if (!lib)
     {
-        error_out = "game module path is empty";
+        error_out = FormatGameModuleErrorMessage(std::move(lib.error().message));
         return std::nullopt;
     }
-    const std::filesystem::path shadow_path =
-        MakeShadowCopyPath(source_path, generation, error_out);
-    if (shadow_path.empty())
+    GameModuleDescriptor descriptor{};
+    auto resolved = ResolveDescriptor(lib->Path(), *lib, host, descriptor);
+    if (!resolved)
     {
+        error_out = std::move(resolved.error().message);
         return std::nullopt;
     }
-    std::error_code copy_ec;
-    std::filesystem::copy_file(source_path, shadow_path,
-                               std::filesystem::copy_options::overwrite_existing, copy_ec);
-    if (copy_ec)
-    {
-        error_out = std::format(R"(failed to load game module "{}": {})",
-                                core::PathUTF8(source_path), copy_ec.message());
-        return std::nullopt;
-    }
-    auto loaded = Load(shadow_path, host, ops, error_out);
-    if (!loaded)
-    {
-        RemoveShadowFileQuietly(shadow_path);
-        return std::nullopt;
-    }
-    loaded->m_source_path = source_path;
-    loaded->m_is_shadow_copy = true;
+    LoadedGameModule loaded;
+    loaded.m_library = std::move(*lib);
+    loaded.m_descriptor = descriptor;
     return loaded;
 }
 
@@ -436,4 +390,4 @@ bool GameModuleSlot::TryReload(std::string& error_out)
     return true;
 }
 
-}
+} // namespace runtime
