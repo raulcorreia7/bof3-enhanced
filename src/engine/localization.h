@@ -34,13 +34,17 @@ struct BitmapGlyph
 class BitmapFont
 {
 public:
+    static constexpr std::size_t kAsciiCount = 128U;
+
     [[nodiscard]] bool LoadHex(std::string_view data);
     [[nodiscard]] const BitmapGlyph* Find(char32_t cp) const noexcept;
 
-    [[nodiscard]] bool Empty() const noexcept { return m_glyphs.empty(); }
+    [[nodiscard]] bool Empty() const noexcept { return m_glyph_count == 0U; }
 
 private:
-    std::map<char32_t, BitmapGlyph> m_glyphs;
+    std::array<BitmapGlyph, kAsciiCount> m_ascii_glyphs{};
+    std::vector<std::pair<char32_t, BitmapGlyph>> m_extra_glyphs;
+    std::size_t m_glyph_count = 0U;
 };
 
 class LocalizationLayers final

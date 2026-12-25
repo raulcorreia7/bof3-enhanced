@@ -1033,29 +1033,48 @@ extern "C"
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
     }
 
+    static void ApplySceneAspectFlag(FieldEnvironment* environment) noexcept
+    {
+        if (environment == nullptr)
+        {
+            return;
+        }
+        const bool wide_gameplay =
+            g_SysThreads[0].entry == Game_UpdateMain && g_GameMode != GAME_MODE_NEW_GAME;
+        constexpr uint8_t kAspectMask =
+            static_cast<uint8_t>(SceneEnvFlagWidescreenScene | SceneEnvFlagStandard4x3Scene);
+        environment->flags = static_cast<uint8_t>(
+            (environment->flags & ~kAspectMask) |
+            (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
-        if (!IsWorldBackdropRoot(root))
+        const void* result = nullptr;
+        if (IsWorldBackdropRoot(root))
         {
-            return nullptr;
+            if (g_GameMode == GAME_MODE_FISHING)
+            {
+                result = PopulateFishingEnvironment(environment);
+            }
+            else
+            {
+                const int world_menu_fade =
+                    IsMenuModeOverField() && g_GameEntrySubstate != 1 && HasFieldFrame();
+                const int battle_transition =
+                    g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
+                if (IsFieldRenderMode() || world_menu_fade || battle_transition)
+                {
+                    result = PopulateFieldEnvironment(environment, world_menu_fade);
+                }
+                else if (g_GameMode == GAME_MODE_BATTLE)
+                {
+                    result = PopulateBattleEnvironment(environment);
+                }
+            }
         }
-        if (g_GameMode == GAME_MODE_FISHING)
-        {
-            return PopulateFishingEnvironment(environment);
-        }
-        const int world_menu_fade =
-            IsMenuModeOverField() && g_GameEntrySubstate != 1 && HasFieldFrame();
-        const int battle_transition =
-            g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
-        if (IsFieldRenderMode() || world_menu_fade || battle_transition)
-        {
-            return PopulateFieldEnvironment(environment, world_menu_fade);
-        }
-        if (g_GameMode == GAME_MODE_BATTLE)
-        {
-            return PopulateBattleEnvironment(environment);
-        }
-        return nullptr;
+        ApplySceneAspectFlag(environment);
+        return result;
     }
 
     // START panels park at x=-100 and x=320. Keep the wallpaper in the

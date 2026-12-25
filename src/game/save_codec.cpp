@@ -526,7 +526,7 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     return true;
 }
 
-class CSaveSlotCodec final : public runtime::ISaveSlotCodec
+class SaveSlotCodecImpl final : public runtime::ISaveSlotCodec
 {
 public:
     [[nodiscard]] std::string_view DefaultSlotFilename() const noexcept override
@@ -630,7 +630,7 @@ void UpdateSaveChecksum(std::span<std::uint8_t> block)
 
 const runtime::ISaveSlotCodec& SaveSlotCodec() noexcept
 {
-    static const CSaveSlotCodec s_codec{};
+    static const SaveSlotCodecImpl s_codec{};
     return s_codec;
 }
 

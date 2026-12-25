@@ -73,7 +73,7 @@ public:
     void WaitIdle();
 
     [[nodiscard]] std::string StatusSummary() const;
-    [[nodiscard]] std::optional<UpdatePromptInfo> PollPrompt();
+    [[nodiscard]] std::optional<ui::UpdatePromptInfo> PollPrompt();
     [[nodiscard]] UpdateLifecyclePhase LifecyclePhase() const noexcept;
     [[nodiscard]] bool QuitRequested() const noexcept;
 

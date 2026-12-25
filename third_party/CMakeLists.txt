@@ -187,8 +187,8 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
     target_include_directories(psyz_headers SYSTEM INTERFACE "${PSYZ_ROOT}/include")
     target_compile_definitions(psyz_headers INTERFACE __psyz)
 
-    add_library(bof3_psx_backend ALIAS psyz)
-    add_library(bof3_psx_backend_headers ALIAS psyz_headers)
+    add_library(psx_backend ALIAS psyz)
+    add_library(psx_backend_headers ALIAS psyz_headers)
 endif()
 
 set(_bof3_lz4_system_target "")
@@ -208,53 +208,36 @@ if(BOF3_USE_SYSTEM_LIBS)
         endif()
     endif()
 endif()
-if(_bof3_lz4_system_target)
-    add_library(bof3_lz4 INTERFACE)
-    target_link_libraries(bof3_lz4 INTERFACE "${_bof3_lz4_system_target}")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
-    add_library(bof3_lz4 STATIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
-    set_target_properties(
-        bof3_lz4
-        PROPERTIES
-            C_STANDARD 11
-            C_STANDARD_REQUIRED ON
-    )
+function(_bof3_add_vendored_c_lib name source)
+    cmake_parse_arguments(ARG "" "PUBLIC_INCLUDE;PRIVATE_INCLUDE" "" ${ARGN})
+    add_library("${name}" STATIC "${source}")
+    set_target_properties("${name}" PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     if(MSVC)
-        target_compile_options(bof3_lz4 PRIVATE /W0)
+        target_compile_options("${name}" PRIVATE /W0)
     else()
-        target_compile_options(bof3_lz4 PRIVATE -w)
+        target_compile_options("${name}" PRIVATE -w)
     endif()
-    target_include_directories(bof3_lz4 SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/lz4")
+    if(ARG_PUBLIC_INCLUDE)
+        target_include_directories("${name}" SYSTEM PUBLIC "${ARG_PUBLIC_INCLUDE}")
+    endif()
+    if(ARG_PRIVATE_INCLUDE)
+        target_include_directories("${name}" SYSTEM PRIVATE "${ARG_PRIVATE_INCLUDE}")
+    endif()
+endfunction()
+
+if(_bof3_lz4_system_target)
+    add_library(lz4_lib INTERFACE)
+    target_link_libraries(lz4_lib INTERFACE "${_bof3_lz4_system_target}")
+    set(BOF3_DEP_SOURCE_LZ4 "system" CACHE INTERNAL "")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c")
+    _bof3_add_vendored_c_lib(lz4_lib "${CMAKE_CURRENT_SOURCE_DIR}/lz4/lz4.c" PUBLIC_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/lz4")
+    set(BOF3_DEP_SOURCE_LZ4 "vendored" CACHE INTERNAL "")
 endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
-    add_library(bof3_stb STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c")
-    set_target_properties(
-        bof3_stb
-        PROPERTIES
-            C_STANDARD 11
-            C_STANDARD_REQUIRED ON
-    )
-    if(MSVC)
-        target_compile_options(bof3_stb PRIVATE /W0)
-    else()
-        target_compile_options(bof3_stb PRIVATE -w)
-    endif()
-    target_include_directories(bof3_stb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/stb")
+    _bof3_add_vendored_c_lib(stb "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_impl.c" PUBLIC_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
 endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_image.h")
-    add_library(bof3_stb_image STATIC "${CMAKE_CURRENT_SOURCE_DIR}/stb_image_impl.c")
-    set_target_properties(
-        bof3_stb_image
-        PROPERTIES
-            C_STANDARD 11
-            C_STANDARD_REQUIRED ON
-    )
-    if(MSVC)
-        target_compile_options(bof3_stb_image PRIVATE /W0)
-    else()
-        target_compile_options(bof3_stb_image PRIVATE -w)
-    endif()
-    target_include_directories(bof3_stb_image SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
+    _bof3_add_vendored_c_lib(stb_image "${CMAKE_CURRENT_SOURCE_DIR}/stb_image_impl.c" PRIVATE_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/stb")
 endif()

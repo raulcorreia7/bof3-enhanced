@@ -15,7 +15,7 @@
 #include <span>
 #include <utility>
 
-namespace platform
+namespace platform::input
 {
 namespace
 {
@@ -729,4 +729,4 @@ void TouchPadController::Rebuild() noexcept
     m_menu_held = m_menu_held || m_pressed[Index(TouchControl::Menu)];
 }
 
-} // namespace platform
+} // namespace platform::input

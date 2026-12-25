@@ -19,15 +19,11 @@
 #include <utility>
 #include <vector>
 
-namespace platform
-{
-class DigestLogger;
-}
-
 namespace runtime
 {
 class AudioRecorder;
-class CCrashReporter;
+class CrashReporter;
+class DigestLogger;
 
 inline constexpr int kObserveReached = 0;
 inline constexpr int kObserveTimeout = 2;
@@ -42,11 +38,11 @@ public:
     SessionObserver& operator=(const SessionObserver&) = delete;
 
     void Start(const Options& options, std::span<const runtime::ProgramImage> images,
-               AudioRecorder* audio_out = nullptr, platform::DigestLogger* digest_log = nullptr);
+               AudioRecorder* audio_out = nullptr, DigestLogger* digest_log = nullptr);
 
-    void SetDigestLogger(platform::DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
+    void SetDigestLogger(DigestLogger* digest_log) noexcept { m_digest_log = digest_log; }
 
-    void SetCrashReporter(std::function<CCrashReporter*()> provider)
+    void SetCrashReporter(std::function<CrashReporter*()> provider)
     {
         m_crash_reporter = std::move(provider);
     }
@@ -81,8 +77,8 @@ private:
     std::span<const runtime::ProgramImage> m_images;
     const runtime::OverlayRegistry* m_registry = nullptr;
     AudioRecorder* m_audio_out = nullptr;
-    platform::DigestLogger* m_digest_log = nullptr;
-    std::function<CCrashReporter*()> m_crash_reporter;
+    DigestLogger* m_digest_log = nullptr;
+    std::function<CrashReporter*()> m_crash_reporter;
     std::vector<bool> m_installed;
     std::vector<LoadedImage> m_loaded;
     std::atomic<std::int64_t> m_vblank{0};

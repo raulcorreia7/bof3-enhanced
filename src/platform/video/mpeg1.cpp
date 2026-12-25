@@ -538,7 +538,7 @@ bool IndexStream(std::span<const std::uint8_t> data, PictureOffsets& offsets)
     return count == kFrames;
 }
 
-class MpegMovie final : public platform::IMovieSource
+class MpegMovie final : public platform::gfx::IMovieSource
 {
 public:
     explicit MpegMovie(std::vector<std::byte> bytes) : m_bytes(std::move(bytes)) {}
@@ -571,7 +571,7 @@ public:
         return !Frame(0).pixels.empty();
     }
 
-    platform::MovieFrame Frame(std::uint64_t tick) override
+    platform::gfx::MovieFrame Frame(std::uint64_t tick) override
     {
         if (tick >= kFrames || tick + 1 < m_next)
         {
@@ -682,7 +682,7 @@ private:
     std::vector<std::uint32_t> m_pixels;
 };
 
-class BufferedMovie final : public platform::IMovieSource
+class BufferedMovie final : public platform::gfx::IMovieSource
 {
 public:
     explicit BufferedMovie(std::unique_ptr<MpegMovie> source) : m_source(std::move(source)) {}
@@ -716,7 +716,7 @@ public:
         return true;
     }
 
-    platform::MovieFrame Frame(std::uint64_t tick) override
+    platform::gfx::MovieFrame Frame(std::uint64_t tick) override
     {
         const std::scoped_lock lock(m_mutex);
         if (tick >= kFrames || m_failed || (m_last && tick < *m_last))
@@ -839,8 +839,8 @@ void ConvertYuv420ToRgba(const std::uint8_t* y_plane, int y_stride, const std::u
                             dst_rgba, dst_stride_bytes);
 }
 
-std::unique_ptr<platform::IMovieSource> OpenMovie(std::vector<std::byte> bytes, int required_height,
-                                                  bool probe, int limit, bool buffered)
+std::unique_ptr<platform::gfx::IMovieSource>
+OpenMovie(std::vector<std::byte> bytes, int required_height, bool probe, int limit, bool buffered)
 {
     auto movie = std::make_unique<MpegMovie>(std::move(bytes));
     if (!movie->Start(required_height, probe, limit))

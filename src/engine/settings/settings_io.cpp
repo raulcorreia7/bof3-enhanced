@@ -388,12 +388,33 @@ bool ValidateInputTable(const toml::table& table)
                                });
 }
 
+constexpr std::array<std::string_view, 14> kRetiredVideoKeys = {
+    "shadow_maps",           "gi_bounce",        "environment_light",  "mist",
+    "footstep_particles",    "yoshikawa_style",  "sprite_lighting",    "character_micro_fx",
+    "reactive_world_light",  "dynamic_caustics", "cinematic_vignette", "transition_polish",
+    "spell_geometry_polish", "light_shafts",
+};
+
+[[nodiscard]] bool IsRetiredSettingKey(std::string_view key) noexcept
+{
+    constexpr std::string_view kVideoPrefix = "video.";
+    if (key.starts_with(kVideoPrefix))
+    {
+        key.remove_prefix(kVideoPrefix.size());
+    }
+    return std::ranges::find(kRetiredVideoKeys, key) != kRetiredVideoKeys.end();
+}
+
 bool ValidateCanonicalLeaf(std::string_view section, std::string_view key, const toml::node& node,
                            Settings& scratch)
 {
     if (section == "display.atmosphere" && key == "glow_colors")
     {
         return ApplyGlowColorsNode(node, scratch);
+    }
+    if (section == "display.atmosphere" && IsRetiredSettingKey(key))
+    {
+        return true;
     }
     if (section == "gameplay.qol" && key == "sort_orders")
     {
@@ -467,6 +488,10 @@ const SettingSpec* FindPresetSpec(std::string_view prefix, std::string_view key,
 bool ValidatePresetLeaf(std::string_view prefix, std::string_view key, std::string_view path,
                         const toml::node& node, Settings& scratch)
 {
+    if (IsRetiredSettingKey(key) || IsRetiredSettingKey(path))
+    {
+        return true;
+    }
     const SettingSpec* spec = FindPresetSpec(prefix, key, path);
     return spec != nullptr && ApplySettingNode(*spec, node, scratch);
 }
@@ -1161,6 +1186,10 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
                                   std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
     }
     const std::string_view key = core::TrimAscii(assignment.substr(0U, eq));
+    if (IsRetiredSettingKey(key))
+    {
+        return true;
+    }
     const std::string_view raw_val = assignment.substr(eq + 1U);
     const std::string_view trimmed = core::TrimAscii(raw_val);
     const SettingSpec* spec = FindSetting(key);
@@ -1227,6 +1256,10 @@ bool FormatTomlLeafAssignment(const toml::node& node, std::string& out)
 bool ApplyPresetLeaf(std::string_view prefix, std::string_view key, std::string_view path,
                      const toml::node& node, Settings& out, std::string* error_out)
 {
+    if (IsRetiredSettingKey(key) || IsRetiredSettingKey(path))
+    {
+        return true;
+    }
     const SettingSpec* spec = FindPresetSpec(prefix, key, path);
     if (spec == nullptr)
     {

@@ -32,9 +32,9 @@ constexpr int kBurstCount = 2;
 constexpr std::uint64_t kFrameBudgetNs = 8'000'000U;
 constexpr std::uint64_t kNsPerUs = 1'000U;
 
-using platform::TouchControl;
-using platform::TouchLayoutInput;
-using platform::TouchPadController;
+using platform::input::TouchControl;
+using platform::input::TouchLayoutInput;
+using platform::input::TouchPadController;
 
 struct RumbleProbe
 {
@@ -78,7 +78,7 @@ SDL_JoystickID AttachVirtualPad(RumbleProbe* rumble = nullptr)
 
 void TestHotplugKeepsFramesWithinBudget()
 {
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     const int base = input.ConnectedGamepadCount();
 
@@ -129,7 +129,7 @@ void TestHotplugKeepsFramesWithinBudget()
 
 void TestCoalescedAndPacedHotplug()
 {
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     const int base = input.ConnectedGamepadCount();
 
@@ -164,14 +164,14 @@ void TestCoalescedAndPacedHotplug()
     input.Close();
 }
 
-void PollPads(CSDLInput& input)
+void PollPads(SdlInputController& input)
 {
     SDL_UpdateJoysticks();
     platform::PollHostEvents();
     (void)input.PollRouter();
 }
 
-void PressVirtualPad(CSDLInput& input, SDL_JoystickID id)
+void PressVirtualPad(SdlInputController& input, SDL_JoystickID id)
 {
     SDL_Joystick* joystick = SDL_GetGamepadJoystick(SDL_GetGamepadFromID(id));
     CHECK(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
@@ -180,7 +180,7 @@ void PressVirtualPad(CSDLInput& input, SDL_JoystickID id)
     PollPads(input);
 }
 
-void MoveVirtualPad(CSDLInput& input, SDL_JoystickID id, std::int16_t value)
+void MoveVirtualPad(SdlInputController& input, SDL_JoystickID id, std::int16_t value)
 {
     SDL_Joystick* joystick = SDL_GetGamepadJoystick(SDL_GetGamepadFromID(id));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, value));
@@ -189,7 +189,7 @@ void MoveVirtualPad(CSDLInput& input, SDL_JoystickID id, std::int16_t value)
 
 void TestDisconnectReleasesFastForward()
 {
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     constexpr ActionMask kHold = ActionBit(InputAction::FastForwardHold);
     PollPads(input);
@@ -210,7 +210,7 @@ void TestRumbleFollowsActivePad()
 {
     RumbleProbe first;
     RumbleProbe second;
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     if (input.ConnectedGamepadCount() != 0)
     {
@@ -250,7 +250,7 @@ void TestRumbleDoesNotTransferAfterDisconnect()
 {
     RumbleProbe old;
     RumbleProbe replacement;
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     if (input.ConnectedGamepadCount() != 0)
     {
@@ -293,7 +293,7 @@ void TestRumbleDoesNotTransferAfterDisconnect()
 
 void TestActiveKindFollowsActivePadAndTriggerRumbleNoops()
 {
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     if (input.ConnectedGamepadCount() != 0)
     {
@@ -412,10 +412,10 @@ TouchLayoutInput Input(const Surface& s, bool shortcuts)
 
 void CheckLayoutKeepsControlsApart(const Surface& s, bool shortcuts)
 {
-    const auto layout = platform::TouchLayout::Place(Input(s, shortcuts));
+    const auto layout = platform::input::TouchLayout::Place(Input(s, shortcuts));
     CHECK(layout.size > 0.0F);
     const core::Rect safe = core::Rect{0.0F, 0.0F, s.size.x, s.size.y}.Deflate(s.safe);
-    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
         const auto& r = layout.rects[i];
         if (r.Empty())
@@ -423,7 +423,7 @@ void CheckLayoutKeepsControlsApart(const Surface& s, bool shortcuts)
             continue;
         }
         CHECK(r.Inside(safe));
-        for (std::size_t j = i + 1U; j < platform::kTouchControlCount; ++j)
+        for (std::size_t j = i + 1U; j < platform::input::kTouchControlCount; ++j)
         {
             CHECK((layout.rects[j].Empty() || !r.Overlaps(layout.rects[j])));
         }
@@ -551,7 +551,7 @@ void TestBackOpensMenuThenStepsBack()
 {
     constexpr auto kMenu = 1U << static_cast<unsigned>(InputAction::Menu);
     constexpr auto kEast = static_cast<std::size_t>(PadToken::East);
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     SDL_Event back{};
     back.type = SDL_EVENT_KEY_DOWN;
@@ -572,7 +572,7 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
 {
     constexpr float kAxisPressedThreshold = 0.9F;
     constexpr float kAxisCenterTolerance = 0.1F;
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     const SDL_JoystickID id = AttachVirtualPad();
     CHECK(id != 0);
@@ -620,13 +620,13 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
 
 void TestTouchInputStaysDisabledOffMobile()
 {
-    if (platform::IsTouchFirstPlatform())
+    if (platform::input::IsTouchFirstPlatform())
     {
         return;
     }
-    platform::TouchInput touch{true};
+    platform::input::TouchInput touch{true};
     CHECK(!touch.Active());
-    touch.Finger(platform::FingerPhase::Down, 1U, 1U, {0.5F, 0.5F});
+    touch.Finger(platform::input::FingerPhase::Down, 1U, 1U, {0.5F, 0.5F});
     CHECK(!touch.Active());
     SDL_Event fdown{};
     fdown.type = SDL_EVENT_FINGER_DOWN;
@@ -644,7 +644,7 @@ void TestTouchInputStaysDisabledOffMobile()
     touch.Events().OnEvent(platform::detail::TranslateEvent(&(fup)));
     CHECK(!touch.Active());
 
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(fdown)));
     CHECK(input.TouchPad() == nullptr);
@@ -653,7 +653,7 @@ void TestTouchInputStaysDisabledOffMobile()
 
 void TestTouchVisibilityStateMachine()
 {
-    using platform::TouchVisibilityState;
+    using platform::input::TouchVisibilityState;
     TouchPadController pad;
     pad.Configure(Input(kSurfaces[0], true));
     CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
@@ -698,7 +698,7 @@ void TestAnalogTouchStatePreservesVector()
 {
     TouchPadController pad;
     pad.Configure(Input(kSurfaces[0], true));
-    pad.SetStickMode(platform::TouchStickMode::Analog);
+    pad.SetStickMode(platform::input::TouchStickMode::Analog);
     const core::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
     CHECK(pad.FingerDown(1U, {dpad.x1 - 4.0F, dpad.Centre().y}));
     pad.Latch();
@@ -708,7 +708,7 @@ void TestAnalogTouchStatePreservesVector()
 
 void TestOverlayLayerSuppressesTouchInput()
 {
-    platform::TouchInput touch{true};
+    platform::input::TouchInput touch{true};
     CHECK(!touch.Suppressed());
     touch.SetSuppressed(true);
     CHECK(touch.Suppressed());
@@ -723,7 +723,7 @@ void TestOverlayLayerSuppressesTouchInput()
     touch.SetSuppressed(false);
     CHECK(!touch.Suppressed());
 
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     input.SetLayer(InputLayer::Overlay);
     input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(fdown)));

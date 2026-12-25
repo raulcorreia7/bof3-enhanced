@@ -20,7 +20,7 @@
 #include <string>
 #include <string_view>
 
-namespace platform
+namespace platform::input
 {
 namespace
 {
@@ -187,4 +187,4 @@ std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sin
     return std::make_unique<SdlInputEventListener>(sink, touch);
 }
 
-} // namespace platform
+} // namespace platform::input

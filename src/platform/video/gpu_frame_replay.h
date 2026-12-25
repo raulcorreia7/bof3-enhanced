@@ -118,7 +118,7 @@ inline constexpr std::size_t kDrawStateCommandCount = 7U;
     return (pixels + 1U) / 2U;
 }
 
-class CFrameReplayLog
+class FrameReplayLog
 {
 public:
     static constexpr std::size_t kMaxSegmentWords = std::size_t{1} << 21U;

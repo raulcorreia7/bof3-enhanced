@@ -106,7 +106,7 @@ void ApplyRequests(const runtime::SimSetup& setup)
     }
 }
 
-class CSimSetupAdapter final : public runtime::ISimSetup
+class SimSetupAdapterImpl final : public runtime::ISimSetup
 {
 public:
     bool Load(const std::filesystem::path& path, std::string& error) override
@@ -131,7 +131,7 @@ private:
 
 runtime::ISimSetup* SimSetupAdapter()
 {
-    static CSimSetupAdapter s_setup;
+    static SimSetupAdapterImpl s_setup;
     return &s_setup;
 }
 

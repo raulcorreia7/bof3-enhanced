@@ -9,10 +9,6 @@ namespace runtime
 {
 struct Game;
 class GameModuleSlot;
-}
-
-namespace runtime
-{
 
 using TextExporter = bool (*)(psx::IDiscSource&, psx::DiscCatalog, const std::filesystem::path&,
                               std::string&);

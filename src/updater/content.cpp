@@ -14,16 +14,16 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
-#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -384,7 +384,7 @@ bool ParseEntryFiles(const toml::table& table, ContentEntry& entry, std::string&
         error = std::format("content entry {} needs a files array", entry.id);
         return false;
     }
-    std::set<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (const auto& node : *files)
     {
         const auto* file_table = node.as_table();
@@ -521,7 +521,7 @@ bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
 }
 
 bool ParseStateFileRecord(const toml::table& file_table, const std::string& entry_id,
-                          ContentInstalledEntry& entry, std::set<std::string>& seen,
+                          ContentInstalledEntry& entry, std::unordered_set<std::string>& seen,
                           std::string& error)
 {
     const auto path = TOMLString(file_table, "path");
@@ -547,7 +547,7 @@ bool ParseStateFiles(const toml::table& table, const std::string& entry_id,
         error = std::format("content state entry {} has invalid files", entry_id);
         return false;
     }
-    std::set<std::string> seen;
+    std::unordered_set<std::string> seen;
     for (const auto& node : *files)
     {
         const auto* file_table = node.as_table();
@@ -849,8 +849,8 @@ bool ResolveContentSource(const ContentSourceConfig& config,
     return true;
 }
 
-bool RecordRegistryEntry(const ContentEntry& entry, std::set<std::string>& ids,
-                         std::set<std::string>& targets, std::string& error)
+bool RecordRegistryEntry(const ContentEntry& entry, std::unordered_set<std::string>& ids,
+                         std::unordered_set<std::string>& targets, std::string& error)
 {
     if (!ids.insert(entry.id).second)
     {
@@ -883,8 +883,8 @@ bool ParseRegistryEntries(const toml::table& root, ContentRegistry& out, std::st
         error = "content manifest has too many entries";
         return false;
     }
-    std::set<std::string> ids;
-    std::set<std::string> targets;
+    std::unordered_set<std::string> ids;
+    std::unordered_set<std::string> targets;
     for (const auto& node : *entries)
     {
         const auto* table = node.as_table();
@@ -1131,8 +1131,8 @@ bool ValidateRegistrySources(const ContentRegistry& registry, bool custom_source
 }
 
 bool CollectInstalledState(const ContentState& state,
-                           std::map<std::string, const ContentInstalledEntry*>& installed,
-                           std::set<std::string>& state_paths, std::string& error)
+                           std::unordered_map<std::string, const ContentInstalledEntry*>& installed,
+                           std::unordered_set<std::string>& state_paths, std::string& error)
 {
     for (const auto& entry : state.entries)
     {
@@ -1158,12 +1158,12 @@ bool CollectInstalledState(const ContentState& state,
     return true;
 }
 
-void PlanRegistryEntry(const ContentEntry& entry,
-                       const std::map<std::string, const ContentInstalledEntry*>& installed,
-                       const std::filesystem::path& install_dir,
-                       const std::filesystem::path& data_dir, const std::string& channel_text,
-                       std::set<std::string>& registry_ids, std::set<std::string>& selected_ids,
-                       ContentPlan& plan)
+void PlanRegistryEntry(
+    const ContentEntry& entry,
+    const std::unordered_map<std::string, const ContentInstalledEntry*>& installed,
+    const std::filesystem::path& install_dir, const std::filesystem::path& data_dir,
+    const std::string& channel_text, std::unordered_set<std::string>& registry_ids,
+    std::unordered_set<std::string>& selected_ids, ContentPlan& plan)
 {
     registry_ids.insert(entry.id);
     const bool selected =
@@ -1197,8 +1197,9 @@ void PlanRegistryEntry(const ContentEntry& entry,
     }
 }
 
-void CollectRemovedEntries(const ContentState& state, const std::set<std::string>& registry_ids,
-                           const std::set<std::string>& selected_ids, ContentPlan& plan)
+void CollectRemovedEntries(const ContentState& state,
+                           const std::unordered_set<std::string>& registry_ids,
+                           const std::unordered_set<std::string>& selected_ids, ContentPlan& plan)
 {
     for (const auto& entry : state.entries)
     {
@@ -1213,8 +1214,8 @@ void CollectRemovedEntries(const ContentState& state, const std::set<std::string
     }
 }
 
-bool InsertDesiredPath(std::set<std::string>& desired, ContentRoot root, std::string_view path,
-                       std::string& error)
+bool InsertDesiredPath(std::unordered_set<std::string>& desired, ContentRoot root,
+                       std::string_view path, std::string& error)
 {
     const std::string key = RootName(root) + "|" + std::string(path);
     if (!desired.insert(key).second)
@@ -1225,7 +1226,7 @@ bool InsertDesiredPath(std::set<std::string>& desired, ContentRoot root, std::st
     return true;
 }
 
-bool CollectUpdatePaths(const ContentUpdate& update, std::set<std::string>& desired,
+bool CollectUpdatePaths(const ContentUpdate& update, std::unordered_set<std::string>& desired,
                         std::string& error)
 {
     const ContentEntry& entry = update.entry;
@@ -1250,7 +1251,7 @@ bool CollectUpdatePaths(const ContentUpdate& update, std::set<std::string>& desi
 
 bool CheckDesiredPaths(ContentPlan& plan)
 {
-    std::set<std::string> desired_paths;
+    std::unordered_set<std::string> desired_paths;
     for (const auto& entry : plan.unchanged)
     {
         for (const auto& file : entry.files)
@@ -1281,14 +1282,14 @@ ContentPlan PlanContentUpdates(const ContentRegistry& registry, const ContentSta
     {
         return plan;
     }
-    std::map<std::string, const ContentInstalledEntry*> installed;
-    std::set<std::string> state_paths;
+    std::unordered_map<std::string, const ContentInstalledEntry*> installed;
+    std::unordered_set<std::string> state_paths;
     if (!CollectInstalledState(state, installed, state_paths, plan.error))
     {
         return plan;
     }
-    std::set<std::string> registry_ids;
-    std::set<std::string> selected_ids;
+    std::unordered_set<std::string> registry_ids;
+    std::unordered_set<std::string> selected_ids;
     for (const ContentEntry& entry : registry.entries)
     {
         PlanRegistryEntry(entry, installed, install_dir, data_dir, channel_text, registry_ids,
@@ -1348,7 +1349,7 @@ struct StageFileTarget
     const ContentEntry* entry = nullptr;
     ContentStagedEntry* staged_entry = nullptr;
     const std::filesystem::path* stage_root = nullptr;
-    std::set<std::string>* desired = nullptr;
+    std::unordered_set<std::string>* desired = nullptr;
 };
 
 struct StageSession
@@ -1559,7 +1560,7 @@ bool RunDownloadAndVerify(const std::vector<StageJob>& jobs, const UpdateFetchFn
 }
 
 void CollectDesiredPaths(const std::vector<ContentInstalledEntry>& unchanged,
-                         std::set<std::string>& desired)
+                         std::unordered_set<std::string>& desired)
 {
     for (const auto& entry : unchanged)
     {
@@ -1741,8 +1742,9 @@ bool StageArchiveEntry(const ContentEntry& entry, const StageJob& job,
 
 bool StageUpdatedEntry(const ContentEntry& entry, const std::vector<StageJob>& jobs,
                        std::size_t& job_index, const std::filesystem::path& work_dir,
-                       const std::filesystem::path& stage_root, std::set<std::string>& desired,
-                       ArchiveTotals& totals, ContentStagedEntry& staged_entry, std::string& error)
+                       const std::filesystem::path& stage_root,
+                       std::unordered_set<std::string>& desired, ArchiveTotals& totals,
+                       ContentStagedEntry& staged_entry, std::string& error)
 {
     staged_entry.installed.id = entry.id;
     staged_entry.installed.revision = entry.revision;
@@ -1763,8 +1765,8 @@ bool StageUpdatedEntry(const ContentEntry& entry, const std::vector<StageJob>& j
 }
 
 bool StageAllUpdates(const ContentPlan& plan, const std::vector<StageJob>& jobs,
-                     ContentStaged& staged, std::set<std::string>& desired, std::size_t& job_index,
-                     ArchiveTotals& totals, std::string& error)
+                     ContentStaged& staged, std::unordered_set<std::string>& desired,
+                     std::size_t& job_index, ArchiveTotals& totals, std::string& error)
 {
     for (const auto& update : plan.updates)
     {
@@ -1801,7 +1803,7 @@ bool StagePlan(const ContentPlan& plan, const std::filesystem::path& work_root,
     {
         progress(UpdatePhase::Extracting);
     }
-    std::set<std::string> desired;
+    std::unordered_set<std::string> desired;
     CollectDesiredPaths(plan.unchanged, desired);
     std::size_t job_index = 0U;
     ArchiveTotals totals;
@@ -2202,7 +2204,7 @@ bool ReadExistingState(const std::filesystem::path& state_file, bool& state_exis
     return true;
 }
 
-void BuildApplyDesiredPaths(const ContentStaged& staged, std::set<std::string>& desired)
+void BuildApplyDesiredPaths(const ContentStaged& staged, std::unordered_set<std::string>& desired)
 {
     for (const auto& entry : staged.unchanged)
     {
@@ -2220,10 +2222,10 @@ void BuildApplyDesiredPaths(const ContentStaged& staged, std::set<std::string>& 
     }
 }
 
-void CollectStalePaths(const ContentStaged& staged, const std::set<std::string>& desired,
+void CollectStalePaths(const ContentStaged& staged, const std::unordered_set<std::string>& desired,
                        std::vector<std::pair<ContentRoot, std::string>>& stale)
 {
-    std::set<std::string> seen_stale;
+    std::unordered_set<std::string> seen_stale;
     for (const auto& entry : staged.removals)
     {
         for (const auto& file : entry.files)
@@ -2389,7 +2391,7 @@ bool ApplyTransactionFiles(const ContentStaged& staged, const std::filesystem::p
                            const std::filesystem::path& data_root, std::vector<Operation>& ops,
                            std::string& error)
 {
-    std::set<std::string> desired;
+    std::unordered_set<std::string> desired;
     BuildApplyDesiredPaths(staged, desired);
     std::vector<std::pair<ContentRoot, std::string>> stale;
     CollectStalePaths(staged, desired, stale);

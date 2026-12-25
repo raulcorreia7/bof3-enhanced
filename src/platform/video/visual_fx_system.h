@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::size_t kDragonFormPaletteCount = 26U;
@@ -68,8 +68,6 @@ struct VisualFxPolicy
     int spell_particles = 0;
     int status_aura_fx = 0;
     int battle_modern_fx = 0;
-    int character_micro_fx = 0;
-    int yoshikawa_style = 0;
     int experimental_spell_aura_mode = 0;
 };
 
@@ -237,4 +235,4 @@ VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
 VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
                                          bool flash_muted = false) noexcept;
 
-} // namespace platform
+} // namespace platform::gfx

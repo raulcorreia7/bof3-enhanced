@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace platform
+namespace platform::audio
 {
 
 struct AudioStreamDeleter
@@ -33,9 +33,12 @@ public:
     template <typename Sample> void Apply(std::span<Sample> stereo, int character) noexcept;
 
 private:
-    std::array<float, 2> m_state{};
-    float m_alpha = 0.0F;
-    float m_mix = 0.0F;
+    std::array<float, 2> m_low_state{};
+    std::array<float, 2> m_high_state{};
+    float m_low_alpha = 0.0F;
+    float m_high_alpha = 0.0F;
+    float m_low_mix = 0.0F;
+    float m_high_mix = 0.0F;
 };
 
 class AudioOut final : public IAudioOutput
@@ -119,8 +122,10 @@ private:
     bool m_event_watch_installed = false;
     bool m_initialized = false;
 
+    static constexpr std::size_t kMaxUiSfxVoices = 4U;
     std::mutex m_ui_sfx_mutex;
-    UISfxState m_ui_sfx;
+    std::array<UISfxState, kMaxUiSfxVoices> m_ui_sfx{};
+    std::size_t m_ui_sfx_next = 0U;
 
     std::atomic<float> m_volume{1.0F};
     std::atomic<bool> m_muted{false};
@@ -145,4 +150,4 @@ void ApplyAudioLowPassFloat(std::span<float> stereo, float alpha,
 void ApplyAudioLowPassS16(std::span<std::int16_t> stereo, float alpha,
                           std::array<float, 2>& state) noexcept;
 
-} // namespace platform
+} // namespace platform::audio

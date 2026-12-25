@@ -33,7 +33,7 @@ class BuildShadersTest(unittest.TestCase):
             symbol: b"\x03\x02\x23\x07" for _, symbol, _ in build_shaders.ENHANCED_SHADERS
         }
         header, source = build_shaders.render_enhanced(enhanced_data)
-        self.assertIn("namespace platform", header)
+        self.assertIn("namespace platform::gfx", header)
         self.assertIn('extern "C"', header)
         self.assertIn("extern const uint8_t kPsxVertSpv[];", header)
         self.assertIn("extern const size_t kPsxMsaaBlendFragSpvLen;", header)
@@ -42,7 +42,7 @@ class BuildShadersTest(unittest.TestCase):
 
         classic_data = {symbol: b"\x01\x02" for _, symbol, _ in build_shaders.CLASSIC_SHADERS}
         classic_header = build_shaders.render_classic(classic_data)
-        self.assertIn("namespace platform {", classic_header)
+        self.assertIn("namespace platform::gfx {", classic_header)
         self.assertIn("inline constexpr std::uint8_t kPsxVertSpv[] = {0x01,0x02,};", classic_header)
 
     def test_main_generate_and_check(self) -> None:

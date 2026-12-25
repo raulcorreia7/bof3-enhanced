@@ -28,10 +28,10 @@ namespace runtime
 struct Settings;
 class DiskWorker;
 
-class CRewindFeature final : public IFeature
+class RewindSystem final : public IFeature
 {
 public:
-    explicit CRewindFeature(core::RewindConfig config = {}) noexcept : m_config(config) {}
+    explicit RewindSystem(RewindConfig config = {}) noexcept : m_config(config) {}
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "rewind"; }
 
@@ -49,17 +49,17 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
-    [[nodiscard]] core::RewindBuffer* Buffer() noexcept { return m_buffer.get(); }
+    [[nodiscard]] RewindBuffer* Buffer() noexcept { return m_buffer.get(); }
 
-    [[nodiscard]] const core::RewindBuffer* Buffer() const noexcept { return m_buffer.get(); }
+    [[nodiscard]] const RewindBuffer* Buffer() const noexcept { return m_buffer.get(); }
 
 private:
-    core::RewindConfig m_config{};
+    RewindConfig m_config{};
     bool m_allow_async = false;
-    std::unique_ptr<core::RewindBuffer> m_buffer;
+    std::unique_ptr<RewindBuffer> m_buffer;
 };
 
-class CCrashRecorderFeature final : public IFeature
+class CrashRecorderSystem final : public IFeature
 {
 public:
     void Configure(CrashReporterConfig config) { m_config = std::move(config); }
@@ -76,16 +76,16 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
-    [[nodiscard]] CCrashReporter* Reporter() noexcept { return m_reporter.get(); }
+    [[nodiscard]] CrashReporter* Reporter() noexcept { return m_reporter.get(); }
 
-    [[nodiscard]] const CCrashReporter* Reporter() const noexcept { return m_reporter.get(); }
+    [[nodiscard]] const CrashReporter* Reporter() const noexcept { return m_reporter.get(); }
 
 private:
     CrashReporterConfig m_config{};
-    std::unique_ptr<CCrashReporter> m_reporter;
+    std::unique_ptr<CrashReporter> m_reporter;
 };
 
-class CHudFeature final : public IFeature
+class HudController final : public IFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "hud"; }
@@ -110,13 +110,13 @@ private:
     std::unique_ptr<MetricsTracker> m_metrics;
 };
 
-class CFastForwardFeature final : public CFlagFeature
+class FastForwardController final : public FlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "fast_forward"; }
 };
 
-class CInputDisplayFeature final : public CFlagFeature
+class InputDisplayController final : public FlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "input_display"; }
@@ -124,7 +124,7 @@ public:
     void OnSettings(const Settings& settings) override;
 };
 
-class CScreenshotFeature final : public CFlagFeature
+class ScreenshotController final : public FlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "screenshot"; }
@@ -132,7 +132,7 @@ public:
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
 };
 
-class CWidescreenFeature final : public IFeature
+class WidescreenController final : public IFeature
 {
 public:
     static constexpr int kDefaultAspectMode = 4;
@@ -186,40 +186,26 @@ struct VideoFilterState
     int shadow_strength = 80;
     int ambient_occlusion = 0;
     int rim_lighting = 0;
-    int light_shafts = 0;
     int ambient_particles = 0;
-    bool environment_light = false;
     int water_effects = 0;
-    int footstep_particles = 0;
     int day_night_cycle = 0;
     int weather = 0;
     int color_grade = 0;
-    int mist = 0;
     int depth_fog = 0;
     int scene_detail = 0;
     int surface_sheen = 0;
     int bloom = 0;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
-    int dynamic_caustics = 0;
     int spell_impact_fx = 0;
-    int cinematic_vignette = 0;
-    int sprite_lighting = 0;
     int spell_particles = 0;
-    int spell_geometry_polish = 0;
-    int gi_bounce = 0;
-    int character_micro_fx = 0;
-    int transition_polish = 0;
-    int reactive_world_light = 0;
     int pbr_shading = 0;
-    int shadow_maps = 0;
     int combat_particles = 0;
     int status_aura_fx = 0;
     int battle_modern_fx = 0;
     int experimental_pbr_mode = 0;
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
-    int yoshikawa_style = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int aa_mode = 0;
@@ -229,7 +215,7 @@ struct VideoFilterState
     bool linear_filter = false;
 };
 
-class CVideoFiltersFeature final : public IFeature
+class VideoFiltersSystem final : public IFeature
 {
 public:
     static constexpr int kDefaultOutputFilter = 1;
@@ -247,24 +233,17 @@ public:
                m_state.post_aa_mode != 0 || m_state.display_effect != 0 ||
                m_state.radiance_cascades != 0 || m_state.soft_shadows != 0 ||
                m_state.ambient_occlusion != 0 || m_state.rim_lighting != 0 ||
-               m_state.light_shafts != 0 || m_state.ambient_particles != 0 ||
-               m_state.environment_light || m_state.water_effects != 0 ||
-               m_state.footstep_particles != 0 || m_state.day_night_cycle != 0 ||
-               m_state.weather != 0 || m_state.color_grade != 0 || m_state.mist != 0 ||
+               m_state.ambient_particles != 0 || m_state.water_effects != 0 ||
+               m_state.day_night_cycle != 0 || m_state.weather != 0 || m_state.color_grade != 0 ||
                m_state.depth_fog != 0 || m_state.scene_detail != 0 || m_state.surface_sheen != 0 ||
                m_state.bloom != 0 || m_state.depth_of_field != 0 || m_state.contact_shadows != 0 ||
-               m_state.pbr_micro_relief != 0 || m_state.dynamic_caustics != 0 ||
-               m_state.spell_impact_fx != 0 || m_state.cinematic_vignette != 0 ||
-               m_state.sprite_lighting != 0 || m_state.spell_particles != 0 ||
-               m_state.spell_geometry_polish != 0 || m_state.gi_bounce != 0 ||
-               m_state.character_micro_fx != 0 || m_state.transition_polish != 0 ||
-               m_state.reactive_world_light != 0 || m_state.pbr_shading != 0 ||
-               m_state.shadow_maps != 0 || m_state.combat_particles != 0 ||
-               m_state.status_aura_fx != 0 || m_state.battle_modern_fx != 0 ||
-               m_state.experimental_pbr_mode != 0 || m_state.experimental_shadow_mode != 0 ||
-               m_state.experimental_spell_aura_mode != 0 || m_state.cas_sharpness != 0 ||
-               m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
-               m_state.chroma_smooth || m_state.linear_filter;
+               m_state.pbr_micro_relief != 0 || m_state.spell_impact_fx != 0 ||
+               m_state.spell_particles != 0 || m_state.pbr_shading != 0 ||
+               m_state.combat_particles != 0 || m_state.status_aura_fx != 0 ||
+               m_state.battle_modern_fx != 0 || m_state.experimental_pbr_mode != 0 ||
+               m_state.experimental_shadow_mode != 0 || m_state.experimental_spell_aura_mode != 0 ||
+               m_state.cas_sharpness != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
+               m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
     }
 
     void Disable() override;
@@ -276,7 +255,7 @@ private:
     VideoFilterState m_state{};
 };
 
-class CTextureScaleFeature final : public IFeature
+class TextureScaleSystem final : public IFeature
 {
 public:
     using ApplyFn = void (*)(int scale, int algo);
@@ -296,10 +275,10 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
-    int m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    int m_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
 };
 
-class CAudioFiltersFeature final : public IFeature
+class AudioFiltersSystem final : public IFeature
 {
 public:
     using ApplyFn = void (*)(void* user, bool low_pass, int character, const std::string& device);
@@ -343,7 +322,7 @@ private:
     std::unique_ptr<std::vector<std::uint8_t>> m_scratch;
 };
 
-class CCrashBackupFeature final : public CFlagFeature
+class CrashBackupSystem final : public FlagFeature
 {
 public:
     static constexpr std::uint64_t kVBlanksPerMinute = 3600U;
@@ -413,7 +392,7 @@ private:
     void ClaimMarker();
 };
 
-class CFastStoryFeature final : public CFlagFeature
+class FastStoryController final : public FlagFeature
 {
 public:
     using ApplyFn = void (*)(int multiplier);
@@ -436,7 +415,7 @@ private:
     bool m_allow_reveal_skip = true;
 };
 
-class CBattleFastForwardFeature final : public CFlagFeature
+class BattleFastForwardController final : public FlagFeature
 {
 public:
     void ConfigurePrefixes(std::string_view battle_prefix, std::string_view boss_prefix) noexcept;
@@ -462,7 +441,7 @@ private:
     bool m_in_battle = false;
 };
 
-class CLogoSkipFeature final : public CFlagFeature
+class LogoSkipController final : public FlagFeature
 {
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
@@ -479,7 +458,7 @@ private:
     runtime::Machine* m_machine = nullptr;
 };
 
-class CAutoSaveAreaFeature final : public CFlagFeature
+class AutoSaveAreaSystem final : public FlagFeature
 {
 public:
     static constexpr std::uint64_t kAreaSettleVBlanks = 210U;
@@ -513,7 +492,7 @@ private:
     bool m_pending_capture = false;
 };
 
-class CFeedbackFeature final : public IFeature
+class FeedbackSystem final : public IFeature
 {
 public:
     using SetEnabledFn = void (*)(std::uint32_t category_mask);
@@ -547,14 +526,14 @@ public:
                           std::uint64_t now_ms) noexcept;
     void StopAll() noexcept;
 
-    [[nodiscard]] CFeedbackMixer& Mixer() noexcept { return m_mixer; }
+    [[nodiscard]] FeedbackMixer& Mixer() noexcept { return m_mixer; }
 
-    [[nodiscard]] const CFeedbackMixer& Mixer() const noexcept { return m_mixer; }
+    [[nodiscard]] const FeedbackMixer& Mixer() const noexcept { return m_mixer; }
 
 private:
     void SyncEnabledMask() noexcept;
 
-    CFeedbackMixer m_mixer;
+    FeedbackMixer m_mixer;
     SetEnabledFn m_set_enabled = nullptr;
     PollFn m_poll = nullptr;
     ResetFn m_reset = nullptr;

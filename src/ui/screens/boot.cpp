@@ -32,8 +32,10 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kHalf = 0.5F;
@@ -79,7 +81,8 @@ std::vector<BootButton> BootButtons(const OverlayState& ov)
         std::vector<BootButton> out;
         if (ov.boot.crash_can_resume)
         {
-            out.push_back({"Resume Before Crash", [](OverlayState& s) { s.boot.accepted = true; }});
+            out.push_back({"Resume Before Crash",
+                           [](OverlayState& s) { s.boot.outcome = BootOutcome::Accepted; }});
         }
         out.push_back({"Open Crash Folder", [](OverlayState& s)
                        {
@@ -283,7 +286,7 @@ void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
                                                           static_cast<float>(kNsPerSecond),
                                                       kMaxBootDt);
     ov.last_tick_ns = now_ns;
-    if (ov.boot.editing_path)
+    if (ov.boot.IsEditingPath())
     {
         ov.nav_fired = 0U;
         const ui::NavSample pad_sample = ov.nav_sampler.Sample(pad);
@@ -391,10 +394,9 @@ void ResetBootPromptFields(OverlayState& ov)
     ov.boot.focused_btn = 0;
     ov.boot.picker_focus = 0;
     ov.boot.picker_pointer = {-1.0F, -1.0F};
-    ov.boot.accessibility_open = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.accessibility_return_focus = 0;
     ov.boot.accessibility_status.clear();
-    ov.boot.editing_path = false;
     ov.boot.drag_over = false;
     ov.boot.path_input.clear();
     ov.boot.validation_heading.clear();
@@ -402,8 +404,7 @@ void ResetBootPromptFields(OverlayState& ov)
     ov.boot.validation = BootValidationKind::None;
     ov.boot.success_deadline_ns = 0U;
     ov.boot.recent_discs.clear();
-    ov.boot.accepted = false;
-    ov.boot.dismissed = false;
+    ov.boot.outcome = BootOutcome::Pending;
     ov.boot.crash_can_resume = false;
     ov.boot.crash_folder.clear();
 }
@@ -426,7 +427,7 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
     platform::SetHeadlessMode(false);
     const std::string win_title(game.title);
     platform::SetWindowTitle(win_title.c_str());
-    CSDLInput input;
+    SdlInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg{};
@@ -447,30 +448,30 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
     {
         ui::detail::PopulateDiscPicker(ov, game, settings);
     }
-    while (!ov.boot.accepted && !ov.boot.dismissed && !platform::QuitRequested())
+    while (ov.boot.IsPending() && !platform::QuitRequested())
     {
         platform::PollHostEvents();
         (void)input.PollRouter();
         StepBootLoopNav(ov, input.GamepadState());
         if (phase == BootPhase::Picker && ov.boot.validation == BootValidationKind::Success &&
-            !ov.boot.accessibility_open && !ov.boot.editing_path &&
+            ov.boot.sub_view == DiscPickerSubView::Browse &&
             platform::HostOs().TicksNs() >= ov.boot.success_deadline_ns)
         {
-            ov.boot.accepted = true;
+            ov.boot.outcome = BootOutcome::Accepted;
             break;
         }
         if (phase == BootPhase::Picker)
         {
             (void)ui::detail::TryAcceptPendingBootDisc(ov);
         }
-        platform::PresentPausedFrame();
+        platform::gfx::PresentPausedFrame();
     }
-    return ov.boot.accepted;
+    return ov.boot.IsAccepted();
 }
 
 } // namespace
 
-} // namespace runtime
+} // namespace ui
 
 namespace ui::detail
 {
@@ -546,7 +547,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
 
 } // namespace ui::detail
 
-namespace runtime
+namespace ui
 {
 
 void RunBootFatal(const runtime::Game& game, std::string_view sentence,
@@ -578,7 +579,7 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
                           : std::string(summary);
     ov.boot.crash_can_resume = can_resume;
     ov.boot.crash_folder = crash_folder;
-    while (!ov.boot.accepted && !ov.boot.dismissed && !platform::QuitRequested())
+    while (ov.boot.IsPending() && !platform::QuitRequested())
     {
         platform::PollHostEvents();
         if (ov.cfg.input != nullptr)
@@ -586,9 +587,9 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
             (void)ov.cfg.input->PollRouter();
         }
         StepBootLoopNav(ov, ui::detail::ActivePadState(ov));
-        platform::PresentPausedFrame();
+        platform::gfx::PresentPausedFrame();
     }
-    return ov.boot.accepted ? CrashRecoveryChoice::Resume : CrashRecoveryChoice::Dismiss;
+    return ov.boot.IsAccepted() ? CrashRecoveryChoice::Resume : CrashRecoveryChoice::Dismiss;
 }
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
@@ -611,24 +612,6 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const run
                        game.serial, reason);
 }
 
-std::filesystem::path ExecutableDir()
-{
-    return platform::ExecutableDir();
-}
-
-bool IsPortableMode()
-{
-    constexpr std::string_view kPortableMarker = "portable.txt";
-    std::error_code ec;
-    const std::filesystem::path exe_dir = platform::ExecutableDir();
-    return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
-}
-
-std::filesystem::path SettingsDir(std::string_view config_name)
-{
-    return platform::ResolveConfigDir(config_name);
-}
-
 bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file, Settings* settings)
 {
@@ -642,7 +625,7 @@ void ShowFatal(const runtime::Game& game, std::string_view sentence)
 {
     const auto log = core::Log::Path();
     if (!platform::IsWindowlessVideoDriver() &&
-        std::string_view(platform::GetGPUDriverName()) != "none")
+        std::string_view(platform::gfx::GetGPUDriverName()) != "none")
     {
         RunBootFatal(game, sentence, log);
         return;
@@ -655,4 +638,4 @@ void ShowFatal(const runtime::Game& game, std::string_view sentence)
     platform::ShowHostErrorDialog(game.title, text);
 }
 
-} // namespace runtime
+} // namespace ui

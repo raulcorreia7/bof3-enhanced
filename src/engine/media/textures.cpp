@@ -16,6 +16,7 @@
 #include "platform/video/texture_source.h"
 #include "platform/window/host.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -27,7 +28,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -123,19 +123,18 @@ public:
 
     [[nodiscard]] bool HasCompanions() const noexcept { return m_companions; }
 
-    [[nodiscard]] bool Empty() const noexcept { return m_files.empty() && !m_render_toml; }
+    [[nodiscard]] bool Empty() const noexcept
+    {
+        return m_files.empty() && (!m_render_toml || *m_render_toml == nullptr);
+    }
 
     [[nodiscard]] const PackArchive* RenderOverridesPack(const TextureIndex* base = nullptr) const
     {
-        if (m_render_toml)
+        if (m_render_toml.has_value())
         {
-            return m_render_toml;
+            return *m_render_toml;
         }
-        if (m_render_toml_hidden || !base)
-        {
-            return nullptr;
-        }
-        return base->RenderOverridesPack();
+        return base != nullptr ? base->RenderOverridesPack() : nullptr;
     }
 
     [[nodiscard]] const PackArchive* Resolve(std::string_view path,
@@ -145,9 +144,9 @@ public:
         {
             return it->second;
         }
-        if (!base || (!m_hidden.empty() &&
-                      (m_hidden.contains(path.substr(0, path.rfind('/') + 1)) ||
-                       (path.starts_with("media/items/") && m_hidden.contains("media/items/")))))
+        if (!base ||
+            (!m_hidden.empty() && (IsHidden(path.substr(0, path.rfind('/') + 1)) ||
+                                   (path.starts_with("media/items/") && IsHidden("media/items/")))))
         {
             return nullptr;
         }
@@ -187,7 +186,6 @@ private:
         else if (render_toml_entry == PackEntry::Hidden)
         {
             m_render_toml = nullptr;
-            m_render_toml_hidden = true;
         }
         return has_any;
     }
@@ -251,24 +249,31 @@ private:
         m_files[file.substr(0, split)] = split == std::string_view::npos ? archive : nullptr;
     }
 
+    [[nodiscard]] bool IsHidden(std::string_view prefix) const noexcept
+    {
+        return std::ranges::find(m_hidden, prefix) != m_hidden.end();
+    }
+
     void Hide(std::string_view prefix)
     {
         std::erase_if(m_files,
                       [prefix](const auto& entry) { return entry.first.starts_with(prefix); });
-        m_hidden.emplace(prefix);
+        if (!IsHidden(prefix))
+        {
+            m_hidden.emplace_back(prefix);
+        }
     }
 
     std::vector<std::shared_ptr<const PackArchive>> m_archives;
     std::unordered_map<std::string_view, const PackArchive*> m_files;
-    std::set<std::string, std::less<>> m_hidden;
-    const PackArchive* m_render_toml = nullptr;
-    bool m_render_toml_hidden = false;
+    std::vector<std::string> m_hidden;
+    std::optional<const PackArchive*> m_render_toml;
     bool m_raw = false;
     bool m_icons = false;
     bool m_companions = false;
 };
 
-class TexturePack final : public platform::ITextureSource
+class TexturePack final : public platform::gfx::ITextureSource
 {
 public:
     TexturePack(const Options& options, bool use_decode_cache,
@@ -377,7 +382,7 @@ public:
         return true;
     }
 
-    static void ClearResolveOutputs(const platform::TextureSourceInfo& info) noexcept
+    static void ClearResolveOutputs(const platform::gfx::TextureSourceInfo& info) noexcept
     {
         if (info.authored_brightmap != nullptr)
         {
@@ -398,7 +403,7 @@ public:
     }
 
     static void
-    WriteCompanionOutputs(const platform::TextureSourceInfo& info,
+    WriteCompanionOutputs(const platform::gfx::TextureSourceInfo& info,
                           const platform::media::TextureDecodeCache::ImagePtr& mask,
                           const platform::media::TextureDecodeCache::ImagePtr& normal_img,
                           const platform::media::TextureDecodeCache::ImagePtr& orm_img, int width,
@@ -446,7 +451,7 @@ public:
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
     ResolveMaskLayers(const PackArchive* pack, bool has_albedo,
-                      const platform::TextureSourceInfo& info, int width, int height,
+                      const platform::gfx::TextureSourceInfo& info, int width, int height,
                       std::string_view id, std::string_view raw_id,
                       std::string_view chosen_id) const
     {
@@ -538,7 +543,7 @@ public:
     }
 
     [[nodiscard]] bool ResolveCompanionsAndCoverage(const PackArchive* pack, int width, int height,
-                                                    const platform::TextureSourceInfo& info,
+                                                    const platform::gfx::TextureSourceInfo& info,
                                                     std::string_view id, std::string_view raw_id,
                                                     std::string_view chosen_id,
                                                     std::span<const std::uint32_t> original,
@@ -575,7 +580,7 @@ public:
         return true;
     }
 
-    bool Resolve(int width, int height, const platform::TextureSourceInfo& info,
+    bool Resolve(int width, int height, const platform::gfx::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
         ClearResolveOutputs(info);
@@ -726,10 +731,10 @@ private:
     {
         if (const auto toml = ReadRenderOverridesTOML())
         {
-            platform::RenderOverrides parsed;
-            if (platform::ParseRenderOverridesTOML(*toml, parsed))
+            platform::gfx::RenderOverrides parsed;
+            if (platform::gfx::ParseRenderOverridesTOML(*toml, parsed))
             {
-                platform::SetPackRenderOverrides(parsed);
+                platform::gfx::SetPackRenderOverrides(parsed);
             }
             else
             {
@@ -738,7 +743,7 @@ private:
         }
         else
         {
-            platform::SetPackRenderOverrides({});
+            platform::gfx::SetPackRenderOverrides({});
         }
     }
 
@@ -1005,7 +1010,7 @@ private:
     }
 
     void Capture(std::string_view id, std::span<const std::uint8_t> data, int width, int height,
-                 const platform::TextureSourceInfo& info)
+                 const platform::gfx::TextureSourceInfo& info)
     {
         if (m_dump.empty() || data.size() > m_remaining)
         {
@@ -1041,7 +1046,7 @@ private:
 };
 }
 
-std::unique_ptr<platform::ITextureSource>
+std::unique_ptr<platform::gfx::ITextureSource>
 CreateTextureSource(const Options& options, bool use_decode_cache,
                     std::span<const std::filesystem::path> mod_packs)
 {
@@ -1065,7 +1070,7 @@ bool InstallTextures(const Options& options, const Settings* settings, DiskWorke
     (void)worker;
     const bool use_cache =
         settings != nullptr && PerfRuntimePolicy::Resolve(options, *settings).async_texture_decode;
-    platform::SetTextureSource(CreateTextureSource(options, use_cache, mod_packs));
+    platform::gfx::SetTextureSource(CreateTextureSource(options, use_cache, mod_packs));
     return true;
 }
 }

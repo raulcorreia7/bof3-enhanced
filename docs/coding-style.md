@@ -7,7 +7,7 @@ This document defines the coding standards for C++, C glue, headers, and support
 Every file, line, folder, abstraction, doc, and word of prose must earn its keep
 (`readability >= speed > sprawl`); cut boilerplate, dead files, speculative wrappers, and filler.
 
-Automated formatting and linting rules live in `.clang-format`, `.clang-tidy`, `arch_rules.txt`, and
+Automated formatting and linting rules live in `.clang-format`, `arch_rules.txt`, and
 `tools/ast-grep/check_boundaries.py`. When this document and a tool config disagree, update the
 stale reference rather than weakening a check.
 
@@ -98,8 +98,8 @@ generic, and reusable in any engine or game.
 
 ## Functions, types, files, and arguments
 
-Follow `.clang-tidy` identifier rules (enforced with `WarningsAsErrors: "*"`) and `.clang-format`
-layout rules (`LLVM` base, Allman braces, 4-space indent, 100-column limit, left pointer alignment).
+Follow repository identifier rules and `.clang-format` layout rules (`LLVM` base, Allman braces,
+4-space indent, 100-column limit, left pointer alignment).
 
 | Construct                | Convention                           | Example                               |
 | ------------------------ | ------------------------------------ | ------------------------------------- |
@@ -159,7 +159,7 @@ blocks through core logic or hot loops.
 
 Keep files and functions small, cohesive, and single-purpose.
 
-- Honor `.clang-tidy` limits in C++ code: keep functions at or below 50 lines
+- Keep C++ functions focused and readable (target at or below 50 lines)
   (`readability-function-size.LineThreshold`) and cognitive complexity at or below 12
   (`readability-function-cognitive-complexity.Threshold`).
 - Give each header and source file one cohesive responsibility. Split a file when it mixes parsing,

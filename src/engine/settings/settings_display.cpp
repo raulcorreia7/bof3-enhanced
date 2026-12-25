@@ -39,11 +39,11 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
-    {"console", "Original", static_cast<int>(platform::AspectMode::ConsolePar)},
-    {"display", "Native", static_cast<int>(platform::AspectMode::FourThree)},
-    {"integer", "Integer", static_cast<int>(platform::AspectMode::Integer)},
-    {"fill", "Stretch", static_cast<int>(platform::AspectMode::Stretch)},
-    {"crop_16_9", "16:9 Crop", static_cast<int>(platform::AspectMode::Crop16x9)},
+    {"console", "Original", static_cast<int>(platform::gfx::AspectMode::ConsolePar)},
+    {"display", "Native", static_cast<int>(platform::gfx::AspectMode::FourThree)},
+    {"integer", "Integer", static_cast<int>(platform::gfx::AspectMode::Integer)},
+    {"fill", "Stretch", static_cast<int>(platform::gfx::AspectMode::Stretch)},
+    {"crop_16_9", "16:9 Crop", static_cast<int>(platform::gfx::AspectMode::Crop16x9)},
 }};
 
 constexpr std::array<ChoiceOption, 8> kWidescreenChoices = {{
@@ -77,25 +77,27 @@ void SetLookPresetField(Settings& s, int v)
 }
 
 constexpr std::array<ChoiceOption, 9> kOutputFilterChoices = {{
-    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::OutputFilter::SharpBilinear)},
-    {"nearest", "Nearest", static_cast<int>(platform::OutputFilter::Nearest)},
-    {"bilinear", "Bilinear", static_cast<int>(platform::OutputFilter::Bilinear)},
-    {"bicubic", "Bicubic", static_cast<int>(platform::OutputFilter::Bicubic)},
-    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::OutputFilter::PixelArtAA)},
-    {"lanczos", "Lanczos", static_cast<int>(platform::OutputFilter::Lanczos)},
-    {"cas", "Sharpen (CAS)", static_cast<int>(platform::OutputFilter::Cas)},
-    {"fsr1", "AMD FSR 1", static_cast<int>(platform::OutputFilter::Fsr1)},
+    {"sharp_bilinear", "Sharp Bilinear",
+     static_cast<int>(platform::gfx::OutputFilter::SharpBilinear)},
+    {"nearest", "Nearest", static_cast<int>(platform::gfx::OutputFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(platform::gfx::OutputFilter::Bilinear)},
+    {"bicubic", "Bicubic", static_cast<int>(platform::gfx::OutputFilter::Bicubic)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::gfx::OutputFilter::PixelArtAA)},
+    {"lanczos", "Lanczos", static_cast<int>(platform::gfx::OutputFilter::Lanczos)},
+    {"cas", "Sharpen (CAS)", static_cast<int>(platform::gfx::OutputFilter::Cas)},
+    {"fsr1", "AMD FSR 1", static_cast<int>(platform::gfx::OutputFilter::Fsr1)},
     {"pixel_art_smooth", "Pixel Art Smooth",
-     static_cast<int>(platform::OutputFilter::PixelArtSmooth)},
+     static_cast<int>(platform::gfx::OutputFilter::PixelArtSmooth)},
 }};
 
 constexpr std::array<ChoiceOption, 5> kTexFilterChoices = {{
-    {"nearest", "Nearest", static_cast<int>(platform::TextureFilter::Nearest)},
-    {"bilinear", "Bilinear", static_cast<int>(platform::TextureFilter::Bilinear)},
-    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::TextureFilter::SharpBilinear)},
-    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::TextureFilter::PixelArtAA)},
+    {"nearest", "Nearest", static_cast<int>(platform::gfx::TextureFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(platform::gfx::TextureFilter::Bilinear)},
+    {"sharp_bilinear", "Sharp Bilinear",
+     static_cast<int>(platform::gfx::TextureFilter::SharpBilinear)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::gfx::TextureFilter::PixelArtAA)},
     {"pixel_art_smooth", "Pixel Art Smooth",
-     static_cast<int>(platform::TextureFilter::PixelArtSmooth)},
+     static_cast<int>(platform::gfx::TextureFilter::PixelArtSmooth)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kPixelArtSmoothingChoices = {{
@@ -106,24 +108,24 @@ constexpr std::array<ChoiceOption, 4> kPixelArtSmoothingChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 5> kTexScaleChoices = {{
-    {"off", "Off", static_cast<int>(platform::TextureScale::Off)},
-    {"2x", "2x", static_cast<int>(platform::TextureScale::Scale2x)},
-    {"4x", "4x", static_cast<int>(platform::TextureScale::Scale4x)},
-    {"8x", "8x", static_cast<int>(platform::TextureScale::Scale8x)},
-    {"16x", "16x", static_cast<int>(platform::TextureScale::Scale16x)},
+    {"off", "Off", static_cast<int>(platform::gfx::TextureScale::Off)},
+    {"2x", "2x", static_cast<int>(platform::gfx::TextureScale::Scale2x)},
+    {"4x", "4x", static_cast<int>(platform::gfx::TextureScale::Scale4x)},
+    {"8x", "8x", static_cast<int>(platform::gfx::TextureScale::Scale8x)},
+    {"16x", "16x", static_cast<int>(platform::gfx::TextureScale::Scale16x)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
-    {"off", "Off", static_cast<int>(platform::AntiAliasMode::Off)},
-    {"msaa_2x", "MSAA 2x", static_cast<int>(platform::AntiAliasMode::Msaa2x)},
-    {"msaa_4x", "MSAA 4x", static_cast<int>(platform::AntiAliasMode::Msaa4x)},
-    {"ssaa_2x", "SSAA 2x", static_cast<int>(platform::AntiAliasMode::Ssaa2x)},
+    {"off", "Off", static_cast<int>(platform::gfx::AntiAliasMode::Off)},
+    {"msaa_2x", "MSAA 2x", static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x)},
+    {"msaa_4x", "MSAA 4x", static_cast<int>(platform::gfx::AntiAliasMode::Msaa4x)},
+    {"ssaa_2x", "SSAA 2x", static_cast<int>(platform::gfx::AntiAliasMode::Ssaa2x)},
 }};
 
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
-    {"auto", "Auto", platform::kVsyncAuto},
-    {"off", "Off", platform::kVsyncOff},
-    {"on", "On", platform::kVsyncOn},
+    {"auto", "Auto", platform::gfx::kVsyncAuto},
+    {"off", "Off", platform::gfx::kVsyncOff},
+    {"on", "On", platform::gfx::kVsyncOn},
 }};
 
 constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
@@ -139,10 +141,10 @@ constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kPostAaChoices = {{
-    {"off", "Off", static_cast<int>(platform::PostAaMode::None)},
-    {"fxaa", "FXAA", static_cast<int>(platform::PostAaMode::Fxaa)},
-    {"smaa", "SMAA", static_cast<int>(platform::PostAaMode::Smaa)},
-    {"cmaa2", "CMAA2", static_cast<int>(platform::PostAaMode::Cmaa2)},
+    {"off", "Off", static_cast<int>(platform::gfx::PostAaMode::None)},
+    {"fxaa", "FXAA", static_cast<int>(platform::gfx::PostAaMode::Fxaa)},
+    {"smaa", "SMAA", static_cast<int>(platform::gfx::PostAaMode::Smaa)},
+    {"cmaa2", "CMAA2", static_cast<int>(platform::gfx::PostAaMode::Cmaa2)},
 }};
 
 constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
@@ -152,9 +154,10 @@ constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 3> kBattleOcclusionChoices = {{
-    {"off", "Off", static_cast<int>(platform::BattleOcclusionMode::Off)},
-    {"silhouette", "Silhouette", static_cast<int>(platform::BattleOcclusionMode::Silhouette)},
-    {"translucent", "Translucent", static_cast<int>(platform::BattleOcclusionMode::Translucent)},
+    {"off", "Off", static_cast<int>(platform::gfx::BattleOcclusionMode::Off)},
+    {"silhouette", "Silhouette", static_cast<int>(platform::gfx::BattleOcclusionMode::Silhouette)},
+    {"translucent", "Translucent",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent)},
 }};
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -322,7 +325,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Vertical sync (auto, off, or on). Auto matches the display refresh; On forces "
                 "driver vsync.",
-        .default_int = platform::kVsyncOff,
+        .default_int = platform::gfx::kVsyncOff,
         .choices = kVsyncChoices,
         .get_int = &GetIntField<&Settings::vsync_mode>,
         .set_int = &SetIntField<&Settings::vsync_mode>,
@@ -414,7 +417,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Controls how sharp or smooth the final image looks when scaled to your screen",
         .menu_help =
             "Controls how sharp or smooth the final image looks when scaled to your screen.",
-        .default_int = static_cast<int>(platform::OutputFilter::PixelArtAA),
+        .default_int = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
         .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
@@ -432,7 +435,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Texture filter for 3D surfaces, sprites, and 2D art (nearest, bilinear, "
                 "sharp_bilinear, pixel_art_aa, or pixel_art_smooth)",
         .menu_help = "Smooths surface textures or keeps pixels sharp.",
-        .default_int = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .default_int = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA),
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
@@ -467,7 +470,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Increase sprite and texture detail for smoother edges (off, 2x, 4x, 8x, or 16x)",
         .menu_help = "Enlarges sprites and textures cleanly to smooth blocky edges.",
-        .default_int = static_cast<int>(platform::TextureScale::Scale4x),
+        .default_int = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .choices = kTexScaleChoices,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
@@ -484,7 +487,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth jagged 3D edges inside the scene (off, msaa_2x, msaa_4x, or ssaa_2x)",
         .menu_help = "Reduces stair-step jaggedness on 3D edges.",
-        .default_int = static_cast<int>(platform::AntiAliasMode::Msaa2x),
+        .default_int = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
         .choices = kAaModeChoices,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
@@ -501,7 +504,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Softens remaining jagged edges across the finished image",
         .menu_help = "Softens remaining jagged edges across the finished image.",
-        .default_int = static_cast<int>(platform::PostAaMode::Cmaa2),
+        .default_int = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
@@ -539,7 +542,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
                 "(off, silhouette, or translucent).",
         .menu_help = "Silhouette draws an outline. Translucent makes the hidden character show "
                      "through obstacles.",
-        .default_int = static_cast<int>(platform::BattleOcclusionMode::Translucent),
+        .default_int = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,

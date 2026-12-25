@@ -1415,12 +1415,12 @@ void SelectDiagnosticRuntime(DevRoomState& st, const runtime::DevRoomDiagnostics
 
 void SelectDiagnosticBuildInfo(DevRoomState& st)
 {
-    const BuildInfo& build = GetBuildInfo();
-    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const core::RuntimeModuleInfo mod = core::GetActiveGameModuleInfo();
+    const core::ResolvedBuildCommits commits = core::ResolveBuildCommits(build, mod);
     st.details.emplace_back("Build & modules");
     st.details.push_back(std::format("Engine: {} ({})",
-                                     FormatDisplayVersion(build.version, build.git_commit),
+                                     core::FormatDisplayVersion(build.version, build.git_commit),
                                      build.build_type));
     st.details.push_back(std::format("Game module: {} {} ({}, ABI {})", mod.id, mod.version,
                                      commits.module_commit, mod.abi_version));

@@ -49,5 +49,5 @@ void main()
         outColor += vec3(ignDitherTriangular(gl_FragCoord.xy) / 255.0);
     }
 
-    FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);
+    FragColor = vec4(max(outColor, vec3(0.0)), 1.0);
 }

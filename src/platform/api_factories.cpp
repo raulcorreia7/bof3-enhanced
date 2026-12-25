@@ -83,158 +83,164 @@ public:
     [[nodiscard]] std::string LastInitError() const override { return {}; }
 };
 
-class SoftwareVideoProxy final : public IHostVideo
+class SoftwareVideoProxy final : public gfx::IHostVideo
 {
 public:
-    void Present(bool flush_pending = true) override { HostVideo().Present(flush_pending); }
+    void Present(bool flush_pending = true) override { gfx::HostVideo().Present(flush_pending); }
 
-    void Reset() override { HostVideo().Reset(); }
+    void Reset() override { gfx::HostVideo().Reset(); }
 
-    void HardReset() override { HostVideo().HardReset(); }
+    void HardReset() override { gfx::HostVideo().HardReset(); }
 
-    void DisplayEnable(bool on) override { HostVideo().DisplayEnable(on); }
+    void DisplayEnable(bool on) override { gfx::HostVideo().DisplayEnable(on); }
 
-    void DisplayArea(unsigned int x, unsigned int y) override { HostVideo().DisplayArea(x, y); }
+    void DisplayArea(unsigned int x, unsigned int y) override
+    {
+        gfx::HostVideo().DisplayArea(x, y);
+    }
 
     void DisplayHorizontalRange(unsigned int start, unsigned int end) override
     {
-        HostVideo().DisplayHorizontalRange(start, end);
+        gfx::HostVideo().DisplayHorizontalRange(start, end);
     }
 
     void DisplayVerticalRange(unsigned int start, unsigned int end) override
     {
-        HostVideo().DisplayVerticalRange(start, end);
+        gfx::HostVideo().DisplayVerticalRange(start, end);
     }
 
     void SetDisplayMode(const psx::VideoDisplayMode& mode) override
     {
-        HostVideo().SetDisplayMode(mode);
+        gfx::HostVideo().SetDisplayMode(mode);
     }
 
     void SetTexpageMode(const psx::VideoTexpageMode& mode) override
     {
-        HostVideo().SetTexpageMode(mode);
+        gfx::HostVideo().SetTexpageMode(mode);
     }
 
     void SetTextureWindow(unsigned int mx, unsigned int my, unsigned int ox,
                           unsigned int oy) override
     {
-        HostVideo().SetTextureWindow(mx, my, ox, oy);
+        gfx::HostVideo().SetTextureWindow(mx, my, ox, oy);
     }
 
     void SetSceneLayer(psx::SceneLayer layer, FieldEnvironment env) override
     {
-        HostVideo().SetSceneLayer(layer, env);
+        gfx::HostVideo().SetSceneLayer(layer, env);
     }
 
-    void SetDrawBucket(psx::DrawBucket bucket) override { HostVideo().SetDrawBucket(bucket); }
+    void SetDrawBucket(psx::DrawBucket bucket) override { gfx::HostVideo().SetDrawBucket(bucket); }
 
-    void CaptureScene(std::vector<std::uint8_t>& out) override { HostVideo().CaptureScene(out); }
+    void CaptureScene(std::vector<std::uint8_t>& out) override
+    {
+        gfx::HostVideo().CaptureScene(out);
+    }
 
     void RestoreScene(std::span<const std::uint8_t> data) override
     {
-        HostVideo().RestoreScene(data);
+        gfx::HostVideo().RestoreScene(data);
     }
 
-    void SetViewportClip(bool enabled) override { HostVideo().SetViewportClip(enabled); }
+    void SetViewportClip(bool enabled) override { gfx::HostVideo().SetViewportClip(enabled); }
 
-    void SetAreaStart(int x, int y) override { HostVideo().SetAreaStart(x, y); }
+    void SetAreaStart(int x, int y) override { gfx::HostVideo().SetAreaStart(x, y); }
 
-    void SetAreaEnd(int x, int y) override { HostVideo().SetAreaEnd(x, y); }
+    void SetAreaEnd(int x, int y) override { gfx::HostVideo().SetAreaEnd(x, y); }
 
-    void SetOffset(int x, int y) override { HostVideo().SetOffset(x, y); }
+    void SetOffset(int x, int y) override { gfx::HostVideo().SetOffset(x, y); }
 
     void SetMask(int set_mask, int check_mask) override
     {
-        HostVideo().SetMask(set_mask, check_mask);
+        gfx::HostVideo().SetMask(set_mask, check_mask);
     }
 
     void ClearImage(const psx::VideoRect& rect, std::uint8_t r, std::uint8_t g,
                     std::uint8_t b) override
     {
-        HostVideo().ClearImage(rect, r, g, b);
+        gfx::HostVideo().ClearImage(rect, r, g, b);
     }
 
     void LoadImage(const psx::VideoRect& rect, const std::uint32_t* pixels) override
     {
-        HostVideo().LoadImage(rect, pixels);
+        gfx::HostVideo().LoadImage(rect, pixels);
     }
 
     void StoreImage(const psx::VideoRect& rect, std::uint32_t* pixels) override
     {
-        HostVideo().StoreImage(rect, pixels);
+        gfx::HostVideo().StoreImage(rect, pixels);
     }
 
     void MoveImage(const psx::VideoRect& rect, unsigned int dx, unsigned int dy) override
     {
-        HostVideo().MoveImage(rect, dx, dy);
+        gfx::HostVideo().MoveImage(rect, dx, dy);
     }
 
     int PushPrim(const std::uint32_t* packets, int max_len) override
     {
-        return HostVideo().PushPrim(packets, max_len);
+        return gfx::HostVideo().PushPrim(packets, max_len);
     }
 
-    void FlushBuffer() override { HostVideo().FlushBuffer(); }
+    void FlushBuffer() override { gfx::HostVideo().FlushBuffer(); }
 
-    int ExequeSync() override { return HostVideo().ExequeSync(); }
+    int ExequeSync() override { return gfx::HostVideo().ExequeSync(); }
 
     [[nodiscard]] psx::FrameInfo GetFrameInfo() const override
     {
-        return HostVideo().GetFrameInfo();
+        return gfx::HostVideo().GetFrameInfo();
     }
 
     [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>& vram_out,
                                        std::vector<std::uint8_t>& gpu_out) override
     {
-        return HostVideo().CaptureSnapshot(vram_out, gpu_out);
+        return gfx::HostVideo().CaptureSnapshot(vram_out, gpu_out);
     }
 
     [[nodiscard]] bool
     ValidateSnapshot(std::span<const std::uint8_t> vram_in,
                      std::span<const std::uint8_t> gpu_in) const noexcept override
     {
-        return HostVideo().ValidateSnapshot(vram_in, gpu_in);
+        return gfx::HostVideo().ValidateSnapshot(vram_in, gpu_in);
     }
 
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
                                        std::span<const std::uint8_t> gpu_in) override
     {
-        return HostVideo().RestoreSnapshot(vram_in, gpu_in);
+        return gfx::HostVideo().RestoreSnapshot(vram_in, gpu_in);
     }
 };
 
 } // namespace
 
-std::unique_ptr<IHostVideo> CreateVideoBackend(const VideoBackendConfig& config)
+std::unique_ptr<gfx::IHostVideo> CreateVideoBackend(const VideoBackendConfig& config)
 {
     if (config.headless)
     {
-        return std::make_unique<NullHostVideo>();
+        return std::make_unique<gfx::NullHostVideo>();
     }
     if (config.software)
     {
         return std::make_unique<SoftwareVideoProxy>();
     }
-    return std::make_unique<CSDL3Video>();
+    return std::make_unique<gfx::Sdl3VideoBackend>();
 }
 
-std::unique_ptr<IAudioOutput> CreateAudioBackend(const AudioBackendConfig& config)
+std::unique_ptr<audio::IAudioOutput> CreateAudioBackend(const AudioBackendConfig& config)
 {
     if (config.headless)
     {
-        return std::make_unique<NullAudioOutput>();
+        return std::make_unique<audio::NullAudioOutput>();
     }
-    return std::make_unique<AudioOut>();
+    return std::make_unique<audio::AudioOut>();
 }
 
-std::unique_ptr<IPadInputSource> CreateInputBackend(const InputBackendConfig& config)
+std::unique_ptr<input::IPadInputSource> CreateInputBackend(const InputBackendConfig& config)
 {
     if (config.headless)
     {
-        return std::make_unique<NullPadInputSource>();
+        return std::make_unique<input::NullPadInputSource>();
     }
-    return std::make_unique<GamepadPool>();
+    return std::make_unique<input::GamepadPool>();
 }
 
 std::unique_ptr<IWindowHost> CreateWindowHost(const WindowHostConfig& config)

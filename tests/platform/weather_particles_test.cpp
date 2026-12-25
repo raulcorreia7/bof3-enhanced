@@ -17,6 +17,7 @@
 namespace
 {
 using namespace platform;
+using namespace platform::gfx;
 
 TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
 {

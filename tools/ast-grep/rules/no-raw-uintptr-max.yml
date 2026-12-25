@@ -1,4 +1,4 @@
-id: port-no-raw-uintptr-max
+id: no-raw-uintptr-max
 language: cpp
 severity: error
 message: Raw UINTPTR_MAX check; use CORE_PTR32 from base/os.h.

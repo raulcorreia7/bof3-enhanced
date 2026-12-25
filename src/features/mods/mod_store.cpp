@@ -33,8 +33,10 @@
 #include <variant>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
+using namespace runtime;
+
 namespace
 {
 constexpr std::size_t kSHA256HexLength = 64UZ;
@@ -911,4 +913,4 @@ ModStoreResult ModStoreWorker::RunInstall(const StorePackEntry& entry, PackStatu
     };
 }
 
-}
+} // namespace modding

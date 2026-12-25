@@ -234,14 +234,14 @@ template <typename Visitor> bool VisitSymbols(bool include_globals, Visitor&& vi
 
 bool BindScripts(modding::IModRuntime* runtime)
 {
-    static std::unique_ptr<CModHostAdapter> s_adapter;
+    static std::unique_ptr<ModHostAdapter> s_adapter;
     s_adapter.reset();
     if (runtime == nullptr)
     {
         ModReset();
         return true;
     }
-    s_adapter = std::make_unique<CModHostAdapter>(*runtime);
+    s_adapter = std::make_unique<ModHostAdapter>(*runtime);
     if (!s_adapter->Install())
     {
         s_adapter.reset();
@@ -381,7 +381,7 @@ std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
 }
 } // namespace
 
-CModHostAdapter::CModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtime)
+ModHostAdapter::ModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtime)
 {
     m_host = ModHost{
         .magic = MOD_ABI_MAGIC,
@@ -423,17 +423,17 @@ CModHostAdapter::CModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runt
     PopulateTablesByRow(m_tables_by_row);
 }
 
-CModHostAdapter::FilterRole CModHostAdapter::RoleForHook(std::uint16_t id) const noexcept
+ModHostAdapter::FilterRole ModHostAdapter::RoleForHook(std::uint16_t id) const noexcept
 {
     return id < m_filter_roles.size() ? m_filter_roles[id] : FilterRole::None;
 }
 
-CModHostAdapter::~CModHostAdapter()
+ModHostAdapter::~ModHostAdapter()
 {
     Uninstall();
 }
 
-std::vector<modding::HookSpec> CModHostAdapter::BuildSpecs()
+std::vector<modding::HookSpec> ModHostAdapter::BuildSpecs()
 {
     std::vector<modding::HookSpec> specs;
     specs.reserve(kModHooks.size() + kModFuncs.size() + kModFixes.size() + kModFeatures.size() +
@@ -456,7 +456,7 @@ std::vector<modding::HookSpec> CModHostAdapter::BuildSpecs()
     return specs;
 }
 
-bool CModHostAdapter::Install() noexcept
+bool ModHostAdapter::Install() noexcept
 {
     if (!SetModHost(&m_host))
     {
@@ -466,7 +466,7 @@ bool CModHostAdapter::Install() noexcept
     return true;
 }
 
-void CModHostAdapter::Uninstall() noexcept
+void ModHostAdapter::Uninstall() noexcept
 {
     if (m_installed && InstalledModHost() == &m_host)
     {
@@ -480,8 +480,7 @@ void CModHostAdapter::Uninstall() noexcept
     m_installed = false;
 }
 
-Bof3HookResult CModHostAdapter::DispatchGeneric(const Bof3HookEvent& event,
-                                                Bof3HookPayload& payload)
+Bof3HookResult ModHostAdapter::DispatchGeneric(const Bof3HookEvent& event, Bof3HookPayload& payload)
 {
     if (HookSystem::IsVanillaMode() || event.abi_version != BOF3_HOOK_ABI_VERSION ||
         event.name == nullptr)
@@ -512,17 +511,17 @@ Bof3HookResult CModHostAdapter::DispatchGeneric(const Bof3HookEvent& event,
     return BOF3_HOOK_CONTINUE;
 }
 
-Bof3HookResult CModHostAdapter::OnGenericDispatch(void* registry, const Bof3HookEvent* event,
-                                                  Bof3HookPayload* payload)
+Bof3HookResult ModHostAdapter::OnGenericDispatch(void* registry, const Bof3HookEvent* event,
+                                                 Bof3HookPayload* payload)
 {
     if (registry == nullptr || event == nullptr || payload == nullptr)
     {
         return BOF3_HOOK_ERROR;
     }
-    return static_cast<CModHostAdapter*>(registry)->DispatchGeneric(*event, *payload);
+    return static_cast<ModHostAdapter*>(registry)->DispatchGeneric(*event, *payload);
 }
 
-Bof3HookRegistryApi CModHostAdapter::GenericAPI() noexcept
+Bof3HookRegistryApi ModHostAdapter::GenericAPI() noexcept
 {
     Bof3HookRegistryApi api = HookSystem::RegistryApi();
     api.registry = this;
@@ -530,11 +529,10 @@ Bof3HookRegistryApi CModHostAdapter::GenericAPI() noexcept
     return api;
 }
 
-std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::int64_t value,
-                                       const std::int64_t* args, std::int64_t low,
-                                       std::int64_t high)
+std::int64_t ModHostAdapter::OnFilter(void* context, const ModHook* hook, std::int64_t value,
+                                      const std::int64_t* args, std::int64_t low, std::int64_t high)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span = HookArgSpan(hook, args);
     const FilterRole role = self.RoleForHook(hook->id);
     if (role == FilterRole::ExpRecipient && !arg_span.empty() &&
@@ -561,23 +559,23 @@ std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::
     return result;
 }
 
-int CModHostAdapter::OnNotify(void* context, const ModHook* hook, const std::int64_t* args)
+int ModHostAdapter::OnNotify(void* context, const ModHook* hook, const std::int64_t* args)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span = HookArgSpan(hook, args);
     return self.m_runtime.Notify(hook->api, arg_span, hook->cancel != 0U) ? 1 : 0;
 }
 
-void CModHostAdapter::OnReject([[maybe_unused]] void* context, const ModHook* hook,
-                               std::int64_t result)
+void ModHostAdapter::OnReject([[maybe_unused]] void* context, const ModHook* hook,
+                              std::int64_t result)
 {
     core::Log::Warn("mods", "hook={} rejected result={} (check range or cancellation support)",
                     hook->api, result);
 }
 
-std::uint32_t CModHostAdapter::OnRows(void* context, std::uint16_t row, const ModRowOverride** out)
+std::uint32_t ModHostAdapter::OnRows(void* context, std::uint16_t row, const ModRowOverride** out)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     if (row >= self.m_tables_by_row.size() || self.m_tables_by_row[row] == nullptr)
     {
         return 0;
@@ -606,16 +604,16 @@ std::uint32_t CModHostAdapter::OnRows(void* context, std::uint16_t row, const Mo
     return static_cast<std::uint32_t>(cache.size());
 }
 
-void CModHostAdapter::OnRejectRows([[maybe_unused]] void* context, std::uint16_t row)
+void ModHostAdapter::OnRejectRows([[maybe_unused]] void* context, std::uint16_t row)
 {
     core::Log::Warn("mods", "table={} rejected rows (check index, byte size and stock entries)",
                     row);
 }
 
-int CModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t* out_ret,
-                                const std::int64_t* args)
+int ModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t* out_ret,
+                               const std::int64_t* args)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     if (!self.m_runtime.HasFunc(hook->api))
     {
         return 0;
@@ -647,16 +645,16 @@ int CModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t
     return 1;
 }
 
-int CModHostAdapter::OnToggle(void* context, const ModHook* hook)
+int ModHostAdapter::OnToggle(void* context, const ModHook* hook)
 {
-    const auto& self = *static_cast<const CModHostAdapter*>(context);
+    const auto& self = *static_cast<const ModHostAdapter*>(context);
     return self.m_runtime.Toggle(hook->api);
 }
 
-void* CModHostAdapter::OnTableBase(void* context, const char* name,
-                                   const volatile void* default_base)
+void* ModHostAdapter::OnTableBase(void* context, const char* name,
+                                  const volatile void* default_base)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     auto* fallback = const_cast<void*>(default_base);
     if (name == nullptr)
     {
@@ -692,31 +690,31 @@ void* CModHostAdapter::OnTableBase(void* context, const char* name,
     return it->second.data();
 }
 
-std::int64_t CModHostAdapter::OnCap(void* context, const char* name, std::int64_t default_val)
+std::int64_t ModHostAdapter::OnCap(void* context, const char* name, std::int64_t default_val)
 {
-    const auto& self = *static_cast<const CModHostAdapter*>(context);
+    const auto& self = *static_cast<const ModHostAdapter*>(context);
     return name != nullptr ? self.m_runtime.Cap(name, default_val) : default_val;
 }
 
-ModOverlayFn CModHostAdapter::OnOverlayDispatch(void* context, int overlay_id, ModOverlayFn fn)
+ModOverlayFn ModHostAdapter::OnOverlayDispatch(void* context, int overlay_id, ModOverlayFn fn)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     const std::array<std::int64_t, 1> args{overlay_id};
     (void)self.m_runtime.Notify("overlay.dispatch", args, false);
     return fn;
 }
 
-int CModHostAdapter::OnScriptOpcode(void* context, void* ctx, int op)
+int ModHostAdapter::OnScriptOpcode(void* context, void* ctx, int op)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     const std::uint32_t addr = ctx != nullptr ? psx::PackableGuestAddress(ctx) : 0U;
     return self.m_runtime.ScriptOpcode(op, addr) ? 1 : 0;
 }
 
-int CModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
-                                    std::uint32_t bytes_left)
+int ModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
+                                   std::uint32_t bytes_left)
 {
-    auto& self = *static_cast<CModHostAdapter*>(context);
+    auto& self = *static_cast<ModHostAdapter*>(context);
     const std::array<std::int64_t, 3> args{load_arg, first_word, bytes_left};
     return self.m_runtime.Notify("emi.load_entry", args, true) ? 1 : 0;
 }
@@ -1016,7 +1014,7 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
 const modding::ScriptBridge& ScriptServices()
 {
     static const modding::ScriptBridge s_bridge{
-        &CModHostAdapter::BuildSpecs,
+        &ModHostAdapter::BuildSpecs,
         &BindScripts,
         {&ModView, &ModInventory, &ModCommand, &Symbol, &ScriptMemory, &TableInfo, &SymbolAt,
          &ScriptMemoryEx},

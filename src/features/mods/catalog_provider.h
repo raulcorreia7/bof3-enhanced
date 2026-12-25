@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace runtime
+namespace modding
 {
 
 struct CatalogSource
@@ -91,4 +91,4 @@ private:
     TransportCatalogProvider m_inner;
 };
 
-} // namespace runtime
+} // namespace modding

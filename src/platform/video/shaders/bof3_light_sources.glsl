@@ -2,7 +2,7 @@
 
 // Profiles use the modulated texel so palette cycling, Gouraud fades and moving effects
 // drive the light. Return a negative gain for the ordinary additive threshold.
-float effectGain(uint page, int tag, inout vec3 color)
+float effectGain(uint page, int tag, int activeLuminous, int elemMask, inout vec3 color)
 {
     bool battle = texScaleRect.y != 0;
     float peak = max(color.r, max(color.g, color.b));
@@ -11,7 +11,8 @@ float effectGain(uint page, int tag, inout vec3 color)
         if (tag == 130 && !battle)
             return 1.0; // Glow fans and beam ribbons can have dim, neutral centres.
         if (battle)
-            return evalUntexturedBattleSpellGain(page, tpage, dither, color);
+            return evalUntexturedBattleSpellGain(page, tpage, dither, activeLuminous, elemMask,
+                                                 color);
         return -1.0;
     }
 
@@ -65,7 +66,7 @@ float effectGain(uint page, int tag, inout vec3 color)
         return -1.0;
     }
 
-    return evalAtlasBattleSpellGain(page, clut, uvBounds, color);
+    return evalAtlasBattleSpellGain(page, clut, uvBounds, activeLuminous, elemMask, color);
 }
 
 bool isInterfaceSprite(uint page)

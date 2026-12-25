@@ -30,8 +30,10 @@
 #include <variant>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
+using namespace runtime;
+
 namespace
 {
 constexpr std::size_t kManifestLimit = 64UZ * 1024;
@@ -1200,4 +1202,4 @@ std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool d
     std::erase_if(mods, [&](const ModPack& mod) { return duplicates.contains(mod.id); });
     return mods;
 }
-} // namespace runtime
+} // namespace modding

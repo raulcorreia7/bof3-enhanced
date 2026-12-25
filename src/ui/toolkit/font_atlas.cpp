@@ -295,7 +295,7 @@ struct FontAtlas::StbState
             }
             core::Log::Warn("ui", "Ignoring invalid custom UI font; falling back to Inter");
         }
-        return InitTtf(runtime::FontInterRegularBase85(), regular_ttf, regular);
+        return InitTtf(ui::FontInterRegularBase85(), regular_ttf, regular);
     }
 
     [[nodiscard]] bool LoadBoldFace(const Localization* localization,
@@ -324,7 +324,7 @@ struct FontAtlas::StbState
                 offset >= 0 && stbtt_InitFont(&semibold, semibold_ttf.data(), offset) != 0;
             return custom_bold;
         }
-        return InitTtf(runtime::FontInterSemiBoldBase85(), semibold_ttf, semibold);
+        return InitTtf(ui::FontInterSemiBoldBase85(), semibold_ttf, semibold);
     }
 
     void LoadRegularAndBoldFaces(const Localization* localization,
@@ -385,7 +385,7 @@ bool FontAtlas::Init()
     bool faces_ok = false;
     m_stb->LoadRegularAndBoldFaces(m_localization, m_regular_ttf, m_semibold_ttf, m_custom_regular,
                                    m_custom_bold, faces_ok);
-    if (!faces_ok || !InitTtf(runtime::FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
+    if (!faces_ok || !InitTtf(ui::FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
     {
         return false;
     }

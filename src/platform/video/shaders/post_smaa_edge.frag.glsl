@@ -5,11 +5,16 @@
 #include "color_space.glsl"
 
 layout(set = 2, binding = 1) uniform sampler2D texDepth;
+layout(set = 3, binding = 1) uniform DepthRectUbo
+{
+    vec4 depthRect;
+};
 
-float sampleDepth(vec2 uv)
+float sampleDepth(vec2 normUv)
 {
     ivec2 sz = textureSize(texDepth, 0);
-    ivec2 c = clamp(ivec2(uv * vec2(sz)), ivec2(0), max(sz - ivec2(1), ivec2(0)));
+    vec2 px = depthRect.xy + clamp(normUv, vec2(0.0), vec2(1.0)) * depthRect.zw;
+    ivec2 c = clamp(ivec2(px), ivec2(0), max(sz - ivec2(1), ivec2(0)));
     return texelFetch(texDepth, c, 0).r;
 }
 
@@ -29,13 +34,14 @@ void main()
     vec2 edges = step(vec2(threshold), vec2(dL, dT));
     vec2 depthEdges = vec2(0.0);
 
-    // Depth-aware edge detection (guarded strictly for valid PGXP depth > 0.0).
-    vec2 uvC = b.pos * b.invTexSize;
-    float zC = sampleDepth(uvC);
+    // Depth-aware edge detection aligned to page & widescreen overscan (guarded for depth > 0.0).
+    vec2 invSrcSpan = 1.0 / max(srcRect.zw, vec2(1.0));
+    vec2 normUv = (b.pos - srcRect.xy) * invSrcSpan;
+    float zC = sampleDepth(normUv);
     if (zC > 0.0)
     {
-        float zL = sampleDepth(clamp(b.pos + vec2(-1.0, 0.0), b.minTexel, b.maxTexel) * b.invTexSize);
-        float zT = sampleDepth(clamp(b.pos + vec2(0.0, -1.0), b.minTexel, b.maxTexel) * b.invTexSize);
+        float zL = sampleDepth(normUv + vec2(-invSrcSpan.x, 0.0));
+        float zT = sampleDepth(normUv + vec2(0.0, -invSrcSpan.y));
         float zThresh = max(zC * 0.06, 1e-3);
         if (zL > 0.0 && abs(zC - zL) > zThresh)
             depthEdges.x = 1.0;

@@ -15,12 +15,15 @@
 #include <utility>
 #include <vector>
 
+namespace platform::gfx
+{
+class IHostVideo;
+} // namespace platform::gfx
+
 namespace platform
 {
 // Identifies the simulation tick for frame matching, including paused and batched presentations.
 [[nodiscard]] std::uint64_t CurrentVideoTick() noexcept;
-
-class IHostVideo;
 
 void PollHostEvents();
 [[nodiscard]] std::uint64_t TakePendingInputTimestampNs() noexcept;
@@ -205,7 +208,8 @@ public:
     void ResetClock() noexcept;
     [[nodiscard]] PacedPlan BeginTick(unsigned speed = 1U, bool uncapped = false,
                                       bool allow_idle_present = false);
-    PacedTickTiming EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped, bool flush);
+    PacedTickTiming EndTick(gfx::IHostVideo& video, const PacedPlan& plan, bool uncapped,
+                            bool flush);
 
 private:
     void RefreshDisplayHzCache() noexcept;
@@ -217,7 +221,7 @@ private:
                           std::int64_t vblank_ns);
     void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
     std::chrono::steady_clock::time_point
-    PresentFrame(IHostVideo& video, const PacedPlan& plan, bool flush,
+    PresentFrame(gfx::IHostVideo& video, const PacedPlan& plan, bool flush,
                  std::chrono::steady_clock::time_point present_start);
     [[nodiscard]] bool ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept;
     void SleepAfterPresent(const PacedPlan& plan,

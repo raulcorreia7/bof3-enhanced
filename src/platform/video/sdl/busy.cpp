@@ -15,15 +15,15 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 namespace
 {
@@ -61,7 +61,7 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
 {
     DrmBusyTotals totals;
 #ifdef __linux__
-    std::set<std::pair<std::string, std::uint64_t>> seen;
+    std::vector<std::pair<std::string, std::uint64_t>> seen;
     std::error_code error;
     for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
          it.increment(error))
@@ -82,8 +82,14 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
         const std::string_view text{buffer.data(),
                                     std::fread(buffer.data(), 1U, buffer.size(), file.get())};
         const auto client = ParseDrmFdinfo(text, driver);
-        if (client && seen.emplace(client->device, client->client).second)
+        if (!client)
         {
+            continue;
+        }
+        const std::pair<std::string, std::uint64_t> key{client->device, client->client};
+        if (std::ranges::find(seen, key) == seen.end())
+        {
+            seen.push_back(key);
             totals[client->device] += client->busy_ns;
         }
     }
@@ -99,13 +105,13 @@ struct NvmlUtilization
     unsigned memory = 0;
 };
 
-class CNvmlDevice
+class NvmlDevice
 {
 public:
-    CNvmlDevice(const CNvmlDevice&) = delete;
-    CNvmlDevice& operator=(const CNvmlDevice&) = delete;
+    NvmlDevice(const NvmlDevice&) = delete;
+    NvmlDevice& operator=(const NvmlDevice&) = delete;
 
-    ~CNvmlDevice()
+    ~NvmlDevice()
     {
         if (m_shutdown != nullptr)
         {
@@ -114,7 +120,7 @@ public:
         CloseSharedLibrary(m_library);
     }
 
-    explicit CNvmlDevice(std::string_view renderer)
+    explicit NvmlDevice(std::string_view renderer)
     {
         if (Open())
         {
@@ -208,7 +214,7 @@ struct GPUBusyState
     std::uint64_t last_ns = 0U;
     std::optional<GPUBusy> cached;
     DrmBusyTotals totals;
-    std::unique_ptr<CNvmlDevice> nvml;
+    std::unique_ptr<NvmlDevice> nvml;
 };
 
 GPUBusyState& BusyState()
@@ -221,7 +227,7 @@ std::optional<GPUBusy> SampleNvml(GPUBusyState& state, std::string_view renderer
 {
     if (!state.nvml)
     {
-        state.nvml = std::make_unique<CNvmlDevice>(renderer);
+        state.nvml = std::make_unique<NvmlDevice>(renderer);
     }
     if (const auto percent = state.nvml->Percent())
     {
@@ -334,4 +340,4 @@ std::optional<GPUBusy> SampleGPUBusy()
     return state.cached;
 }
 
-}
+} // namespace platform::gfx

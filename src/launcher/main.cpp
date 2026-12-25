@@ -188,7 +188,7 @@ int RunUpdateCli(const Invocation& invocation, std::string_view command)
     }
     const runtime::UpdateFetchFn fetch = runtime::MakeUpdateFetcher(resolved.custom);
     const runtime::UpdateCheck check =
-        runtime::CheckForUpdateWithSourceAndFetcher(config, fetch, runtime::GetBuildInfo().version);
+        runtime::CheckForUpdateWithSourceAndFetcher(config, fetch, core::GetBuildInfo().version);
     if (!check.ok)
     {
         std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),

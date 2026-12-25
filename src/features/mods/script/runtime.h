@@ -63,15 +63,15 @@ struct ScriptBridge
     const ExtendedSdkOps* extended = nullptr;
 };
 
-class CModRuntime final : public IModRuntime
+class ModScriptRuntime final : public IModRuntime
 {
 public:
-    CModRuntime() = default;
-    ~CModRuntime() override = default;
-    CModRuntime(const CModRuntime&) = delete;
-    CModRuntime& operator=(const CModRuntime&) = delete;
-    CModRuntime(CModRuntime&& other) noexcept;
-    CModRuntime& operator=(CModRuntime&& other) noexcept;
+    ModScriptRuntime() = default;
+    ~ModScriptRuntime() override = default;
+    ModScriptRuntime(const ModScriptRuntime&) = delete;
+    ModScriptRuntime& operator=(const ModScriptRuntime&) = delete;
+    ModScriptRuntime(ModScriptRuntime&& other) noexcept;
+    ModScriptRuntime& operator=(ModScriptRuntime&& other) noexcept;
 
     std::expected<void, std::string> AddMod(ModLoadRequest request);
     std::expected<void, std::string> ReloadMod(ModLoadRequest request);

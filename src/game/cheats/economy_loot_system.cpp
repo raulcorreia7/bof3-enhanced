@@ -27,6 +27,9 @@ extern "C"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
+namespace bof3
+{
+
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
 static uint8_t s_drop_misses[kDropEnemyTypes] = {0};
@@ -52,7 +55,7 @@ static void EnsureSortOrdersInit()
     s_sort_orders_init = 1U;
 }
 
-void Rewards_SetSortOrders(const int32_t* orders, size_t count)
+extern "C" void Rewards_SetSortOrders(const int32_t* orders, size_t count)
 {
     size_t i;
     EnsureSortOrdersInit();
@@ -82,12 +85,12 @@ void DispatchAutoSort(int list_id, int character_index, int ability_id)
     s_auto_sort_fn(list_id, character_index, ability_id, s_sort_orders, HOOK_SORT_LIST_COUNT);
 }
 
-void Rewards_SetAutoSortFn(RewardsAutoSortFn fn)
+extern "C" void Rewards_SetAutoSortFn(RewardsAutoSortFn fn)
 {
     s_auto_sort_fn = fn;
 }
 
-int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
+extern "C" int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out)
 {
     size_t i;
     EnsureSortOrdersInit();
@@ -158,7 +161,7 @@ int CharacterSlotFromID(int char_id)
     }
 }
 
-bool Rewards_LevelLocked(int char_index)
+extern "C" bool Rewards_LevelLocked(int char_index)
 {
     if (char_index < 0 || char_index >= CHAR_INDEX_COUNT)
     {
@@ -172,7 +175,7 @@ bool Rewards_LevelLocked(int char_index)
     return (s_options.level_lock & bit) != 0U;
 }
 
-void Rewards_SetLevelLocked(int char_index, bool locked)
+extern "C" void Rewards_SetLevelLocked(int char_index, bool locked)
 {
     if (char_index < 0 || char_index >= CHAR_INDEX_COUNT)
     {
@@ -190,7 +193,7 @@ void Rewards_SetLevelLocked(int char_index, bool locked)
     }
 }
 
-uint32_t Rewards_LevelLockExpCap(int char_index)
+extern "C" uint32_t Rewards_LevelLockExpCap(int char_index)
 {
     if (char_index < 0 || char_index >= CHAR_INDEX_COUNT || !Rewards_LevelLocked(char_index))
     {
@@ -204,13 +207,13 @@ uint32_t Rewards_LevelLockExpCap(int char_index)
     return g_SaveData.characters[char_index].exp;
 }
 
-int Rewards_CharApplyLevelUpsFuncId(void)
+extern "C" int Rewards_CharApplyLevelUpsFuncId(void)
 {
     return HOOK_FUNC_CHAR_APPLY_LEVEL_UPS;
 }
 
 // NOLINTNEXTLINE(readability-non-const-parameter)
-int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
+extern "C" int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
 {
     const int char_index = va_arg(args, int);
     (void)out_ret;
@@ -641,7 +644,7 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
     return adjusted;
 }
 
-int64_t Rewards_MasterLevels(int64_t required)
+extern "C" int64_t Rewards_MasterLevels(int64_t required)
 {
     constexpr int32_t kMasterLevelFasterMode = 3;
     if (required <= 1)
@@ -1091,3 +1094,5 @@ void HandleSortSelectedEvent(va_list context)
         DispatchAutoSort(list, -1, 0);
     }
 }
+
+} // namespace bof3

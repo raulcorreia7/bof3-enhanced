@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <string_view>
 
-namespace platform
+namespace platform::input
 {
 class TouchPadController;
 }
@@ -41,7 +41,7 @@ public:
 
     [[nodiscard]] virtual PadKind ActivePadKind() const noexcept { return PadKind::Other; }
 
-    [[nodiscard]] virtual const platform::TouchPadController* TouchPad() const noexcept
+    [[nodiscard]] virtual const platform::input::TouchPadController* TouchPad() const noexcept
     {
         return nullptr;
     }
@@ -57,7 +57,7 @@ public:
     virtual RouterOutput PollRouter() = 0;
 };
 
-class CFakeInput final : public IInput
+class FakeInputController final : public IInput
 {
 public:
     void Install(std::filesystem::path /*file*/) override

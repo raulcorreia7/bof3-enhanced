@@ -18,15 +18,15 @@ namespace runtime
 {
 class DiskWorker;
 
-class CSDLInput final : public IInput, private platform::IInputEventSink
+class SdlInputController final : public IInput, private platform::input::IInputEventSink
 {
 public:
-    explicit CSDLInput(DiskWorker* worker = nullptr);
+    explicit SdlInputController(DiskWorker* worker = nullptr);
 
-    ~CSDLInput() override;
+    ~SdlInputController() override;
 
-    CSDLInput(const CSDLInput&) = delete;
-    CSDLInput& operator=(const CSDLInput&) = delete;
+    SdlInputController(const SdlInputController&) = delete;
+    SdlInputController& operator=(const SdlInputController&) = delete;
 
     void SetWorker(DiskWorker* worker) noexcept { m_worker = worker; }
 
@@ -43,7 +43,7 @@ public:
     [[nodiscard]] float LastGamepadPollUs() const noexcept override { return m_last_pad_poll_us; }
 
     [[nodiscard]] PadKind ActivePadKind() const noexcept override;
-    [[nodiscard]] const platform::TouchPadController* TouchPad() const noexcept override;
+    [[nodiscard]] const platform::input::TouchPadController* TouchPad() const noexcept override;
     void ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
                             bool haptics, bool auto_dim = true) noexcept override;
     void TickTouchFade(float dt_sec) noexcept override;
@@ -101,7 +101,7 @@ private:
     bool m_escape_unbound = false;
     int m_escape_code = 0;
     std::uint64_t m_last_pad_poll_ns = 0U;
-    platform::GamepadPool m_pads;
+    platform::input::GamepadPool m_pads;
     int m_connected_pad_count = 0;
     std::vector<PendingHotplug> m_pending_hotplug;
     mutable std::vector<int> m_hidden_keys_scratch;
@@ -109,7 +109,7 @@ private:
     float m_last_pad_poll_us = 0.0F;
     InputRouter m_router;
     InputLayer m_layer = InputLayer::Game;
-    platform::TouchInput m_touch{true};
+    platform::input::TouchInput m_touch{true};
     bool m_touch_haptics = true;
     std::unique_ptr<platform::IEventListener> m_event_listener;
 };

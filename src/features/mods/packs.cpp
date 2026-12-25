@@ -12,8 +12,12 @@
 #include <system_error>
 #include <utility>
 
-namespace runtime
+namespace modding
 {
+using runtime::Options;
+using runtime::PackArchive;
+using runtime::PackSet;
+
 namespace
 {
 constexpr std::size_t kMaxSettingsBytes = 1024UZ * 1024;
@@ -83,6 +87,6 @@ void LoadPacksImpl(Options& options)
 
 void RegisterPackLoader() noexcept
 {
-    SetPackLoader(&LoadPacksImpl);
+    runtime::SetPackLoader(&LoadPacksImpl);
 }
-}
+} // namespace modding

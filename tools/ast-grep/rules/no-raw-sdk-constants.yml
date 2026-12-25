@@ -1,4 +1,4 @@
-id: port-no-raw-sdk-constants
+id: no-raw-sdk-constants
 language: cpp
 severity: error
 message: Use the named PsyQ (console/psyq/kernel.h) or SDL3 (SDL3/SDL_hints.h) SDK constant instead of raw event/counter descriptor hex or raw SDL_VIDEO_DRIVER string literals.

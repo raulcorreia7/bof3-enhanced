@@ -60,7 +60,7 @@ bool TryOpening(const IAssetSource& assets, const Candidate& stream, std::uint64
     {
         return false;
     }
-    platform::SetMovieSource(std::move(movie));
+    platform::gfx::SetMovieSource(std::move(movie));
     core::Log::Info("disc", "Mounted {} ({} bytes), original XA timing", stream.path, size);
     return true;
 }

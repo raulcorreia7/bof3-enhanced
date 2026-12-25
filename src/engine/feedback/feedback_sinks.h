@@ -5,12 +5,12 @@
 namespace runtime
 {
 
-class CSDLInput;
+class SdlInputController;
 
 class GamepadRumbleSink final : public IFeedbackSink
 {
 public:
-    void Bind(CSDLInput* input) noexcept { m_input = input; }
+    void Bind(SdlInputController* input) noexcept { m_input = input; }
 
     bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override;
     bool SetTriggers(std::uint16_t left, std::uint16_t right, std::uint32_t ms) noexcept override;
@@ -20,7 +20,7 @@ public:
     void StopAll() noexcept override;
 
 private:
-    CSDLInput* m_input = nullptr;
+    SdlInputController* m_input = nullptr;
 };
 
 class ScreenShakeSink final : public IFeedbackSink
@@ -45,7 +45,7 @@ public:
 class CompositeFeedbackSink final : public IFeedbackSink
 {
 public:
-    void BindInput(CSDLInput* input) noexcept { m_rumble.Bind(input); }
+    void BindInput(SdlInputController* input) noexcept { m_rumble.Bind(input); }
 
     bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override;
     bool SetTriggers(std::uint16_t left, std::uint16_t right, std::uint32_t ms) noexcept override;

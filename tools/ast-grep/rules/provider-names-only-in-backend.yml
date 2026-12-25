@@ -1,4 +1,4 @@
-id: port-provider-names-only-in-backend
+id: provider-names-only-in-backend
 language: cpp
 severity: error
 message: Provider symbol named outside the backend seam; use the PsxBackend_* name from console/psyq/_backend.h.

@@ -38,7 +38,8 @@ bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& 
                             bool expect_fix)
 {
     runtime::SessionObserver observer;
-    auto machine = runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::DefaultVideo());
+    auto machine =
+        runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::gfx::DefaultVideo());
     if (!machine)
     {
         return false;
@@ -66,7 +67,7 @@ bool VisitBattleCommandMenu(psx::IDiscSource& disc, const runtime::InputScript& 
             std::fprintf(stderr, "battle route stopped at tick %d\n", tick);
             return false;
         }
-        platform::DefaultVideo().Present();
+        platform::gfx::DefaultVideo().Present();
         observer.OnVBlank(static_cast<std::int64_t>(machine->VSync()), machine->Frame().display_on);
         if (machine->Images().IsInstalled(*battle) && BattleRollbackReady())
         {

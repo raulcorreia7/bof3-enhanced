@@ -21,6 +21,7 @@
 #include "base/os.h"
 #include "base/profile.h"
 #include "base/raii.h"
+#include "base/state_machine.h"
 #include "base/strings.h"
 #include "base/trace.h"
 #include "platform/api/events.h"
@@ -62,10 +63,14 @@ void GPUNotifyLifecycleEvent(bool entering_background);
 void GPUPrepareForSurfaceChange();
 }
 
-namespace platform
+namespace platform::gfx
 {
 std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* renderer_driver,
                                                 std::string* active_driver_out);
+} // namespace platform::gfx
+
+namespace platform
+{
 
 std::uint64_t CurrentVideoTick() noexcept
 {
@@ -202,17 +207,29 @@ bool SavePNGSurface(const std::filesystem::path& path, SDL_PixelFormat format,
     return SDL_SavePNG(surf.get(), path.string().c_str());
 }
 
+enum class HostLifecycle : std::uint8_t
+{
+    Uninitialized = 0,
+    Failed = 1,
+    Ready = 2,
+};
+
+constexpr bool CanTransitionHostLifecycle(HostLifecycle from, HostLifecycle to) noexcept
+{
+    return (from == HostLifecycle::Uninitialized && to != HostLifecycle::Uninitialized) ||
+           to == HostLifecycle::Uninitialized;
+}
+
 struct HostPlatformState
 {
     UniqueWindow window;
-    std::unique_ptr<IHostVideo> software;
-    bool initialized = false;
-    bool init_ok = false;
+    std::unique_ptr<gfx::IHostVideo> software;
+    core::StateMachine<HostLifecycle, CanTransitionHostLifecycle> lifecycle{
+        HostLifecycle::Uninitialized};
     bool headless_mode = false;
     bool window_visible = false;
     bool fullscreen = false;
-    bool pending_fullscreen = false;
-    bool fullscreen_dirty = false;
+    std::optional<bool> pending_fullscreen;
     bool event_watch_installed = false;
     int win_w = kDefaultWindowWidth;
     int win_h = kDefaultWindowHeight;
@@ -716,7 +733,7 @@ bool IsWindowlessVideoDriver() noexcept
 
 bool InitHostVideo(bool headless)
 {
-    ConfigureGamepadHints();
+    platform::input::ConfigureGamepadHints();
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         const char* err = SDL_GetError();
@@ -752,10 +769,13 @@ bool InitHostVideo(bool headless)
     return true;
 }
 
+namespace gfx
+{
 IHostVideo& HostVideo() noexcept
 {
     return s_host.software ? *s_host.software : DefaultVideo();
 }
+} // namespace gfx
 
 bool UsesSdlRendererFallback() noexcept
 {
@@ -767,10 +787,13 @@ bool IsCpuSoftwareRenderer() noexcept
     return s_host.active_renderer == ActiveRendererBackend::Software;
 }
 
+namespace gfx
+{
 bool SoftwareRendering() noexcept
 {
     return UsesSdlRendererFallback();
 }
+} // namespace gfx
 
 std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
 {
@@ -899,11 +922,12 @@ std::string_view ActiveRendererName() noexcept
 namespace
 {
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
-                                             std::string& active_driver_out, std::string& error_out)
+std::unique_ptr<gfx::IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
+                                                  std::string& active_driver_out,
+                                                  std::string& error_out)
 {
     std::string active;
-    auto video = CreateSoftwareVideo(window, candidate, &active);
+    auto video = gfx::CreateSoftwareVideo(window, candidate, &active);
     if (!video)
     {
         const char* err = SDL_GetError();
@@ -919,8 +943,8 @@ std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* can
     return video;
 }
 
-std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string& active_driver_out,
-                                                 std::string& error_out)
+std::unique_ptr<gfx::IHostVideo>
+TryHardwareGlesVideo(SDL_Window* window, std::string& active_driver_out, std::string& error_out)
 {
     if (window == nullptr)
     {
@@ -944,7 +968,7 @@ std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string
 bool InitSoftwareFallback(RendererMode mode)
 {
     std::string active_driver;
-    s_host.software = CreateSoftwareVideo(s_host.window.get(), "software", &active_driver);
+    s_host.software = gfx::CreateSoftwareVideo(s_host.window.get(), "software", &active_driver);
     if (!s_host.software)
     {
         s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
@@ -986,7 +1010,7 @@ bool TryInitVulkanBackend(RendererMode mode)
 {
     if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
     {
-        const char* gpu_driver = GetGPUDriverName();
+        const char* gpu_driver = platform::gfx::GetGPUDriverName();
         s_host.active_renderer = ActiveRendererBackend::Vulkan;
         s_host.active_renderer_name =
             (gpu_driver != nullptr && gpu_driver[0] != '\0') ? gpu_driver : "vulkan";
@@ -1175,32 +1199,31 @@ bool InitHostPlatform()
 {
     if (psx::ActiveVideo() == nullptr)
     {
-        psx::SetActiveVideo(&HostVideo());
+        psx::SetActiveVideo(&gfx::HostVideo());
     }
-    if (s_host.initialized)
+    if (s_host.lifecycle.Current() != HostLifecycle::Uninitialized)
     {
-        return s_host.init_ok;
+        return s_host.lifecycle.Current() == HostLifecycle::Ready;
     }
-    s_host.initialized = true;
     if (!InitHostVideo(s_host.headless_mode) || !InitRenderer())
     {
+        (void)s_host.lifecycle.Transition(HostLifecycle::Failed, s_host.last_init_error);
         return false;
     }
-    if (s_host.software && psx::ActiveVideo() == &DefaultVideo())
+    if (s_host.software && psx::ActiveVideo() == &gfx::DefaultVideo())
     {
         psx::SetActiveVideo(s_host.software.get());
     }
     s_host.event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
-    s_host.init_ok = true;
+    (void)s_host.lifecycle.Transition(HostLifecycle::Ready);
     if (s_host.window)
     {
         SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
         platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     }
-    if ((s_host.pending_fullscreen || s_host.fullscreen) && !s_host.headless_mode &&
-        !IsWindowlessVideoDriver())
+    if (IsFullscreen() && !s_host.headless_mode && !IsWindowlessVideoDriver())
     {
-        s_host.fullscreen_dirty = false;
+        s_host.pending_fullscreen.reset();
         ApplyFullscreenState(true);
     }
     return true;
@@ -1281,8 +1304,7 @@ void ShutdownHostPlatform()
     s_host.window.reset();
     s_host.window_visible = false;
     SDL_Quit();
-    s_host.initialized = false;
-    s_host.init_ok = false;
+    s_host.lifecycle.Reset(HostLifecycle::Uninitialized);
     s_host.active_renderer = ActiveRendererBackend::None;
     s_host.active_renderer_name.clear();
     s_host.last_init_error.clear();
@@ -1350,17 +1372,13 @@ bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept
 
 void ApplyPendingHostFullscreen()
 {
-    if (!s_host.fullscreen_dirty)
-    {
-        return;
-    }
-    s_host.fullscreen_dirty = false;
-    if (s_host.pending_fullscreen == s_host.fullscreen)
+    const auto desired = std::exchange(s_host.pending_fullscreen, std::nullopt);
+    if (!desired || *desired == s_host.fullscreen)
     {
         return;
     }
     platform::gfx::detail::GPUPrepareForSurfaceChange();
-    ApplyFullscreenState(s_host.pending_fullscreen);
+    ApplyFullscreenState(*desired);
 }
 
 namespace
@@ -1437,12 +1455,11 @@ void SetHeadlessMode(bool headless)
 
 void SetFullscreen(bool fullscreen)
 {
-    if (fullscreen == s_host.pending_fullscreen && !s_host.fullscreen_dirty)
+    if (fullscreen == IsFullscreen())
     {
         return;
     }
     s_host.pending_fullscreen = fullscreen;
-    s_host.fullscreen_dirty = true;
 }
 
 void ToggleFullscreen()
@@ -1452,7 +1469,7 @@ void ToggleFullscreen()
 
 bool IsFullscreen()
 {
-    return s_host.fullscreen_dirty ? s_host.pending_fullscreen : s_host.fullscreen;
+    return s_host.pending_fullscreen.value_or(s_host.fullscreen);
 }
 
 bool IsWindowFocused()
@@ -1542,8 +1559,9 @@ bool SaveCapturedFramePNG(const std::filesystem::path& path, bool composite)
 {
     int w = 0;
     int h = 0;
-    const core::UniqueMalloc<unsigned char> rgb(composite ? AllocCapturedCompositeFrame(w, h)
-                                                          : AllocCapturedFrame(w, h));
+    const core::UniqueMalloc<unsigned char> rgb(
+        composite ? platform::gfx::AllocCapturedCompositeFrame(w, h)
+                  : platform::gfx::AllocCapturedFrame(w, h));
     if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
     {
         return false;
@@ -1558,7 +1576,7 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
 {
     int w = 0;
     int h = 0;
-    const core::UniqueMalloc<unsigned char> rgb(AllocVRAMDump(w, h));
+    const core::UniqueMalloc<unsigned char> rgb(platform::gfx::AllocVRAMDump(w, h));
     if (width_out != nullptr)
     {
         *width_out = w;
@@ -1617,7 +1635,8 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
 
 bool IsHighHzInterpolationEnabled() noexcept
 {
-    return MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
+    return platform::gfx::MotionInterpolationModeValue() >=
+           static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
 }
 
 bool ShouldPresentHighRate(bool allow_idle_present, bool decoupled_render) noexcept
@@ -1817,10 +1836,10 @@ bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, i
 
 void PacedLoop::RefreshDisplayHzCache() noexcept
 {
-    const std::uint64_t gen = DisplayConfigGeneration();
+    const std::uint64_t gen = platform::gfx::DisplayConfigGeneration();
     if (m_display_hz <= 0.0 || gen != m_display_hz_gen)
     {
-        m_display_hz = DisplayRefreshHz();
+        m_display_hz = platform::gfx::DisplayRefreshHz();
         m_display_hz_gen = gen;
     }
 }
@@ -1991,7 +2010,7 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     const double console_hz = vblank_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
                                                   static_cast<double>(vblank_ns)
                                             : core::kDefaultDisplayRefreshHz;
-    const bool driver_vsync = IsDriverVsyncActive();
+    const bool driver_vsync = platform::gfx::IsDriverVsyncActive();
     // Under driver VSync at 1x speed, limit catch-up to 1 tick so a single host jitter
     // blip does not trigger a 2-VBlank burst that misses the next VBlank too.
     m_clock.SetMaxCatchupTicks((speed == 1U && driver_vsync) ? 1U : kPlanCatchupTicks);
@@ -2032,7 +2051,7 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     return out;
 }
 
-std::chrono::steady_clock::time_point PacedLoop::PresentFrame(IHostVideo& video,
+std::chrono::steady_clock::time_point PacedLoop::PresentFrame(gfx::IHostVideo& video,
                                                               const PacedPlan& plan, bool flush,
                                                               SteadyTp present_start)
 {
@@ -2123,7 +2142,7 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
     // rendering is active.
     const bool interp_fractional =
         !uncapped && (IsHighHzInterpolationEnabled() ||
-                      (MotionInterpolationModeValue() > 0 && decoupled_render));
+                      (platform::gfx::MotionInterpolationModeValue() > 0 && decoupled_render));
     const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha
@@ -2132,8 +2151,8 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
                                static_cast<double>(vblank_ns)),
                           0.0, 1.0)
             : plan.clock_plan.alpha;
-    SetMotionInterpolationAlpha(interp_fractional ? static_cast<float>(live_alpha) : 0.0F,
-                                interp_fractional);
+    platform::gfx::SetMotionInterpolationAlpha(
+        interp_fractional ? static_cast<float>(live_alpha) : 0.0F, interp_fractional);
 }
 } // namespace
 
@@ -2150,7 +2169,7 @@ bool MaybeWaitBeforeSoftwarePresent(const PacedPlan& plan, bool uncapped, Steady
     return true;
 }
 
-PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
+PacedTickTiming PacedLoop::EndTick(gfx::IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");

@@ -14,8 +14,10 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace runtime
+namespace modding
 {
+using namespace runtime;
+
 namespace
 {
 constexpr std::size_t kMaxProfileBytes = 1024UZ * 1024;
@@ -438,4 +440,4 @@ void ModProfile::Disable(Settings& settings, LaunchOverrides& overrides)
     m_glow_change.reset();
     m_enabled = false;
 }
-}
+} // namespace modding

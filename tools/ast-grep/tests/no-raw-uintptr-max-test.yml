@@ -1,4 +1,4 @@
-id: port-no-raw-uintptr-max
+id: no-raw-uintptr-max
 valid:
   - |
     #if CORE_PTR32

@@ -6,15 +6,15 @@
 
 struct SDL_GPUDevice;
 
-namespace platform
+namespace platform::gfx
 {
 
-namespace gfx::detail
+namespace detail
 {
 [[nodiscard]] std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept;
-} // namespace gfx::detail
+} // namespace detail
 
 [[nodiscard]] SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode,
                                                    VulkanDeviceProfile* negotiated_out = nullptr);
 
-} // namespace platform
+} // namespace platform::gfx

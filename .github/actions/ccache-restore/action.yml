@@ -11,6 +11,9 @@ inputs:
   path:
     description: Workspace-relative ccache directory on GitHub-hosted runners.
     default: .ccache
+  native-emit:
+    description: Cache or share the decomp native-emit directory.
+    default: 'true'
 
 outputs:
   decomp-rev:
@@ -47,6 +50,10 @@ runs:
             mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
             echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
           fi
+          if [ "${{ inputs.native-emit }}" = "true" ] && [ -d /cache ]; then
+            mkdir -p /cache/native-emit
+            echo "BOF3_DECOMP_NATIVE_CACHE=/cache/native-emit" >> "$GITHUB_ENV"
+          fi
         else
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/$CACHE_PATH" >> "$GITHUB_ENV"
         fi
@@ -60,6 +67,12 @@ runs:
         restore-keys: |
           ccache-${{ inputs.prefix }}-${{ steps.pin.outputs.rev }}-
           ccache-${{ inputs.prefix }}-
+    - name: Cache native-emit output (GitHub-hosted fallback)
+      if: runner.environment != 'self-hosted' && inputs.native-emit == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: build/.cache/native-emit
+        key: native-emit-archive-${{ steps.pin.outputs.rev }}
     - name: Zero ccache statistics
       shell: bash
       run: |

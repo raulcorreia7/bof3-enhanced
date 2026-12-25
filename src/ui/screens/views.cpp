@@ -7,8 +7,10 @@
 #include <string>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kStickCaptureThreshold = 0.65F;
@@ -151,4 +153,4 @@ bool RebindState::PollGamepadCapture(const PadDeviceState& pad, Keybindings& bin
     return false;
 }
 
-}
+} // namespace ui

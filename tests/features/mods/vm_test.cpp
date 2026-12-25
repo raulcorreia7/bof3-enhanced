@@ -425,7 +425,7 @@ TEST_CASE("modding vm: events pre post and determinism")
     auto run_once = [&]()
     {
         CFakeActions actions;
-        CModRuntime runtime;
+        ModScriptRuntime runtime;
         CHECK(runtime
                   .AddMod(ModLoadRequest{.id = "ev",
                                          .version = "1.0",
@@ -457,7 +457,7 @@ TEST_CASE("modding vm: filters load order and determinism")
 {
     auto run_once = [&]()
     {
-        CModRuntime runtime;
+        ModScriptRuntime runtime;
         CHECK(runtime
                   .AddMod(ModLoadRequest{
                       .id = "first",
@@ -490,7 +490,7 @@ TEST_CASE("modding vm: func hooks pre replace post")
 {
     auto run_once = [&](std::int64_t attacker)
     {
-        CModRuntime runtime;
+        ModScriptRuntime runtime;
         CHECK(runtime
                   .AddMod(ModLoadRequest{
                       .id = "func-a",
@@ -528,7 +528,7 @@ TEST_CASE("modding vm: data stage and determinism")
 {
     auto run_once = [&]()
     {
-        CModRuntime runtime;
+        ModScriptRuntime runtime;
         CHECK(runtime
                   .AddMod(ModLoadRequest{.id = "d1",
                                          .version = "1.0",
@@ -569,7 +569,7 @@ TEST_CASE("modding vm: data stage and determinism")
 
 TEST_CASE("modding vm: toggles and unload baseline")
 {
-    CModRuntime runtime;
+    ModScriptRuntime runtime;
     CHECK(runtime.Toggle("fixes.item_rollback") == -1);
     CHECK(runtime
               .AddMod(ModLoadRequest{.id = "t1",
@@ -800,7 +800,7 @@ end)
 
 void TestCustomEventsAcrossMovedRuntime(CFakeActions& actions)
 {
-    CModRuntime rt;
+    ModScriptRuntime rt;
     CHECK(
         rt.AddMod(ModLoadRequest{
                       .id = "sender",
@@ -819,7 +819,7 @@ void TestCustomEventsAcrossMovedRuntime(CFakeActions& actions)
                         .config = {.specs = kDefaultSpecs, .actions = &actions, .id = "receiver"},
                     })
               .has_value());
-    CModRuntime moved(std::move(rt));
+    ModScriptRuntime moved(std::move(rt));
     CHECK(!moved.Notify("field.interact", {}, false));
     CHECK(actions.toasts.size() == 2U);
     if (actions.toasts.size() == 2U)
@@ -889,7 +889,7 @@ TEST_CASE("modding vm: host apis rng custom and sdk")
 TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, host")
 {
     CFakeActions actions;
-    CModRuntime runtime;
+    ModScriptRuntime runtime;
     const std::map<std::string, std::string> empty_scripts;
     static constexpr std::array<std::string_view, 1> kUnrestricted{"unrestricted"};
     const VmConfig cfg{
@@ -1045,7 +1045,7 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
     ro_cfg.specs = kDefaultSpecs;
     ro_cfg.actions = &ro_actions;
     ro_cfg.scripts = &empty_scripts;
-    CModRuntime ro_rt;
+    ModScriptRuntime ro_rt;
     const auto ro_res = ro_rt.AddMod({
         .id = "ro_render",
         .control_source = "assert(mod.api.has('render'))\n"
@@ -1070,7 +1070,7 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
     r_cfg.specs = kDefaultSpecs;
     r_cfg.actions = &r_actions;
     r_cfg.scripts = &empty_scripts;
-    CModRuntime r_rt;
+    ModScriptRuntime r_rt;
     const auto loaded = r_rt.AddMod({
         .id = "rw_render",
         .control_source =
@@ -1118,7 +1118,7 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
 
 TEST_CASE("modding vm: two-stage lifecycle ordering, rollback, and read-only control")
 {
-    CModRuntime runtime;
+    ModScriptRuntime runtime;
     const std::vector<ModLoadRequest> requests{
         ModLoadRequest{
             .id = "base",
@@ -1179,7 +1179,7 @@ TEST_CASE("modding vm: two-stage lifecycle ordering, rollback, and read-only con
     CHECK(runtime.Filter("reward.exp", 0, {}, 0, 1000) == 250);
 
     // Atomic per-mod rollback on failure in data-updates.luau.
-    CModRuntime rollback_rt;
+    ModScriptRuntime rollback_rt;
     const std::vector<ModLoadRequest> rb_requests{
         ModLoadRequest{
             .id = "healthy",

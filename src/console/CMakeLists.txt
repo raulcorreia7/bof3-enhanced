@@ -1,7 +1,7 @@
 # Clean-room fixed-width PsyQ compatibility headers (header-only INTERFACE target).
-add_library(bof3_psyq_compat INTERFACE)
+add_library(psyq_compat INTERFACE)
 target_include_directories(
-    bof3_psyq_compat
+    psyq_compat
     SYSTEM
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/psyq"
 )
@@ -69,24 +69,18 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     )
 endif()
 
-add_library(bof3_psx STATIC ${_psx_sources})
-target_include_directories(bof3_psx SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/sha1")
-target_sources(
-    bof3_psx
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_psx_headers}
-)
-target_link_libraries(
-    bof3_psx
-    PUBLIC bof3_core
-    PRIVATE bof3_warnings bof3_minicoro
+bof3_add_library(
+    psx
+    SOURCES ${_psx_sources}
+    HEADERS ${_psx_headers}
+    PUBLIC_LIBS core
+    PRIVATE_LIBS minicoro
+    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sha1"
 )
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
-    target_link_libraries(bof3_psx PRIVATE bof3_psx_backend_headers)
+    target_link_libraries(psx PRIVATE psx_backend_headers)
 endif()
 if(WIN32 AND NOT MSVC)
-    target_compile_options(bof3_psx PRIVATE -Wno-array-bounds)
+    target_compile_options(psx PRIVATE -Wno-array-bounds)
 endif()
-bof3_enable_stl_pch(bof3_psx)
+bof3_enable_stl_pch(psx)

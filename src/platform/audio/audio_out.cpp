@@ -27,7 +27,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace platform
+namespace platform::audio
 {
 namespace
 {
@@ -202,12 +202,23 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     std::vector<std::int16_t> staged(stereo_pcm.begin(), stereo_pcm.end());
     {
         const std::scoped_lock lock(m_ui_sfx_mutex);
-        m_ui_sfx.pcm.swap(staged);
-        m_ui_sfx.pos = 0.0;
-        m_ui_sfx.step = static_cast<double>(sample_rate) /
-                        static_cast<double>(m_out_rate > 0U ? m_out_rate : kSampleRate);
-        m_ui_sfx.gain = std::clamp(gain, 0.0F, 1.0F);
-        m_ui_sfx.active = true;
+        std::size_t slot = m_ui_sfx_next;
+        for (std::size_t i = 0U; i < m_ui_sfx.size(); ++i)
+        {
+            if (!m_ui_sfx[i].active)
+            {
+                slot = i;
+                break;
+            }
+        }
+        UISfxState& v = m_ui_sfx[slot];
+        v.pcm.swap(staged);
+        v.pos = 0.0;
+        v.step = static_cast<double>(sample_rate) /
+                 static_cast<double>(m_out_rate > 0U ? m_out_rate : kSampleRate);
+        v.gain = std::clamp(gain, 0.0F, 1.0F);
+        v.active = true;
+        m_ui_sfx_next = (slot + 1U) % m_ui_sfx.size();
     }
     if (m_stream && !m_in_background.load(std::memory_order_acquire))
     {
@@ -219,40 +230,47 @@ void AudioOut::MixUISfxFloat(std::span<float> stereo, bool muted) noexcept
 {
     constexpr float kInvS16Scale = 1.0F / 32768.0F;
     const std::unique_lock lock(m_ui_sfx_mutex, std::try_to_lock);
-    if (!lock.owns_lock() || !m_ui_sfx.active)
+    if (!lock.owns_lock())
     {
-        return;
-    }
-    const std::size_t src_frames = m_ui_sfx.pcm.size() / kChannels;
-    if (src_frames == 0U)
-    {
-        m_ui_sfx.active = false;
         return;
     }
     const std::size_t dst_frames = stereo.size() / kChannels;
-    const float scale = m_ui_sfx.gain * kInvS16Scale;
-    for (std::size_t i = 0U; i < dst_frames; ++i)
+    for (UISfxState& v : m_ui_sfx)
     {
-        const auto idx = static_cast<std::size_t>(m_ui_sfx.pos);
-        if (idx >= src_frames)
+        if (!v.active)
         {
-            m_ui_sfx.active = false;
-            return;
+            continue;
         }
-        if (!muted)
+        const std::size_t src_frames = v.pcm.size() / kChannels;
+        if (src_frames == 0U)
         {
-            const auto next = std::min(idx + 1U, src_frames - 1U);
-            const auto frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
-            for (std::size_t ch = 0U; ch < kChannels; ++ch)
+            v.active = false;
+            continue;
+        }
+        const float scale = v.gain * kInvS16Scale;
+        for (std::size_t i = 0U; i < dst_frames; ++i)
+        {
+            const auto idx = static_cast<std::size_t>(v.pos);
+            if (idx >= src_frames)
             {
-                const auto s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
-                const auto s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
-                const float mixed =
-                    stereo[(i * kChannels) + ch] + ((s0 + ((s1 - s0) * frac)) * scale);
-                stereo[(i * kChannels) + ch] = std::clamp(mixed, -1.0F, 1.0F);
+                v.active = false;
+                break;
             }
+            if (!muted)
+            {
+                const auto next = std::min(idx + 1U, src_frames - 1U);
+                const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
+                for (std::size_t ch = 0U; ch < kChannels; ++ch)
+                {
+                    const auto s0 = static_cast<float>(v.pcm[(idx * kChannels) + ch]);
+                    const auto s1 = static_cast<float>(v.pcm[(next * kChannels) + ch]);
+                    const float mixed =
+                        stereo[(i * kChannels) + ch] + ((s0 + ((s1 - s0) * frac)) * scale);
+                    stereo[(i * kChannels) + ch] = std::clamp(mixed, -1.0F, 1.0F);
+                }
+            }
+            v.pos += v.step;
         }
-        m_ui_sfx.pos += m_ui_sfx.step;
     }
 }
 
@@ -261,40 +279,47 @@ void AudioOut::MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
     constexpr float kMinS16 = -32768.0F;
     constexpr float kMaxS16 = 32767.0F;
     const std::unique_lock lock(m_ui_sfx_mutex, std::try_to_lock);
-    if (!lock.owns_lock() || !m_ui_sfx.active)
+    if (!lock.owns_lock())
     {
-        return;
-    }
-    const std::size_t src_frames = m_ui_sfx.pcm.size() / kChannels;
-    if (src_frames == 0U)
-    {
-        m_ui_sfx.active = false;
         return;
     }
     const std::size_t dst_frames = stereo.size() / kChannels;
-    for (std::size_t i = 0U; i < dst_frames; ++i)
+    for (UISfxState& v : m_ui_sfx)
     {
-        const auto idx = static_cast<std::size_t>(m_ui_sfx.pos);
-        if (idx >= src_frames)
+        if (!v.active)
         {
-            m_ui_sfx.active = false;
-            return;
+            continue;
         }
-        if (!muted)
+        const std::size_t src_frames = v.pcm.size() / kChannels;
+        if (src_frames == 0U)
         {
-            const auto next = std::min(idx + 1U, src_frames - 1U);
-            const auto frac = static_cast<float>(m_ui_sfx.pos - static_cast<double>(idx));
-            for (std::size_t ch = 0U; ch < kChannels; ++ch)
+            v.active = false;
+            continue;
+        }
+        for (std::size_t i = 0U; i < dst_frames; ++i)
+        {
+            const auto idx = static_cast<std::size_t>(v.pos);
+            if (idx >= src_frames)
             {
-                const auto s0 = static_cast<float>(m_ui_sfx.pcm[(idx * kChannels) + ch]);
-                const auto s1 = static_cast<float>(m_ui_sfx.pcm[(next * kChannels) + ch]);
-                const float mixed = static_cast<float>(stereo[(i * kChannels) + ch]) +
-                                    ((s0 + ((s1 - s0) * frac)) * m_ui_sfx.gain);
-                stereo[(i * kChannels) + ch] =
-                    static_cast<std::int16_t>(std::clamp(mixed, kMinS16, kMaxS16));
+                v.active = false;
+                break;
             }
+            if (!muted)
+            {
+                const auto next = std::min(idx + 1U, src_frames - 1U);
+                const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
+                for (std::size_t ch = 0U; ch < kChannels; ++ch)
+                {
+                    const auto s0 = static_cast<float>(v.pcm[(idx * kChannels) + ch]);
+                    const auto s1 = static_cast<float>(v.pcm[(next * kChannels) + ch]);
+                    const float mixed = static_cast<float>(stereo[(i * kChannels) + ch]) +
+                                        ((s0 + ((s1 - s0) * frac)) * v.gain);
+                    stereo[(i * kChannels) + ch] =
+                        static_cast<std::int16_t>(std::clamp(mixed, kMinS16, kMaxS16));
+                }
+            }
+            v.pos += v.step;
         }
-        m_ui_sfx.pos += m_ui_sfx.step;
     }
 }
 
@@ -713,44 +738,58 @@ float LowPassAlphaForRate(std::uint32_t sample_rate) noexcept
 
 void ToneFilter::Configure(std::uint32_t rate) noexcept
 {
-    constexpr float kCrossoverHz = 3200.0F;
-    m_alpha = FilterAlpha(rate, kCrossoverHz);
-    m_mix = 0.0F;
+    constexpr float kLowShelfHz = 140.0F;
+    constexpr float kHighShelfHz = 5500.0F;
+    m_low_alpha = FilterAlpha(rate, kLowShelfHz);
+    m_high_alpha = FilterAlpha(rate, kHighShelfHz);
+    m_low_state = {};
+    m_high_state = {};
+    m_low_mix = 0.0F;
+    m_high_mix = 0.0F;
 }
 
 template <typename Sample>
-static Sample TiltSample(Sample input, float& state, float alpha, float mix) noexcept
+static Sample StudioShelfSample(Sample input, float& low_state, float& high_state, float low_alpha,
+                                float high_alpha, float low_mix, float high_mix) noexcept
 {
     const auto dry = static_cast<float>(input);
-    state += alpha * (dry - state);
+    low_state += low_alpha * (dry - low_state);
+    high_state += high_alpha * (dry - high_state);
+    const float shaped = dry + (low_mix * low_state) + (high_mix * (dry - high_state));
     constexpr float kPeak = std::is_same_v<Sample, float> ? 1.0F : -kMinS16Float;
-    const float headroom = std::max(0.0F, 1.0F - (std::abs(dry) / kPeak));
-    const float gain = mix > 0.0F ? mix * headroom : mix;
-    return LowPassSample<Sample>(dry + (gain * (dry - state)));
+    const float norm = shaped / kPeak;
+    const float limited = (std::abs(norm) > 0.85F) ? (std::tanh(norm) * kPeak) : shaped;
+    return LowPassSample<Sample>(limited);
 }
 
 template <typename Sample> void ToneFilter::Apply(std::span<Sample> stereo, int character) noexcept
 {
-    constexpr float kWarm = -0.375F;
-    constexpr float kClear = 0.1875F;
+    // Character 0: transparent bypass; 1 (Warm): rich 140Hz low + gentle high rolloff;
+    // 2 (Clear): punchy low body + airy 5.5kHz presence shelf.
+    constexpr std::array<float, 3> kLowTargets{0.0F, 0.22F, 0.10F};
+    constexpr std::array<float, 3> kHighTargets{0.0F, -0.28F, 0.20F};
     constexpr float kStep = 1.0F / 512.0F;
-    constexpr std::array kTargets{0.0F, kWarm, kClear};
     const auto mode = static_cast<std::size_t>(character);
-    const float target = mode < kTargets.size() ? kTargets[mode] : 0.0F;
-    if (stereo.size() < kChannels || (target == 0.0F && m_mix == 0.0F))
+    const float low_target = mode < kLowTargets.size() ? kLowTargets[mode] : 0.0F;
+    const float high_target = mode < kHighTargets.size() ? kHighTargets[mode] : 0.0F;
+    if (stereo.size() < kChannels ||
+        (low_target == 0.0F && high_target == 0.0F && m_low_mix == 0.0F && m_high_mix == 0.0F))
     {
         return;
     }
-    if (m_mix == 0.0F)
+    if (m_low_mix == 0.0F && m_high_mix == 0.0F)
     {
-        m_state = {static_cast<float>(stereo[0]), static_cast<float>(stereo[1])};
+        m_low_state = {static_cast<float>(stereo[0]), static_cast<float>(stereo[1])};
+        m_high_state = m_low_state;
     }
     for (std::size_t i = 0; i + 1U < stereo.size(); i += kChannels)
     {
-        m_mix = core::MoveTowards(m_mix, target, kStep);
+        m_low_mix = core::MoveTowards(m_low_mix, low_target, kStep);
+        m_high_mix = core::MoveTowards(m_high_mix, high_target, kStep);
         for (std::size_t ch = 0; ch < kChannels; ++ch)
         {
-            stereo[i + ch] = TiltSample(stereo[i + ch], m_state[ch], m_alpha, m_mix);
+            stereo[i + ch] = StudioShelfSample(stereo[i + ch], m_low_state[ch], m_high_state[ch],
+                                               m_low_alpha, m_high_alpha, m_low_mix, m_high_mix);
         }
     }
 }
@@ -812,4 +851,4 @@ psx::AudioStats AudioOut::Stats() const
     };
 }
 
-} // namespace platform
+} // namespace platform::audio

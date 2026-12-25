@@ -122,14 +122,14 @@ std::vector<std::byte> ToBytes(std::string_view text)
 
 TEST_CASE("build info: embeds decomp commit and surfaces active game module metadata")
 {
-    const runtime::BuildInfo& build = runtime::GetBuildInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
     CHECK(build.version != nullptr);
     CHECK(build.git_commit != nullptr);
     CHECK(build.decomp_git_commit != nullptr);
     CHECK(build.decomp_git_commit_full != nullptr);
 
-    const runtime::RuntimeModuleInfo saved = runtime::GetActiveGameModuleInfo();
-    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
+    const core::RuntimeModuleInfo saved = core::GetActiveGameModuleInfo();
+    core::SetActiveGameModuleInfo(core::RuntimeModuleInfo{
         .id = "bof3-test-game",
         .version = "9.8.7",
         .git_commit = "abc1234",
@@ -141,17 +141,17 @@ TEST_CASE("build info: embeds decomp commit and surfaces active game module meta
         .path = "/tmp/game.so",
     });
 
-    const std::string ver = runtime::VersionText("bof3-enhanced");
+    const std::string ver = core::VersionText("bof3-enhanced");
     CHECK(ver.starts_with("bof3-enhanced "));
     CHECK(ver.find("bof3-test-game 9.8.7 (abc1234, ABI 1)") != std::string::npos);
     CHECK(ver.find("Decomp: def5678") != std::string::npos);
 
-    const std::string info = runtime::BuildInfoText("bof3-enhanced");
+    const std::string info = core::BuildInfoText("bof3-enhanced");
     CHECK(info.find("abc1234567890") != std::string::npos);
     CHECK(info.find("def5678901234") != std::string::npos);
     CHECK(info.find("Game module path: /tmp/game.so") != std::string::npos);
 
-    runtime::SetActiveGameModuleInfo(saved);
+    core::SetActiveGameModuleInfo(saved);
 }
 
 TEST_CASE("component updater: schema validation, path guards, and forbidden movie rejection")

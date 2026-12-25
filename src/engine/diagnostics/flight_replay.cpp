@@ -682,8 +682,8 @@ std::string_view FlightEventKindName(FlightEventKind kind) noexcept
 
 FlightBuildIdentity CaptureCurrentFlightBuildIdentity()
 {
-    const BuildInfo& build = GetBuildInfo();
-    const RuntimeModuleInfo game = GetActiveGameModuleInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const core::RuntimeModuleInfo game = core::GetActiveGameModuleInfo();
     std::string decomp_commit = game.decomp_git_commit;
     if (decomp_commit.empty() && build.decomp_git_commit != nullptr)
     {

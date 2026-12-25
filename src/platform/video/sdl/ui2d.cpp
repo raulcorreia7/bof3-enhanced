@@ -52,7 +52,7 @@ SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 }
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -327,11 +327,9 @@ bool UI2dBatcher::Init(GpuDeviceHandle device_handle, TextureFormat color_format
     }
     m_impl->device = device;
     const ShaderHandle vs =
-        CreateSpvShader(device, platform::kUI2dVertSpv, platform::kUI2dVertSpvLen,
-                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+        CreateSpvShader(device, kUI2dVertSpv, kUI2dVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     const ShaderHandle fs =
-        CreateSpvShader(device, platform::kUI2dFragSpv, platform::kUI2dFragSpvLen,
-                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+        CreateSpvShader(device, kUI2dFragSpv, kUI2dFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs)
     {
         Shutdown();
@@ -367,12 +365,10 @@ bool UI2dBatcher::EnsureSwapchainFormat(TextureFormat color_format)
     {
         return true;
     }
-    const ShaderHandle vs =
-        CreateSpvShader(m_impl->device, platform::kUI2dVertSpv, platform::kUI2dVertSpvLen,
-                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    const ShaderHandle fs =
-        CreateSpvShader(m_impl->device, platform::kUI2dFragSpv, platform::kUI2dFragSpvLen,
-                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    const ShaderHandle vs = CreateSpvShader(m_impl->device, kUI2dVertSpv, kUI2dVertSpvLen,
+                                            SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    const ShaderHandle fs = CreateSpvShader(m_impl->device, kUI2dFragSpv, kUI2dFragSpvLen,
+                                            SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs)
     {
         return false;
@@ -593,4 +589,4 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
     }
 }
 
-} // namespace platform
+} // namespace platform::gfx

@@ -1,4 +1,4 @@
-id: port-runtime-game-agnostic
+id: runtime-game-agnostic
 language: cpp
 severity: error
 message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.

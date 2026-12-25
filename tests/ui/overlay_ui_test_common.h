@@ -21,6 +21,7 @@
 
 namespace runtime::test
 {
+using namespace ui;
 
 struct Gui
 {

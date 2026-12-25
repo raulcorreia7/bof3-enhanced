@@ -31,7 +31,7 @@ public:
                       const std::filesystem::path& cache_dir);
     bool LoadFromBaked(Backend* backend, const runtime::BakedUISkin& baked);
     void Release(Backend* backend);
-    void PlaySfx(platform::AudioOut* audio, runtime::SkinSfxID id, float gain) const;
+    void PlaySfx(platform::audio::AudioOut* audio, runtime::SkinSfxID id, float gain) const;
 
     [[nodiscard]] bool Loaded() const noexcept { return m_texture != kInvalidTexture; }
 

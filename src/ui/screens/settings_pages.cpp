@@ -99,7 +99,7 @@ std::vector<const SettingSpec*> GroupSpecs(std::string_view group)
 bool SettingVisibleInGroup(const SettingSpec& spec, std::string_view group,
                            const ui::MenuContext& context)
 {
-    if (spec.menu_group != group ||
+    if (spec.menu_page == SettingPage::None || spec.menu_group != group ||
         !EvaluateSettingCondition(spec.visible_when, context.conditions) ||
         (context.conditions.vanilla && spec.vanilla_off) ||
         (spec.cheat && context.conditions.assists_locked))
@@ -774,7 +774,7 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     LinkWithModifiedSummary(builder, context, "controls.radial");
     LinkIfVisible(builder, context, "controls.sticks", {},
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
-    if (platform::IsTouchFirstPlatform())
+    if (platform::input::IsTouchFirstPlatform())
     {
         LinkWithModifiedSummary(builder, context, "controls.touch");
     }
@@ -951,9 +951,9 @@ void AppendAtmosphereResetRow(ui::PageBuilder& builder, ui::MenuContext& context
 
 void AppendGpuCapabilityRow(ui::PageBuilder& builder)
 {
-    const platform::GpuFeatureCapabilities caps = platform::QueryGpuFeatureCapabilities();
+    const platform::gfx::GpuFeatureCapabilities caps = platform::gfx::QueryGpuFeatureCapabilities();
     std::string detail =
-        std::format("Tier: {} ({})", platform::GpuFeatureTierName(caps.tier), caps.driver);
+        std::format("Tier: {} ({})", platform::gfx::GpuFeatureTierName(caps.tier), caps.driver);
     ui::Row row = ui::Action(
         "GPU Feature Tier", [] {}, [detail] { return detail; }, {},
         "Detected runtime GPU capability tier. Unsupported depth, HDR, or compute effects "
@@ -972,7 +972,7 @@ void AppendGpuCapabilityRow(ui::PageBuilder& builder)
     {
         row.badges.emplace_back("No Compute");
     }
-    if (caps.tier == platform::GpuFeatureTier::Basic)
+    if (caps.tier == platform::gfx::GpuFeatureTier::Basic)
     {
         row.badges.emplace_back("Basic Fallback");
     }
@@ -1263,11 +1263,11 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
 
 void AppendCompactBuildRows(ui::PageBuilder& builder, std::string_view prefix)
 {
-    const BuildInfo& build = GetBuildInfo();
-    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
-    ui::Row version =
-        ui::Header(std::format("Engine {}", FormatDisplayVersion(build.version, build.git_commit)));
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const core::RuntimeModuleInfo mod = core::GetActiveGameModuleInfo();
+    const core::ResolvedBuildCommits commits = core::ResolveBuildCommits(build, mod);
+    ui::Row version = ui::Header(
+        std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)));
     version.id = std::format("{}.version", prefix);
     version.help = "Current engine version and commit.";
     builder.Add(std::move(version));
@@ -1477,12 +1477,12 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("gameplay.developer_mode");
     builder.EndGroup();
     AppendGpuCapabilityRow(builder);
-    const BuildInfo& build = GetBuildInfo();
-    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const core::RuntimeModuleInfo mod = core::GetActiveGameModuleInfo();
+    const core::ResolvedBuildCommits commits = core::ResolveBuildCommits(build, mod);
     builder.Group("Build & Modules", "group:build_modules");
-    ui::Row eng_row =
-        ui::Header(std::format("Engine {}", FormatDisplayVersion(build.version, build.git_commit)));
+    ui::Row eng_row = ui::Header(
+        std::format("Engine {}", core::FormatDisplayVersion(build.version, build.git_commit)));
     eng_row.id = "diag.engine";
     builder.Add(std::move(eng_row));
     ui::Row gm_row = ui::Header(

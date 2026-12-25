@@ -145,7 +145,7 @@ public:
             Close();
             return false;
         }
-        m_device = CreateVulkanGpuDevice(false);
+        m_device = gfx::CreateVulkanGpuDevice(false);
         if (m_device == nullptr)
         {
             SetSdlError(error_out, "Could not start graphics for the update window: ");

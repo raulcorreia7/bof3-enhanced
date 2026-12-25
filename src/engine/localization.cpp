@@ -379,7 +379,9 @@ bool BitmapFont::LoadHex(std::string_view data)
     {
         return false;
     }
-    decltype(m_glyphs) glyphs;
+    std::array<BitmapGlyph, kAsciiCount> ascii_glyphs{};
+    std::vector<std::pair<char32_t, BitmapGlyph>> extra_glyphs;
+    std::size_t glyph_count = 0U;
     while (!data.empty())
     {
         const auto newline = data.find('\n');
@@ -395,20 +397,45 @@ bool BitmapFont::LoadHex(std::string_view data)
         }
         char32_t cp = U'\0';
         BitmapGlyph glyph;
-        if (glyphs.size() >= kMaxGlyphs || !ParseGlyph(line, cp, glyph) ||
-            !glyphs.try_emplace(cp, glyph).second)
+        if (glyph_count >= kMaxGlyphs || !ParseGlyph(line, cp, glyph))
         {
             return false;
         }
+        if (cp < kAsciiCount)
+        {
+            if (ascii_glyphs[cp].width != 0)
+            {
+                return false;
+            }
+            ascii_glyphs[cp] = glyph;
+        }
+        else
+        {
+            extra_glyphs.emplace_back(cp, glyph);
+        }
+        ++glyph_count;
     }
-    m_glyphs = std::move(glyphs);
+    std::ranges::sort(extra_glyphs, {}, &std::pair<char32_t, BitmapGlyph>::first);
+    if (std::ranges::adjacent_find(extra_glyphs, {}, &std::pair<char32_t, BitmapGlyph>::first) !=
+        extra_glyphs.end())
+    {
+        return false;
+    }
+    m_ascii_glyphs = ascii_glyphs;
+    m_extra_glyphs = std::move(extra_glyphs);
+    m_glyph_count = glyph_count;
     return true;
 }
 
 const BitmapGlyph* BitmapFont::Find(char32_t cp) const noexcept
 {
-    const auto found = m_glyphs.find(cp);
-    return found == m_glyphs.end() ? nullptr : &found->second;
+    if (cp < kAsciiCount)
+    {
+        return m_ascii_glyphs[cp].width != 0 ? &m_ascii_glyphs[cp] : nullptr;
+    }
+    const auto found =
+        std::ranges::lower_bound(m_extra_glyphs, cp, {}, &std::pair<char32_t, BitmapGlyph>::first);
+    return (found != m_extra_glyphs.end() && found->first == cp) ? &found->second : nullptr;
 }
 
 bool Localization::LoadCatalog(std::string_view data)

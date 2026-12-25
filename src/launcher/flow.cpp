@@ -166,7 +166,7 @@ struct UpdateSession::Shared
         }
         const runtime::UpdateFetchFn self_fetch = runtime::MakeUpdateFetcher(resolved.custom);
         check = runtime::CheckForUpdateWithSourceAndFetcher(source_config, self_fetch,
-                                                            runtime::GetBuildInfo().version);
+                                                            core::GetBuildInfo().version);
         return true;
     }
 

@@ -44,6 +44,8 @@ extern "C"
 #include "match/bss_aliases.h"
 #include "menu/save_data.h"
 
+namespace bof3
+{
 namespace sc = runtime::detail;
 
 enum
@@ -291,3 +293,11 @@ void MaybeFlushPendingPostBattleRecovery();
 void ApplyFieldStepRegen();
 void HandleBattleStartRecovery() noexcept;
 void HandleBattleEndRecovery(int result);
+
+// Cross-subsystem battle lifecycle hooks.
+void NoteEncounterTurnEnd() noexcept;
+void ResetEncounterBattleState() noexcept;
+void ResetEncounterBattleEndState() noexcept;
+void ResetCombatBattleRegen() noexcept;
+
+} // namespace bof3

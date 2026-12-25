@@ -38,8 +38,11 @@
 
 namespace runtime
 {
-
 struct SettingSpec;
+} // namespace runtime
+
+namespace ui
+{
 
 enum class OverlayMode : std::uint8_t
 {
@@ -84,6 +87,20 @@ struct BootDiscEntry
     bool exists = false;
 };
 
+enum class BootOutcome : std::uint8_t
+{
+    Pending = 0,
+    Accepted,
+    Dismissed,
+};
+
+enum class DiscPickerSubView : std::uint8_t
+{
+    Browse = 0,
+    PathInput,
+    Accessibility,
+};
+
 struct BootPromptState
 {
     std::string title;
@@ -98,10 +115,9 @@ struct BootPromptState
     int focused_btn = 0;
     int picker_focus = 0;
     ui::Vec2 picker_pointer{-1.0F, -1.0F};
-    bool accessibility_open = false;
+    DiscPickerSubView sub_view = DiscPickerSubView::Browse;
     int accessibility_return_focus = 0;
     std::string accessibility_status;
-    bool editing_path = false;
     bool drag_over = false;
     std::string path_input;
     std::string validation_heading;
@@ -109,10 +125,25 @@ struct BootPromptState
     BootValidationKind validation = BootValidationKind::None;
     std::uint64_t success_deadline_ns = 0U;
     std::vector<BootDiscEntry> recent_discs;
-    bool accepted = false;
-    bool dismissed = false;
+    BootOutcome outcome = BootOutcome::Pending;
     bool crash_can_resume = false;
     std::filesystem::path crash_folder;
+
+    [[nodiscard]] bool IsPending() const noexcept { return outcome == BootOutcome::Pending; }
+
+    [[nodiscard]] bool IsAccepted() const noexcept { return outcome == BootOutcome::Accepted; }
+
+    [[nodiscard]] bool IsDismissed() const noexcept { return outcome == BootOutcome::Dismissed; }
+
+    [[nodiscard]] bool IsEditingPath() const noexcept
+    {
+        return sub_view == DiscPickerSubView::PathInput;
+    }
+
+    [[nodiscard]] bool IsAccessibilityOpen() const noexcept
+    {
+        return sub_view == DiscPickerSubView::Accessibility;
+    }
 };
 
 struct TitleSettingsState
@@ -169,6 +200,12 @@ enum class OverlayBackendPhase : std::uint8_t
     Ready,
 };
 
+struct RewindCancelPreview
+{
+    std::uint64_t vsync = 0U;
+    std::vector<std::uint8_t> snap;
+};
+
 struct OverlayState
 {
     OverlayConfig cfg;
@@ -179,7 +216,7 @@ struct OverlayState
     platform::GpuDeviceHandle device{};
     platform::TextureFormat target_format = platform::kTextureFormatInvalid;
     ui::Localization localization;
-    DynamicChoicesRegistry dynamic_choices;
+    runtime::DynamicChoicesRegistry dynamic_choices;
     std::unique_ptr<TextLayer> text_layer;
     std::uint64_t text_revision = 0;
     std::unique_ptr<ui::Backend> backend;
@@ -219,13 +256,12 @@ struct OverlayState
     int active_slot = 1;
     std::optional<PendingSlotOperation> slot_operation;
     PendingCardSave card_save;
-    std::array<SaveSlotCard, kSaveStateSlotCount> slots{};
-    std::array<bool, kSaveStateSlotCount> slot_dirty{};
-    bool settings_save_dirty = false;
-    std::uint64_t settings_save_deadline_ns = 0U;
+    std::array<SaveSlotCard, runtime::kSaveStateSlotCount> slots{};
+    std::array<bool, runtime::kSaveStateSlotCount> slot_dirty{};
+    std::optional<std::uint64_t> settings_save_deadline_ns;
     std::uint64_t last_metrics_refresh_ns = 0U;
 
-    Keybindings bindings = DefaultKeybindings();
+    runtime::Keybindings bindings = runtime::DefaultKeybindings();
     RebindState rebind{};
     RadialMenuState radial{};
     RadialLatch radial_latch{};
@@ -233,10 +269,8 @@ struct OverlayState
     std::vector<OsdToast> toasts;
 
     std::uint64_t last_rewind_vsync = 0;
-    std::uint64_t rewind_cancel_vsync = 0;
     std::optional<psx::ResumeSites> last_rewind_sites;
-    std::vector<std::uint8_t> rewind_cancel_snap;
-    bool rewind_has_cancel = false;
+    std::optional<RewindCancelPreview> rewind_cancel;
     std::size_t rewind_cursor = 0;
 
     std::uint64_t last_tick_ns = 0;
@@ -260,70 +294,66 @@ struct OverlayState
     }
 };
 
-} // namespace runtime
+} // namespace ui
 
 namespace ui::detail
 {
 
 inline constexpr float kHalf = 0.5F;
 
-[[nodiscard]] runtime::OverlayScreenState
-ResolveOverlayScreenState(const runtime::OverlayState& ov) noexcept;
-[[nodiscard]] runtime::OverlayFocusOwner
-ResolveOverlayFocusOwner(const runtime::OverlayState& ov) noexcept;
-[[nodiscard]] bool OverlayIsPaused(const runtime::OverlayState& ov) noexcept;
-[[nodiscard]] bool IsInteractiveMode(runtime::OverlayMode mode) noexcept;
+[[nodiscard]] OverlayScreenState ResolveOverlayScreenState(const OverlayState& ov) noexcept;
+[[nodiscard]] OverlayFocusOwner ResolveOverlayFocusOwner(const OverlayState& ov) noexcept;
+[[nodiscard]] bool OverlayIsPaused(const OverlayState& ov) noexcept;
+[[nodiscard]] bool IsInteractiveMode(OverlayMode mode) noexcept;
 
-[[nodiscard]] inline bool AssistsLocked(const runtime::OverlayState& ov) noexcept
+[[nodiscard]] inline bool AssistsLocked(const OverlayState& ov) noexcept
 {
     return ov.cfg.vanilla || ov.cfg.ra_hardcore || (ov.cfg.is_hardcore && ov.cfg.is_hardcore());
 }
 
-[[nodiscard]] const std::filesystem::path& OverlayDataDir(const runtime::OverlayState& ov) noexcept;
-[[nodiscard]] runtime::PadDeviceState ActivePadState(const runtime::OverlayState& ov);
+[[nodiscard]] const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept;
+[[nodiscard]] runtime::PadDeviceState ActivePadState(const OverlayState& ov);
 
-void PushToast(runtime::OverlayState& ov, std::string text, ui::Color4 accent = ui::kAccent);
-void SyncEffectiveAudio(const runtime::OverlayState& ov);
-void SyncEffectiveVsync(const runtime::OverlayState& ov);
-void ApplyOverlayRuntimeSettings(const runtime::OverlayState& ov);
-void SaveCurrentSettings(runtime::OverlayState& ov);
-void SaveCurrentKeybindings(runtime::OverlayState& ov);
-void SyncOverlayInputLayer(const runtime::OverlayState& ov);
-void SetMode(runtime::OverlayState& ov, runtime::OverlayMode next);
-void OpenMenuOnTab(runtime::OverlayState& ov, std::string_view tab_id);
-void EnsureMenuHost(runtime::OverlayState& ov);
-void CloseAllMenus(runtime::OverlayState& ov);
-[[nodiscard]] runtime::TitleMenu ReadTitleMenu(const runtime::OverlayState& ov);
-void DrawTitleSettings(runtime::OverlayState& ov, const ui::UIFrame& frame,
-                       bool accept_input = true);
-void ReleaseTitleSettingsTexture(runtime::OverlayState& ov);
-[[nodiscard]] bool HandleTitleSettingsModeChange(runtime::OverlayState& ov,
-                                                 runtime::OverlayMode previous);
+void PushToast(OverlayState& ov, std::string text, Color4 accent = kAccent);
+void SyncEffectiveAudio(const OverlayState& ov);
+void SyncEffectiveVsync(const OverlayState& ov);
+void ApplyOverlayRuntimeSettings(const OverlayState& ov);
+void SaveCurrentSettings(OverlayState& ov);
+void SaveCurrentKeybindings(OverlayState& ov);
+void SyncOverlayInputLayer(const OverlayState& ov);
+void SetMode(OverlayState& ov, OverlayMode next);
+void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id);
+void EnsureMenuHost(OverlayState& ov);
+void CloseAllMenus(OverlayState& ov);
+[[nodiscard]] runtime::TitleMenu ReadTitleMenu(const OverlayState& ov);
+void DrawTitleSettings(OverlayState& ov, const UIFrame& frame, bool accept_input = true);
+void ReleaseTitleSettingsTexture(OverlayState& ov);
+[[nodiscard]] bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous);
 
-void ReleaseSlotTextures(runtime::OverlayState& ov);
-void RefreshSlotSummaries(runtime::OverlayState& ov);
-void RefreshDirtyThumbnails(runtime::OverlayState& ov);
-void DoSaveSlot(runtime::OverlayState& ov, int slot);
-void DoLoadSlot(runtime::OverlayState& ov, int slot);
-[[nodiscard]] bool ProcessPendingSlot(runtime::OverlayState& ov, std::uint64_t now_ns);
-void CancelWaitingSlotOperation(runtime::OverlayState& ov, runtime::OverlayMode next);
-void RequestCardSave(runtime::OverlayState& ov);
-void CancelPendingCardSave(runtime::OverlayState& ov);
-void StepPendingCardSave(runtime::OverlayState& ov);
-[[nodiscard]] bool ApplyCardSavePad(runtime::OverlayState& ov, std::uint16_t& pad_port1) noexcept;
-void DoDeleteSlot(runtime::OverlayState& ov, int slot);
-void DoScreenshot(runtime::OverlayState& ov);
-void OpenRewindBar(runtime::OverlayState& ov);
-void CancelRewindBar(runtime::OverlayState& ov);
-void DiscardRewindCancelPreview(runtime::OverlayState& ov);
-void ClearRewindHistory(runtime::OverlayState& ov, std::uint64_t current_vsync);
-[[nodiscard]] runtime::RewindBarViewData RewindView(runtime::OverlayState& ov);
-void ApplyRewindView(runtime::OverlayState& ov, const runtime::RewindBarViewData& bar);
-void MaybeCaptureRewindSnapshot(runtime::OverlayState& ov);
-[[nodiscard]] core::RewindBuffer* ActiveRewind(const runtime::OverlayState& ov) noexcept;
-[[nodiscard]] std::size_t RewindFrameCount(const runtime::OverlayState& ov) noexcept;
+void ReleaseSlotTextures(OverlayState& ov);
+void RefreshSlotSummaries(OverlayState& ov);
+void RefreshDirtyThumbnails(OverlayState& ov);
+void DoSaveSlot(OverlayState& ov, int slot);
+void DoLoadSlot(OverlayState& ov, int slot);
+[[nodiscard]] bool ProcessPendingSlot(OverlayState& ov, std::uint64_t now_ns);
+void CancelWaitingSlotOperation(OverlayState& ov, OverlayMode next);
+void RequestCardSave(OverlayState& ov);
+void CancelPendingCardSave(OverlayState& ov);
+void StepPendingCardSave(OverlayState& ov);
+[[nodiscard]] bool ApplyCardSavePad(OverlayState& ov, std::uint16_t& pad_port1) noexcept;
+void DoDeleteSlot(OverlayState& ov, int slot);
+void DoScreenshot(OverlayState& ov);
+void OpenRewindBar(OverlayState& ov);
+void CancelRewindBar(OverlayState& ov);
+void DiscardRewindCancelPreview(OverlayState& ov);
+void ClearRewindHistory(OverlayState& ov, std::uint64_t current_vsync);
+[[nodiscard]] RewindBarViewData RewindView(OverlayState& ov);
+void ApplyRewindView(OverlayState& ov, const RewindBarViewData& bar);
+void MaybeCaptureRewindSnapshot(OverlayState& ov);
+[[nodiscard]] runtime::RewindBuffer* ActiveRewind(const OverlayState& ov) noexcept;
+[[nodiscard]] std::size_t RewindFrameCount(const OverlayState& ov) noexcept;
 [[nodiscard]] float VBlankSpanSeconds(std::uint64_t from, std::uint64_t to) noexcept;
-[[nodiscard]] float RewindBufferedSeconds(const runtime::OverlayState& ov) noexcept;
+[[nodiscard]] float RewindBufferedSeconds(const OverlayState& ov) noexcept;
 
 enum class OverlayCommand : std::uint8_t
 {
@@ -375,56 +405,54 @@ struct OverlayCommandInfo
 [[nodiscard]] std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept;
 [[nodiscard]] const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept;
 [[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
-void DispatchCommand(runtime::OverlayState& ov, OverlayCommand cmd);
+void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
 
-void DrawMainMenuShell(runtime::OverlayState& ov);
-void BuildMenuModel(runtime::OverlayState& ov, ui::Model& model);
-void ApplyMenuChanges(runtime::OverlayState& ov);
+void DrawMainMenuShell(OverlayState& ov);
+void BuildMenuModel(OverlayState& ov, Model& model);
+void ApplyMenuChanges(OverlayState& ov);
 [[nodiscard]] bool IsRadialSetting(const runtime::SettingSpec& spec) noexcept;
-void ExecuteSoftReset(runtime::OverlayState& ov);
-void ExecuteReturnToTitle(runtime::OverlayState& ov);
-void OpenSoftResetDialog(runtime::OverlayState& ov);
-void OpenReturnToTitleDialog(runtime::OverlayState& ov);
+void ExecuteSoftReset(OverlayState& ov);
+void ExecuteReturnToTitle(OverlayState& ov);
+void OpenSoftResetDialog(OverlayState& ov);
+void OpenReturnToTitleDialog(OverlayState& ov);
 
-void OpenConsole(runtime::OverlayState& ov);
-void DrawConsoleMode(runtime::OverlayState& ov);
-void OpenDevRoom(runtime::OverlayState& ov, int room = -1, int tab = -1);
-void DrawDevRoomMode(runtime::OverlayState& ov);
-[[nodiscard]] bool HandleDevRoomNpcDialogEvent(runtime::OverlayState& ov,
-                                               const platform::HostEvent& event);
-void DrawDevRoomNpcDialog(runtime::OverlayState& ov, const ui::UIFrame& frame,
-                          const ui::UITheme& ui_theme);
-void OpenPocketGuide(runtime::OverlayState& ov);
-void DrawPocketGuideMode(runtime::OverlayState& ov);
-void EnsureSkinAtlasLoaded(runtime::OverlayState& ov);
-void TickSkinIdleEviction(runtime::OverlayState& ov, float dt_sec);
-void PlayUISfx(runtime::OverlayState& ov, runtime::SkinSfxID id);
-[[nodiscard]] ui::UITheme ActiveTheme(const runtime::OverlayState& ov);
-[[nodiscard]] ui::Device ActiveDevice(const runtime::OverlayState& ov);
-[[nodiscard]] ui::UIFrame CurrentFrame(const runtime::OverlayState& ov);
+void OpenConsole(OverlayState& ov);
+void DrawConsoleMode(OverlayState& ov);
+void OpenDevRoom(OverlayState& ov, int room = -1, int tab = -1);
+void DrawDevRoomMode(OverlayState& ov);
+[[nodiscard]] bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event);
+void DrawDevRoomNpcDialog(OverlayState& ov, const UIFrame& frame, const UITheme& ui_theme);
+void OpenPocketGuide(OverlayState& ov);
+void DrawPocketGuideMode(OverlayState& ov);
+void EnsureSkinAtlasLoaded(OverlayState& ov);
+void TickSkinIdleEviction(OverlayState& ov, float dt_sec);
+void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id);
+[[nodiscard]] UITheme ActiveTheme(const OverlayState& ov);
+[[nodiscard]] Device ActiveDevice(const OverlayState& ov);
+[[nodiscard]] UIFrame CurrentFrame(const OverlayState& ov);
 
-void DrawRadialMode(runtime::OverlayState& ov);
-void HandleHotkeys(runtime::OverlayState& ov, const runtime::RouterOutput& router);
-void UpdateFastForward(runtime::OverlayState& ov, const runtime::RouterOutput& router);
-void UpdateRadial(runtime::OverlayState& ov, const runtime::RouterOutput& router);
-void UpdateFastForwardAndRadial(runtime::OverlayState& ov, const runtime::RouterOutput& router);
+void DrawRadialMode(OverlayState& ov);
+void HandleHotkeys(OverlayState& ov, const runtime::RouterOutput& router);
+void UpdateFastForward(OverlayState& ov, const runtime::RouterOutput& router);
+void UpdateRadial(OverlayState& ov, const runtime::RouterOutput& router);
+void UpdateFastForwardAndRadial(OverlayState& ov, const runtime::RouterOutput& router);
 
-void HandleBootSDLEvent(runtime::OverlayState& ov, const platform::HostEvent& event);
-[[nodiscard]] runtime::RebindKey ToRebindKey(const platform::KeyEventData& key);
-void DrawBootCardFrame(runtime::OverlayState& ov, std::string_view heading,
-                       std::string_view subtitle, std::string_view message, bool is_fatal);
-void DrawDiscPickerFrame(runtime::OverlayState& ov);
-void DrawDiscPickerFrame(runtime::OverlayState& ov, const ui::Canvas& c,
-                         const ui::UITheme* theme_override = nullptr);
-void OpenDiscPickerDialog(runtime::OverlayState& ov, bool folder);
-void DismissBootPrompt(runtime::OverlayState& ov);
-void HandleDiscPickerKeyDown(runtime::OverlayState& ov, const platform::KeyEventData& key);
-void HandleDiscPickerDrop(runtime::OverlayState& ov, const platform::HostEvent& event);
-void SetDiscPickerPathInput(runtime::OverlayState& ov, bool active);
-void HandleDiscPickerPathPad(runtime::OverlayState& ov, std::uint16_t fired);
-[[nodiscard]] bool TryAcceptPendingBootDisc(runtime::OverlayState& ov);
-void PopulateDiscPicker(runtime::OverlayState& ov, const runtime::Game& game,
+void HandleBootSDLEvent(OverlayState& ov, const platform::HostEvent& event);
+[[nodiscard]] RebindKey ToRebindKey(const platform::KeyEventData& key);
+void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_view subtitle,
+                       std::string_view message, bool is_fatal);
+void DrawDiscPickerFrame(OverlayState& ov);
+void DrawDiscPickerFrame(OverlayState& ov, const Canvas& c,
+                         const UITheme* theme_override = nullptr);
+void OpenDiscPickerDialog(OverlayState& ov, bool folder);
+void DismissBootPrompt(OverlayState& ov);
+void HandleDiscPickerKeyDown(OverlayState& ov, const platform::KeyEventData& key);
+void HandleDiscPickerDrop(OverlayState& ov, const platform::HostEvent& event);
+void SetDiscPickerPathInput(OverlayState& ov, bool active);
+void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired);
+[[nodiscard]] bool TryAcceptPendingBootDisc(OverlayState& ov);
+void PopulateDiscPicker(OverlayState& ov, const runtime::Game& game,
                         const runtime::Settings* settings);
 
-void PollModStore(runtime::OverlayState& ov);
+void PollModStore(OverlayState& ov);
 } // namespace ui::detail

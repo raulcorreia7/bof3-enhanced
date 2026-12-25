@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
 namespace
 {
@@ -200,4 +200,4 @@ bool ModManager::SelectLanguage(int index)
     }
     return true;
 }
-}
+} // namespace modding

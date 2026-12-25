@@ -15,10 +15,10 @@ layout(set = 3, binding = 0) uniform FieldUbo
 layout(set = 3, binding = 1) uniform FieldModUbo
 {
     vec4 fogParams;
-    vec4 tintParams;    // rgb = albedo tint, w = footstep_particles scale
+    vec4 tintParams;    // rgb = albedo tint, w = reserved
     vec4 reflectParams; // x=strength, y=ripple, z=zone_mask (bit0=water, bit1=wet_floor), w=hdr_active
     vec4 styleParams;   // x=weather_mode, y=color_grade, z=time_variant, w=depth_fog_scale
-    vec4 fxScale;       // x=mist, y=scene_detail, z=water_effects, w=ambient_particles
+    vec4 fxScale;       // x=reserved, y=scene_detail, z=water_effects, w=ambient_particles
 };
 layout(location = 0) out vec4 result;
 
@@ -98,33 +98,6 @@ void main()
     float yaw = camera.z;
     int mode = styleParams.x > 0.5 ? int(styleParams.x + 0.5) : ((flags >> 8) & 7);
 
-    if ((flags & 16384) != 0)
-    {
-        vec2 mp = p - cam * 0.45;
-        float bank = sin(mp.y * 0.062 + sin(mp.x * 0.022 + t * 0.22) + t * 0.14);
-        float mist = smoothstep(-0.55, 1.0, bank) * (0.065 - vUv.y * 0.04) * fxScale.x;
-        vec3 mistColor = doDaylight
-                             ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
-                                   smoothstep(-0.35, 0.45, sunSin))
-                             : vec3(0.68, 0.75, 0.83);
-        base = mix(base, mistColor, mist);
-    }
-    if ((flags & 32) != 0)
-    {
-        float daylightWeight = smoothstep(-0.45, 0.65, sunSin);
-        vec2 cp = p - cam * 0.40;
-        float cloud = sin(cp.x * 0.022 + t * 0.17) + cos(cp.y * 0.036 + t * 0.11);
-        base *= 1.0 - vec3(0.16, 0.125, 0.068) * mix(0.32, 1.0, daylightWeight) *
-                          smoothstep(-0.2, 1.65, cloud);
-        if (region == 2)
-        {
-            float canopy = sin(cp.x * 0.27 + t) + sin(cp.y * 0.29 + cloud) +
-                           sin(dot(cp, vec2(0.19, 0.15)) - t * 0.5);
-            float shafts = sin(dot(cp, vec2(0.063, 0.027)) + cloud * 0.45);
-            float sun = smoothstep(1.1, 2.9, canopy) + 0.50 * smoothstep(0.70, 1.0, shafts);
-            base += mix(vec3(0.016, 0.024, 0.048), vec3(0.13, 0.105, 0.050), daylightWeight) * sun;
-        }
-    }
     if ((flags & 64) != 0)
         base = max(base + (water(pCell, t, base, maskToSrc) - base) * fxScale.z, vec3(0.0));
     int reflMask = int(reflectParams.z + 0.5);
@@ -134,25 +107,30 @@ void main()
         base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
     if (mode != 0)
         base += weather(p, t, mode, cam, yaw, aa, sizeScale);
-    if ((flags & 128) != 0)
-    {
-        float stepPhase = params.y / 10.0;
-        float age = fract(stepPhase);
-        float side = mod(floor(stepPhase), 2.0) * 2.0 - 1.0;
-        vec2 d = p - params.zw - vec2(side * (3.0 + age * 6.0), 2.0 - age * 4.0);
-        float flecks =
-            max(0.0, 1.0 - length(d) * 0.55) + max(0.0, 1.0 - length(d + vec2(3.0, 1.0)));
-        base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.22, 0.17, 0.11)) * flecks *
-                (1.0 - age) * tintParams.w;
-    }
 
     if (fogParams.a > 0.001)
     {
-        float fogAmt = fogParams.a * clamp(1.0 - vUv.y * 0.55, 0.25, 1.0);
+        // Inigo Quilez analytic exponential height + depth fog with Mie sun/moon in-scattering.
+        float heightBias = exp(-max(1.0 - vUv.y, 0.0) * 1.15);
+        float fogAmt = fogParams.a * clamp(0.25 + 0.75 * heightBias, 0.25, 1.0);
         float depth = sampleViewDepth(p);
         if (depth > 0.0 && styleParams.w > 0.0)
-            fogAmt = max(fogAmt * 0.45, 1.0 - exp2(-depth * fogParams.a * styleParams.w * kLog2E));
-        base = mix(base, fogParams.rgb, clamp(fogAmt, 0.0, 0.48));
+        {
+            float optDepth = depth * fogParams.a * styleParams.w * (0.65 + 0.55 * heightBias);
+            fogAmt = max(fogAmt * 0.45, 1.0 - exp2(-optDepth * kLog2E));
+        }
+        vec3 fogCol = fogParams.rgb;
+        if (doDaylight)
+        {
+            float sunHorizon = pow(clamp(1.0 - abs(vUv.y - 0.18) * 1.8, 0.0, 1.0), 4.0);
+            vec3 scatterCol = sunSin > -0.15
+                                  ? vec3(1.0, 0.86, 0.62)
+                                  : vec3(0.55, 0.66, 0.88);
+            float scatterGain = sunSin > -0.15 ? 0.28 : 0.16;
+            fogCol = mix(fogCol, scatterCol, sunHorizon * scatterGain);
+        }
+        float dither = (interleavedGradientNoise(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);
+        base = mix(base, fogCol, clamp(fogAmt + dither, 0.0, 0.48));
     }
     if (any(notEqual(tintParams.rgb, vec3(1.0))))
         base *= tintParams.rgb;

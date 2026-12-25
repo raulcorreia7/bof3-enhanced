@@ -15,7 +15,12 @@
 #include <utility>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
+{
+class IOverlayHooks;
+} // namespace platform::gfx
+
+namespace platform::input
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
@@ -149,9 +154,7 @@ private:
     bool m_back = false;
 };
 
-class IOverlayHooks;
-
-using TouchOverlayFactory = std::unique_ptr<IOverlayHooks> (*)(const TouchPadController&);
+using TouchOverlayFactory = std::unique_ptr<gfx::IOverlayHooks> (*)(const TouchPadController&);
 void SetTouchOverlayFactory(TouchOverlayFactory factory) noexcept;
 
 class DefaultPadHost final : public IEventListener
@@ -171,7 +174,7 @@ private:
 
     GamepadPool m_pads;
     TouchInput m_touch{false};
-    std::unique_ptr<IOverlayHooks> m_overlay;
+    std::unique_ptr<gfx::IOverlayHooks> m_overlay;
 };
 
-} // namespace platform
+} // namespace platform::input

@@ -979,7 +979,7 @@ void TestRadialSequence()
          "MMMHHHHHHHHHHHHRR"},
     }};
     Settings settings;
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
@@ -997,9 +997,9 @@ void TestMetricsHUDCycleFollowsLiveTracker()
 {
     Settings settings;
     settings.metrics_hud_mode = 1;
-    CHudFeature hud;
+    HudController hud;
     hud.OnSettings(settings);
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
@@ -1256,8 +1256,8 @@ void TakeTouchHUDScreenshots(const std::string& dir, const OverlayState& ov, ui:
     const ui::UITheme ui_theme = ui::detail::ActiveTheme(ov);
     for (const bool analog : {false, true})
     {
-        platform::TouchPadController pad;
-        pad.Configure(platform::TouchLayoutInput{
+        platform::input::TouchPadController pad;
+        pad.Configure(platform::input::TouchLayoutInput{
             .size = phone,
             .safe = {.left = 36.0F, .top = 0.0F, .right = 36.0F, .bottom = 16.0F},
             .units_per_point = 1.0F,
@@ -1266,10 +1266,10 @@ void TakeTouchHUDScreenshots(const std::string& dir, const OverlayState& ov, ui:
             .layout_preset = 1,
         });
         pad.SetOpacity(0.72F);
-        pad.SetStickMode(analog ? platform::TouchStickMode::Analog
-                                : platform::TouchStickMode::DPad);
-        const core::Rect dpad = pad.Layout().Rect(platform::TouchControl::DPad);
-        const core::Rect cross = pad.Layout().Rect(platform::TouchControl::Cross);
+        pad.SetStickMode(analog ? platform::input::TouchStickMode::Analog
+                                : platform::input::TouchStickMode::DPad);
+        const core::Rect dpad = pad.Layout().Rect(platform::input::TouchControl::DPad);
+        const core::Rect cross = pad.Layout().Rect(platform::input::TouchControl::Cross);
         const core::Vec2 dpad_pt =
             analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
                    : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
@@ -1294,7 +1294,7 @@ void TakeScreenshots(const std::string& dir)
         {{1280.0F, 720.0F, 1.0F}, {3840.0F, 2160.0F, 1.0F}, {640.0F, 360.0F, 1.0F}}};
     Gui gui;
     Settings settings;
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
@@ -1431,7 +1431,7 @@ void TestLazySkinAtlas()
     CFakeSkinProvider provider;
     runtime::Game game{};
     game.ui_skin = &provider;
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     const std::filesystem::path tmp_dir =
         std::filesystem::temp_directory_path() / "bof3-ui2d-skin-cache-test";

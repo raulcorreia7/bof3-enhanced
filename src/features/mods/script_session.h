@@ -25,7 +25,7 @@ class Canvas;
 class LocalizationLayers;
 } // namespace ui
 
-namespace runtime
+namespace modding
 {
 class ModManager;
 
@@ -233,14 +233,14 @@ private:
     [[nodiscard]] std::string LoadStoredData(std::string_view id) const;
     void PublishText(const ModManager& manager) const;
     void Changes(ModManager& manager);
-    bool Add(modding::CModRuntime& next, ModManager& manager, std::size_t index,
+    bool Add(modding::ModScriptRuntime& next, ModManager& manager, std::size_t index,
              std::uint32_t seed);
 
     const modding::ScriptBridge& m_bridge;
     std::shared_ptr<ui::LocalizationLayers> m_localization;
     ScriptHostCallbacks m_callbacks;
     std::vector<modding::HookSpec> m_specs;
-    modding::CModRuntime m_runtime;
+    modding::ModScriptRuntime m_runtime;
     std::unique_ptr<modding::Vm> m_repl_vm;
     std::filesystem::path m_storage_dir;
     std::map<std::string, PackAssetSource, std::less<>> m_pack_assets;
@@ -263,4 +263,4 @@ private:
     std::uint16_t m_inject_mask = 0;
     int m_mode = -1;
 };
-}
+} // namespace modding

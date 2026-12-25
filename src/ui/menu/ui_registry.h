@@ -16,18 +16,10 @@
 #include <string_view>
 #include <vector>
 
-namespace runtime
-{
-}
-
-namespace runtime
-{
-struct OverlayState;
-} // namespace runtime
-
 namespace ui
 {
 
+struct OverlayState;
 class PageBuilder;
 class PageRegistry;
 
@@ -37,7 +29,7 @@ struct MenuContext
     const Localization* localization = nullptr;
     runtime::DynamicChoicesRegistry* choices = nullptr;
     IMenuHost* host = nullptr;
-    runtime::OverlayState* overlay = nullptr;
+    OverlayState* overlay = nullptr;
     runtime::SettingConditionContext conditions{};
     std::string page_id{};
     std::string search_query{};

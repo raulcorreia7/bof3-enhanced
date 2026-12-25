@@ -125,6 +125,62 @@ vec3 mergeRay(vec2 probe, int direction, float angleJitter, float invCount,
     return sum;
 }
 
+// Cache the 4 far-probe corners once per C0 direction and march both angular sub-rays against them.
+vec3 mergeC0Pair(vec2 probe, int direction, float invCount, vec2 invFieldSize, vec2 invFarSize,
+                 float decayRate, vec2 farSize, float farStride)
+{
+    if (params.z == 0.0)
+    {
+        return mergeRay(probe, direction, -0.25, invCount, invFieldSize, invFarSize, decayRate,
+                        true, farSize, farStride) +
+               mergeRay(probe, direction, 0.25, invCount, invFieldSize, invFarSize, decayRate,
+                        true, farSize, farStride);
+    }
+    vec2 next = clamp(probe / farStride - 0.5, vec2(0.0), farSize - 1.0);
+    vec2 baseQ = floor(next);
+    vec2 fracQ = next - baseQ;
+    vec3 farLights[4];
+    vec2 endBases[4];
+    float weights[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        vec2 corner = vec2(float(i & 1), float(i >> 1));
+        vec2 weight = mix(1.0 - fracQ, fracQ, corner);
+        weights[i] = weight.x * weight.y;
+        if (weights[i] <= 0.0)
+        {
+            farLights[i] = vec3(0.0);
+            endBases[i] = vec2(0.0);
+            continue;
+        }
+        vec2 q = min(baseQ + corner, farSize - 1.0);
+        farLights[i] = sampleFarCorner(farSize, q, direction, true);
+        endBases[i] = (q + 0.5) * farStride;
+    }
+    vec3 total = vec3(0.0);
+    const float kJitters[2] = float[2](-0.25, 0.25);
+    for (int s = 0; s < 2; ++s)
+    {
+        float angle = (float(direction) + 0.5 + kJitters[s]) * invCount;
+        vec2 axis = vec2(cos(angle), sin(angle));
+        vec2 start = probe + axis * params.x;
+        vec2 offset = axis * params.y;
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 4; ++i)
+        {
+            if (weights[i] <= 0.0)
+                continue;
+            vec2 endPos = endBases[i] + offset;
+            if (dot(endPos - start, axis) <= 0.0)
+                sum += weights[i] * farLights[i];
+            else
+                sum += weights[i] * march(start, endPos, farLights[i], invFieldSize, decayRate);
+        }
+        total += sum;
+    }
+    return total;
+}
+
 void main()
 {
     int tile = int(gl_FragCoord.x / grid.x);
@@ -145,10 +201,8 @@ void main()
         // Two angular sub-samples per C1 cone remove discrete 8-ray penumbra striping at C0.
         for (int i = 0; i < rays; ++i)
         {
-            sum += mergeRay(probe, i, -0.25, invCount, invFieldSize, invFarSize,
-                            decayRate, true, farSize, farStride);
-            sum += mergeRay(probe, i, 0.25, invCount, invFieldSize, invFarSize,
-                            decayRate, true, farSize, farStride);
+            sum += mergeC0Pair(probe, i, invCount, invFieldSize, invFarSize, decayRate, farSize,
+                               farStride);
         }
         result = vec4(sum / float(rays * 2), 1.0);
         return;

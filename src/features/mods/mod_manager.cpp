@@ -36,8 +36,10 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
+using namespace runtime;
+
 namespace
 {
 std::vector<std::filesystem::path> ArchivePaths(std::span<const InstalledMod> items,
@@ -163,8 +165,8 @@ bool IsDefaultAutoEnableEligible(const ModPack& pack) noexcept
 
 bool ValidDisplayPayload(const ModPack& pack)
 {
-    return (pack.theme.empty() || ValidateModTheme(pack.theme)) &&
-           (pack.ui_layout.empty() || ValidateWidescreenHUDLayout(pack.ui_layout)) &&
+    return (pack.theme.empty() || ui::ValidateModTheme(pack.theme)) &&
+           (pack.ui_layout.empty() || ui::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
            (pack.brightmaps.empty() ||
             ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
@@ -202,12 +204,12 @@ ModManager::~ModManager()
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.theme.empty(); }))
     {
-        (void)ApplyModTheme({});
+        (void)ui::ApplyModTheme({});
     }
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
-        (void)ApplyWidescreenHUDLayout({});
+        (void)ui::ApplyWidescreenHUDLayout({});
     }
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.brightmaps.empty(); }))
@@ -783,12 +785,12 @@ bool ApplyLocalizationPayload(const std::shared_ptr<ui::LocalizationLayers>& loc
 
 bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
 {
-    if (!pack.theme.empty() && !ApplyModTheme(disabling ? std::string_view{} : pack.theme))
+    if (!pack.theme.empty() && !ui::ApplyModTheme(disabling ? std::string_view{} : pack.theme))
     {
         return false;
     }
     if (!pack.ui_layout.empty() &&
-        !ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
+        !ui::ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
     {
         return false;
     }
@@ -953,4 +955,4 @@ bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& 
     }
     return true;
 }
-} // namespace engine
+} // namespace modding

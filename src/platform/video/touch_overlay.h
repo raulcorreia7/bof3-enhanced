@@ -4,11 +4,11 @@
 
 #include <memory>
 
-namespace platform
+namespace platform::gfx
 {
 
 class IOverlayHooks;
 
-[[nodiscard]] std::unique_ptr<IOverlayHooks> MakeTouchOverlay(const TouchPadController& pad);
+[[nodiscard]] std::unique_ptr<IOverlayHooks> MakeTouchOverlay(const input::TouchPadController& pad);
 
-} // namespace platform
+} // namespace platform::gfx

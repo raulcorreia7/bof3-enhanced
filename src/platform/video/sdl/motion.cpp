@@ -1189,6 +1189,26 @@ struct ScopedBatchState
     std::uint32_t ibuf_off;
 };
 
+void AppendFractionalPools(const GPUContext& gpu, FieldMotion& motion, bool draw_upscaled)
+{
+    auto& frac = motion.fractional;
+    const auto vcount = static_cast<std::ptrdiff_t>(gpu.batch.vertex_count);
+    const auto icount = static_cast<std::ptrdiff_t>(gpu.batch.index_count);
+    frac.runs.insert(frac.runs.end(), gpu.batch.batch_runs.begin(), gpu.batch.batch_runs.end());
+    if (draw_upscaled)
+    {
+        frac.tex_runs.insert(frac.tex_runs.end(), gpu.batch.batch_tex_runs.begin(),
+                             gpu.batch.batch_tex_runs.end());
+    }
+    frac.battle_actor_runs.insert(frac.battle_actor_runs.end(), gpu.batch.battle_actor_runs.begin(),
+                                  gpu.batch.battle_actor_runs.end());
+    frac.vertices.insert(frac.vertices.end(), gpu.batch.vertices.begin(),
+                         gpu.batch.vertices.begin() + vcount);
+    frac.deltas.insert(frac.deltas.end(), motion.batch_deltas.begin(), motion.batch_deltas.end());
+    frac.indices.insert(frac.indices.end(), gpu.batch.indices.begin(),
+                        gpu.batch.indices.begin() + icount);
+}
+
 void RecordFractionalBatch(const GPUContext& gpu, FieldMotion& motion, bool needs_dst,
                            bool draw_upscaled)
 {
@@ -1204,14 +1224,17 @@ void RecordFractionalBatch(const GPUContext& gpu, FieldMotion& motion, bool need
         frac.valid = false;
         return;
     }
-    FieldMotion::MotionBatch batch{
+    const FieldMotion::MotionBatch batch{
         .first_vertex = frac.vertices.size(),
         .vertex_count = gpu.batch.vertex_count,
         .first_index = frac.indices.size(),
         .index_count = gpu.batch.index_count,
-        .runs = gpu.batch.batch_runs,
-        .tex_runs = draw_upscaled ? gpu.batch.batch_tex_runs : std::vector<BatchTexRun>{},
-        .battle_actor_runs = gpu.batch.battle_actor_runs,
+        .first_run = frac.runs.size(),
+        .run_count = gpu.batch.batch_runs.size(),
+        .first_tex_run = frac.tex_runs.size(),
+        .tex_run_count = draw_upscaled ? gpu.batch.batch_tex_runs.size() : 0U,
+        .first_actor_run = frac.battle_actor_runs.size(),
+        .actor_run_count = gpu.batch.battle_actor_runs.size(),
         .scissor = gpu.batch.scissor,
         .draw_offset_x = gpu.draw_offset_x,
         .draw_offset_y = gpu.draw_offset_y,
@@ -1222,16 +1245,10 @@ void RecordFractionalBatch(const GPUContext& gpu, FieldMotion& motion, bool need
         .set_mask = gpu.set_mask,
         .check_mask = gpu.check_mask,
     };
-    const auto vcount = static_cast<std::ptrdiff_t>(gpu.batch.vertex_count);
-    const auto icount = static_cast<std::ptrdiff_t>(gpu.batch.index_count);
-    frac.vertices.insert(frac.vertices.end(), gpu.batch.vertices.begin(),
-                         gpu.batch.vertices.begin() + vcount);
-    frac.deltas.insert(frac.deltas.end(), motion.batch_deltas.begin(), motion.batch_deltas.end());
-    frac.indices.insert(frac.indices.end(), gpu.batch.indices.begin(),
-                        gpu.batch.indices.begin() + icount);
+    AppendFractionalPools(gpu, motion, draw_upscaled);
     frac.has_light_mask =
         frac.has_light_mask || gpu.present.scene_layer != psx::SceneLayer::Inactive;
-    frac.batches.push_back(std::move(batch));
+    frac.batches.push_back(batch);
 }
 
 bool MotionTargetReady(const GPUContext& gpu) noexcept
@@ -1365,7 +1382,7 @@ void ClearFractionalTargets(FieldMotion& motion)
                    frac.clear_g, frac.clear_b);
     motion.msaa_dirty_rect = motion.msaa_target ? clear_rect : SDL_Rect{0, 0, 0, 0};
     motion.msaa_needs_resolve = false;
-    gpu.present.battle_reveal_midpoint_pages[page_idx] = false;
+    gpu.present.pages[page_idx].battle_reveal_midpoint = false;
     if (!frac.has_light_mask)
     {
         return;
@@ -1375,7 +1392,7 @@ void ClearFractionalTargets(FieldMotion& motion)
     if (gpu.targets.scene_depth_mrt_supported)
     {
         ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, motion.width, page_clear);
-        gpu.present.scene_depth_midpoint_pages[page_idx] = true;
+        gpu.present.pages[page_idx].scene_depth_midpoint = true;
     }
     if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
     {
@@ -1385,7 +1402,7 @@ void ClearFractionalTargets(FieldMotion& motion)
                        kFlatNormalByte, kDefaultRoughnessByte);
     }
     if (gpu.present.BattleRevealEnabled() &&
-        IsBattleRegion(gpu.present.environment[page_idx].region))
+        IsBattleRegion(gpu.present.pages[page_idx].environment.region))
     {
         ClearPostPage(PostSlot::BattleActorMidpoint, motion.width, page_clear);
     }
@@ -1425,13 +1442,21 @@ void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMoti
     }
 }
 
-void RestoreMotionBatchState(GPUContext& gpu, const FieldMotion::MotionBatch& batch,
-                             Uint32 ibuf_off)
+void RestoreMotionBatchState(GPUContext& gpu, const FieldMotion::FractionalFrame& frac,
+                             const FieldMotion::MotionBatch& batch, Uint32 ibuf_off)
 {
+    const auto r_first = static_cast<std::ptrdiff_t>(batch.first_run);
+    const auto r_last = r_first + static_cast<std::ptrdiff_t>(batch.run_count);
+    const auto t_first = static_cast<std::ptrdiff_t>(batch.first_tex_run);
+    const auto t_last = t_first + static_cast<std::ptrdiff_t>(batch.tex_run_count);
+    const auto a_first = static_cast<std::ptrdiff_t>(batch.first_actor_run);
+    const auto a_last = a_first + static_cast<std::ptrdiff_t>(batch.actor_run_count);
     gpu.batch.scissor = batch.scissor;
-    gpu.batch.batch_runs = batch.runs;
-    gpu.batch.batch_tex_runs = batch.tex_runs;
-    gpu.batch.battle_actor_runs = batch.battle_actor_runs;
+    gpu.batch.batch_runs.assign(frac.runs.begin() + r_first, frac.runs.begin() + r_last);
+    gpu.batch.batch_tex_runs.assign(frac.tex_runs.begin() + t_first,
+                                    frac.tex_runs.begin() + t_last);
+    gpu.batch.battle_actor_runs.assign(frac.battle_actor_runs.begin() + a_first,
+                                       frac.battle_actor_runs.begin() + a_last);
     gpu.batch.index_count = batch.index_count;
     gpu.batch.vertex_count = batch.vertex_count;
     gpu.batch.clip_to_viewport = batch.clip_to_viewport;
@@ -1569,7 +1594,7 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMoti
     {
         return false;
     }
-    RestoreMotionBatchState(gpu, batch, slice.ibuf_off);
+    RestoreMotionBatchState(gpu, frac, batch, slice.ibuf_off);
     const auto clip = BatchWideClip(frac.extra_cols);
     UploadFractionalBatch(cmd, gpu, motion, batch, vptr, clip, slice);
     DispatchFractionalBatchDraw(cmd, gpu, motion, batch, slice.vbuf_off, slice.ibuf_off, clip);
@@ -1751,7 +1776,7 @@ void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMo
             frame_slice.vbuf_off + static_cast<Uint32>(batch.first_vertex * sizeof(GPUVertex));
         const auto ibuf_off =
             frame_slice.ibuf_off + static_cast<Uint32>(batch.first_index * sizeof(std::uint16_t));
-        RestoreMotionBatchState(gpu, batch, ibuf_off);
+        RestoreMotionBatchState(gpu, frac, batch, ibuf_off);
         const GPUVertex* vptr = frac.scratch_vertices.data() + batch.first_vertex;
         UploadBatchDstCopyIfNeeded(cmd, motion, batch, vptr, clip);
         DispatchFractionalBatchDraw(cmd, gpu, motion, batch, vbuf_off, ibuf_off, clip);

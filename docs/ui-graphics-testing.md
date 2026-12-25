@@ -50,7 +50,7 @@ Run these end-to-end combinations whenever touching shaders, rendering, pacing, 
 Run the built-in GPU conformance, lighting, and UI test suites:
 
 ```bash
-cmake --build --preset linux-x64 --parallel --target bof3_platform_suite bof3_ui_suite bof3_engine_suite
+cmake --build --preset linux-x64 --parallel --target platform_suite ui_suite engine_suite
 ctest --preset linux-x64 -R "gpu_conformance_test|gpu_cpu_conformance_test|platform_test|overlay_ui_test|ui_components_markdown_test|engine_host_test" --output-on-failure
 ```
 

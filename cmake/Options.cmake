@@ -164,6 +164,12 @@ if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS AND NOT EMSCRIPTEN
     set(ENHANCED_SHARED_GAME_MODULE ON)
 endif()
 
+option(BOF3_HOT_RELOAD_MODULES "Build hot-reloadable engine subsystem shared modules (ui_overlay, tex_upscale)" OFF)
+set(ENHANCED_HOT_RELOAD_MODULES OFF)
+if(BOF3_HOT_RELOAD_MODULES AND ENHANCED_SHARED_GAME_MODULE AND NOT ANDROID)
+    set(ENHANCED_HOT_RELOAD_MODULES ON)
+endif()
+
 # Emscripten / WebAssembly defaults and helper.
 if(EMSCRIPTEN)
     option(BOF3_WASM_OPT "Optimize Release WebAssembly outputs with wasm-opt" ON)
@@ -190,10 +196,10 @@ if(EMSCRIPTEN)
     find_program(BOF3_WASM_OPT_EXECUTABLE wasm-opt)
 endif()
 
-# Flags for first-party code only. Every first-party target links bof3_warnings, which carries this
+# Flags for first-party code only. Every first-party target links project_warnings, which carries this
 # target, so third_party/ targets never inherit them.
-add_library(bof3_project_options INTERFACE)
-target_compile_definitions(bof3_project_options INTERFACE ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
+add_library(project_options INTERFACE)
+target_compile_definitions(project_options INTERFACE ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
 
 function(bof3_configure_wasm_executable target)
     if(NOT EMSCRIPTEN)

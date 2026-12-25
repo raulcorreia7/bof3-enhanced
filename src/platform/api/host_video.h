@@ -2,7 +2,7 @@
 
 #include "platform/api/handles.h"
 
-namespace platform
+namespace platform::gfx
 {
 
 class IOverlayHooks
@@ -20,4 +20,4 @@ public:
     virtual void OnDestroy() = 0;
 };
 
-} // namespace platform
+} // namespace platform::gfx

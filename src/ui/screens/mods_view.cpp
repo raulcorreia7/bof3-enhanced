@@ -26,6 +26,7 @@
 
 namespace ui::detail
 {
+using namespace modding;
 using namespace runtime;
 
 namespace

@@ -313,6 +313,144 @@ def generic_prefix_errors(
     return errors
 
 
+HEADER_SUFFIXES = {".h", ".hh", ".hpp"}
+DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("src/api/hooks/", ("bof3",)),
+    ("src/api/mod/", ("modding",)),
+    ("src/api/runtime/", ("runtime",)),
+    ("src/app/", ("runtime",)),
+    ("src/base/", ("core",)),
+    ("src/console/", ("psx",)),
+    ("src/engine/localization.", ("ui",)),
+    ("src/engine/media/", ("runtime", "platform::media")),
+    ("src/engine/mod_manifest.", ("modding",)),
+    ("src/engine/", ("runtime",)),
+    ("src/features/mods/", ("modding",)),
+    ("src/features/", ("runtime",)),
+    ("src/game/", ("bof3",)),
+    ("src/launcher/", ("runtime",)),
+    (
+        "src/platform/api/",
+        ("platform", "platform::gfx", "platform::audio", "platform::input", "platform::net"),
+    ),
+    ("src/platform/audio/", ("platform::audio",)),
+    ("src/platform/input/", ("platform::input",)),
+    ("src/platform/net/", ("platform::net",)),
+    ("src/platform/video/mpeg1.", ("platform::media",)),
+    ("src/platform/video/sdl/ui2d.cpp", ("platform::gfx", "platform")),
+    ("src/platform/video/", ("platform::gfx",)),
+    ("src/platform/window/host.cpp", ("platform", "platform::gfx")),
+    ("src/platform/", ("platform",)),
+    ("src/runtime/", ("runtime",)),
+    ("src/ui/", ("ui",)),
+    ("src/updater/", ("runtime",)),
+)
+_FWD_DECL_STMT = re.compile(
+    r"^(?:template\s*<[^>]*>\s*)?"
+    r"(?:class|struct|union|enum(?:\s+(?:class|struct))?)\s+"
+    r"[A-Za-z_][A-Za-z0-9_]*(?:\s*:\s*[A-Za-z0-9_:\s]+)?$"
+)
+
+
+def expected_directory_namespaces(path: str) -> tuple[str, ...]:
+    best: tuple[str, ...] = ()
+    best_len = -1
+    for prefix, namespaces in DIRECTORY_NAMESPACES:
+        if path.startswith(prefix) and len(prefix) > best_len:
+            best = namespaces
+            best_len = len(prefix)
+    return best
+
+
+def _namespace_matches_owner(full_name: str, allowed: tuple[str, ...]) -> bool:
+    return any(full_name == owner or full_name == f"{owner}::detail" for owner in allowed)
+
+
+def _is_forward_decl_only(body: str) -> bool:
+    if "{" in body or "}" in body:
+        return False
+    code = "\n".join("" if line.lstrip().startswith("#") else line for line in body.splitlines())
+    statements = [part.strip() for part in code.split(";") if part.strip()]
+    if not statements:
+        return True
+    return all(_FWD_DECL_STMT.match(stmt) is not None for stmt in statements)
+
+
+def _extract_namespace_blocks(cleaned: str) -> list[tuple[str, int, int, list[tuple[int, int]]]]:
+    depth = 0
+    stack: list[tuple[int, str | None, str | None, int, int, list[tuple[int, int]]]] = []
+    blocks: list[tuple[str, int, int, list[tuple[int, int]]]] = []
+
+    for match in _NS_TOKEN.finditer(cleaned):
+        token = match.group(0)
+        if token == "}":
+            if stack and stack[-1][0] == depth:
+                _, _, full_name, decl_start, open_end, child_spans = stack.pop()
+                if full_name is not None:
+                    blocks.append((full_name, open_end, match.start(), child_spans))
+                if stack:
+                    stack[-1][5].append((decl_start, match.end()))
+            depth -= 1
+            continue
+        if token == "{":
+            depth += 1
+            continue
+        depth += 1
+        ns_name = match.group(1)
+        if ns_name is None or any(entry[1] is None for entry in stack):
+            stack.append((depth, None, None, match.start(), match.end(), []))
+            continue
+        parent_parts = [entry[1] for entry in stack if entry[1] is not None]
+        full_name = "::".join([*parent_parts, ns_name]) if parent_parts else ns_name
+        stack.append((depth, ns_name, full_name, match.start(), match.end(), []))
+    return blocks
+
+
+def _own_namespace_body(
+    cleaned: str, start: int, end: int, child_spans: list[tuple[int, int]]
+) -> str:
+    own_parts: list[str] = []
+    cursor = start
+    for child_start, child_end in child_spans:
+        if child_start > cursor:
+            own_parts.append(cleaned[cursor:child_start])
+        cursor = max(cursor, child_end)
+    if cursor < end:
+        own_parts.append(cleaned[cursor:end])
+    return "".join(own_parts)
+
+
+def directory_namespace_errors(
+    root: Path = ROOT,
+    paths: list[str] | None = None,
+) -> list[str]:
+    source_paths = current_source_paths(root) if paths is None else paths
+    errors: list[str] = []
+
+    for rel in source_paths:
+        suffix = Path(rel).suffix
+        allowed = expected_directory_namespaces(rel) if suffix in SOURCE_SUFFIXES else ()
+        if not allowed:
+            continue
+        cleaned = _strip_comments_and_literals(
+            (root / rel).read_text(encoding="utf-8", errors="ignore")
+        )
+        is_header = suffix in HEADER_SUFFIXES
+        expected = " or ".join(allowed)
+        for full_name, start, end, child_spans in _extract_namespace_blocks(cleaned):
+            if _namespace_matches_owner(full_name, allowed):
+                continue
+            own_body = _own_namespace_body(cleaned, start, end, child_spans)
+            if (child_spans and not own_body.strip()) or (
+                is_header and _is_forward_decl_only(own_body)
+            ):
+                continue
+            errors.append(
+                f"{rel}: defines symbols in namespace '{full_name}' (expected {expected})"
+            )
+    return errors
+
+
 def structure_errors(root: Path = ROOT) -> list[str]:
     paths = current_source_paths(root)
     errors = [
@@ -321,6 +459,7 @@ def structure_errors(root: Path = ROOT) -> list[str]:
     ]
     errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs(root))
     errors.extend(namespace_ratchet_errors(root, paths))
+    errors.extend(directory_namespace_errors(root, paths))
     errors.extend(generic_prefix_errors(root, paths))
     return errors
 

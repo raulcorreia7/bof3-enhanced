@@ -11,6 +11,7 @@
   #include "platform/video/texture_source.h"
 #endif
 #include "engine/settings/options.h"
+#include "features/mods/mod_manager.h"
 #include "runtime/game.h"
 
 #include <algorithm>
@@ -39,7 +40,8 @@ runtime::Options Parse(std::vector<std::string> args)
 }
 
 #ifdef ENGINE_TEXTURE_PACK
-bool ResolveTexture(platform::ITextureSource& source, std::uint32_t expected, bool mask = false)
+bool ResolveTexture(platform::gfx::ITextureSource& source, std::uint32_t expected,
+                    bool mask = false)
 {
     constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
     std::array<std::uint32_t, 16> output{};
@@ -130,16 +132,16 @@ bool CompanionPbrAndRenderTOML()
                                           .has_orm = &has_orm,
                                           .companion_only = &companion_only},
                                          kOriginal, output);
-    const auto atmo = platform::GetEffectiveRenderAtmosphere();
-    const auto spell = platform::ResolveRenderSpellRule(0x16DU);
+    const auto atmo = platform::gfx::GetEffectiveRenderAtmosphere();
+    const auto spell = platform::gfx::ResolveRenderSpellRule(0x16DU);
     const auto mat =
-        platform::ResolveRenderMaterialForClass(platform::MaterialSurfaceClass::Ground);
+        platform::gfx::ResolveRenderMaterialForClass(platform::gfx::MaterialSurfaceClass::Ground);
     const bool ok =
         found && companion_only && authored && has_normal && has_orm && normals.size() == 16U &&
         orm.size() == 16U && (normals.front() & 0x00FFFFFFU) == 0x00FF8080U &&
         atmo.fog_density.has_value() && *atmo.fog_density > 0.2F && spell.has_value() &&
         spell->suppress.has_value() && !*spell->suppress && mat.active && mat.roughness < 0.5F;
-    platform::SetPackRenderOverrides({});
+    platform::gfx::SetPackRenderOverrides({});
     return ok;
 }
 #endif
@@ -367,7 +369,7 @@ namespace
 {
 int RunTest(int /*argc*/, char** /*argv*/)
 {
-    runtime::RegisterPackLoader();
+    modding::RegisterPackLoader();
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});

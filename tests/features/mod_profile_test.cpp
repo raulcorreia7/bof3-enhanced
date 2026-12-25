@@ -44,7 +44,7 @@ TEST_CASE("mod_profile: save and restore overrides")
     runtime::LaunchOverrides overrides{settings, settings};
     settings.internal_res = 2U;
     overrides.launch = settings;
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     CHECK_FALSE(profile.Enabled());
     CHECK(profile.Enable(kHd, settings, overrides));
     CHECK(profile.Enabled());
@@ -87,7 +87,7 @@ TEST_CASE("mod_profile: saved edit restores launch value")
     runtime::Settings settings;
     runtime::LaunchOverrides overrides{};
     settings.internal_res = 2U;
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     CHECK(runtime::SaveSettings(file, settings, &overrides));
     CHECK(profile.Enable("schema_version = 1\n[display.resolution]\ninternal_res = 1\n", settings,
                          overrides));
@@ -103,7 +103,7 @@ TEST_CASE("mod_profile: canonical fields")
 {
     runtime::Settings settings;
     runtime::LaunchOverrides overrides{settings, settings};
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     constexpr std::string_view kCanonical = R"(schema_version = 1
 [display.resolution]
 internal_res = 4
@@ -121,7 +121,7 @@ character = "warm"
     CHECK(profile.Enabled());
     CHECK(settings.internal_res == kHdScale);
     CHECK(settings.texture_scale == 2);
-    CHECK(settings.display_effect == static_cast<int>(platform::DisplayEffect::SelectiveGlow));
+    CHECK(settings.display_effect == static_cast<int>(platform::gfx::DisplayEffect::SelectiveGlow));
     CHECK(settings.glow_colors[0] == 0xC073FF);
     CHECK(settings.glow_colors[1] == 0xFFE593);
     CHECK(settings.audio_low_pass);
@@ -140,7 +140,7 @@ TEST_CASE("mod_profile: switching profiles")
 {
     runtime::Settings settings;
     runtime::LaunchOverrides overrides{};
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     constexpr std::string_view kSwitch = R"(schema_version = 1
 [display.resolution]
 internal_res = 2
@@ -172,7 +172,7 @@ TEST_CASE("mod_profile: glow color persistence")
     constexpr std::array<int, 4> kPack{0xC073FF, 0xFFE593, -1, -1};
     runtime::Settings settings = runtime::ReadSettings(file);
     runtime::LaunchOverrides overrides{settings, settings};
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     constexpr std::string_view kGlow = R"(schema_version = 1
 [display.filters]
 display_effect = "selective_glow"
@@ -243,7 +243,7 @@ TEST_CASE("mod_profile: rejects invalid profiles")
 {
     runtime::Settings settings;
     runtime::LaunchOverrides overrides{};
-    runtime::ModProfile profile;
+    modding::ModProfile profile;
     CHECK(profile.Enable(kHd, settings, overrides));
     for (const auto text : kBad)
     {
