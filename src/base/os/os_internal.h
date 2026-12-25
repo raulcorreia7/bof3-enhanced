@@ -33,5 +33,13 @@ void MarkExecutable(const std::filesystem::path& path) noexcept;
                                        const std::vector<std::string>& helper_args,
                                        std::string& error_out);
 void CleanupUpdateHelperDir(char** argv) noexcept;
+
+#if defined(_WIN32)
+[[nodiscard]] void* Sha256Win32Open() noexcept;
+[[nodiscard]] bool Sha256Win32Update(void* state, const std::uint8_t* data,
+                                     std::size_t size) noexcept;
+[[nodiscard]] bool Sha256Win32Finish(void* state, std::uint8_t* digest_out) noexcept;
+void Sha256Win32Close(void* state) noexcept;
+#endif
 } // namespace detail
 } // namespace core
