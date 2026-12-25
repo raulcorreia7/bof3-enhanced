@@ -224,6 +224,13 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
     return localtime_r(&seconds, &out) != nullptr;
 }
 
+ProcessBinaryInfo ReadProcessBinaryInfo()
+{
+    ProcessBinaryInfo info;
+    info.status = "not supported on wasm";
+    return info;
+}
+
 } // namespace core
 
 namespace platform::memory
