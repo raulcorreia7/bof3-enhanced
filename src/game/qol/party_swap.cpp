@@ -158,6 +158,34 @@ ComposedPartyArchive ComposePartyArchive(int mode, std::uint8_t a, std::uint8_t 
     };
 }
 
+std::uint8_t CharacterIdToRosterSlot(std::uint8_t char_id) noexcept
+{
+    switch (char_id)
+    {
+    case CHAR_ID_RYU_YOUNG:
+    case CHAR_ID_RYU_ADULT:
+    case CHAR_ID_RYU_PAJAMAS:
+        return 0U;
+    case CHAR_ID_NINA_YOUNG:
+    case CHAR_ID_NINA_ADULT:
+        return 1U;
+    case CHAR_ID_GARR:
+        return 2U;
+    case CHAR_ID_TEEPO:
+        return 3U;
+    case CHAR_ID_REI:
+        return 4U;
+    case CHAR_ID_MOMO:
+        return 5U;
+    case CHAR_ID_PECO:
+        return 6U;
+    case CHAR_ID_WHELP:
+        return 7U;
+    default:
+        return kPartyMemberBlank;
+    }
+}
+
 bool ApplyPartyOrderSwap(PartyTriple& field_order, PartyTriple& battle_order, int slot,
                          std::uint8_t char_id) noexcept
 {
@@ -166,16 +194,42 @@ bool ApplyPartyOrderSwap(PartyTriple& field_order, PartyTriple& battle_order, in
         return false;
     }
     const auto idx = static_cast<std::size_t>(slot);
-    if (char_id != kPartyMemberBlank)
+    if (char_id == kPartyMemberBlank)
     {
-        for (std::size_t other = 0U; other < field_order.size(); ++other)
+        if (idx == 0U)
         {
-            if (other != idx && field_order[other] == char_id)
+            return false;
+        }
+        field_order[idx] = kPartyMemberBlank;
+        battle_order = field_order;
+        return true;
+    }
+    const std::uint8_t target_roster = CharacterIdToRosterSlot(char_id);
+    if (target_roster == kPartyMemberBlank)
+    {
+        return false;
+    }
+    for (std::size_t other = 0U; other < field_order.size(); ++other)
+    {
+        if (other != idx && CharacterIdToRosterSlot(field_order[other]) == target_roster)
+        {
+            if (other == 0U && field_order[idx] == kPartyMemberBlank)
             {
-                std::swap(field_order[idx], field_order[other]);
+                const std::size_t remaining = 3U - idx;
+                if (field_order[remaining] == kPartyMemberBlank)
+                {
+                    return false;
+                }
+                field_order[0] = field_order[remaining];
+                field_order[remaining] = kPartyMemberBlank;
+                field_order[idx] = char_id;
                 battle_order = field_order;
                 return true;
             }
+            field_order[other] = field_order[idx];
+            field_order[idx] = char_id;
+            battle_order = field_order;
+            return true;
         }
     }
     field_order[idx] = char_id;

@@ -59,6 +59,7 @@ struct CharacterSnapshot
 {
     bool valid = false;
     bool joined = false;
+    int character_id = -1;
     char name[kPartyEditorNameMax]{};
     int level = 1;
     std::uint32_t exp = 0;

@@ -46,6 +46,9 @@ struct ComposedPartyArchive
 [[nodiscard]] ComposedPartyArchive ComposePartyArchive(int mode, std::uint8_t a, std::uint8_t b,
                                                        std::uint8_t c) noexcept;
 
+/// Map a CharacterId (0..10) to its underlying roster slot (0..7), or kPartyMemberBlank if invalid.
+[[nodiscard]] std::uint8_t CharacterIdToRosterSlot(std::uint8_t char_id) noexcept;
+
 /// Pure swap operation on a 3-slot field/battle order array, keeping arrays synchronized and
 /// preventing duplicate entries (swapping positions if `char_id` is already active).
 [[nodiscard]] bool ApplyPartyOrderSwap(PartyTriple& field_order, PartyTriple& battle_order,

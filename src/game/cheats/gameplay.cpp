@@ -322,6 +322,7 @@ bool ReadCharacter(int index, runtime::CharacterSnapshot& out)
     out = {};
     out.valid = true;
     out.joined = snap.joined != 0;
+    out.character_id = snap.character_id;
     std::memcpy(out.name, snap.name, sizeof(out.name));
     out.name[sizeof(out.name) - 1U] = '\0';
     out.level = snap.level;

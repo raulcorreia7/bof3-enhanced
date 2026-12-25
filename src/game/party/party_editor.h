@@ -13,6 +13,7 @@ extern "C"
     typedef struct PartyEditorSnapshot
     {
         int joined;
+        int character_id;
         char name[16];
         int level;
         uint32_t exp;
