@@ -2,6 +2,7 @@
 
 #include "../test_util.h"
 #include "base/build_info.h"
+#include "base/fs/fs.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/actions.h"
@@ -2238,7 +2239,39 @@ void CheckMemCardCacheRefresh()
     rows = build();
     CHECK(FindRow(rows, "memcard.delete:card2.mcr") == nullptr);
 
+    // Same-tick atomic replacement refreshes via inode/ctime change.
+    {
+        std::vector<std::uint8_t> card;
+        psx::FormatBlankMemCard(card);
+        for (int s = 1; s <= 4; ++s)
+        {
+            psx::WriteMemCardSlotEntry(card, s, "BASLUS-00422BOF3");
+        }
+        CHECK(core::WriteFileAtomic(dir / "card1.mcr", card));
+        rows = build();
+        del1 = FindRow(rows, "memcard.delete:card1.mcr");
+        CHECK((del1 != nullptr && del1->detail && del1->detail() == "4/15 blocks"));
+    }
+
+    // Corrupt non-128 KiB file and dangling symlink are handled safely.
+    {
+        std::ofstream bad(dir / "bad.mcr", std::ios::binary | std::ios::trunc);
+        bad << "not-a-card";
+    }
+#if !defined(_WIN32)
+    std::filesystem::create_symlink(dir / "missing_target.mcr", dir / "dangling.mcr", ec);
+#endif
+    rows = build();
+    const ui::Row* del_bad = FindRow(rows, "memcard.delete:bad.mcr");
+    CHECK((del_bad != nullptr && del_bad->detail && del_bad->detail() == "0/15 blocks"));
+    CHECK(FindRow(rows, "memcard.delete:dangling.mcr") == nullptr);
+
+    // Deleting the directory evicts all previously cached entries cleanly.
     std::filesystem::remove_all(dir, ec);
+    rows = build();
+    CHECK(FindRow(rows, "memcard.delete:card1.mcr") == nullptr);
+    CHECK(FindRow(rows, "memcard.delete:card3.mcr") == nullptr);
+    CHECK(FindRow(rows, "memcard.delete:bad.mcr") == nullptr);
 }
 
 void CheckModsIndexAndCategories()
@@ -2330,6 +2363,34 @@ void CheckModsIndexAndCategories()
     summary = FindRow(mods_rows, "mods.summary");
     CHECK((summary != nullptr && summary->label == "0 Active / 3 Installed"));
 
+    // Duplicate mod names keep first-match lookup while counting both entries.
+    names = {"Dup Mod", "Dup Mod"};
+    enabled = {true, false};
+    ov.mod_store_items = {
+        make_item("dup-1", "Dup Mod", "L10N", true),
+        make_item("dup-2", "Unknown Cat", "unknown_cat", false),
+        make_item("dup-3", "Empty Cat", "", false),
+        make_item("dup-4", "Hud Pack", "HUD", false),
+        make_item("dup-5", "Media Pack", "Media", false),
+    };
+    mods_rows = build_mods();
+    summary = FindRow(mods_rows, "mods.summary");
+    CHECK((summary != nullptr && summary->label == "1 Active / 2 Installed"));
+    const ui::Row* dup_toggle = FindRow(mods_rows, "mods.store.toggle:dup-1");
+    CHECK((dup_toggle != nullptr && dup_toggle->detail && dup_toggle->detail() == "Enabled"));
+    store_rows = build_store();
+    filter = FindRow(store_rows, "store.filter");
+    CHECK((filter != nullptr && filter->options.size() == 6U));
+    if (filter != nullptr && filter->options.size() == 6U)
+    {
+        CHECK(filter->options[0] == "All (5)");
+        CHECK(filter->options[1] == "Installed (1)");
+        CHECK(filter->options[2] == "Updates (0)");
+        CHECK(filter->options[3] == "Gameplay (2)");
+        CHECK(filter->options[4] == "Visuals & UI (2)");
+        CHECK(filter->options[5] == "Languages (1)");
+    }
+
     ov.mod_store_loaded = false;
     ov.mod_store_items.clear();
     ov.mod_store_status.clear();
@@ -2375,6 +2436,18 @@ void CheckMenuLayoutReuseAndVisibleDetail(const Gui& gui, const ui::UITheme& ui_
     CHECK(detail_calls > 0U);
     CHECK(detail_calls < 40U);
 
+    // Resize, font mode change, and row label mutation invalidate cached layout.
+    detail_calls = 0U;
+    (void)ui::Update(c, model, st, 0U, ui::Mouse{}, ui_theme);
+    const std::size_t after_resize_update = detail_calls;
+    const ui::Vec2 small_size{640.0F, 360.0F};
+    ui::Probe small_probe;
+    const ui::Canvas sc(gui.backend.get(), ui::MakeFrame(small_size, 1.0F, {}), &small_probe);
+    ui::Draw(sc, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", ui_theme);
+    const ui::Rect small_menu = ProbeRegion(small_probe, "menu");
+    CHECK((!small_menu.Empty() && small_menu.x1 <= small_size.x));
+    CHECK(detail_calls > after_resize_update);
+
     detail_calls = 0U;
     const ui::NavMask last_key = 1U << static_cast<unsigned>(ui::NavKey::Last);
     ui::Probe probe;
@@ -2386,6 +2459,26 @@ void CheckMenuLayoutReuseAndVisibleDetail(const Gui& gui, const ui::UITheme& ui_
     const bool drew_last = std::ranges::any_of(probe.items, [](const ui::ProbeItem& it)
                                                { return it.name == "Row 199"; });
     CHECK(drew_last);
+
+    detail_calls = 0U;
+    (void)ui::Update(c, model, st, 0U, ui::Mouse{}, ui_theme);
+    const std::size_t after_update = detail_calls;
+    ui::UITheme other_font = ui_theme;
+    other_font.ui_font =
+        ui_theme.ui_font == ui::UIFontMode::Game ? ui::UIFontMode::Modern : ui::UIFontMode::Game;
+    ui::Draw(c, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", other_font);
+    CHECK(detail_calls > after_update);
+
+    model.tabs[0].rows[199].label = "Row 199 Renamed";
+    ui::Probe renamed_probe;
+    const ui::Canvas rc(gui.backend.get(), frame, &renamed_probe);
+    (void)ui::Update(rc, model, st, 0U, ui::Mouse{}, ui_theme);
+    model.tabs[0].rows[199].label = "Row 199 After";
+    ui::Probe after_probe;
+    const ui::Canvas ac(gui.backend.get(), frame, &after_probe);
+    ui::Draw(ac, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", ui_theme);
+    CHECK(std::ranges::any_of(after_probe.items,
+                              [](const ui::ProbeItem& it) { return it.name == "Row 199 After"; }));
     gui.End();
 }
 

@@ -4,6 +4,7 @@
 #include "base/math/endian.h"
 #include "base/math/math.h"
 #include "base/memory/string_map.h"
+#include "base/os/os.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
@@ -46,8 +47,7 @@ struct MemCardEntry
 
 struct CachedCardFile
 {
-    std::uintmax_t size = 0U;
-    std::filesystem::file_time_type mtime{};
+    core::RegularFileStamp stamp{};
     int used_blocks = 0;
     std::uint64_t seen_gen = 0U;
 };
@@ -151,42 +151,38 @@ const std::vector<MemCardEntry>& ListMemoryCardImages(const std::filesystem::pat
     const std::uint64_t gen = ++cache.generation;
     std::size_t seen_count = 0U;
     std::error_code ec;
-    if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+    if (!dir.empty() && std::filesystem::is_directory(dir, ec) && !ec)
     {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        std::filesystem::directory_iterator it(dir, ec);
+        const std::filesystem::directory_iterator end;
+        for (; !ec && it != end; it.increment(ec))
         {
-            std::error_code item_ec;
-            if (!entry.is_regular_file(item_ec) || item_ec || !psx::IsMemCardPath(entry.path()))
+            const std::filesystem::directory_entry& entry = *it;
+            if (!psx::IsMemCardPath(entry.path()))
             {
                 continue;
             }
-            const auto size = entry.file_size(item_ec);
-            if (item_ec)
-            {
-                continue;
-            }
-            const auto mtime = entry.last_write_time(item_ec);
-            if (item_ec)
+            core::RegularFileStamp stamp{};
+            if (!core::ReadRegularFileStamp(entry.path(), stamp))
             {
                 continue;
             }
             std::string name = entry.path().filename().generic_string();
             ++seen_count;
-            if (const auto it = cache.files.find(name); it != cache.files.end())
+            if (const auto found = cache.files.find(name); found != cache.files.end())
             {
-                it->second.seen_gen = gen;
-                if (it->second.size != size || it->second.mtime != mtime)
+                found->second.seen_gen = gen;
+                if (found->second.stamp != stamp)
                 {
-                    it->second.size = size;
-                    it->second.mtime = mtime;
-                    it->second.used_blocks = CountUsedCardBlocks(entry.path(), size);
+                    found->second.stamp = stamp;
+                    found->second.used_blocks = CountUsedCardBlocks(entry.path(), stamp.size);
                     changed = true;
                 }
             }
             else
             {
-                const int used = CountUsedCardBlocks(entry.path(), size);
-                cache.files.emplace(std::move(name), CachedCardFile{size, mtime, used, gen});
+                const int used = CountUsedCardBlocks(entry.path(), stamp.size);
+                cache.files.emplace(std::move(name), CachedCardFile{stamp, used, gen});
                 changed = true;
             }
         }

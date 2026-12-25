@@ -209,6 +209,33 @@ bool IsExecutableFile(const std::filesystem::path& path) noexcept
     return !path.empty() && std::filesystem::is_regular_file(path, ec);
 }
 
+bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
+{
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+    {
+        return false;
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const auto mtime = std::filesystem::last_write_time(path, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const auto ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(mtime.time_since_epoch()).count();
+    constexpr std::int64_t kNsPerSec = 1000000000LL;
+    out = RegularFileStamp{};
+    out.size = static_cast<std::uint64_t>(size);
+    out.mtime_sec = static_cast<std::int64_t>(ns / kNsPerSec);
+    out.mtime_nsec = static_cast<std::int64_t>(ns % kNsPerSec);
+    return true;
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     if (mode == nullptr)

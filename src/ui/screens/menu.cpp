@@ -2587,6 +2587,76 @@ bool SameRect(const Rect& a, const Rect& b) noexcept
     return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1;
 }
 
+void MixHashByte(std::uint64_t& h, std::uint8_t b) noexcept
+{
+    constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
+    h ^= b;
+    h *= kFnvPrime;
+}
+
+void MixHashInt(std::uint64_t& h, std::uint64_t v) noexcept
+{
+    for (int i = 0; i < 8; ++i)
+    {
+        MixHashByte(h, static_cast<std::uint8_t>(v & 0xFFU));
+        v >>= 8U;
+    }
+}
+
+void MixHashString(std::uint64_t& h, std::string_view s) noexcept
+{
+    MixHashInt(h, s.size());
+    for (char ch : s)
+    {
+        MixHashByte(h, static_cast<std::uint8_t>(ch));
+    }
+}
+
+std::uint64_t ComputeLayoutContentHash(const Model& model, const MenuState& st,
+                                       const Layout& lay) noexcept
+{
+    constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
+    std::uint64_t h = kFnvOffset;
+    const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
+    for (int i = 0; i < count; ++i)
+    {
+        MixHashString(h, model[static_cast<std::size_t>(i)].name);
+    }
+    const std::span<const Row> rows = ActiveRows(model, st);
+    MixHashInt(h, lay.rows.size());
+    for (const RowBox& b : lay.rows)
+    {
+        MixHashInt(h, static_cast<std::uint64_t>(b.index));
+        if (b.index < 0 || !std::cmp_less(b.index, rows.size()))
+        {
+            continue;
+        }
+        const Row& r = rows[static_cast<std::size_t>(b.index)];
+        const std::uint64_t flags = (static_cast<std::uint64_t>(r.kind)) |
+                                    (static_cast<std::uint64_t>(r.visible) << 4U) |
+                                    (static_cast<std::uint64_t>(r.enabled) << 5U) |
+                                    (static_cast<std::uint64_t>(r.expanded) << 6U) |
+                                    (static_cast<std::uint64_t>(r.slider) << 7U) |
+                                    (static_cast<std::uint64_t>(static_cast<bool>(r.detail)) << 8U);
+        MixHashInt(h, flags);
+        MixHashInt(h, static_cast<std::uint64_t>(r.min));
+        MixHashInt(h, static_cast<std::uint64_t>(r.max));
+        MixHashString(h, r.id);
+        MixHashString(h, r.label);
+        MixHashInt(h, r.options.size());
+        for (const std::string& opt : r.options)
+        {
+            MixHashString(h, opt);
+        }
+        MixHashInt(h, r.badges.size());
+        for (const std::string& badge : r.badges)
+        {
+            MixHashString(h, badge);
+        }
+    }
+    return h;
+}
+
 bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, const Model& model,
                          const MenuState& st, const ui::UITheme& ui_theme) noexcept
 {
@@ -2600,29 +2670,37 @@ bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, 
     const bool has_emblem = ui_theme.emblem.front() != 0;
     return SameRect(cache.window, f.Window()) && SameRect(cache.safe, f.Safe()) &&
            cache.dpi == f.dpi && cache.ui_scale == f.scale && cache.game_style == gs &&
+           cache.game_skin == ui_theme.game_skin && cache.ui_font == ui_theme.ui_font &&
            cache.cursor_w == cursor_w && cache.has_emblem == has_emblem &&
-           cache.tab_count == model.tab_count && cache.tab_id == model.tab_id &&
-           cache.state_tab_id == st.tab_id && cache.page_id == model.page_id &&
-           cache.in_subpage == model.in_subpage && cache.page_layout == model.page_layout &&
+           cache.localization == model.localization && cache.tab_count == model.tab_count &&
+           cache.tab_id == model.tab_id && cache.state_tab_id == st.tab_id &&
+           cache.page_id == model.page_id && cache.sub_title == model.sub_title &&
+           cache.sub_breadcrumb == model.sub_breadcrumb && cache.in_subpage == model.in_subpage &&
+           cache.page_layout == model.page_layout && cache.grid_columns == model.grid.columns &&
            cache.row_count == ActiveRows(model, st).size() &&
            cache.scroll == ActiveMenuScroll(model, st) && cache.dialog == st.dialog &&
            cache.dialog_text == st.dialog_text && cache.editing_row == st.editing_row &&
            cache.grid_cards == model.grid.cards.size() &&
-           cache.grid_actions == model.grid.actions.size();
+           cache.grid_actions == model.grid.actions.size() &&
+           cache.content_hash == ComputeLayoutContentHash(model, st, *cache.layout);
 }
 
 void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
-                       const ui::UITheme& ui_theme)
+                       const ui::UITheme& ui_theme, const Layout& lay)
 {
     MenuState::CachedLayout& cache = st.cached_layout;
     const UIFrame& f = c.Frame();
     cache.model = &model;
+    cache.localization = model.localization;
     cache.row_count = ActiveRows(model, st).size();
     cache.tab_count = model.tab_count;
     cache.editing_row = st.editing_row;
+    cache.grid_columns = model.grid.columns;
     cache.tab_id = model.tab_id;
     cache.state_tab_id = st.tab_id;
     cache.page_id = model.page_id;
+    cache.sub_title = model.sub_title;
+    cache.sub_breadcrumb = model.sub_breadcrumb;
     cache.dialog_text = st.dialog_text;
     cache.window = f.Window();
     cache.safe = f.Safe();
@@ -2632,11 +2710,14 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
     cache.in_subpage = model.in_subpage;
     cache.dialog = st.dialog;
     cache.game_style = ui_theme.HasGameStyle();
+    cache.game_skin = ui_theme.game_skin;
+    cache.ui_font = ui_theme.ui_font;
     cache.has_emblem = ui_theme.emblem.front() != 0;
     cache.cursor_w = static_cast<int>(GameCursorWidth(ui_theme));
     cache.page_layout = model.page_layout;
     cache.grid_cards = model.grid.cards.size();
     cache.grid_actions = model.grid.actions.size();
+    cache.content_hash = ComputeLayoutContentHash(model, st, lay);
     cache.valid = true;
 }
 
@@ -2712,7 +2793,7 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     SyncFocusKey(model, st);
     if (res != Result::Changed && st.tab_id == prev_tab)
     {
-        StoreCachedLayout(st, c, model, ui_theme);
+        StoreCachedLayout(st, c, model, ui_theme, lay);
     }
     return res;
 }

@@ -155,6 +155,22 @@ void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 
 [[nodiscard]] bool IsExecutableFile(const std::filesystem::path& path) noexcept;
 
+struct RegularFileStamp
+{
+    std::uint64_t size = 0U;
+    std::uint64_t dev = 0U;
+    std::uint64_t ino = 0U;
+    std::int64_t mtime_sec = 0;
+    std::int64_t mtime_nsec = 0;
+    std::int64_t ctime_sec = 0;
+    std::int64_t ctime_nsec = 0;
+
+    [[nodiscard]] bool operator==(const RegularFileStamp&) const noexcept = default;
+};
+
+[[nodiscard]] bool ReadRegularFileStamp(const std::filesystem::path& path,
+                                        RegularFileStamp& out) noexcept;
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
 
 std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path);
