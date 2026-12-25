@@ -41,11 +41,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: android-${{ matrix.abi }}
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Fetch pinned dependencies
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Fetch bof3-modpacks for bundled languages
@@ -63,7 +58,7 @@ jobs:
         run: make android-test
       - name: Build Enhanced Android ${{ matrix.abi }} APK
         run: |
-          make android ANDROID_ABI=${{ matrix.abi }} ANDROID_BUILD_DIR=build/android-${{ matrix.abi }} ANDROID_PYTHON=python3 ANDROID_LOCALES_DIR="$PWD/build/locales"
+          make android ANDROID_ABI=${{ matrix.abi }} ANDROID_BUILD_DIR=build/android-${{ matrix.abi }} ANDROID_LOCALES_DIR="$PWD/build/locales"
       - name: Collect and verify APK
         run: |
           mkdir -p build/android-dist

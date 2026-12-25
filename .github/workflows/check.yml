@@ -158,11 +158,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-build
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
@@ -224,6 +219,7 @@ jobs:
         with:
           profile: lint-headers
       - name: Cache clang-tidy results
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -312,11 +308,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-clang
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Build and test Clang (linux-x64-clang)
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
@@ -369,11 +360,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-asan
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
@@ -448,11 +434,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: win-x64
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
@@ -510,18 +491,13 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: android-arm64-v8a
-      - name: Cache native-emit output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test Android disc import
         run: make android-test
       - name: Build Enhanced Android APK (arm64-v8a)
         run: |
-          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
+          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a
           test -n "$(find build/android-arm64-v8a -name '*.apk' -print -quit)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
@@ -555,9 +531,6 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
-      - name: Read pinned bof3-decomp submodule revision
-        id: pin
-        run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Check macOS host
@@ -587,12 +560,6 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: macos-arm64
-      - name: Cache native-emit output
-        if: steps.macos_host.outputs.native == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/.cache/native-emit
-          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |
