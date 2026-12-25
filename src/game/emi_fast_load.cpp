@@ -100,7 +100,8 @@ constexpr std::uint32_t kVramTileShift = 5U;
 constexpr std::uint8_t kAudioOnlyFlag = 0x20U;
 constexpr std::uint8_t kPendingSeqFlag = 0x40U;
 constexpr std::uint8_t kEmptyRingState = 0xFFU;
-constexpr std::uint8_t kEmiStateReady = 3U;
+constexpr std::uint8_t kEmiStateFinishing = 2U;
+[[maybe_unused]] constexpr std::uint8_t kEmiStateReady = 3U;
 constexpr std::uint64_t kHashMixGolden = 0x9E3779B97F4A7C15ULL;
 constexpr unsigned kHashEntryShift = 17U;
 constexpr unsigned kHashSizeShift = 9U;
@@ -694,7 +695,7 @@ void FinalizeReadyState(std::uint32_t emi_id)
 {
     g_EmiStream.requested_slot = emi_id;
     g_EmiStreamMode = 1U;
-    g_EmiStream.state = kEmiStateReady;
+    g_EmiStream.state = kEmiStateFinishing;
     g_EmiStream.cd_state = CD_STATE_IDLE;
     g_EmiStreamFlags = 0U;
     g_EmiReadStatus = 0U;

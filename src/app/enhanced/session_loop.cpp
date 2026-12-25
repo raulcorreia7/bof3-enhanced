@@ -523,10 +523,15 @@ void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user
     static_cast<platform::audio::IAudioOutput*>(user)->PushVBlank(pcm, factor);
 }
 
-bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_factor)
+bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, unsigned vblanks,
+                       double audio_factor)
 {
-    const bool use_async = !app.audio_out.IsOpen() && (app.digest_log.Logger() == nullptr ||
-                                                       !app.digest_log.Logger()->IsOpen());
+    constexpr double kUnitAudioFactorEpsilon = 1e-4;
+    const bool normal_pace =
+        vblanks <= 1U && std::fabs(audio_factor - kMinAudioFactor) <= kUnitAudioFactorEpsilon;
+    const bool use_async =
+        normal_pace && !app.audio_out.IsOpen() &&
+        (app.digest_log.Logger() == nullptr || !app.digest_log.Logger()->IsOpen());
     if (use_async)
     {
         machine.SetAsyncAudioReady(&PushAsyncAudio, &app.Audio(), audio_factor);
@@ -881,7 +886,8 @@ struct AudioPaceTracker
             speed = pacing.speed;
             return;
         }
-        if (dt <= 0.0)
+        constexpr double kMaxPlanDtSeconds = 0.1;
+        if (dt <= 0.0 || dt > kMaxPlanDtSeconds)
         {
             return;
         }
@@ -1342,7 +1348,7 @@ private:
         bool any_presented = false;
         const double audio_factor = m_host.AudioDecimation();
         UpdateFlightRuntimeSettings(m_app);
-        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, audio_factor);
+        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, vblanks, audio_factor);
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {

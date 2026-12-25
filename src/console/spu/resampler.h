@@ -25,20 +25,20 @@ struct ResamplerStats
 class AudioRingResampler
 {
 public:
-    static constexpr std::uint32_t kRingFrames = 8192U;
+    static constexpr std::uint32_t kRingFrames = 16384U;
     static constexpr std::uint32_t kRingMask = kRingFrames - 1U;
     static constexpr std::uint32_t kChannels = 2U;
     static constexpr std::uint32_t kFadeFrames = 64U;
     static constexpr std::uint32_t kSourceRate = 44100U;
-    static constexpr std::uint32_t kHighWaterHeadroom = 2048U;
+    static constexpr std::uint32_t kHighWaterHeadroom = 4096U;
     static constexpr std::size_t kCacheLine = 64U;
     static constexpr std::size_t kResampleTaps = 48U;
     static constexpr std::uint32_t kResamplePhaseCount = 256U;
     static constexpr std::uint32_t kMaxDecimFactor = 32U;
-    static constexpr std::uint32_t kStretchWindow = 1024U;
-    static constexpr std::uint32_t kStretchHop = 512U;
-    static constexpr std::int32_t kStretchSearch = 512;
-    static constexpr std::size_t kStretchRingFrames = 4096U;
+    static constexpr std::uint32_t kStretchWindow = 512U;
+    static constexpr std::uint32_t kStretchHop = 256U;
+    static constexpr std::int32_t kStretchSearch = 256;
+    static constexpr std::size_t kStretchRingFrames = 8192U;
     static constexpr double kTimeStretchRatioEpsilon = 1e-4;
     static constexpr std::uint32_t kMinPitchShiftFactor = 2U;
     static constexpr std::uint32_t kRecoveryFillFrames = 1024U;
@@ -96,10 +96,16 @@ private:
     static constexpr std::size_t kDecimTaps = (2U * kDecimMaxHalf) + 1U;
     static constexpr std::size_t kDecimHistory = 2048U;
     static constexpr std::size_t kDecimHistoryMask = kDecimHistory - 1U;
+    static constexpr std::uint32_t kPitchMaxHalf = 128U;
+    static constexpr std::size_t kPitchMaxTaps = (2U * kPitchMaxHalf) + 1U;
+    static constexpr std::uint32_t kPitchPhases = 32U;
+    static constexpr double kPitchFactorRecalcThreshold = 0.02;
     static constexpr std::size_t kDiscontinuityQueue = 16U;
 
     void BuildResampleFilter(double cutoff) noexcept;
     void BuildDecimFilter(std::uint32_t factor) noexcept;
+    void BuildPitchFilter(double factor) noexcept;
+    [[nodiscard]] IntFrame ComputePitchSample(std::uint64_t center_i, double frac) const noexcept;
     void ResetBufferState(std::uint32_t target);
     void ResetEpochAtomics() noexcept;
     void ResetFilterAndRateState(std::uint32_t target) noexcept;
@@ -233,8 +239,12 @@ private:
     std::uint64_t m_decim_center = 0U;
     std::array<float, kDecimTaps> m_decim_coeff{};
     std::vector<IntFrame> m_decim_hist = std::vector<IntFrame>(kDecimHistory, IntFrame{});
-    double m_pitch_phase = 0.0;
-    IntFrame m_pitch_prev{};
+    double m_pitch_center = 0.0;
+    double m_pitch_cached_factor = 0.0;
+    std::uint32_t m_pitch_half = 0U;
+    std::uint32_t m_pitch_taps = 0U;
+    std::vector<float> m_pitch_coeff =
+        std::vector<float>((static_cast<std::size_t>(kPitchPhases) + 1U) * kPitchMaxTaps, 0.0F);
 
     // Producer-side WSOLA time stretcher for pitch-preserving fast-forward.
     std::array<float, kStretchWindow> m_stretch_hann{};
