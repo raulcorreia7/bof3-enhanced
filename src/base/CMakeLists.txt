@@ -67,6 +67,7 @@ bof3_add_library(
         hash.h
         log.h
         log_core.h
+        lru_pool.h
         math.h
         memory.h
         memory_view.h

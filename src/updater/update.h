@@ -295,4 +295,7 @@ struct UpdateDirectories
 [[nodiscard]] std::string FormatPlayerChangelog(std::string_view raw_notes,
                                                 std::size_t max_chars = 0U);
 
+/// Sets executable permission bits on Unix hosts; no-op on Windows.
+void MarkExecutable(const std::filesystem::path& path);
+
 } // namespace runtime

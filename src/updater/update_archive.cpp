@@ -181,25 +181,6 @@ std::optional<std::size_t> ParseOctal(std::string_view field, int base = kBaseEi
     return static_cast<std::size_t>(value);
 }
 
-void MarkArchiveExecutable(const std::filesystem::path& path)
-{
-#if CORE_PLATFORM_WINDOWS
-    (void)path;
-#else
-    std::error_code ec;
-    const auto current = std::filesystem::status(path, ec).permissions();
-    if (ec)
-    {
-        return;
-    }
-    std::filesystem::permissions(path,
-                                 current | std::filesystem::perms::owner_exec |
-                                     std::filesystem::perms::group_exec |
-                                     std::filesystem::perms::others_exec,
-                                 std::filesystem::perm_options::replace, ec);
-#endif
-}
-
 bool WriteExtractedFile(const std::filesystem::path& dest, std::string_view relative,
                         std::span<const std::byte> bytes, bool executable, std::string& error)
 {
@@ -216,7 +197,7 @@ bool WriteExtractedFile(const std::filesystem::path& dest, std::string_view rela
     }
     if (executable)
     {
-        MarkArchiveExecutable(target);
+        MarkExecutable(target);
     }
     return true;
 }

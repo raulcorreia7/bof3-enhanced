@@ -10,7 +10,7 @@
 #include "engine/settings/setting_text.h"
 #include "runtime/gameplay.h"
 #ifdef ENHANCED_PK4
-  #include "engine/pack_archive.h"
+  #include "engine/assets/pack_archive.h"
 #endif
 
 #include <algorithm>

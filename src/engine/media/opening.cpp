@@ -1,7 +1,7 @@
 #include "engine/media/opening.h"
 
 #include "base/log.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_source.h"
 #include "engine/settings/options.h"
 #include "platform/video/mpeg1.h"
 #include "platform/video/video.h"

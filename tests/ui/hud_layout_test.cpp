@@ -1,8 +1,8 @@
+#include "engine/hud_layout.h"
 #include "engine/media/brightmap_rules.h"
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/theme.h"
 
 #include <cmath>
@@ -15,8 +15,8 @@
 #include <type_traits>
 #include <utility>
 
-static_assert(std::is_trivially_copyable_v<ui::ResolvedHUDLayout>);
-static_assert(noexcept(std::declval<const ui::WidescreenHUDLayout&>().ResolveForAspect(1.0F)));
+static_assert(std::is_trivially_copyable_v<runtime::ResolvedHUDLayout>);
+static_assert(noexcept(std::declval<const runtime::WidescreenHUDLayout&>().ResolveForAspect(1.0F)));
 
 namespace
 {
@@ -58,7 +58,7 @@ dialog_max_width = 0.52
 
 TEST_CASE("hud_layout: parse valid schema 1 TOML and resolve across aspects")
 {
-    const auto parsed = ui::WidescreenHUDLayout::ParseTOML(kValidLayoutTOML);
+    const auto parsed = runtime::WidescreenHUDLayout::ParseTOML(kValidLayoutTOML);
     CHECK(parsed.has_value());
     if (!parsed)
     {
@@ -107,7 +107,7 @@ TEST_CASE("hud_layout: parse valid schema 1 TOML and resolve across aspects")
 
 TEST_CASE("hud_layout: default profiles and invalid aspect fallback")
 {
-    const auto def = ui::WidescreenHUDLayout::MakeDefault();
+    const auto def = runtime::WidescreenHUDLayout::MakeDefault();
     CHECK(def.Profiles().size() == 6U);
 
     const float bad_values[] = {
@@ -120,45 +120,47 @@ TEST_CASE("hud_layout: default profiles and invalid aspect fallback")
     {
         const auto resolved = def.ResolveForAspect(bad);
         CHECK(std::isfinite(resolved.aspect));
-        CHECK(resolved.aspect == doctest::Approx(ui::kReferenceAspect4x3));
+        CHECK(resolved.aspect == doctest::Approx(runtime::kReferenceAspect4x3));
         CHECK(resolved.content_scale_x == doctest::Approx(1.0F));
     }
 }
 
 TEST_CASE("hud_layout: rejects invalid TOML manifests")
 {
-    CHECK_FALSE(ui::WidescreenHUDLayout::ParseTOML("").has_value());
-    CHECK_FALSE(ui::WidescreenHUDLayout::ParseTOML("schema = 2\n").has_value());
-    CHECK_FALSE(ui::WidescreenHUDLayout::ParseTOML("schema = 1\nunknown = true\n").has_value());
-    CHECK_FALSE(ui::WidescreenHUDLayout::ParseTOML("schema = 1\n[defaults]\nsafe_inset_x = 0.9\n")
+    CHECK_FALSE(runtime::WidescreenHUDLayout::ParseTOML("").has_value());
+    CHECK_FALSE(runtime::WidescreenHUDLayout::ParseTOML("schema = 2\n").has_value());
+    CHECK_FALSE(
+        runtime::WidescreenHUDLayout::ParseTOML("schema = 1\nunknown = true\n").has_value());
+    CHECK_FALSE(
+        runtime::WidescreenHUDLayout::ParseTOML("schema = 1\n[defaults]\nsafe_inset_x = 0.9\n")
+            .has_value());
+    CHECK_FALSE(runtime::WidescreenHUDLayout::ParseTOML(
+                    "schema = 1\n[profiles.bad]\ndialog_max_width = 0.5\n")
                     .has_value());
     CHECK_FALSE(
-        ui::WidescreenHUDLayout::ParseTOML("schema = 1\n[profiles.bad]\ndialog_max_width = 0.5\n")
+        runtime::WidescreenHUDLayout::ParseTOML("schema = 1\n[profiles.\"16:9\"]\naspect = -1.0\n")
             .has_value());
-    CHECK_FALSE(
-        ui::WidescreenHUDLayout::ParseTOML("schema = 1\n[profiles.\"16:9\"]\naspect = -1.0\n")
-            .has_value());
-    CHECK_FALSE(ui::WidescreenHUDLayout::ParseTOML(
+    CHECK_FALSE(runtime::WidescreenHUDLayout::ParseTOML(
                     "schema = 1\n[profiles.a]\naspect = 1.77\n[profiles.b]\naspect = 1.77\n")
                     .has_value());
 }
 
 TEST_CASE("hud_layout: ApplyWidescreenHUDLayout updates and clears global active layout")
 {
-    CHECK(ui::ValidateWidescreenHUDLayout(kValidLayoutTOML));
-    CHECK(ui::ApplyWidescreenHUDLayout(kValidLayoutTOML));
-    const auto active = ui::ActiveWidescreenHUDLayout();
+    CHECK(runtime::ValidateWidescreenHUDLayout(kValidLayoutTOML));
+    CHECK(runtime::ApplyWidescreenHUDLayout(kValidLayoutTOML));
+    const auto active = runtime::ActiveWidescreenHUDLayout();
     CHECK(active != nullptr);
     if (active != nullptr)
     {
         CHECK(active->ResolveForAspect(16.0F / 9.0F).dialog_max_width == doctest::Approx(0.70F));
     }
 
-    CHECK_FALSE(ui::ApplyWidescreenHUDLayout("schema = 2\n"));
-    CHECK(ui::ActiveWidescreenHUDLayout() != nullptr);
+    CHECK_FALSE(runtime::ApplyWidescreenHUDLayout("schema = 2\n"));
+    CHECK(runtime::ActiveWidescreenHUDLayout() != nullptr);
 
-    CHECK(ui::ApplyWidescreenHUDLayout({}));
-    CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+    CHECK(runtime::ApplyWidescreenHUDLayout({}));
+    CHECK(runtime::ActiveWidescreenHUDLayout() == nullptr);
 }
 
 TEST_CASE("brightmap_rules: parses schema=1 manifest, rejects neutral UI, clamps spectral gain")

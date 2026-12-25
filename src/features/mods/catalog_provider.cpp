@@ -90,8 +90,7 @@ GitHubReleasesProvider::Official(std::shared_ptr<const platform::net::ITransport
 {
     CatalogSource source{
         .uri = std::string(kDefaultModCatalogURL), .label = "GitHub (bof3-mods)", .official = true};
-    return std::shared_ptr<const CatalogProvider>(
-        new GitHubReleasesProvider(std::move(source), std::move(transport)));
+    return std::make_shared<TransportCatalogProvider>(std::move(source), std::move(transport));
 }
 
 std::shared_ptr<const CatalogProvider>
@@ -102,8 +101,7 @@ GitHubReleasesProvider::ForRepository(std::string_view owner_repo, std::string_v
     CatalogSource source{.uri = BuildGitHubCatalogURL(owner_repo, tag),
                          .label = std::format("GitHub ({})", owner_repo),
                          .official = is_official};
-    return std::shared_ptr<const CatalogProvider>(
-        new GitHubReleasesProvider(std::move(source), std::move(transport)));
+    return std::make_shared<TransportCatalogProvider>(std::move(source), std::move(transport));
 }
 
 } // namespace modding

@@ -4,10 +4,10 @@
 #include "../test_util.h"
 #include "base/endian.h"
 #include "base/fs.h"
+#include "base/snapshot_codec.h"
 #include "engine/saves/save_cli.h"
 #include "engine/settings/options.h"
 #include "runtime/save_codec.h"
-#include "runtime/saves/codec.h"
 #include "runtime/saves/save_store.h"
 
 #include <algorithm>
@@ -242,19 +242,19 @@ TEST_CASE("save_cli: codec bounds and lz4")
     bad_fmt_opts.save_format = "yaml";
     CHECK(RunSaveCli(bad_fmt_opts, &codec, "export-save") != 0);
 
-    runtime::Lz4DeltaCodec lz4;
+    core::Lz4DeltaCodec lz4;
     std::vector<std::uint8_t> compressed;
     std::vector<std::uint8_t> restored;
     CHECK(lz4.Compress({}, compressed));
-    CHECK(runtime::Lz4DeltaCodec::Decompress(compressed, restored));
+    CHECK(core::Lz4DeltaCodec::Decompress(compressed, restored));
     CHECK(restored.empty());
 
     constexpr std::size_t kPayloadSize = 1024U;
     constexpr std::size_t kTinyCap = 64U;
     std::vector<std::uint8_t> payload(kPayloadSize, 0x5AU);
     CHECK(lz4.Compress(payload, compressed));
-    CHECK(!runtime::Lz4DeltaCodec::Decompress(compressed, restored, kTinyCap));
-    CHECK(runtime::Lz4DeltaCodec::Decompress(compressed, restored, kPayloadSize));
+    CHECK(!core::Lz4DeltaCodec::Decompress(compressed, restored, kTinyCap));
+    CHECK(core::Lz4DeltaCodec::Decompress(compressed, restored, kPayloadSize));
     CHECK(restored == payload);
 }
 

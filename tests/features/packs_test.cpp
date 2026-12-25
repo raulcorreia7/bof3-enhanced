@@ -1,8 +1,8 @@
 #include "console/cdrom/disc.h"
 
 #include "../suite.h"
-#include "engine/asset_mount.h"
-#include "engine/pack_archive.h"
+#include "engine/assets/asset_mount.h"
+#include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
   #include "console/gpu/video.h"
 

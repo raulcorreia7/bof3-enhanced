@@ -91,7 +91,6 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
 [[nodiscard]] inline std::uint64_t FastHash64(std::span<const std::uint8_t> data,
                                               std::uint64_t seed = 0ULL) noexcept
 {
-    using namespace detail;
     constexpr std::size_t kStripeBytes = 48U;
     constexpr std::size_t kChunkBytes = 16U;
     constexpr std::size_t kWordBytes = 8U;
@@ -99,7 +98,7 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
 
     const std::uint8_t* p = data.data();
     std::size_t len = data.size();
-    seed ^= MulMix64(seed ^ kFastSecret0, kFastSecret1);
+    seed ^= detail::MulMix64(seed ^ detail::kFastSecret0, detail::kFastSecret1);
     std::uint64_t a = 0ULL;
     std::uint64_t b = 0ULL;
 
@@ -108,13 +107,14 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
         if (len >= kHalfWordBytes)
         {
             const std::size_t mid = (len >> 3U) << 2U;
-            a = (static_cast<std::uint64_t>(ReadLe32(p)) << kHalfBits) | ReadLe32(p + mid);
-            b = (static_cast<std::uint64_t>(ReadLe32(p + len - kHalfWordBytes)) << kHalfBits) |
+            a = (static_cast<std::uint64_t>(ReadLe32(p)) << detail::kHalfBits) | ReadLe32(p + mid);
+            b = (static_cast<std::uint64_t>(ReadLe32(p + len - kHalfWordBytes))
+                 << detail::kHalfBits) |
                 ReadLe32(p + len - kHalfWordBytes - mid);
         }
         else if (len > 0U)
         {
-            a = ReadSmall(p, len);
+            a = detail::ReadSmall(p, len);
         }
     }
     else
@@ -126,11 +126,12 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
             std::uint64_t see2 = seed;
             do
             {
-                seed = MulMix64(ReadLe64(p) ^ kFastSecret1, ReadLe64(p + kWordBytes) ^ seed);
-                see1 = MulMix64(ReadLe64(p + kChunkBytes) ^ kFastSecret2,
-                                ReadLe64(p + kChunkBytes + kWordBytes) ^ see1);
-                see2 = MulMix64(ReadLe64(p + (2U * kChunkBytes)) ^ kFastSecret3,
-                                ReadLe64(p + (2U * kChunkBytes) + kWordBytes) ^ see2);
+                seed = detail::MulMix64(ReadLe64(p) ^ detail::kFastSecret1,
+                                        ReadLe64(p + kWordBytes) ^ seed);
+                see1 = detail::MulMix64(ReadLe64(p + kChunkBytes) ^ detail::kFastSecret2,
+                                        ReadLe64(p + kChunkBytes + kWordBytes) ^ see1);
+                see2 = detail::MulMix64(ReadLe64(p + (2U * kChunkBytes)) ^ detail::kFastSecret3,
+                                        ReadLe64(p + (2U * kChunkBytes) + kWordBytes) ^ see2);
                 p += kStripeBytes;
                 rem -= kStripeBytes;
             } while (rem > kStripeBytes);
@@ -138,7 +139,8 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
         }
         while (rem > kChunkBytes)
         {
-            seed = MulMix64(ReadLe64(p) ^ kFastSecret1, ReadLe64(p + kWordBytes) ^ seed);
+            seed = detail::MulMix64(ReadLe64(p) ^ detail::kFastSecret1,
+                                    ReadLe64(p + kWordBytes) ^ seed);
             p += kChunkBytes;
             rem -= kChunkBytes;
         }
@@ -146,10 +148,11 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
         b = ReadLe64(p + rem - kWordBytes);
     }
 
-    a ^= kFastSecret1;
+    a ^= detail::kFastSecret1;
     b ^= seed;
-    return MulMix64(a ^ b ^ static_cast<std::uint64_t>(len),
-                    MulMix64(a, b) ^ kFastSecret1 ^ static_cast<std::uint64_t>(len));
+    return detail::MulMix64(a ^ b ^ static_cast<std::uint64_t>(len),
+                            detail::MulMix64(a, b) ^ detail::kFastSecret1 ^
+                                static_cast<std::uint64_t>(len));
 }
 
 } // namespace core

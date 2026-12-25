@@ -743,6 +743,29 @@ InteractionSummary Metrics::ComputeInteractionSummary() const noexcept
     return ComputeInteractionSummaryImpl(0U);
 }
 
+template <typename Record, typename Loader>
+std::vector<Record> CollectRecentRecords(std::uint64_t total, std::size_t capacity,
+                                         std::size_t max_records, Loader&& load)
+{
+    std::size_t wanted = total > capacity ? capacity : static_cast<std::size_t>(total);
+    if (max_records > 0U && wanted > max_records)
+    {
+        wanted = max_records;
+    }
+    std::vector<Record> records;
+    records.reserve(wanted);
+    const std::uint64_t first = total > wanted ? total - wanted : 0U;
+    for (std::uint64_t seq = first; seq < total; ++seq)
+    {
+        Record record{};
+        if (load(seq, record))
+        {
+            records.push_back(record);
+        }
+    }
+    return records;
+}
+
 InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
 {
     return ComputeInteractionSummaryImpl(max_records);
@@ -754,26 +777,11 @@ InteractionSummary Metrics::ComputeInteractionSummaryImpl(std::size_t max_record
     const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
     summary.total_interactions = total;
     summary.dropped = m_interaction_dropped.load(std::memory_order_relaxed);
-    std::size_t wanted =
-        total > kInteractionCapacity ? kInteractionCapacity : static_cast<std::size_t>(total);
-    if (max_records > 0U && wanted > max_records)
-    {
-        wanted = max_records;
-    }
-    std::vector<InteractionRecord> records;
-    records.reserve(wanted);
-    const std::uint64_t first = total > wanted ? total - wanted : 0U;
-    for (std::uint64_t sequence = first; sequence < total; ++sequence)
-    {
-        InteractionRecord record{};
-        if (LoadInteraction(sequence, record))
-        {
-            records.push_back(record);
-        }
-    }
-    const std::size_t count = records.size();
-    summary.count = static_cast<std::uint32_t>(count);
-    if (count == 0U)
+    const auto records = CollectRecentRecords<InteractionRecord>(
+        total, kInteractionCapacity, max_records,
+        [this](std::uint64_t seq, InteractionRecord& out) { return LoadInteraction(seq, out); });
+    summary.count = static_cast<std::uint32_t>(records.size());
+    if (records.empty())
     {
         return summary;
     }
@@ -934,23 +942,9 @@ FrameSummary Metrics::ComputeSummaryImpl(std::size_t max_frames) const noexcept
     const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
     summary.total_frames = total;
     summary.over_budget_frames = m_over_budget_frames.load(std::memory_order_relaxed);
-
-    std::size_t wanted = total > kCapacity ? kCapacity : static_cast<std::size_t>(total);
-    if (max_frames > 0U && wanted > max_frames)
-    {
-        wanted = max_frames;
-    }
-    std::vector<PlainRecord> records;
-    records.reserve(wanted);
-    const std::uint64_t first = total > wanted ? total - wanted : 0U;
-    for (std::uint64_t frame = first; frame < total; ++frame)
-    {
-        PlainRecord record{};
-        if (LoadRecord(frame, record))
-        {
-            records.push_back(record);
-        }
-    }
+    const auto records = CollectRecentRecords<PlainRecord>(
+        total, kCapacity, max_frames,
+        [this](std::uint64_t frame, PlainRecord& out) { return LoadRecord(frame, out); });
     const std::size_t count = records.size();
     summary.count = static_cast<std::uint32_t>(count);
     if (count == 0U)

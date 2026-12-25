@@ -5,8 +5,6 @@ message: src/base/ must stay independent of upper layers (psx, engine, game, sim
 files:
   - "src/base/**"
   - "src/features/rewind/**"
-  - "src/runtime/saves/codec.cpp"
-  - "src/runtime/saves/codec.h"
 ignores:
   - "src/base/os.cpp"
   - "src/base/os.h"

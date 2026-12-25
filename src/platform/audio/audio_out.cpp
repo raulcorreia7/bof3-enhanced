@@ -226,6 +226,46 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     }
 }
 
+namespace
+{
+template <typename Voice, typename MixSampleFn>
+void MixSingleUISfxVoice(Voice& v, std::size_t dst_frames, std::size_t channels, bool muted,
+                         MixSampleFn&& mix_sample) noexcept
+{
+    if (!v.active)
+    {
+        return;
+    }
+    const std::size_t src_frames = v.pcm.size() / channels;
+    if (src_frames == 0U)
+    {
+        v.active = false;
+        return;
+    }
+    for (std::size_t i = 0U; i < dst_frames; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(v.pos);
+        if (idx >= src_frames)
+        {
+            v.active = false;
+            return;
+        }
+        if (!muted)
+        {
+            const auto next = std::min(idx + 1U, src_frames - 1U);
+            const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
+            for (std::size_t ch = 0U; ch < channels; ++ch)
+            {
+                const auto s0 = static_cast<float>(v.pcm[(idx * channels) + ch]);
+                const auto s1 = static_cast<float>(v.pcm[(next * channels) + ch]);
+                mix_sample((i * channels) + ch, s0 + ((s1 - s0) * frac));
+            }
+        }
+        v.pos += v.step;
+    }
+}
+} // namespace
+
 void AudioOut::MixUISfxFloat(std::span<float> stereo, bool muted) noexcept
 {
     constexpr float kInvS16Scale = 1.0F / 32768.0F;
@@ -237,47 +277,16 @@ void AudioOut::MixUISfxFloat(std::span<float> stereo, bool muted) noexcept
     const std::size_t dst_frames = stereo.size() / kChannels;
     for (UISfxState& v : m_ui_sfx)
     {
-        if (!v.active)
-        {
-            continue;
-        }
-        const std::size_t src_frames = v.pcm.size() / kChannels;
-        if (src_frames == 0U)
-        {
-            v.active = false;
-            continue;
-        }
         const float scale = v.gain * kInvS16Scale;
-        for (std::size_t i = 0U; i < dst_frames; ++i)
-        {
-            const auto idx = static_cast<std::size_t>(v.pos);
-            if (idx >= src_frames)
-            {
-                v.active = false;
-                break;
-            }
-            if (!muted)
-            {
-                const auto next = std::min(idx + 1U, src_frames - 1U);
-                const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
-                for (std::size_t ch = 0U; ch < kChannels; ++ch)
-                {
-                    const auto s0 = static_cast<float>(v.pcm[(idx * kChannels) + ch]);
-                    const auto s1 = static_cast<float>(v.pcm[(next * kChannels) + ch]);
-                    const float mixed =
-                        stereo[(i * kChannels) + ch] + ((s0 + ((s1 - s0) * frac)) * scale);
-                    stereo[(i * kChannels) + ch] = std::clamp(mixed, -1.0F, 1.0F);
-                }
-            }
-            v.pos += v.step;
-        }
+        MixSingleUISfxVoice(
+            v, dst_frames, kChannels, muted,
+            [stereo, scale](std::size_t dst_idx, float sample) noexcept
+            { stereo[dst_idx] = std::clamp(stereo[dst_idx] + (sample * scale), -1.0F, 1.0F); });
     }
 }
 
 void AudioOut::MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
 {
-    constexpr float kMinS16 = -32768.0F;
-    constexpr float kMaxS16 = 32767.0F;
     const std::unique_lock lock(m_ui_sfx_mutex, std::try_to_lock);
     if (!lock.owns_lock())
     {
@@ -286,40 +295,17 @@ void AudioOut::MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept
     const std::size_t dst_frames = stereo.size() / kChannels;
     for (UISfxState& v : m_ui_sfx)
     {
-        if (!v.active)
-        {
-            continue;
-        }
-        const std::size_t src_frames = v.pcm.size() / kChannels;
-        if (src_frames == 0U)
-        {
-            v.active = false;
-            continue;
-        }
-        for (std::size_t i = 0U; i < dst_frames; ++i)
-        {
-            const auto idx = static_cast<std::size_t>(v.pos);
-            if (idx >= src_frames)
-            {
-                v.active = false;
-                break;
-            }
-            if (!muted)
-            {
-                const auto next = std::min(idx + 1U, src_frames - 1U);
-                const auto frac = static_cast<float>(v.pos - static_cast<double>(idx));
-                for (std::size_t ch = 0U; ch < kChannels; ++ch)
-                {
-                    const auto s0 = static_cast<float>(v.pcm[(idx * kChannels) + ch]);
-                    const auto s1 = static_cast<float>(v.pcm[(next * kChannels) + ch]);
-                    const float mixed = static_cast<float>(stereo[(i * kChannels) + ch]) +
-                                        ((s0 + ((s1 - s0) * frac)) * v.gain);
-                    stereo[(i * kChannels) + ch] =
-                        static_cast<std::int16_t>(std::clamp(mixed, kMinS16, kMaxS16));
-                }
-            }
-            v.pos += v.step;
-        }
+        const float gain = v.gain;
+        MixSingleUISfxVoice(v, dst_frames, kChannels, muted,
+                            [stereo, gain](std::size_t dst_idx, float sample) noexcept
+                            {
+                                constexpr float kMinS16 = -32768.0F;
+                                constexpr float kMaxS16 = 32767.0F;
+                                const float mixed =
+                                    static_cast<float>(stereo[dst_idx]) + (sample * gain);
+                                stereo[dst_idx] =
+                                    static_cast<std::int16_t>(std::clamp(mixed, kMinS16, kMaxS16));
+                            });
     }
 }
 

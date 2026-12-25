@@ -13,6 +13,11 @@
 #include <utility>
 #include <vector>
 
+namespace core
+{
+class TaskPool;
+} // namespace core
+
 namespace platform
 {
 class IWindowHost;
@@ -36,6 +41,7 @@ class IPadInputSource;
 namespace runtime
 {
 
+class DiskWorker;
 struct Settings;
 
 enum class SubsystemHealth : std::uint8_t
@@ -78,6 +84,8 @@ struct EngineServices
     platform::gfx::IHostVideo* video = nullptr;
     platform::audio::IAudioOutput* audio = nullptr;
     platform::input::IPadInputSource* input = nullptr;
+    core::TaskPool* jobs = nullptr;
+    runtime::DiskWorker* disk = nullptr;
     core::EventBus* events = nullptr;
     std::vector<SubsystemEntry> subsystems;
 
@@ -187,6 +195,13 @@ struct EngineServices
             it->health = SubsystemHealth::Disabled;
         }
         subsystems.clear();
+        window = nullptr;
+        video = nullptr;
+        audio = nullptr;
+        input = nullptr;
+        jobs = nullptr;
+        disk = nullptr;
+        events = nullptr;
     }
 };
 

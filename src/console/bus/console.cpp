@@ -6,6 +6,7 @@
 #include "console/psyq/kernel.h"
 #include "console/psyq/libetc.h"
 
+#include "base/math.h"
 #include "base/memory.h"
 
 #include <algorithm>
@@ -108,21 +109,9 @@ void EventKernel::SeedXoshiro(std::uint32_t seed,
 int EventKernel::NextXoshiro() noexcept
 {
     // True stateful xoshiro256++ (2^256 - 1 period, advancing all 4 state words per draw).
-    constexpr int kRotlOut = 23;
-    constexpr int kRotlState = 45;
-    constexpr unsigned kShiftState = 17U;
     constexpr unsigned kOutputShift = 49U;
     constexpr std::uint64_t kRandMask = 0x7FFFULL;
-    auto& [s0, s1, s2, s3] = m_xoshiro_state;
-    const std::uint64_t result = std::rotl(s0 + s3, kRotlOut) + s0;
-    const std::uint64_t t = s1 << kShiftState;
-    s2 ^= s0;
-    s3 ^= s1;
-    s1 ^= s2;
-    s0 ^= s3;
-    s2 ^= t;
-    s3 = std::rotl(s3, kRotlState);
-    return static_cast<int>((result >> kOutputShift) & kRandMask);
+    return static_cast<int>((core::NextXoshiro256(m_xoshiro_state) >> kOutputShift) & kRandMask);
 }
 
 void EventKernel::SetRandSeed(std::uint32_t seed) noexcept

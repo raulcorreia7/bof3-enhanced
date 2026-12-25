@@ -10,7 +10,7 @@
 #include "formulas/game_canonical.h"
 #include "formulas/game_limits.h"
 #include "menu/save_data.h"
-#include "party_editor.h"
+#include "party/party_editor.h"
 
 #include <limits.h>
 #include <stdbool.h>

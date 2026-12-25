@@ -1,7 +1,7 @@
 #include "features/rewind/rewind.h"
 
 #include "base/arena.h"
-#include "runtime/saves/codec.h"
+#include "base/snapshot_codec.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -224,7 +224,7 @@ bool RewindBuffer::DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out
         out_bytes = gop.keyframe;
         return true;
     }
-    return Lz4DeltaCodec::Decompress(gop.keyframe, out_bytes);
+    return core::Lz4DeltaCodec::Decompress(gop.keyframe, out_bytes);
 }
 
 void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
@@ -425,7 +425,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
     RefreshStatsCache();
-    return Lz4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
+    return core::Lz4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -463,14 +463,14 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     out_vsync = frame.vsync;
     if (target_gop == &m_gops.back() && m_active_keyframe.size() == target_gop->keyframe_raw_size)
     {
-        return Lz4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
+        return core::Lz4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
     }
     std::vector<std::uint8_t> base;
     if (!DecodeKeyframe(*target_gop, base))
     {
         return false;
     }
-    return Lz4DeltaCodec::Decode(base, frame.delta, out_bytes);
+    return core::Lz4DeltaCodec::Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const

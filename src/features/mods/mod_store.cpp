@@ -3,7 +3,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "base/strings.h"
-#include "engine/pack_archive.h"
+#include "engine/assets/pack_archive.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/script/manifest.h"

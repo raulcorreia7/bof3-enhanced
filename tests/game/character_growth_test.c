@@ -6,7 +6,7 @@
 #include "common/util.h"
 #include "engine/party/character/character.h"
 #include "menu/save_data.h"
-#include "party_editor.h"
+#include "party/party_editor.h"
 
 #include <stdio.h>
 #include <string.h>

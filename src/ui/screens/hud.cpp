@@ -1,6 +1,7 @@
 #include "base/geometry.h"
 #include "base/math.h"
 #include "engine/diagnostics/metrics.h"
+#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "platform/input/touch_pad.h"
@@ -11,7 +12,6 @@
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
@@ -575,8 +575,9 @@ void DrawMetricsHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
 {
     const ui::UIFrame& fr = c.Frame();
     const ui::UITheme& ui_theme = ResolveTheme(s);
-    const float aspect = fr.game.H() > 0.0F ? (fr.game.W() / fr.game.H()) : ui::kReferenceAspect4x3;
-    const ui::ResolvedHUDLayout hud_layout = ui::ResolveActiveHUDLayout(aspect);
+    const float aspect =
+        fr.game.H() > 0.0F ? (fr.game.W() / fr.game.H()) : runtime::kReferenceAspect4x3;
+    const runtime::ResolvedHUDLayout hud_layout = ui::ResolveActiveHUDLayout(aspect);
     const float effective_margin =
         std::max(margin, std::min(fr.game.W() * hud_layout.safe_inset_x,
                                   fr.game.H() * hud_layout.safe_inset_y));

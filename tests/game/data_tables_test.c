@@ -1,7 +1,7 @@
 #include "game/item.h"
 #include "game/records.h"
 
-#include "../../src/game/data_tables.h"
+#include "../../src/game/mods/data_tables.h"
 #include "engine/game/00/game_00.h"
 #include "hooks/mods.h"
 

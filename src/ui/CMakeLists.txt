@@ -12,7 +12,7 @@ bof3_add_library(
         toolkit/components.cpp
         toolkit/font_atlas.cpp
         toolkit/fonts.cpp
-        toolkit/fonts_data.cpp
+        toolkit/data_fonts.cpp
         toolkit/game_font.cpp
         toolkit/markdown.cpp
         toolkit/nav_input.cpp
@@ -23,7 +23,6 @@ bof3_add_library(
         toolkit/ui_node.cpp
         toolkit/ui_state.cpp
         toolkit/widgets.cpp
-        toolkit/hud_layout.cpp
         toolkit/mod_theme.cpp
     HEADERS
         toolkit/backend.h
@@ -43,7 +42,6 @@ bof3_add_library(
         toolkit/ui_node.h
         toolkit/ui_state.h
         toolkit/widgets.h
-        toolkit/hud_layout.h
         toolkit/mod_theme.h
     PUBLIC_LIBS settings host_io core image_decode
     PRIVATE_LIBS tomlpp

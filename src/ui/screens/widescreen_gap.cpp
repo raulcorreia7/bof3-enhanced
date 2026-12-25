@@ -2,9 +2,9 @@
 
 #include "base/geometry.h"
 #include "base/math.h"
+#include "engine/hud_layout.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 
@@ -79,13 +79,14 @@ void DrawGapPanel(const Canvas& canvas, const core::Rect& gap, const UITheme& th
 }
 } // namespace
 
-ResolvedHUDLayout ResolveActiveHUDLayout(float aspect) noexcept
+runtime::ResolvedHUDLayout ResolveActiveHUDLayout(float aspect) noexcept
 {
-    if (const auto active = ActiveWidescreenHUDLayout())
+    if (const auto active = runtime::ActiveWidescreenHUDLayout())
     {
         return active->ResolveForAspect(aspect);
     }
-    static const WidescreenHUDLayout s_default = WidescreenHUDLayout::MakeDefault();
+    static const runtime::WidescreenHUDLayout s_default =
+        runtime::WidescreenHUDLayout::MakeDefault();
     return s_default.ResolveForAspect(aspect);
 }
 

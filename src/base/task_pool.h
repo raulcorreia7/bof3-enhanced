@@ -161,6 +161,10 @@ public:
         Wait(counter);
     }
 
+    // Helps execute queued/stolen work until all currently submitted jobs complete
+    // without shutting down worker threads.
+    void DrainPending() noexcept;
+
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsShutdown() const noexcept
@@ -278,5 +282,12 @@ private:
     alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_stolen{0};
     alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_active_submits{0};
 };
+
+// Engine-wide lazy work-stealing pool bounded to clamp(hw - 1, 1, 8) workers.
+[[nodiscard]] TaskPool& SharedTaskPool() noexcept;
+
+// Drains all pending and in-flight jobs on SharedTaskPool() without tearing
+// down the singleton (no-op if the pool was never initialized).
+void DrainSharedTaskPool() noexcept;
 
 } // namespace core

@@ -50,6 +50,8 @@ if(TARGET bof3-enhanced)
     install(FILES CHANGELOG.md "${_generated_notice}" "${_generated_game_notice}" DESTINATION . COMPONENT enhanced)
     install(FILES LICENSE DESTINATION . OPTIONAL COMPONENT enhanced)
     install(FILES docs/settings.md DESTINATION docs COMPONENT enhanced)
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/data/" DESTINATION data COMPONENT enhanced
+        FILES_MATCHING PATTERN "data_*.toml")
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/steam/" DESTINATION steam COMPONENT enhanced
         FILES_MATCHING PATTERN "*.png" PATTERN "*.jpg" PATTERN "*.ico" PATTERN "*.icns" PATTERN "*.desktop")
     set(BOF3_LOCALES_DIR "" CACHE PATH "Optional release directory of language PK4s")

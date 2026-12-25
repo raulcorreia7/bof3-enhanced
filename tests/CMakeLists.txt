@@ -49,7 +49,7 @@ bof3_suite_add(base_suite build_info_test DOCTEST SOURCES base/build_info_test.c
 bof3_suite_add(base_suite dev_room_layout_test DOCTEST SOURCES game/dev_room_layout_test.cpp)
 bof3_suite_add(base_suite mechanics_sim_test DOCTEST SOURCES runtime/engine_test_mechanics_sim.cpp)
 bof3_suite_add(
-    base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mod_dispatch.cpp" "${_hook_table}"
+    base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mods/mod_dispatch.cpp" "${_hook_table}"
 )
 if(EMSCRIPTEN)
     bof3_suite_add(base_suite wasm_smoke_test DOCTEST SOURCES wasm/wasm_smoke_test.cpp LIBS machine psx)
@@ -262,7 +262,10 @@ if(ENHANCED_BUILD_GAME)
         game/retail_mechanics_test.c game/calc_test.c
     )
     target_include_directories(c_handler_tests_obj SYSTEM PRIVATE "${_decomp_include}" "${_bof3_decomp_resolved}/src")
-    target_include_directories(c_handler_tests_obj PRIVATE "${PROJECT_SOURCE_DIR}/src/game" "${PROJECT_SOURCE_DIR}/src/api")
+    target_include_directories(
+        c_handler_tests_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/game"
+                                    "${PROJECT_SOURCE_DIR}/src/api"
+    )
     target_compile_options(c_handler_tests_obj PRIVATE "${_native_opts}")
     target_link_libraries(c_handler_tests_obj PRIVATE bof3_code psyq_compat project_warnings)
     bof3_add_suite(game_code_suite)

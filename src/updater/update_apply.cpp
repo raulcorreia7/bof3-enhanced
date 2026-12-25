@@ -34,25 +34,6 @@ UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_di
                              .message = std::move(message)};
 }
 
-void MarkApplyExecutable(const std::filesystem::path& path)
-{
-#if CORE_PLATFORM_WINDOWS
-    (void)path;
-#else
-    std::error_code ec;
-    const auto current = std::filesystem::status(path, ec).permissions();
-    if (ec)
-    {
-        return;
-    }
-    std::filesystem::permissions(path,
-                                 current | std::filesystem::perms::owner_exec |
-                                     std::filesystem::perms::group_exec |
-                                     std::filesystem::perms::others_exec,
-                                 std::filesystem::perm_options::replace, ec);
-#endif
-}
-
 std::filesystem::path SiblingPath(const std::filesystem::path& path, std::string_view suffix)
 {
     const std::filesystem::path clean = core::NormalizeDirectoryPath(path);
@@ -293,7 +274,7 @@ bool CopyPayloadEntry(const std::filesystem::path& source, const std::filesystem
     }
     if (relative_text == ReleaseExecutableName())
     {
-        MarkApplyExecutable(destination);
+        MarkExecutable(destination);
     }
     return true;
 }
@@ -595,6 +576,25 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                              .new_dir = install,
                              .backup_dir = backup,
                              .message = "Restored the previous install"};
+}
+
+void MarkExecutable(const std::filesystem::path& path)
+{
+#if CORE_PLATFORM_WINDOWS
+    (void)path;
+#else
+    std::error_code ec;
+    const auto current = std::filesystem::status(path, ec).permissions();
+    if (ec)
+    {
+        return;
+    }
+    std::filesystem::permissions(path,
+                                 current | std::filesystem::perms::owner_exec |
+                                     std::filesystem::perms::group_exec |
+                                     std::filesystem::perms::others_exec,
+                                 std::filesystem::perm_options::replace, ec);
+#endif
 }
 
 } // namespace runtime

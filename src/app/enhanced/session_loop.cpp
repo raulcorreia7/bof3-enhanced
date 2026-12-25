@@ -14,12 +14,12 @@
 #include "base/scratch_arena.h"
 #include "base/state_machine.h"
 #include "base/trace.h"
+#include "engine/assets/perf_loading.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
-#include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
@@ -304,11 +304,9 @@ bool CaptureMachineSnapshot(const runtime::Machine& machine, SnapshotFileWriter&
     {
         return false;
     }
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
+    const core::ScopedScratch scratch;
     std::span<const std::uint8_t> view;
-    if (machine.SnapshotToArena(core::SharedScratchArena(), view) != psx::SnapshotError::Ok)
+    if (machine.SnapshotToArena(scratch.Get(), view) != psx::SnapshotError::Ok)
     {
         writer.DiscardScratch();
         return false;
@@ -1234,6 +1232,11 @@ public:
             .running = true,
         };
         const bool running = RunTickSteps(step, vblanks);
+        const auto now_ms =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count());
+        m_app.services.TickAll(now_ms);
         metrics.EndFrame();
         return running;
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/raii.h"
+#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
@@ -21,7 +22,6 @@
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
 
@@ -222,7 +222,7 @@ struct OverlayState
     std::unique_ptr<ui::Backend> backend;
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
-    std::shared_ptr<const ui::WidescreenHUDLayout> hud_layout;
+    std::shared_ptr<const runtime::WidescreenHUDLayout> hud_layout;
     ui::ConsoleState console;
     ui::DevHUDState dev_hud;
     ui::PocketGuideState pocket_guide;
