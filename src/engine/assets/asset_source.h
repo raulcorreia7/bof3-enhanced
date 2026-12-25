@@ -24,6 +24,7 @@ namespace runtime
 {
 
 class BoundedByteLruCache;
+class PackSet;
 
 struct AndroidInitContext
 {
@@ -126,6 +127,13 @@ public:
     [[nodiscard]] bool Mount(const std::filesystem::path& path,
                              MountPriority priority = MountPriority::Prepend,
                              std::string* error_out = nullptr);
+
+#ifdef ENHANCED_PK4
+    // Mounts an already-opened PackSet directly without re-opening archives in PhysFS.
+    [[nodiscard]] bool MountPackSet(std::shared_ptr<const PackSet> packs,
+                                    MountPriority priority = MountPriority::Prepend,
+                                    std::string* error_out = nullptr);
+#endif
 
     // Mounts only the explicitly enabled pack paths in order (later packs override earlier ones).
     [[nodiscard]] std::size_t
