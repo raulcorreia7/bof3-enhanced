@@ -815,13 +815,15 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
 ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
                                     platform::gfx::IHostVideo& video);
 
-void RestoreOverlayWithActiveModule(Session& app, const ui::UiHotReloadSnapshot& snapshot)
+[[maybe_unused]] void RestoreOverlayWithActiveModule(Session& app,
+                                                     const ui::UiHotReloadSnapshot& snapshot)
 {
     app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
     app.overlay.RestoreHotReloadState(snapshot);
 }
 
-ReloadOutcome SwapAndBindUiModule(Session& app, std::unique_ptr<UiModuleSlot::Loaded> candidate)
+[[maybe_unused]] ReloadOutcome SwapAndBindUiModule(Session& app,
+                                                   std::unique_ptr<UiModuleSlot::Loaded> candidate)
 {
     const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
     app.overlay.Close();
@@ -871,8 +873,8 @@ ReloadOutcome ReloadUiModuleTarget(Session& app)
     }
 }
 
-ReloadOutcome SwapAndRegisterUpscalerModule(Session& app,
-                                            std::unique_ptr<UpscalerModuleSlot::Loaded> candidate)
+[[maybe_unused]] ReloadOutcome
+SwapAndRegisterUpscalerModule(Session& app, std::unique_ptr<UpscalerModuleSlot::Loaded> candidate)
 {
     const platform::gfx::UpscalerModuleHost host{
         .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
