@@ -17,6 +17,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -579,197 +580,96 @@ BuildDefaultProviders(const std::vector<std::string>& extra_catalog_urls)
 }
 } // namespace
 
-ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir,
-                               const std::vector<std::string>& extra_catalog_urls)
-    : ModStoreWorker(std::move(mods_dir),
-                     CatalogProviders(BuildDefaultProviders(extra_catalog_urls)))
+bool PackState::Transition(PackStatus next, std::string error)
 {
-}
-
-ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir, CatalogProviders providers)
-    : m_mods_dir(std::move(mods_dir)), m_providers(std::move(providers.items))
-{
-    m_thread = std::thread([this] { Run(); });
-}
-
-ModStoreWorker::~ModStoreWorker()
-{
-    {
-        const std::scoped_lock lock(m_mutex);
-        m_stop = true;
-        m_jobs.clear();
-    }
-    m_cv.notify_all();
-    if (m_thread.joinable())
-    {
-        m_thread.join();
-    }
-}
-
-bool ModStoreWorker::RequestRefresh()
-{
-    {
-        const std::scoped_lock lock(m_mutex);
-        if (m_stop || !m_catalog_state.Transition(CatalogStatus::Refreshing))
-        {
-            return false;
-        }
-        ++m_revision;
-        m_jobs.push_back(Job{.task = ModStoreTask::RefreshCatalog});
-    }
-    m_pending.fetch_add(1U, std::memory_order_acq_rel);
-    m_cv.notify_one();
-    return true;
-}
-
-bool ModStoreWorker::RequestInstall(std::string_view id, PackStatus intent)
-{
-    if (intent != PackStatus::Installing && intent != PackStatus::Updating &&
-        intent != PackStatus::Reinstalling)
+    if (!CanTransition(m_state, next, m_prior_stable))
     {
         return false;
     }
+    if (m_state == PackStatus::NotInstalled || m_state == PackStatus::Installed)
     {
-        const std::scoped_lock lock(m_mutex);
-        if (m_stop)
-        {
-            return false;
-        }
-        const auto it = std::ranges::find(m_catalog, id, &StorePackEntry::id);
-        if (it == m_catalog.end())
-        {
-            return false;
-        }
-        PackState& lifecycle = m_packs[it->id];
-        if (lifecycle.IsBusy())
-        {
-            return false;
-        }
-        const PackStatus effective =
-            (intent == PackStatus::Installing && lifecycle.LastStable() == PackStatus::Installed)
-                ? PackStatus::Reinstalling
-                : intent;
-        if (!lifecycle.Transition(effective))
-        {
-            return false;
-        }
-        ++m_revision;
-        m_jobs.push_back(Job{.task = ModStoreTask::InstallPack, .intent = effective, .entry = *it});
+        m_prior_stable = m_state;
     }
-    m_pending.fetch_add(1U, std::memory_order_acq_rel);
-    m_cv.notify_one();
+    m_state = next;
+    if (next == PackStatus::Installed || next == PackStatus::NotInstalled)
+    {
+        m_prior_stable = next;
+        m_last_error.clear();
+    }
+    else if (next == PackStatus::Failed)
+    {
+        m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
+    }
+    ++m_revision;
     return true;
 }
 
-void ModStoreWorker::SetInstalled(std::span<const std::string> installed_ids)
+bool PackState::Finish()
 {
-    const std::set<std::string_view> present(installed_ids.begin(), installed_ids.end());
-    const std::scoped_lock lock(m_mutex);
-    bool changed = false;
-    for (const auto& entry : m_catalog)
+    if (!IsBusy())
     {
-        PackState& lc = m_packs[entry.id];
-        const std::uint64_t before = lc.Revision();
-        lc.SyncInstalled(present.contains(entry.id));
-        changed = changed || (lc.Revision() != before);
+        return false;
     }
-    for (const std::string& id : installed_ids)
+    return Transition(m_state == PackStatus::Removing ? PackStatus::NotInstalled
+                                                      : PackStatus::Installed);
+}
+
+bool PackState::Fail(std::string error)
+{
+    return IsBusy() && Transition(PackStatus::Failed, std::move(error));
+}
+
+bool PackState::Revert()
+{
+    if (m_state != PackStatus::Failed)
     {
-        PackState& lc = m_packs[id];
-        const std::uint64_t before = lc.Revision();
-        lc.SyncInstalled(true);
-        changed = changed || (lc.Revision() != before);
+        return false;
     }
-    if (changed)
+    m_state = m_prior_stable;
+    ++m_revision;
+    return true;
+}
+
+bool PackState::SetFailed(PackStatus prior_stable, std::string error)
+{
+    if (prior_stable != PackStatus::NotInstalled && prior_stable != PackStatus::Installed)
     {
-        ++m_revision;
+        return false;
     }
+    m_prior_stable = prior_stable;
+    m_state = PackStatus::Failed;
+    m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
+    ++m_revision;
+    return true;
 }
 
-void ModStoreWorker::FailInstall(std::string_view id, std::string error, PackStatus previous_status)
+void PackState::SyncInstalled(bool installed)
 {
-    const std::scoped_lock lock(m_mutex);
-    if (m_packs[std::string(id)].SetFailed(previous_status, std::move(error)))
+    if (IsBusy())
     {
-        ++m_revision;
+        return;
     }
-}
-
-void ModStoreWorker::MarkRemoved(std::string_view id)
-{
-    const std::scoped_lock lock(m_mutex);
-    PackState& lc = m_packs[std::string(id)];
-    if (!lc.IsBusy())
+    const PackStatus target = installed ? PackStatus::Installed : PackStatus::NotInstalled;
+    if (m_state == PackStatus::Failed)
     {
-        (void)lc.Transition(PackStatus::NotInstalled);
-        ++m_revision;
+        m_prior_stable = target;
+        return;
     }
-}
-
-CatalogStatus ModStoreWorker::Status() const noexcept
-{
-    const std::scoped_lock lock(m_mutex);
-    return m_catalog_state.Status();
-}
-
-std::uint64_t ModStoreWorker::Revision() const noexcept
-{
-    const std::scoped_lock lock(m_mutex);
-    return m_revision;
-}
-
-PackState ModStoreWorker::Pack(std::string_view id) const
-{
-    const std::scoped_lock lock(m_mutex);
-    if (const auto it = m_packs.find(std::string(id)); it != m_packs.end())
+    if (m_state != target)
     {
-        return it->second;
-    }
-    return {};
-}
-
-std::vector<StorePackEntry> ModStoreWorker::Entries() const
-{
-    const std::scoped_lock lock(m_mutex);
-    return m_catalog;
-}
-
-std::vector<ModStoreResult> ModStoreWorker::Poll()
-{
-    std::vector<ModStoreResult> out;
-    const std::scoped_lock lock(m_mutex);
-    out.swap(m_results);
-    return out;
-}
-
-void ModStoreWorker::Run()
-{
-    for (;;)
-    {
-        Job job;
-        {
-            std::unique_lock lock(m_mutex);
-            m_cv.wait(lock, [this] { return m_stop || !m_jobs.empty(); });
-            if (m_stop)
-            {
-                return;
-            }
-            job = std::move(m_jobs.front());
-            m_jobs.pop_front();
-        }
-        ModStoreResult result = job.task == ModStoreTask::RefreshCatalog
-                                    ? RunRefresh()
-                                    : RunInstall(job.entry, job.intent);
-        {
-            const std::scoped_lock lock(m_mutex);
-            m_results.push_back(std::move(result));
-        }
-        m_pending.fetch_sub(1U, std::memory_order_acq_rel);
+        (void)Transition(target);
     }
 }
 
 namespace
 {
+struct ModStoreJob
+{
+    ModStoreTask task = ModStoreTask::RefreshCatalog;
+    PackStatus intent = PackStatus::Installing;
+    StorePackEntry entry{};
+};
+
 void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider,
                           std::vector<StorePackEntry>& merged,
                           std::map<std::string, std::shared_ptr<const CatalogProvider>>& owners,
@@ -799,63 +699,7 @@ void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider
         }
     }
 }
-} // namespace
 
-ModStoreResult ModStoreWorker::RunRefresh()
-{
-    ModStoreResult result{
-        .task = ModStoreTask::RefreshCatalog, .ok = false, .id = {}, .message = {}, .catalog = {}};
-    std::vector<std::string> failed;
-    std::vector<StorePackEntry> merged;
-    std::map<std::string, std::shared_ptr<const CatalogProvider>> owners;
-    std::set<std::string> seen;
-    for (const auto& provider : m_providers)
-    {
-        {
-            const std::scoped_lock lock(m_mutex);
-            if (m_stop)
-            {
-                result.message = "Canceled";
-                return result;
-            }
-        }
-        MergeProviderCatalog(provider, merged, owners, seen, failed);
-    }
-    if (merged.empty())
-    {
-        result.message = failed.empty() ? std::string("Catalog contains no packs") : failed.front();
-        const std::scoped_lock lock(m_mutex);
-        (void)m_catalog_state.Transition(CatalogStatus::Error, result.message);
-        ++m_revision;
-        result.catalog_status = m_catalog_state.Status();
-        result.revision = m_revision;
-        return result;
-    }
-    if (!failed.empty())
-    {
-        result.message =
-            std::format("Loaded {} pack(s); {} source(s) failed", merged.size(), failed.size());
-    }
-    {
-        const std::scoped_lock lock(m_mutex);
-        m_catalog = merged;
-        m_entry_providers = std::move(owners);
-        for (const auto& entry : m_catalog)
-        {
-            (void)m_packs[entry.id];
-        }
-        (void)m_catalog_state.Transition(CatalogStatus::Ready);
-        ++m_revision;
-        result.catalog_status = m_catalog_state.Status();
-        result.revision = m_revision;
-    }
-    result.catalog = std::move(merged);
-    result.ok = true;
-    return result;
-}
-
-namespace
-{
 StoreActionResult DownloadPack(const std::shared_ptr<const CatalogProvider>& provider,
                                const StorePackEntry& entry, const std::filesystem::path& mods_dir)
 {
@@ -875,42 +719,324 @@ StoreActionResult DownloadPack(const std::shared_ptr<const CatalogProvider>& pro
 }
 } // namespace
 
-ModStoreResult ModStoreWorker::RunInstall(const StorePackEntry& entry, PackStatus intent)
+struct ModStoreWorker::Impl
 {
-    (void)intent;
-    std::shared_ptr<const CatalogProvider> provider;
+    std::filesystem::path mods_dir;
+    std::vector<std::shared_ptr<const CatalogProvider>> providers;
+    mutable std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<ModStoreJob> jobs;
+    std::vector<ModStoreResult> results;
+    std::vector<StorePackEntry> catalog;
+    std::map<std::string, std::shared_ptr<const CatalogProvider>> entry_providers;
+    CatalogState catalog_state;
+    std::map<std::string, PackState> packs;
+    std::uint64_t revision = 0U;
+    bool stop = false;
+    std::atomic<std::size_t> pending{0U};
+    std::thread thread;
+
+    Impl(std::filesystem::path dir, CatalogProviders list)
+        : mods_dir(std::move(dir)), providers(std::move(list.items))
     {
-        const std::scoped_lock lock(m_mutex);
-        if (const auto it = m_entry_providers.find(entry.id); it != m_entry_providers.end())
+        thread = std::thread([this] { Run(); });
+    }
+
+    ~Impl()
+    {
         {
-            provider = it->second;
+            const std::scoped_lock lock(mutex);
+            stop = true;
+            jobs.clear();
+        }
+        cv.notify_all();
+        if (thread.joinable())
+        {
+            thread.join();
         }
     }
-    const StoreActionResult action = DownloadPack(provider, entry, m_mods_dir);
-    PackStatus final_state = PackStatus::Failed;
-    PackStatus previous_status = PackStatus::NotInstalled;
-    std::uint64_t revision = 0U;
+
+    void Run()
     {
-        const std::scoped_lock lock(m_mutex);
-        PackState& lifecycle = m_packs[entry.id];
-        previous_status = lifecycle.LastStable();
-        (void)(action.ok ? lifecycle.Finish() : lifecycle.Fail(action.message));
-        final_state = lifecycle.Status();
-        ++m_revision;
-        revision = m_revision;
+        for (;;)
+        {
+            ModStoreJob job;
+            {
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [this] { return stop || !jobs.empty(); });
+                if (stop)
+                {
+                    return;
+                }
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            ModStoreResult result = job.task == ModStoreTask::RefreshCatalog
+                                        ? RunRefresh()
+                                        : RunInstall(job.entry, job.intent);
+            {
+                const std::scoped_lock lock(mutex);
+                results.push_back(std::move(result));
+            }
+            pending.fetch_sub(1U, std::memory_order_acq_rel);
+        }
     }
-    return ModStoreResult{
-        .task = ModStoreTask::InstallPack,
-        .ok = action.ok,
-        .default_enabled = entry.default_enabled,
-        .catalog_status = CatalogStatus::Ready,
-        .pack_status = final_state,
-        .previous_status = previous_status,
-        .revision = revision,
-        .id = entry.id,
-        .message = action.message,
-        .catalog = {},
-    };
+
+    [[nodiscard]] ModStoreResult RunRefresh()
+    {
+        ModStoreResult result{.task = ModStoreTask::RefreshCatalog,
+                              .ok = false,
+                              .id = {},
+                              .message = {},
+                              .catalog = {}};
+        std::vector<std::string> failed;
+        std::vector<StorePackEntry> merged;
+        std::map<std::string, std::shared_ptr<const CatalogProvider>> owners;
+        std::set<std::string> seen;
+        for (const auto& provider : providers)
+        {
+            {
+                const std::scoped_lock lock(mutex);
+                if (stop)
+                {
+                    result.message = "Canceled";
+                    return result;
+                }
+            }
+            MergeProviderCatalog(provider, merged, owners, seen, failed);
+        }
+        if (merged.empty())
+        {
+            result.message =
+                failed.empty() ? std::string("Catalog contains no packs") : failed.front();
+            const std::scoped_lock lock(mutex);
+            (void)catalog_state.Transition(CatalogStatus::Error, result.message);
+            ++revision;
+            result.catalog_status = catalog_state.Status();
+            result.revision = revision;
+            return result;
+        }
+        if (!failed.empty())
+        {
+            result.message =
+                std::format("Loaded {} pack(s); {} source(s) failed", merged.size(), failed.size());
+        }
+        {
+            const std::scoped_lock lock(mutex);
+            catalog = merged;
+            entry_providers = std::move(owners);
+            for (const auto& entry : catalog)
+            {
+                (void)packs[entry.id];
+            }
+            (void)catalog_state.Transition(CatalogStatus::Ready);
+            ++revision;
+            result.catalog_status = catalog_state.Status();
+            result.revision = revision;
+        }
+        result.catalog = std::move(merged);
+        result.ok = true;
+        return result;
+    }
+
+    [[nodiscard]] ModStoreResult RunInstall(const StorePackEntry& entry, PackStatus intent)
+    {
+        (void)intent;
+        std::shared_ptr<const CatalogProvider> provider;
+        {
+            const std::scoped_lock lock(mutex);
+            if (const auto it = entry_providers.find(entry.id); it != entry_providers.end())
+            {
+                provider = it->second;
+            }
+        }
+        const StoreActionResult action = DownloadPack(provider, entry, mods_dir);
+        PackStatus final_state = PackStatus::Failed;
+        PackStatus previous_status = PackStatus::NotInstalled;
+        std::uint64_t next_rev = 0U;
+        {
+            const std::scoped_lock lock(mutex);
+            PackState& lifecycle = packs[entry.id];
+            previous_status = lifecycle.LastStable();
+            (void)(action.ok ? lifecycle.Finish() : lifecycle.Fail(action.message));
+            final_state = lifecycle.Status();
+            ++revision;
+            next_rev = revision;
+        }
+        return ModStoreResult{
+            .task = ModStoreTask::InstallPack,
+            .ok = action.ok,
+            .default_enabled = entry.default_enabled,
+            .catalog_status = CatalogStatus::Ready,
+            .pack_status = final_state,
+            .previous_status = previous_status,
+            .revision = next_rev,
+            .id = entry.id,
+            .message = action.message,
+            .catalog = {},
+        };
+    }
+};
+
+ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir,
+                               const std::vector<std::string>& extra_catalog_urls)
+    : ModStoreWorker(std::move(mods_dir),
+                     CatalogProviders(BuildDefaultProviders(extra_catalog_urls)))
+{
+}
+
+ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir, CatalogProviders providers)
+    : m_impl(std::make_unique<Impl>(std::move(mods_dir), std::move(providers)))
+{
+}
+
+ModStoreWorker::~ModStoreWorker() = default;
+
+bool ModStoreWorker::RequestRefresh()
+{
+    {
+        const std::scoped_lock lock(m_impl->mutex);
+        if (m_impl->stop || !m_impl->catalog_state.Transition(CatalogStatus::Refreshing))
+        {
+            return false;
+        }
+        ++m_impl->revision;
+        m_impl->jobs.push_back(ModStoreJob{.task = ModStoreTask::RefreshCatalog});
+    }
+    m_impl->pending.fetch_add(1U, std::memory_order_acq_rel);
+    m_impl->cv.notify_one();
+    return true;
+}
+
+bool ModStoreWorker::RequestInstall(std::string_view id, PackStatus intent)
+{
+    if (intent != PackStatus::Installing && intent != PackStatus::Updating &&
+        intent != PackStatus::Reinstalling)
+    {
+        return false;
+    }
+    {
+        const std::scoped_lock lock(m_impl->mutex);
+        if (m_impl->stop)
+        {
+            return false;
+        }
+        const auto it = std::ranges::find(m_impl->catalog, id, &StorePackEntry::id);
+        if (it == m_impl->catalog.end())
+        {
+            return false;
+        }
+        PackState& lifecycle = m_impl->packs[it->id];
+        if (lifecycle.IsBusy())
+        {
+            return false;
+        }
+        const PackStatus effective =
+            (intent == PackStatus::Installing && lifecycle.LastStable() == PackStatus::Installed)
+                ? PackStatus::Reinstalling
+                : intent;
+        if (!lifecycle.Transition(effective))
+        {
+            return false;
+        }
+        ++m_impl->revision;
+        m_impl->jobs.push_back(
+            ModStoreJob{.task = ModStoreTask::InstallPack, .intent = effective, .entry = *it});
+    }
+    m_impl->pending.fetch_add(1U, std::memory_order_acq_rel);
+    m_impl->cv.notify_one();
+    return true;
+}
+
+void ModStoreWorker::SetInstalled(std::span<const std::string> installed_ids)
+{
+    const std::set<std::string_view> present(installed_ids.begin(), installed_ids.end());
+    const std::scoped_lock lock(m_impl->mutex);
+    bool changed = false;
+    for (const auto& entry : m_impl->catalog)
+    {
+        PackState& lc = m_impl->packs[entry.id];
+        const std::uint64_t before = lc.Revision();
+        lc.SyncInstalled(present.contains(entry.id));
+        changed = changed || (lc.Revision() != before);
+    }
+    for (const std::string& id : installed_ids)
+    {
+        PackState& lc = m_impl->packs[id];
+        const std::uint64_t before = lc.Revision();
+        lc.SyncInstalled(true);
+        changed = changed || (lc.Revision() != before);
+    }
+    if (changed)
+    {
+        ++m_impl->revision;
+    }
+}
+
+void ModStoreWorker::FailInstall(std::string_view id, std::string error, PackStatus previous_status)
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    if (m_impl->packs[std::string(id)].SetFailed(previous_status, std::move(error)))
+    {
+        ++m_impl->revision;
+    }
+}
+
+void ModStoreWorker::MarkRemoved(std::string_view id)
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    PackState& lc = m_impl->packs[std::string(id)];
+    if (!lc.IsBusy())
+    {
+        (void)lc.Transition(PackStatus::NotInstalled);
+        ++m_impl->revision;
+    }
+}
+
+CatalogStatus ModStoreWorker::Status() const noexcept
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    return m_impl->catalog_state.Status();
+}
+
+std::uint64_t ModStoreWorker::Revision() const noexcept
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    return m_impl->revision;
+}
+
+PackState ModStoreWorker::Pack(std::string_view id) const
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    if (const auto it = m_impl->packs.find(std::string(id)); it != m_impl->packs.end())
+    {
+        return it->second;
+    }
+    return {};
+}
+
+std::vector<StorePackEntry> ModStoreWorker::Entries() const
+{
+    const std::scoped_lock lock(m_impl->mutex);
+    return m_impl->catalog;
+}
+
+std::vector<ModStoreResult> ModStoreWorker::Poll()
+{
+    std::vector<ModStoreResult> out;
+    const std::scoped_lock lock(m_impl->mutex);
+    out.swap(m_impl->results);
+    return out;
+}
+
+bool ModStoreWorker::Busy() const noexcept
+{
+    return m_impl->pending.load(std::memory_order_acquire) > 0U;
+}
+
+std::size_t ModStoreWorker::Pending() const noexcept
+{
+    return m_impl->pending.load(std::memory_order_acquire);
 }
 
 } // namespace modding

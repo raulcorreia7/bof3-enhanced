@@ -1,20 +1,12 @@
 #pragma once
 
-#include "engine/localization.h"
-#include "engine/settings/options.h"
-#include "engine/settings/settings_table.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
-#include "ui/screens/menu.h"
 #include "ui/toolkit/ui_node.h"
 #include "ui/toolkit/ui_state.h"
 
-#include <functional>
-#include <initializer_list>
-#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace ui::detail
 {

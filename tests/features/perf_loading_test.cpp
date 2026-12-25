@@ -14,6 +14,7 @@
 #include "engine/worker.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
+#include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
 
 #include <algorithm>

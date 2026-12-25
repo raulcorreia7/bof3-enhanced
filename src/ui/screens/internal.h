@@ -1,27 +1,17 @@
 #pragma once
 
-#include "base/raii.h"
-#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
-#include "engine/saves/saves.h"
 #include "engine/settings/settings_table.h"
-#include "features/rewind/rewind.h"
-#include "platform/api/events.h"
 #include "platform/api/handles.h"
-#include "platform/window/host.h"
-#include "runtime/machine.h"
-#include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
 #include "ui/screens/dev_hud.h"
 #include "ui/screens/dev_room.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
-#include "ui/screens/text_layer.h"
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
-#include "ui/toolkit/backend.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
 
@@ -36,13 +26,26 @@
 #include <string_view>
 #include <vector>
 
+namespace platform
+{
+struct HostEvent;
+struct KeyEventData;
+} // namespace platform
+
 namespace runtime
 {
+class RewindBuffer;
 struct SettingSpec;
+struct StartSnapshot;
+struct TitleMenu;
+struct WidescreenHUDLayout;
 } // namespace runtime
 
 namespace ui
 {
+class Backend;
+class IMenuHost;
+class TextLayer;
 
 enum class OverlayMode : std::uint8_t
 {
@@ -158,7 +161,7 @@ struct TitleSettingsState
     ui::TextureHandle art_texture = ui::kInvalidTexture;
     int art_scale = 0;
     int art_algo = 0;
-    ui::Backend::TexFilter art_filter = ui::Backend::TexFilter::PixelArtAA;
+    std::uint8_t art_filter = 2U;
 };
 
 enum class CardSavePhase : std::uint8_t
@@ -180,10 +183,18 @@ struct PendingCardSave
 
 struct PendingSlotOperation
 {
+    PendingSlotOperation();
+    PendingSlotOperation(int slot_id, bool is_load);
+    ~PendingSlotOperation();
+    PendingSlotOperation(PendingSlotOperation&&) noexcept;
+    PendingSlotOperation& operator=(PendingSlotOperation&&) noexcept;
+    PendingSlotOperation(const PendingSlotOperation&) = delete;
+    PendingSlotOperation& operator=(const PendingSlotOperation&) = delete;
+
     int slot = 0;
     bool load = false;
     std::uint64_t deadline_ns = 0;
-    std::optional<runtime::StartSnapshot> snapshot{};
+    std::unique_ptr<runtime::StartSnapshot> snapshot;
 };
 
 enum class OverlayFocusOwner : std::uint8_t
@@ -208,6 +219,13 @@ struct RewindCancelPreview
 
 struct OverlayState
 {
+    OverlayState();
+    ~OverlayState();
+    OverlayState(const OverlayState&) = delete;
+    OverlayState& operator=(const OverlayState&) = delete;
+    OverlayState(OverlayState&&) = delete;
+    OverlayState& operator=(OverlayState&&) = delete;
+
     OverlayConfig cfg;
     BootPhase boot_phase = BootPhase::Running;
     BootPromptState boot;
@@ -269,7 +287,7 @@ struct OverlayState
     std::vector<OsdToast> toasts;
 
     std::uint64_t last_rewind_vsync = 0;
-    std::optional<psx::ResumeSites> last_rewind_sites;
+    std::optional<std::array<std::uint8_t, 8>> last_rewind_sites;
     std::optional<RewindCancelPreview> rewind_cancel;
     std::size_t rewind_cursor = 0;
 

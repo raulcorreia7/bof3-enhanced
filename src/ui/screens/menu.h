@@ -1,13 +1,11 @@
 #pragma once
 
-#include "ui/toolkit/canvas.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +15,7 @@
 namespace ui
 {
 
+class Canvas;
 class Localization;
 
 inline constexpr std::size_t kMaxMenuTabs = 6U;
@@ -236,7 +235,21 @@ struct MenuState
     std::string dialog_text;
     std::function<void()> dialog_run;
     Vec2 last_mouse{-1.0F, -1.0F};
-    std::map<std::string, bool, std::less<>> expanders;
+
+    struct ExpanderMap
+    {
+        std::vector<std::pair<std::string, bool>> items;
+
+        bool& operator[](std::string_view key);
+        void erase(std::string_view key);
+
+        void clear() noexcept { items.clear(); }
+
+        [[nodiscard]] bool Find(std::string_view key, bool default_open) const noexcept;
+        void EraseForPage(std::string_view page_id);
+    };
+
+    ExpanderMap expanders;
 
     [[nodiscard]] bool IsEditing() const noexcept { return editing_row >= 0; }
 
@@ -460,51 +473,10 @@ struct MenuState
 
     void ClearExpanders() noexcept { expanders.clear(); }
 
-    void ClearExpandersForPage(std::string_view page_id)
-    {
-        std::erase_if(expanders,
-                      [page_id](const auto& entry) noexcept
-                      {
-                          const std::string_view key = entry.first;
-                          return key == page_id ||
-                                 (key.starts_with(page_id) && key.size() > page_id.size() &&
-                                  key[page_id.size()] == ':');
-                      });
-    }
-
-    [[nodiscard]] bool IsExpanderOpen(std::string_view key, bool default_open = false) const
-    {
-        const auto it = expanders.find(key);
-        return it == expanders.end() ? default_open : it->second;
-    }
-
-    void ToggleExpander(std::string_view key, bool default_open = false)
-    {
-        const bool current = IsExpanderOpen(key, default_open);
-        expanders[std::string(key)] = !current;
-    }
-
-    void ResetTransientOnClose()
-    {
-        std::vector<PageFrame>& frames = FramesFor(tab_id);
-        if (frames.size() > 1U)
-        {
-            frames.resize(1U);
-        }
-        if (frames.empty())
-        {
-            frames.push_back(PageFrame{});
-        }
-        in_tabs = false;
-        search_typing = false;
-        CurrentFrame().search_query.clear();
-        ClearEdit();
-        step_multiplier = 1;
-        grid_action = 0;
-        modified_only = false;
-        (void)CloseDialog();
-        expanders.clear();
-    }
+    void ClearExpandersForPage(std::string_view page_id);
+    [[nodiscard]] bool IsExpanderOpen(std::string_view key, bool default_open = false) const;
+    void ToggleExpander(std::string_view key, bool default_open = false);
+    void ResetTransientOnClose();
 };
 
 struct Mouse

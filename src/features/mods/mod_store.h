@@ -2,20 +2,14 @@
 
 #include "base/state_machine.h"
 
-#include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
-#include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace platform::net
@@ -255,29 +249,7 @@ public:
         }
     }
 
-    [[nodiscard]] bool Transition(PackStatus next, std::string error = {})
-    {
-        if (!CanTransition(m_state, next, m_prior_stable))
-        {
-            return false;
-        }
-        if (m_state == PackStatus::NotInstalled || m_state == PackStatus::Installed)
-        {
-            m_prior_stable = m_state;
-        }
-        m_state = next;
-        if (next == PackStatus::Installed || next == PackStatus::NotInstalled)
-        {
-            m_prior_stable = next;
-            m_last_error.clear();
-        }
-        else if (next == PackStatus::Failed)
-        {
-            m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
-        }
-        ++m_revision;
-        return true;
-    }
+    [[nodiscard]] bool Transition(PackStatus next, std::string error = {});
 
     [[nodiscard]] bool StartInstall() { return Transition(PackStatus::Installing); }
 
@@ -287,62 +259,11 @@ public:
 
     [[nodiscard]] bool StartRemove() { return Transition(PackStatus::Removing); }
 
-    [[nodiscard]] bool Finish()
-    {
-        if (!IsBusy())
-        {
-            return false;
-        }
-        return Transition(m_state == PackStatus::Removing ? PackStatus::NotInstalled
-                                                          : PackStatus::Installed);
-    }
-
-    [[nodiscard]] bool Fail(std::string error)
-    {
-        return IsBusy() && Transition(PackStatus::Failed, std::move(error));
-    }
-
-    [[nodiscard]] bool Revert()
-    {
-        if (m_state != PackStatus::Failed)
-        {
-            return false;
-        }
-        m_state = m_prior_stable;
-        ++m_revision;
-        return true;
-    }
-
-    [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error)
-    {
-        if (prior_stable != PackStatus::NotInstalled && prior_stable != PackStatus::Installed)
-        {
-            return false;
-        }
-        m_prior_stable = prior_stable;
-        m_state = PackStatus::Failed;
-        m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
-        ++m_revision;
-        return true;
-    }
-
-    void SyncInstalled(bool installed)
-    {
-        if (IsBusy())
-        {
-            return;
-        }
-        const PackStatus target = installed ? PackStatus::Installed : PackStatus::NotInstalled;
-        if (m_state == PackStatus::Failed)
-        {
-            m_prior_stable = target;
-            return;
-        }
-        if (m_state != target)
-        {
-            (void)Transition(target);
-        }
-    }
+    [[nodiscard]] bool Finish();
+    [[nodiscard]] bool Fail(std::string error);
+    [[nodiscard]] bool Revert();
+    [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error);
+    void SyncInstalled(bool installed);
 
     [[nodiscard]] PackStatus Status() const noexcept { return m_state; }
 
@@ -420,42 +341,12 @@ public:
     [[nodiscard]] PackState Pack(std::string_view id) const;
     [[nodiscard]] std::vector<StorePackEntry> Entries() const;
 
-    [[nodiscard]] bool Busy() const noexcept
-    {
-        return m_pending.load(std::memory_order_acquire) > 0U;
-    }
-
-    [[nodiscard]] std::size_t Pending() const noexcept
-    {
-        return m_pending.load(std::memory_order_acquire);
-    }
+    [[nodiscard]] bool Busy() const noexcept;
+    [[nodiscard]] std::size_t Pending() const noexcept;
 
 private:
-    struct Job
-    {
-        ModStoreTask task = ModStoreTask::RefreshCatalog;
-        PackStatus intent = PackStatus::Installing;
-        StorePackEntry entry{};
-    };
-
-    void Run();
-    [[nodiscard]] ModStoreResult RunRefresh();
-    [[nodiscard]] ModStoreResult RunInstall(const StorePackEntry& entry, PackStatus intent);
-
-    std::filesystem::path m_mods_dir;
-    std::vector<std::shared_ptr<const CatalogProvider>> m_providers;
-    mutable std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::deque<Job> m_jobs;
-    std::vector<ModStoreResult> m_results;
-    std::vector<StorePackEntry> m_catalog;
-    std::map<std::string, std::shared_ptr<const CatalogProvider>> m_entry_providers;
-    CatalogState m_catalog_state;
-    std::map<std::string, PackState> m_packs;
-    std::uint64_t m_revision = 0U;
-    bool m_stop = false;
-    std::atomic<std::size_t> m_pending{0U};
-    std::thread m_thread;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace modding

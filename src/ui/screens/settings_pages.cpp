@@ -13,6 +13,7 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
+#include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"

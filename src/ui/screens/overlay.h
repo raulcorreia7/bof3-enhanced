@@ -1,10 +1,5 @@
 #pragma once
 
-#include "engine/diagnostics/metrics.h"
-#include "engine/input/keybindings.h"
-#include "engine/settings/options.h"
-#include "features/mods/script/manifest.h"
-#include "runtime/game.h"
 #include "ui/screens/ui_module_abi.h"
 
 #include <cstddef>
@@ -16,6 +11,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace modding
+{
+struct Manifest;
+} // namespace modding
 
 namespace platform::audio
 {
@@ -32,9 +32,16 @@ namespace runtime
 class CheatSystem;
 class CrashReporter;
 class DiskWorker;
+struct FeedbackEvent;
+struct FrameSample;
+struct Game;
 class IInput;
+struct LaunchOverrides;
+class MetricsTracker;
 class Machine;
 class RewindBuffer;
+struct RouterOutput;
+struct Settings;
 struct InspectorSnapshot;
 struct SaveStateEnvelope;
 } // namespace runtime

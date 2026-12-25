@@ -544,9 +544,9 @@ SlotResult LoadSlotNow(OverlayState& ov, PendingSlotOperation& operation)
     {
         if (error == psx::SnapshotError::NotAtBoundary)
         {
-            operation.snapshot = machine.PrepareStartSnapshot(std::move(*bytes));
-            if (operation.snapshot)
+            if (auto prepared = machine.PrepareStartSnapshot(std::move(*bytes)))
             {
+                operation.snapshot = std::make_unique<runtime::StartSnapshot>(std::move(*prepared));
                 return SlotResult::Wait;
             }
         }
@@ -562,10 +562,28 @@ void QueueSlotOperation(OverlayState& ov, int slot, bool load)
 {
     if (ov.cfg.host.machine != nullptr && slot >= 1 && slot <= kSaveStateSlotCount)
     {
-        ov.slot_operation = PendingSlotOperation{.slot = slot, .load = load};
+        ov.slot_operation.emplace(slot, load);
     }
 }
+} // namespace
+
+} // namespace ui::detail
+
+namespace ui
+{
+PendingSlotOperation::PendingSlotOperation() = default;
+
+PendingSlotOperation::PendingSlotOperation(int slot_id, bool is_load) : slot(slot_id), load(is_load)
+{
 }
+
+PendingSlotOperation::~PendingSlotOperation() = default;
+PendingSlotOperation::PendingSlotOperation(PendingSlotOperation&&) noexcept = default;
+PendingSlotOperation& PendingSlotOperation::operator=(PendingSlotOperation&&) noexcept = default;
+} // namespace ui
+
+namespace ui::detail
+{
 
 void DoSaveSlot(OverlayState& ov, int slot)
 {

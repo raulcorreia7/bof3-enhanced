@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <expected>
 #include <filesystem>
 #include <map>
@@ -226,13 +227,186 @@ RumbleOutput ScaleRumbleIntensity(float low, float high, std::uint32_t ms, int s
     return {out_low, out_high, std::min(ms, kMaxDurationMs)};
 }
 
-void ScriptSession::SetHostCallbacks(ScriptHostCallbacks callbacks)
+struct ScriptSession::Impl final : public modding::IModActions
+{
+    struct PackAssetSource
+    {
+        std::string id;
+        std::filesystem::path source_path;
+        bool from_archive = false;
+    };
+
+    struct RegisteredDevRecord
+    {
+        std::string mod_id;
+        int callback_id = 0;
+        int tab = 0;
+        std::string id;
+        std::string label;
+        std::string summary;
+        std::string detail;
+        std::string action_label;
+    };
+
+    struct RegisteredDevStation
+    {
+        ScriptSession::Impl* owner = nullptr;
+        std::string mod_id;
+        int callback_id = 0;
+        int room = 0;
+        int x = 0;
+        int y = 0;
+        std::string id;
+        std::string label;
+        std::string detail;
+    };
+
+    struct RegisteredConsoleCmd
+    {
+        std::string name;
+        std::string help;
+        std::string mod_id;
+        int callback_id = 0;
+    };
+
+    explicit Impl(const modding::ScriptBridge& bridge,
+                  std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
+    ~Impl() override;
+
+    void SetHostCallbacks(ScriptHostCallbacks callbacks);
+    void Load(ModManager& manager, std::uint32_t seed);
+    void Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed);
+    void Action(std::string_view id, std::size_t setting);
+    void Render(const ui::Canvas& canvas) const;
+    void SaveStorage() override;
+
+    [[nodiscard]] bool Visible() const { return !m_draw.empty() || m_toast_until > m_tick; }
+
+    [[nodiscard]] std::uint16_t ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept;
+    [[nodiscard]] std::optional<std::string> ExecuteConsoleCommand(std::string_view name,
+                                                                   std::string_view args);
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> ConsoleCommands() const;
+    [[nodiscard]] std::expected<std::string, std::string> EvalRepl(std::string_view code,
+                                                                   bool developer_mode);
+
+    [[nodiscard]] std::vector<modding::ModInfo> LoadedMods() const
+    {
+        return m_runtime.LoadedMods();
+    }
+
+    bool LevelLocked(int character) const override;
+    void SetLevelLocked(int character, bool locked) override;
+    void RestoreParty(int hp_percent, int ap_percent) override;
+    void GrantItem(int category, int item, int count) override;
+    void SetFlag(int flag, bool value) override;
+    [[nodiscard]] modding::VictoryFacts Victory() const override;
+    void Message(std::string_view text) override;
+    void Log(modding::LogSeverity severity, std::string_view message) override;
+    void Cue(std::string_view id) override;
+    void Draw(const modding::DrawCommand& command) override;
+    void Rumble(float low, float high, std::uint32_t ms) override;
+    void PlaySe(int id) override;
+    void Toast(std::string_view text, std::string_view style) override;
+    [[nodiscard]] bool AssistsLocked() const override;
+    [[nodiscard]] modding::ViewportInfo Viewport() const override;
+    [[nodiscard]] std::pair<float, float> MeasureText(std::string_view text, float size,
+                                                      bool bold) const override;
+    [[nodiscard]] std::optional<std::string> ReadAsset(std::string_view mod_id,
+                                                       std::string_view path) const override;
+    [[nodiscard]] std::vector<std::string> ListAssets(std::string_view mod_id,
+                                                      std::string_view prefix) const override;
+    [[nodiscard]] std::optional<std::string> HostSettingGet(std::string_view id) const override;
+    bool HostSettingSet(std::string_view id, std::string_view value) override;
+    [[nodiscard]] std::vector<std::string> HostSettingList() const override;
+    [[nodiscard]] modding::HostInfo GetHostInfo() const override;
+    void SuppressInput(std::uint16_t mask) override;
+    void InjectInput(std::uint16_t mask) override;
+    bool RegisterDevRoomRecord(std::string_view mod_id, const modding::DevRoomRecordSpec& spec,
+                               int callback_id) override;
+    bool RegisterDevRoomStation(std::string_view mod_id, const modding::DevRoomStationSpec& spec,
+                                int callback_id) override;
+    bool RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
+                                std::string_view help, int callback_id) override;
+    void RenderSetSpellRule(std::uint16_t module_id,
+                            const modding::RenderSpellRuleSpec& rule) override;
+    void RenderClearSpellRule(std::uint16_t module_id) override;
+    void RenderClearSpellRules() override;
+    void RenderSetGlowColors(const std::array<int, 4>& colors) override;
+    [[nodiscard]] modding::RenderAtmosphereSpec RenderGetAtmosphere() const override;
+    void RenderSetAtmosphereOverride(const modding::RenderAtmosphereSpec& patch) override;
+    void RenderClearAtmosphereOverride() override;
+    void RenderSetAreaAtmosphere(std::uint16_t area_id,
+                                 const modding::RenderAtmosphereSpec& patch) override;
+    void RenderClearAreaAtmosphere(std::uint16_t area_id) override;
+    std::uint32_t RenderUpsertLight(const modding::RenderDynamicLightSpec& light) override;
+    bool RenderRemoveLight(std::uint32_t id) override;
+    void RenderClearLights() override;
+    std::uint32_t RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule) override;
+    void RenderClearVRAMLightRules() override;
+    void RenderSetMaterialProfile(std::string_view key,
+                                  const modding::RenderMaterialSpec& mat) override;
+    void RenderClearMaterialProfile(std::string_view key) override;
+    void RenderClearMaterialProfiles() override;
+    void RenderReloadOverrides() override;
+    void WeatherSet(const modding::WeatherSpec& spec) override;
+    void WeatherClear() override;
+    [[nodiscard]] modding::WeatherSpec WeatherGet(std::uint16_t area_id) const override;
+    void WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec) override;
+    void WeatherClearArea(std::uint16_t area_id) override;
+    std::size_t ParticlesEmit(const modding::ParticleEmitSpec& spec) override;
+    void ParticlesClear() override;
+    [[nodiscard]] std::size_t ParticlesCount() const override;
+
+    static int DevRecordCount(void* context);
+    static bool DevRecordAt(void* context, int index, runtime::DevRoomExtensionRecord& out);
+    static bool DevRecordInvoke(void* context, int record_index, char* result,
+                                std::size_t result_cap);
+    static int DevStationCount(void* context);
+    static bool DevStationAt(void* context, int index, runtime::DevRoomWorldStation& out);
+    static bool DevStationInvoke(void* context, char* result, std::size_t result_cap);
+
+    void ClearExtensions();
+    [[nodiscard]] std::string LoadStoredData(std::string_view id) const;
+    void PublishText(const ModManager& manager) const;
+    void Changes(ModManager& manager);
+    bool Add(modding::ModScriptRuntime& next, ModManager& manager, std::size_t index,
+             std::uint32_t seed);
+
+    const modding::ScriptBridge& m_bridge;
+    std::shared_ptr<ui::LocalizationLayers> m_localization;
+    ScriptHostCallbacks m_callbacks;
+    std::vector<modding::HookSpec> m_specs;
+    modding::ModScriptRuntime m_runtime;
+    std::unique_ptr<modding::Vm> m_repl_vm;
+    std::filesystem::path m_storage_dir;
+    std::map<std::string, PackAssetSource, std::less<>> m_pack_assets;
+    std::vector<RegisteredDevRecord> m_ext_records;
+    std::deque<RegisteredDevStation> m_ext_stations;
+    std::vector<RegisteredConsoleCmd> m_console_cmds;
+    runtime::DevRoomExtension m_dev_ext{};
+    runtime::DevRoomWorldExtension m_dev_world_ext{};
+    bool m_dev_ext_registered = false;
+    bool m_dev_world_ext_registered = false;
+    std::vector<modding::DrawCommand> m_draw;
+    mutable modding::ViewportInfo m_last_viewport{};
+    static constexpr std::uint32_t kDefaultToastRgb = 0xFFFFFFU;
+    std::string m_toast;
+    std::uint32_t m_toast_color = kDefaultToastRgb;
+    std::int64_t m_toast_until = 0;
+    std::int64_t m_tick = 0;
+    std::uint16_t m_buttons = 0;
+    std::uint16_t m_suppress_mask = 0;
+    std::uint16_t m_inject_mask = 0;
+    int m_mode = -1;
+};
+
+void ScriptSession::Impl::SetHostCallbacks(ScriptHostCallbacks callbacks)
 {
     m_callbacks = std::move(callbacks);
 }
 
-ScriptSession::ScriptSession(const ScriptBridge& bridge,
-                             std::shared_ptr<ui::LocalizationLayers> localization)
+ScriptSession::Impl::Impl(const ScriptBridge& bridge,
+                          std::shared_ptr<ui::LocalizationLayers> localization)
     : m_bridge(bridge), m_localization(std::move(localization)), m_specs(bridge.specs())
 {
     for (const char* event :
@@ -243,18 +417,18 @@ ScriptSession::ScriptSession(const ScriptBridge& bridge,
     m_dev_ext = {
         .name = "Script Mods",
         .context = this,
-        .count = &ScriptSession::DevRecordCount,
-        .record = &ScriptSession::DevRecordAt,
+        .count = &ScriptSession::Impl::DevRecordCount,
+        .record = &ScriptSession::Impl::DevRecordAt,
     };
     m_dev_world_ext = {
         .name = "Script Mods",
         .context = this,
-        .count = &ScriptSession::DevStationCount,
-        .station = &ScriptSession::DevStationAt,
+        .count = &ScriptSession::Impl::DevStationCount,
+        .station = &ScriptSession::Impl::DevStationAt,
     };
 }
 
-ScriptSession::~ScriptSession()
+ScriptSession::Impl::~Impl()
 {
     SaveStorage();
     ClearExtensions();
@@ -266,7 +440,7 @@ ScriptSession::~ScriptSession()
     m_bridge.bind(nullptr);
 }
 
-void ScriptSession::ClearExtensions()
+void ScriptSession::Impl::ClearExtensions()
 {
     if (m_dev_ext_registered && m_callbacks.dev_room_unregister_ext)
     {
@@ -291,7 +465,7 @@ void ScriptSession::ClearExtensions()
     }
 }
 
-std::string ScriptSession::LoadStoredData(std::string_view id) const
+std::string ScriptSession::Impl::LoadStoredData(std::string_view id) const
 {
     const auto path = StorageFilePath(m_storage_dir, id);
     if (path.empty())
@@ -306,7 +480,7 @@ std::string ScriptSession::LoadStoredData(std::string_view id) const
     return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
-void ScriptSession::SaveStorage()
+void ScriptSession::Impl::SaveStorage()
 {
     if (m_storage_dir.empty())
     {
@@ -375,8 +549,8 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
     };
 }
 
-bool ScriptSession::Add(ModScriptRuntime& next, ModManager& manager, std::size_t index,
-                        std::uint32_t seed)
+bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::size_t index,
+                              std::uint32_t seed)
 {
     auto& item = manager.Items()[index];
     const auto& pack = item.pack;
@@ -490,7 +664,7 @@ void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& orde
     }
 }
 
-void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
+void ScriptSession::Impl::Load(ModManager& manager, std::uint32_t seed)
 {
     SaveStorage();
     ClearExtensions();
@@ -536,7 +710,7 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
     }
 }
 
-void ScriptSession::Action(std::string_view id, std::size_t setting)
+void ScriptSession::Impl::Action(std::string_view id, std::size_t setting)
 {
     if (auto* vm = m_runtime.FindVm(id))
     {
@@ -547,7 +721,7 @@ void ScriptSession::Action(std::string_view id, std::size_t setting)
     }
 }
 
-void ScriptSession::PublishText(const ModManager& manager) const
+void ScriptSession::Impl::PublishText(const ModManager& manager) const
 {
     ui::Localization::Catalog catalog;
     for (const auto index : manager.LoadOrder())
@@ -556,7 +730,7 @@ void ScriptSession::PublishText(const ModManager& manager) const
         {
             for (const auto& [key, value] : vm->Translations())
             {
-                catalog[key] = value;
+                catalog.emplace_back(key, value);
             }
         }
     }
@@ -566,7 +740,7 @@ void ScriptSession::PublishText(const ModManager& manager) const
     }
 }
 
-void ScriptSession::Changes(ModManager& manager)
+void ScriptSession::Impl::Changes(ModManager& manager)
 {
     for (const auto& [index, s] : manager.TakeChanges())
     {
@@ -580,7 +754,8 @@ void ScriptSession::Changes(ModManager& manager)
     }
 }
 
-void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed)
+void ScriptSession::Impl::Step(ModManager& manager, std::uint16_t buttons, bool watch,
+                               std::uint32_t seed)
 {
     constexpr int kCheckInterval = 60;
     constexpr int kShop = 7;
@@ -618,7 +793,7 @@ void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch,
     }
 }
 
-std::uint16_t ScriptSession::ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept
+std::uint16_t ScriptSession::Impl::ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept
 {
     if (AssistsLocked())
     {
@@ -627,7 +802,7 @@ std::uint16_t ScriptSession::ApplyInputOverrides(std::uint16_t raw_buttons) cons
     return static_cast<std::uint16_t>((raw_buttons & ~m_suppress_mask) | m_inject_mask);
 }
 
-void ScriptSession::Draw(const DrawCommand& command)
+void ScriptSession::Impl::Draw(const DrawCommand& command)
 {
     constexpr std::size_t kDrawLimit = 4096U;
     if (m_draw.size() < kDrawLimit)
@@ -636,7 +811,7 @@ void ScriptSession::Draw(const DrawCommand& command)
     }
 }
 
-void ScriptSession::Render(const ui::Canvas& canvas) const
+void ScriptSession::Impl::Render(const ui::Canvas& canvas) const
 {
     const auto& fr = canvas.Frame();
     const auto safe = fr.Safe();
@@ -679,7 +854,7 @@ void ScriptSession::Render(const ui::Canvas& canvas) const
     canvas.PopClipRect();
 }
 
-void ScriptSession::Message(std::string_view text)
+void ScriptSession::Impl::Message(std::string_view text)
 {
     constexpr int kToastTicks = 180;
     m_toast = text;
@@ -687,7 +862,7 @@ void ScriptSession::Message(std::string_view text)
     m_toast_until = m_tick + kToastTicks;
 }
 
-void ScriptSession::Rumble(float low, float high, std::uint32_t ms)
+void ScriptSession::Impl::Rumble(float low, float high, std::uint32_t ms)
 {
     const int strength = m_callbacks.rumble_strength ? m_callbacks.rumble_strength() : 0;
     const RumbleOutput out = ScaleRumbleIntensity(low, high, ms, strength, AssistsLocked());
@@ -697,7 +872,7 @@ void ScriptSession::Rumble(float low, float high, std::uint32_t ms)
     }
 }
 
-void ScriptSession::PlaySe(int id)
+void ScriptSession::Impl::PlaySe(int id)
 {
     constexpr int kMaxSeID = 65535;
     if (!AssistsLocked() && id >= 0 && id <= kMaxSeID)
@@ -706,7 +881,7 @@ void ScriptSession::PlaySe(int id)
     }
 }
 
-void ScriptSession::Toast(std::string_view text, std::string_view style)
+void ScriptSession::Impl::Toast(std::string_view text, std::string_view style)
 {
     if (AssistsLocked())
     {
@@ -723,12 +898,12 @@ void ScriptSession::Toast(std::string_view text, std::string_view style)
     m_toast_until = m_tick + kToastTicks;
 }
 
-bool ScriptSession::AssistsLocked() const
+bool ScriptSession::Impl::AssistsLocked() const
 {
     return m_callbacks.assists_locked && m_callbacks.assists_locked();
 }
 
-ViewportInfo ScriptSession::Viewport() const
+ViewportInfo ScriptSession::Impl::Viewport() const
 {
     if (m_callbacks.viewport)
     {
@@ -737,8 +912,8 @@ ViewportInfo ScriptSession::Viewport() const
     return m_last_viewport;
 }
 
-std::pair<float, float> ScriptSession::MeasureText(std::string_view text, float size,
-                                                   bool bold) const
+std::pair<float, float> ScriptSession::Impl::MeasureText(std::string_view text, float size,
+                                                         bool bold) const
 {
     if (m_callbacks.measure_text)
     {
@@ -748,8 +923,8 @@ std::pair<float, float> ScriptSession::MeasureText(std::string_view text, float 
     return {static_cast<float>(text.size()) * size * kApproxGlyphRatio, size};
 }
 
-std::optional<std::string> ScriptSession::ReadAsset(std::string_view mod_id,
-                                                    std::string_view path) const
+std::optional<std::string> ScriptSession::Impl::ReadAsset(std::string_view mod_id,
+                                                          std::string_view path) const
 {
     const auto it = m_pack_assets.find(mod_id);
     if (it == m_pack_assets.end())
@@ -763,8 +938,8 @@ std::optional<std::string> ScriptSession::ReadAsset(std::string_view mod_id,
     return ReadPackAsset(stub, path);
 }
 
-std::vector<std::string> ScriptSession::ListAssets(std::string_view mod_id,
-                                                   std::string_view prefix) const
+std::vector<std::string> ScriptSession::Impl::ListAssets(std::string_view mod_id,
+                                                         std::string_view prefix) const
 {
     const auto it = m_pack_assets.find(mod_id);
     if (it == m_pack_assets.end())
@@ -778,12 +953,12 @@ std::vector<std::string> ScriptSession::ListAssets(std::string_view mod_id,
     return ListPackAssets(stub, prefix);
 }
 
-std::optional<std::string> ScriptSession::HostSettingGet(std::string_view id) const
+std::optional<std::string> ScriptSession::Impl::HostSettingGet(std::string_view id) const
 {
     return m_callbacks.host_setting_get ? m_callbacks.host_setting_get(id) : std::nullopt;
 }
 
-bool ScriptSession::HostSettingSet(std::string_view id, std::string_view value)
+bool ScriptSession::Impl::HostSettingSet(std::string_view id, std::string_view value)
 {
     if (AssistsLocked() || !m_callbacks.host_setting_set)
     {
@@ -792,18 +967,18 @@ bool ScriptSession::HostSettingSet(std::string_view id, std::string_view value)
     return m_callbacks.host_setting_set(id, value);
 }
 
-std::vector<std::string> ScriptSession::HostSettingList() const
+std::vector<std::string> ScriptSession::Impl::HostSettingList() const
 {
     return m_callbacks.host_setting_list ? m_callbacks.host_setting_list()
                                          : std::vector<std::string>{};
 }
 
-HostInfo ScriptSession::GetHostInfo() const
+HostInfo ScriptSession::Impl::GetHostInfo() const
 {
     return m_callbacks.host_info ? m_callbacks.host_info() : HostInfo{};
 }
 
-void ScriptSession::SuppressInput(std::uint16_t mask)
+void ScriptSession::Impl::SuppressInput(std::uint16_t mask)
 {
     if (!AssistsLocked())
     {
@@ -811,7 +986,7 @@ void ScriptSession::SuppressInput(std::uint16_t mask)
     }
 }
 
-void ScriptSession::InjectInput(std::uint16_t mask)
+void ScriptSession::Impl::InjectInput(std::uint16_t mask)
 {
     if (!AssistsLocked())
     {
@@ -819,15 +994,16 @@ void ScriptSession::InjectInput(std::uint16_t mask)
     }
 }
 
-int ScriptSession::DevRecordCount(void* context)
+int ScriptSession::Impl::DevRecordCount(void* context)
 {
-    const auto* self = static_cast<const ScriptSession*>(context);
+    const auto* self = static_cast<const ScriptSession::Impl*>(context);
     return self != nullptr ? static_cast<int>(self->m_ext_records.size()) : 0;
 }
 
-bool ScriptSession::DevRecordAt(void* context, int index, runtime::DevRoomExtensionRecord& out)
+bool ScriptSession::Impl::DevRecordAt(void* context, int index,
+                                      runtime::DevRoomExtensionRecord& out)
 {
-    auto* self = static_cast<ScriptSession*>(context);
+    auto* self = static_cast<ScriptSession::Impl*>(context);
     if (self == nullptr || index < 0 ||
         static_cast<std::size_t>(index) >= self->m_ext_records.size())
     {
@@ -842,15 +1018,15 @@ bool ScriptSession::DevRecordAt(void* context, int index, runtime::DevRoomExtens
         .detail = rec.detail.c_str(),
         .action_label = rec.action_label.c_str(),
         .context = self,
-        .invoke = rec.callback_id > 0 ? &ScriptSession::DevRecordInvoke : nullptr,
+        .invoke = rec.callback_id > 0 ? &ScriptSession::Impl::DevRecordInvoke : nullptr,
     };
     return true;
 }
 
-bool ScriptSession::DevRecordInvoke(void* context, int record_index, char* result,
-                                    std::size_t result_cap)
+bool ScriptSession::Impl::DevRecordInvoke(void* context, int record_index, char* result,
+                                          std::size_t result_cap)
 {
-    auto* self = static_cast<ScriptSession*>(context);
+    auto* self = static_cast<ScriptSession::Impl*>(context);
     if (self == nullptr || record_index < 0 ||
         static_cast<std::size_t>(record_index) >= self->m_ext_records.size())
     {
@@ -875,15 +1051,15 @@ bool ScriptSession::DevRecordInvoke(void* context, int record_index, char* resul
     return true;
 }
 
-int ScriptSession::DevStationCount(void* context)
+int ScriptSession::Impl::DevStationCount(void* context)
 {
-    const auto* self = static_cast<const ScriptSession*>(context);
+    const auto* self = static_cast<const ScriptSession::Impl*>(context);
     return self != nullptr ? static_cast<int>(self->m_ext_stations.size()) : 0;
 }
 
-bool ScriptSession::DevStationAt(void* context, int index, runtime::DevRoomWorldStation& out)
+bool ScriptSession::Impl::DevStationAt(void* context, int index, runtime::DevRoomWorldStation& out)
 {
-    auto* self = static_cast<ScriptSession*>(context);
+    auto* self = static_cast<ScriptSession::Impl*>(context);
     if (self == nullptr || index < 0 ||
         static_cast<std::size_t>(index) >= self->m_ext_stations.size())
     {
@@ -898,12 +1074,12 @@ bool ScriptSession::DevStationAt(void* context, int index, runtime::DevRoomWorld
         .label = st.label.c_str(),
         .detail = st.detail.c_str(),
         .context = &self->m_ext_stations[static_cast<std::size_t>(index)],
-        .invoke = st.callback_id > 0 ? &ScriptSession::DevStationInvoke : nullptr,
+        .invoke = st.callback_id > 0 ? &ScriptSession::Impl::DevStationInvoke : nullptr,
     };
     return true;
 }
 
-bool ScriptSession::DevStationInvoke(void* context, char* result, std::size_t result_cap)
+bool ScriptSession::Impl::DevStationInvoke(void* context, char* result, std::size_t result_cap)
 {
     const auto* st = static_cast<const RegisteredDevStation*>(context);
     if (st == nullptr || st->owner == nullptr)
@@ -927,8 +1103,8 @@ bool ScriptSession::DevStationInvoke(void* context, char* result, std::size_t re
     return true;
 }
 
-bool ScriptSession::RegisterDevRoomRecord(std::string_view mod_id, const DevRoomRecordSpec& spec,
-                                          int callback_id)
+bool ScriptSession::Impl::RegisterDevRoomRecord(std::string_view mod_id,
+                                                const DevRoomRecordSpec& spec, int callback_id)
 {
     if (AssistsLocked() || spec.id.empty() || spec.label.empty())
     {
@@ -951,8 +1127,8 @@ bool ScriptSession::RegisterDevRoomRecord(std::string_view mod_id, const DevRoom
     return true;
 }
 
-bool ScriptSession::RegisterDevRoomStation(std::string_view mod_id, const DevRoomStationSpec& spec,
-                                           int callback_id)
+bool ScriptSession::Impl::RegisterDevRoomStation(std::string_view mod_id,
+                                                 const DevRoomStationSpec& spec, int callback_id)
 {
     if (AssistsLocked() || spec.id.empty() || spec.label.empty())
     {
@@ -976,8 +1152,8 @@ bool ScriptSession::RegisterDevRoomStation(std::string_view mod_id, const DevRoo
     return true;
 }
 
-bool ScriptSession::RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
-                                           std::string_view help, int callback_id)
+bool ScriptSession::Impl::RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
+                                                 std::string_view help, int callback_id)
 {
     if (AssistsLocked() || name.empty() || callback_id <= 0)
     {
@@ -1003,8 +1179,8 @@ bool ScriptSession::RegisterConsoleCommand(std::string_view mod_id, std::string_
     return true;
 }
 
-void ScriptSession::RenderSetSpellRule(std::uint16_t module_id,
-                                       const modding::RenderSpellRuleSpec& rule)
+void ScriptSession::Impl::RenderSetSpellRule(std::uint16_t module_id,
+                                             const modding::RenderSpellRuleSpec& rule)
 {
     if (m_callbacks.render_set_spell_rule)
     {
@@ -1012,7 +1188,7 @@ void ScriptSession::RenderSetSpellRule(std::uint16_t module_id,
     }
 }
 
-void ScriptSession::RenderClearSpellRule(std::uint16_t module_id)
+void ScriptSession::Impl::RenderClearSpellRule(std::uint16_t module_id)
 {
     if (m_callbacks.render_clear_spell_rule)
     {
@@ -1020,7 +1196,7 @@ void ScriptSession::RenderClearSpellRule(std::uint16_t module_id)
     }
 }
 
-void ScriptSession::RenderClearSpellRules()
+void ScriptSession::Impl::RenderClearSpellRules()
 {
     if (m_callbacks.render_clear_spell_rules)
     {
@@ -1028,7 +1204,7 @@ void ScriptSession::RenderClearSpellRules()
     }
 }
 
-void ScriptSession::RenderSetGlowColors(const std::array<int, kGlowColorCount>& colors)
+void ScriptSession::Impl::RenderSetGlowColors(const std::array<int, kGlowColorCount>& colors)
 {
     if (m_callbacks.render_set_glow_colors)
     {
@@ -1036,13 +1212,13 @@ void ScriptSession::RenderSetGlowColors(const std::array<int, kGlowColorCount>& 
     }
 }
 
-modding::RenderAtmosphereSpec ScriptSession::RenderGetAtmosphere() const
+modding::RenderAtmosphereSpec ScriptSession::Impl::RenderGetAtmosphere() const
 {
     return m_callbacks.render_get_atmosphere ? m_callbacks.render_get_atmosphere()
                                              : modding::RenderAtmosphereSpec{};
 }
 
-void ScriptSession::RenderSetAtmosphereOverride(const modding::RenderAtmosphereSpec& patch)
+void ScriptSession::Impl::RenderSetAtmosphereOverride(const modding::RenderAtmosphereSpec& patch)
 {
     if (m_callbacks.render_set_atmosphere)
     {
@@ -1050,7 +1226,7 @@ void ScriptSession::RenderSetAtmosphereOverride(const modding::RenderAtmosphereS
     }
 }
 
-void ScriptSession::RenderClearAtmosphereOverride()
+void ScriptSession::Impl::RenderClearAtmosphereOverride()
 {
     if (m_callbacks.render_clear_atmosphere)
     {
@@ -1058,8 +1234,8 @@ void ScriptSession::RenderClearAtmosphereOverride()
     }
 }
 
-void ScriptSession::RenderSetAreaAtmosphere(std::uint16_t area_id,
-                                            const modding::RenderAtmosphereSpec& patch)
+void ScriptSession::Impl::RenderSetAreaAtmosphere(std::uint16_t area_id,
+                                                  const modding::RenderAtmosphereSpec& patch)
 {
     if (m_callbacks.render_set_area_atmosphere)
     {
@@ -1067,7 +1243,7 @@ void ScriptSession::RenderSetAreaAtmosphere(std::uint16_t area_id,
     }
 }
 
-void ScriptSession::RenderClearAreaAtmosphere(std::uint16_t area_id)
+void ScriptSession::Impl::RenderClearAreaAtmosphere(std::uint16_t area_id)
 {
     if (m_callbacks.render_clear_area_atmosphere)
     {
@@ -1075,17 +1251,17 @@ void ScriptSession::RenderClearAreaAtmosphere(std::uint16_t area_id)
     }
 }
 
-std::uint32_t ScriptSession::RenderUpsertLight(const modding::RenderDynamicLightSpec& light)
+std::uint32_t ScriptSession::Impl::RenderUpsertLight(const modding::RenderDynamicLightSpec& light)
 {
     return m_callbacks.render_upsert_light ? m_callbacks.render_upsert_light(light) : 0U;
 }
 
-bool ScriptSession::RenderRemoveLight(std::uint32_t id)
+bool ScriptSession::Impl::RenderRemoveLight(std::uint32_t id)
 {
     return m_callbacks.render_remove_light && m_callbacks.render_remove_light(id);
 }
 
-void ScriptSession::RenderClearLights()
+void ScriptSession::Impl::RenderClearLights()
 {
     if (m_callbacks.render_clear_lights)
     {
@@ -1093,12 +1269,13 @@ void ScriptSession::RenderClearLights()
     }
 }
 
-std::uint32_t ScriptSession::RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule)
+std::uint32_t
+ScriptSession::Impl::RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule)
 {
     return m_callbacks.render_add_vram_rule ? m_callbacks.render_add_vram_rule(rule) : 0U;
 }
 
-void ScriptSession::RenderClearVRAMLightRules()
+void ScriptSession::Impl::RenderClearVRAMLightRules()
 {
     if (m_callbacks.render_clear_vram_rules)
     {
@@ -1106,8 +1283,8 @@ void ScriptSession::RenderClearVRAMLightRules()
     }
 }
 
-void ScriptSession::RenderSetMaterialProfile(std::string_view key,
-                                             const modding::RenderMaterialSpec& mat)
+void ScriptSession::Impl::RenderSetMaterialProfile(std::string_view key,
+                                                   const modding::RenderMaterialSpec& mat)
 {
     if (m_callbacks.render_set_material)
     {
@@ -1115,7 +1292,7 @@ void ScriptSession::RenderSetMaterialProfile(std::string_view key,
     }
 }
 
-void ScriptSession::RenderClearMaterialProfile(std::string_view key)
+void ScriptSession::Impl::RenderClearMaterialProfile(std::string_view key)
 {
     if (m_callbacks.render_clear_material)
     {
@@ -1123,7 +1300,7 @@ void ScriptSession::RenderClearMaterialProfile(std::string_view key)
     }
 }
 
-void ScriptSession::RenderClearMaterialProfiles()
+void ScriptSession::Impl::RenderClearMaterialProfiles()
 {
     if (m_callbacks.render_clear_materials)
     {
@@ -1131,7 +1308,7 @@ void ScriptSession::RenderClearMaterialProfiles()
     }
 }
 
-void ScriptSession::RenderReloadOverrides()
+void ScriptSession::Impl::RenderReloadOverrides()
 {
     if (m_callbacks.render_reload)
     {
@@ -1139,7 +1316,7 @@ void ScriptSession::RenderReloadOverrides()
     }
 }
 
-void ScriptSession::WeatherSet(const modding::WeatherSpec& spec)
+void ScriptSession::Impl::WeatherSet(const modding::WeatherSpec& spec)
 {
     if (m_callbacks.weather_set)
     {
@@ -1147,7 +1324,7 @@ void ScriptSession::WeatherSet(const modding::WeatherSpec& spec)
     }
 }
 
-void ScriptSession::WeatherClear()
+void ScriptSession::Impl::WeatherClear()
 {
     if (m_callbacks.weather_clear)
     {
@@ -1155,12 +1332,12 @@ void ScriptSession::WeatherClear()
     }
 }
 
-modding::WeatherSpec ScriptSession::WeatherGet(std::uint16_t area_id) const
+modding::WeatherSpec ScriptSession::Impl::WeatherGet(std::uint16_t area_id) const
 {
     return m_callbacks.weather_get ? m_callbacks.weather_get(area_id) : modding::WeatherSpec{};
 }
 
-void ScriptSession::WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec)
+void ScriptSession::Impl::WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec)
 {
     if (m_callbacks.weather_set_area)
     {
@@ -1168,7 +1345,7 @@ void ScriptSession::WeatherSetArea(std::uint16_t area_id, const modding::Weather
     }
 }
 
-void ScriptSession::WeatherClearArea(std::uint16_t area_id)
+void ScriptSession::Impl::WeatherClearArea(std::uint16_t area_id)
 {
     if (m_callbacks.weather_clear_area)
     {
@@ -1176,12 +1353,12 @@ void ScriptSession::WeatherClearArea(std::uint16_t area_id)
     }
 }
 
-std::size_t ScriptSession::ParticlesEmit(const modding::ParticleEmitSpec& spec)
+std::size_t ScriptSession::Impl::ParticlesEmit(const modding::ParticleEmitSpec& spec)
 {
     return m_callbacks.particles_emit ? m_callbacks.particles_emit(spec) : 0U;
 }
 
-void ScriptSession::ParticlesClear()
+void ScriptSession::Impl::ParticlesClear()
 {
     if (m_callbacks.particles_clear)
     {
@@ -1189,13 +1366,13 @@ void ScriptSession::ParticlesClear()
     }
 }
 
-std::size_t ScriptSession::ParticlesCount() const
+std::size_t ScriptSession::Impl::ParticlesCount() const
 {
     return m_callbacks.particles_count ? m_callbacks.particles_count() : 0U;
 }
 
-std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view name,
-                                                                std::string_view args)
+std::optional<std::string> ScriptSession::Impl::ExecuteConsoleCommand(std::string_view name,
+                                                                      std::string_view args)
 {
     const std::string lower = core::LowerAscii(name);
     for (const auto& cmd : m_console_cmds)
@@ -1215,7 +1392,7 @@ std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view
     return std::nullopt;
 }
 
-std::vector<std::pair<std::string, std::string>> ScriptSession::ConsoleCommands() const
+std::vector<std::pair<std::string, std::string>> ScriptSession::Impl::ConsoleCommands() const
 {
     std::vector<std::pair<std::string, std::string>> out;
     out.reserve(m_console_cmds.size());
@@ -1226,8 +1403,8 @@ std::vector<std::pair<std::string, std::string>> ScriptSession::ConsoleCommands(
     return out;
 }
 
-std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view code,
-                                                                bool developer_mode)
+std::expected<std::string, std::string> ScriptSession::Impl::EvalRepl(std::string_view code,
+                                                                      bool developer_mode)
 {
     if (!developer_mode)
     {
@@ -1269,7 +1446,7 @@ std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view
     return m_repl_vm->Eval(code);
 }
 
-void ScriptSession::Log(modding::LogSeverity severity, std::string_view message)
+void ScriptSession::Impl::Log(modding::LogSeverity severity, std::string_view message)
 {
     switch (severity)
     {
@@ -1291,29 +1468,29 @@ void ScriptSession::Log(modding::LogSeverity severity, std::string_view message)
     }
 }
 
-void ScriptSession::Cue(std::string_view id)
+void ScriptSession::Impl::Cue(std::string_view id)
 {
     constexpr int kConfirm = 5;
     constexpr int kCancel = 6;
     m_bridge.records.command("sfx", id == "cancel" ? kCancel : kConfirm, 0, 0, 0, 1);
 }
 
-bool ScriptSession::LevelLocked(int character) const
+bool ScriptSession::Impl::LevelLocked(int character) const
 {
     return m_bridge.records.command("lock", character, 0, 0, 0, 0) != 0;
 }
 
-void ScriptSession::SetLevelLocked(int character, bool locked)
+void ScriptSession::Impl::SetLevelLocked(int character, bool locked)
 {
     m_bridge.records.command("lock", character, locked ? 1 : 0, 0, 0, 1);
 }
 
-void ScriptSession::RestoreParty(int hp_percent, int ap_percent)
+void ScriptSession::Impl::RestoreParty(int hp_percent, int ap_percent)
 {
     m_bridge.records.command("restore", hp_percent, ap_percent, 0, 0, 1);
 }
 
-void ScriptSession::GrantItem(int category, int item, int count)
+void ScriptSession::Impl::GrantItem(int category, int item, int count)
 {
     constexpr int kStack = 99;
     const int old = m_bridge.records.inventory(category, item, -1);
@@ -1323,13 +1500,84 @@ void ScriptSession::GrantItem(int category, int item, int count)
     }
 }
 
-void ScriptSession::SetFlag(int flag, bool value)
+void ScriptSession::Impl::SetFlag(int flag, bool value)
 {
     m_bridge.records.command("flag", flag, value ? 1 : 0, 0, 0, 1);
 }
 
-VictoryFacts ScriptSession::Victory() const
+VictoryFacts ScriptSession::Impl::Victory() const
 {
     return m_bridge.victory();
 }
+
+ScriptSession::ScriptSession(const modding::ScriptBridge& bridge,
+                             std::shared_ptr<ui::LocalizationLayers> localization)
+    : m_impl(std::make_unique<Impl>(bridge, std::move(localization)))
+{
+}
+
+ScriptSession::~ScriptSession() = default;
+
+void ScriptSession::SetHostCallbacks(ScriptHostCallbacks callbacks)
+{
+    m_impl->SetHostCallbacks(std::move(callbacks));
+}
+
+void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
+{
+    m_impl->Load(manager, seed);
+}
+
+void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed)
+{
+    m_impl->Step(manager, buttons, watch, seed);
+}
+
+void ScriptSession::Action(std::string_view id, std::size_t setting)
+{
+    m_impl->Action(id, setting);
+}
+
+void ScriptSession::Render(const ui::Canvas& canvas) const
+{
+    m_impl->Render(canvas);
+}
+
+void ScriptSession::SaveStorage()
+{
+    m_impl->SaveStorage();
+}
+
+bool ScriptSession::Visible() const
+{
+    return m_impl->Visible();
+}
+
+std::uint16_t ScriptSession::ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept
+{
+    return m_impl->ApplyInputOverrides(raw_buttons);
+}
+
+std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view name,
+                                                                std::string_view args)
+{
+    return m_impl->ExecuteConsoleCommand(name, args);
+}
+
+std::vector<std::pair<std::string, std::string>> ScriptSession::ConsoleCommands() const
+{
+    return m_impl->ConsoleCommands();
+}
+
+std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view code,
+                                                                bool developer_mode)
+{
+    return m_impl->EvalRepl(code, developer_mode);
+}
+
+std::vector<modding::ModInfo> ScriptSession::LoadedMods() const
+{
+    return m_impl->LoadedMods();
+}
+
 } // namespace modding

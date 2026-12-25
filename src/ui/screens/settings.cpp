@@ -3,6 +3,7 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
+#include "features/cheats/cheats.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_os.h"
 #include "platform/video/video.h"

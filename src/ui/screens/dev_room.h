@@ -1,19 +1,24 @@
 #pragma once
 
-#include "engine/input/keybindings.h"
 #include "runtime/dev_room.h"
-#include "ui/toolkit/canvas.h"
 #include "ui/toolkit/prompts.h"
-#include "ui/toolkit/theme.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
+namespace runtime
+{
+struct Keybindings;
+} // namespace runtime
+
 namespace ui
 {
+class Canvas;
 class Localization;
 struct OverlayState;
+struct TextInputEvent;
+struct UITheme;
 
 inline constexpr int kDevRoomVisibleRows = 12;
 

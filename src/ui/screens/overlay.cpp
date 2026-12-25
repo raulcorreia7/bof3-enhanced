@@ -14,20 +14,28 @@
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
+#include "engine/hud_layout.h"
 #include "engine/input/actions.h"
 #include "engine/settings/options.h"
 #include "features/registry.h"
+#include "features/rewind/rewind.h"
+#include "platform/api/events.h"
 #include "platform/api/host_os.h"
 #include "platform/api/host_video.h"
 #include "platform/audio/audio_out.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
+#include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
+#include "runtime/machine.h"
 #include "runtime/ui_skin.h"
+#include "ui/menu/menu_contracts.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/screens/text_layer.h"
 #include "ui/screens/widescreen_gap.h"
+#include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
@@ -51,6 +59,9 @@
 namespace ui
 {
 using namespace runtime;
+
+OverlayState::OverlayState() = default;
+OverlayState::~OverlayState() = default;
 
 void SyncRestoredRng(runtime::Machine& machine, Settings* settings, bool vanilla)
 {

@@ -340,6 +340,34 @@ void RebuildMatchesInternal(PocketGuideState& st, bool jump_to_first)
     }
 }
 
+void SetFileScroll(std::vector<std::pair<std::string, int>>& entries, std::string_view name,
+                   int line)
+{
+    const int clamped = std::max(0, line);
+    for (auto& [k, v] : entries)
+    {
+        if (k == name)
+        {
+            v = clamped;
+            return;
+        }
+    }
+    entries.emplace_back(std::string(name), clamped);
+}
+
+int FindFileScroll(const std::vector<std::pair<std::string, int>>& entries,
+                   std::string_view name) noexcept
+{
+    for (const auto& [k, v] : entries)
+    {
+        if (k == name)
+        {
+            return std::max(0, v);
+        }
+    }
+    return 0;
+}
+
 void RecordBookmarkState(PocketGuideState& st)
 {
     st.bookmarks.last_tab = static_cast<int>(st.tab);
@@ -349,7 +377,7 @@ void RecordBookmarkState(PocketGuideState& st)
         const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
         const std::string& name = st.files[static_cast<std::size_t>(idx)].name;
         st.bookmarks.last_file = name;
-        st.bookmarks.file_scroll[name] = std::max(0, st.file_scroll);
+        SetFileScroll(st.bookmarks.file_scroll, name, st.file_scroll);
     }
     st.bookmarks_dirty = true;
 }
@@ -675,7 +703,7 @@ GuideBookmarks LoadGuideBookmarks(const std::filesystem::path& file)
         {
             if (const auto line = node.value<std::int64_t>())
             {
-                out.file_scroll[std::string(k.str())] = std::max(0, static_cast<int>(*line));
+                SetFileScroll(out.file_scroll, k.str(), static_cast<int>(*line));
             }
         }
     }
@@ -744,10 +772,7 @@ void PocketGuideState::RescanLocalGuides()
     if (!files.empty())
     {
         const std::string& name = files[static_cast<std::size_t>(file_index)].name;
-        if (const auto it = bookmarks.file_scroll.find(name); it != bookmarks.file_scroll.end())
-        {
-            file_scroll = std::max(0, it->second);
-        }
+        file_scroll = FindFileScroll(bookmarks.file_scroll, name);
     }
     else
     {
@@ -840,8 +865,7 @@ void PocketGuideState::SelectFile(int index)
     const int clamped = core::Clamp(index, 0, static_cast<int>(files.size()) - 1);
     file_index = clamped;
     const std::string& name = files[static_cast<std::size_t>(clamped)].name;
-    const auto it = bookmarks.file_scroll.find(name);
-    file_scroll = it != bookmarks.file_scroll.end() ? std::max(0, it->second) : 0;
+    file_scroll = FindFileScroll(bookmarks.file_scroll, name);
     loaded_key.clear();
     LoadActiveRawLines(*this);
     wrapped_cols = 0U;

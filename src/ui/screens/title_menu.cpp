@@ -118,7 +118,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.host.settings, scale);
     TitleSettingsState& ts = ov.title_settings;
     if (ts.art_texture != ui::kInvalidTexture && ts.art_scale == scale && ts.art_algo == algo &&
-        ts.art_filter == filter)
+        ts.art_filter == static_cast<std::uint8_t>(filter))
     {
         return ts.art_texture;
     }
@@ -137,7 +137,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     {
         ts.art_scale = scale;
         ts.art_algo = algo;
-        ts.art_filter = filter;
+        ts.art_filter = static_cast<std::uint8_t>(filter);
     }
     return ts.art_texture;
 }

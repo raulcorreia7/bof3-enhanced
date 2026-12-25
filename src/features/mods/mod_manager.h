@@ -1,22 +1,25 @@
 #pragma once
 
-#include "engine/native_mod_loader.h"
-#include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
-#include "features/mods/mod_profile.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace runtime
+{
+struct LaunchOverrides;
+struct NativeHookSeamOps;
+struct Options;
+struct Settings;
+} // namespace runtime
 
 namespace ui
 {
@@ -37,56 +40,36 @@ struct InstalledMod
 class ModManager
 {
 public:
+    ModManager();
     ~ModManager();
+
+    ModManager(const ModManager&) = delete;
+    ModManager& operator=(const ModManager&) = delete;
 
     void SetLocalization(std::shared_ptr<ui::LocalizationLayers> localization) noexcept
     {
         m_localization = std::move(localization);
     }
 
-    void SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) noexcept
-    {
-        m_native_hooks = native_hooks;
-    }
+    void SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) noexcept;
 
-    void SetAllowNativeMods(bool allow) noexcept
-    {
-        m_allow_native_mods = allow && !m_vanilla && !m_hardcore;
-    }
+    void SetAllowNativeMods(bool allow) noexcept;
 
-    [[nodiscard]] bool AllowNativeMods() const noexcept { return m_allow_native_mods; }
+    [[nodiscard]] bool AllowNativeMods() const noexcept;
 
-    void SetUnrestrictedMods(bool allow) noexcept
-    {
-        m_unrestricted_mods = allow && !m_vanilla && !m_hardcore;
-    }
+    void SetUnrestrictedMods(bool allow) noexcept;
 
-    [[nodiscard]] bool UnrestrictedMods() const noexcept { return m_unrestricted_mods; }
+    [[nodiscard]] bool UnrestrictedMods() const noexcept;
 
-    [[nodiscard]] std::filesystem::path StorageDir() const noexcept { return m_storage_dir; }
+    [[nodiscard]] std::filesystem::path StorageDir() const noexcept;
 
-    void SetHardcore(bool hardcore) noexcept
-    {
-        m_hardcore = hardcore;
-        if (m_hardcore)
-        {
-            m_allow_native_mods = false;
-            m_unrestricted_mods = false;
-            UnloadNativeMods();
-        }
-    }
+    void SetHardcore(bool hardcore) noexcept;
 
-    void SetNativeCacheDir(std::filesystem::path dir) noexcept
-    {
-        m_native_cache_dir = std::move(dir);
-    }
+    void SetNativeCacheDir(std::filesystem::path dir) noexcept;
 
     void UnloadNativeMods() noexcept;
 
-    [[nodiscard]] const std::filesystem::path& SelectionPath() const noexcept
-    {
-        return m_selection;
-    }
+    [[nodiscard]] const std::filesystem::path& SelectionPath() const noexcept;
 
     bool Open(const runtime::Options& options, const std::filesystem::path& exe_dir,
               const std::filesystem::path& settings_dir, runtime::Settings& settings,
@@ -94,13 +77,13 @@ public:
     [[nodiscard]] std::string Manifest(bool scripts_only = false) const;
     [[nodiscard]] std::string ActiveModSetToken() const;
 
-    [[nodiscard]] bool CanInstall() const { return !m_directory.empty(); }
+    [[nodiscard]] bool CanInstall() const;
 
-    [[nodiscard]] const std::filesystem::path& Directory() const noexcept { return m_directory; }
+    [[nodiscard]] const std::filesystem::path& Directory() const noexcept;
 
     bool RefreshScripts(const std::function<bool(std::size_t)>& reload);
 
-    auto TakeChanges() { return std::exchange(m_changes, {}); }
+    [[nodiscard]] std::vector<std::pair<std::size_t, std::size_t>> TakeChanges();
 
     void ResetSettings(std::size_t index);
     bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
@@ -109,9 +92,9 @@ public:
     bool Toggle(std::size_t index, runtime::Settings& settings,
                 runtime::LaunchOverrides& overrides);
 
-    [[nodiscard]] const auto& Items() const { return m_items; }
+    [[nodiscard]] const std::vector<InstalledMod>& Items() const noexcept;
 
-    [[nodiscard]] auto& Items() { return m_items; }
+    [[nodiscard]] std::vector<InstalledMod>& Items() noexcept;
 
     [[nodiscard]] std::vector<std::filesystem::path> SessionMediaPaths() const;
 
@@ -123,9 +106,9 @@ public:
 
     [[nodiscard]] bool SelectLanguage(int index);
 
-    bool TakeStartPending() { return m_start_pending && std::exchange(m_start_pending, false); }
+    bool TakeStartPending();
 
-    [[nodiscard]] bool HasScripts() const { return m_has_scripts; }
+    [[nodiscard]] bool HasScripts() const;
 
     [[nodiscard]] std::vector<std::size_t> LoadOrder() const;
 
@@ -136,15 +119,12 @@ public:
     bool SetSetting(std::size_t index, std::size_t setting, int value);
 
 private:
+    struct Impl;
+
     void Discover(const std::filesystem::path& override_dir, const std::filesystem::path& exe_dir,
                   const std::filesystem::path& settings_dir);
     void OpenLanguages(const std::filesystem::path& directory, const std::filesystem::path& config);
     bool ApplyLanguage(int index);
-    std::shared_ptr<ui::LocalizationLayers> m_localization;
-    std::vector<ModPack> m_languages;
-    std::filesystem::path m_language_file;
-    int m_language_index = 0;
-    int m_system_language = 1;
 
     bool Activate(const runtime::Options& options, runtime::Settings& settings,
                   runtime::LaunchOverrides& overrides);
@@ -158,26 +138,13 @@ private:
     bool Change(std::size_t index, runtime::Settings& settings,
                 runtime::LaunchOverrides& overrides);
     bool SaveSelection() const;
-    std::vector<InstalledMod> m_items;
-    std::filesystem::path m_directory;
-    std::filesystem::path m_selection;
-    std::filesystem::path m_consent_file;
-    std::filesystem::path m_values_file;
-    std::filesystem::path m_storage_dir;
-    std::set<std::string> m_consent;
-    std::set<std::string> m_opted_out;
-    std::map<std::string, std::string> m_values;
-    ModProfile m_profile;
-    std::set<std::pair<std::size_t, std::size_t>> m_changes;
-    std::map<std::string, runtime::LoadedNativeMod> m_native_mods;
-    std::filesystem::path m_native_cache_dir;
-    const runtime::NativeHookSeamOps* m_native_hooks = nullptr;
-    bool m_has_scripts = false;
-    bool m_start_pending = false;
-    bool m_allow_native_mods = false;
-    bool m_unrestricted_mods = false;
-    bool m_vanilla = false;
-    bool m_hardcore = false;
+
+    std::shared_ptr<ui::LocalizationLayers> m_localization;
+    std::vector<ModPack> m_languages;
+    std::filesystem::path m_language_file;
+    int m_language_index = 0;
+    int m_system_language = 1;
+    std::unique_ptr<Impl> m_impl;
 };
 
 #ifdef ENHANCED_PK4
