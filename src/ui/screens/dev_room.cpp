@@ -2160,15 +2160,15 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
     }
     if (id == kActCycleBattleReveal)
     {
-        if (ov.cfg.settings == nullptr)
+        if (ov.cfg.host.settings == nullptr)
         {
             st.result = "Settings unavailable.";
             ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Error);
             return ActionResult::Failed;
         }
         static constexpr std::array<const char*, 3> kRevealLabels = {"Off", "Silhouette", "Cutout"};
-        const int next = (ov.cfg.settings->battle_occlusion_reveal + 1) % 3;
-        ov.cfg.settings->battle_occlusion_reveal = next;
+        const int next = (ov.cfg.host.settings->battle_occlusion_reveal + 1) % 3;
+        ov.cfg.host.settings->battle_occlusion_reveal = next;
         st.result = std::format("Battle occlusion reveal: {}",
                                 kRevealLabels[static_cast<std::size_t>(next)]);
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
@@ -3382,11 +3382,11 @@ void UpdateDevRoomListNav(DevRoomState& st, NavMask nav, bool confirm, const run
 bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
                    OverlayState& ov)
 {
-    if (ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    if (ov.cfg.host.game == nullptr || ov.cfg.host.game->dev_room.area_count == nullptr)
     {
         return true;
     }
-    const runtime::DevRoom& svc = ov.cfg.game->dev_room;
+    const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
     if (!st.initialized)
     {
         DevRoomInitState(st, svc);
@@ -3504,13 +3504,14 @@ namespace ui::detail
 
 void OpenDevRoom(OverlayState& ov, int room, int tab)
 {
-    const Settings* settings = ov.cfg.settings;
-    const runtime::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
+    const Settings* settings = ov.cfg.host.settings;
+    const runtime::DevRoom* svc =
+        ov.cfg.host.game != nullptr ? &ov.cfg.host.game->dev_room : nullptr;
     if (AssistsLocked(ov))
     {
         PushToast(ov,
-                  ov.cfg.vanilla ? "Dev Room is unavailable in vanilla mode"
-                                 : "Dev Room is disabled in Hardcore mode",
+                  ov.cfg.host.vanilla ? "Dev Room is unavailable in vanilla mode"
+                                      : "Dev Room is disabled in Hardcore mode",
                   ActiveTheme(ov).danger);
         return;
     }
@@ -3520,9 +3521,9 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
         PushToast(ov, "Dev Room unavailable (developer mode required)", ActiveTheme(ov).danger);
         return;
     }
-    if (svc->load_catalog != nullptr && ov.cfg.disc != nullptr)
+    if (svc->load_catalog != nullptr && ov.cfg.host.disc != nullptr)
     {
-        svc->load_catalog(ov.cfg.disc);
+        svc->load_catalog(ov.cfg.host.disc);
     }
     ov.dev_room.localization = &ov.localization;
     ui::DevRoomInitState(ov.dev_room, *svc);
@@ -3551,10 +3552,10 @@ void DrawDevRoomMode(OverlayState& ov)
     ov.dev_room.localization = &ov.localization;
     EnsureSkinAtlasLoaded(ov);
     const float wheel = ov.active_backend->Input().mouse_wheel;
-    if (wheel != 0.0F && ov.cfg.game != nullptr)
+    if (wheel != 0.0F && ov.cfg.host.game != nullptr)
     {
         constexpr int kWheelStep = 3;
-        ui::DevRoomScroll(ov.dev_room, ov.cfg.game->dev_room,
+        ui::DevRoomScroll(ov.dev_room, ov.cfg.host.game->dev_room,
                           wheel > 0.0F ? kWheelStep : -kWheelStep);
     }
     if (ui::UpdateDevRoom(ov.dev_room, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
@@ -3761,13 +3762,13 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
 
 bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->developer_mode)
+    if (ov.mode != OverlayMode::Hidden || ov.cfg.host.game == nullptr ||
+        ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->developer_mode)
     {
         ov.dev_room.npc_dialog.open = false;
         return false;
     }
-    const runtime::DevRoom& svc = ov.cfg.game->dev_room;
+    const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
     ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
     if (!st.open)
     {

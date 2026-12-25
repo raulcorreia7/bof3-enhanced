@@ -15,39 +15,23 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/actions.h"
-#include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
-#include "engine/settings/settings_table.h"
 #include "features/registry.h"
-#include "features/rewind/rewind.h"
-#include "platform/api/events.h"
-#include "platform/api/handles.h"
 #include "platform/api/host_os.h"
 #include "platform/api/host_video.h"
+#include "platform/audio/audio_out.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
-#include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
-#include "runtime/machine.h"
 #include "runtime/ui_skin.h"
-#include "ui/screens/console.h"
-#include "ui/screens/dev_hud.h"
-#include "ui/screens/dev_room.h"
 #include "ui/screens/internal.h"
-#include "ui/screens/menu.h"
-#include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
-#include "ui/screens/text_layer.h"
-#include "ui/screens/update_prompt.h"
-#include "ui/screens/views.h"
 #include "ui/screens/widescreen_gap.h"
-#include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
-#include "ui/toolkit/theme.h"
 
 #include <algorithm>
 #include <array>
@@ -97,7 +81,7 @@ constexpr float kIntroFadeSec = 0.40F;
 
 void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns)
 {
-    if (!ov.settings_save_deadline_ns || ov.cfg.settings == nullptr)
+    if (!ov.settings_save_deadline_ns || ov.cfg.host.settings == nullptr)
     {
         return;
     }
@@ -106,23 +90,24 @@ void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns
         return;
     }
     ov.settings_save_deadline_ns.reset();
-    (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
+    (void)SaveSettings(ov.cfg.host.settings_file, *ov.cfg.host.settings,
+                       ov.cfg.host.launch_overrides);
 }
 
 std::string_view CurrentActiveOverlayName(const OverlayState& ov)
 {
-    if (ov.cfg.machine == nullptr)
+    if (ov.cfg.host.machine == nullptr)
     {
         return {};
     }
-    const auto installed = ov.cfg.machine->Images().Installed();
+    const auto installed = ov.cfg.host.machine->Images().Installed();
     return (!installed.empty() && installed.back()->name != nullptr) ? installed.back()->name
                                                                      : std::string_view{};
 }
 
 MetricsTracker* LiveMetricsTracker(const OverlayState& ov)
 {
-    return ov.cfg.metrics ? ov.cfg.metrics() : nullptr;
+    return ov.cfg.host.metrics ? ov.cfg.host.metrics() : nullptr;
 }
 
 void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
@@ -150,7 +135,7 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
         }
     }
     m.warn_frames = spikes >= kSpikesToWarn;
-    m.warn_rewind = ov.cfg.settings != nullptr && ov.cfg.settings->rewind_enabled &&
+    m.warn_rewind = ov.cfg.host.settings != nullptr && ov.cfg.host.settings->rewind_enabled &&
                     m.rewind_budget_mb > 0.0F &&
                     m.rewind_used_mb >= m.rewind_budget_mb * kRewindWarnThreshold;
 }
@@ -177,9 +162,10 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
     else if (stats.frame_count == 1U)
     {
         ov.metrics.rewind_seconds =
-            ov.cfg.machine != nullptr
+            ov.cfg.host.machine != nullptr
                 ? ui::detail::VBlankSpanSeconds(
-                      stats.oldest_vsync, std::max(stats.oldest_vsync, ov.cfg.machine->VSync()))
+                      stats.oldest_vsync,
+                      std::max(stats.oldest_vsync, ov.cfg.host.machine->VSync()))
                 : 0.0F;
     }
     else
@@ -192,7 +178,8 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
 void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
 {
     ov.metrics.tracker = LiveMetricsTracker(ov);
-    const bool visible = ov.cfg.settings != nullptr && ov.cfg.settings->metrics_hud_mode > 0 &&
+    const bool visible = ov.cfg.host.settings != nullptr &&
+                         ov.cfg.host.settings->metrics_hud_mode > 0 &&
                          ov.mode != OverlayMode::MainMenu && ov.mode != OverlayMode::Radial;
     if (!visible || (ov.last_metrics_refresh_ns != 0U &&
                      (now_ns - ov.last_metrics_refresh_ns) < kMetricsRefreshNs))
@@ -204,7 +191,7 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
     const core::ProcessSystemStats sys = core::SampleProcessSystemStats();
     RuntimeMetrics& m = ov.metrics;
-    m.audio = ov.cfg.audio != nullptr ? ov.cfg.audio->Stats() : psx::AudioStats{};
+    m.audio = ov.cfg.host.audio != nullptr ? ov.cfg.host.audio->Stats() : psx::AudioStats{};
     m.internal_res = vs.internal_res;
     m.display_w = static_cast<std::uint32_t>(std::max(1, vp.disp_w));
     m.display_h = static_cast<std::uint32_t>(std::max(1, vp.disp_h));
@@ -217,14 +204,17 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     m.vram_used_mb = static_cast<float>(vs.vram_used_bytes) / kBytesPerMb;
     m.process_cpu_pct = sys.cpu_usage_pct;
     m.cpu_valid = sys.cpu_valid;
-    m.gpu_busy = ov.cfg.settings->metrics_hud_mode > kMetricsHUDSimple
+    m.gpu_busy = ov.cfg.host.settings->metrics_hud_mode > kMetricsHUDSimple
                      ? platform::gfx::SampleGPUBusy()
                      : std::nullopt;
-    m.cd_cache_hit_pct =
-        ov.cfg.disc != nullptr ? static_cast<float>(ov.cfg.disc->CacheStats().HitRatePct()) : 0.0F;
+    m.cd_cache_hit_pct = ov.cfg.host.disc != nullptr
+                             ? static_cast<float>(ov.cfg.host.disc->CacheStats().HitRatePct())
+                             : 0.0F;
     m.input_gamepad = ov.last_input_gamepad;
-    m.connected_gamepads = ov.cfg.input != nullptr ? ov.cfg.input->ConnectedGamepadCount() : 0;
-    m.gamepad_poll_us = ov.cfg.input != nullptr ? ov.cfg.input->LastGamepadPollUs() : 0.0F;
+    m.connected_gamepads =
+        ov.cfg.host.input != nullptr ? ov.cfg.host.input->ConnectedGamepadCount() : 0;
+    m.gamepad_poll_us =
+        ov.cfg.host.input != nullptr ? ov.cfg.host.input->LastGamepadPollUs() : 0.0F;
     if (MetricsTracker* tracker = LiveMetricsTracker(ov); tracker != nullptr)
     {
         tracker->SetInputPollUs(m.gamepad_poll_us);
@@ -241,23 +231,23 @@ const platform::input::TouchPadController* ActiveTouchPad(const OverlayState& ov
     {
         return nullptr;
     }
-    return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
+    return ov.cfg.host.input != nullptr ? ov.cfg.host.input->TouchPad() : nullptr;
 }
 
 bool ReadDevRoomHUD(const OverlayState& ov, runtime::DevRoomHUDSnapshot& out) noexcept
 {
     out = runtime::DevRoomHUDSnapshot{};
-    if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr ||
-        ov.cfg.game->dev_room.hud_snapshot == nullptr)
+    if (ov.mode != OverlayMode::Hidden || ov.cfg.host.game == nullptr ||
+        ov.cfg.host.game->dev_room.hud_snapshot == nullptr)
     {
         return false;
     }
-    return ov.cfg.game->dev_room.hud_snapshot(out) && out.in_dev_room;
+    return ov.cfg.host.game->dev_room.hud_snapshot(out) && out.in_dev_room;
 }
 
 bool NeedsOverlayUI(const OverlayState& ov) noexcept
 {
-    if (ov.cfg.script_hud_visible && ov.cfg.script_hud_visible())
+    if (ov.cfg.mods.script_hud_visible && ov.cfg.mods.script_hud_visible())
     {
         return true;
     }
@@ -266,14 +256,14 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
         return true;
     }
     const OverlayScreenState screen = ui::detail::ResolveOverlayScreenState(ov);
-    if (screen != OverlayScreenState::Playing || !ov.cfg.initial_surface.empty() ||
+    if (screen != OverlayScreenState::Playing || !ov.cfg.host.initial_surface.empty() ||
         !ov.toasts.empty() || ov.intro_fade_active || !ov.card_save.status_label.empty() ||
         ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible ||
         ui::detail::ReadTitleMenu(ov).opacity > 0.0F)
     {
         return true;
     }
-    const Settings* st = ov.cfg.settings;
+    const Settings* st = ov.cfg.host.settings;
     return ActiveTouchPad(ov) != nullptr ||
            (st != nullptr &&
             (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
@@ -318,9 +308,9 @@ bool EnsureOverlayBackend(OverlayState& ov)
 
 void RefreshText(OverlayState& ov)
 {
-    const auto* game = ov.cfg.game;
-    if (game == nullptr || game->connect_text == nullptr || ov.cfg.vanilla ||
-        ov.cfg.disc == nullptr)
+    const auto* game = ov.cfg.host.game;
+    if (game == nullptr || game->connect_text == nullptr || ov.cfg.host.vanilla ||
+        ov.cfg.host.disc == nullptr)
     {
         return;
     }
@@ -338,7 +328,7 @@ void RefreshText(OverlayState& ov)
         return;
     }
     ov.text_revision = revision;
-    game->connect_text(ov.cfg.disc, game->catalog, ov.text_layer.get());
+    game->connect_text(ov.cfg.host.disc, game->catalog, ov.text_layer.get());
 }
 
 void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDeviceHandle device)
@@ -350,11 +340,12 @@ void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDev
     ov.window = window;
     ov.device = device;
     ov.target_format = QuerySwapchainFormat(ov);
-    if (window && ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
-        ov.cfg.settings->window_height > 0U && !platform::IsFullscreen())
+    if (window && ov.cfg.host.settings != nullptr && ov.cfg.host.settings->window_width > 0U &&
+        ov.cfg.host.settings->window_height > 0U && !platform::IsFullscreen())
     {
-        platform::HostOs().SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
-                                         static_cast<int>(ov.cfg.settings->window_height));
+        platform::HostOs().SetWindowSize(window,
+                                         static_cast<int>(ov.cfg.host.settings->window_width),
+                                         static_cast<int>(ov.cfg.host.settings->window_height));
     }
     ui::detail::ApplyOverlayRuntimeSettings(ov);
 }
@@ -364,7 +355,8 @@ void HandleWindowFocusOrScale(OverlayState& ov, const platform::HostEvent& event
     if (event.type == platform::HostEventType::WindowFocusLost)
     {
         ov.window_focused = false;
-        ov.focus_paused = ov.cfg.settings != nullptr && ov.cfg.settings->pause_on_focus_loss;
+        ov.focus_paused =
+            ov.cfg.host.settings != nullptr && ov.cfg.host.settings->pause_on_focus_loss;
         ui::detail::SyncEffectiveAudio(ov);
     }
     else if (event.type == platform::HostEventType::WindowFocusGained)
@@ -373,11 +365,12 @@ void HandleWindowFocusOrScale(OverlayState& ov, const platform::HostEvent& event
         ov.focus_paused = false;
         ui::detail::SyncEffectiveAudio(ov);
     }
-    else if (event.type == platform::HostEventType::WindowResized && ov.cfg.settings != nullptr &&
-             !platform::IsFullscreen() && event.data1 > 0 && event.data2 > 0)
+    else if (event.type == platform::HostEventType::WindowResized &&
+             ov.cfg.host.settings != nullptr && !platform::IsFullscreen() && event.data1 > 0 &&
+             event.data2 > 0)
     {
-        ov.cfg.settings->window_width = static_cast<unsigned>(event.data1);
-        ov.cfg.settings->window_height = static_cast<unsigned>(event.data2);
+        ov.cfg.host.settings->window_width = static_cast<unsigned>(event.data1);
+        ov.cfg.host.settings->window_height = static_cast<unsigned>(event.data2);
         ui::detail::SaveCurrentSettings(ov);
     }
 }
@@ -394,8 +387,8 @@ bool IsInteractiveInputEvent(platform::HostEventType type) noexcept
 bool HandleConsoleToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
     if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        event.key.key != platform::KeyCode::Grave || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->developer_mode)
+        event.key.key != platform::KeyCode::Grave || ov.cfg.host.settings == nullptr ||
+        !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
@@ -413,8 +406,8 @@ bool HandleConsoleToggleKey(OverlayState& ov, const platform::HostEvent& event)
 bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& event)
 {
     if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->developer_mode)
+        ov.mode != OverlayMode::Hidden || ov.cfg.host.game == nullptr ||
+        ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
@@ -429,7 +422,7 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& even
     {
         return false;
     }
-    const runtime::DevRoom& svc = ov.cfg.game->dev_room;
+    const runtime::DevRoom& svc = ov.cfg.host.game->dev_room;
     if (event.key.key == platform::KeyCode::R && svc.exit_world_room != nullptr)
     {
         (void)svc.exit_world_room();
@@ -454,7 +447,7 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& even
 bool HandleDevHUDToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
     if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+        ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
@@ -474,8 +467,8 @@ bool HandleDevHUDToggleKey(OverlayState& ov, const platform::HostEvent& event)
 bool HandleDevRoomToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
     if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        event.key.key != platform::KeyCode::F9 || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->developer_mode)
+        event.key.key != platform::KeyCode::F9 || ov.cfg.host.settings == nullptr ||
+        !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
@@ -596,7 +589,8 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
     ui::detail::TickSkinIdleEviction(ov, dt_sec);
-    if (!ov.cfg.vanilla && ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode)
+    if (!ov.cfg.host.vanilla && ov.cfg.host.settings != nullptr &&
+        ov.cfg.host.settings->developer_mode)
     {
         constexpr float kLocalizationPollIntervalSec = 0.5F;
         ov.localization_poll_sec += dt_sec;
@@ -688,7 +682,7 @@ bool FilterDesertCompassLines(runtime::InfoPanel& out) noexcept
 
 bool ReadInfoPanel(const OverlayState& ov, const Settings* st, runtime::InfoPanel& out)
 {
-    const auto* game = ov.cfg.game;
+    const auto* game = ov.cfg.host.game;
     const bool want_panel = st != nullptr && (st->info_panel || st->cheats.desert_compass) &&
                             !ui::detail::AssistsLocked(ov) && game != nullptr &&
                             game->gameplay.read_info_panel != nullptr;
@@ -701,8 +695,8 @@ bool ReadInfoPanel(const OverlayState& ov, const Settings* st, runtime::InfoPane
 
 void PollGameNotices(OverlayState& ov)
 {
-    const auto* game = ov.cfg.game;
-    const Settings* st = ov.cfg.settings;
+    const auto* game = ov.cfg.host.game;
+    const Settings* st = ov.cfg.host.settings;
     if (st == nullptr || !st->master_alert || ui::detail::AssistsLocked(ov) ||
         ov.boot_phase != BootPhase::Running || game == nullptr ||
         game->gameplay.poll_notice == nullptr)
@@ -718,10 +712,10 @@ void PollGameNotices(OverlayState& ov)
 
 void DrawScriptHUD(OverlayState& ov, const ui::UIFrame& frame)
 {
-    if (ov.mode == OverlayMode::Hidden && ov.cfg.script_hud && ov.cfg.script_hud_visible &&
-        ov.cfg.script_hud_visible())
+    if (ov.mode == OverlayMode::Hidden && ov.cfg.mods.script_hud &&
+        ov.cfg.mods.script_hud_visible && ov.cfg.mods.script_hud_visible())
     {
-        ov.cfg.script_hud(ui::Canvas(ov.active_backend, frame));
+        ov.cfg.mods.script_hud(ui::Canvas(ov.active_backend, frame));
     }
 }
 
@@ -732,9 +726,9 @@ void DrawDevOverlays(OverlayState& ov, const ui::UIFrame& frame, const ui::UIThe
         return;
     }
     InspectorSnapshot snap{};
-    if (ov.cfg.read_dev_inspector)
+    if (ov.cfg.dev.read_inspector)
     {
-        snap = ov.cfg.read_dev_inspector();
+        snap = ov.cfg.dev.read_inspector();
     }
     else
     {
@@ -780,7 +774,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
         return;
     }
     const ui::UIFrame frame = ui::detail::CurrentFrame(ov);
-    const Settings* st = ov.cfg.settings;
+    const Settings* st = ov.cfg.host.settings;
     DrawFlashDamp(ov, frame, st);
     DrawIntroFade(ov);
     ui::detail::DrawTitleSettings(ov, frame, !suppress_title_input);
@@ -906,9 +900,9 @@ const CaptureRoute* FindCaptureRoute(std::string_view name)
 
 void ApplyCaptureRoute(OverlayState& ov, const CaptureRoute& route)
 {
-    if (route.name == "developer" && ov.cfg.settings != nullptr)
+    if (route.name == "developer" && ov.cfg.host.settings != nullptr)
     {
-        ov.cfg.settings->developer_mode = true;
+        ov.cfg.host.settings->developer_mode = true;
     }
     if (route.page != route.tab)
     {
@@ -957,9 +951,9 @@ void DrawForcedPocketGuideCapture(OverlayState& ov, bool open_reader)
     if (!ov.pocket_guide.initialized)
     {
         std::vector<std::filesystem::path> dirs;
-        if (!ov.cfg.guides_dir.empty())
+        if (!ov.cfg.host.guides_dir.empty())
         {
-            dirs.push_back(ov.cfg.guides_dir);
+            dirs.push_back(ov.cfg.host.guides_dir);
         }
         ov.pocket_guide.Open(std::move(dirs), {});
     }
@@ -991,10 +985,11 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
 {
     const BootPhase prev_phase = ov.boot_phase;
     ov.boot_phase = BootPhase::Picker;
-    ov.boot.title = ov.cfg.game != nullptr ? ov.cfg.game->title : "Breath of Fire III";
-    ov.boot.subtitle = ov.cfg.game != nullptr
-                           ? std::format("{} ({})", ov.cfg.game->region, ov.cfg.game->serial)
-                           : std::string("USA (SLUS-00422)");
+    ov.boot.title = ov.cfg.host.game != nullptr ? ov.cfg.host.game->title : "Breath of Fire III";
+    ov.boot.subtitle =
+        ov.cfg.host.game != nullptr
+            ? std::format("{} ({})", ov.cfg.host.game->region, ov.cfg.host.game->serial)
+            : std::string("USA (SLUS-00422)");
     ov.boot.drag_over = s == "boot_drag";
     if (s == "boot_error")
     {
@@ -1028,9 +1023,9 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
 void DrawForcedDevRoomCapture(OverlayState& ov)
 {
     ov.dev_room.localization = &ov.localization;
-    if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.area_count != nullptr)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->dev_room.area_count != nullptr)
     {
-        ui::DevRoomInitState(ov.dev_room, ov.cfg.game->dev_room);
+        ui::DevRoomInitState(ov.dev_room, ov.cfg.host.game->dev_room);
     }
     ui::detail::EnsureSkinAtlasLoaded(ov);
     const ui::Canvas c(ov.active_backend, ui::detail::CurrentFrame(ov));
@@ -1042,7 +1037,7 @@ void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
 {
     platform::input::TouchPadController demo_pad;
     const ui::UIFrame frame = ui::detail::CurrentFrame(ov);
-    const auto* st = ov.cfg.settings;
+    const auto* st = ov.cfg.host.settings;
     const float scale = st != nullptr ? static_cast<float>(st->touch_scale) / 100.0F : 1.0F;
     const int layout = st != nullptr ? st->touch_layout : 1;
     const float opacity = st != nullptr ? static_cast<float>(st->touch_opacity) / 100.0F : 0.65F;
@@ -1140,7 +1135,7 @@ bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
 
 void DrawForcedCaptureSurface(OverlayState& ov)
 {
-    std::string_view s = ov.cfg.initial_surface;
+    std::string_view s = ov.cfg.host.initial_surface;
     constexpr std::string_view kPadSuffix = "_pad";
     if (s.ends_with(kPadSuffix))
     {
@@ -1221,9 +1216,9 @@ void UpdateNav(OverlayState& ov, float dt)
 {
     ov.nav_fired = 0;
     ov.menu.step_multiplier = 1;
-    if (ov.cfg.input != nullptr)
+    if (ov.cfg.host.input != nullptr)
     {
-        ov.pad_device = PadDeviceForKind(ov.cfg.input->ActivePadKind());
+        ov.pad_device = PadDeviceForKind(ov.cfg.host.input->ActivePadKind());
     }
     if (!ui::detail::IsInteractiveMode(ov.mode) && !ov.dev_hud.inspector_visible &&
         ov.boot_phase == BootPhase::Running)
@@ -1263,7 +1258,7 @@ bool ShouldDrawWidescreenGap(const OverlayState& ov)
     {
         return false;
     }
-    const runtime::Game* game = ov.cfg.game;
+    const runtime::Game* game = ov.cfg.host.game;
     if (game == nullptr)
     {
         return true;
@@ -1289,12 +1284,12 @@ void DrawActiveOverlayLayers(OverlayState& ov)
                                       ov.boot_phase == BootPhase::Fatal);
         return;
     }
-    if (!ov.cfg.initial_surface.empty())
+    if (!ov.cfg.host.initial_surface.empty())
     {
         DrawForcedCaptureSurface(ov);
         return;
     }
-    if (ov.active_backend != nullptr && !ov.cfg.vanilla && ShouldDrawWidescreenGap(ov))
+    if (ov.active_backend != nullptr && !ov.cfg.host.vanilla && ShouldDrawWidescreenGap(ov))
     {
         ui::detail::EnsureSkinAtlasLoaded(ov);
         const ui::UIFrame gap_frame = ui::detail::CurrentFrame(ov);
@@ -1363,9 +1358,9 @@ void OnOverlayFrame(OverlayState& ov)
                          : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
                                        0.0F, kMaxFrameDtSec);
     ov.last_tick_ns = now_ns;
-    if (ov.cfg.input != nullptr)
+    if (ov.cfg.host.input != nullptr)
     {
-        ov.cfg.input->TickTouchFade(dt);
+        ov.cfg.host.input->TickTouchFade(dt);
     }
     ConsumePendingOpenMenu(ov);
     RefreshText(ov);
@@ -1556,12 +1551,12 @@ bool IsInteractiveMode(OverlayMode mode) noexcept
 
 const std::filesystem::path& OverlayDataDir(const OverlayState& ov) noexcept
 {
-    return !ov.cfg.data_dir.empty() ? ov.cfg.data_dir : ov.cfg.save_dir;
+    return !ov.cfg.host.data_dir.empty() ? ov.cfg.host.data_dir : ov.cfg.host.save_dir;
 }
 
 PadDeviceState ActivePadState(const OverlayState& ov)
 {
-    return ov.cfg.input != nullptr ? ov.cfg.input->GamepadState() : PadDeviceState{};
+    return ov.cfg.host.input != nullptr ? ov.cfg.host.input->GamepadState() : PadDeviceState{};
 }
 
 void PushToast(OverlayState& ov, std::string text, ui::Color4 accent)
@@ -1580,38 +1575,38 @@ void PushToast(OverlayState& ov, std::string text, ui::Color4 accent)
 
 void SyncEffectiveAudio(const OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr || ov.cfg.audio == nullptr)
+    if (ov.cfg.host.settings == nullptr || ov.cfg.host.audio == nullptr)
     {
         return;
     }
-    const Settings& st = *ov.cfg.settings;
+    const Settings& st = *ov.cfg.host.settings;
     const bool muted = st.muted || (!ov.window_focused && st.mute_on_focus_loss);
-    ov.cfg.audio->SetVolume(st.volume);
-    ov.cfg.audio->SetFastForwardAudio(st.fast_forward_audio);
-    ov.cfg.audio->SetMuted(muted);
-    ov.cfg.audio->SetPaused(OverlayIsPaused(ov));
+    ov.cfg.host.audio->SetVolume(st.volume);
+    ov.cfg.host.audio->SetFastForwardAudio(st.fast_forward_audio);
+    ov.cfg.host.audio->SetMuted(muted);
+    ov.cfg.host.audio->SetPaused(OverlayIsPaused(ov));
 }
 
 void SyncEffectiveVsync(const OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    const bool uncapped_ff =
-        ov.fast_forward_active && ov.cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
+    const bool uncapped_ff = ov.fast_forward_active &&
+                             ov.cfg.host.settings->fast_forward_speed == kUncappedFastForwardSpeed;
     platform::gfx::SetVsyncMode(uncapped_ff ? platform::gfx::kVsyncLimitless
-                                            : ov.cfg.settings->vsync_mode);
+                                            : ov.cfg.host.settings->vsync_mode);
 }
 
 void SaveCurrentSettings(OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
     ApplyOverlayRuntimeSettings(ov);
-    if (!ov.cfg.settings->rewind_enabled)
+    if (!ov.cfg.host.settings->rewind_enabled)
     {
         ov.rewind_cancel.reset();
         ov.last_rewind_sites.reset();
@@ -1621,37 +1616,37 @@ void SaveCurrentSettings(OverlayState& ov)
 
 void ApplyOverlayRuntimeSettings(const OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    ApplyRuntimeSettings(*ov.cfg.settings, ov.cfg.audio);
-    if (ov.cfg.input != nullptr)
+    ApplyRuntimeSettings(*ov.cfg.host.settings, ov.cfg.host.audio);
+    if (ov.cfg.host.input != nullptr)
     {
-        ov.cfg.input->ApplyTouchSettings(
-            static_cast<float>(ov.cfg.settings->touch_scale) / 100.0F,
-            ov.cfg.settings->touch_layout,
-            static_cast<float>(ov.cfg.settings->touch_opacity) / 100.0F,
-            ov.cfg.settings->touch_stick_mode, ov.cfg.settings->touch_haptics,
-            ov.cfg.settings->touch_auto_dim);
+        ov.cfg.host.input->ApplyTouchSettings(
+            static_cast<float>(ov.cfg.host.settings->touch_scale) / 100.0F,
+            ov.cfg.host.settings->touch_layout,
+            static_cast<float>(ov.cfg.host.settings->touch_opacity) / 100.0F,
+            ov.cfg.host.settings->touch_stick_mode, ov.cfg.host.settings->touch_haptics,
+            ov.cfg.host.settings->touch_auto_dim);
     }
     SyncEffectiveAudio(ov);
-    psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load ||
-                       ov.cfg.settings->loading_turbo);
-    if (ov.cfg.on_settings_changed)
+    psx::SetFastCdLoad(ov.cfg.host.force_fast_cd_load || ov.cfg.host.settings->fast_cd_load ||
+                       ov.cfg.host.settings->loading_turbo);
+    if (ov.cfg.host.on_settings_changed)
     {
-        ov.cfg.on_settings_changed();
+        ov.cfg.host.on_settings_changed();
     }
     SyncEffectiveVsync(ov);
 }
 
 void SaveCurrentKeybindings(OverlayState& ov)
 {
-    if (ov.cfg.input != nullptr)
+    if (ov.cfg.host.input != nullptr)
     {
-        ov.cfg.input->ApplyBindings(ov.bindings);
+        ov.cfg.host.input->ApplyBindings(ov.bindings);
     }
-    (void)SaveKeybindingsFile(ov.cfg.settings_file, ov.bindings);
+    (void)SaveKeybindingsFile(ov.cfg.host.settings_file, ov.bindings);
 }
 
 void ClearModeTransitionState(OverlayState& ov, OverlayMode next)
@@ -1713,10 +1708,10 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
 
 void SyncOverlayInputLayer(const OverlayState& ov)
 {
-    if (ov.cfg.input != nullptr)
+    if (ov.cfg.host.input != nullptr)
     {
         const bool overlay_active = IsInteractiveMode(ov.mode) || ov.update_prompt.IsVisible();
-        ov.cfg.input->SetLayer(overlay_active ? InputLayer::Overlay : InputLayer::Game);
+        ov.cfg.host.input->SetLayer(overlay_active ? InputLayer::Overlay : InputLayer::Game);
     }
 }
 
@@ -1752,9 +1747,9 @@ void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id)
         ov.menu.last_mouse = ov.active_backend->Input().mouse_pos;
     }
     ov.menu.SetTab(tab_id, tab_id);
-    if (ov.cfg.input != nullptr)
+    if (ov.cfg.host.input != nullptr)
     {
-        ov.bindings = ov.cfg.input->CurrentBindings();
+        ov.bindings = ov.cfg.host.input->CurrentBindings();
     }
     RefreshSlotSummaries(ov);
     SetMode(ov, OverlayMode::MainMenu);
@@ -1788,16 +1783,16 @@ void OverlayController::Install(const OverlayConfig& config)
     OverlayState& ov = *m_state;
     ov.cfg = config;
     ov.localization = {};
-    if (config.localization != nullptr)
+    if (config.host.localization != nullptr)
     {
-        ov.localization.BindLayers(config.localization->Layers());
+        ov.localization.BindLayers(config.host.localization->Layers());
     }
-    if (!config.vanilla && !config.settings_file.empty())
+    if (!config.host.vanilla && !config.host.settings_file.empty())
     {
-        ov.localization.LoadFromDirectory(config.settings_file.parent_path());
+        ov.localization.LoadFromDirectory(config.host.settings_file.parent_path());
     }
     ov.pending_screenshot = false;
-    ov.pending_open_menu = config.open_menu;
+    ov.pending_open_menu = config.host.open_menu;
     ov.backend_phase = OverlayBackendPhase::InstalledPendingGpu;
     ov.mode = OverlayMode::Hidden;
     ov.title_settings = {};
@@ -1812,12 +1807,13 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.skin_idle_sec = 0.0F;
     ov.localization_poll_sec = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
-    ov.intro_fade_active =
-        !config.offscreen && config.settings != nullptr && config.settings->intro_fade;
+    ov.intro_fade_active = !config.host.offscreen && config.host.settings != nullptr &&
+                           config.host.settings->intro_fade;
     ov.previous_message_speed = 1;
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
-    ov.bindings = config.input != nullptr ? config.input->CurrentBindings() : DefaultKeybindings();
+    ov.bindings =
+        config.host.input != nullptr ? config.host.input->CurrentBindings() : DefaultKeybindings();
     ov.metrics.tracker = LiveMetricsTracker(ov);
 
     ov.dynamic_choices.Clear();
@@ -1835,9 +1831,9 @@ void OverlayController::Close()
         return;
     }
     OverlayState& ov = *m_state;
-    if (ov.text_layer && ov.cfg.game != nullptr && ov.cfg.game->connect_text != nullptr)
+    if (ov.text_layer && ov.cfg.host.game != nullptr && ov.cfg.host.game->connect_text != nullptr)
     {
-        ov.cfg.game->connect_text(nullptr, {}, nullptr);
+        ov.cfg.host.game->connect_text(nullptr, {}, nullptr);
     }
     ov.text_layer.reset();
     ov.text_revision = 0;
@@ -1867,23 +1863,23 @@ bool OverlayController::IsPaused() const
 unsigned OverlayController::FastForwardSteps() const
 {
     if (!m_state || !m_state->IsInstalled() || !m_state->fast_forward_active ||
-        m_state->cfg.settings == nullptr || IsPaused())
+        m_state->cfg.host.settings == nullptr || IsPaused())
     {
         return 1U;
     }
-    if (m_state->cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed)
+    if (m_state->cfg.host.settings->fast_forward_speed == kUncappedFastForwardSpeed)
     {
         return kUncappedFastForwardSubsteps;
     }
-    return core::Clamp(m_state->cfg.settings->fast_forward_speed, kMinFastForwardSpeed,
+    return core::Clamp(m_state->cfg.host.settings->fast_forward_speed, kMinFastForwardSpeed,
                        kMaxFastForwardSpeed);
 }
 
 bool OverlayController::IsUncappedFastForward() const
 {
     return m_state && m_state->IsInstalled() && m_state->fast_forward_active &&
-           m_state->cfg.settings != nullptr && !IsPaused() &&
-           m_state->cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
+           m_state->cfg.host.settings != nullptr && !IsPaused() &&
+           m_state->cfg.host.settings->fast_forward_speed == kUncappedFastForwardSpeed;
 }
 
 void OverlayController::ShowMessage(std::string_view message)
@@ -1920,13 +1916,13 @@ void OverlayController::ShowToast(std::string_view message, std::string_view sty
 
 void OverlayController::PlayCue(std::string_view cue)
 {
-    if (!m_state || !m_state->IsInstalled() || m_state->cfg.vanilla || m_state->cfg.offscreen ||
-        m_state->cfg.audio == nullptr)
+    if (!m_state || !m_state->IsInstalled() || m_state->cfg.host.vanilla ||
+        m_state->cfg.host.offscreen || m_state->cfg.host.audio == nullptr)
     {
         return;
     }
     OverlayState& ov = *m_state;
-    const Settings* st = ov.cfg.settings;
+    const Settings* st = ov.cfg.host.settings;
     if (st != nullptr && (st->muted || st->mute_output))
     {
         return;
@@ -1968,7 +1964,7 @@ void OverlayController::StepPaused()
     ui::detail::PollModStore(ov);
     ov.ff_polled_this_tick = false;
     const RouterOutput router =
-        ov.cfg.input != nullptr ? ov.cfg.input->PollRouter() : RouterOutput{};
+        ov.cfg.host.input != nullptr ? ov.cfg.host.input->PollRouter() : RouterOutput{};
     HandleOverlayHotkeys(ov, router);
     ui::detail::UpdateFastForwardAndRadial(ov, router);
     if (ov.pending_screenshot)
@@ -2016,20 +2012,20 @@ namespace
 {
 void SyncDevRoomRequests(OverlayState& ov)
 {
-    if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.set_enabled != nullptr &&
-        ov.cfg.settings != nullptr)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->dev_room.set_enabled != nullptr &&
+        ov.cfg.host.settings != nullptr)
     {
-        ov.cfg.game->dev_room.set_enabled(ov.cfg.settings->developer_mode &&
-                                          !ui::detail::AssistsLocked(ov));
+        ov.cfg.host.game->dev_room.set_enabled(ov.cfg.host.settings->developer_mode &&
+                                               !ui::detail::AssistsLocked(ov));
     }
     if ((ov.mode != OverlayMode::Hidden && ov.mode != OverlayMode::MainMenu) ||
-        ov.cfg.game == nullptr || ov.cfg.game->dev_room.take_open_request == nullptr)
+        ov.cfg.host.game == nullptr || ov.cfg.host.game->dev_room.take_open_request == nullptr)
     {
         return;
     }
-    const int requested_room = ov.cfg.game->dev_room.take_open_request();
-    const int requested_tab = ov.cfg.game->dev_room.take_open_tab_request != nullptr
-                                  ? ov.cfg.game->dev_room.take_open_tab_request()
+    const int requested_room = ov.cfg.host.game->dev_room.take_open_request();
+    const int requested_tab = ov.cfg.host.game->dev_room.take_open_tab_request != nullptr
+                                  ? ov.cfg.host.game->dev_room.take_open_tab_request()
                                   : -1;
     if (requested_room >= 0)
     {
@@ -2137,7 +2133,7 @@ void TraceRuntimeSettings(const Settings& settings)
 }
 } // namespace
 
-void ApplyRuntimeSettings(const Settings& settings, platform::audio::AudioOut* audio)
+void ApplyRuntimeSettings(const Settings& settings, platform::audio::IAudioOutput* audio)
 {
     constexpr int kAudioLatencyLowMs = 32;
     constexpr int kAudioLatencyBalancedMs = 40;

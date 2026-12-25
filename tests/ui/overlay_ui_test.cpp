@@ -897,7 +897,7 @@ void TestHeldFastForward()
     settings.fast_forward_speed = 8U;
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
+    config.host.settings = &settings;
     controller.Install(config);
     InputRouter router;
     PadDeviceState pad;
@@ -925,7 +925,7 @@ void TestHeldFastForward()
     CHECK(poll(Act(InputAction::FastForward)) == 1U);
     controller.Close();
 
-    config.vanilla = true;
+    config.host.vanilla = true;
     controller.Install(config);
     left = true;
     CHECK(poll() == 1U);
@@ -937,7 +937,7 @@ void TestStickMenuPriority()
     Settings settings;
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
+    config.host.settings = &settings;
     for (const PadToken first : {PadToken::LeftStick, PadToken::RightStick})
     {
         controller.Install(config);
@@ -983,8 +983,8 @@ void TestRadialSequence()
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.input = &input;
+    config.host.settings = &settings;
+    config.host.input = &input;
     for (const RadialCase& tc : cases)
     {
         const std::string modes = RunRadialCase(controller, config, tc);
@@ -1003,10 +1003,10 @@ void TestMetricsHUDCycleFollowsLiveTracker()
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.input = &input;
-    config.metrics = [&hud]() -> MetricsTracker* { return hud.Metrics(); };
-    config.on_settings_changed = [&hud, &settings]() { hud.OnSettings(settings); };
+    config.host.settings = &settings;
+    config.host.input = &input;
+    config.host.metrics = [&hud]() -> MetricsTracker* { return hud.Metrics(); };
+    config.host.on_settings_changed = [&hud, &settings]() { hud.OnSettings(settings); };
     controller.Install(config);
     RouterOutput press;
     press.shell_triggers = Act(InputAction::MetricsHUD);
@@ -1101,8 +1101,8 @@ void TestTitleLabel()
     { return runtime::TitleMenu{.ready = true, .next_choice_y = 0.5F, .opacity = 1.0F}; };
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.game = &game;
+    config.host.settings = &settings;
+    config.host.game = &game;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1147,8 +1147,8 @@ void TestTitleSettingsArtSprite()
     };
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.game = &game;
+    config.host.settings = &settings;
+    config.host.game = &game;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1228,8 +1228,8 @@ void TestTitleSettingsNativeSpriteAndWrap()
 
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.game = &game;
+    config.host.settings = &settings;
+    config.host.game = &game;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1298,8 +1298,8 @@ void TakeScreenshots(const std::string& dir)
     input.Install({});
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.input = &input;
+    config.host.settings = &settings;
+    config.host.input = &input;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1439,12 +1439,12 @@ void TestLazySkinAtlas()
 
     OverlayController controller;
     OverlayConfig cfg;
-    cfg.game = &game;
-    cfg.disc = &disc;
-    cfg.settings = &settings;
-    cfg.input = &input;
-    cfg.data_dir = tmp_dir;
-    cfg.offscreen = true;
+    cfg.host.game = &game;
+    cfg.host.disc = &disc;
+    cfg.host.settings = &settings;
+    cfg.host.input = &input;
+    cfg.host.data_dir = tmp_dir;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ov.active_backend = native.backend.get();
@@ -1605,7 +1605,7 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
 
 void CheckVanillaPad(OverlayState& ov, Settings& settings)
 {
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::Model vm;
     InitManualTabs(vm);
     ui::detail::BuildMenuModel(ov, vm);
@@ -1693,10 +1693,10 @@ void TestModsMenuNavigation()
     std::array<bool, kModCount> enabled{};
     bool allow_toggle = true;
     OverlayState ov;
-    ov.cfg.mod_count = [&enabled] { return enabled.size(); };
-    ov.cfg.mod_name = [](std::size_t i) { return "Test Mod " + std::to_string(i + 1U); };
-    ov.cfg.mod_enabled = [&enabled](std::size_t i) { return enabled.at(i); };
-    ov.cfg.toggle_mod = [&enabled, &allow_toggle](std::size_t i)
+    ov.cfg.mods.count = [&enabled] { return enabled.size(); };
+    ov.cfg.mods.name = [](std::size_t i) { return "Test Mod " + std::to_string(i + 1U); };
+    ov.cfg.mods.enabled = [&enabled](std::size_t i) { return enabled.at(i); };
+    ov.cfg.mods.toggle = [&enabled, &allow_toggle](std::size_t i)
     {
         if (!allow_toggle)
         {

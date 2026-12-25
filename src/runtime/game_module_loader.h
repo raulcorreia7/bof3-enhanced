@@ -141,7 +141,10 @@ public:
     [[nodiscard]] std::unique_ptr<LoadedGameModule>
     LoadReloadCandidate(std::string& error_out) const;
 
-    void SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept;
+    [[nodiscard]] std::unique_ptr<LoadedGameModule>
+    SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept;
+
+    void Rollback(std::unique_ptr<LoadedGameModule> previous) noexcept;
 
     [[nodiscard]] bool TryReload(std::string& error_out);
 

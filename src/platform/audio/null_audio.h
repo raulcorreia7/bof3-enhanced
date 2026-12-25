@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace platform::audio
 {
@@ -18,10 +19,36 @@ public:
     virtual void Close() = 0;
     virtual void PushVBlank(std::span<const std::int16_t> stereo_samples,
                             double ff_substeps = 1.0) = 0;
+
+    virtual void SetFastForwardAudio(int /*mode*/) noexcept {}
+
+    virtual void PlayUISfx(std::span<const std::int16_t> /*stereo_pcm*/, int /*sample_rate*/,
+                           float /*gain*/)
+    {
+    }
+
     virtual void SetVolume(float volume) = 0;
+
+    virtual void SetLatencyTargetMs(int /*target_ms*/) {}
+
     virtual void SetMuted(bool muted) = 0;
+
+    virtual void SetOutputMuted(bool /*muted*/) {}
+
     virtual void SetPaused(bool paused) = 0;
+
+    virtual void SetLowPassEnabled(bool /*enabled*/) {}
+
+    virtual void SetCharacter(int /*mode*/) noexcept {}
+
+    virtual void SetDeviceName(std::string_view /*name*/) {}
+
+    virtual void ArmSmoothRamp() {}
+
     virtual void Flush() = 0;
+
+    virtual void SetStepStats(float /*step_us*/, std::uint32_t /*active_voices*/) {}
+
     [[nodiscard]] virtual psx::AudioStats Stats() const = 0;
 };
 

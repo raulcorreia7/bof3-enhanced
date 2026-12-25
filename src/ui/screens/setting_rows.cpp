@@ -56,14 +56,14 @@ void ResetBindings(OverlayState& ov)
 
 void ResetAllSettings(OverlayState& ov)
 {
-    if (ov.cfg.settings != nullptr)
+    if (ov.cfg.host.settings != nullptr)
     {
-        const std::filesystem::path saved_disc = ov.cfg.settings->disc;
-        *ov.cfg.settings = Settings{};
-        ov.cfg.settings->disc = saved_disc;
-        if (ov.cfg.cheats != nullptr)
+        const std::filesystem::path saved_disc = ov.cfg.host.settings->disc;
+        *ov.cfg.host.settings = Settings{};
+        ov.cfg.host.settings->disc = saved_disc;
+        if (ov.cfg.host.cheats != nullptr)
         {
-            ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+            ov.cfg.host.cheats->SetSettings(ov.cfg.host.settings->cheats);
         }
         SaveCurrentSettings(ov);
     }
@@ -72,11 +72,11 @@ void ResetAllSettings(OverlayState& ov)
 
 void ResetSettingsGroup(OverlayState& ov, std::string_view group_id, std::string_view toast)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    Settings& st = *ov.cfg.settings;
+    Settings& st = *ov.cfg.host.settings;
     const Settings defaults{};
     for (const SettingSpec& spec : SettingsTable())
     {
@@ -87,9 +87,9 @@ void ResetSettingsGroup(OverlayState& ov, std::string_view group_id, std::string
             CopySettingValue(spec, defaults, st);
         }
     }
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(st.cheats);
+        ov.cfg.host.cheats->SetSettings(st.cheats);
     }
     SaveCurrentSettings(ov);
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
@@ -98,11 +98,11 @@ void ResetSettingsGroup(OverlayState& ov, std::string_view group_id, std::string
 void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
                           std::string_view section_name, std::string_view toast)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    Settings& st = *ov.cfg.settings;
+    Settings& st = *ov.cfg.host.settings;
     const Settings defaults{};
     for (const SettingSpec& spec : SettingsTable())
     {
@@ -111,9 +111,9 @@ void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
             CopySettingValue(spec, defaults, st);
         }
     }
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(st.cheats);
+        ov.cfg.host.cheats->SetSettings(st.cheats);
     }
     SaveCurrentSettings(ov);
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
@@ -121,11 +121,11 @@ void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
 
 void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    Settings& st = *ov.cfg.settings;
+    Settings& st = *ov.cfg.host.settings;
     const Settings defaults{};
     for (const SettingSpec& spec : SettingsTable())
     {
@@ -134,9 +134,9 @@ void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toas
             CopySettingValue(spec, defaults, st);
         }
     }
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(st.cheats);
+        ov.cfg.host.cheats->SetSettings(st.cheats);
     }
     SaveCurrentSettings(ov);
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);

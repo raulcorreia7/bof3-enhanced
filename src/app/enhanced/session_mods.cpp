@@ -864,11 +864,11 @@ void ConnectModStore(OverlayConfig& config, Session& app)
         std::make_shared<ModStoreWorker>(app.mods->manager.Directory(), std::move(sources));
     worker->SetInstalled(InstalledModIDs(app.mods->manager));
     auto last_revision = std::make_shared<std::uint64_t>(0U);
-    config.mod_store_refresh_async = [worker] { return worker->RequestRefresh(); };
-    config.mod_store_install_async = [worker](std::string_view id)
+    config.mods.store_refresh_async = [worker] { return worker->RequestRefresh(); };
+    config.mods.store_install_async = [worker](std::string_view id)
     { return worker->RequestInstall(id); };
-    config.mod_store_busy = [worker] { return worker->Busy(); };
-    config.mod_store_remove = [&app, worker](std::string_view id) -> std::pair<bool, std::string>
+    config.mods.store_busy = [worker] { return worker->Busy(); };
+    config.mods.store_remove = [&app, worker](std::string_view id) -> std::pair<bool, std::string>
     {
         auto& mgr = EnsureMods(app).manager;
         const bool removed_mgr = mgr.Remove(id, app.settings, app.launch_overrides);
@@ -883,7 +883,7 @@ void ConnectModStore(OverlayConfig& config, Session& app)
         }
         return {false, res.message};
     };
-    config.mod_store_poll = [&app, worker, last_revision]
+    config.mods.store_poll = [&app, worker, last_revision]
     { return PollModStoreUpdates(app, *worker, *last_revision); };
     if (CanAutoRefreshStore(app))
     {
@@ -1013,35 +1013,37 @@ void SetModsHardcore(Session& app, bool hardcore)
 void ConnectModListCallbacks(OverlayConfig& config, Session& app)
 {
     auto& mods = EnsureMods(app);
-    config.languages = mods.manager.Languages();
-    config.language_index = [&app]() { return EnsureMods(app).manager.LanguageIndex(); };
-    config.select_language = [&app](int i) { return EnsureMods(app).manager.SelectLanguage(i); };
-    config.mod_count = [&app]() { return EnsureMods(app).manager.Items().size(); };
-    config.mod_name = [&app](std::size_t i)
+    config.host.languages = mods.manager.Languages();
+    config.host.language_index = [&app]() { return EnsureMods(app).manager.LanguageIndex(); };
+    config.host.select_language = [&app](int i)
+    { return EnsureMods(app).manager.SelectLanguage(i); };
+    config.mods.count = [&app]() { return EnsureMods(app).manager.Items().size(); };
+    config.mods.name = [&app](std::size_t i)
     { return EnsureMods(app).manager.Items()[i].pack.name; };
-    config.mod_help = [&app](std::size_t i)
+    config.mods.help = [&app](std::size_t i)
     {
         const auto& text = EnsureMods(app).manager.Items()[i].pack.description;
         return text.empty() ? std::string("Changes take effect immediately.") : text;
     };
-    config.mod_enabled = [&app](std::size_t i)
+    config.mods.enabled = [&app](std::size_t i)
     { return EnsureMods(app).manager.Items()[i].enabled; };
-    config.mod_info = [&app](std::size_t i)
+    config.mods.info = [&app](std::size_t i)
     {
         const auto& mod = EnsureMods(app).manager.Items()[i].pack.mod;
         return mod ? &*mod : nullptr;
     };
-    config.mod_needs_consent = [&app](std::size_t i)
+    config.mods.needs_consent = [&app](std::size_t i)
     { return EnsureMods(app).manager.NeedsConsent(i); };
-    config.consent_mod = [&app](std::size_t i) { return EnsureMods(app).manager.Consent(i); };
+    config.mods.consent = [&app](std::size_t i) { return EnsureMods(app).manager.Consent(i); };
 }
 
 void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
 {
-    config.mod_setting = [&app](std::size_t i, std::size_t s)
+    config.mods.setting = [&app](std::size_t i, std::size_t s)
     { return EnsureMods(app).manager.SettingValue(i, s); };
-    config.reset_mod_settings = [&app](std::size_t i) { EnsureMods(app).manager.ResetSettings(i); };
-    config.mod_action = [&app](std::size_t i, std::size_t s)
+    config.mods.reset_settings = [&app](std::size_t i)
+    { EnsureMods(app).manager.ResetSettings(i); };
+    config.mods.action = [&app](std::size_t i, std::size_t s)
     {
         auto& state = EnsureMods(app);
         const auto& item = state.manager.Items()[i];
@@ -1050,9 +1052,9 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
             state.scripts->Action(item.pack.id, s);
         }
     };
-    config.set_mod_setting = [&app](std::size_t i, std::size_t s, int value)
+    config.mods.set_setting = [&app](std::size_t i, std::size_t s, int value)
     { return EnsureMods(app).manager.SetSetting(i, s, value); };
-    config.toggle_mod = [&app](std::size_t i)
+    config.mods.toggle = [&app](std::size_t i)
     {
         auto& mgr = EnsureMods(app).manager;
         if (!mgr.Toggle(i, app.settings, app.launch_overrides))
@@ -1064,7 +1066,7 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
 #endif
         return true;
     };
-    config.mod_manifest = [&app]() { return SaveModSelection(app); };
+    config.mods.manifest = [&app]() { return SaveModSelection(app); };
 }
 
 ScriptSession* EnsureScriptSession(Session& app)
@@ -1126,28 +1128,29 @@ std::string ReloadConsoleMods(Session& app)
 
 void ConnectConsoleCallbacks(OverlayConfig& config, Session& app)
 {
-    config.console_eval_lua = [&app](std::string_view code) { return EvalConsoleLua(app, code); };
-    config.console_script_cmd = [&app](std::string_view name, std::string_view args)
+    config.dev.console_eval_lua = [&app](std::string_view code)
+    { return EvalConsoleLua(app, code); };
+    config.dev.console_script_cmd = [&app](std::string_view name, std::string_view args)
     {
         return (app.mods && app.mods->scripts)
                    ? app.mods->scripts->ExecuteConsoleCommand(name, args)
                    : std::nullopt;
     };
-    config.console_script_cmds = [&app]() -> std::vector<std::pair<std::string, std::string>>
+    config.dev.console_script_cmds = [&app]() -> std::vector<std::pair<std::string, std::string>>
     {
         return (app.mods && app.mods->scripts) ? app.mods->scripts->ConsoleCommands()
                                                : std::vector<std::pair<std::string, std::string>>{};
     };
-    config.console_mods_list = [&app]() { return FormatLoadedScriptMods(app); };
-    config.console_mods_reload = [&app]() { return ReloadConsoleMods(app); };
+    config.dev.console_mods_list = [&app]() { return FormatLoadedScriptMods(app); };
+    config.dev.console_mods_reload = [&app]() { return ReloadConsoleMods(app); };
 }
 
 void ConnectModOverlay(OverlayConfig& config, Session& app)
 {
     auto& mods = EnsureMods(app);
-    config.script_hud_visible = [&app]
+    config.mods.script_hud_visible = [&app]
     { return app.mods && app.mods->scripts && app.mods->scripts->Visible(); };
-    config.script_hud = [&app](const auto& canvas) { app.mods->scripts->Render(canvas); };
+    config.mods.script_hud = [&app](const auto& canvas) { app.mods->scripts->Render(canvas); };
     ConnectModListCallbacks(config, app);
     ConnectModActionCallbacks(config, app);
     ConnectConsoleCallbacks(config, app);

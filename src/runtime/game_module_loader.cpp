@@ -369,14 +369,30 @@ std::unique_ptr<LoadedGameModule> GameModuleSlot::LoadReloadCandidate(std::strin
     return std::make_unique<LoadedGameModule>(std::move(*loaded));
 }
 
-void GameModuleSlot::SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept
+std::unique_ptr<LoadedGameModule>
+GameModuleSlot::SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept
 {
     if (!next)
     {
-        return;
+        return nullptr;
     }
+    std::unique_ptr<LoadedGameModule> previous = std::move(m_active);
     m_active = std::move(next);
     ++m_generation;
+    return previous;
+}
+
+void GameModuleSlot::Rollback(std::unique_ptr<LoadedGameModule> previous) noexcept
+{
+    if (!previous)
+    {
+        return;
+    }
+    m_active = std::move(previous);
+    if (m_generation > 1U)
+    {
+        --m_generation;
+    }
 }
 
 bool GameModuleSlot::TryReload(std::string& error_out)
@@ -386,7 +402,7 @@ bool GameModuleSlot::TryReload(std::string& error_out)
     {
         return false;
     }
-    SwapActive(std::move(next));
+    (void)SwapActive(std::move(next));
     return true;
 }
 

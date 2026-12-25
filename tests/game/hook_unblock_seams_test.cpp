@@ -6,6 +6,8 @@
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
 #include "hooks/mods.h"
+#include "platform/bounds.h"
+#include "platform/safe_math.h"
 #include "platform/seams.h"
 
 #include <algorithm>
@@ -681,6 +683,16 @@ void TestExtendedStateAndEnemyScaling()
 void TestDecompSafetySeams()
 {
     constexpr std::int32_t kInt32Min = std::numeric_limits<std::int32_t>::min();
+    // Organic platform/safe_math.h + platform/bounds.h helpers and Seam_* aliases.
+    CHECK(DivSafe(kInt32Min, -1) == kInt32Min);
+    CHECK(DivSafe(1234, 0) == 0);
+    CHECK(DivSafe(-42, 6) == -7);
+    CHECK(RemSafe(1234, 0) == 0);
+    CHECK(RemSafe(kInt32Min, -1) == 0);
+    CHECK(RemSafe(17, -5) == 2);
+    CHECK(Shl32(1, 0xFFU) == kInt32Min);
+    CHECK(Shl32(1, 32U) == 1);
+
     CHECK(Seam_SafeDiv(kInt32Min, -1) == kInt32Min);
     CHECK(Seam_SafeDiv(1234, 0) == 0);
     CHECK(Seam_SafeDiv(-1234, 0) == 0);
@@ -698,7 +710,7 @@ void TestDecompSafetySeams()
     int visited = 0;
     for (std::uint32_t i = 0; i < 8U; ++i)
     {
-        Seam_BreakIfOutOfBounds(i, 4U);
+        BreakIfOob(i, 4U);
         ++visited;
     }
     CHECK(visited == 4);

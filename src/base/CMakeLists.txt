@@ -59,6 +59,7 @@ bof3_add_library(
         cpu.h
         endian.h
         event_bus.h
+        feature_flags.h
         file_watcher.h
         fs.h
         geometry.h

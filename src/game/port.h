@@ -32,7 +32,14 @@ extern "C"
     void Port_OnFrameBoundary(void);
     void Port_SetResumeSite(uint8_t site);
     int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
+    void Port_OnEmiNextEntry(uint32_t emi_slot, uint8_t entry_slot, uint16_t type,
+                             uint32_t load_arg, uint32_t first_word, uint32_t size);
     int Port_FastEmiArchiveLoad(uint32_t emi_id);
+    void Port_RunAreaSetupRecords(uint8_t* cursor);
+    void Port_UiPanelUpdateBegin(void);
+    void Port_UiPanelUpdateEnd(void);
+    uint8_t* Port_HookItemRecord(int32_t category, int32_t item_id, uint8_t* record);
+    void Port_HookTextDrawBegin(int16_t x, int16_t y, const uint8_t* text);
     int Port_ViewportLeft(void);
     int Port_ViewportRight(void);
     int Port_RingInset(int inset);
@@ -73,7 +80,17 @@ extern "C"
 #define HOOK_SCRIPT_OPCODE(ctx, op) Port_HookScriptOpcode((void*)(ctx), (int)(op))
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
+#define HOOK_EMI_NEXT_ENTRY(emi_slot, entry_slot, type, load_arg, first_word, size)                \
+    Port_OnEmiNextEntry((uint32_t)(emi_slot), (uint8_t)(entry_slot), (uint16_t)(type),             \
+                        (uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(size))
 #define HOOK_EMI_ARCHIVE_LOAD(emi_id) Port_FastEmiArchiveLoad((uint32_t)(emi_id))
+#define HOOK_AREA_SETUP_RECORDS(cursor) Port_RunAreaSetupRecords((uint8_t*)(cursor))
+#define HOOK_UI_PANEL_UPDATE_BEGIN() Port_UiPanelUpdateBegin()
+#define HOOK_UI_PANEL_UPDATE_END() Port_UiPanelUpdateEnd()
+#define HOOK_ITEM_RECORD(category, item_id, expr)                                                  \
+    Port_HookItemRecord((int32_t)(category), (int32_t)(item_id), (uint8_t*)(expr))
+#define HOOK_TEXT_DRAW_BEGIN(x, y, text)                                                           \
+    Port_HookTextDrawBegin((int16_t)(x), (int16_t)(y), (const uint8_t*)(text))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
   #include "field_camera.h"
   #define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                       \

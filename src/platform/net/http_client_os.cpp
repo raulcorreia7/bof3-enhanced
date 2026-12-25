@@ -1,10 +1,5 @@
 #include "platform/net/http_client.h"
 
-#ifndef _WIN32
-  #include "base/strings.h"
-  #include "platform/net/curl_process.h"
-#endif
-
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -28,6 +23,8 @@
 #include <winhttp.h>
 // clang-format on
 #else
+  #include "base/strings.h"
+  #include "platform/net/curl_process.h"
   #include <SDL3/SDL_error.h>
   #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
@@ -245,8 +242,8 @@ struct WinHttpHandle
     return ReadWinHTTPBody(req.handle, max_bytes);
 }
 
-[[nodiscard]] HTTPResult HTTPGetWindows(std::string_view url, std::size_t max_bytes,
-                                        URLPolicy policy)
+[[nodiscard]] HTTPResult HTTPGetOsBackend(std::string_view url, std::size_t max_bytes,
+                                          URLPolicy policy)
 {
     std::string current(url);
     for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
@@ -452,7 +449,8 @@ constexpr std::size_t kCurlArgCount = 15U;
             .error = std::format("{}; install curl or download with the installer", last_error)};
 }
 
-[[nodiscard]] HTTPResult HTTPGetPosix(std::string_view url, std::size_t max_bytes, URLPolicy policy)
+[[nodiscard]] HTTPResult HTTPGetOsBackend(std::string_view url, std::size_t max_bytes,
+                                          URLPolicy policy)
 {
     std::string current(url);
     for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
@@ -488,14 +486,20 @@ HTTPResult HTTPGet(std::string_view url, std::size_t max_bytes, URLPolicy policy
     {
         return HTTPResult{.ok = false, .body = {}, .error = "Invalid download size limit"};
     }
-#ifdef _WIN32
-    return HTTPGetWindows(url, max_bytes, policy);
-#else
-    return HTTPGetPosix(url, max_bytes, policy);
-#endif
+    return HTTPGetOsBackend(url, max_bytes, policy);
 }
 
-#if !defined(BOF3_HAVE_LIBCURL) && !defined(_WIN32)
+#ifdef BOF3_HAVE_LIBCURL
+namespace
+{
+[[nodiscard]] HTTPResponse HTTPPostOsBackend(std::string_view url, std::string_view post_data,
+                                             std::string_view content_type,
+                                             std::string_view user_agent, std::size_t max_bytes)
+{
+    return HTTPPostCurl(url, post_data, content_type, user_agent, max_bytes);
+}
+} // namespace
+#elif !defined(_WIN32)
 namespace
 {
 [[nodiscard]] std::vector<const char*> BuildCurlPostArgs(const std::string& curl_exe,
@@ -647,15 +651,20 @@ void WriteCurlPostInput(SDL_Process* proc, std::string_view post_data)
     }
     return {.ok = false, .status = 0, .body = {}, .error = std::move(last_error)};
 }
-} // namespace
-#endif
 
-#if defined(_WIN32) && !defined(BOF3_HAVE_LIBCURL)
+[[nodiscard]] HTTPResponse HTTPPostOsBackend(std::string_view url, std::string_view post_data,
+                                             std::string_view content_type,
+                                             std::string_view user_agent, std::size_t max_bytes)
+{
+    return HTTPPostPosixFallback(url, post_data, content_type, user_agent, max_bytes);
+}
+} // namespace
+#else
 namespace
 {
-[[nodiscard]] HTTPResponse HTTPPostWindows(std::string_view url, std::string_view post_data,
-                                           std::string_view content_type,
-                                           std::string_view user_agent, std::size_t max_bytes)
+[[nodiscard]] HTTPResponse HTTPPostOsBackend(std::string_view url, std::string_view post_data,
+                                             std::string_view content_type,
+                                             std::string_view user_agent, std::size_t max_bytes)
 {
     const std::wstring wurl = ToWideAscii(url);
     URL_COMPONENTS comps{};
@@ -758,13 +767,7 @@ HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
     {
         return {.ok = false, .status = 0, .body = {}, .error = "Invalid response size limit"};
     }
-#ifdef BOF3_HAVE_LIBCURL
-    return HTTPPostCurl(url, post_data, content_type, user_agent, max_bytes);
-#elif defined(_WIN32)
-    return HTTPPostWindows(url, post_data, content_type, user_agent, max_bytes);
-#else
-    return HTTPPostPosixFallback(url, post_data, content_type, user_agent, max_bytes);
-#endif
+    return HTTPPostOsBackend(url, post_data, content_type, user_agent, max_bytes);
 }
 
 }

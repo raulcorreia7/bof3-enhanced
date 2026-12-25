@@ -12,7 +12,7 @@
 
 namespace platform::audio
 {
-class AudioOut;
+class IAudioOutput;
 } // namespace platform::audio
 
 namespace psx
@@ -101,7 +101,7 @@ struct UiModuleDescriptor
     IOverlayRuntime* (*create_overlay)() = nullptr;
     void (*destroy_overlay)(IOverlayRuntime*) = nullptr;
     void (*apply_runtime_settings)(const runtime::Settings& settings,
-                                   platform::audio::AudioOut* audio) = nullptr;
+                                   platform::audio::IAudioOutput* audio) = nullptr;
     void (*sync_restored_rng)(runtime::Machine& machine, runtime::Settings* settings,
                               bool vanilla) = nullptr;
     std::string (*wrong_disc_sentence)(const std::optional<std::string>& found,

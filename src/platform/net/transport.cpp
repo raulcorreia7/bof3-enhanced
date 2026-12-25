@@ -6,6 +6,8 @@
 
 #ifndef _WIN32
   #include "platform/net/curl_process.h"
+  #include <SDL3/SDL_error.h>
+  #include <SDL3/SDL_process.h>
 #endif
 
 #include <algorithm>
@@ -23,11 +25,6 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
-  #include <SDL3/SDL_error.h>
-  #include <SDL3/SDL_process.h>
-#endif
-
 namespace platform::net
 {
 #ifdef BOF3_HAVE_LIBCURL
@@ -36,6 +33,21 @@ namespace platform::net
 
 namespace
 {
+#ifdef _WIN32
+inline constexpr bool kIsWindows = true;
+#else
+inline constexpr bool kIsWindows = false;
+#endif
+
+[[nodiscard]] std::shared_ptr<const ITransport> TryMakeCurlLibraryTransport()
+{
+#ifdef BOF3_HAVE_LIBCURL
+    return MakeCurlLibraryTransport();
+#else
+    return nullptr;
+#endif
+}
+
 constexpr std::string_view kTransportHttpsPrefix = "https://";
 constexpr std::string_view kHTTPPrefix = "http://";
 constexpr std::string_view kSftpPrefix = "sftp://";
@@ -349,6 +361,15 @@ public:
     }
     return {.ok = false, .body = {}, .error = last_error};
 }
+#else
+[[nodiscard]] TransferResult FetchViaCurlSubprocess(std::string_view, std::string_view proto,
+                                                    std::size_t)
+{
+    return {.ok = false,
+            .body = {},
+            .error = proto == "sftp" ? "SFTP transport requires libcurl"
+                                     : "Unsupported transport scheme"};
+}
 #endif
 
 class PlatformFallbackTransport final : public ITransport
@@ -360,11 +381,7 @@ public:
         {
             return true;
         }
-#ifndef _WIN32
-        return scheme == TransportScheme::HTTP || scheme == TransportScheme::Sftp;
-#else
-        return false;
-#endif
+        return !kIsWindows && (scheme == TransportScheme::HTTP || scheme == TransportScheme::Sftp);
     }
 
     [[nodiscard]] TransferResult Fetch(std::string_view uri, std::size_t max_bytes,
@@ -383,7 +400,6 @@ public:
             HTTPResult res = HTTPGet(uri, max_bytes, url_policy);
             return {.ok = res.ok, .body = std::move(res.body), .error = std::move(res.error)};
         }
-#ifndef _WIN32
         if (scheme == TransportScheme::HTTP)
         {
             return FetchViaCurlSubprocess(uri, "http", max_bytes);
@@ -392,12 +408,6 @@ public:
         {
             return FetchViaCurlSubprocess(uri, "sftp", max_bytes);
         }
-#else
-        if (scheme == TransportScheme::Sftp)
-        {
-            return {.ok = false, .body = {}, .error = "SFTP transport requires libcurl"};
-        }
-#endif
         return {.ok = false, .body = {}, .error = "Unsupported transport scheme"};
     }
 };
@@ -606,12 +616,13 @@ std::optional<std::filesystem::path> ResolveFileUri(std::string_view uri)
     {
         return std::nullopt;
     }
-#ifdef _WIN32
-    if (decoded->size() >= 3U && (*decoded)[0] == '/' && (*decoded)[2] == ':')
+    if constexpr (kIsWindows)
     {
-        return std::filesystem::path(decoded->substr(1U));
+        if (decoded->size() >= 3U && (*decoded)[0] == '/' && (*decoded)[2] == ':')
+        {
+            return std::filesystem::path(decoded->substr(1U));
+        }
     }
-#endif
     return std::filesystem::path(*decoded);
 }
 
@@ -654,9 +665,10 @@ std::shared_ptr<const ITransport> MakeDefaultTransport()
 {
     std::vector<std::shared_ptr<const ITransport>> backends;
     backends.push_back(std::make_shared<FileTransport>());
-#ifdef BOF3_HAVE_LIBCURL
-    backends.push_back(MakeCurlLibraryTransport());
-#endif
+    if (auto curl = TryMakeCurlLibraryTransport())
+    {
+        backends.push_back(std::move(curl));
+    }
     backends.push_back(std::make_shared<PlatformFallbackTransport>());
     return std::make_shared<CompositeTransport>(std::move(backends));
 }

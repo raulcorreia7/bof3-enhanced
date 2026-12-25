@@ -56,32 +56,35 @@ public:
     void PushVBlank(std::span<const std::int16_t> stereo_samples,
                     double ff_substeps = 1.0) override;
     // 0 = pitch-preserving time stretch, 1 = pitch-shifted decimation, 2 = mute.
-    void SetFastForwardAudio(int mode) noexcept;
-    void PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain);
+    void SetFastForwardAudio(int mode) noexcept override;
+    void PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_rate, float gain) override;
 
     void SetVolume(float volume) override;
-    void SetLatencyTargetMs(int target_ms);
+    void SetLatencyTargetMs(int target_ms) override;
     void SetMuted(bool muted) override;
-    void SetOutputMuted(bool muted);
+    void SetOutputMuted(bool muted) override;
     [[nodiscard]] bool IsOutputMuted() const;
     void SetPaused(bool paused) override;
     [[nodiscard]] bool IsPaused() const;
-    void SetLowPassEnabled(bool enabled);
+    void SetLowPassEnabled(bool enabled) override;
 
-    void SetCharacter(int mode) noexcept { m_character.store(mode, std::memory_order_relaxed); }
+    void SetCharacter(int mode) noexcept override
+    {
+        m_character.store(mode, std::memory_order_relaxed);
+    }
 
     [[nodiscard]] bool IsLowPassEnabled() const noexcept;
-    void SetDeviceName(std::string_view name);
+    void SetDeviceName(std::string_view name) override;
 
     [[nodiscard]] const std::string& DeviceName() const noexcept { return m_device_name; }
 
     [[nodiscard]] static std::vector<std::string> PlaybackDevices();
-    void ArmSmoothRamp();
+    void ArmSmoothRamp() override;
 
     void RequestRefill() noexcept { m_resampler.RequestRefill(); }
 
     void Flush() override;
-    void SetStepStats(float step_us, std::uint32_t active_voices);
+    void SetStepStats(float step_us, std::uint32_t active_voices) override;
     [[nodiscard]] psx::AudioStats Stats() const override;
 
     static bool OnAppEventWatch(void* userdata, void* event_ptr);

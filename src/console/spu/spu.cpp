@@ -41,6 +41,11 @@
 #elif defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
   #define REVERB_ARCH_ARM 1
   #include <arm_neon.h>
+  #define REVERB_TARGET_SSE2
+  #define REVERB_TARGET_AVX2
+#else
+  #define REVERB_TARGET_SSE2
+  #define REVERB_TARGET_AVX2
 #endif
 
 namespace psx
@@ -372,122 +377,6 @@ inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
     return acc;
 }
 
-#if defined(REVERB_ARCH_X86)
-[[nodiscard]] REVERB_TARGET_SSE2 inline std::int32_t
-ReverbFirDot20Sse2(const std::int16_t* samples) noexcept
-{
-    constexpr std::size_t kVecHalf = 8U;
-    constexpr std::size_t kVecTail = 16U;
-    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
-    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
-    const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples));
-    const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples + kVecHalf));
-    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
-    const __m128i t0 = _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data()));
-    const __m128i t1 =
-        _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecHalf));
-    const __m128i t2 =
-        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
-    __m128i acc = _mm_add_epi32(_mm_madd_epi16(s0, t0), _mm_madd_epi16(s1, t1));
-    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
-    return _mm_cvtsi128_si32(acc);
-}
-
-[[nodiscard]] REVERB_TARGET_AVX2 inline std::int32_t
-ReverbFirDot20Avx2(const std::int16_t* samples) noexcept
-{
-    constexpr std::size_t kVecTail = 16U;
-    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
-    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
-    const __m256i s01 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(samples));
-    const __m256i t01 =
-        _mm256_load_si256(reinterpret_cast<const __m256i*>(kReverbFirTaps20.data()));
-    const __m256i prod = _mm256_madd_epi16(s01, t01);
-    __m128i acc = _mm_add_epi32(_mm256_castsi256_si128(prod), _mm256_extracti128_si256(prod, 1));
-    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
-    const __m128i t2 =
-        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
-    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
-    return _mm_cvtsi128_si32(acc);
-}
-#elif defined(REVERB_ARCH_ARM)
-[[nodiscard]] inline std::int32_t ReverbFirDot20Neon(const std::int16_t* samples) noexcept
-{
-    constexpr std::size_t kVecHalf = 8U;
-    constexpr std::size_t kVecTail = 16U;
-    const int16x8_t s0 = vld1q_s16(samples);
-    const int16x8_t s1 = vld1q_s16(samples + kVecHalf);
-    const int16x4_t s2 = vld1_s16(samples + kVecTail);
-    const int16x8_t t0 = vld1q_s16(kReverbFirTaps20.data());
-    const int16x8_t t1 = vld1q_s16(kReverbFirTaps20.data() + kVecHalf);
-    const int16x4_t t2 = vld1_s16(kReverbFirTaps20.data() + kVecTail);
-    int32x4_t acc = vmull_s16(vget_low_s16(s0), vget_low_s16(t0));
-    acc = vmlal_s16(acc, vget_high_s16(s0), vget_high_s16(t0));
-    acc = vmlal_s16(acc, vget_low_s16(s1), vget_low_s16(t1));
-    acc = vmlal_s16(acc, vget_high_s16(s1), vget_high_s16(t1));
-    acc = vmlal_s16(acc, s2, t2);
-  #if defined(__aarch64__) || defined(_M_ARM64)
-    return vaddvq_s32(acc);
-  #else
-    const int32x2_t pair = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
-    return vget_lane_s32(vpadd_s32(pair, pair), 0);
-  #endif
-}
-#endif
-
-[[nodiscard]] inline ReverbSimdKernel SelectReverbSimdKernel() noexcept
-{
-    const core::CPUFeatureSet& cpu = core::CPUFeatures();
-#if defined(REVERB_ARCH_X86)
-    if (cpu.avx2)
-    {
-        return ReverbSimdKernel::Avx2;
-    }
-    if (cpu.sse2)
-    {
-        return ReverbSimdKernel::Sse2;
-    }
-#elif defined(REVERB_ARCH_ARM)
-    if (cpu.neon)
-    {
-        return ReverbSimdKernel::Neon;
-    }
-#endif
-    (void)cpu;
-    return ReverbSimdKernel::Scalar;
-}
-
-using ReverbFirDot20Fn = std::int32_t (*)(const std::int16_t*) noexcept;
-
-[[nodiscard]] inline ReverbFirDot20Fn GetReverbFirKernel(ReverbSimdKernel kernel) noexcept
-{
-    switch (kernel)
-    {
-#if defined(REVERB_ARCH_X86)
-    case ReverbSimdKernel::Avx2:
-        return &ReverbFirDot20Avx2;
-    case ReverbSimdKernel::Sse2:
-        return &ReverbFirDot20Sse2;
-#elif defined(REVERB_ARCH_ARM)
-    case ReverbSimdKernel::Neon:
-        return &ReverbFirDot20Neon;
-#endif
-    case ReverbSimdKernel::Scalar:
-    case ReverbSimdKernel::Auto:
-    default:
-        return &ReverbFirDot20Scalar;
-    }
-}
-
-[[nodiscard]] inline std::int32_t ReverbFirDot20(const std::int16_t* samples) noexcept
-{
-    return GetReverbFirKernel(ActiveReverbSimdKernel())(samples);
-}
-
 [[nodiscard]] inline std::int32_t Mul15Coeff(std::int32_t sample, std::int32_t coeff) noexcept
 {
     const auto prod = static_cast<std::int32_t>(static_cast<std::uint32_t>(sample) *
@@ -775,7 +664,69 @@ inline void ApplyDcBlockerScalar(float* stereo, std::size_t frames, std::array<f
     y_prev[1] = yr;
 }
 
+using ReverbFirDot20Fn = std::int32_t (*)(const std::int16_t*) noexcept;
+using Sinc8DotFn = float (*)(const std::int16_t*, const float*) noexcept;
+using CubicHermiteDotFn = float (*)(const std::int16_t*, float) noexcept;
+using StereoWidthFn = void (*)(float*, std::size_t, float) noexcept;
+using SoftLimiterFn = void (*)(float*, std::size_t) noexcept;
+
+struct SpuSimdOps
+{
+    ReverbFirDot20Fn fir_dot20 = &ReverbFirDot20Scalar;
+    Sinc8DotFn sinc8_dot = &Sinc8DotScalar;
+    CubicHermiteDotFn cubic_hermite_dot = &CubicHermiteDotScalar;
+    StereoWidthFn stereo_width = &ApplyStereoWidthScalar;
+    SoftLimiterFn soft_limiter = &ApplySoftLimiterScalar;
+};
+
+inline constexpr SpuSimdOps kScalarSimdOps{};
+
 #if defined(REVERB_ARCH_X86)
+inline constexpr bool kHasX86Simd = true;
+inline constexpr bool kHasArmSimd = false;
+
+[[nodiscard]] REVERB_TARGET_SSE2 inline std::int32_t
+ReverbFirDot20Sse2(const std::int16_t* samples) noexcept
+{
+    constexpr std::size_t kVecHalf = 8U;
+    constexpr std::size_t kVecTail = 16U;
+    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples));
+    const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples + kVecHalf));
+    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
+    const __m128i t0 = _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data()));
+    const __m128i t1 =
+        _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecHalf));
+    const __m128i t2 =
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
+    __m128i acc = _mm_add_epi32(_mm_madd_epi16(s0, t0), _mm_madd_epi16(s1, t1));
+    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
+    return _mm_cvtsi128_si32(acc);
+}
+
+[[nodiscard]] REVERB_TARGET_AVX2 inline std::int32_t
+ReverbFirDot20Avx2(const std::int16_t* samples) noexcept
+{
+    constexpr std::size_t kVecTail = 16U;
+    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    const __m256i s01 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(samples));
+    const __m256i t01 =
+        _mm256_load_si256(reinterpret_cast<const __m256i*>(kReverbFirTaps20.data()));
+    const __m256i prod = _mm256_madd_epi16(s01, t01);
+    __m128i acc = _mm_add_epi32(_mm256_castsi256_si128(prod), _mm256_extracti128_si256(prod, 1));
+    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
+    const __m128i t2 =
+        _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
+    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
+    return _mm_cvtsi128_si32(acc);
+}
+
 [[nodiscard]] REVERB_TARGET_SSE2 inline float Sinc8DotSse2(const std::int16_t* samples,
                                                            const float* weights) noexcept
 {
@@ -924,7 +875,49 @@ REVERB_TARGET_AVX2 inline void ApplySoftLimiterAvx2(float* samples, std::size_t 
         ApplySoftLimiterSse2(samples + i, count - i);
     }
 }
+
+inline constexpr SpuSimdOps kSse2SimdOps{
+    .fir_dot20 = &ReverbFirDot20Sse2,
+    .sinc8_dot = &Sinc8DotSse2,
+    .cubic_hermite_dot = &CubicHermiteDotSse2,
+    .stereo_width = &ApplyStereoWidthSse2,
+    .soft_limiter = &ApplySoftLimiterSse2,
+};
+inline constexpr SpuSimdOps kAvx2SimdOps{
+    .fir_dot20 = &ReverbFirDot20Avx2,
+    .sinc8_dot = &Sinc8DotAvx2,
+    .cubic_hermite_dot = &CubicHermiteDotAvx2,
+    .stereo_width = &ApplyStereoWidthAvx2,
+    .soft_limiter = &ApplySoftLimiterAvx2,
+};
+inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
 #elif defined(REVERB_ARCH_ARM)
+inline constexpr bool kHasX86Simd = false;
+inline constexpr bool kHasArmSimd = true;
+
+[[nodiscard]] inline std::int32_t ReverbFirDot20Neon(const std::int16_t* samples) noexcept
+{
+    constexpr std::size_t kVecHalf = 8U;
+    constexpr std::size_t kVecTail = 16U;
+    const int16x8_t s0 = vld1q_s16(samples);
+    const int16x8_t s1 = vld1q_s16(samples + kVecHalf);
+    const int16x4_t s2 = vld1_s16(samples + kVecTail);
+    const int16x8_t t0 = vld1q_s16(kReverbFirTaps20.data());
+    const int16x8_t t1 = vld1q_s16(kReverbFirTaps20.data() + kVecHalf);
+    const int16x4_t t2 = vld1_s16(kReverbFirTaps20.data() + kVecTail);
+    int32x4_t acc = vmull_s16(vget_low_s16(s0), vget_low_s16(t0));
+    acc = vmlal_s16(acc, vget_high_s16(s0), vget_high_s16(t0));
+    acc = vmlal_s16(acc, vget_low_s16(s1), vget_low_s16(t1));
+    acc = vmlal_s16(acc, vget_high_s16(s1), vget_high_s16(t1));
+    acc = vmlal_s16(acc, s2, t2);
+  #if defined(__aarch64__) || defined(_M_ARM64)
+    return vaddvq_s32(acc);
+  #else
+    const int32x2_t pair = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
+    return vget_lane_s32(vpadd_s32(pair, pair), 0);
+  #endif
+}
+
 [[nodiscard]] inline float Sinc8DotNeon(const std::int16_t* samples, const float* weights) noexcept
 {
     const int16x8_t s16 = vld1q_s16(samples);
@@ -1010,91 +1003,94 @@ inline void ApplySoftLimiterNeon(float* samples, std::size_t count) noexcept
         ApplySoftLimiterScalar(samples + i, count - i);
     }
 }
+
+inline constexpr SpuSimdOps kSse2SimdOps = kScalarSimdOps;
+inline constexpr SpuSimdOps kAvx2SimdOps = kScalarSimdOps;
+inline constexpr SpuSimdOps kNeonSimdOps{
+    .fir_dot20 = &ReverbFirDot20Neon,
+    .sinc8_dot = &Sinc8DotNeon,
+    .cubic_hermite_dot = &CubicHermiteDotNeon,
+    .stereo_width = &ApplyStereoWidthNeon,
+    .soft_limiter = &ApplySoftLimiterNeon,
+};
+#else
+inline constexpr bool kHasX86Simd = false;
+inline constexpr bool kHasArmSimd = false;
+inline constexpr SpuSimdOps kSse2SimdOps = kScalarSimdOps;
+inline constexpr SpuSimdOps kAvx2SimdOps = kScalarSimdOps;
+inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
 #endif
 
-using Sinc8DotFn = float (*)(const std::int16_t*, const float*) noexcept;
-using CubicHermiteDotFn = float (*)(const std::int16_t*, float) noexcept;
-using StereoWidthFn = void (*)(float*, std::size_t, float) noexcept;
-using SoftLimiterFn = void (*)(float*, std::size_t) noexcept;
+[[nodiscard]] inline ReverbSimdKernel SelectReverbSimdKernel() noexcept
+{
+    const core::CPUFeatureSet& cpu = core::CPUFeatures();
+    if constexpr (kHasX86Simd)
+    {
+        if (cpu.avx2)
+        {
+            return ReverbSimdKernel::Avx2;
+        }
+        if (cpu.sse2)
+        {
+            return ReverbSimdKernel::Sse2;
+        }
+    }
+    if constexpr (kHasArmSimd)
+    {
+        if (cpu.neon)
+        {
+            return ReverbSimdKernel::Neon;
+        }
+    }
+    (void)cpu;
+    return ReverbSimdKernel::Scalar;
+}
 
-[[nodiscard]] inline Sinc8DotFn GetSinc8DotKernel(ReverbSimdKernel kernel) noexcept
+[[nodiscard]] inline const SpuSimdOps& GetSpuSimdOps(ReverbSimdKernel kernel) noexcept
 {
     switch (kernel)
     {
-#if defined(REVERB_ARCH_X86)
     case ReverbSimdKernel::Avx2:
-        return &Sinc8DotAvx2;
+        return kAvx2SimdOps;
     case ReverbSimdKernel::Sse2:
-        return &Sinc8DotSse2;
-#elif defined(REVERB_ARCH_ARM)
+        return kSse2SimdOps;
     case ReverbSimdKernel::Neon:
-        return &Sinc8DotNeon;
-#endif
+        return kNeonSimdOps;
     case ReverbSimdKernel::Scalar:
     case ReverbSimdKernel::Auto:
     default:
-        return &Sinc8DotScalar;
+        return kScalarSimdOps;
     }
+}
+
+[[nodiscard]] inline ReverbFirDot20Fn GetReverbFirKernel(ReverbSimdKernel kernel) noexcept
+{
+    return GetSpuSimdOps(kernel).fir_dot20;
+}
+
+[[nodiscard]] inline std::int32_t ReverbFirDot20(const std::int16_t* samples) noexcept
+{
+    return GetSpuSimdOps(ActiveReverbSimdKernel()).fir_dot20(samples);
+}
+
+[[nodiscard]] inline Sinc8DotFn GetSinc8DotKernel(ReverbSimdKernel kernel) noexcept
+{
+    return GetSpuSimdOps(kernel).sinc8_dot;
 }
 
 [[nodiscard]] inline CubicHermiteDotFn GetCubicHermiteDotKernel(ReverbSimdKernel kernel) noexcept
 {
-    switch (kernel)
-    {
-#if defined(REVERB_ARCH_X86)
-    case ReverbSimdKernel::Avx2:
-        return &CubicHermiteDotAvx2;
-    case ReverbSimdKernel::Sse2:
-        return &CubicHermiteDotSse2;
-#elif defined(REVERB_ARCH_ARM)
-    case ReverbSimdKernel::Neon:
-        return &CubicHermiteDotNeon;
-#endif
-    case ReverbSimdKernel::Scalar:
-    case ReverbSimdKernel::Auto:
-    default:
-        return &CubicHermiteDotScalar;
-    }
+    return GetSpuSimdOps(kernel).cubic_hermite_dot;
 }
 
 [[nodiscard]] inline StereoWidthFn GetStereoWidthKernel(ReverbSimdKernel kernel) noexcept
 {
-    switch (kernel)
-    {
-#if defined(REVERB_ARCH_X86)
-    case ReverbSimdKernel::Avx2:
-        return &ApplyStereoWidthAvx2;
-    case ReverbSimdKernel::Sse2:
-        return &ApplyStereoWidthSse2;
-#elif defined(REVERB_ARCH_ARM)
-    case ReverbSimdKernel::Neon:
-        return &ApplyStereoWidthNeon;
-#endif
-    case ReverbSimdKernel::Scalar:
-    case ReverbSimdKernel::Auto:
-    default:
-        return &ApplyStereoWidthScalar;
-    }
+    return GetSpuSimdOps(kernel).stereo_width;
 }
 
 [[nodiscard]] inline SoftLimiterFn GetSoftLimiterKernel(ReverbSimdKernel kernel) noexcept
 {
-    switch (kernel)
-    {
-#if defined(REVERB_ARCH_X86)
-    case ReverbSimdKernel::Avx2:
-        return &ApplySoftLimiterAvx2;
-    case ReverbSimdKernel::Sse2:
-        return &ApplySoftLimiterSse2;
-#elif defined(REVERB_ARCH_ARM)
-    case ReverbSimdKernel::Neon:
-        return &ApplySoftLimiterNeon;
-#endif
-    case ReverbSimdKernel::Scalar:
-    case ReverbSimdKernel::Auto:
-    default:
-        return &ApplySoftLimiterScalar;
-    }
+    return GetSpuSimdOps(kernel).soft_limiter;
 }
 
 [[nodiscard]] inline float InterpolateSinc8Ptr(const std::int16_t* h, std::uint32_t counter,
@@ -2432,7 +2428,6 @@ int SPU::ReverbProcessPairsScalar(const std::int16_t* in_l, const std::int16_t* 
     return pos;
 }
 
-#if defined(REVERB_ARCH_X86)
 template <bool WriteEnabled, bool ZeroInput>
 REVERB_TARGET_SSE2 int SPU::ReverbProcessPairsSse2(const std::int16_t* in_l,
                                                    const std::int16_t* in_r, std::int32_t* out_l,
@@ -2442,7 +2437,7 @@ REVERB_TARGET_SSE2 int SPU::ReverbProcessPairsSse2(const std::int16_t* in_l,
     while (pos + 2 <= block)
     {
         const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
-        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Sse2>(
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, kSse2SimdOps.fir_dot20>(
                    rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
                2;
     }
@@ -2458,15 +2453,13 @@ REVERB_TARGET_AVX2 int SPU::ReverbProcessPairsAvx2(const std::int16_t* in_l,
     while (pos + 2 <= block)
     {
         const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
-        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Avx2>(
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, kAvx2SimdOps.fir_dot20>(
                    rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
                2;
     }
     return pos;
 }
-#endif
 
-#if defined(REVERB_ARCH_ARM)
 template <bool WriteEnabled, bool ZeroInput>
 int SPU::ReverbProcessPairsNeon(const std::int16_t* in_l, const std::int16_t* in_r,
                                 std::int32_t* out_l, std::int32_t* out_r, int pos, int block,
@@ -2475,13 +2468,12 @@ int SPU::ReverbProcessPairsNeon(const std::int16_t* in_l, const std::int16_t* in
     while (pos + 2 <= block)
     {
         const auto rem_pairs = static_cast<std::size_t>(block - pos) >> 1U;
-        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, &ReverbFirDot20Neon>(
+        pos += ReverbProcessChunk<WriteEnabled, ZeroInput, kNeonSimdOps.fir_dot20>(
                    rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos, rp) *
                2;
     }
     return pos;
 }
-#endif
 
 constexpr std::size_t kReverbDispatchModes = 4U;
 
@@ -2494,41 +2486,32 @@ SPU::GetReverbPairsTable(ReverbSimdKernel kernel) noexcept
         &SPU::ReverbProcessPairsScalar<true, false>,
         &SPU::ReverbProcessPairsScalar<true, true>,
     };
+    static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kAvx2Table = {
+        &SPU::ReverbProcessPairsAvx2<false, false>,
+        &SPU::ReverbProcessPairsAvx2<false, true>,
+        &SPU::ReverbProcessPairsAvx2<true, false>,
+        &SPU::ReverbProcessPairsAvx2<true, true>,
+    };
+    static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kSse2Table = {
+        &SPU::ReverbProcessPairsSse2<false, false>,
+        &SPU::ReverbProcessPairsSse2<false, true>,
+        &SPU::ReverbProcessPairsSse2<true, false>,
+        &SPU::ReverbProcessPairsSse2<true, true>,
+    };
+    static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kNeonTable = {
+        &SPU::ReverbProcessPairsNeon<false, false>,
+        &SPU::ReverbProcessPairsNeon<false, true>,
+        &SPU::ReverbProcessPairsNeon<true, false>,
+        &SPU::ReverbProcessPairsNeon<true, true>,
+    };
     switch (kernel)
     {
-#if defined(REVERB_ARCH_X86)
     case ReverbSimdKernel::Avx2:
-    {
-        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kAvx2Table = {
-            &SPU::ReverbProcessPairsAvx2<false, false>,
-            &SPU::ReverbProcessPairsAvx2<false, true>,
-            &SPU::ReverbProcessPairsAvx2<true, false>,
-            &SPU::ReverbProcessPairsAvx2<true, true>,
-        };
-        return kAvx2Table;
-    }
+        return kHasX86Simd ? kAvx2Table : kScalarTable;
     case ReverbSimdKernel::Sse2:
-    {
-        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kSse2Table = {
-            &SPU::ReverbProcessPairsSse2<false, false>,
-            &SPU::ReverbProcessPairsSse2<false, true>,
-            &SPU::ReverbProcessPairsSse2<true, false>,
-            &SPU::ReverbProcessPairsSse2<true, true>,
-        };
-        return kSse2Table;
-    }
-#elif defined(REVERB_ARCH_ARM)
+        return kHasX86Simd ? kSse2Table : kScalarTable;
     case ReverbSimdKernel::Neon:
-    {
-        static constexpr std::array<ReverbPairsFn, kReverbDispatchModes> kNeonTable = {
-            &SPU::ReverbProcessPairsNeon<false, false>,
-            &SPU::ReverbProcessPairsNeon<false, true>,
-            &SPU::ReverbProcessPairsNeon<true, false>,
-            &SPU::ReverbProcessPairsNeon<true, true>,
-        };
-        return kNeonTable;
-    }
-#endif
+        return kHasArmSimd ? kNeonTable : kScalarTable;
     case ReverbSimdKernel::Scalar:
     case ReverbSimdKernel::Auto:
     default:
@@ -4139,25 +4122,12 @@ bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept
     case ReverbSimdKernel::Auto:
     case ReverbSimdKernel::Scalar:
         return true;
-#if defined(REVERB_ARCH_X86)
     case ReverbSimdKernel::Sse2:
-        return cpu.sse2;
+        return kHasX86Simd && cpu.sse2;
     case ReverbSimdKernel::Avx2:
-        return cpu.avx2;
+        return kHasX86Simd && cpu.avx2;
     case ReverbSimdKernel::Neon:
-        return false;
-#elif defined(REVERB_ARCH_ARM)
-    case ReverbSimdKernel::Neon:
-        return cpu.neon;
-    case ReverbSimdKernel::Sse2:
-    case ReverbSimdKernel::Avx2:
-        return false;
-#else
-    case ReverbSimdKernel::Sse2:
-    case ReverbSimdKernel::Avx2:
-    case ReverbSimdKernel::Neon:
-        return false;
-#endif
+        return kHasArmSimd && cpu.neon;
     }
     (void)cpu;
     return false;

@@ -139,14 +139,20 @@ private:
 class OverlayHost
 {
 public:
-    void Bind(const ui::UiModuleDescriptor* descriptor)
+    [[nodiscard]] bool Bind(const ui::UiModuleDescriptor* descriptor)
     {
         Destroy();
-        m_descriptor = descriptor;
-        if (m_descriptor != nullptr && m_descriptor->create_overlay != nullptr)
+        if (descriptor == nullptr || descriptor->create_overlay == nullptr)
         {
-            m_instance = m_descriptor->create_overlay();
+            return false;
         }
+        m_instance = descriptor->create_overlay();
+        if (m_instance == nullptr)
+        {
+            return false;
+        }
+        m_descriptor = descriptor;
+        return true;
     }
 
     void Destroy() noexcept
@@ -359,10 +365,15 @@ struct BootState
 
 struct Session
 {
-    Session() noexcept { services.events = &event_bus; }
+    Session() noexcept
+    {
+        services.events = &event_bus;
+        services.audio = &live_audio;
+    }
 
     runtime::Probe achievements;
     platform::audio::AudioOut live_audio;
+    platform::audio::NullAudioOutput null_audio;
     const runtime::Game* game = nullptr;
     runtime::GameModuleSlot* game_module_slot = nullptr;
     UiModuleSlot* ui_module_slot = nullptr;
@@ -429,6 +440,19 @@ struct Session
     bool dump_failed = false;
     bool ra_hardcore_enforced = false;
     bool update_relaunch_pending = false;
+
+    [[nodiscard]] platform::audio::IAudioOutput& Audio() noexcept
+    {
+        return services.audio != nullptr ? *services.audio
+                                         : static_cast<platform::audio::IAudioOutput&>(null_audio);
+    }
+
+    [[nodiscard]] const platform::audio::IAudioOutput& Audio() const noexcept
+    {
+        return services.audio != nullptr
+                   ? *services.audio
+                   : static_cast<const platform::audio::IAudioOutput&>(null_audio);
+    }
 
     [[nodiscard]] std::string CommandName() const { return executable.stem().string(); }
 

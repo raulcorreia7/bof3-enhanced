@@ -140,17 +140,6 @@ set(BOF3_DECOMP_GENERATOR_PYTHON "${ENHANCED_DECOMP_PYTHON}" CACHE FILEPATH "" F
 # Bundle decomp TUs into per-domain archives now that native_preamble.h and area030 prototypes are aligned.
 set(BOF3_DECOMP_NATIVE_BUNDLE "ARCHIVE" CACHE STRING "" FORCE)
 
-set(_override_sources
-    "emi+etc+game+00/engine+area+map+area_setup_script.c"
-    "emi+etc+game+00/engine+state+mode+game_frame.c"
-    "emi+etc+game+00/engine+ui+text+ui_list_draw.c"
-    "emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
-    "emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
-    "emi+etc+game+00/engine+area+map+area_walk.c"
-    "exe+slus_004_22/engine+sys+boot+boot.c"
-    "exe+slus_004_22/engine+sound+xa+xa.c")
-set(BOF3_DECOMP_NATIVE_UNBUNDLED_SOURCES "${_override_sources}" CACHE STRING "" FORCE)
-set(BOF3_DECOMP_NATIVE_WIDESCREEN_EXTRA_SOURCES "${_override_sources}" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_WIDESCREEN_SPLIT ON CACHE BOOL "" FORCE)
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
 
@@ -167,28 +156,6 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
         endif()
     endforeach()
 endif()
-
-set(_nat_dir "${CMAKE_CURRENT_BINARY_DIR}/decomp/native")
-set_property(SOURCE "${_nat_dir}/emi+etc+game+00/engine+area+map+area_setup_script.c"
-    TARGET_DIRECTORY ${_native_target} APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=RunContiguousSetup)
-set_property(SOURCE "${_nat_dir}/emi+etc+game+00/engine+state+mode+game_frame.c"
-    TARGET_DIRECTORY ${_native_target} APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=UpdatePanelTasks)
-set_property(SOURCE
-    "${_nat_dir}/emi+etc+game+00/engine+ui+text+ui_list_draw.c"
-    "${_nat_dir}/emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
-    "${_nat_dir}/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
-    TARGET_DIRECTORY ${_native_target} APPEND PROPERTY COMPILE_DEFINITIONS Item_GetRecord=ItemLabelRecord UI_TextDraw=DrawItemLabel)
-set_property(SOURCE "${_nat_dir}/emi+etc+game+00/engine+area+map+area_walk.c"
-    TARGET_DIRECTORY ${_native_target} APPEND PROPERTY COMPILE_DEFINITIONS
-    Area_RunWalk=RetailAreaRunWalk Area_SetWalkVelocity=RetailAreaSetWalkVelocity)
-
-set(_exe_dir "${_nat_dir}/exe+slus_004_22")
-set(_cb_sources "${CMAKE_CURRENT_SOURCE_DIR}/port_boot_callbacks.c" "${CMAKE_CURRENT_SOURCE_DIR}/port_xa_callbacks.c")
-set_source_files_properties(${_cb_sources} TARGET_DIRECTORY ${_native_target}
-    PROPERTIES INCLUDE_DIRECTORIES "${_exe_dir}")
-set_property(SOURCE "${_exe_dir}/engine+sys+boot+boot.c" "${_exe_dir}/engine+sound+xa+xa.c"
-    TARGET_DIRECTORY ${_native_target} PROPERTY HEADER_FILE_ONLY TRUE)
-target_sources(${_native_target} PRIVATE ${_cb_sources})
 
 get_target_property(_native_links ${_native_target} LINK_LIBRARIES)
 if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)

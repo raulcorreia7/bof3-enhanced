@@ -420,7 +420,8 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     return LoadFromBaked(backend, baked);
 }
 
-void SkinAtlas::PlaySfx(platform::audio::AudioOut* audio, runtime::SkinSfxID id, float gain) const
+void SkinAtlas::PlaySfx(platform::audio::IAudioOutput* audio, runtime::SkinSfxID id,
+                        float gain) const
 {
     const auto idx = static_cast<std::size_t>(id);
     if (audio == nullptr || idx >= m_sfx.size() || !m_sfx[idx].Valid() || gain <= 0.0F)

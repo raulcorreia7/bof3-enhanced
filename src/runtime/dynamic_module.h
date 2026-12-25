@@ -176,14 +176,29 @@ public:
         return std::make_unique<Loaded>(std::move(*loaded));
     }
 
-    void SwapActive(std::unique_ptr<Loaded> next) noexcept
+    [[nodiscard]] std::unique_ptr<Loaded> SwapActive(std::unique_ptr<Loaded> next) noexcept
     {
         if (!next)
         {
-            return;
+            return nullptr;
         }
+        std::unique_ptr<Loaded> previous = std::move(m_active);
         m_active = std::move(next);
         ++m_generation;
+        return previous;
+    }
+
+    void Rollback(std::unique_ptr<Loaded> previous) noexcept
+    {
+        if (!previous)
+        {
+            return;
+        }
+        m_active = std::move(previous);
+        if (m_generation > 1U)
+        {
+            --m_generation;
+        }
     }
 
     [[nodiscard]] bool TryReload(std::string& error_out)
@@ -193,7 +208,7 @@ public:
         {
             return false;
         }
-        SwapActive(std::move(next));
+        (void)SwapActive(std::move(next));
         return true;
     }
 

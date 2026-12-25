@@ -111,8 +111,9 @@ private:
 
 void OpenConfigFolder(OverlayState& ov)
 {
-    const std::filesystem::path dir =
-        !ov.cfg.settings_file.empty() ? ov.cfg.settings_file.parent_path() : ov.cfg.save_dir;
+    const std::filesystem::path dir = !ov.cfg.host.settings_file.empty()
+                                          ? ov.cfg.host.settings_file.parent_path()
+                                          : ov.cfg.host.save_dir;
     if (!dir.empty() && !platform::OpenDirectoryURL(dir))
     {
         PushToast(ov, "Could not open config folder", ui::kDanger);
@@ -126,10 +127,11 @@ void EnsureSkinAtlasLoaded(OverlayState& ov)
     {
         return;
     }
-    const std::filesystem::path base = !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.data_dir;
+    const std::filesystem::path base =
+        !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.host.data_dir;
     const runtime::IUISkinProvider* provider =
-        ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
-    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider,
+        ov.cfg.host.game != nullptr ? ov.cfg.host.game->ui_skin : nullptr;
+    (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.host.disc, provider,
                                      base.empty() ? std::filesystem::path{} : (base / "cache"));
 }
 
@@ -141,9 +143,9 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
         ov.skin_idle_sec = 0.0F;
         return;
     }
-    const Settings* st = ov.cfg.settings;
+    const Settings* st = ov.cfg.host.settings;
     const bool busy = ov.mode != OverlayMode::Hidden || !ov.toasts.empty() ||
-                      !ov.cfg.initial_surface.empty() ||
+                      !ov.cfg.host.initial_surface.empty() ||
                       (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display));
     if (busy)
     {
@@ -160,11 +162,11 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
 
 void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
 {
-    if (ov.cfg.push_feedback)
+    if (ov.cfg.host.push_feedback)
     {
         const auto push = [&ov](runtime::FeedbackCueID cue)
         {
-            ov.cfg.push_feedback(runtime::FeedbackEvent{
+            ov.cfg.host.push_feedback(runtime::FeedbackEvent{
                 .cue = cue,
                 .category = runtime::FeedbackCategory::MenuUI,
                 .style = 0U,
@@ -198,20 +200,20 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
             break;
         }
     }
-    const Settings* st = ov.cfg.settings;
-    if (!ov.skin_atlas.Loaded() || ov.cfg.offscreen ||
+    const Settings* st = ov.cfg.host.settings;
+    if (!ov.skin_atlas.Loaded() || ov.cfg.host.offscreen ||
         (st != nullptr && (st->muted || st->mute_output)))
     {
         return;
     }
-    ov.skin_atlas.PlaySfx(ov.cfg.audio, id,
+    ov.skin_atlas.PlaySfx(ov.cfg.host.audio, id,
                           st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
                                         : 1.0F);
 }
 
 ui::UITheme ActiveTheme(const OverlayState& ov)
 {
-    const int mode = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_font : 0;
+    const int mode = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->ui_font : 0;
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
@@ -406,17 +408,17 @@ ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
     ctx.choices = &ov.dynamic_choices;
     ctx.host = ov.menu_host.get();
     ctx.overlay = &ov;
-    ctx.conditions.vanilla = ov.cfg.vanilla;
+    ctx.conditions.vanilla = ov.cfg.host.vanilla;
     ctx.conditions.assists_locked = AssistsLocked(ov);
     ctx.conditions.developer = st.developer_mode;
     ctx.conditions.save_states = runtime::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = CanManageMods(ov);
-    ctx.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
-                               (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+    ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
+                               (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
     ctx.conditions.party_editor = HasPartyEditor(ov);
-    ctx.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
-                              ov.cfg.language_index && ov.cfg.select_language;
-    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    ctx.conditions.language = !ov.cfg.host.vanilla && !ov.cfg.host.languages.empty() &&
+                              ov.cfg.host.language_index && ov.cfg.host.select_language;
+    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.host.open_card_save);
     const int dmode = st.cheats.difficulty_scaling_mode;
     ctx.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     ctx.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
@@ -525,7 +527,7 @@ void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry&
 void BuildMenuModel(OverlayState& ov, ui::Model& model)
 {
     static Settings s_fallback;
-    Settings& st = ov.cfg.settings != nullptr ? *ov.cfg.settings : s_fallback;
+    Settings& st = ov.cfg.host.settings != nullptr ? *ov.cfg.host.settings : s_fallback;
     EnsureMenuHost(ov);
     ui::MenuContext ctx = MakeMenuContext(ov, st);
     ui::PageRegistry registry = BuildOverlayPageRegistry(ov, ctx);
@@ -546,7 +548,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     NormalizePageStack(registry, ov.menu, ctx, *current_tab);
     PopulateRootTabs(ov, model, registry, tabs, ctx);
     model.tab_id = ov.menu.tab_id;
-    model.vanilla = ov.cfg.vanilla;
+    model.vanilla = ov.cfg.host.vanilla;
     model.localization = &ov.localization;
     model.page_id = std::string(ov.menu.CurrentPageID());
     model.in_subpage = ov.menu.HasSubPage();
@@ -564,15 +566,15 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
 
 void ApplyMenuChanges(OverlayState& ov)
 {
-    if (ov.cfg.cheats != nullptr && ov.cfg.settings != nullptr)
+    if (ov.cfg.host.cheats != nullptr && ov.cfg.host.settings != nullptr)
     {
         if (AssistsLocked(ov))
         {
-            ov.cfg.cheats->SetHardcoreLocked(true);
+            ov.cfg.host.cheats->SetHardcoreLocked(true);
         }
         else
         {
-            ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+            ov.cfg.host.cheats->SetSettings(ov.cfg.host.settings->cheats);
         }
     }
     SaveCurrentSettings(ov);
@@ -590,7 +592,7 @@ ui::Device ActiveDevice(const OverlayState& ov)
     }
     constexpr std::array<ui::Device, 3> kForced = {ui::Device::PlayStation, ui::Device::Xbox,
                                                    ui::Device::Switch};
-    const int style = ov.cfg.settings != nullptr ? ov.cfg.settings->glyph_style : 0;
+    const int style = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->glyph_style : 0;
     return style >= 1 && std::cmp_less_equal(style, kForced.size())
                ? kForced[static_cast<std::size_t>(style - 1)]
                : ov.pad_device;
@@ -634,8 +636,8 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     const float dpi = ov.window ? platform::HostOs().WindowDisplayScale(ov.window) : 1.0F;
-    const int scale_pct = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_scale_percent
-                                                     : runtime::kDefaultUIScalePercent;
+    const int scale_pct = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->ui_scale_percent
+                                                          : runtime::kDefaultUIScalePercent;
     const float ui_scale =
         static_cast<float>(scale_pct) / static_cast<float>(runtime::kDefaultUIScalePercent);
     return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window),
@@ -644,29 +646,30 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
 
 void ExecuteSoftReset(OverlayState& ov)
 {
-    if (!ov.cfg.reset_machine)
+    if (!ov.cfg.host.reset_machine)
     {
         return;
     }
-    if (runtime::Machine* next = ov.cfg.reset_machine(); next != nullptr)
+    if (runtime::Machine* next = ov.cfg.host.reset_machine(); next != nullptr)
     {
-        ov.cfg.machine = next;
-        if (ov.cfg.audio != nullptr)
+        ov.cfg.host.machine = next;
+        if (ov.cfg.host.audio != nullptr)
         {
-            ov.cfg.audio->Flush();
-            ov.cfg.audio->ArmSmoothRamp();
+            ov.cfg.host.audio->Flush();
+            ov.cfg.host.audio->ArmSmoothRamp();
         }
         ClearRewindHistory(ov, 0U);
         CloseAllMenus(ov);
         return;
     }
-    ov.cfg.machine = nullptr;
+    ov.cfg.host.machine = nullptr;
     PushToast(ov, "Soft Reset failed", ui::kDanger);
 }
 
 void ExecuteReturnToTitle(OverlayState& ov)
 {
-    const auto reset = ov.cfg.reset_to_title ? ov.cfg.reset_to_title : ov.cfg.reset_machine;
+    const auto reset =
+        ov.cfg.host.reset_to_title ? ov.cfg.host.reset_to_title : ov.cfg.host.reset_machine;
     if (!reset)
     {
         return;
@@ -674,17 +677,17 @@ void ExecuteReturnToTitle(OverlayState& ov)
     if (runtime::Machine* next = reset(); next != nullptr)
     {
         next->SetSkipLogo(true);
-        ov.cfg.machine = next;
-        if (ov.cfg.audio != nullptr)
+        ov.cfg.host.machine = next;
+        if (ov.cfg.host.audio != nullptr)
         {
-            ov.cfg.audio->Flush();
-            ov.cfg.audio->ArmSmoothRamp();
+            ov.cfg.host.audio->Flush();
+            ov.cfg.host.audio->ArmSmoothRamp();
         }
         ClearRewindHistory(ov, 0U);
         CloseAllMenus(ov);
         return;
     }
-    ov.cfg.machine = nullptr;
+    ov.cfg.host.machine = nullptr;
     PushToast(ov, "Return to title failed", ui::kDanger);
 }
 
@@ -739,18 +742,18 @@ void OpenPocketGuide(OverlayState& ov)
 {
     EnsureSkinAtlasLoaded(ov);
     std::vector<std::filesystem::path> dirs;
-    if (!ov.cfg.guides_dir.empty())
+    if (!ov.cfg.host.guides_dir.empty())
     {
-        dirs.push_back(ov.cfg.guides_dir);
+        dirs.push_back(ov.cfg.host.guides_dir);
     }
     const std::filesystem::path& data_dir = OverlayDataDir(ov);
     if (!data_dir.empty())
     {
         dirs.push_back(data_dir / "guides");
     }
-    if (!ov.cfg.settings_file.empty())
+    if (!ov.cfg.host.settings_file.empty())
     {
-        const std::filesystem::path cfg_dir = ov.cfg.settings_file.parent_path();
+        const std::filesystem::path cfg_dir = ov.cfg.host.settings_file.parent_path();
         if (!cfg_dir.empty())
         {
             dirs.push_back(cfg_dir / "guides");
@@ -762,7 +765,7 @@ void OpenPocketGuide(OverlayState& ov)
     {
         dirs.push_back(cwd / "guides");
     }
-    std::filesystem::path bookmarks = ov.cfg.guide_bookmarks_file;
+    std::filesystem::path bookmarks = ov.cfg.host.guide_bookmarks_file;
     if (bookmarks.empty() && !data_dir.empty())
     {
         bookmarks = data_dir / "guide_bookmarks.toml";
@@ -826,7 +829,7 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     const std::string previous_page(ov.menu.CurrentPageID());
     const bool had_dialog = ov.menu.dialog;
     const bool title_settings_open = ov.title_settings.opened;
-    const int previous_language = ov.cfg.language_index ? ov.cfg.language_index() : 0;
+    const int previous_language = ov.cfg.host.language_index ? ov.cfg.host.language_index() : 0;
     const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
     const bool changed_view = previous_page != ov.menu.CurrentPageID();
     if (changed_view || had_dialog != ov.menu.dialog)
@@ -845,7 +848,7 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     else if (changed_view || res == ui::Result::Changed)
     {
         const bool changed_language =
-            ov.cfg.language_index && ov.cfg.language_index() != previous_language;
+            ov.cfg.host.language_index && ov.cfg.host.language_index() != previous_language;
         // Pages that own their persistence opt out of the generic settings apply step.
         if (!changed_view && !changed_language && model.apply_changes_on_action)
         {

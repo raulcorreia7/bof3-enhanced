@@ -17,9 +17,9 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void Area_RunSetupStream(std::uint8_t* script);
+    void Port_RunAreaSetupRecords(std::uint8_t* script);
     int SetupPartEndsStream(const std::uint8_t* bytes, std::size_t size, std::size_t* offset);
-    void RunContiguousSetup(std::uint8_t* script);
+    void Area_RunSetupRecords(std::uint8_t* script);
     int NativeIsGPUTag(const void* base, unsigned long offset);
     std::uint32_t* NativeEmiStepPointer(void);
     std::uint32_t NativeActiveBattleMagicModuleID(void);
@@ -173,6 +173,7 @@ NativeTables BuildNativeTables()
             .code_begin = static_cast<std::uint32_t>(img.lo),
             .code_end = static_cast<std::uint32_t>(img.hi),
             .is_resident = img.is_resident != 0,
+            .emi_key = {.emi_slot = img.emi_slot, .emi_entry = img.emi_entry},
         });
         AppendImageRegions(img, tables.regions, index);
     }
@@ -334,7 +335,7 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
         }
         script = joined.data();
     }
-    RunContiguousSetup(script);
+    Area_RunSetupRecords(script);
     return true;
 }
 
@@ -342,7 +343,7 @@ bool RunSetupParts(std::uint8_t* script, std::size_t size, std::span<const Nativ
 
 // Some area setup streams continue into the following arrays of their state chunk.
 // Keep those regions intact for snapshots and give the interpreter a contiguous copy.
-extern "C" void Area_RunSetupStream(std::uint8_t* script)
+extern "C" void Port_RunAreaSetupRecords(std::uint8_t* script)
 {
     const auto address = reinterpret_cast<std::uintptr_t>(script);
     const auto holds_script = [address](const NativeStateRegion& region)
@@ -369,7 +370,7 @@ extern "C" void Area_RunSetupStream(std::uint8_t* script)
             return;
         }
     }
-    RunContiguousSetup(script);
+    Area_RunSetupRecords(script);
 }
 
 std::span<const runtime::ProgramImage> NativeProgramImages()
