@@ -10,7 +10,9 @@
 
   #include <algorithm>
   #include <array>
+  #include <cerrno>
   #include <cstddef>
+  #include <poll.h>
   #include <span>
   #include <string>
   #include <string_view>
@@ -88,6 +90,10 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
     }
     constexpr std::size_t kChunkBytes = 16384UZ;
     std::array<std::byte, kChunkBytes> chunk{};
+    const SDL_PropertiesID props = SDL_GetIOProperties(stream);
+    const int fd = props != 0U ? static_cast<int>(SDL_GetNumberProperty(
+                                     props, SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1))
+                               : -1;
     for (;;)
     {
         const std::size_t count = SDL_ReadIO(stream, chunk.data(), chunk.size());
@@ -110,8 +116,26 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
             body.clear();
             return false;
         }
-        // SDL process pipes are non-blocking; wait for curl to produce the next chunk.
-        SDL_Delay(1);
+        // SDL process pipes are non-blocking; block in poll() until curl writes or closes.
+        if (fd >= 0)
+        {
+            pollfd pfd{};
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            int rc = 0;
+            do
+            {
+                rc = poll(&pfd, 1U, -1);
+            } while (rc < 0 && errno == EINTR);
+            if (rc < 0)
+            {
+                SDL_Delay(1);
+            }
+        }
+        else
+        {
+            SDL_Delay(1);
+        }
     }
 }
 

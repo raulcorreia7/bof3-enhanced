@@ -1,14 +1,20 @@
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 
+#include <array>
+#include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <curl/curl.h>
 #include <curl/easy.h>
 #include <curl/system.h>
 #include <format>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -17,11 +23,15 @@ namespace platform::net
 namespace
 {
 constexpr int kMaxRedirects = 5;
+constexpr int kMaxRetries = 2;
+constexpr int kRetryBackoffStepMs = 100;
 constexpr long kConnectTimeoutSeconds = 10L;
-constexpr long kDefaultTimeoutSeconds = 30L;
-constexpr long kLargeTimeoutSeconds = 300L;
-constexpr std::size_t kLargeTransferBytes = 16UZ * 1024UZ * 1024UZ;
+constexpr long kLowSpeedLimitBytesPerSec = 1024L;
+constexpr long kLowSpeedTimeSeconds = 15L;
+constexpr long kHTTPInfoMin = 100L;
+constexpr long kHTTPInfoMax = 199L;
 constexpr long kHTTPOk = 200L;
+constexpr long kHTTPPartialContent = 206L;
 constexpr long kHTTPMoved = 301L;
 constexpr long kHTTPFound = 302L;
 constexpr long kHTTPSeeOther = 303L;
@@ -33,11 +43,95 @@ struct CurlGlobalInit
     CurlGlobalInit() { curl_global_init(CURL_GLOBAL_DEFAULT); }
 };
 
-struct CurlHandle
+struct CurlShare
 {
+    std::array<std::mutex, CURL_LOCK_DATA_LAST> mutexes{};
+    CURLSH* ptr = nullptr;
+
+    static void Lock(CURL*, curl_lock_data data, curl_lock_access, void* userdata)
+    {
+        auto* self = static_cast<CurlShare*>(userdata);
+        const auto index = static_cast<std::size_t>(data);
+        if (self != nullptr && index < self->mutexes.size())
+        {
+            self->mutexes[index].lock();
+        }
+    }
+
+    static void Unlock(CURL*, curl_lock_data data, void* userdata)
+    {
+        auto* self = static_cast<CurlShare*>(userdata);
+        const auto index = static_cast<std::size_t>(data);
+        if (self != nullptr && index < self->mutexes.size())
+        {
+            self->mutexes[index].unlock();
+        }
+    }
+
+    CurlShare()
+    {
+        static const CurlGlobalInit s_init{};
+        ptr = curl_share_init();
+        if (ptr == nullptr)
+        {
+            return;
+        }
+        curl_share_setopt(ptr, CURLSHOPT_USERDATA, this);
+        curl_share_setopt(ptr, CURLSHOPT_LOCKFUNC, Lock);
+        curl_share_setopt(ptr, CURLSHOPT_UNLOCKFUNC, Unlock);
+        curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+        curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+        curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+    }
+
+    ~CurlShare()
+    {
+        if (ptr != nullptr)
+        {
+            curl_share_cleanup(ptr);
+        }
+    }
+
+    CurlShare(const CurlShare&) = delete;
+    CurlShare& operator=(const CurlShare&) = delete;
+    CurlShare(CurlShare&&) = delete;
+    CurlShare& operator=(CurlShare&&) = delete;
+};
+
+[[nodiscard]] std::shared_ptr<CurlShare> GetCurlShare()
+{
+    static const std::shared_ptr<CurlShare> s_share = std::make_shared<CurlShare>();
+    return s_share;
+}
+
+struct ThreadCurlHandle
+{
+    // Declared before ptr so curl_easy_cleanup always runs before curl_share_cleanup.
+    std::shared_ptr<CurlShare> share;
     CURL* ptr = nullptr;
 
-    ~CurlHandle()
+    CURL* Acquire()
+    {
+        if (!share)
+        {
+            share = GetCurlShare();
+        }
+        if (ptr == nullptr)
+        {
+            ptr = curl_easy_init();
+        }
+        else
+        {
+            curl_easy_reset(ptr);
+        }
+        if (ptr != nullptr && share && share->ptr != nullptr)
+        {
+            curl_easy_setopt(ptr, CURLOPT_SHARE, share->ptr);
+        }
+        return ptr;
+    }
+
+    ~ThreadCurlHandle()
     {
         if (ptr != nullptr)
         {
@@ -46,12 +140,265 @@ struct CurlHandle
     }
 };
 
+[[nodiscard]] CURL* AcquireThreadCurlHandle()
+{
+    thread_local ThreadCurlHandle s_handle{};
+    return s_handle.Acquire();
+}
+
 struct WriteContext
 {
     std::vector<std::byte>* body = nullptr;
     std::size_t max_bytes = 0U;
+    std::size_t resume_base = 0U;
+    bool sent_range = false;
     bool overflow = false;
+    bool range_mismatch = false;
+    bool accept_ranges_none = false;
+    long header_status = 0L;
+    bool has_content_range = false;
+    std::optional<std::size_t> content_length = std::nullopt;
+    std::optional<std::size_t> content_range_start = std::nullopt;
+    std::optional<std::size_t> content_range_total = std::nullopt;
+
+    void ResetResponseHeaders() noexcept
+    {
+        header_status = 0L;
+        has_content_range = false;
+        content_length.reset();
+        content_range_start.reset();
+        content_range_total.reset();
+    }
 };
+
+[[nodiscard]] char ToLowerAscii(char ch) noexcept
+{
+    if (ch >= 'A' && ch <= 'Z')
+    {
+        return static_cast<char>(ch - 'A' + 'a');
+    }
+    return ch;
+}
+
+[[nodiscard]] bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
+{
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < a.size(); ++i)
+    {
+        if (ToLowerAscii(a[i]) != ToLowerAscii(b[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] std::string_view TrimOws(std::string_view text) noexcept
+{
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+    {
+        text.remove_prefix(1U);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+    {
+        text.remove_suffix(1U);
+    }
+    return text;
+}
+
+[[nodiscard]] std::optional<std::size_t> ParseSize(std::string_view text) noexcept
+{
+    if (text.empty())
+    {
+        return std::nullopt;
+    }
+    std::size_t value = 0U;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+[[nodiscard]] std::optional<long> ParseHTTPStatusLine(std::string_view line) noexcept
+{
+    const std::size_t space = line.find(' ');
+    if (space == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    std::string_view rest = TrimOws(line.substr(space + 1U));
+    const std::size_t end = rest.find(' ');
+    if (end != std::string_view::npos)
+    {
+        rest = rest.substr(0U, end);
+    }
+    long status = 0L;
+    const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), status);
+    if (ec != std::errc{} || ptr != rest.data() + rest.size())
+    {
+        return std::nullopt;
+    }
+    return status;
+}
+
+void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
+{
+    constexpr std::string_view kBytesPrefix = "bytes ";
+    if (value.size() <= kBytesPrefix.size() ||
+        !EqualsIgnoreCaseAscii(value.substr(0U, kBytesPrefix.size()), kBytesPrefix))
+    {
+        return;
+    }
+    const std::string_view spec = TrimOws(value.substr(kBytesPrefix.size()));
+    const std::size_t dash = spec.find('-');
+    const std::size_t slash = spec.find('/');
+    if (dash == std::string_view::npos || slash == std::string_view::npos || slash <= dash)
+    {
+        return;
+    }
+    const auto start = ParseSize(spec.substr(0U, dash));
+    const auto end = ParseSize(spec.substr(dash + 1U, slash - dash - 1U));
+    if (!start || !end || *start > *end)
+    {
+        return;
+    }
+    const std::string_view total_text = spec.substr(slash + 1U);
+    std::optional<std::size_t> total;
+    if (total_text != "*")
+    {
+        total = ParseSize(total_text);
+        if (!total || *end >= *total)
+        {
+            return;
+        }
+    }
+    ctx.has_content_range = true;
+    ctx.content_range_start = start;
+    ctx.content_range_total = total;
+}
+
+[[nodiscard]] bool FinalizeResponseHeaders(WriteContext& ctx)
+{
+    if (ctx.header_status >= kHTTPInfoMin && ctx.header_status <= kHTTPInfoMax)
+    {
+        return true;
+    }
+    if (ctx.header_status == kHTTPOk)
+    {
+        // A 200 OK response always starts from byte 0, even on retries.
+        ctx.body->clear();
+        ctx.resume_base = 0U;
+        if (ctx.content_length.has_value())
+        {
+            if (*ctx.content_length > ctx.max_bytes)
+            {
+                ctx.overflow = true;
+                return false;
+            }
+            if (*ctx.content_length > ctx.body->capacity())
+            {
+                ctx.body->reserve(*ctx.content_length);
+            }
+        }
+        return true;
+    }
+    if (ctx.header_status == kHTTPPartialContent && ctx.sent_range)
+    {
+        if (!ctx.has_content_range || !ctx.content_range_start.has_value())
+        {
+            ctx.range_mismatch = true;
+            return false;
+        }
+        if (*ctx.content_range_start == 0U && ctx.resume_base != 0U)
+        {
+            ctx.body->clear();
+            ctx.resume_base = 0U;
+        }
+        else if (*ctx.content_range_start != ctx.resume_base)
+        {
+            ctx.range_mismatch = true;
+            return false;
+        }
+        std::size_t reserve_target = 0U;
+        if (ctx.content_range_total.has_value())
+        {
+            if (*ctx.content_range_total > ctx.max_bytes)
+            {
+                ctx.overflow = true;
+                return false;
+            }
+            reserve_target = *ctx.content_range_total;
+        }
+        else if (ctx.content_length.has_value())
+        {
+            if (ctx.resume_base > ctx.max_bytes ||
+                *ctx.content_length > ctx.max_bytes - ctx.resume_base)
+            {
+                ctx.overflow = true;
+                return false;
+            }
+            reserve_target = ctx.resume_base + *ctx.content_length;
+        }
+        if (reserve_target > ctx.body->capacity())
+        {
+            ctx.body->reserve(reserve_target);
+        }
+    }
+    return true;
+}
+
+std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, void* userdata)
+{
+    auto* ctx = static_cast<WriteContext*>(userdata);
+    if (ctx == nullptr || ctx->body == nullptr || size == 0U || nitems == 0U)
+    {
+        return 0U;
+    }
+    const std::size_t total = size * nitems;
+    std::string_view line(buffer, total);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+    {
+        line.remove_suffix(1U);
+    }
+    if (line.starts_with("HTTP/"))
+    {
+        ctx->ResetResponseHeaders();
+        if (const auto status = ParseHTTPStatusLine(line))
+        {
+            ctx->header_status = *status;
+        }
+        return total;
+    }
+    if (line.empty())
+    {
+        return FinalizeResponseHeaders(*ctx) ? total : 0U;
+    }
+    const std::size_t colon = line.find(':');
+    if (colon == std::string_view::npos)
+    {
+        return total;
+    }
+    const std::string_view name = TrimOws(line.substr(0U, colon));
+    const std::string_view value = TrimOws(line.substr(colon + 1U));
+    if (EqualsIgnoreCaseAscii(name, "Content-Length"))
+    {
+        ctx->content_length = ParseSize(value);
+    }
+    else if (EqualsIgnoreCaseAscii(name, "Content-Range"))
+    {
+        ParseContentRangeHeader(value, *ctx);
+    }
+    else if (EqualsIgnoreCaseAscii(name, "Accept-Ranges") && EqualsIgnoreCaseAscii(value, "none"))
+    {
+        ctx->accept_ranges_none = true;
+    }
+    return total;
+}
 
 std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nmemb, void* userdata)
 {
@@ -99,17 +446,35 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
            code == kHTTPTempRedirect || code == kHTTPPermRedirect;
 }
 
+[[nodiscard]] bool IsRetryableCurlError(CURLcode rc) noexcept
+{
+    switch (rc)
+    {
+    case CURLE_PARTIAL_FILE:
+    case CURLE_RECV_ERROR:
+    case CURLE_SEND_ERROR:
+    case CURLE_GOT_NOTHING:
+#ifdef CURLE_HTTP2_STREAM
+    case CURLE_HTTP2_STREAM:
+#endif
+        return true;
+    default:
+        return false;
+    }
+}
+
 void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto,
                          TransportScheme scheme, std::size_t max_bytes, WriteContext& ctx)
 {
-    const long timeout =
-        max_bytes > kLargeTransferBytes ? kLargeTimeoutSeconds : kDefaultTimeoutSeconds;
     curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
     curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, proto);
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
-    curl_easy_setopt(handle, CURLOPT_TIMEOUT, timeout);
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, kLowSpeedLimitBytesPerSec);
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, kLowSpeedTimeSeconds);
     curl_easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(max_bytes));
+    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, HeaderCallback);
+    curl_easy_setopt(handle, CURLOPT_HEADERDATA, &ctx);
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteBodyCallback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &ctx);
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
@@ -121,7 +486,7 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
 }
 
 [[nodiscard]] TransferResult CheckHTTPResponse(CURL* handle, std::vector<std::byte> body,
-                                               std::string& redirect_out)
+                                               const WriteContext& ctx, std::string& redirect_out)
 {
     long status = 0L;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
@@ -135,6 +500,18 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
         }
         redirect_out = redirect_url;
         return {.ok = false, .body = {}, .error = {}};
+    }
+    if (status == kHTTPPartialContent && ctx.sent_range)
+    {
+        if (ctx.range_mismatch || !ctx.has_content_range)
+        {
+            return {.ok = false, .body = {}, .error = "Invalid partial HTTP response"};
+        }
+        if (ctx.content_range_total.has_value() && body.size() != *ctx.content_range_total)
+        {
+            return {.ok = false, .body = {}, .error = "Incomplete partial HTTP response"};
+        }
+        return {.ok = true, .body = std::move(body), .error = {}};
     }
     if (status != kHTTPOk)
     {
@@ -151,36 +528,75 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     {
         return {.ok = false, .body = {}, .error = "Unsupported transport scheme"};
     }
-    CurlHandle curl{curl_easy_init()};
-    if (curl.ptr == nullptr)
-    {
-        return {.ok = false, .body = {}, .error = "Failed to initialize libcurl"};
-    }
+    const bool is_http = scheme == TransportScheme::HTTP || scheme == TransportScheme::Https;
+    const int max_attempts = is_http ? (kMaxRetries + 1) : 1;
     std::vector<std::byte> body;
-    WriteContext ctx{.body = &body, .max_bytes = max_bytes, .overflow = false};
-    ConfigureCurlHandle(curl.ptr, url, proto, scheme, max_bytes, ctx);
-    const CURLcode rc = curl_easy_perform(curl.ptr);
-    if (ctx.overflow)
+    bool accept_ranges_none = false;
+
+    for (int attempt = 0; attempt < max_attempts; ++attempt)
     {
-        return {.ok = false, .body = {}, .error = "Download exceeded maximum allowed size"};
-    }
-    if (rc != CURLE_OK)
-    {
+        if (attempt > 0)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kRetryBackoffStepMs * attempt));
+        }
+        CURL* handle = AcquireThreadCurlHandle();
+        if (handle == nullptr)
+        {
+            return {.ok = false, .body = {}, .error = "Failed to initialize libcurl"};
+        }
+        const bool send_range = is_http && !body.empty() && !accept_ranges_none;
+        if (!send_range)
+        {
+            body.clear();
+        }
+        WriteContext ctx{
+            .body = &body,
+            .max_bytes = max_bytes,
+            .resume_base = body.size(),
+            .sent_range = send_range,
+            .accept_ranges_none = accept_ranges_none,
+        };
+        ConfigureCurlHandle(handle, url, proto, scheme, max_bytes, ctx);
+        std::string range_header;
+        if (send_range)
+        {
+            range_header = std::format("{}-", body.size());
+            curl_easy_setopt(handle, CURLOPT_RANGE, range_header.c_str());
+        }
+        const CURLcode rc = curl_easy_perform(handle);
+        accept_ranges_none = ctx.accept_ranges_none;
+        if (ctx.overflow)
+        {
+            return {.ok = false, .body = {}, .error = "Download exceeded maximum allowed size"};
+        }
+        if (ctx.range_mismatch)
+        {
+            return {
+                .ok = false, .body = {}, .error = "Server returned invalid Content-Range response"};
+        }
+        if (rc == CURLE_OK)
+        {
+            if (is_http)
+            {
+                return CheckHTTPResponse(handle, std::move(body), ctx, redirect_out);
+            }
+            return {.ok = true, .body = std::move(body), .error = {}};
+        }
+        if (attempt + 1 < max_attempts && IsRetryableCurlError(rc))
+        {
+            continue;
+        }
         return {.ok = false,
                 .body = {},
                 .error = std::format("libcurl transfer failed: {}", curl_easy_strerror(rc))};
     }
-    if (scheme == TransportScheme::HTTP || scheme == TransportScheme::Https)
-    {
-        return CheckHTTPResponse(curl.ptr, std::move(body), redirect_out);
-    }
-    return {.ok = true, .body = std::move(body), .error = {}};
+    return {.ok = false, .body = {}, .error = "libcurl transfer failed"};
 }
 
 class CurlLibraryTransport final : public ITransport
 {
 public:
-    CurlLibraryTransport() { static const CurlGlobalInit s_init{}; }
+    CurlLibraryTransport() { (void)GetCurlShare(); }
 
     [[nodiscard]] bool Supports(TransportScheme scheme) const noexcept override
     {
@@ -277,9 +693,8 @@ HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
                           std::string_view content_type, std::string_view user_agent,
                           std::size_t max_bytes)
 {
-    static const CurlGlobalInit s_init{};
-    CurlHandle curl{curl_easy_init()};
-    if (curl.ptr == nullptr)
+    CURL* handle = AcquireThreadCurlHandle();
+    if (handle == nullptr)
     {
         return {.ok = false, .status = 0, .body = {}, .error = "Failed to initialize libcurl"};
     }
@@ -287,11 +702,10 @@ HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
     const std::string post_body(post_data);
     const std::string agent_str(user_agent);
     std::vector<std::byte> body;
-    WriteContext ctx{.body = &body, .max_bytes = max_bytes, .overflow = false};
+    WriteContext ctx{.body = &body, .max_bytes = max_bytes};
     CurlSlist headers{};
-    ConfigureCurlPost(curl.ptr, url_str, post_body, content_type, agent_str, max_bytes, ctx,
-                      headers);
-    const CURLcode rc = curl_easy_perform(curl.ptr);
+    ConfigureCurlPost(handle, url_str, post_body, content_type, agent_str, max_bytes, ctx, headers);
+    const CURLcode rc = curl_easy_perform(handle);
     if (ctx.overflow)
     {
         return {.ok = false,
@@ -307,7 +721,7 @@ HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
                 .error = std::format("libcurl POST failed: {}", curl_easy_strerror(rc))};
     }
     long status = 0L;
-    curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
     return {.ok = status > 0L,
             .status = static_cast<int>(status),
             .body = BytesToString(body),
