@@ -33,40 +33,10 @@
 #include <io.h>
 #include <sys/stat.h>
 
-#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-  #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
-#endif
-
 namespace core
 {
 namespace
 {
-struct WaitableTimerHandle
-{
-    HANDLE handle = nullptr;
-    bool attempted = false;
-
-    ~WaitableTimerHandle()
-    {
-        if (handle != nullptr)
-        {
-            CloseHandle(handle);
-        }
-    }
-};
-
-HANDLE ThreadHighResWaitableTimer() noexcept
-{
-    thread_local WaitableTimerHandle t_timer{};
-    if (!t_timer.attempted)
-    {
-        t_timer.attempted = true;
-        t_timer.handle = CreateWaitableTimerExW(
-            nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    }
-    return t_timer.handle;
-}
-
 LONG WINAPI WindowsCrashFilter([[maybe_unused]] EXCEPTION_POINTERS* info)
 {
     std::array<std::uintptr_t, detail::kMaxStack> frames{};
@@ -412,36 +382,6 @@ void ConfigureCurrentThreadForPacing() noexcept {}
 void ConfigureCurrentThreadForBackground() noexcept
 {
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-}
-
-bool SleepPreciseNs(std::uint64_t sleep_ns) noexcept
-{
-    if (sleep_ns == 0U)
-    {
-        return true;
-    }
-    HANDLE timer = ThreadHighResWaitableTimer();
-    if (timer == nullptr)
-    {
-        return false;
-    }
-    constexpr std::uint64_t kNsPer100Ns = 100ULL;
-    const std::uint64_t ticks_100ns = sleep_ns / kNsPer100Ns;
-    if (ticks_100ns == 0U)
-    {
-        return true;
-    }
-    if (ticks_100ns > static_cast<std::uint64_t>(LLONG_MAX))
-    {
-        return false;
-    }
-    LARGE_INTEGER due_time{};
-    due_time.QuadPart = -static_cast<LONGLONG>(ticks_100ns);
-    if (SetWaitableTimerEx(timer, &due_time, 0, nullptr, nullptr, nullptr, 0) == 0)
-    {
-        return false;
-    }
-    return WaitForSingleObject(timer, INFINITE) == WAIT_OBJECT_0;
 }
 
 namespace detail
