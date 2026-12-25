@@ -60,19 +60,20 @@ TextureDecodeCache::ImagePtr TextureDecodeCache::DecodeOrGet(std::string_view ke
 
 std::function<void()> TextureDecodeCache::PrepareAsyncDecode(std::string key,
                                                              EncodedLoaderFn loader,
-                                                             ImageDecodeLimits limits)
+                                                             ImageDecodeLimits limits,
+                                                             std::uint64_t& generation_out)
 {
-    if (key.empty() || !loader || !m_cache.BeginAsync(key))
+    if (key.empty() || !loader || !m_cache.BeginAsync(key, &generation_out))
     {
         return {};
     }
     std::weak_ptr<TextureDecodeCache> weak_self = weak_from_this();
     if (weak_self.expired())
     {
-        m_cache.CancelAsync(key);
+        m_cache.CancelAsync(key, generation_out);
         return {};
     }
-    const std::uint64_t generation = m_generation.load(std::memory_order_acquire);
+    const std::uint64_t generation = generation_out;
     return [weak_self = std::move(weak_self), key = std::move(key), loader = std::move(loader),
             limits, generation]
     {
@@ -92,7 +93,8 @@ bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loa
                                             runtime::DiskWorker& worker, ImageDecodeLimits limits)
 {
     const std::string in_flight_key = key;
-    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits);
+    std::uint64_t generation = 0U;
+    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits, generation);
     if (!task)
     {
         return false;
@@ -100,17 +102,18 @@ bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loa
     const bool queued = worker.EnqueueTask(std::move(task));
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key);
+        m_cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
 
 bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loader,
-                                            core::TaskPool& pool, ImageDecodeLimits limits,
-                                            core::TaskPriority priority)
+                                            core::jobs::TaskPool& pool, ImageDecodeLimits limits,
+                                            core::jobs::TaskPriority priority)
 {
     const std::string in_flight_key = key;
-    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits);
+    std::uint64_t generation = 0U;
+    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits, generation);
     if (!task)
     {
         return false;
@@ -118,21 +121,21 @@ bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loa
     const bool queued = pool.Submit(std::move(task), priority);
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key);
+        m_cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
 
 bool TextureDecodeCache::DecodeTextureAsync(std::string key, EncodedLoaderFn loader,
-                                            ImageDecodeLimits limits, core::TaskPriority priority)
+                                            ImageDecodeLimits limits,
+                                            core::jobs::TaskPriority priority)
 {
-    return RequestAsyncDecode(std::move(key), std::move(loader), core::SharedTaskPool(), limits,
-                              priority);
+    return RequestAsyncDecode(std::move(key), std::move(loader), core::jobs::SharedTaskPool(),
+                              limits, priority);
 }
 
 void TextureDecodeCache::Clear()
 {
-    m_generation.fetch_add(1U, std::memory_order_acq_rel);
     m_cache.Clear();
 }
 
@@ -155,11 +158,7 @@ void TextureDecodeCache::CompleteAsyncDecode(const std::string& key,
                                              std::uint64_t expected_generation,
                                              std::optional<DecodedImage> decoded)
 {
-    if (decoded && m_generation.load(std::memory_order_acquire) == expected_generation)
-    {
-        (void)Insert(key, std::move(*decoded));
-    }
-    m_cache.FinishAsync(key);
+    m_cache.CompleteAsync(key, expected_generation, std::move(decoded));
 }
 
 } // namespace platform::media

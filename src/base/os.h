@@ -218,6 +218,11 @@ struct SymbolizeResult
                                                          std::uintptr_t module_base,
                                                          std::span<const std::uintptr_t> addresses);
 
+} // namespace core
+
+namespace platform::memory
+{
+
 struct MappedFileView
 {
     const std::uint8_t* data = nullptr;
@@ -225,10 +230,15 @@ struct MappedFileView
     void* os_handle = nullptr;
 };
 
-[[nodiscard]] bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path,
-                                           MappedFileView& out, bool sequential = false) noexcept;
+[[nodiscard]] bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
+                                   bool sequential = false) noexcept;
 
-void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept;
+void UnmapReadOnlyFile(MappedFileView& view) noexcept;
+
+} // namespace platform::memory
+
+namespace core
+{
 
 [[nodiscard]] std::string_view SharedLibraryExtension() noexcept;
 [[nodiscard]] std::string SharedLibraryFilename(std::string_view stem);

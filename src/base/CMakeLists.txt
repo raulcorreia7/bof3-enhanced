@@ -41,7 +41,6 @@ bof3_add_library(
     core
     HOT
     SOURCES
-        arena.cpp
         clock.cpp
         file_watcher.cpp
         fs.cpp

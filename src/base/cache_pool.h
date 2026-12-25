@@ -40,7 +40,7 @@ public:
     // Thread-safe under a reader (shared) lock: only sets the slot's visited byte.
     void Touch(std::uint32_t slot) const noexcept
     {
-        if (slot == kInvalid)
+        if (slot >= m_slots.size())
         {
             return;
         }
@@ -72,7 +72,7 @@ public:
 
     void Erase(std::uint32_t slot)
     {
-        if (slot == kInvalid)
+        if (slot >= m_slots.size())
         {
             return;
         }
@@ -81,7 +81,7 @@ public:
             m_hand = m_slots[slot].prev;
         }
         Unlink(slot);
-        m_slots[slot].visited = 0U;
+        std::atomic_ref<std::uint8_t>(m_slots[slot].visited).store(0U, std::memory_order_relaxed);
         m_slots[slot].value = T{};
         m_free.push_back(slot);
         --m_size;
@@ -89,7 +89,7 @@ public:
 
     [[nodiscard]] bool IsVisited(std::uint32_t slot) const noexcept
     {
-        if (slot == kInvalid)
+        if (slot >= m_slots.size())
         {
             return false;
         }

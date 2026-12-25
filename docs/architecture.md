@@ -110,12 +110,13 @@ flowchart TD
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
 with `-DTARGET_PSX=0` against `src/console/psyq/` (`psyq_compat`). Code uses hierarchical nested
 namespaces of the form `<root>::<domain>[::<leaf>]` under the seven canonical root namespaces
-(`core` such as `core::cache`, `platform` with `gfx`/`audio`/`input`/`net`/`media`, `psx`, `runtime`
-such as `runtime::data`, `ui`, `modding`, and `bof3`), enforced per directory by
-`check_boundaries.py`. Headers (`.h` and `.hpp`) must not contain `using namespace` directives.
-Optional features register in one table (`src/features/registry.*`) backed by one settings table
-(`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and remain
-dormant while disabled. See [Feature modules](tiers.md#feature-modules) for the configuration rules.
+(`core` with `core::memory`, `core::cache`, and `core::jobs`, `platform` with `memory`, `gfx`,
+`audio`, `input`, `net`, and `media`, `psx`, `runtime` with `runtime::data`, `ui`, `modding`, and
+`bof3`), enforced per directory by `check_boundaries.py`. Headers (`.h` and `.hpp`) must not contain
+`using namespace` directives. Optional features register in one table (`src/features/registry.*`)
+backed by one settings table (`src/engine/settings/settings_table.cpp`), stay off by default and
+under `--vanilla`, and remain dormant while disabled. See
+[Feature modules](tiers.md#feature-modules) for the configuration rules.
 
 The enhanced app attaches optional services to `runtime::Game` before calling `runtime::GameMain`.
 The `runtime::Gameplay` table in `runtime/gameplay.h` holds one callback per feature, a position

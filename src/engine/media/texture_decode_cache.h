@@ -5,7 +5,6 @@
 #include "engine/assets/lru_cache.h"
 #include "engine/media/image_decode.h"
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -69,6 +68,8 @@ public:
 
     TextureDecodeCache(const TextureDecodeCache&) = delete;
     TextureDecodeCache& operator=(const TextureDecodeCache&) = delete;
+    TextureDecodeCache(TextureDecodeCache&&) = delete;
+    TextureDecodeCache& operator=(TextureDecodeCache&&) = delete;
 
     void SetEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
@@ -82,12 +83,12 @@ public:
     bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, runtime::DiskWorker& worker,
                             ImageDecodeLimits limits = {});
 
-    bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, core::TaskPool& pool,
+    bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, core::jobs::TaskPool& pool,
                             ImageDecodeLimits limits = {},
-                            core::TaskPriority priority = core::TaskPriority::Normal);
+                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal);
 
     bool DecodeTextureAsync(std::string key, EncodedLoaderFn loader, ImageDecodeLimits limits = {},
-                            core::TaskPriority priority = core::TaskPriority::Normal);
+                            core::jobs::TaskPriority priority = core::jobs::TaskPriority::Normal);
 
     void Clear();
 
@@ -103,12 +104,12 @@ private:
     };
 
     [[nodiscard]] std::function<void()> PrepareAsyncDecode(std::string key, EncodedLoaderFn loader,
-                                                           ImageDecodeLimits limits);
+                                                           ImageDecodeLimits limits,
+                                                           std::uint64_t& generation_out);
     void CompleteAsyncDecode(const std::string& key, std::uint64_t expected_generation,
                              std::optional<DecodedImage> decoded);
 
     runtime::BoundedLruCache<DecodedImage, ImageSize> m_cache;
-    std::atomic<std::uint64_t> m_generation{0U};
 };
 
 } // namespace platform::media

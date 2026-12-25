@@ -88,21 +88,6 @@ void MainLoopTrampoline(void* raw_ctx)
     }
 }
 
-bool ReadFdExact(int fd, std::uint8_t* dst, std::size_t size) noexcept
-{
-    std::size_t offset = 0U;
-    while (offset < size)
-    {
-        const auto got = ::read(fd, dst + offset, size - offset);
-        if (got <= 0)
-        {
-            return false;
-        }
-        offset += static_cast<std::size_t>(got);
-    }
-    return true;
-}
-
 } // namespace
 
 bool IsStderrTty()
@@ -239,8 +224,32 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
     return localtime_r(&seconds, &out) != nullptr;
 }
 
-bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileView& out,
-                             bool /*sequential*/) noexcept
+} // namespace core
+
+namespace platform::memory
+{
+namespace
+{
+
+bool ReadFdExact(int fd, std::uint8_t* dst, std::size_t size) noexcept
+{
+    std::size_t offset = 0U;
+    while (offset < size)
+    {
+        const auto got = ::read(fd, dst + offset, size - offset);
+        if (got <= 0)
+        {
+            return false;
+        }
+        offset += static_cast<std::size_t>(got);
+    }
+    return true;
+}
+
+} // namespace
+
+bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool /*sequential*/) noexcept
 {
     out = {};
     const int fd = ::open(file_path.c_str(), O_RDONLY);
@@ -273,11 +282,16 @@ bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileV
     return true;
 }
 
-void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
+void UnmapReadOnlyFile(MappedFileView& view) noexcept
 {
     delete[] view.data;
     view = {};
 }
+
+} // namespace platform::memory
+
+namespace core
+{
 
 std::string_view SharedLibraryExtension() noexcept
 {

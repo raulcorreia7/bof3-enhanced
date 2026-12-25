@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
@@ -44,6 +45,8 @@ public:
 
     BoundedLruCache(const BoundedLruCache&) = delete;
     BoundedLruCache& operator=(const BoundedLruCache&) = delete;
+    BoundedLruCache(BoundedLruCache&&) = delete;
+    BoundedLruCache& operator=(BoundedLruCache&&) = delete;
 
     void SetEnabled(bool enabled) noexcept
     {
@@ -97,27 +100,11 @@ public:
         {
             return payload;
         }
-        if (const auto existing = m_index.find(key); existing != m_index.end())
-        {
-            m_bytes_used -= m_lru.At(existing->second).bytes;
-            m_lru.Erase(existing->second);
-            EvictForLocked(size, 1U);
-            const std::uint32_t slot = m_lru.EmplaceFront(
-                Entry{.key = existing->first, .payload = payload, .bytes = size});
-            m_lru.Touch(slot);
-            existing->second = slot;
-            m_bytes_used += size;
-            return payload;
-        }
-        EvictForLocked(size, 1U);
-        const std::uint32_t slot =
-            m_lru.EmplaceFront(Entry{.key = key, .payload = payload, .bytes = size});
-        m_index.emplace(std::move(key), slot);
-        m_bytes_used += size;
+        PutLocked(std::move(key), payload, size);
         return payload;
     }
 
-    [[nodiscard]] bool BeginAsync(const std::string& key)
+    [[nodiscard]] bool BeginAsync(const std::string& key, std::uint64_t* generation_out = nullptr)
     {
         const std::unique_lock lock(m_mutex);
         if (!m_enabled || m_index.contains(key) || !m_in_flight.insert(key).second)
@@ -125,6 +112,10 @@ public:
             return false;
         }
         ++m_async_enqueued;
+        if (generation_out != nullptr)
+        {
+            *generation_out = m_generation;
+        }
         return true;
     }
 
@@ -132,6 +123,38 @@ public:
     {
         const std::unique_lock lock(m_mutex);
         m_in_flight.erase(key);
+    }
+
+    void CancelAsync(const std::string& key, std::uint64_t expected_generation)
+    {
+        const std::unique_lock lock(m_mutex);
+        if (m_generation == expected_generation)
+        {
+            m_in_flight.erase(key);
+        }
+    }
+
+    void CompleteAsync(const std::string& key, std::uint64_t expected_generation,
+                       std::optional<Payload> value)
+    {
+        std::size_t size = 0U;
+        ValuePtr payload;
+        if (value.has_value())
+        {
+            size = m_size_fn(*value);
+            payload = std::make_shared<const Payload>(std::move(*value));
+        }
+        const std::unique_lock lock(m_mutex);
+        if (m_generation == expected_generation)
+        {
+            m_in_flight.erase(key);
+            if (payload && m_enabled && m_max_bytes > 0U && m_max_entries > 0U &&
+                size <= m_max_bytes)
+            {
+                PutLocked(key, std::move(payload), size);
+            }
+        }
+        ++m_async_completed;
     }
 
     void FinishAsync(const std::string& key)
@@ -144,8 +167,10 @@ public:
     void Clear()
     {
         const std::unique_lock lock(m_mutex);
+        ++m_generation;
         m_lru.Clear();
         m_index.clear();
+        m_in_flight.clear();
         m_bytes_used = 0U;
     }
 
@@ -186,6 +211,27 @@ private:
     using IndexMap =
         std::unordered_map<std::string, std::uint32_t, TransparentStringHash, std::equal_to<>>;
 
+    void PutLocked(std::string key, ValuePtr payload, std::size_t size)
+    {
+        if (const auto existing = m_index.find(key); existing != m_index.end())
+        {
+            m_bytes_used -= m_lru.At(existing->second).bytes;
+            m_lru.Erase(existing->second);
+            EvictForLocked(size, 1U);
+            const std::uint32_t slot = m_lru.EmplaceFront(
+                Entry{.key = existing->first, .payload = std::move(payload), .bytes = size});
+            m_lru.Touch(slot);
+            existing->second = slot;
+            m_bytes_used += size;
+            return;
+        }
+        EvictForLocked(size, 1U);
+        const std::uint32_t slot =
+            m_lru.EmplaceFront(Entry{.key = key, .payload = std::move(payload), .bytes = size});
+        m_index.emplace(std::move(key), slot);
+        m_bytes_used += size;
+    }
+
     void EvictForLocked(std::size_t incoming_bytes, std::size_t incoming_entries)
     {
         while (!m_lru.Empty() && (m_bytes_used + incoming_bytes > m_max_bytes ||
@@ -218,6 +264,7 @@ private:
     std::uint64_t m_evictions = 0U;
     std::uint64_t m_async_enqueued = 0U;
     std::uint64_t m_async_completed = 0U;
+    std::uint64_t m_generation = 0U;
 };
 
 } // namespace runtime

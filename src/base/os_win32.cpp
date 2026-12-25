@@ -298,8 +298,13 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
     return localtime_s(&out, &seconds) == 0;
 }
 
-bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileView& out,
-                             bool sequential) noexcept
+} // namespace core
+
+namespace platform::memory
+{
+
+bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool sequential) noexcept
 {
     out = {};
     const DWORD flags =
@@ -334,7 +339,7 @@ bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileV
     return true;
 }
 
-void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
+void UnmapReadOnlyFile(MappedFileView& view) noexcept
 {
     if (view.data != nullptr)
     {
@@ -346,6 +351,11 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
     }
     view = {};
 }
+
+} // namespace platform::memory
+
+namespace core
+{
 
 std::string_view SharedLibraryExtension() noexcept
 {
