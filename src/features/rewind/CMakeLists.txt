@@ -1,5 +1,5 @@
 bof3_add_library(
-    rewind
+    rewind HOT
     SOURCES
         rewind.cpp
         ../../base/snapshot_codec.cpp

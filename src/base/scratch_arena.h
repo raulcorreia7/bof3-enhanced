@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <utility>
 
-namespace core
+namespace core::memory
 {
 
 inline constexpr std::size_t kSharedScratchArenaBytes = std::size_t{12U} * 1024U * 1024U;
@@ -69,7 +69,7 @@ public:
 
 private:
     ScratchLease m_lease;
-    ArenaScope<Arena> m_scope;
+    ArenaScope m_scope;
 };
 
-} // namespace core
+} // namespace core::memory

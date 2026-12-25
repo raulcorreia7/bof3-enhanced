@@ -6,28 +6,22 @@
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
 
-#include "engine/assets/asset_cache.h"
-#include "engine/assets/asset_source.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
-#include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#include "platform/api/window_host.h"
 #include "platform/audio/audio_out.h"
-#include "platform/input/null_input.h"
 #include "platform/video/upscaler_module_abi.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/dynamic_module.h"
-#include "runtime/game.h"
 #include "runtime/machine.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/ui_module_abi.h"
@@ -44,16 +38,30 @@
 #include <utility>
 #include <vector>
 
-namespace platform::gfx
+namespace platform
+{
+class IWindowHost;
+
+namespace gfx
 {
 class IHostVideo;
 }
 
+namespace input
+{
+class IPadInputSource;
+}
+} // namespace platform
+
 namespace runtime
 {
+class AssetSource;
+class BoundedByteLruCache;
+struct Game;
 class GameModuleSlot;
+class Machine;
 
-using UiModuleSlot = DynamicModuleSlot<ui::UiModuleHost, ui::UiModuleDescriptor>;
+using UIModuleSlot = DynamicModuleSlot<ui::UIModuleHost, ui::UIModuleDescriptor>;
 using UpscalerModuleSlot =
     DynamicModuleSlot<platform::gfx::UpscalerModuleHost, platform::gfx::UpscalerModuleDescriptor>;
 }
@@ -141,7 +149,7 @@ private:
 class OverlayHost
 {
 public:
-    [[nodiscard]] bool Bind(const ui::UiModuleDescriptor* descriptor)
+    [[nodiscard]] bool Bind(const ui::UIModuleDescriptor* descriptor)
     {
         Destroy();
         if (descriptor == nullptr || descriptor->create_overlay == nullptr)
@@ -177,7 +185,7 @@ public:
 
     [[nodiscard]] bool HasInstance() const noexcept { return m_instance != nullptr; }
 
-    [[nodiscard]] const ui::UiModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
+    [[nodiscard]] const ui::UIModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
 
     void Install(const ui::OverlayConfig& config)
     {
@@ -301,13 +309,13 @@ public:
         }
     }
 
-    [[nodiscard]] ui::UiHotReloadSnapshot CaptureHotReloadState() const noexcept
+    [[nodiscard]] ui::UIHotReloadSnapshot CaptureHotReloadState() const noexcept
     {
         return m_instance != nullptr ? m_instance->CaptureHotReloadState()
-                                     : ui::UiHotReloadSnapshot{};
+                                     : ui::UIHotReloadSnapshot{};
     }
 
-    void RestoreHotReloadState(const ui::UiHotReloadSnapshot& state) noexcept
+    void RestoreHotReloadState(const ui::UIHotReloadSnapshot& state) noexcept
     {
         if (m_instance != nullptr)
         {
@@ -316,7 +324,7 @@ public:
     }
 
 private:
-    const ui::UiModuleDescriptor* m_descriptor = nullptr;
+    const ui::UIModuleDescriptor* m_descriptor = nullptr;
     ui::IOverlayRuntime* m_instance = nullptr;
 };
 
@@ -367,12 +375,12 @@ struct BootState
 
 struct Session
 {
-    Session() noexcept
-    {
-        services.events = &event_bus;
-        services.audio = &live_audio;
-        services.disk = &disk_worker;
-    }
+    Session() noexcept;
+    ~Session();
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    Session(Session&&) = delete;
+    Session& operator=(Session&&) = delete;
 
     runtime::Probe achievements;
     platform::audio::AudioOut live_audio;
@@ -381,7 +389,7 @@ struct Session
     std::unique_ptr<platform::input::IPadInputSource> input_backend;
     const runtime::Game* game = nullptr;
     runtime::GameModuleSlot* game_module_slot = nullptr;
-    UiModuleSlot* ui_module_slot = nullptr;
+    UIModuleSlot* ui_module_slot = nullptr;
     UpscalerModuleSlot* upscaler_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
     platform::gfx::IHostVideo* active_video = nullptr;

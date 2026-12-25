@@ -27,7 +27,7 @@ inline constexpr int kSettingsSchemaVersion = 1;
 struct Settings : VideoSettings,
                   AudioSettings,
                   GameplaySettings,
-                  UiSettings,
+                  UISettings,
                   ModSettings,
                   DebugSettings
 {

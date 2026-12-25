@@ -818,7 +818,7 @@ bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
         return false;
     }
     EventKernelSnapshotPod pod{};
-    core::MemoryCopy(&pod, data.data(), sizeof(pod));
+    core::memory::MemoryCopy(&pod, data.data(), sizeof(pod));
     return ValidEventKernelMasks(pod) && (!expected || pod.count == *expected) &&
            ValidEventKernelCallbacks(pod);
 }
@@ -904,7 +904,7 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     PackCallbackArray(m_dma_callbacks, pod.dma_callbacks);
     EventKernelSnapshotV2Pod v2{.base = pod, .xoshiro_state = m_xoshiro_state};
     out.resize(sizeof(v2));
-    core::MemoryCopy(out.data(), &v2, sizeof(v2));
+    core::memory::MemoryCopy(out.data(), &v2, sizeof(v2));
     return true;
 }
 
@@ -940,7 +940,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
         return false;
     }
     EventKernelSnapshotPod pod{};
-    core::MemoryCopy(&pod, data.data(), sizeof(pod));
+    core::memory::MemoryCopy(&pod, data.data(), sizeof(pod));
     m_vsync_count = pod.count;
     m_gpu_cycles_in_vblank = pod.gpu_cycles_in_vblank;
     m_pending_vblanks = static_cast<int>(pod.pending_vblanks);
@@ -960,7 +960,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     if (data.size() == sizeof(EventKernelSnapshotV2Pod))
     {
         EventKernelSnapshotV2Pod v2{};
-        core::MemoryCopy(&v2, data.data(), sizeof(v2));
+        core::memory::MemoryCopy(&v2, data.data(), sizeof(v2));
         m_xoshiro_state = v2.xoshiro_state;
     }
     else

@@ -22,12 +22,12 @@ void DestroyOverlayInstance(IOverlayRuntime* instance)
     delete instance;
 }
 
-void OnUiModuleShutdown() {}
+void OnUIModuleShutdown() {}
 
-const UiModuleDescriptor kUiDescriptor{
-    .magic = kUiModuleMagic,
-    .abi_version = kUiModuleABIVersion,
-    .struct_size = sizeof(UiModuleDescriptor),
+const UIModuleDescriptor kUIDescriptor{
+    .magic = kUIModuleMagic,
+    .abi_version = kUIModuleABIVersion,
+    .struct_size = sizeof(UIModuleDescriptor),
     .module_id = "ui-overlay",
     .module_version = ENHANCED_VERSION,
     .create_overlay = &CreateOverlayInstance,
@@ -38,30 +38,30 @@ const UiModuleDescriptor kUiDescriptor{
     .ask_for_disc = &AskForDisc,
     .show_fatal = &ShowFatal,
     .run_boot_fatal = &RunBootFatal,
-    .on_shutdown = &OnUiModuleShutdown,
+    .on_shutdown = &OnUIModuleShutdown,
 };
 
 } // namespace
 
-const UiModuleDescriptor& StaticUiModuleDescriptor() noexcept
+const UIModuleDescriptor& StaticUIModuleDescriptor() noexcept
 {
-    return kUiDescriptor;
+    return kUIDescriptor;
 }
 
 } // namespace ui
 
-extern "C" CORE_EXPORT bool EngineUiModuleInit(const ui::UiModuleHost* host,
-                                               ui::UiModuleDescriptor* out)
+extern "C" CORE_EXPORT bool EngineUIModuleInit(const ui::UIModuleHost* host,
+                                               ui::UIModuleDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
         return false;
     }
-    if (host->magic != ui::kUiModuleMagic || host->abi_version != ui::kUiModuleABIVersion ||
-        host->struct_size != sizeof(ui::UiModuleHost))
+    if (host->magic != ui::kUIModuleMagic || host->abi_version != ui::kUIModuleABIVersion ||
+        host->struct_size != sizeof(ui::UIModuleHost))
     {
         return false;
     }
-    *out = ui::kUiDescriptor;
+    *out = ui::kUIDescriptor;
     return true;
 }

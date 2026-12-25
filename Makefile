@@ -150,8 +150,8 @@ check-boundaries: ## Enforce layer boundaries, namespaces, and generic prefixes.
 	$(DEV_TASKS) check-boundaries --boundary-base "$(BOUNDARY_BASE)"
 check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
 	$(PYTHON) tools/check_luau.py
-lint: check-boundaries check-luau ## Run shader check, ast-grep, ruff, and ripwire.
-	$(DEV_TASKS) lint --jobs $(JOBS)
+lint: ## Run boundaries, Luau, shader check, ast-grep, ruff, and ripwire in parallel.
+	$(DEV_TASKS) lint --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS)
 check-fast: ## Fast parallel local gate mirroring CI checks and Android Java/DEX compilation.
 	$(DEV_TASKS) preflight --skip-build --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS)
 preflight: ## Fast local CI-parity check (parallel checks + linux-dev build/test; FULL=1 adds ASan/APK).

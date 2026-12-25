@@ -208,7 +208,11 @@ class BoundaryStructureTests(unittest.TestCase):
                     "namespace runtime { class Machine; struct Game; }\n"
                     "namespace core { struct BuildInfo {}; }\n"
                     "namespace core::detail { int Helper(); }\n"
+                    "namespace core::cache::detail { int Slot(); }\n"
                 ),
+                "src/base/cache_pool.h": "namespace core::cache { struct CachePool {}; }\n",
+                "src/engine/data/loaders.h": "namespace runtime::data { bool Load(); }\n",
+                "src/engine/data/bad.h": "namespace runtime { bool Unscoped(); }\n",
                 "src/platform/video/ok.cpp": (
                     "namespace platform::gfx { void Draw() {} }\n"
                     "namespace platform::gfx::detail { int s_x = 0; }\n"
@@ -230,10 +234,13 @@ class BoundaryStructureTests(unittest.TestCase):
             errors = check_boundaries.directory_namespace_errors(root, sorted(cases.keys()))
             joined = "\n".join(errors)
             self.assertNotIn("src/base/ok.h", joined)
+            self.assertNotIn("src/base/cache_pool.h", joined)
+            self.assertNotIn("src/engine/data/loaders.h", joined)
             self.assertNotIn("src/platform/video/ok.cpp", joined)
             self.assertNotIn("src/features/mods/ok.h", joined)
             self.assertIn("src/runtime/bad.h", joined)
             self.assertIn("src/base/bad.cpp", joined)
+            self.assertIn("src/engine/data/bad.h", joined)
             self.assertIn("src/platform/video/bad.cpp", joined)
             self.assertIn("src/ui/screens/bad.h", joined)
 

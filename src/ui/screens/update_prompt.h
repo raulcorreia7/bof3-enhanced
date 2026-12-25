@@ -1,9 +1,7 @@
 #pragma once
 
-#include "platform/window/host_events.h"
 #include "ui/screens/overlay.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/theme.h"
+#include "ui/toolkit/draw_backend.h"
 
 #include <array>
 #include <cstdint>
@@ -12,9 +10,16 @@
 #include <utility>
 #include <vector>
 
+namespace platform
+{
+struct HostEvent;
+} // namespace platform
+
 namespace ui
 {
 struct OverlayState;
+struct UIFrame;
+struct UITheme;
 } // namespace ui
 
 namespace ui::detail

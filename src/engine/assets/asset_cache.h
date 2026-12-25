@@ -13,10 +13,10 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::jobs
 {
 class TaskPool;
-} // namespace core
+} // namespace core::jobs
 
 namespace runtime
 {
@@ -84,12 +84,12 @@ public:
                                                 const Lz77DecompressFn& decompressor);
 
     bool Prefetch(std::string key, LoaderFn loader, DiskWorker& worker);
-    bool Prefetch(std::string key, LoaderFn loader, core::TaskPool& pool);
+    bool Prefetch(std::string key, LoaderFn loader, core::jobs::TaskPool& pool);
 
     bool PrefetchAsset(std::string_view vfs_path, std::shared_ptr<const AssetSource> vfs,
                        DiskWorker& worker, std::size_t max_bytes = 0U);
     bool PrefetchAsset(std::string_view vfs_path, std::shared_ptr<const AssetSource> vfs,
-                       core::TaskPool& pool, std::size_t max_bytes = 0U);
+                       core::jobs::TaskPool& pool, std::size_t max_bytes = 0U);
 
     void Clear();
 

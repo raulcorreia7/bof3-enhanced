@@ -329,7 +329,7 @@ void WriteRamLe16(std::uint8_t* ram, std::uint32_t addr, std::int16_t value) noe
 {
     if constexpr (std::endian::native == std::endian::little)
     {
-        core::MemoryCopy(&ram[addr], &value, sizeof(value));
+        core::memory::MemoryCopy(&ram[addr], &value, sizeof(value));
     }
     else
     {
@@ -1110,8 +1110,8 @@ inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
     return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
 }
 
-void DecodeAdpcmBlockImpl(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
-                          std::int16_t* out) noexcept
+void DecodeAdpcmBlockDirect(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
+                            std::int16_t* out) noexcept
 {
     int shift = block[0] & kSpuNibbleMask;
     if (shift > kMaxAdpcmShift)
@@ -1123,6 +1123,32 @@ void DecodeAdpcmBlockImpl(const std::uint8_t* block, std::int16_t& prev1, std::i
     {
         filter = 0;
     }
+    if (filter == 0)
+    {
+        int p1 = prev1;
+        int p2 = prev2;
+        for (std::size_t i = 0U; i < kAdpcmDataBytes; ++i)
+        {
+            const std::uint8_t byte = block[2U + i];
+            const auto lo = static_cast<std::uint16_t>(byte & kSpuNibbleMask);
+            const auto s0 = static_cast<std::int16_t>(
+                static_cast<int>(static_cast<std::int16_t>(lo << kAdpcmNibbleShift)) >> shift);
+            out[i * 2U] = s0;
+            p2 = p1;
+            p1 = s0;
+
+            const auto hi = static_cast<std::uint16_t>(byte >> kNibbleBits);
+            const auto s1 = static_cast<std::int16_t>(
+                static_cast<int>(static_cast<std::int16_t>(hi << kAdpcmNibbleShift)) >> shift);
+            out[(i * 2U) + 1U] = s1;
+            p2 = p1;
+            p1 = s1;
+        }
+        prev1 = static_cast<std::int16_t>(p1);
+        prev2 = static_cast<std::int16_t>(p2);
+        return;
+    }
+
     const int f0 = kAdpcmPos[static_cast<std::size_t>(filter)];
     const int f1 = kAdpcmNeg[static_cast<std::size_t>(filter)];
     int p1 = prev1;
@@ -1151,6 +1177,103 @@ void DecodeAdpcmBlockImpl(const std::uint8_t* block, std::int16_t& prev1, std::i
     }
     prev1 = static_cast<std::int16_t>(p1);
     prev2 = static_cast<std::int16_t>(p2);
+}
+
+struct alignas(kCacheLineAlign) DecodedBlock
+{
+    std::uint64_t raw0 = 0U;
+    std::uint64_t raw1 = 0U;
+    std::uint32_t prev_key = 0U;
+    std::int16_t out_prev1 = 0;
+    std::int16_t out_prev2 = 0;
+    std::array<std::int16_t, kAdpcmBlockSamples> samples{};
+    bool valid = false;
+};
+
+class DecodedBlockCache
+{
+public:
+    static constexpr std::size_t kBlockCount = 256U;
+    static constexpr std::size_t kBlockMask = kBlockCount - 1U;
+
+    void Clear() noexcept
+    {
+        for (DecodedBlock& block : m_blocks)
+        {
+            block.valid = false;
+        }
+    }
+
+    void InvalidateRange(std::uint32_t offset, std::uint32_t size) noexcept
+    {
+        if (size == 0U)
+        {
+            return;
+        }
+        if (size >= kBlockCount * kAdpcmBlockBytes)
+        {
+            Clear();
+            return;
+        }
+        constexpr std::uint32_t kAddrBlockMask = kRamMask >> kBlockAddrShift;
+        const std::uint32_t first = (offset & kRamMask) >> kBlockAddrShift;
+        const std::uint32_t last = ((offset + size - 1U) & kRamMask) >> kBlockAddrShift;
+        std::uint32_t cur = first;
+        for (;;)
+        {
+            m_blocks[cur & kBlockMask].valid = false;
+            if (cur == last)
+            {
+                break;
+            }
+            cur = (cur + 1U) & kAddrBlockMask;
+        }
+    }
+
+    void Decode(std::uint32_t addr, const std::uint8_t* raw, std::int16_t& prev1,
+                std::int16_t& prev2, std::int16_t* out) noexcept
+    {
+        std::uint64_t raw0 = 0U;
+        std::uint64_t raw1 = 0U;
+        std::memcpy(&raw0, raw, sizeof(raw0));
+        std::memcpy(&raw1, raw + sizeof(raw0), sizeof(raw1));
+        const int filter = (raw[0] >> kNibbleBits) & kSpuNibbleMask;
+        const bool uses_history = filter >= 1 && filter <= kMaxAdpcmFilter;
+        const std::uint32_t prev_key =
+            uses_history
+                ? (static_cast<std::uint32_t>(static_cast<std::uint16_t>(prev1)) |
+                   (static_cast<std::uint32_t>(static_cast<std::uint16_t>(prev2)) << kHalfwordBits))
+                : 0U;
+        DecodedBlock& cached = m_blocks[(addr >> kBlockAddrShift) & kBlockMask];
+        if (cached.valid && cached.raw0 == raw0 && cached.raw1 == raw1 &&
+            cached.prev_key == prev_key) [[likely]]
+        {
+            core::memory::MemoryCopy(out, cached.samples.data(),
+                                     kAdpcmBlockSamples * sizeof(std::int16_t));
+            prev1 = cached.out_prev1;
+            prev2 = cached.out_prev2;
+            return;
+        }
+        DecodeAdpcmBlockDirect(raw, prev1, prev2, cached.samples.data());
+        cached.raw0 = raw0;
+        cached.raw1 = raw1;
+        cached.prev_key = prev_key;
+        cached.out_prev1 = prev1;
+        cached.out_prev2 = prev2;
+        cached.valid = true;
+        core::memory::MemoryCopy(out, cached.samples.data(),
+                                 kAdpcmBlockSamples * sizeof(std::int16_t));
+    }
+
+private:
+    static constexpr unsigned kBlockAddrShift = 4U;
+    std::array<DecodedBlock, kBlockCount> m_blocks{};
+};
+
+DecodedBlockCache& ThreadBlockCache() noexcept
+{
+    thread_local DecodedBlockCache s_cache;
+    return s_cache;
 }
 
 struct SPUReverbSnapshot
@@ -1301,6 +1424,7 @@ void SPU::Reset(bool hot)
     if (!hot)
     {
         m_ram.fill(0U);
+        ThreadBlockCache().Clear();
         ResetReverbCaches(0U, kReverbInSize, true, true);
     }
     else
@@ -1346,7 +1470,7 @@ void SPU::SyncExternalRegs() const
 {
     if (m_external_regs != nullptr)
     {
-        core::MemoryCopy(m_external_regs, m_regs.data(), kSPURegBytes);
+        core::memory::MemoryCopy(m_external_regs, m_regs.data(), kSPURegBytes);
     }
 }
 
@@ -1375,6 +1499,7 @@ void SPU::FifoWrite(std::uint16_t word)
     constexpr std::uint16_t kSpuByteMask = 0xFFU;
     constexpr unsigned kSpuByteShift = 8U;
     InvalidateReverbZero(m_transfer_addr, 2U);
+    ThreadBlockCache().InvalidateRange(m_transfer_addr, 2U);
     m_ram[m_transfer_addr] = static_cast<std::uint8_t>(word & kSpuByteMask);
     m_ram[(m_transfer_addr + 1U) & kRamMask] =
         static_cast<std::uint8_t>((word >> kSpuByteShift) & kSpuByteMask);
@@ -1390,7 +1515,7 @@ void SPU::MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const
     {
         const std::uint32_t chunk =
             std::min<std::uint32_t>(remaining, static_cast<std::uint32_t>(kSPURamSize) - pos);
-        core::MemoryCopy(out, &m_ram[pos], chunk);
+        core::memory::MemoryCopy(out, &m_ram[pos], chunk);
         out += chunk;
         pos = (pos + chunk) & kRamMask;
         remaining -= chunk;
@@ -1400,6 +1525,7 @@ void SPU::MemRead(std::uint32_t offset, void* dst, std::uint32_t size) const
 void SPU::MemWrite(std::uint32_t offset, const void* src, std::uint32_t size)
 {
     InvalidateReverbZero(offset, size);
+    ThreadBlockCache().InvalidateRange(offset, size);
     const auto* in = static_cast<const std::uint8_t*>(src);
     std::uint32_t pos = offset & kRamMask;
     std::uint32_t remaining = size;
@@ -1407,7 +1533,7 @@ void SPU::MemWrite(std::uint32_t offset, const void* src, std::uint32_t size)
     {
         const std::uint32_t chunk =
             std::min<std::uint32_t>(remaining, static_cast<std::uint32_t>(kSPURamSize) - pos);
-        core::MemoryCopy(&m_ram[pos], in, chunk);
+        core::memory::MemoryCopy(&m_ram[pos], in, chunk);
         in += chunk;
         pos = (pos + chunk) & kRamMask;
         remaining -= chunk;
@@ -1636,8 +1762,8 @@ void SPU::DecodeBlock(std::size_t voice)
     {
         v.repeat_addr = v.cur_addr;
     }
-    DecodeAdpcmBlockImpl(raw, v.adpcm_prev1, v.adpcm_prev2,
-                         m_voice_window[voice].data() + kVoiceWindowPrefix);
+    ThreadBlockCache().Decode(v.cur_addr, raw, v.adpcm_prev1, v.adpcm_prev2,
+                              m_voice_window[voice].data() + kVoiceWindowPrefix);
     v.pushed = 0U;
 }
 
@@ -1682,8 +1808,8 @@ void SPU::RebuildVoiceWindow(std::size_t voice) noexcept
     const SPUVoice& v = m_voices[voice];
     auto& w = m_voice_window[voice];
     w.fill(0);
-    core::MemoryCopy(w.data() + kVoiceWindowPrefix, v.samples.data(),
-                     kAdpcmBlockSamples * sizeof(std::int16_t));
+    core::memory::MemoryCopy(w.data() + kVoiceWindowPrefix, v.samples.data(),
+                             kAdpcmBlockSamples * sizeof(std::int16_t));
     if (v.pushed == 0U)
     {
         w[kVoiceWindowGaussOffset + 0U] = v.history[1];
@@ -1768,7 +1894,7 @@ void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
         .shift = shift,
         .step = dec_step ? (kDecBase + bits) : (kIncBase - bits),
     };
-    const std::int32_t mag = core::AbsInt(static_cast<std::int32_t>(sweep.current));
+    const std::int32_t mag = core::memory::AbsInt(static_cast<std::int32_t>(sweep.current));
     const auto [cycles, signed_step] = ComputeEnvelopeStep(rate, mag);
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
@@ -2340,8 +2466,8 @@ bool SPU::TrySkipDormantReverb(std::int32_t* out_l, std::int32_t* out_r, int blo
         m_reverb_zero_base = rp.base;
     }
     const auto bytes = static_cast<std::size_t>(block) * sizeof(std::int32_t);
-    core::MemorySet(out_l, 0, bytes);
-    core::MemorySet(out_r, 0, bytes);
+    core::memory::MemorySet(out_l, 0, bytes);
+    core::memory::MemorySet(out_r, 0, bytes);
     AdvanceDormantReverb(block, rp);
     return true;
 }
@@ -2563,10 +2689,10 @@ void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in
         ReverbProcessHardware(in_l, in_r, out_l, out_r, block, rp);
         return;
     }
-    const float wall = std::min(1.0F, static_cast<float>(core::AbsInt(rp.v_wall)) *
+    const float wall = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_wall)) *
                                           StudioHdReverbState::kInvInt16);
-    const float iir =
-        std::min(1.0F, static_cast<float>(core::AbsInt(rp.v_iir)) * StudioHdReverbState::kInvInt16);
+    const float iir = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_iir)) *
+                                         StudioHdReverbState::kInvInt16);
     const float feedback =
         StudioHdReverbState::kFeedbackBase + (wall * StudioHdReverbState::kFeedbackRange);
     const float damp =
@@ -2607,10 +2733,10 @@ void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float
         AdvanceDormantReverb(block, rp);
         return;
     }
-    const float wall = std::min(1.0F, static_cast<float>(core::AbsInt(rp.v_wall)) *
+    const float wall = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_wall)) *
                                           StudioHdReverbState::kInvInt16);
-    const float iir =
-        std::min(1.0F, static_cast<float>(core::AbsInt(rp.v_iir)) * StudioHdReverbState::kInvInt16);
+    const float iir = std::min(1.0F, static_cast<float>(core::memory::AbsInt(rp.v_iir)) *
+                                         StudioHdReverbState::kInvInt16);
     const float feedback =
         StudioHdReverbState::kFeedbackBase + (wall * StudioHdReverbState::kFeedbackRange);
     const float damp =
@@ -3112,9 +3238,16 @@ void SPU::RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
     float* const dr = ctx.dry_r + start;
     float* const rl = ctx.rev_l + start;
     float* const rr = ctx.rev_r + start;
-    const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
-    const Sinc8DotFn sinc_fn = GetSinc8DotKernel(kernel);
-    const CubicHermiteDotFn cubic_fn = GetCubicHermiteDotKernel(kernel);
+    Sinc8DotFn sinc_fn = nullptr;
+    CubicHermiteDotFn cubic_fn = nullptr;
+    if constexpr (Interp == VoiceInterpolation::Sinc8)
+    {
+        sinc_fn = GetSinc8DotKernel(ActiveReverbSimdKernel());
+    }
+    else if constexpr (Interp == VoiceInterpolation::CubicHermite)
+    {
+        cubic_fn = GetCubicHermiteDotKernel(ActiveReverbSimdKernel());
+    }
     for (int k = 0; k < count; ++k)
     {
         const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
@@ -3664,17 +3797,18 @@ void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
     std::array<std::int16_t, kBlockMaxFrames> cap_v3;
     std::array<std::int16_t, kBlockMaxFrames * 2U> cd_pcm;
 
-    core::MemorySet(dry_l.data(), 0, block_u * sizeof(std::int32_t));
-    core::MemorySet(dry_r.data(), 0, block_u * sizeof(std::int32_t));
-    core::MemorySet(rev_l.data(), 0, block_u * sizeof(std::int32_t));
-    core::MemorySet(rev_r.data(), 0, block_u * sizeof(std::int32_t));
-    core::MemorySet(cap_v1.data(), 0, block_u * sizeof(std::int16_t));
-    core::MemorySet(cap_v3.data(), 0, block_u * sizeof(std::int16_t));
+    core::memory::MemorySet(dry_l.data(), 0, block_u * sizeof(std::int32_t));
+    core::memory::MemorySet(dry_r.data(), 0, block_u * sizeof(std::int32_t));
+    core::memory::MemorySet(rev_l.data(), 0, block_u * sizeof(std::int32_t));
+    core::memory::MemorySet(rev_r.data(), 0, block_u * sizeof(std::int32_t));
+    core::memory::MemorySet(cap_v1.data(), 0, block_u * sizeof(std::int16_t));
+    core::memory::MemorySet(cap_v3.data(), 0, block_u * sizeof(std::int16_t));
 
     const std::size_t cd_got = (cd_pull != nullptr) ? cd_pull(cd_pcm.data(), block_u) : 0U;
     if (cd_got < block_u)
     {
-        core::MemorySet(&cd_pcm[cd_got * 2U], 0, (block_u - cd_got) * 2U * sizeof(std::int16_t));
+        core::memory::MemorySet(&cd_pcm[cd_got * 2U], 0,
+                                (block_u - cd_got) * 2U * sizeof(std::int16_t));
     }
     RenderActiveVoices(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(), cap_v1.data(),
                        cap_v3.data());
@@ -3836,7 +3970,8 @@ void SPU::RenderBlockFloat(float* out, int block, SPUCdPullFn cd_pull)
     const std::size_t cd_got = (cd_pull != nullptr) ? cd_pull(cd_pcm.data(), block_u) : 0U;
     if (cd_got < block_u)
     {
-        core::MemorySet(&cd_pcm[cd_got * 2U], 0, (block_u - cd_got) * 2U * sizeof(std::int16_t));
+        core::memory::MemorySet(&cd_pcm[cd_got * 2U], 0,
+                                (block_u - cd_got) * 2U * sizeof(std::int16_t));
     }
     RenderActiveVoicesFloat(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
                             cap_v1.data(), cap_v3.data());
@@ -3852,7 +3987,8 @@ void SPU::PullSamples(std::int16_t* out, int frames, SPUCdPullFn cd_pull)
     }
     if (!m_initialized)
     {
-        core::MemorySet(out, 0, static_cast<std::size_t>(frames) * 2U * sizeof(std::int16_t));
+        core::memory::MemorySet(out, 0,
+                                static_cast<std::size_t>(frames) * 2U * sizeof(std::int16_t));
         return;
     }
     if (m_mix_quality == MixQuality::StudioFloat32)
@@ -3986,7 +4122,7 @@ void RestoreReverbSnapshot(const SPUReverbSnapshot& src, SPUReverbState& dst,
 void DecodeAdpcmBlock(const std::uint8_t* block, std::int16_t& prev1, std::int16_t& prev2,
                       std::array<std::int16_t, kAdpcmBlockSamples>& out) noexcept
 {
-    DecodeAdpcmBlockImpl(block, prev1, prev2, out.data());
+    DecodeAdpcmBlockDirect(block, prev1, prev2, out.data());
 }
 
 bool SPU::CaptureSnapshot(void* dst, std::size_t size) const
@@ -3997,13 +4133,13 @@ bool SPU::CaptureSnapshot(void* dst, std::size_t size) const
     }
     static_assert(std::is_standard_layout_v<SPUSnapshotPod>);
     auto* const out = static_cast<std::uint8_t*>(dst);
-    core::MemorySet(out, 0, offsetof(SPUSnapshotPod, ram));
+    core::memory::MemorySet(out, 0, offsetof(SPUSnapshotPod, ram));
     std::array<SPUVoice, kSPUNumVoices> voices = m_voices;
     for (std::size_t v = 0U; v < kSPUNumVoices; ++v)
     {
         const auto& w = m_voice_window[v];
-        core::MemoryCopy(voices[v].samples.data(), w.data() + kVoiceWindowPrefix,
-                         kAdpcmBlockSamples * sizeof(std::int16_t));
+        core::memory::MemoryCopy(voices[v].samples.data(), w.data() + kVoiceWindowPrefix,
+                                 kAdpcmBlockSamples * sizeof(std::int16_t));
         if (voices[v].pushed > 0U && voices[v].pushed <= kAdpcmBlockSamples)
         {
             const std::size_t idx =
@@ -4017,7 +4153,7 @@ bool SPU::CaptureSnapshot(void* dst, std::size_t size) const
     SPUReverbSnapshot reverb{};
     CaptureReverbSnapshot(m_reverb, reverb);
     const auto put = [out](std::size_t off, const auto& val) noexcept
-    { core::MemoryCopy(out + off, &val, sizeof(val)); };
+    { core::memory::MemoryCopy(out + off, &val, sizeof(val)); };
     put(offsetof(SPUSnapshotPod, voices), voices);
     put(offsetof(SPUSnapshotPod, main_vol_l), m_main_vol_l);
     put(offsetof(SPUSnapshotPod, main_vol_r), m_main_vol_r);
@@ -4048,7 +4184,7 @@ bool SPU::RestoreSnapshot(const void* src, std::size_t size)
         Init();
     }
     const auto get = [in](std::size_t off, auto& val) noexcept
-    { core::MemoryCopy(&val, in + off, sizeof(val)); };
+    { core::memory::MemoryCopy(&val, in + off, sizeof(val)); };
     SPUReverbSnapshot reverb{};
     std::array<std::uint32_t, kSnapshotVoiceMaskCount> voice_masks{};
     std::uint32_t transfer_addr = 0U;
@@ -4077,6 +4213,7 @@ bool SPU::RestoreSnapshot(const void* src, std::size_t size)
     {
         RebuildVoiceWindow(v);
     }
+    ThreadBlockCache().Clear();
     RestoreReverbSnapshot(reverb, m_reverb, ReverbBase());
     ResetReverbCaches(static_cast<std::uint32_t>(kSPURamSize), 0U, false, false);
     SyncExternalRegs();

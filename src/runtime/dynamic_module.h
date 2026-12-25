@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -252,8 +251,8 @@ private:
         {
             return std::unexpected(ModuleError{
                 .code = ModuleErrorCode::MissingEntrySymbol,
-                .message = std::format(R"(module "{}" is missing entry symbol "{}": {})",
-                                       source_path.string(), entry_symbol, sym_err),
+                .message = "module \"" + source_path.string() + "\" is missing entry symbol \"" +
+                           entry_symbol + "\": " + sym_err,
             });
         }
         DescriptorT descriptor{};
@@ -261,7 +260,7 @@ private:
         {
             return std::unexpected(ModuleError{
                 .code = ModuleErrorCode::HostABIRejected,
-                .message = std::format(R"(module "{}" rejected host ABI)", source_path.string()),
+                .message = "module \"" + source_path.string() + "\" rejected host ABI",
             });
         }
         if (validator)

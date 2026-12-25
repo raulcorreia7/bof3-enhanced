@@ -367,7 +367,7 @@ void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWi
         UpscaleMmpx2xRows(src, w, h, twin, dst, 0, h);
         return;
     }
-    core::SharedTaskPool().ParallelFor(
+    core::jobs::SharedTaskPool().ParallelFor(
         static_cast<std::size_t>(h), kParallelUpscaleRowGrain,
         [src, w, h, &twin, dst](std::size_t begin, std::size_t end)
         {

@@ -1,9 +1,7 @@
 #pragma once
 
 #include "engine/diagnostics/crash.h"
-#include "engine/diagnostics/metrics.h"
 #include "engine/feedback/feedback.h"
-#include "engine/settings/video_settings.h"
 #include "features/feature_registry.h"
 #include "features/rewind/rewind.h"
 
@@ -18,20 +16,18 @@
 
 namespace runtime
 {
-class Machine;
-class OverlayRegistry;
-}
-
-namespace runtime
-{
-
-struct Settings;
 class DiskWorker;
+class Machine;
+class MetricsTracker;
+class OverlayRegistry;
+struct Settings;
 
 class RewindSystem final : public IFeature
 {
 public:
     explicit RewindSystem(RewindConfig config = {}) noexcept : m_config(config) {}
+
+    ~RewindSystem() override;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "rewind"; }
 
@@ -62,6 +58,9 @@ private:
 class CrashRecorderSystem final : public IFeature
 {
 public:
+    CrashRecorderSystem();
+    ~CrashRecorderSystem() override;
+
     void Configure(CrashReporterConfig config) { m_config = std::move(config); }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "crash_recorder"; }
@@ -88,6 +87,9 @@ private:
 class HudController final : public IFeature
 {
 public:
+    HudController();
+    ~HudController() override;
+
     [[nodiscard]] std::string_view Name() const noexcept override { return "hud"; }
 
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
@@ -226,25 +228,7 @@ public:
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "video_filters"; }
 
-    [[nodiscard]] bool IsEnabled() const noexcept override
-    {
-        return m_state.texture_filter != 0 || m_state.pixel_art_smoothing != 0 ||
-               m_state.texture_policy != 0 || m_state.output_filter != kDefaultOutputFilter ||
-               m_state.post_aa_mode != 0 || m_state.display_effect != 0 ||
-               m_state.radiance_cascades != 0 || m_state.soft_shadows != 0 ||
-               m_state.ambient_occlusion != 0 || m_state.rim_lighting != 0 ||
-               m_state.ambient_particles != 0 || m_state.water_effects != 0 ||
-               m_state.day_night_cycle != 0 || m_state.weather != 0 || m_state.color_grade != 0 ||
-               m_state.depth_fog != 0 || m_state.scene_detail != 0 || m_state.surface_sheen != 0 ||
-               m_state.bloom != 0 || m_state.depth_of_field != 0 || m_state.contact_shadows != 0 ||
-               m_state.pbr_micro_relief != 0 || m_state.spell_impact_fx != 0 ||
-               m_state.spell_particles != 0 || m_state.pbr_shading != 0 ||
-               m_state.combat_particles != 0 || m_state.status_aura_fx != 0 ||
-               m_state.battle_modern_fx != 0 || m_state.experimental_pbr_mode != 0 ||
-               m_state.experimental_shadow_mode != 0 || m_state.experimental_spell_aura_mode != 0 ||
-               m_state.cas_sharpness != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
-               m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
-    }
+    [[nodiscard]] bool IsEnabled() const noexcept override;
 
     void Disable() override;
 
@@ -258,6 +242,8 @@ private:
 class TextureScaleSystem final : public IFeature
 {
 public:
+    TextureScaleSystem() noexcept;
+
     using ApplyFn = void (*)(int scale, int algo);
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
@@ -275,7 +261,7 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
-    int m_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
+    int m_algo = 0;
 };
 
 class AudioFiltersSystem final : public IFeature

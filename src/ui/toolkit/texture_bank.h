@@ -1,22 +1,28 @@
 #pragma once
 
 #include "base/geometry.h"
-#include "runtime/ui_skin.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+
+namespace runtime
+{
+struct SkinUvRect;
+} // namespace runtime
 
 namespace ui
 {
+
+class Backend;
+class Canvas;
+class SkinAtlas;
 
 enum class SpriteFilter : std::uint8_t
 {
@@ -77,13 +83,13 @@ struct SpriteSpec
 class UITextureBank
 {
 public:
-    UITextureBank() = default;
-    ~UITextureBank() = default;
+    UITextureBank() noexcept;
+    ~UITextureBank();
 
     UITextureBank(const UITextureBank&) = delete;
     UITextureBank& operator=(const UITextureBank&) = delete;
-    UITextureBank(UITextureBank&&) noexcept = default;
-    UITextureBank& operator=(UITextureBank&&) noexcept = default;
+    UITextureBank(UITextureBank&&) noexcept;
+    UITextureBank& operator=(UITextureBank&&) noexcept;
 
     bool RegisterRgba(ui::Backend* backend, std::string_view name, int width, int height,
                       std::span<const std::uint8_t> rgba,
@@ -110,11 +116,9 @@ public:
     bool Remove(ui::Backend* backend, std::string_view name);
     void ReleaseAll(ui::Backend* backend);
 
-    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision; }
-
-    [[nodiscard]] std::size_t Count() const noexcept { return m_entries.size(); }
-
-    [[nodiscard]] std::size_t TotalGPUBytes() const noexcept { return m_total_bytes; }
+    [[nodiscard]] std::uint64_t Revision() const noexcept;
+    [[nodiscard]] std::size_t Count() const noexcept;
+    [[nodiscard]] std::size_t TotalGPUBytes() const noexcept;
 
     bool DrawSprite(const ui::Canvas& canvas, std::string_view name, const core::Rect& dst,
                     ImageFit fit = ImageFit::Contain, ui::Color32 tint = ui::kWhite) const;
@@ -123,29 +127,9 @@ public:
                              ui::Color32 tint = ui::kWhite) const;
 
 private:
-    struct Entry
-    {
-        SpriteSpec spec{};
-        std::size_t bytes = 0U;
-        bool owned = false;
-    };
-
-    static void DestroyEntryIfOwned(ui::Backend* backend, Entry& entry) noexcept;
-    bool StoreEntry(ui::Backend* backend, std::string_view name, Entry entry);
-
-    struct StringHash
-    {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-        {
-            return std::hash<std::string_view>{}(sv);
-        }
-    };
-
-    std::unordered_map<std::string, Entry, StringHash, std::equal_to<>> m_entries;
-    std::size_t m_total_bytes = 0U;
-    std::uint64_t m_revision = 1U;
+    struct Impl;
+    [[nodiscard]] Impl& EnsureImpl();
+    std::unique_ptr<Impl> m_impl;
 };
 
 static_assert(static_cast<std::uint8_t>(SpriteFilter::Linear) == 0U &&

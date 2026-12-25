@@ -50,8 +50,8 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept
 
 MappedFile MappedFile::Open(const std::filesystem::path& file_path, bool sequential) noexcept
 {
-    MappedFileView view{};
-    if (!MapReadOnlyFilePlatform(file_path, view, sequential))
+    platform::memory::MappedFileView view{};
+    if (!platform::memory::MapReadOnlyFile(file_path, view, sequential))
     {
         return {};
     }
@@ -66,17 +66,18 @@ void MappedFile::Close() noexcept
 {
     if (m_data != nullptr)
     {
-        MappedFileView view{.data = m_data, .size = m_size, .os_handle = m_os_handle};
-        UnmapReadOnlyFilePlatform(view);
+        platform::memory::MappedFileView view{
+            .data = m_data, .size = m_size, .os_handle = m_os_handle};
+        platform::memory::UnmapReadOnlyFile(view);
         m_data = nullptr;
         m_size = 0U;
         m_os_handle = nullptr;
     }
 }
 
-UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode)
+memory::UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode)
 {
-    return UniqueFile(OpenFilePlatform(file_path, mode));
+    return memory::UniqueFile(OpenFilePlatform(file_path, mode));
 }
 
 bool SeekFile(std::FILE* file, std::int64_t offset)
@@ -106,8 +107,8 @@ bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem:
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,
                     bool private_perms, std::string* error_out)
 {
-    UniqueFile file =
-        private_perms ? UniqueFile(OpenPrivateWriteFilePlatform(path)) : OpenFile(path, "wb");
+    memory::UniqueFile file = private_perms ? memory::UniqueFile(OpenPrivateWriteFilePlatform(path))
+                                            : OpenFile(path, "wb");
     if (!file)
     {
         SetError(error_out, "cannot open \"" + path.string() + "\" for writing");
@@ -202,7 +203,7 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out, st
         return std::nullopt;
     }
     const auto size = static_cast<std::size_t>(raw_size);
-    UniqueFile file = OpenFile(file_path, "rb");
+    memory::UniqueFile file = OpenFile(file_path, "rb");
     if (!file)
     {
         SetError(error_out, "cannot open \"" + file_path.string() + "\" for reading");

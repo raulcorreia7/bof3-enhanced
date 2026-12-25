@@ -2694,4 +2694,83 @@ Row Header(std::string label)
     r.label = std::move(label);
     return r;
 }
+
+bool& MenuState::ExpanderMap::operator[](std::string_view key)
+{
+    for (auto& [k, v] : items)
+    {
+        if (k == key)
+        {
+            return v;
+        }
+    }
+    return items.emplace_back(std::string(key), false).second;
+}
+
+void MenuState::ExpanderMap::erase(std::string_view key)
+{
+    std::erase_if(items, [key](const auto& item) noexcept { return item.first == key; });
+}
+
+bool MenuState::ExpanderMap::Find(std::string_view key, bool default_open) const noexcept
+{
+    for (const auto& [k, v] : items)
+    {
+        if (k == key)
+        {
+            return v;
+        }
+    }
+    return default_open;
+}
+
+void MenuState::ExpanderMap::EraseForPage(std::string_view page_id)
+{
+    std::erase_if(items,
+                  [page_id](const auto& item) noexcept
+                  {
+                      const std::string_view key = item.first;
+                      return key == page_id ||
+                             (key.starts_with(page_id) && key.size() > page_id.size() &&
+                              key[page_id.size()] == ':');
+                  });
+}
+
+void MenuState::ClearExpandersForPage(std::string_view page_id)
+{
+    expanders.EraseForPage(page_id);
+}
+
+bool MenuState::IsExpanderOpen(std::string_view key, bool default_open) const
+{
+    return expanders.Find(key, default_open);
+}
+
+void MenuState::ToggleExpander(std::string_view key, bool default_open)
+{
+    const bool current = IsExpanderOpen(key, default_open);
+    expanders[key] = !current;
+}
+
+void MenuState::ResetTransientOnClose()
+{
+    std::vector<PageFrame>& frames = FramesFor(tab_id);
+    if (frames.size() > 1U)
+    {
+        frames.resize(1U);
+    }
+    if (frames.empty())
+    {
+        frames.push_back(PageFrame{});
+    }
+    in_tabs = false;
+    search_typing = false;
+    CurrentFrame().search_query.clear();
+    ClearEdit();
+    step_multiplier = 1;
+    grid_action = 0;
+    modified_only = false;
+    (void)CloseDialog();
+    expanders.clear();
+}
 }

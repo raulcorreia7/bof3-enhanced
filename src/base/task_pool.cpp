@@ -9,7 +9,7 @@
 #include <thread>
 #include <utility>
 
-namespace core
+namespace core::jobs
 {
 namespace
 {
@@ -17,6 +17,8 @@ namespace
 constexpr std::size_t kMaxDefaultWorkers = 8U;
 constexpr std::size_t kMinQueueCapacity = 2U;
 constexpr std::size_t kMinDequeCapacity = 64U;
+constexpr std::size_t kMinJobPoolCapacity = 4096U;
+constexpr std::size_t kJobPoolQueueMultiplier = 4U;
 constexpr std::size_t kExternalWorkerIndex = static_cast<std::size_t>(-1);
 constexpr std::uint32_t kRngSeedBase = 0x9E3779B9U;
 constexpr std::uint32_t kXorShiftA = 13U;
@@ -44,6 +46,14 @@ std::uint32_t NextVictimSeed(std::uint32_t& state) noexcept
     state ^= state >> kXorShiftB;
     state ^= state << kXorShiftC;
     return state;
+}
+
+std::size_t ComputeJobPoolCapacity(std::size_t capacity_per_queue) noexcept
+{
+    const std::size_t normalized =
+        std::bit_ceil(std::max<std::size_t>(capacity_per_queue, kMinQueueCapacity));
+    return std::bit_ceil(
+        std::max<std::size_t>(normalized * kJobPoolQueueMultiplier, kMinJobPoolCapacity));
 }
 
 void CompleteDroppedJob(TaskCounter* counter) noexcept
@@ -242,8 +252,15 @@ TaskPool::JobNode* TaskPool::WorkStealingDeque::Steal() noexcept
 }
 
 TaskPool::TaskPool(std::size_t worker_count, std::size_t capacity_per_queue)
-    : m_high(capacity_per_queue), m_normal(capacity_per_queue)
+    : m_job_slots(std::make_unique<JobNode[]>(ComputeJobPoolCapacity(capacity_per_queue))),
+      m_free_jobs(ComputeJobPoolCapacity(capacity_per_queue)), m_high(capacity_per_queue),
+      m_normal(capacity_per_queue)
 {
+    const std::size_t pool_capacity = m_free_jobs.Capacity();
+    for (std::size_t i = 0U; i < pool_capacity; ++i)
+    {
+        (void)m_free_jobs.Enqueue(&m_job_slots[i]);
+    }
     if (worker_count == 0U)
     {
         const unsigned int hardware = std::thread::hardware_concurrency();
@@ -267,15 +284,38 @@ TaskPool::~TaskPool()
     Shutdown();
 }
 
+TaskPool::JobNode* TaskPool::AcquireJobNode() noexcept
+{
+    JobNode* job = nullptr;
+    return m_free_jobs.Dequeue(job) ? job : nullptr;
+}
+
+void TaskPool::ReleaseJobNode(JobNode* job) noexcept
+{
+    if (job == nullptr)
+    {
+        return;
+    }
+    job->task = {};
+    job->raw_counter = nullptr;
+    job->owned_counter.reset();
+    (void)m_free_jobs.Enqueue(job);
+}
+
 bool TaskPool::Submit(Task task, TaskPriority priority) noexcept
 {
     if (IsShutdown() || !task)
     {
         return false;
     }
-    auto job = std::make_unique<JobNode>();
+    JobNode* job = AcquireJobNode();
+    if (job == nullptr)
+    {
+        m_dropped.fetch_add(1U, std::memory_order_relaxed);
+        return false;
+    }
     job->task = std::move(task);
-    return SubmitNode(job.release(), priority);
+    return SubmitNode(job, priority);
 }
 
 bool TaskPool::Submit(Task task, TaskCounter& counter, TaskPriority priority) noexcept
@@ -285,10 +325,16 @@ bool TaskPool::Submit(Task task, TaskCounter& counter, TaskPriority priority) no
         return false;
     }
     counter.Add(1U);
-    auto job = std::make_unique<JobNode>();
+    JobNode* job = AcquireJobNode();
+    if (job == nullptr)
+    {
+        m_dropped.fetch_add(1U, std::memory_order_relaxed);
+        CompleteDroppedJob(&counter);
+        return false;
+    }
     job->task = std::move(task);
     job->raw_counter = &counter;
-    return SubmitNode(job.release(), priority);
+    return SubmitNode(job, priority);
 }
 
 JobHandle TaskPool::SubmitWithHandle(Task task, TaskPriority priority)
@@ -297,12 +343,17 @@ JobHandle TaskPool::SubmitWithHandle(Task task, TaskPriority priority)
     {
         return {};
     }
+    JobNode* job = AcquireJobNode();
+    if (job == nullptr)
+    {
+        m_dropped.fetch_add(1U, std::memory_order_relaxed);
+        return {};
+    }
     auto counter = std::make_shared<TaskCounter>(1U);
-    auto job = std::make_unique<JobNode>();
     job->task = std::move(task);
     job->raw_counter = counter.get();
     job->owned_counter = counter;
-    if (!SubmitNode(job.release(), priority))
+    if (!SubmitNode(job, priority))
     {
         return {};
     }
@@ -316,7 +367,8 @@ bool TaskPool::SubmitNode(JobNode* job, TaskPriority priority) noexcept
     {
         m_active_submits.fetch_sub(1U, std::memory_order_acq_rel);
         TaskCounter* counter = job->raw_counter;
-        delete job;
+        std::shared_ptr<TaskCounter> owned = std::move(job->owned_counter);
+        ReleaseJobNode(job);
         CompleteDroppedJob(counter);
         return false;
     }
@@ -338,7 +390,8 @@ bool TaskPool::SubmitNode(JobNode* job, TaskPriority priority) noexcept
             m_dropped.fetch_add(1U, std::memory_order_relaxed);
             m_active_submits.fetch_sub(1U, std::memory_order_acq_rel);
             TaskCounter* counter = job->raw_counter;
-            delete job;
+            std::shared_ptr<TaskCounter> owned = std::move(job->owned_counter);
+            ReleaseJobNode(job);
             CompleteDroppedJob(counter);
             return false;
         }
@@ -414,7 +467,7 @@ void TaskPool::ExecuteJob(JobNode* job) noexcept
     job->task();
     TaskCounter* raw = job->raw_counter;
     std::shared_ptr<TaskCounter> owned = std::move(job->owned_counter);
-    delete job;
+    ReleaseJobNode(job);
     m_completed.fetch_add(1U, std::memory_order_release);
     m_queued.fetch_sub(1U, std::memory_order_release);
     if (raw != nullptr)
@@ -579,4 +632,4 @@ void DrainSharedTaskPool() noexcept
     SharedTaskPool().DrainPending();
 }
 
-} // namespace core
+} // namespace core::jobs

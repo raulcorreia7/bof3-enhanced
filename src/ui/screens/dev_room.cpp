@@ -8,6 +8,7 @@
 #include "engine/settings/options.h"
 #include "platform/api/events.h"
 #include "runtime/dev_room.h"
+#include "runtime/game.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/internal.h"
 #include "ui/toolkit/backend.h"

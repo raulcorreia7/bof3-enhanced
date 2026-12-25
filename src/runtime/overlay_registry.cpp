@@ -70,7 +70,7 @@ void RestoreInitialMutable(std::span<const StateRegion> regions,
         const std::size_t rsize = region.ResolvedSize();
         if (dst != nullptr && rsize > 0U)
         {
-            core::MemoryCopy(dst, snapshot.data() + off, rsize);
+            core::memory::MemoryCopy(dst, snapshot.data() + off, rsize);
             off += rsize;
         }
     }
@@ -91,7 +91,7 @@ void ApplyImageBindings(const ProgramImage& image)
         const std::size_t size = binding.ResolvedSize();
         if (binding.dest != nullptr && src != nullptr && size > 0U)
         {
-            core::MemoryCopy(binding.dest, src, size);
+            core::memory::MemoryCopy(binding.dest, src, size);
         }
     }
 }

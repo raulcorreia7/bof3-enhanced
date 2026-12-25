@@ -337,8 +337,8 @@ constexpr std::size_t kFishStarBonus = 3U;
 constexpr PillarTuning kFishRecordPillar{{0xFFF2B8U, 0x78E0FFU}, 1U, 0.36F, 0.62F, true};
 
 // Pillar and glimmer celebrations.
-constexpr PillarTuning kUiSavePillar{{0xFFF4C4U, 0x74DCFFU}, 2U, 0.35F, 0.55F, false};
-constexpr PillarTuning kUiLearnPillar{{0xFFF4C4U, 0x74DCFFU}, 1U, 0.35F, 0.55F, false};
+constexpr PillarTuning kUISavePillar{{0xFFF4C4U, 0x74DCFFU}, 2U, 0.35F, 0.55F, false};
+constexpr PillarTuning kUILearnPillar{{0xFFF4C4U, 0x74DCFFU}, 1U, 0.35F, 0.55F, false};
 constexpr PillarTuning kFieldRewardPillar{{0xFFF6C0U, 0xFFD060U}, 0U, 0.0F, 0.56F, true};
 constexpr PillarTuning kDishScorePillar{{0xFFF6C0U, 0xFFB854U}, 0U, 0.0F, 0.52F, true};
 constexpr float kDishScoreThreshold = 0.70F;
@@ -1154,11 +1154,11 @@ void HandleFieldCelebrationCue(const FeedbackEvent& ev, const NormPos& target, i
     switch (ev.cue)
     {
     case FeedbackCueID::UISave:
-        DispatchPillar(target, kUiSavePillar, stars, gates);
+        DispatchPillar(target, kUISavePillar, stars, gates);
         break;
     case FeedbackCueID::UISkillLearn:
     case FeedbackCueID::UIMasterEnroll:
-        DispatchPillar(target, kUiLearnPillar, stars, gates);
+        DispatchPillar(target, kUILearnPillar, stars, gates);
         break;
     case FeedbackCueID::FairyNews:
     case FeedbackCueID::WoodchopPass:

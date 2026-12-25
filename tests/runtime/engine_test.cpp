@@ -26,6 +26,7 @@
 #include "platform/audio/audio_out.h"
 #include "platform/video/null_video.h"
 #include "platform/video/video.h"
+#include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"

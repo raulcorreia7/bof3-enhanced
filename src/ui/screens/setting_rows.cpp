@@ -3,6 +3,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "features/cheats/cheats.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"

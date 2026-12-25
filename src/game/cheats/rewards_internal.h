@@ -1,48 +1,17 @@
 #pragma once
 
-#include "game/item.h"
-#include "game/state.h"
-
-#include "../formulas/calc_abilities.h"
-#include "../formulas/calc_rules.h"
 #include "battle/records.h"
 #include "rewards.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdarg>
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <limits>
 #include <optional>
-#include <utility>
 extern "C"
 {
 #include "game/character.h"
-#include "game/enemy.h"
-#include "game/game.h"
-#include "game/records.h"
-
-#include "area/map.h"
-#include "common/fixed.h"
-#include "common/geometry.h"
-#include "common/util.h"
-#include "engine/area/collision/collision.h"
-#include "engine/game/00/data.h"
-#include "engine/game/00/game_00.h"
-#include "menu/inventory.h"
-#include "slus/exports.h"
-#include "sys/actor.h"
-
-#include <platform/native/types.h>
 }
-#include "hooks/mods.h"
-#include "match/bss_aliases.h"
-#include "menu/save_data.h"
 
 namespace bof3
 {

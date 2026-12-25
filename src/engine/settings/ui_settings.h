@@ -12,7 +12,7 @@ inline constexpr int kMinUIScalePercent = 75;
 inline constexpr int kMaxUIScalePercent = 200;
 inline constexpr int kUIScaleStepPercent = 5;
 
-struct UiSettings
+struct UISettings
 {
     bool flash_reduction = false;
     int metrics_hud_mode = kMetricsHUDOff;

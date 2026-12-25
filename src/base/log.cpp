@@ -178,7 +178,7 @@ struct Sink
     std::size_t console_count = 0U;
     std::uint64_t console_next_seq = 1U;
     std::mutex file_lock;
-    UniqueFile file;
+    memory::UniqueFile file;
     std::filesystem::path path;
     std::size_t file_bytes = 0U;
     std::size_t max_file_bytes = Log::kDefaultMaxFileBytes;
@@ -680,7 +680,7 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-    UniqueFile opened = OpenFile(file, "w");
+    memory::UniqueFile opened = OpenFile(file, "w");
     if (!opened)
     {
         Warn("log", "cannot write the log file \"{}\"; logging to the terminal only",

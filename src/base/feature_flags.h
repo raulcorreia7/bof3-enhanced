@@ -55,9 +55,9 @@ inline constexpr bool kSharedGameModuleEnabled = false;
 #endif
 
 #if defined(BOF3_DYNAMIC_UI_MODULE) && (BOF3_DYNAMIC_UI_MODULE + 0) != 0
-inline constexpr bool kDynamicUiModuleEnabled = true;
+inline constexpr bool kDynamicUIModuleEnabled = true;
 #else
-inline constexpr bool kDynamicUiModuleEnabled = false;
+inline constexpr bool kDynamicUIModuleEnabled = false;
 #endif
 
 #if defined(__ANDROID__)

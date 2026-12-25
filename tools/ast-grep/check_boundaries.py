@@ -28,6 +28,20 @@ MOD_API_OLD = re.compile(
 )
 
 
+_MOD_API_HINTS = (
+    "mod_host",
+    "modding::v",
+    "ModApiV",
+    "MOD_API_V",
+    "mod_api_v",
+    "plugin",
+    "victory-luau",
+    "victory-script",
+    "kRawCapability",
+    "raw_consent",
+)
+
+
 def second_mod_api() -> list[str]:
     """Every mod API surface lives in src/features/mods/script and src/api/mod/mod_api.h."""
     paths = subprocess.check_output(["git", "ls-files", "src", "docs", "tools"], text=True).split()
@@ -44,6 +58,8 @@ def second_mod_api() -> list[str]:
         ):
             continue
         text = Path(path).read_text(errors="ignore")
+        if not any(hint in text for hint in _MOD_API_HINTS):
+            continue
         found += [
             f"{path}:{text.count(chr(10), 0, m.start()) + 1}: {m.group(0)}"
             for m in MOD_API_OLD.finditer(text)
@@ -126,8 +142,13 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
     return missing
 
 
-CANONICAL_NAMESPACES = frozenset({"core", "psx", "runtime", "ui", "modding", "bof3"})
-CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media"})
+CANONICAL_NAMESPACES = frozenset({"core", "platform", "psx", "runtime", "ui", "modding", "bof3"})
+CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
+CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
+    "core": frozenset({"cache", "memory", "jobs"}),
+    "platform": CANONICAL_PLATFORM_SUB,
+    "runtime": frozenset({"data"}),
+}
 LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
     "src/base/",
@@ -147,8 +168,15 @@ _LEX_NOISE = re.compile(
     r"|/\*.*?\*/"
     r'|R"([A-Za-z0-9_]*)\(.*?\)\1"'
     r'|"(?:\\.|[^"\\])*"'
-    r"|(?:\b0[xXbB])?[0-9](?:'?[0-9a-fA-FA-Za-z_])*"
+    r"|(?:\b0[xXbB])?[0-9][0-9a-fA-FA-Za-z_]*'(?:'?[0-9a-fA-FA-Za-z_])*"
     r"|'(?:\\.|[^'\\])'",
+    re.DOTALL,
+)
+_LEX_NOISE_NO_QUOTE = re.compile(
+    r"//[^\n]*"
+    r"|/\*.*?\*/"
+    r'|R"([A-Za-z0-9_]*)\(.*?\)\1"'
+    r'|"(?:\\.|[^"\\])*"',
     re.DOTALL,
 )
 _NS_TOKEN = re.compile(
@@ -156,6 +184,7 @@ _NS_TOKEN = re.compile(
     r"|\b(?:inline\s+)?namespace\s*\{"
     r"|\{|\}"
 )
+_PREFIX_TOKENS = ("Bof3", "BOF3_", "Enhanced", "ENHANCED_")
 _PREFIX = r"(?:Bof3|BOF3_|Enhanced|ENHANCED_)[A-Za-z0-9_]*"
 _PREFIX_TYPE_DECL = re.compile(
     rf"\b(?:namespace|class|struct|union|enum(?:\s+(?:class|struct))?|using)\s+({_PREFIX})\b"
@@ -199,27 +228,69 @@ def _strip_comments_and_literals(text: str) -> str:
             return "''"
         return token.replace("'", "")
 
-    return _LEX_NOISE.sub(replace, text)
+    pattern = _LEX_NOISE if "'" in text else _LEX_NOISE_NO_QUOTE
+    return pattern.sub(replace, text)
 
 
 def is_canonical_namespace(name: str) -> bool:
     parts = name.split("::")
-    if parts[0] in CANONICAL_NAMESPACES:
-        return len(parts) == 1 or (len(parts) == 2 and parts[1] == "detail")
-    if parts[0] == "platform":
-        if len(parts) == 1:
-            return True
-        if parts[1] == "detail":
-            return len(parts) == 2
-        if parts[1] in CANONICAL_PLATFORM_SUB:
-            return len(parts) == 2 or (len(parts) == 3 and parts[2] == "detail")
+    root = parts[0]
+    if root not in CANONICAL_NAMESPACES:
+        return False
+    if len(parts) == 1:
+        return True
+    if parts[1] == "detail":
+        return len(parts) == 2
+    if parts[1] in CANONICAL_SUBNAMESPACES.get(root, ()):
+        return len(parts) == 2 or (len(parts) == 3 and parts[2] == "detail")
     return False
+
+
+def _raw_source(root: Path, rel: str, cache: dict[str, str] | None) -> str:
+    if cache is not None and rel in cache:
+        return cache[rel]
+    raw = (root / rel).read_text(encoding="utf-8", errors="ignore")
+    if cache is not None:
+        cache[rel] = raw
+    return raw
+
+
+def _cleaned_source(
+    root: Path,
+    rel: str,
+    cache: dict[str, str] | None,
+    raw_cache: dict[str, str] | None = None,
+) -> str:
+    if cache is not None and rel in cache:
+        return cache[rel]
+    raw = _raw_source(root, rel, raw_cache)
+    cleaned = _strip_comments_and_literals(raw)
+    if cache is not None:
+        cache[rel] = cleaned
+    return cleaned
+
+
+def _cleaned_if_contains(
+    root: Path,
+    rel: str,
+    needles: tuple[str, ...],
+    cleaned_cache: dict[str, str] | None,
+    raw_cache: dict[str, str] | None,
+) -> str | None:
+    if cleaned_cache is None or rel not in cleaned_cache:
+        raw = _raw_source(root, rel, raw_cache)
+        if not any(tok in raw for tok in needles):
+            return None
+    cleaned = _cleaned_source(root, rel, cleaned_cache, raw_cache)
+    return cleaned if any(tok in cleaned for tok in needles) else None
 
 
 def namespace_ratchet_errors(
     root: Path = ROOT,
     paths: list[str] | None = None,
     limits: dict[str, int] | None = None,
+    cleaned_cache: dict[str, str] | None = None,
+    raw_cache: dict[str, str] | None = None,
 ) -> list[str]:
     source_paths = current_source_paths(root) if paths is None else paths
     allowed = LEGACY_NAMESPACE_LIMITS if limits is None else limits
@@ -229,9 +300,9 @@ def namespace_ratchet_errors(
     for rel in source_paths:
         if Path(rel).suffix not in SOURCE_SUFFIXES:
             continue
-        cleaned = _strip_comments_and_literals(
-            (root / rel).read_text(encoding="utf-8", errors="ignore")
-        )
+        cleaned = _cleaned_if_contains(root, rel, ("namespace",), cleaned_cache, raw_cache)
+        if cleaned is None:
+            continue
         depth = 0
         stack: list[tuple[int, str | None]] = []
         for match in _NS_TOKEN.finditer(cleaned):
@@ -276,6 +347,8 @@ def generic_prefix_errors(
     root: Path = ROOT,
     paths: list[str] | None = None,
     baseline: dict[str, int] | None = None,
+    cleaned_cache: dict[str, str] | None = None,
+    raw_cache: dict[str, str] | None = None,
 ) -> list[str]:
     source_paths = current_source_paths(root) if paths is None else paths
     allowed = GENERIC_PREFIX_BASELINE if baseline is None else baseline
@@ -284,9 +357,9 @@ def generic_prefix_errors(
     for rel in source_paths:
         if Path(rel).suffix not in SOURCE_SUFFIXES or not rel.startswith(GENERIC_LAYER_DIRS):
             continue
-        cleaned = _strip_comments_and_literals(
-            (root / rel).read_text(encoding="utf-8", errors="ignore")
-        )
+        cleaned = _cleaned_if_contains(root, rel, _PREFIX_TOKENS, cleaned_cache, raw_cache)
+        if cleaned is None:
+            continue
         code = "\n".join(
             "" if line.lstrip().startswith("#") else line for line in cleaned.splitlines()
         )
@@ -319,8 +392,11 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/api/mod/", ("modding",)),
     ("src/api/runtime/", ("runtime",)),
     ("src/app/", ("runtime",)),
+    ("src/base/cache_pool.h", ("core::cache",)),
+    ("src/base/os", ("core", "platform::memory")),
     ("src/base/", ("core",)),
     ("src/console/", ("psx",)),
+    ("src/engine/data/", ("runtime::data",)),
     ("src/engine/localization.", ("ui",)),
     ("src/engine/media/", ("runtime", "platform::media")),
     ("src/engine/mod_manifest.", ("modding",)),
@@ -363,7 +439,7 @@ def expected_directory_namespaces(path: str) -> tuple[str, ...]:
 
 
 def _namespace_matches_owner(full_name: str, allowed: tuple[str, ...]) -> bool:
-    return any(full_name == owner or full_name == f"{owner}::detail" for owner in allowed)
+    return any(full_name == owner or full_name.startswith(f"{owner}::") for owner in allowed)
 
 
 def _is_forward_decl_only(body: str) -> bool:
@@ -423,6 +499,8 @@ def _own_namespace_body(
 def directory_namespace_errors(
     root: Path = ROOT,
     paths: list[str] | None = None,
+    cleaned_cache: dict[str, str] | None = None,
+    raw_cache: dict[str, str] | None = None,
 ) -> list[str]:
     source_paths = current_source_paths(root) if paths is None else paths
     errors: list[str] = []
@@ -432,9 +510,9 @@ def directory_namespace_errors(
         allowed = expected_directory_namespaces(rel) if suffix in SOURCE_SUFFIXES else ()
         if not allowed:
             continue
-        cleaned = _strip_comments_and_literals(
-            (root / rel).read_text(encoding="utf-8", errors="ignore")
-        )
+        cleaned = _cleaned_if_contains(root, rel, ("namespace",), cleaned_cache, raw_cache)
+        if cleaned is None:
+            continue
         is_header = suffix in HEADER_SUFFIXES
         expected = " or ".join(allowed)
         for full_name, start, end, child_spans in _extract_namespace_blocks(cleaned):
@@ -457,15 +535,17 @@ _USING_NAMESPACE = re.compile(r"\busing\s+namespace\b")
 def header_using_namespace_errors(
     root: Path = ROOT,
     paths: list[str] | None = None,
+    cleaned_cache: dict[str, str] | None = None,
+    raw_cache: dict[str, str] | None = None,
 ) -> list[str]:
     source_paths = current_source_paths(root) if paths is None else paths
     errors: list[str] = []
     for rel in source_paths:
         if Path(rel).suffix not in HEADER_SUFFIXES:
             continue
-        cleaned = _strip_comments_and_literals(
-            (root / rel).read_text(encoding="utf-8", errors="ignore")
-        )
+        cleaned = _cleaned_if_contains(root, rel, ("using",), cleaned_cache, raw_cache)
+        if cleaned is None:
+            continue
         for match in _USING_NAMESPACE.finditer(cleaned):
             line = cleaned.count("\n", 0, match.start()) + 1
             errors.append(f"{rel}:{line}: 'using namespace' is forbidden in headers")
@@ -474,15 +554,25 @@ def header_using_namespace_errors(
 
 def structure_errors(root: Path = ROOT) -> list[str]:
     paths = current_source_paths(root)
+    raw_cache: dict[str, str] = {}
+    cleaned_cache: dict[str, str] = {}
     errors = [
         f"{path}: unassigned source (add it to arch_rules.txt)"
         for path in unassigned_sources(paths)
     ]
     errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs(root))
-    errors.extend(namespace_ratchet_errors(root, paths))
-    errors.extend(directory_namespace_errors(root, paths))
-    errors.extend(generic_prefix_errors(root, paths))
-    errors.extend(header_using_namespace_errors(root, paths))
+    errors.extend(
+        namespace_ratchet_errors(root, paths, cleaned_cache=cleaned_cache, raw_cache=raw_cache)
+    )
+    errors.extend(
+        directory_namespace_errors(root, paths, cleaned_cache=cleaned_cache, raw_cache=raw_cache)
+    )
+    errors.extend(
+        generic_prefix_errors(root, paths, cleaned_cache=cleaned_cache, raw_cache=raw_cache)
+    )
+    errors.extend(
+        header_using_namespace_errors(root, paths, cleaned_cache=cleaned_cache, raw_cache=raw_cache)
+    )
     return errors
 
 
@@ -565,9 +655,11 @@ def references(lines: list[str], paths: dict[str, str]) -> Counter:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    flags = {"--structure", "--layers", "--rules", "--all"}
+    run_all = "--all" in args
     layers = "--layers" in args
     rules = "--rules" in args
-    structure = "--structure" in args
+    structure = "--structure" in args or run_all
     if structure or layers or rules:
         if structure:
             errors = structure_errors()
@@ -583,9 +675,9 @@ def main(argv: list[str] | None = None) -> int:
         if errors:
             sys.stderr.write("\n".join(errors) + "\n")
             return 1
-        if not any(arg not in ("--structure", "--layers", "--rules") for arg in args):
+        if not run_all and not any(arg not in flags for arg in args):
             return 0
-    positional = [arg for arg in args if arg not in ("--structure", "--layers", "--rules")]
+    positional = [arg for arg in args if arg not in flags]
     if old := second_mod_api():
         sys.stderr.write("\n".join(old) + "\n")
         return 1

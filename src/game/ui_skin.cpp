@@ -123,8 +123,8 @@ bool UnpackVRAMEntry(std::span<const std::uint8_t> archive, const bof3::EmiTocEn
         {
             const std::size_t dst_off =
                 (((tile_row * kVRAMTileDim) + y) * row_bytes) + (tile_col * kTileRowBytes);
-            core::MemoryCopy(out.bytes.data() + dst_off,
-                             archive.data() + src_off + (y * kTileRowBytes), kTileRowBytes);
+            core::memory::MemoryCopy(out.bytes.data() + dst_off,
+                                     archive.data() + src_off + (y * kTileRowBytes), kTileRowBytes);
         }
     }
     return true;
@@ -196,7 +196,7 @@ void CopyAtlasPixel(std::vector<std::uint8_t>& atlas, int sx, int sy, int dx, in
         ((static_cast<std::size_t>(dy) * static_cast<std::size_t>(kSkinAtlasW)) +
          static_cast<std::size_t>(dx)) *
         kRgbaBytes;
-    core::MemoryCopy(atlas.data() + dst, atlas.data() + src, kRgbaBytes);
+    core::memory::MemoryCopy(atlas.data() + dst, atlas.data() + src, kRgbaBytes);
 }
 
 void ExtrudeBorder1px(std::vector<std::uint8_t>& atlas, int x, int y, int w, int h)

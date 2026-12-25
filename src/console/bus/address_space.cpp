@@ -364,7 +364,7 @@ bool RestoreLowGuestRam(std::span<const std::uint8_t> bytes) noexcept
 
 void SeedKernelRam()
 {
-    core::MemoryCopy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
+    core::memory::MemoryCopy(HostPointer(kTcbTablePointer), &kTcbTable, sizeof(kTcbTable));
 }
 
 }

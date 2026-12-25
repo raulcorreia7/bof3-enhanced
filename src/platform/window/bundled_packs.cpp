@@ -150,7 +150,7 @@ std::optional<std::vector<std::uint8_t>> ReadSdlAsset(std::string_view asset_pat
     {
         return std::nullopt;
     }
-    const core::UniqueHandle<void, SDLFreeDeleter> guard(raw);
+    const core::memory::UniqueHandle<void, SDLFreeDeleter> guard(raw);
     if (size > max_bytes)
     {
         return std::nullopt;

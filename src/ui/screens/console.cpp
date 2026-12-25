@@ -11,6 +11,7 @@
 #include "engine/settings/settings_table.h"
 #include "platform/video/video.h"
 #include "runtime/dev_room.h"
+#include "runtime/game.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/dev_hud.h"
 #include "ui/screens/internal.h"

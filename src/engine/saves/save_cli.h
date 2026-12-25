@@ -1,6 +1,5 @@
 #pragma once
 
-#include "engine/settings/options.h"
 #include "runtime/save_codec.h"
 
 #include <filesystem>
@@ -8,6 +7,7 @@
 
 namespace runtime
 {
+struct Options;
 
 [[nodiscard]] bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec,
                                  const std::filesystem::path& mcr_path,

@@ -6,9 +6,11 @@
 #include "platform/video/tex_upscale.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -299,13 +301,22 @@ bool BuildSampledPageSpec(const GPUVertex& v, const SDL_Rect& isolated,
            (out.need_vram.y + out.need_vram.h) <= kVRAMHeight;
 }
 
-VRAMUploadEntry* FindCoveringUploadEntry(const SDL_Rect& need_vram) noexcept
+VRAMUploadEntry* FindCoveringUpload(const SDL_Rect& need_vram) noexcept
 {
-    for (VRAMUploadEntry& entry : ActiveGPU().targets.upload_cache)
+    auto& targets = ActiveGPU().targets;
+    const RegionIndex::CellMask& mask = targets.region_index.CellAt(need_vram.x, need_vram.y);
+    for (std::size_t w = 0U; w < kRegionGridWords; ++w)
     {
-        if (entry.valid && RectContains(entry.rect, need_vram))
+        std::uint64_t bits = mask[w];
+        while (bits != 0U)
         {
-            return &entry;
+            const std::size_t idx = (w << 6U) + static_cast<std::size_t>(std::countr_zero(bits));
+            bits &= bits - 1U;
+            VRAMUploadEntry& entry = targets.upload_cache[idx];
+            if (entry.valid && RectContains(entry.rect, need_vram))
+            {
+                return &entry;
+            }
         }
     }
     return nullptr;
@@ -350,7 +361,7 @@ bool IsTexturePageStreaming(const SampledPageSpec& spec) noexcept
 bool ResolveRegionAndHash(const SampledPageSpec& spec, bool isolated, bool trim_region,
                           SDL_Rect& out_vram, std::uint64_t& out_hash) noexcept
 {
-    if (VRAMUploadEntry* entry = FindCoveringUploadEntry(spec.need_vram))
+    if (VRAMUploadEntry* entry = FindCoveringUpload(spec.need_vram))
     {
         entry->last_used = ++ActiveGPU().targets.upload_cache_clock;
         SDL_Rect region = IntersectRect(entry->rect, spec.page_vram);
@@ -392,6 +403,7 @@ bool EnsureTexScaleTransfer(Uint32 need_bytes)
     const Uint32 alloc_bytes = std::max(need_bytes, full_page);
     if (gpu.tex_cache.tex_scale_transfer)
     {
+        FlushTextureUploadBatch();
         // SDL3 defers release of in-flight transfer buffers until submitted work completes.
         gpu.tex_cache.tex_scale_transfer.Reset();
     }
@@ -412,7 +424,7 @@ void EvictForBudget(std::uint64_t need_bytes, std::uint64_t pinned_clock)
            !cache.tex_scale_lru.Empty())
     {
         const std::uint32_t victim_slot = cache.tex_scale_lru.SelectVictim();
-        if (victim_slot == core::SlotLruPool<TexScaleKey>::kInvalid)
+        if (victim_slot == core::cache::CachePool<TexScaleKey>::kInvalid)
         {
             break;
         }
@@ -461,7 +473,16 @@ constexpr Uint32 kComputeGroupSize = 8U;
 bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, unsigned w,
                            unsigned h, std::span<const std::uint32_t> pixels)
 {
+    if (cmd == nullptr || dst_tex == nullptr)
+    {
+        return false;
+    }
     auto& gpu = ActiveGPU();
+    auto& batch = gpu.tex_cache.upload_batch;
+    if (batch.cmd != nullptr && batch.cmd != cmd)
+    {
+        FlushTextureUploadBatch();
+    }
     const auto bytes = static_cast<Uint32>(pixels.size() * sizeof(std::uint32_t));
     if (!EnsureTexScaleTransfer(bytes))
     {
@@ -472,6 +493,7 @@ bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, u
     bool cycle = gpu.tex_cache.tex_scale_transfer_cycle;
     if (cycle || aligned + bytes > gpu.tex_cache.tex_scale_transfer_bytes)
     {
+        FlushTextureUploadBatch(cmd);
         aligned = 0U;
         cycle = true;
     }
@@ -487,14 +509,8 @@ bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, u
     gpu.tex_cache.tex_scale_transfer_used = aligned + bytes;
     gpu.tex_cache.tex_scale_transfer_cycle = false;
 
-    const ScopedCopyPass copy(cmd);
-    if (!copy)
-    {
-        return false;
-    }
-    const SDL_GPUTextureTransferInfo src{gpu.tex_cache.tex_scale_transfer.Get(), aligned, w, h};
-    const SDL_GPUTextureRegion dst{dst_tex, 0, 0, 0, 0, 0, w, h, 1};
-    SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+    batch.cmd = cmd;
+    batch.uploads.push_back(PendingTextureUpload{dst_tex, aligned, w, h});
     return true;
 }
 
@@ -720,6 +736,7 @@ GPUTextureHandle BuildGPUComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, Upsca
     {
         return {};
     }
+    FlushTextureUploadBatch(cmd);
     const bool ok =
         kind == UpscalerComputeKind::Mmpx &&
         DispatchMmpxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
@@ -1105,24 +1122,66 @@ void NoteTexturePageUpload(const SDL_Rect& area) noexcept
 
 void InvalidateUploadCache(const SDL_Rect& dirty) noexcept
 {
-    for (VRAMUploadEntry& entry : ActiveGPU().targets.upload_cache)
+    if (dirty.w <= 0 || dirty.h <= 0)
     {
-        if (entry.valid && RectsIntersect(entry.rect, dirty))
+        return;
+    }
+    auto& targets = ActiveGPU().targets;
+    const int x0 = std::clamp(dirty.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int x1 =
+        std::clamp((dirty.x + dirty.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int y0 = std::clamp(dirty.y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    const int y1 =
+        std::clamp((dirty.y + dirty.h - 1) / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    RegionIndex::CellMask combined{};
+    for (int cy = y0; cy <= y1; ++cy)
+    {
+        const std::size_t row =
+            static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols);
+        for (int cx = x0; cx <= x1; ++cx)
         {
-            entry.valid = false;
+            const auto& cell = targets.region_index.cells[row + static_cast<std::size_t>(cx)];
+            for (std::size_t w = 0U; w < kRegionGridWords; ++w)
+            {
+                combined[w] |= cell[w];
+            }
+        }
+    }
+    for (std::size_t w = 0U; w < kRegionGridWords; ++w)
+    {
+        std::uint64_t bits = combined[w];
+        while (bits != 0U)
+        {
+            const std::size_t idx = (w << 6U) + static_cast<std::size_t>(std::countr_zero(bits));
+            bits &= bits - 1U;
+            VRAMUploadEntry& entry = targets.upload_cache[idx];
+            if (entry.valid && RectsIntersect(entry.rect, dirty))
+            {
+                targets.region_index.Remove(idx, entry.rect);
+                entry.valid = false;
+            }
         }
     }
 }
 
 bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
-    for (VRAMUploadEntry& entry : ActiveGPU().targets.upload_cache)
+    auto& targets = ActiveGPU().targets;
+    const RegionIndex::CellMask& mask = targets.region_index.CellAt(area.x, area.y);
+    for (std::size_t w = 0U; w < kRegionGridWords; ++w)
     {
-        if (entry.valid && entry.hash == hash && entry.rect.x == area.x && entry.rect.y == area.y &&
-            entry.rect.w == area.w && entry.rect.h == area.h)
+        std::uint64_t bits = mask[w];
+        while (bits != 0U)
         {
-            entry.last_used = ++ActiveGPU().targets.upload_cache_clock;
-            return true;
+            const std::size_t idx = (w << 6U) + static_cast<std::size_t>(std::countr_zero(bits));
+            bits &= bits - 1U;
+            VRAMUploadEntry& entry = targets.upload_cache[idx];
+            if (entry.valid && entry.hash == hash && entry.rect.x == area.x &&
+                entry.rect.y == area.y && entry.rect.w == area.w && entry.rect.h == area.h)
+            {
+                entry.last_used = ++targets.upload_cache_clock;
+                return true;
+            }
         }
     }
     return false;
@@ -1130,36 +1189,46 @@ bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
-    VRAMUploadEntry* victim = ActiveGPU().targets.upload_cache.data();
-    for (VRAMUploadEntry& entry : ActiveGPU().targets.upload_cache)
+    auto& targets = ActiveGPU().targets;
+    std::size_t victim_idx = 0U;
+    for (std::size_t i = 0U; i < targets.upload_cache.size(); ++i)
     {
+        const VRAMUploadEntry& entry = targets.upload_cache[i];
         if (!entry.valid)
         {
-            victim = &entry;
+            victim_idx = i;
             break;
         }
-        if (entry.last_used < victim->last_used)
+        if (entry.last_used < targets.upload_cache[victim_idx].last_used)
         {
-            victim = &entry;
+            victim_idx = i;
         }
     }
-    victim->rect = area;
-    victim->hash = hash;
-    victim->last_used = ++ActiveGPU().targets.upload_cache_clock;
-    victim->valid = true;
+    VRAMUploadEntry& victim = targets.upload_cache[victim_idx];
+    if (victim.valid)
+    {
+        targets.region_index.Remove(victim_idx, victim.rect);
+    }
+    victim.rect = area;
+    victim.hash = hash;
+    victim.last_used = ++targets.upload_cache_clock;
+    victim.valid = true;
+    targets.region_index.Insert(victim_idx, area);
 }
 
 void ClearUploadCache()
 {
-    for (VRAMUploadEntry& entry : ActiveGPU().targets.upload_cache)
+    auto& targets = ActiveGPU().targets;
+    for (VRAMUploadEntry& entry : targets.upload_cache)
     {
         entry.valid = false;
     }
-    ActiveGPU().targets.upload_cache_clock = 0U;
-    ActiveGPU().targets.clut_row_last_tick.fill(0U);
-    ActiveGPU().targets.clut_row_churn.fill(0U);
-    ActiveGPU().targets.page_upload_last_tick.fill(0U);
-    ActiveGPU().targets.page_upload_churn.fill(0U);
+    targets.region_index.Clear();
+    targets.upload_cache_clock = 0U;
+    targets.clut_row_last_tick.fill(0U);
+    targets.clut_row_churn.fill(0U);
+    targets.page_upload_last_tick.fill(0U);
+    targets.page_upload_churn.fill(0U);
 }
 
 void MarkShadowTilesValid(const SDL_Rect& rect) noexcept
@@ -1200,9 +1269,40 @@ void ResetTexScaleTransferCursor() noexcept
     ActiveGPU().tex_cache.tex_scale_frame_misses = 0U;
 }
 
+void FlushTextureUploadBatch(SDL_GPUCommandBuffer* cmd) noexcept
+{
+    auto& tex_cache = ActiveGPU().tex_cache;
+    auto& batch = tex_cache.upload_batch;
+    if (batch.uploads.empty())
+    {
+        batch.cmd = nullptr;
+        return;
+    }
+    SDL_GPUCommandBuffer* target_cmd = batch.cmd != nullptr ? batch.cmd : cmd;
+    SDL_GPUTransferBuffer* transfer = tex_cache.tex_scale_transfer.Get();
+    if (target_cmd != nullptr && transfer != nullptr)
+    {
+        if (const ScopedCopyPass copy(target_cmd); copy)
+        {
+            for (const PendingTextureUpload& upload : batch.uploads)
+            {
+                const SDL_GPUTextureTransferInfo src{transfer, upload.offset, upload.width,
+                                                     upload.height};
+                const SDL_GPUTextureRegion dst{upload.texture, 0, 0, 0, 0, 0, upload.width,
+                                               upload.height,  1};
+                SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+            }
+        }
+    }
+    batch.uploads.clear();
+    batch.cmd = nullptr;
+}
+
 void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
 {
     auto& gpu = ActiveGPU();
+    gpu.tex_cache.upload_batch.uploads.clear();
+    gpu.tex_cache.upload_batch.cmd = nullptr;
     decltype(gpu.tex_cache.tex_scale_cache){}.swap(gpu.tex_cache.tex_scale_cache);
     gpu.tex_cache.tex_scale_lru.Clear();
     gpu.tex_cache.tex_scale_cache_bytes = 0U;
@@ -1403,6 +1503,7 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
     {
         AppendDrawRunTexScales(cmd, draw_run, pinned_clock, lru, next_slot);
     }
+    FlushTextureUploadBatch(cmd);
 }
 
 bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)
@@ -1413,7 +1514,12 @@ bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)
         return false;
     }
     auto* cmd = AcquireCmd();
-    return cmd != nullptr &&
-           UploadPixelsToTexture(cmd, texture, frame.width, frame.height, frame.pixels);
+    if (cmd == nullptr ||
+        !UploadPixelsToTexture(cmd, texture, frame.width, frame.height, frame.pixels))
+    {
+        return false;
+    }
+    FlushTextureUploadBatch(cmd);
+    return true;
 }
 } // namespace platform::gfx::detail

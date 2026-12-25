@@ -151,17 +151,17 @@ TEST_CASE("DynamicModuleSlot rejects bad ABI modules without breaking active slo
 
 TEST_CASE("HotReloadManager parses and dispatches ui and upscaler module categories")
 {
-    CHECK(runtime::ParseReloadCategory("ui") == runtime::ReloadCategory::UiModule);
-    CHECK(runtime::ParseReloadCategory("overlay") == runtime::ReloadCategory::UiModule);
+    CHECK(runtime::ParseReloadCategory("ui") == runtime::ReloadCategory::UIModule);
+    CHECK(runtime::ParseReloadCategory("overlay") == runtime::ReloadCategory::UIModule);
     CHECK(runtime::ParseReloadCategory("upscaler") == runtime::ReloadCategory::UpscalerModule);
     CHECK(runtime::ParseReloadCategory("tex_upscale") == runtime::ReloadCategory::UpscalerModule);
-    CHECK(runtime::ReloadCategoryName(runtime::ReloadCategory::UiModule) == "ui");
+    CHECK(runtime::ReloadCategoryName(runtime::ReloadCategory::UIModule) == "ui");
     CHECK(runtime::ReloadCategoryName(runtime::ReloadCategory::UpscalerModule) == "upscaler");
 
     runtime::HotReloadManager mgr;
     int ui_hits = 0;
     int upscaler_hits = 0;
-    mgr.RegisterHandler(runtime::ReloadCategory::UiModule,
+    mgr.RegisterHandler(runtime::ReloadCategory::UIModule,
                         [&]() -> runtime::ReloadOutcome
                         {
                             ++ui_hits;
@@ -173,7 +173,7 @@ TEST_CASE("HotReloadManager parses and dispatches ui and upscaler module categor
                             ++upscaler_hits;
                             return {true, "upscaler ok"};
                         });
-    const auto ui_ev = mgr.Reload(runtime::ReloadCategory::UiModule, 100U);
+    const auto ui_ev = mgr.Reload(runtime::ReloadCategory::UIModule, 100U);
     const auto up_ev = mgr.Reload(runtime::ReloadCategory::UpscalerModule, 200U);
     CHECK(ui_ev.ok);
     CHECK(up_ev.ok);

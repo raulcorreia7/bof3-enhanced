@@ -72,7 +72,7 @@ private:
     struct Slot
     {
         std::uint32_t id = 0U;
-        core::UniqueHandle<void, Deleter> pad;
+        core::memory::UniqueHandle<void, Deleter> pad;
         psx::PadKind kind = psx::PadKind::Other;
         mutable psx::PadDeviceState state{};
         mutable bool dirty = true;

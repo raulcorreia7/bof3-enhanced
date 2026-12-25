@@ -154,39 +154,89 @@ def cmd_format(args: argparse.Namespace) -> None:
 
 
 def cmd_check_boundaries(args: argparse.Namespace) -> None:
-    _run([sys.executable, "tools/ast-grep/check_boundaries.py", "--structure"])
-    if shutil.which("ast-grep"):
-        _run(
-            [
-                "ast-grep",
-                "test",
-                "--config",
-                "tools/ast-grep/boundaries/sgconfig.yml",
-                "--skip-snapshot-tests",
-            ]
-        )
-        extra = shlex.split(args.boundary_base) if args.boundary_base else []
-        _run([sys.executable, "tools/ast-grep/check_boundaries.py", *extra])
+    if not shutil.which("ast-grep"):
+        _run([sys.executable, "tools/ast-grep/check_boundaries.py", "--structure"])
+        return
+    extra = shlex.split(args.boundary_base) if args.boundary_base else []
+    cmds = [
+        [sys.executable, "tools/ast-grep/check_boundaries.py", "--all", *extra],
+        [
+            "ast-grep",
+            "test",
+            "--config",
+            "tools/ast-grep/boundaries/sgconfig.yml",
+            "--skip-snapshot-tests",
+        ],
+    ]
+    with ThreadPoolExecutor(max_workers=len(cmds)) as pool:
+        codes = list(pool.map(lambda c: _run(c, check=False), cmds))
+    for code in codes:
+        if code != 0:
+            raise SystemExit(code)
 
 
 def cmd_lint(args: argparse.Namespace) -> None:
+    t_start = time.monotonic()
     ruff = _tool_cmd("ruff", ["uvx", "--quiet", "ruff@0.17.8"])
-    if shutil.which("glslangValidator"):
-        _run([sys.executable, "tools/build_shaders.py", "--check"])
+    extra = shlex.split(args.boundary_base) if getattr(args, "boundary_base", "") else []
+    tasks = [
+        lambda: _capture_step("luau", [sys.executable, "tools/check_luau.py"]),
+        lambda: _capture_step("ruff", [*ruff, "check", *PY_SOURCES]),
+    ]
     if shutil.which("ast-grep"):
-        _run(
-            [
-                "ast-grep",
-                "test",
-                "--config",
-                "tools/ast-grep/sgconfig.yml",
-                "--skip-snapshot-tests",
-            ]
+        tasks.append(
+            lambda: _capture_steps(
+                "boundaries",
+                [
+                    [sys.executable, "tools/ast-grep/check_boundaries.py", "--all", *extra],
+                    [
+                        "ast-grep",
+                        "test",
+                        "--config",
+                        "tools/ast-grep/boundaries/sgconfig.yml",
+                        "--skip-snapshot-tests",
+                    ],
+                ],
+            )
         )
-        _run(["ast-grep", "scan", "--config", "tools/ast-grep/sgconfig.yml", "src/"])
-    _run([*ruff, "check", *PY_SOURCES])
+        tasks.append(
+            lambda: _capture_steps(
+                "ast-grep",
+                [
+                    [
+                        "ast-grep",
+                        "test",
+                        "--config",
+                        "tools/ast-grep/sgconfig.yml",
+                        "--skip-snapshot-tests",
+                    ],
+                    ["ast-grep", "scan", "--config", "tools/ast-grep/sgconfig.yml", "src/"],
+                ],
+            )
+        )
+    else:
+        tasks.append(
+            lambda: _capture_step(
+                "boundaries",
+                [sys.executable, "tools/ast-grep/check_boundaries.py", "--structure"],
+            )
+        )
+    if shutil.which("glslangValidator"):
+        tasks.append(
+            lambda: _capture_step("shaders", [sys.executable, "tools/build_shaders.py", "--check"])
+        )
     if shutil.which("ripwire"):
-        _run(["ripwire", ".", "--arch=arch_rules.txt"])
+        tasks.append(lambda: _capture_step("ripwire", ["ripwire", ".", "--arch=arch_rules.txt"]))
+
+    with ThreadPoolExecutor(max_workers=min(len(tasks), max(1, args.jobs))) as pool:
+        results: list[_StepResult] = list(pool.map(lambda fn: fn(), tasks))
+
+    for r in results:
+        if r.status == "FAIL" and r.output:
+            print(f"\n=== {r.name} FAILED ===\n{r.output}", file=sys.stderr)
+    _print_preflight_summary(results, time.monotonic() - t_start)
+    if any(r.status == "FAIL" for r in results):
+        raise SystemExit(1)
 
 
 def cmd_release_check(args: argparse.Namespace) -> None:
@@ -448,7 +498,7 @@ def _preflight_stage1_tasks(args: argparse.Namespace, sdk: Path | None) -> list:
             lambda: _capture_steps(
                 "boundaries",
                 [
-                    [sys.executable, "tools/ast-grep/check_boundaries.py", "--structure"],
+                    [sys.executable, "tools/ast-grep/check_boundaries.py", "--all", *base_args],
                     [
                         "ast-grep",
                         "test",
@@ -456,7 +506,6 @@ def _preflight_stage1_tasks(args: argparse.Namespace, sdk: Path | None) -> list:
                         "tools/ast-grep/boundaries/sgconfig.yml",
                         "--skip-snapshot-tests",
                     ],
-                    [sys.executable, "tools/ast-grep/check_boundaries.py", *base_args],
                 ],
             )
         )
@@ -616,8 +665,11 @@ def build_parser() -> argparse.ArgumentParser:
     bounds.add_argument("--boundary-base", default="")
     bounds.set_defaults(func=cmd_check_boundaries)
 
-    lint = sub.add_parser("lint", help="Run shader check, ast-grep, ruff, and ripwire.")
+    lint = sub.add_parser(
+        "lint", help="Run boundaries, Luau, shader check, ast-grep, ruff, and ripwire."
+    )
     lint.add_argument("--build", default="")
+    lint.add_argument("--boundary-base", default="")
     lint.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     lint.set_defaults(func=cmd_lint)
 

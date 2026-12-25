@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::jobs
 {
 
 inline constexpr std::size_t kCacheLineBytes = 64U;
@@ -118,6 +118,8 @@ public:
 
     TaskPool(const TaskPool&) = delete;
     TaskPool& operator=(const TaskPool&) = delete;
+    TaskPool(TaskPool&&) = delete;
+    TaskPool& operator=(TaskPool&&) = delete;
 
     [[nodiscard]] bool Submit(Task task, TaskPriority priority = TaskPriority::Normal) noexcept;
     [[nodiscard]] bool Submit(Task task, TaskCounter& counter,
@@ -202,6 +204,8 @@ private:
         [[nodiscard]] bool Enqueue(JobNode* job) noexcept;
         [[nodiscard]] bool Dequeue(JobNode*& out) noexcept;
 
+        [[nodiscard]] std::size_t Capacity() const noexcept { return m_mask + 1U; }
+
     private:
         std::unique_ptr<Cell[]> m_cells;
         std::size_t m_mask = 0;
@@ -258,6 +262,8 @@ private:
         }
     }
 
+    [[nodiscard]] JobNode* AcquireJobNode() noexcept;
+    void ReleaseJobNode(JobNode* job) noexcept;
     [[nodiscard]] bool SubmitNode(JobNode* job, TaskPriority priority) noexcept;
     [[nodiscard]] std::size_t CurrentWorkerIndex() const noexcept;
     [[nodiscard]] JobNode* TrySteal(std::size_t thief_index) noexcept;
@@ -268,10 +274,11 @@ private:
     void WorkerLoop(std::size_t worker_index);
     void Drain();
 
+    std::unique_ptr<JobNode[]> m_job_slots;
+    BoundedQueue m_free_jobs;
     BoundedQueue m_high;
     BoundedQueue m_normal;
     std::vector<std::unique_ptr<WorkStealingDeque>> m_deques;
-    std::vector<std::thread> m_workers;
     alignas(kCacheLineBytes) std::atomic<PoolState> m_state{PoolState::Running};
     alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_wake{0};
     alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_sleeping_workers{0};
@@ -281,6 +288,7 @@ private:
     alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_queued{0};
     alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_stolen{0};
     alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_active_submits{0};
+    std::vector<std::thread> m_workers;
 };
 
 // Engine-wide lazy work-stealing pool bounded to clamp(hw - 1, 1, 8) workers.
@@ -290,4 +298,4 @@ private:
 // down the singleton (no-op if the pool was never initialized).
 void DrainSharedTaskPool() noexcept;
 
-} // namespace core
+} // namespace core::jobs

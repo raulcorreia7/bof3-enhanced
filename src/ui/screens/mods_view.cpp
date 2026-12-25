@@ -1,5 +1,6 @@
 #include "base/strings.h"
 #include "features/mods/mod_store.h"
+#include "features/mods/script/manifest.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"

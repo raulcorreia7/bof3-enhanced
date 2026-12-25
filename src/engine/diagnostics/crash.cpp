@@ -331,7 +331,7 @@ struct CrashReporter::Impl
     std::array<std::uint64_t, 2> m_snap_vsyncs{};
     std::array<std::int64_t, 2> m_snap_frames{};
     std::atomic<int> m_snap_active{-1};
-    core::ScratchLease m_scratch_lease;
+    core::memory::ScratchLease m_scratch_lease;
 
     std::array<std::array<char, kImagesBufSize>, 2> m_images_bufs{};
     std::atomic<int> m_images_active{0};
@@ -737,7 +737,7 @@ bool CrashReporter::WriteInputScript(const std::filesystem::path& path) const
     {
         return false;
     }
-    const core::UniqueFile out = core::OpenFile(path, "wb");
+    const core::memory::UniqueFile out = core::OpenFile(path, "wb");
     if (!out)
     {
         return false;

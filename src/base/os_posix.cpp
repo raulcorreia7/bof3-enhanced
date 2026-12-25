@@ -665,8 +665,13 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
     return localtime_r(&seconds, &out) != nullptr;
 }
 
-bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileView& out,
-                             bool sequential) noexcept
+} // namespace core
+
+namespace platform::memory
+{
+
+bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool sequential) noexcept
 {
     out = {};
     const int fd = ::open(file_path.c_str(), O_RDONLY);
@@ -693,7 +698,7 @@ bool MapReadOnlyFilePlatform(const std::filesystem::path& file_path, MappedFileV
     return true;
 }
 
-void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
+void UnmapReadOnlyFile(MappedFileView& view) noexcept
 {
     if (view.data != nullptr)
     {
@@ -701,6 +706,11 @@ void UnmapReadOnlyFilePlatform(MappedFileView& view) noexcept
     }
     view = {};
 }
+
+} // namespace platform::memory
+
+namespace core
+{
 
 std::string_view SharedLibraryExtension() noexcept
 {
