@@ -1,3 +1,5 @@
+#include "console/memcard.h"
+
 #include "../test_util.h"
 #include "base/build_info.h"
 #include "engine/diagnostics/metrics.h"
@@ -43,6 +45,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -2150,6 +2153,242 @@ void CheckStableMenuFrame(const Gui& gui, OverlayState& ov, ui::Vec2 size,
     gui.End();
 }
 
+void CheckMemCardCacheRefresh()
+{
+    const std::filesystem::path dir =
+        std::filesystem::temp_directory_path() / "bof3_memcard_cache_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const auto write_card = [&](const std::string& filename, int occupied_slots, bool bump_mtime)
+    {
+        std::vector<std::uint8_t> card;
+        psx::FormatBlankMemCard(card);
+        for (int s = 1; s <= occupied_slots; ++s)
+        {
+            psx::WriteMemCardSlotEntry(card, s, "BASLUS-00422BOF3");
+        }
+        const std::filesystem::path path = dir / filename;
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(card.data()),
+                  static_cast<std::streamsize>(card.size()));
+        out.close();
+        if (bump_mtime)
+        {
+            const auto old_t = std::filesystem::last_write_time(path, ec);
+            std::filesystem::last_write_time(path, old_t + std::chrono::seconds(2), ec);
+        }
+    };
+
+    write_card("card1.mcr", 0, false);
+    write_card("card2.mcr", 1, false);
+
+    OverlayState ov;
+    Settings st;
+    st.memcard_slot1 = "card1.mcr";
+    st.memcard_slot2 = "card2.mcr";
+    ov.cfg.host.save_dir = dir;
+    ov.cfg.host.settings = &st;
+    ui::MenuContext ctx;
+    ctx.overlay = &ov;
+    ctx.settings = &st;
+
+    const auto build = [&]
+    {
+        ui::PageBuilder builder(ctx, ui::PageLayoutKind::List);
+        ui::detail::BuildMemoryCardsPage(builder, ctx);
+        return builder.Rows();
+    };
+
+    auto rows = build();
+    const ui::Row* del1 = FindRow(rows, "memcard.delete:card1.mcr");
+    const ui::Row* del2 = FindRow(rows, "memcard.delete:card2.mcr");
+    CHECK((del1 != nullptr && del1->detail && del1->detail() == "0/15 blocks"));
+    CHECK((del2 != nullptr && del2->detail && del2->detail() == "1/15 blocks"));
+
+    // Cache hit preserves exact block counts.
+    rows = build();
+    del1 = FindRow(rows, "memcard.delete:card1.mcr");
+    CHECK((del1 != nullptr && del1->detail && del1->detail() == "0/15 blocks"));
+
+    // External modification with updated mtime refreshes only the changed card.
+    write_card("card1.mcr", 2, true);
+    rows = build();
+    del1 = FindRow(rows, "memcard.delete:card1.mcr");
+    CHECK((del1 != nullptr && del1->detail && del1->detail() == "2/15 blocks"));
+
+    // Create action invalidates cache immediately and surfaces the new card.
+    const ui::Row* create = FindRow(rows, "memcard.create");
+    CHECK(create != nullptr);
+    if (create != nullptr && create->run)
+    {
+        create->run();
+    }
+    rows = build();
+    CHECK(FindRow(rows, "memcard.delete:card3.mcr") != nullptr);
+
+    // Delete action invalidates cache immediately and removes the entry.
+    del2 = FindRow(rows, "memcard.delete:card2.mcr");
+    CHECK(del2 != nullptr);
+    if (del2 != nullptr && del2->run)
+    {
+        del2->run();
+    }
+    rows = build();
+    CHECK(FindRow(rows, "memcard.delete:card2.mcr") == nullptr);
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+void CheckModsIndexAndCategories()
+{
+    OverlayState ov;
+    Settings st;
+    ov.cfg.host.settings = &st;
+    std::vector<std::string> names = {"Pack Alpha", "Pack Beta"};
+    std::vector<bool> enabled = {true, false};
+    ov.cfg.mods.count = [&names] { return names.size(); };
+    ov.cfg.mods.name = [&names](std::size_t i) { return names[i]; };
+    ov.cfg.mods.enabled = [&enabled](std::size_t i) { return enabled[i]; };
+    ov.cfg.mods.toggle = [&enabled](std::size_t i)
+    {
+        enabled[i] = !enabled[i];
+        return true;
+    };
+    ov.cfg.mods.store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
+    ov.cfg.mods.store_install = [](std::string_view)
+    { return std::pair<bool, std::string>{true, {}}; };
+    ov.cfg.mods.store_remove = [](std::string_view)
+    { return std::pair<bool, std::string>{true, {}}; };
+
+    const auto make_item =
+        [](const char* id, const char* name, const char* cat, bool inst, bool update = false)
+    {
+        ModStoreItem item;
+        item.id = id;
+        item.name = name;
+        item.version = "1.0";
+        item.category = cat;
+        item.installed = inst;
+        item.update_available = update;
+        return item;
+    };
+    ov.mod_store_loaded = true;
+    ov.mod_store_items = {
+        make_item("p-alpha", "Pack Alpha", "LANGUAGE", true),
+        make_item("p-beta", "Pack Beta", "Visuals", true, true),
+        make_item("p-gamma", "Pack Gamma", "Movie", true),
+        make_item("p-delta", "Pack Delta", "gameplay", false),
+    };
+
+    ui::MenuContext ctx;
+    ctx.overlay = &ov;
+    ctx.settings = &st;
+
+    const auto build_mods = [&]
+    {
+        ui::PageBuilder builder(ctx, ui::PageLayoutKind::List);
+        ui::detail::BuildModsPage(builder, ctx);
+        return builder.Rows();
+    };
+    const auto build_store = [&]
+    {
+        ui::PageBuilder builder(ctx, ui::PageLayoutKind::List);
+        ui::detail::BuildModStorePage(builder, ctx);
+        return builder.Rows();
+    };
+
+    auto mods_rows = build_mods();
+    const ui::Row* summary = FindRow(mods_rows, "mods.summary");
+    CHECK((summary != nullptr && summary->label == "1 Active / 3 Installed"));
+    CHECK(FindRow(mods_rows, "mods.store.update_all") != nullptr);
+    const ui::Row* toggle_alpha = FindRow(mods_rows, "mods.store.toggle:p-alpha");
+    CHECK((toggle_alpha != nullptr && toggle_alpha->detail && toggle_alpha->detail() == "Enabled"));
+
+    auto store_rows = build_store();
+    const ui::Row* filter = FindRow(store_rows, "store.filter");
+    CHECK(filter != nullptr);
+    if (filter != nullptr)
+    {
+        CHECK(filter->options.size() == 6U);
+        if (filter->options.size() == 6U)
+        {
+            CHECK(filter->options[0] == "All (4)");
+            CHECK(filter->options[1] == "Installed (3)");
+            CHECK(filter->options[2] == "Updates (1)");
+            CHECK(filter->options[3] == "Gameplay (1)");
+            CHECK(filter->options[4] == "Visuals & UI (2)");
+            CHECK(filter->options[5] == "Languages (1)");
+        }
+    }
+    CHECK(FindRow(store_rows, "store.update_all") != nullptr);
+
+    // Toggling updates the freshly rebuilt index on the next page build.
+    enabled[0] = false;
+    mods_rows = build_mods();
+    summary = FindRow(mods_rows, "mods.summary");
+    CHECK((summary != nullptr && summary->label == "0 Active / 3 Installed"));
+
+    ov.mod_store_loaded = false;
+    ov.mod_store_items.clear();
+    ov.mod_store_status.clear();
+}
+
+void CheckMenuLayoutReuseAndVisibleDetail(const Gui& gui, const ui::UITheme& ui_theme)
+{
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const Keybindings bindings = DefaultKeybindings();
+    std::size_t detail_calls = 0U;
+    ui::Model model;
+    model.tab_count = 1;
+    model.tabs.resize(1);
+    model.tabs[0].id = "play";
+    model.tabs[0].name = "Play";
+    model.tab_id = "play";
+    for (int i = 0; i < 200; ++i)
+    {
+        model.tabs[0].rows.push_back(ui::Action(
+            "Row " + std::to_string(i), [] {},
+            [&detail_calls, i]
+            {
+                ++detail_calls;
+                return "Val " + std::to_string(i);
+            }));
+    }
+    ui::MenuState st;
+    st.tab_id = "play";
+    st.CurrentFrame().page_id = "play";
+
+    gui.Begin(size);
+    const ui::Canvas c(gui.backend.get(), frame);
+    (void)ui::Update(c, model, st, 0U, ui::Mouse{}, ui_theme);
+    ui::Draw(c, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", ui_theme);
+    CHECK(detail_calls > 0U);
+    CHECK(detail_calls < 40U);
+
+    detail_calls = 0U;
+    (void)ui::Update(c, model, st, kD, ui::Mouse{}, ui_theme);
+    ui::Draw(c, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", ui_theme);
+    CHECK(st.FocusIndex() == 1);
+    CHECK(detail_calls > 0U);
+    CHECK(detail_calls < 40U);
+
+    detail_calls = 0U;
+    const ui::NavMask last_key = 1U << static_cast<unsigned>(ui::NavKey::Last);
+    ui::Probe probe;
+    const ui::Canvas pc(gui.backend.get(), frame, &probe);
+    (void)ui::Update(pc, model, st, last_key, ui::Mouse{}, ui_theme);
+    ui::Draw(pc, model, st, ui::Device::Keyboard, bindings, 1.0F, "Settings", ui_theme);
+    CHECK(st.FocusIndex() == 199);
+    CHECK(detail_calls < 80U);
+    const bool drew_last = std::ranges::any_of(probe.items, [](const ui::ProbeItem& it)
+                                               { return it.name == "Row 199"; });
+    CHECK(drew_last);
+    gui.End();
+}
+
 void TestStructuralThemes()
 {
     constexpr std::array<Size, 2> kSizes = {{
@@ -2188,6 +2427,9 @@ void TestStructuralThemes()
         CheckStructuralCase(native.backend.get(), ov, metrics, bindings, sz, false);
         CheckStructuralCase(native.backend.get(), ov, metrics, bindings, sz, true);
     }
+    CheckMemCardCacheRefresh();
+    CheckModsIndexAndCategories();
+    CheckMenuLayoutReuseAndVisibleDetail(native, ui::MakeNeutralTheme());
     ov.skin_atlas.Release(native.backend.get());
     ov.active_backend = nullptr;
     controller.Close();

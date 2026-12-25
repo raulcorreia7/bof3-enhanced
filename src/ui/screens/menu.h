@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@ namespace ui
 
 class Canvas;
 class Localization;
+struct Layout;
 
 inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kDefaultGridColumns = 5U;
@@ -249,7 +251,50 @@ struct MenuState
         void EraseForPage(std::string_view page_id);
     };
 
+    struct CachedLayout
+    {
+        std::shared_ptr<Layout> layout{};
+        const Model* model = nullptr;
+        std::size_t row_count = 0U;
+        int tab_count = 0;
+        int editing_row = -1;
+        std::string tab_id{};
+        std::string state_tab_id{};
+        std::string page_id{};
+        std::string dialog_text{};
+        Rect window{};
+        Rect safe{};
+        float dpi = 0.0F;
+        float ui_scale = 0.0F;
+        float scroll = 0.0F;
+        bool valid = false;
+        bool in_subpage = false;
+        bool dialog = false;
+        bool game_style = false;
+        bool has_emblem = false;
+        int cursor_w = 0;
+        PageLayoutKind page_layout = PageLayoutKind::List;
+        std::size_t grid_cards = 0U;
+        std::size_t grid_actions = 0U;
+
+        CachedLayout() = default;
+
+        CachedLayout(const CachedLayout&) noexcept {}
+
+        CachedLayout& operator=(const CachedLayout&) noexcept
+        {
+            valid = false;
+            return *this;
+        }
+
+        CachedLayout(CachedLayout&&) noexcept = default;
+        CachedLayout& operator=(CachedLayout&&) noexcept = default;
+
+        void Invalidate() noexcept { valid = false; }
+    };
+
     ExpanderMap expanders;
+    mutable CachedLayout cached_layout;
 
     [[nodiscard]] bool IsEditing() const noexcept { return editing_row >= 0; }
 
@@ -504,6 +549,8 @@ struct RowBox
     Rect track;
     float divider_x = 0.0F;
     float badge_right = 0.0F;
+    std::string detail_text;
+    bool has_detail_text = false;
 };
 
 struct Layout
