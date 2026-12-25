@@ -7,12 +7,13 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -53,13 +54,17 @@ constexpr std::size_t kTarModeOffset = 100U;
 constexpr std::size_t kTarModeLength = 8U;
 constexpr std::size_t kTarSizeOffset = 124U;
 constexpr std::size_t kTarSizeLength = 12U;
+constexpr std::size_t kTarChecksumOffset = 148U;
+constexpr std::size_t kTarChecksumLength = 8U;
 constexpr std::size_t kTarTypeOffset = 156U;
 constexpr std::uint32_t kUnixSymlinkMode = 0xA000U;
 constexpr std::uint32_t kFileTypeMask = 0xF000U;
 constexpr std::uint32_t kExecBits = 0x49U;
 constexpr unsigned kUnixModeShift = 16U;
 constexpr std::string_view kPaxPathPrefix = "path=";
-constexpr std::size_t kGzipOutChunk = 16UZ * 1024UZ;
+constexpr std::size_t kMaxTarExtensionBytes = 64UZ * 1024UZ;
+constexpr std::size_t kGzipInChunk = 64UZ * 1024UZ;
+constexpr std::size_t kGzipOutChunk = 128UZ * 1024UZ;
 constexpr int kGzipWindowBits = 16 + MAX_WBITS;
 
 struct ArchiveEntry
@@ -343,50 +348,6 @@ bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem
     return ok;
 }
 
-bool InflateGzip(std::span<const std::byte> input, std::vector<std::byte>& out, std::string& error)
-{
-    if (input.empty())
-    {
-        error = "update archive is empty";
-        return false;
-    }
-    z_stream stream{};
-    if (inflateInit2(&stream, kGzipWindowBits) != Z_OK)
-    {
-        error = "could not initialize gzip decoder";
-        return false;
-    }
-    stream.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(input.data()));
-    stream.avail_in = static_cast<uInt>(std::min<std::size_t>(input.size(), UINT_MAX));
-    std::array<std::byte, kGzipOutChunk> chunk{};
-    bool ok = false;
-    for (;;)
-    {
-        stream.next_out = reinterpret_cast<Bytef*>(chunk.data());
-        stream.avail_out = static_cast<uInt>(chunk.size());
-        const int rc = inflate(&stream, Z_NO_FLUSH);
-        const std::size_t produced = chunk.size() - stream.avail_out;
-        if (out.size() > kMaxExtractedBytes - produced)
-        {
-            error = "update archive expands beyond the safe extraction limit";
-            break;
-        }
-        out.insert(out.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(produced));
-        if (rc == Z_STREAM_END)
-        {
-            ok = true;
-            break;
-        }
-        if (rc != Z_OK || (stream.avail_in == 0U && stream.avail_out == chunk.size()))
-        {
-            error = "update archive is not a valid gzip stream";
-            break;
-        }
-    }
-    inflateEnd(&stream);
-    return ok;
-}
-
 std::string TarTextField(std::string_view block, std::size_t offset, std::size_t length)
 {
     std::string_view field = block.substr(offset, length);
@@ -475,189 +436,484 @@ struct TarState
     std::string long_name;
 };
 
-struct TarRawEntry
+bool IsValidTarChecksum(std::string_view block) noexcept
 {
-    char type = 0;
-    std::string_view data{};
-    std::size_t size = 0U;
-    std::size_t next = 0U;
-};
-
-enum class TarExtendOutcome : std::uint8_t
-{
-    NotExtension = 0,
-    Handled,
-    Error,
-};
-
-bool ReadTarRawEntry(std::string_view tar, std::size_t pos, TarRawEntry& out, bool& end,
-                     std::string& error)
-{
-    end = false;
-    if (pos + kTarBlockBytes > tar.size())
+    const auto expected = ParseOctal(block.substr(kTarChecksumOffset, kTarChecksumLength));
+    if (!expected)
     {
-        end = true;
-        return true;
-    }
-    const std::string_view block = tar.substr(pos, kTarBlockBytes);
-    if (std::ranges::all_of(block, [](char c) { return c == '\0'; }))
-    {
-        end = true;
-        return true;
-    }
-    const auto parsed_size = ParseOctal(block.substr(kTarSizeOffset, kTarSizeLength));
-    if (!parsed_size || *parsed_size > kMaxExtractedBytes ||
-        tar.size() - pos - kTarBlockBytes < *parsed_size)
-    {
-        error = "update archive is truncated or malformed";
         return false;
     }
-    const std::size_t data_pos = pos + kTarBlockBytes;
-    const std::size_t padded_blocks = (*parsed_size + kTarBlockBytes - 1U) / kTarBlockBytes;
-    out.type = block[kTarTypeOffset];
-    out.size = *parsed_size;
-    out.data = tar.substr(data_pos, *parsed_size);
-    out.next = data_pos + (padded_blocks * kTarBlockBytes);
+    std::uint64_t sum = 0U;
+    for (std::size_t i = 0U; i < kTarBlockBytes; ++i)
+    {
+        const unsigned char byte =
+            (i >= kTarChecksumOffset && i < kTarChecksumOffset + kTarChecksumLength)
+                ? static_cast<unsigned char>(' ')
+                : static_cast<unsigned char>(block[i]);
+        sum += byte;
+    }
+    return sum == *expected;
+}
+
+bool CheckArchiveFileSize(const std::filesystem::path& archive_path, std::string& error)
+{
+    std::error_code ec;
+    const auto raw_size = std::filesystem::file_size(archive_path, ec);
+    if (ec)
+    {
+        error = "could not read update archive";
+        return false;
+    }
+    if (raw_size == 0U)
+    {
+        error = "update archive is empty";
+        return false;
+    }
+    if (raw_size > kMaxArchiveFileBytes)
+    {
+        error = "update archive exceeds the safe file size limit";
+        return false;
+    }
     return true;
 }
 
-TarExtendOutcome HandleTarExtension(const TarRawEntry& raw, TarState& state, std::string& error)
+bool HasTrailingFileData(std::FILE* file, std::string& error)
 {
-    if (raw.type == 'L')
+    std::byte extra{};
+    const std::size_t got = std::fread(&extra, 1U, 1U, file);
+    if (std::ferror(file) != 0)
     {
-        state.long_name = TarTextField(raw.data, 0U, raw.data.size());
-        return TarExtendOutcome::Handled;
+        error = "could not read update archive";
+        return true;
     }
-    if (raw.type == 'x')
+    if (got > 0U)
     {
-        const auto pax_path = ParsePaxPath(raw.data);
+        error = "update archive contains trailing data";
+        return true;
+    }
+    return false;
+}
+
+class TarStreamExtractor
+{
+public:
+    explicit TarStreamExtractor(const std::filesystem::path& dest) noexcept : m_dest(dest) {}
+
+    TarStreamExtractor(const TarStreamExtractor&) = delete;
+    TarStreamExtractor& operator=(const TarStreamExtractor&) = delete;
+    TarStreamExtractor(TarStreamExtractor&&) = delete;
+    TarStreamExtractor& operator=(TarStreamExtractor&&) = delete;
+
+    ~TarStreamExtractor() noexcept { Abort(); }
+
+    bool Consume(std::span<const std::byte> data, std::string& error)
+    {
+        while (!data.empty())
+        {
+            switch (m_phase)
+            {
+            case Phase::Header:
+            {
+                const std::size_t take = std::min(kTarBlockBytes - m_header_pos, data.size());
+                std::memcpy(m_header.data() + m_header_pos, data.data(), take);
+                m_header_pos += take;
+                data = data.subspan(take);
+                if (m_header_pos == kTarBlockBytes)
+                {
+                    m_header_pos = 0U;
+                    if (!HandleHeader(error))
+                    {
+                        Abort();
+                        return false;
+                    }
+                }
+                break;
+            }
+            case Phase::ExtensionData:
+            {
+                const std::size_t take = std::min(m_remaining, data.size());
+                m_ext_buf.append(reinterpret_cast<const char*>(data.data()), take);
+                m_remaining -= take;
+                data = data.subspan(take);
+                if (m_remaining == 0U)
+                {
+                    if (!FinishExtension(error))
+                    {
+                        Abort();
+                        return false;
+                    }
+                    EnterPostPayload();
+                }
+                break;
+            }
+            case Phase::SkipData:
+            {
+                const std::size_t take = std::min(m_remaining, data.size());
+                m_remaining -= take;
+                data = data.subspan(take);
+                if (m_remaining == 0U)
+                {
+                    EnterPostPayload();
+                }
+                break;
+            }
+            case Phase::FileData:
+            {
+                const std::size_t take = std::min(m_remaining, data.size());
+                if (std::fwrite(data.data(), 1U, take, m_current_file.get()) != take)
+                {
+                    error = std::format("could not write extracted file {}",
+                                        core::PathUTF8(m_current_path));
+                    Abort();
+                    return false;
+                }
+                m_remaining -= take;
+                data = data.subspan(take);
+                if (m_remaining == 0U)
+                {
+                    if (!FinishCurrentFile(error))
+                    {
+                        Abort();
+                        return false;
+                    }
+                    EnterPostPayload();
+                }
+                break;
+            }
+            case Phase::Padding:
+            {
+                const std::size_t take = std::min(m_padding, data.size());
+                m_padding -= take;
+                data = data.subspan(take);
+                if (m_padding == 0U)
+                {
+                    m_phase = Phase::Header;
+                }
+                break;
+            }
+            case Phase::Trailer:
+                if (std::ranges::any_of(data, [](std::byte b) { return b != std::byte{0}; }))
+                {
+                    error = "update archive contains trailing data";
+                    return false;
+                }
+                return true;
+            }
+        }
+        return true;
+    }
+
+    bool Finish(std::string& error)
+    {
+        if (m_phase != Phase::Trailer && !(m_phase == Phase::Header && m_header_pos == 0U))
+        {
+            Abort();
+            error = "update archive is truncated or malformed";
+            return false;
+        }
+        if (!m_state.long_name.empty())
+        {
+            error = "update archive ends with an incomplete long-name entry";
+            return false;
+        }
+        return true;
+    }
+
+private:
+    enum class Phase : std::uint8_t
+    {
+        Header = 0,
+        ExtensionData,
+        SkipData,
+        FileData,
+        Padding,
+        Trailer,
+    };
+
+    void Abort() noexcept
+    {
+        m_current_file.reset();
+        if (!m_current_path.empty())
+        {
+            std::error_code ec;
+            std::filesystem::remove(m_current_path, ec);
+            m_current_path.clear();
+        }
+        m_current_exec = false;
+    }
+
+    void EnterPostPayload() noexcept { m_phase = m_padding > 0U ? Phase::Padding : Phase::Header; }
+
+    void EnterPayloadOrPadding(Phase payload_phase) noexcept
+    {
+        if (m_remaining > 0U)
+        {
+            m_phase = payload_phase;
+        }
+        else
+        {
+            EnterPostPayload();
+        }
+    }
+
+    bool HandleHeader(std::string& error)
+    {
+        const std::string_view block(m_header.data(), m_header.size());
+        if (std::ranges::all_of(block, [](char c) { return c == '\0'; }))
+        {
+            m_phase = Phase::Trailer;
+            return true;
+        }
+        if (!IsValidTarChecksum(block))
+        {
+            error = "update archive has a corrupt tar header";
+            return false;
+        }
+        const auto parsed_size = ParseOctal(block.substr(kTarSizeOffset, kTarSizeLength));
+        if (!parsed_size || *parsed_size > kMaxExtractedBytes)
+        {
+            error = "update archive is truncated or malformed";
+            return false;
+        }
+        const std::size_t size = *parsed_size;
+        m_remaining = size;
+        m_padding = (kTarBlockBytes - (size % kTarBlockBytes)) % kTarBlockBytes;
+        const char type = block[kTarTypeOffset];
+        if (type == 'L' || type == 'x')
+        {
+            if (size > kMaxTarExtensionBytes)
+            {
+                error = "update archive has an oversized metadata header";
+                return false;
+            }
+            m_ext_type = type;
+            m_ext_buf.clear();
+            m_ext_buf.reserve(size);
+            if (size == 0U)
+            {
+                if (!FinishExtension(error))
+                {
+                    return false;
+                }
+                EnterPostPayload();
+            }
+            else
+            {
+                m_phase = Phase::ExtensionData;
+            }
+            return true;
+        }
+        if (type == 'g')
+        {
+            EnterPayloadOrPadding(Phase::SkipData);
+            return true;
+        }
+        return StartEntry(block, size, error);
+    }
+
+    bool FinishExtension(std::string& error)
+    {
+        if (m_ext_type == 'L')
+        {
+            m_state.long_name = TarTextField(m_ext_buf, 0U, m_ext_buf.size());
+            m_ext_buf.clear();
+            return true;
+        }
+        const auto pax_path = ParsePaxPath(m_ext_buf);
+        m_ext_buf.clear();
         if (!pax_path)
         {
             error = "update archive has an invalid PAX path record";
-            return TarExtendOutcome::Error;
+            return false;
         }
-        state.long_name = *pax_path;
-        return TarExtendOutcome::Handled;
+        m_state.long_name = *pax_path;
+        return true;
     }
-    return raw.type == 'g' ? TarExtendOutcome::Handled : TarExtendOutcome::NotExtension;
-}
 
-bool ExtractTarEntry(std::string_view block, const TarRawEntry& raw, TarState& state,
-                     const std::filesystem::path& dest, std::string& error)
-{
-    std::string name;
-    std::size_t size = 0U;
-    const auto entry = ParseTarEntry(block, name, size);
-    if (!entry || size != raw.size)
+    bool StartEntry(std::string_view block, std::size_t size, std::string& error)
     {
-        error = "update archive has an unsupported entry type";
-        return false;
-    }
-    const std::string raw_path = state.long_name.empty() ? name : state.long_name;
-    state.long_name.clear();
-    if (++state.entries > kMaxArchiveEntries || size > kMaxExtractedFileBytes ||
-        size > kMaxExtractedBytes - state.total)
-    {
-        error = "archive expands beyond the safe extraction limit";
-        return false;
-    }
-    const auto safe = NormalizeArchivePath(raw_path);
-    if (!safe)
-    {
-        error = "archive contains an unsafe path";
-        return false;
-    }
-    state.total += size;
-    if (entry->directory)
-    {
-        return CreateExtractDir(dest, *safe, error);
-    }
-    const auto bytes = std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(raw.data.data()), raw.data.size());
-    const bool executable = entry->executable || *safe == ReleaseExecutableName();
-    return WriteExtractedFile(dest, *safe, bytes, executable, error);
-}
-
-bool InflateTarArchive(const std::filesystem::path& archive_path, std::vector<std::byte>& tar,
-                       std::string& error)
-{
-    const auto archive_bytes = core::ReadFileBytes(archive_path, &error, kMaxArchiveFileBytes);
-    if (!archive_bytes)
-    {
-        if (error.empty())
+        std::string name;
+        std::size_t parsed_size = 0U;
+        const auto entry = ParseTarEntry(block, name, parsed_size);
+        if (!entry || parsed_size != size)
         {
-            error = "could not read update archive";
+            error = "update archive has an unsupported entry type";
+            return false;
         }
-        return false;
+        const std::string raw_path = m_state.long_name.empty() ? name : m_state.long_name;
+        m_state.long_name.clear();
+        if (++m_state.entries > kMaxArchiveEntries || size > kMaxExtractedFileBytes ||
+            size > kMaxExtractedBytes - m_state.total)
+        {
+            error = "archive expands beyond the safe extraction limit";
+            return false;
+        }
+        const auto safe = NormalizeArchivePath(raw_path);
+        if (!safe)
+        {
+            error = "archive contains an unsafe path";
+            return false;
+        }
+        m_state.total += size;
+        if (entry->directory)
+        {
+            if (!CreateExtractDir(m_dest, *safe, error))
+            {
+                return false;
+            }
+            EnterPayloadOrPadding(Phase::SkipData);
+            return true;
+        }
+        const std::filesystem::path target = m_dest / std::filesystem::path(*safe);
+        if (!core::EnsureParentDir(target, &error))
+        {
+            return false;
+        }
+        m_current_file = core::OpenFile(target, "wb");
+        if (!m_current_file)
+        {
+            error = std::format("could not write extracted file {}", *safe);
+            return false;
+        }
+        m_current_path = target;
+        m_current_exec = entry->executable || *safe == ReleaseExecutableName();
+        if (size == 0U)
+        {
+            if (!FinishCurrentFile(error))
+            {
+                return false;
+            }
+            EnterPostPayload();
+            return true;
+        }
+        m_phase = Phase::FileData;
+        return true;
     }
-    const auto input = std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(archive_bytes->data()), archive_bytes->size());
-    return InflateGzip(input, tar, error);
-}
 
-enum class TarStepOutcome : std::uint8_t
-{
-    Continue = 0,
-    Stop,
-    Error,
+    bool FinishCurrentFile(std::string& error)
+    {
+        const bool flush_ok = std::fflush(m_current_file.get()) == 0;
+        const bool close_ok = std::fclose(m_current_file.release()) == 0;
+        if (!flush_ok || !close_ok)
+        {
+            error =
+                std::format("could not write extracted file {}", core::PathUTF8(m_current_path));
+            return false;
+        }
+        if (m_current_exec)
+        {
+            MarkExecutable(m_current_path);
+        }
+        m_current_path.clear();
+        m_current_exec = false;
+        return true;
+    }
+
+    const std::filesystem::path& m_dest;
+    Phase m_phase = Phase::Header;
+    std::array<char, kTarBlockBytes> m_header{};
+    std::size_t m_header_pos = 0U;
+    char m_ext_type = 0;
+    std::string m_ext_buf;
+    std::size_t m_remaining = 0U;
+    std::size_t m_padding = 0U;
+    core::memory::UniqueFile m_current_file;
+    std::filesystem::path m_current_path;
+    bool m_current_exec = false;
+    TarState m_state;
 };
-
-TarStepOutcome StepTar(std::string_view view, std::size_t& pos, TarState& state,
-                       const std::filesystem::path& dest, std::string& error)
-{
-    TarRawEntry raw;
-    bool end = false;
-    if (!ReadTarRawEntry(view, pos, raw, end, error))
-    {
-        return TarStepOutcome::Error;
-    }
-    if (end)
-    {
-        return TarStepOutcome::Stop;
-    }
-    const TarExtendOutcome outcome = HandleTarExtension(raw, state, error);
-    if (outcome == TarExtendOutcome::Error)
-    {
-        return TarStepOutcome::Error;
-    }
-    if (outcome == TarExtendOutcome::NotExtension &&
-        !ExtractTarEntry(view.substr(pos, kTarBlockBytes), raw, state, dest, error))
-    {
-        return TarStepOutcome::Error;
-    }
-    pos = raw.next;
-    return TarStepOutcome::Continue;
-}
 
 bool ExtractTarGzip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
                     std::string& error)
 {
-    std::vector<std::byte> tar;
-    if (!InflateTarArchive(archive_path, tar, error))
+    if (!CheckArchiveFileSize(archive_path, error))
     {
         return false;
     }
-    const std::string_view view(reinterpret_cast<const char*>(tar.data()), tar.size());
-    TarState state;
-    std::size_t pos = 0U;
-    while (pos < tar.size())
+    core::memory::UniqueFile file = core::OpenFile(archive_path, "rb");
+    if (!file)
     {
-        const TarStepOutcome outcome = StepTar(view, pos, state, dest, error);
-        if (outcome == TarStepOutcome::Error)
+        error = "could not read update archive";
+        return false;
+    }
+    z_stream stream{};
+    if (inflateInit2(&stream, kGzipWindowBits) != Z_OK)
+    {
+        error = "could not initialize gzip decoder";
+        return false;
+    }
+    auto end_stream = core::memory::MakeScopeExit([&stream]() noexcept { inflateEnd(&stream); });
+    auto in_buf = std::make_unique<std::array<std::byte, kGzipInChunk>>();
+    auto out_buf = std::make_unique<std::array<std::byte, kGzipOutChunk>>();
+    TarStreamExtractor extractor(dest);
+    std::size_t compressed_read = 0U;
+    std::size_t inflated_bytes = 0U;
+    bool eof = false;
+    for (;;)
+    {
+        if (stream.avail_in == 0U && !eof)
+        {
+            const std::size_t got = std::fread(in_buf->data(), 1U, in_buf->size(), file.get());
+            if (std::ferror(file.get()) != 0)
+            {
+                error = "could not read update archive";
+                return false;
+            }
+            if (got == 0U)
+            {
+                eof = true;
+                if (compressed_read == 0U)
+                {
+                    error = "update archive is empty";
+                    return false;
+                }
+            }
+            else
+            {
+                if (got > kMaxArchiveFileBytes - compressed_read)
+                {
+                    error = "update archive exceeds the safe file size limit";
+                    return false;
+                }
+                compressed_read += got;
+                stream.next_in = reinterpret_cast<Bytef*>(in_buf->data());
+                stream.avail_in = static_cast<uInt>(got);
+            }
+        }
+        stream.next_out = reinterpret_cast<Bytef*>(out_buf->data());
+        stream.avail_out = static_cast<uInt>(out_buf->size());
+        const int rc = inflate(&stream, Z_NO_FLUSH);
+        const std::size_t produced = out_buf->size() - stream.avail_out;
+        if (produced > kMaxExtractedBytes - inflated_bytes)
+        {
+            error = "update archive expands beyond the safe extraction limit";
+            return false;
+        }
+        inflated_bytes += produced;
+        if (produced > 0U &&
+            !extractor.Consume(std::span<const std::byte>(out_buf->data(), produced), error))
         {
             return false;
         }
-        if (outcome == TarStepOutcome::Stop)
+        if (rc == Z_STREAM_END)
         {
-            break;
+            if (stream.avail_in > 0U)
+            {
+                error = "update archive contains trailing data";
+                return false;
+            }
+            if (HasTrailingFileData(file.get(), error))
+            {
+                return false;
+            }
+            return extractor.Finish(error);
+        }
+        if (rc != Z_OK || (stream.avail_in == 0U && eof && stream.avail_out == out_buf->size()))
+        {
+            error = "update archive is not a valid gzip stream";
+            return false;
         }
     }
-    if (!state.long_name.empty())
-    {
-        error = "update archive ends with an incomplete long-name entry";
-        return false;
-    }
-    return true;
 }
 
 std::optional<std::filesystem::path> FindPayloadRoot(const std::filesystem::path& extracted)
