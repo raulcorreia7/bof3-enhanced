@@ -139,6 +139,17 @@ std::uint64_t& ResidentImageIDCache() noexcept
     return s_id;
 }
 
+std::uint64_t HashBuildID(std::string_view build_id) noexcept
+{
+    constexpr std::string_view kBuildIdTag = "build-id:";
+    std::uint64_t hash = core::Fnv1a64Update(
+        core::kFnv1a64OffsetBasis,
+        {reinterpret_cast<const std::uint8_t*>(kBuildIdTag.data()), kBuildIdTag.size()});
+    hash = core::Fnv1a64Update(
+        hash, {reinterpret_cast<const std::uint8_t*>(build_id.data()), build_id.size()});
+    return hash != 0U ? hash : 1U;
+}
+
 bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) noexcept
 {
     std::error_code ec;
@@ -149,13 +160,7 @@ bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) n
     const std::string build_id = core::ReadBinaryBuildID(path);
     if (!build_id.empty())
     {
-        constexpr std::string_view kBuildIdTag = "build-id:";
-        std::uint64_t hash = core::Fnv1a64Update(
-            core::kFnv1a64OffsetBasis,
-            {reinterpret_cast<const std::uint8_t*>(kBuildIdTag.data()), kBuildIdTag.size()});
-        hash = core::Fnv1a64Update(
-            hash, {reinterpret_cast<const std::uint8_t*>(build_id.data()), build_id.size()});
-        out = hash != 0U ? hash : 1U;
+        out = HashBuildID(build_id);
         return true;
     }
     // Fall back to metadata plus leading header bytes to avoid mapping large debug sections.
@@ -204,7 +209,12 @@ std::uint64_t ResidentImageID() noexcept
         return cached;
     }
     std::uint64_t id = 0U;
-    if (!HashBinaryIdentity(core::MainExecutablePath(), id))
+    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
+    if (!bin_info.build_id.empty())
+    {
+        id = HashBuildID(bin_info.build_id);
+    }
+    else if (!HashBinaryIdentity(core::MainExecutablePath(), id))
     {
         return 0U;
     }

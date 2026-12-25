@@ -2335,7 +2335,10 @@ void CheckResidentImageID()
     CHECK(base_id != 0U);
     CHECK(runtime::Machine::ResidentImageID() == base_id);
 #if CORE_PLATFORM_LINUX
-    CHECK(!core::ReadBinaryBuildID(core::MainExecutablePath()).empty());
+    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
+    CHECK(bin_info.supported);
+    CHECK(!bin_info.build_id.empty());
+    CHECK(core::ReadBinaryBuildID(core::MainExecutablePath()) == bin_info.build_id);
 #endif
     runtime::Machine::SetResidentImagePath("/nonexistent/bof3_missing_module.so");
     CHECK(runtime::Machine::ResidentImageID() == 0U);

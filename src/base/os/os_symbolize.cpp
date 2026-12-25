@@ -1,5 +1,6 @@
 #include "base/memory/raii.h"
 #include "base/os/os.h"
+#include "base/os/os_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -48,7 +49,6 @@ namespace
 #if CORE_PLATFORM_LINUX
 constexpr unsigned kSymHexShiftBits = 4U;
 constexpr unsigned kSymHexNibbleMask = 0xFU;
-constexpr std::size_t kExePathBufSize = 4096U;
 constexpr std::size_t kMaxElfNoteBytes = std::size_t{64U} * 1024U;
 constexpr std::size_t kNoteAlignBytes = 4U;
 constexpr std::size_t kGnuNoteNameBytes = 4U;
@@ -122,17 +122,6 @@ int FindMainModuleCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size
         }
     }
     return out->target == 0U ? 1 : 0;
-}
-
-std::string ReadProcSelfExePath()
-{
-    std::array<char, kExePathBufSize> buf{};
-    const auto len = readlink("/proc/self/exe", buf.data(), buf.size() - 1U);
-    if (len <= 0)
-    {
-        return {};
-    }
-    return {buf.data(), static_cast<std::size_t>(len)};
 }
 
 constexpr unsigned char ElfSymbolType(unsigned char info) noexcept
@@ -644,37 +633,16 @@ std::filesystem::path MainExecutablePath()
     return {};
 }
 
-ProcessBinaryInfo ReadProcessBinaryInfo()
-{
-#if CORE_PLATFORM_LINUX
-    ProcessBinaryInfo info{};
-    info.supported = true;
-    info.executable_path = ReadProcSelfExePath();
-    info.module_base = MainExecutableImageRange().begin;
-    if (!info.executable_path.empty())
-    {
-        ElfImageData elf{};
-        std::string err;
-        if (LoadElfImage(info.executable_path, false, elf, err))
-        {
-            info.build_id = std::move(elf.build_id);
-        }
-    }
-    info.status = "ok";
-    return info;
-#else
-    ProcessBinaryInfo info;
-    info.status = "not supported yet";
-    return info;
-#endif
-}
-
 std::string ReadBinaryBuildID(const std::filesystem::path& binary_path)
 {
 #if CORE_PLATFORM_LINUX
     if (binary_path.empty())
     {
         return {};
+    }
+    if (std::string loaded = detail::FindLoadedElfBuildID(binary_path); !loaded.empty())
+    {
+        return loaded;
     }
     ElfImageData elf{};
     std::string err;

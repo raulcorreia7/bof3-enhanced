@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -296,6 +297,165 @@ RawProcessCounters ReadProcessCountersPlatform() noexcept
 bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
 {
     return localtime_s(&out, &seconds) == 0;
+}
+
+namespace
+{
+std::string ReadWindowsModulePath(HMODULE module)
+{
+    constexpr DWORD kPathCapacity = 32768U;
+    std::wstring path(kPathCapacity, L'\0');
+    const DWORD size = GetModuleFileNameW(module, path.data(), kPathCapacity);
+    if (size == 0U || size >= kPathCapacity)
+    {
+        return {};
+    }
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(size), nullptr,
+                                           0, nullptr, nullptr);
+    if (needed <= 0)
+    {
+        return {};
+    }
+    std::string out(static_cast<std::size_t>(needed), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, path.data(), static_cast<int>(size), out.data(), needed,
+                            nullptr, nullptr) <= 0)
+    {
+        return {};
+    }
+    return out;
+}
+
+bool RangeFits(std::size_t offset, std::size_t len, std::size_t limit) noexcept
+{
+    return offset <= limit && len <= (limit - offset);
+}
+
+std::string ReadCodeViewBuildID(const std::uint8_t* base, std::size_t image_size,
+                                const IMAGE_DATA_DIRECTORY& debug_dir)
+{
+    constexpr DWORD kRsdsSignature = 0x53445352U;
+    constexpr std::size_t kRsdsHeaderBytes = sizeof(DWORD) + 16U + sizeof(DWORD);
+    if (debug_dir.VirtualAddress == 0U || debug_dir.Size < sizeof(IMAGE_DEBUG_DIRECTORY) ||
+        !RangeFits(debug_dir.VirtualAddress, debug_dir.Size, image_size))
+    {
+        return {};
+    }
+    const std::size_t count = debug_dir.Size / sizeof(IMAGE_DEBUG_DIRECTORY);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        IMAGE_DEBUG_DIRECTORY entry{};
+        std::memcpy(&entry, base + debug_dir.VirtualAddress + (i * sizeof(entry)), sizeof(entry));
+        if (entry.Type != IMAGE_DEBUG_TYPE_CODEVIEW || entry.AddressOfRawData == 0U ||
+            entry.SizeOfData < kRsdsHeaderBytes ||
+            !RangeFits(entry.AddressOfRawData, kRsdsHeaderBytes, image_size))
+        {
+            continue;
+        }
+        DWORD sig = 0U;
+        std::memcpy(&sig, base + entry.AddressOfRawData, sizeof(sig));
+        if (sig != kRsdsSignature)
+        {
+            continue;
+        }
+        return detail::FormatHexLowerBytes(std::span<const std::uint8_t>(
+            base + entry.AddressOfRawData + sizeof(DWORD), kRsdsHeaderBytes - sizeof(DWORD)));
+    }
+    return {};
+}
+
+std::string ReadPEBuildID(HMODULE module)
+{
+    MODULEINFO mod{};
+    if (module == nullptr ||
+        GetModuleInformation(GetCurrentProcess(), module, &mod, sizeof(mod)) == 0)
+    {
+        return {};
+    }
+    const auto* base = static_cast<const std::uint8_t*>(mod.lpBaseOfDll);
+    const auto image_size = static_cast<std::size_t>(mod.SizeOfImage);
+    if (base == nullptr || !RangeFits(0U, sizeof(IMAGE_DOS_HEADER), image_size))
+    {
+        return {};
+    }
+    IMAGE_DOS_HEADER dos{};
+    std::memcpy(&dos, base, sizeof(dos));
+    if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0)
+    {
+        return {};
+    }
+    const auto nt_off = static_cast<std::size_t>(dos.e_lfanew);
+    if (!RangeFits(nt_off, sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER) + sizeof(WORD), image_size))
+    {
+        return {};
+    }
+    DWORD signature = 0U;
+    std::memcpy(&signature, base + nt_off, sizeof(signature));
+    if (signature != IMAGE_NT_SIGNATURE)
+    {
+        return {};
+    }
+    IMAGE_FILE_HEADER file_hdr{};
+    std::memcpy(&file_hdr, base + nt_off + sizeof(DWORD), sizeof(file_hdr));
+    const std::size_t opt_off = nt_off + sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER);
+    WORD opt_magic = 0U;
+    std::memcpy(&opt_magic, base + opt_off, sizeof(opt_magic));
+    DWORD pe_size_of_image = 0U;
+    DWORD checksum = 0U;
+    IMAGE_DATA_DIRECTORY debug_dir{};
+    if (opt_magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
+        RangeFits(opt_off, sizeof(IMAGE_OPTIONAL_HEADER64), image_size))
+    {
+        IMAGE_OPTIONAL_HEADER64 opt{};
+        std::memcpy(&opt, base + opt_off, sizeof(opt));
+        pe_size_of_image = opt.SizeOfImage;
+        checksum = opt.CheckSum;
+        if (opt.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DEBUG)
+        {
+            debug_dir = opt.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+        }
+    }
+    else if (opt_magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC &&
+             RangeFits(opt_off, sizeof(IMAGE_OPTIONAL_HEADER32), image_size))
+    {
+        IMAGE_OPTIONAL_HEADER32 opt{};
+        std::memcpy(&opt, base + opt_off, sizeof(opt));
+        pe_size_of_image = opt.SizeOfImage;
+        checksum = opt.CheckSum;
+        if (opt.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DEBUG)
+        {
+            debug_dir = opt.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+        }
+    }
+    if (std::string cv = ReadCodeViewBuildID(base, image_size, debug_dir); !cv.empty())
+    {
+        return cv;
+    }
+    if (file_hdr.TimeDateStamp == 0U && pe_size_of_image == 0U && checksum == 0U)
+    {
+        return {};
+    }
+    const std::array<DWORD, 3> fields = {file_hdr.TimeDateStamp, pe_size_of_image, checksum};
+    return detail::FormatHexLowerBytes(std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(fields.data()), sizeof(fields)));
+}
+} // namespace
+
+ProcessBinaryInfo ReadProcessBinaryInfo()
+{
+    const HMODULE module = GetModuleHandleW(nullptr);
+    if (module == nullptr)
+    {
+        ProcessBinaryInfo info;
+        info.status = "main module unavailable";
+        return info;
+    }
+    return ProcessBinaryInfo{
+        .supported = true,
+        .module_base = reinterpret_cast<std::uintptr_t>(module),
+        .build_id = ReadPEBuildID(module),
+        .executable_path = ReadWindowsModulePath(module),
+        .status = "ok",
+    };
 }
 
 } // namespace core
