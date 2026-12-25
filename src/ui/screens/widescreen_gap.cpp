@@ -33,6 +33,12 @@ void DrawTiledSkinPanel(const Canvas& canvas, const core::Rect& gap, const UIThe
         return;
     }
     const ui::Color32 tint = ui::Color(ui::Color4{1.0F, 1.0F, 1.0F, kGapTileAlpha * alpha});
+    if (theme.panel_tile_tex != ui::kInvalidTexture)
+    {
+        canvas.Image(theme.panel_tile_tex, gap, {0.0F, 0.0F}, {gap.W() / tile_w, gap.H() / tile_h},
+                     tint);
+        return;
+    }
     const float u_span = theme.panel_tile.u1 - theme.panel_tile.u0;
     const float v_span = theme.panel_tile.v1 - theme.panel_tile.v0;
     const int rows = static_cast<int>(std::ceil(gap.H() / tile_h));

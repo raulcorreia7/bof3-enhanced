@@ -136,6 +136,7 @@ struct UITheme
     runtime::SkinWindowFrame window_frame{};
     runtime::SkinUvRect scrollbar_thumb{};
     runtime::SkinUvRect panel_tile{};
+    ui::TextureHandle panel_tile_tex = ui::kInvalidTexture;
     std::array<runtime::SkinUvRect, runtime::kSkinWindowStyleCount> panel_tiles{};
     runtime::SkinUvRect cursor{};
     runtime::SkinUvRect cursor_alt{};

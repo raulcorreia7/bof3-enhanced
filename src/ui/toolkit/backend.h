@@ -94,9 +94,16 @@ public:
         PixelArtAA = 2,
     };
 
+    enum class TexWrap : std::uint8_t
+    {
+        Clamp = 0,
+        Repeat = 1,
+    };
+
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
                                                    std::span<const std::uint8_t> rgba,
-                                                   TexFilter filter = TexFilter::Linear);
+                                                   TexFilter filter = TexFilter::Linear,
+                                                   TexWrap wrap = TexWrap::Clamp);
     void DestroyTexture(TextureHandle handle);
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding);

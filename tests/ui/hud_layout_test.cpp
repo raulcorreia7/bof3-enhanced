@@ -1,8 +1,10 @@
 #include "engine/hud_layout.h"
 #include "engine/media/brightmap_rules.h"
+#include "runtime/ui_skin.h"
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
+#include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
 
 #include <cmath>
@@ -272,6 +274,54 @@ TEST_CASE("widescreen_gap: DrawWidescreenGapFrame stays strictly outside frame.g
     ui::DrawWidescreenGapFrame(full_canvas, full, theme, nullptr, 1.0F);
     CHECK(no_gap_probe.items.empty());
     CHECK(backend->CaptureDrawData().vertices.empty());
+
+    runtime::BakedUISkin baked;
+    baked.width = 64;
+    baked.height = 64;
+    baked.source_hash = 1ULL;
+    baked.rgba.assign(64UZ * 64UZ * 4UZ, 255U);
+    baked.panel_tile = {0.0F, 0.0F, 0.25F, 0.25F, 16, 16};
+    baked.panel_tiles.fill(baked.panel_tile);
+    baked.frame = {0.0F,   0.0F,   0.625F, 0.625F, 0.25F, 0.25F,
+                   0.375F, 0.375F, 16.0F,  16.0F,  16.0F, 16.0F};
+    ui::SkinAtlas skin;
+    CHECK(skin.LoadFromBaked(backend.get(), baked));
+    const ui::UITheme skin_theme = ui::MakeGameTheme(&skin, true, 0.0F);
+    CHECK(skin_theme.panel_tile_tex != ui::kInvalidTexture);
+
+    backend->BeginFrame({3440.0F, 1440.0F});
+    const ui::UIFrame ultra =
+        ui::MakeFrame({3440.0F, 1440.0F}, 1.0F, {760.0F, 0.0F, 2680.0F, 1440.0F});
+    ui::DrawWidescreenGapFrame(ui::Canvas(backend.get(), ultra), ultra, skin_theme, nullptr, 1.0F);
+    const ui::DrawFrameData tiled = backend->CaptureDrawData();
+    CHECK(tiled.vertices.size() == 16U);
+    CHECK(tiled.indices.size() == 24U);
+    for (const ui::DrawVertex& v : tiled.vertices)
+    {
+        CHECK(((v.x <= ultra.game.x0) || (v.x >= ultra.game.x1)));
+    }
+    int repeated_quads = 0;
+    for (const ui::DrawCommand& cmd : tiled.cmds)
+    {
+        if (cmd.texture_index <= 0)
+        {
+            continue;
+        }
+        repeated_quads += static_cast<int>(cmd.elem_count / 6U);
+        const ui::DrawVertex& v_max = tiled.vertices[tiled.indices[cmd.idx_offset + 2U]];
+        CHECK(std::fabs(v_max.u - (760.0F / 16.0F)) < 1e-3F);
+        CHECK(std::fabs(v_max.v - (1440.0F / 16.0F)) < 1e-3F);
+    }
+    CHECK(repeated_quads == 2);
+
+    ui::UITheme fallback_theme = skin_theme;
+    fallback_theme.panel_tile_tex = ui::kInvalidTexture;
+    backend->BeginFrame({3440.0F, 1440.0F});
+    ui::DrawWidescreenGapFrame(ui::Canvas(backend.get(), ultra), ultra, fallback_theme, nullptr,
+                               1.0F);
+    CHECK(backend->CaptureDrawData().indices.size() / 6U > 4U);
+
+    skin.Release(backend.get());
     backend->Shutdown();
 }
 } // namespace
