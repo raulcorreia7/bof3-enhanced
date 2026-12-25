@@ -7,6 +7,10 @@
 
   #include <jni.h>
 #endif
+#if defined(__linux__)
+  #include <cerrno>
+  #include <ctime>
+#endif
 
 #include "console/backend.h"
 #include "console/gpu/video.h"
@@ -1646,6 +1650,7 @@ constexpr std::uint32_t kPlanCatchupTicks = 2U;
 constexpr std::int64_t kFramePresentToleranceNs = 1'500'000;
 constexpr std::int64_t kMinPresentIntervalNs = 1;
 
+#if !defined(__linux__)
 bool IsLowPowerSession(std::uint64_t now_ns) noexcept
 {
     if (IsHandheldOrGamescopeSession())
@@ -1662,6 +1667,7 @@ bool IsLowPowerSession(std::uint64_t now_ns) noexcept
     }
     return s_cached_power_state == SDL_POWERSTATE_ON_BATTERY;
 }
+#endif
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
@@ -1674,21 +1680,45 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
+#if defined(__linux__)
+    // With PR_SET_TIMERSLACK=1 set in ConfigureCurrentThreadForPacing(), an absolute
+    // CLOCK_MONOTONIC sleep wakes near the deadline without a busy-spin tail.
+    struct timespec deadline{};
+    if (clock_gettime(CLOCK_MONOTONIC, &deadline) == 0)
+    {
+        constexpr std::int64_t kNsPerSec = core::FrameClock::kNsPerSecond;
+        const std::int64_t sec =
+            static_cast<std::int64_t>(deadline.tv_sec) + (sleep_ns / kNsPerSec);
+        const std::int64_t nsec =
+            static_cast<std::int64_t>(deadline.tv_nsec) + (sleep_ns % kNsPerSec);
+        deadline.tv_sec = static_cast<time_t>(sec + (nsec >= kNsPerSec ? 1 : 0));
+        deadline.tv_nsec = static_cast<long>(nsec >= kNsPerSec ? nsec - kNsPerSec : nsec);
+        int rc = 0;
+        do
+        {
+            rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr);
+        } while (rc == EINTR);
+        if (rc == 0)
+        {
+            return;
+        }
+    }
+#else
     // Single OS sleep up to a measured adaptive spin tail so handhelds and battery hosts enter
     // deep C-states cleanly between frames while landing on every VBlank.
-#if defined(_WIN32) || defined(__APPLE__)
+  #if defined(_WIN32) || defined(__APPLE__)
     static detail::AdaptiveSleepMargin s_sleep_margin{
         .min_ns = 150'000,
         .max_ns = 750'000,
         .margin_ns = 350'000,
     };
-#else
+  #else
     static detail::AdaptiveSleepMargin s_sleep_margin{
         .min_ns = 80'000,
         .max_ns = 500'000,
         .margin_ns = 180'000,
     };
-#endif
+  #endif
     const std::uint64_t now_ns = SDL_GetTicksNS();
     const std::uint64_t deadline_ns = now_ns + static_cast<std::uint64_t>(sleep_ns);
     const std::int64_t margin_ns = s_sleep_margin.EffectiveMarginNs(IsLowPowerSession(now_ns));
@@ -1706,6 +1736,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         SDL_CPUPauseInstruction();
     }
+#endif
 }
 
 bool IsHighHzInterpolationEnabled() noexcept
@@ -1787,14 +1818,40 @@ void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp ne
     }
 }
 
+std::optional<std::int64_t> SoftwareIdlePresentWaitNs(bool driver_vsync, bool idle_present,
+                                                      std::int64_t present_interval_ns,
+                                                      SteadyTp next_present, SteadyTp now) noexcept
+{
+    if (driver_vsync || !idle_present || present_interval_ns <= 0 || next_present == SteadyTp{})
+    {
+        return std::nullopt;
+    }
+    const std::int64_t to_present = NsBetween(now, next_present);
+    if (to_present <= 0)
+    {
+        return std::nullopt;
+    }
+    return core::Clamp<std::int64_t>(to_present, 0, present_interval_ns);
+}
+
 bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp next_present,
                            std::int64_t vblank_ns) noexcept
 {
     const bool idle_present_due = plan.idle_present && plan.present_interval_ns > 0 &&
                                   (next_present == SteadyTp{} || plan.sim_start >= next_present);
     const bool idle_vsync = plan.idle_present && driver_vsync;
-    if (plan.vblanks != 0U || idle_vsync || idle_present_due ||
-        plan.clock_plan.time_to_next_tick_ns <= 0)
+    if (plan.vblanks != 0U || idle_vsync || idle_present_due)
+    {
+        return false;
+    }
+    if (const auto wait_ns =
+            SoftwareIdlePresentWaitNs(driver_vsync, plan.idle_present, plan.present_interval_ns,
+                                      next_present, plan.sim_start))
+    {
+        SleepPacedNs(*wait_ns);
+        return true;
+    }
+    if (plan.clock_plan.time_to_next_tick_ns <= 0)
     {
         return false;
     }
@@ -2046,6 +2103,16 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
 
 void PacedLoop::SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept
 {
+    // Sleep directly to the software present grid instead of waking early at a VBlank boundary
+    // only to sleep again inside WaitBeforeSoftwarePresent.
+    if (const auto wait_ns =
+            SoftwareIdlePresentWaitNs(out.driver_vsync, out.idle_present, out.present_interval_ns,
+                                      m_next_present_tp, out.sim_start))
+    {
+        SleepPacedNs(*wait_ns);
+        out.slept = true;
+        return;
+    }
     if (out.clock_plan.time_to_next_tick_ns <= 0)
     {
         return;
@@ -2080,10 +2147,6 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     const bool idle_allowed =
         high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
-    if (TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
-    {
-        return;
-    }
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
     // target_hz; gating on a software deadline would only phase-beat and drop frames.
@@ -2097,6 +2160,10 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     if (out.vblanks > 0U)
     {
         out.present = console_caps_rate || due;
+        return;
+    }
+    if (idle_allowed && due && TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
+    {
         return;
     }
     out.present = idle_allowed && due;
