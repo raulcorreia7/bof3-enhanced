@@ -138,6 +138,8 @@ void main()
     bool keyed = any(greaterThan(keyedLight, vec3(0.0)));
     bool battle = texScaleRect.y != 0;
     bool hasSpellMod = battle && ruleHeader.y != 0;
+    int activeLuminous = battle ? ruleHeader.z : 0;
+    int elemMask = battle ? ruleHeader.w : 0;
     if (additive && !keyed)
     {
         float gain;
@@ -148,7 +150,7 @@ void main()
             gain = 0.25 * smoothstep(0.62, 0.92, peak);
         }
         else
-            gain = effectGain(pageKey, int(round(tag)), color);
+            gain = effectGain(pageKey, int(round(tag)), activeLuminous, elemMask, color);
         if (gain < 0.0 && allLighting)
         {
             float aPeak = max3(color);
@@ -168,6 +170,29 @@ void main()
             FragColor = vec4(color * pow(gain, 1.0 / 2.2), 253.0 / 255.0);
             writeSceneDepth(vViewDepth);
             return;
+        }
+    }
+    else if (battle && !keyed && activeLuminous != 0 && textureMode != 0u &&
+             ((semi && blend == 0u) || isOpaqueEffect))
+    {
+        // Support 50/50 translucent (ABR == 0) and opaque luminous spell spritesheet frames.
+        vec3 spColor = color;
+        float spGain = evalAtlasBattleSpellGain(pageKey, clut, uvBounds, activeLuminous, elemMask,
+                                                spColor);
+        if (spGain >= 0.0)
+        {
+            if (hasSpellMod)
+            {
+                spColor *= spellMod.rgb;
+                spGain *= spellMod.a;
+            }
+            spGain *= isOpaqueEffect ? 0.62 : 0.55;
+            if (spGain * max3(spColor) >= 0.045)
+            {
+                FragColor = vec4(spColor * pow(spGain, 1.0 / 2.2), 253.0 / 255.0);
+                writeSceneDepth(vViewDepth);
+                return;
+            }
         }
     }
     bool ruleMatched = false;
@@ -225,9 +250,7 @@ void main()
         writeSceneDepth(vViewDepth);
         return;
     }
-    uint fxPageIdx = pageKey & 0x1Fu;
-    bool isBattleFxPage =
-        battle && (fxPageIdx == 0x15u || fxPageIdx == 0x1Du || fxPageIdx == 0x1Eu);
+    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey);
     float outAlpha = (semi || isBattleFxPage || isOpaqueEffect) ? (253.0 / 255.0) : coverage;
     FragColor = vec4(additive ? color : vec3(0.0), outAlpha);
     writeSceneDepth(vViewDepth);

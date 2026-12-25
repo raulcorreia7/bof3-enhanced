@@ -127,7 +127,7 @@ std::vector<std::uint8_t> MakeFuzzFrame(XorShift64& rng, const std::vector<std::
     return out;
 }
 
-void VerifyInvariantsAndOracle(const core::RewindBuffer& buf, const OracleModel& oracle)
+void VerifyInvariantsAndOracle(const runtime::RewindBuffer& buf, const OracleModel& oracle)
 {
     const std::size_t n = buf.Size();
     const std::size_t mem = buf.MemoryBytes();
@@ -170,7 +170,7 @@ void VerifyInvariantsAndOracle(const core::RewindBuffer& buf, const OracleModel&
     }
 }
 
-void StepSyncPush(XorShift64& rng, core::RewindBuffer& buf, OracleModel& oracle,
+void StepSyncPush(XorShift64& rng, runtime::RewindBuffer& buf, OracleModel& oracle,
                   std::uint64_t& vsync, std::vector<std::uint8_t>& last_frame)
 {
     vsync += rng.Range(1U, 180U);
@@ -188,7 +188,7 @@ void StepSyncPush(XorShift64& rng, core::RewindBuffer& buf, OracleModel& oracle,
     last_frame = std::move(frame);
 }
 
-void StepSyncPop(core::RewindBuffer& buf, OracleModel& oracle)
+void StepSyncPop(runtime::RewindBuffer& buf, OracleModel& oracle)
 {
     std::uint64_t got_vs = 0;
     std::vector<std::uint8_t> got_bytes;
@@ -207,8 +207,8 @@ void StepSyncPop(core::RewindBuffer& buf, OracleModel& oracle)
     oracle.frames.pop_back();
 }
 
-void StepSyncOp(XorShift64& rng, core::RewindBuffer& buf, OracleModel& oracle, std::uint64_t& vsync,
-                std::vector<std::uint8_t>& last_frame)
+void StepSyncOp(XorShift64& rng, runtime::RewindBuffer& buf, OracleModel& oracle,
+                std::uint64_t& vsync, std::vector<std::uint8_t>& last_frame)
 {
     const std::size_t action = rng.Range(0U, 99U);
     if (action < 58U)
@@ -257,7 +257,7 @@ void RunSyncOracleSession(std::size_t run, std::size_t keyframe_interval)
 {
     XorShift64 rng{0x123456789ABCDEF0ULL ^ (static_cast<std::uint64_t>(run) * 0x9E3779B9ULL)};
     constexpr std::size_t kInitBudget = 64UZ * 1024UZ;
-    core::RewindBuffer buf(core::RewindConfig{
+    runtime::RewindBuffer buf(runtime::RewindConfig{
         .max_memory_bytes = kInitBudget,
         .keyframe_interval = keyframe_interval,
         .async_compress = false,
@@ -296,7 +296,7 @@ TEST_CASE("rewind_fuzz: sync oracle")
     CHECK(core::SharedScratchUserCount() == 0U);
 }
 
-void VerifyParity(const core::RewindBuffer& sync_buf, const core::RewindBuffer& async_buf)
+void VerifyParity(const runtime::RewindBuffer& sync_buf, const runtime::RewindBuffer& async_buf)
 {
     async_buf.FlushAsync();
     CHECK(async_buf.Size() == sync_buf.Size());
@@ -320,8 +320,8 @@ void VerifyParity(const core::RewindBuffer& sync_buf, const core::RewindBuffer& 
     }
 }
 
-void StepAsyncBurstPush(XorShift64& rng, core::RewindBuffer& sync_buf,
-                        core::RewindBuffer& async_buf, std::uint64_t& vsync,
+void StepAsyncBurstPush(XorShift64& rng, runtime::RewindBuffer& sync_buf,
+                        runtime::RewindBuffer& async_buf, std::uint64_t& vsync,
                         std::vector<std::uint8_t>& prev)
 {
     const std::size_t burst = rng.Range(1U, 10U);
@@ -339,7 +339,7 @@ void StepAsyncBurstPush(XorShift64& rng, core::RewindBuffer& sync_buf,
     }
 }
 
-void StepAsyncPop(core::RewindBuffer& sync_buf, core::RewindBuffer& async_buf)
+void StepAsyncPop(runtime::RewindBuffer& sync_buf, runtime::RewindBuffer& async_buf)
 {
     std::uint64_t sv = 0;
     std::uint64_t av = 0;
@@ -355,8 +355,8 @@ void StepAsyncPop(core::RewindBuffer& sync_buf, core::RewindBuffer& async_buf)
     }
 }
 
-void StepAsyncLockstepOp(XorShift64& rng, core::RewindBuffer& sync_buf,
-                         core::RewindBuffer& async_buf, std::uint64_t& vsync,
+void StepAsyncLockstepOp(XorShift64& rng, runtime::RewindBuffer& sync_buf,
+                         runtime::RewindBuffer& async_buf, std::uint64_t& vsync,
                          std::vector<std::uint8_t>& prev)
 {
     const std::size_t action = rng.Range(0U, 99U);
@@ -405,12 +405,12 @@ TEST_CASE("rewind_fuzz: async sync lockstep")
 {
     XorShift64 rng{0xCAFEBABEDEADBEEFULL};
     constexpr std::size_t kInitBudget = 96UZ * 1024UZ;
-    core::RewindBuffer sync_buf(core::RewindConfig{
+    runtime::RewindBuffer sync_buf(runtime::RewindConfig{
         .max_memory_bytes = kInitBudget,
         .keyframe_interval = 6U,
         .async_compress = false,
     });
-    core::RewindBuffer async_buf(core::RewindConfig{
+    runtime::RewindBuffer async_buf(runtime::RewindConfig{
         .max_memory_bytes = kInitBudget,
         .keyframe_interval = 6U,
         .async_compress = true,
@@ -441,9 +441,9 @@ void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)
         {
             b = static_cast<std::uint8_t>(rng.Next() & 0xFFU);
         }
-        (void)core::CLZ4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
-        (void)core::CLZ4DeltaCodec::Decode(base, junk, out);
-        (void)core::XorRleDecode(base, junk, out);
+        (void)runtime::Lz4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
+        (void)runtime::Lz4DeltaCodec::Decode(base, junk, out);
+        (void)runtime::XorRleDecode(base, junk, out);
     }
 }
 
@@ -478,7 +478,7 @@ void MutatePayload(XorShift64& rng, std::vector<std::uint8_t>& buf, std::size_t 
 TEST_CASE("rewind_fuzz: corrupt codecs")
 {
     XorShift64 rng{0xFEEDFACE12345678ULL};
-    core::CLZ4DeltaCodec codec;
+    runtime::Lz4DeltaCodec codec;
     constexpr std::size_t kBaseSize = 8192U;
     std::vector<std::uint8_t> base(kBaseSize);
     for (std::uint8_t& b : base)
@@ -496,7 +496,7 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
     std::vector<std::uint8_t> valid_rle;
     CHECK(codec.Compress(base, valid_comp));
     CHECK(codec.Encode(base, target, valid_delta));
-    CHECK(core::XorRleEncode(base, target, valid_rle));
+    CHECK(runtime::XorRleEncode(base, target, valid_rle));
 
     FuzzRandomGarbage(rng, base);
 
@@ -510,16 +510,16 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
         MutatePayload(rng, mut_comp, mode, false);
         MutatePayload(rng, mut_delta, mode, true);
         MutatePayload(rng, mut_rle, mode, false);
-        (void)core::CLZ4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
-        (void)core::CLZ4DeltaCodec::Decode(base, mut_delta, out);
-        (void)core::XorRleDecode(base, mut_rle, out);
+        (void)runtime::Lz4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
+        (void)runtime::Lz4DeltaCodec::Decode(base, mut_delta, out);
+        (void)runtime::XorRleDecode(base, mut_rle, out);
     }
 
-    CHECK(core::CLZ4DeltaCodec::Decompress(valid_comp, out));
+    CHECK(runtime::Lz4DeltaCodec::Decompress(valid_comp, out));
     CHECK(out == base);
-    CHECK(core::CLZ4DeltaCodec::Decode(base, valid_delta, out));
+    CHECK(runtime::Lz4DeltaCodec::Decode(base, valid_delta, out));
     CHECK(out == target);
-    CHECK(core::XorRleDecode(base, valid_rle, out));
+    CHECK(runtime::XorRleDecode(base, valid_rle, out));
     CHECK(out == target);
 }
 } // namespace

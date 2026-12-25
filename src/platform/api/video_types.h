@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace platform
+namespace platform::gfx
 {
 
 struct VulkanDeviceFeatures
@@ -29,4 +29,4 @@ struct VulkanDeviceProfile
     return (major << kMajorShift) | (minor << kMinorShift) | patch;
 }
 
-} // namespace platform
+} // namespace platform::gfx

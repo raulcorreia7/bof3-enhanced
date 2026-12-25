@@ -18,13 +18,21 @@
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
 #include "engine/worker.h"
+#ifdef ENHANCED_PK4
+  #include "features/mods/mod_manager.h"
+#endif
+#include "platform/video/tex_upscale.h"
+#include "platform/video/upscaler_module_abi.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "platform/window/shared_library.h"
+#include "runtime/dynamic_module.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 #include "runtime/machine.h"
 #include "session.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/ui_module_abi.h"
 
 #include <chrono>
 #include <cstdint>
@@ -146,7 +154,8 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     {
         return kUsageExitCode;
     }
-    if (!PrepareFeatures(app, *disc) || !CreateOrResetMachine(app, *disc, platform::HostVideo()))
+    if (!PrepareFeatures(app, *disc) ||
+        !CreateOrResetMachine(app, *disc, platform::gfx::HostVideo()))
     {
         FatalSessionError(app, "The game could not start. Check the preceding log messages for "
                                "details about the session setup.");
@@ -175,7 +184,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         ShutdownSession(app, kUsageExitCode, "invalid initial snapshot or simulation setup");
         return kUsageExitCode;
     }
-    RunGameLoop(app, platform::HostVideo(), started);
+    RunGameLoop(app, platform::gfx::HostVideo(), started);
     if (app.RequiredSnapshotPending())
     {
         ShutdownSession(app, 1, "game ended before snapshot restore");
@@ -194,7 +203,7 @@ void TrySaveSuspendState(const Session& app, const runtime::Machine& machine)
     {
         return;
     }
-    if (!Windowed(app.options) || !app.settings.suspend_on_quit || app.suspend_restore_failed)
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit || app.boot.SuspendRestoreFailed())
     {
         return;
     }
@@ -241,11 +250,9 @@ bool TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
-    if (status == 0 && !app.boot_lock_path.empty())
+    if (status == 0)
     {
-        std::error_code ec;
-        std::filesystem::remove(app.boot_lock_path, ec);
-        app.boot_lock_cleared = true;
+        app.boot.ClearBootLock();
     }
     if constexpr (runtime::kSaveStatesEnabled)
     {
@@ -259,7 +266,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.logo_skip.BindMachine(nullptr);
     app.observer.SetDigestLogger(nullptr);
     app.observer.SetCrashReporter({});
-    platform::SetGPURebuildCallback(nullptr, nullptr);
+    platform::gfx::SetGPURebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
@@ -297,14 +304,14 @@ int RunTextExport(const Options& options, const runtime::Game& game, TextExporte
 
 int PrintVersion(const std::string& command)
 {
-    const std::string text = VersionText(command);
+    const std::string text = core::VersionText(command);
     std::fputs(text.c_str(), stdout);
     return 0;
 }
 
 int PrintBuildInfo(const std::string& command)
 {
-    const std::string text = BuildInfoText(command);
+    const std::string text = core::BuildInfoText(command);
     std::fputs(text.c_str(), stdout);
     return 0;
 }
@@ -348,15 +355,110 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
                     runtime::GameModuleSlot* slot)
 {
     const auto started = std::chrono::steady_clock::now();
+    // Module slots must outlive Session so OverlayHost::Destroy() runs before unloading
+    // UI/upscaler.
+    std::unique_ptr<UiModuleSlot> owned_ui_slot;
+    std::unique_ptr<UpscalerModuleSlot> owned_upscaler_slot;
     auto app = std::make_unique<Session>();
     app->game = &game;
     app->game_module_slot = slot;
     app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
                           ? std::filesystem::path(argv[0])
-                          : std::filesystem::path(kEnhancedCommand);
+                          : std::filesystem::path(core::kEnhancedCommand);
+#ifdef BOF3_DYNAMIC_UI_MODULE
+    {
+        const std::filesystem::path main_exe = core::MainExecutablePath();
+        std::error_code exe_ec;
+        const std::filesystem::path resolved_exe =
+            !main_exe.empty() ? std::filesystem::canonical(main_exe, exe_ec)
+                              : std::filesystem::path{};
+        const std::filesystem::path exe_base =
+            (!exe_ec && !resolved_exe.empty()) ? resolved_exe : app->executable;
+        const std::filesystem::path exe_dir = exe_base.parent_path();
+        const SharedLibraryOps ops{
+            .open = &platform::OpenSharedLibrary,
+            .find_function = &platform::FindSharedLibraryFunction,
+            .close = &platform::CloseSharedLibrary,
+        };
+        std::string load_err;
+        auto ui_validator =
+            [](const std::filesystem::path& path, const ui::UiModuleHost&,
+               const ui::UiModuleDescriptor& desc) -> std::expected<void, ModuleError>
+        {
+            if (desc.magic != ui::kUiModuleMagic)
+            {
+                return std::unexpected(ModuleError{
+                    .code = ModuleErrorCode::MagicMismatch,
+                    .message = "ui module magic mismatch: " + path.string(),
+                });
+            }
+            if (desc.abi_version != ui::kUiModuleABIVersion)
+            {
+                return std::unexpected(ModuleError{
+                    .code = ModuleErrorCode::ABIVersionMismatch,
+                    .message = "ui module ABI mismatch: " + path.string(),
+                });
+            }
+            if (desc.struct_size != sizeof(ui::UiModuleDescriptor) ||
+                desc.create_overlay == nullptr || desc.destroy_overlay == nullptr)
+            {
+                return std::unexpected(ModuleError{
+                    .code = ModuleErrorCode::InvalidDescriptor,
+                    .message = "ui module descriptor incomplete: " + path.string(),
+                });
+            }
+            return {};
+        };
+        owned_ui_slot = UiModuleSlot::Create(
+            exe_dir / core::SharedLibraryFilename(ui::kDefaultUiModuleStem), "ui-reload",
+            ui::kUiModuleEntrySymbol, ui::UiModuleHost{}, ops, ui_validator, load_err);
+        if (!owned_ui_slot)
+        {
+            std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
+            return 2;
+        }
+        const platform::gfx::UpscalerModuleHost up_host{
+            .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
+        };
+        auto up_validator = [](const std::filesystem::path& path,
+                               const platform::gfx::UpscalerModuleHost&,
+                               const platform::gfx::UpscalerModuleDescriptor& desc)
+            -> std::expected<void, ModuleError>
+        {
+            if (desc.magic != platform::gfx::kUpscalerModuleMagic ||
+                desc.abi_version != platform::gfx::kUpscalerModuleABIVersion ||
+                desc.struct_size != sizeof(platform::gfx::UpscalerModuleDescriptor) ||
+                desc.register_upscalers == nullptr)
+            {
+                return std::unexpected(ModuleError{
+                    .code = ModuleErrorCode::InvalidDescriptor,
+                    .message = "upscaler module descriptor invalid: " + path.string(),
+                });
+            }
+            return {};
+        };
+        owned_upscaler_slot = UpscalerModuleSlot::Create(
+            exe_dir / core::SharedLibraryFilename(platform::gfx::kDefaultUpscalerModuleStem),
+            "upscaler-reload", platform::gfx::kUpscalerModuleEntrySymbol, up_host, ops,
+            up_validator, load_err);
+        if (!owned_upscaler_slot)
+        {
+            std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
+            return 2;
+        }
+        owned_upscaler_slot->Active().register_upscalers(&up_host);
+    }
+#else
+    owned_ui_slot = UiModuleSlot::CreateStatic(ui::StaticUiModuleDescriptor());
+    owned_upscaler_slot =
+        UpscalerModuleSlot::CreateStatic(platform::gfx::StaticUpscalerModuleDescriptor());
+#endif
+    app->ui_module_slot = owned_ui_slot.get();
+    app->upscaler_module_slot = owned_upscaler_slot.get();
+    app->overlay.Bind(&app->ui_module_slot->Active());
     const std::string command = app->CommandName();
 #ifdef ENHANCED_PK4
-    RegisterPackLoader();
+    modding::RegisterPackLoader();
 #endif
     app->options = ParseOptions(argc, argv);
     if (!app->options.parse_error.empty())
@@ -381,7 +483,7 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     }
     platform::InstallHostLog();
     app->observer.Start(app->options, game.overlays, &app->audio_out, nullptr);
-    app->observer.SetCrashReporter([ptr = app.get()]() -> CCrashReporter*
+    app->observer.SetCrashReporter([ptr = app.get()]() -> CrashReporter*
                                    { return ptr->flight.Reporter(); });
     return RunSession(*app, started);
 }

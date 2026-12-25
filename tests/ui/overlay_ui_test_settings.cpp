@@ -68,11 +68,12 @@ bool RectMatches(const ui::Rect& a, const ui::Rect& b) noexcept
            std::fabs(a.x1 - b.x1) < kEps && std::fabs(a.y1 - b.y1) < kEps;
 }
 
-bool MatchesVisibleTouchRect(const ui::Rect& rect, const platform::TouchPadController& pad) noexcept
+bool MatchesVisibleTouchRect(const ui::Rect& rect,
+                             const platform::input::TouchPadController& pad) noexcept
 {
-    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
-        const auto ctrl = static_cast<platform::TouchControl>(i);
+        const auto ctrl = static_cast<platform::input::TouchControl>(i);
         if (pad.Visible(ctrl) && RectMatches(rect, pad.Layout().Rect(ctrl)))
         {
             return true;
@@ -81,13 +82,14 @@ bool MatchesVisibleTouchRect(const ui::Rect& rect, const platform::TouchPadContr
     return false;
 }
 
-void CheckTouchProbeMatchesPad(const ui::Probe& probe, const platform::TouchPadController& pad)
+void CheckTouchProbeMatchesPad(const ui::Probe& probe,
+                               const platform::input::TouchPadController& pad)
 {
     std::size_t expected_visible = 0U;
     std::size_t found_touch = 0U;
-    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
-        expected_visible += pad.Visible(static_cast<platform::TouchControl>(i)) ? 1U : 0U;
+        expected_visible += pad.Visible(static_cast<platform::input::TouchControl>(i)) ? 1U : 0U;
     }
     for (const ui::ProbeItem& item : probe.items)
     {
@@ -102,9 +104,9 @@ void CheckTouchProbeMatchesPad(const ui::Probe& probe, const platform::TouchPadC
 
 void TestTouchControlsDrawMatchesHitTest()
 {
-    using platform::TouchControl;
-    using platform::TouchLayoutInput;
-    using platform::TouchPadController;
+    using platform::input::TouchControl;
+    using platform::input::TouchLayoutInput;
+    using platform::input::TouchPadController;
 
     Gui gui;
     const ui::Vec2 landscape{1280.0F, 720.0F};
@@ -409,7 +411,7 @@ void TestPerCharLevelLockAndQolToggles()
     CheckActiveModsBannerAndLegacyRejection();
 }
 
-void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
+void CheckHardcoreCheatsFeature(const Settings& settings, CheatSystem& cheats)
 {
     static runtime::CheatFrame s_last_cheat_frame{};
     cheats.BindApply([](const runtime::CheatFrame& f) { s_last_cheat_frame = f; });
@@ -438,7 +440,7 @@ void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
            !s_last_cheat_frame.max_currency));
 }
 
-void CheckHardcoreOverlayLockout(Settings& settings, CCheats& cheats)
+void CheckHardcoreOverlayLockout(Settings& settings, CheatSystem& cheats)
 {
     OverlayState ov{};
     ov.cfg.settings = &settings;
@@ -500,7 +502,7 @@ void TestHardcoreAndVanillaLockout()
     settings.allow_native_mods = true;
     settings.rewind_enabled = true;
 
-    CCheats cheats;
+    CheatSystem cheats;
     CheckHardcoreCheatsFeature(settings, cheats);
     CheckHardcoreOverlayLockout(settings, cheats);
 }
@@ -1396,11 +1398,11 @@ void TestTouchBackendTapDragAndCancel()
     gui.End();
 }
 
-void CheckTouchPadGesturesAndAutoHide(platform::TouchPadController& pad,
+void CheckTouchPadGesturesAndAutoHide(platform::input::TouchPadController& pad,
                                       const ui::Rect& safe_screen)
 {
-    using platform::TouchControl;
-    const ui::Rect play_rect = runtime::ComputeTouchSafePlayRect(safe_screen, pad);
+    using platform::input::TouchControl;
+    const ui::Rect play_rect = ui::ComputeTouchSafePlayRect(safe_screen, pad);
     CHECK(play_rect.y0 >= pad.Layout().Rect(TouchControl::L1).y1);
     CHECK(play_rect.y0 >= pad.Layout().Rect(TouchControl::Menu).y1);
     CHECK(play_rect.y1 <= pad.Layout().Rect(TouchControl::Start).y0);
@@ -1429,7 +1431,7 @@ void CheckTouchPadGesturesAndAutoHide(platform::TouchPadController& pad,
     CHECK((pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity()));
     pad.TickFade(0.25F);
     CHECK(pad.EffectiveOpacity() == 0.0F);
-    const ui::Rect full_play = runtime::ComputeTouchSafePlayRect(safe_screen, pad);
+    const ui::Rect full_play = ui::ComputeTouchSafePlayRect(safe_screen, pad);
     CHECK((full_play.x0 == safe_screen.x0 && full_play.x1 == safe_screen.x1 &&
            full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1));
     pad.SetGamepadConnected(false);
@@ -1438,11 +1440,11 @@ void CheckTouchPadGesturesAndAutoHide(platform::TouchPadController& pad,
 
 void TestTouchGamepadFeaturesAndScroll()
 {
-    using platform::TouchControl;
-    using platform::TouchLayout;
-    using platform::TouchLayoutInput;
-    using platform::TouchPadController;
-    using platform::TouchStickMode;
+    using platform::input::TouchControl;
+    using platform::input::TouchLayout;
+    using platform::input::TouchLayoutInput;
+    using platform::input::TouchPadController;
+    using platform::input::TouchStickMode;
     const ui::Vec2 screen{1280.0F, 720.0F};
     const TouchLayout compact =
         TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 0});
@@ -2213,7 +2215,7 @@ void CheckUpdatePromptInteractions(OverlayState& ov, const ui::Vec2& size, const
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Visible);
     ui::detail::DrawUpdatePromptBanner(ov, frame, theme);
     CHECK(ov.update_prompt.button_rects.size() == 4U);
-    ov.focus_owner = runtime::OverlayFocusOwner::Menu;
+    ov.focus_owner = ui::OverlayFocusOwner::Menu;
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RETURN;
@@ -2270,7 +2272,7 @@ void CheckUpdatePromptFocusAndSuppress(OverlayState& ov)
         .user_initiated = true,
     });
     ui::detail::FocusUpdatePrompt(ov);
-    CHECK(ui::detail::ResolveOverlayFocusOwner(ov) == runtime::OverlayFocusOwner::UpdateBanner);
+    CHECK(ui::detail::ResolveOverlayFocusOwner(ov) == ui::OverlayFocusOwner::UpdateBanner);
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RIGHT;
@@ -2280,7 +2282,7 @@ void CheckUpdatePromptFocusAndSuppress(OverlayState& ov)
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))));
     CHECK((ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed &&
            !ov.update_prompt.IsVisible() &&
-           ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner));
+           ui::detail::ResolveOverlayFocusOwner(ov) != ui::OverlayFocusOwner::UpdateBanner));
 }
 
 void CheckDevHudBudgetPills(Gui& gui, const ui::UIFrame& frame, const ui::UITheme& theme)
@@ -2368,9 +2370,9 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
 void CheckTouchSafeAreaAndPresetPills(OverlayState& ov, Settings& settings)
 {
     const core::Insets safe{.left = 44.0F, .top = 12.0F, .right = 44.0F, .bottom = 24.0F};
-    const platform::TouchLayout layout =
-        platform::TouchLayout::Place({.size = {1280.0F, 720.0F}, .safe = safe, .shortcuts = true});
-    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    const platform::input::TouchLayout layout = platform::input::TouchLayout::Place(
+        {.size = {1280.0F, 720.0F}, .safe = safe, .shortcuts = true});
+    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
         const core::Rect& r = layout.rects[i];
         CHECK((r.x0 >= safe.left && r.y0 >= safe.top && r.x1 <= 1280.0F - safe.right &&

@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace platform
+namespace platform::input
 {
 
 enum class TouchControl : std::uint8_t
@@ -180,4 +180,4 @@ private:
     TouchVisibilityState m_visibility = TouchVisibilityState::Visible;
 };
 
-} // namespace platform
+} // namespace platform::input

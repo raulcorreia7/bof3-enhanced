@@ -7,8 +7,6 @@ files:
   - "src/platform/input/**"
   - "src/platform/video/**"
   - "src/platform/window/**"
-  - "src/runtime/diagnostics/digest_log.cpp"
-  - "src/runtime/diagnostics/digest_log.h"
 ignores:
 rule:
   kind: namespace_definition

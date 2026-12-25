@@ -73,10 +73,7 @@ public:
 
     void Confirm(std::string_view text, std::function<void()> on_confirm) override
     {
-        m_ov.menu.dialog = true;
-        m_ov.menu.dialog_btn = 0;
-        m_ov.menu.dialog_text = std::string(text);
-        m_ov.menu.dialog_run = std::move(on_confirm);
+        m_ov.menu.OpenDialog(std::string(text), std::move(on_confirm));
     }
 
     void ApplySetting(std::string_view setting_id) override
@@ -602,7 +599,7 @@ ui::Device ActiveDevice(const OverlayState& ov)
 ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, platform::WindowHandle window)
 {
     ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
-    const platform::DisplayViewport vp = platform::GetDisplayViewport();
+    const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
     if (vp.w <= 0 || vp.h <= 0)
     {
         return game_rect;
@@ -694,19 +691,15 @@ void ExecuteReturnToTitle(OverlayState& ov)
 void OpenSoftResetDialog(OverlayState& ov)
 {
     OpenMenuOnTab(ov, "play");
-    ov.menu.dialog = true;
-    ov.menu.dialog_btn = 0;
-    ov.menu.dialog_text = "Restart the game from the beginning? Unsaved progress is lost.";
-    ov.menu.dialog_run = [&ov] { DispatchCommand(ov, OverlayCommand::SoftReset); };
+    ov.menu.OpenDialog("Restart the game from the beginning? Unsaved progress is lost.",
+                       [&ov] { DispatchCommand(ov, OverlayCommand::SoftReset); });
 }
 
 void OpenReturnToTitleDialog(OverlayState& ov)
 {
     OpenMenuOnTab(ov, "play");
-    ov.menu.dialog = true;
-    ov.menu.dialog_btn = 0;
-    ov.menu.dialog_text = "Return to the title screen? Unsaved progress is lost.";
-    ov.menu.dialog_run = [&ov] { DispatchCommand(ov, OverlayCommand::ReturnToTitle); };
+    ov.menu.OpenDialog("Return to the title screen? Unsaved progress is lost.",
+                       [&ov] { DispatchCommand(ov, OverlayCommand::ReturnToTitle); });
 }
 
 void OpenConsole(OverlayState& ov)

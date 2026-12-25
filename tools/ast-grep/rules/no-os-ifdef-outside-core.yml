@@ -1,4 +1,4 @@
-id: port-no-os-ifdef-outside-core
+id: no-os-ifdef-outside-core
 language: cpp
 severity: error
 message: Keep OS-specific #ifdefs (_WIN32, __linux__, __APPLE__) isolated in src/base/ (or psyq shims).

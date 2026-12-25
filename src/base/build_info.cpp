@@ -35,7 +35,7 @@
 #include <string_view>
 #include <utility>
 
-namespace runtime
+namespace core
 {
 namespace
 {
@@ -270,4 +270,4 @@ std::string BuildInfoText(std::string_view command)
     return out;
 }
 
-} // namespace runtime
+} // namespace core

@@ -65,8 +65,8 @@ void AddUniqueName(std::vector<std::string>& names, std::string n)
 std::vector<std::string> CollectCardNames(const std::filesystem::path& dir, const Settings& st)
 {
     std::vector<std::string> names;
-    AddUniqueName(names, psx::CDiskCardStore::NormalizeCardName(0, st.memcard_slot1));
-    AddUniqueName(names, psx::CDiskCardStore::NormalizeCardName(1, st.memcard_slot2));
+    AddUniqueName(names, psx::DiskCardStore::NormalizeCardName(0, st.memcard_slot1));
+    AddUniqueName(names, psx::DiskCardStore::NormalizeCardName(1, st.memcard_slot2));
     std::error_code ec;
     if (!dir.empty() && std::filesystem::is_directory(dir, ec))
     {
@@ -142,7 +142,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
                        std::format("Failed to create {}", dst_name));
         return;
     }
-    const std::string safe_src = psx::CDiskCardStore::NormalizeCardName(0, src_name);
+    const std::string safe_src = psx::DiskCardStore::NormalizeCardName(0, src_name);
     dst_name =
         NextFreeCardName(dir, std::filesystem::path(safe_src).stem().generic_string() + "_copy");
     if (const auto bytes = core::ReadFileBytes(dir / safe_src, nullptr, psx::kMemCardSize))
@@ -169,7 +169,7 @@ void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Setting
     {
         ov.cfg.disk_worker->Flush();
     }
-    const std::string safe_name = psx::CDiskCardStore::NormalizeCardName(0, name);
+    const std::string safe_name = psx::DiskCardStore::NormalizeCardName(0, name);
     std::error_code ec;
     if (dir.empty() || safe_name != name || !std::filesystem::remove(dir / safe_name, ec))
     {

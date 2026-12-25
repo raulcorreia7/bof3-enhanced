@@ -305,10 +305,7 @@ void EmitSfx(runtime::SkinSfxID* sfx_out, runtime::SkinSfxID id) noexcept
 void OpenDialog(MenuState& st, std::string text, std::function<void()> run,
                 runtime::SkinSfxID* sfx_out)
 {
-    st.dialog = true;
-    st.dialog_btn = 0;
-    st.dialog_text = std::move(text);
-    st.dialog_run = std::move(run);
+    st.OpenDialog(std::move(text), std::move(run));
     EmitSfx(sfx_out, runtime::SkinSfxID::Open);
 }
 
@@ -539,11 +536,8 @@ Result NavigateDialog(MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
         return Result::None;
     }
     const bool accept = !back && st.dialog_btn == 1;
-    st.dialog = false;
-    st.dialog_btn = 0;
-    st.dialog_text.clear();
     // Reset and title actions can clear the menu while the callback is running.
-    auto run = std::exchange(st.dialog_run, {});
+    auto run = st.CloseDialog();
     if (accept && run)
     {
         // Feedback precedes the action so destructive or slow callbacks never
@@ -2216,27 +2210,26 @@ void DrawDialog(const DrawCtx& ctx, const Layout& lay, const MenuState& st)
 
 Rect ResolveFocusedRect(const Layout& lay, const Model& model, const MenuState& st) noexcept
 {
-    if (st.dialog)
+    switch (MenuInteractionOf(model, st))
     {
+    case MenuInteraction::Dialog:
         return lay.dialog_btn[static_cast<std::size_t>(core::Clamp(st.dialog_btn, 0, 1))];
-    }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
-    {
+    case MenuInteraction::Grid:
         if (lay.grid_cards.empty())
         {
             return {};
         }
         return lay.grid_cards[static_cast<std::size_t>(core::Clamp(
             st.CurrentFrame().focus_index, 0, static_cast<int>(lay.grid_cards.size()) - 1))];
-    }
-    if (st.in_tabs && !model.in_subpage)
-    {
+    case MenuInteraction::Tabs:
         return lay.tabs[static_cast<std::size_t>(
             core::Clamp(ActiveTabIndex(model, st), 0, static_cast<int>(kMaxMenuTabs) - 1))];
+    case MenuInteraction::EditValue:
+    case MenuInteraction::Rows:
+        break;
     }
     const int target = ActiveFocusIndex(model, st);
     const auto& rows = ActiveRows(model, st);
-
     for (const RowBox& b : lay.rows)
     {
         if (b.index == target && rows[static_cast<std::size_t>(target)].Focusable())
@@ -2285,27 +2278,29 @@ std::size_t SetModalFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, 
                                 const MenuFocus& focus, const MenuState& st, Device device)
 {
     const auto& [select, back, move, tabs, change] = kMenuHints;
-    if (st.dialog)
+    switch (MenuInteractionOf(model, st))
+    {
+    case MenuInteraction::Dialog:
     {
         const std::array dialog_hints = {select, HintSpec{.label = "Cancel", .nav = back.nav},
                                          HintSpec{.label = "Move", .nav = change.nav}};
         std::ranges::copy(dialog_hints, hints.begin());
         return dialog_hints.size();
     }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
-    {
+    case MenuInteraction::Grid:
         std::ranges::copy(kGridHints, hints.begin());
         if (focus.confirm != nullptr)
         {
             hints.front().label = focus.confirm;
         }
         return kGridHints.size();
-    }
-    if (st.IsEditing())
-    {
+    case MenuInteraction::EditValue:
         return SetEditingFooterHints(hints, model, st, device);
+    case MenuInteraction::Tabs:
+    case MenuInteraction::Rows:
+        break;
     }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Search && st.search_typing)
+    if (model.IsSearchPage() && st.search_typing)
     {
         hints[0] = {.label = "Browse", .nav = select.nav};
         hints[1] = {.label = "Cancel", .nav = back.nav};
@@ -2397,9 +2392,8 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
-    const runtime::BuildInfo& build = runtime::GetBuildInfo();
-    const std::string version_status =
-        runtime::FormatDisplayVersion(build.version, build.git_commit);
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const std::string version_status = core::FormatDisplayVersion(build.version, build.git_commit);
     DrawFooterHintBar(ctx.canvas,
                       FooterHintBarSpec{
                           .area = lay.footer,
@@ -2424,7 +2418,7 @@ MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexc
     {
         return MenuInteraction::Dialog;
     }
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    if (model.IsGridPage())
     {
         return MenuInteraction::Grid;
     }
@@ -2494,7 +2488,7 @@ Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
     }
     const bool has_sub_hdr =
         model.in_subpage && (!model.sub_title.empty() || !model.sub_breadcrumb.empty());
-    if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
+    if (model.IsGridPage())
     {
         LayoutGrid(lay, model.grid, has_sub_hdr, ui_theme.HasGameStyle());
     }
@@ -2538,7 +2532,7 @@ Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const
     }
     ClampFocus(st, model);
     // Recompute after tab navigation. Keep the focused row fully visible.
-    if (!model.in_subpage || model.page_layout != PageLayoutKind::Grid)
+    if (!model.IsGridPage())
     {
         KeepFocusVisible(ComputeLayout(c, model, st, ui_theme), model, st, ui_theme.HasGameStyle());
     }

@@ -19,7 +19,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace runtime
+namespace ui
 {
 namespace
 {
@@ -445,12 +445,9 @@ bool RegisterThemeSprites(ui::Backend* backend, ui::UITextureBank& bank,
     }
     return all_ok;
 }
-} // namespace runtime
 
-namespace ui
-{
 std::shared_ptr<const UITheme> ActiveModTheme()
 {
-    return runtime::ActiveModThemeCopy();
+    return ActiveModThemeCopy();
 }
 } // namespace ui

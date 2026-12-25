@@ -12,12 +12,14 @@ void main()
     vec3 c = SampleClamped(b, vec2(0.0));
     vec2 edgeSize = max(vec2(textureSize(texEdges, 0)), vec2(1.0));
     vec2 invEdge = 1.0 / edgeSize;
+    vec2 uvMin = 0.5 * invEdge;
+    vec2 uvMax = 1.0 - uvMin;
 
-    vec3 eC = textureLod(texEdges, vUv, 0.0).rgb;
-    vec3 eL = textureLod(texEdges, clamp(vUv + vec2(-invEdge.x, 0.0), vec2(0.0), vec2(1.0)), 0.0).rgb;
-    vec3 eT = textureLod(texEdges, clamp(vUv + vec2(0.0, -invEdge.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
-    vec3 eR = textureLod(texEdges, clamp(vUv + vec2(invEdge.x, 0.0), vec2(0.0), vec2(1.0)), 0.0).rgb;
-    vec3 eB = textureLod(texEdges, clamp(vUv + vec2(0.0, invEdge.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
+    vec3 eC = textureLod(texEdges, clamp(vUv, uvMin, uvMax), 0.0).rgb;
+    vec3 eL = textureLod(texEdges, clamp(vUv + vec2(-invEdge.x, 0.0), uvMin, uvMax), 0.0).rgb;
+    vec3 eT = textureLod(texEdges, clamp(vUv + vec2(0.0, -invEdge.y), uvMin, uvMax), 0.0).rgb;
+    vec3 eR = textureLod(texEdges, clamp(vUv + vec2(invEdge.x, 0.0), uvMin, uvMax), 0.0).rgb;
+    vec3 eB = textureLod(texEdges, clamp(vUv + vec2(0.0, invEdge.y), uvMin, uvMax), 0.0).rgb;
 
     float hEdge = eC.x + eL.x;
     float vEdge = eC.y + eT.y;

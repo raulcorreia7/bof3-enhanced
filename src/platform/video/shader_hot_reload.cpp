@@ -28,7 +28,7 @@
   #include <SDL3/SDL_timer.h>
 #endif
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -406,7 +406,7 @@ std::size_t ShaderReloadGeneration() noexcept
     return s_reload_generation.load(std::memory_order_acquire);
 }
 
-namespace gfx::detail
+namespace detail
 {
 
 bool ValidateSpirvBytes(std::span<const std::uint8_t> bytes, std::string& error_out)
@@ -499,6 +499,6 @@ void BumpShaderReloadGeneration() noexcept
     s_reload_generation.fetch_add(1U, std::memory_order_acq_rel);
 }
 
-} // namespace gpu_detail
+} // namespace detail
 
-} // namespace platform
+} // namespace platform::gfx

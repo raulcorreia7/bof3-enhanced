@@ -75,11 +75,11 @@ std::string_view RecordNameInto(const std::uint8_t* record, core::Arena& arena) 
     return NormalizeDiscPathInto({name, record[kRecordNameLength]}, arena);
 }
 
-class CCueImage final : public IDiscSource
+class CueDiscImage final : public IDiscSource
 {
 public:
-    CCueImage(std::filesystem::path image, core::MappedFile mapped, File track,
-              std::uint32_t total_sectors, std::uint32_t stride, DiscCatalog catalog)
+    CueDiscImage(std::filesystem::path image, core::MappedFile mapped, File track,
+                 std::uint32_t total_sectors, std::uint32_t stride, DiscCatalog catalog)
         : m_image(std::move(image)), m_mapped(std::move(mapped)), m_track(std::move(track)),
           m_total_sectors(total_sectors), m_stride(stride)
     {
@@ -95,7 +95,7 @@ public:
         }
     }
 
-    explicit CCueImage(std::unique_ptr<IDiscSource> source)
+    explicit CueDiscImage(std::unique_ptr<IDiscSource> source)
         : m_image(source->Cue()), m_total_sectors(source->TotalSectors()),
           m_source(std::move(source))
     {
@@ -350,8 +350,9 @@ std::unique_ptr<IDiscSource> OpenTrack(const std::filesystem::path& image,
             return nullptr;
         }
     }
-    auto disc = std::make_unique<CCueImage>(image, std::move(mapped), std::move(track),
-                                            static_cast<std::uint32_t>(sectors), stride, catalog);
+    auto disc =
+        std::make_unique<CueDiscImage>(image, std::move(mapped), std::move(track),
+                                       static_cast<std::uint32_t>(sectors), stride, catalog);
     if (!disc->Initialize())
     {
         return nullptr;
@@ -367,7 +368,7 @@ std::unique_ptr<IDiscSource> OpenSectorImage(std::unique_ptr<IDiscSource> source
     {
         return nullptr;
     }
-    auto disc = std::make_unique<CCueImage>(std::move(source));
+    auto disc = std::make_unique<CueDiscImage>(std::move(source));
     if (!disc->Initialize())
     {
         return nullptr;

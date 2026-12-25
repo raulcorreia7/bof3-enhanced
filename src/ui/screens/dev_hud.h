@@ -7,10 +7,6 @@
 
 namespace runtime
 {
-}
-
-namespace runtime
-{
 struct InspectorSnapshot;
 } // namespace runtime
 

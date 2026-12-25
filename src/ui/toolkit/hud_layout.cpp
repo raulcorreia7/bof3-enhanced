@@ -427,29 +427,26 @@ std::shared_ptr<const WidescreenHUDLayout> ActiveWidescreenHUDLayout()
     const std::scoped_lock lock(s_layout_mutex);
     return s_active_layout;
 }
-} // namespace ui
 
-namespace runtime
-{
 bool ValidateWidescreenHUDLayout(std::string_view toml)
 {
-    return ui::WidescreenHUDLayout::ParseTOML(toml).has_value();
+    return WidescreenHUDLayout::ParseTOML(toml).has_value();
 }
 
 bool ApplyWidescreenHUDLayout(std::string_view toml)
 {
-    std::shared_ptr<const ui::WidescreenHUDLayout> next;
+    std::shared_ptr<const WidescreenHUDLayout> next;
     if (!toml.empty())
     {
-        auto parsed = ui::WidescreenHUDLayout::ParseTOML(toml);
+        auto parsed = WidescreenHUDLayout::ParseTOML(toml);
         if (!parsed)
         {
             return false;
         }
-        next = std::make_shared<const ui::WidescreenHUDLayout>(std::move(*parsed));
+        next = std::make_shared<const WidescreenHUDLayout>(std::move(*parsed));
     }
     const std::scoped_lock lock(s_layout_mutex);
     s_active_layout.swap(next);
     return true;
 }
-} // namespace runtime
+} // namespace ui

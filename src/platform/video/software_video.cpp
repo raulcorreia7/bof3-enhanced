@@ -34,7 +34,7 @@
   #include <arm_neon.h>
 #endif
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -2083,8 +2083,10 @@ bool SoftwareVideo::Scanout()
 
 namespace
 {
-void DrawTouchFallbackControl(SDL_Renderer* renderer, const TouchPadController& pad,
-                              TouchControl control, float sx, float sy, float opacity) noexcept
+void DrawTouchFallbackControl(SDL_Renderer* renderer,
+                              const platform::input::TouchPadController& pad,
+                              platform::input::TouchControl control, float sx, float sy,
+                              float opacity) noexcept
 {
     constexpr float kMaxByteF = 255.0F;
     constexpr float kPressedFillScale = 0.55F;
@@ -2127,8 +2129,10 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
 {
     constexpr float kMinAlpha = 0.01F;
     constexpr Uint8 kOpaqueAlpha = 255U;
-    const TouchPadController* pad =
-        (IsTouchFirstPlatform() && m_renderer) ? ActiveTouchPadForFallback() : nullptr;
+    const platform::input::TouchPadController* pad =
+        (platform::input::IsTouchFirstPlatform() && m_renderer)
+            ? platform::input::ActiveTouchPadForFallback()
+            : nullptr;
     const float opacity = pad != nullptr ? pad->EffectiveOpacity() : 0.0F;
     if (pad == nullptr || opacity <= kMinAlpha)
     {
@@ -2150,10 +2154,10 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
     const float sx = win_w > 0 ? static_cast<float>(out_w) / static_cast<float>(win_w) : 1.0F;
     const float sy = win_h > 0 ? static_cast<float>(out_h) / static_cast<float>(win_h) : 1.0F;
     (void)SDL_SetRenderDrawBlendMode(m_renderer.get(), SDL_BLENDMODE_BLEND);
-    for (std::size_t i = 0U; i < kTouchControlCount; ++i)
+    for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
-        DrawTouchFallbackControl(m_renderer.get(), *pad, static_cast<TouchControl>(i), sx, sy,
-                                 opacity);
+        DrawTouchFallbackControl(m_renderer.get(), *pad,
+                                 static_cast<platform::input::TouchControl>(i), sx, sy, opacity);
     }
     (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, kOpaqueAlpha);
 }
@@ -2228,4 +2232,5 @@ std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window)
 {
     return CreateSoftwareVideo(window, "software", nullptr);
 }
-}
+
+} // namespace platform::gfx

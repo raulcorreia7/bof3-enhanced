@@ -9,9 +9,13 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
 struct OverlayConfig;
+}
+
+namespace runtime
+{
 struct Session;
 struct SessionMods;
 
@@ -29,7 +33,7 @@ void AppendModSaveEnvelope(const Session& app, std::vector<std::string>& enabled
 [[nodiscard]] bool HasActiveMods(const Session& app);
 void SyncModPolicy(Session& app, bool locked);
 void SetModsHardcore(Session& app, bool hardcore);
-void ConnectModOverlay(OverlayConfig& config, Session& app);
+void ConnectModOverlay(ui::OverlayConfig& config, Session& app);
 [[nodiscard]] std::filesystem::path ModSelectionPath(const Session& app);
 [[nodiscard]] bool MountSessionModAssets(Session& app, std::unique_ptr<psx::IDiscSource>& disc);
 [[nodiscard]] std::vector<std::filesystem::path> SessionMediaPacks(const Session& app);

@@ -1,4 +1,4 @@
-id: port-no-raw-magic-hex
+id: no-raw-magic-hex
 valid:
   - |
     constexpr unsigned kMask = 0xFFU;

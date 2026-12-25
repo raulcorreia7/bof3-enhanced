@@ -240,7 +240,8 @@ void TestSaveRequestsWaitForSnapshotBoundary()
         }
     };
     const auto machine = runtime::Machine::Create(
-        disc, game, psx::ActiveVideo() != nullptr ? *psx::ActiveVideo() : platform::DefaultVideo());
+        disc, game,
+        psx::ActiveVideo() != nullptr ? *psx::ActiveVideo() : platform::gfx::DefaultVideo());
     CHECK(machine != nullptr);
     if (!machine)
     {
@@ -265,7 +266,7 @@ void TestRewindSecondsReadLiveBuffer()
 {
     Settings settings;
     settings.metrics_hud_mode = 0;
-    std::unique_ptr<core::RewindBuffer> buffer;
+    std::unique_ptr<runtime::RewindBuffer> buffer;
     OverlayController controller;
     OverlayConfig config;
     config.settings = &settings;
@@ -275,7 +276,7 @@ void TestRewindSecondsReadLiveBuffer()
     CHECK(ui::detail::ActiveRewind(ov) == nullptr);
     CHECK(ui::detail::RewindFrameCount(ov) == 0U);
     CHECK(ui::detail::RewindBufferedSeconds(ov) == 0.0F);
-    buffer = std::make_unique<core::RewindBuffer>();
+    buffer = std::make_unique<runtime::RewindBuffer>();
     CHECK(ui::detail::ActiveRewind(ov) == buffer.get());
     const std::vector<std::uint8_t> snap(4096U, 0x5AU);
     for (std::uint64_t vsync : {600U, 780U, 960U})
@@ -368,7 +369,7 @@ void TestRewindResetCancelAndLiveOffset()
 {
     Settings settings;
     settings.rewind_enabled = true;
-    auto buffer = std::make_unique<core::RewindBuffer>();
+    auto buffer = std::make_unique<runtime::RewindBuffer>();
     OverlayController controller;
     OverlayConfig config;
     config.settings = &settings;
@@ -385,17 +386,14 @@ void TestRewindResetCancelAndLiveOffset()
     CHECK(buffer->Push(2422U, snap));
     ov.mode = OverlayMode::RewindBar;
     ov.rewind_cursor = 0U;
-    ov.rewind_cancel_vsync = 2542U;
-    ov.rewind_has_cancel = true;
-    ov.rewind_cancel_snap = {1U, 2U, 3U};
+    ov.rewind_cancel = ui::RewindCancelPreview{.vsync = 2542U, .snap = {1U, 2U, 3U}};
     const RewindBarViewData view = ui::detail::RewindView(ov);
     CHECK(view.frame_count == 1U);
     CHECK(std::fabs(view.offset_seconds - (120.0F / 59.94F)) < 0.02F);
     CHECK(std::fabs(view.buffered_seconds - (120.0F / 59.94F)) < 0.02F);
 
     ui::detail::CancelRewindBar(ov);
-    CHECK(
-        (ov.mode == OverlayMode::Hidden && !ov.rewind_has_cancel && ov.rewind_cancel_snap.empty()));
+    CHECK((ov.mode == OverlayMode::Hidden && !ov.rewind_cancel.has_value()));
     controller.Close();
 }
 
@@ -441,7 +439,7 @@ void CheckRewindMenuEntries(OverlayState& ov)
     RootPage(ov.menu);
 }
 
-void CheckRewindBarRouting(OverlayState& ov, core::RewindBuffer& buffer,
+void CheckRewindBarRouting(OverlayState& ov, runtime::RewindBuffer& buffer,
                            std::span<const std::uint8_t> snap)
 {
     if constexpr (!runtime::kSaveStatesEnabled)
@@ -457,7 +455,7 @@ void CheckRewindBarRouting(OverlayState& ov, core::RewindBuffer& buffer,
 
     // 4. Out-of-range cursor is clamped to valid bounds in RewindView.
     ov.rewind_cursor = 99U;
-    ov.rewind_cancel_vsync = 540U;
+    ov.rewind_cancel = ui::RewindCancelPreview{.vsync = 540U, .snap = {}};
     const RewindBarViewData clamped = ui::detail::RewindView(ov);
     CHECK((ov.mode == OverlayMode::RewindBar && clamped.frame_count == 2U && clamped.cursor == 1U));
 
@@ -588,7 +586,7 @@ void TestRewindUIScrubHUDAndRouting()
 {
     Settings settings;
     settings.rewind_enabled = true;
-    auto buffer = std::make_unique<core::RewindBuffer>();
+    auto buffer = std::make_unique<runtime::RewindBuffer>();
     OverlayController controller;
     OverlayConfig config;
     config.settings = &settings;
@@ -1396,6 +1394,10 @@ void CheckSettingMetadataForAll(const ui::PageRegistry& registry)
 {
     for (const SettingSpec& spec : SettingsTable())
     {
+        if (spec.menu_page == SettingPage::None)
+        {
+            continue;
+        }
         const SettingMetadata* meta = FindSettingMetadata(spec.id);
         CHECK_MSG(meta != nullptr, "missing UI metadata for " + std::string(spec.id));
         CHECK_MSG(!spec.menu_group.empty(), "missing menu group for " + std::string(spec.id));
@@ -1413,6 +1415,10 @@ std::set<std::string> CollectExpectedVisibleSettingIds(const ui::MenuContext& ct
     std::set<std::string> expected;
     for (const SettingSpec& spec : SettingsTable())
     {
+        if (spec.menu_page == SettingPage::None)
+        {
+            continue;
+        }
         if (spec.visible_when == "never" ||
             !EvaluateSettingCondition(spec.visible_when, ctx.conditions) ||
             (ctx.conditions.vanilla && spec.vanilla_off) ||
@@ -1648,7 +1654,7 @@ void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)
 void CheckModifiedOnlyFilterAndReset()
 {
     Settings modified{};
-    modified.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
+    modified.present_shader = static_cast<int>(platform::gfx::OutputFilter::Nearest);
     OverlayState modified_ov;
     modified_ov.cfg.settings = &modified;
     modified_ov.menu.modified_only = true;
@@ -1663,7 +1669,7 @@ void CheckModifiedOnlyFilterAndReset()
     modified.fullscreen = false;
     ui::detail::ResetSettingsGroup(modified_ov, "display", "display reset");
     CHECK((modified.flash_reduction && modified.fullscreen &&
-           modified.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA)));
+           modified.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA)));
 }
 
 void TestGlobalSearchAndNavigation()
@@ -1896,6 +1902,10 @@ std::string MakeStressCatalog()
 )";
     for (const SettingSpec& spec : SettingsTable())
     {
+        if (spec.menu_page == SettingPage::None)
+        {
+            continue;
+        }
         const std::string key = std::string("setting.").append(spec.id);
         catalog += '"';
         catalog += key;
@@ -2077,9 +2087,9 @@ void TestDiscPickerValidation()
     CHECK(ov.boot.validation == BootValidationKind::Success);
     CHECK(ov.boot.validated_path == std::filesystem::path("/games/good.cue"));
     CHECK(ov.boot.validation_detail.find("Breath of Fire III") != std::string::npos);
-    CHECK((!ov.boot.accepted && ov.boot.success_deadline_ns != 0U));
+    CHECK((!ov.boot.IsAccepted() && ov.boot.success_deadline_ns != 0U));
     ui::detail::DismissBootPrompt(ov);
-    CHECK((ov.boot.accepted && !ov.boot.dismissed));
+    CHECK((ov.boot.IsAccepted() && !ov.boot.IsDismissed()));
 }
 
 void TestDiscPickerRecents()
@@ -2175,7 +2185,7 @@ void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settin
     CHECK(ov.boot.accessibility_status.find("reset to defaults") != std::string::npos);
     ov.nav_fired = kBack;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK((!ov.boot.accessibility_open && ov.boot.picker_focus == 6));
+    CHECK((!ov.boot.IsAccessibilityOpen() && ov.boot.picker_focus == 6));
 }
 
 void CheckPickerPathAndRecovery(Gui& gui, OverlayState& ov, ui::Vec2 size,
@@ -2201,7 +2211,7 @@ void CheckPickerPathAndRecovery(Gui& gui, OverlayState& ov, ui::Vec2 size,
         ov.boot.pending_path.clear();
     }
     ui::detail::HandleDiscPickerPathPad(ov, kBack);
-    CHECK(!ov.boot.editing_path);
+    CHECK(!ov.boot.IsEditingPath());
     ov.boot.path_input.clear();
 
     ov.boot.validation = BootValidationKind::Error;
@@ -2247,7 +2257,7 @@ void TestDiscPickerAccessibilityAndInput()
     SendMouseMotion(gui.backend.get(), RectCenter(accessibility_action));
     SendMouseClick(gui.backend.get(), RectCenter(accessibility_action));
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK(ov.boot.accessibility_open);
+    CHECK(ov.boot.IsAccessibilityOpen());
     CheckAccessibilitySheetPresets(gui, ov, settings, size, ui_theme);
     probe = {};
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
@@ -2270,8 +2280,7 @@ void CheckPickerResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, float 
                           probe, true, tag + "picker");
     CheckProbeContained(probe, "boot-card", tag + "picker");
 
-    ov.boot.accessibility_open = true;
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = ui::DiscPickerSubView::Accessibility;
     ov.boot.picker_focus = 0;
     gui.backend->BeginFrame(size);
     ui::Probe sheet_probe;
@@ -2281,8 +2290,7 @@ void CheckPickerResponsiveSize(Gui& gui, OverlayState& ov, ui::Vec2 size, float 
     VerifyStructuralProbe(gui.backend.get(), static_cast<int>(size.x), static_cast<int>(size.y),
                           sheet_probe, true, tag + "accessibility");
     CheckProbeContained(sheet_probe, "accessibility-card", tag + "accessibility");
-    ov.boot.accessibility_open = false;
-    ov.boot.editing_path = true;
+    ov.boot.sub_view = ui::DiscPickerSubView::PathInput;
 }
 
 void TestPickerUpdateResponsiveLayout()
@@ -2301,7 +2309,7 @@ void TestPickerUpdateResponsiveLayout()
     ov.boot.attempted_path = "/games/wrong.cue";
     ov.boot.log_path = "/games/bof3.log";
     PopulateStressPickerRecents(ov);
-    ov.boot.editing_path = true;
+    ov.boot.sub_view = ui::DiscPickerSubView::PathInput;
     ov.boot.path_input =
         "/games/backups/Breath of Fire III (USA)/Breath of Fire III (USA) - long path.cue";
     CHECK(ov.skin_atlas.LoadFromBaked(gui.backend.get(), MakeTestBakedSkin()));

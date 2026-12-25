@@ -124,60 +124,87 @@ constexpr std::array<ChoiceOption, 5> kTonemapChoices = {{
 
 struct ScenePreset
 {
-    int quality;
-    int intensity;
-    int reach;
-    int strength;
-    int clock;
-    int weather;
-    int grade;
-    int mist;
-    int ambient_particles;
-    int ambient_occlusion;
-    int rim_lighting;
-    int light_shafts;
-    bool environment_light;
-    int water_effects;
-    int footstep_particles;
-    int scene_detail;
-    int depth_fog;
-    int surface_sheen;
-    int depth_of_field;
-    int bloom;
+    int quality = 0;
+    int intensity = 0;
+    int reach = 0;
+    int strength = 0;
+    int clock = 0;
+    int weather = 0;
+    int grade = 0;
+    int ambient_particles = 0;
+    int ambient_occlusion = 0;
+    int rim_lighting = 0;
+    int water_effects = 0;
+    int scene_detail = 0;
+    int depth_fog = 0;
+    int surface_sheen = 0;
+    int depth_of_field = 0;
+    int bloom = 0;
     bool radiance_all_lighting = false;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
-    int dynamic_caustics = 0;
     int spell_impact_fx = 0;
-    int cinematic_vignette = 0;
-    int sprite_lighting = 0;
     int spell_particles = 0;
-    int spell_geometry_polish = 0;
-    int gi_bounce = 0;
-    int character_micro_fx = 0;
-    int transition_polish = 0;
-    int reactive_world_light = 0;
     int pbr_shading = 0;
-    int shadow_maps = 0;
     int combat_particles = 0;
     int status_aura_fx = 0;
     int battle_modern_fx = 0;
     int experimental_pbr_mode = 0;
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
-    int yoshikawa_style = 0;
 };
 
 constexpr std::array<ScenePreset, 4> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
-    {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
-    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
-    {2, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 50, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
-     1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
+    {.quality = 0, .intensity = 65, .reach = 80, .strength = 80},
+    // 1: Crisp HD, restrained in-world light sources with grounded contact shadows and AO.
+    {.quality = 1,
+     .intensity = 55,
+     .reach = 75,
+     .strength = 65,
+     .ambient_occlusion = 1,
+     .contact_shadows = 1},
+    // 2: 2D HD, balanced HD-2D remaster look with radiance, PBR, bloom, water, and spell FX.
+    {.quality = 2,
+     .intensity = 55,
+     .reach = 85,
+     .strength = 75,
+     .ambient_occlusion = 2,
+     .rim_lighting = 1,
+     .water_effects = 1,
+     .scene_detail = 2,
+     .bloom = 1,
+     .contact_shadows = 1,
+     .spell_impact_fx = 1,
+     .spell_particles = 1,
+     .pbr_shading = 1,
+     .combat_particles = 1,
+     .battle_modern_fx = 1},
+    // 3: 2D HD+, full showcase remaster with all-lighting radiance, sky-tinted umbra, PBR, and
+    //    elemental spell auras (light shafts remain disabled).
+    {.quality = 3,
+     .intensity = 60,
+     .reach = 90,
+     .strength = 85,
+     .ambient_occlusion = 3,
+     .rim_lighting = 2,
+     .water_effects = 2,
+     .scene_detail = 2,
+     .depth_fog = 1,
+     .surface_sheen = 1,
+     .bloom = 2,
+     .radiance_all_lighting = true,
+     .contact_shadows = 2,
+     .pbr_micro_relief = 1,
+     .spell_impact_fx = 2,
+     .spell_particles = 2,
+     .pbr_shading = 2,
+     .combat_particles = 2,
+     .status_aura_fx = 2,
+     .battle_modern_fx = 2,
+     .experimental_pbr_mode = 3,
+     .experimental_shadow_mode = 1,
+     .experimental_spell_aura_mode = 3},
 }};
 
 void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
@@ -185,25 +212,15 @@ void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
     s.radiance_all_lighting = p.radiance_all_lighting;
     s.contact_shadows = p.contact_shadows;
     s.pbr_micro_relief = p.pbr_micro_relief;
-    s.dynamic_caustics = p.dynamic_caustics;
     s.spell_impact_fx = p.spell_impact_fx;
-    s.cinematic_vignette = p.cinematic_vignette;
-    s.sprite_lighting = p.sprite_lighting;
     s.spell_particles = p.spell_particles;
-    s.spell_geometry_polish = p.spell_geometry_polish;
-    s.gi_bounce = p.gi_bounce;
-    s.character_micro_fx = p.character_micro_fx;
-    s.transition_polish = p.transition_polish;
-    s.reactive_world_light = p.reactive_world_light;
     s.pbr_shading = p.pbr_shading;
-    s.shadow_maps = p.shadow_maps;
     s.combat_particles = p.combat_particles;
     s.status_aura_fx = p.status_aura_fx;
     s.battle_modern_fx = p.battle_modern_fx;
     s.experimental_pbr_mode = p.experimental_pbr_mode;
     s.experimental_shadow_mode = p.experimental_shadow_mode;
     s.experimental_spell_aura_mode = p.experimental_spell_aura_mode;
-    s.yoshikawa_style = p.yoshikawa_style;
 }
 
 void SetScenePreset(Settings& s, int value)
@@ -224,18 +241,14 @@ void SetScenePreset(Settings& s, int value)
     s.day_night_cycle = p.clock;
     s.weather = p.weather;
     s.color_grade = p.grade;
-    s.mist = p.mist;
     s.ambient_particles = p.ambient_particles;
     s.ambient_occlusion = p.ambient_occlusion;
     s.rim_lighting = p.rim_lighting;
-    s.light_shafts = p.light_shafts;
-    s.environment_light = p.environment_light;
     if (value == 0)
     {
         s.area_atmospheres = false;
     }
     s.water_effects = p.water_effects;
-    s.footstep_particles = p.footstep_particles;
     s.scene_detail = p.scene_detail;
     s.depth_fog = p.depth_fog;
     s.surface_sheen = p.surface_sheen;
@@ -252,29 +265,21 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
     const bool same_eye_candy =
         s.radiance_all_lighting == p.radiance_all_lighting &&
         s.contact_shadows == p.contact_shadows && s.pbr_micro_relief == p.pbr_micro_relief &&
-        s.dynamic_caustics == p.dynamic_caustics && s.spell_impact_fx == p.spell_impact_fx &&
-        s.cinematic_vignette == p.cinematic_vignette && s.sprite_lighting == p.sprite_lighting &&
-        s.spell_particles == p.spell_particles &&
-        s.spell_geometry_polish == p.spell_geometry_polish && s.gi_bounce == p.gi_bounce &&
-        s.character_micro_fx == p.character_micro_fx &&
-        s.transition_polish == p.transition_polish &&
-        s.reactive_world_light == p.reactive_world_light && s.pbr_shading == p.pbr_shading &&
-        s.shadow_maps == p.shadow_maps && s.combat_particles == p.combat_particles &&
+        s.spell_impact_fx == p.spell_impact_fx && s.spell_particles == p.spell_particles &&
+        s.pbr_shading == p.pbr_shading && s.combat_particles == p.combat_particles &&
         s.status_aura_fx == p.status_aura_fx && s.battle_modern_fx == p.battle_modern_fx &&
         s.experimental_pbr_mode == p.experimental_pbr_mode &&
         s.experimental_shadow_mode == p.experimental_shadow_mode &&
-        s.experimental_spell_aura_mode == p.experimental_spell_aura_mode &&
-        s.yoshikawa_style == p.yoshikawa_style;
-    const bool same_fx =
-        s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
-        s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
-        s.environment_light == p.environment_light && s.water_effects == p.water_effects &&
-        s.footstep_particles == p.footstep_particles && s.scene_detail == p.scene_detail &&
-        s.depth_fog == p.depth_fog && s.surface_sheen == p.surface_sheen &&
-        s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
+        s.experimental_spell_aura_mode == p.experimental_spell_aura_mode;
+    const bool same_fx = s.ambient_particles == p.ambient_particles &&
+                         s.ambient_occlusion == p.ambient_occlusion &&
+                         s.rim_lighting == p.rim_lighting && s.water_effects == p.water_effects &&
+                         s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
+                         s.surface_sheen == p.surface_sheen &&
+                         s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
     return same_levels && same_eye_candy && same_fx && s.radiance_cascades == p.quality &&
            s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
-           s.color_grade == p.grade && s.mist == p.mist;
+           s.color_grade == p.grade;
 }
 
 int GetScenePreset(const Settings& s)
@@ -411,22 +416,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kGradeChoices,
         .get_int = &GetIntField<&Settings::color_grade>,
         .set_int = &SetIntField<&Settings::color_grade>,
-    },
-    {
-        .id = "video.mist",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "mist",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Drifting Mist",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Add thin bands of moving mist outdoors (off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::mist>,
-        .set_int = &SetIntField<&Settings::mist>,
     },
     {
         .id = "video.depth_fog",
@@ -582,23 +571,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::pbr_micro_relief>,
     },
     {
-        .id = "video.dynamic_caustics",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "dynamic_caustics",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Dynamic Water Caustics & Glint",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Animated water ripples and subtle sparkle on crystals and metal "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::dynamic_caustics>,
-        .set_int = &SetIntField<&Settings::dynamic_caustics>,
-    },
-    {
         .id = "video.spell_impact_fx",
         .type = SettingType::Choice,
         .section = "video",
@@ -616,40 +588,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::spell_impact_fx>,
     },
     {
-        .id = "video.cinematic_vignette",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "cinematic_vignette",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Cinematic Lens Polish",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Subtle darkened screen edges and richer contrast before menus "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::cinematic_vignette>,
-        .set_int = &SetIntField<&Settings::cinematic_vignette>,
-    },
-    {
-        .id = "video.sprite_lighting",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "sprite_lighting",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Cel-Inked Sprite Lighting",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Adds soft directional light and shadows to sprites while keeping dark outlines "
-                "crisp (off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::sprite_lighting>,
-        .set_int = &SetIntField<&Settings::sprite_lighting>,
-    },
-    {
         .id = "video.spell_particles",
         .type = SettingType::Choice,
         .section = "video",
@@ -665,40 +603,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_particles>,
         .set_int = &SetIntField<&Settings::spell_particles>,
-    },
-    {
-        .id = "video.spell_geometry_polish",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "spell_geometry_polish",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Spell Ribbon & Beam Polish",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Adds soft glowing edges and sparkle to battle spells; muted when Flash Reduction "
-                "is on.",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::spell_geometry_polish>,
-        .set_int = &SetIntField<&Settings::spell_geometry_polish>,
-    },
-    {
-        .id = "video.gi_bounce",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "gi_bounce",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Multi-Bounce Albedo GI",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Add gentle bounce light between nearby surfaces and softer shadow edges "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::gi_bounce>,
-        .set_int = &SetIntField<&Settings::gi_bounce>,
     },
     {
         .id = "video.soft_shadows",
@@ -809,23 +713,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::rim_lighting>,
     },
     {
-        .id = "video.light_shafts",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "light_shafts",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Light Shafts",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Draw short rays through gaps around bright light sources "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::light_shafts>,
-        .set_int = &SetIntField<&Settings::light_shafts>,
-    },
-    {
         .id = "video.ambient_particles",
         .type = SettingType::Choice,
         .section = "video",
@@ -841,21 +728,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::ambient_particles>,
         .set_int = &SetIntField<&Settings::ambient_particles>,
-    },
-    {
-        .id = "video.environment_light",
-        .type = SettingType::Bool,
-        .section = "video",
-        .key = "environment_light",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Environmental Light",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Animate cloud shadows and dappled light outdoors",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::environment_light>,
-        .set_bool = &SetBoolField<&Settings::environment_light>,
     },
     {
         .id = "video.area_atmospheres",
@@ -890,92 +762,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::water_effects>,
     },
     {
-        .id = "video.footstep_particles",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "footstep_particles",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Footstep Particles",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Kick up leaves or dust while walking in selected areas "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::footstep_particles>,
-        .set_int = &SetIntField<&Settings::footstep_particles>,
-    },
-    {
-        .id = "video.character_micro_fx",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "character_micro_fx",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Character Micro FX",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Subtle jewel-tone sprite highlight glints, breathing rim sheen, and micro motes "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::character_micro_fx>,
-        .set_int = &SetIntField<&Settings::character_micro_fx>,
-    },
-    {
-        .id = "video.yoshikawa_style",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "yoshikawa_style",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Yoshikawa Gouache & Ink Style",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Apply Tatsuya Yoshikawa sepia-ink preservation, warm gouache midtone richness, "
-                "cool cerulean watercolor shadow wash, and painted spell harmony where applicable "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::yoshikawa_style>,
-        .set_int = &SetIntField<&Settings::yoshikawa_style>,
-    },
-    {
-        .id = "video.transition_polish",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "transition_polish",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Transition Polish",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Smooth screen fades and reduce color banding during transitions "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::transition_polish>,
-        .set_int = &SetIntField<&Settings::transition_polish>,
-    },
-    {
-        .id = "video.reactive_world_light",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "reactive_world_light",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Reactive World Light",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Subtle breathing light, player-proximity sprite fill, and drifting godrays "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::reactive_world_light>,
-        .set_int = &SetIntField<&Settings::reactive_world_light>,
-    },
-    {
         .id = "video.pbr_shading",
         .type = SettingType::Choice,
         .section = "video",
@@ -991,23 +777,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::pbr_shading>,
         .set_int = &SetIntField<&Settings::pbr_shading>,
-    },
-    {
-        .id = "video.shadow_maps",
-        .type = SettingType::Choice,
-        .section = "video",
-        .key = "shadow_maps",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "2.5D Depth & Light Shadow Maps",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Add softer shadows from height, characters, and nearby lights "
-                "(off, subtle, balanced, strong).",
-        .default_int = 0,
-        .choices = kIntensityChoices,
-        .get_int = &GetIntField<&Settings::shadow_maps>,
-        .set_int = &SetIntField<&Settings::shadow_maps>,
     },
     {
         .id = "video.combat_particles",
@@ -1139,7 +908,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .help = "Which textures filtering and scaling apply to (smart, all, polys_only, or "
                 "sprites_only)",
         .menu_help = "Smart Hybrid keeps UI fonts and 2D sprites crisp while filtering 3D terrain.",
-        .default_int = static_cast<int>(platform::TexturePolicy::Smart),
+        .default_int = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .choices = kTexturePolicyChoices,
         .get_int = &GetIntField<&Settings::texture_policy>,
         .set_int = &SetIntField<&Settings::texture_policy>,
@@ -1155,7 +924,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Choose whether to keep the classic PS1 dot-pattern shading or smooth color bands.",
-        .default_int = static_cast<int>(platform::DitherMode::Deband),
+        .default_int = static_cast<int>(platform::gfx::DitherMode::Deband),
         .choices = kDitherChoices,
         .get_int = &GetIntField<&Settings::dither_mode>,
         .set_int = &SetIntField<&Settings::dither_mode>,
@@ -1288,7 +1057,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
                 "or fluid). Uses original poses at cuts and keeps game timing.",
-        .default_int = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .default_int = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
         .choices = kMotionChoices,
         .get_int = &GetIntField<&Settings::motion_interpolation>,
         .set_int = &SetIntField<&Settings::motion_interpolation>,

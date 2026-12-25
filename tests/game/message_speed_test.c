@@ -1764,13 +1764,16 @@ static int TestEncounterPackScaling(void)
     Rewards_Configure(&options);
     CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
 
-    // Adaptive (4) with negative Dragon Trial shrinks slots 1..7 while keeping slot 0 guaranteed.
+    // Adaptive (4) with Dragon Tier 0 keeps retail chances; high tier expands slots 1..7.
     options.enemy_pack_scaling = 4;
-    options.world_tier = -2;
+    options.world_tier = 0;
     Rewards_Configure(&options);
     CHECK(s_EncounterSpawnChances[0] == 0x10);
-    CHECK(s_EncounterSpawnChances[1] < kRetail[1]);
-    CHECK(s_EncounterSpawnChances[3] < kRetail[3]);
+    CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
+    options.world_tier = 8;
+    Rewards_Configure(&options);
+    CHECK(s_EncounterSpawnChances[0] == 0x10);
+    CHECK(s_EncounterSpawnChances[3] > kRetail[3]);
 
     // Balanced (2) pack scaling boosts slots 3..7 and queues 2 reinforcements once per battle.
     options.monster_level_scaling = 6;

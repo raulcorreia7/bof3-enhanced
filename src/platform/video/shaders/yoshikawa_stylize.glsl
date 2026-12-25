@@ -26,16 +26,6 @@ struct YoshikawaSurfaceInfo
     float toweringWeight;
 };
 
-struct YoshikawaRoleContext
-{
-    float styleLvl;
-    float enemyWeight;
-    float partyWeight;
-    float bossWeight;
-    bool isFieldSprite;
-    bool isBossBattle;
-};
-
 YoshikawaSurfaceInfo classifyYoshikawaSurface(vec4 material, vec3 baseSrgb, bool isWater)
 {
     YoshikawaSurfaceInfo s;
@@ -60,177 +50,12 @@ YoshikawaSurfaceInfo classifyYoshikawaSurface(vec4 material, vec3 baseSrgb, bool
     return s;
 }
 
-YoshikawaRoleContext resolveYoshikawaRoleContext(vec2 pos, vec4 styleCtrl, bool isBattle,
-                                                 float toweringWeight)
-{
-    YoshikawaRoleContext r;
-    r.styleLvl = styleCtrl.x;
-    if (!isBattle)
-    {
-        r.isFieldSprite = true;
-        r.isBossBattle = false;
-        r.enemyWeight = 0.0;
-        r.partyWeight = 0.0;
-        r.bossWeight = 0.0;
-        return r;
-    }
-    r.isFieldSprite = false;
-    if (styleCtrl.w > -5000.0)
-    {
-        float axisProj = dot(pos, vec2(cos(styleCtrl.z), sin(styleCtrl.z)));
-        r.enemyWeight = smoothstep(-7.0, 7.0, axisProj - styleCtrl.w);
-    }
-    else
-    {
-        r.enemyWeight = (styleCtrl.y >= 1.75) ? 0.65 : 0.35;
-    }
-    r.partyWeight = 1.0 - r.enemyWeight;
-    r.isBossBattle = styleCtrl.y >= 1.75;
-    r.bossWeight = r.isBossBattle ? (r.enemyWeight * (0.52 + 0.48 * toweringWeight)) : 0.0;
-    return r;
-}
-
-vec3 yoshikawaKeyShadowTint(float celT)
-{
-    // Cool cerulean watercolor shadow wash vs. warm sunlit parchment-ivory key.
-    return mix(vec3(0.85, 0.89, 0.96), vec3(1.14, 1.11, 1.04), celT);
-}
-
 vec3 yoshikawaGouachePigmentBoost(vec3 linCol, float baseMax, float inkGate, float litFactor,
                                   float strength)
 {
     float midBand = inkGate * (1.0 - smoothstep(0.66, 0.90, baseMax));
     float lum = luma709(linCol);
     return max(mix(vec3(lum), linCol, 1.0 + strength * midBand * litFactor), vec3(0.0));
-}
-
-vec3 yoshikawaEvalEntitySpriteStyle(vec3 litLin, YoshikawaSurfaceInfo s,
-                                    YoshikawaRoleContext role, vec3 macroN, vec2 sunDir,
-                                    bool isSilhouetteEdge, float animTime, vec2 pos, bool muted)
-{
-    if (!s.applicable || !s.isSprite || s.inkGate <= 0.001 || role.styleLvl <= 0.001)
-        return litLin;
-    vec3 lDir = safeNormalize(vec3(sunDir, 0.78), vec3(0.0, 0.0, 1.0));
-    float wrap = 0.5 * dot(macroN, lDir) + 0.5;
-    float keyT = smoothstep(0.28, 0.76, wrap);
-    // Role-differentiated key and watercolor shadow wash.
-    vec3 heroShadow = vec3(0.91, 0.95, 1.02);
-    vec3 heroKey = vec3(1.06, 1.03, 0.97);
-    vec3 enemyShadow = vec3(0.88, 0.90, 0.98);
-    vec3 enemyKey = vec3(1.06, 1.01, 0.94);
-    vec3 bossShadow = vec3(0.85, 0.86, 0.96);
-    vec3 bossKey = vec3(1.09, 1.03, 0.94);
-    vec3 shadowWash = mix(heroShadow, enemyShadow, role.enemyWeight);
-    vec3 keyWash = mix(heroKey, enemyKey, role.enemyWeight);
-    shadowWash = mix(shadowWash, bossShadow, role.bossWeight);
-    keyWash = mix(keyWash, bossKey, role.bossWeight);
-    vec3 keyTint = mix(shadowWash, keyWash, keyT);
-    // Anatomical foot-to-crown bounce and sky-parchment lift.
-    vec3 footBounce = vec3(1.08, 0.94, 0.78) * (0.45 * max(macroN.y, 0.0) + 0.55 * s.footWeight) *
-                      0.066;
-    vec3 crownLift = mix(vec3(0.85, 0.94, 1.08), vec3(1.05, 1.02, 0.95), keyT) *
-                     (0.45 * max(-macroN.y, 0.0) + 0.55 * s.crownWeight) * 0.056;
-    vec3 gain = mix(vec3(1.0), keyTint + crownLift + footBounce,
-                    clamp(0.42 * role.styleLvl * s.inkGate, 0.0, 0.80));
-    float pigmentBoost = 0.056 * min(role.styleLvl, 1.25) * (1.0 + 0.14 * role.bossWeight);
-    vec3 styled = yoshikawaGouachePigmentBoost(litLin * gain, s.maxBase, s.inkGate, keyT,
-                                               pigmentBoost);
-    if (!muted)
-    {
-        if (s.isSpriteAccent)
-        {
-            float wave = 0.5 + 0.5 * sin(animTime * 2.1 + pos.x * 0.19 - pos.y * 0.15);
-            float glint = pow(clamp(wave, 0.0, 1.0), 8.0) * min(0.028 * role.styleLvl, 0.036);
-            styled += (1.0 - min(styled, vec3(0.95))) * (styled * 0.6 + vec3(0.4)) * glint;
-        }
-        if (role.bossWeight > 0.08)
-        {
-            if (isSilhouetteEdge && (s.crownWeight > 0.12 || s.toweringWeight > 0.05))
-            {
-                float breathe = 0.82 + 0.18 * sin(animTime * 1.9 + pos.y * 0.08);
-                vec3 rimHue = mix(vec3(0.78, 0.56, 1.00), vec3(1.00, 0.80, 0.46),
-                                  clamp(s.crownWeight, 0.0, 1.0));
-                float rimGain = min(0.034 * role.bossWeight * min(role.styleLvl, 1.25), 0.038) *
-                                breathe * s.inkGate;
-                styled += (1.0 - min(styled, vec3(0.95))) * rimHue * rimGain;
-            }
-            if (s.toweringWeight > 0.15 && s.chroma > 0.12 && s.maxBase > 0.36)
-            {
-                float scaleWave = 0.5 + 0.5 * sin(animTime * 1.65 + pos.x * 0.14 + pos.y * 0.21);
-                float sheen = pow(clamp(scaleWave, 0.0, 1.0), 6.0) *
-                              min(0.024 * role.bossWeight * min(role.styleLvl, 1.25), 0.028) *
-                              s.toweringWeight * s.inkGate;
-                styled += (1.0 - min(styled, vec3(0.95))) *
-                          mix(vec3(0.78, 0.64, 1.00), vec3(1.00, 0.86, 0.54), s.crownWeight) *
-                          sheen;
-            }
-        }
-    }
-    return styled;
-}
-
-vec3 yoshikawaEvalWorldSurfaceStyle(vec3 litLin, YoshikawaSurfaceInfo s, float styleLvl,
-                                    bool isWater)
-{
-    if (!s.applicable || styleLvl <= 0.001)
-        return litLin;
-    if (!s.isRaised && !(s.isGround && !isWater))
-        return litLin;
-    float weight = s.isRaised ? 1.0 : 0.78;
-    return yoshikawaGouachePigmentBoost(litLin, s.maxBase, smoothstep(0.05, 0.18, s.luma), weight,
-                                        0.042 * min(styleLvl, 1.25));
-}
-
-vec3 yoshikawaEvalSpellLuminanceStyle(vec3 litLin, vec4 material, YoshikawaSurfaceInfo s,
-                                      int retailElem, float styleLvl, float animTime, vec2 pos,
-                                      bool muted)
-{
-    if (!s.applicable || !s.isLuminousSpell || s.isSprite || muted || styleLvl <= 0.001)
-        return litLin;
-    float effStyle = min(styleLvl, 1.25);
-    vec3 hue = material.rgb / max(max3(material.rgb), 0.05);
-    // 1. Saturated gouache elemental mid-sheath prevents chalky PS1 additive washout.
-    float midSheath = smoothstep(0.18, 0.42, s.maxBase) * (1.0 - smoothstep(0.68, 0.90, s.maxBase));
-    vec3 sheathTint = mix(vec3(1.0), vec3(0.86) + 0.28 * hue, 0.42 * min(styleLvl, 1.0) * midSheath);
-    // 2. Warm painted ivory cel-core.
-    float coreBand = smoothstep(0.62, 0.92, s.maxBase);
-    vec3 coreColor = mix(hue, vec3(1.0, 0.97, 0.89), 0.52);
-    // 3. Subtle element-aware brushwork harmonic.
-    float freq = (retailElem == 3) ? 0.42 : ((retailElem == 1) ? 0.26 : 0.18);
-    float speed = (retailElem == 3) ? 3.8 : ((retailElem == 4) ? 2.8 : 2.1);
-    float brush = 0.88 + 0.12 * sin(animTime * speed + (pos.x - pos.y) * freq);
-    float lift = min((0.018 + 0.014 * coreBand) * effStyle, 0.032) * brush;
-    return max(litLin * sheathTint, vec3(0.0)) +
-           (1.0 - min(litLin, vec3(0.94))) * mix(hue, coreColor, coreBand) * lift;
-}
-
-void yoshikawaBattleRevealPalette(bool isParty, bool isBoss, float styleLvl, inout vec3 fillDark,
-                                  inout vec3 fillLight, inout vec3 rimColor, inout vec3 keyline)
-{
-    if (styleLvl <= 0.001)
-        return;
-    float t = clamp(styleLvl, 0.0, 1.0);
-    if (isParty)
-    {
-        fillDark = mix(fillDark, vec3(0.11, 0.28, 0.54), t);
-        fillLight = mix(fillLight, vec3(0.30, 0.68, 0.95), t);
-        rimColor = mix(rimColor, vec3(0.52, 0.91, 1.00), t);
-        keyline = mix(keyline, vec3(0.05, 0.10, 0.21), t);
-    }
-    else if (isBoss)
-    {
-        fillDark = mix(fillDark, vec3(0.40, 0.08, 0.16), t);
-        fillLight = mix(fillLight, vec3(0.94, 0.34, 0.22), t);
-        rimColor = mix(rimColor, vec3(1.00, 0.60, 0.24), t);
-        keyline = mix(keyline, vec3(0.16, 0.04, 0.07), t);
-    }
-    else
-    {
-        fillDark = mix(fillDark, vec3(0.43, 0.10, 0.09), t);
-        fillLight = mix(fillLight, vec3(0.92, 0.37, 0.18), t);
-        rimColor = mix(rimColor, vec3(0.99, 0.56, 0.24), t);
-        keyline = mix(keyline, vec3(0.18, 0.05, 0.05), t);
-    }
 }
 
 const int kSpellElemFire = 1;
@@ -338,13 +163,11 @@ float yoshikawaSacredCrestHalo(float dx, float dy, float animTime)
     return max(outerRing, innerRing) * runeMod;
 }
 
-vec3 yoshikawaShadowGlaze(float styleLvl, int expShadow)
+vec3 yoshikawaShadowGlaze(int expShadow)
 {
     if (expShadow == 1 || expShadow == 3)
         return vec3(1.06, 0.95, 0.77);
-    if (styleLvl <= 0.001)
-        return vec3(1.0, 0.98, 0.94);
-    return mix(vec3(1.0, 0.98, 0.94), vec3(1.03, 0.96, 0.82), clamp(styleLvl * 0.65, 0.0, 1.0));
+    return vec3(1.0, 0.98, 0.94);
 }
 
 float yoshikawaBrushBeamMask(vec2 p)

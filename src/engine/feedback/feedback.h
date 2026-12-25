@@ -138,7 +138,7 @@ struct FeedbackSettings
 
 [[nodiscard]] FeedbackPattern GetFeedbackPattern(runtime::FeedbackCueID cue) noexcept;
 
-class CFeedbackMixer
+class FeedbackMixer
 {
 public:
     static constexpr std::size_t kCueCount =

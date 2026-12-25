@@ -164,7 +164,7 @@ void OnBootDialogResult(void* userdata, const char* const* filelist, int filter)
 
 void SetPathInputActive(OverlayState& ov, bool active)
 {
-    ov.boot.editing_path = active;
+    ov.boot.sub_view = active ? DiscPickerSubView::PathInput : DiscPickerSubView::Browse;
     if (active)
     {
         ov.boot.path_input.clear();
@@ -306,7 +306,7 @@ PickerControls BuildAccessibilityControls(const OverlayState& ov)
 
 PickerControls BuildPickerControls(const OverlayState& ov)
 {
-    if (ov.boot.accessibility_open)
+    if (ov.boot.IsAccessibilityOpen())
     {
         return BuildAccessibilityControls(ov);
     }
@@ -332,20 +332,20 @@ void SetAccessibilitySheet(OverlayState& ov, bool open)
         {
             return;
         }
-        if (ov.boot.editing_path)
+        if (ov.boot.IsEditingPath())
         {
             SetPathInputActive(ov, false);
         }
-        if (!ov.boot.accessibility_open)
+        if (!ov.boot.IsAccessibilityOpen())
         {
             ov.boot.accessibility_return_focus = ov.boot.picker_focus;
-            ov.boot.accessibility_open = true;
+            ov.boot.sub_view = DiscPickerSubView::Accessibility;
         }
         ov.boot.picker_focus = 0;
         ov.boot.accessibility_status.clear();
         return;
     }
-    ov.boot.accessibility_open = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.picker_focus = ov.boot.accessibility_return_focus;
 }
 
@@ -410,10 +410,10 @@ void RunPickerAction(OverlayState& ov, PickerAction action)
         OpenDiscPickerDialog(ov, true);
         break;
     case PickerAction::EnterPath:
-        SetPathInputActive(ov, !ov.boot.editing_path);
+        SetPathInputActive(ov, !ov.boot.IsEditingPath());
         break;
     case PickerAction::Play:
-        ov.boot.accepted = true;
+        ov.boot.outcome = BootOutcome::Accepted;
         break;
     case PickerAction::TryAgain:
     {
@@ -480,7 +480,7 @@ bool MovePickerFocus(int& focus, std::size_t count, ui::NavMask fired)
 
 void DismissOrClosePickerSheet(OverlayState& ov)
 {
-    if (ov.boot.accessibility_open)
+    if (ov.boot.IsAccessibilityOpen())
     {
         SetAccessibilitySheet(ov, false);
     }
@@ -492,7 +492,7 @@ void DismissOrClosePickerSheet(OverlayState& ov)
 
 void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
 {
-    if (ov.boot.editing_path || controls.items.empty() || ov.nav_fired == 0U)
+    if (ov.boot.IsEditingPath() || controls.items.empty() || ov.nav_fired == 0U)
     {
         return;
     }
@@ -647,7 +647,7 @@ void LayoutPickerLeft(PickerLayout& lay, const ui::Canvas& c, const OverlayState
     lay.intro = {lay.left.x0, lay.left.y0, lay.left.x1, lay.left.y0 + intro_h};
     const ButtonRows rows =
         LayoutActionButtons(c, controls, lay.left.x0, lay.intro.y1, lay.left.W(), f);
-    const float path_h = ov.boot.editing_path ? (f * kPathHeightEm) : kNoneScale;
+    const float path_h = ov.boot.IsEditingPath() ? (f * kPathHeightEm) : kNoneScale;
     const float status_h = ov.boot.validation == BootValidationKind::None
                                ? kNoneScale
                                : StatusCardHeight(status_lines, f);
@@ -932,11 +932,11 @@ void DrawPickerActions(const ui::Canvas& c, const PickerLayout& lay, const Picke
     {
         const ui::Rect& rect = lay.action_rects[i];
         const bool hovered = rect.Contains(in.mouse_pos);
-        if (!ov.boot.editing_path && hovered && (pointer_moved || in.mouse_left_clicked))
+        if (!ov.boot.IsEditingPath() && hovered && (pointer_moved || in.mouse_left_clicked))
         {
             ov.boot.picker_focus = static_cast<int>(i);
         }
-        const bool focused = !ov.boot.editing_path && std::cmp_equal(i, ov.boot.picker_focus);
+        const bool focused = !ov.boot.IsEditingPath() && std::cmp_equal(i, ov.boot.picker_focus);
         const bool primary = controls.items[i].action == PickerAction::Play ||
                              controls.items[i].action == PickerAction::ChooseImage;
         const std::string probe_name = std::format("picker-action-{}", i);
@@ -1037,7 +1037,7 @@ void DrawPickerRecents(const ui::Canvas& c, const PickerLayout& lay, const Picke
         const std::size_t control_index = controls.action_count + i;
         const ui::Rect& rect = lay.recent_rects[i];
         const bool hovered = rect.Contains(in.mouse_pos);
-        if (hovered && !ov.boot.editing_path && (pointer_moved || in.mouse_left_clicked))
+        if (hovered && !ov.boot.IsEditingPath() && (pointer_moved || in.mouse_left_clicked))
         {
             ov.boot.picker_focus = static_cast<int>(control_index);
         }
@@ -1052,7 +1052,7 @@ void DrawPickerRecents(const ui::Canvas& c, const PickerLayout& lay, const Picke
 void DrawPickerFooter(const ui::Canvas& c, const ui::Rect& area, OverlayState& ov,
                       const ui::UITheme& ui_theme, float f)
 {
-    const bool editing = ov.boot.editing_path;
+    const bool editing = ov.boot.IsEditingPath();
     const bool success = ov.boot.validation == BootValidationKind::Success;
     std::span<const ui::HintSpec> hints = ui::kPickerHints;
     std::string status = PickerText(ov, "boot.footer_status", "Mouse, keyboard or controller");
@@ -1204,7 +1204,7 @@ void OpenDiscPickerDialog(OverlayState& ov, bool folder)
 
 void DismissBootPrompt(OverlayState& ov)
 {
-    if (ov.boot.accessibility_open)
+    if (ov.boot.IsAccessibilityOpen())
     {
         SetAccessibilitySheet(ov, false);
         return;
@@ -1213,10 +1213,10 @@ void DismissBootPrompt(OverlayState& ov)
     ov.boot.drag_over = false;
     if (ov.boot.validation == BootValidationKind::Success && !ov.boot.validated_path.empty())
     {
-        ov.boot.accepted = true;
+        ov.boot.outcome = BootOutcome::Accepted;
         return;
     }
-    ov.boot.dismissed = true;
+    ov.boot.outcome = BootOutcome::Dismissed;
 }
 
 bool TryAcceptPendingBootDisc(OverlayState& ov)
@@ -1341,11 +1341,11 @@ void PopulateDiscPicker(OverlayState& ov, const runtime::Game& game, const Setti
 
 void HandleDiscPickerKeyDown(OverlayState& ov, const platform::KeyEventData& key)
 {
-    if (ov.boot_phase != BootPhase::Picker || ov.boot.accessibility_open)
+    if (ov.boot_phase != BootPhase::Picker || ov.boot.IsAccessibilityOpen())
     {
         return;
     }
-    if (ov.boot.editing_path)
+    if (ov.boot.IsEditingPath())
     {
         if (key.key == platform::KeyCode::V && platform::HasKeyMod(key.mod, platform::KeyMod::Ctrl))
         {
@@ -1370,7 +1370,7 @@ void SetDiscPickerPathInput(OverlayState& ov, bool active)
 
 void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired)
 {
-    if (!ov.boot.editing_path)
+    if (!ov.boot.IsEditingPath())
     {
         return;
     }
@@ -1411,7 +1411,7 @@ void HandleDiscPickerDrop(OverlayState& ov, const platform::HostEvent& event)
 
 void StepDiscPickerTextInput(OverlayState& ov)
 {
-    if (!ov.boot.editing_path || ov.active_backend == nullptr)
+    if (!ov.boot.IsEditingPath() || ov.active_backend == nullptr)
     {
         return;
     }
@@ -1495,7 +1495,7 @@ void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
     }
     DrawPickerRecents(c, lay, controls, ov, ui_theme, f, pointer_moved);
     DrawPickerFooter(c, lay.footer, ov, ui_theme, f);
-    if (!ov.boot.drag_over && !ov.boot.editing_path && in.mouse_left_clicked &&
+    if (!ov.boot.drag_over && !ov.boot.IsEditingPath() && in.mouse_left_clicked &&
         lay.dropzone.Contains(in.mouse_pos))
     {
         OpenDiscPickerDialog(ov, false);
@@ -1505,7 +1505,7 @@ void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
 void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c, const ui::UITheme* theme_override)
 {
     StepDiscPickerTextInput(ov);
-    const bool sheet_before = ov.boot.accessibility_open;
+    const bool sheet_before = ov.boot.IsAccessibilityOpen();
     const PickerControls controls = BuildPickerControls(ov);
     ClampPickerFocus(ov, controls);
     ApplyPickerNav(ov, controls);
@@ -1519,7 +1519,7 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
     }
     const ui::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
     const float f = c.Px(kFontPx);
-    if (ov.boot.accessibility_open)
+    if (ov.boot.IsAccessibilityOpen())
     {
         const PickerControls sheet_controls = BuildPickerControls(ov);
         ClampPickerFocus(ov, sheet_controls);

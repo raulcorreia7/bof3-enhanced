@@ -30,7 +30,7 @@ void SyncModPolicy(Session& /*app*/, bool /*locked*/) {}
 
 void SetModsHardcore(Session& /*app*/, bool /*hardcore*/) {}
 
-void ConnectModOverlay(OverlayConfig& /*config*/, Session& /*app*/) {}
+void ConnectModOverlay(ui::OverlayConfig& /*config*/, Session& /*app*/) {}
 
 std::filesystem::path ModSelectionPath(const Session& /*app*/)
 {

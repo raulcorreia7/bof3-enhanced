@@ -49,6 +49,12 @@
 
 namespace runtime
 {
+using namespace modding;
+using ui::ModStoreItem;
+using ui::ModStoreUpdate;
+using ui::ModStoreUpdateKind;
+using ui::OverlayConfig;
+
 struct SessionMods
 {
     ModManager manager;
@@ -74,9 +80,9 @@ SessionMods& EnsureMods(Session& app)
 constexpr int kMaxRumbleStrength = 100;
 constexpr std::size_t kGlowColorSlots = 4U;
 
-platform::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
+platform::gfx::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
 {
-    platform::RenderAtmosphereOverride out;
+    platform::gfx::RenderAtmosphereOverride out;
     if (s.region.has_value())
     {
         out.region = static_cast<SceneEnvironment>(*s.region);
@@ -98,15 +104,13 @@ platform::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtm
     out.weather = s.weather;
     out.color_grade = s.color_grade;
     out.ambient_particles = s.ambient_particles;
-    out.environment_light = s.environment_light;
     out.water_effects = s.water_effects;
-    out.mist = s.mist;
     out.scene_detail = s.scene_detail;
     out.glow_colors = s.glow_colors;
     return out;
 }
 
-modding::RenderAtmosphereSpec ToModAtmosphere(const platform::RenderAtmosphereOverride& a)
+modding::RenderAtmosphereSpec ToModAtmosphere(const platform::gfx::RenderAtmosphereOverride& a)
 {
     modding::RenderAtmosphereSpec out;
     if (a.region.has_value())
@@ -130,9 +134,7 @@ modding::RenderAtmosphereSpec ToModAtmosphere(const platform::RenderAtmosphereOv
     out.weather = a.weather;
     out.color_grade = a.color_grade;
     out.ambient_particles = a.ambient_particles;
-    out.environment_light = a.environment_light;
     out.water_effects = a.water_effects;
-    out.mist = a.mist;
     out.scene_detail = a.scene_detail;
     out.glow_colors = a.glow_colors;
     return out;
@@ -154,24 +156,24 @@ void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
         RunIfNotVanilla(app,
                         [&]
                         {
-                            platform::SetRenderSpellRule(module_id,
-                                                         {.suppress = spec.suppress,
-                                                          .gain = spec.gain,
-                                                          .color_tint = spec.color_tint});
+                            platform::gfx::SetRenderSpellRule(module_id,
+                                                              {.suppress = spec.suppress,
+                                                               .gain = spec.gain,
+                                                               .color_tint = spec.color_tint});
                         });
     };
     cb.render_clear_spell_rule = [&app](std::uint16_t module_id)
-    { RunIfNotVanilla(app, [&] { platform::ClearRenderSpellRule(module_id); }); };
+    { RunIfNotVanilla(app, [&] { platform::gfx::ClearRenderSpellRule(module_id); }); };
     cb.render_clear_spell_rules = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ClearRenderSpellRules(); }); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderSpellRules(); }); };
     cb.render_set_glow_colors = [&app](const std::array<int, kGlowColorSlots>& colors)
     {
         RunIfNotVanilla(app,
                         [&]
                         {
-                            platform::RenderAtmosphereOverride patch;
+                            platform::gfx::RenderAtmosphereOverride patch;
                             patch.glow_colors = colors;
-                            platform::SetRenderAtmosphereOverride(patch);
+                            platform::gfx::SetRenderAtmosphereOverride(patch);
                         });
     };
 }
@@ -179,22 +181,23 @@ void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
 void WireAtmosphereCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.render_get_atmosphere = []() -> modding::RenderAtmosphereSpec
-    { return ToModAtmosphere(platform::GetEffectiveRenderAtmosphere()); };
+    { return ToModAtmosphere(platform::gfx::GetEffectiveRenderAtmosphere()); };
     cb.render_set_atmosphere = [&app](const modding::RenderAtmosphereSpec& spec)
     {
-        RunIfNotVanilla(app,
-                        [&] { platform::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec)); });
+        RunIfNotVanilla(
+            app, [&] { platform::gfx::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec)); });
     };
     cb.render_clear_atmosphere = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ClearRenderAtmosphereOverride(); }); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderAtmosphereOverride(); }); };
     cb.render_set_area_atmosphere =
         [&app](std::uint16_t area_id, const modding::RenderAtmosphereSpec& spec)
     {
         RunIfNotVanilla(
-            app, [&] { platform::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec)); });
+            app,
+            [&] { platform::gfx::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec)); });
     };
     cb.render_clear_area_atmosphere = [&app](std::uint16_t area_id)
-    { RunIfNotVanilla(app, [&] { platform::ClearRenderAreaAtmosphere(area_id); }); };
+    { RunIfNotVanilla(app, [&] { platform::gfx::ClearRenderAreaAtmosphere(area_id); }); };
 }
 
 void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -205,9 +208,9 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         {
             return 0U;
         }
-        return platform::UpsertRenderDynamicLight({
+        return platform::gfx::UpsertRenderDynamicLight({
             .id = spec.id,
-            .space = static_cast<platform::LightSpace>(std::clamp(spec.space, 0, 2)),
+            .space = static_cast<platform::gfx::LightSpace>(std::clamp(spec.space, 0, 2)),
             .x = spec.x,
             .y = spec.y,
             .radius = spec.radius,
@@ -219,16 +222,16 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         });
     };
     cb.render_remove_light = [&app](std::uint32_t id) -> bool
-    { return !app.options.vanilla && platform::RemoveRenderDynamicLight(id); };
+    { return !app.options.vanilla && platform::gfx::RemoveRenderDynamicLight(id); };
     cb.render_clear_lights = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ClearRenderDynamicLights(); }); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderDynamicLights(); }); };
     cb.render_add_vram_rule = [&app](const modding::RenderVRAMLightRuleSpec& spec) -> std::uint32_t
     {
         if (app.options.vanilla)
         {
             return 0U;
         }
-        return platform::AddRenderVRAMLightRule({
+        return platform::gfx::AddRenderVRAMLightRule({
             .id = spec.id,
             .page = spec.page,
             .clut = spec.clut,
@@ -244,14 +247,15 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
         });
     };
     cb.render_clear_vram_rules = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ClearRenderVRAMLightRules(); }); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderVRAMLightRules(); }); };
 }
 
-platform::WeatherConfig ToFrontendWeatherConfig(const modding::WeatherSpec& spec)
+platform::gfx::WeatherConfig ToFrontendWeatherConfig(const modding::WeatherSpec& spec)
 {
-    const platform::WeatherPreset preset =
-        platform::FindWeatherPreset(spec.preset).value_or(platform::WeatherPreset::Clear);
-    platform::WeatherConfig cfg = platform::MakeDefaultWeatherConfig(preset, spec.intensity);
+    const platform::gfx::WeatherPreset preset =
+        platform::gfx::FindWeatherPreset(spec.preset).value_or(platform::gfx::WeatherPreset::Clear);
+    platform::gfx::WeatherConfig cfg =
+        platform::gfx::MakeDefaultWeatherConfig(preset, spec.intensity);
     if (spec.wind_x != 0.0F)
     {
         cfg.wind_x = spec.wind_x;
@@ -262,7 +266,7 @@ platform::WeatherConfig ToFrontendWeatherConfig(const modding::WeatherSpec& spec
     }
     cfg.tint_rgb = spec.tint_rgb;
     cfg.light_gain = spec.light_gain;
-    cfg.enabled = spec.enabled && preset != platform::WeatherPreset::Clear;
+    cfg.enabled = spec.enabled && preset != platform::gfx::WeatherPreset::Clear;
     return cfg;
 }
 
@@ -275,10 +279,10 @@ void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
             return 0U;
         }
         const auto kind =
-            platform::FindParticleKind(spec.kind).value_or(platform::ParticleKind::Ember);
-        const auto layer = spec.layer == "effect_front" ? platform::ParticleLayer::EffectFront
-                                                        : platform::ParticleLayer::Effect;
-        return platform::EmitParticles({
+            platform::gfx::FindParticleKind(spec.kind).value_or(platform::gfx::ParticleKind::Ember);
+        const auto layer = spec.layer == "effect_front" ? platform::gfx::ParticleLayer::EffectFront
+                                                        : platform::gfx::ParticleLayer::Effect;
+        return platform::gfx::EmitParticles({
             .kind = kind,
             .layer = layer,
             .count = spec.count,
@@ -301,20 +305,25 @@ void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
             .world_anchored = spec.world_anchored,
         });
     };
-    cb.particles_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearParticles(); }); };
-    cb.particles_count = []() { return platform::ActiveParticleCount(); };
+    cb.particles_clear = [&app]()
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearParticles(); }); };
+    cb.particles_count = []() { return platform::gfx::ActiveParticleCount(); };
 }
 
 void WireWeatherCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.weather_set = [&app](const modding::WeatherSpec& spec)
-    { RunIfNotVanilla(app, [&] { platform::SetWeatherOverride(ToFrontendWeatherConfig(spec)); }); };
-    cb.weather_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearWeatherOverride(); }); };
+    {
+        RunIfNotVanilla(app,
+                        [&] { platform::gfx::SetWeatherOverride(ToFrontendWeatherConfig(spec)); });
+    };
+    cb.weather_clear = [&app]()
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearWeatherOverride(); }); };
     cb.weather_get = [](std::uint16_t area_id)
     {
-        const platform::WeatherConfig cfg = platform::GetEffectiveWeather(area_id);
+        const platform::gfx::WeatherConfig cfg = platform::gfx::GetEffectiveWeather(area_id);
         return modding::WeatherSpec{
-            .preset = std::string(platform::WeatherPresetName(cfg.preset)),
+            .preset = std::string(platform::gfx::WeatherPresetName(cfg.preset)),
             .intensity = cfg.intensity,
             .wind_x = cfg.wind_x,
             .wind_y = cfg.wind_y,
@@ -326,11 +335,12 @@ void WireWeatherCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.weather_set_area = [&app](std::uint16_t area_id, const modding::WeatherSpec& spec)
     {
         RunIfNotVanilla(
-            app, [&] { platform::SetAreaWeatherOverride(area_id, ToFrontendWeatherConfig(spec)); });
+            app,
+            [&] { platform::gfx::SetAreaWeatherOverride(area_id, ToFrontendWeatherConfig(spec)); });
     };
     cb.weather_clear_area = [&app](std::uint16_t area_id)
-    { RunIfNotVanilla(app, [&] { platform::ClearAreaWeatherOverride(area_id); }); };
-    cb.weather_clear_all = []() { platform::ClearWeatherModOverrides(); };
+    { RunIfNotVanilla(app, [&] { platform::gfx::ClearAreaWeatherOverride(area_id); }); };
+    cb.weather_clear_all = []() { platform::gfx::ClearWeatherModOverrides(); };
     WireParticleCallbacks(app, cb);
 }
 
@@ -341,7 +351,7 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
         RunIfNotVanilla(app,
                         [&]
                         {
-                            platform::SetRenderMaterialProfile(
+                            platform::gfx::SetRenderMaterialProfile(
                                 key, {
                                          .roughness = spec.roughness,
                                          .metallic = spec.metallic,
@@ -356,12 +366,12 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
                         });
     };
     cb.render_clear_material = [&app](std::string_view key)
-    { RunIfNotVanilla(app, [&] { platform::ClearRenderMaterialProfile(key); }); };
+    { RunIfNotVanilla(app, [&] { platform::gfx::ClearRenderMaterialProfile(key); }); };
     cb.render_clear_materials = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ClearRenderMaterialProfiles(); }); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderMaterialProfiles(); }); };
     cb.render_reload = [&app]()
-    { RunIfNotVanilla(app, [] { platform::ReloadRenderOverrides(); }); };
-    cb.render_clear_all = []() { platform::ClearRenderModOverrides(); };
+    { RunIfNotVanilla(app, [] { platform::gfx::ReloadRenderOverrides(); }); };
+    cb.render_clear_all = []() { platform::gfx::ClearRenderModOverrides(); };
     WireWeatherCallbacks(app, cb);
 }
 
@@ -444,7 +454,7 @@ void WireRumbleAndInfoCallbacks(Session& app, ScriptHostCallbacks& cb)
             (void)app.feedback.TriggerModRumble(low, high, ms, now_ms);
         }
     };
-    // Scale once inside CFeedbackMixer; ScriptSession only needs the on/off gate.
+    // Scale once inside FeedbackMixer; ScriptSession only needs the on/off gate.
     cb.rumble_strength = [&app]()
     { return app.settings.vibration_strength > 0 ? kMaxRumbleStrength : 0; };
     cb.assists_locked = [&app]() { return SessionAssistsLocked(app); };
@@ -453,7 +463,7 @@ void WireRumbleAndInfoCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.host_info = [&app]() -> modding::HostInfo
     {
         return modding::HostInfo{
-            .version = std::string(GetBuildInfo().version),
+            .version = std::string(core::GetBuildInfo().version),
             .region = app.game != nullptr ? std::string(app.game->region) : std::string{},
             .serial = app.game != nullptr ? std::string(app.game->serial) : std::string{},
             .developer_mode = app.settings.developer_mode,
@@ -597,7 +607,7 @@ std::vector<ModStoreItem> BuildStoreItems(const Session& app,
     std::vector<ModStoreItem> items;
     items.reserve(entries.size());
     const std::filesystem::path dir = app.mods->manager.Directory();
-    const std::string_view engine_ver = GetBuildInfo().version;
+    const std::string_view engine_ver = core::GetBuildInfo().version;
     for (const StorePackEntry& entry : entries)
     {
         items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
@@ -739,7 +749,7 @@ void EnableDefaultPack(Session& app, std::string_view id, bool was_present,
 #ifdef ENGINE_TEXTURE_PACK
     if (mgr.Items()[*idx].enabled && mgr.Items()[*idx].pack.textures)
     {
-        platform::SetTextureModPacks(mgr.TexturePackPaths());
+        platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
     }
 #endif
 }
@@ -866,7 +876,7 @@ void ConnectModStore(OverlayConfig& config, Session& app)
         if (removed_mgr || res.ok)
         {
 #ifdef ENGINE_TEXTURE_PACK
-            platform::SetTextureModPacks(mgr.TexturePackPaths());
+            platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
             worker->MarkRemoved(id);
             return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
@@ -1050,7 +1060,7 @@ void ConnectModActionCallbacks(OverlayConfig& config, Session& app)
             return false;
         }
 #ifdef ENGINE_TEXTURE_PACK
-        platform::SetTextureModPacks(mgr.TexturePackPaths());
+        platform::gfx::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
         return true;
     };

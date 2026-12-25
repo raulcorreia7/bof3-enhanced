@@ -20,7 +20,7 @@ struct Harness
     runtime::Options options;
     runtime::Settings settings;
     runtime::LaunchOverrides overrides{settings, settings};
-    runtime::ModManager manager;
+    modding::ModManager manager;
 
     bool Open(const char* root = ".", const char* config = "config")
     {

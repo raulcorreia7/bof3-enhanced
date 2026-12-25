@@ -1,4 +1,5 @@
 set(_machine_sources
+    dynamic_module.cpp
     game_module_loader.cpp
     overlay_registry.cpp
     saves/save_store.cpp
@@ -9,6 +10,8 @@ set(_machine_headers
     ../api/runtime/feedback.h
     ../api/runtime/game.h
     ../api/runtime/game_module.h
+    ../api/runtime/module_abi.h
+    dynamic_module.h
     game_module_loader.h
     ../api/runtime/gameplay.h
     ../api/runtime/scaling_constants.h
@@ -27,63 +30,45 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _machine_headers machine.h)
 endif()
 
-add_library(bof3_scaling_math STATIC scaling_math.cpp)
-target_sources(
-    bof3_scaling_math
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ../api/runtime/scaling_math.h
+bof3_add_library(
+    scaling_math
+    SOURCES scaling_math.cpp
+    HEADERS ../api/runtime/scaling_math.h
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_include_directories(bof3_scaling_math PUBLIC "${PROJECT_SOURCE_DIR}/src/api")
-target_link_libraries(bof3_scaling_math PRIVATE bof3_warnings)
-target_compile_features(bof3_scaling_math PUBLIC cxx_std_23)
+target_compile_features(scaling_math PUBLIC cxx_std_23)
 if(ENHANCED_SHARED_GAME_MODULE)
-    set_target_properties(bof3_scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    set_target_properties(scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
-add_library(bof3_machine STATIC ${_machine_sources})
-target_sources(
-    bof3_machine
-    PUBLIC
-        FILE_SET HEADERS
-        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES ${_machine_headers}
+bof3_add_library(
+    machine
+    SOURCES ${_machine_sources}
+    HEADERS ${_machine_headers}
+    PUBLIC_LIBS psx core scaling_math
+    PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
+    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
-target_link_libraries(
-    bof3_machine
-    PUBLIC bof3_psx bof3_core bof3_scaling_math
-    PRIVATE bof3_warnings
-)
-target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
-target_include_directories(bof3_machine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-bof3_enable_stl_pch(bof3_machine)
-bof3_reuse_pch(bof3_machine bof3_platform)
-bof3_reuse_pch(bof3_stl_pch bof3_rewind)
+bof3_enable_stl_pch(machine)
+bof3_reuse_pch(machine platform)
+bof3_reuse_pch(stl_pch rewind)
 
 if(ENHANCED_HAS_SDL)
-    add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)
-    target_sources(
-        bof3_digest_log
-        PUBLIC
-            FILE_SET HEADERS
-            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-            FILES diagnostics/digest_log.h
+    bof3_add_library(
+        digest_log
+        SOURCES diagnostics/digest_log.cpp
+        HEADERS diagnostics/digest_log.h
+        PUBLIC_LIBS video_sdl host_io psx core
     )
-    target_link_libraries(
-        bof3_digest_log
-        PUBLIC bof3_video_sdl bof3_host_io bof3_psx bof3_core
-        PRIVATE bof3_warnings
-    )
-    bof3_reuse_pch(bof3_stl_pch bof3_digest_log)
+    bof3_reuse_pch(stl_pch digest_log)
 endif()
 
 if(BOF3_SIM)
-    add_library(bof3_sim STATIC sim_setup.cpp)
-    target_link_libraries(
-        bof3_sim
-        PUBLIC bof3_machine
-        PRIVATE bof3_toml bof3_warnings
+    bof3_add_library(
+        sim
+        SOURCES sim_setup.cpp
+        PUBLIC_LIBS machine
+        PRIVATE_LIBS tomlpp
     )
-    bof3_reuse_pch(bof3_machine bof3_sim)
+    bof3_reuse_pch(machine sim)
 endif()

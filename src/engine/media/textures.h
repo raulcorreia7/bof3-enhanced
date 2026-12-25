@@ -6,7 +6,7 @@
 #include <span>
 #include <string_view>
 
-namespace platform
+namespace platform::gfx
 {
 class ITextureSource;
 }
@@ -30,7 +30,7 @@ inline constexpr std::array<std::string_view, 4> kBrightmapSuffixes = {
            path.ends_with("_emissive.png");
 }
 
-[[nodiscard]] std::unique_ptr<platform::ITextureSource>
+[[nodiscard]] std::unique_ptr<platform::gfx::ITextureSource>
 CreateTextureSource(const Options& options, bool use_decode_cache,
                     std::span<const std::filesystem::path> mod_packs = {});
 bool InstallTextures(const Options& options, const Settings* settings = nullptr,

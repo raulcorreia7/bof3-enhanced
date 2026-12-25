@@ -26,9 +26,9 @@
 #include <utility>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 namespace
 {
@@ -758,7 +758,7 @@ static void PresentWithTiming(bool flush_pending, PresentMode mode)
     {
         ActiveGPU().present.last_frame_time = SDL_GetPerformanceCounter();
         ActiveGPU().present.finish_time = ActiveGPU().present.last_frame_time;
-        if (ActiveGPU().res.init_ok)
+        if (ActiveGPU().res.IsReady())
         {
             ConfigureVSync(ActiveGPU().present.target_fps);
         }
@@ -941,10 +941,9 @@ bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
                                   : gpu.disp_y;
     const auto page_idx = DisplayPageIndex(active_page_y);
     const bool battle_reveal =
-        gpu.present.BattleRevealActiveFor(gpu.present.environment[page_idx].region);
+        gpu.present.BattleRevealActiveFor(gpu.present.pages[page_idx].environment.region);
     const bool layer_or_weather =
-        HasActiveWeatherParticles() || gpu.present.game_ui_pages[page_idx] ||
-        gpu.present.top_fade_pages[page_idx] ||
+        HasActiveWeatherParticles() || gpu.present.pages[page_idx].HasOverlayLayers() ||
         gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite;
     return gpu.LightingEnabled() || battle_reveal || layer_or_weather;
 }
@@ -1031,11 +1030,12 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
     return CapturePresentedTarget(width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
 }
 
-}
+} // namespace platform::gfx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
+    using namespace platform::gfx;
     using namespace platform::gfx::detail;
 
     unsigned char* PsxBackend_VideoAllocVramDump(int* w, int* h)

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
 
 struct TextureSourceInfo
@@ -62,4 +62,4 @@ public:
 void SetTextureSource(std::unique_ptr<ITextureSource> source);
 void SetTextureModPacks(std::span<const std::filesystem::path> packs);
 
-} // namespace platform
+} // namespace platform::gfx

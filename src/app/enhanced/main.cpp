@@ -41,10 +41,10 @@ namespace
 runtime::FieldCameraHost MakeFieldCameraHost() noexcept
 {
     return {
-        .reset_field_motion = &platform::ResetFieldMotion,
-        .mark_widescreen_world = &platform::MarkWidescreenWorld,
-        .motion_interpolation_enabled = &platform::MotionInterpolationEnabled,
-        .queue_field_motion = &platform::QueueFieldMotion,
+        .reset_field_motion = &platform::gfx::ResetFieldMotion,
+        .mark_widescreen_world = &platform::gfx::MarkWidescreenWorld,
+        .motion_interpolation_enabled = &platform::gfx::MotionInterpolationEnabled,
+        .queue_field_motion = &platform::gfx::QueueFieldMotion,
     };
 }
 
@@ -139,7 +139,7 @@ int RunSharedGameModule(int argc, char** argv)
     runtime::Machine::SetResidentImagePath(module.Path());
     auto copy_cstr = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
-    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
+    core::SetActiveGameModuleInfo(core::RuntimeModuleInfo{
         .id = copy_cstr(module.ModuleID()),
         .version = copy_cstr(module.ModuleVersion()),
         .git_commit = copy_cstr(module.ModuleGitCommit()),
@@ -281,7 +281,7 @@ int ExecuteUpdateCli(const UpdateCliArgs& cli, int argc, char** argv)
     cfg.channel = cli.channel;
     const runtime::UpdateFetchFn fetch = runtime::MakeUpdateFetcher(false);
     const runtime::UpdateCheck check =
-        runtime::CheckForUpdateWithSourceAndFetcher(cfg, fetch, runtime::GetBuildInfo().version);
+        runtime::CheckForUpdateWithSourceAndFetcher(cfg, fetch, core::GetBuildInfo().version);
     if (!check.ok)
     {
         std::fprintf(stderr, "bof3-enhanced: update check failed: %s\n", check.error.c_str());
@@ -339,8 +339,8 @@ int main(int argc, char** argv)
 #ifdef ENHANCED_SHARED_GAME_MODULE
     return RunSharedGameModule(argc, argv);
 #else
-    const runtime::BuildInfo& build = runtime::GetBuildInfo();
-    runtime::SetActiveGameModuleInfo(runtime::RuntimeModuleInfo{
+    const core::BuildInfo& build = core::GetBuildInfo();
+    core::SetActiveGameModuleInfo(core::RuntimeModuleInfo{
         .id = "bof3-enhanced-game",
         .version = build.version,
         .git_commit = build.git_commit,

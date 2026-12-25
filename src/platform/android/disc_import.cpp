@@ -17,7 +17,6 @@
 #include <ios>
 #include <istream>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -464,9 +463,9 @@ std::optional<std::string> ReadFileBounded(const fs::path& path, std::size_t max
     return data;
 }
 
-std::map<std::string, fs::path> IndexDirectoryFiles(const fs::path& dir)
+std::unordered_map<std::string, fs::path> IndexDirectoryFiles(const fs::path& dir)
 {
-    std::map<std::string, fs::path> result;
+    std::unordered_map<std::string, fs::path> result;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
     {
@@ -1042,22 +1041,24 @@ std::optional<std::string> ReadFdBounded(int fd, std::size_t max_bytes, const st
     }
 }
 
-std::map<std::string, std::size_t> MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
-                                                    std::span<const std::size_t> indices)
+using RedumpMatchMap = std::unordered_map<std::string_view, std::size_t>;
+
+RedumpMatchMap MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
+                                std::span<const std::size_t> indices)
 {
-    std::map<std::string, std::size_t> exact;
-    std::map<std::string, std::size_t> lower;
+    RedumpMatchMap exact;
+    RedumpMatchMap lower;
     for (const std::size_t idx : indices)
     {
         for (const auto& track : s_active_tracks)
         {
             if (entries[idx].name == track.name)
             {
-                exact.try_emplace(std::string(track.name), idx);
+                exact.try_emplace(track.name, idx);
             }
             else if (EqualsIgnoreCase(entries[idx].name, track.name))
             {
-                lower.try_emplace(std::string(track.name), idx);
+                lower.try_emplace(track.name, idx);
             }
         }
     }
@@ -1068,19 +1069,26 @@ std::map<std::string, std::size_t> MatchRedumpGroup(const std::vector<OwnedEntry
     return lower;
 }
 
-std::map<std::string, std::size_t> MatchRedumpEntries(const std::vector<OwnedEntry>& entries)
+RedumpMatchMap MatchRedumpEntries(const std::vector<OwnedEntry>& entries)
 {
-    std::map<std::string, std::vector<std::size_t>> by_parent;
+    std::unordered_map<std::string_view, std::vector<std::size_t>> by_parent;
+    std::vector<std::string_view> parent_order;
     std::vector<std::size_t> all;
     all.reserve(entries.size());
     for (std::size_t i = 0UZ; i < entries.size(); ++i)
     {
-        by_parent[entries[i].parent_id].push_back(i);
+        auto [it, inserted] = by_parent.try_emplace(entries[i].parent_id);
+        if (inserted)
+        {
+            parent_order.push_back(it->first);
+        }
+        it->second.push_back(i);
         all.push_back(i);
     }
-    for (const auto& [_, group] : by_parent)
+    std::ranges::sort(parent_order);
+    for (const std::string_view parent : parent_order)
     {
-        auto matched = MatchRedumpGroup(entries, group);
+        auto matched = MatchRedumpGroup(entries, by_parent[parent]);
         if (matched.size() == s_active_tracks.size())
         {
             return matched;
@@ -1090,12 +1098,11 @@ std::map<std::string, std::size_t> MatchRedumpEntries(const std::vector<OwnedEnt
 }
 
 bool WriteVerifiedTrack(const fs::path& staging, const platform::RedumpTrackSpec& track,
-                        const std::vector<OwnedEntry>& entries,
-                        const std::map<std::string, std::size_t>& matched, int32_t track_idx,
-                        int32_t track_count, std::uint64_t done_before,
+                        const std::vector<OwnedEntry>& entries, const RedumpMatchMap& matched,
+                        int32_t track_idx, int32_t track_count, std::uint64_t done_before,
                         std::uint64_t expected_total, const ProgressCtx& progress, ErrorOut& err)
 {
-    const auto it = matched.find(std::string(track.name));
+    const auto it = matched.find(track.name);
     if (it == matched.end())
     {
         err.Fail("Missing " + std::string(track.name));
@@ -1123,8 +1130,7 @@ bool WriteVerifiedTrack(const fs::path& staging, const platform::RedumpTrackSpec
 }
 
 bool InstallRedumpSet(const fs::path& files_dir, const std::vector<OwnedEntry>& entries,
-                      const std::map<std::string, std::size_t>& matched,
-                      const ProgressCtx& progress, ErrorOut& err)
+                      const RedumpMatchMap& matched, const ProgressCtx& progress, ErrorOut& err)
 {
     fs::path staging;
     if (!PrepareStaging(files_dir, staging, err))

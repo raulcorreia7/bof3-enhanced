@@ -15,21 +15,21 @@ template <> inline constexpr long double kEpsilon<long double> = 1e-12L;
 template <std::floating_point T>
 [[nodiscard]] constexpr bool NearZero(T value, T eps = kEpsilon<T>) noexcept
 {
-    return (value < static_cast<T>(0) ? -value : value) <= eps;
+    return value >= -eps && value <= eps;
 }
 
 template <std::floating_point T>
 [[nodiscard]] constexpr bool NearlyEqual(T a, T b, T eps = kEpsilon<T>) noexcept
 {
     const T diff = a - b;
-    return (diff < static_cast<T>(0) ? -diff : diff) <= eps;
+    return diff >= -eps && diff <= eps;
 }
 
 template <typename T>
     requires std::integral<T> || std::floating_point<T>
 [[nodiscard]] constexpr T Clamp(T value, T lo, T hi) noexcept
 {
-    return value < lo ? lo : (hi < value ? hi : value);
+    return std::clamp(value, lo, hi);
 }
 
 template <typename T, typename U>

@@ -65,10 +65,6 @@ private:
 };
 
 [[nodiscard]] std::shared_ptr<const WidescreenHUDLayout> ActiveWidescreenHUDLayout();
-} // namespace ui
-
-namespace runtime
-{
 [[nodiscard]] bool ValidateWidescreenHUDLayout(std::string_view toml);
 [[nodiscard]] bool ApplyWidescreenHUDLayout(std::string_view toml);
-} // namespace runtime
+} // namespace ui

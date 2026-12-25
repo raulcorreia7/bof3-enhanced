@@ -213,7 +213,7 @@ bool DecodeCdState(std::span<const std::uint8_t> data, CdSnapshotPod& pod) noexc
     return ValidCdState(pod);
 }
 
-class CKernelCdEventSink final : public IEventSink
+class KernelCdEventSink final : public IEventSink
 {
 public:
     void Raise(std::uint32_t desc, std::uint32_t spec) override
@@ -222,7 +222,7 @@ public:
     }
 };
 
-CKernelCdEventSink s_cd_kernel_events;
+KernelCdEventSink s_cd_kernel_events;
 
 CdDrive& ActiveCd()
 {

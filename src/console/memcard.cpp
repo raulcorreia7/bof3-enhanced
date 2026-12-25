@@ -357,7 +357,7 @@ struct DIRENTRY* FillDirEntry(bool found, const MemCardDirEntry& src, struct DIR
 
 }
 
-std::string CDiskCardStore::NormalizeCardName(int port, std::string_view name)
+std::string DiskCardStore::NormalizeCardName(int port, std::string_view name)
 {
     const char* fallback = port == 0 ? "card1.mcr" : "card2.mcr";
     if (name.empty() || name == "." || name == "..")
@@ -383,12 +383,12 @@ std::string CDiskCardStore::NormalizeCardName(int port, std::string_view name)
     return normalized;
 }
 
-const std::string& CDiskCardStore::CardName(int port) const noexcept
+const std::string& DiskCardStore::CardName(int port) const noexcept
 {
     return m_card_names[static_cast<std::size_t>(port == 0 ? 0 : 1)];
 }
 
-void CDiskCardStore::SetCardName(int port, std::string_view name)
+void DiskCardStore::SetCardName(int port, std::string_view name)
 {
     if (!ValidPort(port))
     {
@@ -399,7 +399,7 @@ void CDiskCardStore::SetCardName(int port, std::string_view name)
     m_card_paths[idx].clear();
 }
 
-void CDiskCardStore::SetCardPath(int port, std::filesystem::path path)
+void DiskCardStore::SetCardPath(int port, std::filesystem::path path)
 {
     if (ValidPort(port))
     {
@@ -407,7 +407,7 @@ void CDiskCardStore::SetCardPath(int port, std::filesystem::path path)
     }
 }
 
-std::filesystem::path CDiskCardStore::CardPath(int port) const
+std::filesystem::path DiskCardStore::CardPath(int port) const
 {
     const auto idx = static_cast<std::size_t>(port == 0 ? 0 : 1);
     if (!m_card_paths[idx].empty())
@@ -419,7 +419,7 @@ std::filesystem::path CDiskCardStore::CardPath(int port) const
     return m_save_dir / m_card_names[idx];
 }
 
-void CDiskCardStore::EnsureReady()
+void DiskCardStore::EnsureReady()
 {
     std::error_code ec;
     const auto mkdir = [&](const std::filesystem::path& dir)
@@ -440,7 +440,7 @@ void CDiskCardStore::EnsureReady()
     }
 }
 
-CardReadStatus CDiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
+CardReadStatus DiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
 {
     const std::filesystem::path target = CardPath(port);
     std::error_code ec;
@@ -458,7 +458,7 @@ CardReadStatus CDiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
     return CardReadStatus::Ok;
 }
 
-bool CDiskCardStore::Write(int port, std::span<const std::uint8_t> data)
+bool DiskCardStore::Write(int port, std::span<const std::uint8_t> data)
 {
     const std::filesystem::path target = CardPath(port);
     if (target.empty())
@@ -836,7 +836,7 @@ void MemoryCards::SetCardName(int port, std::string_view name)
         return;
     }
     if (m_store == &m_disk_store &&
-        m_disk_store.CardName(port) == CDiskCardStore::NormalizeCardName(port, name))
+        m_disk_store.CardName(port) == DiskCardStore::NormalizeCardName(port, name))
     {
         return;
     }

@@ -11,6 +11,7 @@
 namespace
 {
 using namespace platform;
+using namespace platform::gfx;
 
 TEST_CASE("hdr_color: PQ ST2084 transfer round-trip")
 {
@@ -117,24 +118,23 @@ reflection_zone_mask = 3
 
 TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra tiers")
 {
-    const platform::RequestedRenderFeatures req{
+    const platform::gfx::RequestedRenderFeatures req{
         .radiance_cascades = 4,
         .soft_shadows = 4,
         .ambient_occlusion = 4,
         .rim_lighting = 3,
-        .light_shafts = 3,
         .depth_fog = 3,
         .surface_sheen = 3,
         .depth_of_field = 3,
         .bloom = 3,
         .hdr_output = true,
         .compute_upscale = true,
-        .aa_mode = platform::AntiAliasMode::Msaa4x,
-        .post_aa_mode = platform::PostAaMode::Smaa,
+        .aa_mode = platform::gfx::AntiAliasMode::Msaa4x,
+        .post_aa_mode = platform::gfx::PostAaMode::Smaa,
     };
 
-    const platform::GpuFeatureCapabilities basic{
-        .tier = platform::GpuFeatureTier::Basic,
+    const platform::gfx::GpuFeatureCapabilities basic{
+        .tier = platform::gfx::GpuFeatureTier::Basic,
         .driver = "gles",
         .supports_scene_depth_mrt = false,
         .supports_hdr_float = false,
@@ -142,7 +142,7 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
         .supports_msaa_4x = false,
         .is_constrained_driver = true,
     };
-    const auto eff_basic = platform::ResolveEffectiveRenderFeatures(req, basic);
+    const auto eff_basic = platform::gfx::ResolveEffectiveRenderFeatures(req, basic);
     CHECK(eff_basic.radiance_cascades == 0);
     CHECK(eff_basic.soft_shadows == 0);
     CHECK(eff_basic.ambient_occlusion == 0);
@@ -153,11 +153,11 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
     CHECK(eff_basic.bloom == 0);
     CHECK(!eff_basic.hdr_output);
     CHECK(!eff_basic.compute_upscale);
-    CHECK(eff_basic.aa_mode == platform::AntiAliasMode::Off);
-    CHECK(eff_basic.post_aa_mode == platform::PostAaMode::Cmaa2);
+    CHECK(eff_basic.aa_mode == platform::gfx::AntiAliasMode::Off);
+    CHECK(eff_basic.post_aa_mode == platform::gfx::PostAaMode::Cmaa2);
 
-    const platform::GpuFeatureCapabilities standard{
-        .tier = platform::GpuFeatureTier::Standard,
+    const platform::gfx::GpuFeatureCapabilities standard{
+        .tier = platform::gfx::GpuFeatureTier::Standard,
         .driver = "llvmpipe",
         .supports_scene_depth_mrt = true,
         .supports_hdr_float = true,
@@ -165,7 +165,7 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
         .supports_msaa_4x = false,
         .is_software = true,
     };
-    const auto eff_std = platform::ResolveEffectiveRenderFeatures(req, standard);
+    const auto eff_std = platform::gfx::ResolveEffectiveRenderFeatures(req, standard);
     CHECK(eff_std.radiance_cascades == 3);
     CHECK(eff_std.soft_shadows == 3);
     CHECK(eff_std.ambient_occlusion == 3);
@@ -173,54 +173,54 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
     CHECK(eff_std.depth_of_field == 3);
     CHECK(eff_std.bloom == 3);
     CHECK(eff_std.depth_aware_effects);
-    CHECK(eff_std.aa_mode == platform::AntiAliasMode::Msaa2x);
-    CHECK(eff_std.post_aa_mode == platform::PostAaMode::Smaa);
+    CHECK(eff_std.aa_mode == platform::gfx::AntiAliasMode::Msaa2x);
+    CHECK(eff_std.post_aa_mode == platform::gfx::PostAaMode::Smaa);
 
-    const platform::GpuFeatureCapabilities high{
-        .tier = platform::GpuFeatureTier::High,
+    const platform::gfx::GpuFeatureCapabilities high{
+        .tier = platform::gfx::GpuFeatureTier::High,
         .driver = "vulkan",
         .supports_scene_depth_mrt = true,
         .supports_hdr_float = true,
         .supports_compute = true,
         .supports_msaa_4x = false,
     };
-    const auto eff_high = platform::ResolveEffectiveRenderFeatures(req, high);
+    const auto eff_high = platform::gfx::ResolveEffectiveRenderFeatures(req, high);
     CHECK(eff_high.depth_aware_effects);
     CHECK(eff_high.hdr_output);
     CHECK(eff_high.compute_upscale);
-    CHECK(eff_high.aa_mode == platform::AntiAliasMode::Msaa2x);
+    CHECK(eff_high.aa_mode == platform::gfx::AntiAliasMode::Msaa2x);
 
-    const platform::GpuFeatureCapabilities ultra{
-        .tier = platform::GpuFeatureTier::Ultra,
+    const platform::gfx::GpuFeatureCapabilities ultra{
+        .tier = platform::gfx::GpuFeatureTier::Ultra,
         .driver = "vulkan",
         .supports_scene_depth_mrt = true,
         .supports_hdr_float = true,
         .supports_compute = true,
         .supports_msaa_4x = true,
     };
-    const auto eff_ultra = platform::ResolveEffectiveRenderFeatures(req, ultra);
+    const auto eff_ultra = platform::gfx::ResolveEffectiveRenderFeatures(req, ultra);
     CHECK(eff_ultra.radiance_cascades == 4);
     CHECK(eff_ultra.soft_shadows == 4);
     CHECK(eff_ultra.ambient_occlusion == 4);
-    CHECK(eff_ultra.aa_mode == platform::AntiAliasMode::Msaa4x);
+    CHECK(eff_ultra.aa_mode == platform::gfx::AntiAliasMode::Msaa4x);
     CHECK(eff_ultra.bloom == 3);
     CHECK(eff_ultra.depth_of_field == 3);
     CHECK(eff_ultra.hdr_output);
     CHECK(eff_ultra.compute_upscale);
-    CHECK(platform::EffectIntensityScalar(0) == doctest::Approx(0.0F));
-    CHECK(platform::EffectIntensityScalar(1) == doctest::Approx(0.55F));
-    CHECK(platform::EffectIntensityScalar(2) == doctest::Approx(1.0F));
-    CHECK(platform::EffectIntensityScalar(3) == doctest::Approx(1.45F));
+    CHECK(platform::gfx::EffectIntensityScalar(0) == doctest::Approx(0.0F));
+    CHECK(platform::gfx::EffectIntensityScalar(1) == doctest::Approx(0.55F));
+    CHECK(platform::gfx::EffectIntensityScalar(2) == doctest::Approx(1.0F));
+    CHECK(platform::gfx::EffectIntensityScalar(3) == doctest::Approx(1.45F));
 }
 
 TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields")
 {
-    CHECK(platform::MakeVulkanApiVersion(1U, 3U) == 0x00403000U);
-    CHECK(platform::MakeVulkanApiVersion(1U, 1U) == 0x00401000U);
-    CHECK(platform::MakeVulkanApiVersion(1U, 0U) == 0x00400000U);
-    CHECK(platform::MakeVulkanApiVersion(1U, 3U, 7U) == 0x00403007U);
+    CHECK(platform::gfx::MakeVulkanApiVersion(1U, 3U) == 0x00403000U);
+    CHECK(platform::gfx::MakeVulkanApiVersion(1U, 1U) == 0x00401000U);
+    CHECK(platform::gfx::MakeVulkanApiVersion(1U, 0U) == 0x00400000U);
+    CHECK(platform::gfx::MakeVulkanApiVersion(1U, 3U, 7U) == 0x00403007U);
 
-    const platform::VulkanDeviceProfile default_profile{};
+    const platform::gfx::VulkanDeviceProfile default_profile{};
     CHECK(default_profile.api_major == 1U);
     CHECK(default_profile.api_minor == 0U);
     CHECK(!default_profile.features.anisotropy);
@@ -228,7 +228,7 @@ TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields"
     CHECK(!default_profile.features.clip_distance);
     CHECK(!default_profile.features.indirect_draw_first_instance);
 
-    const platform::GpuFeatureCapabilities default_caps{};
+    const platform::gfx::GpuFeatureCapabilities default_caps{};
     CHECK(default_caps.vulkan_api_major == 0U);
     CHECK(default_caps.vulkan_api_minor == 0U);
     CHECK(!default_caps.device_features.anisotropy);
@@ -239,28 +239,28 @@ TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields"
 
 TEST_CASE("gpu_capabilities: ResolveSamplerAnisotropy gates and caps linear filtering")
 {
-    const auto nearest_with_cap = platform::ResolveSamplerAnisotropy(false, true, 16.0F);
+    const auto nearest_with_cap = platform::gfx::ResolveSamplerAnisotropy(false, true, 16.0F);
     CHECK(!nearest_with_cap.enabled);
     CHECK(nearest_with_cap.max_anisotropy == doctest::Approx(1.0F));
 
-    const auto linear_without_cap = platform::ResolveSamplerAnisotropy(true, false, 8.0F);
+    const auto linear_without_cap = platform::gfx::ResolveSamplerAnisotropy(true, false, 8.0F);
     CHECK(!linear_without_cap.enabled);
     CHECK(linear_without_cap.max_anisotropy == doctest::Approx(1.0F));
 
-    const auto linear_default = platform::ResolveSamplerAnisotropy(true, true);
+    const auto linear_default = platform::gfx::ResolveSamplerAnisotropy(true, true);
     CHECK(linear_default.enabled);
-    CHECK(linear_default.max_anisotropy == doctest::Approx(platform::kDefaultMaxAnisotropy));
+    CHECK(linear_default.max_anisotropy == doctest::Approx(platform::gfx::kDefaultMaxAnisotropy));
 
-    const auto linear_clamped = platform::ResolveSamplerAnisotropy(true, true, 64.0F);
+    const auto linear_clamped = platform::gfx::ResolveSamplerAnisotropy(true, true, 64.0F);
     CHECK(linear_clamped.enabled);
-    CHECK(linear_clamped.max_anisotropy == doctest::Approx(platform::kMaxAnisotropyLimit));
+    CHECK(linear_clamped.max_anisotropy == doctest::Approx(platform::gfx::kMaxAnisotropyLimit));
 
-    const auto linear_low = platform::ResolveSamplerAnisotropy(true, true, 1.0F);
+    const auto linear_low = platform::gfx::ResolveSamplerAnisotropy(true, true, 1.0F);
     CHECK(!linear_low.enabled);
     CHECK(linear_low.max_anisotropy == doctest::Approx(1.0F));
 
-    const auto linear_nan =
-        platform::ResolveSamplerAnisotropy(true, true, std::numeric_limits<float>::quiet_NaN());
+    const auto linear_nan = platform::gfx::ResolveSamplerAnisotropy(
+        true, true, std::numeric_limits<float>::quiet_NaN());
     CHECK(!linear_nan.enabled);
     CHECK(linear_nan.max_anisotropy == doctest::Approx(1.0F));
 }

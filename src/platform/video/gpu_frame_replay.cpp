@@ -13,7 +13,7 @@
 namespace platform::gfx::detail
 {
 
-void CFrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
+void FrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
 {
     commands.clear();
     words.clear();
@@ -22,7 +22,7 @@ void CFrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
 }
 
 std::span<const std::uint32_t>
-CFrameReplayLog::Segment::WordsOf(const ReplayCommand& command) const noexcept
+FrameReplayLog::Segment::WordsOf(const ReplayCommand& command) const noexcept
 {
     return std::visit(
         [this](const auto& c) -> std::span<const std::uint32_t>
@@ -39,14 +39,14 @@ CFrameReplayLog::Segment::WordsOf(const ReplayCommand& command) const noexcept
         command);
 }
 
-void CFrameReplayLog::Clear() noexcept
+void FrameReplayLog::Clear() noexcept
 {
     m_previous.Reset(false);
     m_current.Reset(false);
     m_draw_state.fill(std::nullopt);
 }
 
-void CFrameReplayLog::BeginDisplayFrame()
+void FrameReplayLog::BeginDisplayFrame()
 {
     std::swap(m_previous, m_current);
     m_current.Reset(true);
@@ -59,7 +59,7 @@ void CFrameReplayLog::BeginDisplayFrame()
     }
 }
 
-void CFrameReplayLog::Record(ReplayCommand command, std::span<const std::uint32_t> words)
+void FrameReplayLog::Record(ReplayCommand command, std::span<const std::uint32_t> words)
 {
     if (command.index() < kDrawStateCommandCount)
     {
@@ -91,7 +91,7 @@ void CFrameReplayLog::Record(ReplayCommand command, std::span<const std::uint32_
     segment.commands.push_back(command);
 }
 
-bool CFrameReplayLog::CanReplay() const noexcept
+bool FrameReplayLog::CanReplay() const noexcept
 {
     return m_previous.starts_at_display_frame && !m_previous.overflowed && !m_current.overflowed;
 }
@@ -173,7 +173,7 @@ RasterSettings CurrentRasterSettings() noexcept
 void ReplayRecordedFrames()
 {
     GPUContext& gpu = ActiveGPU();
-    if (!gpu.motion_state.frame_replay.CanReplay() || !gpu.res.device || !gpu.res.init_ok)
+    if (!gpu.motion_state.frame_replay.CanReplay() || !gpu.res.IsDeviceReady())
     {
         return;
     }
@@ -181,8 +181,7 @@ void ReplayRecordedFrames()
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     gpu.present.draw_bucket = psx::DrawBucket::Unknown;
     ClearLightPages();
-    gpu.present.scene_fade = 1.0F;
-    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade.Reset();
     gpu.motion_state.replay_dirty = false;
     gpu.motion_state.motion.tracking = false;
     gpu.motion_state.motion.rendering = false;

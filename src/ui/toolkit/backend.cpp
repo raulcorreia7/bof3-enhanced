@@ -893,33 +893,33 @@ ResolveNativeGPUTexture(const NativeCmd& c, platform::GpuTextureHandle atlas_tex
 
 void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandle atlas_tex,
                            const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-                           std::vector<platform::UI2dVertex>& verts,
+                           std::vector<platform::gfx::UI2dVertex>& verts,
                            std::vector<std::uint32_t>& idxs,
-                           std::vector<platform::UI2dDrawCmd>& cmds)
+                           std::vector<platform::gfx::UI2dDrawCmd>& cmds)
 {
     const auto base_vtx = static_cast<std::uint32_t>(verts.size());
     const auto base_idx = static_cast<std::uint32_t>(idxs.size());
     verts.reserve(verts.size() + list.vertices.size());
     for (const DrawVertex& v : list.vertices)
     {
-        verts.push_back(platform::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
+        verts.push_back(platform::gfx::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
     }
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
     for (const NativeCmd& c : list.cmds)
     {
-        auto filter = platform::UITexFilter::Linear;
+        auto filter = platform::gfx::UITexFilter::Linear;
         float tex_w = 0.0F;
         float tex_h = 0.0F;
         if (c.managed_tex != kInvalidTexture)
         {
             if (const auto it = textures.find(c.managed_tex); it != textures.end())
             {
-                filter = static_cast<platform::UITexFilter>(it->second.filter);
+                filter = static_cast<platform::gfx::UITexFilter>(it->second.filter);
                 tex_w = static_cast<float>(it->second.width);
                 tex_h = static_cast<float>(it->second.height);
             }
         }
-        cmds.push_back(platform::UI2dDrawCmd{
+        cmds.push_back(platform::gfx::UI2dDrawCmd{
             .clip_x0 = c.clip.x0,
             .clip_y0 = c.clip.y0,
             .clip_x1 = c.clip.x1,
@@ -1874,7 +1874,7 @@ private:
     }};
     bool m_pixel_hq = false;
     std::uint64_t m_font_revision = 0U;
-    platform::UI2dBatcher m_batcher;
+    platform::gfx::UI2dBatcher m_batcher;
     platform::WindowHandle m_window{};
     platform::GpuTextureHandle m_atlas_tex{};
     int m_atlas_tex_w = 0;
@@ -1914,9 +1914,9 @@ private:
     std::vector<Vec2> m_tmp_path;
     std::vector<std::uint32_t> m_tmp_ring;
     std::vector<std::uint32_t> m_tmp_tris;
-    std::vector<platform::UI2dVertex> m_gpu_verts;
+    std::vector<platform::gfx::UI2dVertex> m_gpu_verts;
     std::vector<std::uint32_t> m_gpu_indices;
-    std::vector<platform::UI2dDrawCmd> m_gpu_cmds;
+    std::vector<platform::gfx::UI2dDrawCmd> m_gpu_cmds;
 };
 
 Backend::Backend(const Localization* localization) : m_impl(std::make_unique<Impl>(localization)) {}

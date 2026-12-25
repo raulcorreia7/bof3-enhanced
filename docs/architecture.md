@@ -20,13 +20,13 @@ entrypoint, and Layer 2 shims, zero `<SDL3/*>` rows outside `src/app/enhanced/ma
 flowchart TD
     L9["Layer 9: Apps and Launcher (bof3-enhanced, bof3-launcher, headless)"]
     L8["Layer 8: Game DSO (src/game/, bof3-decomp)"]
-    L7["Layer 7: UI Screens and Session (bof3_ui_screens, bof3_app_session)"]
-    L6["Layer 6: Features and Modding (bof3_features, modding, bof3_achievements)"]
-    L5["Layer 5: Engine Framework (bof3_settings, bof3_engine_core, bof3_ui_toolkit)"]
-    L4["Layer 4: Runtime Host (bof3_machine, save store, overlay registry)"]
-    L3["Layer 3: Platform HAL and Backends (platform_api, bof3_host_io, bof3_video_sdl)"]
-    L2["Layer 2: Virtual Console (bof3_psx, bof3_psyq_compat)"]
-    L1["Layer 1: Base and OS HAL (bof3_core, os_*, log_core.h, memory_view.h)"]
+    L7["Layer 7: UI Screens and Session (ui_screens, app_session)"]
+    L6["Layer 6: Features and Modding (features, modding, achievements)"]
+    L5["Layer 5: Engine Framework (settings, engine_core, ui_toolkit)"]
+    L4["Layer 4: Runtime Host (machine, save store, overlay registry)"]
+    L3["Layer 3: Platform HAL and Backends (platform_api, host_io, video_sdl)"]
+    L2["Layer 2: Virtual Console (psx, psyq_compat)"]
+    L1["Layer 1: Base and OS HAL (core, os_*, log_core.h, memory_view.h)"]
     L0["Layer 0: Public ABI Contracts (src/api/hooks, src/api/mod, src/api/runtime)"]
 
     L9 --> L7
@@ -81,15 +81,24 @@ flowchart TD
   `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat
   `Settings` field access and saved `bof3.toml` keys backward compatible. `ISettingsRegistry`
   (`settings_registry.h`) provides schema lookup, dynamic registration, and change subscription.
-- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `bof3_achievements` read
+- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `achievements` read
   guest RAM without including `console/bus/` internals.
 - **Menu contracts (`src/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and `IMenuContributor`
   interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
 - **Subsystem composition (`src/app/enhanced/engine_services.h`)**: `EngineServices` and
   `ISubsystem` organize session initialization, settings notifications, and shutdown hooks.
+- **Game/engine separation and hot-reloadable modules**: `src/game/CMakeLists.txt` owns
+  `bof3_define_shared_game_module` (`game.so` / `game.dll`), keeping `src/app/enhanced/` free of
+  game-archive sources. Generic shadow-copy loading lives in `src/api/runtime/module_abi.h` and
+  `src/runtime/dynamic_module.{h,cpp}` (`DynamicLibrary` and `DynamicModuleSlot<HostT, DescT>`),
+  supporting both static fallback (`CreateStatic`) and live fail-safe reload (`LoadReloadCandidate`
+  plus `SwapActive`). When `BOF3_HOT_RELOAD_MODULES=ON` (enabled by default in `linux-dev`),
+  `ui_overlay.so` (`src/ui/screens/ui_module_abi.h`) and `tex_upscale.so`
+  (`src/platform/video/upscaler_module_abi.h`) also build as hot-reloadable shared modules watched
+  by `HotReloadManager`.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
-with `-DTARGET_PSX=0` against `src/console/psyq/` (`bof3_psyq_compat`). Code uses the seven flat C++
+with `-DTARGET_PSX=0` against `src/console/psyq/` (`psyq_compat`). Code uses the seven flat C++
 layer namespaces (`core`, `platform`, `psx`, `runtime`, `ui`, `modding`, and `bof3`). Optional
 features register in one table (`src/features/registry.*`) backed by one settings table
 (`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and remain
@@ -147,11 +156,11 @@ sequenceDiagram
     participant Kernel as console/kernel/kernel.cpp
     App->>Engine: runtime::GameMain(argc, argv, runtime::Game)
     Engine->>Engine: ParseOptions -> OpenDisc(IDiscSource)
-    Engine->>Mach: runtime::Machine::Create(disc, game, platform::CSDL3Video)
+    Engine->>Mach: runtime::Machine::Create(disc, game, platform::Sdl3VideoBackend)
     Mach->>Game: game.on_boot(disc, overlays) -> InstallEmiLoader
     Mach->>Kernel: psx::AttachDisc + StartGame(RunGameTrampoline)
     Engine->>Engine: PrepareToRun -> InitHostPlatform + RegisterAndEnableFeatures
-    Engine->>Mach: CApp::Tick (session_loop.cpp) -> RunVBlank
+    Engine->>Mach: EngineApplication::Tick (session_loop.cpp) -> RunVBlank
 ```
 
 - **Functions crossed:** `main` -> `bof3::EnhancedGame` -> `runtime::GameMain` -> `RunSession` ->
@@ -159,11 +168,11 @@ sequenceDiagram
   `runtime::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
   `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
   `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`platform::InitHostPlatform`,
-  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` -> `CApp::Run`
-  (`bof3-classic` takes the shorter `bof3::RunApp` -> `runtime::Machine::Create` -> `RunPaced` path
-  with no `engine` layer).
+  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` ->
+  `EngineApplication::Run` (`bof3-classic` takes the shorter `bof3::RunApp` ->
+  `runtime::Machine::Create` -> `RunPaced` path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (CUE image or `OpenExtractedTree`), `psx::IVideo`
-  (`platform::CSDL3Video`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
+  (`platform::Sdl3VideoBackend`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
   `runtime::ISimSetup`, `runtime::IFeature`.
 - **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `bof3::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
@@ -183,30 +192,32 @@ flowchart TD
     Audio --> Pres["Present the frame and overlay"]
 ```
 
-- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`platform::PollHostEvents`,
-  `CSDLInput::PollRouter`, `platform::PacedLoop::BeginTick`) -> `CApp::StepVBlanks` ->
-  `IHost::PollInput` -> `features.OnInputAll` -> `features.OnVBlankAll(before)` ->
-  `runtime::Machine::RunVBlank` (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C
-  runs to `VSync` -> `psx::YieldAtVSync`, `psx::DeliverCdSectors`, `psx::RunKernelVBlank`,
-  `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`) -> `platform::AudioOut::PushVBlank` ->
-  `ObserveVBlank` -> `features.OnVBlankAll(after)` -> `IHost::Present`
-  (`platform::PacedLoop::EndTick` -> GPU submit, `platform::IOverlayHooks::OnPrepare`/`OnRender`,
-  swapchain present) -> `IHost::AfterTick` (`OverlayController::AfterVBlank`).
-- **Interfaces crossed:** `IHost` (`CWindowHost`/`CHeadlessHost`), `IInput`, `IFeature`, `IVideo`,
+- **Functions crossed:** `EngineApplication::Tick` -> `IHost::PlanTicks`
+  (`platform::PollHostEvents`, `SdlInputController::PollRouter`, `platform::PacedLoop::BeginTick`)
+  -> `EngineApplication::StepVBlanks` -> `IHost::PollInput` -> `features.OnInputAll` ->
+  `features.OnVBlankAll(before)` -> `runtime::Machine::RunVBlank` (`SetPads`,
+  `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C runs to `VSync` -> `psx::YieldAtVSync`,
+  `psx::DeliverCdSectors`, `psx::RunKernelVBlank`, `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`)
+  -> `platform::AudioOut::PushVBlank` -> `ObserveVBlank` -> `features.OnVBlankAll(after)` ->
+  `IHost::Present` (`platform::PacedLoop::EndTick` -> GPU submit,
+  `platform::IOverlayHooks::OnPrepare`/`OnRender`, swapchain present) -> `IHost::AfterTick`
+  (`OverlayController::AfterVBlank`).
+- **Interfaces crossed:** `IHost` (`WindowHost`/`HeadlessHost`), `IInput`, `IFeature`, `IVideo`,
   `platform::IOverlayHooks`, `platform::IEventListener`.
 - **Copies:** `PumpAudioVBlank` fills `Machine::m_audio` (`std::vector<int16_t>`, 735 stereo
   frames/VBlank); `AudioOut::PushVBlank` copies into `AudioRingResampler`'s lock-free ring, which
   the SDL audio pull thread resamples into the SDL3 audio stream.
 - **Ownership:** `Machine` retains ownership of `m_audio` and exposes a non-owning `std::span` to
-  `AudioOut` and `AudioRecorder`; `CSDL3Video` owns VRAM and swapchain textures on the main thread.
+  `AudioOut` and `AudioRecorder`; `Sdl3VideoBackend` owns VRAM and swapchain textures on the main
+  thread.
 
 ### 3. Overlay open and a setting change
 
-- **Functions crossed:** Hotkey or `L3+R3` in `CSDLInput::PollRouter` ->
+- **Functions crossed:** Hotkey or `L3+R3` in `SdlInputController::PollRouter` ->
   `OverlayController::AfterVBlank` -> `overlay_detail::HandleHotkeys` -> `OpenMenuOnTab` ->
   `SetMode(OverlayMode::MainMenu)` (switches `IInput::SetLayer(InputLayer::Overlay)`, pauses game
   audio via `SyncEffectiveAudio`, pauses stepping via `OverlayController::IsPaused`) -> GPU frame
-  invokes `COverlayBridge::OnFrame` -> `OnOverlayFrame` -> `DrawActiveOverlayLayers` ->
+  invokes `OverlayBridge::OnFrame` -> `OnOverlayFrame` -> `DrawActiveOverlayLayers` ->
   `DrawMainMenuShell` -> edit mutates `Settings` via a `SettingSpec` setter in `settings_table.cpp`
   -> `ApplyMenuChanges` -> `ApplyOverlayRuntimeSettings` -> `ApplyRuntimeSettings` +
   `OverlayConfig::on_settings_changed` (`features.OnSettingsAll`, `SyncMemCardSelection`) +
@@ -241,7 +252,7 @@ flowchart TD
   `CaptureVSyncSnapshot`). For disk saves: `AttachSlotMeta` -> `WriteSnapshotBytes` -> an atomic
   write. The manual slot command drains the disk queue and reports the result of its synchronous
   write. Background captures can queue writes through `DiskWorker`. For rewind:
-  `overlay_detail::MaybeCaptureRewindSnapshot` -> `core::RewindBuffer::Push` (`CLZ4DeltaCodec`
+  `overlay_detail::MaybeCaptureRewindSnapshot` -> `core::RewindBuffer::Push` (`Lz4DeltaCodec`
   keyframe/delta). Restore reverses the path via `Machine::Restore` (`SnapshotReader::Open`, full
   validation before mutation, `RestoreResidentStateFrom`, `RestoreInstalledImages`,
   `RestoreHardwareChunks`, `m_overlays.NotifyChanged`).

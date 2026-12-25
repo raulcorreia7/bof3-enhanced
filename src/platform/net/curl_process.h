@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace platform
+namespace platform::net
 {
 
 [[nodiscard]] std::vector<std::string> CurlCandidates();
@@ -13,4 +13,4 @@ namespace platform
 [[nodiscard]] bool ReadProcessPipeRaw(void* stream, std::size_t max_bytes,
                                       std::vector<std::byte>& body, std::string& error_out);
 
-} // namespace platform
+} // namespace platform::net

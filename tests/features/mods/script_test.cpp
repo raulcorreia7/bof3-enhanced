@@ -153,7 +153,7 @@ TEST_CASE("mods script: allocation limits")
 TEST_CASE("mods script: reload")
 {
     const std::map<std::string, std::string> modules{{"a.luau", "return require('a')"}};
-    CModRuntime runtime;
+    ModScriptRuntime runtime;
     ModLoadRequest request{.id = "test",
                            .control_source = R"(
         assert(not pcall(require,"a"))
@@ -335,7 +335,7 @@ TEST_CASE("mods script: full api.luau two-stage lifecycle and data:extend")
             .config = {.scripts = &scripts},
         },
     };
-    CModRuntime runtime;
+    ModScriptRuntime runtime;
     const auto errors = runtime.LoadAll(requests);
     CHECK(errors.empty());
     CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 42);

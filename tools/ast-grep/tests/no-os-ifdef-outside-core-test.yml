@@ -1,4 +1,4 @@
-id: port-no-os-ifdef-outside-core
+id: no-os-ifdef-outside-core
 valid:
   - |
     #ifdef NDEBUG

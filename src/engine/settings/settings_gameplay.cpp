@@ -46,7 +46,7 @@ void SetRngModeField(Settings& s, int v)
 
 template <int Port, auto Field> void SetCardNameField(Settings& s, std::string_view v)
 {
-    s.*Field = psx::CDiskCardStore::NormalizeCardName(Port, v);
+    s.*Field = psx::DiskCardStore::NormalizeCardName(Port, v);
 }
 
 template <std::size_t Slot> std::string GetRadialSlot(const Settings& s)

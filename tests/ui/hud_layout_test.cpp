@@ -145,8 +145,8 @@ TEST_CASE("hud_layout: rejects invalid TOML manifests")
 
 TEST_CASE("hud_layout: ApplyWidescreenHUDLayout updates and clears global active layout")
 {
-    CHECK(runtime::ValidateWidescreenHUDLayout(kValidLayoutTOML));
-    CHECK(runtime::ApplyWidescreenHUDLayout(kValidLayoutTOML));
+    CHECK(ui::ValidateWidescreenHUDLayout(kValidLayoutTOML));
+    CHECK(ui::ApplyWidescreenHUDLayout(kValidLayoutTOML));
     const auto active = ui::ActiveWidescreenHUDLayout();
     CHECK(active != nullptr);
     if (active != nullptr)
@@ -154,10 +154,10 @@ TEST_CASE("hud_layout: ApplyWidescreenHUDLayout updates and clears global active
         CHECK(active->ResolveForAspect(16.0F / 9.0F).dialog_max_width == doctest::Approx(0.70F));
     }
 
-    CHECK_FALSE(runtime::ApplyWidescreenHUDLayout("schema = 2\n"));
+    CHECK_FALSE(ui::ApplyWidescreenHUDLayout("schema = 2\n"));
     CHECK(ui::ActiveWidescreenHUDLayout() != nullptr);
 
-    CHECK(runtime::ApplyWidescreenHUDLayout({}));
+    CHECK(ui::ApplyWidescreenHUDLayout({}));
     CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
 }
 

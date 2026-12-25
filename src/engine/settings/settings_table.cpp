@@ -34,22 +34,22 @@ struct LookPresetSpec
     LookPreset preset;
     unsigned internal_res = kDefaultInternalRes;
     int aspect_mode = kDefaultAspectMode;
-    int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
-    int texture_scale = static_cast<int>(platform::TextureScale::Off);
-    int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off);
+    int texture_scale = static_cast<int>(platform::gfx::TextureScale::Off);
+    int tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::Nearest);
     int pixel_art_smoothing = 0;
-    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
-    int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
-    int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
-    int display_effect = static_cast<int>(platform::DisplayEffect::None);
-    int dither_mode = static_cast<int>(platform::DitherMode::Auto);
+    int battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
+    int present_shader = static_cast<int>(platform::gfx::OutputFilter::Nearest);
+    int post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None);
+    int display_effect = static_cast<int>(platform::gfx::DisplayEffect::None);
+    int dither_mode = static_cast<int>(platform::gfx::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
     bool linear_filter = false;
     std::optional<int> widescreen_mode = std::nullopt;
     int texture_policy = kDefaultTexturePolicy;
     bool precise_geometry = false;
-    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Off);
     bool decoupled_render = false;
 };
 
@@ -58,85 +58,89 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::Vanilla,
         .internal_res = kInternalRes1x,
         .aspect_mode = kDefaultAspectMode,
-        .widescreen_mode = kDefaultWidescreenMode,
+        .widescreen_mode = static_cast<int>(WidescreenMode::Off),
         .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
-        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Off),
         .decoupled_render = false,
     },
     {
         .preset = LookPreset::Enhanced,
         .internal_res = kAutoInternalRes,
-        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
         .pixel_art_smoothing = 1,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
-        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
+        .battle_occlusion_reveal =
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
         .decoupled_render = true,
     },
     {
         .preset = LookPreset::Smooth,
         .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
-        .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
+        .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::SharpBilinear),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
-        .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
-        .dither_mode = static_cast<int>(platform::DitherMode::Deband),
+        .battle_occlusion_reveal =
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .present_shader = static_cast<int>(platform::gfx::OutputFilter::Lanczos),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Smaa),
+        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
         .decoupled_render = true,
     },
     {
         .preset = LookPreset::SteamDeck,
         .internal_res = kInternalRes2x,
-        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
-        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
+        .battle_occlusion_reveal =
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Fxaa),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
         .decoupled_render = true,
     },
     {
         .preset = LookPreset::ModernHd,
         .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
-        .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
+        .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
-        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
-        .dither_mode = static_cast<int>(platform::DitherMode::Deband),
+        .battle_occlusion_reveal =
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
+        .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
+        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
         .decoupled_render = true,
     },
 }};
@@ -398,305 +402,169 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
 
 using ConfigLocationPair = std::pair<std::string_view, std::string_view>;
 
-ConfigLocationPair AudioConfigLocation(std::string_view id, std::string_view key)
+struct ConfigLocationRule
 {
-    if (id == "audio.volume" || id == "audio.muted" || id == "audio.music_volume" ||
-        id == "audio.sfx_volume")
-    {
-        return {"audio.volume", key};
-    }
-    if (id.starts_with("audio.mute_") || id == "audio.pause_on_focus_loss")
-    {
-        return {"audio.behavior", key};
-    }
-    return {"audio.output", key};
-}
+    std::string_view id;
+    std::string_view section;
+    std::string_view key = {};
+};
 
-ConfigLocationPair QolConfigLocation(std::string_view id, std::string_view key)
-{
-    if (id == "qol.fast_forward_audio")
-    {
-        return {"audio.behavior", "fast_forward_audio"};
-    }
-    if (id == "qol.fast_forward_speed" || id == "qol.fast_forward_mode" ||
-        id == "qol.battle_fast_forward" || id == "qol.fast_cd_load")
-    {
-        return {"gameplay.speed", key};
-    }
-    return {"gameplay.qol", key};
-}
+constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
+    {"disc.path", "disc", "path"},
+    {"window.width", "display.window"},
+    {"window.height", "display.window"},
+    {"audio.volume", "audio.volume"},
+    {"audio.muted", "audio.volume"},
+    {"audio.music_volume", "audio.volume"},
+    {"audio.sfx_volume", "audio.volume"},
+    {"audio.pause_on_focus_loss", "audio.behavior"},
+    {"qol.fast_forward_audio", "audio.behavior", "fast_forward_audio"},
+    {"qol.fast_forward_speed", "gameplay.speed"},
+    {"qol.fast_forward_mode", "gameplay.speed"},
+    {"qol.battle_fast_forward", "gameplay.speed"},
+    {"qol.fast_cd_load", "gameplay.speed"},
+    {"video.look_preset", "display"},
+    {"video.vsync", "display"},
+    {"video.frame_limit", "display"},
+    {"video.decoupled_render", "display"},
+    {"video.fullscreen", "display.window"},
+    {"video.internal_res", "display.resolution"},
+    {"video.aspect", "display.resolution"},
+    {"video.widescreen", "display.resolution"},
+    {"video.tex_3d_filter", "display.rendering", "texture_filter"},
+    {"video.aa_mode", "display.rendering", "aa"},
+    {"video.texture_scale", "display.rendering"},
+    {"video.texture_policy", "display.rendering"},
+    {"video.precise_geometry", "display.rendering"},
+    {"video.motion_interpolation", "display.rendering"},
+    {"video.present_shader", "display.filters", "output_filter"},
+    {"video.post_aa", "display.filters"},
+    {"video.display_effect", "display.filters"},
+    {"video.cas_sharpness", "display.filters"},
+    {"video.dither", "display.color"},
+    {"video.color_24bit", "display.color"},
+    {"video.chroma_smooth", "display.color"},
+    {"video.hdr", "display.color"},
+    {"video.hdr_peak_nits", "display.color"},
+    {"video.hdr_paper_white_nits", "display.color"},
+    {"video.tonemap", "display.color"},
+    {"video.metrics_hud_mode", "display.hud", "metrics_hud"},
+    {"video.hud_opacity", "display.hud"},
+    {"video.hud_corner", "display.hud"},
+    {"video.ui_font", "display.hud"},
+    {"video.ui_scale", "display.hud"},
+    {"video.flash_reduction", "display.accessibility"},
+    {"video.debug_vram", "system.developer"},
+    {"gameplay.input_display", "display.hud"},
+    {"gameplay.info_panel", "display.hud"},
+    {"gameplay.glyph_style", "controls.prompts"},
+    {"gameplay.vibration_strength", "controls.options"},
+    {"gameplay.vibration_combat", "controls.options"},
+    {"gameplay.vibration_field", "controls.options"},
+    {"gameplay.vibration_ui", "controls.options"},
+    {"gameplay.screen_shake", "controls.options"},
+    {"gameplay.turbo_confirm", "controls.options"},
+    {"gameplay.touch_opacity", "controls.touch"},
+    {"gameplay.touch_scale", "controls.touch"},
+    {"gameplay.touch_layout", "controls.touch"},
+    {"gameplay.touch_stick_mode", "controls.touch"},
+    {"gameplay.touch_haptics", "controls.touch"},
+    {"gameplay.touch_auto_dim", "controls.touch"},
+    {"gameplay.developer_mode", "system.developer"},
+    {"gameplay.loading_turbo", "gameplay.speed"},
+    {"gameplay.asset_cache", "gameplay.speed"},
+    {"gameplay.async_texture_decode", "gameplay.speed"},
+    {"gameplay.rewind_enabled", "gameplay.recovery"},
+    {"gameplay.rewind_memory_mb", "gameplay.recovery"},
+    {"gameplay.async_rewind", "gameplay.recovery"},
+    {"gameplay.suspend_on_quit", "gameplay.recovery"},
+    {"gameplay.crash_backup_minutes", "gameplay.recovery"},
+    {"gameplay.auto_save_area", "gameplay.recovery"},
+    {"gameplay.master_alert", "gameplay.qol"},
+    {"gameplay.mode_preset", "gameplay.qol"},
+    {"cheats.leveling_speed", "cheats.rewards"},
+    {"cheats.zenny_multiplier", "cheats.rewards"},
+    {"cheats.drop_rate_multiplier", "cheats.rewards"},
+    {"cheats.item_multiplier", "cheats.rewards"},
+    {"cheats.bench_exp_percent", "cheats.rewards"},
+    {"cheats.post_battle_recovery", "cheats.battle"},
+    {"cheats.battle_regen_percent", "cheats.battle"},
+    {"cheats.ap_cost_percent", "cheats.battle"},
+    {"cheats.dragon_ap_percent", "cheats.battle"},
+    {"cheats.uncapped_damage", "cheats.battle"},
+    {"cheats.escape_rate_mode", "cheats.battle"},
+    {"cheats.escape_rate_percent", "cheats.battle"},
+    {"cheats.rng_mode", "cheats.battle", "rng"},
+    {"cheats.scaling_curve", "cheats.scaling"},
+    {"cheats.overdrive_scaling", "cheats.scaling"},
+    {"cheats.enemy_pack_scaling", "cheats.scaling"},
+    {"cheats.boss_scaling_mode", "cheats.scaling"},
+    {"cheats.difficulty_scaling_mode", "cheats.scaling"},
+    {"cheats.max_level", "cheats.scaling"},
+    {"cheats.magic_int_scaling", "cheats.scaling"},
+    {"cheats.healing_int_scaling", "cheats.scaling"},
+    {"cheats.skill_pwr_scaling", "cheats.scaling"},
+    {"cheats.crit_agi_scaling", "cheats.scaling"},
+    {"cheats.turn_speed_scaling", "cheats.scaling"},
+    {"cheats.spell_crit_percent", "cheats.scaling"},
+    {"cheats.monster_level_scaling", "cheats.scaling"},
+    {"cheats.monster_level_offset", "cheats.scaling"},
+    {"cheats.monster_level_target", "cheats.scaling"},
+    {"cheats.dragon_trial", "cheats.scaling"},
+    {"cheats.dragon_trial_director", "cheats.scaling"},
+    {"cheats.learn_rate_mode", "cheats.skills"},
+    {"cheats.learn_rate_percent", "cheats.skills"},
+    {"cheats.steal_rate_mode", "cheats.skills"},
+    {"cheats.steal_rate_percent", "cheats.skills"},
+    {"cheats.master_learn_all", "cheats.skills"},
+    {"cheats.master_penalty_mode", "cheats.skills"},
+    {"cheats.master_level_mode", "cheats.skills"},
+    {"cheats.free_skill_notes", "cheats.skills"},
+    {"cheats.level_lock", "cheats.level_lock"},
+    {"cheats.no_random_encounters", "cheats.exploration"},
+    {"cheats.encounter_rate", "cheats.exploration"},
+    {"cheats.field_step_regen", "cheats.exploration"},
+    {"cheats.field_step_regen_percent", "cheats.exploration"},
+    {"cheats.desert_water_mode", "cheats.exploration"},
+    {"cheats.shop_buy_percent", "cheats.exploration"},
+    {"cheats.shop_sell_percent", "cheats.exploration"},
+    {"cheats.party_change_anywhere", "cheats.exploration"},
+    {"cheats.fish_multiplier", "cheats.minigames"},
+    {"cheats.fishing_tension_mode", "cheats.minigames"},
+    {"cheats.keep_fishing_lure", "cheats.minigames"},
+});
 
-ConfigLocationPair VideoScreenLocation(std::string_view id, std::string_view key)
-{
-    if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit" ||
-        id == "video.decoupled_render")
-    {
-        return {"display", key};
-    }
-    if (id == "video.fullscreen")
-    {
-        return {"display.window", key};
-    }
-    if (id == "video.internal_res" || id == "video.aspect" || id == "video.widescreen")
-    {
-        return {"display.resolution", key};
-    }
-    return {};
-}
-
-ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view key)
-{
-    if (id == "video.tex_3d_filter")
-    {
-        return {"display.rendering", "texture_filter"};
-    }
-    if (id == "video.aa_mode")
-    {
-        return {"display.rendering", "aa"};
-    }
-    if (id == "video.texture_scale" || id == "video.texture_policy" ||
-        id == "video.precise_geometry" || id == "video.motion_interpolation")
-    {
-        return {"display.rendering", key};
-    }
-    if (id == "video.present_shader")
-    {
-        return {"display.filters", "output_filter"};
-    }
-    if (id == "video.post_aa" || id == "video.display_effect" || id == "video.cas_sharpness")
-    {
-        return {"display.filters", key};
-    }
-    return {};
-}
-
-ConfigLocationPair VideoColorHUDLocation(std::string_view id, std::string_view key)
-{
-    if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth" ||
-        id == "video.hdr" || id == "video.hdr_peak_nits" || id == "video.hdr_paper_white_nits" ||
-        id == "video.tonemap")
-    {
-        return {"display.color", key};
-    }
-    if (id == "video.metrics_hud_mode")
-    {
-        return {"display.hud", "metrics_hud"};
-    }
-    if (id == "video.hud_opacity" || id == "video.hud_corner" || id == "video.ui_font" ||
-        id == "video.ui_scale")
-    {
-        return {"display.hud", key};
-    }
-    if (id == "video.flash_reduction")
-    {
-        return {"display.accessibility", key};
-    }
-    return {};
-}
-
-ConfigLocationPair VideoRenderLocation(std::string_view id, std::string_view key)
-{
-    if (const auto texture = VideoTextureLocation(id, key); !texture.first.empty())
-    {
-        return texture;
-    }
-    return VideoColorHUDLocation(id, key);
-}
-
-ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key)
-{
-    if (const auto screen = VideoScreenLocation(id, key); !screen.first.empty())
-    {
-        return screen;
-    }
-    if (const auto render = VideoRenderLocation(id, key); !render.first.empty())
-    {
-        return render;
-    }
-    if (id == "video.debug_vram")
-    {
-        return {"system.developer", key};
-    }
-    return {"display.atmosphere", key};
-}
-
-ConfigLocationPair
-LookupConfigLocation(std::string_view id, std::string_view key,
-                     std::span<const std::pair<std::string_view, std::string_view>> table)
-{
-    for (const auto& [entry_id, mapped_section] : table)
-    {
-        if (id == entry_id)
-        {
-            return {mapped_section, key};
-        }
-    }
-    return {};
-}
-
-ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
-                                          std::string_view key)
-{
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 27> kMap{{
-        {"gameplay.input_display", "display.hud"},
-        {"gameplay.info_panel", "display.hud"},
-        {"gameplay.glyph_style", "controls.prompts"},
-        {"gameplay.vibration_strength", "controls.options"},
-        {"gameplay.vibration_combat", "controls.options"},
-        {"gameplay.vibration_field", "controls.options"},
-        {"gameplay.vibration_ui", "controls.options"},
-        {"gameplay.screen_shake", "controls.options"},
-        {"gameplay.turbo_confirm", "controls.options"},
-        {"gameplay.touch_opacity", "controls.touch"},
-        {"gameplay.touch_scale", "controls.touch"},
-        {"gameplay.touch_layout", "controls.touch"},
-        {"gameplay.touch_stick_mode", "controls.touch"},
-        {"gameplay.touch_haptics", "controls.touch"},
-        {"gameplay.touch_auto_dim", "controls.touch"},
-        {"gameplay.developer_mode", "system.developer"},
-        {"gameplay.loading_turbo", "gameplay.speed"},
-        {"gameplay.asset_cache", "gameplay.speed"},
-        {"gameplay.async_texture_decode", "gameplay.speed"},
-        {"gameplay.rewind_enabled", "gameplay.recovery"},
-        {"gameplay.rewind_memory_mb", "gameplay.recovery"},
-        {"gameplay.async_rewind", "gameplay.recovery"},
-        {"gameplay.suspend_on_quit", "gameplay.recovery"},
-        {"gameplay.crash_backup_minutes", "gameplay.recovery"},
-        {"gameplay.auto_save_area", "gameplay.recovery"},
-        {"gameplay.master_alert", "gameplay.qol"},
-        {"gameplay.mode_preset", "gameplay.qol"},
-    }};
-    if (const auto mapped = LookupConfigLocation(id, key, kMap); !mapped.first.empty())
-    {
-        return mapped;
-    }
-    return {section, key};
-}
-
-ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
-{
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 39> kMap{{
-        {"cheats.leveling_speed", "cheats.rewards"},
-        {"cheats.zenny_multiplier", "cheats.rewards"},
-        {"cheats.drop_rate_multiplier", "cheats.rewards"},
-        {"cheats.item_multiplier", "cheats.rewards"},
-        {"cheats.bench_exp_percent", "cheats.rewards"},
-        {"cheats.post_battle_recovery", "cheats.battle"},
-        {"cheats.battle_regen_percent", "cheats.battle"},
-        {"cheats.ap_cost_percent", "cheats.battle"},
-        {"cheats.dragon_ap_percent", "cheats.battle"},
-        {"cheats.uncapped_damage", "cheats.battle"},
-        {"cheats.escape_rate_mode", "cheats.battle"},
-        {"cheats.escape_rate_percent", "cheats.battle"},
-        {"cheats.rng_mode", "cheats.battle"},
-        {"cheats.scaling_curve", "cheats.scaling"},
-        {"cheats.overdrive_scaling", "cheats.scaling"},
-        {"cheats.enemy_pack_scaling", "cheats.scaling"},
-        {"cheats.boss_scaling_mode", "cheats.scaling"},
-        {"cheats.difficulty_scaling_mode", "cheats.scaling"},
-        {"cheats.max_level", "cheats.scaling"},
-        {"cheats.magic_int_scaling", "cheats.scaling"},
-        {"cheats.healing_int_scaling", "cheats.scaling"},
-        {"cheats.skill_pwr_scaling", "cheats.scaling"},
-        {"cheats.crit_agi_scaling", "cheats.scaling"},
-        {"cheats.turn_speed_scaling", "cheats.scaling"},
-        {"cheats.spell_crit_percent", "cheats.scaling"},
-        {"cheats.monster_level_scaling", "cheats.scaling"},
-        {"cheats.monster_level_offset", "cheats.scaling"},
-        {"cheats.monster_level_target", "cheats.scaling"},
-        {"cheats.dragon_trial", "cheats.scaling"},
-        {"cheats.dragon_trial_director", "cheats.scaling"},
-        {"cheats.learn_rate_mode", "cheats.skills"},
-        {"cheats.learn_rate_percent", "cheats.skills"},
-        {"cheats.steal_rate_mode", "cheats.skills"},
-        {"cheats.steal_rate_percent", "cheats.skills"},
-        {"cheats.master_learn_all", "cheats.skills"},
-        {"cheats.master_penalty_mode", "cheats.skills"},
-        {"cheats.master_level_mode", "cheats.skills"},
-        {"cheats.free_skill_notes", "cheats.skills"},
-        {"cheats.level_lock", "cheats.level_lock"},
-    }};
-    return LookupConfigLocation(id, id == "cheats.rng_mode" ? "rng" : key, kMap);
-}
-
-ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view key)
-{
-    if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
-        id == "cheats.field_step_regen" || id == "cheats.field_step_regen_percent" ||
-        id == "cheats.desert_water_mode" || id == "cheats.shop_buy_percent" ||
-        id == "cheats.shop_sell_percent" || id == "cheats.party_change_anywhere")
-    {
-        return {"cheats.exploration", key};
-    }
-    if (id == "cheats.fish_multiplier" || id == "cheats.fishing_tension_mode" ||
-        id == "cheats.keep_fishing_lure")
-    {
-        return {"cheats.minigames", key};
-    }
-    return {};
-}
-
-ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view section,
-                                        std::string_view key)
-{
-    if (const auto combat = CheatsCombatLocation(id, key); !combat.first.empty())
-    {
-        return combat;
-    }
-    if (const auto progress = CheatsProgressLocation(id, key); !progress.first.empty())
-    {
-        return progress;
-    }
-    return {section, key};
-}
+constexpr auto kPrefixConfigLocations = std::to_array<ConfigLocationPair>({
+    {"saves.", "saves"},
+    {"log.", "system.log"},
+    {"updates.", "system.updates"},
+    {"content.", "system.content"},
+    {"mods.", "mods"},
+    {"radial.", "controls.radial"},
+    {"fixes.", "gameplay.fixes"},
+    {"debug.", "system.developer"},
+    {"audio.mute_", "audio.behavior"},
+    {"audio.", "audio.output"},
+    {"qol.", "gameplay.qol"},
+    {"video.", "display.atmosphere"},
+});
 
 ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
-                                  std::string_view key)
+                                  std::string_view key) noexcept
 {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kPrefixLocations{{
-        {"saves.", "saves"},
-        {"log.", "system.log"},
-        {"updates.", "system.updates"},
-        {"content.", "system.content"},
-        {"mods.", "mods"},
-        {"radial.", "controls.radial"},
-        {"fixes.", "gameplay.fixes"},
-        {"debug.", "system.developer"},
-    }};
-    for (const auto& [prefix, mapped] : kPrefixLocations)
+    for (const ConfigLocationRule& rule : kExactConfigLocations)
+    {
+        if (id == rule.id)
+        {
+            return {rule.section, rule.key.empty() ? key : rule.key};
+        }
+    }
+    for (const auto& [prefix, mapped] : kPrefixConfigLocations)
     {
         if (id.starts_with(prefix))
         {
             return {mapped, key};
         }
-    }
-    if (id == "disc.path")
-    {
-        return {"disc", "path"};
-    }
-    if (id == "window.width" || id == "window.height")
-    {
-        return {"display.window", key};
-    }
-    if (id.starts_with("audio."))
-    {
-        return AudioConfigLocation(id, key);
-    }
-    if (id.starts_with("video."))
-    {
-        return VideoConfigLocation(id, key);
-    }
-    if (id.starts_with("qol."))
-    {
-        return QolConfigLocation(id, key);
-    }
-    if (id.starts_with("gameplay."))
-    {
-        return GameplayConfigLocation(id, section, key);
-    }
-    if (id.starts_with("cheats."))
-    {
-        return CheatsConfigLocation(id, section, key);
     }
     return {section, key};
 }
@@ -956,41 +824,27 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.ambient_occlusion = 0;
     settings.water_effects = 0;
     settings.scene_detail = 0;
-    settings.environment_light = false;
     settings.area_atmospheres = false;
     settings.ambient_particles = 0;
     settings.day_night_cycle = 0;
     settings.weather = 0;
     settings.color_grade = 0;
-    settings.mist = 0;
     settings.depth_fog = 0;
     settings.rim_lighting = 0;
-    settings.light_shafts = 0;
     settings.surface_sheen = 0;
     settings.depth_of_field = 0;
     settings.bloom = 0;
     settings.contact_shadows = 0;
     settings.pbr_micro_relief = 0;
-    settings.dynamic_caustics = 0;
     settings.spell_impact_fx = 0;
-    settings.cinematic_vignette = 0;
-    settings.sprite_lighting = 0;
     settings.spell_particles = 0;
-    settings.spell_geometry_polish = 0;
-    settings.gi_bounce = 0;
-    settings.character_micro_fx = 0;
-    settings.transition_polish = 0;
-    settings.reactive_world_light = 0;
     settings.pbr_shading = 0;
-    settings.shadow_maps = 0;
     settings.combat_particles = 0;
     settings.status_aura_fx = 0;
     settings.battle_modern_fx = 0;
     settings.experimental_pbr_mode = 0;
     settings.experimental_shadow_mode = 0;
     settings.experimental_spell_aura_mode = 0;
-    settings.yoshikawa_style = 0;
-    settings.footstep_particles = 0;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -1316,25 +1170,25 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     }
     settings.internal_res = kInternalRes1x;
     settings.aspect_mode = kDefaultAspectMode;
-    settings.widescreen_mode = kDefaultWidescreenMode;
+    settings.widescreen_mode = static_cast<int>(WidescreenMode::Off);
     settings.texture_policy = kDefaultTexturePolicy;
     settings.precise_geometry = false;
-    settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    settings.motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Off);
     settings.decoupled_render = false;
     settings.frame_limit = kFrameLimitFollowVsync;
-    settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
-    settings.tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    settings.texture_scale = static_cast<int>(platform::gfx::TextureScale::Off);
+    settings.tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::Nearest);
     settings.pixel_art_smoothing = 0;
-    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
-    settings.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
-    settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);
-    settings.display_effect = static_cast<int>(platform::DisplayEffect::None);
-    settings.aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
-    settings.dither_mode = static_cast<int>(platform::DitherMode::Auto);
+    settings.battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
+    settings.present_shader = static_cast<int>(platform::gfx::OutputFilter::Nearest);
+    settings.post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None);
+    settings.display_effect = static_cast<int>(platform::gfx::DisplayEffect::None);
+    settings.aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off);
+    settings.dither_mode = static_cast<int>(platform::gfx::DitherMode::Auto);
     settings.color_24bit = false;
     settings.chroma_smooth = false;
-    settings.hdr_mode = static_cast<int>(platform::HdrMode::Off);
-    settings.tonemap_mode = static_cast<int>(platform::TonemapMode::None);
+    settings.hdr_mode = static_cast<int>(platform::gfx::HdrMode::Off);
+    settings.tonemap_mode = static_cast<int>(platform::gfx::TonemapMode::None);
     settings.linear_filter = false;
     settings.cheats.leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
     settings.cheats.monster_level_scaling = runtime::kAreaScalingOff;

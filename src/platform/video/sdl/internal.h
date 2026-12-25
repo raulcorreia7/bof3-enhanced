@@ -24,7 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -67,9 +66,9 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 
 struct GPUDeviceDeleter
@@ -412,24 +411,28 @@ struct BattleActorRun
 enum class PostSlot : std::size_t
 {
     Downsample = 0U,
-    Chroma = 1U,
-    Deband = 2U,
-    Fxaa = 3U,
-    SmaaEdge = 4U,
-    SmaaWeight = 5U,
-    SmaaBlend = 6U,
+    Chroma,
+    Deband,
+    Fxaa,
+    SmaaEdge,
+    SmaaWeight,
+    SmaaBlend,
     Cmaa2Edge,
     Cmaa2Blend,
     BloomDown0,
     BloomDown1,
+    BloomDown2,
+    BloomDown3,
+    BloomUp2,
+    BloomUp1,
+    BloomUp0,
     BloomUp,
     Dof,
-    Vignette,
-    FsrEasu = 7U,
-    FsrRcas = 8U,
-    DisplayPre = 9U,
-    DisplayMid = 10U,
-    DisplayCrt = 11U,
+    FsrEasu,
+    FsrRcas,
+    DisplayPre,
+    DisplayMid,
+    DisplayCrt,
     FsrRcasScreen,
     DisplayCrtHeavy,
     DisplayNtsc,
@@ -637,9 +640,12 @@ struct FieldMotion
         std::size_t vertex_count = 0;
         std::size_t first_index = 0;
         std::size_t index_count = 0;
-        std::vector<BatchDrawRun> runs;
-        std::vector<BatchTexRun> tex_runs;
-        std::vector<BattleActorRun> battle_actor_runs;
+        std::size_t first_run = 0;
+        std::size_t run_count = 0;
+        std::size_t first_tex_run = 0;
+        std::size_t tex_run_count = 0;
+        std::size_t first_actor_run = 0;
+        std::size_t actor_run_count = 0;
         SDL_Rect scissor{0, 0, kVRAMWidth, kVRAMHeight};
         int draw_offset_x = 0;
         int draw_offset_y = 0;
@@ -666,6 +672,9 @@ struct FieldMotion
         std::vector<GPUVertex> vertices;
         std::vector<MotionDelta> deltas;
         std::vector<std::uint16_t> indices;
+        std::vector<BatchDrawRun> runs;
+        std::vector<BatchTexRun> tex_runs;
+        std::vector<BattleActorRun> battle_actor_runs;
         std::vector<MotionBatch> batches;
         std::vector<GPUVertex> scratch_vertices;
     };
@@ -801,7 +810,7 @@ struct ReadbackEntry
 struct TexWindowParams;
 class ITextureUpscaler;
 
-namespace gfx::detail
+namespace detail
 {
 struct PassSource
 {
@@ -814,7 +823,7 @@ struct PassSource
 using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                              int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
                              int reg_h, std::span<std::uint32_t> dst);
-using ResolveUpscalerFn = const platform::ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
+using ResolveUpscalerFn = const ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
@@ -829,6 +838,13 @@ enum class SurfaceLifecycleState : std::uint8_t
     ResumePending = 2,
 };
 
+enum class DeviceInitState : std::uint8_t
+{
+    Uninitialized = 0,
+    Failed = 1,
+    Ready = 2,
+};
+
 struct GPUDeviceResources
 {
     SDL_Window* window = nullptr;
@@ -837,8 +853,11 @@ struct GPUDeviceResources
     std::atomic<SurfaceLifecycleState> surface_lifecycle{SurfaceLifecycleState::Active};
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
-    bool initialized = false;
-    bool init_ok = false;
+    DeviceInitState init_state = DeviceInitState::Uninitialized;
+
+    [[nodiscard]] bool IsReady() const noexcept { return init_state == DeviceInitState::Ready; }
+
+    [[nodiscard]] bool IsDeviceReady() const noexcept { return device && IsReady(); }
 
     platform::gfx::detail::GPUSamplerHandle sampler;
     platform::gfx::detail::GPUSamplerHandle linear_sampler;
@@ -1063,7 +1082,6 @@ struct RenderPassPlanInputs
     bool can_ssaa_downsample = false;
     bool chroma_smooth = false;
     bool deband = false;
-    int cinematic_vignette = 0;
     EffectiveRenderFeatures features{};
     RadianceLightMode radiance_mode = RadianceLightMode::Off;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
@@ -1082,7 +1100,6 @@ struct RenderPassPlan
     bool run_deband = false;
     int bloom_level = 0;
     int dof_level = 0;
-    int vignette_level = 0;
     DisplayEffect world_stylistic_effect = DisplayEffect::None;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
     PostAaMode post_aa_mode = PostAaMode::None;
@@ -1132,8 +1149,8 @@ ResolveSimplePassPlan(const RenderPassPlanInputs& in) noexcept
         (in.has_light_sources || in.radiance_mode == RadianceLightMode::AllLighting);
     const auto& fx = in.features;
     return radiance_active || fx.soft_shadows != 0 || fx.ambient_occlusion != 0 ||
-           fx.rim_lighting != 0 || fx.light_shafts != 0 || fx.surface_sheen != 0 ||
-           in.has_dynamic_lights || in.has_material_overrides || in.has_eye_candy;
+           fx.rim_lighting != 0 || fx.surface_sheen != 0 || in.has_dynamic_lights ||
+           in.has_material_overrides || in.has_eye_candy;
 }
 
 [[nodiscard]] constexpr RenderPassPlan
@@ -1151,7 +1168,6 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
     plan.run_deband = in.deband;
     plan.bloom_level = in.features.bloom;
     plan.dof_level = in.features.depth_of_field;
-    plan.vignette_level = in.cinematic_vignette;
     plan.world_stylistic_effect =
         IsWorldStylisticDisplayEffect(in.display_effect) ? in.display_effect : DisplayEffect::None;
     plan.screen_display_effect =
@@ -1167,6 +1183,146 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
     return plan;
 }
 
+enum class OverlayLayerState : std::uint8_t
+{
+    Empty = 0,
+    Cleared = 1,
+    Drawn = 2,
+};
+
+struct DisplayPageState
+{
+    FieldEnvironment environment{};
+    bool light = false;
+    bool light_sources = false;
+    bool material_normal = false;
+    bool battle_reveal = false;
+    bool battle_reveal_midpoint = false;
+    bool scene_depth = false;
+    bool scene_depth_midpoint = false;
+    OverlayLayerState game_ui = OverlayLayerState::Empty;
+    OverlayLayerState top_fade = OverlayLayerState::Empty;
+    std::optional<std::uint64_t> light_tick;
+
+    [[nodiscard]] bool HasGameUI() const noexcept { return game_ui == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasTopFade() const noexcept { return top_fade == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasOverlayLayers() const noexcept { return HasGameUI() || HasTopFade(); }
+
+    [[nodiscard]] bool HasSceneDepth(bool midpoint) const noexcept
+    {
+        return midpoint ? scene_depth_midpoint : scene_depth;
+    }
+
+    [[nodiscard]] bool HasBattleReveal(bool midpoint) const noexcept
+    {
+        return midpoint ? battle_reveal_midpoint : battle_reveal;
+    }
+
+    void ClearOverlayLayers() noexcept
+    {
+        game_ui = OverlayLayerState::Empty;
+        top_fade = OverlayLayerState::Empty;
+    }
+
+    void ClearLightAndReveal() noexcept
+    {
+        light = false;
+        battle_reveal = false;
+        battle_reveal_midpoint = false;
+        light_tick.reset();
+    }
+
+    void ClearAuxAttachments() noexcept
+    {
+        material_normal = false;
+        battle_reveal = false;
+        battle_reveal_midpoint = false;
+        scene_depth = false;
+        scene_depth_midpoint = false;
+        ClearOverlayLayers();
+    }
+
+    void BeginLight(const FieldEnvironment& env, bool has_sources, std::uint64_t tick) noexcept
+    {
+        environment = env;
+        light = true;
+        light_sources = has_sources;
+        light_tick = tick;
+        ClearAuxAttachments();
+    }
+
+    void MirrorFrom(const DisplayPageState& src, std::uint64_t tick) noexcept
+    {
+        environment = src.environment;
+        light = true;
+        light_sources = src.light_sources;
+        material_normal = src.material_normal;
+        battle_reveal = src.battle_reveal;
+        battle_reveal_midpoint = false;
+        scene_depth = src.scene_depth;
+        scene_depth_midpoint = false;
+        light_tick = tick;
+        ClearOverlayLayers();
+    }
+
+    void Reset() noexcept { *this = {}; }
+};
+
+struct SceneFadeState
+{
+    static constexpr std::uint64_t kMaxFadeGap = 60U;
+    static constexpr float kFadePerTick = 0.125F;
+    static constexpr float kTransitionFadeFloor = 0.25F;
+    static constexpr float kSuppressBackdropThreshold = 0.05F;
+
+    float value = 1.0F;
+    std::uint64_t last_tick = 0U;
+    bool active = false;
+    SceneEnvironment region = SceneDefault;
+
+    void Reset() noexcept
+    {
+        value = 1.0F;
+        active = false;
+    }
+
+    [[nodiscard]] bool IsSuppressingBackdrop() const noexcept
+    {
+        return active && value <= kSuppressBackdropThreshold;
+    }
+
+    float Step(SceneEnvironment next_region, std::uint64_t tick, bool prev_outside,
+               bool cur_outside) noexcept
+    {
+        if (!active)
+        {
+            value = 1.0F;
+            region = next_region;
+            last_tick = tick;
+            active = true;
+            return 1.0F;
+        }
+        if (tick > last_tick)
+        {
+            const std::uint64_t dt = tick - last_tick;
+            const bool crossed = prev_outside != cur_outside && dt <= kMaxFadeGap;
+            value = crossed ? std::min(value, kTransitionFadeFloor)
+                            : std::min(1.0F, value + (static_cast<float>(dt) * kFadePerTick));
+            last_tick = tick;
+            region = next_region;
+        }
+        else if (tick < last_tick)
+        {
+            value = 1.0F;
+            last_tick = tick;
+            region = next_region;
+        }
+        return value;
+    }
+};
+
 struct GPUPresentConfig
 {
     bool debug_show_vram = false;
@@ -1181,38 +1337,18 @@ struct GPUPresentConfig
     FieldEffects field_effects;
     PostEffects post_effects;
     GpuFeatureCapabilities feature_caps{};
-    std::array<FieldEnvironment, 2> environment{};
+    std::array<DisplayPageState, 2> pages{};
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
-    std::array<bool, 2> game_ui_pages{};
-    std::array<bool, 2> top_fade_pages{};
-    std::array<bool, 2> game_ui_cleared{};
-    std::array<bool, 2> top_fade_cleared{};
-    std::array<bool, 2> light_pages{};
-    std::array<bool, 2> light_sources{};
-    std::array<bool, 2> material_normal_pages{};
-    std::array<bool, 2> battle_reveal_pages{};
-    std::array<bool, 2> battle_reveal_midpoint_pages{};
-    std::array<bool, 2> scene_depth_pages{};
-    std::array<bool, 2> scene_depth_midpoint_pages{};
-    std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
-    bool pending_world_layer = false;
-    FieldEnvironment pending_world_env{};
-    float scene_fade = 1.0F;
-    std::uint64_t scene_fade_tick = 0U;
-    bool scene_fade_valid = false;
-    SceneEnvironment scene_fade_region = SceneDefault;
+    std::optional<FieldEnvironment> pending_world_env;
+    SceneFadeState scene_fade{};
 
     bool render_overrides_scene = false;
     bool render_overrides_any = false;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
     PendingBattleReveal pending_battle_reveal{};
     SustainedAuraCallback sustained_aura_cb = nullptr;
-    std::uint64_t last_micro_tick = 0U;
-    std::int16_t last_micro_foot_x = 0;
-    std::int16_t last_micro_foot_y = 0;
-    bool micro_foot_valid = false;
     float last_weather_cam_x = 0.0F;
     float last_weather_cam_y = 0.0F;
     std::uint16_t last_weather_area_id = 0xFFFFU;
@@ -1255,19 +1391,92 @@ struct GPUPresentConfig
         return LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
                dither_setting == static_cast<int>(DitherMode::Deband) ||
                layer_isolation_debug != LayerIsolationDebugMode::Composite ||
-               HasActiveWeatherParticles(environment[0].area_id) ||
-               HasActiveWeatherParticles(environment[1].area_id);
+               HasActiveWeatherParticles(pages[0].environment.area_id) ||
+               HasActiveWeatherParticles(pages[1].environment.area_id);
     }
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
     TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::FourThree;
     bool widescreen_auto = false;
-    bool widescreen_pending = false;
-    bool keep_widescreen_overscan = false;
-    int pending_widescreen_extra_cols = 0;
+    enum class SceneAspectMode : std::uint8_t
+    {
+        Unscoped = 0,
+        ExplicitWide = 1,
+        Explicit4x3 = 2,
+    };
+
+    struct SceneAspectState
+    {
+        static constexpr std::uint64_t kWorldFrameLifetime = 4U;
+
+        bool keep_overscan = false;
+        SceneAspectMode mode = SceneAspectMode::Unscoped;
+        std::optional<std::uint64_t> world_tick_lease;
+
+        [[nodiscard]] bool IsWidescreen(std::uint64_t draw_tick) const noexcept
+        {
+            if (!keep_overscan || mode == SceneAspectMode::ExplicitWide)
+            {
+                return true;
+            }
+            if (mode == SceneAspectMode::Explicit4x3)
+            {
+                return false;
+            }
+            return world_tick_lease.has_value() &&
+                   draw_tick <= *world_tick_lease + kWorldFrameLifetime;
+        }
+
+        // Returns true when transitioning Wide -> 4:3 so the display target rebuilds.
+        bool OnSceneLayer(std::uint8_t env_flags, psx::SceneLayer layer, bool display_rgb24,
+                          std::uint64_t vblank_tick) noexcept
+        {
+            if ((env_flags & SceneEnvFlagWidescreenScene) != 0U)
+            {
+                mode = SceneAspectMode::ExplicitWide;
+                return false;
+            }
+            if ((env_flags & SceneEnvFlagStandard4x3Scene) != 0U)
+            {
+                const bool was_wide = mode == SceneAspectMode::ExplicitWide;
+                mode = SceneAspectMode::Explicit4x3;
+                return was_wide;
+            }
+            if (layer == psx::SceneLayer::World && !display_rgb24)
+            {
+                OnWorldLease(vblank_tick);
+            }
+            return false;
+        }
+
+        void OnWorldLease(std::uint64_t vblank_tick) noexcept
+        {
+            if (keep_overscan)
+            {
+                world_tick_lease = vblank_tick;
+            }
+        }
+
+        void SetKeepOverscan(bool enabled) noexcept
+        {
+            keep_overscan = enabled;
+            if (!enabled)
+            {
+                mode = SceneAspectMode::Unscoped;
+            }
+        }
+
+        void Reset() noexcept
+        {
+            mode = SceneAspectMode::Unscoped;
+            world_tick_lease.reset();
+        }
+    };
+
+    SceneAspectState scene_aspect{};
+    std::optional<int> pending_widescreen_extra_cols;
     int present_widescreen_extra_cols = 0;
-    std::optional<std::uint64_t> widescreen_world_tick;
     std::uint64_t guest_draw_tick = 0;
     int dither_setting = 0;
     bool dither_force_on = false;
@@ -1277,7 +1486,7 @@ struct GPUPresentConfig
     int tex_3d_filter = 0;
     int pixel_art_smoothing = 0;
     int texture_scale = 0;
-    int texture_scale_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    int texture_scale_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     bool display_target_dirty = false;
     bool flash_reduction = false;
     float shake_dx = 0.0F;
@@ -1298,8 +1507,13 @@ struct GPUPresentConfig
     int win_w = platform::gfx::detail::kDefaultWindowWidth;
     int win_h = platform::gfx::detail::kDefaultWindowHeight;
     PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
-    PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
-    bool vsync_dirty = false;
+    std::optional<PsyzVsyncMode> pending_vsync_mode;
+
+    [[nodiscard]] PsyzVsyncMode EffectiveVsyncMode() const noexcept
+    {
+        return pending_vsync_mode.value_or(vsync_mode);
+    }
+
     int applied_present_mode = -1;
     int applied_swapchain_composition = -1;
     HdrConfig hdr{};
@@ -1334,7 +1548,7 @@ struct GPUMotionState
     bool replay_world_layer = false;
     bool replay_dirty = false;
     platform::gfx::detail::FieldMotion motion;
-    platform::gfx::detail::CFrameReplayLog frame_replay;
+    platform::gfx::detail::FrameReplayLog frame_replay;
 };
 
 struct GPUContext : psx::GPURegisters
@@ -1358,7 +1572,7 @@ struct GPUContext : psx::GPURegisters
 
     [[nodiscard]] bool LightingEnabled() const noexcept { return present.LightingEnabled(); }
 
-    platform::IOverlayHooks* overlay_hooks = nullptr;
+    platform::gfx::IOverlayHooks* overlay_hooks = nullptr;
     platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
@@ -1371,7 +1585,7 @@ struct GPUContext : psx::GPURegisters
     void* gpu_rebuild_user = nullptr;
 };
 
-namespace gfx::detail
+namespace detail
 {
 GPUContext& ActiveGPU();
 
@@ -1382,7 +1596,7 @@ struct DrmClientBusy
     std::uint64_t busy_ns = 0;
 };
 
-using DrmBusyTotals = std::map<std::string, std::uint64_t>;
+using DrmBusyTotals = std::unordered_map<std::string, std::uint64_t>;
 [[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
                                                           std::string_view driver);
 [[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
@@ -1742,7 +1956,7 @@ struct RasterSettings
     int tex_3d_filter = 0;
     TexturePolicy texture_policy = TexturePolicy::All;
     int texture_scale = 0;
-    int texture_scale_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    int texture_scale_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     int dither_setting = 0;
     bool color_24bit = false;
     bool lighting_enabled = false;
@@ -1873,5 +2087,5 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key);
 
-}
-}
+} // namespace detail
+} // namespace platform::gfx

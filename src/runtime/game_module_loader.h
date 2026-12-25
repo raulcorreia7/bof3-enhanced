@@ -1,6 +1,8 @@
 #pragma once
 
+#include "runtime/dynamic_module.h"
 #include "runtime/game_module.h"
+#include "runtime/module_abi.h"
 
 #include <cstdint>
 #include <expected>
@@ -11,16 +13,6 @@
 
 namespace runtime
 {
-
-struct SharedLibraryOps
-{
-    using FunctionPtr = void (*)();
-
-    void* (*open)(const std::filesystem::path& path, std::string& error_out) = nullptr;
-    FunctionPtr (*find_function)(void* handle, const char* symbol_name,
-                                 std::string& error_out) = nullptr;
-    void (*close)(void* handle) noexcept = nullptr;
-};
 
 struct GameModuleProbeInfo
 {
@@ -112,19 +104,18 @@ public:
         return m_descriptor.decomp_git_commit_full;
     }
 
-    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_library.Path(); }
 
-    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
+    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept
+    {
+        return m_library.SourcePath();
+    }
 
 private:
     void Release() noexcept;
 
-    void* m_handle = nullptr;
-    SharedLibraryOps m_ops{};
+    DynamicLibrary m_library;
     GameModuleDescriptor m_descriptor{};
-    std::filesystem::path m_path;
-    std::filesystem::path m_source_path;
-    bool m_is_shadow_copy = false;
 };
 
 class GameModuleSlot

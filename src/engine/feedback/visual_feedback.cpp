@@ -54,8 +54,8 @@ constexpr std::uint32_t kPresetImpulseRgb = 0xFFE4A8U;
 // One emitter shape; per-event fields (origin, count) are bound by MakeEmit.
 struct BurstTuning
 {
-    platform::ParticleKind kind;
-    platform::ParticleLayer layer;
+    platform::gfx::ParticleKind kind;
+    platform::gfx::ParticleLayer layer;
     float spread_x;
     float spread_y;
     float speed;
@@ -83,7 +83,7 @@ struct ImpulseTuning
 
 struct PillarTuning
 {
-    platform::PigmentPair pigment;
+    platform::gfx::PigmentPair pigment;
     std::size_t beam_count;
     float beam_alpha;
     float emissive;
@@ -92,7 +92,7 @@ struct PillarTuning
 
 struct CascadeTuning
 {
-    platform::PigmentPair pigment;
+    platform::gfx::PigmentPair pigment;
     std::size_t beam_count;
     float beam_alpha;
     float emissive;
@@ -100,8 +100,8 @@ struct CascadeTuning
 
 struct MoteTuning
 {
-    platform::ParticleKind kind;
-    platform::PigmentPair pigment;
+    platform::gfx::ParticleKind kind;
+    platform::gfx::PigmentPair pigment;
     float gravity;
     float speed;
     float life_sec;
@@ -110,13 +110,13 @@ struct MoteTuning
 };
 
 // Basic hit and combo-step bursts.
-constexpr BurstTuning kBasicHitBurst{platform::ParticleKind::ShimmerGlint,
-                                     platform::ParticleLayer::Effect,
-                                     0.032F,
-                                     0.028F,
-                                     0.38F,
-                                     0.72F,
-                                     0.26F,
+constexpr BurstTuning kBasicHitBurst{platform::gfx::ParticleKind::ShimmerGlint,
+                                     platform::gfx::ParticleLayer::Effect,
+                                     0.020F,
+                                     0.018F,
+                                     0.32F,
+                                     0.34F,
+                                     0.22F,
                                      0.60F,
                                      0xFFD888U,
                                      0xD8762CU,
@@ -126,13 +126,13 @@ constexpr BurstTuning kBasicHitBurst{platform::ParticleKind::ShimmerGlint,
                                      0.95F,
                                      3.8F,
                                      true};
-constexpr BurstTuning kBasicCritBurst{platform::ParticleKind::ShimmerGlint,
-                                      platform::ParticleLayer::Effect,
-                                      0.032F,
-                                      0.028F,
-                                      0.50F,
-                                      0.90F,
-                                      0.34F,
+constexpr BurstTuning kBasicCritBurst{platform::gfx::ParticleKind::ShimmerGlint,
+                                      platform::gfx::ParticleLayer::Effect,
+                                      0.024F,
+                                      0.020F,
+                                      0.42F,
+                                      0.46F,
+                                      0.28F,
                                       0.88F,
                                       0xFFF4C8U,
                                       0xFF6A28U,
@@ -142,8 +142,8 @@ constexpr BurstTuning kBasicCritBurst{platform::ParticleKind::ShimmerGlint,
                                       0.95F,
                                       3.8F,
                                       true};
-constexpr float kBasicHitCount = 5.0F;
-constexpr float kBasicCritCount = 9.0F;
+constexpr float kBasicHitCount = 4.0F;
+constexpr float kBasicCritCount = 6.0F;
 constexpr float kComboStepGain = 0.12F;
 constexpr int kComboStepCap = 6;
 
@@ -156,18 +156,18 @@ struct BasicHitExtras
 };
 
 constexpr ImpulseTuning kBasicPlainImpulse{0xFFD888U, 34.0F, 0.11F, 0.14F};
-constexpr BasicHitExtras kBasicCritExtras{{0xFFF4C8U, 52.0F, 0.26F, 0.24F}, 0.88F, 0.88F, 56.0F};
-constexpr BasicHitExtras kBasicComboExtras{{0xFFD888U, 40.0F, 0.16F, 0.16F}, 0.72F, 0.55F, 42.0F};
+constexpr BasicHitExtras kBasicCritExtras{{0xFFF4C8U, 52.0F, 0.26F, 0.24F}, 0.44F, 0.88F, 56.0F};
+constexpr BasicHitExtras kBasicComboExtras{{0xFFD888U, 40.0F, 0.16F, 0.16F}, 0.36F, 0.55F, 42.0F};
 constexpr float kBasicExtrasCascadeEmissive = 0.72F;
 constexpr int kBasicGlimmerCap = 4;
 
 // Parry flash.
-constexpr BurstTuning kParryBurst{platform::ParticleKind::FrostShard,
-                                  platform::ParticleLayer::EffectFront,
-                                  0.025F,
-                                  0.025F,
+constexpr BurstTuning kParryBurst{platform::gfx::ParticleKind::FrostShard,
+                                  platform::gfx::ParticleLayer::EffectFront,
+                                  0.018F,
+                                  0.018F,
                                   0.42F,
-                                  0.72F,
+                                  0.36F,
                                   0.26F,
                                   0.55F,
                                   0xE8F6FFU,
@@ -186,8 +186,8 @@ constexpr std::size_t kParryMinCount = 3U;
 constexpr int kParryCountPerLevel = 3;
 
 // Dragon shift and revert bursts.
-constexpr BurstTuning kDragonShiftBurst{platform::ParticleKind::AuraMote,
-                                        platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kDragonShiftBurst{platform::gfx::ParticleKind::AuraMote,
+                                        platform::gfx::ParticleLayer::EffectFront,
                                         0.055F,
                                         0.050F,
                                         0.40F,
@@ -201,8 +201,8 @@ constexpr BurstTuning kDragonShiftBurst{platform::ParticleKind::AuraMote,
                                         kPi,
                                         0.0F,
                                         2.6F};
-constexpr BurstTuning kDragonRevertBurst{platform::ParticleKind::ShimmerGlint,
-                                         platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kDragonRevertBurst{platform::gfx::ParticleKind::ShimmerGlint,
+                                         platform::gfx::ParticleLayer::EffectFront,
                                          0.055F,
                                          0.050F,
                                          0.22F,
@@ -235,8 +235,8 @@ constexpr float kStatusBurstLifeScale = 0.75F;
 constexpr float kStatusBurstDrag = 2.0F;
 
 // Field cues: chest, camp, door, floor damage, fishing.
-constexpr BurstTuning kChestBurst{platform::ParticleKind::ChrysmSparkle,
-                                  platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kChestBurst{platform::gfx::ParticleKind::ChrysmSparkle,
+                                  platform::gfx::ParticleLayer::EffectFront,
                                   0.035F,
                                   0.025F,
                                   0.22F,
@@ -257,8 +257,8 @@ constexpr ImpulseTuning kChestImpulse{0xFFE68CU, 40.0F, 0.16F, 0.26F};
 constexpr float kChestCountMul = 4.0F;
 constexpr int kChestGlimmerMin = 2;
 
-constexpr BurstTuning kCampBurst{platform::ParticleKind::HolyMote,
-                                 platform::ParticleLayer::Effect,
+constexpr BurstTuning kCampBurst{platform::gfx::ParticleKind::HolyMote,
+                                 platform::gfx::ParticleLayer::Effect,
                                  0.048F,
                                  0.032F,
                                  0.12F,
@@ -277,8 +277,8 @@ constexpr BurstTuning kCampBurst{platform::ParticleKind::HolyMote,
 constexpr CascadeTuning kCampCascade{{0xA4FFD0U, 0xFFF2A8U}, 2U, 0.36F, 0.52F};
 constexpr float kCampImpulseScale = 0.65F;
 
-constexpr BurstTuning kDoorBurst{platform::ParticleKind::AuraMote,
-                                 platform::ParticleLayer::Effect,
+constexpr BurstTuning kDoorBurst{platform::gfx::ParticleKind::AuraMote,
+                                 platform::gfx::ParticleLayer::Effect,
                                  0.045F,
                                  0.045F,
                                  0.16F,
@@ -296,8 +296,8 @@ constexpr BurstTuning kDoorBurst{platform::ParticleKind::AuraMote,
                                  true};
 constexpr CascadeTuning kDoorCascade{{0xB8F2FFU, 0x8A64F8U}, 1U, 0.32F, 0.55F};
 
-constexpr BurstTuning kFloorDamageBurst{platform::ParticleKind::FlameCinder,
-                                        platform::ParticleLayer::Effect,
+constexpr BurstTuning kFloorDamageBurst{platform::gfx::ParticleKind::FlameCinder,
+                                        platform::gfx::ParticleLayer::Effect,
                                         0.03F,
                                         0.02F,
                                         0.20F,
@@ -315,8 +315,8 @@ constexpr BurstTuning kFloorDamageBurst{platform::ParticleKind::FlameCinder,
                                         true};
 constexpr float kFloorCountMul = 3.0F;
 
-constexpr BurstTuning kFishSplashBurst{platform::ParticleKind::RainSplash,
-                                       platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kFishSplashBurst{platform::gfx::ParticleKind::RainSplash,
+                                       platform::gfx::ParticleLayer::EffectFront,
                                        0.04F,
                                        0.02F,
                                        0.16F,
@@ -356,8 +356,8 @@ constexpr ImpulseTuning kHeartbeatImpulse{0xFFD070U, 46.0F, 0.22F, 0.28F};
 constexpr PillarTuning kStancePillar{{0xFFF8C8U, 0x6CE4FFU}, 1U, 0.32F, 0.56F, false};
 
 // Heal, heartbeat, party KO and defeat bursts.
-constexpr BurstTuning kHealStatusBurst{platform::ParticleKind::ArcaneSpark,
-                                       platform::ParticleLayer::Effect,
+constexpr BurstTuning kHealStatusBurst{platform::gfx::ParticleKind::ArcaneSpark,
+                                       platform::gfx::ParticleLayer::Effect,
                                        0.036F,
                                        0.030F,
                                        0.14F,
@@ -375,8 +375,8 @@ constexpr CascadeTuning kHealStatusCascade{{0xA8F0FFU, 0x6C88F8U}, 0U, 0.0F, 0.4
 constexpr std::uint32_t kHealStatusMask = 2U;
 constexpr std::size_t kHealStatusGlimmers = 2U;
 
-constexpr BurstTuning kHeartbeatBurst{platform::ParticleKind::AuraMote,
-                                      platform::ParticleLayer::Effect,
+constexpr BurstTuning kHeartbeatBurst{platform::gfx::ParticleKind::AuraMote,
+                                      platform::gfx::ParticleLayer::Effect,
                                       0.032F,
                                       0.028F,
                                       0.09F,
@@ -392,8 +392,8 @@ constexpr BurstTuning kHeartbeatBurst{platform::ParticleKind::AuraMote,
                                       1.6F};
 constexpr std::size_t kHeartbeatBurstCount = 2U;
 
-constexpr BurstTuning kPartyKoBurst{platform::ParticleKind::AuraMote,
-                                    platform::ParticleLayer::Effect,
+constexpr BurstTuning kPartyKoBurst{platform::gfx::ParticleKind::AuraMote,
+                                    platform::gfx::ParticleLayer::Effect,
                                     0.038F,
                                     0.030F,
                                     0.12F,
@@ -409,8 +409,8 @@ constexpr BurstTuning kPartyKoBurst{platform::ParticleKind::AuraMote,
                                     1.5F};
 constexpr std::size_t kPartyKoBurstCount = 3U;
 
-constexpr BurstTuning kDefeatBurst{platform::ParticleKind::Ember,
-                                   platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kDefeatBurst{platform::gfx::ParticleKind::Ember,
+                                   platform::gfx::ParticleLayer::EffectFront,
                                    0.042F,
                                    0.036F,
                                    0.22F,
@@ -424,8 +424,8 @@ constexpr BurstTuning kDefeatBurst{platform::ParticleKind::Ember,
                                    1.05F,
                                    -0.26F,
                                    1.4F};
-constexpr BurstTuning kBossDefeatBurst{platform::ParticleKind::ChrysmSparkle,
-                                       platform::ParticleLayer::EffectFront,
+constexpr BurstTuning kBossDefeatBurst{platform::gfx::ParticleKind::ChrysmSparkle,
+                                       platform::gfx::ParticleLayer::EffectFront,
                                        0.065F,
                                        0.055F,
                                        0.22F,
@@ -518,7 +518,7 @@ constexpr float kDragonRibbonEmissiveFloor = 0.32F;
 constexpr std::uint32_t kStanceCadenceFloor = 36U;
 constexpr std::uint32_t kStanceCadenceBase = 80U;
 constexpr std::uint64_t kStanceAuraStagger = 17U;
-constexpr MoteTuning kStanceMote{platform::ParticleKind::StarGlimmer,
+constexpr MoteTuning kStanceMote{platform::gfx::ParticleKind::StarGlimmer,
                                  {0xC4F4FFU, 0xFFE28AU},
                                  -0.14F,
                                  0.055F,
@@ -540,38 +540,38 @@ float CritMul(bool crit, float boosted) noexcept
     return crit ? boosted : 1.0F;
 }
 
-using NormPos = platform::VisualViewportCoord;
-using Gates = platform::VisualDispatchGates;
+using NormPos = platform::gfx::VisualViewportCoord;
+using Gates = platform::gfx::VisualDispatchGates;
 
 float LevelScale(int level) noexcept
 {
-    return platform::VisualIntensityScale(std::max(1, level));
+    return platform::gfx::VisualIntensityScale(std::max(1, level));
 }
 
 NormPos ToNormPos(std::int16_t raw_x, std::int16_t raw_y, float fallback_x = kDefaultCenterX,
                   float fallback_y = kDefaultCenterY) noexcept
 {
-    return platform::MapOptionalScreenToVisualCoord(raw_x, raw_y, kFeedbackCoordUnset, fallback_x,
-                                                    fallback_y);
+    return platform::gfx::MapOptionalScreenToVisualCoord(raw_x, raw_y, kFeedbackCoordUnset,
+                                                         fallback_x, fallback_y);
 }
 
-platform::VisualLuminanceTier ToPlatformLum(LuminanceClass lum) noexcept
+platform::gfx::VisualLuminanceTier ToPlatformLum(LuminanceClass lum) noexcept
 {
     switch (lum)
     {
     case LuminanceClass::NonLuminous:
-        return platform::VisualLuminanceTier::NonLuminous;
+        return platform::gfx::VisualLuminanceTier::NonLuminous;
     case LuminanceClass::SubtleGlint:
-        return platform::VisualLuminanceTier::SubtleGlint;
+        return platform::gfx::VisualLuminanceTier::SubtleGlint;
     case LuminanceClass::ElementalGlow:
-        return platform::VisualLuminanceTier::ElementalGlow;
+        return platform::gfx::VisualLuminanceTier::ElementalGlow;
     case LuminanceClass::RadiantUltimate:
-        return platform::VisualLuminanceTier::RadiantUltimate;
+        return platform::gfx::VisualLuminanceTier::RadiantUltimate;
     }
-    return platform::VisualLuminanceTier::NonLuminous;
+    return platform::gfx::VisualLuminanceTier::NonLuminous;
 }
 
-void AttachCustomImpulse(platform::VisualMotifDesc& motif, LuminanceClass lum,
+void AttachCustomImpulse(platform::gfx::VisualMotifDesc& motif, LuminanceClass lum,
                          const ImpulseTuning& impulse) noexcept
 {
     motif.luminance = ToPlatformLum(lum);
@@ -581,18 +581,19 @@ void AttachCustomImpulse(platform::VisualMotifDesc& motif, LuminanceClass lum,
     motif.custom_impulse_duration_sec = impulse.duration_sec;
 }
 
-void AttachPresetImpulse(platform::VisualMotifDesc& motif, LuminanceClass lum,
-                         platform::LightImpulsePreset preset, float scale) noexcept
+void AttachPresetImpulse(platform::gfx::VisualMotifDesc& motif, LuminanceClass lum,
+                         platform::gfx::LightImpulsePreset preset, float scale,
+                         std::uint32_t fallback_rgb = kPresetImpulseRgb) noexcept
 {
     motif.luminance = ToPlatformLum(lum);
     motif.use_preset_impulse = true;
     motif.impulse_preset = preset;
     motif.preset_impulse_scale = scale;
-    motif.custom_impulse_rgb = kPresetImpulseRgb;
+    motif.custom_impulse_rgb = fallback_rgb != 0U ? fallback_rgb : kPresetImpulseRgb;
 }
 
-void AttachWave(platform::VisualMotifDesc& motif, const NormPos& pos, float intensity, float radius,
-                std::uint32_t color_rgb, bool shockwave,
+void AttachWave(platform::gfx::VisualMotifDesc& motif, const NormPos& pos, float intensity,
+                float radius, std::uint32_t color_rgb, bool shockwave,
                 float duration_sec = kDefaultWaveSec) noexcept
 {
     motif.trigger_wave = true;
@@ -607,8 +608,8 @@ void AttachWave(platform::VisualMotifDesc& motif, const NormPos& pos, float inte
     };
 }
 
-platform::ParticleEmitParams MakeEmit(const NormPos& target, const BurstTuning& b,
-                                      std::size_t count) noexcept
+platform::gfx::ParticleEmitParams MakeEmit(const NormPos& target, const BurstTuning& b,
+                                           std::size_t count) noexcept
 {
     return {
         .kind = b.kind,
@@ -634,16 +635,16 @@ platform::ParticleEmitParams MakeEmit(const NormPos& target, const BurstTuning& 
     };
 }
 
-platform::VisualMotifDesc MakeBurst(const NormPos& target, const BurstTuning& b,
-                                    std::size_t count) noexcept
+platform::gfx::VisualMotifDesc MakeBurst(const NormPos& target, const BurstTuning& b,
+                                         std::size_t count) noexcept
 {
-    return platform::MakeBurstMotif(target, MakeEmit(target, b, count));
+    return platform::gfx::MakeBurstMotif(target, MakeEmit(target, b, count));
 }
 
 void DispatchBurst(const NormPos& target, const BurstTuning& b, std::size_t count,
                    const Gates& gates) noexcept
 {
-    (void)platform::DispatchVisualMotif(MakeBurst(target, b, count), gates);
+    (void)platform::gfx::DispatchVisualMotif(MakeBurst(target, b, count), gates);
 }
 
 std::size_t ScaledCount(float base, float scale, float mul = 1.0F) noexcept
@@ -651,20 +652,20 @@ std::size_t ScaledCount(float base, float scale, float mul = 1.0F) noexcept
     return static_cast<std::size_t>(std::lround(base * scale * mul));
 }
 
-platform::VisualMotifDesc MakePillar(const NormPos& target, const PillarTuning& p,
-                                     std::size_t stars) noexcept
+platform::gfx::VisualMotifDesc MakePillar(const NormPos& target, const PillarTuning& p,
+                                          std::size_t stars) noexcept
 {
-    return platform::MakePillarAndGlimmerMotif(target, p.pigment, p.beam_count, stars, p.beam_alpha,
-                                               p.emissive, p.world_anchored);
+    return platform::gfx::MakePillarAndGlimmerMotif(target, p.pigment, p.beam_count, stars,
+                                                    p.beam_alpha, p.emissive, p.world_anchored);
 }
 
 void DispatchPillar(const NormPos& target, const PillarTuning& p, std::size_t stars,
                     const Gates& gates) noexcept
 {
-    (void)platform::DispatchVisualMotif(MakePillar(target, p, stars), gates);
+    (void)platform::gfx::DispatchVisualMotif(MakePillar(target, p, stars), gates);
 }
 
-void ApplyWorldCascade(platform::VisualMotifDesc& motif, const CascadeTuning& c,
+void ApplyWorldCascade(platform::gfx::VisualMotifDesc& motif, const CascadeTuning& c,
                        std::size_t glimmers) noexcept
 {
     motif.cascade_pigment = c.pigment;
@@ -736,13 +737,13 @@ void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& targ
     cone = kPi;
     if (drain)
     {
-        dir = platform::ComputeVisualTrajectoryAngle(target, origin, kUpAngle);
+        dir = platform::gfx::ComputeVisualTrajectoryAngle(target, origin, kUpAngle);
         cone = kDrainCone;
         return;
     }
     if (prof.directional && has_origin)
     {
-        dir = platform::ComputeVisualTrajectoryAngle(origin, target, kUpAngle);
+        dir = platform::gfx::ComputeVisualTrajectoryAngle(origin, target, kUpAngle);
         cone = kDirectionalCone;
         return;
     }
@@ -752,7 +753,7 @@ void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& targ
     }
 }
 
-void AttachProfileSecondary(platform::VisualMotifDesc& motif, const AbilityVisualProfile& prof,
+void AttachProfileSecondary(platform::gfx::VisualMotifDesc& motif, const AbilityVisualProfile& prof,
                             const NormPos& target, std::size_t count, float emissive, float dir,
                             float cone) noexcept
 {
@@ -761,16 +762,18 @@ void AttachProfileSecondary(platform::VisualMotifDesc& motif, const AbilityVisua
         return;
     }
     motif.emit_secondary = true;
+    constexpr float kWeaponParticleSizeScale = 0.52F;
+    const bool is_weapon = IsVelocityAlignedFamily(prof.family);
     motif.secondary = {
         .kind = prof.secondary_kind,
-        .layer = platform::ParticleLayer::EffectFront,
+        .layer = platform::gfx::ParticleLayer::EffectFront,
         .count = std::max<std::size_t>(1U, count / kSecondaryCountDiv),
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
         .spread_x = kSecondarySpreadX,
         .spread_y = kSecondarySpreadY,
         .speed = prof.speed * kSecondarySpeedMul,
-        .size = kSecondarySize,
+        .size = kSecondarySize * PickF(is_weapon, kWeaponParticleSizeScale, 1.0F),
         .life_sec = prof.life_sec * kSecondaryLifeMul,
         .emissive = emissive * kSecondaryEmissiveMul,
         .color_rgb = prof.start_rgb,
@@ -783,9 +786,9 @@ void AttachProfileSecondary(platform::VisualMotifDesc& motif, const AbilityVisua
     };
 }
 
-void AttachProfileCascadeAndWave(platform::VisualMotifDesc& motif, const AbilityVisualProfile& prof,
-                                 const NormPos& target, int level, bool crit_boost,
-                                 int battle_modern_fx_level, bool retail_aoe,
+void AttachProfileCascadeAndWave(platform::gfx::VisualMotifDesc& motif,
+                                 const AbilityVisualProfile& prof, const NormPos& target, int level,
+                                 bool crit_boost, int battle_modern_fx_level, bool retail_aoe,
                                  int exp_spell_aura_mode) noexcept
 {
     if (exp_spell_aura_mode >= 2 && prof.luminance != LuminanceClass::NonLuminous)
@@ -819,14 +822,17 @@ struct ProfileEmitCtx
     bool aligned;
 };
 
-platform::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
-                                             const NormPos& target,
-                                             const ProfileEmitCtx& ctx) noexcept
+platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
+                                                  const NormPos& target,
+                                                  const ProfileEmitCtx& ctx) noexcept
 {
+    constexpr float kWeaponParticleSizeScale = 0.52F;
     const bool high_tier = prof.tier >= kHighTier;
+    const float family_size_scale =
+        PickF(IsVelocityAlignedFamily(prof.family), kWeaponParticleSizeScale, 1.0F);
     return {
         .kind = prof.primary_kind,
-        .layer = platform::ParticleLayer::Effect,
+        .layer = platform::gfx::ParticleLayer::Effect,
         .count = std::max<std::size_t>(1U, ctx.count),
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
@@ -834,7 +840,7 @@ platform::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
         .spread_y = PickF(high_tier, kHighTierSpreadY, kLowTierSpreadY),
         .speed = prof.speed * CritMul(ctx.crit, kCritSpeedMul),
         .size = (kProfileSizeBase + (kProfileSizePerTier * static_cast<float>(prof.tier))) *
-                CritMul(ctx.crit, kCritSizeMul),
+                CritMul(ctx.crit, kCritSizeMul) * family_size_scale,
         .life_sec = prof.life_sec * CritMul(ctx.crit, kCritLifeMul),
         .emissive = ctx.emissive,
         .color_rgb = prof.start_rgb,
@@ -871,21 +877,22 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     const auto count =
         std::min<std::size_t>(kMaxBurstCount, static_cast<std::size_t>(std::lround(count_f)));
     const float emissive = ResolveProfileEmissive(prof.luminance);
-    platform::VisualMotifDesc motif = platform::MakeBurstMotif(
+    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(
         target, MakeProfileEmit(prof, target,
                                 {count, emissive, dir, cone, crit_boost,
                                  IsVelocityAlignedFamily(prof.family) || drain || crit_boost}));
     AttachProfileSecondary(motif, prof, target, count, emissive, dir, cone);
     AttachPresetImpulse(motif, prof.luminance, prof.impulse_preset,
                         scale * retail_power_mul *
-                            PickF(crit_boost, kCritImpulseScale, kHitImpulseScale));
+                            PickF(crit_boost, kCritImpulseScale, kHitImpulseScale),
+                        prof.start_rgb);
     AttachProfileCascadeAndWave(motif, prof, target, level, crit_boost, battle_modern_fx_level,
                                 retail_aoe, exp_spell_aura_mode);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
-void AttachBasicHitExtras(platform::VisualMotifDesc& motif, const NormPos& target, std::uint32_t c0,
-                          std::uint32_t c1, int level, bool crit, bool combo,
+void AttachBasicHitExtras(platform::gfx::VisualMotifDesc& motif, const NormPos& target,
+                          std::uint32_t c0, std::uint32_t c1, int level, bool crit, bool combo,
                           int battle_modern_fx_level) noexcept
 {
     if (!crit && !combo)
@@ -923,12 +930,12 @@ void HandleBasicHitBurst(const FeedbackEvent& ev, const NormPos& target, int lev
     const auto count = std::min<std::size_t>(
         kMaxBurstCount,
         ScaledCount(PickF(crit, kBasicCritCount, kBasicHitCount), scale, combo_mul));
-    platform::ParticleEmitParams emit = MakeEmit(target, tune, count);
+    platform::gfx::ParticleEmitParams emit = MakeEmit(target, tune, count);
     emit.speed = tune.speed * combo_mul;
-    platform::VisualMotifDesc motif = platform::MakeBurstMotif(target, emit);
+    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachBasicHitExtras(motif, target, tune.color_rgb, tune.end_color_rgb, level, crit, combo,
                          battle_modern_fx_level);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void HandleParryBurst(const FeedbackEvent& ev, const NormPos& target, int level,
@@ -936,15 +943,15 @@ void HandleParryBurst(const FeedbackEvent& ev, const NormPos& target, int level,
 {
     const std::size_t count = std::max<std::size_t>(
         kParryMinCount, static_cast<std::size_t>(kParryCountPerLevel * std::max(1, level)));
-    platform::ParticleEmitParams emit = MakeEmit(target, kParryBurst, count);
+    platform::gfx::ParticleEmitParams emit = MakeEmit(target, kParryBurst, count);
     emit.dir_angle_rad = ev.actor_slot < kParryLeftSlotLimit ? kParryDirLeft : kParryDirRight;
-    platform::VisualMotifDesc motif = platform::MakeBurstMotif(target, emit);
+    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kParryImpulse);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
-void AttachDragonShiftCascade(platform::VisualMotifDesc& motif, const NormPos& target, int level,
-                              int battle_modern_fx_level, std::uint32_t c0,
+void AttachDragonShiftCascade(platform::gfx::VisualMotifDesc& motif, const NormPos& target,
+                              int level, int battle_modern_fx_level, std::uint32_t c0,
                               std::uint32_t end_rgb) noexcept
 {
     motif.cascade_pigment = {c0, end_rgb};
@@ -953,7 +960,7 @@ void AttachDragonShiftCascade(platform::VisualMotifDesc& motif, const NormPos& t
     motif.beam_size = kDragonBeamSize;
     motif.cascade_emissive = kDragonCascadeEmissive;
     AttachPresetImpulse(motif, LuminanceClass::RadiantUltimate,
-                        platform::LightImpulsePreset::Dragon, LevelScale(level));
+                        platform::gfx::LightImpulsePreset::Dragon, LevelScale(level));
     if (battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, kDragonWaveIntensity * LevelScale(battle_modern_fx_level),
@@ -976,18 +983,18 @@ void HandleDragonShiftBurst(const FeedbackEvent& ev, const NormPos& target, int 
     const auto count = std::min<std::size_t>(
         kMaxBurstCount,
         static_cast<std::size_t>(kDragonBaseCount + (level * kDragonCountPerLevel)));
-    platform::ParticleEmitParams emit =
+    platform::gfx::ParticleEmitParams emit =
         MakeEmit(target, shifting ? kDragonShiftBurst : kDragonRevertBurst, count);
     emit.kind = form.primary_kind;
     emit.color_rgb = c0;
     emit.end_color_rgb = form.end_rgb;
     emit.gravity = form.gravity;
-    platform::VisualMotifDesc motif = platform::MakeBurstMotif(target, emit);
+    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     if (shifting)
     {
         AttachDragonShiftCascade(motif, target, level, battle_modern_fx_level, c0, form.end_rgb);
     }
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 SustainedStatusKind ResolveStatusKind(std::uint16_t status_mask) noexcept
@@ -1029,56 +1036,56 @@ void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, int level
         return;
     }
     const auto& prof = LookupSustainedStatusProfile(ResolveStatusKind(ev.status_mask));
-    (void)platform::DispatchVisualMotif(
-        platform::MakeBurstMotif(target,
-                                 {
-                                     .kind = prof.kind,
-                                     .layer = platform::ParticleLayer::Effect,
-                                     .count = LevelPlus(level, 2U),
-                                     .origin_x = target.norm_x,
-                                     .origin_y = target.norm_y,
-                                     .spread_x = kStatusBurstSpreadX,
-                                     .spread_y = kStatusBurstSpreadY,
-                                     .speed = kStatusBurstSpeed,
-                                     .size = kStatusBurstSize,
-                                     .life_sec = prof.life_sec * kStatusBurstLifeScale,
-                                     .emissive = 0.0F,
-                                     .color_rgb = prof.start_rgb,
-                                     .end_color_rgb = prof.end_rgb,
-                                     .alpha_scale = prof.alpha_scale,
-                                     .gravity = prof.gravity,
-                                     .drag = kStatusBurstDrag,
-                                 }),
+    (void)platform::gfx::DispatchVisualMotif(
+        platform::gfx::MakeBurstMotif(target,
+                                      {
+                                          .kind = prof.kind,
+                                          .layer = platform::gfx::ParticleLayer::Effect,
+                                          .count = LevelPlus(level, 2U),
+                                          .origin_x = target.norm_x,
+                                          .origin_y = target.norm_y,
+                                          .spread_x = kStatusBurstSpreadX,
+                                          .spread_y = kStatusBurstSpreadY,
+                                          .speed = kStatusBurstSpeed,
+                                          .size = kStatusBurstSize,
+                                          .life_sec = prof.life_sec * kStatusBurstLifeScale,
+                                          .emissive = 0.0F,
+                                          .color_rgb = prof.start_rgb,
+                                          .end_color_rgb = prof.end_rgb,
+                                          .alpha_scale = prof.alpha_scale,
+                                          .gravity = prof.gravity,
+                                          .drag = kStatusBurstDrag,
+                                      }),
         gates);
 }
 
 void HandleChestOrKeyItem(const NormPos& target, int level, float scale,
                           const Gates& gates) noexcept
 {
-    platform::VisualMotifDesc motif =
+    platform::gfx::VisualMotifDesc motif =
         MakeBurst(target, kChestBurst, ScaledCount(kChestCountMul, scale));
     ApplyWorldCascade(motif, kChestCascade,
                       static_cast<std::size_t>(std::max(kChestGlimmerMin, level + 1)));
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kChestImpulse);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void HandleCampOrInn(const NormPos& target, int level, float scale, const Gates& gates) noexcept
 {
     const std::size_t count = LevelPlus(level, 2U);
-    platform::VisualMotifDesc motif = MakeBurst(target, kCampBurst, count);
+    platform::gfx::VisualMotifDesc motif = MakeBurst(target, kCampBurst, count);
     ApplyWorldCascade(motif, kCampCascade, count);
-    AttachPresetImpulse(motif, LuminanceClass::SubtleGlint, platform::LightImpulsePreset::Heal,
+    AttachPresetImpulse(motif, LuminanceClass::SubtleGlint, platform::gfx::LightImpulsePreset::Heal,
                         kCampImpulseScale * scale);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void HandleDoorWarp(const NormPos& target, int level, const Gates& gates) noexcept
 {
     const std::size_t count = LevelPlus(level, 2U);
-    platform::VisualMotifDesc motif = MakeBurst(target, kDoorBurst, count);
+    platform::gfx::VisualMotifDesc motif = MakeBurst(target, kDoorBurst, count);
     ApplyWorldCascade(motif, kDoorCascade, count);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void HandleFloorDamageCue(const NormPos& target, float scale, const Gates& gates) noexcept
@@ -1180,14 +1187,14 @@ void HandleFieldOrMinigame(const FeedbackEvent& ev, const NormPos& target, int l
     HandleFieldCelebrationCue(ev, target, level, gates);
 }
 
-void EmitOneSustainedMote(const NormPos& pos, platform::ParticleKind kind, std::uint32_t c0,
+void EmitOneSustainedMote(const NormPos& pos, platform::gfx::ParticleKind kind, std::uint32_t c0,
                           std::uint32_t c1, float grav, float speed, float life_sec,
                           float alpha_scale, float emissive) noexcept
 {
-    (void)platform::DispatchVisualMotif(platform::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav,
-                                                                         speed, life_sec,
-                                                                         alpha_scale, emissive),
-                                        false);
+    (void)platform::gfx::DispatchVisualMotif(
+        platform::gfx::MakeSustainedMoteMotif(pos, kind, {c0, c1}, grav, speed, life_sec,
+                                              alpha_scale, emissive),
+        false);
 }
 
 SustainedStatusKind PickAilmentKind(std::uint16_t flags, bool& out_found) noexcept
@@ -1300,13 +1307,13 @@ void EmitGentleRegenPulse(const NormPos& target, const Gates& gates) noexcept
     constexpr float kRegenImpulsePeak = 0.05F;
     constexpr float kRegenImpulseRadius = 28.0F;
     constexpr float kRegenImpulseDurationSec = 0.28F;
-    platform::VisualMotifDesc motif{};
+    platform::gfx::VisualMotifDesc motif{};
     motif.anchor = target;
-    motif.luminance = platform::VisualLuminanceTier::SubtleGlint;
+    motif.luminance = platform::gfx::VisualLuminanceTier::SubtleGlint;
     motif.emit_primary = true;
-    motif.primary = platform::ParticleEmitParams{
-        .kind = platform::ParticleKind::HolyMote,
-        .layer = platform::ParticleLayer::EffectFront,
+    motif.primary = platform::gfx::ParticleEmitParams{
+        .kind = platform::gfx::ParticleKind::HolyMote,
+        .layer = platform::gfx::ParticleLayer::EffectFront,
         .count = kRegenMoteCount,
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
@@ -1330,23 +1337,23 @@ void EmitGentleRegenPulse(const NormPos& target, const Gates& gates) noexcept
     motif.custom_impulse_radius = kRegenImpulseRadius;
     motif.custom_impulse_rgb = kRegenMoteStartRgb;
     motif.custom_impulse_duration_sec = kRegenImpulseDurationSec;
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
-platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisualProfile& prof,
-                                                             const NormPos& origin, int plevel,
-                                                             std::uint8_t power, bool aoe,
-                                                             int exp_spell_aura_mode) noexcept
+platform::gfx::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisualProfile& prof,
+                                                                  const NormPos& origin, int plevel,
+                                                                  std::uint8_t power, bool aoe,
+                                                                  int exp_spell_aura_mode) noexcept
 {
     constexpr std::uint8_t kAnticipationPowerDiv = 60U;
     constexpr std::size_t kAnticipationMinCount = 2U;
     constexpr std::size_t kAnticipationAuraBonus = 2U;
-    constexpr float kAnticipationSpreadX = 0.032F;
-    constexpr float kAnticipationSpreadY = 0.028F;
+    constexpr float kAnticipationSpreadX = 0.028F;
+    constexpr float kAnticipationSpreadY = 0.022F;
     constexpr float kAnticipationSpeed = 0.06F;
-    constexpr float kAnticipationSize = 0.62F;
+    constexpr float kAnticipationSize = 0.54F;
     constexpr float kAnticipationLifeSec = 0.30F;
-    constexpr float kAnticipationEmissive = 0.45F;
+    constexpr float kAnticipationEmissiveScale = 0.65F;
     constexpr float kAnticipationAlpha = 0.52F;
     constexpr float kAnticipationConeRad = 1.2F;
     constexpr float kAnticipationGravity = -0.04F;
@@ -1356,9 +1363,9 @@ platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisual
     const std::size_t aura_bonus = exp_spell_aura_mode >= 2 ? kAnticipationAuraBonus : 0U;
     const std::size_t base_count = static_cast<std::size_t>(
         std::max<int>(static_cast<int>(kAnticipationMinCount), plevel + 1));
-    return platform::ParticleEmitParams{
+    return platform::gfx::ParticleEmitParams{
         .kind = prof.primary_kind,
-        .layer = platform::ParticleLayer::EffectFront,
+        .layer = platform::gfx::ParticleLayer::EffectFront,
         .count = base_count + power_bonus + aura_bonus,
         .origin_x = origin.norm_x,
         .origin_y = origin.norm_y,
@@ -1367,7 +1374,7 @@ platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisual
         .speed = kAnticipationSpeed,
         .size = kAnticipationSize,
         .life_sec = kAnticipationLifeSec,
-        .emissive = kAnticipationEmissive,
+        .emissive = ResolveProfileEmissive(prof.luminance) * kAnticipationEmissiveScale,
         .color_rgb = prof.start_rgb,
         .end_color_rgb = prof.end_rgb,
         .alpha_scale = kAnticipationAlpha,
@@ -1384,10 +1391,14 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
                            std::uint8_t power, bool aoe, int exp_spell_aura_mode,
                            const Gates& gates) noexcept
 {
+    if (prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    {
+        return;
+    }
     constexpr float kAnticipationImpulsePeak = 0.08F;
     constexpr float kAnticipationImpulseRadius = 34.0F;
     constexpr float kAnticipationImpulseDurationSec = 0.22F;
-    platform::VisualMotifDesc motif{};
+    platform::gfx::VisualMotifDesc motif{};
     motif.anchor = origin;
     motif.luminance = ToPlatformLum(prof.luminance);
     motif.emit_primary = true;
@@ -1400,30 +1411,35 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
         motif.custom_impulse_rgb = prof.start_rgb;
         motif.custom_impulse_duration_sec = kAnticipationImpulseDurationSec;
     }
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
                         const Gates& gates) noexcept
 {
+    if (prof.luminance == LuminanceClass::NonLuminous ||
+        prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    {
+        return;
+    }
     constexpr std::size_t kAfterglowCount = 2U;
     constexpr float kAfterglowSpreadX = 0.032F;
     constexpr float kAfterglowSpreadY = 0.024F;
     constexpr float kAfterglowSpeed = 0.055F;
     constexpr float kAfterglowSize = 0.52F;
     constexpr float kAfterglowLifeSec = 0.22F;
-    constexpr float kAfterglowEmissive = 0.32F;
+    constexpr float kAfterglowEmissiveScale = 0.45F;
     constexpr float kAfterglowAlpha = 0.28F;
     constexpr float kAfterglowConeRad = 1.4F;
     constexpr float kAfterglowGravityMul = 0.25F;
     constexpr float kAfterglowDrag = 3.6F;
-    platform::VisualMotifDesc motif{};
+    platform::gfx::VisualMotifDesc motif{};
     motif.anchor = target;
-    motif.luminance = platform::VisualLuminanceTier::SubtleGlint;
+    motif.luminance = platform::gfx::VisualLuminanceTier::SubtleGlint;
     motif.emit_primary = true;
-    motif.primary = platform::ParticleEmitParams{
+    motif.primary = platform::gfx::ParticleEmitParams{
         .kind = prof.secondary_kind,
-        .layer = platform::ParticleLayer::EffectFront,
+        .layer = platform::gfx::ParticleLayer::EffectFront,
         .count = kAfterglowCount,
         .origin_x = target.norm_x,
         .origin_y = target.norm_y,
@@ -1432,7 +1448,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
         .speed = kAfterglowSpeed,
         .size = kAfterglowSize,
         .life_sec = kAfterglowLifeSec,
-        .emissive = kAfterglowEmissive,
+        .emissive = ResolveProfileEmissive(prof.luminance) * kAfterglowEmissiveScale,
         .color_rgb = prof.end_rgb,
         .end_color_rgb = prof.start_rgb,
         .alpha_scale = kAfterglowAlpha,
@@ -1443,7 +1459,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
         .velocity_aligned = false,
         .world_anchored = true,
     };
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
@@ -1466,12 +1482,12 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
     }
     if (ev.cue == FeedbackCueID::Heal && ev.status_mask == kHealStatusMask)
     {
-        platform::VisualMotifDesc motif =
+        platform::gfx::VisualMotifDesc motif =
             MakeBurst(target, kHealStatusBurst, static_cast<std::size_t>(plevel) + 2U);
         motif.cascade_pigment = kHealStatusCascade.pigment;
         motif.glimmer_count = kHealStatusGlimmers;
         motif.cascade_emissive = kHealStatusCascade.emissive;
-        (void)platform::DispatchVisualMotif(motif, gates);
+        (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return;
     }
     const std::uint16_t fallback_id =
@@ -1485,10 +1501,10 @@ void DispatchHeartbeatCue(const FeedbackEvent& ev, const NormPos& target, int pl
 {
     if (ev.status_mask != 0U)
     {
-        platform::VisualMotifDesc motif =
+        platform::gfx::VisualMotifDesc motif =
             MakePillar(target, kHeartbeatPillar, static_cast<std::size_t>(plevel) + 2U);
         AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kHeartbeatImpulse);
-        (void)platform::DispatchVisualMotif(motif, gates);
+        (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return;
     }
     DispatchBurst(target, kHeartbeatBurst, kHeartbeatBurstCount, gates);
@@ -1499,14 +1515,14 @@ void DispatchEnemyDefeatCue(const FeedbackEvent& ev, const NormPos& target, int 
 {
     const float scale = LevelScale(plevel) * CritMul(ev.boss_flag, kBossScaleMul);
     const auto count = std::min<std::size_t>(kMaxBurstCount, ScaledCount(kDefeatCountMul, scale));
-    platform::VisualMotifDesc motif =
+    platform::gfx::VisualMotifDesc motif =
         MakeBurst(target, ev.boss_flag ? kBossDefeatBurst : kDefeatBurst, count);
     if (ev.boss_flag && battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, kBossDefeatWaveIntensity * LevelScale(battle_modern_fx_level),
                    kBossDefeatWaveRadius, kBossDefeatWaveRgb, true, kBossDefeatWaveSec);
     }
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void DispatchHitCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
@@ -1560,8 +1576,9 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
     case FeedbackCueID::SpellCast:
         if (ev.spell_id != 0U)
         {
-            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id), origin, plevel, ev.power,
-                                  ev.aoe != 0U, exp_spell_aura_mode, gates);
+            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id),
+                                  has_origin ? origin : target, plevel, ev.power, ev.aoe != 0U,
+                                  exp_spell_aura_mode, gates);
         }
         return true;
     case FeedbackCueID::SpellImpact:
@@ -1590,11 +1607,11 @@ void DispatchLevelUpCue(const NormPos& target, int plevel, const Gates& gates) n
     PillarTuning pillar = kLevelUpPillar;
     pillar.beam_count =
         static_cast<std::size_t>(std::min(kLevelUpBeamCap, kLevelUpBeamBase + plevel));
-    platform::VisualMotifDesc motif = MakePillar(
+    platform::gfx::VisualMotifDesc motif = MakePillar(
         target, pillar,
         static_cast<std::size_t>(std::min(kLevelUpStarCap, kLevelUpStarBase + (plevel * 2))));
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kLevelUpImpulse);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 void DispatchBossRoarCue(const NormPos& target, int battle_modern_fx_level,
@@ -1604,11 +1621,11 @@ void DispatchBossRoarCue(const NormPos& target, int battle_modern_fx_level,
     {
         return;
     }
-    platform::VisualMotifDesc motif{};
+    platform::gfx::VisualMotifDesc motif{};
     motif.anchor = target;
     AttachWave(motif, target, kBossRoarWaveIntensity * LevelScale(battle_modern_fx_level),
                kBossRoarWaveRadius, kBossRoarWaveRgb, true, kBossRoarWaveSec);
-    (void)platform::DispatchVisualMotif(motif, gates);
+    (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
 bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
@@ -1765,7 +1782,7 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
                                  int battle_modern_fx_level,
                                  int experimental_spell_aura_mode) noexcept
 {
-    if (platform::IsWeatherVanillaDisabled() ||
+    if (platform::gfx::IsWeatherVanillaDisabled() ||
         (combat_particles_level <= 0 && battle_modern_fx_level <= 0))
     {
         return;
@@ -1795,7 +1812,7 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
 void EmitSustainedBattleAuras(const FieldEnvironment& field, int status_aura_level,
                               std::uint64_t tick, int experimental_spell_aura_mode) noexcept
 {
-    if (status_aura_level <= 0 || platform::IsWeatherVanillaDisabled() ||
+    if (status_aura_level <= 0 || platform::gfx::IsWeatherVanillaDisabled() ||
         field.region == SceneMap || field.combatant_count == 0U)
     {
         return;

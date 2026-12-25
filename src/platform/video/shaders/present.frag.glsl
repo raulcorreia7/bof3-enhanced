@@ -132,7 +132,7 @@ vec3 SampleLanczos2(PostBounds b)
     vec4 sy = clamp(base.y + vec4(-0.5, 0.5, 1.5, 2.5), b.minTexel.y, b.maxTexel.y) * b.invTexSize.y;
 
     vec3 sum = vec3(0.0);
-    vec3 lo = vec3(1.0);
+    vec3 lo = vec3(1e9);
     vec3 hi = vec3(0.0);
     for (int j = 0; j < 4; ++j)
     {
@@ -162,7 +162,8 @@ vec3 SampleCas(PostBounds b)
 
     vec3 mn = min(min(min(left, e), min(right, top)), bottom);
     vec3 mx = max(max(max(left, e), max(right, top)), bottom);
-    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+    float hdrPeak = max(1.0, max3(mx));
+    vec3 amp = sqrt(clamp(min(mn, hdrPeak - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
     const float peak = params.y > 0.0 ? mix(-1.0 / 8.0, -1.0 / 5.0, clamp(params.y, 0.0, 1.0))
                                       : (-1.0 / 5.5);
     vec3 w = amp * peak;

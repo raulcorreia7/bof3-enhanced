@@ -97,10 +97,10 @@ std::vector<std::byte> ToBytes(std::string_view text)
     return {raw, raw + text.size()};
 }
 
-std::vector<runtime::ModStoreResult> WaitForResults(runtime::ModStoreWorker& worker,
+std::vector<modding::ModStoreResult> WaitForResults(modding::ModStoreWorker& worker,
                                                     std::size_t count)
 {
-    std::vector<runtime::ModStoreResult> out;
+    std::vector<modding::ModStoreResult> out;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (out.size() < count && std::chrono::steady_clock::now() < deadline)
     {
@@ -230,10 +230,10 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
                                                        "bytes = {}\n",
                                                        good_hash, pk4.size()));
 
-    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = source_dir.string(), .label = "Local", .official = false},
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = source_dir.string(), .label = "Local", .official = false},
         platform::net::MakeFileTransport());
-    runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
+    modding::ModStoreWorker worker(mods_dir, modding::CatalogProviders({provider}));
     CHECK(worker.RequestRefresh());
     const auto refreshed = WaitForResults(worker, 1U);
     CHECK(refreshed.size() == 1U);
@@ -267,7 +267,7 @@ TEST_CASE("catalog_transport: local file directory and relative pack install")
     {
         const auto fetched = provider->FetchPack(bad_catalog.entries[0]);
         CHECK(fetched.ok);
-        const auto fail = runtime::InstallModFromBytes(bad_catalog.entries[0], fetched.body,
+        const auto fail = modding::InstallModFromBytes(bad_catalog.entries[0], fetched.body,
                                                        root / "bad-install");
         CHECK(!fail.ok);
     }
@@ -286,8 +286,8 @@ TEST_CASE("catalog_transport: SFTP provider and GitHub adapter via mock transpor
     mock->files["sftp://alice@files.example.org/bof3/catalog.toml"] = ToBytes(sftp_catalog);
     mock->files["sftp://alice@files.example.org/bof3/sftp-sample.pk4"] = sftp_pk4;
 
-    auto sftp_provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = "sftp://alice@files.example.org/bof3/catalog.toml",
+    auto sftp_provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = "sftp://alice@files.example.org/bof3/catalog.toml",
                                .label = "SFTP",
                                .official = false},
         mock);
@@ -309,8 +309,8 @@ TEST_CASE("catalog_transport: SFTP provider and GitHub adapter via mock transpor
         "\"https://github.com/raulcorreia7/bof3-mods/releases/download/v1.0.0/gh-sample.pk4\"\n"
         "sha256 = \"{}\"\nbytes = {}\n",
         SHA256Hex(gh_pk4), gh_pk4.size());
-    mock->files[std::string(runtime::kDefaultModCatalogURL)] = ToBytes(gh_catalog);
-    auto gh_provider = runtime::GitHubReleasesProvider::Official(mock);
+    mock->files[std::string(modding::kDefaultModCatalogURL)] = ToBytes(gh_catalog);
+    auto gh_provider = modding::GitHubReleasesProvider::Official(mock);
     const auto gh_res = gh_provider->FetchCatalog();
     CHECK(gh_res.ok);
     CHECK(gh_res.entries.size() == 1U);
@@ -390,8 +390,8 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
         });
 
     const std::string base_url = std::format("http://127.0.0.1:{}/catalog.toml", port);
-    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = base_url, .label = "Loopback HTTP", .official = false},
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = base_url, .label = "Loopback HTTP", .official = false},
         platform::net::MakeDefaultTransport());
     const auto catalog = provider->FetchCatalog();
     CHECK(catalog.ok);

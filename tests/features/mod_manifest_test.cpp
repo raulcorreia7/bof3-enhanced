@@ -207,15 +207,16 @@ TEST_CASE("mod_manifest: replay header and rumble scaling")
     }
 
 #ifdef ENGINE_MOD_MANAGER
-    const RumbleOutput off = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 0, false);
+    const modding::RumbleOutput off = modding::ScaleRumbleIntensity(1.0F, 1.0F, 100U, 0, false);
     CHECK(off.low == 0U);
     CHECK(off.high == 0U);
     CHECK(off.ms == 0U);
-    const RumbleOutput blocked = ScaleRumbleIntensity(1.0F, 1.0F, 100U, 100, true);
+    const modding::RumbleOutput blocked =
+        modding::ScaleRumbleIntensity(1.0F, 1.0F, 100U, 100, true);
     CHECK(blocked.low == 0U);
     CHECK(blocked.high == 0U);
     CHECK(blocked.ms == 0U);
-    const RumbleOutput half = ScaleRumbleIntensity(1.0F, 0.5F, 250U, 50, false);
+    const modding::RumbleOutput half = modding::ScaleRumbleIntensity(1.0F, 0.5F, 250U, 50, false);
     CHECK(half.low > 32000U);
     CHECK(half.low < 33000U);
     CHECK(half.high > 16000U);
@@ -460,7 +461,7 @@ default_enabled = true
         opts.mods_dir = mods_dir;
         Settings st;
         LaunchOverrides ov{st, st};
-        ModManager mgr;
+        modding::ModManager mgr;
         CHECK(mgr.Open(opts, dir, settings_dir, st, ov));
         CHECK(mgr.Items().size() == 2U);
         if (mgr.Items().size() != 2U)
@@ -493,7 +494,7 @@ default_enabled = true
         opts.mods_dir = mods_dir;
         Settings st;
         LaunchOverrides ov{st, st};
-        ModManager mgr;
+        modding::ModManager mgr;
         CHECK(mgr.Open(opts, dir, settings_dir, st, ov));
         CHECK(mgr.Items().empty());
         CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);

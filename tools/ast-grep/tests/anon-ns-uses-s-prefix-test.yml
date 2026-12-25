@@ -1,4 +1,4 @@
-id: port-anon-ns-uses-s-prefix
+id: anon-ns-uses-s-prefix
 valid:
   - |
     namespace { int s_count = 0; }

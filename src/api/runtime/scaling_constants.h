@@ -48,6 +48,7 @@ inline constexpr int kDirectorOff = 0;
 inline constexpr int kDirectorGentle = 1;
 inline constexpr int kDirectorStandard = 2;
 inline constexpr int kDirectorAggressive = 3;
+inline constexpr int kMaxDirectorMode = 3;
 
 inline constexpr int kLevelingSpeedMinPercent = 0;
 inline constexpr int kLevelingSpeedMaxPercent = 500;

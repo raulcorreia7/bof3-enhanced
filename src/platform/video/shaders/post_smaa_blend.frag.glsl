@@ -38,5 +38,5 @@ void main()
 
     vec3 c1 = SampleClamped(b, offset1);
     vec3 c2 = SampleClamped(b, offset2);
-    FragColor = vec4(clamp(blendingWeight.x * c1 + blendingWeight.y * c2, 0.0, 1.0), 1.0);
+    FragColor = vec4(max(blendingWeight.x * c1 + blendingWeight.y * c2, vec3(0.0)), 1.0);
 }

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace platform
+namespace platform::gfx
 {
 
 struct TexWindowParams
@@ -74,4 +74,4 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
                         TextureScaleAlgo algo = TextureScaleAlgo::Mmpx,
                         std::span<std::uint32_t> scratch = {}) noexcept;
 
-}
+} // namespace platform::gfx

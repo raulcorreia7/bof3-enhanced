@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
 struct OverlayState;
 
@@ -37,4 +37,4 @@ private:
     std::int64_t m_frame = -1;
     std::vector<Run> m_runs;
 };
-}
+} // namespace ui

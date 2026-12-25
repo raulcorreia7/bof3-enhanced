@@ -458,13 +458,13 @@ void TestUIDocumentAndSchema1Theme()
         CHECK(loaded.document->root.children[2].kind == ui::NodeKind::Markdown);
         CHECK(loaded.document->root.children[3].action_id == "mod.install");
     }
-    CHECK((runtime::ValidateModTheme(kSchema1Theme) && runtime::ApplyModTheme(kSchema1Theme)));
+    CHECK((ui::ValidateModTheme(kSchema1Theme) && ui::ApplyModTheme(kSchema1Theme)));
     const auto active = ui::ActiveModTheme();
     CHECK((active != nullptr && std::fabs(active->radius_md - 8.0F) < kEps));
     CHECK((active != nullptr && active->sprite_overrides != nullptr &&
            active->sprite_overrides->panel == "custom_panel" &&
            active->sprite_overrides->card == "custom_card"));
-    CHECK(runtime::ApplyModTheme(""));
+    CHECK(ui::ApplyModTheme(""));
 }
 
 void TestPocketGuideMarkdownAndModCard()
@@ -501,7 +501,7 @@ void TestPocketGuideMarkdownAndModCard()
     std::filesystem::remove_all(temp);
 
     constexpr std::uint64_t kFourMiB = 4ULL * 1024ULL * 1024ULL;
-    runtime::ModStoreItem item{};
+    ui::ModStoreItem item{};
     item.id = "hd_ui";
     item.name = "HD Interface Pack";
     item.version = "1.2.0";

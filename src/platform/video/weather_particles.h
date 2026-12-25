@@ -10,7 +10,7 @@
 #include <optional>
 #include <string_view>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::size_t kMaxWeatherParticles = 1024U;
@@ -180,4 +180,4 @@ public:
     ScopedWeatherLock& operator=(const ScopedWeatherLock&) = delete;
 };
 
-} // namespace platform
+} // namespace platform::gfx

@@ -7,7 +7,7 @@
 #include <span>
 #include <type_traits>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::size_t kQuadVertices = 4U;
@@ -56,4 +56,4 @@ template <typename IndexT>
     return written;
 }
 
-} // namespace platform
+} // namespace platform::gfx

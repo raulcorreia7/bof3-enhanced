@@ -9,9 +9,13 @@
 
 namespace platform
 {
+class IEventListener;
+} // namespace platform
+
+namespace platform::input
+{
 
 class GamepadPool;
-class IEventListener;
 class TouchInput;
 
 class IInputEventSink
@@ -42,4 +46,4 @@ public:
 [[nodiscard]] std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sink,
                                                                           TouchInput& touch);
 
-} // namespace platform
+} // namespace platform::input

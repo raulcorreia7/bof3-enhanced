@@ -22,7 +22,9 @@ enum
     SceneEnvFlagPaused = 1 << 0,
     SceneEnvFlagHasClock = 1 << 1,
     SceneEnvFlagChrysm = 1 << 2,
-    SceneEnvFlagNoEffectLight = 1 << 3
+    SceneEnvFlagNoEffectLight = 1 << 3,
+    SceneEnvFlagWidescreenScene = 1 << 4,
+    SceneEnvFlagStandard4x3Scene = 1 << 5
 };
 
 #define SCENE_MAX_BATTLE_COMBATANTS 11

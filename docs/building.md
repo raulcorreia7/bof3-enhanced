@@ -109,7 +109,7 @@ Each preset has its own directory under `build/<preset>/`:
 | `dist/`                 | CPack archives.                                                                  |
 | `observe/`              | Captures and run reports.                                                        |
 | `bench/`                | Local benchmark output from `make bench`.                                        |
-| `compile_commands.json` | Compilation database for clang-tidy and tooling.                                 |
+| `compile_commands.json` | Compilation database for editors and tooling.                                    |
 
 `make build` builds only the game binary and game module; `make test` builds the test targets and
 runs CTest. `PRESET=linux-x64` is the Debug development preset with tests; `PRESET=linux-dev` is the
@@ -236,7 +236,7 @@ asset exclusion without game data using `make android-test`.
 | -------------------------- | ------------------------------------------------------------------------------------ |
 | `make test`                | Unit tests that need no game data                                                    |
 | `make format CHECK=1`      | Verify `clang-format`, `ruff`, and `mdformat` formatting                             |
-| `make lint`                | `clang-tidy`, `ruff`, `ripwire --arch=arch_rules.txt`, and `ast-grep`                |
+| `make lint`                | `build_shaders.py --check`, `ast-grep`, `ruff`, and `ripwire --arch=arch_rules.txt`  |
 | `make check`               | Format check, build, lint, tests, and `slice` when `DISC` is set                     |
 | `make slice DISC=game.cue` | Boot to the title screen on your disc and compare ([reference renderer](porting.md)) |
 | `make test-rpi3`           | Artificial Raspberry Pi 3B+ profile (4 cores, 1280x720 software, RSS \<= 256 MiB)    |

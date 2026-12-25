@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
 
 // Minimal headless video backend with zero SDL3/GPU hardware dependency.
@@ -115,4 +115,4 @@ private:
     bool m_display_enabled = false;
 };
 
-} // namespace platform
+} // namespace platform::gfx

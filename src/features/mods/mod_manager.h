@@ -23,7 +23,7 @@ namespace ui
 class LocalizationLayers;
 } // namespace ui
 
-namespace runtime
+namespace modding
 {
 
 struct InstalledMod
@@ -88,9 +88,9 @@ public:
         return m_selection;
     }
 
-    bool Open(const Options& options, const std::filesystem::path& exe_dir,
-              const std::filesystem::path& settings_dir, Settings& settings,
-              LaunchOverrides& overrides);
+    bool Open(const runtime::Options& options, const std::filesystem::path& exe_dir,
+              const std::filesystem::path& settings_dir, runtime::Settings& settings,
+              runtime::LaunchOverrides& overrides);
     [[nodiscard]] std::string Manifest(bool scripts_only = false) const;
     [[nodiscard]] std::string ActiveModSetToken() const;
 
@@ -104,8 +104,10 @@ public:
 
     void ResetSettings(std::size_t index);
     bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
-    bool Remove(std::string_view id, Settings& settings, LaunchOverrides& overrides);
-    bool Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides);
+    bool Remove(std::string_view id, runtime::Settings& settings,
+                runtime::LaunchOverrides& overrides);
+    bool Toggle(std::size_t index, runtime::Settings& settings,
+                runtime::LaunchOverrides& overrides);
 
     [[nodiscard]] const auto& Items() const { return m_items; }
 
@@ -144,14 +146,17 @@ private:
     int m_language_index = 0;
     int m_system_language = 1;
 
-    bool Activate(const Options& options, Settings& settings, LaunchOverrides& overrides);
+    bool Activate(const runtime::Options& options, runtime::Settings& settings,
+                  runtime::LaunchOverrides& overrides);
     [[nodiscard]] bool DependenciesAllow(std::size_t index) const;
     [[nodiscard]] bool
     ReportUnresolved(std::span<const std::pair<std::size_t, bool>> pending) const;
     bool ConflictsWithActive(const ModPack& pack) const;
     bool ApplyNativePlugin(const InstalledMod& item);
-    bool ApplyPayload(const InstalledMod& item, Settings& settings, LaunchOverrides& overrides);
-    bool Change(std::size_t index, Settings& settings, LaunchOverrides& overrides);
+    bool ApplyPayload(const InstalledMod& item, runtime::Settings& settings,
+                      runtime::LaunchOverrides& overrides);
+    bool Change(std::size_t index, runtime::Settings& settings,
+                runtime::LaunchOverrides& overrides);
     bool SaveSelection() const;
     std::vector<InstalledMod> m_items;
     std::filesystem::path m_directory;
@@ -164,7 +169,7 @@ private:
     std::map<std::string, std::string> m_values;
     ModProfile m_profile;
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
-    std::map<std::string, LoadedNativeMod> m_native_mods;
+    std::map<std::string, runtime::LoadedNativeMod> m_native_mods;
     std::filesystem::path m_native_cache_dir;
     const runtime::NativeHookSeamOps* m_native_hooks = nullptr;
     bool m_has_scripts = false;
@@ -174,4 +179,8 @@ private:
     bool m_vanilla = false;
     bool m_hardcore = false;
 };
-} // namespace engine
+
+#ifdef ENHANCED_PK4
+void RegisterPackLoader() noexcept;
+#endif
+} // namespace modding

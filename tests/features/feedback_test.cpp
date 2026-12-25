@@ -102,7 +102,7 @@ runtime::FeedbackEvent MakeEvent(runtime::FeedbackCueID cue, float intensity = 1
 TEST_CASE("feedback priority and preemption")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -126,7 +126,7 @@ TEST_CASE("feedback priority and preemption")
 TEST_CASE("feedback cooldown and rate limiting")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -152,7 +152,7 @@ TEST_CASE("feedback cooldown and rate limiting")
 TEST_CASE("feedback multi-step envelopes and shake decay")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
 
@@ -197,7 +197,7 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
 TEST_CASE("feedback category gating and scaling")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
 
     mixer.Configure(runtime::FeedbackSettings{
@@ -240,7 +240,7 @@ TEST_CASE("feedback category gating and scaling")
 TEST_CASE("feedback preview respects zero strength")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
 
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 0, .screen_shake = 0});
@@ -304,7 +304,7 @@ TEST_CASE("feedback expanded cue patterns are valid")
 TEST_CASE("feedback same-priority combat hit preemption")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -333,7 +333,7 @@ TEST_CASE("feedback same-priority combat hit preemption")
 TEST_CASE("feedback heartbeat anti-fatigue cooldown")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -414,7 +414,7 @@ TEST_CASE("feedback heavy event envelopes release and distinguish direction")
 TEST_CASE("feedback battle punctuation priority")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -433,7 +433,7 @@ TEST_CASE("feedback battle punctuation priority")
 TEST_CASE("feedback screen shake is bounded and decays")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 0, .screen_shake = 100});
     const auto magnitude = [&sink]
@@ -455,7 +455,7 @@ TEST_CASE("feedback screen shake is bounded and decays")
 TEST_CASE("feedback custom rumble is rate limited and capped")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -473,7 +473,7 @@ TEST_CASE("feedback custom rumble is rate limited and capped")
 TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -490,7 +490,7 @@ TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")
 TEST_CASE("feedback rapid multi-hit combo escalates intensity")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -513,7 +513,7 @@ TEST_CASE("feedback rapid multi-hit combo escalates intensity")
 TEST_CASE("feedback two-channel bed resumes after foreground impact")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -565,7 +565,7 @@ TEST_CASE("feedback elemental and spell-type flavor profiles differentiate feel"
     auto run_cast = [](std::uint8_t style)
     {
         SpyFeedbackSink sink;
-        runtime::CFeedbackMixer mixer;
+        runtime::FeedbackMixer mixer;
         mixer.SetSink(&sink);
         mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
         CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::SpellCast, 0.70F, style), 100U));
@@ -626,7 +626,7 @@ TEST_CASE("feedback boss and severe flags boost weight within shake ceiling")
         [](runtime::FeedbackCueID cue, float intensity, std::uint8_t style, std::uint64_t t_ms)
     {
         SpyFeedbackSink sink;
-        runtime::CFeedbackMixer mixer;
+        runtime::FeedbackMixer mixer;
         mixer.SetSink(&sink);
         mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
         CHECK(mixer.Trigger(MakeEvent(cue, intensity, style), t_ms));
@@ -665,7 +665,7 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
     auto run_hit = [](std::uint8_t style)
     {
         SpyFeedbackSink sink;
-        runtime::CFeedbackMixer mixer;
+        runtime::FeedbackMixer mixer;
         mixer.SetSink(&sink);
         mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
         CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::OutgoingHit, 0.60F, style), 100U));
@@ -781,7 +781,7 @@ TEST_CASE("feedback haptic envelope ducking and waveform seam")
     };
 
     WaveformSpySink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
 
@@ -847,7 +847,7 @@ keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
     CHECK(fire->keyframes[0].low == doctest::Approx(0.9F));
 
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
     mixer.SetProfiles(&registry);
     mixer.Configure(runtime::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
@@ -856,10 +856,10 @@ keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
     CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.77F * 65535.0F)));
 }
 
-TEST_CASE("CFeedbackMixer ActiveDuckGain smoothly ducks and releases when opted in")
+TEST_CASE("FeedbackMixer ActiveDuckGain smoothly ducks and releases when opted in")
 {
     SpyFeedbackSink sink;
-    runtime::CFeedbackMixer mixer;
+    runtime::FeedbackMixer mixer;
     mixer.SetSink(&sink);
 
     runtime::HapticEnvelope env{};
@@ -895,7 +895,7 @@ TEST_CASE("CFeedbackMixer ActiveDuckGain smoothly ducks and releases when opted 
 TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 genes, 26 forms, "
           "and 16 statuses with beams and glimmers")
 {
-    using PK = platform::ParticleKind;
+    using PK = platform::gfx::ParticleKind;
     for (std::uint16_t id = 0U; id < runtime::kMechanicAbilityCount; ++id)
     {
         const auto& p = runtime::LookupAbilityVisualProfile(id);
@@ -904,8 +904,8 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         {
             continue;
         }
-        CHECK(static_cast<std::uint8_t>(p.primary_kind) < platform::kParticleKindCount);
-        CHECK(static_cast<std::uint8_t>(p.secondary_kind) < platform::kParticleKindCount);
+        CHECK(static_cast<std::uint8_t>(p.primary_kind) < platform::gfx::kParticleKindCount);
+        CHECK(static_cast<std::uint8_t>(p.secondary_kind) < platform::gfx::kParticleKindCount);
         CHECK(p.life_sec > 0.0F);
         CHECK(p.alpha_scale >= 0.1F);
     }
@@ -929,12 +929,12 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     {
         const auto& gp = runtime::LookupGeneVisualProfile(g);
         CHECK(gp.gene_id == g);
-        CHECK(static_cast<std::uint8_t>(gp.kind) < platform::kParticleKindCount);
+        CHECK(static_cast<std::uint8_t>(gp.kind) < platform::gfx::kParticleKindCount);
     }
     for (std::uint8_t f = 0U; f < static_cast<std::uint8_t>(runtime::kMechanicDragonFormCount); ++f)
     {
         const auto& fp = runtime::LookupDragonFormVisualProfile(f);
-        const platform::PigmentPair canonical = platform::ResolveDragonFormPigment(f);
+        const platform::gfx::PigmentPair canonical = platform::gfx::ResolveDragonFormPigment(f);
         CHECK(fp.form_id == f);
         CHECK(fp.cadence_ticks >= 32U);
         CHECK(fp.start_rgb == canonical.start_rgb);
@@ -951,8 +951,8 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     }
 
     // Retail power and AoE scaling, plus experimental halo_ribbons/hybrid_plus cascade.
-    platform::ClearWeatherModOverrides();
-    platform::SetWeatherVanillaDisabled(false);
+    platform::gfx::ClearWeatherModOverrides();
+    platform::gfx::SetWeatherVanillaDisabled(false);
     runtime::FeedbackEvent low_spell{};
     low_spell.cue = runtime::FeedbackCueID::SpellCast;
     low_spell.spell_id = 91U; // Flare
@@ -961,26 +961,26 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     low_spell.screen_x = 180;
     low_spell.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(low_spell, 2, 0, 0);
-    const std::size_t low_count = platform::ActiveParticleCount();
+    const std::size_t low_count = platform::gfx::ActiveParticleCount();
 
-    platform::ClearParticles();
+    platform::gfx::ClearParticles();
     runtime::FeedbackEvent high_spell = low_spell;
     high_spell.power = 120U;
     high_spell.aoe = true;
     runtime::DispatchVisualFeedbackEvent(high_spell, 2, 0, 0);
-    const std::size_t high_count = platform::ActiveParticleCount();
+    const std::size_t high_count = platform::gfx::ActiveParticleCount();
     CHECK(high_count > low_count);
 
-    platform::ClearParticles();
+    platform::gfx::ClearParticles();
     runtime::DispatchVisualFeedbackEvent(high_spell, 2, 0, 3);
-    CHECK(platform::ActiveParticleCount() > high_count);
-    platform::ClearParticles();
+    CHECK(platform::gfx::ActiveParticleCount() > high_count);
+    platform::gfx::ClearParticles();
 
     // Verify visual feedback fires even when vibration_strength == 0 and screen_shake == 0.
     static std::uint32_t s_last_mask = 0U;
     s_last_mask = 0U;
     SpyFeedbackSink sink;
-    runtime::CFeedbackFeature feat;
+    runtime::FeedbackSystem feat;
     feat.Bind(&sink, [](std::uint32_t mask) { s_last_mask = mask; }, nullptr, nullptr, nullptr);
     feat.SetAllowed(true);
     feat.Enable();
@@ -996,10 +996,10 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     CHECK(s_last_mask == expected_mask);
 
     // Dispatch representative cues across combat, dragon shift, willpower, camp, and minigames.
-    platform::ClearWeatherModOverrides();
-    platform::ClearRenderLightImpulses();
-    platform::SetRenderImpulsesEnabled(true);
-    platform::SetWeatherVanillaDisabled(false);
+    platform::gfx::ClearWeatherModOverrides();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SetRenderImpulsesEnabled(true);
+    platform::gfx::SetWeatherVanillaDisabled(false);
 
     runtime::FeedbackEvent spell{};
     spell.cue = runtime::FeedbackCueID::SpellCast;
@@ -1007,14 +1007,14 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     spell.screen_x = 180;
     spell.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(spell, 2, 2);
-    CHECK(platform::ActiveParticleCount() > 0U);
-    CHECK(platform::ActiveRenderLightImpulseCount() > 0U);
+    CHECK(platform::gfx::ActiveParticleCount() > 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() > 0U);
 
     // Verify StepRenderLightImpulses decays impulse to zero.
-    platform::StepRenderLightImpulses(2.0F);
-    CHECK(platform::ActiveRenderLightImpulseCount() == 0U);
+    platform::gfx::StepRenderLightImpulses(2.0F);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
 
-    platform::ClearParticles();
+    platform::gfx::ClearParticles();
     for (const auto cue :
          {runtime::FeedbackCueID::LevelUp, runtime::FeedbackCueID::DragonShift,
           runtime::FeedbackCueID::Heartbeat, runtime::FeedbackCueID::CampInn,
@@ -1027,21 +1027,21 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         ev.status_mask = (cue == runtime::FeedbackCueID::Heartbeat) ? 1U : 0U;
         runtime::DispatchVisualFeedbackEvent(ev, 2, 2);
     }
-    CHECK(platform::ActiveParticleCount() >= 10U);
+    CHECK(platform::gfx::ActiveParticleCount() >= 10U);
 
     // Orthogonal toggle test: battle_modern_fx=2 with combat_particles=0 emits zero particles
     // while still firing transient light impulses and battle wave effects.
-    platform::ClearParticles();
-    platform::ClearRenderLightImpulses();
-    platform::ClearBattleImpactPulses();
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearBattleImpactPulses();
     runtime::DispatchVisualFeedbackEvent(spell, 0, 2);
-    CHECK(platform::ActiveParticleCount() == 0U);
-    CHECK(platform::ActiveRenderLightImpulseCount() > 0U);
-    platform::ClearRenderLightImpulses();
-    platform::ClearBattleImpactPulses();
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() > 0U);
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::ClearBattleImpactPulses();
 
     // Field-persistent Poison aura emits subtle motes; healthy field (combatant_count==0) emits 0.
-    platform::ClearParticles();
+    platform::gfx::ClearParticles();
     FieldEnvironment field_poison{};
     field_poison.region = SceneRoad;
     field_poison.combatant_count = 1U;
@@ -1053,18 +1053,18 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
         .form_or_stat_hint = 0U,
     };
     runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
-    CHECK(platform::ActiveParticleCount() > 0U);
-    platform::ClearParticles();
+    CHECK(platform::gfx::ActiveParticleCount() > 0U);
+    platform::gfx::ClearParticles();
     field_poison.combatant_count = 0U;
     runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
-    CHECK(platform::ActiveParticleCount() == 0U);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
 
     // Vanilla gate emits zero particles and zero impulses.
-    platform::ClearParticles();
-    platform::SetWeatherVanillaDisabled(true);
+    platform::gfx::ClearParticles();
+    platform::gfx::SetWeatherVanillaDisabled(true);
     runtime::DispatchVisualFeedbackEvent(spell, 3, 3);
-    CHECK(platform::ActiveParticleCount() == 0U);
-    platform::SetWeatherVanillaDisabled(false);
-    platform::ClearWeatherModOverrides();
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+    platform::gfx::SetWeatherVanillaDisabled(false);
+    platform::gfx::ClearWeatherModOverrides();
 }
 #endif

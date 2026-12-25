@@ -1038,7 +1038,7 @@ bool LoadHapticProfilesTOML(std::string_view text, HapticProfileRegistry& out, s
     return true;
 }
 
-void CFeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
+void FeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
 {
     m_settings = settings;
     m_settings.master_strength = std::clamp(m_settings.master_strength, 0, kMaxPercent);
@@ -1054,7 +1054,7 @@ void CFeedbackMixer::Configure(const FeedbackSettings& settings) noexcept
     }
 }
 
-std::uint32_t CFeedbackMixer::ActiveCategoryMask() const noexcept
+std::uint32_t FeedbackMixer::ActiveCategoryMask() const noexcept
 {
     if (m_settings.master_strength == 0 && m_settings.screen_shake == 0)
     {
@@ -1076,7 +1076,7 @@ std::uint32_t CFeedbackMixer::ActiveCategoryMask() const noexcept
     return mask;
 }
 
-bool CFeedbackMixer::CategoryEnabled(Cat category) const noexcept
+bool FeedbackMixer::CategoryEnabled(Cat category) const noexcept
 {
     switch (category)
     {
@@ -1093,17 +1093,17 @@ bool CFeedbackMixer::CategoryEnabled(Cat category) const noexcept
     return false;
 }
 
-std::uint8_t CFeedbackMixer::ActivePriority() const noexcept
+std::uint8_t FeedbackMixer::ActivePriority() const noexcept
 {
     const std::uint8_t impact_pri = m_impact.active ? m_impact.priority : 0U;
     const std::uint8_t bed_pri = m_bed.active ? m_bed.priority : 0U;
     return std::max(impact_pri, bed_pri);
 }
 
-void CFeedbackMixer::MixChannelOutput(const ChannelState& ch, float master_scale,
-                                      std::uint64_t now_ms, std::uint16_t& low, std::uint16_t& high,
-                                      std::uint16_t& trig_l, std::uint16_t& trig_r,
-                                      std::uint32_t& ms) noexcept
+void FeedbackMixer::MixChannelOutput(const ChannelState& ch, float master_scale,
+                                     std::uint64_t now_ms, std::uint16_t& low, std::uint16_t& high,
+                                     std::uint16_t& trig_l, std::uint16_t& trig_r,
+                                     std::uint32_t& ms) noexcept
 {
     if (!ch.active)
     {
@@ -1119,8 +1119,8 @@ void CFeedbackMixer::MixChannelOutput(const ChannelState& ch, float master_scale
     ms = std::max(ms, RemainingStepMs(ch.steps, ch.step_index, ch.step_start_ms, now_ms));
 }
 
-bool CFeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
-                                       std::uint64_t now_ms) const noexcept
+bool FeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
+                                      std::uint64_t now_ms) const noexcept
 {
     const auto cue_index = static_cast<std::size_t>(event.cue);
     if (cue_index >= kCueCount || (m_settings.master_strength == 0 && m_settings.screen_shake == 0))
@@ -1136,7 +1136,7 @@ bool CFeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
            (now_ms - m_last_cue_ms[cue_index]) >= pattern.cooldown_ms;
 }
 
-float CFeedbackMixer::ApplyOutgoingComboStreak(float intensity, std::uint64_t now_ms) noexcept
+float FeedbackMixer::ApplyOutgoingComboStreak(float intensity, std::uint64_t now_ms) noexcept
 {
     if (!m_outgoing_hit_seen || now_ms < m_last_outgoing_hit_ms ||
         (now_ms - m_last_outgoing_hit_ms) > kComboWindowMs)
@@ -1152,9 +1152,9 @@ float CFeedbackMixer::ApplyOutgoingComboStreak(float intensity, std::uint64_t no
     return std::min(1.0F, intensity + (kComboBoostPerHit * static_cast<float>(m_combo_streak)));
 }
 
-bool CFeedbackMixer::IsChannelBlocked(const ChannelState& channel, bool is_impact,
-                                      runtime::FeedbackCueID cue, const FeedbackPattern& pattern,
-                                      std::uint64_t now_ms) const noexcept
+bool FeedbackMixer::IsChannelBlocked(const ChannelState& channel, bool is_impact,
+                                     runtime::FeedbackCueID cue, const FeedbackPattern& pattern,
+                                     std::uint64_t now_ms) const noexcept
 {
     const bool blocked_by_channel =
         channel.active && pattern.priority <= channel.priority &&
@@ -1238,7 +1238,7 @@ bool ShouldFlushAdvance(bool any_advanced, bool any_expired) noexcept
 
 } // namespace
 
-bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept
+bool FeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept
 {
     if (!IsTriggerEligible(event, now_ms))
     {
@@ -1289,8 +1289,8 @@ bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t 
     return true;
 }
 
-bool CFeedbackMixer::TriggerEnvelope(const HapticEnvelope& env, float intensity,
-                                     std::uint64_t now_ms) noexcept
+bool FeedbackMixer::TriggerEnvelope(const HapticEnvelope& env, float intensity,
+                                    std::uint64_t now_ms) noexcept
 {
     constexpr std::uint8_t kImpactPriorityFloor = 4U;
     const float clamped = std::clamp(intensity * env.intensity_scale, 0.0F, 1.0F);
@@ -1322,8 +1322,8 @@ bool CFeedbackMixer::TriggerEnvelope(const HapticEnvelope& env, float intensity,
     return true;
 }
 
-bool CFeedbackMixer::TriggerProfile(std::string_view name, float intensity,
-                                    std::uint8_t priority_override, std::uint64_t now_ms) noexcept
+bool FeedbackMixer::TriggerProfile(std::string_view name, float intensity,
+                                   std::uint8_t priority_override, std::uint64_t now_ms) noexcept
 {
     const HapticEnvelope* env =
         m_profiles != nullptr ? m_profiles->FindProfile(name) : FindDefaultHapticProfile(name);
@@ -1339,8 +1339,8 @@ bool CFeedbackMixer::TriggerProfile(std::string_view name, float intensity,
     return TriggerEnvelope(copy, intensity, now_ms);
 }
 
-bool CFeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::uint8_t priority,
-                                   std::uint64_t now_ms) noexcept
+bool FeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std::uint8_t priority,
+                                  std::uint64_t now_ms) noexcept
 {
     if (m_settings.master_strength == 0 || ms == 0U || (low <= 0.0F && high <= 0.0F))
     {
@@ -1376,7 +1376,7 @@ bool CFeedbackMixer::TriggerCustom(float low, float high, std::uint32_t ms, std:
     return true;
 }
 
-bool CFeedbackMixer::Preview(std::uint64_t now_ms) noexcept
+bool FeedbackMixer::Preview(std::uint64_t now_ms) noexcept
 {
     if (m_settings.master_strength <= 0)
     {
@@ -1388,9 +1388,9 @@ bool CFeedbackMixer::Preview(std::uint64_t now_ms) noexcept
     return true;
 }
 
-void CFeedbackMixer::StartChannel(ChannelState& channel, std::span<const FeedbackStep> steps,
-                                  std::uint8_t priority, float intensity, std::uint8_t style,
-                                  std::uint64_t now_ms) noexcept
+void FeedbackMixer::StartChannel(ChannelState& channel, std::span<const FeedbackStep> steps,
+                                 std::uint8_t priority, float intensity, std::uint8_t style,
+                                 std::uint64_t now_ms) noexcept
 {
     channel.steps = steps;
     channel.step_index = 0U;
@@ -1404,7 +1404,7 @@ void CFeedbackMixer::StartChannel(ChannelState& channel, std::span<const Feedbac
     channel.active = true;
 }
 
-CFeedbackMixer::AdvanceResult CFeedbackMixer::AdvanceChannels(std::uint64_t now_ms) noexcept
+FeedbackMixer::AdvanceResult FeedbackMixer::AdvanceChannels(std::uint64_t now_ms) noexcept
 {
     AdvanceResult result{};
     const auto advance_one = [&](ChannelState& ch) noexcept
@@ -1433,7 +1433,7 @@ CFeedbackMixer::AdvanceResult CFeedbackMixer::AdvanceChannels(std::uint64_t now_
     return result;
 }
 
-void CFeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
+void FeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
 {
     if (m_sink == nullptr)
     {
@@ -1484,7 +1484,7 @@ void CFeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
     m_shake_nonzero = (dx != 0.0F || dy != 0.0F);
 }
 
-void CFeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
+void FeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
 {
     if (!m_settings.audio_ducking)
     {
@@ -1516,7 +1516,7 @@ void CFeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
     }
 }
 
-void CFeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept
+void FeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept
 {
     UpdateDuckGain(now_ms);
     if (!m_impact.active && !m_bed.active)
@@ -1558,7 +1558,7 @@ void CFeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexce
     ApplyCompositeShake(now_ms);
 }
 
-void CFeedbackMixer::Step(std::uint64_t now_ms) noexcept
+void FeedbackMixer::Step(std::uint64_t now_ms) noexcept
 {
     if (!m_impact.active && !m_bed.active)
     {
@@ -1583,7 +1583,7 @@ void CFeedbackMixer::Step(std::uint64_t now_ms) noexcept
     }
 }
 
-void CFeedbackMixer::ClearChannelsAndStopSink() noexcept
+void FeedbackMixer::ClearChannelsAndStopSink() noexcept
 {
     m_impact = ChannelState{};
     m_bed = ChannelState{};
@@ -1599,7 +1599,7 @@ void CFeedbackMixer::ClearChannelsAndStopSink() noexcept
     }
 }
 
-void CFeedbackMixer::StopAll() noexcept
+void FeedbackMixer::StopAll() noexcept
 {
     m_outgoing_hit_seen = false;
     m_last_outgoing_hit_ms = 0U;

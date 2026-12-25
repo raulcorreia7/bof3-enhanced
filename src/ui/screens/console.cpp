@@ -281,45 +281,46 @@ void CmdVRAM(ConsoleCommandContext& ctx, OverlayState& ov)
     ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
 }
 
-std::string_view LayerDebugModeName(platform::LayerIsolationDebugMode m) noexcept
+std::string_view LayerDebugModeName(platform::gfx::LayerIsolationDebugMode m) noexcept
 {
     switch (m)
     {
-    case platform::LayerIsolationDebugMode::Composite:
+    case platform::gfx::LayerIsolationDebugMode::Composite:
         return "composite";
-    case platform::LayerIsolationDebugMode::WorldOnly:
+    case platform::gfx::LayerIsolationDebugMode::WorldOnly:
         return "world";
-    case platform::LayerIsolationDebugMode::GameUIOnly:
+    case platform::gfx::LayerIsolationDebugMode::GameUIOnly:
         return "ui";
-    case platform::LayerIsolationDebugMode::TopFadeOnly:
+    case platform::gfx::LayerIsolationDebugMode::TopFadeOnly:
         return "top";
-    case platform::LayerIsolationDebugMode::Disabled:
+    case platform::gfx::LayerIsolationDebugMode::Disabled:
         return "off";
     }
     return "composite";
 }
 
-std::optional<platform::LayerIsolationDebugMode> ParseLayerDebugMode(std::string_view arg) noexcept
+std::optional<platform::gfx::LayerIsolationDebugMode>
+ParseLayerDebugMode(std::string_view arg) noexcept
 {
     if (arg == "composite")
     {
-        return platform::LayerIsolationDebugMode::Composite;
+        return platform::gfx::LayerIsolationDebugMode::Composite;
     }
     if (arg == "world")
     {
-        return platform::LayerIsolationDebugMode::WorldOnly;
+        return platform::gfx::LayerIsolationDebugMode::WorldOnly;
     }
     if (arg == "ui")
     {
-        return platform::LayerIsolationDebugMode::GameUIOnly;
+        return platform::gfx::LayerIsolationDebugMode::GameUIOnly;
     }
     if (arg == "top")
     {
-        return platform::LayerIsolationDebugMode::TopFadeOnly;
+        return platform::gfx::LayerIsolationDebugMode::TopFadeOnly;
     }
     if (arg == "off")
     {
-        return platform::LayerIsolationDebugMode::Disabled;
+        return platform::gfx::LayerIsolationDebugMode::Disabled;
     }
     return std::nullopt;
 }
@@ -328,9 +329,9 @@ void CmdLayer(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ctx.args.size() < 2U)
     {
-        AddLine(
-            ctx, ConsoleSeverity::Info,
-            std::format("layer = {}", LayerDebugModeName(platform::GetLayerIsolationDebugMode())));
+        AddLine(ctx, ConsoleSeverity::Info,
+                std::format("layer = {}",
+                            LayerDebugModeName(platform::gfx::GetLayerIsolationDebugMode())));
         return;
     }
     const auto next = ParseLayerDebugMode(core::LowerAscii(ctx.args[1]));
@@ -339,7 +340,7 @@ void CmdLayer(ConsoleCommandContext& ctx, OverlayState& ov)
         AddLine(ctx, ConsoleSeverity::Warn, "usage: layer [composite|world|ui|top|off]");
         return;
     }
-    platform::SetLayerIsolationDebugMode(*next);
+    platform::gfx::SetLayerIsolationDebugMode(*next);
     AddLine(ctx, ConsoleSeverity::Success, std::format("layer = {}", LayerDebugModeName(*next)));
     ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
 }

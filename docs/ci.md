@@ -38,12 +38,12 @@ ephemeral scale-to-0 runners without extra resolver jobs or API probe tokens.
 
 ## Jobs
 
-| Workflow      | Runner selection                                                            | Coverage                                                  |
-| ------------- | --------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android, macOS                | format, static checks, clang-tidy, ASan, builds and tests |
-| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release               |
-| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch             |
-| `desktop.yml` | `DESKTOP_LINUX_RUNNER` / `DESKTOP_WINDOWS_RUNNER` or hosted fallback        | manual desktop checks                                     |
+| Workflow      | Runner selection                                                            | Coverage                                      |
+| ------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
+| `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android, macOS                | format, static checks, ASan, builds and tests |
+| `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release   |
+| `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` / `DESKTOP_WINDOWS_RUNNER` or hosted fallback        | manual desktop checks                         |
 
 The Linux x64 and arm64 images already provide CMake 4.5.2, Ninja 1.13.2, ccache 4.14.4, mold 3.0.0,
 Clang 22.1, GCC 14.2, Python with PyYAML, `uv`/`uvx` 0.14.0, Rust 1.100.1 and the documentation
@@ -75,10 +75,8 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
   `ndk;30.0.16248370`, `platform-tools`) on GitHub-hosted runners, then exports `ANDROID_HOME`,
   `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME`.
 
-Build steps combine `all` and `all_verify_interface_header_sets` into one Ninja invocation, and
-`linux-build` packs `linux-lint-context` with `GZIP=-1`. `linux-checks` runs the Python unit test
-suite under `tools/tests`, including `test_workflows.py`, `test_release_assets.py`, and
-`test_lint.py`. `linux-lint` runs cached clang-tidy with header-aware change selection.
+`linux-checks` runs the Python unit test suite under `tools/tests`, including `test_workflows.py`
+and `test_release_assets.py`.
 
 ## Profile images and mounted data
 

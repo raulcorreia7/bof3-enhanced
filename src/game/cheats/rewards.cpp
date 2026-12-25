@@ -21,11 +21,8 @@ extern "C"
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"
 
-// Cross-subsystem declarations owned by sibling modules.
-void NoteEncounterTurnEnd() noexcept;
-void ResetEncounterBattleState() noexcept;
-void ResetEncounterBattleEndState() noexcept;
-void ResetCombatBattleRegen() noexcept;
+namespace bof3
+{
 
 RewardOptions s_options = {
     .leveling_speed = sc::kPercent,
@@ -126,52 +123,22 @@ static void NormalizeRewardMultipliers(RewardOptions& out)
     }
 }
 
-static void ReconcileDifficultyMode(RewardOptions& out)
-{
-    if (out.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
-    {
-        out.monster_level_scaling = sc::kAreaScalingOff;
-    }
-    else if (out.difficulty_scaling_mode == sc::kDifficultyModeEnemyLevel)
-    {
-        out.world_tier = sc::kWorldTierNeutral;
-    }
-    else if (out.world_tier != sc::kWorldTierNeutral)
-    {
-        out.difficulty_scaling_mode = sc::kDifficultyModeDragonTrial;
-        out.monster_level_scaling = sc::kAreaScalingOff;
-    }
-    else if (out.monster_level_scaling > sc::kAreaScalingOff)
-    {
-        out.difficulty_scaling_mode = sc::kDifficultyModeEnemyLevel;
-        out.world_tier = sc::kWorldTierNeutral;
-    }
-    if (out.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial)
-    {
-        out.dragon_trial_director = sc::kDirectorOff;
-    }
-}
-
 static void NormalizeScalingOptions(RewardOptions& out)
 {
-    out.difficulty_scaling_mode =
-        std::clamp(out.difficulty_scaling_mode, static_cast<int32_t>(sc::kDifficultyModeOff),
-                   static_cast<int32_t>(sc::kMaxDifficultyMode));
-    out.monster_level_scaling =
-        std::clamp(out.monster_level_scaling, static_cast<int32_t>(sc::kAreaScalingOff),
-                   static_cast<int32_t>(sc::kAreaScalingCustom));
-    out.monster_level_offset =
-        std::clamp(out.monster_level_offset, static_cast<int32_t>(sc::kAreaScalingOffsetMin),
-                   static_cast<int32_t>(sc::kAreaScalingOffsetMax));
-    out.monster_level_target =
-        std::clamp(out.monster_level_target, static_cast<int32_t>(sc::kAreaScalingTargetMin),
-                   static_cast<int32_t>(sc::kAreaScalingTargetMax));
-    out.world_tier = std::clamp(out.world_tier, static_cast<int32_t>(sc::kWorldTierMin),
-                                static_cast<int32_t>(sc::kWorldTierMax));
-    out.dragon_trial_director =
-        std::clamp(out.dragon_trial_director, static_cast<int32_t>(sc::kDirectorOff),
-                   static_cast<int32_t>(sc::kMaxDirectorMode));
-    ReconcileDifficultyMode(out);
+    const sc::DifficultyScalingState diff = sc::NormalizeDifficultyScalingState({
+        .mode = out.difficulty_scaling_mode,
+        .world_tier = out.world_tier,
+        .director = out.dragon_trial_director,
+        .monster_level_scaling = out.monster_level_scaling,
+        .monster_level_offset = out.monster_level_offset,
+        .monster_level_target = out.monster_level_target,
+    });
+    out.difficulty_scaling_mode = diff.mode;
+    out.world_tier = diff.world_tier;
+    out.dragon_trial_director = diff.director;
+    out.monster_level_scaling = diff.monster_level_scaling;
+    out.monster_level_offset = diff.monster_level_offset;
+    out.monster_level_target = diff.monster_level_target;
     out.field_step_regen =
         std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
                    static_cast<int32_t>(sc::kFieldStepRegenCustom));
@@ -272,7 +239,7 @@ static void EnsureRewardsRestoreRegistered() noexcept
                                              {.on_state_restored = &HandleRewardsStateRestored});
 }
 
-void Rewards_Configure(const RewardOptions* options)
+extern "C" void Rewards_Configure(const RewardOptions* options)
 {
     EnsureRewardsRestoreRegistered();
     if (options == nullptr)
@@ -291,62 +258,62 @@ void Rewards_Configure(const RewardOptions* options)
     DispatchAutoSort(-1, -1, 0);
 }
 
-void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
+extern "C" void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
 {
     s_level_up_fn = fn;
 }
 
-void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
+extern "C" void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
 {
     s_level_up_note_fn = fn;
 }
 
-void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn)
+extern "C" void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn)
 {
     s_extended_level_up_fn = fn;
 }
 
-void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
+extern "C" void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
 {
     s_next_level_exp_fn = fn;
 }
 
-void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
+extern "C" void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
 {
     s_ability_magic_fn = fn;
 }
 
-void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
+extern "C" void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
 {
     s_ability_category_fn = fn;
 }
 
-void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn)
+extern "C" void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn)
 {
     s_ability_info_fn = fn;
 }
 
-void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
+extern "C" void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
 {
     s_queue_enemy_spawn_fn = fn;
 }
 
-void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
+extern "C" void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
 {
     s_rebuild_stats_fn = fn;
 }
 
-void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
+extern "C" void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_voice_fn = fn;
 }
 
-void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
+extern "C" void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_flash_fn = fn;
 }
 
-void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
+extern "C" void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
 {
     s_game_loaded_fn = fn;
 }
@@ -357,7 +324,7 @@ void ClearActiveCombatAction() noexcept
     ClearPrerolledSpellCrit();
 }
 
-void Rewards_ResetRuntime(void)
+extern "C" void Rewards_ResetRuntime(void)
 {
     ResetEconomyLootRuntime();
     ResetCombatScalingRuntime();
@@ -452,7 +419,7 @@ static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandler
     {HOOK_PARTY_COMPOSE_ARCHIVE, HandlePartyComposeArchiveHook},
 }};
 
-int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
     for (const HookValueDispatch& entry : kValueHandlers)
     {
@@ -557,7 +524,7 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
     }
 }
 
-int Rewards_OnEvent(int id, va_list context)
+extern "C" int Rewards_OnEvent(int id, va_list context)
 {
     EnsureRewardsRestoreRegistered();
     if (DispatchBattleOrFieldEvent(id, context))
@@ -593,3 +560,5 @@ int Rewards_OnEvent(int id, va_list context)
     }
     return 0;
 }
+
+} // namespace bof3

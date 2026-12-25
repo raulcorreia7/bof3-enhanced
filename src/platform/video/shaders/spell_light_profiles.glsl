@@ -34,6 +34,31 @@ const vec3 kWindHealTint = vec3(0.58, 1.0, 0.74);
 const vec3 kHolyTint = vec3(1.0, 0.88, 0.52);
 const vec3 kFireAtlasTint = vec3(1.0, 0.64, 0.30);
 const vec3 kFireUntexTint = vec3(1.0, 0.68, 0.36);
+const vec3 kEarthTint = vec3(1.0, 0.78, 0.42);
+const vec3 kNeutralSpellTint = vec3(1.0, 0.96, 0.88);
+
+bool isBattleSpellAtlasPage(uint page)
+{
+    uint idx = page & 0x1fu;
+    return (idx >= 0x15u && idx <= 0x17u) || (idx >= 0x1cu && idx <= 0x1fu);
+}
+
+vec3 spellElementTintFromMask(int elemMask)
+{
+    if ((elemMask & (1 << 0)) != 0)
+        return kFireAtlasTint;
+    if ((elemMask & (1 << 1)) != 0)
+        return kFrostTint;
+    if ((elemMask & (1 << 2)) != 0)
+        return kThunderAtlasTint;
+    if ((elemMask & (1 << 3)) != 0)
+        return kWindHealTint;
+    if ((elemMask & (1 << 4)) != 0)
+        return kEarthTint;
+    if ((elemMask & (1 << 5)) != 0)
+        return kHolyTint;
+    return kNeutralSpellTint;
+}
 
 // Shared chroma-family classifier across untextured and atlas battle spell emitters.
 float evalSpellChromaFamily(inout vec3 color, float energy, bool allowWater, bool strictAtlas)
@@ -92,7 +117,8 @@ float evalSpellChromaFamily(inout vec3 color, float energy, bool allowWater, boo
     return strictAtlas ? kNoEmitGain : (kDefaultUntexGain * energy);
 }
 
-float evalUntexturedBattleSpellGain(uint page, uint primTpage, uint primDither, inout vec3 color)
+float evalUntexturedBattleSpellGain(uint page, uint primTpage, uint primDither, int activeLuminous,
+                                     int elemMask, inout vec3 color)
 {
     if (page != kBattleUntexPageA && page != kBattleUntexPageB)
     {
@@ -114,11 +140,17 @@ float evalUntexturedBattleSpellGain(uint page, uint primTpage, uint primDither, 
         // Flat tiles (including full-screen white damage flashes) never emit.
         return kNoEmitGain;
     }
+    if (activeLuminous != 0 && peak > 0.74 && chroma <= 0.22)
+    {
+        color *= mix(vec3(1.0), spellElementTintFromMask(elemMask), 0.45);
+        return 0.56 * smoothstep(0.74, 0.96, peak);
+    }
     float energy = smoothstep(0.20, 0.78, peak) * smoothstep(0.08, 0.22, chroma);
     return evalSpellChromaFamily(color, energy, true, false);
 }
 
-float evalAtlasBattleSpellGain(uint page, uint primClut, ivec4 bounds, inout vec3 color)
+float evalAtlasBattleSpellGain(uint page, uint primClut, ivec4 bounds, int activeLuminous,
+                               int elemMask, inout vec3 color)
 {
     float peak = max(color.r, max(color.g, color.b));
     // Whelp and Flame Breath scroll two eight-row strips. The impact puffs dissipate faster.
@@ -166,15 +198,24 @@ float evalAtlasBattleSpellGain(uint page, uint primClut, ivec4 bounds, inout vec
             return kWideAtlasGain * smoothstep(0.48, 0.92, peak);
         }
     }
-    // General battle magic page classifier across all 7 luminous elemental families.
-    if (page != kBattleAtlasPage0A && page != kBattleAtlasPage0B &&
-        page != kBattleAtlasPage1A && page != kBattleAtlasPage1B)
+    // General battle magic page classifier across all battle FX/magic VRAM pages.
+    if (!isBattleSpellAtlasPage(page))
     {
         return kNoEmitGain;
     }
     float chroma = peak - min(color.r, min(color.g, color.b));
-    if (chroma <= kAtlasMinChroma || peak <= kAtlasMinPeak)
+    if (peak <= kAtlasMinPeak)
     {
+        return kNoEmitGain;
+    }
+    if (chroma <= kAtlasMinChroma)
+    {
+        // Emit smoothly on white-hot spell core frames without glowing dim neutral smoke.
+        if (activeLuminous != 0 && peak > 0.70)
+        {
+            color *= mix(vec3(1.0), spellElementTintFromMask(elemMask), 0.50);
+            return 0.56 * smoothstep(0.70, 0.96, peak);
+        }
         return kNoEmitGain;
     }
     return evalSpellChromaFamily(color, smoothstep(0.28, 0.80, peak), true, true);

@@ -1,38 +1,51 @@
-// Ambient occlusion, contact shadows, 2.5D PCSS shadow maps, raymarch umbra, and volumetrics.
+// Ambient occlusion, contact shadows, raymarch umbra, and emitter volumetrics.
 // Requires LightAoUbo/LightAoModUbo, radiance/mask/scene/texDepth, light_coverage.glsl,
 // color_space.glsl, shader_noise.glsl, light_surface.glsl, and depth_normals.glsl.
 
-const float kDefaultSunAzimuth = 0.95;
-
-// XeGTAO-inspired horizon sweep in linear view-space depth (guarded strictly for depth > 0.0).
+// Jimenez 2016 / Intel XeGTAO IGN-rotated opposing-slice horizon visibility in linear view depth.
 float horizonGtao(vec2 p, float centerDepth)
 {
-    const vec2 dirs[8] = vec2[8](
-        vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
-        vec2( 0.7071, -0.7071), vec2(-0.7071, -0.7071),
-        vec2( 0.7071,  0.7071), vec2(-0.7071,  0.7071));
+    const float kSliceCount = 4.0;
+    const float kPiOverSlices = 3.14159265 / kSliceCount;
+    float ign = interleavedGradientNoise(p);
     float occ = 0.0;
     float aoRadiusMul = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.5, 2.0) : 1.0;
     float radiusScale = max(centerDepth * 0.08 * aoRadiusMul, 1e-3);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 4; ++i)
     {
-        float maxSin = 0.0;
+        float sliceAngle = (float(i) + ign) * kPiOverSlices;
+        vec2 dir = vec2(cos(sliceAngle), sin(sliceAngle));
+        float maxSinPos = 0.0;
+        float maxSinNeg = 0.0;
         for (int s = 1; s <= 2; ++s)
         {
             float dist = float(s) * 2.0 * aoRadiusMul;
-            float d = sampleViewDepth(p + dirs[i] * dist);
-            if (d <= 0.0)
-                continue;
-            float dz = centerDepth - d;
-            if (dz <= 0.0)
-                continue;
-            float atten = 1.0 - smoothstep(radiusScale, radiusScale * 4.0, dz);
-            float sinH = (dz / sqrt(dz * dz + dist * dist * 1e-4)) * atten;
-            maxSin = max(maxSin, sinH);
+            float dPos = sampleViewDepth(p + dir * dist);
+            if (dPos > 0.0)
+            {
+                float dz = centerDepth - dPos;
+                if (dz > 0.0)
+                {
+                    float atten = 1.0 - smoothstep(radiusScale, radiusScale * 3.5, dz);
+                    float sinH = (dz / sqrt(dz * dz + dist * dist * 1e-4)) * atten;
+                    maxSinPos = max(maxSinPos, sinH);
+                }
+            }
+            float dNeg = sampleViewDepth(p - dir * dist);
+            if (dNeg > 0.0)
+            {
+                float dz = centerDepth - dNeg;
+                if (dz > 0.0)
+                {
+                    float atten = 1.0 - smoothstep(radiusScale, radiusScale * 3.5, dz);
+                    float sinH = (dz / sqrt(dz * dz + dist * dist * 1e-4)) * atten;
+                    maxSinNeg = max(maxSinNeg, sinH);
+                }
+            }
         }
-        occ += maxSin;
+        occ += 0.5 * (maxSinPos + maxSinNeg);
     }
-    return clamp(occ * (0.28 / 8.0), 0.0, 0.28);
+    return clamp(occ * (0.28 / kSliceCount), 0.0, 0.28);
 }
 
 vec3 lightAt(vec2 p, vec2 radMax, vec2 invRadSize)
@@ -208,128 +221,6 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
     return min(shade, 0.18) * darkGate * max(modParams.x, 0.0);
 }
 
-vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
-{
-    bool battle = (flags & 16) != 0;
-    float reactive = clamp(shadowParams.w, 0.0, 1.0);
-    float t = extra.z * 0.05;
-    float drift = reactive > 0.001
-                      ? (0.075 * sin(t * 0.31 + extra.y * 0.7) + 0.038 * sin(t * 0.73 + 1.4)) *
-                            reactive
-                      : 0.0;
-    float azimuth =
-        (modParams.w > 0.5 ? modParams.z
-                           : (extra.x >= 0.0 ? extra.x * kTwoPi : kDefaultSunAzimuth)) +
-        extra.y + drift;
-    vec2 dir = vec2(clamp(cos(azimuth) * 1.15, -1.2, 1.2), -2.0);
-    float beamWave = reactive > 0.001
-                         ? (0.82 + 0.18 * (0.62 * sin((p.x * cos(azimuth) + p.y * 0.28) * 0.09 +
-                                                      t * 0.47 + extra.y * 3.0) +
-                                           0.38 * sin((p.x * 0.15 - p.y * 0.06) + t * 0.29)))
-                         : 1.0;
-    float reactiveGain = mix(1.0, beamWave, reactive);
-    vec3 scatter = vec3(0.0);
-    float visibility = 1.0;
-    float battleAtten = battle ? 0.25 : 1.0;
-    for (int i = 1; i <= 10; ++i)
-    {
-        vec2 q = p + dir * float(i);
-        vec4 tap = surface(q);
-        if (tap.a < 0.1)
-            break;
-        float peak = max3(tap.rgb);
-        float emitGate = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
-        if (weightedEmission(tap.a))
-            emitGate = 1.0;
-        scatter += visibility * srgbToLinear(tap.rgb) * emitGate * battleAtten;
-        float luma = luma709(colorAt(q, maskToSrc));
-        visibility *= smoothstep(0.02, 0.14, luma) * (tap.a < 0.9 ? 0.52 : 0.90);
-        if (visibility < 0.04)
-            break;
-    }
-    return min(scatter * 0.018 * params.z * max(modParams.y, 0.0) * reactiveGain, vec3(0.05));
-}
-
-float traceShadowMap25D(vec2 p, float centerDepth, int flags, vec2 radMax, vec2 invRadSize)
-{
-    float strength = 0.0;
-    float shadowLen = 0.0;
-    vec2 baseDir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen);
-    vec2 dirStep = -normalize(baseDir + vec2(1e-4, 0.0));
-    bool hasDepth = shadowMapParams.y > 0.5 && centerDepth > 0.0;
-    float ign = interleavedGradientNoise(p);
-
-    float blockerSum = 0.0;
-    float blockerCount = 0.0;
-    float dirOcc = 0.0;
-    for (int i = 1; i <= 8; ++i)
-    {
-        float dist = (float(i) * 2.0 + (ign - 0.5) * 0.9) * shadowLen;
-        vec2 q = p + dirStep * dist;
-        float tag = surface(q).a;
-        if (tag < 0.1)
-            break;
-        bool blocked = false;
-        if (hasDepth)
-        {
-            float dSample = sampleViewDepth(q);
-            if (dSample > 0.0 && dSample < centerDepth - 0.012)
-                blocked = true;
-        }
-        if (tag > 0.9 && tag < 0.98)
-            blocked = true;
-        else if (tag <= 0.9 && actorHeight(tag) <= dist * 1.65 + 4.0)
-            blocked = true;
-        if (blocked)
-        {
-            blockerSum += float(i);
-            blockerCount += 1.0;
-            dirOcc += 1.0 - float(i - 1) * 0.095;
-        }
-    }
-    float dirShadow = 0.0;
-    if (blockerCount > 0.5)
-    {
-        float avgBlockerDist = blockerSum / blockerCount;
-        float penumbra = clamp((avgBlockerDist - 1.0) * 0.22, 0.0, 1.0);
-        float density = mix(1.0, 0.62, penumbra);
-        dirShadow = min((dirOcc / 8.0) * 0.58 * density, 0.30);
-    }
-
-    float ptShadow = 0.0;
-    if (domLightParams.y > 0.01 && domLightParams.x > 8.0)
-    {
-        vec2 toLight = shadowMapParams.zw - p;
-        float distToLight = length(toLight);
-        if (distToLight > 3.0 && distToLight < domLightParams.x)
-        {
-            vec2 lStep = toLight / distToLight;
-            float maxMarch = min(distToLight - 2.0, 22.0);
-            float ptOcc = 0.0;
-            for (int i = 1; i <= 8; ++i)
-            {
-                float frac = float(i) / 8.0;
-                vec2 q = p + lStep * (frac * maxMarch);
-                float tag = surface(q).a;
-                if (tag < 0.1)
-                    break;
-                bool occ = (tag >= 0.1 && tag < 0.9);
-                if (!occ && hasDepth)
-                {
-                    float dSample = sampleViewDepth(q);
-                    if (dSample > 0.0 && dSample < centerDepth - 0.012)
-                        occ = true;
-                }
-                if (occ)
-                    ptOcc += (1.0 - frac * 0.65);
-            }
-            float falloff = 1.0 - smoothstep(0.25, 1.0, distToLight / domLightParams.x);
-            ptShadow = min((ptOcc / 6.0) * 0.28 * falloff * clamp(domLightParams.y, 0.0, 1.2), 0.26);
-        }
-    }
-    return clamp(max(dirShadow, ptShadow) * shadowMapParams.x, 0.0, 0.36);
-}
-
 float traceRaymarchUmbra(vec2 p, float centerDepth, int flags, vec2 radMax, vec2 invRadSize)
 {
     float strength = 0.0;
@@ -366,7 +257,7 @@ float traceRaymarchUmbra(vec2 p, float centerDepth, int flags, vec2 radMax, vec2
         }
         occ += coneOcc / 12.0;
     }
-    return clamp(occ * 0.28 * max(shadowMapParams.x, 0.55), 0.0, 0.30);
+    return clamp(occ * 0.28 * 0.55, 0.0, 0.30);
 }
 
 vec3 traceEmitterVolumetrics(vec2 p, float centerDepth, vec2 maskToSrc)

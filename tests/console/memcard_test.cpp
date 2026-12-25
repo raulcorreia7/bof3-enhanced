@@ -550,16 +550,16 @@ void TestTruncatedWriteFailsAndShortReadSucceeds()
 
 void TestCardNameNormalization()
 {
-    CHECK(CDiskCardStore::NormalizeCardName(0, "card1.mcr") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "my-save.mcr") == "my-save.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(1, ".") == "card2.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "..") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "../evil") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "a/b") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "a\\b") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "c:card") == "card1.mcr");
-    CHECK(CDiskCardStore::NormalizeCardName(0, "bad\x01name") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "card1.mcr") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "my-save.mcr") == "my-save.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(1, ".") == "card2.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "..") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "../evil") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "a/b") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "a\\b") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "c:card") == "card1.mcr");
+    CHECK(DiskCardStore::NormalizeCardName(0, "bad\x01name") == "card1.mcr");
 }
 
 void TestGoldenMemCardVectors()

@@ -177,6 +177,16 @@ struct Model
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
 
+    [[nodiscard]] bool IsGridPage() const noexcept
+    {
+        return in_subpage && page_layout == PageLayoutKind::Grid;
+    }
+
+    [[nodiscard]] bool IsSearchPage() const noexcept
+    {
+        return in_subpage && page_layout == PageLayoutKind::Search;
+    }
+
     [[nodiscard]] Tab& operator[](std::size_t idx) { return tabs[idx]; }
 
     [[nodiscard]] const Tab& operator[](std::size_t idx) const { return tabs[idx]; }
@@ -242,6 +252,22 @@ struct MenuState
     {
         editing_row = -1;
         edit_initial_value = 0;
+    }
+
+    void OpenDialog(std::string text, std::function<void()> run) noexcept
+    {
+        dialog = true;
+        dialog_btn = 0;
+        dialog_text = std::move(text);
+        dialog_run = std::move(run);
+    }
+
+    std::function<void()> CloseDialog() noexcept
+    {
+        dialog = false;
+        dialog_btn = 0;
+        dialog_text.clear();
+        return std::exchange(dialog_run, {});
     }
 
     [[nodiscard]] std::vector<PageFrame>& FramesFor(std::string_view id)
@@ -357,6 +383,13 @@ struct MenuState
         frame.focus_index = saved->focus_index;
     }
 
+    [[nodiscard]] PageFrame MakeRestoredFrame(std::string_view page_id) const
+    {
+        PageFrame next{.page_id = std::string(page_id)};
+        RestoreFrame(next);
+        return next;
+    }
+
     void ClearHistory() noexcept
     {
         histories.clear();
@@ -375,13 +408,7 @@ struct MenuState
         {
             RememberPage(frames.back());
         }
-        PageFrame next{.page_id = std::string(page_id),
-                       .focus_key = {},
-                       .scroll = 0.0F,
-                       .search_query = {},
-                       .focus_index = 0};
-        RestoreFrame(next);
-        frames.push_back(std::move(next));
+        frames.push_back(MakeRestoredFrame(page_id));
     }
 
     void ShowPage(std::string_view page_id)
@@ -393,13 +420,7 @@ struct MenuState
             RememberPage(frames.back());
         }
         frames.clear();
-        PageFrame next{.page_id = std::string(page_id),
-                       .focus_key = {},
-                       .scroll = 0.0F,
-                       .search_query = {},
-                       .focus_index = 0};
-        RestoreFrame(next);
-        frames.push_back(std::move(next));
+        frames.push_back(MakeRestoredFrame(page_id));
     }
 
     bool PopPage()
@@ -433,13 +454,7 @@ struct MenuState
         tab_id = std::string(id);
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         frames.clear();
-        PageFrame next{.page_id = std::string(root_page),
-                       .focus_key = {},
-                       .scroll = 0.0F,
-                       .search_query = {},
-                       .focus_index = 0};
-        RestoreFrame(next);
-        frames.push_back(std::move(next));
+        frames.push_back(MakeRestoredFrame(root_page));
         ClearEdit();
     }
 
@@ -487,10 +502,7 @@ struct MenuState
         step_multiplier = 1;
         grid_action = 0;
         modified_only = false;
-        dialog = false;
-        dialog_btn = 0;
-        dialog_text.clear();
-        dialog_run = {};
+        (void)CloseDialog();
         expanders.clear();
     }
 };

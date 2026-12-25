@@ -835,7 +835,7 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
                                                std::string_view current_version)
 {
     UpdateCheck out{};
-    out.current_version = current_version.empty() ? std::string(GetBuildInfo().version)
+    out.current_version = current_version.empty() ? std::string(core::GetBuildInfo().version)
                                                   : std::string(current_version);
     ResolvedUpdateSource resolved;
     std::string source_error;

@@ -29,12 +29,12 @@ void GamepadRumbleSink::StopAll() noexcept
 
 void ScreenShakeSink::SetShake(float dx_norm, float dy_norm) noexcept
 {
-    platform::SetScreenShakeOffset(dx_norm, dy_norm);
+    platform::gfx::SetScreenShakeOffset(dx_norm, dy_norm);
 }
 
 void ScreenShakeSink::StopAll() noexcept
 {
-    platform::SetScreenShakeOffset(0.0F, 0.0F);
+    platform::gfx::SetScreenShakeOffset(0.0F, 0.0F);
 }
 
 bool CompositeFeedbackSink::SetMotors(std::uint16_t low, std::uint16_t high,

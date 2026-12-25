@@ -38,7 +38,8 @@
                 "BOF3_LTO": "OFF",
                 "BOF3_FAST_LINKER": "ON",
                 "BOF3_CCACHE": "ON",
-                "BOF3_LINK_POLICY": "SYSTEM"
+                "BOF3_LINK_POLICY": "SYSTEM",
+                "BOF3_HOT_RELOAD_MODULES": "ON"
             }
         },
         {

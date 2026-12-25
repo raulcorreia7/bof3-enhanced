@@ -7,6 +7,7 @@
 #include "runtime/scaling_system.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -33,74 +34,95 @@ extern "C"
 }
 #include "menu/save_data.h"
 
-void NoteEncounterTurnEnd() noexcept;
+namespace bof3
+{
+namespace
+{
+constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
+constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
+constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
+constexpr uint64_t kSpellCritMul2 = 0x94D049BB133111EBULL;
+constexpr unsigned kSpellCritFrameShift = 32U;
+constexpr unsigned kSpellCritActorShift = 16U;
+constexpr unsigned kSpellCritTargetShift = 8U;
+constexpr unsigned kSpellCritMixShift1 = 30U;
+constexpr unsigned kSpellCritMixShift2 = 27U;
+constexpr unsigned kSpellCritMixShift3 = 31U;
+constexpr uint32_t kPartyFirstSeBank = 3U;
+constexpr uint32_t kPartyCastSeIndex = 5U;
 
-static uint64_t s_battle_hp_regen_acc[COMBATANT_COUNT] = {0};
-static uint64_t s_battle_ap_regen_acc[COMBATANT_COUNT] = {0};
-static int32_t s_dragon_ap_handled_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
-static int32_t s_dragon_reverted_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
-static int64_t s_dragon_deferred_ap_regen[BATTLE_PARTY_CHARACTERS_COUNT] = {0, 0, 0};
-static constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
-static constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
-static constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
-static constexpr uint64_t kSpellCritMul2 = 0x94D049BB133111EBULL;
-static constexpr unsigned kSpellCritFrameShift = 32U;
-static constexpr unsigned kSpellCritActorShift = 16U;
-static constexpr unsigned kSpellCritTargetShift = 8U;
-static constexpr unsigned kSpellCritMixShift1 = 30U;
-static constexpr unsigned kSpellCritMixShift2 = 27U;
-static constexpr unsigned kSpellCritMixShift3 = 31U;
-static constexpr uint32_t kPartyFirstSeBank = 3U;
-static constexpr uint32_t kPartyCastSeIndex = 5U;
+enum class SpellCritPrerollState : uint8_t
+{
+    Empty = 0,
+    Missed = 1,
+    Critted = 2,
+};
 
 struct PrerolledSpellCrit
 {
-    bool valid = false;
-    bool is_crit = false;
+    SpellCritPrerollState state = SpellCritPrerollState::Empty;
     int round = -1;
     int actor = -1;
     int ability_id = -1;
+
+    [[nodiscard]] bool Matches(int r, int a, int id) const noexcept
+    {
+        return state != SpellCritPrerollState::Empty && round == r && actor == a &&
+               ability_id == id;
+    }
+
+    [[nodiscard]] bool IsCrit() const noexcept { return state == SpellCritPrerollState::Critted; }
 };
 
-static uint64_t s_spell_crit_rng = kSpellCritSeed;
-static uint64_t s_spell_crit_seq = 0U;
-static bool s_last_hit_spell_crit = false;
-static PrerolledSpellCrit s_prerolled_spell_crit{};
-static int s_battle_regen_sign = 0;
+struct CombatScalingRuntime
+{
+    std::array<uint64_t, COMBATANT_COUNT> hp_regen_acc{};
+    std::array<uint64_t, COMBATANT_COUNT> ap_regen_acc{};
+    std::array<sc::DragonApTurnState, BATTLE_PARTY_CHARACTERS_COUNT> dragon_ap_turns{};
+    int battle_regen_sign = 0;
+    uint64_t spell_crit_rng = kSpellCritSeed;
+    uint64_t spell_crit_seq = 0U;
+    bool last_hit_spell_crit = false;
+    PrerolledSpellCrit prerolled_spell_crit{};
+
+    void ResetBattleRegen() noexcept
+    {
+        hp_regen_acc.fill(0U);
+        ap_regen_acc.fill(0U);
+        for (auto& state : dragon_ap_turns)
+        {
+            state.Reset();
+        }
+        battle_regen_sign = 0;
+    }
+
+    void ResetAll() noexcept
+    {
+        ResetBattleRegen();
+        spell_crit_rng = kSpellCritSeed;
+        spell_crit_seq = 0U;
+        last_hit_spell_crit = false;
+        prerolled_spell_crit = {};
+    }
+};
+
+CombatScalingRuntime s_combat{};
+
+} // namespace
 
 void ClearPrerolledSpellCrit() noexcept
 {
-    s_prerolled_spell_crit = {};
-}
-
-static void ResetDragonTurnTracking() noexcept
-{
-    for (int i = 0; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
-    {
-        s_dragon_ap_handled_round[i] = -1;
-        s_dragon_reverted_round[i] = -1;
-        s_dragon_deferred_ap_regen[i] = 0;
-    }
+    s_combat.prerolled_spell_crit = {};
 }
 
 void ResetCombatScalingRuntime()
 {
-    memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
-    memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
-    ResetDragonTurnTracking();
-    s_battle_regen_sign = 0;
-    s_spell_crit_rng = kSpellCritSeed;
-    s_spell_crit_seq = 0U;
-    s_last_hit_spell_crit = false;
-    ClearPrerolledSpellCrit();
+    s_combat.ResetAll();
 }
 
 void ResetCombatBattleRegen() noexcept
 {
-    memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
-    memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
-    ResetDragonTurnTracking();
-    s_battle_regen_sign = 0;
+    s_combat.ResetBattleRegen();
 }
 
 bool IsPartySlot(int slot)
@@ -426,19 +448,23 @@ static EnemyScalingMeta PopulateEnemyScalingMeta(int actor) noexcept
     };
 }
 
-static sc::ScalingPlan BuildDamageHookPlan(int64_t value, int attacker, int defender)
+static sc::AbilityScaleRequest
+MakeAbilityRequest(int64_t value, sc::AbilityScaleCategory category, int actor,
+                   const sc::CombatantSnapshot& atk, const sc::CombatantSnapshot& def,
+                   sc::AbilityStatAxis primary_axis = sc::AbilityStatAxis::None,
+                   sc::AbilityStatAxis secondary_axis = sc::AbilityStatAxis::None,
+                   int32_t magic_scaling = 0, int32_t skill_scaling = 0) noexcept
 {
-    const sc::CombatantSnapshot atk = SnapshotCombatant(attacker);
-    const sc::CombatantSnapshot def = (defender != attacker && IsValidCombatant(defender))
-                                          ? SnapshotCombatant(defender)
-                                          : sc::CombatantSnapshot{};
-    const EnemyScalingMeta meta = PopulateEnemyScalingMeta(attacker);
-    return sc::ScalingSystem::BuildAbilityPlan({
+    const EnemyScalingMeta meta = PopulateEnemyScalingMeta(actor);
+    return sc::AbilityScaleRequest{
         .value = value,
-        .category = sc::AbilityScaleCategory::PhysicalAttack,
+        .category = category,
         .attacker = atk.ToStatBlock(),
         .defender = def.ToStatBlock(),
-        .skill_pwr_scaling = s_options.skill_pwr_scaling,
+        .primary_axis = primary_axis,
+        .secondary_axis = secondary_axis,
+        .magic_int_scaling = magic_scaling,
+        .skill_pwr_scaling = skill_scaling,
         .enemy_base_level = meta.enemy_base_level,
         .enemy_effective_level = meta.enemy_effective_level,
         .world_tier = meta.world_tier,
@@ -449,10 +475,21 @@ static sc::ScalingPlan BuildDamageHookPlan(int64_t value, int attacker, int defe
         .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
-        .comeback_pct = ComebackBonusForSlot(attacker),
+        .comeback_pct = ComebackBonusForSlot(actor),
         .party_avg_level = meta.party_avg_level,
         .max_level = meta.max_level,
-    });
+    };
+}
+
+static sc::ScalingPlan BuildDamageHookPlan(int64_t value, int attacker, int defender)
+{
+    const sc::CombatantSnapshot atk = SnapshotCombatant(attacker);
+    const sc::CombatantSnapshot def = (defender != attacker && IsValidCombatant(defender))
+                                          ? SnapshotCombatant(defender)
+                                          : sc::CombatantSnapshot{};
+    return sc::ScalingSystem::BuildAbilityPlan(MakeAbilityRequest(
+        value, sc::AbilityScaleCategory::PhysicalAttack, attacker, atk, def,
+        sc::AbilityStatAxis::None, sc::AbilityStatAxis::None, 0, s_options.skill_pwr_scaling));
 }
 
 int64_t HandleDamageHook(int64_t value, va_list context)
@@ -487,63 +524,52 @@ int64_t HandleDamageHook(int64_t value, va_list context)
 
 static sc::AbilityStatAxis ToAbilityStatAxis(uint8_t calc_source) noexcept
 {
-    switch (calc_source)
+    constexpr std::array<std::pair<uint8_t, sc::AbilityStatAxis>, 7> kAxisMap = {{
+        {CALC_SOURCE_MAX_HP, sc::AbilityStatAxis::MaxHp},
+        {CALC_SOURCE_MAX_AP, sc::AbilityStatAxis::MaxAp},
+        {CALC_SOURCE_POWER, sc::AbilityStatAxis::Power},
+        {CALC_SOURCE_DEFENSE, sc::AbilityStatAxis::Defense},
+        {CALC_SOURCE_AGILITY, sc::AbilityStatAxis::Agility},
+        {CALC_SOURCE_INTELLIGENCE, sc::AbilityStatAxis::Intelligence},
+        {CALC_SOURCE_LEVEL, sc::AbilityStatAxis::Level},
+    }};
+    for (const auto& [src, axis] : kAxisMap)
     {
-    case CALC_SOURCE_MAX_HP:
-        return sc::AbilityStatAxis::MaxHp;
-    case CALC_SOURCE_MAX_AP:
-        return sc::AbilityStatAxis::MaxAp;
-    case CALC_SOURCE_POWER:
-        return sc::AbilityStatAxis::Power;
-    case CALC_SOURCE_DEFENSE:
-        return sc::AbilityStatAxis::Defense;
-    case CALC_SOURCE_AGILITY:
-        return sc::AbilityStatAxis::Agility;
-    case CALC_SOURCE_INTELLIGENCE:
-        return sc::AbilityStatAxis::Intelligence;
-    case CALC_SOURCE_LEVEL:
-        return sc::AbilityStatAxis::Level;
-    default:
-        return sc::AbilityStatAxis::None;
+        if (src == calc_source)
+        {
+            return axis;
+        }
     }
+    return sc::AbilityStatAxis::None;
 }
 
 static sc::AbilityScaleCategory ToAbilityScaleCategory(int category) noexcept
 {
-    switch (category)
+    constexpr std::array<std::pair<int, sc::AbilityScaleCategory>, 15> kCategoryMap = {{
+        {CALC_VALUE_PHYSICAL_ATTACK, sc::AbilityScaleCategory::PhysicalAttack},
+        {CALC_VALUE_HYBRID_PHYSICAL, sc::AbilityScaleCategory::HybridPhysical},
+        {CALC_VALUE_MAGIC_ATTACK, sc::AbilityScaleCategory::MagicAttack},
+        {CALC_VALUE_DRAGON, sc::AbilityScaleCategory::Dragon},
+        {CALC_VALUE_BREATH, sc::AbilityScaleCategory::Breath},
+        {CALC_VALUE_DRAIN_HP, sc::AbilityScaleCategory::DrainHp},
+        {CALC_VALUE_DRAIN_AP, sc::AbilityScaleCategory::DrainAp},
+        {CALC_VALUE_HEAL, sc::AbilityScaleCategory::Heal},
+        {CALC_VALUE_REVIVE, sc::AbilityScaleCategory::Revive},
+        {CALC_VALUE_PERCENT_HP, sc::AbilityScaleCategory::PercentHp},
+        {CALC_VALUE_INSTANT_DEATH, sc::AbilityScaleCategory::InstantDeath},
+        {CALC_VALUE_STATUS, sc::AbilityScaleCategory::Status},
+        {CALC_VALUE_STAT_CHANGE, sc::AbilityScaleCategory::StatChange},
+        {CALC_VALUE_CLEANSE, sc::AbilityScaleCategory::Cleanse},
+        {CALC_VALUE_UTILITY, sc::AbilityScaleCategory::Utility},
+    }};
+    for (const auto& [val, cat] : kCategoryMap)
     {
-    case CALC_VALUE_PHYSICAL_ATTACK:
-        return sc::AbilityScaleCategory::PhysicalAttack;
-    case CALC_VALUE_HYBRID_PHYSICAL:
-        return sc::AbilityScaleCategory::HybridPhysical;
-    case CALC_VALUE_MAGIC_ATTACK:
-        return sc::AbilityScaleCategory::MagicAttack;
-    case CALC_VALUE_DRAGON:
-        return sc::AbilityScaleCategory::Dragon;
-    case CALC_VALUE_BREATH:
-        return sc::AbilityScaleCategory::Breath;
-    case CALC_VALUE_DRAIN_HP:
-        return sc::AbilityScaleCategory::DrainHp;
-    case CALC_VALUE_DRAIN_AP:
-        return sc::AbilityScaleCategory::DrainAp;
-    case CALC_VALUE_HEAL:
-        return sc::AbilityScaleCategory::Heal;
-    case CALC_VALUE_REVIVE:
-        return sc::AbilityScaleCategory::Revive;
-    case CALC_VALUE_PERCENT_HP:
-        return sc::AbilityScaleCategory::PercentHp;
-    case CALC_VALUE_INSTANT_DEATH:
-        return sc::AbilityScaleCategory::InstantDeath;
-    case CALC_VALUE_STATUS:
-        return sc::AbilityScaleCategory::Status;
-    case CALC_VALUE_STAT_CHANGE:
-        return sc::AbilityScaleCategory::StatChange;
-    case CALC_VALUE_CLEANSE:
-        return sc::AbilityScaleCategory::Cleanse;
-    case CALC_VALUE_UTILITY:
-    default:
-        return sc::AbilityScaleCategory::Utility;
+        if (val == category)
+        {
+            return cat;
+        }
     }
+    return sc::AbilityScaleCategory::Utility;
 }
 
 static bool LookupAbilityInfo(int ability_id, CalcAbilityInfo& out) noexcept
@@ -613,18 +639,15 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
 
 static sc::ItemUseSource ToItemUseSource(int category) noexcept
 {
-    switch (category)
-    {
-    case ITEM_CATEGORY_WEAPON:
-        return sc::ItemUseSource::WeaponEffect;
-    case ITEM_CATEGORY_ARMOR:
-        return sc::ItemUseSource::ArmorEffect;
-    case ITEM_CATEGORY_ACCESSORY:
-        return sc::ItemUseSource::AccessoryEffect;
-    case ITEM_CATEGORY_ITEM:
-    default:
-        return sc::ItemUseSource::Consumable;
-    }
+    constexpr std::array<sc::ItemUseSource, 4> kSourceMap = {
+        sc::ItemUseSource::Consumable,
+        sc::ItemUseSource::WeaponEffect,
+        sc::ItemUseSource::ArmorEffect,
+        sc::ItemUseSource::AccessoryEffect,
+    };
+    return (category >= 0 && std::cmp_less(category, kSourceMap.size()))
+               ? kSourceMap[static_cast<std::size_t>(category)]
+               : sc::ItemUseSource::Consumable;
 }
 
 static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind kind, int actor,
@@ -708,10 +731,10 @@ static int64_t ApplyItemHitHpScaling(int64_t value, int actor, int target) noexc
         MakeItemRequest(value, sc::ItemEffectKind::Damage, actor, target)));
 }
 
-bool Rewards_ConsumeLastSpellCrit(void)
+bool ConsumeLastSpellCrit() noexcept
 {
-    const bool was_crit = s_last_hit_spell_crit;
-    s_last_hit_spell_crit = false;
+    const bool was_crit = s_combat.last_hit_spell_crit;
+    s_combat.last_hit_spell_crit = false;
     return was_crit;
 }
 
@@ -740,13 +763,13 @@ static int32_t SpellCritRngBonusPct() noexcept
 
 static uint64_t NextSpellCritRoll(int actor, int target) noexcept
 {
-    uint64_t z = s_spell_crit_rng + kSpellCritWeyl +
+    uint64_t z = s_combat.spell_crit_rng + kSpellCritWeyl +
                  (static_cast<uint64_t>(g_FrameCount) << kSpellCritFrameShift) +
                  (static_cast<uint64_t>(static_cast<uint32_t>(actor)) << kSpellCritActorShift) +
                  (static_cast<uint64_t>(static_cast<uint32_t>(target)) << kSpellCritTargetShift) +
                  static_cast<uint64_t>(static_cast<uint32_t>(s_active_action.id)) +
-                 (++s_spell_crit_seq);
-    s_spell_crit_rng = z;
+                 (++s_combat.spell_crit_seq);
+    s_combat.spell_crit_rng = z;
     z = (z ^ (z >> kSpellCritMixShift1)) * kSpellCritMul1;
     z = (z ^ (z >> kSpellCritMixShift2)) * kSpellCritMul2;
     z = z ^ (z >> kSpellCritMixShift3);
@@ -811,16 +834,14 @@ static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilitySt
         return 1.0;
     }
     const int round = static_cast<int>(g_Battle.round);
-    const bool use_prerolled = s_prerolled_spell_crit.valid &&
-                               s_prerolled_spell_crit.round == round &&
-                               s_prerolled_spell_crit.actor == actor &&
-                               s_prerolled_spell_crit.ability_id == s_active_action.id;
+    const bool use_prerolled =
+        s_combat.prerolled_spell_crit.Matches(round, actor, s_active_action.id);
     const bool is_crit = use_prerolled
-                             ? s_prerolled_spell_crit.is_crit
+                             ? s_combat.prerolled_spell_crit.IsCrit()
                              : RollSpellCritForPair(actor, target, s_active_action.id, atk, def);
     if (is_crit)
     {
-        s_last_hit_spell_crit = true;
+        s_combat.last_hit_spell_crit = true;
         if (!s_active_action.spell_crit_visual_triggered)
         {
             s_active_action.spell_crit_visual_triggered = true;
@@ -914,37 +935,16 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
     const sc::CombatantSnapshot def = (target != actor && IsValidCombatant(target))
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
-    const EnemyScalingMeta meta = PopulateEnemyScalingMeta(actor);
-    const sc::ScalingPlan base = sc::ScalingSystem::BuildAbilityPlan({
-        .value = value,
-        .category = category,
-        .attacker = atk.ToStatBlock(),
-        .defender = def.ToStatBlock(),
-        .primary_axis = primary_axis,
-        .secondary_axis = ToAbilityStatAxis(info.secondary_stat),
-        .magic_int_scaling = EffectiveMagicScaling(),
-        .skill_pwr_scaling = s_options.skill_pwr_scaling,
-        .enemy_base_level = meta.enemy_base_level,
-        .enemy_effective_level = meta.enemy_effective_level,
-        .world_tier = meta.world_tier,
-        .is_party = atk.is_party,
-        .is_boss = meta.is_boss,
-        .tier = meta.tier,
-        .boss_scaling_mode = meta.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
-        .curve = ActiveScaleCurve(),
-        .extra_edge_pct = ExtraPlayerEdgePct(),
-        .comeback_pct = ComebackBonusForSlot(actor),
-        .party_avg_level = meta.party_avg_level,
-        .max_level = meta.max_level,
-    });
+    const sc::ScalingPlan base = sc::ScalingSystem::BuildAbilityPlan(MakeAbilityRequest(
+        value, category, actor, atk, def, primary_axis, ToAbilityStatAxis(info.secondary_stat),
+        EffectiveMagicScaling(), s_options.skill_pwr_scaling));
     return sc::ScalingSystem::ResolveOnce(
         AttachAbilityModifiers(base, category, primary_axis, actor, target, atk, def));
 }
 
 int64_t HandleHitHpHook(int64_t value, va_list context)
 {
-    s_last_hit_spell_crit = false;
+    s_combat.last_hit_spell_crit = false;
     const int target = va_arg(context, int);
     const int actor = s_active_action.actor;
     if (value == 0 || s_active_action.kind == CombatActionKind::None || !IsValidCombatant(actor) ||
@@ -980,27 +980,9 @@ int64_t HandleHitApHook(int64_t value, va_list context)
     const sc::CombatantSnapshot def = (target != actor && IsValidCombatant(target))
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
-    const EnemyScalingMeta meta = PopulateEnemyScalingMeta(actor);
-    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
-        .value = value,
-        .category = sc::AbilityScaleCategory::DrainAp,
-        .attacker = atk.ToStatBlock(),
-        .defender = def.ToStatBlock(),
-        .magic_int_scaling = EffectiveMagicScaling(),
-        .enemy_base_level = meta.enemy_base_level,
-        .enemy_effective_level = meta.enemy_effective_level,
-        .world_tier = meta.world_tier,
-        .is_party = atk.is_party,
-        .is_boss = meta.is_boss,
-        .tier = meta.tier,
-        .boss_scaling_mode = meta.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
-        .curve = ActiveScaleCurve(),
-        .extra_edge_pct = ExtraPlayerEdgePct(),
-        .comeback_pct = ComebackBonusForSlot(actor),
-        .party_avg_level = meta.party_avg_level,
-        .max_level = meta.max_level,
-    }));
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan(MakeAbilityRequest(
+        value, sc::AbilityScaleCategory::DrainAp, actor, atk, def, sc::AbilityStatAxis::None,
+        sc::AbilityStatAxis::None, EffectiveMagicScaling(), 0)));
 }
 
 int64_t HandleHealAmountHook(int64_t value, va_list context)
@@ -1147,11 +1129,11 @@ int64_t HandleTurnSpeedHook(int64_t value, va_list context)
 
 static void SyncBattleRegenSign(int sign)
 {
-    if (sign != s_battle_regen_sign)
+    if (sign != s_combat.battle_regen_sign)
     {
-        memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
-        memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
-        s_battle_regen_sign = sign;
+        s_combat.hp_regen_acc.fill(0U);
+        s_combat.ap_regen_acc.fill(0U);
+        s_combat.battle_regen_sign = sign;
     }
 }
 
@@ -1287,7 +1269,8 @@ static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
         return value;
     }
     const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
-    uint64_t& acc = is_hp ? s_battle_hp_regen_acc[slot] : s_battle_ap_regen_acc[slot];
+    uint64_t& acc = is_hp ? s_combat.hp_regen_acc[static_cast<std::size_t>(slot)]
+                          : s_combat.ap_regen_acc[static_cast<std::size_t>(slot)];
     if (pool.hp == 0U || pool.max_val == 0U || pool.max_val >= pool.sentinel)
     {
         acc = 0U;
@@ -1309,9 +1292,9 @@ void HandleFormChangeEvent(va_list context) noexcept
     if (IsPartySlot(slot) &&
         (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U)
     {
-        s_dragon_reverted_round[slot] = static_cast<int32_t>(g_Battle.round);
-        s_dragon_deferred_ap_regen[slot] = 0;
-        s_battle_ap_regen_acc[slot] = 0U;
+        s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].OnReverted(
+            static_cast<int32_t>(g_Battle.round));
+        s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
     }
 }
 
@@ -1324,37 +1307,16 @@ int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
         return base_upkeep;
     }
     const auto round = static_cast<int32_t>(g_Battle.round);
-    s_dragon_ap_handled_round[slot] = round;
-    s_dragon_deferred_ap_regen[slot] = 0;
     const int64_t ap_delta = ComputeRegenDelta(slot, true, CombatPool::Ap, 0);
     const int64_t cur_ap = g_Game.members[slot].chr.ap;
-    if (ap_delta > 0)
+    const sc::DragonApResolution res =
+        s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].ResolveUpkeep(
+            round, cur_ap, base_upkeep, ap_delta);
+    if (res.clear_regen_acc)
     {
-        const int64_t effective = base_upkeep + ap_delta;
-        if (cur_ap < effective)
-        {
-            s_dragon_reverted_round[slot] = round;
-            s_battle_ap_regen_acc[slot] = 0U;
-        }
-        return effective;
+        s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
     }
-    if (ap_delta < 0)
-    {
-        if (cur_ap < base_upkeep)
-        {
-            s_dragon_reverted_round[slot] = round;
-            s_battle_ap_regen_acc[slot] = 0U;
-            return base_upkeep;
-        }
-        const int64_t net = base_upkeep + ap_delta;
-        if (net > 0)
-        {
-            return net;
-        }
-        s_dragon_deferred_ap_regen[slot] = net;
-        return 0;
-    }
-    return base_upkeep;
+    return res.upkeep_cost;
 }
 
 static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
@@ -1370,16 +1332,16 @@ static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
         const auto round = static_cast<int32_t>(g_Battle.round);
         const bool mid_revert =
             g_Game.members[slot].header.mode == 6 && g_Game.members[slot].header.step == 4;
-        if (mid_revert || s_dragon_reverted_round[slot] == round)
+        const sc::DragonApRegenConsumeResult consumed =
+            s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].ConsumeRegenHook(
+                round, mid_revert, value);
+        if (consumed.clear_regen_acc)
         {
-            s_battle_ap_regen_acc[slot] = 0U;
-            return value;
+            s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
         }
-        if (s_dragon_ap_handled_round[slot] == round)
+        if (consumed.handled)
         {
-            const int64_t deferred = s_dragon_deferred_ap_regen[slot];
-            s_dragon_deferred_ap_regen[slot] = 0;
-            return value + deferred;
+            return consumed.value;
         }
     }
     return ComputeRegenDelta(slot, is_party, pool_kind, value);
@@ -1447,8 +1409,7 @@ void HandleBattleSePlayEvent(va_list context)
     {
         return;
     }
-    if (s_prerolled_spell_crit.valid && s_prerolled_spell_crit.round == round &&
-        s_prerolled_spell_crit.actor == actor && s_prerolled_spell_crit.ability_id == ability_id)
+    if (s_combat.prerolled_spell_crit.Matches(round, actor, ability_id))
     {
         return;
     }
@@ -1459,9 +1420,8 @@ void HandleBattleSePlayEvent(va_list context)
     const int target = ResolvePrerollTarget(actor);
     const bool is_crit = RollSpellCritForPair(actor, target, ability_id, SnapshotCombatant(actor),
                                               SnapshotCombatant(target));
-    s_prerolled_spell_crit = PrerolledSpellCrit{
-        .valid = true,
-        .is_crit = is_crit,
+    s_combat.prerolled_spell_crit = PrerolledSpellCrit{
+        .state = is_crit ? SpellCritPrerollState::Critted : SpellCritPrerollState::Missed,
         .round = round,
         .actor = actor,
         .ability_id = ability_id,
@@ -1479,10 +1439,8 @@ void HandleAbilityUseEvent(va_list context)
     const int ability_id = va_arg(context, int);
     if (IsValidCombatant(attacker) && ability_id > 0)
     {
-        const bool keep_preroll = s_prerolled_spell_crit.valid &&
-                                  std::cmp_equal(s_prerolled_spell_crit.round, g_Battle.round) &&
-                                  s_prerolled_spell_crit.actor == attacker &&
-                                  s_prerolled_spell_crit.ability_id == ability_id;
+        const bool keep_preroll = s_combat.prerolled_spell_crit.Matches(
+            static_cast<int>(g_Battle.round), attacker, ability_id);
         if (!keep_preroll)
         {
             ClearPrerolledSpellCrit();
@@ -1523,4 +1481,11 @@ void HandleItemUseEvent(va_list context)
     {
         ClearActiveCombatAction();
     }
+}
+
+} // namespace bof3
+
+bool Rewards_ConsumeLastSpellCrit(void)
+{
+    return bof3::ConsumeLastSpellCrit();
 }

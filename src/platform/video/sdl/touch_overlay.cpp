@@ -24,10 +24,14 @@
 #include <span>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
+using input::kTouchControlCount;
+using input::TouchControl;
+using input::TouchPadController;
+using input::TouchStickMode;
 using platform::gfx::detail::GPUBufferHandle;
 using platform::gfx::detail::GPUPipelineHandle;
 using platform::gfx::detail::GPUSamplerHandle;
@@ -737,4 +741,4 @@ std::unique_ptr<IOverlayHooks> MakeTouchOverlay(const TouchPadController& pad)
     return std::make_unique<TouchOverlay>(pad);
 }
 
-} // namespace platform
+} // namespace platform::gfx

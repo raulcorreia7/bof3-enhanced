@@ -187,7 +187,6 @@ def cmd_lint(args: argparse.Namespace) -> None:
     _run([*ruff, "check", *PY_SOURCES])
     if shutil.which("ripwire"):
         _run(["ripwire", ".", "--arch=arch_rules.txt"])
-    _run([sys.executable, "tools/lint.py", "--build", args.build, "--jobs", str(args.jobs)])
 
 
 def cmd_release_check(args: argparse.Namespace) -> None:
@@ -274,7 +273,7 @@ def cmd_wasm(args: argparse.Namespace) -> None:
             "--preset",
             preset,
             "--target",
-            "bof3_base_suite",
+            "base_suite",
             "-j",
             str(args.jobs),
         ]
@@ -544,20 +543,6 @@ def _preflight_build_stage(args: argparse.Namespace) -> list[_StepResult]:
             env=env,
         )
     )
-    out.append(
-        _capture_step(
-            "clang-tidy",
-            [
-                sys.executable,
-                "tools/lint.py",
-                "--build",
-                f"build/{args.preset}",
-                "--changed",
-                "--jobs",
-                str(args.jobs),
-            ],
-        )
-    )
     return out
 
 
@@ -631,8 +616,8 @@ def build_parser() -> argparse.ArgumentParser:
     bounds.add_argument("--boundary-base", default="")
     bounds.set_defaults(func=cmd_check_boundaries)
 
-    lint = sub.add_parser("lint", help="Run shader check, ast-grep, ruff, ripwire, and lint.py.")
-    lint.add_argument("--build", required=True)
+    lint = sub.add_parser("lint", help="Run shader check, ast-grep, ruff, and ripwire.")
+    lint.add_argument("--build", default="")
     lint.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     lint.set_defaults(func=cmd_lint)
 

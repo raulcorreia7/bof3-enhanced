@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
 struct ModPack
 {
@@ -70,4 +70,4 @@ inline constexpr std::size_t kArchiveLimit = 256UZ * 1024 * 1024;
 // Duplicate IDs are omitted so a filename cannot decide which mod is enabled.
 [[nodiscard]] std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory,
                                                 bool development = false);
-} // namespace runtime
+} // namespace modding
