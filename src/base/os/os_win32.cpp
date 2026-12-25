@@ -11,9 +11,6 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <limits>
-#include <memory>
-#include <new>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,7 +26,6 @@
 #endif
 // clang-format off
 #include <windows.h>
-#include <bcrypt.h>
 #include <psapi.h>
 // clang-format on
 #include <direct.h>
@@ -461,140 +457,5 @@ bool LaunchHelperProcess(const std::filesystem::path& helper_exe,
 }
 
 void CleanupUpdateHelperDir(char** /*argv*/) noexcept {}
-
-namespace
-{
-struct BcryptAlgProvider
-{
-    BCRYPT_ALG_HANDLE handle = nullptr;
-    DWORD object_length = 0U;
-
-    BcryptAlgProvider() noexcept
-    {
-        if (!BCRYPT_SUCCESS(
-                BCryptOpenAlgorithmProvider(&handle, BCRYPT_SHA256_ALGORITHM, nullptr, 0U)))
-        {
-            handle = nullptr;
-            return;
-        }
-        ULONG cb_result = 0U;
-        if (!BCRYPT_SUCCESS(BCryptGetProperty(handle, BCRYPT_OBJECT_LENGTH,
-                                              reinterpret_cast<PUCHAR>(&object_length),
-                                              sizeof(object_length), &cb_result, 0U)) ||
-            cb_result != sizeof(object_length) || object_length == 0U)
-        {
-            (void)BCryptCloseAlgorithmProvider(handle, 0U);
-            handle = nullptr;
-            object_length = 0U;
-        }
-    }
-
-    ~BcryptAlgProvider() noexcept
-    {
-        if (handle != nullptr)
-        {
-            (void)BCryptCloseAlgorithmProvider(handle, 0U);
-        }
-    }
-
-    BcryptAlgProvider(const BcryptAlgProvider&) = delete;
-    BcryptAlgProvider& operator=(const BcryptAlgProvider&) = delete;
-    BcryptAlgProvider(BcryptAlgProvider&&) = delete;
-    BcryptAlgProvider& operator=(BcryptAlgProvider&&) = delete;
-};
-
-[[nodiscard]] const BcryptAlgProvider& SharedBcryptProvider() noexcept
-{
-    static const BcryptAlgProvider kProvider;
-    return kProvider;
-}
-
-struct Win32Sha256State
-{
-    // Declare hash_object before hash so BCryptDestroyHash runs before freeing the object buffer.
-    std::unique_ptr<UCHAR[]> hash_object;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-
-    ~Win32Sha256State() noexcept
-    {
-        if (hash != nullptr)
-        {
-            (void)BCryptDestroyHash(hash);
-        }
-    }
-
-    Win32Sha256State() = default;
-    Win32Sha256State(const Win32Sha256State&) = delete;
-    Win32Sha256State& operator=(const Win32Sha256State&) = delete;
-    Win32Sha256State(Win32Sha256State&&) = delete;
-    Win32Sha256State& operator=(Win32Sha256State&&) = delete;
-};
-} // namespace
-
-void* Sha256Win32Open() noexcept
-{
-    const BcryptAlgProvider& provider = SharedBcryptProvider();
-    if (provider.handle == nullptr)
-    {
-        return nullptr;
-    }
-    std::unique_ptr<Win32Sha256State> state(new (std::nothrow) Win32Sha256State());
-    if (!state)
-    {
-        return nullptr;
-    }
-    state->hash_object.reset(new (std::nothrow) UCHAR[provider.object_length]);
-    if (!state->hash_object)
-    {
-        return nullptr;
-    }
-    if (!BCRYPT_SUCCESS(BCryptCreateHash(provider.handle, &state->hash, state->hash_object.get(),
-                                         provider.object_length, nullptr, 0U, 0U)))
-    {
-        return nullptr;
-    }
-    return state.release();
-}
-
-bool Sha256Win32Update(void* raw_state, const std::uint8_t* data, std::size_t size) noexcept
-{
-    if (raw_state == nullptr || (size > 0U && data == nullptr))
-    {
-        return false;
-    }
-    auto* state = static_cast<Win32Sha256State*>(raw_state);
-    constexpr std::size_t kMaxChunk = static_cast<std::size_t>(std::numeric_limits<ULONG>::max());
-    const std::uint8_t* ptr = data;
-    std::size_t remaining = size;
-    while (remaining > 0U)
-    {
-        const auto chunk = static_cast<ULONG>(std::min(remaining, kMaxChunk));
-        if (!BCRYPT_SUCCESS(BCryptHashData(
-                state->hash, const_cast<PUCHAR>(reinterpret_cast<const UCHAR*>(ptr)), chunk, 0U)))
-        {
-            return false;
-        }
-        ptr += chunk;
-        remaining -= chunk;
-    }
-    return true;
-}
-
-bool Sha256Win32Finish(void* raw_state, std::uint8_t* digest_out) noexcept
-{
-    if (raw_state == nullptr || digest_out == nullptr)
-    {
-        return false;
-    }
-    constexpr ULONG kSha256Bytes = 32U;
-    auto* state = static_cast<Win32Sha256State*>(raw_state);
-    return BCRYPT_SUCCESS(
-        BCryptFinishHash(state->hash, reinterpret_cast<PUCHAR>(digest_out), kSha256Bytes, 0U));
-}
-
-void Sha256Win32Close(void* raw_state) noexcept
-{
-    delete static_cast<Win32Sha256State*>(raw_state);
-}
 } // namespace detail
 } // namespace core

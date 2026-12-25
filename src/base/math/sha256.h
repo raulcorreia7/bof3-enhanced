@@ -1,8 +1,7 @@
 #pragma once
 
 // Shared SHA-256 one-shot and streaming hashing API.
-// Backend headers (Windows CNG, CommonCrypto, OpenSSL EVP, or picosha2 fallback)
-// stay strictly inside sha256.cpp.
+// Uses vendored Wuffs SHA-256 kept strictly inside sha256.cpp with no external runtime deps.
 
 #include <array>
 #include <cstddef>
