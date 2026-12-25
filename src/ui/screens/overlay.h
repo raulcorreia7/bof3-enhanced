@@ -78,6 +78,7 @@ struct ModStoreItem
     std::string installed_version;
     std::string category;
     std::string badge;
+    std::string transfer_phase;
     std::string incompatible_reason;
     std::string thumbnail_sprite;
     std::string banner_sprite;

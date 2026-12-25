@@ -3,6 +3,7 @@
 #include "base/build_info.h"
 #include "base/log/log.h"
 #include "base/os/os.h"
+#include "base/state_machine.h"
 #include "ui/screens/overlay.h"
 
 #include <atomic>
@@ -85,7 +86,8 @@ struct SessionUpdater::Impl
 
     SessionUpdaterConfig cfg;
     std::string status = "Status: Ready";
-    UpdateLifecyclePhase phase = UpdateLifecyclePhase::Idle;
+    core::StateMachine<UpdateLifecyclePhase, CanTransitionUpdateLifecycle> phase{
+        UpdateLifecyclePhase::Idle};
     std::optional<ui::UpdatePromptInfo> pending_prompt;
     std::uint64_t next_prompt_id = 1U;
     std::atomic<bool>& quit_requested;
@@ -169,12 +171,20 @@ struct SessionUpdater::Impl
 
     void SetPhase(UpdateLifecyclePhase next)
     {
-        const std::lock_guard<std::mutex> lock(state_mutex);
-        if (phase == UpdateLifecyclePhase::Stopping && next != UpdateLifecyclePhase::Stopping)
+        std::function<void(UpdateLifecyclePhase)> observer;
+        bool transitioned = false;
         {
-            return;
+            const std::lock_guard<std::mutex> lock(state_mutex);
+            transitioned = phase.Transition(next);
+            if (transitioned)
+            {
+                observer = cfg.on_phase_change;
+            }
         }
-        phase = next;
+        if (transitioned && observer)
+        {
+            observer(next);
+        }
     }
 
     void SetStatus(std::string next)
@@ -185,11 +195,20 @@ struct SessionUpdater::Impl
 
     void Fail(std::string next_status)
     {
-        const std::lock_guard<std::mutex> lock(state_mutex);
-        status = std::move(next_status);
-        if (phase != UpdateLifecyclePhase::Stopping)
+        std::function<void(UpdateLifecyclePhase)> observer;
+        bool transitioned = false;
         {
-            phase = UpdateLifecyclePhase::Failed;
+            const std::lock_guard<std::mutex> lock(state_mutex);
+            status = std::move(next_status);
+            transitioned = phase.Transition(UpdateLifecyclePhase::Failed, status);
+            if (transitioned)
+            {
+                observer = cfg.on_phase_change;
+            }
+        }
+        if (transitioned && observer)
+        {
+            observer(UpdateLifecyclePhase::Failed);
         }
     }
 
@@ -210,11 +229,16 @@ struct SessionUpdater::Impl
             core::RemoveDirectoryQuietly(pending.staging_dir);
         }
         (void)ClearPendingUpdate(data_dir);
-        const std::lock_guard<std::mutex> lock(state_mutex);
-        if (phase == UpdateLifecyclePhase::ReadyToRestart)
+        if (LifecyclePhaseLocked() == UpdateLifecyclePhase::ReadyToRestart)
         {
-            phase = UpdateLifecyclePhase::Idle;
+            SetPhase(UpdateLifecyclePhase::Idle);
         }
+    }
+
+    [[nodiscard]] UpdateLifecyclePhase LifecyclePhaseLocked() const
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        return phase.Current();
     }
 
     void PushPrompt(ui::UpdatePromptInfo info, bool ignore_skip = false)
@@ -323,11 +347,36 @@ struct SessionUpdater::Impl
             SetPhase(UpdateLifecyclePhase::Idle);
             return false;
         }
-        SetPhase(UpdateLifecyclePhase::Staging);
-        SetStatus("Downloading update v" + check.latest_version + "...");
         const std::filesystem::path temp_root =
             platform::ResolveWritableUpdateTempRoot(snap.data_dir);
-        const UpdateStaged staged = StageUpdate(check, temp_root, fetch, {}, force);
+        const UpdateProgressFn progress = [this, version = check.latest_version](UpdatePhase p)
+        {
+            switch (p)
+            {
+            case UpdatePhase::Downloading:
+                SetPhase(UpdateLifecyclePhase::Downloading);
+                SetStatus("Downloading update v" + version + "...");
+                break;
+            case UpdatePhase::Verifying:
+                SetPhase(UpdateLifecyclePhase::Verifying);
+                SetStatus("Verifying update v" + version + "...");
+                break;
+            case UpdatePhase::Extracting:
+                SetPhase(UpdateLifecyclePhase::Extracting);
+                SetStatus("Extracting update v" + version + "...");
+                break;
+            case UpdatePhase::Ready:
+                SetPhase(UpdateLifecyclePhase::Staging);
+                SetStatus("Staging update v" + version + "...");
+                break;
+            case UpdatePhase::Idle:
+            case UpdatePhase::Checking:
+            case UpdatePhase::Applying:
+            case UpdatePhase::Failed:
+                break;
+            }
+        };
+        const UpdateStaged staged = StageUpdate(check, temp_root, fetch, progress, force);
         if (!staged.ok)
         {
             Fail("Update stage failed: " + staged.message);
@@ -497,8 +546,8 @@ struct SessionUpdater::Impl
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
         const UpdateFetchFn fetch = MakeFetcher(snap);
-        SetPhase(UpdateLifecyclePhase::Applying);
-        SetStatus("Preparing update to apply now...");
+        SetPhase(UpdateLifecyclePhase::Checking);
+        SetStatus("Checking for updates...");
         const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
         PendingUpdateManifest manifest{};
         if (!check.ok)
@@ -521,6 +570,8 @@ struct SessionUpdater::Impl
                 return;
             }
         }
+        SetPhase(UpdateLifecyclePhase::Applying);
+        SetStatus("Applying update v" + manifest.version + " and restarting...");
         std::string sched_err;
         if (!InvokeSchedule(snap, manifest, sched_err))
         {
@@ -528,7 +579,6 @@ struct SessionUpdater::Impl
             core::Log::Warn("updater", "Failed to schedule update: {}", sched_err);
             return;
         }
-        SetStatus("Applying update v" + manifest.version + " and restarting...");
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         quit_requested.store(true, std::memory_order_release);
     }
@@ -657,7 +707,7 @@ std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
 UpdateLifecyclePhase SessionUpdater::LifecyclePhase() const noexcept
 {
     const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
-    return m_impl->phase;
+    return m_impl->phase.Current();
 }
 
 bool SessionUpdater::QuitRequested() const noexcept

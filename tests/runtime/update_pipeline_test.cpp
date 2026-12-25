@@ -553,10 +553,13 @@ TEST_CASE("update_pipeline: stage update")
     CHECK(staged.archive_path.parent_path() == staged.work_dir);
     CHECK(std::filesystem::exists(staged.archive_path));
     CHECK(std::filesystem::is_directory(staged.work_dir / "extracted"));
-    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Downloading) != phases.end());
-    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Verifying) != phases.end());
-    CHECK(std::ranges::find(phases, runtime::UpdatePhase::Extracting) != phases.end());
-    CHECK(phases.back() == runtime::UpdatePhase::Ready);
+    const std::vector<runtime::UpdatePhase> expected_phases = {
+        runtime::UpdatePhase::Downloading,
+        runtime::UpdatePhase::Verifying,
+        runtime::UpdatePhase::Extracting,
+        runtime::UpdatePhase::Ready,
+    };
+    CHECK(phases == expected_phases);
     const std::filesystem::path failed_root = work / "failed";
     const runtime::UpdateStaged failed = runtime::StageUpdate(
         check, failed_root, [](std::string_view, std::size_t)

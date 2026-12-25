@@ -861,6 +861,142 @@ TEST_CASE("mod_store: catalog and pack state transitions")
     CHECK(lc.Finish());
     CHECK(lc.Status() == modding::PackStatus::NotInstalled);
     CHECK_FALSE(lc.IsInstalled());
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Idle);
+
+    // TransferPhase updates revision and resets to Idle on Finish, Fail, Revert, and SetFailed.
+    CHECK(modding::ToString(modding::PackTransferPhase::Idle) == "Idle");
+    CHECK(modding::ToString(modding::PackTransferPhase::Checking) == "Checking...");
+    CHECK(modding::ToString(modding::PackTransferPhase::Downloading) == "Downloading...");
+    CHECK(modding::ToString(modding::PackTransferPhase::Verifying) == "Verifying...");
+    CHECK(modding::ToString(modding::PackTransferPhase::Installing) == "Installing...");
+
+    CHECK(lc.StartInstall());
+    const std::uint64_t rev_before_phase = lc.Revision();
+    lc.SetTransferPhase(modding::PackTransferPhase::Downloading);
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Downloading);
+    CHECK(lc.Revision() == rev_before_phase + 1U);
+    lc.SetTransferPhase(modding::PackTransferPhase::Downloading);
+    CHECK(lc.Revision() == rev_before_phase + 1U);
+    lc.SetTransferPhase(modding::PackTransferPhase::Verifying);
+    lc.SetTransferPhase(modding::PackTransferPhase::Installing);
+    CHECK(lc.Finish());
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Idle);
+
+    CHECK(lc.StartUpdate());
+    lc.SetTransferPhase(modding::PackTransferPhase::Downloading);
+    CHECK(lc.Fail("timeout"));
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Idle);
+    lc.SetTransferPhase(modding::PackTransferPhase::Checking);
+    CHECK(lc.Revert());
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Idle);
+    lc.SetTransferPhase(modding::PackTransferPhase::Verifying);
+    CHECK(lc.SetFailed(modding::PackStatus::Installed, "corrupt"));
+    CHECK(lc.TransferPhase() == modding::PackTransferPhase::Idle);
+}
+
+TEST_CASE("mod_store: transfer phase monotonic emission and idle reset")
+{
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "bof3_mod_store_phase_test_dir";
+    const std::filesystem::path mods_dir = root / "mods";
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+
+    const auto good_pk4 = BuildTestPk4("phase-pack");
+    const std::string good_sha = HashBytesHex(good_pk4);
+    std::vector<std::byte> bad_pk4 = good_pk4;
+    CHECK(!bad_pk4.empty());
+    if (bad_pk4.empty())
+    {
+        return;
+    }
+    bad_pk4.back() = static_cast<std::byte>(std::to_integer<unsigned char>(bad_pk4.back()) ^ 0x55U);
+
+    const std::string pack_url = "https://example.org/bof3/phase-pack.pk4";
+    modding::StorePackEntry entry{
+        .id = "phase-pack",
+        .name = "Phase Pack",
+        .description = "Phase test",
+        .url = pack_url,
+        .sha256 = good_sha,
+        .bytes = good_pk4.size(),
+        .version = "1.0.0",
+        .custom_source = true,
+    };
+
+    auto transport = std::make_shared<MockStoreTransport>();
+    transport->files[pack_url] = good_pk4;
+
+    std::vector<modding::PackTransferPhase> ok_phases;
+    const auto ok_res = modding::DownloadAndInstallMod(entry, mods_dir, transport.get(),
+                                                       [&](modding::PackTransferPhase phase)
+                                                       { ok_phases.push_back(phase); });
+    CHECK(ok_res.ok);
+    CHECK(ok_phases.size() == 3U);
+    if (ok_phases.size() == 3U)
+    {
+        CHECK(ok_phases[0] == modding::PackTransferPhase::Downloading);
+        CHECK(ok_phases[1] == modding::PackTransferPhase::Verifying);
+        CHECK(ok_phases[2] == modding::PackTransferPhase::Installing);
+    }
+
+    transport->files[pack_url] = bad_pk4;
+    std::vector<modding::PackTransferPhase> fail_phases;
+    const auto fail_res = modding::DownloadAndInstallMod(entry, mods_dir, transport.get(),
+                                                         [&](modding::PackTransferPhase phase)
+                                                         { fail_phases.push_back(phase); });
+    CHECK_FALSE(fail_res.ok);
+    CHECK(fail_phases.size() == 2U);
+    if (fail_phases.size() == 2U)
+    {
+        CHECK(fail_phases[0] == modding::PackTransferPhase::Downloading);
+        CHECK(fail_phases[1] == modding::PackTransferPhase::Verifying);
+    }
+
+    const std::string catalog_uri = "https://example.org/bof3/catalog.toml";
+    const std::string catalog = std::format("schema = 1\n"
+                                            "[[packs]]\n"
+                                            "id = \"phase-pack\"\n"
+                                            "name = \"Phase Pack\"\n"
+                                            "url = \"phase-pack.pk4\"\n"
+                                            "sha256 = \"{}\"\n"
+                                            "bytes = {}\n"
+                                            "version = \"1.0.0\"\n",
+                                            good_sha, good_pk4.size());
+    transport->files[catalog_uri] = ToByteVector(catalog);
+    transport->files[pack_url] = good_pk4;
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
+
+    modding::ModStoreWorker worker(mods_dir, modding::CatalogProviders({provider}));
+    CHECK(worker.RequestRefresh());
+    const auto refreshed = WaitForWorkerResults(worker, 1U);
+    CHECK(refreshed.size() == 1U);
+    if (refreshed.size() == 1U)
+    {
+        CHECK(refreshed[0].ok);
+    }
+
+    CHECK(worker.RequestInstall("phase-pack"));
+    const auto installed = WaitForWorkerResults(worker, 1U);
+    CHECK(installed.size() == 1U);
+    if (installed.size() == 1U)
+    {
+        CHECK(installed[0].ok);
+    }
+    CHECK(worker.Pack("phase-pack").TransferPhase() == modding::PackTransferPhase::Idle);
+
+    transport->files[pack_url] = bad_pk4;
+    CHECK(worker.RequestInstall("phase-pack", modding::PackStatus::Updating));
+    const auto failed = WaitForWorkerResults(worker, 1U);
+    CHECK(failed.size() == 1U);
+    if (failed.size() == 1U)
+    {
+        CHECK_FALSE(failed[0].ok);
+    }
+    CHECK(worker.Pack("phase-pack").TransferPhase() == modding::PackTransferPhase::Idle);
+
+    std::filesystem::remove_all(root, ec);
 }
 
 TEST_CASE("mod_store: failed update keeps installed pack")

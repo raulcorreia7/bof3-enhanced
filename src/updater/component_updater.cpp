@@ -477,20 +477,31 @@ bool PopulateStagedFiles(const ComponentEntry& entry, const std::filesystem::pat
     return true;
 }
 
+void NotifyProgress(const UpdateProgressFn& progress, UpdatePhase phase)
+{
+    if (progress)
+    {
+        progress(phase);
+    }
+}
+
 bool DownloadAndVerifyComponent(const ComponentEntry& entry, const std::filesystem::path& comp_dir,
                                 const platform::net::ITransport& transport,
                                 platform::net::TransferPolicy policy,
-                                std::filesystem::path& dl_path, std::string& error)
+                                const UpdateProgressFn& progress, std::filesystem::path& dl_path,
+                                std::string& error)
 {
     const std::size_t max_bytes = entry.size > 0U && entry.size < kMaxComponentDownloadBytes
                                       ? static_cast<std::size_t>(entry.size)
                                       : kMaxComponentDownloadBytes;
+    NotifyProgress(progress, UpdatePhase::Downloading);
     const auto fetched = transport.Fetch(entry.url, max_bytes, policy);
     if (!fetched.ok)
     {
         error = std::format("download failed for '{}': {}", entry.id, fetched.error);
         return false;
     }
+    NotifyProgress(progress, UpdatePhase::Verifying);
     if (!VerifySHA256(fetched.body, entry.sha256))
     {
         error = std::format("SHA-256 verification failed for '{}'", entry.id);
@@ -513,11 +524,11 @@ bool StageSingleComponent(const ComponentEntry& entry, const std::filesystem::pa
                           const platform::net::ITransport& transport,
                           platform::net::TransferPolicy policy,
                           const runtime::SharedLibraryOps* probe_ops,
-                          runtime::GameModuleEdition edition, ComponentStagedEntry& out,
-                          std::string& error)
+                          runtime::GameModuleEdition edition, const UpdateProgressFn& progress,
+                          ComponentStagedEntry& out, std::string& error)
 {
     std::filesystem::path dl_path;
-    if (!DownloadAndVerifyComponent(entry, comp_dir, transport, policy, dl_path, error))
+    if (!DownloadAndVerifyComponent(entry, comp_dir, transport, policy, progress, dl_path, error))
     {
         return false;
     }
@@ -528,6 +539,7 @@ bool StageSingleComponent(const ComponentEntry& entry, const std::filesystem::pa
         .sha256 = entry.sha256,
         .files = {},
     };
+    NotifyProgress(progress, UpdatePhase::Extracting);
     if (!PopulateStagedFiles(entry, comp_dir, dl_path, out.files, error) ||
         !ProbeGameModuleStaged(entry, out.files, probe_ops, edition, error))
     {
@@ -630,14 +642,6 @@ std::optional<ComponentInstalled> ParseInstalledEntry(const toml::table& tbl)
         }
     }
     return inst;
-}
-
-void NotifyProgress(const UpdateProgressFn& progress, UpdatePhase phase)
-{
-    if (progress)
-    {
-        progress(phase);
-    }
 }
 
 bool PrepareStageDirectory(const std::filesystem::path& work_root, std::string& error)
@@ -986,12 +990,11 @@ ComponentStaged StageComponentUpdates(const ComponentPlan& plan,
         return staged;
     }
     staged.work_dir = work_root;
-    NotifyProgress(progress, UpdatePhase::Downloading);
     for (const auto& entry : plan.updates)
     {
         ComponentStagedEntry item;
         if (!StageSingleComponent(entry, work_root / entry.id, transport, policy, module_probe_ops,
-                                  module_edition, item, staged.error))
+                                  module_edition, progress, item, staged.error))
         {
             NotifyProgress(progress, UpdatePhase::Failed);
             return staged;

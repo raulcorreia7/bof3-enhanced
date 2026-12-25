@@ -563,7 +563,8 @@ std::string ReadInstalledPackSha(const std::filesystem::path& pk4, bool exists)
 }
 
 ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
-                               const std::filesystem::path& dir, std::string_view engine_ver)
+                               const std::filesystem::path& dir, std::string_view engine_ver,
+                               const ModStoreWorker* worker = nullptr)
 {
     const ModManager& mgr = app.mods->manager;
     const std::filesystem::path pk4 = FindInstalledPackPath(mgr, dir, entry.id);
@@ -581,6 +582,20 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     {
         badge = "Optional";
     }
+    bool install_pending = false;
+    std::string transfer_phase;
+    if (worker != nullptr)
+    {
+        const PackState pack = worker->Pack(entry.id);
+        if (pack.IsBusy())
+        {
+            install_pending = true;
+            if (pack.TransferPhase() != PackTransferPhase::Idle)
+            {
+                transfer_phase = std::string(ToString(pack.TransferPhase()));
+            }
+        }
+    }
     return ModStoreItem{
         .id = entry.id,
         .name = entry.name,
@@ -589,6 +604,7 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
         .installed_version = std::move(installed_ver),
         .category = entry.category,
         .badge = std::move(badge),
+        .transfer_phase = std::move(transfer_phase),
         .incompatible_reason = status.reason,
         .thumbnail_sprite = {},
         .banner_sprite = {},
@@ -597,11 +613,13 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
         .installed = exists,
         .update_available = status.state == ModUpdateState::UpdateAvailable,
         .incompatible = status.state == ModUpdateState::Incompatible,
+        .install_pending = install_pending,
     };
 }
 
 std::vector<ModStoreItem> BuildStoreItems(const Session& app,
-                                          const std::vector<StorePackEntry>& entries)
+                                          const std::vector<StorePackEntry>& entries,
+                                          const ModStoreWorker* worker = nullptr)
 {
     std::vector<ModStoreItem> items;
     items.reserve(entries.size());
@@ -609,7 +627,7 @@ std::vector<ModStoreItem> BuildStoreItems(const Session& app,
     const std::string_view engine_ver = core::GetBuildInfo().version;
     for (const StorePackEntry& entry : entries)
     {
-        items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
+        items.push_back(BuildModStoreItem(app, entry, dir, engine_ver, worker));
     }
     return items;
 }
@@ -768,7 +786,7 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
         {
             update.message = std::format("Failed to install {}", result.id);
         }
-        update.items = BuildStoreItems(app, worker.Entries());
+        update.items = BuildStoreItems(app, worker.Entries(), &worker);
         return update;
     }
     ModManager& mgr = app.mods->manager;
@@ -779,7 +797,7 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
         update.ok = false;
         update.message = "Downloaded pack could not be read";
         worker.FailInstall(result.id, update.message, result.previous_status);
-        update.items = BuildStoreItems(app, worker.Entries());
+        update.items = BuildStoreItems(app, worker.Entries(), &worker);
         return update;
     }
     const auto existing_index = FindModIndex(mgr, result.id);
@@ -796,7 +814,7 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
     {
         worker.FailInstall(result.id, update.message, result.previous_status);
     }
-    update.items = BuildStoreItems(app, worker.Entries());
+    update.items = BuildStoreItems(app, worker.Entries(), &worker);
     return update;
 }
 
@@ -830,7 +848,7 @@ void EmitCatalogIfChanged(const Session& app, const ModStoreWorker& worker,
             .ok = true,
             .id = {},
             .message = {},
-            .items = BuildStoreItems(app, catalog),
+            .items = BuildStoreItems(app, catalog, &worker),
         });
     }
     last_revision = current_rev;

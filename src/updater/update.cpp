@@ -715,16 +715,12 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
 }
 
 std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
-                                              std::string& error, const UpdateProgressFn& progress)
+                                              std::string& error)
 {
     if (!IsAllowedUpdateURL(check.asset_url, check.custom_source))
     {
         error = "archive URL is outside the HTTPS allowlist";
         return std::nullopt;
-    }
-    if (progress)
-    {
-        progress(UpdatePhase::Downloading);
     }
     UpdateFetchResult archive = fetch(check.asset_url, kMaxUpdateArchiveBytes);
     if (!archive.ok)
@@ -805,14 +801,14 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
 {
     if (progress)
     {
-        progress(UpdatePhase::Verifying);
+        progress(UpdatePhase::Downloading);
     }
     const auto expected_sha = FetchExpectedChecksum(check, fetch, error);
     if (!expected_sha)
     {
         return std::nullopt;
     }
-    auto archive = FetchArchive(check, fetch, error, progress);
+    auto archive = FetchArchive(check, fetch, error);
     if (!archive)
     {
         return std::nullopt;

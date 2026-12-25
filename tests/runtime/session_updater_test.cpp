@@ -554,3 +554,57 @@ TEST_CASE("SelectUpdateHelperExecutable prefers sibling launcher and falls back 
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
 }
+
+TEST_CASE("CanTransitionUpdateLifecycle enforces monotonic updater transitions")
+{
+    using P = runtime::UpdateLifecyclePhase;
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Idle, P::Checking));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Checking, P::Downloading));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Downloading, P::Verifying));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Verifying, P::Extracting));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Extracting, P::Staging));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Staging, P::Applying));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Applying, P::ReadyToRestart));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Checking, P::Applying));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Downloading, P::Failed));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::ReadyToRestart, P::Idle));
+    CHECK(runtime::CanTransitionUpdateLifecycle(P::Applying, P::Stopping));
+
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Idle, P::Downloading));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Idle, P::Applying));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Downloading, P::Checking));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Extracting, P::Downloading));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Staging, P::Verifying));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Applying, P::Downloading));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Stopping, P::Idle));
+    CHECK_FALSE(runtime::CanTransitionUpdateLifecycle(P::Stopping, P::Checking));
+}
+
+TEST_CASE("session updater ApplyNowAsync progresses live through all monotonic lifecycle phases")
+{
+    SessionFixture fx("apply_now_phases");
+    std::vector<runtime::UpdateLifecyclePhase> observed;
+    runtime::SessionUpdater updater;
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig();
+    cfg.on_phase_change = [&observed](runtime::UpdateLifecyclePhase phase)
+    {
+        if (phase != runtime::UpdateLifecyclePhase::Stopping)
+        {
+            observed.push_back(phase);
+        }
+    };
+    cfg.schedule_fn = [](const runtime::PendingUpdateManifest&, std::string&) { return true; };
+    updater.Configure(std::move(cfg));
+
+    updater.ApplyNowAsync(false);
+    updater.WaitIdle();
+
+    using P = runtime::UpdateLifecyclePhase;
+    const std::vector<P> expected = {
+        P::Checking, P::Downloading, P::Verifying,      P::Extracting,
+        P::Staging,  P::Applying,    P::ReadyToRestart,
+    };
+    CHECK(observed == expected);
+    CHECK(updater.LifecyclePhase() == P::ReadyToRestart);
+    CHECK(updater.QuitRequested());
+}

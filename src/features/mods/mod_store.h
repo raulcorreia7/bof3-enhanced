@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -88,16 +89,45 @@ struct StoreActionResult
     std::string message;
 };
 
+enum class PackTransferPhase : std::uint8_t
+{
+    Idle = 0,
+    Checking,
+    Downloading,
+    Verifying,
+    Installing,
+};
+
+[[nodiscard]] constexpr std::string_view ToString(PackTransferPhase phase) noexcept
+{
+    switch (phase)
+    {
+    case PackTransferPhase::Idle:
+        return "Idle";
+    case PackTransferPhase::Checking:
+        return "Checking...";
+    case PackTransferPhase::Downloading:
+        return "Downloading...";
+    case PackTransferPhase::Verifying:
+        return "Verifying...";
+    case PackTransferPhase::Installing:
+        return "Installing...";
+    }
+    return "Idle";
+}
+
 [[nodiscard]] bool IsValidStorePackID(std::string_view id) noexcept;
 [[nodiscard]] StoreCatalogResult ParseModCatalog(std::string_view toml_text,
                                                  bool custom_source = false,
                                                  std::string_view base_uri = {});
-[[nodiscard]] StoreActionResult InstallModFromBytes(const StorePackEntry& entry,
-                                                    std::span<const std::byte> data,
-                                                    const std::filesystem::path& mods_dir);
+[[nodiscard]] StoreActionResult
+InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
+                    const std::filesystem::path& mods_dir,
+                    std::function<void(PackTransferPhase)> progress = {});
 [[nodiscard]] StoreActionResult
 DownloadAndInstallMod(const StorePackEntry& entry, const std::filesystem::path& mods_dir,
-                      const platform::net::ITransport* transport = nullptr);
+                      const platform::net::ITransport* transport = nullptr,
+                      std::function<void(PackTransferPhase)> progress = {});
 [[nodiscard]] StoreActionResult RemoveInstalledMod(std::string_view id,
                                                    const std::filesystem::path& mods_dir);
 
@@ -264,10 +294,13 @@ public:
     [[nodiscard]] bool Revert();
     [[nodiscard]] bool SetFailed(PackStatus prior_stable, std::string error);
     void SyncInstalled(bool installed);
+    void SetTransferPhase(PackTransferPhase phase) noexcept;
 
     [[nodiscard]] PackStatus Status() const noexcept { return m_state; }
 
     [[nodiscard]] PackStatus LastStable() const noexcept { return m_prior_stable; }
+
+    [[nodiscard]] PackTransferPhase TransferPhase() const noexcept { return m_transfer_phase; }
 
     [[nodiscard]] bool IsBusy() const noexcept { return modding::IsBusy(m_state); }
 
@@ -284,6 +317,7 @@ public:
 private:
     PackStatus m_state = PackStatus::NotInstalled;
     PackStatus m_prior_stable = PackStatus::NotInstalled;
+    PackTransferPhase m_transfer_phase = PackTransferPhase::Idle;
     std::string m_last_error{};
     std::uint64_t m_revision = 0U;
 };

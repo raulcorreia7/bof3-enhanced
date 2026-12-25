@@ -236,6 +236,7 @@ void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
         entry.installed_version = install ? entry.version : std::string{};
         entry.update_available = false;
         entry.install_pending = false;
+        entry.transfer_phase.clear();
         if (install || !entry.incompatible)
         {
             if (entry.badge != "Default On")
@@ -253,6 +254,10 @@ void MarkStoreInstallPending(OverlayState& ov, std::string_view id, bool pending
         if (entry.id == id)
         {
             entry.install_pending = pending;
+            if (!pending)
+            {
+                entry.transfer_phase.clear();
+            }
             return;
         }
     }
@@ -562,11 +567,14 @@ std::pair<::ui::Tone, std::string> PackBadge(const OverlayState& ov, const ModSt
     case PackStatus::Failed:
         return {::ui::Tone::Error, "Error"};
     case PackStatus::Installing:
-        return {::ui::Tone::Info, "Installing..."};
+        return {::ui::Tone::Info,
+                item.transfer_phase.empty() ? std::string("Installing...") : item.transfer_phase};
     case PackStatus::Updating:
-        return {::ui::Tone::Info, "Updating..."};
+        return {::ui::Tone::Info,
+                item.transfer_phase.empty() ? std::string("Updating...") : item.transfer_phase};
     case PackStatus::Reinstalling:
-        return {::ui::Tone::Info, "Reinstalling..."};
+        return {::ui::Tone::Info,
+                item.transfer_phase.empty() ? std::string("Reinstalling...") : item.transfer_phase};
     case PackStatus::Removing:
         return {::ui::Tone::Warning, "Removing..."};
     case PackStatus::Installed:
@@ -605,6 +613,10 @@ std::string ActionLabel(const ModStoreItem& item, const PackState& lc)
 {
     if (lc.IsBusy())
     {
+        if (!item.transfer_phase.empty())
+        {
+            return item.transfer_phase;
+        }
         return std::string(ToString(lc.Status()));
     }
     if (lc.Status() == PackStatus::Failed)
@@ -776,6 +788,8 @@ void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
 {
     StoreView& vm = ViewFor(ov);
     const bool notify = ov.mode != OverlayMode::Hidden;
+    const bool should_toast =
+        notify && (!ov.mod_store_loaded || vm.catalog.Status() == CatalogStatus::Refreshing);
     ov.mod_store_loaded = true;
     if (!update.ok)
     {
@@ -806,7 +820,7 @@ void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
     {
         PushToast(ov, update.message, ActiveTheme(ov).danger);
     }
-    else
+    else if (should_toast)
     {
         PushToast(ov, std::format("Loaded {} pack(s)", ov.mod_store_items.size()),
                   ActiveTheme(ov).accent);
@@ -1046,7 +1060,8 @@ std::pair<::ui::Tone, std::string> ResolveModItemBadge(const ModStoreItem& item,
     }
     if (item.install_pending)
     {
-        return {::ui::Tone::Info, "Installing..."};
+        return {::ui::Tone::Info,
+                item.transfer_phase.empty() ? std::string("Installing...") : item.transfer_phase};
     }
     if (item.update_available)
     {

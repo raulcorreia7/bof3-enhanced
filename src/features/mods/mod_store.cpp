@@ -458,11 +458,16 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
 }
 
 StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
-                                      const std::filesystem::path& mods_dir)
+                                      const std::filesystem::path& mods_dir,
+                                      std::function<void(PackTransferPhase)> progress)
 {
     if (!IsValidStorePackID(entry.id) || mods_dir.empty())
     {
         return {.ok = false, .message = "Invalid mod ID or mods directory"};
+    }
+    if (progress)
+    {
+        progress(PackTransferPhase::Verifying);
     }
     if (data.size() != entry.bytes || entry.bytes == 0U || entry.bytes > kMaxModPackBytes)
     {
@@ -492,6 +497,10 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
         std::filesystem::remove(tmp_path, ec);
         return {.ok = false, .message = "Downloaded archive failed PK4 manifest validation"};
     }
+    if (progress)
+    {
+        progress(PackTransferPhase::Installing);
+    }
     std::string replace_err;
     if (!core::ReplaceFileAtomicPlatform(tmp_path, dst_path, &replace_err))
     {
@@ -508,13 +517,18 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
 
 StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
                                         const std::filesystem::path& mods_dir,
-                                        const platform::net::ITransport* transport)
+                                        const platform::net::ITransport* transport,
+                                        std::function<void(PackTransferPhase)> progress)
 {
     const auto policy = entry.custom_source ? platform::net::TransferPolicy::UserConfigured
                                             : platform::net::TransferPolicy::ReleaseOnly;
     if (!platform::net::IsAllowedTransferUri(entry.url, policy))
     {
         return {.ok = false, .message = "Pack URL is not allowed"};
+    }
+    if (progress)
+    {
+        progress(PackTransferPhase::Downloading);
     }
     const platform::net::ITransport& active =
         transport != nullptr ? *transport : platform::net::DefaultTransport();
@@ -523,7 +537,7 @@ StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
     {
         return {.ok = false, .message = response.error};
     }
-    return InstallModFromBytes(entry, response.body, mods_dir);
+    return InstallModFromBytes(entry, response.body, mods_dir, std::move(progress));
 }
 
 StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem::path& mods_dir)
@@ -591,6 +605,10 @@ bool PackState::Transition(PackStatus next, std::string error)
         m_prior_stable = m_state;
     }
     m_state = next;
+    if (!modding::IsBusy(next))
+    {
+        m_transfer_phase = PackTransferPhase::Idle;
+    }
     if (next == PackStatus::Installed || next == PackStatus::NotInstalled)
     {
         m_prior_stable = next;
@@ -626,6 +644,7 @@ bool PackState::Revert()
         return false;
     }
     m_state = m_prior_stable;
+    m_transfer_phase = PackTransferPhase::Idle;
     ++m_revision;
     return true;
 }
@@ -638,9 +657,20 @@ bool PackState::SetFailed(PackStatus prior_stable, std::string error)
     }
     m_prior_stable = prior_stable;
     m_state = PackStatus::Failed;
+    m_transfer_phase = PackTransferPhase::Idle;
     m_last_error = error.empty() ? std::string("Operation failed") : std::move(error);
     ++m_revision;
     return true;
+}
+
+void PackState::SetTransferPhase(PackTransferPhase phase) noexcept
+{
+    if (m_transfer_phase == phase)
+    {
+        return;
+    }
+    m_transfer_phase = phase;
+    ++m_revision;
 }
 
 void PackState::SyncInstalled(bool installed)
@@ -701,16 +731,21 @@ void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider
 }
 
 StoreActionResult DownloadPack(const std::shared_ptr<const CatalogProvider>& provider,
-                               const StorePackEntry& entry, const std::filesystem::path& mods_dir)
+                               const StorePackEntry& entry, const std::filesystem::path& mods_dir,
+                               std::function<void(PackTransferPhase)> progress = {})
 {
     if (!provider)
     {
-        return DownloadAndInstallMod(entry, mods_dir);
+        return DownloadAndInstallMod(entry, mods_dir, nullptr, std::move(progress));
+    }
+    if (progress)
+    {
+        progress(PackTransferPhase::Downloading);
     }
     const auto response = provider->FetchPack(entry);
     if (response.ok)
     {
-        return InstallModFromBytes(entry, response.body, mods_dir);
+        return InstallModFromBytes(entry, response.body, mods_dir, std::move(progress));
     }
     return StoreActionResult{.ok = false,
                              .message = response.error.empty()
@@ -855,7 +890,13 @@ struct ModStoreWorker::Impl
                 provider = it->second;
             }
         }
-        const StoreActionResult action = DownloadPack(provider, entry, mods_dir);
+        auto on_phase = [this, &entry](PackTransferPhase phase)
+        {
+            const std::scoped_lock lock(mutex);
+            packs[entry.id].SetTransferPhase(phase);
+            ++revision;
+        };
+        const StoreActionResult action = DownloadPack(provider, entry, mods_dir, on_phase);
         PackStatus final_state = PackStatus::Failed;
         PackStatus previous_status = PackStatus::NotInstalled;
         std::uint64_t next_rev = 0U;
