@@ -6,6 +6,38 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **Memory-Safe Image & JSON Decoders**
+  - Added a Wuffs v0.4 image decoder backend (`PNG`, `JPEG`, `BMP`, `GIF`, `TGA`, `WebP`, `QOI`) in
+    `src/engine/media/image_decode.cpp` with `stb_image` fallback for unrecognized formats.
+  - Added `core::json` (`src/base/json/`) backed by vendored `yyjson` 0.12.0 behind a private TU
+    boundary, replacing hand-rolled JSON parsing and serialization in `src/updater/update.cpp` and
+    `src/game/save_codec.cpp`.
+
+### Changed
+
+- **Allocators, Hash Tables & Base Layout**
+  - Vendored `mimalloc` v3.7.2 (`BOF3_ALLOCATOR=auto|mimalloc|system`), enabled by default on Linux
+    and macOS Release non-sanitizer builds of `bof3-enhanced` and automatically disabled under
+    sanitizers, Windows MinGW, Android, and WASM.
+  - Vendored `ankerl::unordered_dense` v5.4.0 (`core::memory::StringMap` / `StringSet`) across
+    `BoundedLruCache`, `EmiFastLoadCache`, disc path maps, `tex_scale_cache`, render overrides, and
+    UI toolkit tables, while encapsulating `FontAtlas`, `UIDataStore`, and `TextureDecodeCache`
+    behind `Impl` pointers so public headers stay free of third-party map headers.
+  - Organized `src/base/` into topic folders (`memory/`, `jobs/`, `json/`, `log/`, `fs/`, `math/`,
+    `os/`, `text/`).
+
+### Fixed
+
+- **Updater & Mod Store Progress States**
+  - Fixed update and mod-pack download phase transitions so `SessionUpdater`, `component_updater`,
+    and `ModStoreWorker` emit strict monotonic `Checking` / `Downloading` / `Verifying` /
+    `Extracting` / `Staging` / `Applying` (and `Downloading` / `Verifying` / `Installing`) states
+    and reset cleanly on completion or failure.
+
 ## [0.8.9] - 2026-12-25
 
 ### Changed
@@ -1317,4 +1349,5 @@ All user-visible changes to the port. The format follows
 [0.8.7]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...v0.8.7
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...HEAD
+[0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...HEAD
