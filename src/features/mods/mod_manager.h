@@ -45,6 +45,8 @@ public:
 
     ModManager(const ModManager&) = delete;
     ModManager& operator=(const ModManager&) = delete;
+    ModManager(ModManager&&) = delete;
+    ModManager& operator=(ModManager&&) = delete;
 
     void SetLocalization(std::shared_ptr<ui::LocalizationLayers> localization) noexcept
     {

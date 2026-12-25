@@ -106,6 +106,8 @@ public:
     ~ScriptSession();
     ScriptSession(const ScriptSession&) = delete;
     ScriptSession& operator=(const ScriptSession&) = delete;
+    ScriptSession(ScriptSession&&) = delete;
+    ScriptSession& operator=(ScriptSession&&) = delete;
 
     void SetHostCallbacks(ScriptHostCallbacks callbacks);
     void Load(ModManager& manager, std::uint32_t seed);

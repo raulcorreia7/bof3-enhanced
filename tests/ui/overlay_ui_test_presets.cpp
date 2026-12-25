@@ -219,7 +219,7 @@ void TestSaveRequestsWaitForSnapshotBoundary()
     CEmptyDisc disc;
     const bool was_headless = platform::IsHeadlessMode();
     platform::SetHeadlessMode(true);
-    const auto restore_video = core::MakeScopeExit(
+    const auto restore_video = core::memory::MakeScopeExit(
         [was_headless]()
         {
             platform::ShutdownPlatform();

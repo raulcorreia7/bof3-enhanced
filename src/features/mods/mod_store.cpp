@@ -756,6 +756,11 @@ struct ModStoreWorker::Impl
         }
     }
 
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
     void Run()
     {
         for (;;)

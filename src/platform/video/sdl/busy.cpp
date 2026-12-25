@@ -72,7 +72,7 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
         {
             continue;
         }
-        const core::UniqueFile file = core::OpenFile(
+        const core::memory::UniqueFile file = core::OpenFile(
             std::filesystem::path("/proc/self/fdinfo") / it->path().filename(), "rb");
         if (!file)
         {

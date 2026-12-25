@@ -83,7 +83,7 @@ struct SpriteSpec
 class UITextureBank
 {
 public:
-    UITextureBank();
+    UITextureBank() noexcept;
     ~UITextureBank();
 
     UITextureBank(const UITextureBank&) = delete;
@@ -128,6 +128,7 @@ public:
 
 private:
     struct Impl;
+    [[nodiscard]] Impl& EnsureImpl();
     std::unique_ptr<Impl> m_impl;
 };
 

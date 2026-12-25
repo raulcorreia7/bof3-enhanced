@@ -18,11 +18,11 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::memory
 {
 class Arena;
 class IMemoryView;
-}
+} // namespace core::memory
 
 namespace psx
 {
@@ -67,7 +67,7 @@ struct StartSnapshot
     std::uint64_t saved_vsync = 0U;
 };
 
-[[nodiscard]] const core::IMemoryView& LiveMemoryView() noexcept;
+[[nodiscard]] const core::memory::IMemoryView& LiveMemoryView() noexcept;
 
 class Machine
 {
@@ -112,7 +112,7 @@ public:
     [[nodiscard]] std::optional<StartSnapshot>
     PrepareStartSnapshot(std::vector<std::uint8_t> bytes) const;
     [[nodiscard]] bool CanResume(const StartSnapshot& pending) const;
-    [[nodiscard]] psx::SnapshotError SnapshotToArena(core::Arena& arena,
+    [[nodiscard]] psx::SnapshotError SnapshotToArena(core::memory::Arena& arena,
                                                      std::span<const std::uint8_t>& out_view) const;
     [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
 

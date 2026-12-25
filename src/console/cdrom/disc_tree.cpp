@@ -40,7 +40,7 @@ constexpr std::size_t kHeaderModeOffset = 3;
 constexpr std::size_t kSubheaderOffset = 16;
 constexpr std::size_t kSubheaderBytes = 8;
 
-using FileHandle = core::UniqueFile;
+using FileHandle = core::memory::UniqueFile;
 
 struct DiscPathHash
 {
@@ -673,8 +673,8 @@ std::unique_ptr<IDiscSource> OpenMixedTree(const std::filesystem::path& root,
 
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw)
 {
-    core::MemorySet(raw, 0, kRawSectorSize);
-    core::MemoryCopy(raw, kSectorSync.data(), kSectorSync.size());
+    core::memory::MemorySet(raw, 0, kRawSectorSize);
+    core::memory::MemoryCopy(raw, kSectorSync.data(), kSectorSync.size());
 
     const std::uint64_t frames = std::uint64_t{lba} + kLeadIn;
     const auto seconds = static_cast<std::uint32_t>(frames / psx::kFramesPerSecond);
@@ -685,15 +685,15 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
 
     if (payload.size() == kXaSectorSize)
     {
-        core::MemoryCopy(raw + kSubheaderOffset, payload.data(), kXaSectorSize);
+        core::memory::MemoryCopy(raw + kSubheaderOffset, payload.data(), kXaSectorSize);
         return;
     }
 
     const std::array<std::uint8_t, kSubheaderBytes> subheader = {0, 0, kSubmodeData, 0,
                                                                  0, 0, kSubmodeData, 0};
-    core::MemoryCopy(raw + kSubheaderOffset, subheader.data(), subheader.size());
-    core::MemoryCopy(raw + kSectorDataOffset, payload.data(),
-                     std::min<std::size_t>(payload.size(), kSectorSize));
+    core::memory::MemoryCopy(raw + kSubheaderOffset, subheader.data(), subheader.size());
+    core::memory::MemoryCopy(raw + kSectorDataOffset, payload.data(),
+                             std::min<std::size_t>(payload.size(), kSectorSize));
 }
 
 }

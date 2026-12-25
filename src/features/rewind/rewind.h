@@ -38,6 +38,8 @@ public:
 
     RewindBuffer(const RewindBuffer&) = delete;
     RewindBuffer& operator=(const RewindBuffer&) = delete;
+    RewindBuffer(RewindBuffer&&) = delete;
+    RewindBuffer& operator=(RewindBuffer&&) = delete;
 
     void SetAsyncCompress(bool enabled);
 

@@ -54,6 +54,19 @@ constexpr int kFastForwardAudioMute = static_cast<int>(psx::FastForwardAudioMode
 static_assert(std::atomic<bool>::is_always_lock_free,
               "audio callback requires lock-free bool atomics");
 
+struct SdlFreeDeleter
+{
+    void operator()(void* ptr) const noexcept
+    {
+        if (ptr != nullptr)
+        {
+            SDL_free(ptr);
+        }
+    }
+};
+
+using UniqueDeviceList = core::memory::UniqueHandle<SDL_AudioDeviceID, SdlFreeDeleter>;
+
 struct AudioStreamDeleter
 {
     void operator()(void* stream) const noexcept
@@ -65,7 +78,7 @@ struct AudioStreamDeleter
     }
 };
 
-using UniqueAudioStream = core::UniqueHandle<void, AudioStreamDeleter>;
+using UniqueAudioStream = core::memory::UniqueHandle<void, AudioStreamDeleter>;
 
 struct UISfxState
 {
@@ -124,22 +137,21 @@ SDL_AudioDeviceID ResolvePlaybackDeviceID(std::string_view device_name)
         return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
     }
     int count = 0;
-    SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count);
-    if (devices == nullptr)
+    const UniqueDeviceList devices(SDL_GetAudioPlaybackDevices(&count));
+    if (!devices)
     {
         return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
     }
     SDL_AudioDeviceID found = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
     for (int i = 0; i < count; ++i)
     {
-        const char* name = SDL_GetAudioDeviceName(devices[i]);
+        const char* name = SDL_GetAudioDeviceName(devices.get()[i]);
         if (name != nullptr && std::string_view(name) == device_name)
         {
-            found = devices[i];
+            found = devices.get()[i];
             break;
         }
     }
-    SDL_free(devices);
     if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
     {
         core::Log::Warn("audio", R"(playback device "{}" not found; using system default)",
@@ -244,10 +256,9 @@ Sample StudioShelfSample(Sample input, float& low_state, float& high_state, floa
 
 struct AudioOut::Impl
 {
-    static constexpr std::size_t kMaxUiSfxVoices = 4U;
+    static constexpr std::size_t kMaxUISfxVoices = 4U;
 
     std::mutex stream_mutex;
-    UniqueAudioStream stream;
     std::string device_name;
     std::array<float, 2> lp_state{0.0F, 0.0F};
     float lp_alpha = 1.0F;
@@ -259,7 +270,7 @@ struct AudioOut::Impl
     bool initialized = false;
 
     std::mutex ui_sfx_mutex;
-    std::array<UISfxState, kMaxUiSfxVoices> ui_sfx{};
+    std::array<UISfxState, kMaxUISfxVoices> ui_sfx{};
     std::size_t ui_sfx_next = 0U;
 
     std::atomic<float> volume{1.0F};
@@ -277,6 +288,9 @@ struct AudioOut::Impl
     std::atomic<std::uint32_t> active_voices{0U};
 
     psx::AudioRingResampler resampler;
+    // Declared last so reverse destruction order always tears down the SDL callback stream
+    // before any mutex, resampler, tone filter, or atomic accessed by the audio thread.
+    UniqueAudioStream stream;
 
     template <typename Sample, typename PullFn, typename MixFn>
     void PullTypedIntoStream(void* sdl_stream, int additional_amount, int frame_bytes, PullFn pull,
@@ -770,28 +784,28 @@ std::vector<std::string> AudioOut::PlaybackDevices()
     {
         return out;
     }
-    int count = 0;
-    SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count);
-    if (devices == nullptr)
-    {
-        if (initialized_here)
+    const core::memory::ScopeExit quit_audio(
+        [initialized_here]() noexcept
         {
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        }
+            if (initialized_here)
+            {
+                SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            }
+        });
+    int count = 0;
+    const UniqueDeviceList devices(SDL_GetAudioPlaybackDevices(&count));
+    if (!devices)
+    {
         return out;
     }
     out.reserve(static_cast<std::size_t>(std::max(0, count)));
     for (int i = 0; i < count; ++i)
     {
-        if (const char* name = SDL_GetAudioDeviceName(devices[i]); name != nullptr && *name != '\0')
+        if (const char* name = SDL_GetAudioDeviceName(devices.get()[i]);
+            name != nullptr && *name != '\0')
         {
             out.emplace_back(name);
         }
-    }
-    SDL_free(devices);
-    if (initialized_here)
-    {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
     return out;
 }

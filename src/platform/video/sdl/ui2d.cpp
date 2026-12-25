@@ -56,7 +56,7 @@ namespace platform::gfx
 {
 namespace
 {
-using ShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
+using ShaderHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
 
 constexpr std::uint32_t kInitialVtxBytes = 65536U;
 constexpr std::uint32_t kInitialIdxBytes = 32768U;
@@ -227,13 +227,16 @@ struct FragBindState
 
 struct UI2dBatcher::Impl
 {
-    using PipelineHandle =
-        core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
-    using SamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
-    using TextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-    using BufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
-    using TransferHandle =
-        core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+    using PipelineHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline,
+                                                     SDL_ReleaseGPUGraphicsPipeline>;
+    using SamplerHandle =
+        core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+    using TextureHandle =
+        core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+    using BufferHandle =
+        core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+    using TransferHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer,
+                                                     SDL_ReleaseGPUTransferBuffer>;
 
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_INVALID;

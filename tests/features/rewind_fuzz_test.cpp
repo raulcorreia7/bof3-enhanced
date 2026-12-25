@@ -293,7 +293,7 @@ TEST_CASE("rewind_fuzz: sync oracle")
     {
         RunSyncOracleSession(run, kIntervals[run]);
     }
-    CHECK(core::SharedScratchUserCount() == 0U);
+    CHECK(core::memory::SharedScratchUserCount() == 0U);
 }
 
 void VerifyParity(const runtime::RewindBuffer& sync_buf, const runtime::RewindBuffer& async_buf)

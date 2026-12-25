@@ -23,11 +23,13 @@ inline constexpr int kObserveTimeout = 2;
 class SessionObserver
 {
 public:
-    SessionObserver();
+    SessionObserver() noexcept;
     ~SessionObserver();
 
     SessionObserver(const SessionObserver&) = delete;
     SessionObserver& operator=(const SessionObserver&) = delete;
+    SessionObserver(SessionObserver&&) = delete;
+    SessionObserver& operator=(SessionObserver&&) = delete;
 
     void Start(const Options& options, std::span<const ProgramImage> images,
                AudioRecorder* audio_out = nullptr, DigestLogger* digest_log = nullptr);
@@ -44,6 +46,7 @@ public:
 
 private:
     struct Impl;
+    Impl& EnsureImpl();
     std::unique_ptr<Impl> m_impl;
 };
 

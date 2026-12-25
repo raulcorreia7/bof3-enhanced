@@ -38,7 +38,7 @@ class RewindBuffer;
 struct SettingSpec;
 struct StartSnapshot;
 struct TitleMenu;
-struct WidescreenHUDLayout;
+class WidescreenHUDLayout;
 } // namespace runtime
 
 namespace ui

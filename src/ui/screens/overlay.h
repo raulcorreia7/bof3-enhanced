@@ -255,8 +255,8 @@ public:
                      const runtime::FrameSample& sample, bool allow_rewind_capture = true) override;
     void ResetRewindHistory(std::uint64_t current_vsync) override;
 
-    [[nodiscard]] UiHotReloadSnapshot CaptureHotReloadState() const noexcept override;
-    void RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept override;
+    [[nodiscard]] UIHotReloadSnapshot CaptureHotReloadState() const noexcept override;
+    void RestoreHotReloadState(const UIHotReloadSnapshot& state) noexcept override;
 
     [[nodiscard]] OverlayState& State() noexcept { return *m_state; }
 

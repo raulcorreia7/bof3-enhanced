@@ -54,7 +54,7 @@ struct RewindBuffer::Impl
     core::Lz4DeltaCodec codec;
     std::deque<Gop> gops;
     std::vector<std::uint8_t> active_keyframe;
-    core::ScratchLease scratch_lease;
+    core::memory::ScratchLease scratch_lease;
     std::size_t frame_count = 0;
     std::size_t stored_bytes = 0;
 
@@ -67,11 +67,11 @@ struct RewindBuffer::Impl
     mutable std::condition_variable idle_cv;
     std::deque<PendingSnapshot> pending;
     std::vector<std::vector<std::uint8_t>> free_staging;
-    std::unique_ptr<core::HeapArena> worker_scratch;
-    std::thread worker;
+    std::unique_ptr<core::memory::HeapArena> worker_scratch;
     bool worker_running = false;
     bool stop_requested = false;
     bool in_flight = false;
+    std::thread worker;
 
     explicit Impl(RewindConfig cfg) : config(cfg)
     {
@@ -86,6 +86,11 @@ struct RewindBuffer::Impl
     }
 
     ~Impl() { StopWorker(); }
+
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
 
     void StartWorker()
     {
@@ -131,14 +136,14 @@ struct RewindBuffer::Impl
         idle_cv.wait(lock, [this] { return pending.empty() && !in_flight; });
     }
 
-    core::Arena& EnsureWorkerScratch(std::size_t raw_bytes)
+    core::memory::Arena& EnsureWorkerScratch(std::size_t raw_bytes)
     {
         const std::size_t needed =
             std::max(kMinWorkerScratchBytes,
                      (raw_bytes * kWorkerScratchMultiplier) + kWorkerScratchOverheadBytes);
         if (!worker_scratch || worker_scratch->Get().Capacity() < needed)
         {
-            worker_scratch = std::make_unique<core::HeapArena>(needed);
+            worker_scratch = std::make_unique<core::memory::HeapArena>(needed);
         }
         worker_scratch->Reset();
         return worker_scratch->Get();
@@ -160,7 +165,7 @@ struct RewindBuffer::Impl
             lock.unlock();
             space_cv.notify_one();
 
-            core::Arena& scratch = EnsureWorkerScratch(job.raw.size());
+            core::memory::Arena& scratch = EnsureWorkerScratch(job.raw.size());
             (void)PushSync(job.vsync, job.raw, &scratch);
 
             lock.lock();
@@ -203,7 +208,7 @@ struct RewindBuffer::Impl
     }
 
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
-                      core::Arena* arena)
+                      core::memory::Arena* arena)
     {
         Gop gop;
         gop.keyframe_vsync = vsync;
@@ -227,7 +232,7 @@ struct RewindBuffer::Impl
     }
 
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
-                       core::Arena* arena)
+                       core::memory::Arena* arena)
     {
         while (gops.size() > 1U && stored_bytes > config.max_memory_bytes)
         {
@@ -246,7 +251,8 @@ struct RewindBuffer::Impl
         }
     }
 
-    bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, core::Arena* arena)
+    bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
+                  core::memory::Arena* arena)
     {
         if (config.max_memory_bytes == 0U || raw_bytes.size() > config.max_memory_bytes)
         {

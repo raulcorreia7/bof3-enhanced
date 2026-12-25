@@ -301,7 +301,7 @@ bool CaptureMachineSnapshot(const runtime::Machine& machine, SnapshotFileWriter&
     {
         return false;
     }
-    const core::ScopedScratch scratch;
+    const core::memory::ScopedScratch scratch;
     std::span<const std::uint8_t> view;
     if (machine.SnapshotToArena(scratch.Get(), view) != psx::SnapshotError::Ok)
     {

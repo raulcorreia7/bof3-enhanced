@@ -20,6 +20,8 @@ public:
 
     DiskWorker(const DiskWorker&) = delete;
     DiskWorker& operator=(const DiskWorker&) = delete;
+    DiskWorker(DiskWorker&&) = delete;
+    DiskWorker& operator=(DiskWorker&&) = delete;
 
     void Start();
     void Shutdown();

@@ -310,7 +310,11 @@ bool ModManager::HasScripts() const
 
 ModManager::~ModManager()
 {
-    m_impl->native_mods.clear();
+    if (!m_impl)
+    {
+        return;
+    }
+    UnloadNativeMods();
     if (!m_languages.empty() && m_localization != nullptr)
     {
         (void)m_localization->ApplyLanguage({}, {});

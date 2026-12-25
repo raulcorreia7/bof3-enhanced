@@ -470,7 +470,6 @@ struct Localization::Impl
                         bool allow_override);
     bool MergeExtraTables(std::span<const std::string> extra_tables, std::size_t& remaining);
 
-    std::shared_ptr<LocalizationLayers> layers;
     CatalogMap strings;
     BitmapFont font;
     OutlineFontSet outline_fonts;
@@ -478,49 +477,58 @@ struct Localization::Impl
     std::uint64_t dir_fingerprint = 0U;
 };
 
-LocalizationLayers::LocalizationLayers() : m_impl(std::make_unique<Impl>()) {}
+LocalizationLayers::LocalizationLayers() noexcept = default;
 
 LocalizationLayers::~LocalizationLayers() = default;
 
+LocalizationLayers::Impl& LocalizationLayers::EnsureImpl()
+{
+    if (!m_impl)
+    {
+        m_impl = std::make_unique<Impl>();
+    }
+    return *m_impl;
+}
+
 void LocalizationLayers::BumpRevision() noexcept
 {
-    ++m_impl->revision;
+    ++EnsureImpl().revision;
 }
 
 const BitmapFont& LocalizationLayers::ModFont() const noexcept
 {
-    return m_impl->mod_font;
+    static const BitmapFont kEmptyFont{};
+    return m_impl ? m_impl->mod_font : kEmptyFont;
 }
 
 const BitmapFont& LocalizationLayers::LanguageFont() const noexcept
 {
-    return m_impl->language_font;
+    static const BitmapFont kEmptyFont{};
+    return m_impl ? m_impl->language_font : kEmptyFont;
 }
 
 const OutlineFontSet& LocalizationLayers::ModOutlineFonts() const noexcept
 {
-    return m_impl->mod_outline_fonts;
+    static const OutlineFontSet kEmptyOutlines{};
+    return m_impl ? m_impl->mod_outline_fonts : kEmptyOutlines;
 }
 
 const OutlineFontSet& LocalizationLayers::LanguageOutlineFonts() const noexcept
 {
-    return m_impl->language_outline_fonts;
+    static const OutlineFontSet kEmptyOutlines{};
+    return m_impl ? m_impl->language_outline_fonts : kEmptyOutlines;
 }
 
 std::uint64_t LocalizationLayers::FontRevision() const noexcept
 {
-    return m_impl->revision;
+    return m_impl ? m_impl->revision : 0U;
 }
 
-Localization::Localization() : m_impl(std::make_unique<Impl>())
-{
-    m_impl->layers = std::make_shared<LocalizationLayers>();
-}
+Localization::Localization() : m_layers(std::make_shared<LocalizationLayers>()) {}
 
 Localization::Localization(std::shared_ptr<LocalizationLayers> layers)
-    : m_impl(std::make_unique<Impl>())
+    : m_layers(layers ? std::move(layers) : std::make_shared<LocalizationLayers>())
 {
-    m_impl->layers = layers ? std::move(layers) : std::make_shared<LocalizationLayers>();
 }
 
 Localization::~Localization() = default;
@@ -528,31 +536,49 @@ Localization::~Localization() = default;
 Localization::Localization(Localization&&) noexcept = default;
 Localization& Localization::operator=(Localization&&) noexcept = default;
 
+LocalizationLayers& Localization::EnsureLayers()
+{
+    if (!m_layers)
+    {
+        m_layers = std::make_shared<LocalizationLayers>();
+    }
+    return *m_layers;
+}
+
+Localization::Impl& Localization::EnsureLocal()
+{
+    if (!m_local)
+    {
+        m_local = std::make_unique<Impl>();
+    }
+    return *m_local;
+}
+
 std::shared_ptr<LocalizationLayers> Localization::Layers() const noexcept
 {
-    return m_impl->layers;
+    return m_layers;
 }
 
 void Localization::BindLayers(std::shared_ptr<LocalizationLayers> layers)
 {
-    m_impl->layers = layers ? std::move(layers) : std::make_shared<LocalizationLayers>();
+    m_layers = layers ? std::move(layers) : std::make_shared<LocalizationLayers>();
 }
 
 void Localization::SetScriptCatalog(Catalog catalog)
 {
-    m_impl->layers->SetScriptCatalog(std::move(catalog));
+    EnsureLayers().SetScriptCatalog(std::move(catalog));
 }
 
 bool Localization::ApplyModCatalog(std::string_view data, std::string_view font,
                                    std::span<const std::string> extra_tables,
                                    OutlineFontSet outline_fonts)
 {
-    return m_impl->layers->ApplyModCatalog(data, font, extra_tables, std::move(outline_fonts));
+    return EnsureLayers().ApplyModCatalog(data, font, extra_tables, std::move(outline_fonts));
 }
 
 void Localization::SetModOutlineFonts(OutlineFontSet outline_fonts)
 {
-    m_impl->layers->SetModOutlineFonts(std::move(outline_fonts));
+    EnsureLayers().SetModOutlineFonts(std::move(outline_fonts));
 }
 
 bool Localization::ApplyLanguage(std::string_view data, std::string_view font,
@@ -560,38 +586,42 @@ bool Localization::ApplyLanguage(std::string_view data, std::string_view font,
                                  std::span<const std::string> extra_tables,
                                  OutlineFontSet outline_fonts)
 {
-    return m_impl->layers->ApplyLanguage(data, font, directory, extra_tables,
-                                         std::move(outline_fonts));
+    return EnsureLayers().ApplyLanguage(data, font, directory, extra_tables,
+                                        std::move(outline_fonts));
 }
 
 bool Localization::PollLanguageTablesReload()
 {
-    return m_impl->layers->PollLanguageTablesReload();
+    return m_layers && m_layers->PollLanguageTablesReload();
 }
 
 const BitmapFont& Localization::ModFont() const noexcept
 {
-    return m_impl->layers->ModFont();
+    static const BitmapFont kEmptyFont{};
+    return m_layers ? m_layers->ModFont() : kEmptyFont;
 }
 
 const BitmapFont& Localization::LanguageFont() const noexcept
 {
-    return m_impl->layers->LanguageFont();
+    static const BitmapFont kEmptyFont{};
+    return m_layers ? m_layers->LanguageFont() : kEmptyFont;
 }
 
 std::uint64_t Localization::FontRevision() const noexcept
 {
-    return m_impl->layers->FontRevision();
+    return m_layers ? m_layers->FontRevision() : 0U;
 }
 
 const BitmapFont& Localization::Font() const noexcept
 {
-    return m_impl->font;
+    static const BitmapFont kEmptyFont{};
+    return m_local ? m_local->font : kEmptyFont;
 }
 
 const OutlineFontSet& Localization::OutlineFonts() const noexcept
 {
-    return m_impl->outline_fonts;
+    static const OutlineFontSet kEmptyOutlines{};
+    return m_local ? m_local->outline_fonts : kEmptyOutlines;
 }
 
 bool Localization::LoadCatalog(std::string_view data)
@@ -610,7 +640,7 @@ bool Localization::LoadCatalog(std::string_view data)
     {
         return false;
     }
-    m_impl->strings = std::move(strings);
+    EnsureLocal().strings = std::move(strings);
     return true;
 }
 
@@ -627,7 +657,7 @@ bool Localization::Impl::MergeCatalog(std::string_view data, std::size_t& remain
         return false;
     }
     remaining -= data.size();
-    for (auto& [key, value] : table.m_impl->strings)
+    for (auto& [key, value] : table.EnsureLocal().strings)
     {
         auto [it, inserted] = strings.try_emplace(key, std::move(value));
         if (!inserted)
@@ -691,8 +721,9 @@ bool Localization::Impl::LoadTables(const std::filesystem::path& directory)
 
 void Localization::LoadFromDirectory(const std::filesystem::path& directory)
 {
-    m_impl->watch_directory = directory;
-    m_impl->dir_fingerprint = ComputeLocalDirFingerprint(directory);
+    Impl& local = EnsureLocal();
+    local.watch_directory = directory;
+    local.dir_fingerprint = ComputeLocalDirFingerprint(directory);
     Localization candidate;
     const auto catalog_path = directory / "localization.toml";
     if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
@@ -705,22 +736,22 @@ void Localization::LoadFromDirectory(const std::filesystem::path& directory)
     std::size_t remaining = kMaxTotalTableBytes;
     for (const auto& path : table_files)
     {
-        if (!candidate.m_impl->MergeTableFile(path, remaining, true))
+        if (!candidate.EnsureLocal().MergeTableFile(path, remaining, true))
         {
             core::Log::Warn("localization", "Invalid table {}", path.string());
         }
     }
     const auto font_path = directory / "localization.hex";
     if (const auto font = ReadBoundedFile(font_path, kMaxFontBytes);
-        font && !candidate.m_impl->font.LoadHex(*font))
+        font && !candidate.EnsureLocal().font.LoadHex(*font))
     {
         core::Log::Warn("localization", "Invalid bitmap font {}", font_path.string());
     }
-    candidate.m_impl->outline_fonts = LoadLocalOutlineFonts(directory);
-    m_impl->strings = std::move(candidate.m_impl->strings);
-    m_impl->font = std::move(candidate.m_impl->font);
-    m_impl->outline_fonts = std::move(candidate.m_impl->outline_fonts);
-    m_impl->layers->BumpRevision();
+    candidate.EnsureLocal().outline_fonts = LoadLocalOutlineFonts(directory);
+    local.strings = std::move(candidate.EnsureLocal().strings);
+    local.font = std::move(candidate.EnsureLocal().font);
+    local.outline_fonts = std::move(candidate.EnsureLocal().outline_fonts);
+    EnsureLayers().BumpRevision();
 }
 
 namespace
@@ -743,23 +774,23 @@ bool ReloadCandidateCatalog(const std::filesystem::path& watch_dir, Localization
 
 bool Localization::PollDirectoryReload()
 {
-    if (m_impl->watch_directory.empty())
+    if (!m_local || m_local->watch_directory.empty())
     {
         return false;
     }
-    const std::uint64_t next_fp = ComputeLocalDirFingerprint(m_impl->watch_directory);
-    if (next_fp == m_impl->dir_fingerprint)
+    const std::uint64_t next_fp = ComputeLocalDirFingerprint(m_local->watch_directory);
+    if (next_fp == m_local->dir_fingerprint)
     {
         return false;
     }
-    m_impl->dir_fingerprint = next_fp;
+    m_local->dir_fingerprint = next_fp;
     Localization candidate;
-    if (!ReloadCandidateCatalog(m_impl->watch_directory, candidate))
+    if (!ReloadCandidateCatalog(m_local->watch_directory, candidate))
     {
         return false;
     }
     std::error_code ec;
-    const auto table_files = SortedTOMLFiles(m_impl->watch_directory / "localization", ec);
+    const auto table_files = SortedTOMLFiles(m_local->watch_directory / "localization", ec);
     if (ec)
     {
         return false;
@@ -767,28 +798,28 @@ bool Localization::PollDirectoryReload()
     std::size_t remaining = kMaxTotalTableBytes;
     for (const auto& path : table_files)
     {
-        if (!candidate.m_impl->MergeTableFile(path, remaining, true))
+        if (!candidate.EnsureLocal().MergeTableFile(path, remaining, true))
         {
             core::Log::Warn("localization", "Keeping active catalog; invalid reload of {}",
                             path.string());
             return false;
         }
     }
-    const auto font_path = m_impl->watch_directory / "localization.hex";
+    const auto font_path = m_local->watch_directory / "localization.hex";
     if (const auto font = ReadBoundedFile(font_path, kMaxFontBytes);
-        font && !candidate.m_impl->font.LoadHex(*font))
+        font && !candidate.EnsureLocal().font.LoadHex(*font))
     {
         core::Log::Warn("localization", "Keeping active bitmap font; invalid reload of {}",
                         font_path.string());
         return false;
     }
-    candidate.m_impl->outline_fonts = LoadLocalOutlineFonts(m_impl->watch_directory);
-    m_impl->strings = std::move(candidate.m_impl->strings);
-    m_impl->font = std::move(candidate.m_impl->font);
-    m_impl->outline_fonts = std::move(candidate.m_impl->outline_fonts);
-    m_impl->layers->BumpRevision();
+    candidate.EnsureLocal().outline_fonts = LoadLocalOutlineFonts(m_local->watch_directory);
+    m_local->strings = std::move(candidate.EnsureLocal().strings);
+    m_local->font = std::move(candidate.EnsureLocal().font);
+    m_local->outline_fonts = std::move(candidate.EnsureLocal().outline_fonts);
+    EnsureLayers().BumpRevision();
     core::Log::Info("localization", "Reloaded local translations from {}",
-                    m_impl->watch_directory.string());
+                    m_local->watch_directory.string());
     return true;
 }
 
@@ -798,8 +829,9 @@ bool Localization::ValidateModCatalog(std::string_view data, std::string_view fo
     Localization candidate;
     std::size_t remaining = kMaxTotalTableBytes;
     const bool base_ok = data.empty() || candidate.LoadCatalog(data);
-    return base_ok && candidate.m_impl->MergeExtraTables(extra_tables, remaining) &&
-           !candidate.m_impl->strings.empty() && candidate.m_impl->font.LoadHex(font);
+    Impl& local = candidate.EnsureLocal();
+    return base_ok && local.MergeExtraTables(extra_tables, remaining) && !local.strings.empty() &&
+           local.font.LoadHex(font);
 }
 
 bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view font,
@@ -809,27 +841,29 @@ bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view
     Localization candidate;
     std::size_t remaining = Localization::kMaxTotalTableBytes;
     const bool has_catalog = !data.empty() || !extra_tables.empty();
+    Localization::Impl& local = candidate.EnsureLocal();
     if (has_catalog && ((!data.empty() && !candidate.LoadCatalog(data)) ||
-                        !candidate.m_impl->MergeExtraTables(extra_tables, remaining) ||
-                        candidate.m_impl->strings.empty()))
+                        !local.MergeExtraTables(extra_tables, remaining) || local.strings.empty()))
     {
         return false;
     }
-    if ((!font.empty() && !has_catalog) || !candidate.m_impl->font.LoadHex(font))
+    if ((!font.empty() && !has_catalog) || !local.font.LoadHex(font))
     {
         return false;
     }
-    m_impl->mod_strings = std::move(candidate.m_impl->strings);
-    m_impl->mod_font = std::move(candidate.m_impl->font);
-    m_impl->mod_outline_fonts = std::move(outline_fonts);
-    ++m_impl->revision;
+    Impl& impl = EnsureImpl();
+    impl.mod_strings = std::move(local.strings);
+    impl.mod_font = std::move(local.font);
+    impl.mod_outline_fonts = std::move(outline_fonts);
+    ++impl.revision;
     return true;
 }
 
 void LocalizationLayers::SetModOutlineFonts(OutlineFontSet outline_fonts)
 {
-    m_impl->mod_outline_fonts = std::move(outline_fonts);
-    ++m_impl->revision;
+    Impl& impl = EnsureImpl();
+    impl.mod_outline_fonts = std::move(outline_fonts);
+    ++impl.revision;
 }
 
 bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view font,
@@ -839,32 +873,33 @@ bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view f
 {
     Localization candidate;
     std::size_t remaining = Localization::kMaxTotalTableBytes;
+    Localization::Impl& local = candidate.EnsureLocal();
     if ((!data.empty() && !candidate.LoadCatalog(data)) ||
-        !candidate.m_impl->MergeExtraTables(extra_tables, remaining) ||
-        !candidate.m_impl->font.LoadHex(font))
+        !local.MergeExtraTables(extra_tables, remaining) || !local.font.LoadHex(font))
     {
         return false;
     }
-    if (!candidate.m_impl->LoadTables(directory))
+    if (!local.LoadTables(directory))
     {
         core::Log::Warn("localization", "Invalid or duplicate text tables in {}",
                         directory.string());
         return false;
     }
-    m_impl->language_strings = std::move(candidate.m_impl->strings);
-    m_impl->language_font = std::move(candidate.m_impl->font);
-    m_impl->language_outline_fonts = std::move(outline_fonts);
-    m_impl->language_base_data.assign(data);
-    m_impl->language_base_tables.assign(extra_tables.begin(), extra_tables.end());
-    m_impl->language_tables_dir = directory;
-    m_impl->language_tables_fingerprint = ComputeTableDirFingerprint(directory);
-    ++m_impl->revision;
+    Impl& impl = EnsureImpl();
+    impl.language_strings = std::move(local.strings);
+    impl.language_font = std::move(local.font);
+    impl.language_outline_fonts = std::move(outline_fonts);
+    impl.language_base_data.assign(data);
+    impl.language_base_tables.assign(extra_tables.begin(), extra_tables.end());
+    impl.language_tables_dir = directory;
+    impl.language_tables_fingerprint = ComputeTableDirFingerprint(directory);
+    ++impl.revision;
     return true;
 }
 
 bool LocalizationLayers::PollLanguageTablesReload()
 {
-    if (m_impl->language_tables_dir.empty())
+    if (!m_impl || m_impl->language_tables_dir.empty())
     {
         return false;
     }
@@ -876,16 +911,17 @@ bool LocalizationLayers::PollLanguageTablesReload()
     m_impl->language_tables_fingerprint = next_fp;
     Localization candidate;
     std::size_t remaining = Localization::kMaxTotalTableBytes;
+    Localization::Impl& local = candidate.EnsureLocal();
     if ((!m_impl->language_base_data.empty() &&
          !candidate.LoadCatalog(m_impl->language_base_data)) ||
-        !candidate.m_impl->MergeExtraTables(m_impl->language_base_tables, remaining) ||
-        !candidate.m_impl->LoadTables(m_impl->language_tables_dir))
+        !local.MergeExtraTables(m_impl->language_base_tables, remaining) ||
+        !local.LoadTables(m_impl->language_tables_dir))
     {
         core::Log::Warn("localization", "Keeping active language tables; invalid reload in {}",
                         m_impl->language_tables_dir.string());
         return false;
     }
-    m_impl->language_strings = std::move(candidate.m_impl->strings);
+    m_impl->language_strings = std::move(local.strings);
     ++m_impl->revision;
     core::Log::Info("localization", "Reloaded language tables from {}",
                     m_impl->language_tables_dir.string());
@@ -899,16 +935,21 @@ bool Localization::ValidEntry(std::string_view id, std::string_view value)
 
 void LocalizationLayers::SetScriptCatalog(Catalog catalog)
 {
-    m_impl->script_strings.clear();
+    Impl& impl = EnsureImpl();
+    impl.script_strings.clear();
     for (auto& [key, value] : catalog)
     {
-        m_impl->script_strings.insert_or_assign(std::move(key), std::move(value));
+        impl.script_strings.insert_or_assign(std::move(key), std::move(value));
     }
-    ++m_impl->revision;
+    ++impl.revision;
 }
 
 std::string_view LocalizationLayers::Text(std::string_view id, std::string_view fallback) const
 {
+    if (!m_impl)
+    {
+        return fallback;
+    }
     if (const auto script = m_impl->script_strings.find(id); script != m_impl->script_strings.end())
     {
         return script->second;
@@ -943,6 +984,10 @@ std::string_view LocalizationLayers::Impl::TextWithLocal(std::string_view id,
 
 bool LocalizationLayers::ContainsPrefix(std::string_view prefix) const
 {
+    if (!m_impl)
+    {
+        return false;
+    }
     const auto contains = [prefix](const CatalogMap& strings)
     {
         const auto first = strings.lower_bound(prefix);
@@ -954,51 +999,72 @@ bool LocalizationLayers::ContainsPrefix(std::string_view prefix) const
 
 bool LocalizationLayers::HasTranslations() const noexcept
 {
-    return !m_impl->script_strings.empty() || !m_impl->mod_strings.empty() ||
-           !m_impl->language_strings.empty();
+    return m_impl && (!m_impl->script_strings.empty() || !m_impl->mod_strings.empty() ||
+                      !m_impl->language_strings.empty());
 }
 
 std::string_view Localization::Text(std::string_view id, std::string_view fallback) const
 {
-    return m_impl->layers->m_impl->TextWithLocal(id, m_impl->strings, fallback);
+    if (m_layers && m_layers->m_impl)
+    {
+        if (m_local)
+        {
+            return m_layers->m_impl->TextWithLocal(id, m_local->strings, fallback);
+        }
+        return m_layers->Text(id, fallback);
+    }
+    if (m_local)
+    {
+        const auto found = m_local->strings.find(id);
+        return found == m_local->strings.end() ? fallback : found->second;
+    }
+    return fallback;
 }
 
 bool Localization::ContainsPrefix(std::string_view prefix) const
 {
-    const auto first = m_impl->strings.lower_bound(prefix);
-    const bool local_match = first != m_impl->strings.end() && first->first.starts_with(prefix);
-    return local_match || m_impl->layers->ContainsPrefix(prefix);
+    if (m_local)
+    {
+        const auto first = m_local->strings.lower_bound(prefix);
+        if (first != m_local->strings.end() && first->first.starts_with(prefix))
+        {
+            return true;
+        }
+    }
+    return m_layers && m_layers->ContainsPrefix(prefix);
 }
 
 bool Localization::HasTranslations() const noexcept
 {
-    return !m_impl->strings.empty() || m_impl->layers->HasTranslations();
+    return (m_local && !m_local->strings.empty()) || (m_layers && m_layers->HasTranslations());
 }
 
 std::span<const std::uint8_t> Localization::ResolveOutlineFontRegular() const noexcept
 {
-    if (!m_impl->layers->ModOutlineFonts().regular.empty())
+    if (m_layers && !m_layers->ModOutlineFonts().regular.empty())
     {
-        return m_impl->layers->ModOutlineFonts().regular;
+        return m_layers->ModOutlineFonts().regular;
     }
-    if (!m_impl->outline_fonts.regular.empty())
+    if (m_local && !m_local->outline_fonts.regular.empty())
     {
-        return m_impl->outline_fonts.regular;
+        return m_local->outline_fonts.regular;
     }
-    return m_impl->layers->LanguageOutlineFonts().regular;
+    return m_layers ? std::span<const std::uint8_t>(m_layers->LanguageOutlineFonts().regular)
+                    : std::span<const std::uint8_t>{};
 }
 
 std::span<const std::uint8_t> Localization::ResolveOutlineFontBold() const noexcept
 {
-    if (!m_impl->layers->ModOutlineFonts().bold.empty())
+    if (m_layers && !m_layers->ModOutlineFonts().bold.empty())
     {
-        return m_impl->layers->ModOutlineFonts().bold;
+        return m_layers->ModOutlineFonts().bold;
     }
-    if (!m_impl->outline_fonts.bold.empty())
+    if (m_local && !m_local->outline_fonts.bold.empty())
     {
-        return m_impl->outline_fonts.bold;
+        return m_local->outline_fonts.bold;
     }
-    return m_impl->layers->LanguageOutlineFonts().bold;
+    return m_layers ? std::span<const std::uint8_t>(m_layers->LanguageOutlineFonts().bold)
+                    : std::span<const std::uint8_t>{};
 }
 
 } // namespace ui

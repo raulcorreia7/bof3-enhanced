@@ -58,7 +58,7 @@ public:
     [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_log); }
 
 private:
-    core::UniqueFile m_log;
+    core::memory::UniqueFile m_log;
     std::vector<std::uint8_t> m_vram_buf;
 };
 

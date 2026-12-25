@@ -38,6 +38,8 @@ public:
 
     AudioOut(const AudioOut&) = delete;
     AudioOut& operator=(const AudioOut&) = delete;
+    AudioOut(AudioOut&&) = delete;
+    AudioOut& operator=(AudioOut&&) = delete;
 
     bool Open() override;
     void Close() override;

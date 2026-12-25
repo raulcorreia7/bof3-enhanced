@@ -21,13 +21,13 @@ inline constexpr std::uint32_t kGPULineTerminator = 0x55555555U;
 inline std::uint64_t GPULoadTag(const void* p) noexcept
 {
     std::uint64_t tag = 0U;
-    core::MemoryCopy(&tag, p, sizeof(tag));
+    core::memory::MemoryCopy(&tag, p, sizeof(tag));
     return tag;
 }
 
 inline void GPUStoreTag(void* p, std::uint64_t tag) noexcept
 {
-    core::MemoryCopy(p, &tag, sizeof(tag));
+    core::memory::MemoryCopy(p, &tag, sizeof(tag));
 }
 
 inline std::uint32_t* GPUPayloadWords(void* p) noexcept

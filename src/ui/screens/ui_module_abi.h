@@ -34,12 +34,12 @@ namespace ui
 struct OverlayConfig;
 enum class CrashRecoveryChoice : std::uint8_t;
 
-inline constexpr std::uint32_t kUiModuleMagic = 0x55494D44U;
-inline constexpr std::uint32_t kUiModuleABIVersion = 1U;
-inline constexpr const char* kUiModuleEntrySymbol = "EngineUiModuleInit";
-inline constexpr std::string_view kDefaultUiModuleStem = "ui_overlay";
+inline constexpr std::uint32_t kUIModuleMagic = 0x55494D44U;
+inline constexpr std::uint32_t kUIModuleABIVersion = 1U;
+inline constexpr const char* kUIModuleEntrySymbol = "EngineUIModuleInit";
+inline constexpr std::string_view kDefaultUIModuleStem = "ui_overlay";
 
-struct UiHotReloadSnapshot
+struct UIHotReloadSnapshot
 {
     bool menu_open = false;
     bool console_open = false;
@@ -77,20 +77,20 @@ public:
                              bool allow_rewind_capture = true) = 0;
     virtual void ResetRewindHistory(std::uint64_t current_vsync) = 0;
 
-    [[nodiscard]] virtual UiHotReloadSnapshot CaptureHotReloadState() const noexcept = 0;
-    virtual void RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept = 0;
+    [[nodiscard]] virtual UIHotReloadSnapshot CaptureHotReloadState() const noexcept = 0;
+    virtual void RestoreHotReloadState(const UIHotReloadSnapshot& state) noexcept = 0;
 };
 
-struct UiModuleHost
+struct UIModuleHost
 {
-    std::uint32_t magic = kUiModuleMagic;
-    std::uint32_t abi_version = kUiModuleABIVersion;
-    std::size_t struct_size = sizeof(UiModuleHost);
+    std::uint32_t magic = kUIModuleMagic;
+    std::uint32_t abi_version = kUIModuleABIVersion;
+    std::size_t struct_size = sizeof(UIModuleHost);
 };
 
-using UiDiscCheck = std::function<std::string(const std::filesystem::path&)>;
+using UIDiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
-struct UiModuleDescriptor
+struct UIModuleDescriptor
 {
     std::uint32_t magic = 0U;
     std::uint32_t abi_version = 0U;
@@ -108,7 +108,7 @@ struct UiModuleDescriptor
                                        const runtime::Game& game,
                                        std::string_view reason) = nullptr;
     bool (*ask_for_disc)(const runtime::Game& game, std::string_view message,
-                         const UiDiscCheck& check, const std::filesystem::path& settings_file,
+                         const UIDiscCheck& check, const std::filesystem::path& settings_file,
                          runtime::Settings* settings) = nullptr;
     void (*show_fatal)(const runtime::Game& game, std::string_view sentence) = nullptr;
     void (*run_boot_fatal)(const runtime::Game& game, std::string_view sentence,
@@ -116,8 +116,8 @@ struct UiModuleDescriptor
     void (*on_shutdown)() = nullptr;
 };
 
-using UiModuleInitFn = bool (*)(const UiModuleHost* host, UiModuleDescriptor* out);
+using UIModuleInitFn = bool (*)(const UIModuleHost* host, UIModuleDescriptor* out);
 
-[[nodiscard]] const UiModuleDescriptor& StaticUiModuleDescriptor() noexcept;
+[[nodiscard]] const UIModuleDescriptor& StaticUIModuleDescriptor() noexcept;
 
 } // namespace ui

@@ -275,7 +275,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.input.Close();
     psx::SetMemCardStore(nullptr);
     app.disk_worker.Shutdown();
-    core::DrainSharedTaskPool();
+    core::jobs::DrainSharedTaskPool();
     app.Audio().Close();
     app.audio_out.Close();
     app.spu_log.Close();
@@ -366,25 +366,25 @@ std::filesystem::path ResolveModuleDir(const std::filesystem::path& fallback_exe
     return exe_base.parent_path();
 }
 
-std::expected<void, ModuleError> ValidateUiModuleDescriptor(const std::filesystem::path& path,
-                                                            const ui::UiModuleHost&,
-                                                            const ui::UiModuleDescriptor& desc)
+std::expected<void, ModuleError> ValidateUIModuleDescriptor(const std::filesystem::path& path,
+                                                            const ui::UIModuleHost&,
+                                                            const ui::UIModuleDescriptor& desc)
 {
-    if (desc.magic != ui::kUiModuleMagic)
+    if (desc.magic != ui::kUIModuleMagic)
     {
         return std::unexpected(ModuleError{
             .code = ModuleErrorCode::MagicMismatch,
             .message = "ui module magic mismatch: " + path.string(),
         });
     }
-    if (desc.abi_version != ui::kUiModuleABIVersion)
+    if (desc.abi_version != ui::kUIModuleABIVersion)
     {
         return std::unexpected(ModuleError{
             .code = ModuleErrorCode::ABIVersionMismatch,
             .message = "ui module ABI mismatch: " + path.string(),
         });
     }
-    if (desc.struct_size != sizeof(ui::UiModuleDescriptor) || desc.create_overlay == nullptr ||
+    if (desc.struct_size != sizeof(ui::UIModuleDescriptor) || desc.create_overlay == nullptr ||
         desc.destroy_overlay == nullptr)
     {
         return std::unexpected(ModuleError{
@@ -415,7 +415,7 @@ ValidateUpscalerModuleDescriptor(const std::filesystem::path& path,
 #endif
 
 bool InitEngineModules(const std::filesystem::path& executable,
-                       std::unique_ptr<UiModuleSlot>& owned_ui_slot,
+                       std::unique_ptr<UIModuleSlot>& owned_ui_slot,
                        std::unique_ptr<UpscalerModuleSlot>& owned_upscaler_slot)
 {
 #ifdef BOF3_DYNAMIC_UI_MODULE
@@ -426,9 +426,9 @@ bool InitEngineModules(const std::filesystem::path& executable,
         .close = &platform::CloseSharedLibrary,
     };
     std::string load_err;
-    owned_ui_slot = UiModuleSlot::Create(
-        exe_dir / core::SharedLibraryFilename(ui::kDefaultUiModuleStem), "ui-reload",
-        ui::kUiModuleEntrySymbol, ui::UiModuleHost{}, ops, ValidateUiModuleDescriptor, load_err);
+    owned_ui_slot = UIModuleSlot::Create(
+        exe_dir / core::SharedLibraryFilename(ui::kDefaultUIModuleStem), "ui-reload",
+        ui::kUIModuleEntrySymbol, ui::UIModuleHost{}, ops, ValidateUIModuleDescriptor, load_err);
     if (!owned_ui_slot)
     {
         std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
@@ -449,7 +449,7 @@ bool InitEngineModules(const std::filesystem::path& executable,
     owned_upscaler_slot->Active().register_upscalers(&up_host);
 #else
     (void)executable;
-    owned_ui_slot = UiModuleSlot::CreateStatic(ui::StaticUiModuleDescriptor());
+    owned_ui_slot = UIModuleSlot::CreateStatic(ui::StaticUIModuleDescriptor());
     owned_upscaler_slot =
         UpscalerModuleSlot::CreateStatic(platform::gfx::StaticUpscalerModuleDescriptor());
 #endif
@@ -477,7 +477,7 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     const auto started = std::chrono::steady_clock::now();
     // Module slots must outlive Session so OverlayHost::Destroy() runs before unloading
     // UI/upscaler.
-    std::unique_ptr<UiModuleSlot> owned_ui_slot;
+    std::unique_ptr<UIModuleSlot> owned_ui_slot;
     std::unique_ptr<UpscalerModuleSlot> owned_upscaler_slot;
     auto app = std::make_unique<Session>();
     app->game = &game;

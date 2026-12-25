@@ -358,7 +358,7 @@ TEST_CASE("perf_loading: texture decode cache parallel task pool")
     auto cache = std::make_shared<platform::media::TextureDecodeCache>(
         platform::media::TextureDecodeCacheConfig{.max_bytes = 64UZ * 1024UZ, .max_entries = 64U});
 
-    core::TaskPool pool(4U, 64U);
+    core::jobs::TaskPool pool(4U, 64U);
     for (std::size_t i = 0U; i < kTextureCount; ++i)
     {
         const bool queued = cache->RequestAsyncDecode(

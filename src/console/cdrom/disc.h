@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::memory
 {
 class Arena;
 }
@@ -153,7 +153,7 @@ std::unique_ptr<IDiscSource> LocateDisc(const std::filesystem::path& selection,
 void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std::uint8_t* raw);
 
 std::string NormalizeDiscPath(std::string_view path);
-std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena) noexcept;
+std::string_view NormalizeDiscPathInto(std::string_view path, core::memory::Arena& arena) noexcept;
 [[nodiscard]] std::optional<std::string> SerialInSystemCnf(std::string_view text);
 
 struct DiscVerifyResult

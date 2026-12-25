@@ -34,6 +34,10 @@ struct DiskWorker::Impl
         std::function<void()> task{};
     };
 
+    ~Impl() { Shutdown(); }
+
+    void Shutdown();
+    void Flush();
     void WorkerLoop();
     bool WaitForJobLocked(std::unique_lock<std::mutex>& lock);
     void PollWatchedFileLocked();
@@ -57,10 +61,7 @@ struct DiskWorker::Impl
 
 DiskWorker::DiskWorker() : m_impl(std::make_unique<Impl>()) {}
 
-DiskWorker::~DiskWorker()
-{
-    Shutdown();
-}
+DiskWorker::~DiskWorker() = default;
 
 void DiskWorker::Start()
 {
@@ -76,27 +77,37 @@ void DiskWorker::Start()
 
 void DiskWorker::Shutdown()
 {
-    Flush();
-    {
-        std::scoped_lock lock(m_impl->mutex);
-        if (!m_impl->running)
-        {
-            return;
-        }
-        m_impl->running = false;
-        m_impl->stop_requested.store(true, std::memory_order_release);
-    }
-    m_impl->cv.notify_all();
-    if (m_impl->thread.joinable())
-    {
-        m_impl->thread.join();
-    }
+    m_impl->Shutdown();
 }
 
 void DiskWorker::Flush()
 {
-    std::unique_lock lock(m_impl->mutex);
-    m_impl->idle_cv.wait(lock, [this]() { return m_impl->queue.empty() && !m_impl->in_flight; });
+    m_impl->Flush();
+}
+
+void DiskWorker::Impl::Shutdown()
+{
+    Flush();
+    {
+        std::scoped_lock lock(mutex);
+        if (!running)
+        {
+            return;
+        }
+        running = false;
+        stop_requested.store(true, std::memory_order_release);
+    }
+    cv.notify_all();
+    if (thread.joinable())
+    {
+        thread.join();
+    }
+}
+
+void DiskWorker::Impl::Flush()
+{
+    std::unique_lock lock(mutex);
+    idle_cv.wait(lock, [this]() { return queue.empty() && !in_flight; });
 }
 
 bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes)

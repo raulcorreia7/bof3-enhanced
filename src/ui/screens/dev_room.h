@@ -69,7 +69,7 @@ struct DevRoomNpcDialogState
     runtime::DevRoomNpcDialog dialog{};
 };
 
-enum class DevRoomUiFocusState : std::uint8_t
+enum class DevRoomUIFocusState : std::uint8_t
 {
     MapView = 0,
     ListPane,
@@ -79,7 +79,7 @@ enum class DevRoomUiFocusState : std::uint8_t
 struct DevRoomState
 {
     bool initialized = false;
-    DevRoomUiFocusState focus_state = DevRoomUiFocusState::MapView;
+    DevRoomUIFocusState focus_state = DevRoomUIFocusState::MapView;
     int map_room = static_cast<int>(DevRoomRoom::Arena);
     int tab = static_cast<int>(DevRoomTab::Areas);
     std::string search;
@@ -89,19 +89,19 @@ struct DevRoomState
 
     [[nodiscard]] bool InMapView() const noexcept
     {
-        return focus_state == DevRoomUiFocusState::MapView;
+        return focus_state == DevRoomUIFocusState::MapView;
     }
 
     [[nodiscard]] bool InActionPane() const noexcept
     {
-        return focus_state == DevRoomUiFocusState::ActionPane;
+        return focus_state == DevRoomUIFocusState::ActionPane;
     }
 
-    void EnterMapView() noexcept { focus_state = DevRoomUiFocusState::MapView; }
+    void EnterMapView() noexcept { focus_state = DevRoomUIFocusState::MapView; }
 
-    void EnterListPane() noexcept { focus_state = DevRoomUiFocusState::ListPane; }
+    void EnterListPane() noexcept { focus_state = DevRoomUIFocusState::ListPane; }
 
-    void EnterActionPane() noexcept { focus_state = DevRoomUiFocusState::ActionPane; }
+    void EnterActionPane() noexcept { focus_state = DevRoomUIFocusState::ActionPane; }
 
     int formation_choice = 0;
     int target_character = 0;

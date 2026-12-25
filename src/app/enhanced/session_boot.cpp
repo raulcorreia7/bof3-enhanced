@@ -122,7 +122,7 @@ void SyncEffectiveMotion(const Session& app) noexcept
 }
 
 std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game,
-                                 const ui::UiModuleDescriptor* ui)
+                                 const ui::UIModuleDescriptor* ui)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
     if (res.ok)
@@ -138,7 +138,7 @@ std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& ga
 
 std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
                                              const runtime::Game& game,
-                                             const ui::UiModuleDescriptor* ui, std::string& problem)
+                                             const ui::UIModuleDescriptor* ui, std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe, game.catalog);
@@ -791,7 +791,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         return {false, reason.empty() ? "failed to load game module candidate" : reason};
     }
     app.disk_worker.Flush();
-    core::DrainSharedTaskPool();
+    core::jobs::DrainSharedTaskPool();
     psx::DrainSPUWorker();
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
@@ -828,16 +828,16 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
                                     platform::gfx::IHostVideo& video);
 
 [[maybe_unused]] void RestoreOverlayWithActiveModule(Session& app,
-                                                     const ui::UiHotReloadSnapshot& snapshot)
+                                                     const ui::UIHotReloadSnapshot& snapshot)
 {
     app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
     app.overlay.RestoreHotReloadState(snapshot);
 }
 
-[[maybe_unused]] ReloadOutcome SwapAndBindUiModule(Session& app,
-                                                   std::unique_ptr<UiModuleSlot::Loaded> candidate)
+[[maybe_unused]] ReloadOutcome SwapAndBindUIModule(Session& app,
+                                                   std::unique_ptr<UIModuleSlot::Loaded> candidate)
 {
-    const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
+    const ui::UIHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
     app.overlay.Close();
     app.overlay.Destroy();
     auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
@@ -858,7 +858,7 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
     return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
 }
 
-ReloadOutcome ReloadUiModuleTarget(Session& app)
+ReloadOutcome ReloadUIModuleTarget(Session& app)
 {
     if constexpr (core::kPlatformAndroid)
     {
@@ -881,7 +881,7 @@ ReloadOutcome ReloadUiModuleTarget(Session& app)
         {
             return {false, reason.empty() ? "failed to load ui module candidate" : reason};
         }
-        return SwapAndBindUiModule(app, std::move(candidate));
+        return SwapAndBindUIModule(app, std::move(candidate));
     }
 }
 
@@ -973,7 +973,7 @@ void RegisterHotReloadWatches(Session& app)
     if (app.ui_module_slot != nullptr && app.ui_module_slot->IsDynamic() &&
         !app.ui_module_slot->SourcePath().empty())
     {
-        (void)app.hot_reload.WatchFile(ReloadCategory::UiModule, "ui",
+        (void)app.hot_reload.WatchFile(ReloadCategory::UIModule, "ui",
                                        app.ui_module_slot->SourcePath(), kModuleDebounceMs);
     }
     if (app.upscaler_module_slot != nullptr && app.upscaler_module_slot->IsDynamic() &&
@@ -996,8 +996,8 @@ void SetupHotReload(Session& app)
                                    [&app]() { return ReloadShadersTarget(app); });
     app.hot_reload.RegisterHandler(ReloadCategory::GameModule,
                                    [&app]() { return ReloadGameModuleTarget(app); });
-    app.hot_reload.RegisterHandler(ReloadCategory::UiModule,
-                                   [&app]() { return ReloadUiModuleTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::UIModule,
+                                   [&app]() { return ReloadUIModuleTarget(app); });
     app.hot_reload.RegisterHandler(ReloadCategory::UpscalerModule,
                                    [&app]() { return ReloadUpscalerModuleTarget(app); });
     RegisterHotReloadWatches(app);
@@ -2025,7 +2025,7 @@ PromptForDiscIfNeeded(Session& app, const runtime::Game& game, const std::string
     {
         return nullptr;
     }
-    const ui::UiModuleDescriptor* ui = app.overlay.Descriptor();
+    const ui::UIModuleDescriptor* ui = app.overlay.Descriptor();
     if (ui == nullptr || ui->ask_for_disc == nullptr)
     {
         return nullptr;
@@ -2432,7 +2432,7 @@ void BindSessionServices(Session& app)
     app.services.window = app.window_host.get();
     app.services.video = &platform::gfx::HostVideo();
     app.services.input = app.input_backend.get();
-    app.services.jobs = &core::SharedTaskPool();
+    app.services.jobs = &core::jobs::SharedTaskPool();
     app.services.disk = &app.disk_worker;
 }
 

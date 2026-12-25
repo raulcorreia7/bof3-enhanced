@@ -50,11 +50,13 @@ class LocalizationLayers final
 public:
     using Catalog = std::vector<std::pair<std::string, std::string>>;
 
-    LocalizationLayers();
+    LocalizationLayers() noexcept;
     ~LocalizationLayers();
 
     LocalizationLayers(const LocalizationLayers&) = delete;
     LocalizationLayers& operator=(const LocalizationLayers&) = delete;
+    LocalizationLayers(LocalizationLayers&&) = delete;
+    LocalizationLayers& operator=(LocalizationLayers&&) = delete;
 
     void SetScriptCatalog(Catalog catalog);
     // An empty payload clears the active mod and restores the local catalog.
@@ -83,6 +85,7 @@ public:
 private:
     friend class Localization;
     struct Impl;
+    Impl& EnsureImpl();
     std::unique_ptr<Impl> m_impl;
 };
 
@@ -101,10 +104,10 @@ public:
     explicit Localization(std::shared_ptr<LocalizationLayers> layers);
     ~Localization();
 
-    Localization(Localization&&) noexcept;
-    Localization& operator=(Localization&&) noexcept;
     Localization(const Localization&) = delete;
     Localization& operator=(const Localization&) = delete;
+    Localization(Localization&&) noexcept;
+    Localization& operator=(Localization&&) noexcept;
 
     [[nodiscard]] std::shared_ptr<LocalizationLayers> Layers() const noexcept;
     void BindLayers(std::shared_ptr<LocalizationLayers> layers);
@@ -144,7 +147,10 @@ public:
 private:
     friend class LocalizationLayers;
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    LocalizationLayers& EnsureLayers();
+    Impl& EnsureLocal();
+    std::shared_ptr<LocalizationLayers> m_layers;
+    std::unique_ptr<Impl> m_local;
 };
 
 } // namespace ui

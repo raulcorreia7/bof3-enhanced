@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::jobs
 {
 class TaskPool;
-} // namespace core
+} // namespace core::jobs
 
 namespace platform
 {
@@ -83,7 +83,7 @@ struct EngineServices
     platform::gfx::IHostVideo* video = nullptr;
     platform::audio::IAudioOutput* audio = nullptr;
     platform::input::IPadInputSource* input = nullptr;
-    core::TaskPool* jobs = nullptr;
+    core::jobs::TaskPool* jobs = nullptr;
     runtime::DiskWorker* disk = nullptr;
     core::EventBus* events = nullptr;
     std::vector<SubsystemEntry> subsystems;

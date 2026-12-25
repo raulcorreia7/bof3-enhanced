@@ -807,7 +807,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         return results;
     }
     results.resize(payloads.size());
-    core::SharedTaskPool().ParallelFor(
+    core::jobs::SharedTaskPool().ParallelFor(
         jobs.size(), 1U,
         [&](std::size_t job_idx)
         {

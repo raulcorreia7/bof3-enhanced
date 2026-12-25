@@ -2153,13 +2153,13 @@ void ApplyRuntimeSettings(const Settings& settings, platform::audio::IAudioOutpu
     TraceRuntimeSettings(settings);
 }
 
-UiHotReloadSnapshot OverlayController::CaptureHotReloadState() const noexcept
+UIHotReloadSnapshot OverlayController::CaptureHotReloadState() const noexcept
 {
     if (!m_state)
     {
         return {};
     }
-    return UiHotReloadSnapshot{
+    return UIHotReloadSnapshot{
         .menu_open = m_state->mode == OverlayMode::MainMenu,
         .console_open = m_state->mode == OverlayMode::Console,
         .ff_steps = FastForwardSteps(),
@@ -2167,7 +2167,7 @@ UiHotReloadSnapshot OverlayController::CaptureHotReloadState() const noexcept
     };
 }
 
-void OverlayController::RestoreHotReloadState(const UiHotReloadSnapshot& state) noexcept
+void OverlayController::RestoreHotReloadState(const UIHotReloadSnapshot& state) noexcept
 {
     if (!m_state)
     {

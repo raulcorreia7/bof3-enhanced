@@ -180,7 +180,7 @@ TEST_CASE("feedback multi-step envelopes and shake decay")
     CHECK(sink.last_shake.second == 0.0F);
     CHECK(sink.stops == 1);
 
-    // UiError: 40ms -> 30ms silent -> 50ms -> stop at 120ms.
+    // UIError: 40ms -> 30ms silent -> 50ms -> stop at 120ms.
     sink.Clear();
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::UIError), 2000U));
     CHECK(sink.motors.size() == 1U);

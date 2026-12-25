@@ -46,7 +46,7 @@ constexpr std::string_view kFilePrefix = "FILE ";
 constexpr std::size_t kMaxFindCacheEntries = 64U;
 constexpr std::size_t kPathScratchBytes = 512U;
 
-using File = core::UniqueFile;
+using File = core::memory::UniqueFile;
 using RawSector = std::array<std::uint8_t, kRawSectorSize>;
 
 std::optional<DiscFile> RecordExtent(const std::uint8_t* record,
@@ -69,7 +69,7 @@ bool ValidRecord(const std::uint8_t* record, std::uint32_t remaining)
            record[kRecordNameLength] <= length - kRecordName;
 }
 
-std::string_view RecordNameInto(const std::uint8_t* record, core::Arena& arena) noexcept
+std::string_view RecordNameInto(const std::uint8_t* record, core::memory::Arena& arena) noexcept
 {
     const auto* name = reinterpret_cast<const char*>(record + kRecordName);
     return NormalizeDiscPathInto({name, record[kRecordNameLength]}, arena);
@@ -128,7 +128,7 @@ public:
 
     std::optional<DiscFile> Find(std::string_view path) override
     {
-        core::StackArena<kPathScratchBytes> path_arena;
+        core::memory::StackArena<kPathScratchBytes> path_arena;
         const std::string_view normalized = NormalizeDiscPathInto(path, path_arena.Get());
         const std::string key = (!normalized.empty() || path.empty()) ? std::string(normalized)
                                                                       : NormalizeDiscPath(path);
@@ -217,7 +217,7 @@ public:
         }
         if (view.data() != raw)
         {
-            core::MemoryCopy(raw, view.data(), kRawSectorSize);
+            core::memory::MemoryCopy(raw, view.data(), kRawSectorSize);
         }
         return true;
     }
@@ -232,7 +232,7 @@ private:
     std::optional<DiscFile> FindInDirectory(const DiscFile& directory, std::string_view name)
     {
         RawSector scratch{};
-        core::StackArena<kPathScratchBytes> entry_arena;
+        core::memory::StackArena<kPathScratchBytes> entry_arena;
         auto remaining = directory.size;
         for (auto lba = directory.lba; remaining != 0U; ++lba)
         {
@@ -251,7 +251,7 @@ private:
                 {
                     return std::nullopt;
                 }
-                core::ArenaScope scope(entry_arena.Get());
+                core::memory::ArenaScope scope(entry_arena.Get());
                 if (RecordNameInto(records + pos, entry_arena.Get()) == name)
                 {
                     return RecordExtent(records + pos, m_total_sectors);

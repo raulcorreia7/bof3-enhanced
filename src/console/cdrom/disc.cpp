@@ -200,7 +200,7 @@ std::unique_ptr<IDiscSource> LocateDisc(const std::filesystem::path& selection,
                              : OpenCandidate(selection, boot_exe, true, catalog);
 }
 
-std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena) noexcept
+std::string_view NormalizeDiscPathInto(std::string_view path, core::memory::Arena& arena) noexcept
 {
     if (const std::size_t version = path.find(';'); version != std::string_view::npos)
     {
@@ -227,7 +227,7 @@ std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena
 std::string NormalizeDiscPath(std::string_view path)
 {
     constexpr std::size_t kPathScratchBytes = 512U;
-    core::StackArena<kPathScratchBytes> scratch;
+    core::memory::StackArena<kPathScratchBytes> scratch;
     if (const std::string_view normalized = NormalizeDiscPathInto(path, scratch.Get());
         !normalized.empty() || path.empty())
     {

@@ -82,7 +82,7 @@ struct McoCoroDeleter
     }
 };
 
-using UniqueCoro = core::UniqueHandle<mco_coro, McoCoroDeleter>;
+using UniqueCoro = core::memory::UniqueHandle<mco_coro, McoCoroDeleter>;
 #endif
 
 struct KernelState

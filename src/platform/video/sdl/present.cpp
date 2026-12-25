@@ -130,8 +130,8 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
     }
     const auto width_u = static_cast<std::size_t>(w);
     const auto height_u = static_cast<std::size_t>(h);
-    core::UniqueMalloc<unsigned char> pixels =
-        core::MakeUniqueCalloc<unsigned char>(width_u * height_u * kRgb24BytesPerPixel);
+    core::memory::UniqueMalloc<unsigned char> pixels =
+        core::memory::MakeUniqueCalloc<unsigned char>(width_u * height_u * kRgb24BytesPerPixel);
     if (!pixels || x < 0 || x >= kVRAMWidth || y >= kVRAMHeight || y <= -h ||
         !ActiveGPU().targets.rgb24_shadow_valid ||
         ActiveGPU().targets.rgb24_shadow.size() != kVRAMPixels)
@@ -573,8 +573,8 @@ unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h
         return nullptr;
     }
     const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    core::UniqueMalloc<unsigned char> out =
-        core::MakeUniqueMalloc<unsigned char>(pixels * kRgb24BytesPerPixel);
+    core::memory::UniqueMalloc<unsigned char> out =
+        core::memory::MakeUniqueMalloc<unsigned char>(pixels * kRgb24BytesPerPixel);
     std::vector<std::uint8_t> rgba(pixels * kRgbaBytesPerPixel);
     if (!out || !DownloadTextureRegion(tex, x, y, w, h, rgba.data()))
     {

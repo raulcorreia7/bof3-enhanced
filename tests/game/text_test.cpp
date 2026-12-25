@@ -359,7 +359,7 @@ TEST_CASE("text: semantic aliases and plain fixed names")
 
 TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 names")
 {
-    constexpr std::string_view kBaseUi = "version = 1\n"
+    constexpr std::string_view kBaseUI = "version = 1\n"
                                          "[strings]\n"
                                          "\"action.language.label\" = \"Idioma\"\n";
     constexpr std::string_view kGameData = "version = 1\n"
@@ -383,7 +383,7 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
                                            "\"1\" = \"Bosque\"\n";
     const std::array<std::string, 1> extra_tables{std::string(kGameData)};
     ui::Localization locale;
-    CHECK(locale.ApplyLanguage(kBaseUi, {}, {}, extra_tables));
+    CHECK(locale.ApplyLanguage(kBaseUI, {}, {}, extra_tables));
     CHECK(locale.Text("action.language.label", "") == "Idioma");
     CHECK(locale.ContainsPrefix("game."));
     CHECK(locale.ContainsPrefix("master."));

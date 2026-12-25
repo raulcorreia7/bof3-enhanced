@@ -61,7 +61,7 @@ struct Game;
 class GameModuleSlot;
 class Machine;
 
-using UiModuleSlot = DynamicModuleSlot<ui::UiModuleHost, ui::UiModuleDescriptor>;
+using UIModuleSlot = DynamicModuleSlot<ui::UIModuleHost, ui::UIModuleDescriptor>;
 using UpscalerModuleSlot =
     DynamicModuleSlot<platform::gfx::UpscalerModuleHost, platform::gfx::UpscalerModuleDescriptor>;
 }
@@ -149,7 +149,7 @@ private:
 class OverlayHost
 {
 public:
-    [[nodiscard]] bool Bind(const ui::UiModuleDescriptor* descriptor)
+    [[nodiscard]] bool Bind(const ui::UIModuleDescriptor* descriptor)
     {
         Destroy();
         if (descriptor == nullptr || descriptor->create_overlay == nullptr)
@@ -185,7 +185,7 @@ public:
 
     [[nodiscard]] bool HasInstance() const noexcept { return m_instance != nullptr; }
 
-    [[nodiscard]] const ui::UiModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
+    [[nodiscard]] const ui::UIModuleDescriptor* Descriptor() const noexcept { return m_descriptor; }
 
     void Install(const ui::OverlayConfig& config)
     {
@@ -309,13 +309,13 @@ public:
         }
     }
 
-    [[nodiscard]] ui::UiHotReloadSnapshot CaptureHotReloadState() const noexcept
+    [[nodiscard]] ui::UIHotReloadSnapshot CaptureHotReloadState() const noexcept
     {
         return m_instance != nullptr ? m_instance->CaptureHotReloadState()
-                                     : ui::UiHotReloadSnapshot{};
+                                     : ui::UIHotReloadSnapshot{};
     }
 
-    void RestoreHotReloadState(const ui::UiHotReloadSnapshot& state) noexcept
+    void RestoreHotReloadState(const ui::UIHotReloadSnapshot& state) noexcept
     {
         if (m_instance != nullptr)
         {
@@ -324,7 +324,7 @@ public:
     }
 
 private:
-    const ui::UiModuleDescriptor* m_descriptor = nullptr;
+    const ui::UIModuleDescriptor* m_descriptor = nullptr;
     ui::IOverlayRuntime* m_instance = nullptr;
 };
 
@@ -389,7 +389,7 @@ struct Session
     std::unique_ptr<platform::input::IPadInputSource> input_backend;
     const runtime::Game* game = nullptr;
     runtime::GameModuleSlot* game_module_slot = nullptr;
-    UiModuleSlot* ui_module_slot = nullptr;
+    UIModuleSlot* ui_module_slot = nullptr;
     UpscalerModuleSlot* upscaler_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
     platform::gfx::IHostVideo* active_video = nullptr;

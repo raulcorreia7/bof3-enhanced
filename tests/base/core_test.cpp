@@ -137,7 +137,7 @@ CORE_NOINLINE void TestStringsAndFs()
            !u::ReadFileBytes(dir / "missing.bin", &err).has_value() && !err.empty()));
     const fs::path out_path = dir / "out" / "audio.bin";
     CHECK(u::EnsureParentDir(out_path, &err));
-    if (u::UniqueFile out = u::OpenFile(out_path, "wb"))
+    if (u::memory::UniqueFile out = u::OpenFile(out_path, "wb"))
     {
         (void)std::fwrite("RIFF", 1U, 4U, out.get());
     }
@@ -164,18 +164,18 @@ void ReleaseDummyResource(DummyOwner* owner, DummyResource* res)
     owner->last_id = res->id;
 }
 
-using DummyBound = core::BoundHandle<DummyOwner, DummyResource, ReleaseDummyResource>;
+using DummyBound = core::memory::BoundHandle<DummyOwner, DummyResource, ReleaseDummyResource>;
 
 void TestRaii()
 {
     int exit_hits = 0;
     {
-        auto guard = core::MakeScopeExit([&]() { ++exit_hits; });
+        auto guard = core::memory::MakeScopeExit([&]() { ++exit_hits; });
         auto moved = std::move(guard);
     }
     CHECK(exit_hits == 1);
     {
-        auto released = core::MakeScopeExit([&]() { ++exit_hits; });
+        auto released = core::memory::MakeScopeExit([&]() { ++exit_hits; });
         released.Release();
     }
     CHECK(exit_hits == 1);
@@ -193,7 +193,7 @@ void TestRaii()
     }
     CHECK((owner.release_count == 2 && owner.last_id == 9));
 
-    core::UniqueMalloc<int> mem(static_cast<int*>(std::malloc(sizeof(int))));
+    core::memory::UniqueMalloc<int> mem(static_cast<int*>(std::malloc(sizeof(int))));
     CHECK(mem != nullptr);
 }
 
@@ -289,14 +289,14 @@ void TestLogRingAndRotation()
     u::Log::SetStderr(true);
 }
 
-void CheckBorrowedStorageArena()
+void CheckBorrowedArena()
 {
-    u::BasicArena<u::BorrowedStorage> empty;
+    u::memory::Arena empty;
     CHECK((empty.Capacity() == 0U && empty.Used() == 0U && empty.Remaining() == 0U));
     CHECK((empty.AllocBytes(1U) == nullptr && !empty.Owns(&empty)));
 
     alignas(std::max_align_t) std::array<std::byte, 128U> buf{};
-    u::BasicArena<u::BorrowedStorage> arena(std::span<std::byte>(buf.data(), buf.size()));
+    u::memory::Arena arena(std::span<std::byte>(buf.data(), buf.size()));
     CHECK((arena.Capacity() == 128U && arena.Remaining() == 128U && arena.Peak() == 0U));
     CHECK((arena.Owns(buf.data()) && arena.Owns(buf.data() + 127U)));
     CHECK((!arena.Owns(buf.data() + 128U) && !arena.Owns(nullptr) && !arena.Owns(&arena)));
@@ -304,42 +304,27 @@ void CheckBorrowedStorageArena()
     const auto* first = arena.Alloc<std::uint32_t>(2U);
     CHECK((first != nullptr && arena.Owns(first) && arena.Used() == 8U && arena.Peak() == 8U));
     CHECK(arena.AllocSpan<std::uint32_t>(0U).empty());
-    const std::string_view empty_dup = arena.DupString("");
-    CHECK((empty_dup.empty() && empty_dup.data() != nullptr && *empty_dup.data() == '\0'));
-    CHECK(arena.Used() == 9U);
-    CHECK(arena.DupString("hello") == "hello");
     const std::size_t peak = arena.Peak();
     arena.Reset();
     CHECK((arena.Used() == 0U && arena.Peak() == peak));
-    arena.ResetPeak();
-    CHECK(arena.Peak() == 0U);
-
-    auto* p = arena.Alloc<std::uint32_t>(2U);
-    const std::size_t used_before = arena.Used();
-    u::BasicArena<u::BorrowedStorage> moved(std::move(arena));
-    CHECK((moved.Used() == used_before && moved.Owns(p) && moved.Capacity() == 128U));
-    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-    CHECK((arena.Capacity() == 0U && arena.Used() == 0U));
-    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 }
 
 void CheckStackArenaAndScope()
 {
-    u::StackArena<256> stack_arena;
-    u::Arena& arena = stack_arena.Get();
+    u::memory::StackArena<256> stack_arena;
+    u::memory::Arena& arena = stack_arena.Get();
     CHECK((arena.Capacity() == 256U && arena.Used() == 0U));
 
     auto* a = stack_arena.Alloc<std::uint32_t>(4U);
     CHECK(a != nullptr);
     CHECK(reinterpret_cast<std::uintptr_t>(a) % alignof(std::uint32_t) == 0U);
-    const u::ArenaMark mark = arena.Mark();
+    const u::memory::ArenaMark mark = arena.Mark();
     CHECK(mark.IsValid());
     {
-        u::ArenaScope scope(stack_arena);
-        const std::string_view dup = arena.DupString("bof3-arena");
-        CHECK((dup == "bof3-arena" && arena.Used() > mark.offset));
+        u::memory::ArenaScope scope(stack_arena);
+        CHECK((arena.AllocBytes(16U, 8U) != nullptr && arena.Used() > mark.offset));
         {
-            u::ArenaScope inner(arena);
+            u::memory::ArenaScope inner(arena);
             CHECK(arena.AllocBytes(17U, 32U) != nullptr);
             CHECK(arena.Used() > mark.offset + 17U);
         }
@@ -353,18 +338,18 @@ void CheckStackArenaAndScope()
 
 void CheckHeapArenaMoveSemantics()
 {
-    u::HeapArena empty_heap(0U);
+    u::memory::HeapArena empty_heap(0U);
     CHECK((empty_heap.Capacity() == 0U && empty_heap.Alloc<std::uint8_t>() == nullptr));
 
-    u::HeapArena heap_arena(128U);
-    const u::ArenaMark start = heap_arena.Mark();
+    u::memory::HeapArena heap_arena(128U);
+    const u::memory::ArenaMark start = heap_arena.Mark();
     auto span = heap_arena.AllocSpan<std::uint64_t>(4U);
     CHECK(span.size() == 4U);
     const std::size_t used_before = heap_arena.Used();
     const std::size_t peak_before = heap_arena.Peak();
     CHECK((used_before == 32U && peak_before == 32U));
 
-    u::HeapArena moved(std::move(heap_arena));
+    u::memory::HeapArena moved(std::move(heap_arena));
     CHECK((moved.Capacity() == 128U && moved.Used() == used_before && moved.Peak() == peak_before));
     CHECK((moved.Remaining() == 128U - used_before && moved.Owns(span.data())));
     // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
@@ -376,7 +361,7 @@ void CheckHeapArenaMoveSemantics()
     CHECK((moved.Used() == 64U && moved.Rewind(start) && moved.Used() == 0U));
 
     CHECK(moved.AllocBytes(24U) != nullptr);
-    u::HeapArena assigned(64U);
+    u::memory::HeapArena assigned(64U);
     CHECK(assigned.AllocBytes(8U) != nullptr);
     assigned = std::move(moved);
     CHECK((assigned.Capacity() == 128U && assigned.Used() == 24U && assigned.Peak() == 64U));
@@ -387,16 +372,16 @@ void CheckHeapArenaMoveSemantics()
 
 void CheckArenaMarkAndRewind()
 {
-    u::StackArena<128> a;
-    u::StackArena<128> b;
-    CHECK(!u::ArenaMark{}.IsValid());
-    CHECK(!a.Rewind(u::ArenaMark{}));
+    u::memory::StackArena<128> a;
+    u::memory::StackArena<128> b;
+    CHECK(!u::memory::ArenaMark{}.IsValid());
+    CHECK(!a.Rewind(u::memory::ArenaMark{}));
 
     const auto* first = a.Alloc<std::uint8_t>(16U);
     CHECK(first != nullptr);
-    const u::ArenaMark m1 = a.Mark();
+    const u::memory::ArenaMark m1 = a.Mark();
     CHECK(a.Alloc<std::uint8_t>(16U) != nullptr);
-    const u::ArenaMark m2 = a.Mark();
+    const u::memory::ArenaMark m2 = a.Mark();
     CHECK(a.Alloc<std::uint8_t>(16U) != nullptr);
 
     // Wrong owner rejected.
@@ -418,7 +403,7 @@ void CheckArenaMarkAndRewind()
 
 void CheckArenaOverflowAndAlignment()
 {
-    u::StackArena<64> arena;
+    u::memory::StackArena<64> arena;
     constexpr std::size_t kMaxSize = std::numeric_limits<std::size_t>::max();
     CHECK(arena.AllocBytes(8U, 0U) == nullptr);
     CHECK(arena.AllocBytes(8U, 3U) == nullptr);
@@ -432,13 +417,6 @@ void CheckArenaOverflowAndAlignment()
     CHECK(arena.AllocSpan<std::uint64_t>(kMaxSize).empty());
     CHECK(arena.Used() == 0U);
 
-    const std::string exact_fill(64U, 'x');
-    CHECK(arena.DupString(exact_fill).empty());
-    const std::string max_fit(63U, 'y');
-    CHECK((arena.DupString(max_fit) == max_fit && arena.Remaining() == 0U));
-    CHECK(arena.DupString("").empty());
-
-    arena.Reset();
     auto* aligned = arena.AllocBytes(4U, 32U);
     CHECK((aligned != nullptr && reinterpret_cast<std::uintptr_t>(aligned) % 32U == 0U));
 }
@@ -447,33 +425,33 @@ void CheckArenaAsanPoisoning()
 {
     alignas(std::max_align_t) std::array<std::byte, 128U> buf{};
     {
-        u::Arena arena(buf);
-        if constexpr (u::kArenaAsanEnabled)
+        u::memory::Arena arena(buf);
+        if constexpr (u::memory::kArenaAsanEnabled)
         {
-            CHECK(u::detail::IsAddressPoisoned(buf.data()));
+            CHECK(u::memory::detail::IsAddressPoisoned(buf.data()));
         }
         auto* byte_ptr = static_cast<std::byte*>(arena.AllocBytes(1U, 1U));
         CHECK(byte_ptr != nullptr);
-        const u::ArenaMark mark = arena.Mark();
+        const u::memory::ArenaMark mark = arena.Mark();
         auto* aligned = static_cast<std::byte*>(arena.AllocBytes(8U, 16U));
         CHECK((aligned != nullptr && aligned > byte_ptr + 1U));
-        if constexpr (u::kArenaAsanEnabled)
+        if constexpr (u::memory::kArenaAsanEnabled)
         {
-            CHECK(!u::detail::IsAddressPoisoned(byte_ptr));
-            CHECK(u::detail::IsAddressPoisoned(byte_ptr + 1U));
-            CHECK(!u::detail::IsAddressPoisoned(aligned));
-            CHECK(u::detail::IsAddressPoisoned(aligned + 8U));
+            CHECK(!u::memory::detail::IsAddressPoisoned(byte_ptr));
+            CHECK(u::memory::detail::IsAddressPoisoned(byte_ptr + 1U));
+            CHECK(!u::memory::detail::IsAddressPoisoned(aligned));
+            CHECK(u::memory::detail::IsAddressPoisoned(aligned + 8U));
         }
         CHECK(arena.Rewind(mark));
-        if constexpr (u::kArenaAsanEnabled)
+        if constexpr (u::memory::kArenaAsanEnabled)
         {
-            CHECK(u::detail::IsAddressPoisoned(aligned));
+            CHECK(u::memory::detail::IsAddressPoisoned(aligned));
         }
     }
-    if constexpr (u::kArenaAsanEnabled)
+    if constexpr (u::memory::kArenaAsanEnabled)
     {
-        CHECK(!u::detail::IsAddressPoisoned(buf.data()));
-        CHECK(!u::detail::IsAddressPoisoned(buf.data() + 127U));
+        CHECK(!u::memory::detail::IsAddressPoisoned(buf.data()));
+        CHECK(!u::memory::detail::IsAddressPoisoned(buf.data() + 127U));
     }
     buf[0] = std::byte{0x42};
     buf[127] = std::byte{0x24};
@@ -484,7 +462,7 @@ void CheckArenaZeroAndNoZero()
 {
     alignas(std::max_align_t) std::array<std::byte, 128U> buf{};
     buf.fill(std::byte{0xAB});
-    u::Arena arena(buf);
+    u::memory::Arena arena(buf);
 
     const std::span<std::byte> raw(static_cast<std::byte*>(arena.AllocBytesNoZero(8U, 8U)), 8U);
     CHECK((raw.data() != nullptr && raw[0] == std::byte{0xAB} && raw[7] == std::byte{0xAB}));
@@ -502,58 +480,7 @@ void CheckArenaZeroAndNoZero()
     CHECK((zero_span.size() == 2U && zero_span[0] == 0U && zero_span[1] == 0U));
 }
 
-void CheckArenaRealloc()
-{
-    u::HeapArena heap(128U);
-    auto* null_alloc = static_cast<std::uint32_t*>(heap.ReallocBytes(nullptr, 0U, 8U, 4U));
-    CHECK((null_alloc != nullptr && null_alloc[0] == 0U && null_alloc[1] == 0U));
-    null_alloc[0] = 0x11223344U;
-    null_alloc[1] = 0x55667788U;
-
-    // In-place grow after move preserves m_last_alloc.
-    u::HeapArena moved(std::move(heap));
-    auto* grown = moved.Realloc<std::uint32_t>(null_alloc, 2U, 4U);
-    CHECK((grown == null_alloc && grown[0] == 0x11223344U && grown[1] == 0x55667788U));
-    CHECK((grown[2] == 0U && grown[3] == 0U && moved.Used() == 16U));
-
-    // In-place shrink reclaims tail and updates Used().
-    auto* shrunk = moved.Realloc<std::uint32_t>(grown, 4U, 2U);
-    CHECK((shrunk == grown && moved.Used() == 8U && moved.Peak() == 16U));
-    CHECK((moved.Realloc<std::uint32_t>(shrunk, 2U, 1024U) == nullptr && moved.Used() == 8U));
-
-    // Non-tail allocation forces relocate fallback and zeroes extended tail.
-    CHECK(moved.Alloc<std::uint32_t>(2U) != nullptr);
-    auto* relocated = moved.Realloc<std::uint32_t>(shrunk, 2U, 4U);
-    CHECK((relocated != nullptr && relocated != shrunk));
-    CHECK((relocated[0] == 0x11223344U && relocated[1] == 0x55667788U));
-    CHECK((relocated[2] == 0U && relocated[3] == 0U));
-
-    // Overflow count check and bad alignment rejection.
-    constexpr std::size_t kMaxCount = std::numeric_limits<std::size_t>::max();
-    CHECK(moved.Realloc<std::uint64_t>(nullptr, 0U, kMaxCount) == nullptr);
-    CHECK(moved.ReallocBytes(relocated, 16U, 32U, 3U) == nullptr);
-}
-
-void CheckArenaCallocAndFree()
-{
-    u::StackArena<128> arena;
-    constexpr std::size_t kMaxCount = std::numeric_limits<std::size_t>::max();
-    CHECK(arena.Calloc(kMaxCount, 2U) == nullptr);
-    CHECK(arena.Calloc(4U, 0U) != nullptr);
-    arena.Reset();
-    auto* cptr = static_cast<std::uint32_t*>(arena.Calloc(3U, sizeof(std::uint32_t)));
-    CHECK((cptr != nullptr && cptr[0] == 0U && cptr[2] == 0U && arena.Used() == 12U));
-    CHECK((arena.ReallocBytes(cptr, 12U, 0U) == nullptr && arena.Used() == 0U));
-    auto* first = arena.Alloc<std::uint32_t>(2U);
-    auto* second = arena.Alloc<std::uint32_t>(2U);
-    CHECK((first != nullptr && second != nullptr && arena.Used() == 16U));
-    CHECK((!arena.FreeLast(first) && arena.Used() == 16U));
-    arena.Free(first);
-    CHECK(arena.Used() == 16U);
-    CHECK((arena.FreeLast(second) && arena.Used() == 8U));
-}
-
-void CheckArenaNewAndClone()
+void CheckArenaNew()
 {
     struct Pair
     {
@@ -561,18 +488,9 @@ void CheckArenaNewAndClone()
         std::uint32_t b;
     };
 
-    u::StackArena<64> arena;
+    u::memory::StackArena<64> arena;
     const Pair* p = arena.New<Pair>(10U, 20U);
     CHECK((p != nullptr && p->a == 10U && p->b == 20U));
-
-    const std::array<std::uint16_t, 4> src = {1U, 2U, 3U, 4U};
-    const std::span<std::uint16_t> cloned = arena.Clone<std::uint16_t>(src);
-    CHECK((cloned.size() == src.size() && cloned.data() != src.data()));
-    CHECK((cloned[0] == 1U && cloned[3] == 4U));
-    CHECK(arena.Clone<std::uint16_t>({}).empty());
-
-    const std::array<std::uint64_t, 16> too_big{};
-    CHECK(arena.Clone<std::uint64_t>(too_big).empty());
     CHECK(arena.AllocBytes(64U) == nullptr);
     CHECK(arena.AllocBytes(arena.Remaining(), 1U) != nullptr);
     CHECK(arena.New<Pair>(1U, 2U) == nullptr);
@@ -580,16 +498,14 @@ void CheckArenaNewAndClone()
 
 void TestArenaAndMappedFile()
 {
-    CheckBorrowedStorageArena();
+    CheckBorrowedArena();
     CheckStackArenaAndScope();
     CheckHeapArenaMoveSemantics();
     CheckArenaMarkAndRewind();
     CheckArenaOverflowAndAlignment();
     CheckArenaAsanPoisoning();
     CheckArenaZeroAndNoZero();
-    CheckArenaRealloc();
-    CheckArenaCallocAndFree();
-    CheckArenaNewAndClone();
+    CheckArenaNew();
 
     const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
     const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
@@ -607,40 +523,40 @@ void TestArenaAndMappedFile()
 
 void TestSharedScratchLease()
 {
-    CHECK(u::SharedScratchUserCount() == 0U);
-    CHECK(u::SharedScratchCapacity() == 0U);
-    CHECK(u::SharedScratchArena().Capacity() == 0U);
+    CHECK(u::memory::SharedScratchUserCount() == 0U);
+    CHECK(u::memory::SharedScratchCapacity() == 0U);
+    CHECK(u::memory::SharedScratchArena().Capacity() == 0U);
     {
-        u::ScratchLease lease_a;
+        u::memory::ScratchLease lease_a;
         CHECK(!lease_a.IsHeld());
         lease_a.Acquire();
         lease_a.Acquire();
-        CHECK((lease_a.IsHeld() && u::SharedScratchUserCount() == 1U));
-        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+        CHECK((lease_a.IsHeld() && u::memory::SharedScratchUserCount() == 1U));
+        CHECK(u::memory::SharedScratchCapacity() == u::memory::kSharedScratchArenaBytes);
         {
-            u::ScratchLease lease_b;
+            u::memory::ScratchLease lease_b;
             lease_b.Acquire();
-            CHECK(u::SharedScratchUserCount() == 2U);
-            CHECK(!u::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
-            u::ScratchLease moved(std::move(lease_b));
+            CHECK(u::memory::SharedScratchUserCount() == 2U);
+            CHECK(!u::memory::SharedScratchArena().AllocSpan<std::uint8_t>(64U).empty());
+            u::memory::ScratchLease moved(std::move(lease_b));
             // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
             CHECK((!lease_b.IsHeld() && moved.IsHeld()));
             // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
-            CHECK(u::SharedScratchUserCount() == 2U);
-            u::ScratchLease replaced;
+            CHECK(u::memory::SharedScratchUserCount() == 2U);
+            u::memory::ScratchLease replaced;
             replaced.Acquire();
-            CHECK(u::SharedScratchUserCount() == 3U);
+            CHECK(u::memory::SharedScratchUserCount() == 3U);
             replaced = std::move(moved);
-            CHECK((replaced.IsHeld() && u::SharedScratchUserCount() == 2U));
+            CHECK((replaced.IsHeld() && u::memory::SharedScratchUserCount() == 2U));
         }
-        CHECK(u::SharedScratchUserCount() == 1U);
-        CHECK(u::SharedScratchCapacity() == u::kSharedScratchArenaBytes);
+        CHECK(u::memory::SharedScratchUserCount() == 1U);
+        CHECK(u::memory::SharedScratchCapacity() == u::memory::kSharedScratchArenaBytes);
         lease_a.Release();
         lease_a.Release();
-        CHECK((!lease_a.IsHeld() && u::SharedScratchUserCount() == 0U));
+        CHECK((!lease_a.IsHeld() && u::memory::SharedScratchUserCount() == 0U));
     }
-    CHECK(u::SharedScratchUserCount() == 0U);
-    CHECK(u::SharedScratchCapacity() == 0U);
+    CHECK(u::memory::SharedScratchUserCount() == 0U);
+    CHECK(u::memory::SharedScratchCapacity() == 0U);
 }
 
 void TestFastHash()
@@ -668,28 +584,28 @@ void TestFastHash()
 
 void CheckAbs()
 {
-    CHECK(u::AbsInt(0) == 0);
-    CHECK(u::AbsInt(5) == 5);
-    CHECK(u::AbsInt(-5) == 5);
-    CHECK(u::AbsInt(INT_MAX) == INT_MAX);
-    CHECK(u::AbsInt(INT_MIN) == INT_MIN);
+    CHECK(u::memory::AbsInt(0) == 0);
+    CHECK(u::memory::AbsInt(5) == 5);
+    CHECK(u::memory::AbsInt(-5) == 5);
+    CHECK(u::memory::AbsInt(INT_MAX) == INT_MAX);
+    CHECK(u::memory::AbsInt(INT_MIN) == INT_MIN);
 }
 
 void CheckMemory()
 {
     std::array<char, 8> dst{};
-    CHECK(u::MemoryCopy(dst.data(), "abc", 3) == dst.data());
+    CHECK(u::memory::MemoryCopy(dst.data(), "abc", 3) == dst.data());
     CHECK(std::memcmp(dst.data(), "abc", 3) == 0);
-    CHECK(u::MemoryCopy(dst.data(), nullptr, 0) == dst.data());
-    CHECK(u::MemoryCopy(nullptr, "abc", 3) == nullptr);
+    CHECK(u::memory::MemoryCopy(dst.data(), nullptr, 0) == dst.data());
+    CHECK(u::memory::MemoryCopy(nullptr, "abc", 3) == nullptr);
     std::array<char, 6> overlap{'a', 'b', 'c', 'd', 'e', 'f'};
-    CHECK(u::MemoryCopy(overlap.data() + 1, overlap.data(), 4) == overlap.data() + 1);
+    CHECK(u::memory::MemoryCopy(overlap.data() + 1, overlap.data(), 4) == overlap.data() + 1);
     CHECK(std::memcmp(overlap.data(), "aabcd", 5) == 0);
-    CHECK(u::MemoryMove(overlap.data(), overlap.data() + 1, 3) == overlap.data());
-    CHECK(u::MemorySet(dst.data(), 'x', 3) == dst.data());
+    CHECK(u::memory::MemoryMove(overlap.data(), overlap.data() + 1, 3) == overlap.data());
+    CHECK(u::memory::MemorySet(dst.data(), 'x', 3) == dst.data());
     CHECK(std::memcmp(dst.data(), "xxx", 3) == 0);
-    CHECK(u::MemorySet(nullptr, 'x', 3) == nullptr);
-    CHECK(u::MemorySet(dst.data(), 'y', 0) == dst.data());
+    CHECK(u::memory::MemorySet(nullptr, 'x', 3) == nullptr);
+    CHECK(u::memory::MemorySet(dst.data(), 'y', 0) == dst.data());
 }
 
 void CheckSprintf()
@@ -970,7 +886,7 @@ void TestInteractionLatency()
     CheckInteractionOverflow();
 }
 
-void WaitForTaskPoolDrain(const u::TaskPool& pool)
+void WaitForTaskPoolDrain(const u::jobs::TaskPool& pool)
 {
     for (int i = 0; i < 2000; ++i)
     {
@@ -1015,7 +931,7 @@ void RecordTaskOrder(int index, std::atomic<int>& order, std::atomic<int>& first
 
 void CheckTaskPoolCompletion()
 {
-    u::TaskPool pool(2, 256);
+    u::jobs::TaskPool pool(2, 256);
     std::atomic<int> count{0};
     for (int i = 0; i < 200; ++i)
     {
@@ -1034,7 +950,7 @@ void CheckTaskPoolCompletion()
 
 void CheckTaskPoolCapacity()
 {
-    u::TaskPool pool(1, 4);
+    u::jobs::TaskPool pool(1, 4);
     std::atomic<bool> gate{false};
     std::atomic<bool> entered{false};
     std::atomic<int> order{0};
@@ -1059,7 +975,7 @@ void CheckTaskPoolCapacity()
 
 void CheckTaskPoolPriority()
 {
-    u::TaskPool pool(1, 8);
+    u::jobs::TaskPool pool(1, 8);
     std::atomic<bool> gate{false};
     std::atomic<bool> entered{false};
     std::atomic<int> order{0};
@@ -1068,8 +984,10 @@ void CheckTaskPoolPriority()
     CHECK(pool.Submit([&] { WaitOnTaskGate(entered, gate); }));
     WaitForTaskPoolEntered(entered);
     CHECK(entered.load());
-    CHECK(pool.Submit([&] { normal_rank.store(order.fetch_add(1) + 1); }, u::TaskPriority::Normal));
-    CHECK(pool.Submit([&] { high_rank.store(order.fetch_add(1) + 1); }, u::TaskPriority::High));
+    CHECK(pool.Submit([&] { normal_rank.store(order.fetch_add(1) + 1); },
+                      u::jobs::TaskPriority::Normal));
+    CHECK(
+        pool.Submit([&] { high_rank.store(order.fetch_add(1) + 1); }, u::jobs::TaskPriority::High));
     gate.store(true, std::memory_order_release);
     for (int i = 0; i < 2000; ++i)
     {
@@ -1085,9 +1003,9 @@ void CheckTaskPoolPriority()
 
 void CheckTaskPoolCounterAndHandle()
 {
-    u::TaskPool pool(2, 64);
+    u::jobs::TaskPool pool(2, 64);
     std::array<std::size_t, 32> values{};
-    u::TaskCounter counter;
+    u::jobs::TaskCounter counter;
     for (std::size_t i = 0; i < values.size(); ++i)
     {
         CHECK(pool.Submit([&values, i] { values[i] = (i * 3U) + 1U; }, counter));
@@ -1099,7 +1017,7 @@ void CheckTaskPoolCounterAndHandle()
         CHECK(values[i] == (i * 3U) + 1U);
     }
     int detached = 0;
-    const u::JobHandle handle = pool.SubmitWithHandle([&detached] { detached = 42; });
+    const u::jobs::JobHandle handle = pool.SubmitWithHandle([&detached] { detached = 42; });
     CHECK(handle.Valid());
     pool.Wait(handle);
     CHECK(handle.IsComplete());
@@ -1112,13 +1030,13 @@ void CheckTaskPoolCounterAndHandle()
 
 void CheckTaskPoolNestedWait()
 {
-    u::TaskPool pool(1, 16);
+    u::jobs::TaskPool pool(1, 16);
     int total = 0;
-    const u::JobHandle outer = pool.SubmitWithHandle(
+    const u::jobs::JobHandle outer = pool.SubmitWithHandle(
         [&pool, &total]
         {
             std::array<int, 12> parts{};
-            u::TaskCounter inner;
+            u::jobs::TaskCounter inner;
             for (std::size_t i = 0; i < parts.size(); ++i)
             {
                 CHECK(pool.Submit([&parts, i] { parts[i] = static_cast<int>(i + 1U); }, inner));
@@ -1136,7 +1054,7 @@ void CheckTaskPoolNestedWait()
 
 void CheckTaskPoolParallelForEdges()
 {
-    u::TaskPool pool(3, 64);
+    u::jobs::TaskPool pool(3, 64);
     int empty_calls = 0;
     pool.ParallelFor(0U, 4U, [&empty_calls](std::size_t) { ++empty_calls; });
     CHECK(empty_calls == 0);
@@ -1161,7 +1079,7 @@ void CheckTaskPoolParallelForEdges()
 
 void CheckTaskPoolParallelForNested()
 {
-    u::TaskPool pool(4, 64);
+    u::jobs::TaskPool pool(4, 64);
     constexpr std::size_t kRows = 24U;
     constexpr std::size_t kCols = 17U;
     std::vector<int> grid(kRows * kCols, 0);
@@ -1177,9 +1095,9 @@ void CheckTaskPoolParallelForNested()
     }
 }
 
-void RunNestedStealBurst(u::TaskPool& pool, std::atomic<int>& done, int fanout)
+void RunNestedStealBurst(u::jobs::TaskPool& pool, std::atomic<int>& done, int fanout)
 {
-    u::TaskCounter inner;
+    u::jobs::TaskCounter inner;
     for (int j = 0; j < fanout; ++j)
     {
         if (!pool.Submit([&done] { done.fetch_add(1, std::memory_order_relaxed); }, inner))
@@ -1194,9 +1112,9 @@ void CheckTaskPoolWorkStealingStress()
 {
     constexpr int kParents = 32;
     constexpr int kFanout = 96;
-    u::TaskPool pool(4, 256);
+    u::jobs::TaskPool pool(4, 256);
     std::atomic<int> done{0};
-    u::TaskCounter outer;
+    u::jobs::TaskCounter outer;
     for (int i = 0; i < kParents; ++i)
     {
         CHECK(pool.Submit([&pool, &done] { RunNestedStealBurst(pool, done, kFanout); }, outer));

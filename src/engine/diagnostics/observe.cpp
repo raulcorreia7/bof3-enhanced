@@ -65,7 +65,7 @@ template <typename Range, typename Fn> toml::array MapToTOMLArray(const Range& r
 bool WritePresentedPNG(const std::filesystem::path& path, ShotPresentSize size)
 {
     const auto [width, height] = size;
-    const core::UniqueMalloc<unsigned char> rgb(
+    const core::memory::UniqueMalloc<unsigned char> rgb(
         platform::gfx::AllocCapturedPresentFrame(width, height));
     if (!rgb || !core::EnsureParentDir(path))
     {
@@ -81,7 +81,8 @@ bool WriteVRAMPNG(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(platform::gfx::AllocVRAMDump(width, height));
+    const core::memory::UniqueMalloc<unsigned char> rgb(
+        platform::gfx::AllocVRAMDump(width, height));
     if (!rgb)
     {
         return false;
@@ -204,7 +205,7 @@ std::filesystem::path FrametimeLogPath()
     return value != nullptr ? std::filesystem::path(value) : std::filesystem::path{};
 }
 
-void OpenFrametimeLog(core::UniqueFile& stream, const std::filesystem::path& path)
+void OpenFrametimeLog(core::memory::UniqueFile& stream, const std::filesystem::path& path)
 {
     if (path.empty())
     {
@@ -277,25 +278,42 @@ struct SessionObserver::Impl
     core::DisplayEdgeTracker display;
     std::vector<bool> shot_taken;
     std::unique_ptr<FrametimeHistory> frametime;
-    core::UniqueFile frametime_stream;
+    core::memory::UniqueFile frametime_stream;
     std::vector<Shot> shots;
     std::filesystem::path log;
     std::string vram;
     std::atomic<bool> finishing{false};
 };
 
-SessionObserver::SessionObserver() : m_impl(std::make_unique<Impl>()) {}
+SessionObserver::SessionObserver() noexcept = default;
 
 SessionObserver::~SessionObserver() = default;
 
+SessionObserver::Impl& SessionObserver::EnsureImpl()
+{
+    if (!m_impl)
+    {
+        m_impl = std::make_unique<Impl>();
+    }
+    return *m_impl;
+}
+
 void SessionObserver::SetDigestLogger(DigestLogger* digest_log) noexcept
 {
-    m_impl->digest_log = digest_log;
+    if (digest_log == nullptr && !m_impl)
+    {
+        return;
+    }
+    EnsureImpl().digest_log = digest_log;
 }
 
 void SessionObserver::SetCrashReporter(std::function<CrashReporter*()> provider)
 {
-    m_impl->crash_reporter = std::move(provider);
+    if (!provider && !m_impl)
+    {
+        return;
+    }
+    EnsureImpl().crash_reporter = std::move(provider);
 }
 
 void SessionObserver::Impl::WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank_now)
@@ -345,21 +363,22 @@ std::vector<std::string> SessionObserver::Impl::LogTail() const
 void SessionObserver::Start(const Options& options, std::span<const runtime::ProgramImage> images,
                             AudioRecorder* audio_out, DigestLogger* digest_log)
 {
-    m_impl->options = &options;
-    m_impl->images = images;
-    m_impl->audio_out = audio_out;
-    m_impl->digest_log = digest_log;
-    m_impl->installed.assign(images.size(), false);
+    Impl& impl = EnsureImpl();
+    impl.options = &options;
+    impl.images = images;
+    impl.audio_out = audio_out;
+    impl.digest_log = digest_log;
+    impl.installed.assign(images.size(), false);
     const std::filesystem::path frametime_log = FrametimeLogPath();
-    m_impl->frametime = !options.report.empty() || !frametime_log.empty()
-                            ? std::make_unique<FrametimeHistory>()
-                            : nullptr;
+    impl.frametime = !options.report.empty() || !frametime_log.empty()
+                         ? std::make_unique<FrametimeHistory>()
+                         : nullptr;
     core::RecordObservedThread();
     if (options.headless)
     {
         platform::ForceOffscreenVideo();
     }
-    OpenFrametimeLog(m_impl->frametime_stream, frametime_log);
+    OpenFrametimeLog(impl.frametime_stream, frametime_log);
     if (options.out_dir.empty())
     {
         return;
@@ -367,12 +386,12 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
 
     std::error_code ec;
     std::filesystem::create_directories(options.out_dir, ec);
-    m_impl->log = options.out_dir / "log.txt";
-    (void)core::OpenFile(m_impl->log, "wb");
-    if (std::freopen(m_impl->log.string().c_str(), "a", stdout) == nullptr ||
-        std::freopen(m_impl->log.string().c_str(), "a", stderr) == nullptr)
+    impl.log = options.out_dir / "log.txt";
+    (void)core::OpenFile(impl.log, "wb");
+    if (std::freopen(impl.log.string().c_str(), "a", stdout) == nullptr ||
+        std::freopen(impl.log.string().c_str(), "a", stderr) == nullptr)
     {
-        m_impl->log.clear();
+        impl.log.clear();
     }
     std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
     std::setvbuf(stderr, nullptr, _IOLBF, BUFSIZ);
@@ -380,6 +399,10 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
 
 void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 {
+    if (!m_impl)
+    {
+        return;
+    }
     m_impl->vblank = vblank;
     m_impl->display.Note(vblank, display_on);
 
@@ -411,7 +434,7 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 
 void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 {
-    if (m_impl->frametime == nullptr || sample.vblanks == 0U)
+    if (!m_impl || m_impl->frametime == nullptr || sample.vblanks == 0U)
     {
         return;
     }
@@ -464,6 +487,10 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 
 std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event) const
 {
+    if (!m_impl)
+    {
+        return std::nullopt;
+    }
     if (event.starts_with(kImageEvent))
     {
         const std::string_view name = event.substr(kImageEvent.size());
@@ -488,6 +515,10 @@ void SessionObserver::Impl::RecordLoadedImage(const runtime::ProgramImage& image
 
 void SessionObserver::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
+    if (!m_impl)
+    {
+        return;
+    }
     m_impl->registry = &registry;
     const auto images = registry.All();
     if (m_impl->installed.size() != images.size())
@@ -562,7 +593,7 @@ void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) cons
     std::ostringstream oss;
     oss << toml::json_formatter{report} << "\n";
     const std::string json = oss.str();
-    if (const core::UniqueFile out = core::OpenFile(opts.report, "wb"))
+    if (const core::memory::UniqueFile out = core::OpenFile(opts.report, "wb"))
     {
         (void)std::fwrite(json.data(), 1U, json.size(), out.get());
     }
@@ -570,7 +601,7 @@ void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) cons
 
 void SessionObserver::WriteReport(int status, const char* reason)
 {
-    if (m_impl->options == nullptr || m_impl->finishing.exchange(true))
+    if (!m_impl || m_impl->options == nullptr || m_impl->finishing.exchange(true))
     {
         return;
     }
@@ -597,7 +628,8 @@ void SessionObserver::WriteReport(int status, const char* reason)
 
 void SessionObserver::Finish(int status, const char* reason)
 {
-    core::Log::Info("game", "{} after {} VBlanks", reason, m_impl->vblank.load());
+    const std::int64_t vblanks = m_impl ? m_impl->vblank.load() : 0;
+    core::Log::Info("game", "{} after {} VBlanks", reason, vblanks);
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
         const platform::gfx::VideoStats vs = platform::gfx::GetVideoStats();
@@ -608,21 +640,27 @@ void SessionObserver::Finish(int status, const char* reason)
             static_cast<double>(vs.vram_used_bytes) / kBytesPerMib,
             platform::gfx::GetTextureScale(), vs.tex_scale_cache_hits, vs.tex_scale_cache_misses,
             vs.tex_scale_evictions, static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib,
-            vs.tex_scale_upload_us, m_impl->vblank.load());
+            vs.tex_scale_upload_us, vblanks);
     }
-    if (CrashReporter* recorder = m_impl->crash_reporter ? m_impl->crash_reporter() : nullptr)
+    if (m_impl)
     {
-        recorder->Stop();
+        if (CrashReporter* recorder = m_impl->crash_reporter ? m_impl->crash_reporter() : nullptr)
+        {
+            recorder->Stop();
+        }
     }
     psx::ReportStubs();
     WriteReport(status, reason);
-    if (m_impl->audio_out != nullptr)
+    if (m_impl)
     {
-        m_impl->audio_out->Close();
-    }
-    if (m_impl->digest_log != nullptr)
-    {
-        m_impl->digest_log->Close();
+        if (m_impl->audio_out != nullptr)
+        {
+            m_impl->audio_out->Close();
+        }
+        if (m_impl->digest_log != nullptr)
+        {
+            m_impl->digest_log->Close();
+        }
     }
     std::fflush(nullptr);
     std::_Exit(status);

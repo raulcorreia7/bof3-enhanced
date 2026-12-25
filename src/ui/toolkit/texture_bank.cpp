@@ -235,15 +235,24 @@ struct UITextureBank::Impl
     std::uint64_t revision = 1U;
 };
 
-UITextureBank::UITextureBank() : m_impl(std::make_unique<Impl>()) {}
+UITextureBank::UITextureBank() noexcept = default;
 
 UITextureBank::~UITextureBank() = default;
 UITextureBank::UITextureBank(UITextureBank&&) noexcept = default;
 UITextureBank& UITextureBank::operator=(UITextureBank&&) noexcept = default;
 
+UITextureBank::Impl& UITextureBank::EnsureImpl()
+{
+    if (m_impl == nullptr)
+    {
+        m_impl = std::make_unique<Impl>();
+    }
+    return *m_impl;
+}
+
 std::uint64_t UITextureBank::Revision() const noexcept
 {
-    return m_impl != nullptr ? m_impl->revision : 0U;
+    return m_impl != nullptr ? m_impl->revision : 1U;
 }
 
 std::size_t UITextureBank::Count() const noexcept
@@ -285,8 +294,8 @@ bool UITextureBank::RegisterRgba(ui::Backend* backend, std::string_view name, in
             MakeNineSliceFromPixels(width, height, spec.uv0, spec.uv1, *nine_slice_px);
         spec.has_nine_slice = true;
     }
-    return m_impl->StoreEntry(backend, name,
-                              Impl::Entry{.spec = spec, .bytes = expected_bytes, .owned = true});
+    return EnsureImpl().StoreEntry(
+        backend, name, Impl::Entry{.spec = spec, .bytes = expected_bytes, .owned = true});
 }
 
 bool UITextureBank::RegisterEncoded(ui::Backend* backend, std::string_view name,
@@ -360,8 +369,8 @@ bool UITextureBank::RegisterSkinRegion(std::string_view name, const ui::SkinAtla
         spec.nine_slice = MakeNineSliceFromPixels(atlas_w, atlas_h, uv0, uv1, *nine_slice_px);
         spec.has_nine_slice = true;
     }
-    return m_impl->StoreEntry(nullptr, name,
-                              Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
+    return EnsureImpl().StoreEntry(nullptr, name,
+                                   Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
 }
 
 bool UITextureBank::RegisterExternal(std::string_view name, const SpriteSpec& spec)
@@ -370,8 +379,8 @@ bool UITextureBank::RegisterExternal(std::string_view name, const SpriteSpec& sp
     {
         return false;
     }
-    return m_impl->StoreEntry(nullptr, name,
-                              Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
+    return EnsureImpl().StoreEntry(nullptr, name,
+                                   Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
 }
 
 const SpriteSpec* UITextureBank::Find(std::string_view name) const noexcept

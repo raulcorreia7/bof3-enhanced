@@ -272,6 +272,10 @@ struct ScriptSession::Impl final : public modding::IModActions
     explicit Impl(const modding::ScriptBridge& bridge,
                   std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
     ~Impl() override;
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
 
     void SetHostCallbacks(ScriptHostCallbacks callbacks);
     void Load(ModManager& manager, std::uint32_t seed);
