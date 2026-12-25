@@ -1952,10 +1952,11 @@ void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept
 
 bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept
 {
-    // In live 24-bit color mode the presented targets never snap to 5-bit, so flushing and
-    // snapping vram_1x every 8 overlapping additive particles would only split spell bursts into
-    // dozens of redundant 4x MSAA render passes.
-    return !gpu.present.color_24bit || gpu.res.headless_mode || !gpu.res.window_claim;
+    // In 24-bit color mode (including offscreen runs without a swapchain) the presented targets
+    // never snap to 5-bit, so flushing and snapping vram_1x every 8 overlapping additive particles
+    // would only split spell bursts into dozens of redundant render passes. Keep headless runs
+    // snapped so canonical 5-bit parity tests remain exact.
+    return !gpu.present.color_24bit || gpu.res.headless_mode;
 }
 
 namespace

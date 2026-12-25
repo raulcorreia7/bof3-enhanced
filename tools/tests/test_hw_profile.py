@@ -63,6 +63,7 @@ class HwProfileTests(unittest.TestCase):
         )
         self.assertIn("window.width=1280", rpi_cmd)
         self.assertIn("window.height=720", rpi_cmd)
+        self.assertIn("video.aa_mode=off", rpi_cmd)
         self.assertIn("video.radiance_cascades=off", rpi_cmd)
 
         deck_cmd = hw_profile.build_game_command(
@@ -202,6 +203,7 @@ class HwProfileTests(unittest.TestCase):
             Path("bin/bof3"), low_end, Path("game.cue"), 600, Path("report.json")
         )
         self.assertIn("video.scene_preset=vanilla", cmd)
+        self.assertIn("video.aa_mode=off", cmd)
         self.assertIn("video.radiance_cascades=off", cmd)
 
     def test_resolve_single_icd(self) -> None:
