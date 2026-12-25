@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace
@@ -277,6 +279,102 @@ bool PackSetVfsParity()
            shadow_vfs.Enumerate("media/render").size() == 1U;
 }
 
+bool PackSetEdgeCasesAndConcurrency()
+{
+    // Empty archive and empty PackSet behavior.
+    const auto empty_opts = Parse({"game", "--pack", "empty.pk4"});
+    if (!empty_opts.parse_error.empty() || !empty_opts.pack_files)
+    {
+        return false;
+    }
+    runtime::AssetSource empty_vfs;
+    if (!empty_vfs.MountPackSet(empty_opts.pack_files, runtime::MountPriority::Prepend) ||
+        empty_vfs.MountCount() != 1U || empty_vfs.Exists("profile.toml") ||
+        !empty_vfs.Enumerate().empty() ||
+        empty_opts.pack_files->Find("x") != runtime::PackEntry::Missing)
+    {
+        return false;
+    }
+    // Empty PackSet rejected cleanly without changing MountCount.
+    const auto null_set = std::make_shared<runtime::PackSet>();
+    if (empty_vfs.MountPackSet(null_set) || empty_vfs.MountCount() != 1U)
+    {
+        return false;
+    }
+
+    // max_mounts enforcement across PackSet + Mount.
+    const auto two_packs = Parse({"game", "--pack", "base.pk4", "--pack", "override.pk4"});
+    if (!two_packs.pack_files)
+    {
+        return false;
+    }
+    runtime::AssetSource tight_vfs(runtime::AssetLimits{.max_mounts = 1U});
+    if (tight_vfs.MountPackSet(two_packs.pack_files) || tight_vfs.MountCount() != 0U)
+    {
+        return false;
+    }
+    runtime::AssetSource exact_vfs(runtime::AssetLimits{.max_mounts = 2U});
+    if (!exact_vfs.MountPackSet(two_packs.pack_files) || exact_vfs.MountCount() != 2U ||
+        exact_vfs.Mount("empty.pk4", runtime::MountPriority::Append))
+    {
+        return false;
+    }
+
+    // Leading, trailing, double slashes and traversal rejection.
+    for (const std::string_view bad : {"/profile.toml", "profile.toml/", "data//file.emi",
+                                       "data/../profile.toml", "data/./file.emi", "../base.pk4"})
+    {
+        if (two_packs.pack_files->Find(bad) != runtime::PackEntry::Missing ||
+            two_packs.pack_files->Resolve(bad) != nullptr ||
+            !two_packs.pack_files->Enumerate(bad).empty() || exact_vfs.Exists(bad) ||
+            exact_vfs.FileSize(bad).has_value() || exact_vfs.ReadAll(bad).has_value() ||
+            !exact_vfs.Enumerate(bad).empty())
+        {
+            return false;
+        }
+    }
+
+    // Concurrent Find/Resolve/Read/Enumerate racing on initial lazy index build.
+    auto fresh_set = std::make_shared<runtime::PackSet>();
+    fresh_set->Add(runtime::PackArchive::Open("base.pk4"));
+    fresh_set->Add(runtime::PackArchive::Open("override.pk4"));
+    std::atomic<bool> start{false};
+    std::atomic<bool> ok{true};
+    constexpr std::size_t kThreads = 8U;
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (std::size_t t = 0U; t < kThreads; ++t)
+    {
+        workers.emplace_back(
+            [&]
+            {
+                while (!start.load(std::memory_order_acquire))
+                {
+                    std::this_thread::yield();
+                }
+                for (int i = 0; i < 200; ++i)
+                {
+                    const bool valid =
+                        fresh_set->Find("PROFILE.TOML") == runtime::PackEntry::File &&
+                        fresh_set->Find("missing/file.bin") == runtime::PackEntry::Missing &&
+                        fresh_set->Resolve("data/file.emi") != nullptr &&
+                        fresh_set->FileSize("data/file.emi") == 3U &&
+                        fresh_set->Enumerate("data") == std::vector<std::string>{"file.emi"};
+                    if (!valid)
+                    {
+                        ok.store(false, std::memory_order_relaxed);
+                    }
+                }
+            });
+    }
+    start.store(true, std::memory_order_release);
+    for (auto& w : workers)
+    {
+        w.join();
+    }
+    return ok.load(std::memory_order_relaxed);
+}
+
 runtime::Game AssetGame()
 {
     runtime::Game game;
@@ -489,7 +587,8 @@ int RunTest(int /*argc*/, char** /*argv*/)
         return 1;
     }
 #endif
-    if (!Profiles() || !PackSetVfsParity() || !Rejections() || !Assets())
+    if (!Profiles() || !PackSetVfsParity() || !PackSetEdgeCasesAndConcurrency() || !Rejections() ||
+        !Assets())
     {
         std::fputs("PK4 settings or validation failed\n", stderr);
         return 1;
