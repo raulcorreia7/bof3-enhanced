@@ -13,6 +13,9 @@ set(_notice_engine_deps
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/picosha2/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/luau/lua_LICENSE.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/doctest/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unordered_dense/LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yyjson/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mimalloc/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wuffs/LICENSE"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/OFL-1.1.txt")
 if(NOT ENHANCED_HAS_SDL)
     list(APPEND _notice_args --no-sdl)

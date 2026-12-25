@@ -75,6 +75,9 @@ else()
 endif()
 bof3_strip_release(bof3-enhanced)
 bof3_enable_linker_map(bof3-enhanced)
+if(TARGET mimalloc-static AND NOT BOF3_ANDROID_APP AND NOT EMSCRIPTEN)
+    target_link_libraries(bof3-enhanced PRIVATE mimalloc-static)
+endif()
 
 format_rescan_group(_bof3_psx_link psx psx_backend video_sdl host_io)
 
