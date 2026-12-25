@@ -255,12 +255,16 @@ struct MenuState
     {
         std::shared_ptr<Layout> layout{};
         const Model* model = nullptr;
+        const Localization* localization = nullptr;
         std::size_t row_count = 0U;
         int tab_count = 0;
         int editing_row = -1;
+        int grid_columns = 0;
         std::string tab_id{};
         std::string state_tab_id{};
         std::string page_id{};
+        std::string sub_title{};
+        std::string sub_breadcrumb{};
         std::string dialog_text{};
         Rect window{};
         Rect safe{};
@@ -271,11 +275,14 @@ struct MenuState
         bool in_subpage = false;
         bool dialog = false;
         bool game_style = false;
+        bool game_skin = false;
+        UIFontMode ui_font = UIFontMode::Game;
         bool has_emblem = false;
         int cursor_w = 0;
         PageLayoutKind page_layout = PageLayoutKind::List;
         std::size_t grid_cards = 0U;
         std::size_t grid_actions = 0U;
+        std::uint64_t content_hash = 0U;
 
         CachedLayout() = default;
 

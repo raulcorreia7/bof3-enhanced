@@ -170,6 +170,28 @@ bool IsExecutableFile(const std::filesystem::path& /*path*/) noexcept
     return false;
 }
 
+bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
+{
+    if (path.empty())
+    {
+        return false;
+    }
+    struct stat sb{};
+    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
+    {
+        return false;
+    }
+    out = RegularFileStamp{};
+    out.size = static_cast<std::uint64_t>(sb.st_size);
+    out.dev = static_cast<std::uint64_t>(sb.st_dev);
+    out.ino = static_cast<std::uint64_t>(sb.st_ino);
+    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtim.tv_sec);
+    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtim.tv_nsec);
+    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctim.tv_sec);
+    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctim.tv_nsec);
+    return true;
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;
