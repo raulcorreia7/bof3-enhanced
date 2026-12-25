@@ -941,9 +941,10 @@ std::string_view ActiveRendererName() noexcept
 
 namespace
 {
-std::unique_ptr<gfx::IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
-                                                  std::string& active_driver_out,
-                                                  std::string& error_out)
+[[maybe_unused]] std::unique_ptr<gfx::IHostVideo> TryGlesCandidate(SDL_Window* window,
+                                                                   const char* candidate,
+                                                                   std::string& active_driver_out,
+                                                                   std::string& error_out)
 {
     std::string active;
     auto video = gfx::CreateSoftwareVideo(window, candidate, &active);
@@ -962,7 +963,7 @@ std::unique_ptr<gfx::IHostVideo> TryGlesCandidate(SDL_Window* window, const char
     return video;
 }
 
-std::unique_ptr<gfx::IHostVideo>
+[[maybe_unused]] std::unique_ptr<gfx::IHostVideo>
 TryHardwareGlesVideo(SDL_Window* window, std::string& active_driver_out, std::string& error_out)
 {
     if (window == nullptr)
@@ -1001,7 +1002,7 @@ bool InitSoftwareFallback(RendererMode mode)
     return true;
 }
 
-bool InitHardwareGlesFallback(RendererMode mode)
+[[maybe_unused]] bool InitHardwareGlesFallback(RendererMode mode)
 {
     std::string active_driver;
     std::string gles_err;
@@ -1021,7 +1022,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
     return true;
 }
 
-bool TryInitVulkanBackend(RendererMode mode)
+[[maybe_unused]] bool TryInitVulkanBackend(RendererMode mode)
 {
     if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
     {
