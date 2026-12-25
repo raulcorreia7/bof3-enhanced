@@ -136,7 +136,7 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
             {
                 rc = poll(&pfd, 1U, -1);
             } while (rc < 0 && errno == EINTR);
-            if (rc < 0)
+            if (rc < 0 || (pfd.revents & POLLNVAL) != 0)
             {
                 SDL_Delay(1);
             }
