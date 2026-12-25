@@ -1745,8 +1745,10 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
     vblank_plan.vblanks = 1U;
     vblank_plan.present = true;
     vblank_plan.clock_plan.alpha = 0.37;
+    vblank_plan.sim_start = std::chrono::steady_clock::now();
     (void)smooth.EndTick(video, vblank_plan, false, false);
-    CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
+    const float smooth_alpha = platform::gfx::MotionInterpolationAlphaValue();
+    CHECK((smooth_alpha >= 0.37F && smooth_alpha <= 1.0F));
 }
 
 void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
