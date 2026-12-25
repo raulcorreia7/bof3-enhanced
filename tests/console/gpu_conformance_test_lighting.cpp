@@ -345,6 +345,9 @@ void TestWidescreenViewportGeometry()
     // EnsureWideTarget clamps scale down instead of dropping back to 4:3 when ultrawide * scale
     // exceeds EffectiveMaxTextureDim().
     BeginCanvas(1U);
+    DISPENV wide_disp{};
+    SetDefDispEnv(&wide_disp, 0, 0, 320, 240);
+    PutDispEnv(&wide_disp);
     auto& gpu = platform::gfx::detail::ActiveGPU();
     const unsigned prev_res = gpu.present.internal_res;
     platform::gfx::KeepWidescreenOverscan(true);
@@ -355,8 +358,16 @@ void TestWidescreenViewportGeometry()
     CHECK(gpu.targets.wide_target_w > 0U);
     CHECK(gpu.targets.wide_target_w <= platform::gfx::detail::EffectiveMaxTextureDim());
     CHECK(gpu.targets.wide_target_scale >= 1U);
+    // Clamped wide_target_scale must be recognized as up-to-date (no per-frame reallocation
+    // thrash).
+    CHECK(platform::gfx::detail::IsInternalResUpToDate(32U, 32U, gpu.targets.wide_requested_samples,
+                                                       true));
     gpu.present.internal_res = prev_res;
+    // Under KeepWidescreenOverscan(true), EffectiveDisplayWidth tracks visible cols, not overscan.
+    platform::gfx::SetWidescreenExtraCols(53);
+    CHECK(platform::gfx::detail::EffectiveDisplayWidth() == 426);
     platform::gfx::SetWidescreenExtraCols(0);
+    CHECK(platform::gfx::detail::EffectiveDisplayWidth() == 320);
     platform::gfx::KeepWidescreenOverscan(false);
 }
 

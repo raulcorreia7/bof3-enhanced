@@ -547,8 +547,10 @@ extern "C"
 
     static bool ValidBattleScreenPos(int16_t x, int16_t y) noexcept
     {
-        constexpr int16_t kMinBattleScreenX = -64;
-        constexpr int16_t kMaxBattleScreenX = 384;
+        constexpr int16_t kMinBattleScreenX =
+            static_cast<int16_t>(-(psx::kMaxWidescreenExtraCols + 64));
+        constexpr int16_t kMaxBattleScreenX =
+            static_cast<int16_t>(320 + psx::kMaxWidescreenExtraCols + 64);
         constexpr int16_t kMaxBattleScreenY = 260;
         return (x != 0 || y != 0) && x > kMinBattleScreenX && x < kMaxBattleScreenX && y > 0 &&
                y < kMaxBattleScreenY;

@@ -284,7 +284,10 @@ bool CreateVRAMAndSampler()
 unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
-    const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
+    const unsigned max_dim =
+        static_cast<unsigned>((psx::WidescreenHostExtraCols() > 0 && CanDropDisplayTargetsForWide())
+                                  ? std::max(kVRAMWidth, WideLogicalWidth())
+                                  : kVRAMWidth);
     const unsigned tex_limit = EffectiveMaxTextureDim();
     while (scale > 1U && max_dim * scale > tex_limit)
     {
@@ -298,7 +301,20 @@ unsigned ResolveTargetInternalRes()
     const GPUContext& gpu = ActiveGPU();
     if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
-        const PresentRect safe = DrawableSafeArea(gpu.present.win_w, gpu.present.win_h);
+        int px_w = gpu.present.win_w;
+        int px_h = gpu.present.win_h;
+        if (!gpu.res.headless_mode && gpu.res.window != nullptr)
+        {
+            int phys_w = 0;
+            int phys_h = 0;
+            if (SDL_GetWindowSizeInPixels(gpu.res.window, &phys_w, &phys_h) && phys_w > 0 &&
+                phys_h > 0)
+            {
+                px_w = phys_w;
+                px_h = phys_h;
+            }
+        }
+        const PresentRect safe = DrawableSafeArea(px_w, px_h);
         const unsigned auto_scale = ResolveAutoInternalResScale(
             safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
             AutoInternalResCap(SDL_GetSystemRAM()));
@@ -1692,8 +1708,10 @@ bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
     }
     if (wide_only)
     {
+        const unsigned expected_wide_scale = ClampWideTargetScale(
+            next_render, WideLogicalWidth(), kWideBaseHeight, EffectiveMaxTextureDim());
         const bool wide_ok =
-            !targets.wide_target || (targets.wide_target_scale == next_render &&
+            !targets.wide_target || (targets.wide_target_scale == expected_wide_scale &&
                                      targets.wide_requested_samples == next_samples);
         return wide_ok && !HasDisplayTarget();
     }

@@ -2050,6 +2050,7 @@ void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
 void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h);
+[[nodiscard]] bool CanDropDisplayTargetsForWide() noexcept;
 [[nodiscard]] float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);

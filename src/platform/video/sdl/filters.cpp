@@ -654,8 +654,8 @@ struct LightViewAnchor
     float y = kOffscreenCoord;
 };
 
-constexpr int kSceneMinScreenX = -64;
-constexpr int kSceneMaxScreenX = 384;
+constexpr int kSceneMinScreenX = -(psx::kMaxWidescreenExtraCols + 64);
+constexpr int kSceneMaxScreenX = kWideBaseWidth + psx::kMaxWidescreenExtraCols + 64;
 constexpr int kSceneMaxScreenY = 260;
 
 constexpr bool ValidSceneScreenPos(int x, int y) noexcept
@@ -664,14 +664,15 @@ constexpr bool ValidSceneScreenPos(int x, int y) noexcept
            y < kSceneMaxScreenY;
 }
 
-constexpr LightViewAnchor ProjectScreenToLightView(float sx, float sy, int wide_margin,
-                                                   const PresentUbo& view_ubo) noexcept
+LightViewAnchor ProjectScreenToLightView(float sx, float sy, int wide_margin,
+                                         const PresentUbo& view_ubo) noexcept
 {
-    constexpr int kPageHeight = kWideBaseHeight / 2;
-    const int overscan_y = static_cast<int>(view_ubo.tex_h) % kPageHeight;
+    constexpr float kPageHeight = static_cast<float>(kWideBaseHeight / 2);
+    const float overscan_y =
+        view_ubo.tex_h - (std::floor(view_ubo.tex_h / kPageHeight) * kPageHeight);
     return {
         .x = sx + static_cast<float>(wide_margin) - view_ubo.tex_w,
-        .y = sy - static_cast<float>(overscan_y),
+        .y = sy - overscan_y,
     };
 }
 
@@ -782,10 +783,11 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
                        std::max(1, (src.rect.h + scale - 1) / scale)};
     auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst,
                               radiance ? static_cast<float>(spacing) : 0.0F);
-    const int origin_x = (src.rect.x / scale) + margin;
-    const int origin_y = src.rect.y / scale;
-    ubo.tex_w = static_cast<float>(origin_x);
-    ubo.tex_h = static_cast<float>(origin_y);
+    const float origin_x =
+        (static_cast<float>(src.rect.x) / static_cast<float>(scale)) + static_cast<float>(margin);
+    const float origin_y = static_cast<float>(src.rect.y) / static_cast<float>(scale);
+    ubo.tex_w = origin_x;
+    ubo.tex_h = origin_y;
     const float shadow_mul = atmo.shadow_strength.value_or(1.0F);
     const float rad_mul = atmo.radiance_gain.value_or(1.0F);
     const float reach_mul = atmo.radiance_reach.value_or(1.0F);
@@ -1679,7 +1681,7 @@ Uint64 s_last_weather_ns = 0U;
 
 void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) noexcept
 {
-    const int logical_w = WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth;
+    const int logical_w = WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth;
     SetWeatherLogicalViewWidth(static_cast<float>(logical_w));
     SetActiveVisualViewportWidth(logical_w);
     if (IsWeatherVanillaDisabled())

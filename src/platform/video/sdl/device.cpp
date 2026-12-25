@@ -2480,7 +2480,8 @@ void SetWidescreenExtraCols(int extra_cols)
         if (present_changed)
         {
             gpu.present.display_target_dirty = true;
-            SetActiveVisualViewportWidth(WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth);
+            SetActiveVisualViewportWidth(WidePresentActive() ? EffectiveDisplayWidth()
+                                                             : kWideBaseWidth);
             InvalidatePausedSceneCache();
         }
         return;
@@ -2493,7 +2494,7 @@ void SetWidescreenExtraCols(int extra_cols)
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);
-    SetActiveVisualViewportWidth(WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth);
+    SetActiveVisualViewportWidth(WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
     ActiveGPU().present.display_target_dirty = true;
     InvalidatePausedSceneCache();
     ApplyPendingInternalRes();

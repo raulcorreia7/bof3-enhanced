@@ -433,17 +433,20 @@ AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSp
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
+    const int active_mode = gpu.present.widescreen_auto
+                                ? kWidescreenModeAuto
+                                : gpu.present.widescreen_preset_mode.value_or(kWidescreenModeOff);
     const PresentRect local_safe{0, 0, safe_dst.w, safe_dst.h};
     const WidescreenLayout wide_layout = ResolveWidescreenLayout({
-        .mode = kWidescreenModeAuto,
+        .mode = active_mode,
         .drawable_w = safe_dst.w,
         .drawable_h = safe_dst.h,
         .safe_area = local_safe,
         .base_aspect = base_aspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
-                           GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
+    const bool auto_fill =
+        WidePresentActive() && GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.
     return auto_fill ? AspectMode::Stretch : src.mode;
 }

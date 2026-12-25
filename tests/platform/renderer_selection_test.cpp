@@ -405,6 +405,22 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
     });
     CHECK((preset_32_on_32.extra_cols == 267 && preset_32_on_32.IsUltrawide() &&
            preset_32_on_32.CanAutoFill()));
+    const auto preset_16_on_16 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode16x9,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_16_on_16.extra_cols == 53 && preset_16_on_16.CanAutoFill()));
+    const auto preset_16_on_32 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode16x9,
+        .drawable_w = 5120,
+        .drawable_h = 1440,
+        .safe_area = {0, 0, 5120, 1440},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_16_on_32.extra_cols == 53 && !preset_16_on_32.CanAutoFill()));
 
     // ZoomFill Auto IR uses width-driven scale when window aspect exceeds content aspect.
     CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::Fit, 8U) == 5U);
