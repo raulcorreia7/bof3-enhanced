@@ -1,6 +1,7 @@
 #include "features/mods/mod_store.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "engine/assets/pack_archive.h"
@@ -8,7 +9,6 @@
 #include "features/mods/mod_catalog.h"
 #include "features/mods/script/manifest.h"
 #include "platform/net/transport.h"
-#include <picosha2.h>
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -44,12 +44,6 @@ constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxStoreArchiveEntries = 1024UZ;
 constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
-
-[[nodiscard]] std::string SHA256Hex(std::span<const std::byte> data)
-{
-    const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-    return picosha2::hash256_hex_string(begin, begin + data.size());
-}
 
 [[nodiscard]] bool ValidStoreDescription(std::string_view text) noexcept
 {
@@ -473,7 +467,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
-    if (SHA256Hex(data) != core::LowerAscii(entry.sha256))
+    if (core::Sha256::Hex(data) != core::LowerAscii(entry.sha256))
     {
         return {.ok = false, .message = "SHA-256 verification failed"};
     }

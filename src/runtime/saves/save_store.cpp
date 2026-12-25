@@ -4,7 +4,7 @@
 
 #include "base/fs/fs.h"
 #include "base/math/endian.h"
-#include <picosha2.h>
+#include "base/math/sha256.h"
 
 #include <algorithm>
 #include <array>
@@ -175,9 +175,9 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
     const std::size_t digest_off = schema_off + sizeof(std::uint32_t) + sizeof(std::uint32_t);
     const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSHA256Bytes);
     body_out = bytes.subspan(kStoreHeaderBytes);
-    std::array<std::uint8_t, kSHA256Bytes> actual_digest{};
-    picosha2::hash256(body_out.begin(), body_out.end(), actual_digest.begin(), actual_digest.end());
-    if (!std::equal(expected_digest.begin(), expected_digest.end(), actual_digest.begin()))
+    const auto actual_digest = core::Sha256::Digest(body_out);
+    if (!actual_digest ||
+        !std::equal(expected_digest.begin(), expected_digest.end(), actual_digest->begin()))
     {
         return MakeError(SaveStoreErrorCode::ChecksumMismatch, "modern save SHA-256 mismatch");
     }
@@ -571,15 +571,18 @@ SerializeModernSave(const SaveRecord& record)
         core::AppendLe<std::uint32_t>(body, section.schema_version);
         AppendLengthPrefixedBytes(body, section.payload);
     }
-    std::array<std::uint8_t, kSHA256Bytes> digest{};
-    picosha2::hash256(body.begin(), body.end(), digest.begin(), digest.end());
+    const auto digest = core::Sha256::Digest(body);
+    if (!digest)
+    {
+        return MakeError(SaveStoreErrorCode::CorruptData, "failed to compute modern save SHA-256");
+    }
 
     std::vector<std::uint8_t> out;
     out.reserve(kStoreHeaderBytes + body.size());
     AppendBytes(out, kModernSaveMagic);
     core::AppendLe<std::uint32_t>(out, kModernSaveSchemaVersion);
     core::AppendLe<std::uint32_t>(out, kModernSaveFlags);
-    AppendBytes(out, digest);
+    AppendBytes(out, *digest);
     AppendBytes(out, body);
     return out;
 }

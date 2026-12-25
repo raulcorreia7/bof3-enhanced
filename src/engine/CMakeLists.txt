@@ -160,7 +160,6 @@ bof3_add_library(
     HEADERS ${_engine_core_headers}
     PUBLIC_LIBS settings machine psx core rewind build_info image_decode
     PRIVATE_LIBS tomlpp
-    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)

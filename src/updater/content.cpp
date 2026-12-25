@@ -1,10 +1,10 @@
 #include "updater/content.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "updater/update.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -44,12 +44,6 @@ constexpr std::size_t kMaxStateFiles = 65536U;
 constexpr std::size_t kContentSHA256HexChars = 64U;
 constexpr unsigned char kContentMinPrintableAscii = 0x20U;
 
-std::string SHA256Text(std::string_view text)
-{
-    const auto* begin = reinterpret_cast<const unsigned char*>(text.data());
-    return picosha2::hash256_hex_string(begin, begin + text.size());
-}
-
 bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::string& hash_out)
 {
     std::error_code ec;
@@ -66,17 +60,18 @@ bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::s
     size_out = static_cast<std::uint64_t>(raw_size);
     if (size_out == 0U)
     {
-        hash_out = SHA256Text({});
-        return true;
+        hash_out = core::Sha256::Hex(std::string_view{});
+        return !hash_out.empty();
     }
     core::MappedFile mapped = core::MappedFile::Open(path, true);
     if (!mapped.IsOpen() || mapped.Size() != size_out)
     {
         return false;
     }
-    const auto* begin = reinterpret_cast<const unsigned char*>(mapped.Data());
-    hash_out = picosha2::hash256_hex_string(begin, begin + mapped.Size());
-    return true;
+    const std::span<const std::uint8_t> view(reinterpret_cast<const std::uint8_t*>(mapped.Data()),
+                                             mapped.Size());
+    hash_out = core::Sha256::Hex(view);
+    return !hash_out.empty();
 }
 
 bool ValidRelativePart(std::string_view part) noexcept
@@ -486,7 +481,7 @@ std::string SourceDigest(const ContentEntry& entry)
         canonical += NormalizeSha(file->sha256);
         canonical.push_back('\n');
     }
-    return SHA256Text(canonical);
+    return core::Sha256::Hex(canonical);
 }
 
 bool VerifyInstalledEntry(const ContentInstalledEntry& entry,

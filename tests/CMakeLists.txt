@@ -43,6 +43,7 @@ target_link_libraries(base_suite PRIVATE core build_info scaling_math)
 target_include_directories(
     base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
+target_include_directories(base_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 bof3_reuse_pch(stl_pch base_suite)
 bof3_suite_add(base_suite core_test DOCTEST SOURCES base/core_test.cpp TIMEOUT 60)
 bof3_suite_add(base_suite build_info_test DOCTEST SOURCES base/build_info_test.cpp)

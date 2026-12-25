@@ -49,7 +49,6 @@ bof3_add_library(
     HEADERS ${_machine_headers}
     PUBLIC_LIBS psx core scaling_math
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
-    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
 bof3_enable_stl_pch(machine)
 bof3_reuse_pch(machine platform)
