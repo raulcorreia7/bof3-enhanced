@@ -6,6 +6,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "base/task_pool.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/assets/perf_loading.h"
 #include "engine/media/brightmap_rules.h"
@@ -153,6 +154,19 @@ public:
         return base->Resolve(path);
     }
 
+    [[nodiscard]] std::shared_ptr<const PackArchive>
+    FindOwningArchive(const PackArchive* pack) const noexcept
+    {
+        for (const auto& archive : m_archives)
+        {
+            if (archive.get() == pack)
+            {
+                return archive;
+            }
+        }
+        return nullptr;
+    }
+
 private:
     bool ScanFolders(const std::shared_ptr<const PackArchive>& archive)
     {
@@ -278,7 +292,9 @@ class TexturePack final : public platform::gfx::ITextureSource
 public:
     TexturePack(const Options& options, bool use_decode_cache,
                 std::span<const std::filesystem::path> mod_packs)
-        : m_dump(options.texture_dump)
+        : m_dump(options.texture_dump),
+          m_async_decode(use_decode_cache && !PerfRuntimePolicy::IsDeterministicMode(options) &&
+                         !options.headless && !options.offscreen)
     {
         if (use_decode_cache)
         {
@@ -661,6 +677,45 @@ private:
         return true;
     }
 
+    [[nodiscard]] std::shared_ptr<const PackArchive>
+    KeepArchiveAlive(const PackArchive& pack) const noexcept
+    {
+        if (auto owned = m_mods.FindOwningArchive(&pack))
+        {
+            return owned;
+        }
+        return m_base.FindOwningArchive(&pack);
+    }
+
+    [[nodiscard]] static bool HasValidPngSignature(std::string_view path,
+                                                   std::span<const std::uint8_t> raw) noexcept
+    {
+        if (path.starts_with("media/render/"))
+        {
+            return true;
+        }
+        constexpr std::string_view kPNGSignature = "\x89PNG\r\n\x1a\n";
+        return raw.size() >= kPNGSignature.size() &&
+               std::memcmp(raw.data(), kPNGSignature.data(), kPNGSignature.size()) == 0;
+    }
+
+    [[nodiscard]] static std::optional<std::vector<std::uint8_t>>
+    ReadEncodedTexture(const PackArchive& pack, std::string_view path)
+    {
+        const auto encoded = pack.ReadAll(path, kMaxEncodedPNGBytes);
+        if (!encoded)
+        {
+            return std::nullopt;
+        }
+        const std::span<const std::uint8_t> raw(
+            reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
+        if (!HasValidPngSignature(path, raw))
+        {
+            return std::nullopt;
+        }
+        return std::vector<std::uint8_t>(raw.begin(), raw.end());
+    }
+
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
     ReadImage(const PackArchive& pack, std::string_view path,
               const platform::media::ImageDecodeLimits& limits = {}) const
@@ -671,26 +726,27 @@ private:
             {
                 return cached;
             }
+            if (m_async_decode)
+            {
+                if (auto archive = KeepArchiveAlive(pack))
+                {
+                    (void)m_decode_cache->DecodeTextureAsync(
+                        std::string(path), [archive = std::move(archive), key = std::string(path)]()
+                        { return ReadEncodedTexture(*archive, key); }, limits);
+                    return {};
+                }
+            }
         }
-        const auto encoded = pack.ReadAll(path, kMaxEncodedPNGBytes);
+        const auto encoded = ReadEncodedTexture(pack, path);
         if (!encoded)
-        {
-            return {};
-        }
-        const std::span<const std::uint8_t> raw(
-            reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
-        constexpr std::string_view kPNGSignature = "\x89PNG\r\n\x1a\n";
-        if (!path.starts_with("media/render/") &&
-            (raw.size() < kPNGSignature.size() ||
-             std::memcmp(raw.data(), kPNGSignature.data(), kPNGSignature.size()) != 0))
         {
             return {};
         }
         if (m_decode_cache)
         {
-            return m_decode_cache->DecodeOrGet(path, raw, limits);
+            return m_decode_cache->DecodeOrGet(path, *encoded, limits);
         }
-        auto decoded = platform::media::DecodeRgba(raw, limits);
+        auto decoded = platform::media::DecodeRgba(*encoded, limits);
         return decoded ? std::make_shared<platform::media::DecodedImage>(std::move(*decoded))
                        : nullptr;
     }
@@ -945,7 +1001,11 @@ private:
             return {};
         }
         auto image = ReadImage(pack, path, {.max_width = width, .max_height = height});
-        if (!image || image->width != width || image->height != height)
+        if (!image)
+        {
+            return {};
+        }
+        if (image->width != width || image->height != height)
         {
             core::Log::Warn("disc", "Invalid mask {}, expected {}x{}, using default", path, width,
                             height);
@@ -1040,6 +1100,7 @@ private:
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
+    bool m_async_decode = false;
     bool m_reported = false;
     OffsetTable m_offsets;
     bool m_reported_item = false;

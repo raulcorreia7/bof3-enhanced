@@ -208,7 +208,7 @@ void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
     }
     CHECK((!buf.CanRewind() && buf.MemoryBytes() == 0U));
     buf.Clear();
-    CHECK(core::SharedScratchUserCount() == 0U);
+    CHECK(core::memory::SharedScratchUserCount() == 0U);
 }
 
 void TestRewindBudgetEvictsOldestGops()

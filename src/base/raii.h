@@ -9,6 +9,8 @@
 
 namespace core
 {
+namespace memory
+{
 
 template <typename T, typename Deleter> using UniqueHandle = std::unique_ptr<T, Deleter>;
 
@@ -142,4 +144,5 @@ private:
     T* m_handle = nullptr;
 };
 
-}
+} // namespace memory
+} // namespace core

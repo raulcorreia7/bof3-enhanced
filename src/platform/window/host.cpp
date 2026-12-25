@@ -1,5 +1,6 @@
 #include "platform/window/host.h"
 
+#include "platform/window/frame_pacer.h"
 #include "platform/window/sdl_convert.h"
 #ifdef __ANDROID__
   #include <SDL3/SDL_system.h>
@@ -190,8 +191,8 @@ template <auto DestroyFn> struct SdlDeleter
     }
 };
 
-using UniqueWindow = core::UniqueHandle<SDL_Window, SdlDeleter<SDL_DestroyWindow>>;
-using UniqueSurface = core::UniqueHandle<SDL_Surface, SdlDeleter<SDL_DestroySurface>>;
+using UniqueWindow = core::memory::UniqueHandle<SDL_Window, SdlDeleter<SDL_DestroyWindow>>;
+using UniqueSurface = core::memory::UniqueHandle<SDL_Surface, SdlDeleter<SDL_DestroySurface>>;
 
 constexpr int kRgbBpp = 3;
 constexpr int kRgbaBpp = 4;
@@ -1538,7 +1539,7 @@ std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string
         return exe_dir;
     }
     const std::string pref_app = std::format("{}-port", config_name);
-    const core::UniqueHandle<char, SdlDeleter<SDL_free>> pref(
+    const core::memory::UniqueHandle<char, SdlDeleter<SDL_free>> pref(
         SDL_GetPrefPath("", pref_app.c_str()));
     return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
 }
@@ -1557,7 +1558,7 @@ bool SaveCapturedFramePNG(const std::filesystem::path& path, bool composite)
 {
     int w = 0;
     int h = 0;
-    const core::UniqueMalloc<unsigned char> rgb(
+    const core::memory::UniqueMalloc<unsigned char> rgb(
         composite ? platform::gfx::AllocCapturedCompositeFrame(w, h)
                   : platform::gfx::AllocCapturedFrame(w, h));
     if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
@@ -1574,7 +1575,7 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
 {
     int w = 0;
     int h = 0;
-    const core::UniqueMalloc<unsigned char> rgb(platform::gfx::AllocVRAMDump(w, h));
+    const core::memory::UniqueMalloc<unsigned char> rgb(platform::gfx::AllocVRAMDump(w, h));
     if (width_out != nullptr)
     {
         *width_out = w;
@@ -1587,7 +1588,7 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
     {
         return false;
     }
-    const core::UniqueFile out = core::OpenFile(path, "wb");
+    const core::memory::UniqueFile out = core::OpenFile(path, "wb");
     if (!out)
     {
         return false;

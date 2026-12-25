@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <format>
 #include <span>
 #include <string>
 #include <vector>
@@ -41,12 +40,7 @@ ComputeVBlankDigests(std::uint64_t vblank, std::span<const std::uint8_t> ram,
     };
 }
 
-[[nodiscard]] inline std::string FormatDigestLine(const VBlankDigests& digests)
-{
-    return std::format("{}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\n", digests.vblank,
-                       digests.ram, digests.scratchpad, digests.vram, digests.spu_ram,
-                       digests.audio_pcm);
-}
+[[nodiscard]] std::string FormatDigestLine(const VBlankDigests& digests);
 
 class DigestLogger
 {
@@ -64,7 +58,7 @@ public:
     [[nodiscard]] bool IsOpen() const noexcept { return static_cast<bool>(m_log); }
 
 private:
-    core::UniqueFile m_log;
+    core::memory::UniqueFile m_log;
     std::vector<std::uint8_t> m_vram_buf;
 };
 

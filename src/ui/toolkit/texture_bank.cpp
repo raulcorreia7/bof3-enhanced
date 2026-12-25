@@ -15,11 +15,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 
 namespace ui
 {
@@ -175,36 +179,90 @@ core::Rect ComputeFittedRect(const core::Rect& bounds, int src_w, int src_h, Ima
     return {cx - (dw * kHalf), cy - (dh * kHalf), cx + (dw * kHalf), cy + (dh * kHalf)};
 }
 
-void UITextureBank::DestroyEntryIfOwned(ui::Backend* backend, Entry& entry) noexcept
+struct UITextureBank::Impl
 {
-    if (entry.owned && backend != nullptr && entry.spec.texture != ui::kInvalidTexture)
+    struct Entry
     {
-        backend->DestroyTexture(entry.spec.texture);
-        entry.spec.texture = ui::kInvalidTexture;
+        SpriteSpec spec{};
+        std::size_t bytes = 0U;
+        bool owned = false;
+    };
+
+    struct StringHash
+    {
+        using is_transparent = void;
+
+        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+        {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
+
+    static void DestroyEntryIfOwned(ui::Backend* backend, Entry& entry) noexcept
+    {
+        if (entry.owned && backend != nullptr && entry.spec.texture != ui::kInvalidTexture)
+        {
+            backend->DestroyTexture(entry.spec.texture);
+            entry.spec.texture = ui::kInvalidTexture;
+        }
     }
+
+    bool StoreEntry(ui::Backend* backend, std::string_view name, Entry entry)
+    {
+        if (name.empty())
+        {
+            DestroyEntryIfOwned(backend, entry);
+            return false;
+        }
+        if (auto it = entries.find(name); it != entries.end())
+        {
+            total_bytes -= std::min(total_bytes, it->second.bytes);
+            DestroyEntryIfOwned(backend, it->second);
+            total_bytes += entry.bytes;
+            it->second = entry;
+        }
+        else
+        {
+            total_bytes += entry.bytes;
+            entries.emplace(std::string(name), entry);
+        }
+        ++revision;
+        return true;
+    }
+
+    std::unordered_map<std::string, Entry, StringHash, std::equal_to<>> entries;
+    std::size_t total_bytes = 0U;
+    std::uint64_t revision = 1U;
+};
+
+UITextureBank::UITextureBank() noexcept = default;
+
+UITextureBank::~UITextureBank() = default;
+UITextureBank::UITextureBank(UITextureBank&&) noexcept = default;
+UITextureBank& UITextureBank::operator=(UITextureBank&&) noexcept = default;
+
+UITextureBank::Impl& UITextureBank::EnsureImpl()
+{
+    if (m_impl == nullptr)
+    {
+        m_impl = std::make_unique<Impl>();
+    }
+    return *m_impl;
 }
 
-bool UITextureBank::StoreEntry(ui::Backend* backend, std::string_view name, Entry entry)
+std::uint64_t UITextureBank::Revision() const noexcept
 {
-    if (name.empty())
-    {
-        DestroyEntryIfOwned(backend, entry);
-        return false;
-    }
-    if (auto it = m_entries.find(name); it != m_entries.end())
-    {
-        m_total_bytes -= std::min(m_total_bytes, it->second.bytes);
-        DestroyEntryIfOwned(backend, it->second);
-        m_total_bytes += entry.bytes;
-        it->second = entry;
-    }
-    else
-    {
-        m_total_bytes += entry.bytes;
-        m_entries.emplace(std::string(name), entry);
-    }
-    ++m_revision;
-    return true;
+    return m_impl != nullptr ? m_impl->revision : 1U;
+}
+
+std::size_t UITextureBank::Count() const noexcept
+{
+    return m_impl != nullptr ? m_impl->entries.size() : 0U;
+}
+
+std::size_t UITextureBank::TotalGPUBytes() const noexcept
+{
+    return m_impl != nullptr ? m_impl->total_bytes : 0U;
 }
 
 bool UITextureBank::RegisterRgba(ui::Backend* backend, std::string_view name, int width, int height,
@@ -236,7 +294,8 @@ bool UITextureBank::RegisterRgba(ui::Backend* backend, std::string_view name, in
             MakeNineSliceFromPixels(width, height, spec.uv0, spec.uv1, *nine_slice_px);
         spec.has_nine_slice = true;
     }
-    return StoreEntry(backend, name, Entry{.spec = spec, .bytes = expected_bytes, .owned = true});
+    return EnsureImpl().StoreEntry(
+        backend, name, Impl::Entry{.spec = spec, .bytes = expected_bytes, .owned = true});
 }
 
 bool UITextureBank::RegisterEncoded(ui::Backend* backend, std::string_view name,
@@ -310,7 +369,8 @@ bool UITextureBank::RegisterSkinRegion(std::string_view name, const ui::SkinAtla
         spec.nine_slice = MakeNineSliceFromPixels(atlas_w, atlas_h, uv0, uv1, *nine_slice_px);
         spec.has_nine_slice = true;
     }
-    return StoreEntry(nullptr, name, Entry{.spec = spec, .bytes = 0U, .owned = false});
+    return EnsureImpl().StoreEntry(nullptr, name,
+                                   Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
 }
 
 bool UITextureBank::RegisterExternal(std::string_view name, const SpriteSpec& spec)
@@ -319,17 +379,18 @@ bool UITextureBank::RegisterExternal(std::string_view name, const SpriteSpec& sp
     {
         return false;
     }
-    return StoreEntry(nullptr, name, Entry{.spec = spec, .bytes = 0U, .owned = false});
+    return EnsureImpl().StoreEntry(nullptr, name,
+                                   Impl::Entry{.spec = spec, .bytes = 0U, .owned = false});
 }
 
 const SpriteSpec* UITextureBank::Find(std::string_view name) const noexcept
 {
-    if (name.empty())
+    if (m_impl == nullptr || name.empty())
     {
         return nullptr;
     }
-    const auto it = m_entries.find(name);
-    if (it == m_entries.end() || !it->second.spec.Valid())
+    const auto it = m_impl->entries.find(name);
+    if (it == m_impl->entries.end() || !it->second.spec.Valid())
     {
         return nullptr;
     }
@@ -338,32 +399,36 @@ const SpriteSpec* UITextureBank::Find(std::string_view name) const noexcept
 
 bool UITextureBank::Remove(ui::Backend* backend, std::string_view name)
 {
-    const auto it = m_entries.find(name);
-    if (it == m_entries.end())
+    if (m_impl == nullptr)
     {
         return false;
     }
-    m_total_bytes -= std::min(m_total_bytes, it->second.bytes);
-    DestroyEntryIfOwned(backend, it->second);
-    m_entries.erase(it);
-    ++m_revision;
+    const auto it = m_impl->entries.find(name);
+    if (it == m_impl->entries.end())
+    {
+        return false;
+    }
+    m_impl->total_bytes -= std::min(m_impl->total_bytes, it->second.bytes);
+    Impl::DestroyEntryIfOwned(backend, it->second);
+    m_impl->entries.erase(it);
+    ++m_impl->revision;
     return true;
 }
 
 void UITextureBank::ReleaseAll(ui::Backend* backend)
 {
-    if (m_entries.empty())
+    if (m_impl == nullptr || m_impl->entries.empty())
     {
         return;
     }
-    for (auto& [key, entry] : m_entries)
+    for (auto& [key, entry] : m_impl->entries)
     {
         (void)key;
-        DestroyEntryIfOwned(backend, entry);
+        Impl::DestroyEntryIfOwned(backend, entry);
     }
-    m_entries.clear();
-    m_total_bytes = 0U;
-    ++m_revision;
+    m_impl->entries.clear();
+    m_impl->total_bytes = 0U;
+    ++m_impl->revision;
 }
 
 bool UITextureBank::DrawSprite(const ui::Canvas& canvas, std::string_view name,

@@ -3,23 +3,21 @@
 #include "base/arena.h"
 
 #include <cstddef>
-#include <memory>
 
-namespace core
+namespace core::memory
 {
 namespace
 {
 
 struct SharedScratchPool
 {
-    std::unique_ptr<HeapArena> heap;
-    Arena empty;
+    HeapArena heap;
     std::size_t users = 0U;
 };
 
 SharedScratchPool& Pool() noexcept
 {
-    static SharedScratchPool s_pool;
+    thread_local SharedScratchPool s_pool;
     return s_pool;
 }
 
@@ -34,7 +32,7 @@ void ScratchLease::Acquire() noexcept
     SharedScratchPool& pool = Pool();
     if (pool.users == 0U)
     {
-        pool.heap = std::make_unique<HeapArena>(kSharedScratchArenaBytes);
+        pool.heap = HeapArena(kSharedScratchArenaBytes);
     }
     ++pool.users;
     m_held = true;
@@ -55,14 +53,13 @@ void ScratchLease::Release() noexcept
     --pool.users;
     if (pool.users == 0U)
     {
-        pool.heap.reset();
+        pool.heap = HeapArena{};
     }
 }
 
 Arena& SharedScratchArena() noexcept
 {
-    SharedScratchPool& pool = Pool();
-    return pool.heap != nullptr ? pool.heap->Get() : pool.empty;
+    return Pool().heap.Get();
 }
 
 std::size_t SharedScratchUserCount() noexcept
@@ -72,8 +69,7 @@ std::size_t SharedScratchUserCount() noexcept
 
 std::size_t SharedScratchCapacity() noexcept
 {
-    const SharedScratchPool& pool = Pool();
-    return pool.heap != nullptr ? pool.heap->Capacity() : 0U;
+    return Pool().heap.Capacity();
 }
 
-} // namespace core
+} // namespace core::memory

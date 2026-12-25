@@ -1143,25 +1143,34 @@ struct StagedMotionSlice
 struct ScopedBatchState
 {
     explicit ScopedBatchState(GPUContext& ctx) noexcept
-        : gpu(ctx), scissor(ctx.batch.scissor), runs(std::move(ctx.batch.batch_runs)),
-          tex_runs(std::move(ctx.batch.batch_tex_runs)),
-          battle_actor_runs(std::move(ctx.batch.battle_actor_runs)),
-          idx_count(ctx.batch.index_count), vtx_count(ctx.batch.vertex_count),
-          clip(ctx.batch.clip_to_viewport), off_x(ctx.draw_offset_x), off_y(ctx.draw_offset_y),
-          set_mask(ctx.set_mask), check_mask(ctx.check_mask), layer(ctx.present.scene_layer),
+        : gpu(ctx), scissor(ctx.batch.scissor), idx_count(ctx.batch.index_count),
+          vtx_count(ctx.batch.vertex_count), clip(ctx.batch.clip_to_viewport),
+          off_x(ctx.draw_offset_x), off_y(ctx.draw_offset_y), set_mask(ctx.set_mask),
+          check_mask(ctx.check_mask), layer(ctx.present.scene_layer),
           ibuf_off(ctx.res.batch_ibuf_offset)
     {
+        std::swap(gpu.batch.batch_runs, gpu.batch.saved_runs);
+        std::swap(gpu.batch.batch_tex_runs, gpu.batch.saved_tex_runs);
+        std::swap(gpu.batch.battle_actor_runs, gpu.batch.saved_battle_actor_runs);
+        gpu.batch.batch_runs.clear();
+        gpu.batch.batch_tex_runs.clear();
+        gpu.batch.battle_actor_runs.clear();
     }
 
     ScopedBatchState(const ScopedBatchState&) = delete;
     ScopedBatchState& operator=(const ScopedBatchState&) = delete;
+    ScopedBatchState(ScopedBatchState&&) = delete;
+    ScopedBatchState& operator=(ScopedBatchState&&) = delete;
 
     ~ScopedBatchState() noexcept
     {
         gpu.batch.scissor = scissor;
-        gpu.batch.batch_runs = std::move(runs);
-        gpu.batch.batch_tex_runs = std::move(tex_runs);
-        gpu.batch.battle_actor_runs = std::move(battle_actor_runs);
+        gpu.batch.batch_runs.clear();
+        gpu.batch.batch_tex_runs.clear();
+        gpu.batch.battle_actor_runs.clear();
+        std::swap(gpu.batch.batch_runs, gpu.batch.saved_runs);
+        std::swap(gpu.batch.batch_tex_runs, gpu.batch.saved_tex_runs);
+        std::swap(gpu.batch.battle_actor_runs, gpu.batch.saved_battle_actor_runs);
         gpu.batch.index_count = idx_count;
         gpu.batch.vertex_count = vtx_count;
         gpu.batch.clip_to_viewport = clip;
@@ -1175,9 +1184,6 @@ struct ScopedBatchState
 
     GPUContext& gpu;
     SDL_Rect scissor;
-    std::vector<BatchDrawRun> runs;
-    std::vector<BatchTexRun> tex_runs;
-    std::vector<BattleActorRun> battle_actor_runs;
     std::size_t idx_count;
     std::size_t vtx_count;
     bool clip;

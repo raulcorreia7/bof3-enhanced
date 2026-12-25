@@ -100,7 +100,7 @@ bool AudioRecorder::Open(const std::filesystem::path& wav)
                          error);
         return false;
     }
-    core::UniqueFile file = core::OpenFile(wav, "wb");
+    core::memory::UniqueFile file = core::OpenFile(wav, "wb");
     if (!file)
     {
         core::Log::Error("audio", "cannot write \"{}\": open failed; no sound is recorded",

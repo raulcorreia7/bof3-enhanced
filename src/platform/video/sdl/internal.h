@@ -4,20 +4,16 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/lru_pool.h"
+#include "base/cache_pool.h"
 #include "base/math.h"
 #include "base/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
-#include <SDL3/SDL_cpuinfo.h>
-#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
-#include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include <array>
@@ -82,20 +78,24 @@ struct GPUDeviceDeleter
     }
 };
 
-using GPUDeviceHandle = core::UniqueHandle<SDL_GPUDevice, GPUDeviceDeleter>;
-using GPUTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-using GPUBufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+using GPUDeviceHandle = core::memory::UniqueHandle<SDL_GPUDevice, GPUDeviceDeleter>;
+using GPUTextureHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using GPUBufferHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
 using GPUTransferBufferHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
-using GPUPipelineHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+using GPUPipelineHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline,
+                                                    SDL_ReleaseGPUGraphicsPipeline>;
 using GPUComputePipelineHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
-using GPUShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
-using GPUSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
-using GPUFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
+using GPUShaderHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
+using GPUSamplerHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+using GPUFenceHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
 using GPUWindowClaimHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
 class ScopedCopyPass
 {
@@ -331,6 +331,98 @@ inline constexpr std::size_t kUpscaleComputePipeCount = 1U;
 inline constexpr int kAntiAliasModeMax = static_cast<int>(AntiAliasMode::Ssaa2x);
 inline constexpr int kDitherModeMax = static_cast<int>(DitherMode::Deband);
 inline constexpr std::size_t kVRAMUploadCacheSlots = 256U;
+inline constexpr int kRegionGridCellSize = 64;
+inline constexpr int kRegionGridCols = kVRAMWidth / kRegionGridCellSize;
+inline constexpr int kRegionGridRows = kVRAMHeight / kRegionGridCellSize;
+inline constexpr std::size_t kRegionGridCells =
+    static_cast<std::size_t>(kRegionGridCols) * static_cast<std::size_t>(kRegionGridRows);
+inline constexpr std::size_t kRegionGridWords = kVRAMUploadCacheSlots / 64U;
+
+struct RegionIndex
+{
+    using CellMask = std::array<std::uint64_t, kRegionGridWords>;
+    std::array<CellMask, kRegionGridCells> cells{};
+
+    [[nodiscard]] static std::size_t CellIndex(int x, int y) noexcept
+    {
+        const int cx = std::clamp(x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+        const int cy = std::clamp(y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+        return (static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols)) +
+               static_cast<std::size_t>(cx);
+    }
+
+    void Insert(std::size_t index, const SDL_Rect& rect) noexcept
+    {
+        if (rect.w <= 0 || rect.h <= 0)
+        {
+            return;
+        }
+        const int x0 = std::clamp(rect.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+        const int x1 =
+            std::clamp((rect.x + rect.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
+        const int y0 = std::clamp(rect.y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+        const int y1 =
+            std::clamp((rect.y + rect.h - 1) / kRegionGridCellSize, 0, kRegionGridRows - 1);
+        const std::size_t word = index >> 6U;
+        const std::uint64_t bit = 1ULL << (index & 63U);
+        for (int cy = y0; cy <= y1; ++cy)
+        {
+            const std::size_t row =
+                static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols);
+            for (int cx = x0; cx <= x1; ++cx)
+            {
+                cells[row + static_cast<std::size_t>(cx)][word] |= bit;
+            }
+        }
+    }
+
+    void Remove(std::size_t index, const SDL_Rect& rect) noexcept
+    {
+        if (rect.w <= 0 || rect.h <= 0)
+        {
+            return;
+        }
+        const int x0 = std::clamp(rect.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+        const int x1 =
+            std::clamp((rect.x + rect.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
+        const int y0 = std::clamp(rect.y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+        const int y1 =
+            std::clamp((rect.y + rect.h - 1) / kRegionGridCellSize, 0, kRegionGridRows - 1);
+        const std::size_t word = index >> 6U;
+        const std::uint64_t clear_mask = ~(1ULL << (index & 63U));
+        for (int cy = y0; cy <= y1; ++cy)
+        {
+            const std::size_t row =
+                static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols);
+            for (int cx = x0; cx <= x1; ++cx)
+            {
+                cells[row + static_cast<std::size_t>(cx)][word] &= clear_mask;
+            }
+        }
+    }
+
+    [[nodiscard]] const CellMask& CellAt(int x, int y) const noexcept
+    {
+        return cells[CellIndex(x, y)];
+    }
+
+    void Clear() noexcept { cells.fill(CellMask{}); }
+};
+
+struct PendingTextureUpload
+{
+    SDL_GPUTexture* texture = nullptr;
+    Uint32 offset = 0U;
+    Uint32 width = 0U;
+    Uint32 height = 0U;
+};
+
+struct TextureUploadBatch
+{
+    SDL_GPUCommandBuffer* cmd = nullptr;
+    std::vector<PendingTextureUpload> uploads;
+};
+
 inline constexpr std::uint64_t kDefaultTexScaleCacheBudgetBytes = 64ULL * 1024ULL * 1024ULL;
 inline constexpr std::size_t kShadowTileRows = 32U;
 using VRAMTileMask = std::array<std::uint64_t, kShadowTileRows>;
@@ -384,7 +476,7 @@ struct TexScaleEntry
     GPUTextureHandle orm_tex;
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
-    std::uint32_t lru_slot = core::SlotLruPool<TexScaleKey>::kInvalid;
+    std::uint32_t lru_slot = core::cache::CachePool<TexScaleKey>::kInvalid;
     bool authored_brightmap = false;
 };
 
@@ -972,6 +1064,7 @@ struct GPUVramTargets
     std::vector<std::uint8_t> vram_rgba_scratch;
     std::array<platform::gfx::detail::VRAMUploadEntry, platform::gfx::detail::kVRAMUploadCacheSlots>
         upload_cache{};
+    platform::gfx::detail::RegionIndex region_index{};
     std::array<platform::gfx::detail::ShadowHashEntry, platform::gfx::detail::kShadowHashSlots>
         shadow_hashes{};
     static constexpr std::size_t kVRAMPageSlots = 32U;
@@ -1010,6 +1103,9 @@ struct GPUBatchState
     std::vector<platform::gfx::detail::BatchDrawRun> batch_runs;
     std::vector<platform::gfx::detail::BatchTexRun> batch_tex_runs;
     std::vector<platform::gfx::detail::BattleActorRun> battle_actor_runs;
+    std::vector<platform::gfx::detail::BatchDrawRun> saved_runs;
+    std::vector<platform::gfx::detail::BatchTexRun> saved_tex_runs;
+    std::vector<platform::gfx::detail::BattleActorRun> saved_battle_actor_runs;
     bool clip_to_viewport = false;
     SDL_Rect scissor{0, 0, platform::gfx::detail::kVRAMWidth, platform::gfx::detail::kVRAMHeight};
 };
@@ -1019,7 +1115,7 @@ struct GPUTexScaleCache
     std::unordered_map<platform::gfx::detail::TexScaleKey, platform::gfx::detail::TexScaleEntry,
                        platform::gfx::detail::TexScaleKeyHash>
         tex_scale_cache;
-    core::SlotLruPool<platform::gfx::detail::TexScaleKey> tex_scale_lru;
+    core::cache::CachePool<platform::gfx::detail::TexScaleKey> tex_scale_lru;
     std::uint64_t tex_scale_cache_bytes = 0U;
     std::uint64_t tex_scale_budget_bytes = platform::gfx::detail::kDefaultTexScaleCacheBudgetBytes;
     std::uint64_t tex_scale_clock = 0U;
@@ -1039,6 +1135,7 @@ struct GPUTexScaleCache
     std::array<unsigned, 2> tex_scale_compute_mid_w{};
     std::array<unsigned, 2> tex_scale_compute_mid_h{};
     platform::gfx::detail::GPUTransferBufferHandle tex_scale_transfer;
+    platform::gfx::detail::TextureUploadBatch upload_batch;
     Uint32 tex_scale_transfer_bytes = 0U;
     Uint32 tex_scale_transfer_used = 0U;
     bool tex_scale_transfer_cycle = true;
@@ -1920,6 +2017,7 @@ void MarkShadowTilesInvalid(const SDL_Rect& rect) noexcept;
 [[nodiscard]] bool AreShadowTilesValid(const SDL_Rect& rect) noexcept;
 void ReleaseTexScaleCache(bool gpu_already_idle = false);
 void ResetTexScaleTransferCursor() noexcept;
+void FlushTextureUploadBatch(SDL_GPUCommandBuffer* cmd = nullptr) noexcept;
 void WarmUpscaleComputePipes();
 void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;

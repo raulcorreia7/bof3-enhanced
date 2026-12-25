@@ -4,15 +4,18 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
+#include "base/cache_pool.h"
+#include "base/cpu.h"
 #include "base/endian.h"
 #include "base/hash.h"
+#include "base/math.h"
+#include "base/task_pool.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <list>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -51,8 +54,33 @@ constexpr std::size_t kEmiTocRowBytes = 16U;
 constexpr std::size_t kEmiOffLoadArg = 4U;
 constexpr std::size_t kEmiOffFirstWord = 8U;
 constexpr std::size_t kEmiOffType = 12U;
-constexpr std::size_t kMaxCacheBytes = 64ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMaxCacheEntries = 512U;
+constexpr std::size_t kMaxCacheBytesDefault = 64ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheBytesMedium = 32ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheBytesLow = 16ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheEntriesDefault = 512U;
+constexpr std::size_t kMaxCacheEntriesMedium = 256U;
+constexpr std::size_t kMaxCacheEntriesLow = 128U;
+
+struct CacheBudget
+{
+    std::size_t max_bytes = kMaxCacheBytesDefault;
+    std::size_t max_entries = kMaxCacheEntriesDefault;
+};
+
+[[nodiscard]] CacheBudget CurrentCacheBudget() noexcept
+{
+    const std::size_t scale = core::SystemRamCacheTierScale(core::SystemRamMiB());
+    if (scale == 1U)
+    {
+        return {kMaxCacheBytesLow, kMaxCacheEntriesLow};
+    }
+    if (scale == 2U)
+    {
+        return {kMaxCacheBytesMedium, kMaxCacheEntriesMedium};
+    }
+    return {kMaxCacheBytesDefault, kMaxCacheEntriesDefault};
+}
+
 constexpr std::size_t kMaxVramTileX = 0x3E9U;
 constexpr std::size_t kMaxVramTileY = 0x1F5U;
 constexpr std::int16_t kVramTileDim = 0x20;
@@ -104,19 +132,19 @@ struct CacheKeyHash
     }
 };
 
-struct CacheEntry
+struct DecodedArchive
 {
     CacheKey key{};
     std::vector<std::uint8_t> bytes;
 };
 
-class FastEmiLruCache
+class DecodedArchiveCache
 {
 public:
     void Clear() noexcept
     {
-        m_map.clear();
-        m_list.clear();
+        m_index.clear();
+        m_pool.Clear();
         m_bytes = 0U;
     }
 
@@ -131,49 +159,59 @@ public:
 
     [[nodiscard]] const std::vector<std::uint8_t>* Find(const CacheKey& key)
     {
-        const auto it = m_map.find(key);
-        if (it == m_map.end())
+        const auto it = m_index.find(key);
+        if (it == m_index.end())
         {
             return nullptr;
         }
-        m_list.splice(m_list.begin(), m_list, it->second);
-        return &it->second->bytes;
+        m_pool.Touch(it->second);
+        return &m_pool.At(it->second).bytes;
+    }
+
+    void Put(const CacheKey& key, std::vector<std::uint8_t> decoded)
+    {
+        const CacheBudget budget = CurrentCacheBudget();
+        if (decoded.size() > budget.max_bytes)
+        {
+            return;
+        }
+        if (const auto existing = m_index.find(key); existing != m_index.end())
+        {
+            m_pool.Touch(existing->second);
+            return;
+        }
+        while (!m_pool.Empty() &&
+               (m_bytes + decoded.size() > budget.max_bytes || m_pool.Size() >= budget.max_entries))
+        {
+            const std::uint32_t victim = m_pool.SelectVictim();
+            if (victim == core::cache::CachePool<DecodedArchive>::kInvalid)
+            {
+                break;
+            }
+            const DecodedArchive& evicted = m_pool.At(victim);
+            m_bytes -= evicted.bytes.size();
+            m_index.erase(evicted.key);
+            m_pool.Erase(victim);
+        }
+        const std::size_t byte_count = decoded.size();
+        const std::uint32_t id = m_pool.EmplaceFront(DecodedArchive{key, std::move(decoded)});
+        m_index.emplace(key, id);
+        m_bytes += byte_count;
     }
 
     void Put(const CacheKey& key, std::span<const std::uint8_t> decoded)
     {
-        if (decoded.size() > kMaxCacheBytes)
-        {
-            return;
-        }
-        const auto existing = m_map.find(key);
-        if (existing != m_map.end())
-        {
-            m_list.splice(m_list.begin(), m_list, existing->second);
-            return;
-        }
-        while (!m_list.empty() &&
-               (m_bytes + decoded.size() > kMaxCacheBytes || m_list.size() >= kMaxCacheEntries))
-        {
-            const CacheEntry& tail = m_list.back();
-            m_bytes -= tail.bytes.size();
-            m_map.erase(tail.key);
-            m_list.pop_back();
-        }
-        m_list.push_front(
-            CacheEntry{key, std::vector<std::uint8_t>(decoded.begin(), decoded.end())});
-        m_map.emplace(key, m_list.begin());
-        m_bytes += decoded.size();
+        Put(key, std::vector<std::uint8_t>(decoded.begin(), decoded.end()));
     }
 
 private:
     std::uint64_t m_epoch = 0ULL;
     std::size_t m_bytes = 0U;
-    std::list<CacheEntry> m_list;
-    std::unordered_map<CacheKey, std::list<CacheEntry>::iterator, CacheKeyHash> m_map;
+    core::cache::CachePool<DecodedArchive> m_pool;
+    std::unordered_map<CacheKey, std::uint32_t, CacheKeyHash> m_index;
 };
 
-FastEmiLruCache s_cache;
+DecodedArchiveCache s_cache;
 bof3::FastEmiStats s_stats;
 
 struct ParsedEntry
@@ -397,8 +435,15 @@ void ApplyCopyEntry(const ParsedEntry& entry, std::span<const std::uint8_t> payl
     g_EmiBytesLeft = 0U;
 }
 
+struct DecodedPackedPayload
+{
+    std::vector<std::uint8_t> bytes;
+    bool valid = false;
+};
+
 bool ApplyPackedEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::uint32_t slot,
-                      std::span<const std::uint8_t> payload, std::uint64_t epoch)
+                      std::span<const std::uint8_t> payload, std::uint64_t epoch,
+                      DecodedPackedPayload* predecoded)
 {
     std::uint8_t* dest = MEM_PTR(std::uint8_t, entry.load_arg);
     const std::size_t cap = GuestRamCapacityFrom(entry.load_arg);
@@ -421,6 +466,23 @@ bool ApplyPackedEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::
             return true;
         }
         ++s_stats.cache_misses;
+    }
+    if (predecoded != nullptr && predecoded->valid)
+    {
+        if (predecoded->bytes.size() > cap)
+        {
+            return false;
+        }
+        if (!predecoded->bytes.empty())
+        {
+            std::memcpy(dest, predecoded->bytes.data(), predecoded->bytes.size());
+        }
+        ++s_stats.lz77_decodes;
+        if (use_cache)
+        {
+            s_cache.Put(key, std::move(predecoded->bytes));
+        }
+        return true;
     }
     std::size_t written = 0U;
     if (!bof3::DecodeEmiLz77(payload, dest, cap, &written))
@@ -643,7 +705,8 @@ void FinalizeReadyState(std::uint32_t emi_id)
 }
 
 bool DispatchEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::uint32_t slot,
-                   std::span<const std::uint8_t> payload, std::uint64_t epoch)
+                   std::span<const std::uint8_t> payload, std::uint64_t epoch,
+                   DecodedPackedPayload* predecoded)
 {
     switch (entry.type)
     {
@@ -652,7 +715,7 @@ bool DispatchEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::uin
         return true;
     case EMI_ENTRY_PACKED:
     case EMI_ENTRY_QUEUED:
-        return ApplyPackedEntry(entry, archive_lba, slot, payload, epoch);
+        return ApplyPackedEntry(entry, archive_lba, slot, payload, epoch, predecoded);
     case EMI_ENTRY_GRAPHICS:
         ApplyGraphicsEntry(entry, payload);
         return true;
@@ -731,8 +794,71 @@ bool DecodeLz77Match(std::uint8_t ctrl, const std::uint8_t*& src, const std::uin
     return true;
 }
 
+std::vector<DecodedPackedPayload>
+PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> entries,
+                        std::span<const std::vector<std::uint8_t>> payloads, std::uint64_t epoch)
+{
+    std::vector<DecodedPackedPayload> results;
+
+    struct DecodeJob
+    {
+        std::size_t index = 0U;
+        std::size_t capacity = 0U;
+    };
+
+    std::vector<DecodeJob> jobs;
+    const bool use_cache = psx::IsAssetCacheEnabled();
+    for (std::size_t i = 0U; i < payloads.size(); ++i)
+    {
+        const ParsedEntry& entry = entries[i];
+        if (!IsPackedEntry(entry.type))
+        {
+            continue;
+        }
+        if (use_cache)
+        {
+            const auto slot = static_cast<std::uint32_t>(i + 1U);
+            const CacheKey key{archive_lba, slot, entry.size, core::Fnv1a64(payloads[i]), epoch};
+            if (s_cache.Find(key) != nullptr)
+            {
+                continue;
+            }
+        }
+        const std::size_t cap = GuestRamCapacityFrom(entry.load_arg);
+        if (cap > 0U && cap <= CurrentCacheBudget().max_bytes)
+        {
+            jobs.push_back(DecodeJob{i, cap});
+        }
+    }
+    if (jobs.size() < 2U)
+    {
+        return results;
+    }
+    results.resize(payloads.size());
+    core::jobs::SharedTaskPool().ParallelFor(
+        jobs.size(), 1U,
+        [&](std::size_t job_idx)
+        {
+            const DecodeJob& job = jobs[job_idx];
+            DecodedPackedPayload& out = results[job.index];
+            out.bytes.resize(job.capacity);
+            std::size_t written = 0U;
+            if (bof3::DecodeEmiLz77(payloads[job.index], out.bytes.data(), job.capacity, &written))
+            {
+                out.bytes.resize(written);
+                out.valid = true;
+            }
+            else
+            {
+                out.bytes.clear();
+            }
+        });
+    return results;
+}
+
 bool RunArchiveEntries(std::uint32_t archive_lba, std::span<const ParsedEntry> entries,
-                       std::span<const std::vector<std::uint8_t>> payloads, std::uint64_t epoch)
+                       std::span<const std::vector<std::uint8_t>> payloads, std::uint64_t epoch,
+                       std::span<DecodedPackedPayload> predecoded)
 {
     for (std::size_t i = 0U; i < payloads.size(); ++i)
     {
@@ -747,7 +873,8 @@ bool RunArchiveEntries(std::uint32_t archive_lba, std::span<const ParsedEntry> e
         g_EmiNextSlot = static_cast<std::uint8_t>(slot + 1U);
         HOOK_EMI_NEXT_ENTRY(g_EmiRequestedSlotId, static_cast<std::uint8_t>(slot), entry.type,
                             entry.load_arg, entry.first_word, entry.size);
-        if (!DispatchEntry(entry, archive_lba, slot, payloads[i], epoch))
+        DecodedPackedPayload* decoded = i < predecoded.size() ? &predecoded[i] : nullptr;
+        if (!DispatchEntry(entry, archive_lba, slot, payloads[i], epoch, decoded))
         {
             return false;
         }
@@ -857,7 +984,9 @@ extern "C" int Port_FastEmiArchiveLoad(std::uint32_t emi_id)
         return bof3::FailFastEmiLoad();
     }
     InitStreamState(emi_id, archive_lba, toc_sector, entries);
-    if (!RunArchiveEntries(archive_lba, entries, payloads, epoch))
+    std::vector<DecodedPackedPayload> predecoded =
+        PredecodePackedPayloads(archive_lba, entries, payloads, epoch);
+    if (!RunArchiveEntries(archive_lba, entries, payloads, epoch, predecoded))
     {
         return g_EmiReadStatus != 0U ? 1 : bof3::FailFastEmiLoad();
     }

@@ -1,4 +1,5 @@
 #include "base/os.h"
+#include "base/raii.h"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <ios>
 #include <limits>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -416,14 +418,12 @@ std::string DemangleCppSymbol(const char* raw_name)
         return {raw_name};
     }
     int status = 0;
-    char* demangled = abi::__cxa_demangle(raw_name, nullptr, nullptr, &status);
-    if (status == 0 && demangled != nullptr)
+    const memory::UniqueMalloc<char> demangled(
+        abi::__cxa_demangle(raw_name, nullptr, nullptr, &status));
+    if (status == 0 && demangled)
     {
-        std::string out(demangled);
-        std::free(demangled);
-        return out;
+        return {demangled.get()};
     }
-    std::free(demangled);
     return {raw_name};
 }
 

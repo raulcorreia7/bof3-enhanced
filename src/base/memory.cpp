@@ -31,7 +31,7 @@ int FormatToBuffer(char* dst, const char* fmt, va_list ap)
 }
 } // namespace
 
-namespace core
+namespace core::memory
 {
 int AbsInt(int x)
 {
@@ -66,7 +66,7 @@ void* MemorySet(void* dst, int c, std::size_t n)
     return std::memset(dst, c, n);
 }
 
-} // namespace core
+} // namespace core::memory
 
 extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)
 {
@@ -87,10 +87,10 @@ extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)
 
 extern "C" void* CoreMemoryCopy(void* dst, const void* src, std::size_t n)
 {
-    return core::MemoryCopy(dst, src, n);
+    return core::memory::MemoryCopy(dst, src, n);
 }
 
 extern "C" void* CoreMemorySet(void* dst, int c, std::size_t n)
 {
-    return core::MemorySet(dst, c, n);
+    return core::memory::MemorySet(dst, c, n);
 }

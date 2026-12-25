@@ -1085,12 +1085,12 @@ extern "C"
     static u32 s_panel_frame;
     static u8 s_panel_buffer;
 
-    void Port_UiPanelUpdateBegin(void)
+    void Port_UIPanelUpdateBegin(void)
     {
         s_panel_tail = g_GfxOTHeads[GFX_LAYER_UI];
     }
 
-    void Port_UiPanelUpdateEnd(void)
+    void Port_UIPanelUpdateEnd(void)
     {
         if (g_GameMode == GAME_MODE_MENU)
         {

@@ -57,7 +57,7 @@ void CheckAreaReads()
     CHECK(runtime::ReadArea(read, std::numeric_limits<std::uint32_t>::max(), one) == 0U);
 }
 
-struct ArenasView final : public core::IMemoryView
+struct ArenasView final : public core::memory::IMemoryView
 {
     explicit ArenasView(const psx::MemoryArenas* r) noexcept : raw(r) {}
 

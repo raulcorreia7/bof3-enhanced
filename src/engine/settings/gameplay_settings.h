@@ -21,11 +21,11 @@ inline constexpr int kMaxMessageSpeed = 64;
 inline constexpr int kDefaultRewindMemoryMb = 32;
 inline constexpr int kMinRewindMemoryMb = 0;
 inline constexpr int kMaxRewindMemoryMb = 4096;
-inline constexpr int kMinRewindMemoryUiMb = 8;
-inline constexpr int kMaxRewindMemoryUiMb = 256;
+inline constexpr int kMinRewindMemoryUIMb = 8;
+inline constexpr int kMaxRewindMemoryUIMb = 256;
 inline constexpr int kMinCrashBackupMinutes = 0;
 inline constexpr int kMaxCrashBackupMinutes = 1440;
-inline constexpr int kMaxCrashBackupUiMinutes = 60;
+inline constexpr int kMaxCrashBackupUIMinutes = 60;
 inline constexpr int kFastForwardAudioTimeStretch =
     static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
 inline constexpr int kFastForwardAudioPitchShift =

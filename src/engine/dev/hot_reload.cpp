@@ -80,7 +80,7 @@ std::optional<ReloadCategory> ParseReloadCategory(std::string_view text) noexcep
     }
     if (lower == "ui" || lower == "overlay" || lower == "ui_module")
     {
-        return ReloadCategory::UiModule;
+        return ReloadCategory::UIModule;
     }
     if (lower == "upscaler" || lower == "tex_upscale" || lower == "upscaler_module")
     {

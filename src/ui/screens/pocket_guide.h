@@ -1,26 +1,30 @@
 #pragma once
 
-#include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu.h"
-#include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/markdown.h"
 #include "ui/toolkit/prompts.h"
-#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+namespace runtime
+{
+struct Keybindings;
+} // namespace runtime
 
 namespace ui
 {
+class Canvas;
+class UITextureBank;
 
 enum class PocketGuideTab : std::uint8_t
 {
@@ -79,7 +83,7 @@ struct GuideBookmarks
     int last_tab = 0;
     int last_codex_section = 0;
     std::string last_file;
-    std::map<std::string, int, std::less<>> file_scroll;
+    std::vector<std::pair<std::string, int>> file_scroll;
 };
 
 inline constexpr float kGuideDefaultFontPx = 15.0F;

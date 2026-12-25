@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace core
+namespace core::memory
 {
 
 // Read-only view of guest memory so upper layers never include console bus internals.
@@ -17,4 +17,4 @@ public:
                                            std::span<std::uint8_t> out) const noexcept = 0;
 };
 
-} // namespace core
+} // namespace core::memory

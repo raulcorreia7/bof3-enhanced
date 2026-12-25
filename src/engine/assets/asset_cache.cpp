@@ -120,7 +120,7 @@ bool BoundedByteLruCache::Prefetch(std::string key, LoaderFn loader, DiskWorker&
                         { return worker.EnqueueTask(std::move(fn)); });
 }
 
-bool BoundedByteLruCache::Prefetch(std::string key, LoaderFn loader, core::TaskPool& pool)
+bool BoundedByteLruCache::Prefetch(std::string key, LoaderFn loader, core::jobs::TaskPool& pool)
 {
     return PrefetchWith(std::move(key), std::move(loader),
                         [&pool](std::function<void()> fn) { return pool.Submit(std::move(fn)); });
@@ -146,7 +146,7 @@ bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
 
 bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
                                         std::shared_ptr<const AssetSource> vfs,
-                                        core::TaskPool& pool, std::size_t max_bytes)
+                                        core::jobs::TaskPool& pool, std::size_t max_bytes)
 {
     if (!vfs || vfs_path.empty())
     {

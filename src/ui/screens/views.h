@@ -5,11 +5,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
-#include "engine/settings/options.h"
-#include "features/cheats/cheats.h"
 #include "platform/video/video.h"
-#include "runtime/gameplay.h"
-#include "ui/toolkit/canvas.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
@@ -28,10 +24,12 @@ class TouchPadController;
 namespace runtime
 {
 struct DevRoomHUDSnapshot;
+struct InfoPanel;
 } // namespace runtime
 
 namespace ui
 {
+class Canvas;
 
 inline constexpr float kNtscVBlankHz = 59.94F;
 inline constexpr float kPalVBlankHz = 50.0F;

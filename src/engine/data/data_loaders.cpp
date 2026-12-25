@@ -1,6 +1,9 @@
 #include "engine/data/data_loaders.h"
 
 #include "base/fs.h"
+#if defined(ENGINE_HAS_SDL)
+  #include "engine/visuals/mechanic_catalog.h"
+#endif
 #include "runtime/encounter_tier_overrides.h"
 #include <toml++/toml.hpp>
 
@@ -9,33 +12,33 @@
 #include <optional>
 #include <string_view>
 
-namespace runtime
+namespace runtime::data
 {
 namespace
 {
 
-[[nodiscard]] std::optional<detail::EnemyEncounterTier>
+[[nodiscard]] std::optional<runtime::detail::EnemyEncounterTier>
 ParseEncounterTierName(std::string_view name) noexcept
 {
     if (name == "normal")
     {
-        return detail::EnemyEncounterTier::Normal;
+        return runtime::detail::EnemyEncounterTier::Normal;
     }
     if (name == "scripted_event")
     {
-        return detail::EnemyEncounterTier::ScriptedEvent;
+        return runtime::detail::EnemyEncounterTier::ScriptedEvent;
     }
     if (name == "mini_boss")
     {
-        return detail::EnemyEncounterTier::MiniBoss;
+        return runtime::detail::EnemyEncounterTier::MiniBoss;
     }
     if (name == "major_boss")
     {
-        return detail::EnemyEncounterTier::MajorBoss;
+        return runtime::detail::EnemyEncounterTier::MajorBoss;
     }
     if (name == "super_boss")
     {
-        return detail::EnemyEncounterTier::SuperBoss;
+        return runtime::detail::EnemyEncounterTier::SuperBoss;
     }
     return std::nullopt;
 }
@@ -122,11 +125,16 @@ bool LoadEncounterTierOverrides(const std::filesystem::path& data_dir)
     return HasEncounterTierOverrides();
 }
 
-#if !defined(ENGINE_HAS_SDL)
+#if defined(ENGINE_HAS_SDL)
+bool LoadMechanicCatalogOverrides(const std::filesystem::path& data_dir)
+{
+    return runtime::LoadMechanicCatalogOverrides(data_dir);
+}
+#else
 bool LoadMechanicCatalogOverrides(const std::filesystem::path& /*data_dir*/)
 {
     return false;
 }
 #endif
 
-} // namespace runtime
+} // namespace runtime::data

@@ -2329,7 +2329,7 @@ void CheckDevHudAndDevRoomUX(OverlayState& ov, Gui& gui, const ui::UIFrame& fram
     ui::TextInputEvent jump_ev{};
     jump_ev.text = "2";
     CHECK(!ui::UpdateDevRoom(dr, jump_ev, 0U, ov));
-    CHECK((dr.focus_state == ui::DevRoomUiFocusState::ListPane && dr.map_room == 1));
+    CHECK((dr.focus_state == ui::DevRoomUIFocusState::ListPane && dr.map_room == 1));
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
     ov.fast_forward_active = true;
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::PlayingFastForward);

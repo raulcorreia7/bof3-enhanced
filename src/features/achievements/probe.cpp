@@ -46,7 +46,7 @@ constexpr std::uint32_t kKseg1RamBase = 0xA0000000U;
 constexpr std::size_t kMaxCredFileBytes = 4096U;
 constexpr std::string_view kCredHeader = "bof3-ra-cred-v1\n";
 
-std::atomic<const core::IMemoryView*> s_live_memory_view{nullptr};
+std::atomic<const core::memory::IMemoryView*> s_live_memory_view{nullptr};
 
 bool ResolveRamOffset(std::uint32_t address, std::uint32_t& out_offset) noexcept
 {
@@ -414,8 +414,9 @@ std::size_t ReadArea(AreaReader read, std::uint32_t address, std::span<std::uint
     return bytes.size();
 }
 
-std::size_t ReadPsxRam(const core::IMemoryView* arenas, std::span<const std::uint8_t> main_ram,
-                       std::uint32_t address, std::span<std::uint8_t> bytes) noexcept
+std::size_t ReadPsxRam(const core::memory::IMemoryView* arenas,
+                       std::span<const std::uint8_t> main_ram, std::uint32_t address,
+                       std::span<std::uint8_t> bytes) noexcept
 {
     std::uint32_t offset = 0U;
     if (bytes.empty() || !ResolveRamOffset(address, offset) || bytes.size() > kPsxRamSize - offset)
@@ -444,7 +445,7 @@ std::size_t ReadPsxRam(const core::IMemoryView* arenas, std::span<const std::uin
     return bytes.size();
 }
 
-void SetLiveMemoryView(const core::IMemoryView* view) noexcept
+void SetLiveMemoryView(const core::memory::IMemoryView* view) noexcept
 {
     s_live_memory_view.store(view, std::memory_order_release);
 }
@@ -456,7 +457,7 @@ std::size_t ReadLivePsxRam(std::uint32_t address, std::span<std::uint8_t> bytes)
     {
         return 0U;
     }
-    const core::IMemoryView* view = s_live_memory_view.load(std::memory_order_acquire);
+    const core::memory::IMemoryView* view = s_live_memory_view.load(std::memory_order_acquire);
     if (view == nullptr)
     {
         return 0U;

@@ -26,7 +26,7 @@ public:
 private:
     static void OnSPUWrite(std::uint32_t reg_offset, std::uint16_t value, void* user);
 
-    core::UniqueFile m_log;
+    core::memory::UniqueFile m_log;
     std::uint64_t m_vblank = 0;
 };
 

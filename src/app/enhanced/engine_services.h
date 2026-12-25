@@ -6,17 +6,16 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::jobs
 {
 class TaskPool;
-} // namespace core
+} // namespace core::jobs
 
 namespace platform
 {
@@ -84,7 +83,7 @@ struct EngineServices
     platform::gfx::IHostVideo* video = nullptr;
     platform::audio::IAudioOutput* audio = nullptr;
     platform::input::IPadInputSource* input = nullptr;
-    core::TaskPool* jobs = nullptr;
+    core::jobs::TaskPool* jobs = nullptr;
     runtime::DiskWorker* disk = nullptr;
     core::EventBus* events = nullptr;
     std::vector<SubsystemEntry> subsystems;
@@ -122,7 +121,7 @@ struct EngineServices
             }
             entry.health = SubsystemHealth::Degraded;
             entry.last_error =
-                std::format("subsystem '{}' failed to initialize", entry.instance->Name());
+                "subsystem '" + std::string(entry.instance->Name()) + "' failed to initialize";
             core::Log::Warn("session", "{}; continuing in degraded mode", entry.last_error);
             PublishToast(entry.last_error, "error");
             if (!entry.instance->IsOptional())

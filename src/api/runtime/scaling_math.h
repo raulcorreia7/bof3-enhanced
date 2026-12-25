@@ -67,10 +67,10 @@ inline constexpr int kStealCeiling = 256;
 inline constexpr int kEscapeCeiling = 64;
 inline constexpr int kItemStackCeiling = 99; // inventory count ceiling
 
-inline constexpr int kAreaScalingOffsetUiMin = -25;
-inline constexpr int kAreaScalingOffsetUiMax = 25;
-inline constexpr int kAreaScalingTargetUiMin = 0;
-inline constexpr int kAreaScalingTargetUiMax = kEnemyLevelCap;
+inline constexpr int kAreaScalingOffsetUIMin = -25;
+inline constexpr int kAreaScalingOffsetUIMax = 25;
+inline constexpr int kAreaScalingTargetUIMin = 0;
+inline constexpr int kAreaScalingTargetUIMax = kEnemyLevelCap;
 
 inline constexpr int kMaxLevelUnlocked = 255;
 
@@ -159,8 +159,8 @@ inline constexpr std::array<std::uint8_t, 8> kRetailEncounterSpawnChances = {
 };
 
 // Field step regen/drain modes and presets.
-inline constexpr int kFieldStepRegenPercentUiMin = -100;
-inline constexpr int kFieldStepRegenPercentUiMax = 200;
+inline constexpr int kFieldStepRegenPercentUIMin = -100;
+inline constexpr int kFieldStepRegenPercentUIMax = 200;
 
 inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenOff, 0},
@@ -170,54 +170,54 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
 }};
 
 // Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
-inline constexpr int kCombatScalingUiMinPercent = -100;
-inline constexpr int kCombatScalingUiMaxPercent = 200;
+inline constexpr int kCombatScalingUIMinPercent = -100;
+inline constexpr int kCombatScalingUIMaxPercent = 200;
 inline constexpr int kCombatScalingStepPercent = 5;
 
-inline constexpr int kFastRunSpeedUiMinPercent = 50;
-inline constexpr int kFastRunSpeedUiMaxPercent = 250;
+inline constexpr int kFastRunSpeedUIMinPercent = 50;
+inline constexpr int kFastRunSpeedUIMaxPercent = 250;
 
-inline constexpr int kLevelingSpeedUiMinPercent = 0;
-inline constexpr int kLevelingSpeedUiMaxPercent = 400;
+inline constexpr int kLevelingSpeedUIMinPercent = 0;
+inline constexpr int kLevelingSpeedUIMaxPercent = 400;
 
-inline constexpr int kCheatMultiplierUiMin = 0;
-inline constexpr int kCheatMultiplierUiMax = 10;
-inline constexpr int kFishMultiplierUiMin = 0;
-inline constexpr int kFishMultiplierUiMax = 10;
+inline constexpr int kCheatMultiplierUIMin = 0;
+inline constexpr int kCheatMultiplierUIMax = 10;
+inline constexpr int kFishMultiplierUIMin = 0;
+inline constexpr int kFishMultiplierUIMax = 10;
 
 inline constexpr int kEncounterRateMinPercent = 0;
 inline constexpr int kEncounterRateMaxPercent = 400;
-inline constexpr int kEncounterRateUiMinPercent = 0;
-inline constexpr int kEncounterRateUiMaxPercent = 300;
+inline constexpr int kEncounterRateUIMinPercent = 0;
+inline constexpr int kEncounterRateUIMaxPercent = 300;
 inline constexpr int kEncounterRateStepPercent = 10;
 
 inline constexpr int kBenchExpMinPercent = 0;
 inline constexpr int kBenchExpMaxPercent = 200;
-inline constexpr int kBenchExpUiMinPercent = 0;
-inline constexpr int kBenchExpUiMaxPercent = 150;
+inline constexpr int kBenchExpUIMinPercent = 0;
+inline constexpr int kBenchExpUIMaxPercent = 150;
 inline constexpr int kBenchExpStepPercent = 25;
 
-inline constexpr int kApCostPercentUiMin = 0;
-inline constexpr int kApCostPercentUiMax = 200;
+inline constexpr int kApCostPercentUIMin = 0;
+inline constexpr int kApCostPercentUIMax = 200;
 
 inline constexpr int kShopPricePercentMin = 10;
 inline constexpr int kShopPricePercentMax = 300;
-inline constexpr int kShopPricePercentUiMin = 25;
-inline constexpr int kShopPricePercentUiMax = 200;
+inline constexpr int kShopPricePercentUIMin = 25;
+inline constexpr int kShopPricePercentUIMax = 200;
 inline constexpr int kShopPricePercentStep = 5;
 
 inline constexpr int kFairySpeedMin = 1;
 inline constexpr int kFairySpeedMax = 10;
-inline constexpr int kFairySpeedUiMax = 10;
+inline constexpr int kFairySpeedUIMax = 10;
 
 inline constexpr int kRatePercentMin = 0;
 inline constexpr int kRatePercentStep = 25;
 inline constexpr int kLearnRatePercentMax = 500;
-inline constexpr int kLearnRatePercentUiMax = 400;
+inline constexpr int kLearnRatePercentUIMax = 400;
 inline constexpr int kStealRatePercentMax = 500;
-inline constexpr int kStealRatePercentUiMax = 400;
+inline constexpr int kStealRatePercentUIMax = 400;
 inline constexpr int kEscapeRatePercentMax = 500;
-inline constexpr int kEscapeRatePercentUiMax = 400;
+inline constexpr int kEscapeRatePercentUIMax = 400;
 
 inline constexpr int kMaxScaleCurve = 8;
 
@@ -349,7 +349,7 @@ inline constexpr double kOverdriveBossPressureMult = 1.03;
 // Spell critting constants shared between settings, combat hooks, and tests.
 inline constexpr int kSpellCritPercentMin = 0;
 inline constexpr int kSpellCritPercentMax = 100;
-inline constexpr int kSpellCritUiMax = 50;
+inline constexpr int kSpellCritUIMax = 50;
 inline constexpr int kSpellCritStep = 5;
 inline constexpr int kSpellCritDefaultModern = 5;
 inline constexpr std::int64_t kSpellCritIntDivisor = 45;

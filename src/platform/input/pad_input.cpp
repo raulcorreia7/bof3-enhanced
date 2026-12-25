@@ -181,7 +181,7 @@ void MergeGamepadState(GamepadHandle pad_handle, psx::PadDeviceState& out)
 template <typename Fn> void ForEachGamepadID(Fn&& fn)
 {
     int n = 0;
-    const core::UniqueHandle<SDL_JoystickID, SDLFreeDeleter> ids(SDL_GetGamepads(&n));
+    const core::memory::UniqueHandle<SDL_JoystickID, SDLFreeDeleter> ids(SDL_GetGamepads(&n));
     for (int i = 0; ids && i < n; ++i)
     {
         fn(ids.get()[i]);
@@ -282,7 +282,7 @@ GamepadHandle GamepadPool::Add(std::uint32_t id, bool log_events)
     }
     Slot slot{
         .id = id,
-        .pad = core::UniqueHandle<void, Deleter>(pad),
+        .pad = core::memory::UniqueHandle<void, Deleter>(pad),
         .kind = DetectPadKind(pad),
         .state = {},
         .dirty = false,

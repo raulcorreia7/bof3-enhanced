@@ -6,6 +6,32 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-25
+
+### Changed
+
+- **Performance & Memory**
+  - Cached decoded SPU ADPCM blocks, tightened voice mixing and resampler loops, and batched GPU
+    texture uploads with a VRAM `RegionIndex`.
+  - Moved HD texture decoding onto `core::jobs::SharedTaskPool()` during interactive play, added
+    parallel EMI predecode on boot scaled to host RAM (`16 MiB` / `32 MiB` / `64 MiB`), and added
+    MSVC CPUID probing in `core::CPUFeatures()`.
+  - Replaced per-task heap allocations in `core::jobs::TaskPool` with a lock-free slot pool,
+    simplified `core::memory::Arena` to direct `StackArena` and `HeapArena` types, moved
+    `SharedScratchPool` to `thread_local`, pre-reserved GPU hot buffers on device init, and reused
+    `ScopedBatchState` vectors across frames.
+  - Marked `rewind` and `ui_toolkit` as `HOT` (`-O3`) libraries and enabled
+    `-fno-semantic-interposition` on Linux and Android hot targets.
+- **Architecture, Encapsulation & Hygiene**
+  - Encapsulated `DiskWorker`, `SessionObserver`, `Localization`, `AudioOut`, `RewindBuffer`,
+    `ModManager`, `ModStoreWorker`, `ScriptSession`, and `UITextureBank` behind `Impl` pointers with
+    lazy allocation where unused, cutting direct header includes and hardening RAII teardown and
+    thread safety.
+  - Organized core and platform subsystems into `core::cache`, `core::memory`, `core::jobs`,
+    `platform::memory`, `platform::{audio,gfx,input,net,media}`, and `runtime::data`, and
+    standardized PascalCase `UI` acronym casing across C++ identifiers.
+  - Parallelized `make lint` and accelerated `tools/ast-grep/check_boundaries.py`.
+
 ## [0.8.8] - 2026-12-25
 
 ### Changed
@@ -1290,4 +1316,5 @@ All user-visible changes to the port. The format follows
 [0.8.6]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...v0.8.6
 [0.8.7]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...v0.8.7
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...HEAD
+[0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...HEAD

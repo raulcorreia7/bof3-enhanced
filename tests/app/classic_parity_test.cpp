@@ -269,7 +269,7 @@ bool RunClassicReference(psx::IDiscSource& disc, const runtime::Game& game,
                          const std::filesystem::path& ref_digest, std::int64_t max_frames,
                          std::int64_t shot_frame)
 {
-    const auto shutdown = core::MakeScopeExit(platform::ShutdownPlatform);
+    const auto shutdown = core::memory::MakeScopeExit(platform::ShutdownPlatform);
     auto machine = StartClassicMachine(disc, game);
     if (!machine)
     {
@@ -397,7 +397,8 @@ bool VerifyCampContinue(psx::IDiscSource& disc, const runtime::Game& game,
     {
         return false;
     }
-    const auto cleanup = core::MakeScopeExit([&] { std::filesystem::remove_all(save_dir, ec); });
+    const auto cleanup =
+        core::memory::MakeScopeExit([&] { std::filesystem::remove_all(save_dir, ec); });
     const auto card = save_dir / "card1.mcr";
     if (!std::filesystem::copy_file(fixture, card, ec))
     {
@@ -405,7 +406,7 @@ bool VerifyCampContinue(psx::IDiscSource& disc, const runtime::Game& game,
                      fixture.string().c_str());
         return false;
     }
-    const auto shutdown = core::MakeScopeExit(platform::ShutdownPlatform);
+    const auto shutdown = core::memory::MakeScopeExit(platform::ShutdownPlatform);
     auto machine = StartClassicMachine(disc, game);
     if (!machine)
     {

@@ -10,6 +10,7 @@
 #include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
+#include "features/mods/mod_profile.h"
 #include "features/mods/script/manifest.h"
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
@@ -194,30 +195,147 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
 }
 } // namespace
 
+struct ModManager::Impl
+{
+    std::vector<InstalledMod> items;
+    std::filesystem::path directory;
+    std::filesystem::path selection;
+    std::filesystem::path consent_file;
+    std::filesystem::path values_file;
+    std::filesystem::path storage_dir;
+    std::set<std::string> consent;
+    std::set<std::string> opted_out;
+    std::map<std::string, std::string> values;
+    ModProfile profile;
+    std::set<std::pair<std::size_t, std::size_t>> changes;
+    std::map<std::string, runtime::LoadedNativeMod> native_mods;
+    std::filesystem::path native_cache_dir;
+    const runtime::NativeHookSeamOps* native_hooks = nullptr;
+    bool has_scripts = false;
+    bool start_pending = false;
+    bool allow_native_mods = false;
+    bool unrestricted_mods = false;
+    bool vanilla = false;
+    bool hardcore = false;
+};
+
+ModManager::ModManager() : m_impl(std::make_unique<Impl>()) {}
+
+void ModManager::SetNativeHooks(const runtime::NativeHookSeamOps* native_hooks) noexcept
+{
+    m_impl->native_hooks = native_hooks;
+}
+
+void ModManager::SetAllowNativeMods(bool allow) noexcept
+{
+    m_impl->allow_native_mods = allow && !m_impl->vanilla && !m_impl->hardcore;
+}
+
+bool ModManager::AllowNativeMods() const noexcept
+{
+    return m_impl->allow_native_mods;
+}
+
+void ModManager::SetUnrestrictedMods(bool allow) noexcept
+{
+    m_impl->unrestricted_mods = allow && !m_impl->vanilla && !m_impl->hardcore;
+}
+
+bool ModManager::UnrestrictedMods() const noexcept
+{
+    return m_impl->unrestricted_mods;
+}
+
+std::filesystem::path ModManager::StorageDir() const noexcept
+{
+    return m_impl->storage_dir;
+}
+
+void ModManager::SetHardcore(bool hardcore) noexcept
+{
+    m_impl->hardcore = hardcore;
+    if (m_impl->hardcore)
+    {
+        m_impl->allow_native_mods = false;
+        m_impl->unrestricted_mods = false;
+        UnloadNativeMods();
+    }
+}
+
+void ModManager::SetNativeCacheDir(std::filesystem::path dir) noexcept
+{
+    m_impl->native_cache_dir = std::move(dir);
+}
+
+const std::filesystem::path& ModManager::SelectionPath() const noexcept
+{
+    return m_impl->selection;
+}
+
+bool ModManager::CanInstall() const
+{
+    return !m_impl->directory.empty();
+}
+
+const std::filesystem::path& ModManager::Directory() const noexcept
+{
+    return m_impl->directory;
+}
+
+std::vector<std::pair<std::size_t, std::size_t>> ModManager::TakeChanges()
+{
+    auto moved = std::exchange(m_impl->changes, {});
+    return std::vector<std::pair<std::size_t, std::size_t>>(moved.begin(), moved.end());
+}
+
+const std::vector<InstalledMod>& ModManager::Items() const noexcept
+{
+    return m_impl->items;
+}
+
+std::vector<InstalledMod>& ModManager::Items() noexcept
+{
+    return m_impl->items;
+}
+
+bool ModManager::TakeStartPending()
+{
+    return m_impl->start_pending && std::exchange(m_impl->start_pending, false);
+}
+
+bool ModManager::HasScripts() const
+{
+    return m_impl->has_scripts;
+}
+
 ModManager::~ModManager()
 {
-    m_native_mods.clear();
+    if (!m_impl)
+    {
+        return;
+    }
+    UnloadNativeMods();
     if (!m_languages.empty() && m_localization != nullptr)
     {
         (void)m_localization->ApplyLanguage({}, {});
     }
-    if (std::ranges::any_of(m_items, [](const auto& item)
+    if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.theme.empty(); }))
     {
         (void)ui::ApplyModTheme({});
     }
-    if (std::ranges::any_of(m_items, [](const auto& item)
+    if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
         (void)runtime::ApplyWidescreenHUDLayout({});
     }
-    if (std::ranges::any_of(m_items, [](const auto& item)
+    if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.brightmaps.empty(); }))
     {
         (void)ApplyBrightmapRules({});
     }
     if (m_localization != nullptr &&
-        std::ranges::any_of(m_items, [](const auto& item)
+        std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.localization.empty(); }))
     {
         (void)m_localization->ApplyModCatalog({});
@@ -248,10 +366,10 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
                       const std::filesystem::path& settings_dir, Settings& settings,
                       LaunchOverrides& overrides)
 {
-    m_vanilla = options.vanilla;
-    m_allow_native_mods =
+    m_impl->vanilla = options.vanilla;
+    m_impl->allow_native_mods =
         (options.allow_native_mods || settings.allow_native_mods) && !options.vanilla;
-    m_unrestricted_mods = options.unrestricted_mods && !options.vanilla;
+    m_impl->unrestricted_mods = options.unrestricted_mods && !options.vanilla;
     if (options.vanilla || (options.headless && options.mod_ids.empty()))
     {
         return true;
@@ -263,20 +381,20 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
     if (options.mod_ids.empty() && options.mods_dir.empty() && !settings_dir.empty() &&
         !options.offscreen)
     {
-        m_selection = settings_dir / "mods.enabled";
+        m_impl->selection = settings_dir / "mods.enabled";
     }
     if (!settings_dir.empty())
     {
         constexpr std::size_t kMaxConsent = 16384;
-        m_consent_file = settings_dir / "mods.internals";
-        m_values_file = settings_dir / "mods.settings";
-        m_storage_dir = settings_dir / "mod-storage";
-        if (m_native_cache_dir.empty())
+        m_impl->consent_file = settings_dir / "mods.internals";
+        m_impl->values_file = settings_dir / "mods.settings";
+        m_impl->storage_dir = settings_dir / "mod-storage";
+        if (m_impl->native_cache_dir.empty())
         {
-            m_native_cache_dir = settings_dir / "cache" / "native-mods";
+            m_impl->native_cache_dir = settings_dir / "cache" / "native-mods";
         }
-        m_consent = ReadSelection(m_consent_file, kMaxConsent);
-        LoadSavedValues(m_values_file, m_values);
+        m_impl->consent = ReadSelection(m_impl->consent_file, kMaxConsent);
+        LoadSavedValues(m_impl->values_file, m_impl->values);
     }
     Discover(options.mods_dir, exe_dir, settings_dir);
     return Activate(options, settings, overrides);
@@ -288,7 +406,7 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
 {
     const auto bundled = platform::BundledModsDir(exe_dir);
     const auto& user_root = settings_dir.empty() ? exe_dir : settings_dir;
-    m_directory = override_dir.empty() ? user_root / "mods" : override_dir;
+    m_impl->directory = override_dir.empty() ? user_root / "mods" : override_dir;
     std::set<std::string> ids;
     const auto discover = [&](const std::filesystem::path& directory)
     {
@@ -296,38 +414,39 @@ void ModManager::Discover(const std::filesystem::path& override_dir,
         {
             if (ValidDisplayPayload(pack) && ids.insert(pack.id).second)
             {
-                m_items.push_back({std::move(pack)});
+                m_impl->items.push_back({std::move(pack)});
             }
         }
     };
-    discover(m_directory);
-    if (override_dir.empty() && bundled != m_directory)
+    discover(m_impl->directory);
+    if (override_dir.empty() && bundled != m_impl->directory)
     {
         discover(bundled);
     }
-    std::ranges::stable_sort(m_items, {}, [](const auto& item) { return item.pack.filename; });
+    std::ranges::stable_sort(m_impl->items, {},
+                             [](const auto& item) { return item.pack.filename; });
 }
 
 bool ModManager::RefreshScripts(const std::function<bool(std::size_t)>& reload)
 {
     bool changed = false;
-    for (auto& pack : DiscoverMods(m_directory, true))
+    for (auto& pack : DiscoverMods(m_impl->directory, true))
     {
-        auto item =
-            std::ranges::find(m_items, pack.id, [](const auto& entry) { return entry.pack.id; });
-        if (item == m_items.end() || !item->enabled || !item->pack.mod || !pack.mod ||
+        auto item = std::ranges::find(m_impl->items, pack.id,
+                                      [](const auto& entry) { return entry.pack.id; });
+        if (item == m_impl->items.end() || !item->enabled || !item->pack.mod || !pack.mod ||
             pack.manifest_text != item->pack.manifest_text || pack.scripts == item->pack.scripts)
         {
             continue;
         }
-        if (!pack.mod->internals.empty() && !m_consent.contains(SelectionKey(pack)))
+        if (!pack.mod->internals.empty() && !m_impl->consent.contains(SelectionKey(pack)))
         {
             core::Log::Warn("mods", "{} reload skipped, changed internals require consent",
                             pack.id);
             continue;
         }
         std::swap(item->pack, pack);
-        if (reload(static_cast<std::size_t>(item - m_items.begin())))
+        if (reload(static_cast<std::size_t>(item - m_impl->items.begin())))
         {
             changed = true;
         }
@@ -394,11 +513,11 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
         return false;
     }
     const auto existing =
-        std::ranges::find(m_items, id, [](const auto& item) { return item.pack.id; });
-    const bool replacing = existing != m_items.end();
-    const auto file =
-        replacing ? existing->pack.source_path : (m_directory / std::format("bof3-{}.pk4", id));
-    auto pack = StageAndCommitPack(m_directory, file, id, bytes, replacing, m_selection,
+        std::ranges::find(m_impl->items, id, [](const auto& item) { return item.pack.id; });
+    const bool replacing = existing != m_impl->items.end();
+    const auto file = replacing ? existing->pack.source_path
+                                : (m_impl->directory / std::format("bof3-{}.pk4", id));
+    auto pack = StageAndCommitPack(m_impl->directory, file, id, bytes, replacing, m_impl->selection,
                                    [this] { return SaveSelection(); });
     if (!pack)
     {
@@ -408,17 +527,18 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     pack->filename = file.filename();
     if (!replacing)
     {
-        const auto pos = std::ranges::lower_bound(m_items, pack->filename, {}, [](const auto& item)
-                                                  { return item.pack.filename; });
-        m_items.insert(pos, InstalledMod{std::move(*pack)});
+        const auto pos = std::ranges::lower_bound(
+            m_impl->items, pack->filename, {}, [](const auto& item) { return item.pack.filename; });
+        m_impl->items.insert(pos, InstalledMod{std::move(*pack)});
         return true;
     }
     existing->pack = std::move(*pack);
     existing->started = false;
-    m_start_pending = m_start_pending || (existing->enabled && !existing->pack.scripts.empty());
-    m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
-                                        { return mod.enabled && !mod.pack.scripts.empty(); });
-    if (!m_selection.empty())
+    m_impl->start_pending =
+        m_impl->start_pending || (existing->enabled && !existing->pack.scripts.empty());
+    m_impl->has_scripts = std::ranges::any_of(m_impl->items, [](const auto& mod)
+                                              { return mod.enabled && !mod.pack.scripts.empty(); });
+    if (!m_impl->selection.empty())
     {
         (void)SaveSelection();
     }
@@ -431,27 +551,29 @@ bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides
     {
         return false;
     }
-    const auto it = std::ranges::find(m_items, id, [](const auto& item) { return item.pack.id; });
-    if (it != m_items.end())
+    const auto it =
+        std::ranges::find(m_impl->items, id, [](const auto& item) { return item.pack.id; });
+    if (it != m_impl->items.end())
     {
         if (it->enabled)
         {
-            (void)Change(static_cast<std::size_t>(it - m_items.begin()), settings, overrides);
+            (void)Change(static_cast<std::size_t>(it - m_impl->items.begin()), settings, overrides);
         }
         const auto path = it->pack.source_path;
         std::error_code ec;
         std::filesystem::remove(path, ec);
-        m_items.erase(it);
-        m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
-                                            { return mod.enabled && !mod.pack.scripts.empty(); });
-        if (!m_selection.empty())
+        m_impl->items.erase(it);
+        m_impl->has_scripts =
+            std::ranges::any_of(m_impl->items, [](const auto& mod)
+                                { return mod.enabled && !mod.pack.scripts.empty(); });
+        if (!m_impl->selection.empty())
         {
             (void)SaveSelection();
         }
         return !ec;
     }
-    const auto fallback_a = m_directory / std::format("{}.pk4", id);
-    const auto fallback_b = m_directory / std::format("bof3-{}.pk4", id);
+    const auto fallback_a = m_impl->directory / std::format("{}.pk4", id);
+    const auto fallback_b = m_impl->directory / std::format("bof3-{}.pk4", id);
     std::error_code ec;
     const bool removed_a = std::filesystem::remove(fallback_a, ec);
     const bool removed_b = std::filesystem::remove(fallback_b, ec);
@@ -500,16 +622,16 @@ void PartitionActivationCandidates(const auto& items, const std::set<std::string
 bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
 {
     auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
-    const auto saved = ReadSelection(m_selection);
-    m_opted_out = ParseOptedOutIDs(saved);
+    const auto saved = ReadSelection(m_impl->selection);
+    m_impl->opted_out = ParseOptedOutIDs(saved);
     std::vector<std::pair<std::size_t, bool>> pending;
     std::vector<std::size_t> auto_defaults;
-    PartitionActivationCandidates(m_items, saved, m_opted_out, options.mod_ids.empty(), requested,
-                                  pending, auto_defaults);
+    PartitionActivationCandidates(m_impl->items, saved, m_impl->opted_out, options.mod_ids.empty(),
+                                  requested, pending, auto_defaults);
     const auto enable = [&](const auto& entry)
     {
         const auto [i, explicit_id] = entry;
-        return !(explicit_id && ConflictsWithActive(m_items[i].pack)) && !NeedsConsent(i) &&
+        return !(explicit_id && ConflictsWithActive(m_impl->items[i].pack)) && !NeedsConsent(i) &&
                DependenciesAllow(i) && Change(i, settings, overrides);
     };
     while (std::erase_if(pending, enable) != 0)
@@ -518,7 +640,8 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     std::ranges::for_each(auto_defaults,
                           [&](std::size_t i)
                           {
-                              if (!ConflictsWithActive(m_items[i].pack) && DependenciesAllow(i))
+                              if (!ConflictsWithActive(m_impl->items[i].pack) &&
+                                  DependenciesAllow(i))
                               {
                                   (void)Change(i, settings, overrides);
                               }
@@ -541,7 +664,7 @@ bool ModManager::ReportUnresolved(std::span<const std::pair<std::size_t, bool>> 
         [this](const auto& entry)
         {
             const auto [i, explicit_id] = entry;
-            const auto& pack = m_items[i].pack;
+            const auto& pack = m_impl->items[i].pack;
             if (explicit_id && ConflictsWithActive(pack))
             {
                 core::Log::Error("mods", "Conflicting theme, video profile or localization: {}",
@@ -557,16 +680,16 @@ bool ModManager::ReportUnresolved(std::span<const std::pair<std::size_t, bool>> 
 
 bool ModManager::ConflictsWithActive(const ModPack& pack) const
 {
-    return std::ranges::any_of(m_items, [&](const auto& other)
+    return std::ranges::any_of(m_impl->items, [&](const auto& other)
                                { return other.enabled && SameSlot(pack, other.pack); });
 }
 
 bool ModManager::DependenciesAllow(std::size_t index) const
 {
     std::vector<modding::Node> nodes;
-    for (std::size_t i = 0; i < m_items.size(); ++i)
+    for (std::size_t i = 0; i < m_impl->items.size(); ++i)
     {
-        const auto& item = m_items[i];
+        const auto& item = m_impl->items[i];
         if (item.pack.mod && item.enabled != (i == index))
         {
             nodes.push_back({item.pack.id, &*item.pack.mod});
@@ -584,9 +707,9 @@ std::vector<std::size_t> ModManager::LoadOrder() const
 {
     std::vector<modding::Node> nodes;
     std::vector<std::size_t> indices;
-    for (std::size_t i = 0; i < m_items.size(); ++i)
+    for (std::size_t i = 0; i < m_impl->items.size(); ++i)
     {
-        const auto& item = m_items[i];
+        const auto& item = m_impl->items[i];
         if (item.enabled && item.pack.mod)
         {
             nodes.push_back({item.pack.id, &*item.pack.mod});
@@ -603,27 +726,29 @@ std::vector<std::size_t> ModManager::LoadOrder() const
 
 bool ModManager::NeedsConsent(std::size_t index) const
 {
-    if (index >= m_items.size() || (m_unrestricted_mods && !m_vanilla && !m_hardcore))
+    if (index >= m_impl->items.size() ||
+        (m_impl->unrestricted_mods && !m_impl->vanilla && !m_impl->hardcore))
     {
         return false;
     }
-    const auto& pack = m_items[index].pack;
-    return pack.mod && !pack.mod->internals.empty() && !m_consent.contains(SelectionKey(pack));
+    const auto& pack = m_impl->items[index].pack;
+    return pack.mod && !pack.mod->internals.empty() &&
+           !m_impl->consent.contains(SelectionKey(pack));
 }
 
 bool ModManager::Consent(std::size_t index)
 {
-    if (index >= m_items.size())
+    if (index >= m_impl->items.size())
     {
         return false;
     }
-    m_consent.insert(SelectionKey(m_items[index].pack));
+    m_impl->consent.insert(SelectionKey(m_impl->items[index].pack));
     std::string contents;
-    for (const auto& key : m_consent)
+    for (const auto& key : m_impl->consent)
     {
         contents += key + "\n";
     }
-    if (!m_consent_file.empty() && !WriteLines(m_consent_file, contents))
+    if (!m_impl->consent_file.empty() && !WriteLines(m_impl->consent_file, contents))
     {
         core::Log::Warn("mods", "Could not save the Game internals consent.");
     }
@@ -632,14 +757,14 @@ bool ModManager::Consent(std::size_t index)
 
 int ModManager::SettingValue(std::size_t index, std::size_t setting) const
 {
-    const auto& pack = m_items.at(index).pack;
+    const auto& pack = m_impl->items.at(index).pack;
     if (!pack.mod || setting >= pack.mod->settings.size())
     {
         return 0;
     }
     const auto& spec = pack.mod->settings[setting];
-    const auto found = m_values.find(ValueKey(pack, spec));
-    if (found == m_values.end())
+    const auto found = m_impl->values.find(ValueKey(pack, spec));
+    if (found == m_impl->values.end())
     {
         return spec.initial;
     }
@@ -659,11 +784,11 @@ int ModManager::SettingValue(std::size_t index, std::size_t setting) const
 
 bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
 {
-    if (index >= m_items.size())
+    if (index >= m_impl->items.size())
     {
         return false;
     }
-    const auto& pack = m_items[index].pack;
+    const auto& pack = m_impl->items[index].pack;
     if (!pack.mod || setting >= pack.mod->settings.size())
     {
         return false;
@@ -677,19 +802,19 @@ bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
     {
         return true;
     }
-    if (m_items[index].enabled)
+    if (m_impl->items[index].enabled)
     {
-        m_changes.emplace(index, setting);
+        m_impl->changes.emplace(index, setting);
     }
-    m_values[ValueKey(pack, spec)] = spec.type == modding::SettingType::Choice
-                                         ? spec.choices[static_cast<std::size_t>(value)]
-                                         : std::to_string(value);
+    m_impl->values[ValueKey(pack, spec)] = spec.type == modding::SettingType::Choice
+                                               ? spec.choices[static_cast<std::size_t>(value)]
+                                               : std::to_string(value);
     std::string contents;
-    for (const auto& [key, stored] : m_values)
+    for (const auto& [key, stored] : m_impl->values)
     {
         contents += std::format("{} {}\n", key, stored);
     }
-    if (!m_values_file.empty() && !WriteLines(m_values_file, contents))
+    if (!m_impl->values_file.empty() && !WriteLines(m_impl->values_file, contents))
     {
         core::Log::Warn("mods", "Could not save mod settings. Changes apply to this run only.");
     }
@@ -698,7 +823,7 @@ bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
 
 void ModManager::ResetSettings(std::size_t index)
 {
-    const auto& info = m_items.at(index).pack.mod;
+    const auto& info = m_impl->items.at(index).pack.mod;
     if (!info)
     {
         return;
@@ -711,7 +836,7 @@ void ModManager::ResetSettings(std::size_t index)
 
 void ModManager::UnloadNativeMods() noexcept
 {
-    m_native_mods.clear();
+    m_impl->native_mods.clear();
 }
 
 bool ModManager::ApplyNativePlugin(const InstalledMod& item)
@@ -723,16 +848,16 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     }
     if (item.enabled)
     {
-        m_native_mods.erase(pack.id);
+        m_impl->native_mods.erase(pack.id);
         return true;
     }
     const bool has_pinned_sha = pack.native->sha256.has_value() || !pack.native->platforms.empty();
-    const bool use_pk4 = pack.from_archive && has_pinned_sha && !m_native_cache_dir.empty();
+    const bool use_pk4 = pack.from_archive && has_pinned_sha && !m_impl->native_cache_dir.empty();
     const NativeModPolicy policy{
-        .allow_native_mods = m_allow_native_mods,
-        .vanilla = m_vanilla,
+        .allow_native_mods = m_impl->allow_native_mods,
+        .vanilla = m_impl->vanilla,
         .from_untrusted_pack = pack.from_archive && !has_pinned_sha,
-        .hardcore = m_hardcore,
+        .hardcore = m_impl->hardcore,
     };
     const runtime::SharedLibraryOps ops{
         .open = &platform::OpenSharedLibrary,
@@ -740,18 +865,18 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         .close = &platform::CloseSharedLibrary,
     };
     std::string error;
-    auto loaded =
-        use_pk4 ? LoadedNativeMod::LoadFromPk4(pack.source_path, m_native_cache_dir, pack.id,
-                                               *pack.native, policy, ops, error, m_native_hooks)
-                : LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy, ops, error,
-                                        m_native_hooks);
+    auto loaded = use_pk4 ? LoadedNativeMod::LoadFromPk4(pack.source_path, m_impl->native_cache_dir,
+                                                         pack.id, *pack.native, policy, ops, error,
+                                                         m_impl->native_hooks)
+                          : LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy,
+                                                  ops, error, m_impl->native_hooks);
     if (!loaded)
     {
         core::Log::Warn("mods", "native mod {} refused: {}", pack.id, error);
         return false;
     }
     core::Log::Info("mods", "loaded native mod {} ({})", pack.id, loaded->PluginName());
-    m_native_mods.insert_or_assign(pack.id, std::move(*loaded));
+    m_impl->native_mods.insert_or_assign(pack.id, std::move(*loaded));
     return true;
 }
 
@@ -817,25 +942,25 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     }
     if (!item.enabled)
     {
-        return m_profile.Enable(pack.profile, settings, overrides);
+        return m_impl->profile.Enable(pack.profile, settings, overrides);
     }
-    m_profile.Disable(settings, overrides);
+    m_impl->profile.Disable(settings, overrides);
     return true;
 }
 
 std::vector<std::filesystem::path> ModManager::SessionMediaPaths() const
 {
-    return ArchivePaths(m_items, &ModPack::session_media);
+    return ArchivePaths(m_impl->items, &ModPack::session_media);
 }
 
 std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
 {
-    return ArchivePaths(m_items, &ModPack::textures);
+    return ArchivePaths(m_impl->items, &ModPack::textures);
 }
 
 bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)
 {
-    auto& item = m_items[index];
+    auto& item = m_impl->items[index];
     const auto& pack = item.pack;
     if (!ApplyPayload(item, settings, overrides))
     {
@@ -843,7 +968,7 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     }
     if (!item.enabled)
     {
-        for (auto& other : m_items)
+        for (auto& other : m_impl->items)
         {
             if (SameSlot(pack, other.pack))
             {
@@ -853,9 +978,9 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     }
     item.enabled = !item.enabled;
     item.started = false;
-    m_start_pending = m_start_pending || !pack.scripts.empty();
-    m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
-                                        { return mod.enabled && !mod.pack.scripts.empty(); });
+    m_impl->start_pending = m_impl->start_pending || !pack.scripts.empty();
+    m_impl->has_scripts = std::ranges::any_of(m_impl->items, [](const auto& mod)
+                                              { return mod.enabled && !mod.pack.scripts.empty(); });
     core::Log::Info("mods", "{} {}", pack.id, item.enabled ? "enabled" : "disabled");
     return true;
 }
@@ -863,7 +988,7 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
 std::string ModManager::Manifest(bool scripts_only) const
 {
     std::string contents;
-    for (const auto& item : m_items)
+    for (const auto& item : m_impl->items)
     {
         if (item.enabled && (!scripts_only || !item.pack.scripts.empty()))
         {
@@ -897,7 +1022,7 @@ std::string ModManager::ActiveModSetToken() const
     std::string payload;
     for (const std::size_t index : order)
     {
-        const ModPack& pack = m_items[index].pack;
+        const ModPack& pack = m_impl->items[index].pack;
         if (!summary.empty())
         {
             summary.push_back(',');
@@ -922,33 +1047,33 @@ std::string ModManager::ActiveModSetToken() const
 bool ModManager::SaveSelection() const
 {
     std::string contents = Manifest();
-    for (const auto& opted_id : m_opted_out)
+    for (const auto& opted_id : m_impl->opted_out)
     {
         contents += "!" + opted_id + "\n";
     }
-    return WriteLines(m_selection, contents);
+    return WriteLines(m_impl->selection, contents);
 }
 
 bool ModManager::Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides)
 {
-    if (index >= m_items.size() || (!m_items[index].enabled && NeedsConsent(index)) ||
+    if (index >= m_impl->items.size() || (!m_impl->items[index].enabled && NeedsConsent(index)) ||
         !DependenciesAllow(index) || !Change(index, settings, overrides))
     {
         return false;
     }
-    const auto& item = m_items[index];
+    const auto& item = m_impl->items[index];
     if (IsDefaultAutoEnableEligible(item.pack))
     {
         if (item.enabled)
         {
-            m_opted_out.erase(item.pack.id);
+            m_impl->opted_out.erase(item.pack.id);
         }
         else
         {
-            m_opted_out.insert(item.pack.id);
+            m_impl->opted_out.insert(item.pack.id);
         }
     }
-    if (!m_selection.empty() && !SaveSelection())
+    if (!m_impl->selection.empty() && !SaveSelection())
     {
         core::Log::Warn("mods",
                         "Could not save the selected mods. Changes apply to this run only.");

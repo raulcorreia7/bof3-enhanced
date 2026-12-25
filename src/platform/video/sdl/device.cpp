@@ -22,6 +22,7 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -683,6 +684,7 @@ void SubmitCmd()
 {
     if (ActiveGPU().res.cmd != nullptr)
     {
+        FlushTextureUploadBatch(ActiveGPU().res.cmd);
         SDL_SubmitGPUCommandBuffer(ActiveGPU().res.cmd);
         ResetSubmittedCmd();
     }
@@ -694,6 +696,7 @@ void SubmitCmdAndWait()
     {
         return;
     }
+    FlushTextureUploadBatch(ActiveGPU().res.cmd);
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     const GPUFenceHandle fence(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGPU().res.cmd));
     ResetSubmittedCmd();
@@ -729,6 +732,7 @@ void SubmitFrame()
         SubmitCmd();
         return;
     }
+    FlushTextureUploadBatch(ActiveGPU().res.cmd);
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     GPUFenceHandle& fence = ActiveGPU().res.frame_fences[ActiveGPU().res.frame_fence_idx];
     WaitFence(dev, fence);
@@ -1283,6 +1287,23 @@ bool InitGPUResources(SDL_Window* window, bool headless)
     return true;
 }
 
+void ReserveHotBuffers(GPUContext& gpu)
+{
+    constexpr std::size_t kInitialBatchRuns = 128U;
+    constexpr std::size_t kInitialTexRuns = 64U;
+    constexpr std::size_t kInitialBattleActorRuns = 32U;
+    constexpr std::size_t kInitialUploadBatch = 64U;
+    constexpr std::size_t kInitialTexScaleBuckets = 256U;
+    gpu.batch.batch_runs.reserve(kInitialBatchRuns);
+    gpu.batch.batch_tex_runs.reserve(kInitialTexRuns);
+    gpu.batch.battle_actor_runs.reserve(kInitialBattleActorRuns);
+    gpu.batch.saved_runs.reserve(kInitialBatchRuns);
+    gpu.batch.saved_tex_runs.reserve(kInitialTexRuns);
+    gpu.batch.saved_battle_actor_runs.reserve(kInitialBattleActorRuns);
+    gpu.tex_cache.upload_batch.uploads.reserve(kInitialUploadBatch);
+    gpu.tex_cache.tex_scale_cache.reserve(kInitialTexScaleBuckets);
+}
+
 } // namespace
 
 bool InitGPUDevice(SDL_Window* window, bool headless)
@@ -1296,6 +1317,7 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
         ActiveGPU().res.init_state = DeviceInitState::Failed;
         return false;
     }
+    ReserveHotBuffers(ActiveGPU());
     WarmUpscaleComputePipes();
     WarmDeferredPipelines();
     if (auto warm_post = ActiveGPU().post_warm_fn; warm_post != nullptr)

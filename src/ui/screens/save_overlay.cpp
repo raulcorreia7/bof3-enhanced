@@ -156,7 +156,8 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 {
     int cap_w = 0;
     int cap_h = 0;
-    const core::UniqueMalloc<unsigned char> raw(platform::gfx::AllocCapturedFrame(cap_w, cap_h));
+    const core::memory::UniqueMalloc<unsigned char> raw(
+        platform::gfx::AllocCapturedFrame(cap_w, cap_h));
     if (!raw)
     {
         return {};
@@ -169,7 +170,7 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& meta,
                                      std::vector<std::uint8_t>& out)
 {
-    const core::ScopedScratch scratch;
+    const core::memory::ScopedScratch scratch;
     std::span<const std::uint8_t> raw_snapshot;
     if (const auto err = ov.cfg.host.machine->SnapshotToArena(scratch.Get(), raw_snapshot);
         err != psx::SnapshotError::Ok)
@@ -544,9 +545,9 @@ SlotResult LoadSlotNow(OverlayState& ov, PendingSlotOperation& operation)
     {
         if (error == psx::SnapshotError::NotAtBoundary)
         {
-            operation.snapshot = machine.PrepareStartSnapshot(std::move(*bytes));
-            if (operation.snapshot)
+            if (auto prepared = machine.PrepareStartSnapshot(std::move(*bytes)))
             {
+                operation.snapshot = std::make_unique<runtime::StartSnapshot>(std::move(*prepared));
                 return SlotResult::Wait;
             }
         }
@@ -562,10 +563,28 @@ void QueueSlotOperation(OverlayState& ov, int slot, bool load)
 {
     if (ov.cfg.host.machine != nullptr && slot >= 1 && slot <= kSaveStateSlotCount)
     {
-        ov.slot_operation = PendingSlotOperation{.slot = slot, .load = load};
+        ov.slot_operation.emplace(slot, load);
     }
 }
+} // namespace
+
+} // namespace ui::detail
+
+namespace ui
+{
+PendingSlotOperation::PendingSlotOperation() = default;
+
+PendingSlotOperation::PendingSlotOperation(int slot_id, bool is_load) : slot(slot_id), load(is_load)
+{
 }
+
+PendingSlotOperation::~PendingSlotOperation() = default;
+PendingSlotOperation::PendingSlotOperation(PendingSlotOperation&&) noexcept = default;
+PendingSlotOperation& PendingSlotOperation::operator=(PendingSlotOperation&&) noexcept = default;
+} // namespace ui
+
+namespace ui::detail
+{
 
 void DoSaveSlot(OverlayState& ov, int slot)
 {
@@ -811,7 +830,7 @@ void DoScreenshot(OverlayState& ov)
     }
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(
+    const core::memory::UniqueMalloc<unsigned char> rgb(
         platform::gfx::AllocCapturedCompositeFrame(width, height));
     if (!rgb)
     {
@@ -1018,7 +1037,7 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     {
         rewind->Clear();
     }
-    const core::ScopedScratch scratch;
+    const core::memory::ScopedScratch scratch;
     std::span<const std::uint8_t> snap;
     if (ov.cfg.host.machine->SnapshotToArena(scratch.Get(), snap) == psx::SnapshotError::Ok)
     {

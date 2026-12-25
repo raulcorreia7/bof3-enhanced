@@ -16,6 +16,7 @@ extern "C"
 #include "game/state.h"
 
 #include "battle/records.h"
+#include "slus/exports.h"
 
 #include <platform/native/types.h>
 }

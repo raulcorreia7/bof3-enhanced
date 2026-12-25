@@ -29,7 +29,7 @@ private:
     [[nodiscard]] std::uint32_t DataBytes() const noexcept;
     void WriteHeader(std::uint32_t data_bytes);
 
-    core::UniqueFile m_file;
+    core::memory::UniqueFile m_file;
     std::uint64_t m_frames_written = 0;
 };
 

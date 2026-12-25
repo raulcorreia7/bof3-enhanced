@@ -94,9 +94,9 @@ TEST_CASE("disk_worker: watched file change")
 
 TEST_CASE("task_pool: SharedTaskPool and DrainSharedTaskPool reuse cleanly")
 {
-    core::TaskPool& pool = core::SharedTaskPool();
-    CHECK(&pool == &core::SharedTaskPool());
-    const core::TaskPoolStats initial = pool.Stats();
+    core::jobs::TaskPool& pool = core::jobs::SharedTaskPool();
+    CHECK(&pool == &core::jobs::SharedTaskPool());
+    const core::jobs::TaskPoolStats initial = pool.Stats();
     CHECK(initial.workers >= 1U);
     CHECK(initial.workers <= 8U);
 
@@ -105,7 +105,7 @@ TEST_CASE("task_pool: SharedTaskPool and DrainSharedTaskPool reuse cleanly")
     {
         CHECK(pool.Submit([&sum, i] { sum.fetch_add(i, std::memory_order_relaxed); }));
     }
-    core::DrainSharedTaskPool();
+    core::jobs::DrainSharedTaskPool();
     CHECK(sum.load(std::memory_order_acquire) == 136);
     CHECK_FALSE(pool.IsShutdown());
 
@@ -114,7 +114,7 @@ TEST_CASE("task_pool: SharedTaskPool and DrainSharedTaskPool reuse cleanly")
     CHECK(cache->Prefetch(
         "shared/prefetch.bin", []() -> std::optional<std::vector<std::uint8_t>>
         { return std::vector<std::uint8_t>{0x11U, 0x22U, 0x33U}; }, pool));
-    core::DrainSharedTaskPool();
+    core::jobs::DrainSharedTaskPool();
     const auto hit = cache->Get("shared/prefetch.bin");
     CHECK(hit != nullptr);
     if (hit)

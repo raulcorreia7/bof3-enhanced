@@ -222,7 +222,7 @@ void ZeroBindingInRegions(std::span<const StateRegion> regions,
         if (dest_addr >= base && dest_addr - base <= rsize && bsize <= rsize - (dest_addr - base))
         {
             const auto rel = static_cast<std::size_t>(dest_addr - base);
-            core::MemorySet(out.data() + region_offsets[i] + rel, 0, bsize);
+            core::memory::MemorySet(out.data() + region_offsets[i] + rel, 0, bsize);
             return;
         }
     }
@@ -274,7 +274,7 @@ bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
 bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
 {
     std::uintptr_t raw = 0U;
-    core::MemoryCopy(&raw, slot, sizeof(raw));
+    core::memory::MemoryCopy(&raw, slot, sizeof(raw));
     if (IsPassThroughResidentSlotValue(raw))
     {
         return true;
@@ -288,12 +288,12 @@ bool PackResidentPointerSlot(std::uint8_t* slot) noexcept
     {
         const std::uint64_t tagged =
             (kRelocPtrMagic << kRelocPtrShift) | static_cast<std::uint64_t>(guest);
-        core::MemoryCopy(slot, &tagged, sizeof(tagged));
+        core::memory::MemoryCopy(slot, &tagged, sizeof(tagged));
     }
     else
     {
         const auto narrowed = static_cast<std::uintptr_t>(guest);
-        core::MemoryCopy(slot, &narrowed, sizeof(narrowed));
+        core::memory::MemoryCopy(slot, &narrowed, sizeof(narrowed));
     }
     return true;
 }
@@ -303,7 +303,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
     if constexpr (sizeof(std::uintptr_t) == sizeof(std::uint64_t))
     {
         std::uint64_t val = 0U;
-        core::MemoryCopy(&val, slot, sizeof(val));
+        core::memory::MemoryCopy(&val, slot, sizeof(val));
         if ((val >> kRelocPtrShift) != kRelocPtrMagic)
         {
             return;
@@ -311,12 +311,12 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
         const auto guest = static_cast<std::uint32_t>(val & kRelocGuestMask);
         std::uint8_t* const host = ResolveHostByte(guest);
         const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
-        core::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
+        core::memory::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
     }
     else
     {
         std::uintptr_t raw = 0U;
-        core::MemoryCopy(&raw, slot, sizeof(raw));
+        core::memory::MemoryCopy(&raw, slot, sizeof(raw));
         if (raw == 0U)
         {
             return;
@@ -325,7 +325,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
             host != nullptr)
         {
             const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
-            core::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
+            core::memory::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
         }
     }
 }
@@ -367,7 +367,7 @@ bool ValidResidentPointers(const StatePointerSpan& span,
         {
             return false;
         }
-        core::MemoryCopy(&raw, region.data() + offset, sizeof(raw));
+        core::memory::MemoryCopy(&raw, region.data() + offset, sizeof(raw));
         if (!ValidResidentPointerSlot(raw))
         {
             return false;
@@ -386,7 +386,7 @@ bool ValidResidentTags(const StatePointerSpan& span, std::span<const std::uint8_
         {
             return false;
         }
-        core::MemoryCopy(&tag, region.data() + offset, sizeof(tag));
+        core::memory::MemoryCopy(&tag, region.data() + offset, sizeof(tag));
         // The high byte holds the packet length. The link must already be portable.
         const auto address = tag & kGPUTagTermMask;
         if (address != 0U && address != kGPUTagTermMask &&
@@ -440,7 +440,7 @@ bool CaptureResidentStateInto(std::span<const StateRegion> regions,
         return false;
     }
     out.resize(kResidentGuardBytes + ResidentStateTotalBytes(regions));
-    core::MemoryCopy(out.data(), &guard, kResidentGuardBytes);
+    core::memory::MemoryCopy(out.data(), &guard, kResidentGuardBytes);
     offsets.resize(regions.size());
     std::size_t offset = kResidentGuardBytes;
     for (std::size_t i = 0; i < regions.size(); ++i)
@@ -450,7 +450,7 @@ bool CaptureResidentStateInto(std::span<const StateRegion> regions,
         const std::size_t rsize = regions[i].ResolvedSize();
         if (rptr != nullptr && rsize > 0U)
         {
-            core::MemoryCopy(out.data() + offset, rptr, rsize);
+            core::memory::MemoryCopy(out.data() + offset, rptr, rsize);
         }
         offset += rsize;
     }
@@ -474,7 +474,7 @@ bool ValidateResidentStateFrom(std::span<const StateRegion> regions,
         return false;
     }
     ResidentStateGuard stored{};
-    core::MemoryCopy(&stored, in.data(), kResidentGuardBytes);
+    core::memory::MemoryCopy(&stored, in.data(), kResidentGuardBytes);
     const ResidentStateGuard expected = ComputeResidentGuard(regions, pointers);
     if (expected.build_id == 0U || stored.build_id != expected.build_id ||
         stored.reloc_version != expected.reloc_version)
@@ -540,7 +540,7 @@ bool RestoreResidentStateFrom(std::span<const StateRegion> regions,
         const std::size_t rsize = region.ResolvedSize();
         if (rptr != nullptr && rsize > 0U)
         {
-            core::MemoryCopy(rptr, in.data() + offset, rsize);
+            core::memory::MemoryCopy(rptr, in.data() + offset, rsize);
         }
         offset += rsize;
     }
@@ -1004,7 +1004,7 @@ bool Machine::CanSnapshot() const
            psx::LastYieldMode() == kMainLoopYieldMode;
 }
 
-psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, core::ArenaMark mark,
+psx::SnapshotError FinishArenaSnapshot(core::memory::Arena& arena, core::memory::ArenaMark mark,
                                        std::span<std::uint8_t> storage, psx::SnapshotWriter& sink,
                                        std::vector<std::uint8_t>& scratch,
                                        std::span<const std::uint8_t>& out_view)
@@ -1023,7 +1023,7 @@ psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, core::ArenaMark mark,
     {
         return psx::SnapshotError::OversizedChunk;
     }
-    core::MemoryCopy(copied.data(), scratch.data(), scratch.size());
+    core::memory::MemoryCopy(copied.data(), scratch.data(), scratch.size());
     out_view = copied;
     return psx::SnapshotError::Ok;
 }
@@ -1104,7 +1104,7 @@ psx::SnapshotError Machine::AddSnapshotChunks() const
     return err == psx::SnapshotError::Ok ? AppendScene(sink, m_video, scratch) : err;
 }
 
-psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
+psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
                                             std::span<const std::uint8_t>& out_view) const
 {
     out_view = {};
@@ -1118,7 +1118,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
                         "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
         return psx::SnapshotError::InvalidPayload;
     }
-    const core::ArenaMark mark = arena.Mark();
+    const core::memory::ArenaMark mark = arena.Mark();
     const std::span<std::uint8_t> storage =
         arena.AllocSpanNoZero<std::uint8_t>(std::min(kMaxSnapshotWriteBytes, arena.Remaining()));
     auto& sink = m_snapshot_writer;
@@ -1139,7 +1139,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
 
 psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
 {
-    const core::ScopedScratch scratch;
+    const core::memory::ScopedScratch scratch;
     std::span<const std::uint8_t> view;
     if (const psx::SnapshotError err = SnapshotToArena(scratch.Get(), view);
         err != psx::SnapshotError::Ok)
@@ -1311,9 +1311,9 @@ std::uint64_t Machine::ResidentImageID() noexcept
     return ::runtime::ResidentImageID();
 }
 
-const core::IMemoryView& LiveMemoryView() noexcept
+const core::memory::IMemoryView& LiveMemoryView() noexcept
 {
-    struct PsxLiveMemoryView final : public core::IMemoryView
+    struct PsxLiveMemoryView final : public core::memory::IMemoryView
     {
         [[nodiscard]] std::size_t Read(std::uint32_t address,
                                        std::span<std::uint8_t> out) const noexcept override

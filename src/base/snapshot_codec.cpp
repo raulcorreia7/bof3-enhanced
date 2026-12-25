@@ -134,7 +134,7 @@ std::optional<RleRun> DecodeNextRun(std::span<const std::uint8_t> delta, std::si
     return RleRun{.literal = literal, .count = static_cast<std::size_t>(*extended)};
 }
 
-std::span<std::uint8_t> AllocCodecScratch(core::Arena& arena, std::size_t bytes,
+std::span<std::uint8_t> AllocCodecScratch(core::memory::Arena& arena, std::size_t bytes,
                                           std::vector<std::uint8_t>& fallback)
 {
     if (bytes == 0U)
@@ -274,7 +274,7 @@ std::size_t DeltaBitmapBytes(std::size_t page_count) noexcept
 }
 
 bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std::uint8_t> raw,
-                     std::vector<std::uint8_t>& out_compressed, core::Arena& scratch)
+                     std::vector<std::uint8_t>& out_compressed, core::memory::Arena& scratch)
 {
     const int max_dst = LZ4_compressBound(static_cast<int>(raw.size()));
     if (max_dst <= 0)
@@ -376,7 +376,7 @@ void ApplyDirtyXorPages(std::span<std::uint8_t> state, const std::uint8_t* bitma
 bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_size,
                         std::span<const std::uint8_t> bitmap,
                         std::span<const std::uint8_t> dirty_xor,
-                        std::vector<std::uint8_t>& out_delta, core::Arena& scratch)
+                        std::vector<std::uint8_t>& out_delta, core::memory::Arena& scratch)
 {
     const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap.size();
     const int max_dst = LZ4_compressBound(static_cast<int>(dirty_xor.size()));
@@ -408,12 +408,12 @@ bool DecodeAndApplyDirtyPages(std::span<std::uint8_t> state, std::span<const std
                               std::size_t bitmap_bytes, std::size_t last_page,
                               std::size_t last_page_len, std::size_t dirty_bytes)
 {
-    core::ScratchLease lease;
+    core::memory::ScratchLease lease;
     lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
+    core::memory::ArenaScope scope(core::memory::SharedScratchArena());
     std::vector<std::uint8_t> xor_fallback;
     const std::span<std::uint8_t> dirty_xor =
-        AllocCodecScratch(core::SharedScratchArena(), dirty_bytes, xor_fallback);
+        AllocCodecScratch(core::memory::SharedScratchArena(), dirty_bytes, xor_fallback);
     const int decoded = LZ4_decompress_safe(
         reinterpret_cast<const char*>(delta.data() + prefix_bytes),
         reinterpret_cast<char*>(dirty_xor.data()), static_cast<int>(delta.size() - prefix_bytes),
@@ -430,13 +430,13 @@ bool DecodeAndApplyDirtyPages(std::span<std::uint8_t> state, std::span<const std
 bool Lz4DeltaCodec::Encode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
                            std::vector<std::uint8_t>& out_delta)
 {
-    core::ScratchLease lease;
+    core::memory::ScratchLease lease;
     lease.Acquire();
-    return Encode(base, target, out_delta, core::SharedScratchArena());
+    return Encode(base, target, out_delta, core::memory::SharedScratchArena());
 }
 
 bool Lz4DeltaCodec::Encode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
-                           std::vector<std::uint8_t>& out_delta, core::Arena& scratch)
+                           std::vector<std::uint8_t>& out_delta, core::memory::Arena& scratch)
 {
     out_delta.clear();
     if (base.size() != target.size() || base.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
@@ -452,7 +452,7 @@ bool Lz4DeltaCodec::Encode(std::span<const std::uint8_t> base, std::span<const s
     const std::size_t bitmap_bytes = DeltaBitmapBytes(DeltaPageCount(raw_size));
     const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap_bytes;
 
-    const core::ArenaScope scope(scratch);
+    const core::memory::ArenaScope scope(scratch);
     std::vector<std::uint8_t> xor_fallback;
     const std::span<std::uint8_t> dirty_xor = AllocCodecScratch(scratch, raw_size, xor_fallback);
     std::vector<std::uint8_t> bitmap_fallback;
@@ -474,13 +474,14 @@ bool Lz4DeltaCodec::Encode(std::span<const std::uint8_t> base, std::span<const s
 bool Lz4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
                              std::vector<std::uint8_t>& out_compressed)
 {
-    core::ScratchLease lease;
+    core::memory::ScratchLease lease;
     lease.Acquire();
-    return Compress(raw, out_compressed, core::SharedScratchArena());
+    return Compress(raw, out_compressed, core::memory::SharedScratchArena());
 }
 
 bool Lz4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
-                             std::vector<std::uint8_t>& out_compressed, core::Arena& scratch)
+                             std::vector<std::uint8_t>& out_compressed,
+                             core::memory::Arena& scratch)
 {
     out_compressed.clear();
     if (raw.empty())
@@ -492,7 +493,7 @@ bool Lz4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
     {
         return false;
     }
-    const core::ArenaScope scope(scratch);
+    const core::memory::ArenaScope scope(scratch);
     EnsureState();
     return CompressWithLz4(m_lz4_state, raw, out_compressed, scratch);
 }

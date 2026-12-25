@@ -22,21 +22,21 @@ namespace
 void TestCoreArenasAndLoop()
 {
     alignas(std::max_align_t) std::array<std::byte, 4096U> storage{};
-    core::Arena arena(storage.data(), storage.size());
+    core::memory::Arena arena(storage.data(), storage.size());
     void* bytes = arena.AllocBytes(128U);
     CHECK(bytes != nullptr);
     CHECK(arena.Used() >= 128U);
     arena.Reset();
     CHECK(arena.Used() == 0U);
 
-    core::ScratchLease lease;
+    core::memory::ScratchLease lease;
     lease.Acquire();
     CHECK(lease.IsHeld());
-    CHECK(core::SharedScratchCapacity() > 0U);
+    CHECK(core::memory::SharedScratchCapacity() > 0U);
     lease.Release();
     CHECK(!lease.IsHeld());
 
-    core::TaskPool pool(0U);
+    core::jobs::TaskPool pool(0U);
     std::atomic<int> counter{0};
     pool.ParallelFor(8U, 2U,
                      [&counter](std::size_t /*begin*/, std::size_t end)
@@ -76,8 +76,8 @@ void TestFileAndMapIO(const std::filesystem::path& temp_dir)
         }
     }
 
-    core::MappedFileView view{};
-    CHECK(core::MapReadOnlyFilePlatform(test_file, view, true));
+    platform::memory::MappedFileView view{};
+    CHECK(platform::memory::MapReadOnlyFile(test_file, view, true));
     CHECK(view.data != nullptr);
     CHECK(view.size == payload.size());
     if (view.data != nullptr && view.size == payload.size())
@@ -85,7 +85,7 @@ void TestFileAndMapIO(const std::filesystem::path& temp_dir)
         const std::string got(reinterpret_cast<const char*>(view.data), view.size);
         CHECK(got == payload);
     }
-    core::UnmapReadOnlyFilePlatform(view);
+    platform::memory::UnmapReadOnlyFile(view);
     CHECK(view.data == nullptr);
 }
 

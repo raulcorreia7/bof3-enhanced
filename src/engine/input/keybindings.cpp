@@ -652,6 +652,16 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     };
 }
 
+std::vector<std::string_view> SplitChordSpec(std::string_view spec)
+{
+    return core::SplitTrimmed(spec, '+', false);
+}
+
+InputLayer InputRouter::Layer() const noexcept
+{
+    return m_layer;
+}
+
 std::span<const ActionSpec> ActionRegistry()
 {
     return kActionSpecs;

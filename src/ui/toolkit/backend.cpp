@@ -415,7 +415,7 @@ struct NativeDrawList
     std::vector<Vec2> tmp_normals;
     std::vector<Vec2> tmp_miters;
     std::vector<std::uint8_t> tmp_seen;
-    core::HeapArena frame_scratch{kFrameScratchBytes};
+    core::memory::HeapArena frame_scratch{kFrameScratchBytes};
     Vec2 white_uv{0.0F, 0.0F};
 
     void Reset(Vec2 display_size, Vec2 white)
@@ -483,7 +483,7 @@ struct NativeDrawList
         {
             return;
         }
-        const core::ArenaScope scratch_scope(frame_scratch.Get());
+        const core::memory::ArenaScope scratch_scope(frame_scratch.Get());
         std::vector<Vec2> normals_fallback;
         std::span<Vec2> normals = frame_scratch.Get().AllocSpanNoZero<Vec2>(n);
         if (normals.empty())
@@ -532,7 +532,7 @@ struct NativeDrawList
         {
             return;
         }
-        const core::ArenaScope scratch_scope(frame_scratch.Get());
+        const core::memory::ArenaScope scratch_scope(frame_scratch.Get());
         const std::size_t tri_count = (n - 2U) * kTriVerts;
         std::vector<std::uint32_t> tris_fallback;
         std::span<std::uint32_t> tris =

@@ -38,6 +38,7 @@ bof3_add_library(
         audio/audio_out.h
         audio/null_audio.h
         window/bundled_packs.h
+        window/frame_pacer.h
         window/host.h
         window/host_events.h
         input/input_sdl.h

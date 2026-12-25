@@ -238,8 +238,9 @@ bool ParseStoredZipEntries(const std::filesystem::path& path,
 {
     std::error_code ec;
     const std::uint64_t file_size = std::filesystem::file_size(path, ec);
-    const core::UniqueFile file =
-        (!ec && file_size >= kZipEocdMinSize) ? core::OpenFile(path, "rb") : core::UniqueFile{};
+    const core::memory::UniqueFile file = (!ec && file_size >= kZipEocdMinSize)
+                                              ? core::OpenFile(path, "rb")
+                                              : core::memory::UniqueFile{};
     const auto eocd = file ? ReadZipEocd(file.get(), file_size) : std::nullopt;
     if (!eocd || !core::SeekFile(file.get(), static_cast<std::int64_t>(eocd->cd_off)))
     {
@@ -345,7 +346,7 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
                       chunk.begin() + static_cast<std::ptrdiff_t>(count));
     }
 #else
-    const core::UniqueFile file = core::OpenFile(mount.root, "rb");
+    const core::memory::UniqueFile file = core::OpenFile(mount.root, "rb");
     if (!file || !core::SeekFile(file.get(), static_cast<std::int64_t>(entry.data_offset)))
     {
         return std::nullopt;

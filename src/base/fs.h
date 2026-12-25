@@ -43,7 +43,7 @@ private:
     void* m_os_handle = nullptr;
 };
 
-[[nodiscard]] UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode);
+[[nodiscard]] memory::UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode);
 [[nodiscard]] bool SeekFile(std::FILE* file, std::int64_t offset);
 
 [[nodiscard]] bool EnsureParentDir(const std::filesystem::path& file_path,

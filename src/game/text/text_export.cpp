@@ -188,13 +188,13 @@ void AppendStarterTemplates(const std::filesystem::path& directory,
 {
     if (!std::filesystem::exists(directory / "ui.toml"))
     {
-        constexpr std::string_view kUiTemplate =
+        constexpr std::string_view kUITemplate =
             "version = 1\n\n"
             "# Overlay UI strings live under [strings].\n"
             "# Generate the English key reference with:\n"
             "#   python3 tools/l10n_tool.py extract-overlay --repo . --out ui.toml\n\n"
             "[strings]\n";
-        ok = ok && WriteNew(directory / "ui.toml", kUiTemplate);
+        ok = ok && WriteNew(directory / "ui.toml", kUITemplate);
     }
     if (!std::filesystem::exists(directory / "masters.toml"))
     {
