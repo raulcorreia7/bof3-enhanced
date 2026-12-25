@@ -243,6 +243,42 @@ skip_version = "0.5.0"
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("launcher: bypasses update check only for informational and non-interactive CLI flags")
+{
+    for (const std::string_view flag :
+         {"--version", "-V", "--help", "-h", "--help-all", "--build-info", "--doctor", "--headless",
+          "--offscreen", "--load-only"})
+    {
+        CAPTURE(flag);
+        runtime::Invocation inv;
+        inv.game_args = {std::string(flag)};
+        CHECK(runtime::ShouldBypassUpdateCheck(inv));
+    }
+
+    runtime::Invocation normal;
+    normal.game_args = {"game.cue", "--fullscreen"};
+    CHECK_FALSE(runtime::ShouldBypassUpdateCheck(normal));
+
+    runtime::Invocation after_sep;
+    after_sep.game_args = {"--", "--version"};
+    CHECK_FALSE(runtime::ShouldBypassUpdateCheck(after_sep));
+
+    for (const auto member :
+         {&runtime::Invocation::check_update_cli, &runtime::Invocation::download_update_cli,
+          &runtime::Invocation::update_on_next_launch_cli, &runtime::Invocation::force_update_cli})
+    {
+        runtime::Invocation inv;
+        inv.game_args = {"--version"};
+        inv.*member = true;
+        CHECK_FALSE(runtime::ShouldBypassUpdateCheck(inv));
+    }
+
+    runtime::Invocation force_cfg;
+    force_cfg.game_args = {"--headless"};
+    force_cfg.settings.force_update = true;
+    CHECK_FALSE(runtime::ShouldBypassUpdateCheck(force_cfg));
+}
+
 TEST_CASE("launcher: update card layout is contained with generous hit targets")
 {
     runtime::CardModel available;

@@ -2393,10 +2393,7 @@ void ConfigurePreHostRuntime(Session& app)
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
-    if (app.options.internal_res_given)
-    {
-        app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
-    }
+    app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     platform::SetHeadlessMode(!Windowed(app.options));
     if (const auto* ui = app.overlay.Descriptor();
         ui != nullptr && ui->apply_runtime_settings != nullptr)

@@ -1199,7 +1199,10 @@ static bool InitRenderer()
                           : "Renderer must be auto, vulkan, or software.";
         return false;
     }
-    const RendererMode mode = *resolved;
+    // Default headless runs to software rendering unless a backend was explicitly requested.
+    const RendererMode mode = (s_host.headless_mode && *resolved == RendererMode::Auto)
+                                  ? RendererMode::Software
+                                  : *resolved;
     const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
     if (plan.count == 0U)
     {

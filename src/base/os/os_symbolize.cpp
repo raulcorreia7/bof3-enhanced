@@ -669,6 +669,26 @@ ProcessBinaryInfo ReadProcessBinaryInfo()
 #endif
 }
 
+std::string ReadBinaryBuildID(const std::filesystem::path& binary_path)
+{
+#if CORE_PLATFORM_LINUX
+    if (binary_path.empty())
+    {
+        return {};
+    }
+    ElfImageData elf{};
+    std::string err;
+    if (!LoadElfImage(binary_path, false, elf, err))
+    {
+        return {};
+    }
+    return std::move(elf.build_id);
+#else
+    (void)binary_path;
+    return {};
+#endif
+}
+
 SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_path,
                                            std::string_view expected_build_id,
                                            std::uintptr_t module_base,
