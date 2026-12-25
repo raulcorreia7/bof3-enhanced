@@ -126,8 +126,13 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
     return missing
 
 
-CANONICAL_NAMESPACES = frozenset({"core", "psx", "runtime", "ui", "modding", "bof3"})
+CANONICAL_NAMESPACES = frozenset({"core", "platform", "psx", "runtime", "ui", "modding", "bof3"})
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media"})
+CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
+    "core": frozenset({"cache"}),
+    "platform": CANONICAL_PLATFORM_SUB,
+    "runtime": frozenset({"data"}),
+}
 LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
     "src/base/",
@@ -204,15 +209,15 @@ def _strip_comments_and_literals(text: str) -> str:
 
 def is_canonical_namespace(name: str) -> bool:
     parts = name.split("::")
-    if parts[0] in CANONICAL_NAMESPACES:
-        return len(parts) == 1 or (len(parts) == 2 and parts[1] == "detail")
-    if parts[0] == "platform":
-        if len(parts) == 1:
-            return True
-        if parts[1] == "detail":
-            return len(parts) == 2
-        if parts[1] in CANONICAL_PLATFORM_SUB:
-            return len(parts) == 2 or (len(parts) == 3 and parts[2] == "detail")
+    root = parts[0]
+    if root not in CANONICAL_NAMESPACES:
+        return False
+    if len(parts) == 1:
+        return True
+    if parts[1] == "detail":
+        return len(parts) == 2
+    if parts[1] in CANONICAL_SUBNAMESPACES.get(root, ()):
+        return len(parts) == 2 or (len(parts) == 3 and parts[2] == "detail")
     return False
 
 
@@ -319,8 +324,10 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/api/mod/", ("modding",)),
     ("src/api/runtime/", ("runtime",)),
     ("src/app/", ("runtime",)),
+    ("src/base/cache_pool.h", ("core::cache",)),
     ("src/base/", ("core",)),
     ("src/console/", ("psx",)),
+    ("src/engine/data/", ("runtime::data",)),
     ("src/engine/localization.", ("ui",)),
     ("src/engine/media/", ("runtime", "platform::media")),
     ("src/engine/mod_manifest.", ("modding",)),
@@ -363,7 +370,7 @@ def expected_directory_namespaces(path: str) -> tuple[str, ...]:
 
 
 def _namespace_matches_owner(full_name: str, allowed: tuple[str, ...]) -> bool:
-    return any(full_name == owner or full_name == f"{owner}::detail" for owner in allowed)
+    return any(full_name == owner or full_name.startswith(f"{owner}::") for owner in allowed)
 
 
 def _is_forward_decl_only(body: str) -> bool:

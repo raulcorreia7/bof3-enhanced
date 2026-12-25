@@ -683,6 +683,7 @@ void SubmitCmd()
 {
     if (ActiveGPU().res.cmd != nullptr)
     {
+        FlushTextureUploadBatch(ActiveGPU().res.cmd);
         SDL_SubmitGPUCommandBuffer(ActiveGPU().res.cmd);
         ResetSubmittedCmd();
     }
@@ -694,6 +695,7 @@ void SubmitCmdAndWait()
     {
         return;
     }
+    FlushTextureUploadBatch(ActiveGPU().res.cmd);
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     const GPUFenceHandle fence(dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGPU().res.cmd));
     ResetSubmittedCmd();
@@ -729,6 +731,7 @@ void SubmitFrame()
         SubmitCmd();
         return;
     }
+    FlushTextureUploadBatch(ActiveGPU().res.cmd);
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     GPUFenceHandle& fence = ActiveGPU().res.frame_fences[ActiveGPU().res.frame_fence_idx];
     WaitFence(dev, fence);

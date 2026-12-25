@@ -2374,8 +2374,8 @@ void ApplyPendingUpdateBootstrap(Session& app)
 void ConfigurePreHostRuntime(Session& app)
 {
     const std::filesystem::path install_dir = ExecutableDir();
-    (void)LoadEncounterTierOverrides(install_dir);
-    (void)LoadMechanicCatalogOverrides(install_dir);
+    (void)runtime::data::LoadEncounterTierOverrides(install_dir);
+    (void)runtime::data::LoadMechanicCatalogOverrides(install_dir);
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);

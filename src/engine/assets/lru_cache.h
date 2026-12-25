@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/lru_pool.h"
+#include "base/cache_pool.h"
 
 #include <atomic>
 #include <cstddef>
@@ -182,7 +182,7 @@ private:
         std::size_t bytes = 0U;
     };
 
-    using LruPool = core::SlotLruPool<Entry>;
+    using LruPool = core::cache::CachePool<Entry>;
     using IndexMap =
         std::unordered_map<std::string, std::uint32_t, TransparentStringHash, std::equal_to<>>;
 

@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-namespace runtime
+namespace runtime::data
 {
 
 // Optional runtime TOML loaders. Each reads `<data_dir>/data/data_*.toml`,
@@ -11,4 +11,4 @@ namespace runtime
 bool LoadEncounterTierOverrides(const std::filesystem::path& data_dir);
 bool LoadMechanicCatalogOverrides(const std::filesystem::path& data_dir);
 
-} // namespace runtime
+} // namespace runtime::data

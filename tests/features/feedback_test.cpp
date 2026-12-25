@@ -1083,8 +1083,8 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
     runtime::ResetMechanicCatalogOverrides();
 
     // Missing directory returns false and leaves defaults untouched.
-    CHECK_FALSE(runtime::LoadEncounterTierOverrides(tmp_root));
-    CHECK_FALSE(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK_FALSE(runtime::data::LoadEncounterTierOverrides(tmp_root));
+    CHECK_FALSE(runtime::data::LoadMechanicCatalogOverrides(tmp_root));
     CHECK_FALSE(runtime::HasEncounterTierOverrides());
 
     const auto orig_flare = runtime::LookupAbilityVisualProfile(91U);
@@ -1102,8 +1102,8 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
         std::ofstream bad_mech(tmp_root / "data" / "data_mechanic_catalog.toml");
         bad_mech << "[[abilities]\nid = ???\n";
     }
-    CHECK_FALSE(runtime::LoadEncounterTierOverrides(tmp_root));
-    CHECK_FALSE(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK_FALSE(runtime::data::LoadEncounterTierOverrides(tmp_root));
+    CHECK_FALSE(runtime::data::LoadMechanicCatalogOverrides(tmp_root));
     CHECK_FALSE(runtime::HasEncounterTierOverrides());
     CHECK(runtime::LookupAbilityVisualProfile(91U).start_rgb == orig_flare.start_rgb);
 
@@ -1118,8 +1118,8 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
                 << "[[dragon_forms]]\nid = 4\ncadence_ticks = 55\n"
                 << "[[statuses]]\nstatus = \"poison\"\ncadence_ticks = 44\n";
     }
-    CHECK(runtime::LoadEncounterTierOverrides(tmp_root));
-    CHECK(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK(runtime::data::LoadEncounterTierOverrides(tmp_root));
+    CHECK(runtime::data::LoadMechanicCatalogOverrides(tmp_root));
     CHECK(runtime::HasEncounterTierOverrides());
 
     runtime::detail::EnemyEncounterTier tier{};

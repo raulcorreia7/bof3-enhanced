@@ -42,6 +42,19 @@ constexpr std::size_t kSubheaderBytes = 8;
 
 using FileHandle = core::UniqueFile;
 
+struct DiscPathHash
+{
+    using is_transparent = void;
+
+    [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+    {
+        return std::hash<std::string_view>{}(sv);
+    }
+};
+
+template <typename V>
+using DiscPathMap = std::unordered_map<std::string, V, DiscPathHash, std::equal_to<>>;
+
 struct TreeFile
 {
     std::string path;
@@ -102,7 +115,7 @@ std::pair<std::string_view, std::string_view> SplitDirAndName(std::string_view p
     return {path.substr(0, slash), path.substr(slash + 1)};
 }
 
-std::vector<std::string> CollectSubfiles(const std::map<std::string, std::uint32_t>& index)
+std::vector<std::string> CollectSubfiles(const DiscPathMap<std::uint32_t>& index)
 {
     std::vector<std::string> subfiles;
     for (const auto& [path, _] : index)
@@ -282,11 +295,18 @@ public:
             }
             return BindCatalog(catalog);
         }
-        std::uint32_t next_lba = 0;
-        m_files.reserve(m_index.size());
+        std::vector<std::pair<std::string_view, std::uint32_t>> sorted_files;
+        sorted_files.reserve(m_index.size());
         for (const auto& [path, size] : m_index)
         {
-            m_files.push_back({.path = path, .lba = next_lba, .size = size});
+            sorted_files.emplace_back(path, size);
+        }
+        std::ranges::sort(sorted_files, {}, &std::pair<std::string_view, std::uint32_t>::first);
+        std::uint32_t next_lba = 0;
+        m_files.reserve(sorted_files.size());
+        for (const auto& [path, size] : sorted_files)
+        {
+            m_files.push_back({.path = std::string(path), .lba = next_lba, .size = size});
             const auto end = EndLba(m_files.back());
             if (!std::in_range<std::uint32_t>(end))
             {
@@ -482,7 +502,7 @@ private:
     void BindFallback(const std::filesystem::path& cue, DiscCatalog catalog)
     {
         const auto missing = [&](const DiscCatalogEntry& file)
-        { return !m_index.contains(std::string(file.path)); };
+        { return !m_index.contains(file.path); };
         if (std::ranges::none_of(catalog.files, missing))
         {
             return;
@@ -526,7 +546,7 @@ private:
 
     bool BindFile(const DiscCatalogEntry& file, bool reduced, std::string_view serial)
     {
-        const auto found = m_index.find(std::string(file.path));
+        const auto found = m_index.find(file.path);
         if (found == m_index.end())
         {
             return BindMissing(file);
@@ -572,11 +592,10 @@ private:
         return true;
     }
 
-    static void BindRoot(std::vector<TreeFile>& bound,
-                         const std::map<std::string, std::uint32_t>& index, std::string_view path,
-                         std::uint32_t lba)
+    static void BindRoot(std::vector<TreeFile>& bound, const DiscPathMap<std::uint32_t>& index,
+                         std::string_view path, std::uint32_t lba)
     {
-        const auto found = index.find(std::string(path));
+        const auto found = index.find(path);
         if (found == index.end())
         {
             return;
@@ -600,10 +619,10 @@ private:
     std::string m_boot_exe;
     std::string m_data_serial;
     bool m_catalog_bound = false;
-    std::map<std::string, DiscFile> m_absent;
-    std::map<std::string, std::uint32_t> m_index;
+    DiscPathMap<DiscFile> m_absent;
+    DiscPathMap<std::uint32_t> m_index;
     std::vector<TreeFile> m_files;
-    std::unordered_map<std::string, std::size_t> m_path_to_file;
+    DiscPathMap<std::size_t> m_path_to_file;
 };
 
 }

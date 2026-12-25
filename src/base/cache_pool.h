@@ -7,13 +7,13 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::cache
 {
 
 // Flat intrusive index-based SIEVE (NSDI '24) cache pool with O(1) insert/touch/erase and zero
 // per-node heap churn. Hits only flip a relaxed atomic visited byte (no pointer relinking), so
 // concurrent readers under a shared_lock can call Touch() safely without an exclusive lock.
-template <typename T> class SlotLruPool
+template <typename T> class CachePool
 {
 public:
     static constexpr std::uint32_t kInvalid = std::numeric_limits<std::uint32_t>::max();
@@ -176,4 +176,4 @@ private:
     std::size_t m_size = 0U;
 };
 
-} // namespace core
+} // namespace core::cache

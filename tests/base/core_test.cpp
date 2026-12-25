@@ -1,5 +1,6 @@
 #include "base/arena.h"
 #include "base/bits.h"
+#include "base/cache_pool.h"
 #include "base/clock.h"
 #include "base/endian.h"
 #include "base/file_watcher.h"
@@ -7,7 +8,6 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "base/log_core.h"
-#include "base/lru_pool.h"
 #include "base/math.h"
 #include "base/memory.h"
 #include "base/metrics.h"
@@ -1416,14 +1416,14 @@ CORE_NOINLINE void TestUTF8()
     }
 }
 
-CORE_NOINLINE void TestSlotLruPool()
+CORE_NOINLINE void TestCachePool()
 {
-    u::SlotLruPool<int> pool;
+    u::cache::CachePool<int> pool;
     CHECK(pool.Empty());
     CHECK(pool.Size() == 0U);
-    CHECK(pool.FrontIndex() == u::SlotLruPool<int>::kInvalid);
-    CHECK(pool.BackIndex() == u::SlotLruPool<int>::kInvalid);
-    CHECK(pool.SelectVictim() == u::SlotLruPool<int>::kInvalid);
+    CHECK(pool.FrontIndex() == u::cache::CachePool<int>::kInvalid);
+    CHECK(pool.BackIndex() == u::cache::CachePool<int>::kInvalid);
+    CHECK(pool.SelectVictim() == u::cache::CachePool<int>::kInvalid);
 
     const std::uint32_t s0 = pool.EmplaceFront(10);
     const std::uint32_t s1 = pool.EmplaceFront(20);
@@ -1466,8 +1466,8 @@ CORE_NOINLINE void TestSlotLruPool()
     pool.Clear();
     CHECK(pool.Empty());
     CHECK(pool.Size() == 0U);
-    CHECK(pool.FrontIndex() == u::SlotLruPool<int>::kInvalid);
-    CHECK(pool.BackIndex() == u::SlotLruPool<int>::kInvalid);
+    CHECK(pool.FrontIndex() == u::cache::CachePool<int>::kInvalid);
+    CHECK(pool.BackIndex() == u::cache::CachePool<int>::kInvalid);
 }
 
 }
@@ -1485,7 +1485,7 @@ TEST_CASE("core_test")
     core::test::TestLogRingAndRotation();
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
-    core::test::TestSlotLruPool();
+    core::test::TestCachePool();
     core::test::TestFastHash();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();

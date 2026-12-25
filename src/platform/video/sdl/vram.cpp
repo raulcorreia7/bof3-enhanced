@@ -2681,6 +2681,7 @@ extern "C"
         {
             return;
         }
+        FlushTextureUploadBatch(ActiveGPU().res.cmd);
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         ActiveGPU().res.readback_fence.Reset(
             dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGPU().res.cmd));
