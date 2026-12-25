@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace platform
+namespace platform::audio
 {
 
 // Minimal audio output contract for swappable host/headless audio backends.
@@ -77,4 +77,4 @@ private:
     std::uint64_t m_flushes = 0U;
 };
 
-} // namespace platform
+} // namespace platform::audio

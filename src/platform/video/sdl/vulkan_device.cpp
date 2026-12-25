@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <span>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -84,7 +84,7 @@ SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
 }
 } // namespace
 
-namespace gfx::detail
+namespace detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
@@ -131,7 +131,7 @@ std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noe
     return is_android ? std::span<const VulkanDeviceProfile>(kAndroidVulkanProfiles)
                       : std::span<const VulkanDeviceProfile>(kDesktopVulkanProfiles);
 }
-} // namespace gfx::detail
+} // namespace detail
 
 SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
 {
@@ -167,4 +167,4 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
     return nullptr;
 }
 
-} // namespace platform
+} // namespace platform::gfx

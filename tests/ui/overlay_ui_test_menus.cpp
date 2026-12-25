@@ -305,8 +305,8 @@ void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuConte
     CHECK(version_row != nullptr);
     if (version_row != nullptr)
     {
-        const runtime::BuildInfo& build = runtime::GetBuildInfo();
-        CHECK(version_row->label.find(runtime::FormatDisplayVersion(
+        const core::BuildInfo& build = core::GetBuildInfo();
+        CHECK(version_row->label.find(core::FormatDisplayVersion(
                   build.version, build.git_commit)) != std::string::npos);
     }
     const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
@@ -579,10 +579,10 @@ void TestModsRuntimeSettings()
     CHECK((!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings."));
     step(kOk);
     CHECK((enabled && applied == startup_applies + 1));
-    CHECK(platform::MotionInterpolationEnabled());
+    CHECK(platform::gfx::MotionInterpolationEnabled());
     step(kOk);
-    CHECK((!enabled && applied == startup_applies + 2 && !ov.settings_save_dirty));
-    CHECK(!platform::MotionInterpolationEnabled());
+    CHECK((!enabled && applied == startup_applies + 2 && !ov.settings_save_deadline_ns));
+    CHECK(!platform::gfx::MotionInterpolationEnabled());
     ov.active_backend = nullptr;
     controller.Close();
     CHECK(!std::filesystem::exists(cfg.settings_file));
@@ -630,10 +630,10 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
-    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 0, 0);
+    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 1, 0);
     CHECK(settings.color_grade == 0);
     preset.set(3);
-    CheckAtmospherePresetValues(settings, 3, 2, 1, 0, 0, 1);
+    CheckAtmospherePresetValues(settings, 3, 3, 2, 0, 2, 1);
     CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);
@@ -766,7 +766,7 @@ void CheckCheatsGrouping(OverlayState& ov, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Balance & Scaling");
     CHECK(model.sub_breadcrumb == "Gameplay");
-    CHECK(std::ranges::find(model.sub_rows, "cheats.scaling_preset", &ui::Row::setting_id) !=
+    CHECK(std::ranges::find(model.sub_rows, "cheats.dragon_trial", &ui::Row::setting_id) !=
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) ==
           model.sub_rows.end());
@@ -1350,7 +1350,7 @@ void RunPadOnlySimulation()
 {
     Gui native;
     Settings settings;
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg;
@@ -1639,7 +1639,7 @@ void TestRadialCheatsWithoutToasts()
 {
     using ui::detail::OverlayCommand;
     Settings settings;
-    CCheats cheats;
+    CheatSystem cheats;
     OverlayState ov;
     ov.cfg.settings = &settings;
     ov.cfg.cheats = &cheats;
@@ -1667,10 +1667,10 @@ void TestFastRunControls()
 {
     Gui gui;
     Settings settings{};
-    CCheats cheats;
+    CheatSystem cheats;
     cheats.BindApply([](const runtime::CheatFrame&) {});
     const auto temp = test_util::MakeTempDir("bof3-fast-run");
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayConfig config;
     config.settings = &settings;
@@ -1712,7 +1712,7 @@ void TestRadialSettingsAndBounds()
     settings.radial_slots[0] = "setting:qol.message_speed";
     int changed = 0;
     const auto temp = test_util::MakeTempDir("bof3-radial-settings");
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayConfig cfg;
     cfg.settings_file = temp / "bof3.toml";
@@ -1892,7 +1892,7 @@ void CheckBootCardSurfaces(ui::Backend* backend, OverlayState& ov, int w, int h,
 {
     const ui::Vec2 win(static_cast<float>(w), static_cast<float>(h));
     backend->BeginFrame(win);
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.focused_btn = 2;
     ui::detail::DrawBootCardFrame(ov, "Breath of Fire III", "USA (SLUS-00422)",
                                   "Drop disc image here.", false);
@@ -1900,13 +1900,13 @@ void CheckBootCardSurfaces(ui::Backend* backend, OverlayState& ov, int w, int h,
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot");
 
     backend->BeginFrame(win);
-    ov.boot.editing_path = true;
+    ov.boot.sub_view = DiscPickerSubView::PathInput;
     ov.boot.path_input = "/games/bof3/Breath of Fire III (USA).cue";
     ui::detail::DrawBootCardFrame(ov, "Breath of Fire III", "USA (SLUS-00422)",
                                   "Drop disc image here.", false);
     backend->EndFrame();
     CHECK_MSG(!backend->CaptureDrawData().cmds.empty(), pfx + "boot_path_input");
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.path_input.clear();
 }
 
@@ -1958,7 +1958,7 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot.validation_detail = "No Breath of Fire III disc was found.";
     ov.boot.attempted_path = "/games/old/game.cue";
     ov.boot.drag_over = false;
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_default", ui_theme);
     ov.boot.drag_over = true;
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_drag", ui_theme);
@@ -1967,21 +1967,21 @@ void CheckDiscPickerStates(ui::Backend* backend, OverlayState& ov, int w, int h,
     ov.boot.validation_heading = "Could not use that disc";
     ov.boot.validation_detail = "This disc is not the supported USA release (SLUS-00422).";
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_error", ui_theme);
-    ov.boot.editing_path = true;
+    ov.boot.sub_view = DiscPickerSubView::PathInput;
     ov.boot.path_input =
         "/games/backups/Breath of Fire III (USA)/Breath of Fire III (USA) - long path.cue";
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_error_path", ui_theme);
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.path_input.clear();
     ov.boot.validation = BootValidationKind::Success;
     ov.boot.validated_path = "/games/bof3/game.cue";
     ov.boot.validation_heading = "Disc verified";
     ov.boot.validation_detail = "Breath of Fire III (USA, SLUS-00422)";
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_success", ui_theme);
-    ov.boot.editing_path = true;
+    ov.boot.sub_view = DiscPickerSubView::PathInput;
     ov.boot.path_input = "/games/bof3/game.cue";
     CheckDiscPickerStateDraw(backend, ov, w, h, pfx + "picker_path", ui_theme);
-    ov.boot.editing_path = false;
+    ov.boot.sub_view = DiscPickerSubView::Browse;
     ov.boot.path_input.clear();
     ov.boot.recent_discs.clear();
     ov.boot.validation = BootValidationKind::None;
@@ -2159,7 +2159,7 @@ void TestStructuralThemes()
     Gui native;
     Settings settings;
     settings.developer_mode = true;
-    CFakeInput input;
+    FakeInputController input;
     input.Install({});
     OverlayController controller;
     OverlayConfig cfg;

@@ -10,18 +10,10 @@
 #include <string>
 #include <vector>
 
-namespace runtime
-{
-}
-
-namespace runtime
-{
-struct OverlayState;
-} // namespace runtime
-
 namespace ui
 {
 class Localization;
+struct OverlayState;
 
 inline constexpr int kDevRoomVisibleRows = 12;
 
@@ -134,7 +126,7 @@ void DevRoomOpenRoom(DevRoomState& st, int room, const runtime::DevRoom& svc);
 void DevRoomOpenRoomAtTab(DevRoomState& st, int room, int tab, const runtime::DevRoom& svc);
 void DevRoomScroll(DevRoomState& st, const runtime::DevRoom& svc, int delta);
 [[nodiscard]] bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
-                                 runtime::OverlayState& ov);
+                                 OverlayState& ov);
 void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
                  const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 

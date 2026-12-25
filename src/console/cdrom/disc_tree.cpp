@@ -127,10 +127,10 @@ std::vector<std::string> CollectSubfiles(const std::map<std::string, std::uint32
     return subfiles;
 }
 
-class CDirectoryDiscFiles final : public IDiscFileSystem
+class DirectoryDiscFileSystem final : public IDiscFileSystem
 {
 public:
-    explicit CDirectoryDiscFiles(std::filesystem::path root) : m_root(std::move(root)) {}
+    explicit DirectoryDiscFileSystem(std::filesystem::path root) : m_root(std::move(root)) {}
 
     bool IndexFiles(std::string_view boot_exe, std::string_view prefix)
     {
@@ -254,10 +254,10 @@ private:
     std::optional<std::uint64_t> m_next_offset;
 };
 
-class CFileDisc final : public IDiscSource
+class FileDiscSource final : public IDiscSource
 {
 public:
-    CFileDisc(std::unique_ptr<IDiscFileSystem> source, std::string_view boot_exe)
+    FileDiscSource(std::unique_ptr<IDiscFileSystem> source, std::string_view boot_exe)
         : m_source(std::move(source)), m_boot_exe(NormalizeDiscPath(boot_exe))
     {
     }
@@ -615,7 +615,7 @@ std::unique_ptr<IDiscSource> OpenFileDisc(std::unique_ptr<IDiscFileSystem> files
     {
         return nullptr;
     }
-    auto disc = std::make_unique<CFileDisc>(std::move(files), boot_exe);
+    auto disc = std::make_unique<FileDiscSource>(std::move(files), boot_exe);
     if (!disc->Initialize(catalog))
     {
         return nullptr;
@@ -627,7 +627,7 @@ std::unique_ptr<IDiscSource> OpenExtractedTree(const std::filesystem::path& root
                                                std::string_view boot_exe, DiscCatalog catalog,
                                                std::string_view prefix)
 {
-    auto files = std::make_unique<CDirectoryDiscFiles>(root);
+    auto files = std::make_unique<DirectoryDiscFileSystem>(root);
     if (!files->IndexFiles(NormalizeDiscPath(boot_exe), prefix))
     {
         return nullptr;
@@ -639,12 +639,12 @@ std::unique_ptr<IDiscSource> OpenMixedTree(const std::filesystem::path& root,
                                            const std::filesystem::path& cue,
                                            std::string_view boot_exe, DiscCatalog catalog)
 {
-    auto files = std::make_unique<CDirectoryDiscFiles>(root);
+    auto files = std::make_unique<DirectoryDiscFileSystem>(root);
     if (!files->IndexFiles(NormalizeDiscPath(boot_exe), {}))
     {
         return nullptr;
     }
-    auto disc = std::make_unique<CFileDisc>(std::move(files), boot_exe);
+    auto disc = std::make_unique<FileDiscSource>(std::move(files), boot_exe);
     if (!disc->Initialize(catalog, cue))
     {
         return nullptr;

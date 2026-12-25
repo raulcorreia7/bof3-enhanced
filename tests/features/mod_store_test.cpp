@@ -92,10 +92,10 @@ std::vector<std::byte> ToByteVector(std::string_view text)
     return {raw, raw + text.size()};
 }
 
-std::vector<runtime::ModStoreResult> WaitForWorkerResults(runtime::ModStoreWorker& worker,
+std::vector<modding::ModStoreResult> WaitForWorkerResults(modding::ModStoreWorker& worker,
                                                           std::size_t expected_count)
 {
-    std::vector<runtime::ModStoreResult> out;
+    std::vector<modding::ModStoreResult> out;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (out.size() < expected_count && std::chrono::steady_clock::now() < deadline)
     {
@@ -164,7 +164,7 @@ public:
     }
 };
 
-class BlockingCatalogProvider final : public runtime::CatalogProvider
+class BlockingCatalogProvider final : public modding::CatalogProvider
 {
 public:
     std::mutex mutex;
@@ -174,7 +174,7 @@ public:
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "blocking-test"; }
 
-    [[nodiscard]] runtime::StoreCatalogResult FetchCatalog() const override
+    [[nodiscard]] modding::StoreCatalogResult FetchCatalog() const override
     {
         calls.fetch_add(1, std::memory_order_acq_rel);
         auto* self = const_cast<BlockingCatalogProvider*>(this);
@@ -185,7 +185,7 @@ public:
     }
 
     [[nodiscard]] platform::net::TransferResult
-    FetchPack(const runtime::StorePackEntry& entry) const override
+    FetchPack(const modding::StorePackEntry& entry) const override
     {
         (void)entry;
         return {.ok = false, .body = {}, .error = "unused"};
@@ -210,10 +210,10 @@ url = "https://example.org/mods/custom-pack.pk4"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 512
 )";
-    const auto strict = runtime::ParseModCatalog(kCustomCatalog);
+    const auto strict = modding::ParseModCatalog(kCustomCatalog);
     CHECK(strict.ok);
     CHECK(strict.entries.empty());
-    const auto custom = runtime::ParseModCatalog(kCustomCatalog, true);
+    const auto custom = modding::ParseModCatalog(kCustomCatalog, true);
     CHECK(custom.ok);
     CHECK(custom.entries.size() == 1U);
     if (custom.entries.size() == 1U)
@@ -224,8 +224,8 @@ bytes = 512
 
 TEST_CASE("mod_store: url allowlist")
 {
-    CHECK(platform::net::IsAllowedModStoreURL(runtime::kDefaultModCatalogURL));
-    CHECK(platform::net::IsAllowedReleaseURL(runtime::kDefaultModCatalogURL));
+    CHECK(platform::net::IsAllowedModStoreURL(modding::kDefaultModCatalogURL));
+    CHECK(platform::net::IsAllowedReleaseURL(modding::kDefaultModCatalogURL));
     CHECK(platform::net::IsAllowedModStoreURL(
         "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second-wind.pk4"));
     CHECK(platform::net::IsAllowedReleaseURL(
@@ -269,16 +269,16 @@ TEST_CASE("mod_store: url allowlist")
 
 TEST_CASE("mod_store: pack id validation")
 {
-    CHECK(runtime::IsValidStorePackID("second-wind"));
-    CHECK(runtime::IsValidStorePackID("field-triage"));
-    CHECK(runtime::IsValidStorePackID("a1"));
-    CHECK(!runtime::IsValidStorePackID(""));
-    CHECK(!runtime::IsValidStorePackID("../evil"));
-    CHECK(!runtime::IsValidStorePackID("Upper"));
-    CHECK(!runtime::IsValidStorePackID("-leading"));
-    CHECK(!runtime::IsValidStorePackID("trailing-"));
-    CHECK(!runtime::IsValidStorePackID("a/b"));
-    CHECK(!runtime::IsValidStorePackID("bad--id"));
+    CHECK(modding::IsValidStorePackID("second-wind"));
+    CHECK(modding::IsValidStorePackID("field-triage"));
+    CHECK(modding::IsValidStorePackID("a1"));
+    CHECK(!modding::IsValidStorePackID(""));
+    CHECK(!modding::IsValidStorePackID("../evil"));
+    CHECK(!modding::IsValidStorePackID("Upper"));
+    CHECK(!modding::IsValidStorePackID("-leading"));
+    CHECK(!modding::IsValidStorePackID("trailing-"));
+    CHECK(!modding::IsValidStorePackID("a/b"));
+    CHECK(!modding::IsValidStorePackID("bad--id"));
 }
 
 TEST_CASE("mod_store: catalog parsing")
@@ -301,7 +301,7 @@ url = "https://evil.example/bad.pk4"
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 128
 )";
-    const auto parsed = runtime::ParseModCatalog(kGoodCatalog);
+    const auto parsed = modding::ParseModCatalog(kGoodCatalog);
     CHECK(parsed.ok);
     CHECK(parsed.entries.size() == 1U);
     if (parsed.entries.size() == 1U)
@@ -310,7 +310,7 @@ bytes = 128
         CHECK(parsed.entries.front().bytes == 1024U);
     }
 
-    const auto bad_ver = runtime::ParseModCatalog("version = 2\npacks = []\n");
+    const auto bad_ver = modding::ParseModCatalog("version = 2\npacks = []\n");
     CHECK(!bad_ver.ok);
 
     constexpr std::string_view kDupCatalog = R"(
@@ -330,7 +330,7 @@ url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.2.1/second
 sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 2048
 )";
-    const auto dup = runtime::ParseModCatalog(kDupCatalog);
+    const auto dup = modding::ParseModCatalog(kDupCatalog);
     CHECK(dup.ok);
     CHECK(dup.entries.size() == 1U);
     if (dup.entries.size() == 1U)
@@ -351,7 +351,7 @@ TEST_CASE("mod_store: offline install and remove")
     std::error_code ec;
     std::filesystem::remove_all(mods_dir, ec);
 
-    runtime::StorePackEntry entry{
+    modding::StorePackEntry entry{
         .id = "second-wind",
         .name = "Second Wind",
         .description = "Test",
@@ -360,27 +360,27 @@ TEST_CASE("mod_store: offline install and remove")
         .bytes = pk4.size(),
     };
 
-    runtime::StorePackEntry wrong_size = entry;
+    modding::StorePackEntry wrong_size = entry;
     wrong_size.bytes = pk4.size() + 1U;
-    CHECK(!runtime::InstallModFromBytes(wrong_size, pk4, mods_dir).ok);
+    CHECK(!modding::InstallModFromBytes(wrong_size, pk4, mods_dir).ok);
 
-    runtime::StorePackEntry wrong_sha = entry;
+    modding::StorePackEntry wrong_sha = entry;
     wrong_sha.sha256 = std::string(64U, '0');
-    CHECK(!runtime::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
+    CHECK(!modding::InstallModFromBytes(wrong_sha, pk4, mods_dir).ok);
 
     const std::vector<std::byte> garbage(32U, std::byte{0x41});
     const auto* g_begin = reinterpret_cast<const unsigned char*>(garbage.data());
-    runtime::StorePackEntry bad_zip = entry;
+    modding::StorePackEntry bad_zip = entry;
     bad_zip.bytes = garbage.size();
     bad_zip.sha256 = picosha2::hash256_hex_string(g_begin, g_begin + garbage.size());
-    CHECK(!runtime::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
+    CHECK(!modding::InstallModFromBytes(bad_zip, garbage, mods_dir).ok);
 
-    const auto installed = runtime::InstallModFromBytes(entry, pk4, mods_dir);
+    const auto installed = modding::InstallModFromBytes(entry, pk4, mods_dir);
     CHECK(installed.ok);
     CHECK(std::filesystem::exists(mods_dir / "second-wind.pk4"));
     CHECK(!std::filesystem::exists(mods_dir / ".second-wind.pk4.tmp"));
 
-    const auto removed = runtime::RemoveInstalledMod("second-wind", mods_dir);
+    const auto removed = modding::RemoveInstalledMod("second-wind", mods_dir);
     CHECK(removed.ok);
     CHECK(!std::filesystem::exists(mods_dir / "second-wind.pk4"));
 
@@ -389,11 +389,11 @@ TEST_CASE("mod_store: offline install and remove")
 
 TEST_CASE("mod_store: semver and update status")
 {
-    const auto a = runtime::ParseSemVer("1.0.0-alpha");
-    const auto a1 = runtime::ParseSemVer("1.0.0-alpha.1");
-    const auto b = runtime::ParseSemVer("1.0.0-beta");
-    const auto rel = runtime::ParseSemVer("v1.0.0+build.5");
-    const auto next = runtime::ParseSemVer("1.1.0");
+    const auto a = modding::ParseSemVer("1.0.0-alpha");
+    const auto a1 = modding::ParseSemVer("1.0.0-alpha.1");
+    const auto b = modding::ParseSemVer("1.0.0-beta");
+    const auto rel = modding::ParseSemVer("v1.0.0+build.5");
+    const auto next = modding::ParseSemVer("1.1.0");
     CHECK(a.has_value());
     CHECK(a1.has_value());
     CHECK(b.has_value());
@@ -401,14 +401,14 @@ TEST_CASE("mod_store: semver and update status")
     CHECK(next.has_value());
     if (a && a1 && b && rel && next)
     {
-        CHECK(runtime::CompareSemVer(*a, *a1) < 0);
-        CHECK(runtime::CompareSemVer(*a1, *b) < 0);
-        CHECK(runtime::CompareSemVer(*b, *rel) < 0);
-        CHECK(runtime::CompareSemVer(*rel, *next) < 0);
+        CHECK(modding::CompareSemVer(*a, *a1) < 0);
+        CHECK(modding::CompareSemVer(*a1, *b) < 0);
+        CHECK(modding::CompareSemVer(*b, *rel) < 0);
+        CHECK(modding::CompareSemVer(*rel, *next) < 0);
     }
-    CHECK(!runtime::ParseSemVer("01.0.0").has_value());
-    CHECK(!runtime::ParseSemVer("1.0.0-").has_value());
-    CHECK(!runtime::ParseSemVer("invalid").has_value());
+    CHECK(!modding::ParseSemVer("01.0.0").has_value());
+    CHECK(!modding::ParseSemVer("1.0.0-").has_value());
+    CHECK(!modding::ParseSemVer("invalid").has_value());
 
     constexpr std::string_view kSemVerCatalog = R"(
 version = 1
@@ -422,27 +422,27 @@ version = "1.1.0"
 api_version = 1
 min_engine_version = "0.2.0"
 )";
-    const auto parsed = runtime::ParseModCatalog(kSemVerCatalog);
+    const auto parsed = modding::ParseModCatalog(kSemVerCatalog);
     CHECK(parsed.ok);
     CHECK(parsed.entries.size() == 1U);
     if (parsed.entries.size() == 1U)
     {
         const auto& entry = parsed.entries.front();
-        const auto upd = runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
-        CHECK(upd.state == runtime::ModUpdateState::UpdateAvailable);
+        const auto upd = modding::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.5.0");
+        CHECK(upd.state == modding::ModUpdateState::UpdateAvailable);
         CHECK(upd.badge == "Update Available");
-        CHECK(runtime::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
-              runtime::ModUpdateState::UpToDate);
-        runtime::StorePackEntry future_entry = entry;
+        CHECK(modding::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
+              modding::ModUpdateState::UpToDate);
+        modding::StorePackEntry future_entry = entry;
         future_entry.api_version = 2;
-        CHECK(runtime::CheckModUpdateStatus(future_entry, "1.0.0", true, "", 1, "0.5.0").state ==
-              runtime::ModUpdateState::Incompatible);
-        CHECK(runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
-              runtime::ModUpdateState::UpdateAvailable);
-        CHECK(runtime::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
-              runtime::ModUpdateState::Incompatible);
-        CHECK(runtime::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
-              runtime::ModUpdateState::NotInstalled);
+        CHECK(modding::CheckModUpdateStatus(future_entry, "1.0.0", true, "", 1, "0.5.0").state ==
+              modding::ModUpdateState::Incompatible);
+        CHECK(modding::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
+              modding::ModUpdateState::UpdateAvailable);
+        CHECK(modding::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
+              modding::ModUpdateState::Incompatible);
+        CHECK(modding::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
+              modding::ModUpdateState::NotInstalled);
     }
 
     constexpr std::string_view kMovieCatalog = R"(
@@ -457,7 +457,7 @@ version = "1.0.0"
 category = "movie"
 schema = 1
 )";
-    const auto movie_parsed = runtime::ParseModCatalog(kMovieCatalog);
+    const auto movie_parsed = modding::ParseModCatalog(kMovieCatalog);
     CHECK(movie_parsed.ok);
     CHECK(movie_parsed.entries.size() == 1U);
     if (movie_parsed.entries.size() == 1U)
@@ -467,7 +467,7 @@ schema = 1
         CHECK(movie.restart_required);
         CHECK(movie.api_version == 1);
     }
-    CHECK_FALSE(runtime::ParseModCatalog("schema = 2\n[[packs]]\n").ok);
+    CHECK_FALSE(modding::ParseModCatalog("schema = 2\n[[packs]]\n").ok);
 }
 
 TEST_CASE("mod_store: remove prefixed pack name")
@@ -483,7 +483,7 @@ TEST_CASE("mod_store: remove prefixed pack name")
         out << "stub";
     }
     CHECK(std::filesystem::exists(prefixed));
-    const auto removed = runtime::RemoveInstalledMod("sample-pack", mods_dir);
+    const auto removed = modding::RemoveInstalledMod("sample-pack", mods_dir);
     CHECK(removed.ok);
     CHECK_FALSE(std::filesystem::exists(prefixed));
     std::filesystem::remove_all(mods_dir, ec);
@@ -498,7 +498,7 @@ TEST_CASE("mod_store: async worker lifecycle")
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     {
-        runtime::ModStoreWorker worker(dir, {});
+        modding::ModStoreWorker worker(dir, {});
         CHECK(!worker.Busy());
         CHECK(!worker.RequestInstall("missing-pack"));
         CHECK(worker.Poll().empty());
@@ -542,7 +542,7 @@ sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 bytes = 512
 default_enabled = "yes"
 )";
-    const auto parsed = runtime::ParseModCatalog(kCatalog);
+    const auto parsed = modding::ParseModCatalog(kCatalog);
     CHECK(parsed.ok);
     CHECK(parsed.entries.size() == 3U);
     if (parsed.entries.size() != 3U)
@@ -604,12 +604,12 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
     transport->files["https://example.org/bof3/script-default.pk4"] = script_pk4;
     transport->files["https://example.org/bof3/widescreen-hud.pk4"] = asset_pk4;
 
-    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
 
     {
-        runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
-        CHECK(worker.Status() == runtime::CatalogStatus::Idle);
+        modding::ModStoreWorker worker(mods_dir, modding::CatalogProviders({provider}));
+        CHECK(worker.Status() == modding::CatalogStatus::Idle);
         CHECK(worker.RequestRefresh());
         const auto refreshed = WaitForWorkerResults(worker, 1U);
         CHECK(refreshed.size() == 1U);
@@ -618,10 +618,10 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
             std::filesystem::remove_all(root, ec);
             return;
         }
-        CHECK(refreshed[0].task == runtime::ModStoreTask::RefreshCatalog);
+        CHECK(refreshed[0].task == modding::ModStoreTask::RefreshCatalog);
         CHECK(refreshed[0].ok);
-        CHECK(refreshed[0].catalog_status == runtime::CatalogStatus::Ready);
-        CHECK(worker.Status() == runtime::CatalogStatus::Ready);
+        CHECK(refreshed[0].catalog_status == modding::CatalogStatus::Ready);
+        CHECK(worker.Status() == modding::CatalogStatus::Ready);
         CHECK(refreshed[0].catalog.size() == 2U);
         if (refreshed[0].catalog.size() != 2U)
         {
@@ -658,10 +658,10 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
         }
         for (const auto& res : installed)
         {
-            CHECK(res.task == runtime::ModStoreTask::InstallPack);
+            CHECK(res.task == modding::ModStoreTask::InstallPack);
             CHECK(res.ok);
             CHECK(res.default_enabled);
-            CHECK(res.pack_status == runtime::PackStatus::Installed);
+            CHECK(res.pack_status == modding::PackStatus::Installed);
             CHECK(std::filesystem::exists(mods_dir / std::format("{}.pk4", res.id)));
             CHECK_FALSE(std::filesystem::exists(mods_dir / std::format(".{}.pk4.tmp", res.id)));
         }
@@ -670,7 +670,7 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
 
     // DiscoverMods reloads both packs cleanly and classifies default_enabled eligibility.
     {
-        const auto discovered = runtime::DiscoverMods(mods_dir);
+        const auto discovered = modding::DiscoverMods(mods_dir);
         CHECK(discovered.size() == 2U);
         bool saw_hud = false;
         bool saw_script = false;
@@ -684,9 +684,9 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
                 CHECK(pack.scripts.empty());
                 CHECK_FALSE(pack.native.has_value());
                 CHECK_FALSE(pack.ui_layout.empty());
-                CHECK(runtime::ApplyWidescreenHUDLayout(pack.ui_layout));
+                CHECK(ui::ApplyWidescreenHUDLayout(pack.ui_layout));
                 CHECK(ui::ActiveWidescreenHUDLayout() != nullptr);
-                CHECK(runtime::ApplyWidescreenHUDLayout({}));
+                CHECK(ui::ApplyWidescreenHUDLayout({}));
                 CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
             }
             else if (pack.id == "script-default")
@@ -704,15 +704,15 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
     // Staging invariant: CanAddMod rejects <id>.pk4 while present, allows once staged,
     // and renaming to bof3-<id>.pk4 preserves exactly two unique discovered packs.
     {
-        CHECK_FALSE(runtime::CanAddMod(mods_dir, "widescreen-hud"));
+        CHECK_FALSE(modding::CanAddMod(mods_dir, "widescreen-hud"));
         for (const std::string_view id : {"script-default", "widescreen-hud"})
         {
             const auto raw_pk4 = mods_dir / std::format("{}.pk4", id);
             const auto staged = mods_dir / std::format(".{}.pk4.staging", id);
             std::filesystem::rename(raw_pk4, staged, ec);
             CHECK_FALSE(ec);
-            CHECK(runtime::CanAddMod(mods_dir, id));
-            const auto pack = runtime::ReadModFile(staged);
+            CHECK(modding::CanAddMod(mods_dir, id));
+            const auto pack = modding::ReadModFile(staged);
             CHECK(pack.has_value());
             if (pack.has_value())
             {
@@ -724,7 +724,7 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
             CHECK_FALSE(std::filesystem::exists(raw_pk4));
             CHECK(std::filesystem::exists(prefixed));
         }
-        CHECK(runtime::DiscoverMods(mods_dir).size() == 2U);
+        CHECK(modding::DiscoverMods(mods_dir).size() == 2U);
     }
 
     std::filesystem::remove_all(root, ec);
@@ -763,11 +763,11 @@ TEST_CASE("mod_store: worker rejects corrupted sha256")
     transport->files[catalog_uri] = ToByteVector(catalog);
     transport->files["https://example.org/bof3/corrupt-pack.pk4"] = tampered;
 
-    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
 
     {
-        runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
+        modding::ModStoreWorker worker(mods_dir, modding::CatalogProviders({provider}));
         CHECK(worker.RequestRefresh());
         const auto refreshed = WaitForWorkerResults(worker, 1U);
         CHECK(refreshed.size() == 1U);
@@ -787,41 +787,41 @@ TEST_CASE("mod_store: worker rejects corrupted sha256")
             return;
         }
         CHECK_FALSE(installed[0].ok);
-        CHECK(installed[0].pack_status == runtime::PackStatus::Failed);
-        CHECK(installed[0].previous_status == runtime::PackStatus::NotInstalled);
+        CHECK(installed[0].pack_status == modding::PackStatus::Failed);
+        CHECK(installed[0].previous_status == modding::PackStatus::NotInstalled);
         CHECK(installed[0].message.contains("SHA-256"));
         CHECK_FALSE(std::filesystem::exists(mods_dir / "corrupt-pack.pk4"));
         CHECK_FALSE(std::filesystem::exists(mods_dir / ".corrupt-pack.pk4.tmp"));
         CHECK_FALSE(worker.Busy());
     }
 
-    CHECK(runtime::DiscoverMods(mods_dir).empty());
+    CHECK(modding::DiscoverMods(mods_dir).empty());
 
     std::filesystem::remove_all(root, ec);
 }
 
 TEST_CASE("mod_store: catalog and pack state transitions")
 {
-    runtime::CatalogState sync;
-    CHECK(sync.Status() == runtime::CatalogStatus::Idle);
+    modding::CatalogState sync;
+    CHECK(sync.Status() == modding::CatalogStatus::Idle);
     CHECK(sync.Revision() == 0U);
-    CHECK(sync.Transition(runtime::CatalogStatus::Refreshing));
+    CHECK(sync.Transition(modding::CatalogStatus::Refreshing));
     CHECK(sync.IsBusy());
     CHECK(sync.Revision() == 1U);
-    CHECK_FALSE(sync.Transition(runtime::CatalogStatus::Refreshing));
+    CHECK_FALSE(sync.Transition(modding::CatalogStatus::Refreshing));
     CHECK(sync.Revision() == 1U);
-    CHECK(sync.Transition(runtime::CatalogStatus::Error, "offline"));
-    CHECK(sync.Status() == runtime::CatalogStatus::Error);
+    CHECK(sync.Transition(modding::CatalogStatus::Error, "offline"));
+    CHECK(sync.Status() == modding::CatalogStatus::Error);
     CHECK(sync.Error() == "offline");
     CHECK(sync.Revision() == 2U);
-    CHECK(sync.Transition(runtime::CatalogStatus::Refreshing));
+    CHECK(sync.Transition(modding::CatalogStatus::Refreshing));
     CHECK(sync.Error().empty());
-    CHECK(sync.Transition(runtime::CatalogStatus::Ready));
-    CHECK(sync.Status() == runtime::CatalogStatus::Ready);
+    CHECK(sync.Transition(modding::CatalogStatus::Ready));
+    CHECK(sync.Status() == modding::CatalogStatus::Ready);
     CHECK(sync.Revision() == 4U);
 
-    runtime::PackState lc;
-    CHECK(lc.Status() == runtime::PackStatus::NotInstalled);
+    modding::PackState lc;
+    CHECK(lc.Status() == modding::PackStatus::NotInstalled);
     CHECK_FALSE(lc.StartUpdate());
     CHECK_FALSE(lc.StartReinstall());
     CHECK_FALSE(lc.StartRemove());
@@ -831,13 +831,13 @@ TEST_CASE("mod_store: catalog and pack state transitions")
     CHECK_FALSE(lc.StartUpdate());
     CHECK_FALSE(lc.StartRemove());
     CHECK(lc.Fail("checksum mismatch"));
-    CHECK(lc.Status() == runtime::PackStatus::Failed);
-    CHECK(lc.LastStable() == runtime::PackStatus::NotInstalled);
+    CHECK(lc.Status() == modding::PackStatus::Failed);
+    CHECK(lc.LastStable() == modding::PackStatus::NotInstalled);
     CHECK(lc.Error() == "checksum mismatch");
     CHECK_FALSE(lc.IsInstalled());
     CHECK(lc.StartInstall());
     CHECK(lc.Finish());
-    CHECK(lc.Status() == runtime::PackStatus::Installed);
+    CHECK(lc.Status() == modding::PackStatus::Installed);
     CHECK(lc.Error().empty());
     CHECK(lc.IsInstalled());
 
@@ -845,21 +845,21 @@ TEST_CASE("mod_store: catalog and pack state transitions")
     CHECK(lc.IsInstalled());
     CHECK_FALSE(lc.StartReinstall());
     CHECK(lc.Fail("network reset"));
-    CHECK(lc.Status() == runtime::PackStatus::Failed);
-    CHECK(lc.LastStable() == runtime::PackStatus::Installed);
+    CHECK(lc.Status() == modding::PackStatus::Failed);
+    CHECK(lc.LastStable() == modding::PackStatus::Installed);
     CHECK(lc.IsInstalled());
     CHECK(lc.Error() == "network reset");
     CHECK(lc.Revert());
-    CHECK(lc.Status() == runtime::PackStatus::Installed);
+    CHECK(lc.Status() == modding::PackStatus::Installed);
     CHECK(lc.Error() == "network reset");
 
     CHECK(lc.StartReinstall());
     CHECK(lc.Finish());
-    CHECK(lc.Status() == runtime::PackStatus::Installed);
+    CHECK(lc.Status() == modding::PackStatus::Installed);
 
     CHECK(lc.StartRemove());
     CHECK(lc.Finish());
-    CHECK(lc.Status() == runtime::PackStatus::NotInstalled);
+    CHECK(lc.Status() == modding::PackStatus::NotInstalled);
     CHECK_FALSE(lc.IsInstalled());
 }
 
@@ -895,10 +895,10 @@ TEST_CASE("mod_store: failed update keeps installed pack")
     auto transport = std::make_shared<MockStoreTransport>();
     transport->files[catalog_uri] = ToByteVector(catalog);
     transport->files["https://example.org/bof3/sample-mod.pk4"] = good_pk4;
-    auto provider = std::make_shared<runtime::TransportCatalogProvider>(
-        runtime::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
+    auto provider = std::make_shared<modding::TransportCatalogProvider>(
+        modding::CatalogSource{.uri = catalog_uri, .label = "mock", .official = false}, transport);
 
-    runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
+    modding::ModStoreWorker worker(mods_dir, modding::CatalogProviders({provider}));
     CHECK(worker.RequestRefresh());
     const auto refreshed = WaitForWorkerResults(worker, 1U);
     CHECK(refreshed.size() == 1U);
@@ -910,46 +910,46 @@ TEST_CASE("mod_store: failed update keeps installed pack")
     CHECK(refreshed[0].ok);
     const std::uint64_t rev_after_refresh = worker.Revision();
 
-    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Installing));
+    CHECK(worker.RequestInstall("sample-mod", modding::PackStatus::Installing));
     const auto installed = WaitForWorkerResults(worker, 1U);
     CHECK(installed.size() == 1U);
     if (installed.size() == 1U)
     {
         CHECK(installed[0].ok);
     }
-    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::Installed);
+    CHECK(worker.Pack("sample-mod").Status() == modding::PackStatus::Installed);
     CHECK(worker.Revision() > rev_after_refresh);
     const auto original_bytes = core::ReadFileBytes(mods_dir / "sample-mod.pk4");
     CHECK(original_bytes.has_value());
 
     // Reinstall with matching digest succeeds cleanly.
-    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Reinstalling));
+    CHECK(worker.RequestInstall("sample-mod", modding::PackStatus::Reinstalling));
     const auto reinstalled = WaitForWorkerResults(worker, 1U);
     CHECK(reinstalled.size() == 1U);
     if (reinstalled.size() == 1U)
     {
         CHECK(reinstalled[0].ok);
-        CHECK(reinstalled[0].previous_status == runtime::PackStatus::Installed);
+        CHECK(reinstalled[0].previous_status == modding::PackStatus::Installed);
     }
-    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::Installed);
+    CHECK(worker.Pack("sample-mod").Status() == modding::PackStatus::Installed);
 
     // Failed update rolls back FSM to Failed with previous_status=Installed and keeps disk intact.
     transport->files["https://example.org/bof3/sample-mod.pk4"] = bad_pk4;
-    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Updating));
+    CHECK(worker.RequestInstall("sample-mod", modding::PackStatus::Updating));
     const auto failed_update = WaitForWorkerResults(worker, 1U);
     CHECK(failed_update.size() == 1U);
     if (failed_update.size() == 1U)
     {
         CHECK_FALSE(failed_update[0].ok);
-        CHECK(failed_update[0].pack_status == runtime::PackStatus::Failed);
-        CHECK(failed_update[0].previous_status == runtime::PackStatus::Installed);
+        CHECK(failed_update[0].pack_status == modding::PackStatus::Failed);
+        CHECK(failed_update[0].previous_status == modding::PackStatus::Installed);
     }
     CHECK(worker.Pack("sample-mod").IsInstalled());
     CHECK(core::ReadFileBytes(mods_dir / "sample-mod.pk4") == original_bytes);
 
     const std::uint64_t rev_before_remove = worker.Revision();
     worker.MarkRemoved("sample-mod");
-    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::NotInstalled);
+    CHECK(worker.Pack("sample-mod").Status() == modding::PackStatus::NotInstalled);
     CHECK(worker.Revision() > rev_before_remove);
 
     std::filesystem::remove_all(root, ec);
@@ -964,7 +964,7 @@ TEST_CASE("mod_store: worker shutdown while busy")
 
     auto provider = std::make_shared<BlockingCatalogProvider>();
     auto worker =
-        std::make_unique<runtime::ModStoreWorker>(dir, runtime::CatalogProviders({provider}));
+        std::make_unique<modding::ModStoreWorker>(dir, modding::CatalogProviders({provider}));
     CHECK(worker->RequestRefresh());
     CHECK_FALSE(worker->RequestRefresh());
     CHECK_FALSE(worker->RequestRefresh());

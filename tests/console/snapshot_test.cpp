@@ -21,11 +21,11 @@
 
 namespace psx::test
 {
-using core::CLZ4DeltaCodec;
-using core::RewindBuffer;
-using core::RewindConfig;
-using core::XorRleDecode;
-using core::XorRleEncode;
+using runtime::Lz4DeltaCodec;
+using runtime::RewindBuffer;
+using runtime::RewindConfig;
+using runtime::XorRleDecode;
+using runtime::XorRleEncode;
 
 namespace
 {
@@ -265,7 +265,7 @@ void TestRewindBudgetRekeysLatest()
 
 void TestLz4DeltaCodec()
 {
-    CLZ4DeltaCodec codec;
+    Lz4DeltaCodec codec;
     constexpr std::size_t kFrame = std::size_t{256U} * 1024U;
     const auto base = MakeBytes(kFrame, 42U);
     auto sparse = base;
@@ -304,7 +304,7 @@ void TestLz4DeltaCodec()
 
     const std::array<std::uint8_t, 5> huge_lz4 = {0xFFU, 0xFFU, 0xFFU, 0x7FU, 0x00U};
     std::vector<std::uint8_t> raw_out;
-    CHECK(!CLZ4DeltaCodec::Decompress(huge_lz4, raw_out));
+    CHECK(!Lz4DeltaCodec::Decompress(huge_lz4, raw_out));
 }
 }
 

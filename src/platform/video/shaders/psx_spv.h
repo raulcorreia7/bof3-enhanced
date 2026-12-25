@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
-namespace platform
+namespace platform::gfx
 {
 extern "C"
 {

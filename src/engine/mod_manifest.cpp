@@ -1,6 +1,4 @@
-#include "engine/settings/paths.h"
 #include "features/mods/script/manifest.h"
-#include "platform/window/host.h"
 
 #include <algorithm>
 #include <array>
@@ -1051,26 +1049,3 @@ std::expected<std::vector<std::size_t>, std::string> LoadOrder(std::span<const N
     return order;
 }
 } // namespace modding
-
-namespace runtime
-{
-
-std::filesystem::path ExecutableDir()
-{
-    return platform::ExecutableDir();
-}
-
-bool IsPortableMode()
-{
-    constexpr std::string_view kPortableMarker = "portable.txt";
-    std::error_code ec;
-    const std::filesystem::path exe_dir = platform::ExecutableDir();
-    return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
-}
-
-std::filesystem::path SettingsDir(std::string_view config_name)
-{
-    return platform::ResolveConfigDir(config_name);
-}
-
-} // namespace runtime

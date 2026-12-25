@@ -959,7 +959,7 @@ void SnapWideAndMotionHwTargets(SDL_GPUCommandBuffer* cmd, const SDL_Rect& wide_
 void SnapHwBlendTargets()
 {
     GPUContext& gpu = ActiveGPU();
-    if (!gpu.res.device || !gpu.res.init_ok)
+    if (!gpu.res.IsDeviceReady())
     {
         ClearAllHwBlendDepth();
         return;
@@ -1596,11 +1596,11 @@ void UpdateScissor()
     Draw_FlushBuffer();
     auto& gpu = ActiveGPU();
     gpu.batch.scissor = next;
-    if (gpu.present.pending_world_layer && !gpu.display_rgb24 && IsMainDisplayScissor(next) &&
+    if (gpu.present.pending_world_env && !gpu.display_rgb24 && IsMainDisplayScissor(next) &&
         next.h <= (kWideBaseHeight / 2))
     {
-        gpu.present.pending_world_layer = false;
-        ActivateWorldLightPage(gpu.present.pending_world_env);
+        const FieldEnvironment env = *std::exchange(gpu.present.pending_world_env, std::nullopt);
+        ActivateWorldLightPage(env);
     }
 }
 
@@ -2414,19 +2414,18 @@ PostSlot LayerPostSlot(bool is_ui, std::size_t page) noexcept
     return page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1;
 }
 
-SDL_GPUTexture* EnsureLayerPageTarget(PostSlot slot, bool& cleared, bool& has_page,
-                                      unsigned layer_w, unsigned layer_h, SDL_GPUCommandBuffer* cmd)
+SDL_GPUTexture* EnsureLayerPageTarget(PostSlot slot, OverlayLayerState& state, unsigned layer_w,
+                                      unsigned layer_h, SDL_GPUCommandBuffer* cmd)
 {
     auto& pass_slot = PostPass(slot);
-    if (!cleared || !pass_slot.target || pass_slot.target_w != layer_w ||
+    if (state == OverlayLayerState::Empty || !pass_slot.target || pass_slot.target_w != layer_w ||
         pass_slot.target_h != layer_h)
     {
         if (!ClearLayerTargetPage(slot, layer_w, layer_h, cmd))
         {
             return nullptr;
         }
-        cleared = true;
-        has_page = false;
+        state = OverlayLayerState::Cleared;
     }
     return pass_slot.target.Get();
 }
@@ -2450,13 +2449,13 @@ extern "C"
     void Draw_Reset(void)
     {
         Draw_FlushBuffer();
-        platform::ResetFieldMotion();
+        platform::gfx::ResetFieldMotion();
         ActiveGPU().batch.clip_to_viewport = false;
         ActiveGPU().present.scene_layer = psx::SceneLayer::Inactive;
         ClearLightPages();
         ActiveGPU().present.scene_fade.Reset();
         ActiveGPU().motion_state.replay_world_layer = false;
-        ActiveGPU().present.pending_world_layer = false;
+        ActiveGPU().present.pending_world_env.reset();
         ActiveGPU().motion_state.replay_dirty = false;
         ActiveGPU().cur_tpage = 0;
         ActiveGPU().cur_twin = kDefaultTwin;
@@ -2481,7 +2480,7 @@ extern "C"
         ActiveGPU().motion_state.motion.tracking = false;
         ActiveGPU().motion_state.motion.rendering = false;
         ActiveGPU().motion_state.replay_world_layer = false;
-        ActiveGPU().present.pending_world_layer = false;
+        ActiveGPU().present.pending_world_env.reset();
         if (std::cmp_not_equal(ActiveGPU().disp_x, x) || std::cmp_not_equal(ActiveGPU().disp_y, y))
         {
             auto& gpu = ActiveGPU();
@@ -2599,7 +2598,7 @@ extern "C"
 
     void Draw_ResetBuffer(void)
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         gpu.motion_state.motion.vertices.clear();
         gpu.motion_state.motion.batch_deltas.clear();
         gpu.batch.batch_runs.clear();
@@ -2646,7 +2645,7 @@ extern "C"
 
     void DispatchScaledFlushTarget(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled)
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         if (!HasDisplayTarget() || (needs_dst && !gpu.targets.dst_nx))
         {
             return;
@@ -2673,7 +2672,7 @@ extern "C"
     void DispatchWideFlushTarget(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
                                  bool draw_upscaled)
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         if (!draw_wide || (needs_dst && !gpu.targets.wide_dst))
         {
             return;
@@ -2700,7 +2699,7 @@ extern "C"
 
     void DispatchLayerFlushTarget(SDL_GPUCommandBuffer* cmd, bool draw_upscaled)
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         if (!EnsureLayerPipelines())
         {
             return;
@@ -2713,10 +2712,8 @@ extern "C"
         const unsigned layer_w = gpu.targets.wide_target_w;
         const unsigned layer_h = static_cast<unsigned>(kPageHeight) * scale;
         auto& page_state = gpu.present.pages[page];
-        auto& cleared = is_ui ? page_state.game_ui_cleared : page_state.top_fade_cleared;
-        auto& has_page = is_ui ? page_state.game_ui : page_state.top_fade;
-        SDL_GPUTexture* target =
-            EnsureLayerPageTarget(slot, cleared, has_page, layer_w, layer_h, cmd);
+        auto& layer_state = is_ui ? page_state.game_ui : page_state.top_fade;
+        SDL_GPUTexture* target = EnsureLayerPageTarget(slot, layer_state, layer_w, layer_h, cmd);
         if (target == nullptr)
         {
             return;
@@ -2742,13 +2739,13 @@ extern "C"
                                 .canonical = false,
                                 .needs_dst = false,
                                 .layer_pass = true});
-        has_page = true;
+        layer_state = platform::gfx::OverlayLayerState::Drawn;
     }
 
     bool DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
                               bool draw_upscaled)
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         DrawBatchToTarget(cmd, {.target = gpu.targets.vram_1x.Get(),
                                 .dst_tex = gpu.targets.vram_sample.Get(),
                                 .vbuf_offset = gpu.res.batch_vbuf_offset,
@@ -2802,7 +2799,7 @@ extern "C"
 
     void RecordFlushStats()
     {
-        platform::GPUContext& gpu = ActiveGPU();
+        platform::gfx::GPUContext& gpu = ActiveGPU();
         ++gpu.present.frame_batches;
         gpu.present.frame_triangles +=
             static_cast<std::uint32_t>(gpu.batch.index_count / kTriIndices);

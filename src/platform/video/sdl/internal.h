@@ -24,7 +24,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -67,9 +66,9 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 
 struct GPUDeviceDeleter
@@ -811,7 +810,7 @@ struct ReadbackEntry
 struct TexWindowParams;
 class ITextureUpscaler;
 
-namespace gfx::detail
+namespace detail
 {
 struct PassSource
 {
@@ -824,7 +823,7 @@ struct PassSource
 using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                              int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
                              int reg_h, std::span<std::uint32_t> dst);
-using ResolveUpscalerFn = const platform::ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
+using ResolveUpscalerFn = const ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
@@ -839,6 +838,13 @@ enum class SurfaceLifecycleState : std::uint8_t
     ResumePending = 2,
 };
 
+enum class DeviceInitState : std::uint8_t
+{
+    Uninitialized = 0,
+    Failed = 1,
+    Ready = 2,
+};
+
 struct GPUDeviceResources
 {
     SDL_Window* window = nullptr;
@@ -847,8 +853,11 @@ struct GPUDeviceResources
     std::atomic<SurfaceLifecycleState> surface_lifecycle{SurfaceLifecycleState::Active};
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
-    bool initialized = false;
-    bool init_ok = false;
+    DeviceInitState init_state = DeviceInitState::Uninitialized;
+
+    [[nodiscard]] bool IsReady() const noexcept { return init_state == DeviceInitState::Ready; }
+
+    [[nodiscard]] bool IsDeviceReady() const noexcept { return device && IsReady(); }
 
     platform::gfx::detail::GPUSamplerHandle sampler;
     platform::gfx::detail::GPUSamplerHandle linear_sampler;
@@ -1174,6 +1183,13 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
     return plan;
 }
 
+enum class OverlayLayerState : std::uint8_t
+{
+    Empty = 0,
+    Cleared = 1,
+    Drawn = 2,
+};
+
 struct DisplayPageState
 {
     FieldEnvironment environment{};
@@ -1184,13 +1200,15 @@ struct DisplayPageState
     bool battle_reveal_midpoint = false;
     bool scene_depth = false;
     bool scene_depth_midpoint = false;
-    bool game_ui = false;
-    bool top_fade = false;
-    bool game_ui_cleared = false;
-    bool top_fade_cleared = false;
+    OverlayLayerState game_ui = OverlayLayerState::Empty;
+    OverlayLayerState top_fade = OverlayLayerState::Empty;
     std::optional<std::uint64_t> light_tick;
 
-    [[nodiscard]] bool HasOverlayLayers() const noexcept { return game_ui || top_fade; }
+    [[nodiscard]] bool HasGameUI() const noexcept { return game_ui == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasTopFade() const noexcept { return top_fade == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasOverlayLayers() const noexcept { return HasGameUI() || HasTopFade(); }
 
     [[nodiscard]] bool HasSceneDepth(bool midpoint) const noexcept
     {
@@ -1204,10 +1222,8 @@ struct DisplayPageState
 
     void ClearOverlayLayers() noexcept
     {
-        game_ui = false;
-        top_fade = false;
-        game_ui_cleared = false;
-        top_fade_cleared = false;
+        game_ui = OverlayLayerState::Empty;
+        top_fade = OverlayLayerState::Empty;
     }
 
     void ClearLightAndReveal() noexcept
@@ -1325,8 +1341,7 @@ struct GPUPresentConfig
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
     LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
-    bool pending_world_layer = false;
-    FieldEnvironment pending_world_env{};
+    std::optional<FieldEnvironment> pending_world_env;
     SceneFadeState scene_fade{};
 
     bool render_overrides_scene = false;
@@ -1384,7 +1399,6 @@ struct GPUPresentConfig
     TexturePolicy texture_policy = TexturePolicy::All;
     AspectMode present_aspect_mode = AspectMode::FourThree;
     bool widescreen_auto = false;
-    bool widescreen_pending = false;
     enum class SceneAspectMode : std::uint8_t
     {
         Unscoped = 0,
@@ -1461,7 +1475,7 @@ struct GPUPresentConfig
     };
 
     SceneAspectState scene_aspect{};
-    int pending_widescreen_extra_cols = 0;
+    std::optional<int> pending_widescreen_extra_cols;
     int present_widescreen_extra_cols = 0;
     std::uint64_t guest_draw_tick = 0;
     int dither_setting = 0;
@@ -1472,7 +1486,7 @@ struct GPUPresentConfig
     int tex_3d_filter = 0;
     int pixel_art_smoothing = 0;
     int texture_scale = 0;
-    int texture_scale_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    int texture_scale_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     bool display_target_dirty = false;
     bool flash_reduction = false;
     float shake_dx = 0.0F;
@@ -1493,8 +1507,13 @@ struct GPUPresentConfig
     int win_w = platform::gfx::detail::kDefaultWindowWidth;
     int win_h = platform::gfx::detail::kDefaultWindowHeight;
     PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
-    PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
-    bool vsync_dirty = false;
+    std::optional<PsyzVsyncMode> pending_vsync_mode;
+
+    [[nodiscard]] PsyzVsyncMode EffectiveVsyncMode() const noexcept
+    {
+        return pending_vsync_mode.value_or(vsync_mode);
+    }
+
     int applied_present_mode = -1;
     int applied_swapchain_composition = -1;
     HdrConfig hdr{};
@@ -1529,7 +1548,7 @@ struct GPUMotionState
     bool replay_world_layer = false;
     bool replay_dirty = false;
     platform::gfx::detail::FieldMotion motion;
-    platform::gfx::detail::CFrameReplayLog frame_replay;
+    platform::gfx::detail::FrameReplayLog frame_replay;
 };
 
 struct GPUContext : psx::GPURegisters
@@ -1553,7 +1572,7 @@ struct GPUContext : psx::GPURegisters
 
     [[nodiscard]] bool LightingEnabled() const noexcept { return present.LightingEnabled(); }
 
-    platform::IOverlayHooks* overlay_hooks = nullptr;
+    platform::gfx::IOverlayHooks* overlay_hooks = nullptr;
     platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
@@ -1566,7 +1585,7 @@ struct GPUContext : psx::GPURegisters
     void* gpu_rebuild_user = nullptr;
 };
 
-namespace gfx::detail
+namespace detail
 {
 GPUContext& ActiveGPU();
 
@@ -1577,7 +1596,7 @@ struct DrmClientBusy
     std::uint64_t busy_ns = 0;
 };
 
-using DrmBusyTotals = std::map<std::string, std::uint64_t>;
+using DrmBusyTotals = std::unordered_map<std::string, std::uint64_t>;
 [[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
                                                           std::string_view driver);
 [[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
@@ -1937,7 +1956,7 @@ struct RasterSettings
     int tex_3d_filter = 0;
     TexturePolicy texture_policy = TexturePolicy::All;
     int texture_scale = 0;
-    int texture_scale_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    int texture_scale_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     int dither_setting = 0;
     bool color_24bit = false;
     bool lighting_enabled = false;
@@ -2068,5 +2087,5 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key);
 
-}
-}
+} // namespace detail
+} // namespace platform::gfx

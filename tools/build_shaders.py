@@ -165,7 +165,7 @@ def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
         "#include <stdint.h>",
         "",
         "#ifdef __cplusplus",
-        "namespace platform",
+        "namespace platform::gfx",
         "{",
         'extern "C"',
         "{",
@@ -200,7 +200,7 @@ def render_classic(compiled: dict[str, bytes]) -> str:
         "#pragma once",
         "#include <cstddef>",
         "#include <cstdint>",
-        "namespace platform {",
+        "namespace platform::gfx {",
     ]
     for _, symbol, _ in CLASSIC_SHADERS:
         data = compiled[symbol]

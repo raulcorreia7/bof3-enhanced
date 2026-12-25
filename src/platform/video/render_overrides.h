@@ -13,7 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::size_t kMaxDynamicLights = 16U;
@@ -241,4 +241,4 @@ GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept;
 
 [[nodiscard]] bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out);
 
-} // namespace platform
+} // namespace platform::gfx

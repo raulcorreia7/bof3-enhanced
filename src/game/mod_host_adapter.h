@@ -14,14 +14,14 @@ namespace bof3
 
 const modding::ScriptBridge& ScriptServices();
 
-class CModHostAdapter final
+class ModHostAdapter final
 {
 public:
-    explicit CModHostAdapter(modding::IModRuntime& runtime);
-    ~CModHostAdapter();
+    explicit ModHostAdapter(modding::IModRuntime& runtime);
+    ~ModHostAdapter();
 
-    CModHostAdapter(const CModHostAdapter&) = delete;
-    CModHostAdapter& operator=(const CModHostAdapter&) = delete;
+    ModHostAdapter(const ModHostAdapter&) = delete;
+    ModHostAdapter& operator=(const ModHostAdapter&) = delete;
 
     [[nodiscard]] static std::vector<modding::HookSpec> BuildSpecs();
 

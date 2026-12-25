@@ -16,8 +16,10 @@
 #include <string>
 #include <string_view>
 
-namespace runtime
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kDefaultCellHeight = 12.0F;
@@ -130,7 +132,7 @@ void TextLayer::Render()
         return;
     }
     const auto frame = ui::detail::CurrentFrame(m_owner);
-    const auto vp = platform::GetDisplayViewport();
+    const auto vp = platform::gfx::GetDisplayViewport();
     if (frame.game.Empty() || vp.disp_w <= 0 || vp.disp_h <= 0)
     {
         return;
@@ -144,4 +146,4 @@ void TextLayer::Render()
                   run.palette);
     }
 }
-}
+} // namespace ui

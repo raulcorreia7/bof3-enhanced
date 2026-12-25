@@ -55,8 +55,8 @@ std::string ReadText(const std::filesystem::path& path)
 TEST_CASE("flight_recorder: input round trip")
 {
     const std::filesystem::path dir = MakeTempDir("roundtrip");
-    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
-    CCrashReporter& recorder = *recorder_owner;
+    auto recorder_owner = test_util::MakeOnHeap<CrashReporter>();
+    CrashReporter& recorder = *recorder_owner;
     recorder.Start(CrashReporterConfig{
         .crash_root = dir,
         .executable = "bof3",
@@ -93,12 +93,12 @@ TEST_CASE("flight_recorder: recording timeline")
 {
     const auto dir = MakeTempDir("timeline");
     const auto path = dir / "input.txt";
-    auto recorder = test_util::MakeOnHeap<CCrashReporter>();
+    auto recorder = test_util::MakeOnHeap<CrashReporter>();
     recorder->Start({.record_input_out = path,
                      .replay_rules = "text=1",
                      .hang_timeout_seconds = 0,
                      .install_handlers = false});
-    constexpr auto kCount = CCrashReporter::kSpanRingCapacity + 4U;
+    constexpr auto kCount = CrashReporter::kSpanRingCapacity + 4U;
     for (std::size_t tick = 0; tick < kCount; ++tick)
     {
         recorder->RecordVBlank(tick, tick % 2U == 0 ? 8U : 16U);
@@ -147,7 +147,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(log_text.find("flight recorder breadcrumb") != std::string::npos);
 
     const std::string bt_text = ReadText(bundle / "backtrace.txt");
-    const BuildInfo& build = GetBuildInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
     CHECK(bt_text.find("reason: SIGSEGV") != std::string::npos);
     CHECK(bt_text.find("frame: 42") != std::string::npos);
     CHECK(bt_text.find(std::string("commit: ") + build.git_commit) != std::string::npos);
@@ -211,8 +211,8 @@ TEST_CASE("flight_recorder: dump bundle and idempotency")
 {
     const std::filesystem::path dir = MakeTempDir("bundle");
     const std::filesystem::path record_out = dir / "clean_input.txt";
-    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
-    CCrashReporter& recorder = *recorder_owner;
+    auto recorder_owner = test_util::MakeOnHeap<CrashReporter>();
+    CrashReporter& recorder = *recorder_owner;
     recorder.Start(BundleConfig(dir, record_out));
     core::Log::Info("test", "flight recorder breadcrumb");
     recorder.SetLoadedImages("exe/slus_004_22, emi/world00/area024/14");
@@ -255,8 +255,8 @@ TEST_CASE("flight_recorder: hang watchdog")
 {
     const std::filesystem::path dir = MakeTempDir("hang");
     s_hang_called.store(false, std::memory_order_relaxed);
-    auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
-    CCrashReporter& recorder = *recorder_owner;
+    auto recorder_owner = test_util::MakeOnHeap<CrashReporter>();
+    CrashReporter& recorder = *recorder_owner;
     constexpr int kFastPollMs = 10;
     constexpr int kPausedWaitMs = 60;
     constexpr int kHangWaitMs = 2000;
@@ -305,15 +305,15 @@ CORE_NOINLINE int ForcedFlightTestFaultTarget()
 void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
                                  const std::filesystem::path& bundle, std::string_view raw_bt)
 {
-    const BuildInfo& build = GetBuildInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
     CHECK(raw_bt.find(std::string("commit: ") + build.git_commit) != std::string::npos);
     CHECK(raw_bt.find("internal_res: 2x") != std::string::npos);
     CHECK(raw_bt.find("fast_cd_load: true") != std::string::npos);
     CHECK(raw_bt.find("Symbols:") == std::string::npos);
 
   #if CORE_PLATFORM_LINUX
-    auto next_launch_owner = test_util::MakeOnHeap<CCrashReporter>();
-    CCrashReporter& next_launch = *next_launch_owner;
+    auto next_launch_owner = test_util::MakeOnHeap<CrashReporter>();
+    CrashReporter& next_launch = *next_launch_owner;
     next_launch.Start(CrashReporterConfig{
         .crash_root = dir,
         .hang_timeout_seconds = 0,
@@ -351,8 +351,8 @@ TEST_CASE("flight_recorder: signal crash dump")
     const auto pid = fork();
     if (pid == 0)
     {
-        auto recorder_owner = test_util::MakeOnHeap<CCrashReporter>();
-        CCrashReporter& recorder = *recorder_owner;
+        auto recorder_owner = test_util::MakeOnHeap<CrashReporter>();
+        CrashReporter& recorder = *recorder_owner;
         recorder.Start(CrashReporterConfig{
             .crash_root = dir,
             .executable = "bof3",
@@ -640,7 +640,7 @@ TEST_CASE("flight_replay: explicit FSM transitions and reporter state")
     CHECK(!session.TransitionTo(ReplayState::Replaying));
     CHECK(session.TransitionTo(ReplayState::Idle));
 
-    auto reporter = test_util::MakeOnHeap<CCrashReporter>();
+    auto reporter = test_util::MakeOnHeap<CrashReporter>();
     CHECK(reporter->State() == ReplayState::Idle);
     reporter->Start(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
     CHECK(reporter->State() == ReplayState::Recording);

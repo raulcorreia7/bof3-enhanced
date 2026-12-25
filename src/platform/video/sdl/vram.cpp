@@ -28,9 +28,9 @@
   #include <arm_neon.h>
 #endif
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 namespace
 {
@@ -1356,7 +1356,7 @@ bool EnsureRgb24Shadow()
     ActiveGPU().targets.rgb24_shadow.assign(kVRAMPixels, 0U);
     ActiveGPU().targets.rgb24_shadow_valid = true;
     ActiveGPU().targets.shadow_valid_tiles.fill(0ULL);
-    if (ActiveGPU().res.init_ok && ActiveGPU().targets.vram_1x && ActiveGPU().res.device)
+    if (ActiveGPU().res.IsDeviceReady() && ActiveGPU().targets.vram_1x)
     {
         std::vector<std::uint8_t> raw(kVRAMRgb5551Bytes);
         if (ReadCanonicalVRAM16(raw))
@@ -1546,7 +1546,7 @@ bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
 bool EnsureWideTarget(bool seed_from_vram)
 {
     if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || !ActiveGPU().res.device ||
-        !ActiveGPU().res.init_ok)
+        !ActiveGPU().res.IsReady())
     {
         return false;
     }
@@ -1721,7 +1721,7 @@ bool AllocateRequestedTarget(unsigned next_render, SDL_GPUSampleCount next_sampl
 
 void ApplyPendingInternalRes()
 {
-    if (!ActiveGPU().res.device || !ActiveGPU().res.init_ok)
+    if (!ActiveGPU().res.IsDeviceReady())
     {
         return;
     }
@@ -2184,7 +2184,7 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     page_state.light_sources = info[1] != 0;
     page_state.ClearAuxAttachments();
     page_state.light_tick.reset();
-    gpu.present.pending_world_layer = false;
+    gpu.present.pending_world_env.reset();
     if (page_state.light)
     {
         FieldEnvironment env{};
@@ -2222,7 +2222,7 @@ void ApplyGPURegisters(const psx::GPURegisters& registers)
 
 }
 
-void CSDL3Video::CaptureScene(std::vector<std::uint8_t>& out)
+void Sdl3VideoBackend::CaptureScene(std::vector<std::uint8_t>& out)
 {
     out.clear();
     const auto& gpu = ActiveGPU();
@@ -2254,7 +2254,7 @@ void CSDL3Video::CaptureScene(std::vector<std::uint8_t>& out)
     psx::AppendSceneOwners(out);
 }
 
-void CSDL3Video::RestoreScene(std::span<const std::uint8_t> data)
+void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
 {
     const auto bytes = MaskBytes();
     if (!ActiveGPU().LightingEnabled() || data.size() < kSceneHeader + bytes ||
@@ -2287,7 +2287,7 @@ void CSDL3Video::RestoreScene(std::span<const std::uint8_t> data)
 
 bool ReadCanonicalVRAM16(std::span<std::uint8_t> vram_out)
 {
-    if (!ActiveGPU().res.init_ok || !ActiveGPU().targets.vram_1x ||
+    if (!ActiveGPU().res.IsReady() || !ActiveGPU().targets.vram_1x ||
         vram_out.size() != kVRAMRgb5551Bytes)
     {
         return false;
@@ -2337,8 +2337,8 @@ bool RestoreShadowForSnapshot(std::span<const std::uint8_t> vram_in, bool rgb24)
     return want_shadow;
 }
 
-bool CSDL3Video::ValidateSnapshot(std::span<const std::uint8_t> vram_in,
-                                  std::span<const std::uint8_t> gpu_in) const noexcept
+bool Sdl3VideoBackend::ValidateSnapshot(std::span<const std::uint8_t> vram_in,
+                                        std::span<const std::uint8_t> gpu_in) const noexcept
 {
     return psx::GPURegisters::Decode(vram_in, gpu_in).has_value();
 }
@@ -2358,7 +2358,7 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
                                std::span<const std::uint8_t> gpu_in)
 {
     const auto registers = psx::GPURegisters::Decode(vram_in, gpu_in);
-    if (!ActiveGPU().res.init_ok || !ActiveGPU().targets.vram_1x ||
+    if (!ActiveGPU().res.IsReady() || !ActiveGPU().targets.vram_1x ||
         ActiveGPU().res.readback_count != 0U || !registers)
     {
         return false;
@@ -2406,11 +2406,12 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
     return true;
 }
 
-}
+} // namespace platform::gfx
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
+    using namespace platform::gfx;
     using namespace platform::gfx::detail;
 
     void ClearScaledTargets(const SDL_Rect& area, std::uint8_t r5, std::uint8_t g5, std::uint8_t b5)
@@ -2671,7 +2672,7 @@ extern "C"
 
     bool TryReadStoreImageFromShadow(const psx::VideoRect& rect, GPUPacketWord* p) noexcept
     {
-        const platform::GPUContext& gpu = ActiveGPU();
+        const platform::gfx::GPUContext& gpu = ActiveGPU();
         const SDL_Rect area{rect.x, rect.y, rect.w, rect.h};
         if (gpu.res.readback_count != 0 || !HasRgb24Shadow() || !AreShadowTilesValid(area))
         {
@@ -2839,7 +2840,7 @@ extern "C"
         return gpu.targets.battle_actor_dst.Get();
     }
 
-    bool CanMirrorMoveImageLightMask(const platform::GPUContext& gpu, const SDL_Rect& src_r,
+    bool CanMirrorMoveImageLightMask(const platform::gfx::GPUContext& gpu, const SDL_Rect& src_r,
                                      const SDL_Rect& dst_r, int src_page, int dst_page,
                                      int page_height)
     {
@@ -2878,7 +2879,7 @@ extern "C"
         }
     }
 
-    void CopyLightPageMetadata(platform::GPUContext& gpu, std::size_t sp, std::size_t dp)
+    void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
     {
         gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
     }

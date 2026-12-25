@@ -11,68 +11,68 @@
 
 TEST_CASE("render lighting impulse decay and dt independence")
 {
-    platform::ClearRenderModOverrides();
-    platform::ClearRenderLightImpulses();
-    platform::SetRenderImpulsesEnabled(true);
+    platform::gfx::ClearRenderModOverrides();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SetRenderImpulsesEnabled(true);
 
-    const auto id = platform::TriggerRenderLightImpulsePreset("fire", 120.0F, 80.0F,
-                                                              platform::LightSpace::Screen, 1.0F);
+    const auto id = platform::gfx::TriggerRenderLightImpulsePreset(
+        "fire", 120.0F, 80.0F, platform::gfx::LightSpace::Screen, 1.0F);
     CHECK(id != 0U);
-    CHECK(platform::ActiveRenderLightImpulseCount() == 1U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
 
     // Step in small increments vs one larger increment -> same elapsed decay state.
-    platform::StepRenderLightImpulses(0.10F);
-    platform::StepRenderLightImpulses(0.10F);
-    CHECK(platform::ActiveRenderLightImpulseCount() == 1U);
+    platform::gfx::StepRenderLightImpulses(0.10F);
+    platform::gfx::StepRenderLightImpulses(0.10F);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
 
-    std::array<platform::RenderDynamicLight, platform::kMaxDynamicLights> buf{};
-    const std::size_t n = platform::FillEffectiveDynamicLights(buf.data(), buf.size());
+    std::array<platform::gfx::RenderDynamicLight, platform::gfx::kMaxDynamicLights> buf{};
+    const std::size_t n = platform::gfx::FillEffectiveDynamicLights(buf.data(), buf.size());
     CHECK(n == 1U);
     CHECK(buf[0].x == doctest::Approx(120.0F));
     CHECK(buf[0].y == doctest::Approx(80.0F));
     CHECK(buf[0].intensity > 0.0F);
 
-    platform::StepRenderLightImpulses(0.50F);
-    CHECK(platform::ActiveRenderLightImpulseCount() == 0U);
-    CHECK(platform::FillEffectiveDynamicLights(buf.data(), buf.size()) == 0U);
+    platform::gfx::StepRenderLightImpulses(0.50F);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    CHECK(platform::gfx::FillEffectiveDynamicLights(buf.data(), buf.size()) == 0U);
 }
 
 TEST_CASE("render lighting vanilla gate disables impulses")
 {
-    platform::ClearRenderLightImpulses();
-    platform::SetRenderImpulsesEnabled(false);
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SetRenderImpulsesEnabled(false);
 
-    CHECK(platform::TriggerRenderLightImpulsePreset("thunder", 100.0F, 100.0F) == 0U);
-    CHECK(platform::ActiveRenderLightImpulseCount() == 0U);
-    CHECK(!platform::HasDynamicRenderLights());
+    CHECK(platform::gfx::TriggerRenderLightImpulsePreset("thunder", 100.0F, 100.0F) == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    CHECK(!platform::gfx::HasDynamicRenderLights());
 
-    platform::SetRenderImpulsesEnabled(true);
+    platform::gfx::SetRenderImpulsesEnabled(true);
 }
 
 TEST_CASE("render lighting #4 non-emissive spell suppression invariance")
 {
-    platform::ClearRenderModOverrides();
+    platform::gfx::ClearRenderModOverrides();
 
-    CHECK(platform::IsNonEmissiveSpellName("Influence"));
-    CHECK(platform::IsNonEmissiveSpellName("Sleep"));
-    CHECK(platform::IsNonEmissiveSpellName("Silence"));
-    CHECK(platform::IsNonEmissiveSpellName("blind"));
-    CHECK(!platform::IsNonEmissiveSpellName("Flare"));
-    CHECK(!platform::IsNonEmissiveSpellName("Inferno"));
+    CHECK(platform::gfx::IsNonEmissiveSpellName("Influence"));
+    CHECK(platform::gfx::IsNonEmissiveSpellName("Sleep"));
+    CHECK(platform::gfx::IsNonEmissiveSpellName("Silence"));
+    CHECK(platform::gfx::IsNonEmissiveSpellName("blind"));
+    CHECK(!platform::gfx::IsNonEmissiveSpellName("Flare"));
+    CHECK(!platform::gfx::IsNonEmissiveSpellName("Inferno"));
 
-    CHECK(platform::ShouldSuppressSpellLight(12U, true));
-    CHECK(!platform::ShouldSuppressSpellLight(12U, false));
+    CHECK(platform::gfx::ShouldSuppressSpellLight(12U, true));
+    CHECK(!platform::gfx::ShouldSuppressSpellLight(12U, false));
 
-    platform::SetRenderSpellRule(12U, platform::RenderSpellRule{.suppress = true});
-    CHECK(platform::ShouldSuppressSpellLight(12U, false));
+    platform::gfx::SetRenderSpellRule(12U, platform::gfx::RenderSpellRule{.suppress = true});
+    CHECK(platform::gfx::ShouldSuppressSpellLight(12U, false));
 
-    platform::ClearRenderModOverrides();
+    platform::gfx::ClearRenderModOverrides();
 }
 
 TEST_CASE("render lighting schema=1 TOML impulses and presets")
 {
-    platform::RenderOverrides parsed;
-    CHECK(!platform::ParseRenderOverridesTOML("schema = 99\n", parsed));
+    platform::gfx::RenderOverrides parsed;
+    CHECK(!platform::gfx::ParseRenderOverridesTOML("schema = 99\n", parsed));
 
     constexpr std::string_view kTOML = R"(
 schema = 1
@@ -87,14 +87,14 @@ decay_power = 2.1
 flicker_amp = 0.2
 flicker_hz = 12
 )";
-    CHECK(platform::ParseRenderOverridesTOML(kTOML, parsed));
-    const auto idx = static_cast<std::size_t>(platform::LightImpulsePreset::Fire);
+    CHECK(platform::gfx::ParseRenderOverridesTOML(kTOML, parsed));
+    const auto idx = static_cast<std::size_t>(platform::gfx::LightImpulsePreset::Fire);
     CHECK(parsed.has_impulse_override[idx]);
     CHECK(parsed.impulse_profiles[idx].color_rgb == 0xFF6600U);
     CHECK(parsed.impulse_profiles[idx].radius == doctest::Approx(96.0F));
 
-    const auto camp = platform::GetBuiltinAtmospherePreset("camp");
-    const auto crystal = platform::GetBuiltinAtmospherePreset("crystal");
+    const auto camp = platform::gfx::GetBuiltinAtmospherePreset("camp");
+    const auto crystal = platform::gfx::GetBuiltinAtmospherePreset("crystal");
     CHECK(camp.has_value());
     CHECK(crystal.has_value());
     if (camp.has_value())
@@ -109,13 +109,13 @@ flicker_hz = 12
 
 TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UBO cap")
 {
-    platform::ClearRenderModOverrides();
-    platform::ClearRenderLightImpulses();
-    platform::SetRenderImpulsesEnabled(true);
+    platform::gfx::ClearRenderModOverrides();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SetRenderImpulsesEnabled(true);
 
     for (int i = 0; i < 20; ++i)
     {
-        (void)platform::TriggerRenderLightImpulse(platform::RenderLightImpulse{
+        (void)platform::gfx::TriggerRenderLightImpulse(platform::gfx::RenderLightImpulse{
             .x = static_cast<float>(i),
             .y = 10.0F,
             .radius = 48.0F,
@@ -126,9 +126,9 @@ TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UB
             .decay_power = 1.0F,
         });
     }
-    std::array<platform::RenderDynamicLight, platform::kMaxDynamicLights> buf{};
-    const std::size_t n = platform::FillEffectiveDynamicLights(buf.data(), buf.size());
-    CHECK(n == platform::kMaxDynamicLights);
+    std::array<platform::gfx::RenderDynamicLight, platform::gfx::kMaxDynamicLights> buf{};
+    const std::size_t n = platform::gfx::FillEffectiveDynamicLights(buf.data(), buf.size());
+    CHECK(n == platform::gfx::kMaxDynamicLights);
     float min_kept = 100.0F;
     for (std::size_t i = 0U; i < n; ++i)
     {
@@ -137,13 +137,13 @@ TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UB
     // Weakest 4 (0.1..0.4) should have been evicted in favor of brightest 16.
     CHECK(min_kept >= 0.45F);
 
-    platform::ClearRenderLightImpulses();
+    platform::gfx::ClearRenderLightImpulses();
 }
 
 TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
 {
-    platform::ClearRenderModOverrides();
-    platform::ClearBuiltinAreaAtmosphere();
+    platform::gfx::ClearRenderModOverrides();
+    platform::gfx::ClearBuiltinAreaAtmosphere();
 
     const std::array<std::string_view, 6> names = {{
         "dauna-mine",
@@ -155,7 +155,7 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
     }};
     for (const std::string_view name : names)
     {
-        const auto p = platform::GetBuiltinAtmospherePreset(name);
+        const auto p = platform::gfx::GetBuiltinAtmospherePreset(name);
         CHECK(p.has_value());
         if (p.has_value())
         {
@@ -164,7 +164,7 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
             CHECK(p->ambient_particles.value_or(false));
         }
     }
-    const auto camp_night = platform::GetBuiltinAtmospherePreset("camp-night");
+    const auto camp_night = platform::gfx::GetBuiltinAtmospherePreset("camp-night");
     CHECK(camp_night.has_value());
     if (camp_night.has_value())
     {
@@ -174,7 +174,7 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
         CHECK(!camp_night->ambient_particles.value_or(false));
     }
 
-    const auto dauna = platform::GetBuiltinAtmospherePreset("dauna-mine");
+    const auto dauna = platform::gfx::GetBuiltinAtmospherePreset("dauna-mine");
     CHECK(dauna.has_value());
     if (dauna.has_value())
     {
@@ -189,7 +189,7 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
         CHECK(dauna->key_color == 0xF4B462U);
     }
 
-    const auto volcano = platform::GetBuiltinAtmospherePreset("volcano");
+    const auto volcano = platform::gfx::GetBuiltinAtmospherePreset("volcano");
     CHECK(volcano.has_value());
     if (volcano.has_value())
     {
@@ -198,7 +198,7 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
         CHECK(volcano->key_color == 0xFF7F3FU);
     }
 
-    const auto caer = platform::GetBuiltinAtmospherePreset("caer-xhan");
+    const auto caer = platform::gfx::GetBuiltinAtmospherePreset("caer-xhan");
     CHECK(caer.has_value());
     if (caer.has_value())
     {
@@ -208,34 +208,34 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
 
     // Built-in area default applies, and mod override wins.
     constexpr std::uint16_t kDaunaArea = 1U;
-    platform::SetBuiltinAreaAtmosphere(kDaunaArea, "dauna-mine");
-    auto resolved = platform::ResolveAtmosphereForArea(kDaunaArea);
+    platform::gfx::SetBuiltinAreaAtmosphere(kDaunaArea, "dauna-mine");
+    auto resolved = platform::gfx::ResolveAtmosphereForArea(kDaunaArea);
     CHECK(resolved.fog_density == doctest::Approx(0.38F));
     CHECK(resolved.ambient_color == 0x26313EU);
 
-    platform::SetRenderAreaAtmosphere(
-        kDaunaArea, platform::RenderAtmosphereOverride{.fog_density = 0.05F, .color_grade = 8});
-    resolved = platform::ResolveAtmosphereForArea(kDaunaArea);
+    platform::gfx::SetRenderAreaAtmosphere(kDaunaArea, platform::gfx::RenderAtmosphereOverride{
+                                                           .fog_density = 0.05F, .color_grade = 8});
+    resolved = platform::gfx::ResolveAtmosphereForArea(kDaunaArea);
     CHECK(resolved.fog_density == doctest::Approx(0.05F));
     CHECK(resolved.color_grade == 8);
     CHECK(resolved.key_color == 0xF4B462U);
 
-    platform::ClearRenderModOverrides();
-    platform::ClearBuiltinAreaAtmosphere();
+    platform::gfx::ClearRenderModOverrides();
+    platform::gfx::ClearBuiltinAreaAtmosphere();
 }
 
 TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle")
 {
     constexpr std::array<std::uint16_t, 9> kCampAreas = {
         {53U, 90U, 153U, 154U, 187U, 191U, 192U, 193U, 194U}};
-    platform::ClearRenderModOverrides();
-    platform::ClearBuiltinAreaAtmosphere();
+    platform::gfx::ClearRenderModOverrides();
+    platform::gfx::ClearBuiltinAreaAtmosphere();
 
     auto check_all_cleared = [&]()
     {
         for (const std::uint16_t area_id : kCampAreas)
         {
-            const auto resolved = platform::ResolveAtmosphereForArea(area_id);
+            const auto resolved = platform::gfx::ResolveAtmosphereForArea(area_id);
             CHECK(!resolved.day_phase.has_value());
             CHECK(!resolved.fog_color.has_value());
             CHECK(!resolved.ambient_color.has_value());
@@ -247,14 +247,14 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
     {
         for (const std::uint16_t area_id : kCampAreas)
         {
-            platform::SetBuiltinAreaAtmosphere(area_id, "camp-night");
+            platform::gfx::SetBuiltinAreaAtmosphere(area_id, "camp-night");
         }
     };
     auto check_all_applied = [&]()
     {
         for (const std::uint16_t area_id : kCampAreas)
         {
-            const auto resolved = platform::ResolveAtmosphereForArea(area_id);
+            const auto resolved = platform::gfx::ResolveAtmosphereForArea(area_id);
             CHECK(resolved.day_phase == doctest::Approx(0.75F));
             CHECK(!resolved.fog_color.has_value());
             CHECK(!resolved.ambient_color.has_value());
@@ -266,15 +266,15 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
     check_all_cleared();
     apply_camp();
     check_all_applied();
-    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
-    platform::SetRenderAreaAtmosphere(kCampAreas.front(),
-                                      {.weather = 2, .ambient_particles = false});
-    CHECK(!platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
-    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).weather == 2);
-    platform::ClearRenderAreaAtmosphere(kCampAreas.front());
-    platform::ClearBuiltinAreaAtmosphere();
+    CHECK(platform::gfx::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    platform::gfx::SetRenderAreaAtmosphere(kCampAreas.front(),
+                                           {.weather = 2, .ambient_particles = false});
+    CHECK(!platform::gfx::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    CHECK(platform::gfx::ResolveAtmosphereForArea(kCampAreas.front()).weather == 2);
+    platform::gfx::ClearRenderAreaAtmosphere(kCampAreas.front());
+    platform::gfx::ClearBuiltinAreaAtmosphere();
     check_all_cleared();
     apply_camp();
     check_all_applied();
-    platform::ClearBuiltinAreaAtmosphere();
+    platform::gfx::ClearBuiltinAreaAtmosphere();
 }

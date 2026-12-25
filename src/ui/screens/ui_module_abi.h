@@ -10,10 +10,10 @@
 #include <string>
 #include <string_view>
 
-namespace platform
+namespace platform::audio
 {
 class AudioOut;
-}
+} // namespace platform::audio
 
 namespace psx
 {
@@ -25,9 +25,13 @@ namespace runtime
 class Machine;
 struct FrameSample;
 struct Game;
-struct OverlayConfig;
 struct RouterOutput;
 struct Settings;
+} // namespace runtime
+
+namespace ui
+{
+struct OverlayConfig;
 enum class CrashRecoveryChoice : std::uint8_t;
 
 inline constexpr std::uint32_t kUiModuleMagic = 0x55494D44U;
@@ -67,8 +71,9 @@ public:
     virtual void StepPendingCardSave() = 0;
     [[nodiscard]] virtual bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept = 0;
     virtual std::uint16_t FilterTitleSettingsPad(std::uint16_t pad) = 0;
-    virtual void PollFastForward(const RouterOutput& router) = 0;
-    virtual void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
+    virtual void PollFastForward(const runtime::RouterOutput& router) = 0;
+    virtual void AfterVBlank(const runtime::RouterOutput& router, bool presented,
+                             const runtime::FrameSample& sample,
                              bool allow_rewind_capture = true) = 0;
     virtual void ResetRewindHistory(std::uint64_t current_vsync) = 0;
 
@@ -95,14 +100,18 @@ struct UiModuleDescriptor
 
     IOverlayRuntime* (*create_overlay)() = nullptr;
     void (*destroy_overlay)(IOverlayRuntime*) = nullptr;
-    void (*apply_runtime_settings)(const Settings& settings, platform::AudioOut* audio) = nullptr;
-    void (*sync_restored_rng)(Machine& machine, Settings* settings, bool vanilla) = nullptr;
-    std::string (*wrong_disc_sentence)(const std::optional<std::string>& found, const Game& game,
+    void (*apply_runtime_settings)(const runtime::Settings& settings,
+                                   platform::audio::AudioOut* audio) = nullptr;
+    void (*sync_restored_rng)(runtime::Machine& machine, runtime::Settings* settings,
+                              bool vanilla) = nullptr;
+    std::string (*wrong_disc_sentence)(const std::optional<std::string>& found,
+                                       const runtime::Game& game,
                                        std::string_view reason) = nullptr;
-    bool (*ask_for_disc)(const Game& game, std::string_view message, const UiDiscCheck& check,
-                         const std::filesystem::path& settings_file, Settings* settings) = nullptr;
-    void (*show_fatal)(const Game& game, std::string_view sentence) = nullptr;
-    void (*run_boot_fatal)(const Game& game, std::string_view sentence,
+    bool (*ask_for_disc)(const runtime::Game& game, std::string_view message,
+                         const UiDiscCheck& check, const std::filesystem::path& settings_file,
+                         runtime::Settings* settings) = nullptr;
+    void (*show_fatal)(const runtime::Game& game, std::string_view sentence) = nullptr;
+    void (*run_boot_fatal)(const runtime::Game& game, std::string_view sentence,
                            const std::filesystem::path& log_path) = nullptr;
     void (*on_shutdown)() = nullptr;
 };
@@ -111,4 +120,4 @@ using UiModuleInitFn = bool (*)(const UiModuleHost* host, UiModuleDescriptor* ou
 
 [[nodiscard]] const UiModuleDescriptor& StaticUiModuleDescriptor() noexcept;
 
-} // namespace runtime
+} // namespace ui

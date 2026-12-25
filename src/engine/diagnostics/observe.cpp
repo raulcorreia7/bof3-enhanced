@@ -64,7 +64,8 @@ template <typename Range, typename Fn> toml::array MapToTOMLArray(const Range& r
 bool WritePresentedPNG(const std::filesystem::path& path, ShotPresentSize size)
 {
     const auto [width, height] = size;
-    const core::UniqueMalloc<unsigned char> rgb(platform::AllocCapturedPresentFrame(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(
+        platform::gfx::AllocCapturedPresentFrame(width, height));
     if (!rgb || !core::EnsureParentDir(path))
     {
         core::Log::Warn("observe", "cannot capture presented frame at {}x{}", width, height);
@@ -79,7 +80,7 @@ bool WriteVRAMPNG(const std::filesystem::path& path)
 {
     int width = 0;
     int height = 0;
-    const core::UniqueMalloc<unsigned char> rgb(platform::AllocVRAMDump(width, height));
+    const core::UniqueMalloc<unsigned char> rgb(platform::gfx::AllocVRAMDump(width, height));
     if (!rgb)
     {
         return false;
@@ -292,7 +293,7 @@ std::vector<std::string> SessionObserver::LogTail() const
 }
 
 void SessionObserver::Start(const Options& options, std::span<const runtime::ProgramImage> images,
-                            AudioRecorder* audio_out, platform::DigestLogger* digest_log)
+                            AudioRecorder* audio_out, DigestLogger* digest_log)
 {
     m_options = &options;
     m_images = images;
@@ -458,7 +459,7 @@ void SessionObserver::OnImagesChanged(const runtime::OverlayRegistry& registry)
         }
         m_installed[i] = now;
     }
-    if (CCrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
+    if (CrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
     {
         recorder->SetLoadedImages(FormatActiveImages(registry));
     }
@@ -549,17 +550,17 @@ void SessionObserver::Finish(int status, const char* reason)
     core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
-        const platform::VideoStats vs = platform::GetVideoStats();
+        const platform::gfx::VideoStats vs = platform::gfx::GetVideoStats();
         core::Log::Debug(
             "video",
             "observe video: gpu_mem={:.2f} MiB tex_scale={}x hits={} misses={} evictions={} "
             "cache={:.2f} MiB upload_us={:.1f} vblanks={}",
-            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib, platform::GetTextureScale(),
-            vs.tex_scale_cache_hits, vs.tex_scale_cache_misses, vs.tex_scale_evictions,
-            static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib, vs.tex_scale_upload_us,
-            m_vblank.load());
+            static_cast<double>(vs.vram_used_bytes) / kBytesPerMib,
+            platform::gfx::GetTextureScale(), vs.tex_scale_cache_hits, vs.tex_scale_cache_misses,
+            vs.tex_scale_evictions, static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib,
+            vs.tex_scale_upload_us, m_vblank.load());
     }
-    if (CCrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
+    if (CrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
     {
         recorder->Stop();
     }

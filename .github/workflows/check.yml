@@ -66,17 +66,7 @@ jobs:
   linux-checks:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,17 +167,7 @@ jobs:
         && needs.changes.outputs.docs_only != 'true'
         && inputs.skip_release_duplicates != true
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -227,17 +207,7 @@ jobs:
         && needs.changes.outputs.docs_only != 'true'
         && inputs.skip_release_duplicates != true
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
       SDL_VIDEO_DRIVER: offscreen

@@ -23,15 +23,18 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "feature_registry",
         re.compile(
-            r"runtime::(CFeatureRegistry|CHUDFeature|CRewindFeature|CFastForwardFeature|"
-            r"CWidescreenFeature|CFastStoryFeature|CCrashBackupFeature|CCrashRecorderFeature|"
-            r"CScreenshotFeature|CInputDisplayFeature)\b"
+            r"runtime::(FeatureRegistry|HudController|RewindSystem|FastForwardController|"
+            r"WidescreenController|FastStoryController|CrashBackupSystem|CrashRecorderSystem|"
+            r"ScreenshotController|InputDisplayController)\b"
         ),
     ),
-    ("overlay_ui", re.compile(r"runtime::(OverlayController|SessionObserver|CSDLInput)\b")),
+    (
+        "overlay_ui",
+        re.compile(r"ui::(OverlayController|SessionObserver)\b|runtime::SdlInputController\b"),
+    ),
     (
         "engine_cheats",
-        re.compile(r"runtime::CCheats\b|\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b"),
+        re.compile(r"runtime::CheatSystem\b|\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b"),
     ),
     ("sim", re.compile(r"\bSim|bof3::SimSetupAdapter\b")),
     ("save_codec", re.compile(r"\bSaveSlotCodec\b|runtime::(RunSaveCli|SetSaveSlotCodec)\b")),
@@ -39,15 +42,15 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ui2d", re.compile(r"\bui2d::")),
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),
-    ("rewind_codec", re.compile(r"core::(RewindBuffer|DeltaCodec)\b|\bLZ4_")),
+    ("rewind_codec", re.compile(r"runtime::(RewindBuffer|DeltaCodec)\b|\bLZ4_")),
     (
         "post_filters",
         re.compile(
-            r"platform::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"platform::gfx::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
             r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
         ),
     ),
-    ("tex_upscale", re.compile(r"platform::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    ("tex_upscale", re.compile(r"platform::gfx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
 )
 
@@ -65,31 +68,33 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "engine_cheats",
-        re.compile(r"runtime::(CCheats|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"),
+        re.compile(
+            r"runtime::(CheatSystem|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"
+        ),
     ),
     (
         "rewind_codec",
-        re.compile(r"runtime::CRewindFeature\b|core::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
+        re.compile(r"runtime::RewindSystem\b|runtime::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
     ),
     (
         "post_filters",
         re.compile(
-            r"platform::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"platform::gfx::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
             r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
         ),
     ),
-    ("tex_upscale", re.compile(r"platform::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    ("tex_upscale", re.compile(r"platform::gfx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     (
         "crash_recorder",
-        re.compile(r"runtime::(CCrashRecorderFeature|CCrashReporter|SymbolizeCrashBundle)\b"),
+        re.compile(r"runtime::(CrashRecorderSystem|CrashReporter|SymbolizeCrashBundle)\b"),
     ),
     (
         "feature_modules",
         re.compile(
-            r"runtime::(CHUDFeature|CFastForwardFeature|CInputDisplayFeature|CScreenshotFeature|"
-            r"CWidescreenFeature|CVideoFiltersFeature|CTextureScaleFeature|CAudioFiltersFeature|"
-            r"CCrashBackupFeature|CFastStoryFeature|CBattleFastForwardFeature|CLogoSkipFeature|"
-            r"CAutoSaveAreaFeature)\b"
+            r"runtime::(HudController|FastForwardController|InputDisplayController|ScreenshotController|"
+            r"WidescreenController|VideoFiltersSystem|TextureScaleSystem|AudioFiltersSystem|"
+            r"CrashBackupSystem|FastStoryController|BattleFastForwardController|LogoSkipController|"
+            r"AutoSaveAreaSystem)\b"
         ),
     ),
 )

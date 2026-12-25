@@ -12,6 +12,7 @@
 #include "base/os.h"
 #include "base/profile.h"
 #include "base/scratch_arena.h"
+#include "base/state_machine.h"
 #include "base/trace.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
@@ -202,7 +203,7 @@ void FinishSuspendRestore(Session& app, psx::SnapshotError result, std::string_v
     const auto path = SuspendStatePath(app.data_dir);
     if (result != psx::SnapshotError::Ok)
     {
-        app.suspend_restore_failed = true;
+        app.boot.suspend_state = SuspendState::RestoreFailed;
         core::Log::Error("state", "preserved failed suspend state \"{}\": {}", path.string(),
                          detail);
         return;
@@ -224,7 +225,7 @@ void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
     app.live_audio.Flush();
     app.live_audio.ArmSmoothRamp();
     app.overlay.ResetRewindHistory(machine.VSync());
-    if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+    if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
     {
         reporter->MarkRestoredTimeline();
     }
@@ -237,7 +238,9 @@ void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
     const auto result =
         mismatch ? psx::SnapshotError::NotAtBoundary : machine.Restore(pending.bytes);
     const auto detail = mismatch ? kResumeHint : psx::SnapshotErrorString(result);
+    const bool crash_backup = app.boot.IsCrashBackupRestore();
     app.start_snapshot.reset();
+    app.boot.snapshot_mode = StartSnapshotMode::None;
     if (result == psx::SnapshotError::Ok)
     {
         NotifyStartSnapshotRestored(app, machine);
@@ -246,14 +249,13 @@ void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
     {
         FinishSuspendRestore(app, result, detail);
     }
-    else if (result == psx::SnapshotError::Ok && app.crash_backup_restore)
+    else if (result == psx::SnapshotError::Ok && crash_backup)
     {
-        app.crash_backup_restore = false;
         core::Log::Info("state", R"(resumed crash backup "{}")",
                         app.options.load_snapshot.string());
         app.crash_backup.ResolvePendingRecovery();
     }
-    else if (result != psx::SnapshotError::Ok && app.crash_backup_restore)
+    else if (result != psx::SnapshotError::Ok && crash_backup)
     {
         FailCrashBackupRestore(
             app, mismatch ? "the game did not reach the point where it was saved" : detail,
@@ -278,7 +280,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, runtime::Machine& machine)
         return;
     }
     if (app.start_snapshot && ReadyToRestoreStartSnapshot(*app.start_snapshot, machine, suspend,
-                                                          app.crash_backup_restore))
+                                                          app.boot.IsCrashBackupRestore()))
     {
         ApplyStartSnapshot(app, machine, *app.start_snapshot, suspend);
     }
@@ -337,7 +339,7 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machi
     {
         return;
     }
-    CCrashReporter* reporter = app.flight.Reporter();
+    CrashReporter* reporter = app.flight.Reporter();
     const bool want_flight = reporter != nullptr && reporter->CapturesSnapshots();
     const bool want_backup = app.crash_backup.IsEnabled();
     const bool want_autosave = app.auto_save_area.IsEnabled();
@@ -363,8 +365,7 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machi
 void RecordVBlankDigest(Session& app, const runtime::Machine& machine,
                         const runtime::VBlankStep& step)
 {
-    if (platform::DigestLogger* digest = app.digest_log.Logger();
-        digest != nullptr && digest->IsOpen())
+    if (DigestLogger* digest = app.digest_log.Logger(); digest != nullptr && digest->IsOpen())
     {
         digest->RecordVBlank(step.vsync, machine.Audio());
     }
@@ -514,7 +515,7 @@ void TraceTickBegin(unsigned vblanks, double audio_factor)
 
 void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user)
 {
-    static_cast<platform::AudioOut*>(user)->PushVBlank(pcm, factor);
+    static_cast<platform::audio::AudioOut*>(user)->PushVBlank(pcm, factor);
 }
 
 bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_factor)
@@ -571,7 +572,7 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
         ShutdownSession(app, 1, "recorded card save unavailable");
         std::_Exit(1);
     }
-    CCrashReporter* reporter = app.flight.Reporter();
+    CrashReporter* reporter = app.flight.Reporter();
     if (reporter != nullptr)
     {
         reporter->RecordVBlank(machine.VSync(), pads.port1);
@@ -658,7 +659,7 @@ bool IsFastForwardUncapped(const Session& app)
 FrameSample CaptureFrameSample(const Session& app, const platform::PacedTickTiming& timing,
                                unsigned vblanks, unsigned audio_factor)
 {
-    const platform::FrameVideoStats vs = platform::GetFrameVideoStats();
+    const platform::gfx::FrameVideoStats vs = platform::gfx::GetFrameVideoStats();
     const psx::AudioStats as = app.live_audio.Stats();
     const auto gpu_ms = timing.presented ? static_cast<float>(vs.draw_time_ms) : 0.0F;
     return FrameSample{
@@ -710,7 +711,7 @@ struct TickPacingPolicy
 TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
 {
     const bool explicit_uncapped = app.options.unthrottled || IsFastForwardUncapped(app) ||
-                                   app.settings.vsync_mode == platform::kVsyncLimitless;
+                                   app.settings.vsync_mode == platform::gfx::kVsyncLimitless;
     const unsigned ff_speed = FastForwardSpeed(app);
     if (explicit_uncapped)
     {
@@ -750,7 +751,8 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
 class IHost
 {
 public:
-    IHost(platform::IHostVideo& video, bool is_pal, std::chrono::steady_clock::time_point started)
+    IHost(platform::gfx::IHostVideo& video, bool is_pal,
+          std::chrono::steady_clock::time_point started)
         : m_video(video), m_started(started), m_loop(is_pal)
     {
     }
@@ -803,36 +805,105 @@ protected:
 
     static void ClearBootLockIfFirst(Session& app, bool presented)
     {
-        if (!presented || app.boot_lock_cleared || app.boot_lock_path.empty())
+        if (presented)
         {
-            return;
+            app.boot.ClearBootLock();
         }
-        app.boot_lock_cleared = true;
-        std::error_code ec;
-        std::filesystem::remove(app.boot_lock_path, ec);
     }
 
-    platform::IHostVideo& m_video;
+    platform::gfx::IHostVideo& m_video;
     std::chrono::steady_clock::time_point m_started;
     platform::PacedLoop m_loop;
     platform::PacedPlan m_plan{};
     bool m_first_frame = true;
 };
 
-class CWindowHost final : public IHost
+enum class HostRunState : std::uint8_t
+{
+    Running,
+    Paused,
+};
+
+constexpr bool CanTransitionHostRunState(HostRunState from, HostRunState to) noexcept
+{
+    return from != to;
+}
+
+struct AudioPaceTracker
+{
+    double factor = kMinAudioFactor;
+    std::optional<double> ema;
+    unsigned speed = kNoAudioSpeed;
+    std::optional<std::chrono::steady_clock::time_point> last_plan_tp;
+
+    void Reset() noexcept
+    {
+        factor = kMinAudioFactor;
+        ema.reset();
+        speed = kNoAudioSpeed;
+        last_plan_tp.reset();
+    }
+
+    void Update(const TickPacingPolicy& pacing, unsigned planned_vblanks, double vblank_hz,
+                std::chrono::steady_clock::time_point now) noexcept
+    {
+        if (pacing.silence_audio)
+        {
+            Reset();
+            factor = kSilentAudioFactor;
+            return;
+        }
+        if (pacing.speed <= 1U)
+        {
+            // At 1x speed, resampler DRC absorbs normal clock drift without WSOLA.
+            Reset();
+            speed = pacing.speed;
+            return;
+        }
+        if (planned_vblanks == 0U)
+        {
+            return;
+        }
+        const double dt =
+            last_plan_tp ? std::chrono::duration<double>(now - *last_plan_tp).count() : 0.0;
+        last_plan_tp = now;
+        const auto max_factor =
+            static_cast<double>(std::min(pacing.speed, platform::PacedLoop::kMaxBatchVBlanks));
+        if (!ema || pacing.speed != speed)
+        {
+            factor = max_factor;
+            ema = factor;
+            speed = pacing.speed;
+            return;
+        }
+        if (dt <= 0.0)
+        {
+            return;
+        }
+        // Track executed console VBlanks per wall second during capped fast-forward so a slow
+        // host matches actual throughput instead of starving the audio ring.
+        const double measured = core::Clamp(static_cast<double>(planned_vblanks) / (vblank_hz * dt),
+                                            kMinAudioFactor, max_factor);
+        const double alpha = 1.0 - std::exp(-dt / kAudioFactorEmaTauSeconds);
+        *ema += alpha * (measured - *ema);
+        factor = core::Clamp(*ema, kMinAudioFactor, max_factor);
+    }
+};
+
+class WindowHost final : public IHost
 {
 public:
-    CWindowHost(platform::IHostVideo& video, bool is_pal,
-                std::chrono::steady_clock::time_point started)
+    WindowHost(platform::gfx::IHostVideo& video, bool is_pal,
+               std::chrono::steady_clock::time_point started)
         : IHost(video, is_pal, started)
     {
     }
 
-    ~CWindowHost() override
+    ~WindowHost() override
     {
-        if (m_ff_vsync_overridden)
+        if (m_saved_vsync_mode)
         {
-            platform::SetVsyncMode(m_saved_vsync_mode);
+            platform::gfx::SetVsyncMode(*m_saved_vsync_mode);
         }
     }
 
@@ -845,29 +916,27 @@ public:
     bool HandlePaused(Session& app) override
     {
         const bool paused = app.overlay.IsPaused();
-        if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+        if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
         {
             reporter->SetPaused(paused);
         }
         m_loop.SetPaused(paused);
         if (!paused)
         {
-            if (m_was_paused)
+            if (m_run_state.Transition(HostRunState::Running))
             {
-                m_was_paused = false;
                 m_loop.ResetClock();
                 const int motion_mode = EffectiveMotionMode(app);
-                platform::SetMotionInterpolationAlpha(0.0F);
+                platform::gfx::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
-                platform::SetMotionInterpolationMode(motion_mode);
+                platform::gfx::SetMotionInterpolationMode(motion_mode);
             }
             return false;
         }
-        if (!m_was_paused)
+        if (m_run_state.Transition(HostRunState::Paused))
         {
             app.feedback.StopAll();
         }
-        m_was_paused = true;
         const auto now_ms =
             static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                            std::chrono::steady_clock::now().time_since_epoch())
@@ -878,10 +947,7 @@ public:
         m_loading_turbo = {};
         m_pacing = {};
         m_loop.ResetClock();
-        m_audio_factor = kMinAudioFactor;
-        m_audio_ema = kMinAudioFactor;
-        m_audio_ema_valid = false;
-        m_has_plan_time = false;
+        m_audio_pace.Reset();
         m_latched_port1 = 0U;
         app.overlay.StepPaused();
         return true;
@@ -913,16 +979,17 @@ public:
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
-        platform::SetMotionInterpolationMode(motion_mode);
+        platform::gfx::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
         m_loop.SetDecoupledRender(!app.options.vanilla && app.settings.decoupled_render);
         m_plan = m_loop.BeginTick(m_pacing.speed, m_pacing.uncapped_sim, true);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
         should_sleep = m_plan.slept;
-        UpdateAudioFactor(std::chrono::steady_clock::now());
+        m_audio_pace.Update(m_pacing, m_plan.vblanks, m_loop.VBlankHz(),
+                            std::chrono::steady_clock::now());
         TracePlanEvent(m_pacing.speed, m_pacing.uncapped_sim,
-                       m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_factor,
+                       m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_pace.factor,
                        m_plan.vblanks, should_sleep, trace_loading);
         return m_plan.vblanks;
     }
@@ -999,7 +1066,7 @@ public:
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }
 
-    [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
+    [[nodiscard]] double AudioDecimation() const override { return m_audio_pace.factor; }
 
 private:
     void PollHotReload(Session& app)
@@ -1024,7 +1091,9 @@ private:
         {
             const std::string text =
                 std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
-            app.overlay.ShowToast(text, ev.ok ? "info" : "error");
+            const std::string_view style = ev.ok ? "info" : "error";
+            app.event_bus.Publish(ToastRequestedEvent{.message = text, .style = style});
+            app.overlay.ShowToast(text, style);
         }
     }
 
@@ -1036,101 +1105,44 @@ private:
         return blocking_load;
     }
 
-    void UpdateAudioFactor(std::chrono::steady_clock::time_point now)
-    {
-        if (m_pacing.silence_audio)
-        {
-            m_audio_factor = kSilentAudioFactor;
-            m_audio_ema_valid = false;
-            m_audio_speed = kNoAudioSpeed;
-            m_has_plan_time = false;
-            return;
-        }
-        const unsigned speed = m_pacing.speed;
-        if (speed <= 1U)
-        {
-            // At 1x speed, resampler DRC absorbs normal clock drift without WSOLA.
-            m_audio_factor = m_audio_ema = kMinAudioFactor;
-            m_audio_ema_valid = m_has_plan_time = false;
-            m_audio_speed = speed;
-            return;
-        }
-        if (m_plan.vblanks == 0U)
-        {
-            return;
-        }
-        const double dt =
-            m_has_plan_time ? std::chrono::duration<double>(now - m_last_plan_tp).count() : 0.0;
-        m_last_plan_tp = now;
-        m_has_plan_time = true;
-        const auto max_factor =
-            static_cast<double>(std::min(speed, platform::PacedLoop::kMaxBatchVBlanks));
-        if (!m_audio_ema_valid || speed != m_audio_speed)
-        {
-            m_audio_factor = max_factor;
-            m_audio_ema = m_audio_factor;
-            m_audio_ema_valid = true;
-            m_audio_speed = speed;
-            return;
-        }
-        if (dt <= 0.0)
-        {
-            return;
-        }
-        // Track executed console VBlanks per wall second during capped fast-forward so a slow
-        // host matches actual throughput instead of starving the audio ring.
-        const double vblank_hz = m_loop.VBlankHz();
-        const double measured = core::Clamp(static_cast<double>(m_plan.vblanks) / (vblank_hz * dt),
-                                            kMinAudioFactor, max_factor);
-        const double alpha = 1.0 - std::exp(-dt / kAudioFactorEmaTauSeconds);
-        m_audio_ema += alpha * (measured - m_audio_ema);
-        m_audio_factor = core::Clamp(m_audio_ema, kMinAudioFactor, max_factor);
-    }
-
     void SyncFastForwardVsync(const Session& app, bool allow_override)
     {
         const bool want =
             app.options.unthrottled || (allow_override && m_pacing.override_vsync_limitless);
         if (want)
         {
-            if (!m_ff_vsync_overridden)
+            if (!m_saved_vsync_mode)
             {
                 m_saved_vsync_mode = app.settings.vsync_mode;
             }
-            platform::SetVsyncMode(platform::kVsyncLimitless);
-            m_ff_vsync_overridden = true;
+            platform::gfx::SetVsyncMode(platform::gfx::kVsyncLimitless);
             return;
         }
-        if (!m_ff_vsync_overridden)
+        if (!m_saved_vsync_mode)
         {
             return;
         }
-        m_ff_vsync_overridden = false;
-        platform::SetVsyncMode(allow_override ? app.settings.vsync_mode : m_saved_vsync_mode);
+        const int restore_mode = allow_override ? app.settings.vsync_mode : *m_saved_vsync_mode;
+        m_saved_vsync_mode.reset();
+        platform::gfx::SetVsyncMode(restore_mode);
     }
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
+    AudioPaceTracker m_audio_pace{};
+    core::StateMachine<HostRunState, CanTransitionHostRunState> m_run_state{HostRunState::Running};
+    std::optional<int> m_saved_vsync_mode;
     std::uint16_t m_latched_port1 = 0U;
-    bool m_ff_vsync_overridden = false;
-    bool m_was_paused = false;
-    double m_audio_factor = kMinAudioFactor;
-    double m_audio_ema = kMinAudioFactor;
-    bool m_audio_ema_valid = false;
-    unsigned m_audio_speed = kNoAudioSpeed;
-    std::chrono::steady_clock::time_point m_last_plan_tp{};
-    bool m_has_plan_time = false;
-    int m_saved_vsync_mode = platform::kVsyncOff;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
     core::InteractionToken m_pending_interaction = 0U;
 };
 
-class CHeadlessHost final : public IHost
+class HeadlessHost final : public IHost
 {
 public:
-    CHeadlessHost(platform::IHostVideo& video, std::chrono::steady_clock::time_point started)
+    HeadlessHost(platform::gfx::IHostVideo& video, std::chrono::steady_clock::time_point started)
         : IHost(video, false, started)
     {
     }
@@ -1170,15 +1182,15 @@ private:
     unsigned m_turbo = 1U;
 };
 
-class CApp
+class EngineApplication
 {
 public:
-    CApp(Session& app, IHost& host) : m_app(app), m_host(host) {}
+    EngineApplication(Session& app, IHost& host) : m_app(app), m_host(host) {}
 
     void Run()
     {
-        core::RunMainLoopPlatform([](void* ctx) -> bool { return static_cast<CApp*>(ctx)->Tick(); },
-                                  this);
+        core::RunMainLoopPlatform([](void* ctx) -> bool
+                                  { return static_cast<EngineApplication*>(ctx)->Tick(); }, this);
     }
 
     bool Tick()
@@ -1361,18 +1373,18 @@ void ApplyGameFixes(const Session& app)
     }
 }
 
-void RunGameLoop(Session& app, platform::IHostVideo& video,
+void RunGameLoop(Session& app, platform::gfx::IHostVideo& video,
                  std::chrono::steady_clock::time_point started)
 {
     if (Windowed(app.options))
     {
-        CWindowHost host(video, app.game->is_pal, started);
-        CApp(app, host).Run();
+        WindowHost host(video, app.game->is_pal, started);
+        EngineApplication(app, host).Run();
     }
     else
     {
-        CHeadlessHost host(video, started);
-        CApp(app, host).Run();
+        HeadlessHost host(video, started);
+        EngineApplication(app, host).Run();
     }
 }
 

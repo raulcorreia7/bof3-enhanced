@@ -4,11 +4,7 @@ severity: error
 message: Code in src/runtime/ must define symbols in namespace runtime, not legacy engine or machine.
 files:
   - "src/api/runtime/**"
-  - "src/runtime/game_module_loader.cpp"
-  - "src/runtime/game_module_loader.h"
-  - "src/runtime/machine.cpp"
-  - "src/runtime/machine.h"
-  - "src/runtime/overlay_registry.cpp"
+  - "src/runtime/**"
 rule:
   kind: namespace_definition
   has:

@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-namespace core
+namespace runtime
 {
 
 inline constexpr std::size_t kDefaultRewindBytes = 32UZ * 1024UZ * 1024UZ;
@@ -105,23 +105,24 @@ private:
 
     bool PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
                   bool wait_for_space);
-    bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
-    void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
+    bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, core::Arena* arena);
+    void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
+                      core::Arena* arena);
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
-                       Arena* arena);
+                       core::Arena* arena);
     void RefreshStatsCache() noexcept;
     [[nodiscard]] static bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes);
 
     void StartWorker();
     void StopWorker();
     void WorkerLoop();
-    Arena& EnsureWorkerScratch(std::size_t raw_bytes);
+    core::Arena& EnsureWorkerScratch(std::size_t raw_bytes);
 
     RewindConfig m_config{};
-    CLZ4DeltaCodec m_codec;
+    Lz4DeltaCodec m_codec;
     std::deque<Gop> m_gops;
     std::vector<std::uint8_t> m_active_keyframe;
-    ScratchLease m_scratch_lease;
+    core::ScratchLease m_scratch_lease;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
 
@@ -134,11 +135,11 @@ private:
     mutable std::condition_variable m_idle_cv;
     std::deque<PendingSnapshot> m_pending;
     std::vector<std::vector<std::uint8_t>> m_free_staging;
-    std::unique_ptr<HeapArena> m_worker_scratch;
+    std::unique_ptr<core::HeapArena> m_worker_scratch;
     std::thread m_worker;
     bool m_worker_running = false;
     bool m_stop_requested = false;
     bool m_in_flight = false;
 };
 
-} // namespace core
+} // namespace runtime

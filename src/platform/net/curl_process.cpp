@@ -16,7 +16,7 @@
   #include <string_view>
   #include <vector>
 
-namespace platform
+namespace platform::net
 {
 namespace
 {
@@ -115,6 +115,6 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
     }
 }
 
-} // namespace platform
+} // namespace platform::net
 
 #endif

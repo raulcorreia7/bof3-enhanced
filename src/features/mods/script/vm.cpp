@@ -27,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,6 +36,19 @@ namespace modding
 {
 namespace
 {
+
+struct StringHash
+{
+    using is_transparent = void;
+
+    [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+    {
+        return std::hash<std::string_view>{}(sv);
+    }
+};
+
+template <typename V>
+using StringMap = std::unordered_map<std::string, V, StringHash, std::equal_to<>>;
 
 constexpr std::array kBaseLibraries{
     luaL_Reg{"", luaopen_base},
@@ -448,7 +462,7 @@ struct Vm::Impl
 
     template <HookKind Kind, HookHandleKind HandleKind>
     static int RegisterSimpleHook(lua_State* state, const char* fn_name, const char* kind_name,
-                                  std::map<std::string, std::vector<int>, std::less<>>& table)
+                                  StringMap<std::vector<int>>& table)
     {
         auto& self = Self(state);
         if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
@@ -4651,8 +4665,8 @@ struct Vm::Impl
     int m_next_event_handle = 1;
     std::uint64_t m_rng_state = 1U;
     std::uint64_t m_rng_base_seed = 1U;
-    std::map<std::string, Xoshiro256PlusPlus, std::less<>> m_domain_rngs;
-    std::map<std::string, std::vector<int>, std::less<>> m_custom_events;
+    StringMap<Xoshiro256PlusPlus> m_domain_rngs;
+    StringMap<std::vector<int>> m_custom_events;
     CustomEventCallback m_custom_callback;
     HooksChangedCallback m_hooks_changed;
     RuntimeQueriesCallback m_runtime_queries;
@@ -4669,9 +4683,9 @@ struct Vm::Impl
     int m_failures = 0;
     int m_next_handle = 1;
     int m_next_callback_id = 1;
-    std::map<int, HookHandle> m_handles;
-    std::map<int, int> m_callbacks;
-    std::map<std::string, int, std::less<>> m_exports;
+    std::unordered_map<int, HookHandle> m_handles;
+    std::unordered_map<int, int> m_callbacks;
+    StringMap<int> m_exports;
     int m_storage_ref = LUA_NOREF;
     int m_settings_ref = LUA_NOREF;
     int m_original_ref = LUA_NOREF;
@@ -4680,12 +4694,12 @@ struct Vm::Impl
     std::vector<std::string> m_internals;
     std::vector<std::pair<std::string, SettingValue>> m_settings;
     std::map<std::string, SpecCopy, std::less<>> m_specs;
-    std::map<std::string, std::vector<int>, std::less<>> m_events;
-    std::map<std::string, std::vector<int>, std::less<>> m_filters;
-    std::map<std::string, FuncRefs, std::less<>> m_funcs;
-    std::map<std::string, bool, std::less<>> m_toggles;
-    std::map<std::string, std::int64_t, std::less<>> m_caps;
-    std::map<int, std::vector<int>> m_script_opcodes;
+    StringMap<std::vector<int>> m_events;
+    StringMap<std::vector<int>> m_filters;
+    StringMap<FuncRefs> m_funcs;
+    StringMap<bool> m_toggles;
+    StringMap<std::int64_t> m_caps;
+    std::unordered_map<int, std::vector<int>> m_script_opcodes;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_data_overrides;
     std::vector<std::function<void()>> m_staged;
     lua_State* m_state = nullptr;
@@ -5061,6 +5075,12 @@ RegisteredHookSummary Vm::RegisteredHooks() const
             summary.script_opcodes.push_back(op);
         }
     }
+    std::ranges::sort(summary.filters);
+    std::ranges::sort(summary.events);
+    std::ranges::sort(summary.func_pre);
+    std::ranges::sort(summary.func_replace);
+    std::ranges::sort(summary.func_post);
+    std::ranges::sort(summary.script_opcodes);
     return summary;
 }
 

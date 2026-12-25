@@ -73,7 +73,7 @@ constexpr std::size_t kCompiledFeatureCount =
     (sizeof(kCompiledFeatures) / sizeof(kCompiledFeatures[0])) - 1U;
 }
 
-bool CFeatureRegistry::Register(IFeature& feature)
+bool FeatureRegistry::Register(IFeature& feature)
 {
     const auto name = feature.Name();
     const auto position = std::ranges::lower_bound(m_features, name, {}, &IFeature::Name);
@@ -87,7 +87,7 @@ bool CFeatureRegistry::Register(IFeature& feature)
     return true;
 }
 
-void CFeatureRegistry::RebuildActiveOrdered()
+void FeatureRegistry::RebuildActiveOrdered()
 {
     m_active_ordered.clear();
     m_active_ordered.reserve(m_cleanup.size());
@@ -100,7 +100,7 @@ void CFeatureRegistry::RebuildActiveOrdered()
     }
 }
 
-void CFeatureRegistry::Track(IFeature& feature)
+void FeatureRegistry::Track(IFeature& feature)
 {
     if (std::ranges::find(m_cleanup, &feature) == m_cleanup.end())
     {
@@ -109,7 +109,7 @@ void CFeatureRegistry::Track(IFeature& feature)
     }
 }
 
-void CFeatureRegistry::Stop(IFeature& feature)
+void FeatureRegistry::Stop(IFeature& feature)
 {
     const auto position = std::ranges::find(m_cleanup, &feature);
     if (position != m_cleanup.end())
@@ -121,7 +121,7 @@ void CFeatureRegistry::Stop(IFeature& feature)
     }
 }
 
-bool CFeatureRegistry::Start(IFeature& feature, bool vanilla)
+bool FeatureRegistry::Start(IFeature& feature, bool vanilla)
 {
     if (Find(feature.Name()) != &feature || !FeatureAllowed(feature, vanilla))
     {
@@ -145,7 +145,7 @@ bool CFeatureRegistry::Start(IFeature& feature, bool vanilla)
     return false;
 }
 
-bool CFeatureRegistry::EnableAll(bool vanilla)
+bool FeatureRegistry::EnableAll(bool vanilla)
 {
     m_start_failed = false;
     return std::ranges::all_of(m_features,
@@ -160,7 +160,7 @@ bool CFeatureRegistry::EnableAll(bool vanilla)
                                });
 }
 
-void CFeatureRegistry::DisableAll()
+void FeatureRegistry::DisableAll()
 {
     while (!m_cleanup.empty())
     {
@@ -172,7 +172,7 @@ void CFeatureRegistry::DisableAll()
     m_active_ordered.clear();
 }
 
-void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
+void FeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
 {
     if (m_active_ordered.empty() || m_start_failed)
     {
@@ -187,7 +187,7 @@ void CFeatureRegistry::OnVBlankAll(const FeatureVBlankContext& ctx)
     }
 }
 
-void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
+void FeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
 {
     if (m_start_failed)
     {
@@ -205,13 +205,13 @@ void CFeatureRegistry::OnSettingsAll(const Settings& settings, bool vanilla)
     }
 }
 
-IFeature* CFeatureRegistry::Find(std::string_view name) const noexcept
+IFeature* FeatureRegistry::Find(std::string_view name) const noexcept
 {
     const auto position = std::ranges::lower_bound(m_features, name, {}, &IFeature::Name);
     return position != m_features.end() && (*position)->Name() == name ? *position : nullptr;
 }
 
-std::size_t CFeatureRegistry::EnabledCount() const noexcept
+std::size_t FeatureRegistry::EnabledCount() const noexcept
 {
     std::size_t count = 0U;
     for (const IFeature* feature : m_features)
@@ -224,7 +224,7 @@ std::size_t CFeatureRegistry::EnabledCount() const noexcept
     return count;
 }
 
-std::size_t CFeatureRegistry::TotalHeapBytes() const noexcept
+std::size_t FeatureRegistry::TotalHeapBytes() const noexcept
 {
     std::size_t total = 0U;
     for (const IFeature* feature : m_features)
@@ -234,20 +234,20 @@ std::size_t CFeatureRegistry::TotalHeapBytes() const noexcept
     return total;
 }
 
-void CRewindFeature::Enable()
+void RewindSystem::Enable()
 {
     if (!m_buffer)
     {
-        m_buffer = std::make_unique<core::RewindBuffer>(m_config);
+        m_buffer = std::make_unique<RewindBuffer>(m_config);
     }
 }
 
-void CRewindFeature::Disable()
+void RewindSystem::Disable()
 {
     m_buffer.reset();
 }
 
-void CRewindFeature::SetAllowAsyncCompress(bool allowed) noexcept
+void RewindSystem::SetAllowAsyncCompress(bool allowed) noexcept
 {
     m_allow_async = allowed;
     if (!m_allow_async)
@@ -260,7 +260,7 @@ void CRewindFeature::SetAllowAsyncCompress(bool allowed) noexcept
     }
 }
 
-void CRewindFeature::OnSettings(const Settings& settings)
+void RewindSystem::OnSettings(const Settings& settings)
 {
     if constexpr (!runtime::kSaveStatesEnabled)
     {
@@ -281,25 +281,25 @@ void CRewindFeature::OnSettings(const Settings& settings)
     }
 }
 
-std::size_t CRewindFeature::HeapBytes() const noexcept
+std::size_t RewindSystem::HeapBytes() const noexcept
 {
     if (!m_buffer)
     {
         return 0U;
     }
-    return sizeof(core::RewindBuffer) + m_buffer->MemoryBytes();
+    return sizeof(RewindBuffer) + m_buffer->MemoryBytes();
 }
 
-void CCrashRecorderFeature::Enable()
+void CrashRecorderSystem::Enable()
 {
     if (!m_reporter)
     {
-        m_reporter = std::make_unique<CCrashReporter>();
+        m_reporter = std::make_unique<CrashReporter>();
         m_reporter->Start(m_config);
     }
 }
 
-void CCrashRecorderFeature::Disable()
+void CrashRecorderSystem::Disable()
 {
     if (m_reporter)
     {
@@ -308,12 +308,12 @@ void CCrashRecorderFeature::Disable()
     }
 }
 
-std::size_t CCrashRecorderFeature::HeapBytes() const noexcept
+std::size_t CrashRecorderSystem::HeapBytes() const noexcept
 {
-    return m_reporter ? sizeof(CCrashReporter) : 0U;
+    return m_reporter ? sizeof(CrashReporter) : 0U;
 }
 
-void CHudFeature::Enable()
+void HudController::Enable()
 {
     if (!m_metrics)
     {
@@ -321,32 +321,32 @@ void CHudFeature::Enable()
     }
 }
 
-void CHudFeature::Disable()
+void HudController::Disable()
 {
     m_metrics.reset();
 }
 
-void CHudFeature::OnSettings(const Settings& settings)
+void HudController::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.metrics_hud_mode > 0);
 }
 
-std::size_t CHudFeature::HeapBytes() const noexcept
+std::size_t HudController::HeapBytes() const noexcept
 {
     return m_metrics ? sizeof(MetricsTracker) : 0U;
 }
 
-void CInputDisplayFeature::OnSettings(const Settings& settings)
+void InputDisplayController::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.input_display);
 }
 
-int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
+int WidescreenController::ExtraColsForMode(int mode) noexcept
 {
-    return platform::ResolveWidescreenPresetExtraCols(mode);
+    return platform::gfx::ResolveWidescreenPresetExtraCols(mode);
 }
 
-void CWidescreenFeature::Disable()
+void WidescreenController::Disable()
 {
     m_aspect_mode = kDefaultAspectMode;
     m_widescreen_mode = 0;
@@ -356,7 +356,7 @@ void CWidescreenFeature::Disable()
     }
 }
 
-void CWidescreenFeature::OnSettings(const Settings& settings)
+void WidescreenController::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
     m_widescreen_mode = settings.widescreen_mode;
@@ -366,7 +366,7 @@ void CWidescreenFeature::OnSettings(const Settings& settings)
     }
 }
 
-void CVideoFiltersFeature::Disable()
+void VideoFiltersSystem::Disable()
 {
     m_state = VideoFilterState{};
     if (m_apply != nullptr)
@@ -431,7 +431,7 @@ void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings
 }
 } // namespace
 
-void CVideoFiltersFeature::OnSettings(const Settings& settings)
+void VideoFiltersSystem::OnSettings(const Settings& settings)
 {
     m_state = VideoFilterState{};
     ApplyFilterCoreSettings(m_state, settings);
@@ -443,7 +443,7 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
     }
 }
 
-int CTextureScaleFeature::NormalizeScale(int scale) noexcept
+int TextureScaleSystem::NormalizeScale(int scale) noexcept
 {
     constexpr int kScale2x = 2;
     constexpr int kScale4x = 4;
@@ -464,27 +464,27 @@ int CTextureScaleFeature::NormalizeScale(int scale) noexcept
     return scale >= kScale4x ? kScale4x : kScale2x;
 }
 
-void CTextureScaleFeature::Disable()
+void TextureScaleSystem::Disable()
 {
     m_scale = 0;
-    m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    m_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
         m_apply(0, m_algo);
     }
 }
 
-void CTextureScaleFeature::OnSettings(const Settings& settings)
+void TextureScaleSystem::OnSettings(const Settings& settings)
 {
     m_scale = NormalizeScale(settings.texture_scale);
-    m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    m_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     if (m_apply != nullptr)
     {
         m_apply(m_scale, m_algo);
     }
 }
 
-void CAudioFiltersFeature::Disable()
+void AudioFiltersSystem::Disable()
 {
     m_low_pass = false;
     m_character = 0;
@@ -495,7 +495,7 @@ void CAudioFiltersFeature::Disable()
     }
 }
 
-void CAudioFiltersFeature::OnSettings(const Settings& settings)
+void AudioFiltersSystem::OnSettings(const Settings& settings)
 {
     m_low_pass = settings.audio_low_pass;
     m_character = settings.audio_character;
@@ -552,7 +552,7 @@ bool SnapshotFileWriter::CommitScratch(const std::filesystem::path& path, DiskWo
     return ok;
 }
 
-void CCrashBackupFeature::Configure(std::filesystem::path dir)
+void CrashBackupSystem::Configure(std::filesystem::path dir)
 {
     m_dir = std::move(dir);
     m_backup_path = m_dir.empty() ? std::filesystem::path{} : (m_dir / "crash_backup.b3s");
@@ -560,14 +560,14 @@ void CCrashBackupFeature::Configure(std::filesystem::path dir)
     m_failed_path = m_dir.empty() ? std::filesystem::path{} : (m_dir / "crash_backup.failed.b3s");
 }
 
-void CCrashBackupFeature::Disable()
+void CrashBackupSystem::Disable()
 {
-    CFlagFeature::Disable();
+    FlagFeature::Disable();
     m_pending_prompt = false;
     m_writer.DiscardScratch();
 }
 
-void CCrashBackupFeature::OnSettings(const Settings& settings)
+void CrashBackupSystem::OnSettings(const Settings& settings)
 {
     if constexpr (!runtime::kSaveStatesEnabled)
     {
@@ -586,12 +586,12 @@ void CCrashBackupFeature::OnSettings(const Settings& settings)
     }
 }
 
-std::size_t CCrashBackupFeature::HeapBytes() const noexcept
+std::size_t CrashBackupSystem::HeapBytes() const noexcept
 {
     return m_writer.HeapBytes();
 }
 
-void CCrashBackupFeature::BeginSession(bool windowed, bool vanilla)
+void CrashBackupSystem::BeginSession(bool windowed, bool vanilla)
 {
     m_pending_prompt = false;
     m_owns_session = false;
@@ -613,7 +613,7 @@ void CCrashBackupFeature::BeginSession(bool windowed, bool vanilla)
     }
 }
 
-void CCrashBackupFeature::ResolvePendingRecovery()
+void CrashBackupSystem::ResolvePendingRecovery()
 {
     m_recovery_open = false;
     if (m_eligible_session && IsEnabled() && !m_owns_session)
@@ -622,14 +622,14 @@ void CCrashBackupFeature::ResolvePendingRecovery()
     }
 }
 
-void CCrashBackupFeature::ClaimMarker()
+void CrashBackupSystem::ClaimMarker()
 {
     constexpr std::uint8_t kMarkerByte = 1U;
     const std::span<const std::uint8_t> marker(&kMarkerByte, 1U);
     m_owns_session = core::WriteFileAtomic(m_marker_path, marker);
 }
 
-void CCrashBackupFeature::EndSession()
+void CrashBackupSystem::EndSession()
 {
     if (!m_owns_session)
     {
@@ -640,7 +640,7 @@ void CCrashBackupFeature::EndSession()
     std::filesystem::remove(m_marker_path, ec);
 }
 
-std::filesystem::path CCrashBackupFeature::SetAsideFailedBackup()
+std::filesystem::path CrashBackupSystem::SetAsideFailedBackup()
 {
     std::error_code ec;
     std::string error;
@@ -653,7 +653,7 @@ std::filesystem::path CCrashBackupFeature::SetAsideFailedBackup()
     return m_failed_path;
 }
 
-bool CCrashBackupFeature::ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept
+bool CrashBackupSystem::ShouldCapture(std::uint64_t vsync, std::size_t image_count) noexcept
 {
     if (!m_owns_session || m_captures_blocked || !IsEnabled() || m_interval_minutes <= 0 ||
         m_backup_path.empty())
@@ -684,8 +684,8 @@ bool CCrashBackupFeature::ShouldCapture(std::uint64_t vsync, std::size_t image_c
     return vsync >= m_last_capture_vsync + interval_vblanks;
 }
 
-bool CCrashBackupFeature::CommitCapture(DiskWorker* worker, std::uint64_t vsync,
-                                        std::size_t image_count)
+bool CrashBackupSystem::CommitCapture(DiskWorker* worker, std::uint64_t vsync,
+                                      std::size_t image_count)
 {
     if (!IsEnabled() || !m_writer.CommitScratch(m_backup_path, worker))
     {
@@ -695,7 +695,7 @@ bool CCrashBackupFeature::CommitCapture(DiskWorker* worker, std::uint64_t vsync,
     return true;
 }
 
-void CCrashBackupFeature::RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept
+void CrashBackupSystem::RecordCapture(std::uint64_t vsync, std::size_t image_count) noexcept
 {
     m_has_captured = true;
     m_pending_image_capture = false;
@@ -703,17 +703,17 @@ void CCrashBackupFeature::RecordCapture(std::uint64_t vsync, std::size_t image_c
     m_seen_image_count = image_count;
 }
 
-void CFastStoryFeature::Disable()
+void FastStoryController::Disable()
 {
     const bool was_enabled = IsEnabled();
-    CFlagFeature::Disable();
+    FlagFeature::Disable();
     if (was_enabled && m_apply != nullptr)
     {
         m_apply(1);
     }
 }
 
-void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
+void FastStoryController::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (!IsEnabled() || !ctx.before_step || m_apply == nullptr)
     {
@@ -722,7 +722,7 @@ void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
     m_apply(m_message_speed);
 }
 
-void CFastStoryFeature::OnSettings(const Settings& settings)
+void FastStoryController::OnSettings(const Settings& settings)
 {
     m_message_speed = settings.message_speed;
     // Keep the VBlank hook active at 1x for live play so confirm presses still finish the
@@ -731,26 +731,26 @@ void CFastStoryFeature::OnSettings(const Settings& settings)
     SetEnabled(m_allow_reveal_skip || m_message_speed != 1);
 }
 
-void CBattleFastForwardFeature::ConfigurePrefixes(std::string_view battle_prefix,
-                                                  std::string_view boss_prefix) noexcept
+void BattleFastForwardController::ConfigurePrefixes(std::string_view battle_prefix,
+                                                    std::string_view boss_prefix) noexcept
 {
     m_battle_prefix = battle_prefix;
     m_boss_prefix = boss_prefix;
 }
 
-void CBattleFastForwardFeature::Disable()
+void BattleFastForwardController::Disable()
 {
-    CFlagFeature::Disable();
+    FlagFeature::Disable();
     m_in_battle = false;
 }
 
-void CBattleFastForwardFeature::OnSettings(const Settings& settings)
+void BattleFastForwardController::OnSettings(const Settings& settings)
 {
     m_speed = settings.fast_forward_speed;
     SetEnabled(settings.battle_fast_forward);
 }
 
-void CBattleFastForwardFeature::OnImagesChanged(const runtime::OverlayRegistry& registry)
+void BattleFastForwardController::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
     if (!IsEnabled())
     {
@@ -775,7 +775,7 @@ void CBattleFastForwardFeature::OnImagesChanged(const runtime::OverlayRegistry& 
     m_in_battle = found;
 }
 
-unsigned CBattleFastForwardFeature::ActiveSteps() const noexcept
+unsigned BattleFastForwardController::ActiveSteps() const noexcept
 {
     if (!IsBattleActive())
     {
@@ -788,12 +788,12 @@ unsigned CBattleFastForwardFeature::ActiveSteps() const noexcept
     return core::Clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
 }
 
-bool CBattleFastForwardFeature::IsUncapped() const noexcept
+bool BattleFastForwardController::IsUncapped() const noexcept
 {
     return IsBattleActive() && m_speed == kUncappedFastForwardSpeed;
 }
 
-void CLogoSkipFeature::BindMachine(runtime::Machine* machine) noexcept
+void LogoSkipController::BindMachine(runtime::Machine* machine) noexcept
 {
     m_machine = machine;
     if (m_machine != nullptr)
@@ -802,46 +802,46 @@ void CLogoSkipFeature::BindMachine(runtime::Machine* machine) noexcept
     }
 }
 
-void CLogoSkipFeature::Enable()
+void LogoSkipController::Enable()
 {
-    CFlagFeature::Enable();
+    FlagFeature::Enable();
     if (m_machine != nullptr)
     {
         m_machine->SetSkipLogo(true);
     }
 }
 
-void CLogoSkipFeature::Disable()
+void LogoSkipController::Disable()
 {
-    CFlagFeature::Disable();
+    FlagFeature::Disable();
     if (m_machine != nullptr)
     {
         m_machine->SetSkipLogo(false);
     }
 }
 
-void CLogoSkipFeature::OnSettings(const Settings& settings)
+void LogoSkipController::OnSettings(const Settings& settings)
 {
     SetEnabled(settings.skip_logo);
 }
 
-void CAutoSaveAreaFeature::Configure(const std::filesystem::path& data_dir,
-                                     std::string_view area_prefix)
+void AutoSaveAreaSystem::Configure(const std::filesystem::path& data_dir,
+                                   std::string_view area_prefix)
 {
     m_save_path = AutoSaveStatePath(data_dir);
     m_area_prefix = area_prefix;
 }
 
-void CAutoSaveAreaFeature::Disable()
+void AutoSaveAreaSystem::Disable()
 {
-    CFlagFeature::Disable();
+    FlagFeature::Disable();
     m_pending_capture = false;
     m_active_area.clear();
     m_settle_target_vsync = 0U;
     m_writer.DiscardScratch();
 }
 
-void CAutoSaveAreaFeature::OnSettings(const Settings& settings)
+void AutoSaveAreaSystem::OnSettings(const Settings& settings)
 {
     if constexpr (!runtime::kSaveStatesEnabled)
     {
@@ -851,12 +851,12 @@ void CAutoSaveAreaFeature::OnSettings(const Settings& settings)
     SetEnabled(settings.auto_save_area);
 }
 
-std::size_t CAutoSaveAreaFeature::HeapBytes() const noexcept
+std::size_t AutoSaveAreaSystem::HeapBytes() const noexcept
 {
     return m_writer.HeapBytes();
 }
 
-void CAutoSaveAreaFeature::OnImagesChanged(const runtime::OverlayRegistry& registry)
+void AutoSaveAreaSystem::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
     if (!IsEnabled() || m_area_prefix.empty())
     {
@@ -880,7 +880,7 @@ void CAutoSaveAreaFeature::OnImagesChanged(const runtime::OverlayRegistry& regis
     }
 }
 
-bool CAutoSaveAreaFeature::ShouldCapture(std::uint64_t vsync) noexcept
+bool AutoSaveAreaSystem::ShouldCapture(std::uint64_t vsync) noexcept
 {
     if (!IsEnabled() || !m_pending_capture || m_save_path.empty())
     {
@@ -903,8 +903,8 @@ std::uint64_t FeedbackNowMs() noexcept
 }
 } // namespace
 
-void CFeedbackFeature::Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollFn poll,
-                            ResetFn reset, IsFocusedFn is_focused) noexcept
+void FeedbackSystem::Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollFn poll, ResetFn reset,
+                          IsFocusedFn is_focused) noexcept
 {
     m_mixer.SetSink(sink);
     m_set_enabled = set_enabled;
@@ -914,7 +914,7 @@ void CFeedbackFeature::Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollF
     SyncEnabledMask();
 }
 
-void CFeedbackFeature::SetAllowed(bool allowed) noexcept
+void FeedbackSystem::SetAllowed(bool allowed) noexcept
 {
     m_allowed = allowed;
     if (!allowed)
@@ -924,13 +924,13 @@ void CFeedbackFeature::SetAllowed(bool allowed) noexcept
     SyncEnabledMask();
 }
 
-void CFeedbackFeature::Enable()
+void FeedbackSystem::Enable()
 {
     m_enabled = true;
     SyncEnabledMask();
 }
 
-void CFeedbackFeature::Disable()
+void FeedbackSystem::Disable()
 {
     m_enabled = false;
     m_combat_particles = 0;
@@ -940,7 +940,7 @@ void CFeedbackFeature::Disable()
     SyncEnabledMask();
 }
 
-void CFeedbackFeature::OnSettings(const Settings& settings)
+void FeedbackSystem::OnSettings(const Settings& settings)
 {
     m_mixer.Configure(FeedbackSettings{
         .master_strength = settings.vibration_strength,
@@ -1014,7 +1014,7 @@ struct CoalescedHit
 };
 
 std::size_t PollAndCoalesceFeedback(
-    CFeedbackFeature::PollFn poll,
+    FeedbackSystem::PollFn poll,
     std::array<runtime::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events) noexcept
 {
     std::size_t count = 0U;
@@ -1048,7 +1048,7 @@ std::size_t PollAndCoalesceFeedback(
 }
 } // namespace
 
-void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
+void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (ctx.before_step)
     {
@@ -1079,7 +1079,7 @@ void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
     m_mixer.Step(now_ms);
 }
 
-void CFeedbackFeature::StepPaused(std::uint64_t now_ms) noexcept
+void FeedbackSystem::StepPaused(std::uint64_t now_ms) noexcept
 {
     if (m_is_focused != nullptr && !m_is_focused())
     {
@@ -1092,7 +1092,7 @@ void CFeedbackFeature::StepPaused(std::uint64_t now_ms) noexcept
     m_mixer.Step(now_ms);
 }
 
-bool CFeedbackFeature::Preview(std::uint64_t now_ms) noexcept
+bool FeedbackSystem::Preview(std::uint64_t now_ms) noexcept
 {
     if (!m_enabled || !m_allowed)
     {
@@ -1101,7 +1101,7 @@ bool CFeedbackFeature::Preview(std::uint64_t now_ms) noexcept
     return m_mixer.Preview(now_ms);
 }
 
-bool CFeedbackFeature::TriggerEvent(const runtime::FeedbackEvent& event) noexcept
+bool FeedbackSystem::TriggerEvent(const runtime::FeedbackEvent& event) noexcept
 {
     if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
     {
@@ -1110,8 +1110,8 @@ bool CFeedbackFeature::TriggerEvent(const runtime::FeedbackEvent& event) noexcep
     return m_mixer.Trigger(event, FeedbackNowMs());
 }
 
-bool CFeedbackFeature::TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
-                                        std::uint64_t now_ms) noexcept
+bool FeedbackSystem::TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
+                                      std::uint64_t now_ms) noexcept
 {
     if (!m_enabled || !m_allowed || (m_is_focused != nullptr && !m_is_focused()))
     {
@@ -1123,7 +1123,7 @@ bool CFeedbackFeature::TriggerModRumble(std::uint16_t low, std::uint16_t high, s
                                  now_ms);
 }
 
-void CFeedbackFeature::StopAll() noexcept
+void FeedbackSystem::StopAll() noexcept
 {
     m_mixer.StopAll();
     if (m_reset != nullptr)
@@ -1132,8 +1132,8 @@ void CFeedbackFeature::StopAll() noexcept
     }
 }
 
-void CFeedbackFeature::SetVisualEffectsLevels(int combat_particles, int battle_modern_fx,
-                                              int experimental_spell_aura_mode) noexcept
+void FeedbackSystem::SetVisualEffectsLevels(int combat_particles, int battle_modern_fx,
+                                            int experimental_spell_aura_mode) noexcept
 {
     m_combat_particles = combat_particles;
     m_battle_modern_fx = battle_modern_fx;
@@ -1141,7 +1141,7 @@ void CFeedbackFeature::SetVisualEffectsLevels(int combat_particles, int battle_m
     SyncEnabledMask();
 }
 
-void CFeedbackFeature::SyncEnabledMask() noexcept
+void FeedbackSystem::SyncEnabledMask() noexcept
 {
     if (m_set_enabled != nullptr)
     {

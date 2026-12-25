@@ -15,7 +15,7 @@
 #include <mutex>
 #include <numbers>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -812,4 +812,4 @@ VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif, bool flas
                                       });
 }
 
-} // namespace platform
+} // namespace platform::gfx

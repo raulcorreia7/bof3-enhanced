@@ -34,8 +34,10 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
+using namespace runtime;
+
 namespace
 {
 using namespace modding;
@@ -373,7 +375,7 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
     };
 }
 
-bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t index,
+bool ScriptSession::Add(ModScriptRuntime& next, ModManager& manager, std::size_t index,
                         std::uint32_t seed)
 {
     auto& item = manager.Items()[index];
@@ -424,7 +426,7 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
 }
 
 void MarkLoadedMods(ModManager& manager, const std::vector<std::size_t>& indices,
-                    const CModRuntime& next)
+                    const ModScriptRuntime& next)
 {
     for (const auto index : indices)
     {
@@ -519,7 +521,7 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
             };
         },
         indices, backings, requests);
-    CModRuntime next;
+    ModScriptRuntime next;
     for (const auto& err : next.LoadAll(std::move(requests)))
     {
         core::Log::Error("mods", "pack={} stage={} error={}", err.id, err.stage, err.message);
@@ -1330,4 +1332,4 @@ VictoryFacts ScriptSession::Victory() const
 {
     return m_bridge.victory();
 }
-}
+} // namespace modding

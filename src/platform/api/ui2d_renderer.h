@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace platform
+namespace platform::gfx
 {
 
 struct UI2dVertex
@@ -70,4 +70,4 @@ public:
                         std::span<const UI2dDrawCmd> cmds) = 0;
 };
 
-} // namespace platform
+} // namespace platform::gfx

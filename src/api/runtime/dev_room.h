@@ -79,10 +79,6 @@ struct DevRoomExtension
     bool (*record)(void* context, int index, DevRoomExtensionRecord& out) = nullptr;
 };
 
-bool DevRoomRegisterExtension(const DevRoomExtension* extension);
-void DevRoomUnregisterExtension(const DevRoomExtension* extension);
-void DevRoomClearExtensions();
-
 // A provider can place a physical station in the world room. `room` selects the
 // hall (0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training); `x` and `y`
 // are cells in the 80x80 Dev Room map. Stepping on the station calls `invoke`;
@@ -106,10 +102,6 @@ struct DevRoomWorldExtension
     int (*count)(void* context) = nullptr;
     bool (*station)(void* context, int index, DevRoomWorldStation& out) = nullptr;
 };
-
-bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension);
-void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension);
-void DevRoomClearWorldExtensions();
 
 // Data-driven custom room descriptor for the Modder Sandbox registry.
 // Custom rooms must use ids >= kDevRoomCustomIdBase. Strings are borrowed and
@@ -146,14 +138,6 @@ struct DevRoomCustomStation
     void* context = nullptr;
     bool (*invoke)(void* context, char* result, std::size_t result_cap) = nullptr;
 };
-
-bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room);
-void DevRoomUnregisterCustomRoom(const DevRoomCustomRoom* room);
-void DevRoomClearCustomRooms();
-
-bool DevRoomRegisterStation(const DevRoomCustomStation* station);
-void DevRoomUnregisterStation(const DevRoomCustomStation* station);
-void DevRoomClearCustomStations();
 
 struct DevRoomArea
 {

@@ -23,7 +23,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -2093,4 +2093,4 @@ bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out)
     return true;
 }
 
-} // namespace platform
+} // namespace platform::gfx

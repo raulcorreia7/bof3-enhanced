@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace platform
+namespace platform::gfx
 {
 
 enum class HdrMode : std::uint8_t
@@ -275,4 +275,4 @@ inline constexpr float kScRgbRefNits = 80.0F;
     };
 }
 
-} // namespace platform
+} // namespace platform::gfx

@@ -102,11 +102,11 @@ void SyncEffectiveMotion(const Session& app) noexcept
     const bool blocked = app.options.vanilla || app.achievements.Hardcore();
     const int mode = blocked ? 0 : app.settings.motion_interpolation;
     psx::SetPrecision(app.settings.precise_geometry, mode > 0);
-    platform::SetMotionInterpolationMode(mode);
+    platform::gfx::SetMotionInterpolationMode(mode);
 }
 
 std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& game,
-                                 const UiModuleDescriptor* ui)
+                                 const ui::UiModuleDescriptor* ui)
 {
     const psx::DiscVerifyResult res = psx::VerifyDisc(disc, game.serial, game.boot_exe);
     if (res.ok)
@@ -122,7 +122,7 @@ std::string VerifyDiscOrSentence(psx::IDiscSource& disc, const runtime::Game& ga
 
 std::unique_ptr<psx::IDiscSource> OpenChosen(const std::filesystem::path& path,
                                              const runtime::Game& game,
-                                             const UiModuleDescriptor* ui, std::string& problem)
+                                             const ui::UiModuleDescriptor* ui, std::string& problem)
 {
     const std::array one = {path};
     auto disc = psx::LocateDisc(one, game.boot_exe, game.catalog);
@@ -329,7 +329,7 @@ void SyncMemCardSelection(Session& app)
     for (int port = 0; port < 2; ++port)
     {
         const std::string_view raw = names[static_cast<std::size_t>(port)];
-        const std::string normalized = psx::CDiskCardStore::NormalizeCardName(port, raw);
+        const std::string normalized = psx::DiskCardStore::NormalizeCardName(port, raw);
         if (app.async_card_store.CardName(port) == normalized)
         {
             continue;
@@ -341,13 +341,13 @@ void SyncMemCardSelection(Session& app)
 }
 
 runtime::Machine* ResetMachineForOverlay(Session& app, psx::IDiscSource& disc,
-                                         platform::IHostVideo& video)
+                                         platform::gfx::IHostVideo& video)
 {
     return CreateOrResetMachine(app, disc, video) ? app.machine.get() : nullptr;
 }
 
 runtime::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
-                                         platform::IHostVideo& video)
+                                         platform::gfx::IHostVideo& video)
 {
     if (!CreateOrResetMachine(app, disc, video))
     {
@@ -564,7 +564,7 @@ void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
 {
     (void)vanilla;
     (void)area_atmospheres;
-    platform::ClearBuiltinAreaAtmosphere();
+    platform::gfx::ClearBuiltinAreaAtmosphere();
 }
 
 void OnOverlaySettingsChanged(Session& app)
@@ -672,9 +672,9 @@ ReloadOutcome ReloadLocalesTarget(Session& app)
 
 ReloadOutcome ReloadTexturesTarget(Session& app)
 {
-    platform::ReloadRenderOverrides();
+    platform::gfx::ReloadRenderOverrides();
 #ifdef ENGINE_TEXTURE_PACK
-    platform::SetTextureModPacks(SessionTexturePackPaths(app));
+    platform::gfx::SetTextureModPacks(SessionTexturePackPaths(app));
 #else
     (void)app;
 #endif
@@ -686,15 +686,15 @@ ReloadOutcome ReloadShadersTarget(Session& app)
     const std::filesystem::path dir = ResolveShaderOverrideDir(app);
     if (!dir.empty())
     {
-        platform::SetShaderOverrideDirectory(dir);
+        platform::gfx::SetShaderOverrideDirectory(dir);
     }
-    const platform::ShaderReloadResult res = platform::ReloadShaders();
+    const platform::gfx::ShaderReloadResult res = platform::gfx::ReloadShaders();
     if (!res.ok)
     {
         return {false, res.error.empty() ? "shader reload failed" : res.error};
     }
     return {true, std::format("reloaded {} shader override(s) (gen {})", res.reloaded_count,
-                              platform::ShaderReloadGeneration())};
+                              platform::gfx::ShaderReloadGeneration())};
 }
 
 void UpdateModuleInfoFromSlot(const runtime::GameModuleSlot& slot)
@@ -706,7 +706,7 @@ void UpdateModuleInfoFromSlot(const runtime::GameModuleSlot& slot)
     }
     auto copy_cstr = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
-    SetActiveGameModuleInfo(RuntimeModuleInfo{
+    core::SetActiveGameModuleInfo(core::RuntimeModuleInfo{
         .id = copy_cstr(active->ModuleID()),
         .version = copy_cstr(active->ModuleVersion()),
         .git_commit = copy_cstr(active->ModuleGitCommit()),
@@ -785,7 +785,8 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     return {true, std::format("reloaded game module (gen {})", app.game_module_slot->Generation())};
 }
 
-OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video);
+ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
+                                    platform::gfx::IHostVideo& video);
 
 ReloadOutcome ReloadUiModuleTarget(Session& app)
 {
@@ -807,13 +808,17 @@ ReloadOutcome ReloadUiModuleTarget(Session& app)
     {
         return {false, reason.empty() ? "failed to load ui module candidate" : reason};
     }
-    const UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
+    const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
     app.overlay.Close();
     app.overlay.Destroy();
     app.ui_module_slot->SwapActive(std::move(candidate));
     app.overlay.Bind(&app.ui_module_slot->Active());
     app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
     app.overlay.RestoreHotReloadState(snapshot);
+    app.event_bus.Publish(ModuleReloadedEvent{
+        .module_name = "ui",
+        .generation = app.ui_module_slot->Generation(),
+    });
     return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
 #endif
 }
@@ -834,8 +839,8 @@ ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
     {
         return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
     }
-    const platform::UpscalerModuleHost host{
-        .register_impl = &platform::RegisterTextureUpscalerImpl,
+    const platform::gfx::UpscalerModuleHost host{
+        .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
     };
     const auto& old_desc = app.upscaler_module_slot->Active();
     if (old_desc.unregister_upscalers != nullptr)
@@ -848,6 +853,10 @@ ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
     {
         new_desc.register_upscalers(&host);
     }
+    app.event_bus.Publish(ModuleReloadedEvent{
+        .module_name = "upscaler",
+        .generation = app.upscaler_module_slot->Generation(),
+    });
     return {true, std::format("reloaded upscaler module (gen {})",
                               app.upscaler_module_slot->Generation())};
 #endif
@@ -868,7 +877,7 @@ void RegisterHotReloadWatches(Session& app)
     const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
     if (!shader_dir.empty())
     {
-        platform::SetShaderOverrideDirectory(shader_dir);
+        platform::gfx::SetShaderOverrideDirectory(shader_dir);
         (void)app.hot_reload.WatchDirectory(ReloadCategory::Shaders, "shaders", shader_dir,
                                             {".spv", ".glsl"}, false, kFastDebounceMs);
     }
@@ -1012,7 +1021,7 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
                            ? std::to_string(app.game_module_slot->Generation())
                            : "static"});
     session_sec.fields.push_back(
-        {"shader_gen", std::to_string(platform::ShaderReloadGeneration())});
+        {"shader_gen", std::to_string(platform::gfx::ShaderReloadGeneration())});
     if (app.game != nullptr && app.game->dev_room.diagnostics != nullptr)
     {
         runtime::DevRoomDiagnostics diag{};
@@ -1031,7 +1040,7 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
     return snap;
 }
 
-void ConnectDevOverlay(OverlayConfig& config, Session& app)
+void ConnectDevOverlay(ui::OverlayConfig& config, Session& app)
 {
     config.dev_reload = [&app](std::string_view target)
     { return HandleDevReloadCommand(app, target); };
@@ -1041,7 +1050,7 @@ void ConnectDevOverlay(OverlayConfig& config, Session& app)
     config.dev_metrics_reset = []() { core::Metrics::Instance().Reset(); };
 }
 
-void ConnectUpdaterOverlay(OverlayConfig& config, Session& app)
+void ConnectUpdaterOverlay(ui::OverlayConfig& config, Session& app)
 {
     config.update_status = [&app]() { return app.updater.StatusSummary(); };
     config.update_check_async = [&app]() { app.updater.CheckAsync(); };
@@ -1053,12 +1062,13 @@ void ConnectUpdaterOverlay(OverlayConfig& config, Session& app)
     config.update_poll = [&app]() { return app.updater.PollPrompt(); };
 }
 
-OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
+ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
+                                    platform::gfx::IHostVideo& video)
 {
     app.active_disc = &disc;
     app.active_video = &video;
     SetupHotReload(app);
-    OverlayConfig config{
+    ui::OverlayConfig config{
         .game = app.game,
         .machine = app.machine.get(),
         .disc = &disc,
@@ -1068,7 +1078,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::
         .input = &app.input,
         .audio = &app.live_audio,
         .disk_worker = &app.disk_worker,
-        .crash_reporter = [&app]() -> CCrashReporter* { return app.flight.Reporter(); },
+        .crash_reporter = [&app]() -> CrashReporter* { return app.flight.Reporter(); },
         .localization = &app.localization,
         .reset_machine = [&app, &disc, &video]() -> runtime::Machine*
         { return ResetMachineForOverlay(app, disc, video); },
@@ -1076,7 +1086,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::
         { return ResetToTitleForOverlay(app, disc, video); },
         .open_card_save = [&app]() { return OpenCardSave(app); },
         .save_suspend = [&app]() { return SaveSuspendNow(app); },
-        .rewind_buffer = [&app]() -> core::RewindBuffer* { return app.rewind.Buffer(); },
+        .rewind_buffer = [&app]() -> RewindBuffer* { return app.rewind.Buffer(); },
         .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
         .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
         .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
@@ -1143,7 +1153,7 @@ void ConfigureAndStartSessionUpdater(Session& app)
         cfg.module_path = app.game_module_slot->Active()->Path();
     }
     cfg.launch_args = app.launch_args;
-    cfg.current_version = std::string(GetBuildInfo().version);
+    cfg.current_version = std::string(core::GetBuildInfo().version);
     cfg.source.repository = app.settings.update_repository;
     cfg.source.channel = app.settings.update_channel;
     cfg.source.target = app.settings.update_target;
@@ -1173,7 +1183,7 @@ void ConfigureAndStartSessionUpdater(Session& app)
 #endif
 }
 
-void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::gfx::IHostVideo& video)
 {
     app.disk_worker.Start();
     PrefetchHotVFSAssets(app);
@@ -1206,7 +1216,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHo
 
 void HoldHangWatch(Session& app, bool held) noexcept
 {
-    if (CCrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
+    if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
     {
         reporter->SetPaused(held);
     }
@@ -1258,7 +1268,7 @@ bool AskCrashRecoveryChoice(Session& app, const std::optional<PendingCrashInfo>&
     const bool resume =
         app.overlay.IsInstalled()
             ? (app.overlay.RunCrashRecovery(summary, crash_root, resume_zip, can_resume) ==
-               CrashRecoveryChoice::Resume)
+               ui::CrashRecoveryChoice::Resume)
             : (can_resume && PromptResumeBeforeCrash());
     HoldHangWatch(app, false);
     return resume;
@@ -1317,7 +1327,7 @@ void MaybePromptAndRestoreCrashBackup(Session& app)
         return;
     }
     app.options.load_snapshot = resume_path;
-    app.crash_backup_restore = true;
+    app.boot.snapshot_mode = StartSnapshotMode::CrashBackup;
     core::Log::Info("state", "scheduled crash backup restore from \"{}\"", resume_path.string());
 }
 
@@ -1341,7 +1351,7 @@ void BeginCrashBackupSession(Session& app)
 
 void ApplySceneLightingFilters(const VideoFilterState& state)
 {
-    platform::SetSceneLighting(
+    platform::gfx::SetSceneLighting(
         state.radiance_cascades, state.soft_shadows,
         {
             .light_intensity = state.light_intensity,
@@ -1363,14 +1373,14 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
 
 void ApplyVideoFilters(const VideoFilterState& state)
 {
-    platform::SetTextureFilter(state.texture_filter);
-    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
-    platform::SetTexturePolicy(state.texture_policy);
-    platform::SetOutputFilter(state.output_filter);
-    platform::SetPostAaMode(state.post_aa_mode);
-    platform::SetDisplayEffect(state.display_effect);
+    platform::gfx::SetTextureFilter(state.texture_filter);
+    platform::gfx::SetPixelArtSmoothing(state.pixel_art_smoothing);
+    platform::gfx::SetTexturePolicy(state.texture_policy);
+    platform::gfx::SetOutputFilter(state.output_filter);
+    platform::gfx::SetPostAaMode(state.post_aa_mode);
+    platform::gfx::SetDisplayEffect(state.display_effect);
     ApplySceneLightingFilters(state);
-    platform::SetFieldEffects({
+    platform::gfx::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
         .water_effects = state.water_effects,
         .day_night_cycle = state.day_night_cycle,
@@ -1383,16 +1393,16 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .combat_particles = state.combat_particles,
         .status_aura_fx = state.status_aura_fx,
     });
-    platform::SetPostEffects({
+    platform::gfx::SetPostEffects({
         .bloom = state.bloom,
         .depth_of_field = state.depth_of_field,
         .cas_sharpness = state.cas_sharpness,
     });
-    platform::SetPresentLinearFilter(state.linear_filter);
-    platform::SetAntiAliasMode(state.aa_mode);
-    platform::SetDitherMode(state.dither_mode);
-    platform::SetColor24Bit(state.color_24bit);
-    platform::SetChromaSmoothing(state.chroma_smooth);
+    platform::gfx::SetPresentLinearFilter(state.linear_filter);
+    platform::gfx::SetAntiAliasMode(state.aa_mode);
+    platform::gfx::SetDitherMode(state.dither_mode);
+    platform::gfx::SetColor24Bit(state.color_24bit);
+    platform::gfx::SetChromaSmoothing(state.chroma_smooth);
 }
 
 void BindAudioAndRebuildCallbacks(Session& app)
@@ -1400,7 +1410,7 @@ void BindAudioAndRebuildCallbacks(Session& app)
     app.audio_filters.BindApply(
         +[](void* user, bool low_pass, int character, const std::string& device)
         {
-            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            if (auto* audio = static_cast<platform::audio::AudioOut*>(user); audio != nullptr)
             {
                 audio->SetLowPassEnabled(low_pass);
                 audio->SetCharacter(character);
@@ -1409,10 +1419,10 @@ void BindAudioAndRebuildCallbacks(Session& app)
             }
         },
         &app.live_audio);
-    platform::SetGPURebuildCallback(
+    platform::gfx::SetGPURebuildCallback(
         +[](void* user) noexcept
         {
-            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            if (auto* audio = static_cast<platform::audio::AudioOut*>(user); audio != nullptr)
             {
                 audio->RequestRefill();
             }
@@ -1423,40 +1433,41 @@ void BindAudioAndRebuildCallbacks(Session& app)
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
-    platform::KeepWidescreenOverscan(!app.options.headless);
-    platform::SetWeatherVanillaDisabled(app.options.vanilla);
-    platform::SetRenderImpulsesEnabled(!app.options.vanilla);
-    platform::SetSustainedAuraCallback(app.options.vanilla ? nullptr
-                                                           : &runtime::EmitSustainedBattleAuras);
+    platform::gfx::KeepWidescreenOverscan(!app.options.headless);
+    platform::gfx::SetWeatherVanillaDisabled(app.options.vanilla);
+    platform::gfx::SetRenderImpulsesEnabled(!app.options.vanilla);
+    platform::gfx::SetSustainedAuraCallback(
+        app.options.vanilla ? nullptr : &runtime::EmitSustainedBattleAuras);
     if (app.options.vanilla)
     {
-        platform::ClearBattleImpactPulses();
+        platform::gfx::ClearBattleImpactPulses();
     }
-    platform::SetBattleOcclusionReveal(
+    platform::gfx::SetBattleOcclusionReveal(app.options.vanilla
+                                                ? platform::gfx::BattleOcclusionMode::Off
+                                                : static_cast<platform::gfx::BattleOcclusionMode>(
+                                                      app.settings.battle_occlusion_reveal));
+    platform::gfx::SetHdrConfig(
         app.options.vanilla
-            ? platform::BattleOcclusionMode::Off
-            : static_cast<platform::BattleOcclusionMode>(app.settings.battle_occlusion_reveal));
-    platform::SetHdrConfig(
-        app.options.vanilla
-            ? platform::HdrConfig{}
-            : platform::HdrConfig{
-                  .mode = static_cast<platform::HdrMode>(app.settings.hdr_mode),
-                  .tonemap = static_cast<platform::TonemapMode>(app.settings.tonemap_mode),
+            ? platform::gfx::HdrConfig{}
+            : platform::gfx::HdrConfig{
+                  .mode = static_cast<platform::gfx::HdrMode>(app.settings.hdr_mode),
+                  .tonemap = static_cast<platform::gfx::TonemapMode>(app.settings.tonemap_mode),
                   .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
     ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
-                                 platform::SetAspectMode(aspect_mode);
-                                 platform::SetWidescreenMode(
-                                     extra_cols, extra_cols == CWidescreenFeature::kExtraColsAuto);
+                                 platform::gfx::SetAspectMode(aspect_mode);
+                                 platform::gfx::SetWidescreenMode(
+                                     extra_cols,
+                                     extra_cols == WidescreenController::kExtraColsAuto);
                              });
     app.video_filters.BindApply(&ApplyVideoFilters);
     app.texture_scale.BindApply(+[](int scale, int algo)
                                 {
-                                    platform::SetTextureScaleAlgo(algo);
-                                    platform::SetTextureScale(scale);
+                                    platform::gfx::SetTextureScaleAlgo(algo);
+                                    platform::gfx::SetTextureScale(scale);
                                 });
     BindAudioAndRebuildCallbacks(app);
 }
@@ -1490,7 +1501,7 @@ void BindFeatureCallbacks(Session& app)
     }
 }
 
-bool RegisterFeatureList(CFeatureRegistry& registry, std::initializer_list<IFeature*> features)
+bool RegisterFeatureList(FeatureRegistry& registry, std::initializer_list<IFeature*> features)
 {
     return std::ranges::all_of(features,
                                [&registry](IFeature* feature)
@@ -1585,7 +1596,7 @@ std::filesystem::path ResolveBackupDir(const Session& app)
     }
     auto exe_dir = ExecutableDir();
     std::error_code ec;
-    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / CCrashBackupFeature::kMarkerFile, ec))
+    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / CrashBackupSystem::kMarkerFile, ec))
     {
         return exe_dir;
     }
@@ -1618,7 +1629,10 @@ bool PrepareInitialSnapshot(Session& app)
         const auto status = InspectSuspendState(path);
         if (status != SuspendStateStatus::Present)
         {
-            app.suspend_restore_failed = status == SuspendStateStatus::Failed;
+            if (status == SuspendStateStatus::Failed)
+            {
+                app.boot.suspend_state = SuspendState::RestoreFailed;
+            }
             return true;
         }
     }
@@ -1630,21 +1644,29 @@ bool PrepareInitialSnapshot(Session& app)
     }
     if (app.start_snapshot)
     {
+        if (app.boot.snapshot_mode == StartSnapshotMode::None)
+        {
+            app.boot.snapshot_mode =
+                suspend ? StartSnapshotMode::Suspend : StartSnapshotMode::Explicit;
+        }
         return true;
     }
-    if (app.crash_backup_restore)
+    if (app.boot.IsCrashBackupRestore())
     {
         FailCrashBackupRestore(app, "missing or incompatible snapshot", false);
         return true;
     }
     core::Log::Error("snapshot", "missing or incompatible snapshot {}", path.string());
-    app.suspend_restore_failed = suspend;
+    if (suspend)
+    {
+        app.boot.suspend_state = SuspendState::RestoreFailed;
+    }
     return suspend;
 }
 
 } // namespace
 
-bool CAsyncCardStore::Write(int port, std::span<const std::uint8_t> data)
+bool AsyncCardStore::Write(int port, std::span<const std::uint8_t> data)
 {
     if (!m_disk.Active())
     {
@@ -1671,7 +1693,7 @@ bool CAsyncCardStore::Write(int port, std::span<const std::uint8_t> data)
     return m_disk.Write(port, data);
 }
 
-void CDigestLogFeature::Enable()
+void DigestLogSystem::Enable()
 {
     if (m_path.empty())
     {
@@ -1679,7 +1701,7 @@ void CDigestLogFeature::Enable()
     }
     if (!m_logger)
     {
-        m_logger = std::make_unique<platform::DigestLogger>();
+        m_logger = std::make_unique<DigestLogger>();
     }
     if (!m_logger->IsOpen() && !m_logger->Open(m_path))
     {
@@ -1687,7 +1709,7 @@ void CDigestLogFeature::Enable()
     }
 }
 
-void CDigestLogFeature::Disable()
+void DigestLogSystem::Disable()
 {
     if (m_logger)
     {
@@ -1738,21 +1760,21 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
                                          const std::filesystem::path& settings_dir)
 {
     const std::filesystem::path lock_dir = settings_dir.empty() ? exe_dir : settings_dir;
-    app.boot_lock_path = lock_dir / "boot.lock";
+    app.boot.boot_lock_path = lock_dir / "boot.lock";
     std::error_code lock_ec;
     const bool track_boot_lock = !app.options.vanilla && Windowed(app.options) &&
                                  !app.options.offscreen && !lock_dir.empty();
     const bool stale_boot_lock =
-        track_boot_lock && std::filesystem::exists(app.boot_lock_path, lock_ec);
-    app.safe_mode_active = app.options.safe_mode || stale_boot_lock;
-    if (app.safe_mode_active)
+        track_boot_lock && std::filesystem::exists(app.boot.boot_lock_path, lock_ec);
+    app.boot.safe_mode = app.options.safe_mode || stale_boot_lock;
+    if (app.boot.safe_mode)
     {
         if (stale_boot_lock && !app.options.safe_mode)
         {
             core::Log::Warn("game",
                             "previous startup did not complete cleanly ({}); entering safe mode "
                             "without modifying saved config",
-                            app.boot_lock_path.string());
+                            app.boot.boot_lock_path.string());
         }
         else
         {
@@ -1760,14 +1782,14 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
                             "safe mode enabled; using conservative renderer defaults without "
                             "modifying saved config");
         }
-        app.settings.present_shader = static_cast<int>(platform::OutputFilter::Bilinear);
-        app.settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);
-        app.settings.aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
+        app.settings.present_shader = static_cast<int>(platform::gfx::OutputFilter::Bilinear);
+        app.settings.post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None);
+        app.settings.aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off);
         app.settings.bloom = 0;
         app.settings.depth_of_field = 0;
-        app.settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
+        app.settings.texture_scale = static_cast<int>(platform::gfx::TextureScale::Off);
         app.settings.internal_res = kInternalRes1x;
-        app.settings.display_effect = static_cast<int>(platform::DisplayEffect::None);
+        app.settings.display_effect = static_cast<int>(platform::gfx::DisplayEffect::None);
     }
     if (track_boot_lock)
     {
@@ -1775,9 +1797,10 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
         std::filesystem::create_directories(lock_dir, write_ec);
         constexpr std::string_view kBootLockPayload = "boot\n";
         (void)core::WriteFileAtomic(
-            app.boot_lock_path, std::span<const std::uint8_t>(
-                                    reinterpret_cast<const std::uint8_t*>(kBootLockPayload.data()),
-                                    kBootLockPayload.size()));
+            app.boot.boot_lock_path,
+            std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t*>(kBootLockPayload.data()),
+                kBootLockPayload.size()));
     }
 }
 
@@ -1790,10 +1813,10 @@ static void LoadLaunchSettings(Session& app, const runtime::Game& game,
     std::error_code cfg_ec;
     const bool config_exists =
         !settings_path.empty() && std::filesystem::exists(settings_path, cfg_ec);
-    app.first_run_defaults = !app.options.vanilla && !config_exists;
+    app.boot.first_run_defaults = !app.options.vanilla && !config_exists;
     app.settings =
         app.options.vanilla ? VanillaSettings() : ReadLaunchSettings(app.options, settings_path);
-    if (app.first_run_defaults)
+    if (app.boot.first_run_defaults)
     {
         const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
         ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
@@ -1894,7 +1917,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     std::optional<std::filesystem::path> picked;
     if (!disc && app.options.disc.empty() && Windowed(app.options))
     {
-        const UiModuleDescriptor* ui = app.overlay.Descriptor();
+        const ui::UiModuleDescriptor* ui = app.overlay.Descriptor();
         if (ui != nullptr && ui->ask_for_disc != nullptr)
         {
             ui->ask_for_disc(
@@ -2030,7 +2053,7 @@ void SeedInteractiveSessionRng(const Session& app) noexcept
     app.machine->SeedRng(InteractiveLaunchRngSeed());
 }
 
-bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
+bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::gfx::IHostVideo& video)
 {
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
@@ -2105,7 +2128,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return true;
     }
-    if (app.first_run_defaults && !app.options.vanilla)
+    if (app.boot.first_run_defaults && !app.options.vanilla)
     {
         const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
         ApplyHardwareDefaultSettings(app.settings, {.logical_cpus = hw.logical_cpus,
@@ -2115,7 +2138,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
         (void)ApplyCliSettingOverrides(app.options, app.settings);
         app.launch_overrides.launch = app.settings;
     }
-    if (!CreateOrResetMachine(app, disc, platform::HostVideo()))
+    if (!CreateOrResetMachine(app, disc, platform::gfx::HostVideo()))
     {
         return false;
     }
@@ -2242,8 +2265,8 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     {
         return true;
     }
-    platform::RegisterPostFilters();
-    platform::RegisterTextureUpscaler();
+    platform::gfx::RegisterPostFilters();
+    platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
     if (app.options.internal_res_given)
     {
@@ -2261,7 +2284,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     platform::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {
-        platform::SetVsyncMode(platform::kVsyncLimitless);
+        platform::gfx::SetVsyncMode(platform::gfx::kVsyncLimitless);
     }
     if (!PrepareHost(app, disc) || !EnableRunFeatures(app))
     {
@@ -2269,7 +2292,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     }
     if (Windowed(app.options))
     {
-        InstallWindowedServices(app, disc, platform::HostVideo());
+        InstallWindowedServices(app, disc, platform::gfx::HostVideo());
         SyncEffectiveMotion(app);
     }
     if (!OpenTelemetryOutputs(app))
@@ -2282,9 +2305,9 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     psx::SetAssetCacheEnabled(perf.asset_cache);
     psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
     const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
-    platform::SetTextureScaleCacheBudgetBytes(
+    platform::gfx::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
-    platform::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
     return true;
 }
@@ -2354,7 +2377,7 @@ bool OpenCardSave(Session& app)
 
 void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_required)
 {
-    app.crash_backup_restore = false;
+    app.boot.snapshot_mode = StartSnapshotMode::None;
     app.options.load_snapshot.clear();
     app.start_snapshot.reset();
     std::filesystem::path kept;
@@ -2362,7 +2385,7 @@ void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_
     app.crash_backup.ResolvePendingRecovery();
     if (restart_required)
     {
-        app.suspend_restore_failed = true;
+        app.boot.suspend_state = SuspendState::RestoreFailed;
     }
     core::Log::Warn("state", R"(crash backup not restored: {}; {})", reason,
                     kept.empty() ? std::string("left in place, backups paused this session")
@@ -2377,7 +2400,7 @@ void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_
 
 void UpdateFlightRuntimeSettings(Session& app) noexcept
 {
-    CCrashReporter* reporter = app.flight.Reporter();
+    CrashReporter* reporter = app.flight.Reporter();
     if (reporter == nullptr)
     {
         return;
@@ -2389,7 +2412,7 @@ void UpdateFlightRuntimeSettings(Session& app) noexcept
         rng_mode = app.machine ? app.machine->GetRngMode() : app.settings.rng_mode;
     }
     reporter->SetRuntimeSettings(CrashRuntimeSettings{
-        .internal_res = platform::GetInternalResolution(),
+        .internal_res = platform::gfx::GetInternalResolution(),
         .fast_cd_load = psx::IsFastCdLoadEnabled(),
         .vanilla = app.options.vanilla,
         .unthrottled = app.options.unthrottled,

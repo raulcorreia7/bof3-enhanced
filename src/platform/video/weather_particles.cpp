@@ -17,7 +17,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -1549,4 +1549,4 @@ bool HasActiveParticleLights() noexcept
     return false;
 }
 
-} // namespace platform
+} // namespace platform::gfx

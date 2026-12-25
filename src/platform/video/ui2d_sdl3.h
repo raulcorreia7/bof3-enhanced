@@ -5,7 +5,7 @@
 #include <memory>
 #include <span>
 
-namespace platform
+namespace platform::gfx
 {
 
 class UI2dBatcher final : public IUi2dRenderer
@@ -36,4 +36,4 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-} // namespace platform
+} // namespace platform::gfx

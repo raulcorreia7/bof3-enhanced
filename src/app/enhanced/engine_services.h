@@ -1,15 +1,30 @@
 #pragma once
 
+#include "base/event_bus.h"
+#include "engine/engine_events.h"
+
 #include <memory>
 #include <string_view>
 #include <vector>
 
 namespace platform
 {
-class IAudioOutput;
-class IHostVideo;
-class IPadInputSource;
 class IWindowHost;
+
+namespace audio
+{
+class IAudioOutput;
+}
+
+namespace gfx
+{
+class IHostVideo;
+}
+
+namespace input
+{
+class IPadInputSource;
+}
 } // namespace platform
 
 namespace runtime
@@ -33,9 +48,10 @@ public:
 struct EngineServices
 {
     platform::IWindowHost* window = nullptr;
-    platform::IHostVideo* video = nullptr;
-    platform::IAudioOutput* audio = nullptr;
-    platform::IPadInputSource* input = nullptr;
+    platform::gfx::IHostVideo* video = nullptr;
+    platform::audio::IAudioOutput* audio = nullptr;
+    platform::input::IPadInputSource* input = nullptr;
+    core::EventBus* events = nullptr;
     std::vector<std::unique_ptr<ISubsystem>> subsystems;
 
     void NotifySettingsChanged(const Settings& settings)
@@ -46,6 +62,10 @@ struct EngineServices
             {
                 sub->OnSettingsChanged(settings);
             }
+        }
+        if (events != nullptr)
+        {
+            events->Publish(SettingsChangedEvent{.settings = &settings});
         }
     }
 

@@ -28,7 +28,7 @@ struct TurboConfirm
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
 
-class CCheats final : public IFeature
+class CheatSystem final : public IFeature
 {
 public:
     using ApplyFn = void (*)(const runtime::CheatFrame& frame);

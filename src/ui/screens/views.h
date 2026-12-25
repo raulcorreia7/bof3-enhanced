@@ -20,14 +20,18 @@
 #include <string>
 #include <vector>
 
-namespace platform
+namespace platform::input
 {
 class TouchPadController;
-}
+} // namespace platform::input
 
 namespace runtime
 {
 struct DevRoomHUDSnapshot;
+} // namespace runtime
+
+namespace ui
+{
 
 inline constexpr float kNtscVBlankHz = 59.94F;
 inline constexpr float kPalVBlankHz = 50.0F;
@@ -35,8 +39,8 @@ inline constexpr float kFrameSpikeFactor = 1.5F;
 
 struct RuntimeMetrics
 {
-    const MetricsTracker* tracker = nullptr;
-    MetricsSummary summary{};
+    const runtime::MetricsTracker* tracker = nullptr;
+    runtime::MetricsSummary summary{};
 
     psx::AudioStats audio{};
     std::uint32_t internal_res = 1U;
@@ -52,7 +56,7 @@ struct RuntimeMetrics
     float vram_used_mb = 0.0F;
     float process_cpu_pct = 0.0F;
     bool cpu_valid = false;
-    std::optional<platform::GPUBusy> gpu_busy;
+    std::optional<platform::gfx::GPUBusy> gpu_busy;
     bool input_gamepad = false;
     int connected_gamepads = 0;
     float gamepad_poll_us = 0.0F;
@@ -89,20 +93,21 @@ struct RebindState
 {
     bool active = false;
     bool for_pad = false;
-    InputAction action = InputAction::Count;
+    runtime::InputAction action = runtime::InputAction::Count;
     bool waiting_release = false;
-    std::vector<PadToken> peak_pad_chord;
+    std::vector<runtime::PadToken> peak_pad_chord;
 
-    void Begin(InputAction target, bool pad_mode);
+    void Begin(runtime::InputAction target, bool pad_mode);
     void Cancel();
-    [[nodiscard]] bool HandleKeyDown(const RebindKey& key, Keybindings& bindings);
-    [[nodiscard]] bool PollGamepadCapture(const PadDeviceState& pad, Keybindings& bindings);
+    [[nodiscard]] bool HandleKeyDown(const RebindKey& key, runtime::Keybindings& bindings);
+    [[nodiscard]] bool PollGamepadCapture(const runtime::PadDeviceState& pad,
+                                          runtime::Keybindings& bindings);
 };
 
 struct SaveSlotCard
 {
-    SaveSlotSummary summary;
-    ui::TextureHandle texture = ui::kInvalidTexture;
+    runtime::SaveSlotSummary summary;
+    TextureHandle texture = kInvalidTexture;
 };
 
 struct RadialMenuState
@@ -112,7 +117,7 @@ struct RadialMenuState
     bool message_speed_adjusted = false;
     bool fast_run_speed_adjusted = false;
     int hovered = -1;
-    ui::Vec2 mouse_origin{0.0F, 0.0F};
+    Vec2 mouse_origin{0.0F, 0.0F};
 };
 
 struct RadialLatch
@@ -136,7 +141,7 @@ struct RewindBarViewData
 struct OsdToast
 {
     std::string text;
-    ui::Color4 accent = ui::kAccent;
+    Color4 accent = kAccent;
     float remaining_sec = 0.0F;
     float total_sec = 0.0F;
 };
@@ -154,17 +159,18 @@ struct HUDScene
     std::uint16_t pad_mask = 0;
     std::span<const OsdToast> toasts;
     RewindBarViewData* rewind = nullptr;
-    ui::Device device = ui::Device::Keyboard;
-    const Keybindings* bindings = nullptr;
-    const ui::UITheme* ui_theme = nullptr;
+    Device device = Device::Keyboard;
+    const runtime::Keybindings* bindings = nullptr;
+    const UITheme* ui_theme = nullptr;
     const runtime::InfoPanel* info_panel = nullptr;
     std::string_view card_save_status;
-    const platform::TouchPadController* touch_pad = nullptr;
+    const platform::input::TouchPadController* touch_pad = nullptr;
     const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
+    int dragon_tier = 0;
 };
 
-[[nodiscard]] ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
-                                                const platform::TouchPadController& pad) noexcept;
-void DrawHUDScene(const ui::Canvas& c, const HUDScene& scene);
+[[nodiscard]] Rect
+ComputeTouchSafePlayRect(const Rect& safe, const platform::input::TouchPadController& pad) noexcept;
+void DrawHUDScene(const Canvas& c, const HUDScene& scene);
 
-}
+} // namespace ui

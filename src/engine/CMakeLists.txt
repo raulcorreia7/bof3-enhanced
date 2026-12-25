@@ -94,6 +94,7 @@ set(_engine_core_headers
     diagnostics/metrics.h
     diagnostics/observe.h
     diagnostics/spu_log.h
+    engine_events.h
     feedback/feedback.h
     feedback/feedback_sinks.h
     input/actions.h

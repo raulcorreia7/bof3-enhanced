@@ -200,6 +200,43 @@ class BoundaryStructureTests(unittest.TestCase):
                 [],
             )
 
+    def test_directory_namespace_enforces_owner_and_ignores_header_fwd_decls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = {
+                "src/base/ok.h": (
+                    "namespace runtime { class Machine; struct Game; }\n"
+                    "namespace core { struct BuildInfo {}; }\n"
+                    "namespace core::detail { int Helper(); }\n"
+                ),
+                "src/platform/video/ok.cpp": (
+                    "namespace platform::gfx { void Draw() {} }\n"
+                    "namespace platform::gfx::detail { int s_x = 0; }\n"
+                    "namespace platform { namespace gfx { void Nested() {} } }\n"
+                ),
+                "src/runtime/bad.h": (
+                    "namespace core { class Arena; }\nnamespace core { using runtime::Foo; }\n"
+                ),
+                "src/base/bad.cpp": "namespace runtime { void Wrong() {} }\n",
+                "src/platform/video/bad.cpp": "namespace platform { void Unscoped() {} }\n",
+                "src/ui/screens/bad.h": "namespace runtime { struct OverlayState {}; }\n",
+                "src/features/mods/ok.h": "namespace modding { struct HostInfo {}; }\n",
+            }
+            for rel, body in cases.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+
+            errors = check_boundaries.directory_namespace_errors(root, sorted(cases.keys()))
+            joined = "\n".join(errors)
+            self.assertNotIn("src/base/ok.h", joined)
+            self.assertNotIn("src/platform/video/ok.cpp", joined)
+            self.assertNotIn("src/features/mods/ok.h", joined)
+            self.assertIn("src/runtime/bad.h", joined)
+            self.assertIn("src/base/bad.cpp", joined)
+            self.assertIn("src/platform/video/bad.cpp", joined)
+            self.assertIn("src/ui/screens/bad.h", joined)
+
     def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:
         paths = check_boundaries.current_source_paths(REPO_ROOT)
         self.assertEqual(check_boundaries.namespace_ratchet_errors(REPO_ROOT, paths), [])

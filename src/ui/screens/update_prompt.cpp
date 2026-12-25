@@ -251,7 +251,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     state.focused = (state.focused + delta + count) % count;
 }
 
-[[nodiscard]] bool HandlePromptKeyEvent(runtime::OverlayState& ov, platform::KeyCode key)
+[[nodiscard]] bool HandlePromptKeyEvent(OverlayState& ov, platform::KeyCode key)
 {
     UpdatePromptState& state = ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
@@ -287,8 +287,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     }
 }
 
-[[nodiscard]] bool HandlePromptGamepadEvent(runtime::OverlayState& ov,
-                                            platform::GamepadButton button)
+[[nodiscard]] bool HandlePromptGamepadEvent(OverlayState& ov, platform::GamepadButton button)
 {
     UpdatePromptState& state = ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
@@ -347,7 +346,7 @@ void DrawBadgeRow(const ui::Canvas& c, float x, float y, float inner_w, bool pen
     }
 }
 
-void DispatchChoiceCallback(runtime::OverlayState& ov, UpdatePromptChoice choice)
+void DispatchChoiceCallback(OverlayState& ov, UpdatePromptChoice choice)
 {
     switch (choice)
     {
@@ -406,24 +405,24 @@ std::string_view UpdatePromptChoiceLabel(UpdatePromptChoice choice) noexcept
     return {};
 }
 
-void FocusUpdatePrompt(runtime::OverlayState& ov) noexcept
+void FocusUpdatePrompt(OverlayState& ov) noexcept
 {
     if (ov.update_prompt.IsVisible())
     {
-        ov.focus_owner = runtime::OverlayFocusOwner::UpdateBanner;
+        ov.focus_owner = OverlayFocusOwner::UpdateBanner;
     }
 }
 
-void ReleaseUpdatePromptFocus(runtime::OverlayState& ov) noexcept
+void ReleaseUpdatePromptFocus(OverlayState& ov) noexcept
 {
-    if (ov.focus_owner == runtime::OverlayFocusOwner::UpdateBanner)
+    if (ov.focus_owner == OverlayFocusOwner::UpdateBanner)
     {
-        ov.focus_owner = ov.mode == runtime::OverlayMode::Hidden ? runtime::OverlayFocusOwner::Game
-                                                                 : runtime::OverlayFocusOwner::Menu;
+        ov.focus_owner =
+            ov.mode == OverlayMode::Hidden ? OverlayFocusOwner::Game : OverlayFocusOwner::Menu;
     }
 }
 
-UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdatePromptChoice choice)
+UpdatePromptChoice ApplyUpdatePromptChoice(OverlayState& ov, UpdatePromptChoice choice)
 {
     if (choice == UpdatePromptChoice::None)
     {
@@ -436,7 +435,7 @@ UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdateProm
     return choice;
 }
 
-void PollUpdatePrompt(runtime::OverlayState& ov)
+void PollUpdatePrompt(OverlayState& ov)
 {
     if (!ov.cfg.update_poll)
     {
@@ -447,7 +446,7 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
         if (ov.update_prompt.ShouldPresent(*polled))
         {
             ov.update_prompt.Show(std::move(*polled));
-            if (ov.mode == runtime::OverlayMode::Hidden)
+            if (ov.mode == OverlayMode::Hidden)
             {
                 FocusUpdatePrompt(ov);
             }
@@ -493,8 +492,7 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state, con
     DrawPromptButtons(c, state, theme);
 }
 
-void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
-                            const ui::UITheme& theme)
+void DrawUpdatePromptBanner(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& theme)
 {
     UpdatePromptState& state = ov.update_prompt;
     if (!state.IsVisible() || ov.active_backend == nullptr)
@@ -554,7 +552,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return -1;
 }
 
-[[nodiscard]] bool HandlePromptMouseDown(runtime::OverlayState& ov, float x, float y)
+[[nodiscard]] bool HandlePromptMouseDown(OverlayState& ov, float x, float y)
 {
     const int hit = HitTestPromptButton(ov.update_prompt, x, y);
     if (hit < 0)
@@ -581,8 +579,8 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return true;
 }
 
-[[nodiscard]] bool HandlePromptFingerUp(runtime::OverlayState& ov, std::uint64_t finger_id,
-                                        float px, float py)
+[[nodiscard]] bool HandlePromptFingerUp(OverlayState& ov, std::uint64_t finger_id, float px,
+                                        float py)
 {
     UpdatePromptState& state = ov.update_prompt;
     if (state.active_finger != finger_id)
@@ -600,8 +598,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return true;
 }
 
-[[nodiscard]] bool HandlePromptFingerEvent(runtime::OverlayState& ov,
-                                           const platform::HostEvent& event)
+[[nodiscard]] bool HandlePromptFingerEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     UpdatePromptState& state = ov.update_prompt;
     const auto& finger = event.touch;
@@ -625,8 +622,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
            HandlePromptFingerUp(ov, finger_id, px, py);
 }
 
-[[nodiscard]] bool HandlePromptMouseEvent(runtime::OverlayState& ov,
-                                          const platform::HostEvent& event)
+[[nodiscard]] bool HandlePromptMouseEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     if (event.type == platform::HostEventType::MouseMotion)
     {
@@ -644,7 +640,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return false;
 }
 
-bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const platform::HostEvent& event)
+bool HandleUpdatePromptEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     if (!ov.update_prompt.IsVisible())
     {
@@ -661,7 +657,7 @@ bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const platform::HostEven
     {
         return HandlePromptMouseEvent(ov, event);
     }
-    if (ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner)
+    if (ResolveOverlayFocusOwner(ov) != OverlayFocusOwner::UpdateBanner)
     {
         return false;
     }

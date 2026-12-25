@@ -6,6 +6,7 @@
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
 #include "hooks/mods.h"
+#include "platform/seams.h"
 
 #include <algorithm>
 #include <array>
@@ -157,8 +158,8 @@ void TestTableBaseAndVanillaBypass()
 
 void TestGeneratedRowBindings()
 {
-    const auto specs = bof3::CModHostAdapter::BuildSpecs();
-    modding::CModRuntime runtime;
+    const auto specs = bof3::ModHostAdapter::BuildSpecs();
+    modding::ModScriptRuntime runtime;
     std::string script;
     for (const auto& spec : specs)
     {
@@ -173,7 +174,7 @@ void TestGeneratedRowBindings()
     const auto loaded = runtime.AddMod(
         {.id = "expand", .version = "1.0", .data_source = script, .config = {.specs = specs}});
     CHECK(loaded.has_value());
-    bof3::CModHostAdapter adapter(runtime);
+    bof3::ModHostAdapter adapter(runtime);
     CHECK(adapter.Install());
     int fallback = 0;
     for (const char* name : {"shops", "level_growth", "items", "vital_items", "spells", "armors",
@@ -199,8 +200,8 @@ void TestGeneratedRowBindings()
 
 void TestRetailRowBindings()
 {
-    const auto specs = bof3::CModHostAdapter::BuildSpecs();
-    modding::CModRuntime runtime;
+    const auto specs = bof3::ModHostAdapter::BuildSpecs();
+    modding::ModScriptRuntime runtime;
     const auto loaded = runtime.AddMod({
         .id = "retail",
         .version = "1.0",
@@ -217,7 +218,7 @@ void TestRetailRowBindings()
         .config = {.specs = specs, .records = &bof3::ScriptServices().records},
     });
     CHECK(loaded.has_value());
-    bof3::CModHostAdapter adapter(runtime);
+    bof3::ModHostAdapter adapter(runtime);
     CHECK(adapter.Install());
     int fallback = 0;
     // In-range overrides and invalid stock must both leave the retail base in use.
@@ -375,7 +376,7 @@ void TestEmiLoadEntryAndVanillaBypass()
 
 void TestLuauVmCapAndOpcodeSeams()
 {
-    modding::CModRuntime runtime;
+    modding::ModScriptRuntime runtime;
     const std::array<modding::HookSpec, 1> specs{
         modding::HookSpec{
             .api = "emi.load_entry",
@@ -677,6 +678,40 @@ void TestExtendedStateAndEnemyScaling()
     CHECK(state.PendingSpawns().empty());
 }
 
+void TestDecompSafetySeams()
+{
+    constexpr std::int32_t kInt32Min = std::numeric_limits<std::int32_t>::min();
+    CHECK(Seam_SafeDiv(kInt32Min, -1) == kInt32Min);
+    CHECK(Seam_SafeDiv(1234, 0) == 0);
+    CHECK(Seam_SafeDiv(-1234, 0) == 0);
+    CHECK(Seam_SafeDiv(-42, 6) == -7);
+
+    CHECK(Seam_SafeRem(1234, 0) == 0);
+    CHECK(Seam_SafeRem(kInt32Min, -1) == 0);
+    CHECK(Seam_SafeRem(17, -5) == 2);
+    CHECK(Seam_SafeRem(-17, -5) == -2);
+
+    CHECK(Seam_ShlI32(1, 0xFFU) == kInt32Min);
+    CHECK(Seam_ShlI32(1, 32U) == 1);
+    CHECK(Seam_ShlI32(-1, 4U) == -16);
+
+    int visited = 0;
+    for (std::uint32_t i = 0; i < 8U; ++i)
+    {
+        Seam_BreakIfOutOfBounds(i, 4U);
+        ++visited;
+    }
+    CHECK(visited == 4);
+
+    int visited_zero = 0;
+    for (std::uint32_t i = 0; i < 4U; ++i)
+    {
+        Seam_BreakIfOutOfBounds(i, 0U);
+        ++visited_zero;
+    }
+    CHECK(visited_zero == 0);
+}
+
 } // namespace
 
 TEST_CASE("hook_unblock_seams_test")
@@ -692,6 +727,7 @@ TEST_CASE("hook_unblock_seams_test")
     TestTableAliasesAndModOriginalProbe();
     TestScriptSymbolAndMemoryBounds();
     TestExtendedStateAndEnemyScaling();
+    TestDecompSafetySeams();
 
     // NamedOverrideChannel self-maintained active flags across Caps, TableBases, TableCounts.
     bof3::HookSystem::ResetAll();

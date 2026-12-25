@@ -94,8 +94,8 @@ int RunDoctor(const Options& options, const runtime::Game& game)
     const Settings settings = ReadLaunchSettings(options, config_path);
     const auto& config_name = options.packed_config ? options.config : config_path;
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
-    const BuildInfo& build = GetBuildInfo();
-    const RuntimeModuleInfo mod_info = GetActiveGameModuleInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
+    const core::RuntimeModuleInfo mod_info = core::GetActiveGameModuleInfo();
     const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),

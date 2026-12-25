@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
 struct OverlayState;
-}
+} // namespace ui
 
 namespace ui::detail
 {
@@ -48,7 +48,7 @@ struct UpdatePromptState
     UpdateBannerPhase phase = UpdateBannerPhase::Hidden;
     int focused = 0;
     int hovered = -1;
-    runtime::UpdatePromptInfo info;
+    ui::UpdatePromptInfo info;
     ui::Rect card_rect{};
     std::vector<ui::Rect> button_rects;
     std::optional<std::uint64_t> active_finger;
@@ -63,7 +63,7 @@ struct UpdatePromptState
         return phase == UpdateBannerPhase::Dismissed;
     }
 
-    [[nodiscard]] bool ShouldPresent(const runtime::UpdatePromptInfo& next) const noexcept
+    [[nodiscard]] bool ShouldPresent(const ui::UpdatePromptInfo& next) const noexcept
     {
         if (!IsDismissed())
         {
@@ -72,7 +72,7 @@ struct UpdatePromptState
         return next.user_initiated || next.latest_version != info.latest_version;
     }
 
-    void Show(runtime::UpdatePromptInfo next) noexcept
+    void Show(ui::UpdatePromptInfo next) noexcept
     {
         info = std::move(next);
         phase = UpdateBannerPhase::Visible;
@@ -100,14 +100,13 @@ struct UpdatePromptState
 };
 
 [[nodiscard]] std::string_view UpdatePromptChoiceLabel(UpdatePromptChoice choice) noexcept;
-[[nodiscard]] UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov,
+[[nodiscard]] UpdatePromptChoice ApplyUpdatePromptChoice(ui::OverlayState& ov,
                                                          UpdatePromptChoice choice);
-void FocusUpdatePrompt(runtime::OverlayState& ov) noexcept;
-void ReleaseUpdatePromptFocus(runtime::OverlayState& ov) noexcept;
-void PollUpdatePrompt(runtime::OverlayState& ov);
-void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
+void FocusUpdatePrompt(ui::OverlayState& ov) noexcept;
+void ReleaseUpdatePromptFocus(ui::OverlayState& ov) noexcept;
+void PollUpdatePrompt(ui::OverlayState& ov);
+void DrawUpdatePromptBanner(ui::OverlayState& ov, const ui::UIFrame& frame,
                             const ui::UITheme& theme);
-[[nodiscard]] bool HandleUpdatePromptEvent(runtime::OverlayState& ov,
-                                           const platform::HostEvent& event);
+[[nodiscard]] bool HandleUpdatePromptEvent(ui::OverlayState& ov, const platform::HostEvent& event);
 
 } // namespace ui::detail

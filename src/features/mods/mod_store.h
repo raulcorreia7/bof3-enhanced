@@ -23,7 +23,7 @@ namespace platform::net
 class ITransport;
 } // namespace platform::net
 
-namespace runtime
+namespace modding
 {
 
 class CatalogProvider;
@@ -223,7 +223,7 @@ public:
     [[nodiscard]] static constexpr bool CanTransition(PackStatus from, PackStatus to,
                                                       PackStatus prior_stable) noexcept
     {
-        if (runtime::IsBusy(from))
+        if (modding::IsBusy(from))
         {
             if (to == PackStatus::Failed)
             {
@@ -348,7 +348,7 @@ public:
 
     [[nodiscard]] PackStatus LastStable() const noexcept { return m_prior_stable; }
 
-    [[nodiscard]] bool IsBusy() const noexcept { return runtime::IsBusy(m_state); }
+    [[nodiscard]] bool IsBusy() const noexcept { return modding::IsBusy(m_state); }
 
     [[nodiscard]] bool IsInstalled() const noexcept
     {
@@ -458,4 +458,4 @@ private:
     std::thread m_thread;
 };
 
-}
+} // namespace modding

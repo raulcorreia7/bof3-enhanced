@@ -11,7 +11,7 @@
 #include <system_error>
 #include <utility>
 
-namespace runtime
+namespace modding
 {
 namespace
 {
@@ -106,4 +106,4 @@ GitHubReleasesProvider::ForRepository(std::string_view owner_repo, std::string_v
         new GitHubReleasesProvider(std::move(source), std::move(transport)));
 }
 
-} // namespace runtime
+} // namespace modding

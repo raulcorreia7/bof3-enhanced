@@ -242,19 +242,19 @@ TEST_CASE("save_cli: codec bounds and lz4")
     bad_fmt_opts.save_format = "yaml";
     CHECK(RunSaveCli(bad_fmt_opts, &codec, "export-save") != 0);
 
-    core::CLZ4DeltaCodec lz4;
+    runtime::Lz4DeltaCodec lz4;
     std::vector<std::uint8_t> compressed;
     std::vector<std::uint8_t> restored;
     CHECK(lz4.Compress({}, compressed));
-    CHECK(core::CLZ4DeltaCodec::Decompress(compressed, restored));
+    CHECK(runtime::Lz4DeltaCodec::Decompress(compressed, restored));
     CHECK(restored.empty());
 
     constexpr std::size_t kPayloadSize = 1024U;
     constexpr std::size_t kTinyCap = 64U;
     std::vector<std::uint8_t> payload(kPayloadSize, 0x5AU);
     CHECK(lz4.Compress(payload, compressed));
-    CHECK(!core::CLZ4DeltaCodec::Decompress(compressed, restored, kTinyCap));
-    CHECK(core::CLZ4DeltaCodec::Decompress(compressed, restored, kPayloadSize));
+    CHECK(!runtime::Lz4DeltaCodec::Decompress(compressed, restored, kTinyCap));
+    CHECK(runtime::Lz4DeltaCodec::Decompress(compressed, restored, kPayloadSize));
     CHECK(restored == payload);
 }
 

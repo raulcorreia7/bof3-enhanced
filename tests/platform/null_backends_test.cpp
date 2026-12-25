@@ -25,8 +25,8 @@ TEST_CASE("null backends")
     CHECK(assets->Enumerate().empty());
     CHECK(!assets->FindEmiOverride("world00", 0U).has_value());
 
-    platform::NullHostVideo video;
-    platform::IHostVideo& video_iface = video;
+    platform::gfx::NullHostVideo video;
+    platform::gfx::IHostVideo& video_iface = video;
     video_iface.Reset();
     video_iface.DisplayEnable(true);
     const std::array<std::uint32_t, 4> pkt{0U, 0U, 0U, 0U};
@@ -39,8 +39,8 @@ TEST_CASE("null backends")
     CHECK(video.FlushCount() == 1U);
     CHECK(video.PresentCount() == 1U);
 
-    platform::NullAudioOutput audio;
-    platform::IAudioOutput& audio_iface = audio;
+    platform::audio::NullAudioOutput audio;
+    platform::audio::IAudioOutput& audio_iface = audio;
     CHECK(audio_iface.Open());
     const std::array<std::int16_t, 8> pcm{1, 2, 3, 4, 5, 6, 7, 8};
     audio_iface.PushVBlank(pcm, 1U);
@@ -57,8 +57,8 @@ TEST_CASE("null backends")
     audio_iface.Close();
     CHECK(!audio.IsOpen());
 
-    platform::NullPadInputSource pad;
-    platform::IPadInputSource& pad_iface = pad;
+    platform::input::NullPadInputSource pad;
+    platform::input::IPadInputSource& pad_iface = pad;
     CHECK(pad_iface.ConnectedCount() == 0);
     psx::PadDeviceState state{};
     CHECK(pad_iface.Sample(state) == 0);

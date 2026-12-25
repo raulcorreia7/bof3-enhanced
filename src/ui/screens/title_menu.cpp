@@ -51,10 +51,10 @@ bool UsesGameLettering(std::string_view label)
 int TitleArtScale(const Settings* settings)
 {
     if (settings != nullptr &&
-        (settings->texture_scale == static_cast<int>(platform::TextureScale::Scale2x) ||
-         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale4x) ||
-         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale8x) ||
-         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale16x)))
+        (settings->texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale2x) ||
+         settings->texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) ||
+         settings->texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale8x) ||
+         settings->texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale16x)))
     {
         return settings->texture_scale;
     }
@@ -68,11 +68,12 @@ ui::Backend::TexFilter TitleArtFilter(const Settings* settings, int scale)
         return ui::Backend::TexFilter::PixelArtAA;
     }
     if (settings->linear_filter ||
-        settings->present_shader == static_cast<int>(platform::OutputFilter::Bilinear))
+        settings->present_shader == static_cast<int>(platform::gfx::OutputFilter::Bilinear))
     {
         return ui::Backend::TexFilter::Linear;
     }
-    if (scale <= 1 && settings->present_shader == static_cast<int>(platform::OutputFilter::Nearest))
+    if (scale <= 1 &&
+        settings->present_shader == static_cast<int>(platform::gfx::OutputFilter::Nearest))
     {
         return ui::Backend::TexFilter::Nearest;
     }
@@ -93,8 +94,8 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
         out_w = kArtW * scale;
         out_h = kArtH * scale;
         scaled.resize(static_cast<std::size_t>(out_w) * static_cast<std::size_t>(out_h));
-        platform::UpscaleTextureRgba(src, kArtW, kArtH, scale, {}, scaled,
-                                     static_cast<platform::TextureScaleAlgo>(algo));
+        platform::gfx::UpscaleTextureRgba(src, kArtW, kArtH, scale, {}, scaled,
+                                          static_cast<platform::gfx::TextureScaleAlgo>(algo));
         pixels = &scaled;
     }
 
@@ -113,7 +114,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     }
 
     const int scale = TitleArtScale(ov.cfg.settings);
-    const int algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
+    const int algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
     const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.settings, scale);
     TitleSettingsState& ts = ov.title_settings;
     if (ts.art_texture != ui::kInvalidTexture && ts.art_scale == scale && ts.art_algo == algo &&
@@ -309,7 +310,8 @@ void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_i
 
     const float scale_y = frame.game.H() / kNativeTitleHeight;
     const float scale_x =
-        frame.game.W() / static_cast<float>(std::max(1, platform::GetDisplayViewport().disp_w));
+        frame.game.W() /
+        static_cast<float>(std::max(1, platform::gfx::GetDisplayViewport().disp_w));
     const ui::Vec2 center{(frame.game.x0 + frame.game.x1) * kHalf,
                           frame.game.y0 + (menu.next_choice_y * frame.game.H())};
     const ui::Canvas canvas(ov.active_backend, frame);
@@ -370,7 +372,7 @@ bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)
 }
 } // namespace ui::detail
 
-namespace runtime
+namespace ui
 {
 std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
 {
@@ -411,4 +413,4 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
     ui::detail::ShowTitleRow(ov);
     return static_cast<std::uint16_t>(pad & ~input.consumed_pad);
 }
-} // namespace runtime
+} // namespace ui

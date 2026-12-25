@@ -1,5 +1,5 @@
+#include "base/event_bus.h"
 #include "doctest.h"
-
 #include "engine/dev/hot_reload.h"
 #include "platform/window/shared_library.h"
 #include "runtime/dynamic_module.h"
@@ -40,9 +40,8 @@ struct TestDescriptor
     void (*on_shutdown)() = nullptr;
 };
 
-std::expected<void, runtime::ModuleError> ValidateTestDescriptor(const std::filesystem::path&,
-                                                                 const TestHost&,
-                                                                 const TestDescriptor& desc)
+std::expected<void, runtime::ModuleError>
+ValidateTestDescriptor(const std::filesystem::path&, const TestHost&, const TestDescriptor& desc)
 {
     if (desc.magic != kTestEngineMagic)
     {
@@ -162,18 +161,56 @@ TEST_CASE("HotReloadManager parses and dispatches ui and upscaler module categor
     runtime::HotReloadManager mgr;
     int ui_hits = 0;
     int upscaler_hits = 0;
-    mgr.RegisterHandler(runtime::ReloadCategory::UiModule, [&]() -> runtime::ReloadOutcome {
-        ++ui_hits;
-        return {true, "ui ok"};
-    });
-    mgr.RegisterHandler(runtime::ReloadCategory::UpscalerModule, [&]() -> runtime::ReloadOutcome {
-        ++upscaler_hits;
-        return {true, "upscaler ok"};
-    });
+    mgr.RegisterHandler(runtime::ReloadCategory::UiModule,
+                        [&]() -> runtime::ReloadOutcome
+                        {
+                            ++ui_hits;
+                            return {true, "ui ok"};
+                        });
+    mgr.RegisterHandler(runtime::ReloadCategory::UpscalerModule,
+                        [&]() -> runtime::ReloadOutcome
+                        {
+                            ++upscaler_hits;
+                            return {true, "upscaler ok"};
+                        });
     const auto ui_ev = mgr.Reload(runtime::ReloadCategory::UiModule, 100U);
     const auto up_ev = mgr.Reload(runtime::ReloadCategory::UpscalerModule, 200U);
     CHECK(ui_ev.ok);
     CHECK(up_ev.ok);
     CHECK(ui_hits == 1);
     CHECK(upscaler_hits == 1);
+}
+
+TEST_CASE("EventBus supports sync publish, deferred queue, RAII unsubscribe, and re-entrancy")
+{
+    struct PingEvent
+    {
+        int value = 0;
+    };
+
+    core::EventBus bus;
+    int seen_a = 0;
+    int seen_b = 0;
+    core::EventSubscription sub_a;
+    sub_a = bus.Subscribe<PingEvent>(
+        [&](const PingEvent& ev)
+        {
+            seen_a += ev.value;
+            sub_a.Reset();
+        });
+    const core::EventSubscription sub_b =
+        bus.Subscribe<PingEvent>([&](const PingEvent& ev) { seen_b += ev.value; });
+
+    bus.Publish(PingEvent{.value = 5});
+    CHECK(seen_a == 5);
+    CHECK(seen_b == 5);
+    CHECK_FALSE(sub_a.Active());
+
+    bus.Enqueue(PingEvent{.value = 3});
+    CHECK(bus.PendingCount() == 1U);
+    CHECK(seen_b == 5);
+    bus.Flush();
+    CHECK(bus.PendingCount() == 0U);
+    CHECK(seen_a == 5);
+    CHECK(seen_b == 8);
 }

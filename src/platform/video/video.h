@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace platform
+namespace platform::gfx
 {
 
 struct MovieFrame
@@ -731,7 +731,7 @@ public:
 [[nodiscard]] IHostVideo& HostVideo() noexcept;
 [[nodiscard]] bool SoftwareRendering() noexcept;
 
-class CSDL3Video final : public IHostVideo
+class Sdl3VideoBackend final : public IHostVideo
 {
 public:
     void Present(bool flush_pending = true) override;
@@ -779,6 +779,6 @@ private:
     std::uint64_t m_presents = 0;
 };
 
-[[nodiscard]] CSDL3Video& DefaultVideo() noexcept;
+[[nodiscard]] Sdl3VideoBackend& DefaultVideo() noexcept;
 
-} // namespace platform
+} // namespace platform::gfx

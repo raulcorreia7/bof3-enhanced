@@ -64,8 +64,10 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace ui
 {
+using namespace runtime;
+
 void SyncRestoredRng(runtime::Machine& machine, Settings* settings, bool vanilla)
 {
     if (vanilla)
@@ -95,15 +97,15 @@ constexpr float kIntroFadeSec = 0.40F;
 
 void FlushPendingSettingsSave(OverlayState& ov, bool force, std::uint64_t now_ns)
 {
-    if (!ov.settings_save_dirty || ov.cfg.settings == nullptr)
+    if (!ov.settings_save_deadline_ns || ov.cfg.settings == nullptr)
     {
         return;
     }
-    if (!force && now_ns < ov.settings_save_deadline_ns)
+    if (!force && now_ns < *ov.settings_save_deadline_ns)
     {
         return;
     }
-    ov.settings_save_dirty = false;
+    ov.settings_save_deadline_ns.reset();
     (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
 }
 
@@ -155,7 +157,7 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 
 void RefreshRewindMetrics(OverlayState& ov) noexcept
 {
-    const core::RewindBuffer* rewind = ui::detail::ActiveRewind(ov);
+    const runtime::RewindBuffer* rewind = ui::detail::ActiveRewind(ov);
     if (rewind == nullptr)
     {
         ov.metrics.rewind_budget_mb = 0.0F;
@@ -164,7 +166,7 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
         ov.metrics.rewind_seconds = 0.0F;
         return;
     }
-    const core::RewindStats stats = rewind->SnapshotStatsNonBlocking();
+    const runtime::RewindStats stats = rewind->SnapshotStatsNonBlocking();
     ov.metrics.rewind_budget_mb = static_cast<float>(rewind->MemoryBudgetBytes()) / kBytesPerMb;
     ov.metrics.rewind_used_mb = static_cast<float>(stats.memory_bytes) / kBytesPerMb;
     ov.metrics.rewind_frames = stats.frame_count;
@@ -198,8 +200,8 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
         return;
     }
     ov.last_metrics_refresh_ns = now_ns;
-    const platform::VideoStats vs = platform::GetVideoStats();
-    const platform::DisplayViewport vp = platform::GetDisplayViewport();
+    const platform::gfx::VideoStats vs = platform::gfx::GetVideoStats();
+    const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
     const core::ProcessSystemStats sys = core::SampleProcessSystemStats();
     RuntimeMetrics& m = ov.metrics;
     m.audio = ov.cfg.audio != nullptr ? ov.cfg.audio->Stats() : psx::AudioStats{};
@@ -215,8 +217,9 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     m.vram_used_mb = static_cast<float>(vs.vram_used_bytes) / kBytesPerMb;
     m.process_cpu_pct = sys.cpu_usage_pct;
     m.cpu_valid = sys.cpu_valid;
-    m.gpu_busy = ov.cfg.settings->metrics_hud_mode > kMetricsHUDSimple ? platform::SampleGPUBusy()
-                                                                       : std::nullopt;
+    m.gpu_busy = ov.cfg.settings->metrics_hud_mode > kMetricsHUDSimple
+                     ? platform::gfx::SampleGPUBusy()
+                     : std::nullopt;
     m.cd_cache_hit_pct =
         ov.cfg.disc != nullptr ? static_cast<float>(ov.cfg.disc->CacheStats().HitRatePct()) : 0.0F;
     m.input_gamepad = ov.last_input_gamepad;
@@ -232,7 +235,7 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     UpdateWarnings(ov, now_ns);
 }
 
-const platform::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
+const platform::input::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
 {
     if (ov.mode != OverlayMode::Hidden || ov.update_prompt.IsVisible())
     {
@@ -633,13 +636,13 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
     {
         return;
     }
-    const float flash_damp = platform::GetFlashDampAlpha();
+    const float flash_damp = platform::gfx::GetFlashDampAlpha();
     if (flash_damp <= 0.0F)
     {
         return;
     }
     constexpr float kFlashDampScale = 0.55F;
-    const platform::DisplayViewport vp = platform::GetDisplayViewport();
+    const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
     const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
     bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
                      static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
@@ -765,6 +768,7 @@ HUDScene BuildHUDScene(OverlayState& ov, const Settings* st, const ui::UITheme& 
         .card_save_status = ov.card_save.status_label,
         .touch_pad = ActiveTouchPad(ov),
         .dev_room_hud = dev_hud,
+        .dragon_tier = st != nullptr ? st->cheats.world_tier : 0,
     };
 }
 
@@ -844,7 +848,7 @@ void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
                       []()
                       {
                           std::vector<DynamicChoice> out{{"", "Default"}};
-                          for (std::string& name : AudioOut::PlaybackDevices())
+                          for (std::string& name : platform::audio::AudioOut::PlaybackDevices())
                           {
                               out.push_back({name, name});
                           }
@@ -1036,13 +1040,13 @@ void DrawForcedDevRoomCapture(OverlayState& ov)
 
 void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
 {
-    platform::TouchPadController demo_pad;
+    platform::input::TouchPadController demo_pad;
     const ui::UIFrame frame = ui::detail::CurrentFrame(ov);
     const auto* st = ov.cfg.settings;
     const float scale = st != nullptr ? static_cast<float>(st->touch_scale) / 100.0F : 1.0F;
     const int layout = st != nullptr ? st->touch_layout : 1;
     const float opacity = st != nullptr ? static_cast<float>(st->touch_opacity) / 100.0F : 0.65F;
-    demo_pad.Configure(platform::TouchLayoutInput{
+    demo_pad.Configure(platform::input::TouchLayoutInput{
         .size = frame.size,
         .safe = {},
         .units_per_point = frame.dpi,
@@ -1052,10 +1056,10 @@ void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
     });
     demo_pad.SetOpacity(opacity);
     demo_pad.SetAutoDim(st != nullptr ? st->touch_auto_dim : true);
-    demo_pad.SetStickMode(analog ? platform::TouchStickMode::Analog
-                                 : platform::TouchStickMode::DPad);
-    const core::Rect dpad = demo_pad.Layout().Rect(platform::TouchControl::DPad);
-    const core::Rect cross = demo_pad.Layout().Rect(platform::TouchControl::Cross);
+    demo_pad.SetStickMode(analog ? platform::input::TouchStickMode::Analog
+                                 : platform::input::TouchStickMode::DPad);
+    const core::Rect dpad = demo_pad.Layout().Rect(platform::input::TouchControl::DPad);
+    const core::Rect cross = demo_pad.Layout().Rect(platform::input::TouchControl::Cross);
     const core::Vec2 dpad_pt =
         analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
                : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
@@ -1255,7 +1259,7 @@ bool IsTitleOrLoadingScene(const runtime::Game& game)
 
 bool ShouldDrawWidescreenGap(const OverlayState& ov)
 {
-    if (ov.mode == OverlayMode::MainMenu || platform::ShouldSuppressWidescreenBackdrop())
+    if (ov.mode == OverlayMode::MainMenu || platform::gfx::ShouldSuppressWidescreenBackdrop())
     {
         return false;
     }
@@ -1409,10 +1413,10 @@ void ReleaseGPUResources(OverlayState& ov)
 
 }
 
-class COverlayBridge final : public platform::IOverlayHooks, public platform::IEventListener
+class OverlayBridge final : public platform::gfx::IOverlayHooks, public platform::IEventListener
 {
 public:
-    explicit COverlayBridge(OverlayState& ov) noexcept : m_ov(ov) {}
+    explicit OverlayBridge(OverlayState& ov) noexcept : m_ov(ov) {}
 
     void OnInit(platform::WindowHandle window, platform::GpuDeviceHandle device) override
     {
@@ -1464,7 +1468,7 @@ private:
     OverlayState& m_ov;
 };
 
-} // namespace runtime
+} // namespace ui
 
 namespace ui::detail
 {
@@ -1596,7 +1600,8 @@ void SyncEffectiveVsync(const OverlayState& ov)
     }
     const bool uncapped_ff =
         ov.fast_forward_active && ov.cfg.settings->fast_forward_speed == kUncappedFastForwardSpeed;
-    platform::SetVsyncMode(uncapped_ff ? platform::kVsyncLimitless : ov.cfg.settings->vsync_mode);
+    platform::gfx::SetVsyncMode(uncapped_ff ? platform::gfx::kVsyncLimitless
+                                            : ov.cfg.settings->vsync_mode);
 }
 
 void SaveCurrentSettings(OverlayState& ov)
@@ -1608,12 +1613,9 @@ void SaveCurrentSettings(OverlayState& ov)
     ApplyOverlayRuntimeSettings(ov);
     if (!ov.cfg.settings->rewind_enabled)
     {
-        ov.rewind_has_cancel = false;
-        ov.rewind_cancel_vsync = 0;
+        ov.rewind_cancel.reset();
         ov.last_rewind_sites.reset();
-        std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
-    ov.settings_save_dirty = true;
     ov.settings_save_deadline_ns = platform::HostOs().TicksNs() + kSettingsDebounceNs;
 }
 
@@ -1672,7 +1674,7 @@ void ClearModeTransitionState(OverlayState& ov, OverlayMode next)
 
 void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode next)
 {
-    if (prev == OverlayMode::RewindBar && next != OverlayMode::RewindBar && ov.rewind_has_cancel)
+    if (prev == OverlayMode::RewindBar && next != OverlayMode::RewindBar && ov.rewind_cancel)
     {
         DiscardRewindCancelPreview(ov);
     }
@@ -1766,7 +1768,7 @@ void CloseAllMenus(OverlayState& ov)
 
 } // namespace ui::detail
 
-namespace runtime
+namespace ui
 {
 
 OverlayController::OverlayController() : m_state(std::make_unique<OverlayState>()) {}
@@ -1820,8 +1822,8 @@ void OverlayController::Install(const OverlayConfig& config)
 
     ov.dynamic_choices.Clear();
     RegisterOverlayDynamicChoices(ov.dynamic_choices);
-    m_bridge = std::make_unique<COverlayBridge>(ov);
-    platform::SetOverlayHooks(m_bridge.get());
+    m_bridge = std::make_unique<OverlayBridge>(ov);
+    platform::gfx::SetOverlayHooks(m_bridge.get());
     platform::SetHostEventListener(platform::HostEventPriority::Overlay, m_bridge.get());
     ui::detail::ApplyOverlayRuntimeSettings(ov);
 }
@@ -1843,14 +1845,12 @@ void OverlayController::Close()
     ov.card_save = {};
     ov.pocket_guide.FlushBookmarks();
     FlushPendingSettingsSave(ov, true, 0U);
-    platform::SetOverlayHooks(nullptr);
+    platform::gfx::SetOverlayHooks(nullptr);
     platform::SetHostEventListener(platform::HostEventPriority::Overlay, nullptr);
     m_bridge.reset();
     ReleaseGPUResources(ov);
-    ov.rewind_has_cancel = false;
-    ov.rewind_cancel_vsync = 0;
+    ov.rewind_cancel.reset();
     ov.last_rewind_sites.reset();
-    std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     ov.backend_phase = OverlayBackendPhase::Uninstalled;
 }
 
@@ -1978,7 +1978,7 @@ void OverlayController::StepPaused()
     }
     if (ui::detail::OverlayIsPaused(ov))
     {
-        platform::PresentPausedFrame();
+        platform::gfx::PresentPausedFrame();
     }
     (void)ProcessPendingSaveState();
 }
@@ -2090,31 +2090,31 @@ namespace
 {
 void ApplyRuntimeVideoSettings(const Settings& settings)
 {
-    platform::SetInternalResolution(settings.internal_res);
-    platform::SetPresentLinearFilter(settings.linear_filter);
-    platform::SetOutputFilter(settings.present_shader);
-    platform::SetPostAaMode(settings.post_aa_mode);
-    platform::SetDisplayEffect(settings.display_effect);
-    platform::SetPostEffects({
+    platform::gfx::SetInternalResolution(settings.internal_res);
+    platform::gfx::SetPresentLinearFilter(settings.linear_filter);
+    platform::gfx::SetOutputFilter(settings.present_shader);
+    platform::gfx::SetPostAaMode(settings.post_aa_mode);
+    platform::gfx::SetDisplayEffect(settings.display_effect);
+    platform::gfx::SetPostEffects({
         .bloom = settings.bloom,
         .depth_of_field = settings.depth_of_field,
         .cas_sharpness = settings.cas_sharpness,
     });
     psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation > 0);
-    platform::SetMotionInterpolationMode(settings.motion_interpolation);
-    platform::SetGlowColors(settings.glow_colors);
-    platform::SetTextureFilter(settings.tex_3d_filter);
-    platform::SetBattleOcclusionReveal(
-        static_cast<platform::BattleOcclusionMode>(settings.battle_occlusion_reveal));
-    platform::SetTexturePolicy(settings.texture_policy);
-    platform::SetDitherMode(settings.dither_mode);
-    platform::SetColor24Bit(settings.color_24bit);
-    platform::SetAspectMode(settings.aspect_mode);
-    platform::SetTextureScale(settings.texture_scale);
+    platform::gfx::SetMotionInterpolationMode(settings.motion_interpolation);
+    platform::gfx::SetGlowColors(settings.glow_colors);
+    platform::gfx::SetTextureFilter(settings.tex_3d_filter);
+    platform::gfx::SetBattleOcclusionReveal(
+        static_cast<platform::gfx::BattleOcclusionMode>(settings.battle_occlusion_reveal));
+    platform::gfx::SetTexturePolicy(settings.texture_policy);
+    platform::gfx::SetDitherMode(settings.dither_mode);
+    platform::gfx::SetColor24Bit(settings.color_24bit);
+    platform::gfx::SetAspectMode(settings.aspect_mode);
+    platform::gfx::SetTextureScale(settings.texture_scale);
     platform::SetFullscreen(settings.fullscreen);
-    platform::SetFlashReduction(settings.flash_reduction);
-    platform::SetVsyncMode(settings.vsync_mode);
-    platform::SetDebugShowVRAM(settings.debug_vram);
+    platform::gfx::SetFlashReduction(settings.flash_reduction);
+    platform::gfx::SetVsyncMode(settings.vsync_mode);
+    platform::gfx::SetDebugShowVRAM(settings.debug_vram);
 }
 }
 
@@ -2137,7 +2137,7 @@ void TraceRuntimeSettings(const Settings& settings)
 }
 } // namespace
 
-void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
+void ApplyRuntimeSettings(const Settings& settings, platform::audio::AudioOut* audio)
 {
     constexpr int kAudioLatencyLowMs = 32;
     constexpr int kAudioLatencyBalancedMs = 40;
@@ -2192,4 +2192,4 @@ void OverlayController::RestoreHotReloadState(const UiHotReloadSnapshot& state) 
     m_state->fast_forward_active = state.ff_uncapped;
 }
 
-}
+} // namespace ui

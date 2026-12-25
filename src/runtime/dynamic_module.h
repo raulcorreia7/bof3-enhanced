@@ -46,8 +46,11 @@ public:
     void Close() noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_handle != nullptr; }
+
     [[nodiscard]] bool IsShadowCopy() const noexcept { return m_is_shadow_copy; }
+
     [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
+
     [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
 
 private:
@@ -58,14 +61,14 @@ private:
     bool m_is_shadow_copy = false;
 };
 
-template <typename DescriptorT>
-struct LoadedDynamicModule
+template <typename DescriptorT> struct LoadedDynamicModule
 {
     DynamicLibrary library;
     DescriptorT descriptor{};
     bool is_static = false;
 
     LoadedDynamicModule() = default;
+
     ~LoadedDynamicModule()
     {
         if (!is_static && library.IsOpen() && descriptor.on_shutdown != nullptr)
@@ -103,14 +106,12 @@ struct LoadedDynamicModule
     }
 };
 
-template <typename HostT, typename DescriptorT>
-class DynamicModuleSlot
+template <typename HostT, typename DescriptorT> class DynamicModuleSlot
 {
 public:
     using EntryFn = bool (*)(const HostT* host, DescriptorT* out);
-    using ValidatorFn =
-        std::function<std::expected<void, ModuleError>(const std::filesystem::path&,
-                                                       const HostT&, const DescriptorT&)>;
+    using ValidatorFn = std::function<std::expected<void, ModuleError>(
+        const std::filesystem::path&, const HostT&, const DescriptorT&)>;
     using Loaded = LoadedDynamicModule<DescriptorT>;
 
     [[nodiscard]] static std::unique_ptr<DynamicModuleSlot>
@@ -138,20 +139,23 @@ public:
         }
         error_out.clear();
         auto active = std::make_unique<Loaded>(std::move(*loaded));
-        return std::unique_ptr<DynamicModuleSlot>(
-            new DynamicModuleSlot(std::move(source_path), std::move(shadow_subdir),
-                                  std::move(entry_symbol), std::move(host), ops,
-                                  std::move(validator), std::move(active), kInitialGeneration,
-                                  true));
+        return std::unique_ptr<DynamicModuleSlot>(new DynamicModuleSlot(
+            std::move(source_path), std::move(shadow_subdir), std::move(entry_symbol),
+            std::move(host), ops, std::move(validator), std::move(active), kInitialGeneration,
+            true));
     }
 
     [[nodiscard]] const DescriptorT& Active() const noexcept { return m_active->descriptor; }
+
     [[nodiscard]] const std::filesystem::path& Path() const noexcept
     {
         return m_active->library.Path();
     }
+
     [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
+
     [[nodiscard]] std::uint64_t Generation() const noexcept { return m_generation; }
+
     [[nodiscard]] bool IsDynamic() const noexcept { return m_is_dynamic; }
 
     [[nodiscard]] std::unique_ptr<Loaded> LoadReloadCandidate(std::string& error_out) const
@@ -210,8 +214,8 @@ private:
                       std::uint64_t generation, bool is_dynamic) noexcept
         : m_source_path(std::move(source_path)), m_shadow_subdir(std::move(shadow_subdir)),
           m_entry_symbol(std::move(entry_symbol)), m_host(std::move(host)), m_ops(ops),
-          m_validator(std::move(validator)), m_active(std::move(initial)),
-          m_generation(generation), m_is_dynamic(is_dynamic)
+          m_validator(std::move(validator)), m_active(std::move(initial)), m_generation(generation),
+          m_is_dynamic(is_dynamic)
     {
     }
 

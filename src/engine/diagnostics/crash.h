@@ -115,7 +115,7 @@ FindLatestPendingCrash(const std::filesystem::path& crash_root,
 
 [[nodiscard]] bool DismissPendingCrash(const std::filesystem::path& bundle_dir);
 
-class CCrashReporter
+class CrashReporter
 {
 public:
     static constexpr std::size_t kPathBufSize = 4096U;
@@ -125,11 +125,11 @@ public:
     static constexpr std::size_t kReplayBufSize = 16384U;
     static constexpr std::size_t kSpanRingCapacity = 16384U;
 
-    CCrashReporter();
-    ~CCrashReporter();
+    CrashReporter();
+    ~CrashReporter();
 
-    CCrashReporter(const CCrashReporter&) = delete;
-    CCrashReporter& operator=(const CCrashReporter&) = delete;
+    CrashReporter(const CrashReporter&) = delete;
+    CrashReporter& operator=(const CrashReporter&) = delete;
 
     void Start(const CrashReporterConfig& config);
     void Stop();

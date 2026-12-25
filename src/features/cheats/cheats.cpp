@@ -136,7 +136,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
 }
 } // namespace
 
-runtime::CheatFrame CCheats::Frame() const noexcept
+runtime::CheatFrame CheatSystem::Frame() const noexcept
 {
     runtime::CheatFrame frame{};
     FillCheatFrameEconomy(frame, m_settings, m_hardcore_locked, m_rng_mode);
@@ -275,7 +275,7 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
 }
 } // namespace
 
-void CCheats::SetSettings(const CheatSettings& settings) noexcept
+void CheatSystem::SetSettings(const CheatSettings& settings) noexcept
 {
     m_settings = ClampCheatSettings(settings);
     if (m_hardcore_locked)
@@ -291,9 +291,9 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
                 m_restore_party_pending || m_max_zenny_pending;
 }
 
-void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
-                                  std::filesystem::path settings_file,
-                                  runtime::Settings* target_settings)
+void CheatSystem::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
+                                      std::filesystem::path settings_file,
+                                      runtime::Settings* target_settings)
 {
     m_load_sort_orders = load_fn;
     m_poll_sort_orders = poll_fn;
@@ -307,7 +307,7 @@ void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn pol
 
 namespace
 {
-void PollAndPersistSortOrders(CCheats::PollSortOrdersFn poll_fn,
+void PollAndPersistSortOrders(CheatSystem::PollSortOrdersFn poll_fn,
                               const std::filesystem::path& settings_file,
                               runtime::Settings* target_settings)
 {
@@ -331,7 +331,7 @@ void PollAndPersistSortOrders(CCheats::PollSortOrdersFn poll_fn,
 }
 } // namespace
 
-void CCheats::BeforeFrame()
+void CheatSystem::BeforeFrame()
 {
     if (m_hardcore_locked)
     {
@@ -352,7 +352,7 @@ void CCheats::BeforeFrame()
     }
 }
 
-void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
+void CheatSystem::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (ctx.before_step)
     {
@@ -360,7 +360,7 @@ void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
     }
 }
 
-void CCheats::OnSettings(const runtime::Settings& settings)
+void CheatSystem::OnSettings(const runtime::Settings& settings)
 {
     m_rng_mode = m_hardcore_locked ? 0
                                    : core::Clamp(static_cast<int>(settings.rng_mode), 0,

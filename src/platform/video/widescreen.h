@@ -2,7 +2,7 @@
 
 #include "platform/video/video.h"
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr int kWidescreenBaseWidth = 320;
@@ -45,4 +45,4 @@ ResolveWidescreenPresetExtraCols(int mode,
 /// Scale factor applied to 3D perspective motion travel limits (clamped to [1.0, 2.0]).
 [[nodiscard]] float WidescreenMotionTravelScale(int logical_width) noexcept;
 
-} // namespace platform
+} // namespace platform::gfx

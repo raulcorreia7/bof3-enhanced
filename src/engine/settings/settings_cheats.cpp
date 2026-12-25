@@ -93,6 +93,16 @@ void SetDifficultyScalingMode(Settings& s, int v)
 void SetWorldTier(Settings& s, int v)
 {
     WriteDifficultyState(s, runtime::detail::TransitionDragonTrialTier(ReadDifficultyState(s), v));
+    if (s.cheats.world_tier > 0)
+    {
+        s.cheats.boss_scaling_mode = runtime::detail::kBossScalingTiered;
+        s.cheats.enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive;
+    }
+    else
+    {
+        s.cheats.boss_scaling_mode = runtime::detail::kBossScalingNative;
+        s.cheats.enemy_pack_scaling = runtime::detail::kEnemyPackOff;
+    }
 }
 
 void SetDragonTrialDirector(Settings& s, int v)
@@ -653,8 +663,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Choice,
         .section = "cheats",
         .key = "scaling_preset",
-        .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Basic,
+        .menu_page = SettingPage::None,
+        .menu_tier = SettingTier::Advanced,
         .label = "Scaling Preset",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -688,7 +698,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Bool,
         .section = "cheats",
         .key = "overdrive_scaling",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Heroic Power Boost",
         .apply_mode = ApplyMode::Immediate,
@@ -704,7 +714,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Choice,
         .section = "cheats",
         .key = "enemy_pack_scaling",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Enemy Pack Scaling",
         .apply_mode = ApplyMode::Immediate,
@@ -721,7 +731,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Choice,
         .section = "cheats",
         .key = "boss_scaling_mode",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Boss Scaling Mode",
         .apply_mode = ApplyMode::Immediate,
@@ -1198,8 +1208,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Choice,
         .section = "cheats",
         .key = "difficulty_scaling_mode",
-        .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Basic,
+        .menu_page = SettingPage::None,
+        .menu_tier = SettingTier::Advanced,
         .label = "Difficulty Scaling Mode",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -1215,7 +1225,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::Choice,
         .section = "cheats",
         .key = "monster_level_scaling",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Monster Level Scaling (Area)",
         .apply_mode = ApplyMode::Immediate,
@@ -1232,7 +1242,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::IntRange,
         .section = "cheats",
         .key = "monster_level_offset",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Monster Level Offset",
         .apply_mode = ApplyMode::Immediate,
@@ -1256,7 +1266,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .type = SettingType::IntRange,
         .section = "cheats",
         .key = "monster_level_target",
-        .menu_page = SettingPage::Game,
+        .menu_page = SettingPage::None,
         .menu_tier = SettingTier::Advanced,
         .label = "Monster Target Level",
         .apply_mode = ApplyMode::Immediate,
@@ -1281,12 +1291,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .section = "cheats",
         .key = "dragon_trial",
         .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Dragon Trial",
+        .menu_tier = SettingTier::Basic,
+        .label = "Dragon Tier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scales enemy levels with your party plus tier multipliers: -5..-1 Whelp V..I "
-                "(easier cap), 0 Standard, +1..+12 Brood I..XII, +13..+16 Kaiser XIII..XVI",
+        .help = "Diablo-style difficulty tier (0 Off, 1 to 10 Dragon Tier I through X). "
+                "Scales enemy levels, HP, power, packs, EXP, Zenny, and drop rate together.",
         .default_int = runtime::detail::kWorldTierNeutral,
         .int_min = runtime::detail::kWorldTierMin,
         .int_max = runtime::detail::kWorldTierMax,

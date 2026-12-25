@@ -7,8 +7,11 @@
 
 namespace core
 {
-
 class Arena;
+}
+
+namespace runtime
+{
 
 [[nodiscard]] bool XorRleEncode(std::span<const std::uint8_t> base,
                                 std::span<const std::uint8_t> target,
@@ -21,10 +24,10 @@ class Arena;
 [[nodiscard]] bool XorRleApplyInPlace(std::span<std::uint8_t> state,
                                       std::span<const std::uint8_t> delta);
 
-class CLZ4DeltaCodec
+class Lz4DeltaCodec
 {
 public:
-    CLZ4DeltaCodec() = default;
+    Lz4DeltaCodec() = default;
 
     void ReleaseState();
 
@@ -34,13 +37,13 @@ public:
 
     [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
                               std::span<const std::uint8_t> target,
-                              std::vector<std::uint8_t>& out_delta, Arena& scratch);
+                              std::vector<std::uint8_t>& out_delta, core::Arena& scratch);
 
     [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
                                 std::vector<std::uint8_t>& out_compressed);
 
     [[nodiscard]] bool Compress(std::span<const std::uint8_t> raw,
-                                std::vector<std::uint8_t>& out_compressed, Arena& scratch);
+                                std::vector<std::uint8_t>& out_compressed, core::Arena& scratch);
 
     static constexpr std::size_t kDefaultMaxDecompressedBytes = 64UZ * 1024UZ * 1024UZ;
 
@@ -60,4 +63,4 @@ private:
     std::vector<std::uint64_t> m_lz4_state;
 };
 
-} // namespace core
+} // namespace runtime

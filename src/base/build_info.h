@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace runtime
+namespace core
 {
 
 inline constexpr char kEnhancedCommand[] = "bof3-enhanced";
@@ -63,4 +63,4 @@ void SetActiveGameModuleInfo(RuntimeModuleInfo info);
 [[nodiscard]] std::string VersionText(std::string_view command);
 [[nodiscard]] std::string BuildInfoText(std::string_view command);
 
-} // namespace runtime
+} // namespace core

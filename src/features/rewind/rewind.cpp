@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace runtime
 {
 namespace
 {
@@ -103,14 +103,14 @@ void RewindBuffer::FlushAsync() const
     m_idle_cv.wait(lock, [this] { return m_pending.empty() && !m_in_flight; });
 }
 
-Arena& RewindBuffer::EnsureWorkerScratch(std::size_t raw_bytes)
+core::Arena& RewindBuffer::EnsureWorkerScratch(std::size_t raw_bytes)
 {
     const std::size_t needed =
         std::max(kMinWorkerScratchBytes,
                  (raw_bytes * kWorkerScratchMultiplier) + kWorkerScratchOverheadBytes);
     if (!m_worker_scratch || m_worker_scratch->Get().Capacity() < needed)
     {
-        m_worker_scratch = std::make_unique<HeapArena>(needed);
+        m_worker_scratch = std::make_unique<core::HeapArena>(needed);
     }
     m_worker_scratch->Reset();
     return m_worker_scratch->Get();
@@ -132,7 +132,7 @@ void RewindBuffer::WorkerLoop()
         lock.unlock();
         m_space_cv.notify_one();
 
-        Arena& scratch = EnsureWorkerScratch(job.raw.size());
+        core::Arena& scratch = EnsureWorkerScratch(job.raw.size());
         (void)PushSync(job.vsync, job.raw, &scratch);
 
         lock.lock();
@@ -224,11 +224,11 @@ bool RewindBuffer::DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out
         out_bytes = gop.keyframe;
         return true;
     }
-    return CLZ4DeltaCodec::Decompress(gop.keyframe, out_bytes);
+    return Lz4DeltaCodec::Decompress(gop.keyframe, out_bytes);
 }
 
 void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
-                                Arena* arena)
+                                core::Arena* arena)
 {
     Gop gop;
     gop.keyframe_vsync = vsync;
@@ -252,7 +252,7 @@ void RewindBuffer::PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_
 }
 
 void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
-                                 std::span<const std::uint8_t> latest_bytes, Arena* arena)
+                                 std::span<const std::uint8_t> latest_bytes, core::Arena* arena)
 {
     while (m_gops.size() > 1U && m_stored_bytes > m_config.max_memory_bytes)
     {
@@ -272,7 +272,7 @@ void RewindBuffer::EvictToBudget(std::uint64_t latest_vsync,
 }
 
 bool RewindBuffer::PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
-                            Arena* arena)
+                            core::Arena* arena)
 {
     if (m_config.max_memory_bytes == 0U || raw_bytes.size() > m_config.max_memory_bytes)
     {
@@ -425,7 +425,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
     RefreshStatsCache();
-    return CLZ4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
+    return Lz4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
 bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
@@ -463,14 +463,14 @@ bool RewindBuffer::PeekAt(std::size_t index, std::uint64_t& out_vsync,
     out_vsync = frame.vsync;
     if (target_gop == &m_gops.back() && m_active_keyframe.size() == target_gop->keyframe_raw_size)
     {
-        return CLZ4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
+        return Lz4DeltaCodec::Decode(m_active_keyframe, frame.delta, out_bytes);
     }
     std::vector<std::uint8_t> base;
     if (!DecodeKeyframe(*target_gop, base))
     {
         return false;
     }
-    return CLZ4DeltaCodec::Decode(base, frame.delta, out_bytes);
+    return Lz4DeltaCodec::Decode(base, frame.delta, out_bytes);
 }
 
 std::optional<std::uint64_t> RewindBuffer::VSyncAt(std::size_t index) const
@@ -544,4 +544,4 @@ void RewindBuffer::TruncateTo(std::size_t keep_count)
     }
 }
 
-} // namespace core
+} // namespace runtime

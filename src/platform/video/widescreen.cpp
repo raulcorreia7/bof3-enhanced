@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -209,4 +209,4 @@ float WidescreenMotionTravelScale(int logical_width) noexcept
     return static_cast<float>(clamped) / static_cast<float>(kWidescreenBaseWidth);
 }
 
-} // namespace platform
+} // namespace platform::gfx

@@ -60,7 +60,7 @@ public:
     [[nodiscard]] virtual std::size_t HeapBytes() const noexcept { return 0U; }
 };
 
-class CFeatureRegistry
+class FeatureRegistry
 {
 public:
     [[nodiscard]] bool Register(IFeature& feature);
@@ -96,7 +96,7 @@ private:
     bool m_start_failed = false;
 };
 
-class CFlagFeature : public IFeature
+class FlagFeature : public IFeature
 {
 public:
     [[nodiscard]] bool IsEnabled() const noexcept final { return m_enabled; }

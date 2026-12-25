@@ -1,14 +1,13 @@
-#include "ui/screens/ui_module_abi.h"
-
 #include "base/os.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
+#include "ui/screens/ui_module_abi.h"
 
 #ifndef ENHANCED_VERSION
   #define ENHANCED_VERSION "0.0.0"
 #endif
 
-namespace runtime
+namespace ui
 {
 namespace
 {
@@ -49,21 +48,20 @@ const UiModuleDescriptor& StaticUiModuleDescriptor() noexcept
     return kUiDescriptor;
 }
 
-} // namespace runtime
+} // namespace ui
 
-extern "C" CORE_EXPORT bool EngineUiModuleInit(const runtime::UiModuleHost* host,
-                                               runtime::UiModuleDescriptor* out)
+extern "C" CORE_EXPORT bool EngineUiModuleInit(const ui::UiModuleHost* host,
+                                               ui::UiModuleDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
         return false;
     }
-    if (host->magic != runtime::kUiModuleMagic ||
-        host->abi_version != runtime::kUiModuleABIVersion ||
-        host->struct_size != sizeof(runtime::UiModuleHost))
+    if (host->magic != ui::kUiModuleMagic || host->abi_version != ui::kUiModuleABIVersion ||
+        host->struct_size != sizeof(ui::UiModuleHost))
     {
         return false;
     }
-    *out = runtime::kUiDescriptor;
+    *out = ui::kUiDescriptor;
     return true;
 }

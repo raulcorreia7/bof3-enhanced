@@ -46,12 +46,12 @@ public:
     virtual bool Write(int port, std::span<const std::uint8_t> data) = 0;
 };
 
-class CDiskCardStore final : public ICardStore
+class DiskCardStore final : public ICardStore
 {
 public:
-    CDiskCardStore() = default;
+    DiskCardStore() = default;
 
-    explicit CDiskCardStore(std::filesystem::path save_dir) : m_save_dir(std::move(save_dir)) {}
+    explicit DiskCardStore(std::filesystem::path save_dir) : m_save_dir(std::move(save_dir)) {}
 
     void SetSaveDir(std::filesystem::path save_dir) { m_save_dir = std::move(save_dir); }
 
@@ -189,7 +189,7 @@ private:
     bool StoreWrite(int port, std::span<const int> chain, std::size_t start,
                     std::span<const std::uint8_t> bytes);
 
-    CDiskCardStore m_disk_store;
+    DiskCardStore m_disk_store;
     ICardStore* m_store = nullptr;
     std::array<CardImage, kPortCount> m_cards{};
     std::array<OpenFile, kMaxOpenFiles> m_files{};

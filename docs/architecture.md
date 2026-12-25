@@ -156,11 +156,11 @@ sequenceDiagram
     participant Kernel as console/kernel/kernel.cpp
     App->>Engine: runtime::GameMain(argc, argv, runtime::Game)
     Engine->>Engine: ParseOptions -> OpenDisc(IDiscSource)
-    Engine->>Mach: runtime::Machine::Create(disc, game, platform::CSDL3Video)
+    Engine->>Mach: runtime::Machine::Create(disc, game, platform::Sdl3VideoBackend)
     Mach->>Game: game.on_boot(disc, overlays) -> InstallEmiLoader
     Mach->>Kernel: psx::AttachDisc + StartGame(RunGameTrampoline)
     Engine->>Engine: PrepareToRun -> InitHostPlatform + RegisterAndEnableFeatures
-    Engine->>Mach: CApp::Tick (session_loop.cpp) -> RunVBlank
+    Engine->>Mach: EngineApplication::Tick (session_loop.cpp) -> RunVBlank
 ```
 
 - **Functions crossed:** `main` -> `bof3::EnhancedGame` -> `runtime::GameMain` -> `RunSession` ->
@@ -168,11 +168,11 @@ sequenceDiagram
   `runtime::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
   `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
   `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`platform::InitHostPlatform`,
-  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` -> `CApp::Run`
-  (`bof3-classic` takes the shorter `bof3::RunApp` -> `runtime::Machine::Create` -> `RunPaced` path
-  with no `engine` layer).
+  `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` ->
+  `EngineApplication::Run` (`bof3-classic` takes the shorter `bof3::RunApp` ->
+  `runtime::Machine::Create` -> `RunPaced` path with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (CUE image or `OpenExtractedTree`), `psx::IVideo`
-  (`platform::CSDL3Video`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
+  (`platform::Sdl3VideoBackend`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
   `runtime::ISimSetup`, `runtime::IFeature`.
 - **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `bof3::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
@@ -192,30 +192,32 @@ flowchart TD
     Audio --> Pres["Present the frame and overlay"]
 ```
 
-- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`platform::PollHostEvents`,
-  `CSDLInput::PollRouter`, `platform::PacedLoop::BeginTick`) -> `CApp::StepVBlanks` ->
-  `IHost::PollInput` -> `features.OnInputAll` -> `features.OnVBlankAll(before)` ->
-  `runtime::Machine::RunVBlank` (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C
-  runs to `VSync` -> `psx::YieldAtVSync`, `psx::DeliverCdSectors`, `psx::RunKernelVBlank`,
-  `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`) -> `platform::AudioOut::PushVBlank` ->
-  `ObserveVBlank` -> `features.OnVBlankAll(after)` -> `IHost::Present`
-  (`platform::PacedLoop::EndTick` -> GPU submit, `platform::IOverlayHooks::OnPrepare`/`OnRender`,
-  swapchain present) -> `IHost::AfterTick` (`OverlayController::AfterVBlank`).
-- **Interfaces crossed:** `IHost` (`CWindowHost`/`CHeadlessHost`), `IInput`, `IFeature`, `IVideo`,
+- **Functions crossed:** `EngineApplication::Tick` -> `IHost::PlanTicks`
+  (`platform::PollHostEvents`, `SdlInputController::PollRouter`, `platform::PacedLoop::BeginTick`)
+  -> `EngineApplication::StepVBlanks` -> `IHost::PollInput` -> `features.OnInputAll` ->
+  `features.OnVBlankAll(before)` -> `runtime::Machine::RunVBlank` (`SetPads`,
+  `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C runs to `VSync` -> `psx::YieldAtVSync`,
+  `psx::DeliverCdSectors`, `psx::RunKernelVBlank`, `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`)
+  -> `platform::AudioOut::PushVBlank` -> `ObserveVBlank` -> `features.OnVBlankAll(after)` ->
+  `IHost::Present` (`platform::PacedLoop::EndTick` -> GPU submit,
+  `platform::IOverlayHooks::OnPrepare`/`OnRender`, swapchain present) -> `IHost::AfterTick`
+  (`OverlayController::AfterVBlank`).
+- **Interfaces crossed:** `IHost` (`WindowHost`/`HeadlessHost`), `IInput`, `IFeature`, `IVideo`,
   `platform::IOverlayHooks`, `platform::IEventListener`.
 - **Copies:** `PumpAudioVBlank` fills `Machine::m_audio` (`std::vector<int16_t>`, 735 stereo
   frames/VBlank); `AudioOut::PushVBlank` copies into `AudioRingResampler`'s lock-free ring, which
   the SDL audio pull thread resamples into the SDL3 audio stream.
 - **Ownership:** `Machine` retains ownership of `m_audio` and exposes a non-owning `std::span` to
-  `AudioOut` and `AudioRecorder`; `CSDL3Video` owns VRAM and swapchain textures on the main thread.
+  `AudioOut` and `AudioRecorder`; `Sdl3VideoBackend` owns VRAM and swapchain textures on the main
+  thread.
 
 ### 3. Overlay open and a setting change
 
-- **Functions crossed:** Hotkey or `L3+R3` in `CSDLInput::PollRouter` ->
+- **Functions crossed:** Hotkey or `L3+R3` in `SdlInputController::PollRouter` ->
   `OverlayController::AfterVBlank` -> `overlay_detail::HandleHotkeys` -> `OpenMenuOnTab` ->
   `SetMode(OverlayMode::MainMenu)` (switches `IInput::SetLayer(InputLayer::Overlay)`, pauses game
   audio via `SyncEffectiveAudio`, pauses stepping via `OverlayController::IsPaused`) -> GPU frame
-  invokes `COverlayBridge::OnFrame` -> `OnOverlayFrame` -> `DrawActiveOverlayLayers` ->
+  invokes `OverlayBridge::OnFrame` -> `OnOverlayFrame` -> `DrawActiveOverlayLayers` ->
   `DrawMainMenuShell` -> edit mutates `Settings` via a `SettingSpec` setter in `settings_table.cpp`
   -> `ApplyMenuChanges` -> `ApplyOverlayRuntimeSettings` -> `ApplyRuntimeSettings` +
   `OverlayConfig::on_settings_changed` (`features.OnSettingsAll`, `SyncMemCardSelection`) +
@@ -250,7 +252,7 @@ flowchart TD
   `CaptureVSyncSnapshot`). For disk saves: `AttachSlotMeta` -> `WriteSnapshotBytes` -> an atomic
   write. The manual slot command drains the disk queue and reports the result of its synchronous
   write. Background captures can queue writes through `DiskWorker`. For rewind:
-  `overlay_detail::MaybeCaptureRewindSnapshot` -> `core::RewindBuffer::Push` (`CLZ4DeltaCodec`
+  `overlay_detail::MaybeCaptureRewindSnapshot` -> `core::RewindBuffer::Push` (`Lz4DeltaCodec`
   keyframe/delta). Restore reverses the path via `Machine::Restore` (`SnapshotReader::Open`, full
   validation before mutation, `RestoreResidentStateFrom`, `RestoreInstalledImages`,
   `RestoreHardwareChunks`, `m_overlays.NotifyChanged`).

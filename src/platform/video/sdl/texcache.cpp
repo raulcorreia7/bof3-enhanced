@@ -518,7 +518,7 @@ GPUTextureHandle CreateAndUploadUpscaledTexture(SDL_GPUCommandBuffer* cmd, unsig
 
 std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind /*kind*/) noexcept
 {
-    return {platform::kUpscaleMmpxCompSpv, platform::kUpscaleMmpxCompSpvLen};
+    return {kUpscaleMmpxCompSpv, kUpscaleMmpxCompSpvLen};
 }
 
 SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev, UpscalerComputeKind kind)
@@ -781,7 +781,7 @@ ReplacementResult ReplacementTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
     bool has_normal = false;
     bool has_orm = false;
     bool companion_only = false;
-    const platform::TextureSourceInfo info{
+    const platform::gfx::TextureSourceInfo info{
         .page_x = spec.page_x,
         .page_y = spec.page_y,
         .bpp = spec.bpp,

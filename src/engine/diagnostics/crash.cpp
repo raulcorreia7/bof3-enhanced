@@ -50,10 +50,10 @@ constexpr std::size_t kSpanLineBufSize = 192U;
 constexpr std::size_t kMaxRecordedSpans = 1U << 20;
 constexpr std::size_t kDecBufSize = 32U;
 constexpr std::size_t kJoinPathExtraBytes = 256U;
-constexpr std::size_t kJoinPathBufSize = CCrashReporter::kPathBufSize + kJoinPathExtraBytes;
+constexpr std::size_t kJoinPathBufSize = CrashReporter::kPathBufSize + kJoinPathExtraBytes;
 constexpr std::size_t kBacktraceHeaderBufSize = 8192U;
 
-std::atomic<CCrashReporter*> s_active_recorder{nullptr};
+std::atomic<CrashReporter*> s_active_recorder{nullptr};
 
 void CopyTruncated(std::span<char> dst, std::string_view src) noexcept
 {
@@ -285,7 +285,7 @@ void VisitRecordedSpans(std::span<const RoutePress> ring, std::size_t total,
 
 }
 
-struct CCrashReporter::Impl
+struct CrashReporter::Impl
 {
     std::array<char, kPathBufSize> m_crash_root{};
     std::array<char, kPathBufSize> m_executable{};
@@ -355,26 +355,26 @@ struct CCrashReporter::Impl
     std::thread m_watchdog;
 };
 
-CCrashReporter::CCrashReporter() : m_impl(std::make_unique<Impl>()) {}
+CrashReporter::CrashReporter() : m_impl(std::make_unique<Impl>()) {}
 
-bool CCrashReporter::CapturesSnapshots() const noexcept
+bool CrashReporter::CapturesSnapshots() const noexcept
 {
     return m_impl->m_capture_snapshots;
 }
 
-ReplayState CCrashReporter::State() const noexcept
+ReplayState CrashReporter::State() const noexcept
 {
     return m_impl->m_state.load(std::memory_order_acquire);
 }
 
-CCrashReporter::~CCrashReporter()
+CrashReporter::~CrashReporter()
 {
     Stop();
 }
 
-void CCrashReporter::HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack)
+void CrashReporter::HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack)
 {
-    if (CCrashReporter* active = s_active_recorder.load(std::memory_order_acquire))
+    if (CrashReporter* active = s_active_recorder.load(std::memory_order_acquire))
     {
         (void)active->DumpFault(reason, stack);
     }
@@ -410,9 +410,9 @@ void ProcessPendingCrashBundles(const CrashReporterConfig& config, std::string_v
     }
 }
 
-void InitShareIdentity(std::array<char, CCrashReporter::kBuildIDBufSize>& image_id_hex,
-                       std::array<char, CCrashReporter::kBuildIDBufSize>& source_kind,
-                       std::array<char, CCrashReporter::kBuildIDBufSize>& asset_fingerprint,
+void InitShareIdentity(std::array<char, CrashReporter::kBuildIDBufSize>& image_id_hex,
+                       std::array<char, CrashReporter::kBuildIDBufSize>& source_kind,
+                       std::array<char, CrashReporter::kBuildIDBufSize>& asset_fingerprint,
                        const CrashReporterConfig& config) noexcept
 {
     if (config.image_id != 0U)
@@ -432,7 +432,7 @@ void InitShareIdentity(std::array<char, CCrashReporter::kBuildIDBufSize>& image_
 }
 }
 
-void CCrashReporter::ResetState() noexcept
+void CrashReporter::ResetState() noexcept
 {
     m_impl->m_dumped.store(false, std::memory_order_relaxed);
     m_impl->m_stop_watchdog.store(false, std::memory_order_relaxed);
@@ -457,7 +457,7 @@ void CCrashReporter::ResetState() noexcept
     m_impl->m_open_span_slot.store(-1, std::memory_order_relaxed);
 }
 
-void CCrashReporter::InitBinaryIdentity() noexcept
+void CrashReporter::InitBinaryIdentity() noexcept
 {
     const core::ProcessBinaryInfo bin = core::ReadProcessBinaryInfo();
     CopyTruncated(m_impl->m_build_id, bin.build_id);
@@ -467,7 +467,7 @@ void CCrashReporter::InitBinaryIdentity() noexcept
     m_impl->m_module_base.store(bin.module_base, std::memory_order_release);
 }
 
-void CCrashReporter::Start(const CrashReporterConfig& config)
+void CrashReporter::Start(const CrashReporterConfig& config)
 {
     Stop();
     ResetState();
@@ -477,8 +477,9 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
         std::filesystem::create_directories(config.crash_root, ec);
     }
     CopyTruncated(m_impl->m_crash_root, config.crash_root.string());
-    CopyTruncated(m_impl->m_executable, config.executable.empty() ? std::string(kEnhancedCommand)
-                                                                  : config.executable.string());
+    CopyTruncated(m_impl->m_executable, config.executable.empty()
+                                            ? std::string(core::kEnhancedCommand)
+                                            : config.executable.string());
     CopyTruncated(m_impl->m_disc, config.disc.string());
     CopyTruncated(m_impl->m_backup_state, config.backup_state_path.string());
     InitShareIdentity(m_impl->m_image_id_hex, m_impl->m_source_kind, m_impl->m_asset_fingerprint,
@@ -500,17 +501,17 @@ void CCrashReporter::Start(const CrashReporterConfig& config)
     core::RecordObservedThread();
     if (config.install_handlers)
     {
-        core::InstallCrashHandlers(&CCrashReporter::HandleCrashSignal);
+        core::InstallCrashHandlers(&CrashReporter::HandleCrashSignal);
         m_impl->m_handlers_installed = true;
     }
     if (m_impl->m_hang_timeout_seconds > 0)
     {
-        m_impl->m_watchdog = std::thread(&CCrashReporter::WatchdogLoop, this);
+        m_impl->m_watchdog = std::thread(&CrashReporter::WatchdogLoop, this);
     }
     (void)TransitionTo(ReplayState::Recording);
 }
 
-void CCrashReporter::Stop()
+void CrashReporter::Stop()
 {
     {
         const std::scoped_lock lock(m_impl->m_watchdog_mutex);
@@ -533,7 +534,7 @@ void CCrashReporter::Stop()
         core::UninstallCrashHandlers();
         m_impl->m_handlers_installed = false;
     }
-    CCrashReporter* expected = this;
+    CrashReporter* expected = this;
     s_active_recorder.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
     if (!m_impl->m_record_input_out.empty() && !m_impl->m_dumped.load(std::memory_order_acquire))
     {
@@ -550,7 +551,7 @@ void CCrashReporter::Stop()
     (void)TransitionTo(ReplayState::Idle);
 }
 
-void CCrashReporter::PushSpan(const RoutePress& span)
+void CrashReporter::PushSpan(const RoutePress& span)
 {
     if (!m_impl->m_record_input_out.empty())
     {
@@ -571,7 +572,7 @@ void CCrashReporter::PushSpan(const RoutePress& span)
     m_impl->m_span_write_index.store(write_idx + 1U, std::memory_order_release);
 }
 
-void CCrashReporter::PublishOpenSpan(const RoutePress& span) noexcept
+void CrashReporter::PublishOpenSpan(const RoutePress& span) noexcept
 {
     const int cur = m_impl->m_open_span_slot.load(std::memory_order_relaxed);
     const int next = (cur == 0) ? 1 : 0;
@@ -579,7 +580,7 @@ void CCrashReporter::PublishOpenSpan(const RoutePress& span) noexcept
     m_impl->m_open_span_slot.store(next, std::memory_order_release);
 }
 
-void CCrashReporter::TrimFutureInput(std::int64_t tick)
+void CrashReporter::TrimFutureInput(std::int64_t tick)
 {
     if (m_impl->m_has_open_span)
     {
@@ -610,7 +611,7 @@ void CCrashReporter::TrimFutureInput(std::int64_t tick)
     m_impl->m_snap_active.store(-1, std::memory_order_release);
 }
 
-void CCrashReporter::RecordCardSave(std::uint64_t vsync)
+void CrashReporter::RecordCardSave(std::uint64_t vsync)
 {
     RecordVBlank(vsync, 0U);
     const auto tick = static_cast<std::int64_t>(vsync);
@@ -618,7 +619,7 @@ void CCrashReporter::RecordCardSave(std::uint64_t vsync)
     m_impl->m_last_vsync.store(vsync, std::memory_order_release);
 }
 
-void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
+void CrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
 {
     if (vsync < m_impl->m_last_vsync.load(std::memory_order_relaxed))
     {
@@ -652,29 +653,29 @@ void CCrashReporter::RecordVBlank(std::uint64_t vsync, std::uint16_t port1)
     PublishOpenSpan(m_impl->m_open_span);
 }
 
-void CCrashReporter::NoteFrame(std::int64_t frame) noexcept
+void CrashReporter::NoteFrame(std::int64_t frame) noexcept
 {
     m_impl->m_last_frame.store(frame, std::memory_order_release);
 }
 
-void CCrashReporter::SetPaused(bool paused) noexcept
+void CrashReporter::SetPaused(bool paused) noexcept
 {
     m_impl->m_paused.store(paused, std::memory_order_release);
 }
 
-void CCrashReporter::SetLoadedImages(std::string_view summary) noexcept
+void CrashReporter::SetLoadedImages(std::string_view summary) noexcept
 {
     const int next = 1 - m_impl->m_images_active.load(std::memory_order_relaxed);
     CopyTruncated(m_impl->m_images_bufs[static_cast<std::size_t>(next)], summary);
     m_impl->m_images_active.store(next, std::memory_order_release);
 }
 
-void CCrashReporter::MarkRestoredTimeline() noexcept
+void CrashReporter::MarkRestoredTimeline() noexcept
 {
     m_impl->m_timeline_restored.store(true, std::memory_order_release);
 }
 
-void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept
+void CrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept
 {
     m_impl->m_internal_res.store(settings.internal_res, std::memory_order_relaxed);
     m_impl->m_fast_cd_load.store(settings.fast_cd_load, std::memory_order_relaxed);
@@ -694,7 +695,7 @@ void CCrashReporter::SetRuntimeSettings(const CrashRuntimeSettings& settings) no
                              std::memory_order_release);
 }
 
-std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
+std::vector<std::uint8_t>& CrashReporter::NextSnapshotBuffer() noexcept
 {
     m_impl->m_scratch_lease.Acquire();
     const int active = m_impl->m_snap_active.load(std::memory_order_relaxed);
@@ -702,7 +703,7 @@ std::vector<std::uint8_t>& CCrashReporter::NextSnapshotBuffer() noexcept
     return m_impl->m_snap_bufs[next];
 }
 
-void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept
+void CrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept
 {
     const int active = m_impl->m_snap_active.load(std::memory_order_relaxed);
     const int next = (active == 0) ? 1 : 0;
@@ -711,7 +712,7 @@ void CCrashReporter::PublishSnapshot(std::uint64_t vsync, std::int64_t frame) no
     m_impl->m_snap_active.store(next, std::memory_order_release);
 }
 
-std::string CCrashReporter::FormatInputScript() const
+std::string CrashReporter::FormatInputScript() const
 {
     std::string out = m_impl->m_replay_header;
     std::array<char, kSpanLineBufSize> buf{};
@@ -730,7 +731,7 @@ std::string CCrashReporter::FormatInputScript() const
     return out;
 }
 
-bool CCrashReporter::WriteInputScript(const std::filesystem::path& path) const
+bool CrashReporter::WriteInputScript(const std::filesystem::path& path) const
 {
     if (!core::EnsureParentDir(path))
     {
@@ -745,7 +746,7 @@ bool CCrashReporter::WriteInputScript(const std::filesystem::path& path) const
     return text.empty() || std::fwrite(text.data(), 1U, text.size(), out.get()) == text.size();
 }
 
-void CCrashReporter::WatchdogLoop()
+void CrashReporter::WatchdogLoop()
 {
     std::uint64_t seen = m_impl->m_last_vsync.load(std::memory_order_acquire);
     int still_polls = 0;
@@ -801,7 +802,7 @@ template <typename Fn> void WithRawFile(const char* dir, const char* name, Fn&& 
 }
 } // namespace
 
-void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
+void CrashReporter::WriteInputFileRaw(const char* dir) const noexcept
 {
     WithRawFile(dir, "input.txt",
                 [this](int fd)
@@ -815,7 +816,7 @@ void CCrashReporter::WriteInputFileRaw(const char* dir) const noexcept
                 });
 }
 
-void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
+void CrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
 {
     const int slot = m_impl->m_snap_active.load(std::memory_order_acquire);
     if (slot < 0 || slot > 1)
@@ -836,7 +837,7 @@ void CCrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
         });
 }
 
-void CCrashReporter::WriteLogFileRaw(const char* dir) noexcept
+void CrashReporter::WriteLogFileRaw(const char* dir) noexcept
 {
     WithRawFile(dir, "log.txt",
                 [this](int fd)
@@ -849,7 +850,7 @@ void CCrashReporter::WriteLogFileRaw(const char* dir) noexcept
 
 namespace
 {
-void AppendBuildFields(FixedWriter& w, const BuildInfo& build, std::string_view build_id,
+void AppendBuildFields(FixedWriter& w, const core::BuildInfo& build, std::string_view build_id,
                        std::string_view image_id_hex, std::string_view source_kind,
                        std::string_view asset_fingerprint) noexcept
 {
@@ -863,11 +864,11 @@ void AppendBuildFields(FixedWriter& w, const BuildInfo& build, std::string_view 
 }
 } // namespace
 
-void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const char* reason,
-                                              std::size_t& out_len) const noexcept
+void CrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const char* reason,
+                                             std::size_t& out_len) const noexcept
 {
     FixedWriter w{.data = buf, .cap = cap, .len = 0U};
-    const BuildInfo& build = GetBuildInfo();
+    const core::BuildInfo& build = core::GetBuildInfo();
     w.PutField("reason: ", reason != nullptr ? reason : "fault");
     w.PutNumField("\nframe: ", m_impl->m_last_frame.load(std::memory_order_acquire));
     w.PutNumField("\nvsync: ", m_impl->m_last_vsync.load(std::memory_order_acquire));
@@ -916,8 +917,8 @@ void CCrashReporter::FormatBacktraceHeaderRaw(char* buf, std::size_t cap, const 
     out_len = w.len;
 }
 
-void CCrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
-                                           std::span<const std::uintptr_t> stack) const noexcept
+void CrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
+                                          std::span<const std::uintptr_t> stack) const noexcept
 {
     WithRawFile(
         dir, "backtrace.txt",
@@ -935,7 +936,7 @@ void CCrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
         });
 }
 
-std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcept
+std::string_view CrashReporter::FormatReplayCommandRaw(const char* dir) noexcept
 {
     FixedWriter cmd{
         .data = m_impl->m_replay_cmd.data(), .cap = m_impl->m_replay_cmd.size(), .len = 0U};
@@ -960,7 +961,7 @@ std::string_view CCrashReporter::FormatReplayCommandRaw(const char* dir) noexcep
     return cmd.View();
 }
 
-void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept
+void CrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) const noexcept
 {
     WithRawFile(dir, "replay.txt",
                 [this, cmd](int fd)
@@ -976,8 +977,8 @@ void CCrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) c
                 });
 }
 
-void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
-                                      std::string_view cmd) const noexcept
+void CrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
+                                     std::string_view cmd) const noexcept
 {
     std::array<char, kReplayBufSize> msg{};
     FixedWriter w{.data = msg.data(), .cap = msg.size(), .len = 0U};
@@ -990,8 +991,8 @@ void CCrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
     core::WriteStderrRaw(w.View());
 }
 
-std::string_view CCrashReporter::DumpFault(const char* reason,
-                                           std::span<const std::uintptr_t> stack) noexcept
+std::string_view CrashReporter::DumpFault(const char* reason,
+                                          std::span<const std::uintptr_t> stack) noexcept
 {
     if (m_impl->m_dumped.exchange(true, std::memory_order_acq_rel))
     {
@@ -1013,7 +1014,7 @@ std::string_view CCrashReporter::DumpFault(const char* reason,
     return LastBundleDir();
 }
 
-bool CCrashReporter::TransitionTo(ReplayState next) noexcept
+bool CrashReporter::TransitionTo(ReplayState next) noexcept
 {
     ReplayState current = m_impl->m_state.load(std::memory_order_acquire);
     while (CanTransitionReplayState(current, next))
@@ -1027,12 +1028,12 @@ bool CCrashReporter::TransitionTo(ReplayState next) noexcept
     return false;
 }
 
-std::string_view CCrashReporter::LastBundleDir() const noexcept
+std::string_view CrashReporter::LastBundleDir() const noexcept
 {
     return {m_impl->m_bundle_dir.data()};
 }
 
-std::size_t CCrashReporter::RecordedSpanCount() const noexcept
+std::size_t CrashReporter::RecordedSpanCount() const noexcept
 {
     const std::size_t total = m_impl->m_span_write_index.load(std::memory_order_acquire);
     const std::size_t closed = std::min(total, kSpanRingCapacity);

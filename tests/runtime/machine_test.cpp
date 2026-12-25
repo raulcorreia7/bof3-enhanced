@@ -324,7 +324,7 @@ void VerifyPendingReadback(runtime::Machine& machine, psx::IVideo& video,
     CHECK(DrawSync(1) == 0);
     CHECK(machine.CanSnapshot());
     // Only the SDL_GPU backend defers host readbacks.
-    if (platform::SoftwareRendering())
+    if (platform::gfx::SoftwareRendering())
     {
         return;
     }
@@ -797,8 +797,8 @@ bool CheckSoftwareRenderer(psx::IDiscSource& disc, const runtime::Game& game,
                            psx::IVideo& /*gpu_video*/)
 {
     CHECK(platform::InitHostPlatform());
-    CHECK(platform::SoftwareRendering());
-    psx::IVideo& video = platform::HostVideo();
+    CHECK(platform::gfx::SoftwareRendering());
+    psx::IVideo& video = platform::gfx::HostVideo();
     VerifySoftwareRaster(video);
     CHECK(runtime::test::CheckContinuation(disc, game, video));
     RunResult run;
@@ -1035,7 +1035,7 @@ TEST_CASE("machine_test")
     {
         return;
     }
-    psx::IVideo& video = platform::DefaultVideo();
+    psx::IVideo& video = platform::gfx::DefaultVideo();
     const std::string_view mode = runtime::test::s_active_mode;
     if (mode == "--emi")
     {

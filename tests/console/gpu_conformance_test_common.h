@@ -577,7 +577,7 @@ void TestTexUpscaleTransparentAndEdgeRules();
 void TestForcedDitherSkipsRects();
 void TestWidescreenDitherPhaseMatches4x3();
 void TestDebandReducesDitherVariance();
-void TestScaledDeband(platform::AntiAliasMode aa);
+void TestScaledDeband(platform::gfx::AntiAliasMode aa);
 void TestTexturedGouraudPrecision();
 void TestMmpxScratchMatchesOwned();
 void TestFaithfulMatchesOff();
@@ -594,7 +594,7 @@ void TestGPUBusyCounters();
 
 // Entrypoints from gpu_conformance_test_post.cpp
 void TestPresentationPipeline();
-void TestHwBlendChainedExactnessForMode(std::uint32_t scale, platform::AntiAliasMode aa);
+void TestHwBlendChainedExactnessForMode(std::uint32_t scale, platform::gfx::AntiAliasMode aa);
 void TestFoldedTexturedQuad();
 void TestHwBlendTexturedMixedStp();
 void TestSemiTransStpParityFiltering();

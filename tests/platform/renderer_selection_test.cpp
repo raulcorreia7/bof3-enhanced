@@ -18,15 +18,16 @@
 #include <string>
 #include <variant>
 
-namespace platform
+namespace platform::gfx
 {
 std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* renderer_driver,
                                                 std::string* active_driver_out);
-} // namespace platform
+} // namespace platform::gfx
 
 namespace
 {
 using namespace platform;
+using namespace platform::gfx;
 
 TEST_CASE("renderer_selection: ParseRendererMode accepts canonical names and rejects GLES")
 {
@@ -176,12 +177,12 @@ TEST_CASE("gpu_lifecycle: SurfaceLifecycleState atomic transitions Active -> Bac
           SurfaceLifecycleState::ResumePending);
 
     gpu.res.swapchain_acquire_warned = true;
-    gpu.present.vsync_dirty = false;
+    gpu.present.pending_vsync_mode.reset();
     ConsumePendingSurfaceResume();
     CHECK(gpu.res.surface_lifecycle.load(std::memory_order_acquire) ==
           SurfaceLifecycleState::Active);
     CHECK(!gpu.res.swapchain_acquire_warned);
-    CHECK(gpu.present.vsync_dirty);
+    CHECK(gpu.present.pending_vsync_mode.has_value());
 
     // Second consume is a no-op.
     gpu.res.swapchain_acquire_warned = true;

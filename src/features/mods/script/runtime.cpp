@@ -50,7 +50,7 @@ void HashText(std::uint64_t& hash, std::string_view text)
 
 }
 
-CModRuntime::CModRuntime(CModRuntime&& other) noexcept
+ModScriptRuntime::ModScriptRuntime(ModScriptRuntime&& other) noexcept
     : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
       m_merged_rows(std::move(other.m_merged_rows)), m_dispatch(std::move(other.m_dispatch)),
       m_script_opcodes(std::move(other.m_script_opcodes)),
@@ -64,7 +64,7 @@ CModRuntime::CModRuntime(CModRuntime&& other) noexcept
     RebindCustomEmitters();
 }
 
-CModRuntime& CModRuntime::operator=(CModRuntime&& other) noexcept
+ModScriptRuntime& ModScriptRuntime::operator=(ModScriptRuntime&& other) noexcept
 {
     if (this != &other)
     {
@@ -85,7 +85,7 @@ CModRuntime& CModRuntime::operator=(CModRuntime&& other) noexcept
     return *this;
 }
 
-void CModRuntime::RebindCustomEmitters()
+void ModScriptRuntime::RebindCustomEmitters()
 {
     for (LoadedMod& mod : m_mods)
     {
@@ -102,7 +102,7 @@ void CModRuntime::RebindCustomEmitters()
     }
 }
 
-std::vector<ModInfo> CModRuntime::LoadedMods() const
+std::vector<ModInfo> ModScriptRuntime::LoadedMods() const
 {
     std::vector<ModInfo> out;
     out.reserve(m_mods.size());
@@ -114,8 +114,8 @@ std::vector<ModInfo> CModRuntime::LoadedMods() const
 }
 
 std::expected<std::string, std::string>
-CModRuntime::CallModExport(std::string_view target_id, std::string_view name,
-                           std::string_view encoded_args) const
+ModScriptRuntime::CallModExport(std::string_view target_id, std::string_view name,
+                                std::string_view encoded_args) const
 {
     Vm* target = FindVm(target_id);
     if (target == nullptr || target->Disabled())
@@ -125,7 +125,7 @@ CModRuntime::CallModExport(std::string_view target_id, std::string_view name,
     return target->CallExport(name, encoded_args);
 }
 
-void CModRuntime::EmitCustom(std::string_view event, std::string_view payload)
+void ModScriptRuntime::EmitCustom(std::string_view event, std::string_view payload)
 {
     constexpr unsigned kMaxEmitDepth = 8U;
     if (m_emit_depth >= kMaxEmitDepth || event.empty())
@@ -143,7 +143,7 @@ void CModRuntime::EmitCustom(std::string_view event, std::string_view payload)
     --m_emit_depth;
 }
 
-void CModRuntime::RegisterTableSpecs(std::span<const HookSpec> specs)
+void ModScriptRuntime::RegisterTableSpecs(std::span<const HookSpec> specs)
 {
     for (const HookSpec& spec : specs)
     {
@@ -154,8 +154,8 @@ void CModRuntime::RegisterTableSpecs(std::span<const HookSpec> specs)
     }
 }
 
-std::unique_ptr<Vm> CModRuntime::CreateConfiguredVm(const ModLoadRequest& request,
-                                                    std::string& error)
+std::unique_ptr<Vm> ModScriptRuntime::CreateConfiguredVm(const ModLoadRequest& request,
+                                                         std::string& error)
 {
     auto vm = Vm::Create(request.config);
     if (!vm)
@@ -222,7 +222,7 @@ std::expected<void, std::string> RunAllDataPasses(Vm& vm, const ModLoadRequest& 
 
 }
 
-std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
+std::expected<void, std::string> ModScriptRuntime::AddMod(ModLoadRequest request)
 {
     if (request.id.empty())
     {
@@ -262,7 +262,7 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
     return {};
 }
 
-std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
+std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest request)
 {
     const auto it = std::ranges::find(m_mods, request.id, &LoadedMod::id);
     if (it == m_mods.end())
@@ -394,7 +394,7 @@ void CollectControlSources(std::vector<StagedLoadMod>& staged,
     }
 }
 
-std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> requests)
+std::vector<ModLoadError> ModScriptRuntime::LoadAll(std::vector<ModLoadRequest> requests)
 {
     Clear();
     std::vector<ModLoadError> errors;
@@ -434,7 +434,7 @@ std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> reque
     return errors;
 }
 
-bool CModRuntime::RemoveMod(std::string_view id)
+bool ModScriptRuntime::RemoveMod(std::string_view id)
 {
     const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
     if (it == m_mods.end())
@@ -447,7 +447,7 @@ bool CModRuntime::RemoveMod(std::string_view id)
     return true;
 }
 
-void CModRuntime::Clear()
+void ModScriptRuntime::Clear()
 {
     m_mods.clear();
     m_merged_rows.clear();
@@ -463,9 +463,9 @@ void CModRuntime::Clear()
     }
 }
 
-std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
-                                 std::span<const std::int64_t> args, std::int64_t min,
-                                 std::int64_t max)
+std::int64_t ModScriptRuntime::Filter(std::string_view api, std::int64_t value,
+                                      std::span<const std::int64_t> args, std::int64_t min,
+                                      std::int64_t max)
 {
     if (m_dispatch_dirty && m_emit_depth == 0U)
     {
@@ -492,8 +492,8 @@ std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
     return current;
 }
 
-bool CModRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
-                         bool allow_cancel)
+bool ModScriptRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
+                              bool allow_cancel)
 {
     if (m_dispatch_dirty && m_emit_depth == 0U)
     {
@@ -520,8 +520,8 @@ bool CModRuntime::Notify(std::string_view api, std::span<const std::int64_t> arg
     return cancelled;
 }
 
-FuncCallResult CModRuntime::RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
-                                       std::span<const std::int64_t> args)
+FuncCallResult ModScriptRuntime::RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
+                                            std::span<const std::int64_t> args)
 {
     for (Vm* vm : slot.func_pre)
     {
@@ -547,9 +547,9 @@ std::int64_t CallReplaceOrNext(Vm* vm, std::string_view api, std::span<const std
     return next ? next(args) : 0;
 }
 
-FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
-                                           std::span<const std::int64_t> args,
-                                           const OriginalFunc& original)
+FuncCallResult ModScriptRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
+                                                std::span<const std::int64_t> args,
+                                                const OriginalFunc& original)
 {
     std::vector<Vm*> replacers;
     for (Vm* vm : slot.func_replace)
@@ -581,8 +581,8 @@ FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::st
     return {};
 }
 
-std::int32_t CModRuntime::RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
-                                      std::int32_t value, std::span<const std::int64_t> args)
+std::int32_t ModScriptRuntime::RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
+                                           std::int32_t value, std::span<const std::int64_t> args)
 {
     std::int32_t current = value;
     for (Vm* vm : slot.func_post)
@@ -599,7 +599,7 @@ std::int32_t CModRuntime::RunFuncPost(const HookDispatchSlot& slot, std::string_
     return current;
 }
 
-bool CModRuntime::HasFunc(std::string_view api) const
+bool ModScriptRuntime::HasFunc(std::string_view api) const
 {
     const auto it = m_dispatch.find(api);
     if (it == m_dispatch.end())
@@ -612,8 +612,8 @@ bool CModRuntime::HasFunc(std::string_view api) const
     return active(slot.func_pre) || active(slot.func_replace) || active(slot.func_post);
 }
 
-FuncCallResult CModRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,
-                                     const OriginalFunc& original)
+FuncCallResult ModScriptRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,
+                                          const OriginalFunc& original)
 {
     const auto it = m_dispatch.find(api);
     if (it == m_dispatch.end())
@@ -640,7 +640,7 @@ FuncCallResult CModRuntime::FuncCall(std::string_view api, std::span<const std::
     return outcome;
 }
 
-int CModRuntime::Toggle(std::string_view api) const
+int ModScriptRuntime::Toggle(std::string_view api) const
 {
     int state = -1;
     for (const LoadedMod& mod : m_mods)
@@ -657,7 +657,7 @@ int CModRuntime::Toggle(std::string_view api) const
     return state;
 }
 
-std::int64_t CModRuntime::Cap(std::string_view name, std::int64_t default_val) const
+std::int64_t ModScriptRuntime::Cap(std::string_view name, std::int64_t default_val) const
 {
     std::int64_t current = default_val;
     for (const LoadedMod& mod : m_mods)
@@ -674,7 +674,7 @@ std::int64_t CModRuntime::Cap(std::string_view name, std::int64_t default_val) c
     return current;
 }
 
-bool CModRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
+bool ModScriptRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
 {
     if (m_dispatch_dirty && m_emit_depth == 0U)
     {
@@ -700,7 +700,7 @@ bool CModRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
     return false;
 }
 
-std::span<const RowOverride> CModRuntime::Rows(std::string_view table_api) const
+std::span<const RowOverride> ModScriptRuntime::Rows(std::string_view table_api) const
 {
     const auto it = m_merged_rows.find(table_api);
     if (it == m_merged_rows.end())
@@ -710,7 +710,7 @@ std::span<const RowOverride> CModRuntime::Rows(std::string_view table_api) const
     return it->second;
 }
 
-std::string CModRuntime::ActiveModDigest() const
+std::string ModScriptRuntime::ActiveModDigest() const
 {
     if (m_mods.empty())
     {
@@ -737,13 +737,13 @@ std::string CModRuntime::ActiveModDigest() const
     return std::format("{:016x}", hash);
 }
 
-Vm* CModRuntime::FindVm(std::string_view id) const
+Vm* ModScriptRuntime::FindVm(std::string_view id) const
 {
     const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
     return it == m_mods.end() ? nullptr : it->vm.get();
 }
 
-void CModRuntime::RebuildDispatchTable()
+void ModScriptRuntime::RebuildDispatchTable()
 {
     m_dispatch_dirty = false;
     m_dispatch.clear();
@@ -772,7 +772,7 @@ void CModRuntime::RebuildDispatchTable()
     }
 }
 
-void CModRuntime::RebuildTableCache()
+void ModScriptRuntime::RebuildTableCache()
 {
     m_merged_rows.clear();
     for (const std::string& table : m_table_apis)

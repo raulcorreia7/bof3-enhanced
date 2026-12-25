@@ -9,17 +9,9 @@
 #include <string_view>
 #include <vector>
 
-namespace runtime
-{
-}
-
-namespace runtime
-{
-struct OverlayState;
-} // namespace runtime
-
 namespace ui
 {
+struct OverlayState;
 
 struct ConsoleState
 {
@@ -33,9 +25,9 @@ struct ConsoleState
     int quick_focus = 0;
 };
 
-void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, runtime::OverlayState& ov);
+void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov);
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
-                   runtime::OverlayState& ov);
+                   OverlayState& ov);
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                  const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 

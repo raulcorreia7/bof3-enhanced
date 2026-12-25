@@ -223,7 +223,7 @@ void ToggleCheatBool(OverlayState& ov, bool CheatSettings::* field)
     SaveCurrentSettings(ov);
 }
 
-void RunCheatAction(OverlayState& ov, void (CCheats::*fn)())
+void RunCheatAction(OverlayState& ov, void (CheatSystem::*fn)())
 {
     if (ov.cfg.cheats != nullptr)
     {
@@ -356,9 +356,9 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
     {{OverlayCommand::ToggleFastRun, "fast_run", "Fast Run", true, true},
      [](OverlayState& ov) { ToggleCheatBool(ov, &CheatSettings::fast_run); }},
     {{OverlayCommand::RestoreParty, "heal_party", "Heal Party", true, true},
-     [](OverlayState& ov) { RunCheatAction(ov, &CCheats::RequestRestoreParty); }},
+     [](OverlayState& ov) { RunCheatAction(ov, &CheatSystem::RequestRestoreParty); }},
     {{OverlayCommand::GrantMaxZenny, "max_zenny", "Max Zenny", true, true},
-     [](OverlayState& ov) { RunCheatAction(ov, &CCheats::RequestMaxZenny); }},
+     [](OverlayState& ov) { RunCheatAction(ov, &CheatSystem::RequestMaxZenny); }},
     {{OverlayCommand::CycleLevelingSpeed, "cycle_leveling_speed", "Leveling Speed", true, true},
      [](OverlayState& ov) { CycleLevelingSpeed(ov); }},
     {{OverlayCommand::CycleZennyMultiplier, "cycle_zenny_multiplier", "Zenny Mult", true, true},

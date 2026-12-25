@@ -816,7 +816,7 @@ TEST_CASE("launcher: stage for next launch, skip version, force update on curren
     const std::filesystem::path config_dir = root / "config";
     const std::filesystem::path settings_file = config_dir / "bof3.toml";
     const std::string exe = std::string(runtime::ReleaseExecutableName());
-    const std::string current_ver(runtime::GetBuildInfo().version);
+    const std::string current_ver(core::GetBuildInfo().version);
     WriteText(install / exe, "current-binary");
     WriteText(install / "saves/keep.sav", "keep-save");
 

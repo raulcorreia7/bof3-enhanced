@@ -121,7 +121,6 @@ Options ParseOptions(int argc, char** argv);
 #ifdef ENHANCED_PK4
 using PackLoaderFn = void (*)(Options&);
 void SetPackLoader(PackLoaderFn fn) noexcept;
-void RegisterPackLoader() noexcept;
 void LoadPacks(Options& options);
 #endif
 

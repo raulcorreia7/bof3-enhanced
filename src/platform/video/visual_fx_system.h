@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::size_t kDragonFormPaletteCount = 26U;
@@ -235,4 +235,4 @@ VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
 VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
                                          bool flash_muted = false) noexcept;
 
-} // namespace platform
+} // namespace platform::gfx

@@ -21,11 +21,8 @@ extern "C"
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"
 
-// Cross-subsystem declarations owned by sibling modules.
-void NoteEncounterTurnEnd() noexcept;
-void ResetEncounterBattleState() noexcept;
-void ResetEncounterBattleEndState() noexcept;
-void ResetCombatBattleRegen() noexcept;
+namespace bof3
+{
 
 RewardOptions s_options = {
     .leveling_speed = sc::kPercent,
@@ -242,7 +239,7 @@ static void EnsureRewardsRestoreRegistered() noexcept
                                              {.on_state_restored = &HandleRewardsStateRestored});
 }
 
-void Rewards_Configure(const RewardOptions* options)
+extern "C" void Rewards_Configure(const RewardOptions* options)
 {
     EnsureRewardsRestoreRegistered();
     if (options == nullptr)
@@ -261,62 +258,62 @@ void Rewards_Configure(const RewardOptions* options)
     DispatchAutoSort(-1, -1, 0);
 }
 
-void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
+extern "C" void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
 {
     s_level_up_fn = fn;
 }
 
-void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
+extern "C" void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
 {
     s_level_up_note_fn = fn;
 }
 
-void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn)
+extern "C" void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn)
 {
     s_extended_level_up_fn = fn;
 }
 
-void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
+extern "C" void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
 {
     s_next_level_exp_fn = fn;
 }
 
-void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
+extern "C" void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
 {
     s_ability_magic_fn = fn;
 }
 
-void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
+extern "C" void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
 {
     s_ability_category_fn = fn;
 }
 
-void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn)
+extern "C" void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn)
 {
     s_ability_info_fn = fn;
 }
 
-void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
+extern "C" void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
 {
     s_queue_enemy_spawn_fn = fn;
 }
 
-void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
+extern "C" void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
 {
     s_rebuild_stats_fn = fn;
 }
 
-void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
+extern "C" void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_voice_fn = fn;
 }
 
-void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
+extern "C" void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_flash_fn = fn;
 }
 
-void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
+extern "C" void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
 {
     s_game_loaded_fn = fn;
 }
@@ -327,7 +324,7 @@ void ClearActiveCombatAction() noexcept
     ClearPrerolledSpellCrit();
 }
 
-void Rewards_ResetRuntime(void)
+extern "C" void Rewards_ResetRuntime(void)
 {
     ResetEconomyLootRuntime();
     ResetCombatScalingRuntime();
@@ -422,7 +419,7 @@ static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandler
     {HOOK_PARTY_COMPOSE_ARCHIVE, HandlePartyComposeArchiveHook},
 }};
 
-int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
     for (const HookValueDispatch& entry : kValueHandlers)
     {
@@ -527,7 +524,7 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
     }
 }
 
-int Rewards_OnEvent(int id, va_list context)
+extern "C" int Rewards_OnEvent(int id, va_list context)
 {
     EnsureRewardsRestoreRegistered();
     if (DispatchBattleOrFieldEvent(id, context))
@@ -563,3 +560,5 @@ int Rewards_OnEvent(int id, va_list context)
     }
     return 0;
 }
+
+} // namespace bof3

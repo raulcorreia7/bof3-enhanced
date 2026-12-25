@@ -924,7 +924,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
                          (first_hash >> kMixShiftRight));
 }
 
-class CUISkinProvider final : public runtime::IUISkinProvider
+class UISkinProviderImpl final : public runtime::IUISkinProvider
 {
 public:
     [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
@@ -1030,7 +1030,7 @@ bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, runtime::BakedUIS
 
 const runtime::IUISkinProvider& UISkinProvider()
 {
-    static const CUISkinProvider s_provider;
+    static const UISkinProviderImpl s_provider;
     return s_provider;
 }
 

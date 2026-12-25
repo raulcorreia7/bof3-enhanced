@@ -39,6 +39,9 @@ extern "C"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
+namespace bof3
+{
+
 static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
 static int s_battle_turns = 0;
@@ -597,7 +600,7 @@ BuildSlotCandidateOrder(const ReinforcementPlacementInput& input,
     return total;
 }
 
-ReinforcementPlacementResult
+extern "C" ReinforcementPlacementResult
 Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
 {
     ReinforcementPlacementResult result{};
@@ -1164,32 +1167,32 @@ std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
     };
 }
 
-int Rewards_GetEffectiveWorldTier(void)
+extern "C" int Rewards_GetEffectiveWorldTier(void)
 {
     return EffectiveWorldTier();
 }
 
-int Rewards_GetBaselineWorldTier(void)
+extern "C" int Rewards_GetBaselineWorldTier(void)
 {
     return s_director_state.baseline_tier;
 }
 
-int Rewards_GetDirectorPhase(void)
+extern "C" int Rewards_GetDirectorPhase(void)
 {
     return static_cast<int>(s_director_state.phase);
 }
 
-int Rewards_GetDirectorStompStreak(void)
+extern "C" int Rewards_GetDirectorStompStreak(void)
 {
     return s_director_state.stomp_streak;
 }
 
-int Rewards_GetDirectorStruggleStreak(void)
+extern "C" int Rewards_GetDirectorStruggleStreak(void)
 {
     return s_director_state.struggle_streak;
 }
 
-int Rewards_GetDirectorCooldown(void)
+extern "C" int Rewards_GetDirectorCooldown(void)
 {
     return s_director_state.cooldown_battles;
 }
@@ -1303,3 +1306,5 @@ void ResetEncounterBattleEndState() noexcept
     s_reinforcements_queued_for_battle = false;
     s_queued_reinforcements_count = 0;
 }
+
+} // namespace bof3

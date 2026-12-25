@@ -51,7 +51,7 @@ bool KeyChordPressed(const KeyChord& chord, std::span<const bool> state)
         return false;
     }
     return std::ranges::all_of(chord.tokens, [state](int code)
-                               { return platform::IsKeyScancodeDown(code, state); });
+                               { return platform::input::IsKeyScancodeDown(code, state); });
 }
 
 void AppendHiddenTokens(const KeyChord& chord, std::vector<int>& codes)
@@ -96,20 +96,21 @@ constexpr std::uint64_t kNsPerMs = 1'000'000U;
 
 int ResolveKeyName(std::string_view name)
 {
-    return platform::ResolveKeyScancode(name);
+    return platform::input::ResolveKeyScancode(name);
 }
 
-CSDLInput::CSDLInput(DiskWorker* worker)
-    : m_worker(worker), m_event_listener(platform::CreateSdlInputEventListener(*this, m_touch))
+SdlInputController::SdlInputController(DiskWorker* worker)
+    : m_worker(worker),
+      m_event_listener(platform::input::CreateSdlInputEventListener(*this, m_touch))
 {
 }
 
-CSDLInput::~CSDLInput()
+SdlInputController::~SdlInputController()
 {
     Close();
 }
 
-void CSDLInput::CompileBindings(const Keybindings& bindings)
+void SdlInputController::CompileBindings(const Keybindings& bindings)
 {
     m_current_bindings = bindings;
     CompileChords(
@@ -132,7 +133,7 @@ void CSDLInput::CompileBindings(const Keybindings& bindings)
     m_router.Configure(bindings);
 }
 
-void CSDLInput::LoadOrReload(bool log_reload)
+void SdlInputController::LoadOrReload(bool log_reload)
 {
     Keybindings parsed;
     std::string error;
@@ -153,7 +154,7 @@ void CSDLInput::LoadOrReload(bool log_reload)
     }
 }
 
-void CSDLInput::MaybeReloadFile()
+void SdlInputController::MaybeReloadFile()
 {
     if (!m_watching_file || m_worker == nullptr || !m_worker->ConsumeWatchedFileChanged())
     {
@@ -162,19 +163,19 @@ void CSDLInput::MaybeReloadFile()
     LoadOrReload(true);
 }
 
-bool CSDLInput::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
+bool SdlInputController::HasPendingHotplug(std::uint32_t id, bool added) const noexcept
 {
     return std::ranges::any_of(m_pending_hotplug, [id, added](const PendingHotplug& p)
                                { return p.id == id && p.added == added; });
 }
 
-bool CSDLInput::CancelPendingAdd(std::uint32_t id) noexcept
+bool SdlInputController::CancelPendingAdd(std::uint32_t id) noexcept
 {
     return std::erase_if(m_pending_hotplug,
                          [id](const PendingHotplug& p) { return p.id == id && p.added; }) > 0U;
 }
 
-void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
+void SdlInputController::EnqueueHotplug(std::uint32_t id, bool added)
 {
     if (!added)
     {
@@ -191,7 +192,7 @@ void CSDLInput::EnqueueHotplug(std::uint32_t id, bool added)
     m_pending_hotplug.push_back(PendingHotplug{.id = id, .added = added});
 }
 
-void CSDLInput::DrainHotplug()
+void SdlInputController::DrainHotplug()
 {
     for (std::size_t i = 0; i < m_pending_hotplug.size();)
     {
@@ -213,17 +214,17 @@ void CSDLInput::DrainHotplug()
     }
 }
 
-void CSDLInput::AddGamepad(std::uint32_t id)
+void SdlInputController::AddGamepad(std::uint32_t id)
 {
     PadDeviceState initial{};
-    if (platform::AddGamepadAndMerge(m_pads, id, true, initial))
+    if (platform::input::AddGamepadAndMerge(m_pads, id, true, initial))
     {
         m_router.SuppressCurrentHeld(0U, initial);
         m_connected_pad_count = m_pads.ConnectedCount();
     }
 }
 
-void CSDLInput::RemoveGamepad(std::uint32_t id)
+void SdlInputController::RemoveGamepad(std::uint32_t id)
 {
     if (m_pads.Remove(id, true))
     {
@@ -231,7 +232,7 @@ void CSDLInput::RemoveGamepad(std::uint32_t id)
     }
 }
 
-void CSDLInput::OnGamepadHotplug(std::uint32_t id, bool added)
+void SdlInputController::OnGamepadHotplug(std::uint32_t id, bool added)
 {
     if (m_active)
     {
@@ -239,7 +240,7 @@ void CSDLInput::OnGamepadHotplug(std::uint32_t id, bool added)
     }
 }
 
-void CSDLInput::OnGamepadActivity(std::uint32_t id)
+void SdlInputController::OnGamepadActivity(std::uint32_t id)
 {
     if (m_active)
     {
@@ -247,7 +248,7 @@ void CSDLInput::OnGamepadActivity(std::uint32_t id)
     }
 }
 
-void CSDLInput::OnGamepadButton(std::uint32_t id, std::uint8_t button, bool down)
+void SdlInputController::OnGamepadButton(std::uint32_t id, std::uint8_t button, bool down)
 {
     if (m_active)
     {
@@ -255,7 +256,7 @@ void CSDLInput::OnGamepadButton(std::uint32_t id, std::uint8_t button, bool down
     }
 }
 
-void CSDLInput::OnGamepadAxis(std::uint32_t id, std::uint8_t axis, std::int16_t value)
+void SdlInputController::OnGamepadAxis(std::uint32_t id, std::uint8_t axis, std::int16_t value)
 {
     if (m_active)
     {
@@ -263,7 +264,7 @@ void CSDLInput::OnGamepadAxis(std::uint32_t id, std::uint8_t axis, std::int16_t 
     }
 }
 
-void CSDLInput::OnGamepadRemapped(std::uint32_t id)
+void SdlInputController::OnGamepadRemapped(std::uint32_t id)
 {
     if (m_active)
     {
@@ -271,7 +272,7 @@ void CSDLInput::OnGamepadRemapped(std::uint32_t id)
     }
 }
 
-void CSDLInput::OnInputFocusLost()
+void SdlInputController::OnInputFocusLost()
 {
     if (m_active)
     {
@@ -280,7 +281,7 @@ void CSDLInput::OnInputFocusLost()
     }
 }
 
-void CSDLInput::OnInputFocusGained()
+void SdlInputController::OnInputFocusGained()
 {
     if (m_active)
     {
@@ -288,13 +289,13 @@ void CSDLInput::OnInputFocusGained()
     }
 }
 
-void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
+void SdlInputController::MergeTouch(ActionMask& keys, PadDeviceState& pad)
 {
     if (m_layer != InputLayer::Game)
     {
         return;
     }
-    platform::TouchPadController& touch_pad = m_touch.Pad();
+    platform::input::TouchPadController& touch_pad = m_touch.Pad();
     touch_pad.SetGamepadConnected(m_connected_pad_count > 0);
     const PadDeviceState& touch = touch_pad.State();
     for (std::size_t i = 0U; i < pad.buttons.size(); ++i)
@@ -316,8 +317,8 @@ void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
     }
 }
 
-ActionMask CSDLInput::ReadShellKeyboardActions(std::span<const bool> state,
-                                               std::vector<int>& hidden) const
+ActionMask SdlInputController::ReadShellKeyboardActions(std::span<const bool> state,
+                                                        std::vector<int>& hidden) const
 {
     ActionMask mask = 0U;
     const ActionMask allowed = ShellActionsForLayer(m_router.Layer());
@@ -336,9 +337,9 @@ ActionMask CSDLInput::ReadShellKeyboardActions(std::span<const bool> state,
     return mask;
 }
 
-ActionMask CSDLInput::ReadKeyboardActions() const
+ActionMask SdlInputController::ReadKeyboardActions() const
 {
-    const std::span<const bool> state = platform::KeyboardState();
+    const std::span<const bool> state = platform::input::KeyboardState();
     if (state.empty())
     {
         return 0U;
@@ -362,25 +363,25 @@ ActionMask CSDLInput::ReadKeyboardActions() const
         }
     }
     if (m_escape_unbound && m_router.Layer() == InputLayer::Game &&
-        platform::IsKeyScancodeDown(m_escape_code, state))
+        platform::input::IsKeyScancodeDown(m_escape_code, state))
     {
         mask |= kMenuActionBit;
     }
     return mask;
 }
 
-PadDeviceState CSDLInput::ReadGamepadState()
+PadDeviceState SdlInputController::ReadGamepadState()
 {
-    const std::uint64_t t0 = platform::InputTicksNs();
+    const std::uint64_t t0 = platform::input::InputTicksNs();
     PadDeviceState out{};
     m_connected_pad_count = m_pads.Sample(out);
-    const std::uint64_t t1 = platform::InputTicksNs();
+    const std::uint64_t t1 = platform::input::InputTicksNs();
     m_last_pad_poll_us = static_cast<float>(t1 - t0) / kNsPerUs;
     m_last_pad_poll_ns = t1;
     return out;
 }
 
-void CSDLInput::Install(std::filesystem::path file)
+void SdlInputController::Install(std::filesystem::path file)
 {
     Close();
     m_file = std::move(file);
@@ -409,7 +410,7 @@ void CSDLInput::Install(std::filesystem::path file)
     }
 }
 
-void CSDLInput::Close()
+void SdlInputController::Close()
 {
     if (m_registered_listener)
     {
@@ -431,7 +432,7 @@ void CSDLInput::Close()
     m_active = false;
 }
 
-void CSDLInput::SetLayer(InputLayer layer)
+void SdlInputController::SetLayer(InputLayer layer)
 {
     if (m_layer != layer)
     {
@@ -442,12 +443,12 @@ void CSDLInput::SetLayer(InputLayer layer)
     m_router.SetLayer(layer);
 }
 
-const Keybindings& CSDLInput::CurrentBindings() const noexcept
+const Keybindings& SdlInputController::CurrentBindings() const noexcept
 {
     return m_current_bindings;
 }
 
-void CSDLInput::ApplyBindings(const Keybindings& bindings)
+void SdlInputController::ApplyBindings(const Keybindings& bindings)
 {
     CompileBindings(bindings);
     if (m_watching_file && m_worker != nullptr)
@@ -456,36 +457,36 @@ void CSDLInput::ApplyBindings(const Keybindings& bindings)
     }
 }
 
-PadDeviceState CSDLInput::GamepadState() const noexcept
+PadDeviceState SdlInputController::GamepadState() const noexcept
 {
     return m_active ? m_last_pad_state : PadDeviceState{};
 }
 
-int CSDLInput::ConnectedGamepadCount() const noexcept
+int SdlInputController::ConnectedGamepadCount() const noexcept
 {
     return m_active ? m_connected_pad_count : 0;
 }
 
-PadKind CSDLInput::ActivePadKind() const noexcept
+PadKind SdlInputController::ActivePadKind() const noexcept
 {
     return m_active ? m_pads.ActiveKind() : PadKind::Other;
 }
 
-const platform::TouchPadController* CSDLInput::TouchPad() const noexcept
+const platform::input::TouchPadController* SdlInputController::TouchPad() const noexcept
 {
     return m_active && m_touch.Active() ? &m_touch.Pad() : nullptr;
 }
 
-void CSDLInput::ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
-                                   bool haptics, bool auto_dim) noexcept
+void SdlInputController::ApplyTouchSettings(float scale, int layout_preset, float opacity,
+                                            int stick_mode, bool haptics, bool auto_dim) noexcept
 {
     m_touch_haptics = haptics;
-    const auto mode =
-        stick_mode == 1 ? platform::TouchStickMode::Analog : platform::TouchStickMode::DPad;
+    const auto mode = stick_mode == 1 ? platform::input::TouchStickMode::Analog
+                                      : platform::input::TouchStickMode::DPad;
     m_touch.ApplyPreferences(scale, layout_preset, opacity, mode, auto_dim);
 }
 
-void CSDLInput::TickTouchFade(float dt_sec) noexcept
+void SdlInputController::TickTouchFade(float dt_sec) noexcept
 {
     if (m_active && m_touch.Active())
     {
@@ -493,8 +494,8 @@ void CSDLInput::TickTouchFade(float dt_sec) noexcept
     }
 }
 
-bool CSDLInput::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
-                       std::uint32_t duration_ms) noexcept
+bool SdlInputController::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                                std::uint32_t duration_ms) noexcept
 {
     if (!m_active || !platform::IsWindowFocused() || platform::IsHostInBackground())
     {
@@ -507,20 +508,20 @@ bool CSDLInput::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency
     return platform::VibrateHostDevice(low_frequency, high_frequency, duration_ms);
 }
 
-bool CSDLInput::RumbleTriggers(std::uint16_t left, std::uint16_t right,
-                               std::uint32_t duration_ms) noexcept
+bool SdlInputController::RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                        std::uint32_t duration_ms) noexcept
 {
     return m_active && platform::IsWindowFocused() && !platform::IsHostInBackground() &&
            m_pads.RumbleTriggers(left, right, duration_ms);
 }
 
-void CSDLInput::StopRumble() noexcept
+void SdlInputController::StopRumble() noexcept
 {
     m_pads.StopRumble();
     platform::StopHostVibration();
 }
 
-RouterOutput CSDLInput::PollRouter()
+RouterOutput SdlInputController::PollRouter()
 {
     if (!m_active)
     {

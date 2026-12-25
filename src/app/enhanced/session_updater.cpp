@@ -86,7 +86,7 @@ struct SessionUpdater::Impl
     SessionUpdaterConfig cfg;
     std::string status = "Status: Ready";
     UpdateLifecyclePhase phase = UpdateLifecyclePhase::Idle;
-    std::optional<UpdatePromptInfo> pending_prompt;
+    std::optional<ui::UpdatePromptInfo> pending_prompt;
     std::uint64_t next_prompt_id = 1U;
     std::atomic<bool>& quit_requested;
 
@@ -217,7 +217,7 @@ struct SessionUpdater::Impl
         }
     }
 
-    void PushPrompt(UpdatePromptInfo info, bool ignore_skip = false)
+    void PushPrompt(ui::UpdatePromptInfo info, bool ignore_skip = false)
     {
         const std::lock_guard<std::mutex> lock(state_mutex);
         if (!ignore_skip && !cfg.skip_version.empty() && info.latest_version == cfg.skip_version)
@@ -256,7 +256,7 @@ struct SessionUpdater::Impl
 
     [[nodiscard]] static std::string ResolveCurrentVersion(const SessionUpdaterConfig& snap)
     {
-        return snap.current_version.empty() ? std::string(GetBuildInfo().version)
+        return snap.current_version.empty() ? std::string(core::GetBuildInfo().version)
                                             : snap.current_version;
     }
 
@@ -276,7 +276,7 @@ struct SessionUpdater::Impl
         }
         SetStatus("Update ready for next launch: v" + pending.version);
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
-        PushPrompt(UpdatePromptInfo{
+        PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
             .latest_version = pending.version,
             .title = "Update Ready for Next Launch",
@@ -374,7 +374,7 @@ struct SessionUpdater::Impl
         }
         SetStatus("Update ready for next launch: v" + staged.version);
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
-        PushPrompt(UpdatePromptInfo{
+        PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
             .latest_version = staged.version,
             .title = "Update Ready for Next Launch",
@@ -397,7 +397,7 @@ struct SessionUpdater::Impl
         const std::string title =
             check.release_title.empty() ? ("Release " + check.latest_version) : check.release_title;
         PushPrompt(
-            UpdatePromptInfo{
+            ui::UpdatePromptInfo{
                 .current_version = StripVersionBuildMetadata(current),
                 .latest_version = StripVersionBuildMetadata(check.latest_version),
                 .title = title,
@@ -467,7 +467,7 @@ struct SessionUpdater::Impl
         }
         SetStatus("Update ready for next launch: v" + staged.version);
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
-        PushPrompt(UpdatePromptInfo{
+        PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
             .latest_version = staged.version,
             .title = "Update Ready for Next Launch",
@@ -646,10 +646,10 @@ std::string SessionUpdater::StatusSummary() const
     return m_impl->status;
 }
 
-std::optional<UpdatePromptInfo> SessionUpdater::PollPrompt()
+std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
 {
     const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
-    std::optional<UpdatePromptInfo> out = std::move(m_impl->pending_prompt);
+    std::optional<ui::UpdatePromptInfo> out = std::move(m_impl->pending_prompt);
     m_impl->pending_prompt.reset();
     return out;
 }
@@ -697,7 +697,7 @@ std::string SessionUpdater::StatusSummary() const
     return "Updates unavailable";
 }
 
-std::optional<UpdatePromptInfo> SessionUpdater::PollPrompt()
+std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
 {
     return std::nullopt;
 }

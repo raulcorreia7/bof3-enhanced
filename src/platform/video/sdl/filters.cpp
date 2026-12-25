@@ -20,9 +20,9 @@
 #include <cstring>
 #include <optional>
 
-namespace platform
+namespace platform::gfx
 {
-namespace gfx::detail
+namespace detail
 {
 namespace
 {
@@ -1721,7 +1721,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
 
     StepWeatherParticles(dt_sec, field.area_id, cam_dx_norm, cam_dy_norm);
     StepRenderLightImpulses(dt_sec);
-    platform::StepBattleImpactPulses(dt_sec);
+    platform::gfx::StepBattleImpactPulses(dt_sec);
 }
 
 bool PrepareWeatherTarget(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, const PassSource& src,
@@ -1890,8 +1890,8 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
     const std::size_t page = DisplayPageIndex(page_y);
     const auto& ui_res = PostPass(page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1);
     const auto& top_res = PostPass(page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
-    const bool has_ui = gpu.present.pages[page].game_ui && ui_res.target;
-    const bool has_top = gpu.present.pages[page].top_fade && top_res.target;
+    const bool has_ui = gpu.present.pages[page].HasGameUI() && ui_res.target;
+    const bool has_top = gpu.present.pages[page].HasTopFade() && top_res.target;
     if (mode == LayerIsolationDebugMode::Composite && !has_ui && !has_top)
     {
         return;
@@ -1981,8 +1981,8 @@ void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page)
     }
     const auto& ui_res = PostPass(page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1);
     const auto& top_res = PostPass(page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
-    SDL_GPUTexture* ui_tex = gpu.present.pages[page].game_ui ? ui_res.target.Get() : nullptr;
-    SDL_GPUTexture* top_tex = gpu.present.pages[page].top_fade ? top_res.target.Get() : nullptr;
+    SDL_GPUTexture* ui_tex = gpu.present.pages[page].HasGameUI() ? ui_res.target.Get() : nullptr;
+    SDL_GPUTexture* top_tex = gpu.present.pages[page].HasTopFade() ? top_res.target.Get() : nullptr;
     if ((ui_tex == nullptr && top_tex == nullptr) || !EnsureWideDst())
     {
         return;
@@ -2593,4 +2593,4 @@ void RegisterPostFilters() noexcept
         &platform::gfx::detail::WarmPostFilterPipelines;
 }
 
-}
+} // namespace platform::gfx

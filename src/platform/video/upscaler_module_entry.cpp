@@ -1,12 +1,11 @@
-#include "platform/video/upscaler_module_abi.h"
-
 #include "base/os.h"
+#include "platform/video/upscaler_module_abi.h"
 
 #ifndef ENHANCED_VERSION
   #define ENHANCED_VERSION "0.0.0"
 #endif
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -48,21 +47,21 @@ const UpscalerModuleDescriptor& StaticUpscalerModuleDescriptor() noexcept
     return kUpscalerDescriptor;
 }
 
-} // namespace platform
+} // namespace platform::gfx
 
-extern "C" CORE_EXPORT bool EngineUpscalerModuleInit(const platform::UpscalerModuleHost* host,
-                                                     platform::UpscalerModuleDescriptor* out)
+extern "C" CORE_EXPORT bool EngineUpscalerModuleInit(const platform::gfx::UpscalerModuleHost* host,
+                                                     platform::gfx::UpscalerModuleDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
         return false;
     }
-    if (host->magic != platform::kUpscalerModuleMagic ||
-        host->abi_version != platform::kUpscalerModuleABIVersion ||
-        host->struct_size != sizeof(platform::UpscalerModuleHost))
+    if (host->magic != platform::gfx::kUpscalerModuleMagic ||
+        host->abi_version != platform::gfx::kUpscalerModuleABIVersion ||
+        host->struct_size != sizeof(platform::gfx::UpscalerModuleHost))
     {
         return false;
     }
-    *out = platform::kUpscalerDescriptor;
+    *out = platform::gfx::kUpscalerDescriptor;
     return true;
 }

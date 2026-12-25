@@ -13,8 +13,8 @@ namespace runtime
 namespace
 {
 
-using PK = platform::ParticleKind;
-using LP = platform::LightImpulsePreset;
+using PK = platform::gfx::ParticleKind;
+using LP = platform::gfx::LightImpulsePreset;
 using MF = MechanicFamily;
 using LC = LuminanceClass;
 
@@ -985,7 +985,7 @@ constexpr std::array<GeneVisualProfile, kMechanicGeneCount> kGeneProfiles = {{
 constexpr DragonFormVisualProfile MakeDragonForm(std::uint8_t id, LC lum, PK p, PK s, float grav,
                                                  float em, std::uint32_t cad) noexcept
 {
-    const platform::PigmentPair pigment = platform::ResolveDragonFormPigment(id);
+    const platform::gfx::PigmentPair pigment = platform::gfx::ResolveDragonFormPigment(id);
     return {id, lum, p, s, pigment.start_rgb, pigment.end_rgb, grav, em, cad};
 }
 

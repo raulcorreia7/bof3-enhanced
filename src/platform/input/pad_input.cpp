@@ -35,7 +35,7 @@
 #include <string_view>
 #include <utility>
 
-namespace platform
+namespace platform::input
 {
 namespace
 {
@@ -823,7 +823,7 @@ DefaultPadHost::~DefaultPadHost()
     RemoveHostEventListener(HostEventPriority::Input, this);
     if (m_overlay)
     {
-        SetOverlayHooks(nullptr);
+        gfx::SetOverlayHooks(nullptr);
         m_overlay->OnDestroy();
     }
 }
@@ -844,7 +844,7 @@ void DefaultPadHost::ShowTouchOverlay()
     {
         m_overlay = s_touch_overlay_factory(m_touch.Pad());
     }
-    SetOverlayHooks(m_overlay.get());
+    gfx::SetOverlayHooks(m_overlay.get());
 }
 
 void DefaultPadHost::OnEvent(const HostEvent& host_event)
@@ -890,4 +890,4 @@ std::uint16_t DefaultPadHost::PollPort1()
     return mask;
 }
 
-} // namespace platform
+} // namespace platform::input

@@ -68,8 +68,52 @@ bool sampleAuthoredMaterial(vec2 p, out vec3 outN, out float outRough, out float
     return true;
 }
 
+struct SharedSurfaceData
+{
+    vec3 normal;
+    float roughness;
+    float metallic;
+    float normVar;
+    bool hasAuthored;
+    bool hasNormal;
+    vec3 radSingle;
+};
+
+SharedSurfaceData buildSharedSurfaceData(vec2 p, vec4 matProfile, YoshikawaSurfaceInfo surf,
+                                         ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec2 radMax,
+                                         vec2 invRadSize, bool doGi, bool doPbr, bool isWater,
+                                         int expPbr)
+{
+    SharedSurfaceData d;
+    d.normal = vec3(0.0, 0.0, 1.0);
+    d.roughness = clamp(matProfile.x, 0.05, 1.0);
+    d.metallic = clamp(matProfile.y, 0.0, 1.0);
+    d.normVar = 0.0;
+    d.hasAuthored = sampleAuthoredMaterial(p, d.normal, d.roughness, d.metallic);
+    d.hasNormal = d.hasAuthored;
+    d.radSingle = doGi ? lightAtSingle(p, radMax, invRadSize) : vec3(0.0);
+    if (!d.hasAuthored && (matProfile.z > 0.001 || doPbr))
+    {
+        d.normal = synthesizeScharrNormal(scene, fragPx, srcMin, srcMax, doPbr ? 0.48 : 0.45,
+                                          d.normVar);
+        if (doPbr && (expPbr == 2 || expPbr == 3))
+            d.normal = safeNormalize(
+                mix(d.normal, synthesizeWideMacroNormal(scene, fragPx, srcMin, srcMax), 0.35),
+                vec3(0.0, 0.0, 1.0));
+        if (depthWetParams.y > 0.5)
+        {
+            float dC = sampleViewDepth(p);
+            if (dC > 0.0)
+                d.normal = safeNormalize(mix(d.normal, reconstructDepthNormal(p, dC), 0.66),
+                                         vec3(0.0, 0.0, 1.0));
+        }
+        d.hasNormal = true;
+    }
+    return d;
+}
+
 vec3 evalRadianceGiPass(vec2 p, vec3 baseLin, vec3 litLin, YoshikawaSurfaceInfo surf,
-                        ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec2 maskToSrc, vec2 radMax,
+                        vec4 matProfile, SharedSurfaceData sd, vec2 maskToSrc, vec2 radMax,
                         vec2 invRadSize, float lumaGate, float hdrHeadroom, bool hdrActive,
                         int flags)
 {
@@ -78,30 +122,11 @@ vec3 evalRadianceGiPass(vec2 p, vec3 baseLin, vec3 litLin, YoshikawaSurfaceInfo 
     float qualityGain = params.x == 2.0 ? 1.04 : 1.0;
     vec3 reflectance = surf.isGround ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
     vec3 rawLight = incomingLin * reflectance * max(params.z, 0.0) * qualityGain;
-    vec4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
-    float normalStrength = matProfile.z;
+    float normalStrength = sd.hasAuthored ? max(matProfile.z, 0.85) : matProfile.z;
     float specStrength = matProfile.w;
-    float roughness = clamp(matProfile.x, 0.05, 1.0);
-    float metallic = clamp(matProfile.y, 0.0, 1.0);
-    vec3 surfNormal = vec3(0.0, 0.0, 1.0);
-    bool hasNormal = sampleAuthoredMaterial(p, surfNormal, roughness, metallic);
-    if (hasNormal)
-    {
-        normalStrength = max(normalStrength, 0.85);
-    }
-    else if (normalStrength > 0.001)
-    {
-        float unusedVar = 0.0;
-        surfNormal = synthesizeScharrNormal(scene, fragPx, srcMin, srcMax, 0.45, unusedVar);
-        if (depthWetParams.y > 0.5)
-        {
-            float dC = sampleViewDepth(p);
-            if (dC > 0.0)
-                surfNormal = safeNormalize(mix(surfNormal, reconstructDepthNormal(p, dC), 0.65),
-                                           vec3(0.0, 0.0, 1.0));
-        }
-        hasNormal = true;
-    }
+    float roughness = sd.roughness;
+    float metallic = sd.metallic;
+    vec3 surfNormal = sd.normal;
     float wetness = clamp(depthWetParams.x, 0.0, 1.0);
     if (wetness > 0.01 && surf.isGround)
     {
@@ -110,7 +135,7 @@ vec3 evalRadianceGiPass(vec2 p, vec3 baseLin, vec3 litLin, YoshikawaSurfaceInfo 
         float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
         rawLight += vec3(0.18, 0.24, 0.34) * fresnel * wetness * (0.07 + 0.22 * max3(incomingLin));
     }
-    if (hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
+    if (sd.hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
     {
         float gx = max3(lightAtSingle(p + vec2(3.0, 0.0), radMax, invRadSize)) -
                    max3(lightAtSingle(p - vec2(3.0, 0.0), radMax, invRadSize));
@@ -137,30 +162,15 @@ vec3 evalRadianceGiPass(vec2 p, vec3 baseLin, vec3 litLin, YoshikawaSurfaceInfo 
 }
 
 vec3 evalPbrShadingPass(vec2 p, vec3 baseSrgb, vec3 baseLin, vec3 litLin,
-                        YoshikawaSurfaceInfo surf, ivec2 fragPx, ivec2 srcMin, ivec2 srcMax,
-                        vec2 radMax, vec2 invRadSize, float lumaGate, bool doGi, bool isWater,
-                        int expPbr)
+                        YoshikawaSurfaceInfo surf, vec4 pbrProfile, SharedSurfaceData sd,
+                        float lumaGate, bool doGi, bool isWater, int expPbr)
 {
-    vec4 pbrProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
-    float pbrRough = clamp(pbrProfile.x, 0.05, 1.0);
-    float pbrMetal = clamp(pbrProfile.y, 0.0, 1.0);
+    float pbrRough = sd.roughness;
+    float pbrMetal = sd.metallic;
     float pbrNormStr = max(pbrProfile.z, 0.72);
-    vec3 pbrN = vec3(0.0, 0.0, 1.0);
-    float normVar = 0.0;
-    if (!sampleAuthoredMaterial(p, pbrN, pbrRough, pbrMetal))
+    vec3 pbrN = sd.normal;
+    if (!sd.hasAuthored)
     {
-        pbrN = synthesizeScharrNormal(scene, fragPx, srcMin, srcMax, 0.48, normVar);
-        if (expPbr == 2 || expPbr == 3)
-            pbrN = safeNormalize(
-                mix(pbrN, synthesizeWideMacroNormal(scene, fragPx, srcMin, srcMax), 0.35),
-                vec3(0.0, 0.0, 1.0));
-        if (depthWetParams.y > 0.5)
-        {
-            float dC = sampleViewDepth(p);
-            if (dC > 0.0)
-                pbrN = safeNormalize(mix(pbrN, reconstructDepthNormal(p, dC), 0.68),
-                                     vec3(0.0, 0.0, 1.0));
-        }
         if (surf.isSprite)
             pbrN = safeNormalize(
                 mix(vec3(0.0, 0.0, 1.0),
@@ -170,12 +180,12 @@ vec3 evalPbrShadingPass(vec2 p, vec3 baseSrgb, vec3 baseLin, vec3 litLin,
             autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, isWater,
                                    pbrRough, pbrMetal);
     }
-    float alpha2 = filterGgxAlpha2(pbrRough, pbrN, normVar);
+    float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
     vec3 F0 = mix(vec3(0.04), baseLin, pbrMetal);
     vec3 V = vec3(0.0, 0.0, 1.0);
     if ((expPbr == 2 || expPbr == 3) && (surf.chroma > 0.15 || pbrMetal > 0.35))
         F0 = mix(F0, yoshikawaChrysmInterference(max(dot(pbrN, V), 0.0), surf.maxBase), 0.44);
-    vec3 pbrLightCol = doGi ? (lightAtSingle(p, radMax, invRadSize) + vec3(0.055, 0.052, 0.048))
+    vec3 pbrLightCol = doGi ? (sd.radSingle + vec3(0.055, 0.052, 0.048))
                             : vec3(0.11, 0.105, 0.095);
     vec3 Lkey = safeNormalize(vec3(sunDirPad.xy, 0.74), vec3(0.0, 0.0, 1.0));
     vec3 pbrSpec = evalGGXSpecular(pbrN, Lkey, V, alpha2, F0) * pbrLightCol;
@@ -185,8 +195,9 @@ vec3 evalPbrShadingPass(vec2 p, vec3 baseSrgb, vec3 baseLin, vec3 litLin,
                                               surf.isSprite, surf.inkGate);
     float ndlWrap = clamp(0.5 * dot(pbrN, Lkey) + 0.5, 0.0, 1.0);
     float pbrStyleMix = expPbr > 0 ? 1.0 : 0.0;
-    vec3 neutralDiff = vec3(mix(1.0, mix(0.90, 1.08, ndlWrap),
-                                clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2)));
+    vec3 hemiHarmony = mix(vec3(0.92, 0.96, 1.04), vec3(1.03, 1.00, 0.96), ndlWrap);
+    vec3 neutralDiff = mix(vec3(1.0), hemiHarmony * mix(0.90, 1.08, ndlWrap),
+                           clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2));
     vec3 pbrDiffTint = mix(neutralDiff, yoshikawaPbrDiffuseTint(ndlWrap, pbrStr, pbrNormStr),
                            clamp(pbrStyleMix, 0.0, 1.0));
     if (directLightColor.w > 0.005 && directLightPos.z > 4.0)
@@ -267,10 +278,15 @@ void main()
     vec2 invRadSize = doGi ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
     float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, surf.luma);
     vec3 litLin = baseLin;
+    vec4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
+    SharedSurfaceData sd;
+    if (doGi || doPbr || (eyeCandyParams.w > 0.001 && !muted))
+        sd = buildSharedSurfaceData(p, matProfile, surf, fragPx, srcMin, srcMax, radMax,
+                                    invRadSize, doGi, doPbr, isWater, expPbr);
 
     if (doGi)
-        litLin = evalRadianceGiPass(p, baseLin, litLin, surf, fragPx, srcMin, srcMax, maskToSrc,
-                                    radMax, invRadSize, lumaGate, hdrHeadroom, hdrActive, flags);
+        litLin = evalRadianceGiPass(p, baseLin, litLin, surf, matProfile, sd, maskToSrc, radMax,
+                                    invRadSize, lumaGate, hdrHeadroom, hdrActive, flags);
     if (hdrActive && any(greaterThan(material.rgb, vec3(0.02))))
         litLin = min(litLin + srgbToLinear(material.rgb) * max(hdrShadowParams.w, 0.0) *
                                   (hdrHeadroom - 1.0) * 0.45 * smoothstep(0.25, 0.80, surf.maxBase),
@@ -295,13 +311,13 @@ void main()
     }
     if (eyeCandyParams.w > 0.001 && !muted)
     {
-        vec3 sRad = doGi ? lightAtSingle(p, radMax, invRadSize) : vec3(0.0);
+        vec3 sRad = doGi ? sd.radSingle : vec3(0.0);
         float glow = smoothstep(0.10, 0.58, max3(sRad)) * (isBattle ? 0.18 : 0.11) * eyeCandyParams.w;
         litLin += (1.0 - min(litLin, vec3(0.95))) * sRad * glow * lumaGate;
     }
     if (doPbr)
-        litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, fragPx, srcMin, srcMax,
-                                    radMax, invRadSize, lumaGate, doGi, isWater, expPbr);
+        litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, matProfile, sd, lumaGate,
+                                    doGi, isWater, expPbr);
     if (doStatusAura)
     {
         float inkG = actor ? surf.inkGate : 1.0;

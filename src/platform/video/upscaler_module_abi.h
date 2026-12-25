@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace platform
+namespace platform::gfx
 {
 
 inline constexpr std::uint32_t kUpscalerModuleMagic = 0x55505343U;
@@ -39,4 +39,4 @@ using UpscalerModuleInitFn = bool (*)(const UpscalerModuleHost* host,
 
 [[nodiscard]] const UpscalerModuleDescriptor& StaticUpscalerModuleDescriptor() noexcept;
 
-} // namespace platform
+} // namespace platform::gfx

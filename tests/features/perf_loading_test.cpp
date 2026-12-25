@@ -73,7 +73,7 @@ void AssertAllPerfTogglesOff(const runtime::Options& opt, const runtime::Setting
 
 void CheckRewindFeaturePolicy(runtime::Settings settings)
 {
-    runtime::CRewindFeature rewind_feature;
+    runtime::RewindSystem rewind_feature;
     rewind_feature.SetAllowAsyncCompress(false);
     settings.rewind_enabled = true;
     settings.async_rewind = true;
@@ -386,12 +386,12 @@ TEST_CASE("perf_loading: async rewind compression parity")
     constexpr std::size_t kKeyframeInterval = 8U;
     constexpr std::size_t kBudgetBytes = 4UZ * 1024UZ * 1024UZ;
 
-    core::RewindBuffer sync_buf(core::RewindConfig{
+    runtime::RewindBuffer sync_buf(runtime::RewindConfig{
         .max_memory_bytes = kBudgetBytes,
         .keyframe_interval = kKeyframeInterval,
         .async_compress = false,
     });
-    core::RewindBuffer async_buf(core::RewindConfig{
+    runtime::RewindBuffer async_buf(runtime::RewindConfig{
         .max_memory_bytes = kBudgetBytes,
         .keyframe_interval = kKeyframeInterval,
         .async_compress = true,

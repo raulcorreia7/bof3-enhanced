@@ -84,8 +84,8 @@ bool BootFrameMatches(std::uint64_t vsync, bool display, std::size_t samples)
     }
 }
 
-bool RunParityLoop(runtime::Machine& machine, platform::CSDL3Video& video,
-                   platform::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
+bool RunParityLoop(runtime::Machine& machine, platform::gfx::Sdl3VideoBackend& video,
+                   runtime::DigestLogger& digest, std::int64_t max_frames, std::int64_t shot_frame,
                    const char* shot_path, bool retail_image)
 {
     bool shot_ok = !HasEnv(shot_path);
@@ -151,13 +151,13 @@ bool VerifyMemCardCompatibility(const std::filesystem::path& work_dir)
     card[kSlot1Offset + 1U] = 'C';
     card[kSlot1Offset + 2U] = kPayloadByte;
 
-    psx::CDiskCardStore writer(work_dir);
+    psx::DiskCardStore writer(work_dir);
     if (!writer.Write(0, card))
     {
         return false;
     }
     const auto card_path = work_dir / "card1.mcr";
-    psx::CDiskCardStore reader(work_dir);
+    psx::DiskCardStore reader(work_dir);
     reader.SetCardPath(0, card_path);
     std::vector<std::uint8_t> loaded(psx::kMemCardSize, 0U);
     return reader.Read(0, loaded) == psx::CardReadStatus::Ok && loaded == card &&
@@ -236,19 +236,19 @@ std::filesystem::path ParseEnhancedBinArg(int argc, char** argv)
 void ApplyFaithfulDefaults()
 {
     platform::SetWindowTitle("Breath of Fire III (Vanilla Reference)");
-    platform::SetInternalResolution(1U);
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::ConsolePar));
-    platform::SetPresentLinearFilter(false);
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
-    platform::SetDitherMode(0);
-    platform::SetColor24Bit(false);
-    platform::SetChromaSmoothing(false);
-    platform::SetAntiAliasMode(0);
-    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
-    platform::SetTextureScaleAlgo(0);
-    platform::SetTextureScale(0);
-    platform::SetFlashReduction(false);
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::ConsolePar));
+    platform::gfx::SetPresentLinearFilter(false);
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
+    platform::gfx::SetDitherMode(0);
+    platform::gfx::SetColor24Bit(false);
+    platform::gfx::SetChromaSmoothing(false);
+    platform::gfx::SetAntiAliasMode(0);
+    platform::gfx::SetTextureFilter(static_cast<int>(platform::gfx::TextureFilter::Nearest));
+    platform::gfx::SetTextureScaleAlgo(0);
+    platform::gfx::SetTextureScale(0);
+    platform::gfx::SetFlashReduction(false);
     psx::SetFastCdLoad(false);
 }
 
@@ -257,12 +257,12 @@ std::unique_ptr<runtime::Machine> StartClassicMachine(psx::IDiscSource& disc,
 {
     ApplyFaithfulDefaults();
     platform::SetHeadlessMode(true);
-    platform::SetVsyncMode(platform::kVsyncLimitless);
+    platform::gfx::SetVsyncMode(platform::gfx::kVsyncLimitless);
     if (!platform::InitHostPlatform())
     {
         return nullptr;
     }
-    return runtime::Machine::Create(disc, game, platform::DefaultVideo());
+    return runtime::Machine::Create(disc, game, platform::gfx::DefaultVideo());
 }
 
 bool RunClassicReference(psx::IDiscSource& disc, const runtime::Game& game,
@@ -277,9 +277,9 @@ bool RunClassicReference(psx::IDiscSource& disc, const runtime::Game& game,
     }
     psx::ConfigureMemCards({});
 
-    platform::DigestLogger digest;
+    runtime::DigestLogger digest;
     return digest.Open(ref_digest) &&
-           RunParityLoop(*machine, platform::DefaultVideo(), digest, max_frames, shot_frame,
+           RunParityLoop(*machine, platform::gfx::DefaultVideo(), digest, max_frames, shot_frame,
                          core::GetEnv("TEST_CLASSIC_SHOT"), !disc.Cue().empty());
 }
 
@@ -306,7 +306,7 @@ bool RunPadStep(runtime::Machine& machine, const PadStep& step)
         }
     }
 
-    platform::CSDL3Video& video = platform::DefaultVideo();
+    platform::gfx::Sdl3VideoBackend& video = platform::gfx::DefaultVideo();
     for (unsigned i = 0; i < step.vblanks; ++i)
     {
         if (target != nullptr && machine.Images().IsInstalled(*target))

@@ -128,10 +128,10 @@ void SubmitRawGp0(std::uint32_t word)
 void BeginCanvas(std::uint32_t scale, bool dither)
 {
     g_prim_pool_used = 0U;
-    platform::SetInternalResolution(scale);
-    platform::SetDitherMode(0);
-    platform::PresentDisplay(true);
-    platform::ResetGPUForSoftReset();
+    platform::gfx::SetInternalResolution(scale);
+    platform::gfx::SetDitherMode(0);
+    platform::gfx::PresentDisplay(true);
+    platform::gfx::ResetGPUForSoftReset();
 
     DRAWENV draw{};
     SetDefDrawEnv(&draw, 0, 0, kCanvasSize, kCanvasSize);
@@ -238,7 +238,7 @@ void CheckCapturedNoRedAndHasColor(int x0, int y0, int w, int h, int scale, bool
 {
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::gfx::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -418,7 +418,7 @@ std::vector<int> CapturedColumnRow(int y, int scale, int pixels)
     std::vector<int> columns;
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::gfx::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1198,7 +1198,7 @@ DiffSummary CompareCapturedNx(const RefGPU& ref)
     DiffSummary diff{};
     int cw = 0;
     int ch = 0;
-    unsigned char* rgb = platform::AllocCapturedFrame(cw, ch);
+    unsigned char* rgb = platform::gfx::AllocCapturedFrame(cw, ch);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1305,7 +1305,7 @@ void TestLazyDstNxAllocation()
 {
     constexpr std::uint64_t kOneMiB = 1024ULL * 1024ULL;
     BeginCanvas(1U);
-    const std::uint64_t bytes_1x = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_1x = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK(bytes_1x < 16ULL * kOneMiB);
 
     BeginCanvas(8U);
@@ -1314,7 +1314,7 @@ void TestLazyDstNxAllocation()
     setRGB0(opaque, 0x80, 0x40, 0x20);
     setXY4(opaque, 0, 0, 32, 0, 0, 32, 32, 32);
     SubmitPrim(opaque);
-    const std::uint64_t bytes_8x_opaque = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_opaque = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_opaque < 160ULL * kOneMiB);
 
     auto* semi = AllocPrim<POLY_F4>();
@@ -1323,11 +1323,11 @@ void TestLazyDstNxAllocation()
     setRGB0(semi, 0x40, 0x40, 0x40);
     setXY4(semi, 8, 8, 24, 8, 8, 24, 24, 24);
     SubmitPrim(semi);
-    const std::uint64_t bytes_8x_semi = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_8x_semi = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK(bytes_8x_semi >= bytes_8x_opaque + (120ULL * kOneMiB));
 
     BeginCanvas(1U);
-    const std::uint64_t bytes_back_1x = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_back_1x = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK(bytes_back_1x == bytes_1x);
 }
 
@@ -1346,17 +1346,17 @@ void TestLoadImageContentHashDedup()
     RECT upload_rect{static_cast<std::int16_t>(kUploadX), static_cast<std::int16_t>(kUploadY),
                      static_cast<std::int16_t>(kUploadW), static_cast<std::int16_t>(kUploadH)};
 
-    const platform::VideoStats s0 = platform::GetVideoStats();
+    const platform::gfx::VideoStats s0 = platform::gfx::GetVideoStats();
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const platform::VideoStats s1 = platform::GetVideoStats();
+    const platform::gfx::VideoStats s1 = platform::gfx::GetVideoStats();
     CHECK(s1.vram_upload_total == s0.vram_upload_total + 1U);
     CHECK(s1.vram_upload_skips == s0.vram_upload_skips);
 
     // Repeat identical LoadImage at same rect -> skipped by content hash.
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const platform::VideoStats s2 = platform::GetVideoStats();
+    const platform::gfx::VideoStats s2 = platform::gfx::GetVideoStats();
     CHECK(s2.vram_upload_total == s1.vram_upload_total + 1U);
     CHECK(s2.vram_upload_skips == s1.vram_upload_skips + 1U);
     CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1367,7 +1367,7 @@ void TestLoadImageContentHashDedup()
     DrawSync(0);
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const platform::VideoStats s3 = platform::GetVideoStats();
+    const platform::gfx::VideoStats s3 = platform::gfx::GetVideoStats();
     CHECK(s3.vram_upload_total == s2.vram_upload_total + 1U);
     CHECK(s3.vram_upload_skips == s2.vram_upload_skips);
     CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1376,7 +1376,7 @@ void TestLoadImageContentHashDedup()
     pixels[17] = kPatB;
     LoadImage(&upload_rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
     DrawSync(0);
-    const platform::VideoStats s4 = platform::GetVideoStats();
+    const platform::gfx::VideoStats s4 = platform::gfx::GetVideoStats();
     CHECK(s4.vram_upload_total == s3.vram_upload_total + 1U);
     CHECK(s4.vram_upload_skips == s3.vram_upload_skips);
     CHECK(ReadVRAM(kUploadX, kUploadY, kUploadW, kUploadH) == pixels);
@@ -1386,7 +1386,7 @@ struct PresentBorderCase
 {
     int win_w;
     int win_h;
-    platform::AspectMode mode;
+    platform::gfx::AspectMode mode;
     int dst_x;
     int dst_y;
     int dst_w;
@@ -1433,8 +1433,8 @@ void UploadBorderTestFrame()
 
 void CheckPresentBorderCase(const PresentBorderCase& c)
 {
-    platform::SetAspectMode(static_cast<int>(c.mode));
-    unsigned char* rgb = platform::AllocCapturedPresentFrame(c.win_w, c.win_h);
+    platform::gfx::SetAspectMode(static_cast<int>(c.mode));
+    unsigned char* rgb = platform::gfx::AllocCapturedPresentFrame(c.win_w, c.win_h);
     CHECK(rgb != nullptr);
     if (rgb == nullptr)
     {
@@ -1467,30 +1467,30 @@ void CheckPresentBorderCase(const PresentBorderCase& c)
 
 void TestPresentAspectModes()
 {
-    platform::SetInternalResolution(1U);
-    platform::SetPresentShader(1);
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::SetPresentShader(1);
     UploadBorderTestFrame();
     constexpr std::array<PresentBorderCase, 8> kCases = {{
-        {640, 360, platform::AspectMode::FourThree, 80, 0, 480, 360, false},
-        {640, 360, platform::AspectMode::Integer, 160, 60, 320, 240, false},
-        {640, 360, platform::AspectMode::Stretch, 0, 0, 640, 360, false},
-        {640, 360, platform::AspectMode::Crop16x9, 0, 0, 640, 360, true},
-        {1280, 720, platform::AspectMode::FourThree, 160, 0, 960, 720, false},
-        {1280, 720, platform::AspectMode::Integer, 160, 0, 960, 720, false},
-        {1280, 720, platform::AspectMode::Stretch, 0, 0, 1280, 720, false},
-        {1280, 720, platform::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+        {640, 360, platform::gfx::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, platform::gfx::AspectMode::Integer, 160, 60, 320, 240, false},
+        {640, 360, platform::gfx::AspectMode::Stretch, 0, 0, 640, 360, false},
+        {640, 360, platform::gfx::AspectMode::Crop16x9, 0, 0, 640, 360, true},
+        {1280, 720, platform::gfx::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {1280, 720, platform::gfx::AspectMode::Integer, 160, 0, 960, 720, false},
+        {1280, 720, platform::gfx::AspectMode::Stretch, 0, 0, 1280, 720, false},
+        {1280, 720, platform::gfx::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
     }};
     for (const PresentBorderCase& c : kCases)
     {
         CheckPresentBorderCase(c);
     }
-    platform::SetAspectMode(0);
-    platform::SetPresentShader(0);
+    platform::gfx::SetAspectMode(0);
+    platform::gfx::SetPresentShader(0);
 }
 
 std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 {
-    unsigned char* raw = platform::AllocCapturedFrame(w, h);
+    unsigned char* raw = platform::gfx::AllocCapturedFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -1504,7 +1504,7 @@ std::vector<unsigned char> CaptureFrameVec(int& w, int& h)
 
 std::vector<unsigned char> CapturePresentVec(int w, int h)
 {
-    unsigned char* raw = platform::AllocCapturedPresentFrame(w, h);
+    unsigned char* raw = platform::gfx::AllocCapturedPresentFrame(w, h);
     CHECK(raw != nullptr);
     if (raw == nullptr)
     {
@@ -1569,12 +1569,12 @@ std::vector<std::uint16_t> BuildFilterTestTexture()
 }
 
 std::vector<unsigned char> RenderTexFilterScene(const std::vector<std::uint16_t>& tex,
-                                                platform::TextureFilter mode, int& cw, int& ch)
+                                                platform::gfx::TextureFilter mode, int& cw, int& ch)
 {
     const std::uint16_t tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
     BeginCanvas(4U);
     UploadTexPage16(tex);
-    platform::SetTextureFilter(static_cast<int>(mode));
+    platform::gfx::SetTextureFilter(static_cast<int>(mode));
 
     EmitFt4(8, 8, 24, 8, 8, 24, 24, 24, 32U, 32U, 39U, 39U, tpage);
 
@@ -1621,11 +1621,13 @@ void TestTextureFilterSelectors()
     const auto tex = BuildFilterTestTexture();
     int cw = 0;
     int ch = 0;
-    const auto nearest = RenderTexFilterScene(tex, platform::TextureFilter::Nearest, cw, ch);
-    const auto bilinear = RenderTexFilterScene(tex, platform::TextureFilter::Bilinear, cw, ch);
-    const auto sharp = RenderTexFilterScene(tex, platform::TextureFilter::SharpBilinear, cw, ch);
-    const auto pixel_aa = RenderTexFilterScene(tex, platform::TextureFilter::PixelArtAA, cw, ch);
-    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    const auto nearest = RenderTexFilterScene(tex, platform::gfx::TextureFilter::Nearest, cw, ch);
+    const auto bilinear = RenderTexFilterScene(tex, platform::gfx::TextureFilter::Bilinear, cw, ch);
+    const auto sharp =
+        RenderTexFilterScene(tex, platform::gfx::TextureFilter::SharpBilinear, cw, ch);
+    const auto pixel_aa =
+        RenderTexFilterScene(tex, platform::gfx::TextureFilter::PixelArtAA, cw, ch);
+    platform::gfx::SetTextureFilter(static_cast<int>(platform::gfx::TextureFilter::Nearest));
 
     CheckTexFilterBand(nearest, cw, false);
     CheckTexFilterBand(bilinear, cw, true);
@@ -1827,7 +1829,7 @@ void TestWallTileSeamSampling()
         CHECK(AnalyzeGreenBand(scaled, width, 41 * kScale, 8 * kScale, 6 * kScale, 52 * kScale)
                   .red_leaks > 0);
     }
-    platform::SetInternalResolution(1U);
+    platform::gfx::SetInternalResolution(1U);
 }
 
 void UploadStripePatternFrame()
@@ -1858,8 +1860,8 @@ void UploadStripePatternFrame()
 void TestOutputFilterSelectors()
 {
     BeginCanvas(1U);
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     UploadStripePatternFrame();
 
     int gw = 0;
@@ -1868,24 +1870,24 @@ void TestOutputFilterSelectors()
     constexpr int kOutW = 800;
     constexpr int kOutH = 600;
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
     const auto out_nearest = CapturePresentVec(kOutW, kOutH);
     const auto game_nearest = CaptureFrameVec(gw, gh);
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Bilinear));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Bilinear));
     const auto out_bilinear = CapturePresentVec(kOutW, kOutH);
     const auto game_bilinear = CaptureFrameVec(gw, gh);
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
     const auto out_sharp = CapturePresentVec(kOutW, kOutH);
     const auto game_sharp = CaptureFrameVec(gw, gh);
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Bicubic));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Bicubic));
     const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
     const auto game_bicubic = CaptureFrameVec(gw, gh);
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
 
     // Each output filter pass produces a distinct result.
     CHECK(out_nearest != out_bilinear);
@@ -1927,9 +1929,9 @@ void UploadDiagonalEdgeFrame()
 void TestPostFilterChainAndLazyMemory()
 {
     BeginCanvas(1U);
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     UploadDiagonalEdgeFrame();
 
     constexpr int kOutW = 640;
@@ -1938,36 +1940,36 @@ void TestPostFilterChainAndLazyMemory()
     int gh = 0;
     const auto base_game = CaptureFrameVec(gw, gh);
     const auto out_none = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_off = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_off = platform::gfx::GetVideoStats().vram_used_bytes;
 
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::Fxaa));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::Fxaa));
     const auto out_fxaa = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_fxaa = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_fxaa = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK(out_fxaa != out_none);
     CHECK(bytes_fxaa > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::Crt));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::Crt));
     const auto out_crt = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_crt = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_crt = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK((out_crt != out_none && out_crt != out_fxaa));
     CHECK(bytes_crt > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::FxaaCrt));
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::FxaaCrt));
     const auto out_both = CapturePresentVec(kOutW, kOutH);
-    const std::uint64_t bytes_both = platform::GetVideoStats().vram_used_bytes;
+    const std::uint64_t bytes_both = platform::gfx::GetVideoStats().vram_used_bytes;
     CHECK((out_both != out_none && out_both != out_fxaa && out_both != out_crt));
     CHECK(bytes_both > bytes_crt);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
     // Deselecting releases every post-filter target and returns GPU memory to exact baseline.
-    platform::SetPostFilter(static_cast<int>(platform::PostFilter::None));
-    CHECK(platform::GetVideoStats().vram_used_bytes == bytes_off);
+    platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
+    CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
     CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
 
-    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
-    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
 }
 
 void EmitWidescreenTestScene()
@@ -2054,9 +2056,9 @@ void RunGPUConformanceSuiteBody()
     TestLazyDstNxAllocation();
     TestLoadImageContentHashDedup();
     TestPs1RuleConformanceTable();
-    TestHwBlendChainedExactnessForMode(1U, platform::AntiAliasMode::Off);
-    TestHwBlendChainedExactnessForMode(4U, platform::AntiAliasMode::Off);
-    TestHwBlendChainedExactnessForMode(4U, platform::AntiAliasMode::Msaa4x);
+    TestHwBlendChainedExactnessForMode(1U, platform::gfx::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, platform::gfx::AntiAliasMode::Off);
+    TestHwBlendChainedExactnessForMode(4U, platform::gfx::AntiAliasMode::Msaa4x);
     TestFoldedTexturedQuad();
     TestHwBlendTexturedMixedStp();
     TestSemiTransStpParityFiltering();
@@ -2071,12 +2073,12 @@ void RunGPUConformanceSuiteBody()
 int RunGPUConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-    platform::RegisterPostFilters();
-    platform::RegisterTextureUpscaler();
+    platform::gfx::RegisterPostFilters();
+    platform::gfx::RegisterTextureUpscaler();
     platform::SetHeadlessMode(true);
-    if (!InitPlatform() || platform::SoftwareRendering())
+    if (!InitPlatform() || platform::gfx::SoftwareRendering())
     {
-        if (platform::SoftwareRendering())
+        if (platform::gfx::SoftwareRendering())
         {
             platform::ShutdownPlatform();
         }

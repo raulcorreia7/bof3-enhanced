@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace platform
+namespace platform::input
 {
 
 // Minimal gamepad/input source contract for swappable host/headless input backends.
@@ -49,4 +49,4 @@ public:
     void StopRumble() noexcept override {}
 };
 
-} // namespace platform
+} // namespace platform::input

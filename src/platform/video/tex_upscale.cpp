@@ -21,7 +21,7 @@
   #include <arm_neon.h>
 #endif
 
-namespace platform
+namespace platform::gfx
 {
 namespace
 {
@@ -954,7 +954,7 @@ bool IsValidUpscaleRequest(const TextureUpscaleRequest& req) noexcept
     return req.src.size() >= src_need && req.dst.size() >= src_need * scale_u * scale_u;
 }
 
-class CMmpxTextureUpscaler final : public ITextureUpscaler
+class MmpxTextureUpscaler final : public ITextureUpscaler
 {
 public:
     [[nodiscard]] const char* Name() const noexcept override { return "mmpx"; }
@@ -987,7 +987,7 @@ public:
 };
 
 constexpr std::size_t kUpscalerSlotCount = 1U;
-const CMmpxTextureUpscaler kMmpxUpscaler{};
+const MmpxTextureUpscaler kMmpxUpscaler{};
 const std::array<const ITextureUpscaler*, kUpscalerSlotCount> kDefaultUpscalers = {&kMmpxUpscaler};
 std::array<const ITextureUpscaler*, kUpscalerSlotCount> s_upscalers = kDefaultUpscalers;
 
@@ -1132,18 +1132,18 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
                        .scratch = scratch});
 }
 
-namespace gfx::detail
+namespace detail
 {
 using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                              int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
                              int reg_h, std::span<std::uint32_t> dst);
 using ResolveUpscalerFn = const ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
 void SetTextureUpscaler(DecodePsxFn decode_fn, ResolveUpscalerFn resolve_fn) noexcept;
-}
+} // namespace detail
 
 void RegisterTextureUpscaler() noexcept
 {
-    platform::gfx::detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &FindTextureUpscaler);
+    detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &FindTextureUpscaler);
 }
 
-}
+} // namespace platform::gfx

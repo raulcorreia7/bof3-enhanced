@@ -89,8 +89,8 @@ struct AbilityVisualProfile
     MechanicFamily family = MechanicFamily::Placeholder;
     LuminanceClass luminance = LuminanceClass::NonLuminous;
     std::uint8_t tier = 1U;
-    platform::ParticleKind primary_kind = platform::ParticleKind::ShimmerGlint;
-    platform::ParticleKind secondary_kind = platform::ParticleKind::Ember;
+    platform::gfx::ParticleKind primary_kind = platform::gfx::ParticleKind::ShimmerGlint;
+    platform::gfx::ParticleKind secondary_kind = platform::gfx::ParticleKind::Ember;
     std::uint32_t start_rgb = 0xFFFFFFU;
     std::uint32_t end_rgb = 0xFFFFFFU;
     float gravity = 0.0F;
@@ -98,7 +98,7 @@ struct AbilityVisualProfile
     float speed = 0.34F;
     float life_sec = 0.36F;
     float alpha_scale = 0.85F;
-    platform::LightImpulsePreset impulse_preset = platform::LightImpulsePreset::Custom;
+    platform::gfx::LightImpulsePreset impulse_preset = platform::gfx::LightImpulsePreset::Custom;
     bool directional = false;
     bool impact_wave = false;
 };
@@ -107,7 +107,7 @@ struct GeneVisualProfile
 {
     std::uint8_t gene_id = 0U;
     LuminanceClass luminance = LuminanceClass::NonLuminous;
-    platform::ParticleKind kind = platform::ParticleKind::ShimmerGlint;
+    platform::gfx::ParticleKind kind = platform::gfx::ParticleKind::ShimmerGlint;
     std::uint32_t start_rgb = 0xFFFFFFU;
     std::uint32_t end_rgb = 0xFFFFFFU;
 };
@@ -116,8 +116,8 @@ struct DragonFormVisualProfile
 {
     std::uint8_t form_id = 0U;
     LuminanceClass luminance = LuminanceClass::SubtleGlint;
-    platform::ParticleKind primary_kind = platform::ParticleKind::AuraMote;
-    platform::ParticleKind secondary_kind = platform::ParticleKind::ShimmerGlint;
+    platform::gfx::ParticleKind primary_kind = platform::gfx::ParticleKind::AuraMote;
+    platform::gfx::ParticleKind secondary_kind = platform::gfx::ParticleKind::ShimmerGlint;
     std::uint32_t start_rgb = 0xFFFFFFU;
     std::uint32_t end_rgb = 0xFFFFFFU;
     float gravity = -0.14F;
@@ -129,7 +129,7 @@ struct SustainedStatusVisualProfile
 {
     SustainedStatusKind status = SustainedStatusKind::Poison;
     LuminanceClass luminance = LuminanceClass::NonLuminous;
-    platform::ParticleKind kind = platform::ParticleKind::AuraMote;
+    platform::gfx::ParticleKind kind = platform::gfx::ParticleKind::AuraMote;
     std::uint32_t start_rgb = 0xFFFFFFU;
     std::uint32_t end_rgb = 0xFFFFFFU;
     float gravity = -0.12F;

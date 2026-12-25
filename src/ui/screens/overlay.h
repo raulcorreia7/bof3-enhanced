@@ -17,46 +17,36 @@
 #include <string_view>
 #include <vector>
 
-namespace platform
+namespace platform::audio
 {
 class AudioOut;
-}
-
-namespace core
-{
-class RewindBuffer;
-}
+} // namespace platform::audio
 
 namespace psx
 {
 class IDiscSource;
-}
+} // namespace psx
 
 namespace runtime
 {
+class CheatSystem;
+class CrashReporter;
+class DiskWorker;
+class IInput;
 class Machine;
-}
+class RewindBuffer;
+struct InspectorSnapshot;
+struct SaveStateEnvelope;
+} // namespace runtime
 
 namespace ui
 {
 class Canvas;
 class Localization;
-} // namespace ui
-
-namespace runtime
-{
-struct InspectorSnapshot;
-
-using platform::AudioOut;
-class CCheats;
-class CCrashReporter;
-class COverlayBridge;
-class DiskWorker;
-class IInput;
+class OverlayBridge;
 struct OverlayState;
-struct SaveStateEnvelope;
 
-void SyncRestoredRng(runtime::Machine& machine, Settings* settings, bool vanilla);
+void SyncRestoredRng(runtime::Machine& machine, runtime::Settings* settings, bool vanilla);
 
 enum class BootPhase : std::uint8_t
 {
@@ -124,23 +114,23 @@ struct OverlayConfig
     const runtime::Game* game = nullptr;
     runtime::Machine* machine = nullptr;
     psx::IDiscSource* disc = nullptr;
-    Settings* settings = nullptr;
-    CCheats* cheats = nullptr;
-    std::function<MetricsTracker*()> metrics = {};
-    IInput* input = nullptr;
-    AudioOut* audio = nullptr;
-    DiskWorker* disk_worker = nullptr;
-    std::function<CCrashReporter*()> crash_reporter = {};
-    ui::Localization* localization = nullptr;
+    runtime::Settings* settings = nullptr;
+    runtime::CheatSystem* cheats = nullptr;
+    std::function<runtime::MetricsTracker*()> metrics = {};
+    runtime::IInput* input = nullptr;
+    platform::audio::AudioOut* audio = nullptr;
+    runtime::DiskWorker* disk_worker = nullptr;
+    std::function<runtime::CrashReporter*()> crash_reporter = {};
+    Localization* localization = nullptr;
     std::function<runtime::Machine*()> reset_machine = {};
     std::function<runtime::Machine*()> reset_to_title = {};
     std::function<bool()> open_card_save = {};
     std::function<bool()> save_suspend = {};
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
     /// enable, freed on disable), so callers must not cache the pointer across settings changes.
-    std::function<core::RewindBuffer*()> rewind_buffer = {};
+    std::function<runtime::RewindBuffer*()> rewind_buffer = {};
     std::function<bool()> script_hud_visible = {};
-    std::function<void(const ui::Canvas&)> script_hud = {};
+    std::function<void(const Canvas&)> script_hud = {};
     std::function<std::size_t()> mod_count = {};
     std::function<std::string(std::size_t)> mod_name = {};
     std::function<std::string(std::size_t)> mod_help = {};
@@ -154,7 +144,7 @@ struct OverlayConfig
     std::function<bool(std::size_t, std::size_t, int)> set_mod_setting = {};
     std::function<bool(std::size_t)> toggle_mod = {};
     std::function<std::string()> mod_manifest = {};
-    std::function<SaveStateEnvelope()> save_envelope = {};
+    std::function<runtime::SaveStateEnvelope()> save_envelope = {};
     std::function<std::string(std::vector<ModStoreItem>&)> mod_store_refresh = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_install = {};
     std::function<std::pair<bool, std::string>(std::string_view)> mod_store_remove = {};
@@ -173,7 +163,7 @@ struct OverlayConfig
     std::function<void()> test_feedback = {};
     std::function<void(const runtime::FeedbackEvent&)> push_feedback = {};
     std::filesystem::path settings_file;
-    const LaunchOverrides* launch_overrides = nullptr;
+    const runtime::LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;
     std::filesystem::path data_dir;
     bool force_fast_cd_load = false;
@@ -192,7 +182,7 @@ struct OverlayConfig
     std::function<bool(int)> select_language = {};
     std::function<std::pair<bool, std::string>(std::string_view)> dev_reload = {};
     std::function<std::string(std::string_view)> dev_watch_cmd = {};
-    std::function<InspectorSnapshot()> read_dev_inspector = {};
+    std::function<runtime::InspectorSnapshot()> read_dev_inspector = {};
     std::function<void()> dev_metrics_reset = {};
     std::function<std::string()> update_status = {};
     std::function<void()> update_check_async = {};
@@ -233,9 +223,9 @@ public:
     void StepPendingCardSave() override;
     [[nodiscard]] bool ApplyCardSavePadOverride(std::uint16_t& pad_port1) noexcept override;
     std::uint16_t FilterTitleSettingsPad(std::uint16_t pad) override;
-    void PollFastForward(const RouterOutput& router) override;
-    void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
-                     bool allow_rewind_capture = true) override;
+    void PollFastForward(const runtime::RouterOutput& router) override;
+    void AfterVBlank(const runtime::RouterOutput& router, bool presented,
+                     const runtime::FrameSample& sample, bool allow_rewind_capture = true) override;
     void ResetRewindHistory(std::uint64_t current_vsync) override;
 
     [[nodiscard]] UiHotReloadSnapshot CaptureHotReloadState() const noexcept override;
@@ -247,20 +237,22 @@ public:
 
 private:
     std::unique_ptr<OverlayState> m_state;
-    std::unique_ptr<COverlayBridge> m_bridge;
+    std::unique_ptr<OverlayBridge> m_bridge;
 };
 
-void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
+void ApplyRuntimeSettings(const runtime::Settings& settings,
+                          platform::audio::AudioOut* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
                               std::string_view reason);
 bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
-                const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
+                const std::filesystem::path& settings_file = {},
+                runtime::Settings* settings = nullptr);
 void ShowFatal(const runtime::Game& game, std::string_view sentence);
 
 void RunBootFatal(const runtime::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path);
 
-}
+} // namespace ui

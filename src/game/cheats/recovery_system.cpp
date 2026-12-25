@@ -22,6 +22,9 @@ extern "C"
 #include "match/bss_aliases.h"
 #include "menu/save_data.h"
 
+namespace bof3
+{
+
 enum class PostBattleRecoveryState : uint8_t
 {
     Idle = 0,
@@ -567,3 +570,5 @@ void HandleBattleEndRecovery(int result)
         break;
     }
 }
+
+} // namespace bof3

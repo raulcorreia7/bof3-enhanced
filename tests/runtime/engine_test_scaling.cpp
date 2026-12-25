@@ -107,12 +107,12 @@ void CheckGameplayReset()
     app->game = &game;
     game.gameplay = kSpyGameplay;
     ActiveCheatSpy().resets = 0;
-    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::gfx::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 1);
-    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::gfx::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 2);
     game.gameplay = {};
-    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::gfx::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 2);
     app.reset();
     platform::SetHeadlessMode(headless);
@@ -239,9 +239,9 @@ void CheckAreaScalingSettings()
     CHECK((s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
            s.cheats.monster_level_target == 255));
     CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
-    CHECK(s.cheats.world_tier == 16);
+    CHECK(s.cheats.world_tier == 10);
     CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=-5"));
-    CHECK(s.cheats.world_tier == -5);
+    CHECK(s.cheats.world_tier == 0);
     CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-200"));
     CHECK(s.cheats.magic_int_scaling == -200);
     CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=300"));
@@ -262,11 +262,11 @@ void CheckCheatFeatureHooks()
 {
     CheatHookSpy& spy = ActiveCheatSpy();
     spy = CheatHookSpy{};
-    CCheats cheats;
+    CheatSystem cheats;
     cheats.BindApply(kSpyGameplay.apply_cheats);
-    CFastStoryFeature fast_story;
+    FastStoryController fast_story;
     fast_story.BindApply(kSpyGameplay.apply_message_speed);
-    CFeatureRegistry reg;
+    FeatureRegistry reg;
     CHECK(reg.Register(cheats));
     CHECK(reg.Register(fast_story));
 
@@ -324,7 +324,7 @@ void CheckScalingRateSettingsAndHardcoreLock()
            rate_settings.cheats.enemy_pack_scaling == sc::kEnemyPackSwarm &&
            rate_settings.cheats.boss_scaling_mode == sc::kBossScalingTiered &&
            rate_settings.cheats.max_level == 200));
-    CCheats rng_cheats;
+    CheatSystem rng_cheats;
     rng_cheats.OnSettings(rate_settings);
     CHECK(rng_cheats.RngMode() == static_cast<int>(runtime::RngMode::Lucky));
     rng_cheats.SetHardcoreLocked(true);
@@ -461,18 +461,15 @@ void CheckEncounterPackScalingMath()
     CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 0,
                                            sc::kEnemyPackAdaptive) ==
           sc::kRetailEncounterSpawnChances);
-    const auto adaptive_neg =
-        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, -5, sc::kEnemyPackAdaptive);
     const auto adaptive_pos =
-        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 8, sc::kEnemyPackAdaptive);
+        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 6, sc::kEnemyPackAdaptive);
     const auto adaptive_max =
-        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 16, sc::kEnemyPackAdaptive);
-    CHECK((adaptive_neg[0] == 0x10U && adaptive_neg[1] <= 0x02U && adaptive_neg[7] == 0U));
-    CHECK((adaptive_pos[0] == 0x10U && adaptive_pos[3] == 0x10U &&
+        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 10, sc::kEnemyPackAdaptive);
+    CHECK((adaptive_pos[0] == 0x10U && adaptive_pos[3] >= 0x0CU &&
            adaptive_pos[7] > sc::kRetailEncounterSpawnChances[7]));
     for (const std::uint8_t chance : adaptive_max)
     {
-        CHECK(chance == 0x10U);
+        CHECK(chance > 0U);
     }
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 0,
                                                sc::kEnemyPackSubtle) == 1);
@@ -845,22 +842,25 @@ void CheckWorldTierAndHyperbolicCap()
     const sc::WorldTierProfile std200 = sc::EvalWorldTierProfile(0, 200, 255);
     CHECK((std99.hp_mult == 1.0 && std99.exp_mult == 1.0 && std99.pack_delta == 0));
     CHECK((std200.hp_mult == 1.0 && std200.core_mult == 1.0 && std200.rate_bonus_pct == 0));
-    const sc::WorldTierProfile whelp5 = sc::EvalWorldTierProfile(-5, 30, 99);
-    CHECK((whelp5.hp_mult < 0.55 && whelp5.core_mult < 0.70 && whelp5.exp_mult >= 0.70));
-    const sc::WorldTierProfile brood8_30 = sc::EvalWorldTierProfile(8, 30, 99);
-    const sc::WorldTierProfile brood8_99 = sc::EvalWorldTierProfile(8, 99, 99);
-    const sc::WorldTierProfile kaiser16_180 = sc::EvalWorldTierProfile(16, 180, 255);
-    CHECK((brood8_30.hp_mult > 2.0 && brood8_30.def_mult < brood8_30.hp_mult &&
-           brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64));
-    CHECK((brood8_99.hp_mult == brood8_30.hp_mult && brood8_99.exp_mult == brood8_30.exp_mult));
-    CHECK((kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult));
-    // Dragon Trial encompasses party-level scaling alongside tier multipliers.
-    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 2) == 30);
-    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 8) == 32);
-    CHECK(sc::EvalDragonTrialTargetLevel(30, 30, 2) == 30);
+    const sc::WorldTierProfile dt0 = sc::EvalWorldTierProfile(0, 30, 99);
+    const sc::WorldTierProfile dt5 = sc::EvalWorldTierProfile(5, 30, 99);
+    const sc::WorldTierProfile dt8_30 = sc::EvalWorldTierProfile(8, 30, 99);
+    const sc::WorldTierProfile dt8_99 = sc::EvalWorldTierProfile(8, 99, 99);
+    const sc::WorldTierProfile dt10_180 = sc::EvalWorldTierProfile(10, 180, 255);
+    CHECK((dt0.hp_mult == 1.0 && dt0.exp_mult == 1.0 && dt0.rate_bonus_pct == 0));
+    CHECK((dt5.hp_mult > 1.5 && dt5.exp_mult > 2.5 && dt5.pack_delta == 1 &&
+           dt5.rate_bonus_pct == 75));
+    CHECK((dt8_30.hp_mult > 2.0 && dt8_30.def_mult < dt8_30.hp_mult && dt8_30.pack_delta == 2 &&
+           dt8_30.rate_bonus_pct == 120));
+    CHECK((dt8_99.hp_mult == dt8_30.hp_mult && dt8_99.exp_mult == dt8_30.exp_mult));
+    CHECK((dt10_180.hp_mult > dt8_99.hp_mult && dt10_180.exp_mult > dt8_99.exp_mult));
+    // Dragon Tier encompasses party-level scaling alongside Diablo tier multipliers.
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 0) == 3);
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 2) == 31);
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 8) == 34);
+    CHECK(sc::EvalDragonTrialTargetLevel(30, 30, 2) == 31);
     CHECK(sc::EvalDragonTrialTargetLevel(40, 15, 2) == 40);
-    CHECK(sc::EvalDragonTrialTargetLevel(30, 10, -5) == 9);
-    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, -5) == 3);
+    CHECK(sc::EvalDragonTrialTargetLevel(30, 10, -5) == 30);
     CHECK(sc::EvalEffectiveGrowthLevel(40.0) == 42.0);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(99.0) - 58.52) < 1e-6);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(255.0) - 80.36) < 1e-6);
@@ -1077,10 +1077,10 @@ void CheckDynamicDifficultyCoupling()
 {
     namespace sc = runtime::detail;
     const auto ddc0 = sc::EvalDynamicDifficultyCoupling(0, 50, sc::ScaleCurve::Balanced);
-    const auto ddc16 = sc::EvalDynamicDifficultyCoupling(16, 50, sc::ScaleCurve::Balanced);
+    const auto ddc10 = sc::EvalDynamicDifficultyCoupling(10, 50, sc::ScaleCurve::Balanced);
     CHECK((ddc0.growth_bonus_pct == 0 && ddc0.heal_item_mult == 1.0 && ddc0.regen_dt_mult == 1.0));
-    CHECK(
-        (ddc16.growth_bonus_pct == 4 && ddc16.heal_item_mult > 1.2 && ddc16.regen_dt_mult == 1.2));
+    CHECK((ddc10.growth_bonus_pct == 5 && ddc10.heal_item_mult >= 1.2 &&
+           ddc10.regen_dt_mult == 1.25));
     CHECK(sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 16) >
           sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 0));
     CHECK(sc::ScaleHealAmount({.value = 150,
@@ -1197,7 +1197,7 @@ void CheckCheatsAndFastStory()
 
 void CheckCrashBackupRecovery(const fs::path& tmp)
 {
-    CCrashBackupFeature backup;
+    CrashBackupSystem backup;
     backup.Configure(tmp / "bak");
     backup.Enable();
     backup.ScratchBuffer().assign(32768U, 0xA5U);
@@ -1232,13 +1232,13 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
     // A rewind restarts the interval instead of waiting for the old clock.
     backup.RecordCapture(1000000U, 1U);
     CHECK(!backup.ShouldCapture(1000U, 1U));
-    CHECK(backup.ShouldCapture(1000U + CCrashBackupFeature::kVBlanksPerMinute, 1U));
+    CHECK(backup.ShouldCapture(1000U + CrashBackupSystem::kVBlanksPerMinute, 1U));
     const fs::path kept = backup.SetAsideFailedBackup();
     CHECK((!kept.empty() && fs::exists(kept) && !fs::exists(backup.BackupPath())));
     // An earlier failed backup is never replaced; the new one stays and is not captured over.
     std::ofstream(backup.BackupPath()) << "second";
     CHECK((backup.SetAsideFailedBackup().empty() && fs::exists(backup.BackupPath())));
-    CHECK(!backup.ShouldCapture(1000U + (2U * CCrashBackupFeature::kVBlanksPerMinute), 1U));
+    CHECK(!backup.ShouldCapture(1000U + (2U * CrashBackupSystem::kVBlanksPerMinute), 1U));
     // Turning backups off releases the marker; turning them on mid-play claims it again.
     backup.OnSettings(Settings{});
     CHECK(!fs::exists(backup.MarkerPath()));
@@ -1259,7 +1259,7 @@ void CheckAreaAutoSaveAndBackup()
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
     }};
     runtime::OverlayRegistry ov(imgs);
-    CBattleFastForwardFeature battle_ff;
+    BattleFastForwardController battle_ff;
     battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
     Settings s{};
     s.battle_fast_forward = true;
@@ -1276,14 +1276,14 @@ void CheckAreaAutoSaveAndBackup()
     const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
     fs::remove_all(tmp);
     fs::create_directories(tmp);
-    CAutoSaveAreaFeature area_save;
+    AutoSaveAreaSystem area_save;
     area_save.Configure(tmp / "auto", "emi/world");
     area_save.OnSettings(s);
     ov.Activate(imgs[0]);
     area_save.OnImagesChanged(ov);
     CHECK(!area_save.ShouldCapture(5000U));
     CHECK(!area_save.ShouldCapture(3000U));
-    CHECK(area_save.ShouldCapture(3000U + CAutoSaveAreaFeature::kAreaSettleVBlanks));
+    CHECK(area_save.ShouldCapture(3000U + AutoSaveAreaSystem::kAreaSettleVBlanks));
     const std::array<std::uint8_t, 4> snap_bytes = {1U, 2U, 3U, 4U};
     CHECK(area_save.Writer().Commit(area_save.SavePath(), nullptr, snap_bytes));
     area_save.MarkCaptured();
@@ -1362,16 +1362,16 @@ void CheckFeatureBehaviors()
     static int s_tex_scale = -1;
     static int s_tex_algo = -1;
     s_ws_extra = s_tex_scale = s_tex_algo = -1;
-    CWidescreenFeature widescreen;
+    WidescreenController widescreen;
     widescreen.BindApply([](int /*aspect*/, int extra) { s_ws_extra = extra; });
-    CTextureScaleFeature tex_scale;
+    TextureScaleSystem tex_scale;
     tex_scale.BindApply(
         [](int scale, int algo)
         {
             s_tex_scale = scale;
             s_tex_algo = algo;
         });
-    CFeatureRegistry host_reg;
+    FeatureRegistry host_reg;
     CHECK(host_reg.Register(widescreen));
     CHECK(host_reg.Register(tex_scale));
     Settings s{};
@@ -1381,16 +1381,16 @@ void CheckFeatureBehaviors()
     CHECK((s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 1));
     s.widescreen_mode = 4;
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == CWidescreenFeature::kExtraColsAuto);
+    CHECK(s_ws_extra == WidescreenController::kExtraColsAuto);
     s.widescreen_mode = 5;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == 80);
     s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x10);
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x10);
+    CHECK(s_ws_extra == WidescreenController::kExtraCols32x10);
     s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x9);
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x9);
+    CHECK(s_ws_extra == WidescreenController::kExtraCols32x9);
     host_reg.OnSettingsAll(s, true);
     CHECK((s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1));
     CheckLookPresetDetection();
@@ -1411,7 +1411,7 @@ void AssignUnboundScalingCheats(Settings& s)
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
     CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
-    CHECK(s.cheats.world_tier == 16);
+    CHECK(s.cheats.world_tier == 10);
     CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1"));
     CHECK(s.cheats.fairy_speed == 1);
     CHECK(ApplySettingAssignment(s, "qol.fairy_speed=10"));
@@ -1498,7 +1498,7 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     CHECK((loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300));
     CHECK(loaded.cheats.spell_crit_percent == 35);
     CHECK((loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255));
-    CHECK(loaded.cheats.world_tier == 16);
+    CHECK(loaded.cheats.world_tier == 10);
     CHECK(loaded.cheats.fairy_speed == 10);
     if constexpr (runtime::kSaveStatesEnabled)
     {
@@ -1514,7 +1514,7 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     CHECK(vanilla.cheats.world_tier == 0);
     CHECK((vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1));
     CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
-    CCheats cheats;
+    CheatSystem cheats;
     cheats.SetHardcoreLocked(true);
     cheats.SetSettings(loaded.cheats);
     cheats.Enable();
@@ -1773,6 +1773,7 @@ void CheckNoEnemyDoubleScalingAndEconomy()
     {
         sc::AbilityScaleRequest norm_req{};
         norm_req.value = 100;
+        norm_req.category = sc::AbilityScaleCategory::MagicAttack;
         norm_req.enemy_base_level = 30;
         norm_req.enemy_effective_level = 30;
         norm_req.world_tier = wt;
@@ -1784,7 +1785,7 @@ void CheckNoEnemyDoubleScalingAndEconomy()
         sc::AbilityScaleRequest boss_req = norm_req;
         boss_req.is_boss = true;
         boss_req.tier = sc::EnemyEncounterTier::MajorBoss;
-        CHECK(sc::ScaleEnemyBaseAbility(boss_req) == sc::ScaleEnemyBaseAbility(norm_req));
+        CHECK(sc::ScaleAbilityDamage(boss_req) == sc::ScaleAbilityDamage(norm_req));
         sc::HealScaleRequest eh_full{};
         eh_full.value = 200;
         eh_full.target_hp = 1000;

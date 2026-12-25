@@ -12,7 +12,7 @@ namespace ui::detail
 [[nodiscard]] std::span<const std::string_view> PromptIconsParts() noexcept;
 } // namespace ui::detail
 
-namespace runtime
+namespace ui
 {
 
 namespace
@@ -54,4 +54,4 @@ const char* FontPromptIconsBase85()
     return s_joined.c_str();
 }
 
-}
+} // namespace ui

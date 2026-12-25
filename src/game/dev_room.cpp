@@ -3001,10 +3001,10 @@ void DevRoomReset()
     ClearDevRoomSessionState();
     s_disc = nullptr;
     s_runtime.state.ResetAll();
-    runtime::DevRoomClearExtensions();
-    runtime::DevRoomClearWorldExtensions();
-    runtime::DevRoomClearCustomRooms();
-    runtime::DevRoomClearCustomStations();
+    s_extensions.clear();
+    s_world_extensions.clear();
+    s_custom_rooms.clear();
+    s_custom_stations.clear();
 }
 
 void DevRoomLoadCatalog(psx::IDiscSource* disc)
@@ -3596,15 +3596,6 @@ bool DevRoomDiagnostics(runtime::DevRoomDiagnostics& out)
     return true;
 }
 
-} // namespace
-
-// ---- Public service table and frame tick -------------------------------------
-
-namespace runtime
-{
-
-namespace
-{
 template <typename Entry, typename Key>
 void EraseRegistered(std::vector<Entry>& entries, const Key* key)
 {
@@ -3632,9 +3623,8 @@ bool RegisterEntry(std::vector<Entry>& entries, const Value* extension)
     entries.push_back(Entry{*extension, extension});
     return true;
 }
-} // namespace
 
-bool DevRoomRegisterExtension(const DevRoomExtension* extension)
+bool DevRoomRegisterExtension(const runtime::DevRoomExtension* extension)
 {
     if (extension == nullptr || extension->name == nullptr || extension->name[0] == '\0' ||
         extension->count == nullptr || extension->record == nullptr)
@@ -3644,7 +3634,7 @@ bool DevRoomRegisterExtension(const DevRoomExtension* extension)
     return RegisterEntry(s_extensions, extension);
 }
 
-void DevRoomUnregisterExtension(const DevRoomExtension* extension)
+void DevRoomUnregisterExtension(const runtime::DevRoomExtension* extension)
 {
     if (extension != nullptr)
     {
@@ -3652,12 +3642,7 @@ void DevRoomUnregisterExtension(const DevRoomExtension* extension)
     }
 }
 
-void DevRoomClearExtensions()
-{
-    s_extensions.clear();
-}
-
-bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension)
+bool DevRoomRegisterWorldExtension(const runtime::DevRoomWorldExtension* extension)
 {
     if (extension == nullptr || extension->name == nullptr || extension->name[0] == '\0' ||
         extension->count == nullptr || extension->station == nullptr)
@@ -3667,7 +3652,7 @@ bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension)
     return RegisterEntry(s_world_extensions, extension);
 }
 
-void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension)
+void DevRoomUnregisterWorldExtension(const runtime::DevRoomWorldExtension* extension)
 {
     if (extension != nullptr)
     {
@@ -3675,12 +3660,7 @@ void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension)
     }
 }
 
-void DevRoomClearWorldExtensions()
-{
-    s_world_extensions.clear();
-}
-
-bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room)
+bool DevRoomRegisterCustomRoom(const runtime::DevRoomCustomRoom* room)
 {
     if (room == nullptr || !layout::IsValidCustomRoomID(room->id) || room->name == nullptr ||
         room->name[0] == '\0')
@@ -3699,7 +3679,7 @@ bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room)
     return true;
 }
 
-void DevRoomUnregisterCustomRoom(const DevRoomCustomRoom* room)
+void DevRoomUnregisterCustomRoom(const runtime::DevRoomCustomRoom* room)
 {
     if (room == nullptr)
     {
@@ -3709,12 +3689,7 @@ void DevRoomUnregisterCustomRoom(const DevRoomCustomRoom* room)
                   { return entry.key == room || entry.value.id == room->id; });
 }
 
-void DevRoomClearCustomRooms()
-{
-    s_custom_rooms.clear();
-}
-
-bool DevRoomRegisterStation(const DevRoomCustomStation* station)
+bool DevRoomRegisterStation(const runtime::DevRoomCustomStation* station)
 {
     if (station == nullptr || station->id == nullptr || station->id[0] == '\0' ||
         station->room_id < 0 || station->label == nullptr || station->label[0] == '\0')
@@ -3739,7 +3714,7 @@ bool DevRoomRegisterStation(const DevRoomCustomStation* station)
     return true;
 }
 
-void DevRoomUnregisterStation(const DevRoomCustomStation* station)
+void DevRoomUnregisterStation(const runtime::DevRoomCustomStation* station)
 {
     if (station == nullptr)
     {
@@ -3755,12 +3730,9 @@ void DevRoomUnregisterStation(const DevRoomCustomStation* station)
                   });
 }
 
-void DevRoomClearCustomStations()
-{
-    s_custom_stations.clear();
-}
+} // namespace
 
-} // namespace runtime
+// Public service table and frame tick.
 
 namespace bof3
 {
@@ -4160,10 +4132,10 @@ void BindStateServices(runtime::DevRoom& services)
     services.world_extension = &DevRoomWorldExtensionAt;
     services.take_open_request = &TakeDevRoomOpenRequest;
     services.set_enabled = &SetDevRoomEnabled;
-    services.register_extension = &runtime::DevRoomRegisterExtension;
-    services.unregister_extension = &runtime::DevRoomUnregisterExtension;
-    services.register_world_extension = &runtime::DevRoomRegisterWorldExtension;
-    services.unregister_world_extension = &runtime::DevRoomUnregisterWorldExtension;
+    services.register_extension = &DevRoomRegisterExtension;
+    services.unregister_extension = &DevRoomUnregisterExtension;
+    services.register_world_extension = &DevRoomRegisterWorldExtension;
+    services.unregister_world_extension = &DevRoomUnregisterWorldExtension;
     services.warp_area_at = &DevRoomWarpAreaAt;
     services.set_bgm = &DevRoomSetBgm;
     services.set_encounter_steps = &DevRoomSetEncounterSteps;
@@ -4181,10 +4153,10 @@ void BindStateServices(runtime::DevRoom& services)
     services.enter_room = &DevRoomEnterRoom;
     services.return_to_hall = &DevRoomReturnToHall;
     services.take_open_tab_request = &TakeDevRoomOpenTabRequest;
-    services.register_custom_room = &runtime::DevRoomRegisterCustomRoom;
-    services.unregister_custom_room = &runtime::DevRoomUnregisterCustomRoom;
-    services.register_station = &runtime::DevRoomRegisterStation;
-    services.unregister_station = &runtime::DevRoomUnregisterStation;
+    services.register_custom_room = &DevRoomRegisterCustomRoom;
+    services.unregister_custom_room = &DevRoomUnregisterCustomRoom;
+    services.register_station = &DevRoomRegisterStation;
+    services.unregister_station = &DevRoomUnregisterStation;
     services.nearby_npc_dialog = &DevRoomNearbyNpcDialog;
     services.invoke_npc_choice = &DevRoomInvokeNpcChoice;
     services.apply_test_loadout = &DevRoomApplyTestLoadout;
