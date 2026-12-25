@@ -114,8 +114,8 @@ std::vector<std::uint8_t> MakeFuzzFrame(XorShift64& rng, const std::vector<std::
     {
         return MutatePrevFrame(rng, prev, pattern);
     }
-    constexpr std::array<std::size_t, 8> kSizes = {
-        0U, 1U, 63U, 256U, 4095U, 4096U, 8193U, 24576U,
+    constexpr std::array<std::size_t, 11> kSizes = {
+        0U, 1U, 63U, 255U, 256U, 257U, 511U, 513U, 4095U, 4096U, 8193U,
     };
     std::size_t sz = kSizes[rng.Range(0U, kSizes.size() - 1U)];
     if (sz > max_size && rng.Chance(4U, 5U))
@@ -469,6 +469,119 @@ TEST_CASE("rewind_fuzz: owned capture reuse and accounting")
     CHECK(buf.AllocatedBytes() == 0U);
 }
 
+TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
+{
+    core::Lz4DeltaCodec codec;
+    std::vector<std::uint8_t> out;
+
+    // Odd and non-multiple-of-256 sizes round-trip, and unused bitmap tail bits are rejected.
+    constexpr std::array<std::size_t, 7> kEdgeSizes = {0U, 1U, 255U, 256U, 257U, 511U, 4097U};
+    for (const std::size_t sz : kEdgeSizes)
+    {
+        std::vector<std::uint8_t> base(sz, 0x11U);
+        std::vector<std::uint8_t> target = base;
+        if (sz > 0U)
+        {
+            target[0] ^= 0x5AU;
+            target[sz - 1U] ^= 0xA5U;
+        }
+        std::vector<std::uint8_t> delta;
+        CHECK(codec.Encode(base, target, delta));
+        CHECK(core::Lz4DeltaCodec::Decode(base, delta, out));
+        CHECK(out == target);
+
+        // Wrong page size (4096B / 512B), corrupt magic, and truncated headers fail cleanly.
+        if (delta.size() >= 10U)
+        {
+            auto bad_magic = delta;
+            bad_magic[0] ^= 0x01U;
+            CHECK(!core::Lz4DeltaCodec::Decode(base, bad_magic, out));
+
+            auto old_page = delta;
+            old_page[8] = 0x00U;
+            old_page[9] = 0x10U; // 4096
+            CHECK(!core::Lz4DeltaCodec::Decode(base, old_page, out));
+
+            auto page_512 = delta;
+            page_512[8] = 0x00U;
+            page_512[9] = 0x02U; // 512
+            CHECK(!core::Lz4DeltaCodec::Decode(base, page_512, out));
+
+            auto truncated = delta;
+            truncated.resize(delta.size() - 1U);
+            CHECK(!core::Lz4DeltaCodec::Decode(base, truncated, out));
+        }
+        if (sz == 257U && delta.size() > 10U)
+        {
+            // 257 bytes = 2 pages; bits 2..7 in the 1-byte bitmap are out of bounds.
+            auto oob_bit = delta;
+            oob_bit[10] |= 0x80U;
+            CHECK(!core::Lz4DeltaCodec::Decode(base, oob_bit, out));
+        }
+    }
+
+    // Legacy headerless format ([raw_size:u32 LE][bitmap][lz4]) is rejected by BDL2 magic check.
+    const std::vector<std::uint8_t> legacy_base(512U, 0x22U);
+    std::vector<std::uint8_t> legacy_blob(16U, 0U);
+    legacy_blob[1] = 0x02U; // 512 in little-endian u32
+    CHECK(!core::Lz4DeltaCodec::Decode(legacy_base, legacy_blob, out));
+
+    // Multiple GOP wraps and budget eviction at tight 8 MiB budget with ~4.38 MiB frames.
+    constexpr std::size_t kFrameBytes = (4UZ * 1024UZ * 1024UZ) + 137U;
+    constexpr std::size_t kTightBudget = 8UZ * 1024UZ * 1024UZ;
+    runtime::RewindBuffer buf(runtime::RewindConfig{
+        .max_memory_bytes = kTightBudget,
+        .keyframe_interval = 4U,
+        .async_compress = true,
+    });
+    XorShift64 rng{0x13579BDF2468ACE0ULL};
+    std::vector<std::uint8_t> frame(kFrameBytes);
+    // Mix zeroed and random blocks so keyframes compress to ~2.7 MiB (multi-GOP wrap + eviction).
+    for (std::size_t off = 0U; off < kFrameBytes; off += 256U)
+    {
+        const std::size_t end = std::min(kFrameBytes, off + 256U);
+        const bool zero_block = ((off / 256U) % 3U) == 0U;
+        for (std::size_t j = off; j < end; j += 8U)
+        {
+            const std::uint64_t r = zero_block ? 0U : rng.Next();
+            const std::size_t chunk_end = std::min(end, j + 8U);
+            for (std::size_t k = j; k < chunk_end; ++k)
+            {
+                frame[k] = static_cast<std::uint8_t>(r >> ((k - j) * 8U));
+            }
+        }
+    }
+    std::uint64_t last_vsync = 0U;
+    bool saw_eviction = false;
+    std::size_t max_size = 0U;
+    for (std::size_t i = 0U; i < 16U; ++i)
+    {
+        for (std::size_t off = 0U; off < 64UZ * 1024UZ; off += 257U)
+        {
+            frame[(i * 4096U + off) % kFrameBytes] ^= static_cast<std::uint8_t>(i + 1U);
+        }
+        auto cap = buf.AcquireCaptureBuffer(kFrameBytes);
+        std::copy(frame.begin(), frame.end(), cap.data.get());
+        cap.size = kFrameBytes;
+        last_vsync = 1000ULL + (i * 180ULL);
+        CHECK(buf.TryPushOwned(last_vsync, std::move(cap)));
+        buf.FlushAsync();
+        CHECK(buf.MemoryBytes() <= kTightBudget);
+        CHECK(buf.AllocatedBytes() >= buf.MemoryBytes());
+        if (buf.Size() < max_size)
+        {
+            saw_eviction = true;
+        }
+        max_size = std::max(max_size, buf.Size());
+    }
+    CHECK(saw_eviction);
+    CHECK(buf.GopCount() >= 2U);
+    std::uint64_t got_vs = 0U;
+    CHECK((buf.Pop(got_vs, out) && got_vs == last_vsync && out == frame));
+    buf.Clear();
+    CHECK(buf.AllocatedBytes() == 0U);
+}
+
 void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)
 {
     std::vector<std::uint8_t> out;
@@ -506,9 +619,9 @@ void MutatePayload(XorShift64& rng, std::vector<std::uint8_t>& buf, std::size_t 
     {
         buf[3] = 0x7FU;
     }
-    if (corrupt_bitmap && buf.size() >= 5U)
+    if (corrupt_bitmap && buf.size() >= 11U)
     {
-        buf[4] |= 0x80U;
+        buf[10] |= 0x80U;
     }
     buf.push_back(0xFFU);
 }
