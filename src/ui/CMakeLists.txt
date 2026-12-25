@@ -4,7 +4,7 @@ endif()
 
 # UI toolkit: pure widgets, canvas, fonts, markdown, and theme data (zero psx/ui_screens deps).
 bof3_add_library(
-    ui_toolkit
+    ui_toolkit HOT
     SOURCES
         ../engine/localization.cpp
         toolkit/backend.cpp

@@ -1287,6 +1287,23 @@ bool InitGPUResources(SDL_Window* window, bool headless)
     return true;
 }
 
+void ReserveHotBuffers(GPUContext& gpu)
+{
+    constexpr std::size_t kInitialBatchRuns = 128U;
+    constexpr std::size_t kInitialTexRuns = 64U;
+    constexpr std::size_t kInitialBattleActorRuns = 32U;
+    constexpr std::size_t kInitialUploadBatch = 64U;
+    constexpr std::size_t kInitialTexScaleBuckets = 256U;
+    gpu.batch.batch_runs.reserve(kInitialBatchRuns);
+    gpu.batch.batch_tex_runs.reserve(kInitialTexRuns);
+    gpu.batch.battle_actor_runs.reserve(kInitialBattleActorRuns);
+    gpu.batch.saved_runs.reserve(kInitialBatchRuns);
+    gpu.batch.saved_tex_runs.reserve(kInitialTexRuns);
+    gpu.batch.saved_battle_actor_runs.reserve(kInitialBattleActorRuns);
+    gpu.tex_cache.upload_batch.uploads.reserve(kInitialUploadBatch);
+    gpu.tex_cache.tex_scale_cache.reserve(kInitialTexScaleBuckets);
+}
+
 } // namespace
 
 bool InitGPUDevice(SDL_Window* window, bool headless)
@@ -1300,6 +1317,7 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
         ActiveGPU().res.init_state = DeviceInitState::Failed;
         return false;
     }
+    ReserveHotBuffers(ActiveGPU());
     WarmUpscaleComputePipes();
     WarmDeferredPipelines();
     if (auto warm_post = ActiveGPU().post_warm_fn; warm_post != nullptr)

@@ -78,20 +78,24 @@ struct GPUDeviceDeleter
     }
 };
 
-using GPUDeviceHandle = core::UniqueHandle<SDL_GPUDevice, GPUDeviceDeleter>;
-using GPUTextureHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
-using GPUBufferHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
+using GPUDeviceHandle = core::memory::UniqueHandle<SDL_GPUDevice, GPUDeviceDeleter>;
+using GPUTextureHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTexture, SDL_ReleaseGPUTexture>;
+using GPUBufferHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUBuffer, SDL_ReleaseGPUBuffer>;
 using GPUTransferBufferHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
-using GPUPipelineHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
+using GPUPipelineHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUGraphicsPipeline,
+                                                    SDL_ReleaseGPUGraphicsPipeline>;
 using GPUComputePipelineHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
-using GPUShaderHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
-using GPUSamplerHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
-using GPUFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUComputePipeline, SDL_ReleaseGPUComputePipeline>;
+using GPUShaderHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUShader, SDL_ReleaseGPUShader>;
+using GPUSamplerHandle =
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUSampler, SDL_ReleaseGPUSampler>;
+using GPUFenceHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_ReleaseGPUFence>;
 using GPUWindowClaimHandle =
-    core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
+    core::memory::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
 class ScopedCopyPass
 {
@@ -1099,6 +1103,9 @@ struct GPUBatchState
     std::vector<platform::gfx::detail::BatchDrawRun> batch_runs;
     std::vector<platform::gfx::detail::BatchTexRun> batch_tex_runs;
     std::vector<platform::gfx::detail::BattleActorRun> battle_actor_runs;
+    std::vector<platform::gfx::detail::BatchDrawRun> saved_runs;
+    std::vector<platform::gfx::detail::BatchTexRun> saved_tex_runs;
+    std::vector<platform::gfx::detail::BattleActorRun> saved_battle_actor_runs;
     bool clip_to_viewport = false;
     SDL_Rect scissor{0, 0, platform::gfx::detail::kVRAMWidth, platform::gfx::detail::kVRAMHeight};
 };

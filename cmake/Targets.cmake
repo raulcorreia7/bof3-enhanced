@@ -8,6 +8,9 @@ if(NOT MSVC)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         list(APPEND _bof3_hot_flags ${_bof3_port_rel_flags})
     endif()
+    if(CMAKE_SYSTEM_NAME MATCHES "Linux|Android" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        list(APPEND _bof3_hot_flags -fno-semantic-interposition)
+    endif()
     target_compile_options(
         project_hot_opt INTERFACE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_bof3_hot_flags}>
     )
