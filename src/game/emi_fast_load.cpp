@@ -12,13 +12,13 @@
 #include "base/task_pool.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -208,7 +208,7 @@ private:
     std::uint64_t m_epoch = 0ULL;
     std::size_t m_bytes = 0U;
     core::cache::CachePool<DecodedArchive> m_pool;
-    std::unordered_map<CacheKey, std::uint32_t, CacheKeyHash> m_index;
+    ankerl::unordered_dense::map<CacheKey, std::uint32_t, CacheKeyHash> m_index;
 };
 
 DecodedArchiveCache s_cache;

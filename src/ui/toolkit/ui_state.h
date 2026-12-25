@@ -1,9 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -51,7 +51,13 @@ struct ViewStateMachine
 class UIDataStore
 {
 public:
-    UIDataStore() = default;
+    UIDataStore() noexcept;
+    ~UIDataStore();
+
+    UIDataStore(const UIDataStore&) = delete;
+    UIDataStore& operator=(const UIDataStore&) = delete;
+    UIDataStore(UIDataStore&&) noexcept;
+    UIDataStore& operator=(UIDataStore&&) noexcept;
 
     void Set(std::string_view key, UIValue value);
     void SetBool(std::string_view key, bool value);
@@ -69,26 +75,16 @@ public:
     bool Remove(std::string_view key);
     void Clear();
 
-    [[nodiscard]] std::uint64_t Revision() const noexcept { return m_revision; }
-
-    [[nodiscard]] std::size_t Size() const noexcept { return m_values.size(); }
+    [[nodiscard]] std::uint64_t Revision() const noexcept;
+    [[nodiscard]] std::size_t Size() const noexcept;
 
     [[nodiscard]] std::string Interpolate(std::string_view tmpl) const;
     [[nodiscard]] bool EvalCondition(std::string_view expr) const;
 
 private:
-    struct StringHash
-    {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-        {
-            return std::hash<std::string_view>{}(sv);
-        }
-    };
-
-    std::unordered_map<std::string, UIValue, StringHash, std::equal_to<>> m_values;
-    std::uint64_t m_revision = 1U;
+    struct Impl;
+    [[nodiscard]] Impl& EnsureImpl();
+    std::unique_ptr<Impl> m_impl;
 };
 
 static_assert(static_cast<std::uint8_t>(ViewState::Idle) == 0U &&

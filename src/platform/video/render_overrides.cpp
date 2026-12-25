@@ -6,6 +6,7 @@
 #include "platform/video/weather_particles.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -16,7 +17,6 @@
 #include <span>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -139,10 +139,65 @@ constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{
     "weak",
 }};
 
+struct RuntimeOverrides
+{
+    ankerl::unordered_dense::map<std::uint16_t, RenderSpellRule> spell_rules;
+    RenderAtmosphereOverride global_atmosphere;
+    ankerl::unordered_dense::map<std::uint16_t, RenderAtmosphereOverride> area_atmosphere;
+    std::vector<RenderDynamicLight> dynamic_lights;
+    std::vector<RenderVRAMLightRule> vram_light_rules;
+    std::array<RenderMaterialProfile, 4> surface_materials{};
+    std::array<RenderImpulseProfile, 9> impulse_profiles{};
+    std::array<bool, 9> has_impulse_override{};
+
+    [[nodiscard]] bool HasDynamicLights() const noexcept
+    {
+        return std::ranges::any_of(dynamic_lights, [](const RenderDynamicLight& l)
+                                   { return l.enabled && l.intensity > kMinActiveIntensity; });
+    }
+
+    [[nodiscard]] bool HasMaterialOverrides() const noexcept
+    {
+        return std::ranges::any_of(surface_materials,
+                                   [](const RenderMaterialProfile& m) { return m.active; });
+    }
+
+    [[nodiscard]] bool HasAnyActive() const noexcept
+    {
+        return !spell_rules.empty() || !global_atmosphere.Empty() || !area_atmosphere.empty() ||
+               HasDynamicLights() || !vram_light_rules.empty() || HasMaterialOverrides();
+    }
+
+    void Clear() noexcept
+    {
+        spell_rules.clear();
+        global_atmosphere = {};
+        area_atmosphere.clear();
+        dynamic_lights.clear();
+        vram_light_rules.clear();
+        surface_materials = {};
+        impulse_profiles = {};
+        has_impulse_override = {};
+    }
+};
+
+template <typename T>
+T& UpsertEntry(std::vector<std::pair<std::uint16_t, T>>& entries, std::uint16_t id)
+{
+    for (auto& [existing_id, value] : entries)
+    {
+        if (existing_id == id)
+        {
+            return value;
+        }
+    }
+    return entries.emplace_back(id, T{}).second;
+}
+
 std::mutex s_overrides_mutex;
-RenderOverrides s_pack_overrides;
-RenderOverrides s_script_overrides;
-std::unordered_map<std::uint16_t, RenderAtmosphereOverride> s_builtin_area_atmosphere;
+RuntimeOverrides s_pack_overrides;
+RuntimeOverrides s_script_overrides;
+ankerl::unordered_dense::map<std::uint16_t, RenderAtmosphereOverride> s_builtin_area_atmosphere;
 std::array<RenderLightImpulse, kMaxActiveLightImpulses> s_impulses{};
 std::size_t s_active_impulse_count = 0U;
 bool s_impulses_enabled = true;
@@ -561,7 +616,7 @@ void ParseAreaTables(const toml::table* areas, RenderOverrides& out)
         const auto* tbl = v.as_table();
         if (id && tbl != nullptr)
         {
-            ApplyAtmosphereTable(*tbl, out.area_atmosphere[*id]);
+            ApplyAtmosphereTable(*tbl, UpsertEntry(out.area_atmosphere, *id));
         }
     }
 }
@@ -617,7 +672,7 @@ void ApplySpellRuleTable(const toml::table& tbl, RenderOverrides& out)
     if (has_id)
     {
         SanitizeSpellRule(rule);
-        out.spell_rules[spell_id] = rule;
+        UpsertEntry(out.spell_rules, spell_id) = rule;
     }
 }
 
@@ -901,6 +956,48 @@ void SanitizeOverrides(RenderOverrides& o) noexcept
             SanitizeMaterial(mat);
         }
     }
+}
+
+RuntimeOverrides BuildRuntimeOverrides(const RenderOverrides& src)
+{
+    RuntimeOverrides o;
+    o.spell_rules.reserve(src.spell_rules.size());
+    for (const auto& [id, rule] : src.spell_rules)
+    {
+        RenderSpellRule clean = rule;
+        SanitizeSpellRule(clean);
+        o.spell_rules.insert_or_assign(id, clean);
+    }
+    o.global_atmosphere = src.global_atmosphere;
+    SanitizeAtmosphere(o.global_atmosphere);
+    o.area_atmosphere.reserve(src.area_atmosphere.size());
+    for (const auto& [id, atmo] : src.area_atmosphere)
+    {
+        RenderAtmosphereOverride clean = atmo;
+        SanitizeAtmosphere(clean);
+        o.area_atmosphere.insert_or_assign(id, clean);
+    }
+    o.dynamic_lights = src.dynamic_lights;
+    for (auto& light : o.dynamic_lights)
+    {
+        SanitizeDynamicLight(light);
+    }
+    o.vram_light_rules = src.vram_light_rules;
+    for (auto& rule : o.vram_light_rules)
+    {
+        SanitizeVRAMRule(rule);
+    }
+    o.surface_materials = src.surface_materials;
+    for (auto& mat : o.surface_materials)
+    {
+        if (mat.active)
+        {
+            SanitizeMaterial(mat);
+        }
+    }
+    o.impulse_profiles = src.impulse_profiles;
+    o.has_impulse_override = src.has_impulse_override;
+    return o;
 }
 
 [[nodiscard]] std::uint32_t NextID(std::uint32_t& counter) noexcept
@@ -1234,8 +1331,7 @@ void SetPackRenderOverrides(const RenderOverrides& pack_overrides)
 {
     {
         std::lock_guard lock(s_overrides_mutex);
-        s_pack_overrides = pack_overrides;
-        SanitizeOverrides(s_pack_overrides);
+        s_pack_overrides = BuildRuntimeOverrides(pack_overrides);
     }
     MarkRenderOverridesDirty();
 }
@@ -1274,7 +1370,7 @@ void ReloadRenderOverrides()
 std::optional<RenderSpellRule> ResolveRenderSpellRule(std::uint16_t module_id)
 {
     std::lock_guard lock(s_overrides_mutex);
-    const auto lookup = [module_id](const RenderOverrides& o) -> std::optional<RenderSpellRule>
+    const auto lookup = [module_id](const RuntimeOverrides& o) -> std::optional<RenderSpellRule>
     {
         if (const auto it = o.spell_rules.find(module_id); it != o.spell_rules.end())
         {

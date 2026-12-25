@@ -253,6 +253,7 @@ endif()
 add_game_object_library(bof3_native_bindings
     SOURCES native_bindings.cpp field/field_runtime.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+target_link_libraries(bof3_native_bindings PRIVATE ankerl::unordered_dense)
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)
 target_link_libraries(bof3_native_runtime PRIVATE bof3_game native_slots project_warnings)
 if(TARGET modding)

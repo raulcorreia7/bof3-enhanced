@@ -17,29 +17,46 @@
 namespace platform::media
 {
 
+struct TextureDecodeCache::Impl
+{
+    struct ImageSize
+    {
+        [[nodiscard]] std::size_t operator()(const DecodedImage& image) const noexcept
+        {
+            return image.rgba.size();
+        }
+    };
+
+    Impl(std::size_t max_bytes, std::size_t max_entries) : cache(max_bytes, max_entries) {}
+
+    runtime::BoundedLruCache<DecodedImage, ImageSize> cache;
+};
+
 TextureDecodeCache::TextureDecodeCache(TextureDecodeCacheConfig config)
-    : m_cache(config.max_bytes, config.max_entries)
+    : m_impl(std::make_unique<Impl>(config.max_bytes, config.max_entries))
 {
 }
 
+TextureDecodeCache::~TextureDecodeCache() = default;
+
 void TextureDecodeCache::SetEnabled(bool enabled) noexcept
 {
-    m_cache.SetEnabled(enabled);
+    m_impl->cache.SetEnabled(enabled);
 }
 
 bool TextureDecodeCache::IsEnabled() const noexcept
 {
-    return m_cache.IsEnabled();
+    return m_impl->cache.IsEnabled();
 }
 
 TextureDecodeCache::ImagePtr TextureDecodeCache::TryGet(std::string_view key)
 {
-    return m_cache.Get(key);
+    return m_impl->cache.Get(key);
 }
 
 TextureDecodeCache::ImagePtr TextureDecodeCache::Insert(std::string key, DecodedImage image)
 {
-    return m_cache.Put(std::move(key), std::move(image));
+    return m_impl->cache.Put(std::move(key), std::move(image));
 }
 
 TextureDecodeCache::ImagePtr TextureDecodeCache::DecodeOrGet(std::string_view key,
@@ -63,14 +80,14 @@ std::function<void()> TextureDecodeCache::PrepareAsyncDecode(std::string key,
                                                              ImageDecodeLimits limits,
                                                              std::uint64_t& generation_out)
 {
-    if (key.empty() || !loader || !m_cache.BeginAsync(key, &generation_out))
+    if (key.empty() || !loader || !m_impl->cache.BeginAsync(key, &generation_out))
     {
         return {};
     }
     std::weak_ptr<TextureDecodeCache> weak_self = weak_from_this();
     if (weak_self.expired())
     {
-        m_cache.CancelAsync(key, generation_out);
+        m_impl->cache.CancelAsync(key, generation_out);
         return {};
     }
     const std::uint64_t generation = generation_out;
@@ -102,7 +119,7 @@ bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loa
     const bool queued = worker.EnqueueTask(std::move(task));
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key, generation);
+        m_impl->cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
@@ -121,7 +138,7 @@ bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loa
     const bool queued = pool.Submit(std::move(task), priority);
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key, generation);
+        m_impl->cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
@@ -136,12 +153,12 @@ bool TextureDecodeCache::DecodeTextureAsync(std::string key, EncodedLoaderFn loa
 
 void TextureDecodeCache::Clear()
 {
-    m_cache.Clear();
+    m_impl->cache.Clear();
 }
 
 TextureDecodeCacheStats TextureDecodeCache::Stats() const
 {
-    const runtime::BoundedLruStats stats = m_cache.Stats();
+    const runtime::BoundedLruStats stats = m_impl->cache.Stats();
     return TextureDecodeCacheStats{
         .hits = stats.hits,
         .misses = stats.misses,
@@ -158,7 +175,7 @@ void TextureDecodeCache::CompleteAsyncDecode(const std::string& key,
                                              std::uint64_t expected_generation,
                                              std::optional<DecodedImage> decoded)
 {
-    m_cache.CompleteAsync(key, expected_generation, std::move(decoded));
+    m_impl->cache.CompleteAsync(key, expected_generation, std::move(decoded));
 }
 
 } // namespace platform::media

@@ -3,6 +3,7 @@
 #include "base/fs.h"
 #include "base/geometry.h"
 #include "base/math.h"
+#include "base/string_map.h"
 #include "engine/media/image_decode.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
@@ -22,7 +23,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 namespace ui
@@ -188,16 +188,6 @@ struct UITextureBank::Impl
         bool owned = false;
     };
 
-    struct StringHash
-    {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-        {
-            return std::hash<std::string_view>{}(sv);
-        }
-    };
-
     static void DestroyEntryIfOwned(ui::Backend* backend, Entry& entry) noexcept
     {
         if (entry.owned && backend != nullptr && entry.spec.texture != ui::kInvalidTexture)
@@ -230,7 +220,7 @@ struct UITextureBank::Impl
         return true;
     }
 
-    std::unordered_map<std::string, Entry, StringHash, std::equal_to<>> entries;
+    core::memory::StringMap<Entry> entries;
     std::size_t total_bytes = 0U;
     std::uint64_t revision = 1U;
 };

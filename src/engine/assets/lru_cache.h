@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/cache_pool.h"
+#include "base/string_map.h"
 
 #include <atomic>
 #include <cstddef>
@@ -12,8 +13,6 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace runtime
@@ -190,16 +189,6 @@ public:
     }
 
 private:
-    struct TransparentStringHash
-    {
-        using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-        {
-            return std::hash<std::string_view>{}(sv);
-        }
-    };
-
     struct Entry
     {
         std::string key;
@@ -208,8 +197,7 @@ private:
     };
 
     using LruPool = core::cache::CachePool<Entry>;
-    using IndexMap =
-        std::unordered_map<std::string, std::uint32_t, TransparentStringHash, std::equal_to<>>;
+    using IndexMap = core::memory::StringMap<std::uint32_t>;
 
     void PutLocked(std::string key, ValuePtr payload, std::size_t size)
     {
@@ -257,7 +245,7 @@ private:
     bool m_enabled = true;
     LruPool m_lru;
     IndexMap m_index;
-    std::unordered_set<std::string> m_in_flight;
+    core::memory::StringSet m_in_flight;
     std::size_t m_bytes_used = 0U;
     mutable std::atomic<std::uint64_t> m_hits{0U};
     mutable std::atomic<std::uint64_t> m_misses{0U};

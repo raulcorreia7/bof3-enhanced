@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/raii.h"
+#include "base/string_map.h"
 #include "base/strings.h"
 
 #include <algorithm>
@@ -24,7 +25,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -287,7 +287,7 @@ private:
     std::vector<Extent> m_unavailable;
     std::unique_ptr<IDiscSource> m_source;
     std::optional<DiscFile> m_root_dir;
-    std::unordered_map<std::string, std::optional<DiscFile>> m_find_cache;
+    core::memory::StringMap<std::optional<DiscFile>> m_find_cache;
 };
 
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)

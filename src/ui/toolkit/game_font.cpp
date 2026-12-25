@@ -4,11 +4,11 @@
 #include "ui/toolkit/draw_backend.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 namespace ui
 {
@@ -741,7 +741,7 @@ constexpr Color4 kGameTextShadowColor{0.063F, 0.071F, 0.110F, 0.92F};
 struct FontTable
 {
     std::array<GamePixelGlyph, kAsciiEnd - kAsciiStart + 1> ascii{};
-    std::unordered_map<char32_t, GamePixelGlyph> extended;
+    ankerl::unordered_dense::map<char32_t, GamePixelGlyph> extended;
 
     void AddRawGlyphs(std::span<const RawGlyphEntry> entries)
     {

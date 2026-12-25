@@ -16,6 +16,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -1112,8 +1113,9 @@ struct GPUBatchState
 
 struct GPUTexScaleCache
 {
-    std::unordered_map<platform::gfx::detail::TexScaleKey, platform::gfx::detail::TexScaleEntry,
-                       platform::gfx::detail::TexScaleKeyHash>
+    ankerl::unordered_dense::map<platform::gfx::detail::TexScaleKey,
+                                 platform::gfx::detail::TexScaleEntry,
+                                 platform::gfx::detail::TexScaleKeyHash>
         tex_scale_cache;
     core::cache::CachePool<platform::gfx::detail::TexScaleKey> tex_scale_lru;
     std::uint64_t tex_scale_cache_bytes = 0U;
