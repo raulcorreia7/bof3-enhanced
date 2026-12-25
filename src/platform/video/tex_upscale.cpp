@@ -324,12 +324,6 @@ constexpr std::size_t kParallelUpscaleMinPixels = 16384U;
 constexpr int kParallelUpscaleMinHeight = 32;
 constexpr std::size_t kParallelUpscaleRowGrain = 16U;
 
-core::TaskPool& UpscaleTaskPool() noexcept
-{
-    static core::TaskPool s_pool;
-    return s_pool;
-}
-
 void UpscaleMmpx2xRows(std::span<const std::uint32_t> src, int w, int h,
                        const TexWindowParams& twin, std::span<std::uint32_t> dst, int y_begin,
                        int y_end) noexcept
@@ -373,7 +367,7 @@ void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWi
         UpscaleMmpx2xRows(src, w, h, twin, dst, 0, h);
         return;
     }
-    UpscaleTaskPool().ParallelFor(
+    core::SharedTaskPool().ParallelFor(
         static_cast<std::size_t>(h), kParallelUpscaleRowGrain,
         [src, w, h, &twin, dst](std::size_t begin, std::size_t end)
         {
@@ -390,7 +384,6 @@ void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
         UpscaleMmpx2x(src, w, h, twin, dst);
         return;
     }
-    std::vector<std::uint32_t> owned_mid;
     const auto half_scale = static_cast<std::size_t>(scale / kScale2x);
     const std::size_t need_scratch =
         static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * half_scale * half_scale;
@@ -401,8 +394,12 @@ void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
     }
     else
     {
-        owned_mid.resize(need_scratch);
-        mid = owned_mid;
+        thread_local std::vector<std::uint32_t> s_mid_scratch;
+        if (s_mid_scratch.size() < need_scratch)
+        {
+            s_mid_scratch.resize(need_scratch);
+        }
+        mid = std::span<std::uint32_t>(s_mid_scratch.data(), need_scratch);
     }
     const TexWindowParams no_twin{};
     if (scale == kScale4x)
@@ -1113,7 +1110,12 @@ void DilateTransparentEdges(std::span<std::uint32_t> rgba, int w, int h, int ite
     {
         return;
     }
-    std::vector<std::uint32_t> temp(count);
+    thread_local std::vector<std::uint32_t> s_dilate_scratch;
+    if (s_dilate_scratch.size() < count)
+    {
+        s_dilate_scratch.resize(count);
+    }
+    const std::span<std::uint32_t> temp(s_dilate_scratch.data(), count);
     for (int pass = 0; pass < iterations; ++pass)
     {
         DilateTransparentPass(rgba, temp, w, h);

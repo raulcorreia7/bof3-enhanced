@@ -25,7 +25,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -310,6 +309,99 @@ struct ManagedNativeTexture
     platform::GpuTextureHandle gpu_tex{};
     bool uploaded = false;
     Backend::TexFilter filter = Backend::TexFilter::Linear;
+};
+
+struct NativeTextureTable
+{
+    struct Slot
+    {
+        ManagedNativeTexture tex;
+        std::uint32_t generation = 1U;
+        bool alive = false;
+    };
+
+    static constexpr unsigned kGenShift = 32U;
+    static constexpr std::uint64_t kIndexMask = 0xFFFFFFFFULL;
+
+    std::vector<Slot> slots;
+    std::vector<std::uint32_t> free_indices;
+
+    [[nodiscard]] TextureHandle Allocate(ManagedNativeTexture&& tex)
+    {
+        std::uint32_t idx = 0U;
+        if (!free_indices.empty())
+        {
+            idx = free_indices.back();
+            free_indices.pop_back();
+        }
+        else
+        {
+            idx = static_cast<std::uint32_t>(slots.size());
+            slots.emplace_back();
+        }
+        Slot& slot = slots[idx];
+        slot.tex = std::move(tex);
+        slot.alive = true;
+        return (static_cast<TextureHandle>(slot.generation) << kGenShift) |
+               static_cast<TextureHandle>(idx + 1U);
+    }
+
+    [[nodiscard]] ManagedNativeTexture* Find(TextureHandle handle) noexcept
+    {
+        if (handle == kInvalidTexture)
+        {
+            return nullptr;
+        }
+        const auto raw_idx = static_cast<std::uint32_t>(handle & kIndexMask);
+        if (raw_idx == 0U || raw_idx > slots.size())
+        {
+            return nullptr;
+        }
+        const auto gen = static_cast<std::uint32_t>(handle >> kGenShift);
+        Slot& slot = slots[raw_idx - 1U];
+        return (slot.alive && slot.generation == gen) ? &slot.tex : nullptr;
+    }
+
+    [[nodiscard]] const ManagedNativeTexture* Find(TextureHandle handle) const noexcept
+    {
+        if (handle == kInvalidTexture)
+        {
+            return nullptr;
+        }
+        const auto raw_idx = static_cast<std::uint32_t>(handle & kIndexMask);
+        if (raw_idx == 0U || raw_idx > slots.size())
+        {
+            return nullptr;
+        }
+        const auto gen = static_cast<std::uint32_t>(handle >> kGenShift);
+        const Slot& slot = slots[raw_idx - 1U];
+        return (slot.alive && slot.generation == gen) ? &slot.tex : nullptr;
+    }
+
+    bool Free(TextureHandle handle, ManagedNativeTexture& out_tex)
+    {
+        ManagedNativeTexture* tex = Find(handle);
+        if (tex == nullptr)
+        {
+            return false;
+        }
+        const auto idx = static_cast<std::uint32_t>(handle & kIndexMask) - 1U;
+        Slot& slot = slots[idx];
+        out_tex = std::move(slot.tex);
+        slot.tex = {};
+        slot.alive = false;
+        slot.generation = (slot.generation == std::numeric_limits<std::uint32_t>::max())
+                              ? 1U
+                              : (slot.generation + 1U);
+        free_indices.push_back(idx);
+        return true;
+    }
+
+    void Clear()
+    {
+        slots.clear();
+        free_indices.clear();
+    }
 };
 
 struct NativeDrawList
@@ -605,8 +697,15 @@ struct PixelFontAtlas
     bool dirty = true;
     bool hq = false;
     std::uint32_t generation = 0U;
+
+    struct NonAsciiGlyphEntry
+    {
+        char32_t cp = 0U;
+        PackedPixelGlyph glyph{};
+    };
+
     std::vector<std::uint8_t> rgba;
-    std::unordered_map<char32_t, PackedPixelGlyph> cache;
+    std::vector<NonAsciiGlyphEntry> cache;
     std::array<PackedPixelGlyph, kAsciiCacheSize> ascii_cache{};
     std::array<std::uint8_t, kAsciiCacheSize> ascii_state{};
     TextureHandle tex_handle = kInvalidTexture;
@@ -651,11 +750,10 @@ struct PixelFontAtlas
                             kRgbaBytes,
                         0U);
             const float scale_v = static_cast<float>(old_h) / static_cast<float>(height);
-            for (auto& [cp, entry] : cache)
+            for (NonAsciiGlyphEntry& entry : cache)
             {
-                (void)cp;
-                entry.v0 *= scale_v;
-                entry.v1 *= scale_v;
+                entry.glyph.v0 *= scale_v;
+                entry.glyph.v1 *= scale_v;
             }
             for (std::size_t i = 0U; i < kAsciiCacheSize; ++i)
             {
@@ -856,25 +954,28 @@ struct PixelFontAtlas
             ascii_state[idx] = kAsciiMiss;
             return nullptr;
         }
-        if (const auto it = cache.find(cp); it != cache.end())
+        const auto it = std::ranges::lower_bound(cache, cp, {}, &NonAsciiGlyphEntry::cp);
+        if (it != cache.end() && it->cp == cp)
         {
-            return &it->second;
+            return &it->glyph;
         }
         if (const auto* hex = FindHexGlyph(localization, cp))
         {
-            return &cache.emplace(cp, PackBitmap(*hex)).first->second;
+            return &cache.insert(it, NonAsciiGlyphEntry{.cp = cp, .glyph = PackBitmap(*hex)})
+                        ->glyph;
         }
         if (const auto* game = LookupGamePixelGlyph(cp))
         {
-            return &cache.emplace(cp, PackGameGlyph(*game)).first->second;
+            return &cache.insert(it, NonAsciiGlyphEntry{.cp = cp, .glyph = PackGameGlyph(*game)})
+                        ->glyph;
         }
         return nullptr;
     }
 };
 
-platform::GpuTextureHandle
-ResolveNativeGPUTexture(const NativeCmd& c, platform::GpuTextureHandle atlas_tex,
-                        const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures)
+platform::GpuTextureHandle ResolveNativeGPUTexture(const NativeCmd& c,
+                                                   platform::GpuTextureHandle atlas_tex,
+                                                   const ManagedNativeTexture* managed_tex) noexcept
 {
     if (c.custom_tex)
     {
@@ -882,17 +983,13 @@ ResolveNativeGPUTexture(const NativeCmd& c, platform::GpuTextureHandle atlas_tex
     }
     if (c.managed_tex != kInvalidTexture)
     {
-        if (const auto it = textures.find(c.managed_tex); it != textures.end())
-        {
-            return it->second.gpu_tex;
-        }
-        return {};
+        return managed_tex != nullptr ? managed_tex->gpu_tex : platform::GpuTextureHandle{};
     }
     return c.uses_atlas ? atlas_tex : platform::GpuTextureHandle{};
 }
 
 void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandle atlas_tex,
-                           const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
+                           const NativeTextureTable& textures,
                            std::vector<platform::gfx::UI2dVertex>& verts,
                            std::vector<std::uint32_t>& idxs,
                            std::vector<platform::gfx::UI2dDrawCmd>& cmds)
@@ -904,20 +1001,21 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
     {
         verts.push_back(platform::gfx::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
     }
+    idxs.reserve(idxs.size() + list.indices.size());
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
+    cmds.reserve(cmds.size() + list.cmds.size());
     for (const NativeCmd& c : list.cmds)
     {
         auto filter = platform::gfx::UITexFilter::Linear;
         float tex_w = 0.0F;
         float tex_h = 0.0F;
-        if (c.managed_tex != kInvalidTexture)
+        const ManagedNativeTexture* managed =
+            (c.managed_tex != kInvalidTexture) ? textures.Find(c.managed_tex) : nullptr;
+        if (managed != nullptr)
         {
-            if (const auto it = textures.find(c.managed_tex); it != textures.end())
-            {
-                filter = static_cast<platform::gfx::UITexFilter>(it->second.filter);
-                tex_w = static_cast<float>(it->second.width);
-                tex_h = static_cast<float>(it->second.height);
-            }
+            filter = static_cast<platform::gfx::UITexFilter>(managed->filter);
+            tex_w = static_cast<float>(managed->width);
+            tex_h = static_cast<float>(managed->height);
         }
         cmds.push_back(platform::gfx::UI2dDrawCmd{
             .clip_x0 = c.clip.x0,
@@ -927,7 +1025,7 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
             .elem_count = c.elem_count,
             .idx_offset = base_idx + c.idx_offset,
             .vtx_offset = base_vtx,
-            .texture = ResolveNativeGPUTexture(c, atlas_tex, textures),
+            .texture = ResolveNativeGPUTexture(c, atlas_tex, managed),
             .tex_w = tex_w,
             .tex_h = tex_h,
             .filter = filter,
@@ -935,9 +1033,8 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
     }
 }
 
-int RegisterNativeCaptureTex(
-    TextureHandle handle, const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-    std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
+int RegisterNativeCaptureTex(TextureHandle handle, const NativeTextureTable& textures,
+                             std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
 {
     for (const auto& [cached_handle, cached_idx] : seen)
     {
@@ -946,31 +1043,32 @@ int RegisterNativeCaptureTex(
             return cached_idx;
         }
     }
-    const auto tit = textures.find(handle);
-    if (tit == textures.end() || tit->second.rgba.empty())
+    const ManagedNativeTexture* tex = textures.Find(handle);
+    if (tex == nullptr || tex->rgba.empty())
     {
         return -1;
     }
     const int idx = static_cast<int>(out.textures.size());
     out.textures.push_back(CPUTextureView{
-        .pixels = tit->second.rgba.data(),
-        .width = tit->second.width,
-        .height = tit->second.height,
+        .pixels = tex->rgba.data(),
+        .width = tex->width,
+        .height = tex->height,
         .alpha8 = false,
     });
     seen.emplace_back(handle, idx);
     return idx;
 }
 
-void AppendNativeListToCapture(
-    const NativeDrawList& list,
-    const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-    std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
+void AppendNativeListToCapture(const NativeDrawList& list, const NativeTextureTable& textures,
+                               std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
 {
     const auto base_vtx = static_cast<std::uint32_t>(out.vertices.size());
     const auto base_idx = static_cast<std::uint32_t>(out.indices.size());
+    out.vertices.reserve(out.vertices.size() + list.vertices.size());
     out.vertices.insert(out.vertices.end(), list.vertices.begin(), list.vertices.end());
+    out.indices.reserve(out.indices.size() + list.indices.size());
     out.indices.insert(out.indices.end(), list.indices.begin(), list.indices.end());
+    out.cmds.reserve(out.cmds.size() + list.cmds.size());
     for (const NativeCmd& c : list.cmds)
     {
         int tex_idx = 0;
@@ -1035,12 +1133,14 @@ struct Backend::Impl
     void Shutdown()
     {
         SetTextInputActive(false);
-        for (auto& [handle, tex] : m_textures)
+        for (NativeTextureTable::Slot& slot : m_textures.slots)
         {
-            (void)handle;
-            m_batcher.ReleaseTexture(tex.gpu_tex);
+            if (slot.alive)
+            {
+                m_batcher.ReleaseTexture(slot.tex.gpu_tex);
+            }
         }
-        m_textures.clear();
+        m_textures.Clear();
         if (m_atlas_tex)
         {
             m_batcher.ReleaseTexture(m_atlas_tex);
@@ -1486,25 +1586,22 @@ struct Backend::Impl
         {
             return kInvalidTexture;
         }
-        const TextureHandle handle = m_next_tex_handle++;
         ManagedNativeTexture tex;
         tex.width = width;
         tex.height = height;
         tex.filter = filter;
         tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
-        m_textures.emplace(handle, std::move(tex));
-        return handle;
+        return m_textures.Allocate(std::move(tex));
     }
 
     void DestroyTexture(TextureHandle handle)
     {
-        const auto it = m_textures.find(handle);
-        if (it == m_textures.end())
+        ManagedNativeTexture released;
+        if (!m_textures.Free(handle, released))
         {
             return;
         }
-        m_batcher.ReleaseTexture(it->second.gpu_tex);
-        m_textures.erase(it);
+        m_batcher.ReleaseTexture(released.gpu_tex);
     }
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding)
@@ -1686,14 +1783,13 @@ private:
             {
                 atlas.Reset();
             }
-            atlas.tex_handle = m_next_tex_handle++;
             ManagedNativeTexture tex;
             tex.width = PixelFontAtlas::kWidth;
             tex.height = atlas.height;
             tex.filter = Backend::TexFilter::Nearest;
             tex.rgba = atlas.rgba;
             tex.uploaded = false;
-            m_textures.emplace(atlas.tex_handle, std::move(tex));
+            atlas.tex_handle = m_textures.Allocate(std::move(tex));
             atlas.dirty = false;
             return;
         }
@@ -1701,15 +1797,15 @@ private:
         {
             return;
         }
-        if (const auto it = m_textures.find(atlas.tex_handle); it != m_textures.end())
+        if (ManagedNativeTexture* tex = m_textures.Find(atlas.tex_handle); tex != nullptr)
         {
-            if (it->second.height != atlas.height)
+            if (tex->height != atlas.height)
             {
-                m_batcher.ReleaseTexture(it->second.gpu_tex);
-                it->second.height = atlas.height;
+                m_batcher.ReleaseTexture(tex->gpu_tex);
+                tex->height = atlas.height;
             }
-            it->second.rgba = atlas.rgba;
-            it->second.uploaded = false;
+            tex->rgba = atlas.rgba;
+            tex->uploaded = false;
         }
         atlas.dirty = false;
     }
@@ -1847,13 +1943,13 @@ private:
                 EnsurePixelTexture(atlas);
             }
         }
-        for (auto& [handle, tex] : m_textures)
+        for (NativeTextureTable::Slot& slot : m_textures.slots)
         {
-            (void)handle;
-            if (tex.uploaded)
+            if (!slot.alive || slot.tex.uploaded)
             {
                 continue;
             }
+            ManagedNativeTexture& tex = slot.tex;
             if (!tex.gpu_tex)
             {
                 tex.gpu_tex = m_batcher.CreateRgba8Texture(tex.width, tex.height);
@@ -1905,8 +2001,7 @@ private:
     TextInputEvent m_text_input;
     decltype(InputState::arrow_down) m_arrow_down{};
 
-    TextureHandle m_next_tex_handle = 1U;
-    std::unordered_map<TextureHandle, ManagedNativeTexture> m_textures;
+    NativeTextureTable m_textures;
     std::vector<std::pair<TextureHandle, int>> m_capture_seen;
 
     mutable NativeDrawList m_bg;

@@ -1139,11 +1139,9 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
 
 psx::SnapshotError Machine::Snapshot(std::vector<std::uint8_t>& out_bytes) const
 {
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
+    const core::ScopedScratch scratch;
     std::span<const std::uint8_t> view;
-    if (const psx::SnapshotError err = SnapshotToArena(core::SharedScratchArena(), view);
+    if (const psx::SnapshotError err = SnapshotToArena(scratch.Get(), view);
         err != psx::SnapshotError::Ok)
     {
         return err;

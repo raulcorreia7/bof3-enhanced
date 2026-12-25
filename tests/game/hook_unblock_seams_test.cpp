@@ -1,7 +1,7 @@
 #include "game/extended_state.h"
 #include "game/hooks.h"
-#include "game/mod_host_adapter.h"
-#include "game/mod_records.h"
+#include "game/mods/mod_host_adapter.h"
+#include "game/mods/mod_records.h"
 
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"

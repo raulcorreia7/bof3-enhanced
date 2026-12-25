@@ -884,16 +884,6 @@ int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code)
     return at;
 }
 
-SDL_Rect ClipAxisAlignedBox(int x0, int y0, int x1, int y1, const SDL_Rect& clip) noexcept
-{
-    const int cx0 = std::max(x0, clip.x);
-    const int cy0 = std::max(y0, clip.y);
-    const int cx1 = std::min(x1 + 1, clip.x + clip.w);
-    const int cy1 = std::min(y1 + 1, clip.y + clip.h);
-    return (cx1 > cx0 && cy1 > cy0) ? SDL_Rect{cx0, cy0, cx1 - cx0, cy1 - cy0}
-                                    : SDL_Rect{0, 0, 0, 0};
-}
-
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code)
 {
     const bool is_gouraud = (code & kPrimGouraud) != 0;

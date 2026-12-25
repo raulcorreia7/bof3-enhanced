@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 
 namespace runtime
 {
@@ -147,5 +148,8 @@ LookupAbilityVisualProfile(std::uint16_t ability_id) noexcept;
 LookupDragonFormVisualProfile(std::uint8_t form_id) noexcept;
 [[nodiscard]] const SustainedStatusVisualProfile&
 LookupSustainedStatusProfile(SustainedStatusKind kind) noexcept;
+
+void ResetMechanicCatalogOverrides() noexcept;
+bool LoadMechanicCatalogOverrides(const std::filesystem::path& data_dir);
 
 } // namespace runtime

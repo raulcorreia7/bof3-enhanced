@@ -20,7 +20,8 @@
 extern "C"
 {
 #include "console/gpu/scene.h"
-#include "game/field_camera.h"
+#include "game/field/field_camera.h"
+#include "game/field/world_state.h"
 #include "game/game.h"
 #include "game/port.h"
 #include "game/state.h"
@@ -43,7 +44,6 @@ extern "C"
 #include "sys/cd.h"
 #include "sys/math.h"
 #include "sys/sched.h"
-#include "world_state.h"
 
 #include <common/util.h>
 #include <engine/emi/loader/emi.h>

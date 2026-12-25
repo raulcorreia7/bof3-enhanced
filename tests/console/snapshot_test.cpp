@@ -6,8 +6,8 @@
 #include "console/snapshot.h"
 
 #include "base/scratch_arena.h"
+#include "base/snapshot_codec.h"
 #include "features/rewind/rewind.h"
-#include "runtime/saves/codec.h"
 
 #include <array>
 #include <cstddef>
@@ -21,11 +21,11 @@
 
 namespace psx::test
 {
-using runtime::Lz4DeltaCodec;
+using core::Lz4DeltaCodec;
+using core::XorRleDecode;
+using core::XorRleEncode;
 using runtime::RewindBuffer;
 using runtime::RewindConfig;
-using runtime::XorRleDecode;
-using runtime::XorRleEncode;
 
 namespace
 {

@@ -6,7 +6,7 @@
 #include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
-#include "engine/asset_mount.h"
+#include "engine/assets/asset_mount.h"
 #include "engine/media/opening.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/setting_text.h"
@@ -72,13 +72,37 @@ SessionMods& EnsureMods(Session& app)
 {
     if (!app.mods)
     {
-        app.mods = SessionModsPtr(new SessionMods());
+        app.mods = SessionModsPtr(std::make_unique<SessionMods>().release());
     }
     return *app.mods;
 }
 
 constexpr int kMaxRumbleStrength = 100;
 constexpr std::size_t kGlowColorSlots = 4U;
+
+template <typename Src, typename Dst> void CopyAtmosphereFields(const Src& src, Dst& dst)
+{
+    dst.day_phase = src.day_phase;
+    dst.sun_azimuth = src.sun_azimuth;
+    dst.radiance_gain = src.radiance_gain;
+    dst.radiance_reach = src.radiance_reach;
+    dst.shadow_strength = src.shadow_strength;
+    dst.shadow_softness = src.shadow_softness;
+    dst.ao_strength = src.ao_strength;
+    dst.rim_strength = src.rim_strength;
+    dst.shaft_strength = src.shaft_strength;
+    dst.reflection_strength = src.reflection_strength;
+    dst.reflection_ripple = src.reflection_ripple;
+    dst.reflection_zone_mask = src.reflection_zone_mask;
+    dst.fog_density = src.fog_density;
+    dst.fog_color = src.fog_color;
+    dst.weather = src.weather;
+    dst.color_grade = src.color_grade;
+    dst.ambient_particles = src.ambient_particles;
+    dst.water_effects = src.water_effects;
+    dst.scene_detail = src.scene_detail;
+    dst.glow_colors = src.glow_colors;
+}
 
 platform::gfx::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
 {
@@ -87,26 +111,7 @@ platform::gfx::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::Rend
     {
         out.region = static_cast<SceneEnvironment>(*s.region);
     }
-    out.day_phase = s.day_phase;
-    out.sun_azimuth = s.sun_azimuth;
-    out.radiance_gain = s.radiance_gain;
-    out.radiance_reach = s.radiance_reach;
-    out.shadow_strength = s.shadow_strength;
-    out.shadow_softness = s.shadow_softness;
-    out.ao_strength = s.ao_strength;
-    out.rim_strength = s.rim_strength;
-    out.shaft_strength = s.shaft_strength;
-    out.reflection_strength = s.reflection_strength;
-    out.reflection_ripple = s.reflection_ripple;
-    out.reflection_zone_mask = s.reflection_zone_mask;
-    out.fog_density = s.fog_density;
-    out.fog_color = s.fog_color;
-    out.weather = s.weather;
-    out.color_grade = s.color_grade;
-    out.ambient_particles = s.ambient_particles;
-    out.water_effects = s.water_effects;
-    out.scene_detail = s.scene_detail;
-    out.glow_colors = s.glow_colors;
+    CopyAtmosphereFields(s, out);
     return out;
 }
 
@@ -117,26 +122,7 @@ modding::RenderAtmosphereSpec ToModAtmosphere(const platform::gfx::RenderAtmosph
     {
         out.region = static_cast<int>(*a.region);
     }
-    out.day_phase = a.day_phase;
-    out.sun_azimuth = a.sun_azimuth;
-    out.radiance_gain = a.radiance_gain;
-    out.radiance_reach = a.radiance_reach;
-    out.shadow_strength = a.shadow_strength;
-    out.shadow_softness = a.shadow_softness;
-    out.ao_strength = a.ao_strength;
-    out.rim_strength = a.rim_strength;
-    out.shaft_strength = a.shaft_strength;
-    out.reflection_strength = a.reflection_strength;
-    out.reflection_ripple = a.reflection_ripple;
-    out.reflection_zone_mask = a.reflection_zone_mask;
-    out.fog_density = a.fog_density;
-    out.fog_color = a.fog_color;
-    out.weather = a.weather;
-    out.color_grade = a.color_grade;
-    out.ambient_particles = a.ambient_particles;
-    out.water_effects = a.water_effects;
-    out.scene_detail = a.scene_detail;
-    out.glow_colors = a.glow_colors;
+    CopyAtmosphereFields(a, out);
     return out;
 }
 
@@ -146,6 +132,11 @@ template <typename Fn> void RunIfNotVanilla(const Session& app, Fn&& fn)
     {
         fn();
     }
+}
+
+template <typename T, typename Fn> T ReturnIfNotVanilla(const Session& app, T fallback, Fn&& fn)
+{
+    return app.options.vanilla ? fallback : fn();
 }
 
 void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -180,7 +171,7 @@ void WireSpellAndGlowCallbacks(Session& app, ScriptHostCallbacks& cb)
 
 void WireAtmosphereCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
-    cb.render_get_atmosphere = []() -> modding::RenderAtmosphereSpec
+    cb.render_get_atmosphere = []()
     { return ToModAtmosphere(platform::gfx::GetEffectiveRenderAtmosphere()); };
     cb.render_set_atmosphere = [&app](const modding::RenderAtmosphereSpec& spec)
     {
@@ -204,47 +195,51 @@ void WireLightCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.render_upsert_light = [&app](const modding::RenderDynamicLightSpec& spec) -> std::uint32_t
     {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        return platform::gfx::UpsertRenderDynamicLight({
-            .id = spec.id,
-            .space = static_cast<platform::gfx::LightSpace>(std::clamp(spec.space, 0, 2)),
-            .x = spec.x,
-            .y = spec.y,
-            .radius = spec.radius,
-            .intensity = spec.intensity,
-            .color_rgb = spec.color_rgb,
-            .flicker_amp = spec.flicker_amp,
-            .flicker_hz = spec.flicker_hz,
-            .enabled = spec.enabled,
-        });
+        return ReturnIfNotVanilla(
+            app, 0U,
+            [&]
+            {
+                return platform::gfx::UpsertRenderDynamicLight({
+                    .id = spec.id,
+                    .space = static_cast<platform::gfx::LightSpace>(std::clamp(spec.space, 0, 2)),
+                    .x = spec.x,
+                    .y = spec.y,
+                    .radius = spec.radius,
+                    .intensity = spec.intensity,
+                    .color_rgb = spec.color_rgb,
+                    .flicker_amp = spec.flicker_amp,
+                    .flicker_hz = spec.flicker_hz,
+                    .enabled = spec.enabled,
+                });
+            });
     };
     cb.render_remove_light = [&app](std::uint32_t id) -> bool
-    { return !app.options.vanilla && platform::gfx::RemoveRenderDynamicLight(id); };
+    {
+        return ReturnIfNotVanilla(app, false,
+                                  [&] { return platform::gfx::RemoveRenderDynamicLight(id); });
+    };
     cb.render_clear_lights = [&app]()
     { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderDynamicLights(); }); };
     cb.render_add_vram_rule = [&app](const modding::RenderVRAMLightRuleSpec& spec) -> std::uint32_t
     {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        return platform::gfx::AddRenderVRAMLightRule({
-            .id = spec.id,
-            .page = spec.page,
-            .clut = spec.clut,
-            .u0 = spec.u0,
-            .v0 = spec.v0,
-            .u1 = spec.u1,
-            .v1 = spec.v1,
-            .color_rgb = spec.color_rgb,
-            .gain = spec.gain,
-            .threshold = spec.threshold,
-            .battle_only = spec.battle_only,
-            .field_only = spec.field_only,
-        });
+        return ReturnIfNotVanilla(app, 0U,
+                                  [&]
+                                  {
+                                      return platform::gfx::AddRenderVRAMLightRule({
+                                          .id = spec.id,
+                                          .page = spec.page,
+                                          .clut = spec.clut,
+                                          .u0 = spec.u0,
+                                          .v0 = spec.v0,
+                                          .u1 = spec.u1,
+                                          .v1 = spec.v1,
+                                          .color_rgb = spec.color_rgb,
+                                          .gain = spec.gain,
+                                          .threshold = spec.threshold,
+                                          .battle_only = spec.battle_only,
+                                          .field_only = spec.field_only,
+                                      });
+                                  });
     };
     cb.render_clear_vram_rules = [&app]()
     { RunIfNotVanilla(app, [] { platform::gfx::ClearRenderVRAMLightRules(); }); };
@@ -274,36 +269,39 @@ void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.particles_emit = [&app](const modding::ParticleEmitSpec& spec) -> std::size_t
     {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        const auto kind =
-            platform::gfx::FindParticleKind(spec.kind).value_or(platform::gfx::ParticleKind::Ember);
-        const auto layer = spec.layer == "effect_front" ? platform::gfx::ParticleLayer::EffectFront
-                                                        : platform::gfx::ParticleLayer::Effect;
-        return platform::gfx::EmitParticles({
-            .kind = kind,
-            .layer = layer,
-            .count = spec.count,
-            .origin_x = spec.origin_x,
-            .origin_y = spec.origin_y,
-            .spread_x = spec.spread_x,
-            .spread_y = spec.spread_y,
-            .speed = spec.speed,
-            .size = spec.size,
-            .life_sec = spec.life_sec,
-            .emissive = spec.emissive,
-            .color_rgb = spec.color_rgb,
-            .end_color_rgb = spec.end_color_rgb,
-            .alpha_scale = spec.alpha_scale,
-            .dir_angle_rad = spec.dir_angle_rad,
-            .cone_half_angle_rad = spec.cone_half_angle_rad,
-            .gravity = spec.gravity,
-            .drag = spec.drag,
-            .velocity_aligned = spec.velocity_aligned,
-            .world_anchored = spec.world_anchored,
-        });
+        return ReturnIfNotVanilla(app, std::size_t{0U},
+                                  [&]
+                                  {
+                                      const auto kind =
+                                          platform::gfx::FindParticleKind(spec.kind).value_or(
+                                              platform::gfx::ParticleKind::Ember);
+                                      const auto layer =
+                                          spec.layer == "effect_front"
+                                              ? platform::gfx::ParticleLayer::EffectFront
+                                              : platform::gfx::ParticleLayer::Effect;
+                                      return platform::gfx::EmitParticles({
+                                          .kind = kind,
+                                          .layer = layer,
+                                          .count = spec.count,
+                                          .origin_x = spec.origin_x,
+                                          .origin_y = spec.origin_y,
+                                          .spread_x = spec.spread_x,
+                                          .spread_y = spec.spread_y,
+                                          .speed = spec.speed,
+                                          .size = spec.size,
+                                          .life_sec = spec.life_sec,
+                                          .emissive = spec.emissive,
+                                          .color_rgb = spec.color_rgb,
+                                          .end_color_rgb = spec.end_color_rgb,
+                                          .alpha_scale = spec.alpha_scale,
+                                          .dir_angle_rad = spec.dir_angle_rad,
+                                          .cone_half_angle_rad = spec.cone_half_angle_rad,
+                                          .gravity = spec.gravity,
+                                          .drag = spec.drag,
+                                          .velocity_aligned = spec.velocity_aligned,
+                                          .world_anchored = spec.world_anchored,
+                                      });
+                                  });
     };
     cb.particles_clear = [&app]()
     { RunIfNotVanilla(app, [] { platform::gfx::ClearParticles(); }); };

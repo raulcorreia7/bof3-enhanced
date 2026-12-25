@@ -4,6 +4,7 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
+#include "base/lru_pool.h"
 #include "base/math.h"
 #include "base/raii.h"
 #include "platform/video/gpu_frame_replay.h"
@@ -23,7 +24,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <list>
 #include <optional>
 #include <span>
 #include <string>
@@ -384,7 +384,7 @@ struct TexScaleEntry
     GPUTextureHandle orm_tex;
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
-    std::list<TexScaleKey>::iterator lru_it;
+    std::uint32_t lru_slot = core::SlotLruPool<TexScaleKey>::kInvalid;
     bool authored_brightmap = false;
 };
 
@@ -1019,7 +1019,7 @@ struct GPUTexScaleCache
     std::unordered_map<platform::gfx::detail::TexScaleKey, platform::gfx::detail::TexScaleEntry,
                        platform::gfx::detail::TexScaleKeyHash>
         tex_scale_cache;
-    std::list<platform::gfx::detail::TexScaleKey> tex_scale_lru;
+    core::SlotLruPool<platform::gfx::detail::TexScaleKey> tex_scale_lru;
     std::uint64_t tex_scale_cache_bytes = 0U;
     std::uint64_t tex_scale_budget_bytes = platform::gfx::detail::kDefaultTexScaleCacheBudgetBytes;
     std::uint64_t tex_scale_clock = 0U;

@@ -1449,6 +1449,7 @@ private:
                       const Paint& paint);
     bool Scanout();
     void DrawTouchFallbackOverlay() const noexcept;
+    bool RecoverAndroidPresentFailure(const char* err);
     void ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h) const noexcept;
     [[nodiscard]] Word DisplayPixel24(int x, int y) const noexcept;
 
@@ -2171,6 +2172,38 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
     (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, kOpaqueAlpha);
 }
 
+bool SoftwareVideo::RecoverAndroidPresentFailure(const char* err)
+{
+    if constexpr (!kIsAndroid)
+    {
+        (void)err;
+        return false;
+    }
+    constexpr int kMaxAndroidPresentFailures = 30;
+    if (!m_surface_error_warned)
+    {
+        m_surface_error_warned = true;
+        core::Log::Warn("video", "Software presentation reset on Android: {}", err);
+    }
+    if (!m_texture_recreate_attempted)
+    {
+        m_texture_recreate_attempted = true;
+        if (RecreateTexture())
+        {
+            return true;
+        }
+    }
+    if (!m_renderer_recreate_attempted)
+    {
+        m_renderer_recreate_attempted = true;
+        if (RecreateRendererAndTexture())
+        {
+            return true;
+        }
+    }
+    return ++m_consecutive_present_failures < kMaxAndroidPresentFailures;
+}
+
 void SoftwareVideo::Present(bool /*flush_pending*/)
 {
     if (!m_renderer || IsHostInBackground() || !IsHostWindowVisible())
@@ -2186,34 +2219,9 @@ void SoftwareVideo::Present(bool /*flush_pending*/)
     if (!frame_ok)
     {
         const char* err = SDL_GetError();
-        if constexpr (kIsAndroid)
+        if (RecoverAndroidPresentFailure(err))
         {
-            constexpr int kMaxAndroidPresentFailures = 30;
-            if (!m_surface_error_warned)
-            {
-                m_surface_error_warned = true;
-                core::Log::Warn("video", "Software presentation reset on Android: {}", err);
-            }
-            if (!m_texture_recreate_attempted)
-            {
-                m_texture_recreate_attempted = true;
-                if (RecreateTexture())
-                {
-                    return;
-                }
-            }
-            if (!m_renderer_recreate_attempted)
-            {
-                m_renderer_recreate_attempted = true;
-                if (RecreateRendererAndTexture())
-                {
-                    return;
-                }
-            }
-            if (++m_consecutive_present_failures < kMaxAndroidPresentFailures)
-            {
-                return;
-            }
+            return;
         }
         core::Log::Error("video", "Software presentation failed: {}", err);
         RequestQuit();

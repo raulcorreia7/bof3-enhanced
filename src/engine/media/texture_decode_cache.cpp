@@ -1,7 +1,7 @@
 #include "engine/media/texture_decode_cache.h"
 
 #include "base/task_pool.h"
-#include "engine/lru_cache.h"
+#include "engine/assets/lru_cache.h"
 #include "engine/media/image_decode.h"
 #include "engine/worker.h"
 

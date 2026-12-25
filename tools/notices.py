@@ -173,14 +173,14 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="Inter Font Family",
-        location="embedded in src/ui/toolkit/fonts_data.cpp",
+        location="embedded in src/ui/toolkit/data_fonts.cpp",
         license_name="OFL-1.1",
         license_file="third_party/fonts/OFL-1.1.txt",
         inline_notice="Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
     ),
     NoticeComponent(
         name="PromptFont",
-        location="embedded in src/ui/toolkit/fonts_data.cpp",
+        location="embedded in src/ui/toolkit/data_fonts.cpp",
         license_name="OFL-1.1",
         license_file="third_party/fonts/OFL-1.1.txt",
         inline_notice=(

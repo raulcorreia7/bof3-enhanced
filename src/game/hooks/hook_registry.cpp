@@ -1,7 +1,7 @@
 #include "game/hooks.h"
 #include "game/hooks/hook_internal.h"
 #include "game/listener.h"
-#include "game/mod_dispatch.h"
+#include "game/mods/mod_dispatch.h"
 #include "game/text_presentation.h"
 
 #include "api/hooks/bof3_hook_abi.h"

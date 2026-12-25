@@ -12,6 +12,7 @@
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
+#include "base/task_pool.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/feature_flags.h"
 #include "engine/saves/save_cli.h"
@@ -275,6 +276,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.input.Close();
     psx::SetMemCardStore(nullptr);
     app.disk_worker.Shutdown();
+    core::DrainSharedTaskPool();
     app.Audio().Close();
     app.audio_out.Close();
     app.spu_log.Close();
@@ -353,6 +355,123 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     return std::nullopt;
 }
 
+#ifdef BOF3_DYNAMIC_UI_MODULE
+std::filesystem::path ResolveModuleDir(const std::filesystem::path& fallback_exe)
+{
+    const std::filesystem::path main_exe = core::MainExecutablePath();
+    std::error_code exe_ec;
+    const std::filesystem::path resolved_exe =
+        !main_exe.empty() ? std::filesystem::canonical(main_exe, exe_ec) : std::filesystem::path{};
+    const std::filesystem::path exe_base =
+        (!exe_ec && !resolved_exe.empty()) ? resolved_exe : fallback_exe;
+    return exe_base.parent_path();
+}
+
+std::expected<void, ModuleError> ValidateUiModuleDescriptor(const std::filesystem::path& path,
+                                                            const ui::UiModuleHost&,
+                                                            const ui::UiModuleDescriptor& desc)
+{
+    if (desc.magic != ui::kUiModuleMagic)
+    {
+        return std::unexpected(ModuleError{
+            .code = ModuleErrorCode::MagicMismatch,
+            .message = "ui module magic mismatch: " + path.string(),
+        });
+    }
+    if (desc.abi_version != ui::kUiModuleABIVersion)
+    {
+        return std::unexpected(ModuleError{
+            .code = ModuleErrorCode::ABIVersionMismatch,
+            .message = "ui module ABI mismatch: " + path.string(),
+        });
+    }
+    if (desc.struct_size != sizeof(ui::UiModuleDescriptor) || desc.create_overlay == nullptr ||
+        desc.destroy_overlay == nullptr)
+    {
+        return std::unexpected(ModuleError{
+            .code = ModuleErrorCode::InvalidDescriptor,
+            .message = "ui module descriptor incomplete: " + path.string(),
+        });
+    }
+    return {};
+}
+
+std::expected<void, ModuleError>
+ValidateUpscalerModuleDescriptor(const std::filesystem::path& path,
+                                 const platform::gfx::UpscalerModuleHost&,
+                                 const platform::gfx::UpscalerModuleDescriptor& desc)
+{
+    if (desc.magic != platform::gfx::kUpscalerModuleMagic ||
+        desc.abi_version != platform::gfx::kUpscalerModuleABIVersion ||
+        desc.struct_size != sizeof(platform::gfx::UpscalerModuleDescriptor) ||
+        desc.register_upscalers == nullptr)
+    {
+        return std::unexpected(ModuleError{
+            .code = ModuleErrorCode::InvalidDescriptor,
+            .message = "upscaler module descriptor invalid: " + path.string(),
+        });
+    }
+    return {};
+}
+#endif
+
+bool InitEngineModules(const std::filesystem::path& executable,
+                       std::unique_ptr<UiModuleSlot>& owned_ui_slot,
+                       std::unique_ptr<UpscalerModuleSlot>& owned_upscaler_slot)
+{
+#ifdef BOF3_DYNAMIC_UI_MODULE
+    const std::filesystem::path exe_dir = ResolveModuleDir(executable);
+    const SharedLibraryOps ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
+    };
+    std::string load_err;
+    owned_ui_slot = UiModuleSlot::Create(
+        exe_dir / core::SharedLibraryFilename(ui::kDefaultUiModuleStem), "ui-reload",
+        ui::kUiModuleEntrySymbol, ui::UiModuleHost{}, ops, ValidateUiModuleDescriptor, load_err);
+    if (!owned_ui_slot)
+    {
+        std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
+        return false;
+    }
+    const platform::gfx::UpscalerModuleHost up_host{
+        .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
+    };
+    owned_upscaler_slot = UpscalerModuleSlot::Create(
+        exe_dir / core::SharedLibraryFilename(platform::gfx::kDefaultUpscalerModuleStem),
+        "upscaler-reload", platform::gfx::kUpscalerModuleEntrySymbol, up_host, ops,
+        ValidateUpscalerModuleDescriptor, load_err);
+    if (!owned_upscaler_slot)
+    {
+        std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
+        return false;
+    }
+    owned_upscaler_slot->Active().register_upscalers(&up_host);
+#else
+    (void)executable;
+    owned_ui_slot = UiModuleSlot::CreateStatic(ui::StaticUiModuleDescriptor());
+    owned_upscaler_slot =
+        UpscalerModuleSlot::CreateStatic(platform::gfx::StaticUpscalerModuleDescriptor());
+#endif
+    return true;
+}
+
+std::vector<std::string> CollectLaunchArgs(int argc, char** argv)
+{
+    std::vector<std::string> args;
+    if (argc <= 0 || argv == nullptr)
+    {
+        return args;
+    }
+    args.reserve(static_cast<std::size_t>(argc));
+    for (int i = 0; i < argc && argv[i] != nullptr; ++i)
+    {
+        args.emplace_back(argv[i]);
+    }
+    return args;
+}
+
 int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExporter export_text,
                     runtime::GameModuleSlot* slot)
 {
@@ -367,94 +486,10 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
                           ? std::filesystem::path(argv[0])
                           : std::filesystem::path(core::kEnhancedCommand);
-#ifdef BOF3_DYNAMIC_UI_MODULE
+    if (!InitEngineModules(app->executable, owned_ui_slot, owned_upscaler_slot))
     {
-        const std::filesystem::path main_exe = core::MainExecutablePath();
-        std::error_code exe_ec;
-        const std::filesystem::path resolved_exe =
-            !main_exe.empty() ? std::filesystem::canonical(main_exe, exe_ec)
-                              : std::filesystem::path{};
-        const std::filesystem::path exe_base =
-            (!exe_ec && !resolved_exe.empty()) ? resolved_exe : app->executable;
-        const std::filesystem::path exe_dir = exe_base.parent_path();
-        const SharedLibraryOps ops{
-            .open = &platform::OpenSharedLibrary,
-            .find_function = &platform::FindSharedLibraryFunction,
-            .close = &platform::CloseSharedLibrary,
-        };
-        std::string load_err;
-        auto ui_validator =
-            [](const std::filesystem::path& path, const ui::UiModuleHost&,
-               const ui::UiModuleDescriptor& desc) -> std::expected<void, ModuleError>
-        {
-            if (desc.magic != ui::kUiModuleMagic)
-            {
-                return std::unexpected(ModuleError{
-                    .code = ModuleErrorCode::MagicMismatch,
-                    .message = "ui module magic mismatch: " + path.string(),
-                });
-            }
-            if (desc.abi_version != ui::kUiModuleABIVersion)
-            {
-                return std::unexpected(ModuleError{
-                    .code = ModuleErrorCode::ABIVersionMismatch,
-                    .message = "ui module ABI mismatch: " + path.string(),
-                });
-            }
-            if (desc.struct_size != sizeof(ui::UiModuleDescriptor) ||
-                desc.create_overlay == nullptr || desc.destroy_overlay == nullptr)
-            {
-                return std::unexpected(ModuleError{
-                    .code = ModuleErrorCode::InvalidDescriptor,
-                    .message = "ui module descriptor incomplete: " + path.string(),
-                });
-            }
-            return {};
-        };
-        owned_ui_slot = UiModuleSlot::Create(
-            exe_dir / core::SharedLibraryFilename(ui::kDefaultUiModuleStem), "ui-reload",
-            ui::kUiModuleEntrySymbol, ui::UiModuleHost{}, ops, ui_validator, load_err);
-        if (!owned_ui_slot)
-        {
-            std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
-            return 2;
-        }
-        const platform::gfx::UpscalerModuleHost up_host{
-            .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
-        };
-        auto up_validator = [](const std::filesystem::path& path,
-                               const platform::gfx::UpscalerModuleHost&,
-                               const platform::gfx::UpscalerModuleDescriptor& desc)
-            -> std::expected<void, ModuleError>
-        {
-            if (desc.magic != platform::gfx::kUpscalerModuleMagic ||
-                desc.abi_version != platform::gfx::kUpscalerModuleABIVersion ||
-                desc.struct_size != sizeof(platform::gfx::UpscalerModuleDescriptor) ||
-                desc.register_upscalers == nullptr)
-            {
-                return std::unexpected(ModuleError{
-                    .code = ModuleErrorCode::InvalidDescriptor,
-                    .message = "upscaler module descriptor invalid: " + path.string(),
-                });
-            }
-            return {};
-        };
-        owned_upscaler_slot = UpscalerModuleSlot::Create(
-            exe_dir / core::SharedLibraryFilename(platform::gfx::kDefaultUpscalerModuleStem),
-            "upscaler-reload", platform::gfx::kUpscalerModuleEntrySymbol, up_host, ops,
-            up_validator, load_err);
-        if (!owned_upscaler_slot)
-        {
-            std::fprintf(stderr, "bof3-enhanced: %s\n", load_err.c_str());
-            return 2;
-        }
-        owned_upscaler_slot->Active().register_upscalers(&up_host);
+        return 2;
     }
-#else
-    owned_ui_slot = UiModuleSlot::CreateStatic(ui::StaticUiModuleDescriptor());
-    owned_upscaler_slot =
-        UpscalerModuleSlot::CreateStatic(platform::gfx::StaticUpscalerModuleDescriptor());
-#endif
     app->ui_module_slot = owned_ui_slot.get();
     app->upscaler_module_slot = owned_upscaler_slot.get();
     (void)app->overlay.Bind(&app->ui_module_slot->Active());
@@ -473,11 +508,7 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     {
         return *early;
     }
-    app->launch_args.reserve(argc > 0 && argv != nullptr ? static_cast<std::size_t>(argc) : 0U);
-    for (int i = 0; i < argc && argv != nullptr && argv[i] != nullptr; ++i)
-    {
-        app->launch_args.emplace_back(argv[i]);
-    }
+    app->launch_args = CollectLaunchArgs(argc, argv);
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
     if (!LoadInputScript(*app))
     {

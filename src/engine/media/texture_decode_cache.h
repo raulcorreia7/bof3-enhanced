@@ -1,7 +1,8 @@
 #pragma once
 
+#include "base/math.h"
 #include "base/task_pool.h"
-#include "engine/lru_cache.h"
+#include "engine/assets/lru_cache.h"
 #include "engine/media/image_decode.h"
 
 #include <cstddef>
@@ -34,35 +35,12 @@ struct TextureDecodeCacheConfig
     [[nodiscard]] static constexpr TextureDecodeCacheConfig
     ForSystemRamMiB(int system_ram_mib) noexcept
     {
-        constexpr int kLowRamMiB = 1024;
-        constexpr int kSmallRamMiB = 2048;
-        constexpr int kMidRamMiB = 4096;
-        constexpr std::size_t kMiB = 1024UZ * 1024UZ;
-        constexpr std::size_t kLowBytes = 8UZ * kMiB;
-        constexpr std::size_t kLowEntries = 64UZ;
-        constexpr std::size_t kSmallBytes = 16UZ * kMiB;
-        constexpr std::size_t kSmallEntries = 128UZ;
-        constexpr std::size_t kMidBytes = 32UZ * kMiB;
-        constexpr std::size_t kMidEntries = 256UZ;
-        constexpr std::size_t kHighBytes = 64UZ * kMiB;
-        constexpr std::size_t kHighEntries = 512UZ;
-        if (system_ram_mib <= 0)
-        {
-            return {};
-        }
-        if (system_ram_mib <= kLowRamMiB)
-        {
-            return {.max_bytes = kLowBytes, .max_entries = kLowEntries};
-        }
-        if (system_ram_mib <= kSmallRamMiB)
-        {
-            return {.max_bytes = kSmallBytes, .max_entries = kSmallEntries};
-        }
-        if (system_ram_mib <= kMidRamMiB)
-        {
-            return {.max_bytes = kMidBytes, .max_entries = kMidEntries};
-        }
-        return {.max_bytes = kHighBytes, .max_entries = kHighEntries};
+        constexpr std::size_t kBaseBytes = 8UZ * 1024UZ * 1024UZ;
+        constexpr std::size_t kBaseEntries = 64UZ;
+        const std::size_t scale = core::SystemRamCacheTierScale(system_ram_mib);
+        return scale == 0UZ ? TextureDecodeCacheConfig{}
+                            : TextureDecodeCacheConfig{.max_bytes = kBaseBytes * scale,
+                                                       .max_entries = kBaseEntries * scale};
     }
 };
 

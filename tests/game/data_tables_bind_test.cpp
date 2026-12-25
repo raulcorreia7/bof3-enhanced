@@ -1,7 +1,7 @@
 #include "console/cdrom/disc_catalog.h"
-#include "game/data_tables.h"
-#include "game/field_assets.h"
+#include "game/field/field_assets.h"
 #include "game/mod_hook_table.h"
+#include "game/mods/data_tables.h"
 #include "game/native_runtime.h"
 
 #include "mod/mod_api.h"

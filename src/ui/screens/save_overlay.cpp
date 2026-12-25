@@ -169,12 +169,9 @@ std::vector<std::uint8_t> CaptureSaveThumbnail()
 psx::SnapshotError SerializeSaveSlot(OverlayState& ov, const SnapshotSlotMeta& meta,
                                      std::vector<std::uint8_t>& out)
 {
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
+    const core::ScopedScratch scratch;
     std::span<const std::uint8_t> raw_snapshot;
-    if (const auto err =
-            ov.cfg.host.machine->SnapshotToArena(core::SharedScratchArena(), raw_snapshot);
+    if (const auto err = ov.cfg.host.machine->SnapshotToArena(scratch.Get(), raw_snapshot);
         err != psx::SnapshotError::Ok)
     {
         return err;
@@ -1021,12 +1018,9 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     {
         rewind->Clear();
     }
-    core::ScratchLease lease;
-    lease.Acquire();
-    core::ArenaScope scope(core::SharedScratchArena());
+    const core::ScopedScratch scratch;
     std::span<const std::uint8_t> snap;
-    if (ov.cfg.host.machine->SnapshotToArena(core::SharedScratchArena(), snap) ==
-        psx::SnapshotError::Ok)
+    if (ov.cfg.host.machine->SnapshotToArena(scratch.Get(), snap) == psx::SnapshotError::Ok)
     {
         (void)rewind->TryPush(vsync, snap);
         ov.last_rewind_vsync = vsync;

@@ -1,10 +1,10 @@
 #include "base/fs.h"
+#include "engine/hud_layout.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_store.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
-#include "ui/toolkit/hud_layout.h"
 #include <picosha2.h>
 
 #include <atomic>
@@ -684,10 +684,10 @@ TEST_CASE("mod_store: worker refresh, install, and reload")
                 CHECK(pack.scripts.empty());
                 CHECK_FALSE(pack.native.has_value());
                 CHECK_FALSE(pack.ui_layout.empty());
-                CHECK(ui::ApplyWidescreenHUDLayout(pack.ui_layout));
-                CHECK(ui::ActiveWidescreenHUDLayout() != nullptr);
-                CHECK(ui::ApplyWidescreenHUDLayout({}));
-                CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+                CHECK(runtime::ApplyWidescreenHUDLayout(pack.ui_layout));
+                CHECK(runtime::ActiveWidescreenHUDLayout() != nullptr);
+                CHECK(runtime::ApplyWidescreenHUDLayout({}));
+                CHECK(runtime::ActiveWidescreenHUDLayout() == nullptr);
             }
             else if (pack.id == "script-default")
             {

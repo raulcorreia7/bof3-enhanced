@@ -7,6 +7,7 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "base/log_core.h"
+#include "base/lru_pool.h"
 #include "base/math.h"
 #include "base/memory.h"
 #include "base/metrics.h"
@@ -1415,6 +1416,60 @@ CORE_NOINLINE void TestUTF8()
     }
 }
 
+CORE_NOINLINE void TestSlotLruPool()
+{
+    u::SlotLruPool<int> pool;
+    CHECK(pool.Empty());
+    CHECK(pool.Size() == 0U);
+    CHECK(pool.FrontIndex() == u::SlotLruPool<int>::kInvalid);
+    CHECK(pool.BackIndex() == u::SlotLruPool<int>::kInvalid);
+    CHECK(pool.SelectVictim() == u::SlotLruPool<int>::kInvalid);
+
+    const std::uint32_t s0 = pool.EmplaceFront(10);
+    const std::uint32_t s1 = pool.EmplaceFront(20);
+    const std::uint32_t s2 = pool.EmplaceFront(30);
+    CHECK(pool.Size() == 3U);
+    CHECK(pool.FrontIndex() == s2);
+    CHECK(pool.BackIndex() == s0);
+    CHECK(pool.At(s0) == 10);
+    CHECK(pool.At(s1) == 20);
+    CHECK(pool.At(s2) == 30);
+
+    // SIEVE scan resistance: touching s0 sets its visited bit without relinking.
+    // SelectVictim clears s0's visited bit and evicts unvisited s1 instead.
+    pool.Touch(s0);
+    CHECK(pool.IsVisited(s0));
+    CHECK(pool.FrontIndex() == s2);
+    CHECK(pool.BackIndex() == s0);
+
+    const std::uint32_t victim1 = pool.SelectVictim();
+    CHECK(victim1 == s1);
+    CHECK(!pool.IsVisited(s0));
+    pool.Erase(victim1);
+    CHECK(pool.Size() == 2U);
+
+    // Erased slot is recycled on the next EmplaceFront; cold scan items get evicted while hot s0
+    // survives whenever re-touched.
+    const std::uint32_t reused = pool.EmplaceFront(40);
+    CHECK(reused == s1);
+    CHECK(pool.Size() == 3U);
+    CHECK(pool.FrontIndex() == reused);
+    CHECK(pool.At(reused) == 40);
+
+    pool.Touch(s0);
+    const std::uint32_t victim2 = pool.SelectVictim();
+    CHECK(victim2 == s2);
+    pool.Erase(victim2);
+    CHECK(pool.Size() == 2U);
+    CHECK(pool.At(s0) == 10);
+
+    pool.Clear();
+    CHECK(pool.Empty());
+    CHECK(pool.Size() == 0U);
+    CHECK(pool.FrontIndex() == u::SlotLruPool<int>::kInvalid);
+    CHECK(pool.BackIndex() == u::SlotLruPool<int>::kInvalid);
+}
+
 }
 }
 
@@ -1430,6 +1485,7 @@ TEST_CASE("core_test")
     core::test::TestLogRingAndRotation();
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
+    core::test::TestSlotLruPool();
     core::test::TestFastHash();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();

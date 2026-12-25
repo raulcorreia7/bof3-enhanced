@@ -60,8 +60,10 @@ bof3_enable_stl_pch(
 
 # Engine core layer: VFS/PK4, assets, media, saves, diagnostics, feedback, worker, and l10n.
 set(_engine_core_sources
-    asset_cache.cpp
-    asset_source.cpp
+    assets/asset_cache.cpp
+    assets/asset_source.cpp
+    assets/perf_loading.cpp
+    data/data_loaders.cpp
     dev/console_registry.cpp
     dev/hot_reload.cpp
     dev/inspector_model.cpp
@@ -69,21 +71,25 @@ set(_engine_core_sources
     diagnostics/crash_symbolize.cpp
     diagnostics/flight_replay.cpp
     feedback/feedback.cpp
+    hud_layout.cpp
     input/input_script.cpp
     media/brightmap_rules.cpp
     media/texture_decode_cache.cpp
     native_mod_loader.cpp
     diagnostics/metrics.cpp
-    perf_loading.cpp
     saves/save_cli.cpp
     saves/saves.cpp
     worker.cpp
 )
 
 set(_engine_core_headers
-    asset_cache.h
-    asset_mount.h
-    asset_source.h
+    assets/asset_cache.h
+    assets/asset_mount.h
+    assets/asset_source.h
+    assets/lru_cache.h
+    assets/pack_archive.h
+    assets/perf_loading.h
+    data/data_loaders.h
     dev/console_registry.h
     dev/hot_reload.h
     dev/inspector_model.h
@@ -97,17 +103,15 @@ set(_engine_core_headers
     engine_events.h
     feedback/feedback.h
     feedback/feedback_sinks.h
+    hud_layout.h
     input/actions.h
     input/host_input.h
     localization.h
-    lru_cache.h
     media/brightmap_rules.h
     media/opening.h
     media/texture_decode_cache.h
     media/textures.h
     native_mod_loader.h
-    pack_archive.h
-    perf_loading.h
     saves/save_cli.h
     saves/saves.h
     worker.h
@@ -122,7 +126,7 @@ if(ENHANCED_HAS_SDL)
         input/actions.cpp
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
-        visuals/mechanic_catalog.cpp
+        visuals/data_mechanic_catalog.cpp
         mod_manifest.cpp
     )
     list(
@@ -163,10 +167,10 @@ if(ENHANCED_HAS_PHYSFS)
         target_link_libraries(engine_core PRIVATE "${PHYSFS_LIBRARY}")
         target_include_directories(engine_core SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
     endif()
-    target_sources(engine_core PRIVATE asset_source_physfs.cpp)
+    target_sources(engine_core PRIVATE assets/asset_source_physfs.cpp)
     target_compile_definitions(engine_core PRIVATE ENGINE_HAS_PHYSFS=1)
 else()
-    target_sources(engine_core PRIVATE asset_source_fallback.cpp)
+    target_sources(engine_core PRIVATE assets/asset_source_fallback.cpp)
 endif()
 if(TARGET stb_image)
     target_link_libraries(engine_core PRIVATE stb_image)
@@ -192,8 +196,8 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(
         engine_core
         PRIVATE
-            pack_archive.cpp
-            asset_mount.cpp
+            assets/pack_archive.cpp
+            assets/asset_mount.cpp
     )
     if(ENHANCED_HAS_SDL)
         target_sources(

@@ -384,21 +384,23 @@ bool IsInteractiveInputEvent(platform::HostEventType type) noexcept
            type == platform::HostEventType::GamepadAxisMotion;
 }
 
-bool HandleConsoleToggleKey(OverlayState& ov, const platform::HostEvent& event)
+bool HandleDevOverlayToggleKey(OverlayState& ov, const platform::HostEvent& event,
+                               platform::KeyCode key, OverlayMode target_mode,
+                               void (*open_fn)(OverlayState&))
 {
     if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        event.key.key != platform::KeyCode::Grave || ov.cfg.host.settings == nullptr ||
+        event.key.key != key || ov.cfg.host.settings == nullptr ||
         !ov.cfg.host.settings->developer_mode)
     {
         return false;
     }
-    if (ov.mode == OverlayMode::Console)
+    if (ov.mode == target_mode)
     {
         ui::detail::CloseAllMenus(ov);
     }
     else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
     {
-        ui::detail::OpenConsole(ov);
+        open_fn(ov);
     }
     return true;
 }
@@ -462,25 +464,6 @@ bool HandleDevHUDToggleKey(OverlayState& ov, const platform::HostEvent& event)
         return true;
     }
     return false;
-}
-
-bool HandleDevRoomToggleKey(OverlayState& ov, const platform::HostEvent& event)
-{
-    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
-        event.key.key != platform::KeyCode::F9 || ov.cfg.host.settings == nullptr ||
-        !ov.cfg.host.settings->developer_mode)
-    {
-        return false;
-    }
-    if (ov.mode == OverlayMode::DevRoom)
-    {
-        ui::detail::CloseAllMenus(ov);
-    }
-    else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
-    {
-        ui::detail::OpenDevRoom(ov);
-    }
-    return true;
 }
 
 void UpdateLastInputDevice(OverlayState& ov, const platform::HostEvent& event) noexcept
@@ -555,7 +538,10 @@ void OnSDLEvent(OverlayState& ov, const platform::HostEvent& event)
     {
         return;
     }
-    if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
+    if (HandleDevOverlayToggleKey(ov, event, platform::KeyCode::Grave, OverlayMode::Console,
+                                  &ui::detail::OpenConsole) ||
+        HandleDevOverlayToggleKey(ov, event, platform::KeyCode::F9, OverlayMode::DevRoom,
+                                  [](OverlayState& s) { ui::detail::OpenDevRoom(s); }) ||
         HandleDevHUDToggleKey(ov, event) || ui::detail::HandleDevRoomNpcDialogEvent(ov, event) ||
         HandleDevRoomQuickJumpKey(ov, event) ||
         event.type == platform::HostEventType::GamepadAdded ||

@@ -1,4 +1,4 @@
-#include "engine/pack_archive.h"
+#include "engine/assets/pack_archive.h"
 #include "engine/settings/options.h"
 
 #include <cstddef>

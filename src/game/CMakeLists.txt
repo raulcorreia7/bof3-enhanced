@@ -15,12 +15,12 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     bof3_add_library(
         bof3_game
         SOURCES
-            emi.cpp emi_archive.cpp extended_state.cpp field_animation.cpp field_assets.cpp
-            field_setup.cpp runtime_lifecycle.cpp
+            emi.cpp emi_archive.cpp extended_state.cpp field/field_animation.cpp field/field_assets.cpp
+            field/field_setup.cpp runtime_lifecycle.cpp
             text/text_aliases.cpp text/text_codec.cpp text/text_export.cpp
             text/text_inventory.cpp text/text_provider.cpp text/text_table.cpp
         HEADERS
-            descriptor.h emi.h extended_state.h field_assets.h runtime_lifecycle.h native_runtime.h
+            descriptor.h emi.h extended_state.h field/field_assets.h runtime_lifecycle.h native_runtime.h
             text/text_aliases.h text/text_codec.h text/text_export.h
             text/text_inventory.h text/text_provider.h text/text_table.h
         PUBLIC_LIBS machine
@@ -90,10 +90,10 @@ else()
         DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_hook_table.py"
         COMMENT "Generating empty mod hook descriptor table" VERBATIM)
 endif()
-target_sources(bof3_game PRIVATE mod_dispatch.cpp "${_hook_hdr}")
+target_sources(bof3_game PRIVATE mods/mod_dispatch.cpp "${_hook_hdr}")
 target_include_directories(bof3_game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(TARGET modding)
-    target_sources(bof3_game PRIVATE mod_host_adapter.cpp)
+    target_sources(bof3_game PRIVATE mods/mod_host_adapter.cpp)
     target_compile_definitions(bof3_game PUBLIC GAME_SCRIPT_BRIDGE=1)
 endif()
 if(EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
@@ -187,12 +187,12 @@ function(add_game_object_library target)
 endfunction()
 
 bof3_add_pch_anchor(bof3_game_port_pch NO_WARNINGS LIBS psyq_compat COMPILE_OPTIONS ${_port_c_args})
-add_game_object_library(bof3_data_tables SOURCES data_tables.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api")
+add_game_object_library(bof3_data_tables SOURCES mods/data_tables.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_game_object_library(bof3_title_menu SOURCES title/title_menu.cpp inventory_edit.cpp
+    add_game_object_library(bof3_title_menu SOURCES title/title_menu.cpp party/inventory_edit.cpp
         INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
     if(TARGET modding)
-        target_sources(bof3_title_menu PRIVATE mod_records.cpp)
+        target_sources(bof3_title_menu PRIVATE mods/mod_records.cpp)
     endif()
 endif()
 if(BOF3_ENHANCED)
@@ -204,8 +204,8 @@ if(BOF3_ENHANCED)
         DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" "${_bof3_decomp_resolved}/tools/harness/cparse.py" ${_sym_in}
         COMMENT "Generating symbol and type registry" VERBATIM)
     add_game_object_library(bof3_symbol_db_table C_ONLY SOURCES "${_sym_tbl}" EXTRA_COMPILE_OPTIONS "-I${PROJECT_SOURCE_DIR}/src")
-    add_library(bof3_symbol_db STATIC symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
-    target_sources(bof3_symbol_db PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES symbol_db.h)
+    add_library(bof3_symbol_db STATIC dev/symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
+    target_sources(bof3_symbol_db PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES dev/symbol_db.h)
     target_link_libraries(bof3_symbol_db PRIVATE project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_symbol_db)
 endif()
@@ -215,16 +215,16 @@ add_game_object_library(bof3_game_cheats EXCLUDE_FROM_ALL
         cheats/recovery_system.cpp cheats/encounter_spawn_system.cpp cheats/economy_loot_system.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api")
 add_game_object_library(bof3_party_swap SOURCES qol/party_swap.cpp)
-add_game_object_library(bof3_party_lineup_sync SOURCES party_lineup_sync.cpp
+add_game_object_library(bof3_party_lineup_sync SOURCES party/party_lineup_sync.cpp
     PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
 add_game_object_library(bof3_party_editor
-    SOURCES party_editor.cpp formulas/calc.cpp formulas/calc_rules.cpp formulas/calc_level.cpp
+    SOURCES party/party_editor.cpp formulas/calc.cpp formulas/calc_rules.cpp formulas/calc_level.cpp
         formulas/calc_abilities.cpp formulas/game_canonical.cpp formulas/game_limits.cpp
-    PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/game"
-    INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api")
+    PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/game"
+    INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api")
 target_sources(bof3_party_editor PRIVATE "${_hook_hdr}")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_game_object_library(bof3_dev_room SOURCES dev_room.cpp
+    add_game_object_library(bof3_dev_room SOURCES dev/dev_room.cpp
         PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/game"
         INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api" "${PROJECT_SOURCE_DIR}/src")
 endif()
@@ -236,22 +236,22 @@ if(ENHANCED_HAS_SDL)
     add_game_object_library(bof3_qol_hud SOURCES qol/hud.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_qol_system SOURCES qol/qol_system.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
-    add_game_object_library(bof3_auto_sort SOURCES auto_sort.cpp)
+    add_game_object_library(bof3_auto_sort SOURCES party/auto_sort.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(bof3_gameplay PUBLIC machine PRIVATE bof3_qol_hud bof3_auto_battle
         bof3_qol_system bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback
         bof3_party_editor bof3_game_cheats project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_gameplay)
 endif()
 if(BOF3_SIM)
-    add_game_object_library(bof3_sim_glue SOURCES sim_save.cpp)
-    add_library(bof3_game_sim STATIC sim_setup.cpp)
-    target_sources(bof3_game_sim PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES sim_setup.h)
+    add_game_object_library(bof3_sim_glue SOURCES sim/sim_save.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
+    add_library(bof3_game_sim STATIC sim/sim_setup.cpp)
+    target_sources(bof3_game_sim PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES sim/sim_setup.h)
     target_link_libraries(bof3_game_sim PUBLIC machine PRIVATE sim project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_game_sim)
 endif()
 
 add_game_object_library(bof3_native_bindings
-    SOURCES native_bindings.cpp field_runtime.cpp emi_fast_load.cpp
+    SOURCES native_bindings.cpp field/field_runtime.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)
 target_link_libraries(bof3_native_runtime PRIVATE bof3_game native_slots project_warnings)

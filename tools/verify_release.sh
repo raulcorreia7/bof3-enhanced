@@ -237,6 +237,10 @@ if [ -n "$EXE" ] && [ "$(uname -s)" = Linux ]; then
         echo "Static verification passed; runtime smoke test skipped (wine not installed)."
         exit 0
     fi
+    if ! WINEPREFIX="$STAGE_DIR/wineprefix" WINEDEBUG=-all timeout 30 "${VERIFY_WINE:-wine}" cmd /c exit 0 >/dev/null 2>&1; then
+        echo "Static verification passed; runtime smoke test skipped (wine unavailable or non-functional in this environment)."
+        exit 0
+    fi
     binary=("${VERIFY_WINE:-wine}" "$ROOT_DIR/$BIN_NAME")
     is_wine=1
     if [ -n "$DISC_PATH" ]; then
@@ -245,7 +249,7 @@ if [ -n "$EXE" ] && [ "$(uname -s)" = Linux ]; then
 fi
 run_binary() {
     if [ "$is_wine" = 1 ]; then
-        timeout 60 "${binary[@]}" "$@"
+        WINEPREFIX="$STAGE_DIR/wineprefix" WINEDEBUG=-all timeout 60 "${binary[@]}" "$@"
     elif [ "${#runner[@]}" -gt 0 ]; then
         "${runner[@]}" "${binary[@]}" "$@"
     else

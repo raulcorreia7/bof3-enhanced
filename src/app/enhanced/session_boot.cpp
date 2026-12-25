@@ -14,9 +14,12 @@
 #include "base/metrics.h"
 #include "base/os.h"
 #include "base/strings.h"
-#include "engine/asset_cache.h"
-#include "engine/asset_mount.h"
-#include "engine/asset_source.h"
+#include "base/task_pool.h"
+#include "engine/assets/asset_cache.h"
+#include "engine/assets/asset_mount.h"
+#include "engine/assets/asset_source.h"
+#include "engine/assets/perf_loading.h"
+#include "engine/data/data_loaders.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/crash.h"
@@ -24,7 +27,6 @@
 #include "engine/feature_flags.h"
 #include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
-#include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
@@ -36,6 +38,7 @@
 #include "features/cheats/cheats.h"
 #include "features/feature_registry.h"
 #include "features/registry.h"
+#include "platform/api/factories.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/shader_hot_reload.h"
@@ -465,6 +468,24 @@ std::string_view AreaScalingModeName(int mode)
     return "off";
 }
 
+void AppendCheatRules(std::string& rules, const CheatSettings& c)
+{
+    if (c.item_multiplier > 1)
+    {
+        rules.append(std::format(" items={}", c.item_multiplier));
+    }
+    if (c.fast_run)
+    {
+        rules.append(" fast_run=true");
+    }
+    if (c.second_wind || c.shared_training || c.keep_fishing_lure)
+    {
+        rules.append(std::format(" second_wind={} shared_training={} keep_fishing_lure={}",
+                                 c.second_wind, c.shared_training, c.keep_fishing_lure));
+    }
+    AppendQolRules(rules, c);
+}
+
 std::string SimulationRules(const Session& app)
 {
     const auto& s = app.settings;
@@ -475,23 +496,11 @@ std::string SimulationRules(const Session& app)
         app.options.vanilla, EffectiveFastCdLoad(app.options, s), s.message_speed,
         s.fix_item_rollback, s.fix_desert_notes, c.no_random_encounters, c.leveling_speed,
         AreaScalingModeName(c.monster_level_scaling), c.zenny_multiplier, c.drop_rate_multiplier);
-    if (c.item_multiplier > 1)
-    {
-        rules += std::format(" items={}", c.item_multiplier);
-    }
-    if (c.fast_run)
-    {
-        rules += " fast_run=true";
-    }
-    if (c.second_wind || c.shared_training || c.keep_fishing_lure)
-    {
-        rules += std::format(" second_wind={} shared_training={} keep_fishing_lure={}",
-                             c.second_wind, c.shared_training, c.keep_fishing_lure);
-    }
-    AppendQolRules(rules, c);
+    AppendCheatRules(rules, c);
     if (!app.asset_fingerprint.empty())
     {
-        rules += " assets=" + app.asset_fingerprint;
+        rules.append(" assets=");
+        rules.append(app.asset_fingerprint);
     }
     AppendModSimulationRules(app, rules);
     return rules;
@@ -593,6 +602,7 @@ void OnOverlaySettingsChanged(Session& app)
     ApplyGameFixes(app);
     SyncEffectiveMotion(app);
     SyncMemCardSelection(app);
+    app.services.NotifySettingsChanged(app.settings);
 }
 
 bool SaveSuspendNow(Session& app)
@@ -769,6 +779,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         return {false, reason.empty() ? "failed to load game module candidate" : reason};
     }
     app.disk_worker.Flush();
+    core::DrainSharedTaskPool();
     psx::DrainSPUWorker();
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
@@ -804,6 +815,35 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
 ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
                                     platform::gfx::IHostVideo& video);
 
+void RestoreOverlayWithActiveModule(Session& app, const ui::UiHotReloadSnapshot& snapshot)
+{
+    app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
+    app.overlay.RestoreHotReloadState(snapshot);
+}
+
+ReloadOutcome SwapAndBindUiModule(Session& app, std::unique_ptr<UiModuleSlot::Loaded> candidate)
+{
+    const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
+    app.overlay.Close();
+    app.overlay.Destroy();
+    auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
+    if (!app.overlay.Bind(&app.ui_module_slot->Active()))
+    {
+        app.ui_module_slot->Rollback(std::move(previous));
+        (void)app.overlay.Bind(&app.ui_module_slot->Active());
+        RestoreOverlayWithActiveModule(app, snapshot);
+        app.services.PublishToast("UI module reload failed; rolled back to previous build",
+                                  "error");
+        return {false, "ui module failed to create overlay; rolled back"};
+    }
+    RestoreOverlayWithActiveModule(app, snapshot);
+    app.event_bus.Publish(ModuleReloadedEvent{
+        .module_name = "ui",
+        .generation = app.ui_module_slot->Generation(),
+    });
+    return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
+}
+
 ReloadOutcome ReloadUiModuleTarget(Session& app)
 {
     if constexpr (core::kPlatformAndroid)
@@ -827,28 +867,40 @@ ReloadOutcome ReloadUiModuleTarget(Session& app)
         {
             return {false, reason.empty() ? "failed to load ui module candidate" : reason};
         }
-        const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
-        app.overlay.Close();
-        app.overlay.Destroy();
-        auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
-        if (!app.overlay.Bind(&app.ui_module_slot->Active()))
-        {
-            app.ui_module_slot->Rollback(std::move(previous));
-            (void)app.overlay.Bind(&app.ui_module_slot->Active());
-            app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
-            app.overlay.RestoreHotReloadState(snapshot);
-            app.services.PublishToast("UI module reload failed; rolled back to previous build",
-                                      "error");
-            return {false, "ui module failed to create overlay; rolled back"};
-        }
-        app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
-        app.overlay.RestoreHotReloadState(snapshot);
-        app.event_bus.Publish(ModuleReloadedEvent{
-            .module_name = "ui",
-            .generation = app.ui_module_slot->Generation(),
-        });
-        return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
+        return SwapAndBindUiModule(app, std::move(candidate));
     }
+}
+
+ReloadOutcome SwapAndRegisterUpscalerModule(Session& app,
+                                            std::unique_ptr<UpscalerModuleSlot::Loaded> candidate)
+{
+    const platform::gfx::UpscalerModuleHost host{
+        .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
+    };
+    if (const auto& old_desc = app.upscaler_module_slot->Active();
+        old_desc.unregister_upscalers != nullptr)
+    {
+        old_desc.unregister_upscalers(&host);
+    }
+    auto previous = app.upscaler_module_slot->SwapActive(std::move(candidate));
+    if (const auto& new_desc = app.upscaler_module_slot->Active();
+        new_desc.register_upscalers != nullptr)
+    {
+        new_desc.register_upscalers(&host);
+        app.event_bus.Publish(ModuleReloadedEvent{
+            .module_name = "upscaler",
+            .generation = app.upscaler_module_slot->Generation(),
+        });
+        return {true, std::format("reloaded upscaler module (gen {})",
+                                  app.upscaler_module_slot->Generation())};
+    }
+    app.upscaler_module_slot->Rollback(std::move(previous));
+    if (const auto& prev_desc = app.upscaler_module_slot->Active();
+        prev_desc.register_upscalers != nullptr)
+    {
+        prev_desc.register_upscalers(&host);
+    }
+    return {false, "upscaler module missing register_upscalers; rolled back"};
 }
 
 ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
@@ -870,36 +922,7 @@ ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
         {
             return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
         }
-        const platform::gfx::UpscalerModuleHost host{
-            .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
-        };
-        const auto& old_desc = app.upscaler_module_slot->Active();
-        if (old_desc.unregister_upscalers != nullptr)
-        {
-            old_desc.unregister_upscalers(&host);
-        }
-        auto previous = app.upscaler_module_slot->SwapActive(std::move(candidate));
-        const auto& new_desc = app.upscaler_module_slot->Active();
-        if (new_desc.register_upscalers != nullptr)
-        {
-            new_desc.register_upscalers(&host);
-        }
-        else
-        {
-            app.upscaler_module_slot->Rollback(std::move(previous));
-            if (const auto& prev_desc = app.upscaler_module_slot->Active();
-                prev_desc.register_upscalers != nullptr)
-            {
-                prev_desc.register_upscalers(&host);
-            }
-            return {false, "upscaler module missing register_upscalers; rolled back"};
-        }
-        app.event_bus.Publish(ModuleReloadedEvent{
-            .module_name = "upscaler",
-            .generation = app.upscaler_module_slot->Generation(),
-        });
-        return {true, std::format("reloaded upscaler module (gen {})",
-                                  app.upscaler_module_slot->Generation())};
+        return SwapAndRegisterUpscalerModule(app, std::move(candidate));
     }
 }
 
@@ -1671,45 +1694,32 @@ bool InitialSnapshotRequested(const Options& options) noexcept
     return true;
 }
 
-bool PrepareInitialSnapshot(Session& app)
+std::optional<std::filesystem::path> ResolveInitialSnapshotPath(Session& app, bool suspend)
 {
-    if (!InitialSnapshotRequested(app.options))
+    if (!suspend)
     {
-        return true;
+        return app.options.load_snapshot;
     }
-    const bool suspend = runtime::kSaveStatesEnabled && app.options.load_snapshot.empty();
-    if (suspend && (!Windowed(app.options) || !app.settings.suspend_on_quit))
+    if (!Windowed(app.options) || !app.settings.suspend_on_quit)
     {
-        return true;
+        return std::nullopt;
     }
-    const auto path = suspend ? SuspendStatePath(app.data_dir) : app.options.load_snapshot;
-    if (suspend)
+    const auto path = SuspendStatePath(app.data_dir);
+    const auto status = InspectSuspendState(path);
+    if (status == SuspendStateStatus::Failed)
     {
-        const auto status = InspectSuspendState(path);
-        if (status != SuspendStateStatus::Present)
-        {
-            if (status == SuspendStateStatus::Failed)
-            {
-                app.boot.suspend_state = SuspendState::RestoreFailed;
-            }
-            return true;
-        }
+        app.boot.suspend_state = SuspendState::RestoreFailed;
+        return std::nullopt;
     }
+    if (status != SuspendStateStatus::Present)
+    {
+        return std::nullopt;
+    }
+    return path;
+}
 
-    auto bytes = core::ReadFileBytes(path);
-    if (bytes)
-    {
-        app.start_snapshot = app.machine->PrepareStartSnapshot(std::move(*bytes));
-    }
-    if (app.start_snapshot)
-    {
-        if (app.boot.snapshot_mode == StartSnapshotMode::None)
-        {
-            app.boot.snapshot_mode =
-                suspend ? StartSnapshotMode::Suspend : StartSnapshotMode::Explicit;
-        }
-        return true;
-    }
+bool HandleMissingInitialSnapshot(Session& app, const std::filesystem::path& path, bool suspend)
+{
     if (app.boot.IsCrashBackupRestore())
     {
         FailCrashBackupRestore(app, "missing or incompatible snapshot", false);
@@ -1721,6 +1731,33 @@ bool PrepareInitialSnapshot(Session& app)
         app.boot.suspend_state = SuspendState::RestoreFailed;
     }
     return suspend;
+}
+
+bool PrepareInitialSnapshot(Session& app)
+{
+    if (!InitialSnapshotRequested(app.options))
+    {
+        return true;
+    }
+    const bool suspend = runtime::kSaveStatesEnabled && app.options.load_snapshot.empty();
+    const auto path = ResolveInitialSnapshotPath(app, suspend);
+    if (!path)
+    {
+        return true;
+    }
+    if (auto bytes = core::ReadFileBytes(*path))
+    {
+        app.start_snapshot = app.machine->PrepareStartSnapshot(std::move(*bytes));
+    }
+    if (!app.start_snapshot)
+    {
+        return HandleMissingInitialSnapshot(app, *path, suspend);
+    }
+    if (app.boot.snapshot_mode == StartSnapshotMode::None)
+    {
+        app.boot.snapshot_mode = suspend ? StartSnapshotMode::Suspend : StartSnapshotMode::Explicit;
+    }
+    return true;
 }
 
 } // namespace
@@ -2334,6 +2371,9 @@ void ApplyPendingUpdateBootstrap(Session& app)
 
 void ConfigurePreHostRuntime(Session& app)
 {
+    const std::filesystem::path install_dir = ExecutableDir();
+    (void)LoadEncounterTierOverrides(install_dir);
+    (void)LoadMechanicCatalogOverrides(install_dir);
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
@@ -2370,6 +2410,18 @@ void ConfigurePostHostPerformance(Session& app)
     UpdateFlightRuntimeSettings(app);
 }
 
+void BindSessionServices(Session& app)
+{
+    const bool headless = !Windowed(app.options);
+    app.window_host = platform::CreateWindowHost({.headless = headless});
+    app.input_backend = platform::CreateInputBackend({.headless = headless});
+    app.services.window = app.window_host.get();
+    app.services.video = &platform::gfx::HostVideo();
+    app.services.input = app.input_backend.get();
+    app.services.jobs = &core::SharedTaskPool();
+    app.services.disk = &app.disk_worker;
+}
+
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
 {
     ApplyPendingUpdateBootstrap(app);
@@ -2382,12 +2434,13 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
+    BindSessionServices(app);
     if (Windowed(app.options))
     {
         InstallWindowedServices(app, disc, platform::gfx::HostVideo());
         SyncEffectiveMotion(app);
     }
-    if (!OpenTelemetryOutputs(app))
+    if (!OpenTelemetryOutputs(app) || !app.services.InitAll())
     {
         return false;
     }

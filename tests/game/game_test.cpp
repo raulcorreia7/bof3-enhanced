@@ -1,8 +1,8 @@
 #include "console/cdrom/disc.h"
-#include "game/camera_history.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
-#include "game/field_camera.h"
+#include "game/field/camera_history.h"
+#include "game/field/field_camera.h"
 #include "game/native_runtime.h"
 #include "game/ui_skin.h"
 

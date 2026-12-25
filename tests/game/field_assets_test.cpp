@@ -1,10 +1,10 @@
 #include "console/cdrom/disc.h"
 #include "game/emi.h"
-#include "game/field_assets.h"
+#include "game/field/field_assets.h"
 
 #include "base/endian.h"
-#include "engine/asset_mount.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_mount.h"
+#include "engine/assets/asset_source.h"
 #include "runtime/game.h"
 #include <picosha2.h>
 

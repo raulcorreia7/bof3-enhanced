@@ -1,6 +1,6 @@
-#include "game/formulas/encounter_tiers.h"
-#include "game/mod_records.h"
-#include "game/party_lineup_sync.h"
+#include "game/formulas/data_encounter_tiers.h"
+#include "game/mods/mod_records.h"
+#include "game/party/party_lineup_sync.h"
 
 #include "features/mods/script/records.h"
 #include "runtime/scaling_math.h"

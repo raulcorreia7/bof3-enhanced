@@ -4,6 +4,7 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "base/os.h"
+#include "engine/hud_layout.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/native_mod_loader.h"
@@ -13,7 +14,6 @@
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/mod_theme.h"
 #include <picosha2.h>
 
@@ -166,7 +166,7 @@ bool IsDefaultAutoEnableEligible(const ModPack& pack) noexcept
 bool ValidDisplayPayload(const ModPack& pack)
 {
     return (pack.theme.empty() || ui::ValidateModTheme(pack.theme)) &&
-           (pack.ui_layout.empty() || ui::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
+           (pack.ui_layout.empty() || runtime::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
            (pack.brightmaps.empty() ||
             ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
@@ -209,7 +209,7 @@ ModManager::~ModManager()
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
-        (void)ui::ApplyWidescreenHUDLayout({});
+        (void)runtime::ApplyWidescreenHUDLayout({});
     }
     if (std::ranges::any_of(m_items, [](const auto& item)
                             { return item.enabled && !item.pack.brightmaps.empty(); }))
@@ -790,7 +790,7 @@ bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
         return false;
     }
     if (!pack.ui_layout.empty() &&
-        !ui::ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
+        !runtime::ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
     {
         return false;
     }

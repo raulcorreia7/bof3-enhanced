@@ -15,6 +15,14 @@ class ScratchLease
 public:
     ScratchLease() noexcept = default;
 
+    explicit ScratchLease(bool acquire) noexcept
+    {
+        if (acquire)
+        {
+            Acquire();
+        }
+    }
+
     ~ScratchLease() noexcept { Release(); }
 
     ScratchLease(const ScratchLease&) = delete;
@@ -44,5 +52,24 @@ private:
 [[nodiscard]] Arena& SharedScratchArena() noexcept;
 [[nodiscard]] std::size_t SharedScratchUserCount() noexcept;
 [[nodiscard]] std::size_t SharedScratchCapacity() noexcept;
+
+class ScopedScratch
+{
+public:
+    ScopedScratch() noexcept : m_lease(true), m_scope(SharedScratchArena()) {}
+
+    ~ScopedScratch() noexcept = default;
+
+    ScopedScratch(const ScopedScratch&) = delete;
+    ScopedScratch& operator=(const ScopedScratch&) = delete;
+    ScopedScratch(ScopedScratch&&) = delete;
+    ScopedScratch& operator=(ScopedScratch&&) = delete;
+
+    [[nodiscard]] Arena& Get() const noexcept { return SharedScratchArena(); }
+
+private:
+    ScratchLease m_lease;
+    ArenaScope<Arena> m_scope;
+};
 
 } // namespace core

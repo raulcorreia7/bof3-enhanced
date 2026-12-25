@@ -31,6 +31,12 @@ namespace platform::net
 [[nodiscard]] std::shared_ptr<const ITransport> MakeCurlLibraryTransport();
 #endif
 
+namespace detail
+{
+[[nodiscard]] bool HasForbiddenURLChars(std::string_view text) noexcept;
+[[nodiscard]] bool HasEncodedPathTraversal(std::string_view path) noexcept;
+} // namespace detail
+
 namespace
 {
 #ifdef _WIN32
@@ -56,35 +62,12 @@ constexpr unsigned kMaxPort = 65535U;
 
 [[nodiscard]] bool TransportHasForbiddenChars(std::string_view text) noexcept
 {
-    constexpr unsigned char kMinPrintable = 0x21U;
-    constexpr unsigned char kMaxPrintable = 0x7EU;
-    return std::ranges::any_of(text,
-                               [](char ch) noexcept
-                               {
-                                   const auto uch = static_cast<unsigned char>(ch);
-                                   return uch < kMinPrintable || uch > kMaxPrintable || ch == '\\';
-                               });
-}
-
-[[nodiscard]] bool TransportIsBlockedPercentPair(char h1, char h2) noexcept
-{
-    const auto lower = [](char c) noexcept -> char
-    { return (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c; };
-    const char a = lower(h1);
-    const char b = lower(h2);
-    return (a == '2' && (b == 'e' || b == 'f')) || (a == '5' && b == 'c') || (a == '0' && b == '0');
+    return detail::HasForbiddenURLChars(text);
 }
 
 [[nodiscard]] bool TransportHasEncodedTraversal(std::string_view path) noexcept
 {
-    for (std::size_t i = 0U; i + 2U < path.size(); ++i)
-    {
-        if (path[i] == '%' && TransportIsBlockedPercentPair(path[i + 1U], path[i + 2U]))
-        {
-            return true;
-        }
-    }
-    return false;
+    return detail::HasEncodedPathTraversal(path);
 }
 
 [[nodiscard]] bool ValidPort(std::string_view port_text) noexcept

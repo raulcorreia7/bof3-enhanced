@@ -1,6 +1,6 @@
 #include "base/scratch_arena.h"
+#include "base/snapshot_codec.h"
 #include "features/rewind/rewind.h"
-#include "runtime/saves/codec.h"
 
 #include <algorithm>
 #include <array>
@@ -441,9 +441,9 @@ void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)
         {
             b = static_cast<std::uint8_t>(rng.Next() & 0xFFU);
         }
-        (void)runtime::Lz4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
-        (void)runtime::Lz4DeltaCodec::Decode(base, junk, out);
-        (void)runtime::XorRleDecode(base, junk, out);
+        (void)core::Lz4DeltaCodec::Decompress(junk, out, 64UZ * 1024UZ);
+        (void)core::Lz4DeltaCodec::Decode(base, junk, out);
+        (void)core::XorRleDecode(base, junk, out);
     }
 }
 
@@ -478,7 +478,7 @@ void MutatePayload(XorShift64& rng, std::vector<std::uint8_t>& buf, std::size_t 
 TEST_CASE("rewind_fuzz: corrupt codecs")
 {
     XorShift64 rng{0xFEEDFACE12345678ULL};
-    runtime::Lz4DeltaCodec codec;
+    core::Lz4DeltaCodec codec;
     constexpr std::size_t kBaseSize = 8192U;
     std::vector<std::uint8_t> base(kBaseSize);
     for (std::uint8_t& b : base)
@@ -496,7 +496,7 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
     std::vector<std::uint8_t> valid_rle;
     CHECK(codec.Compress(base, valid_comp));
     CHECK(codec.Encode(base, target, valid_delta));
-    CHECK(runtime::XorRleEncode(base, target, valid_rle));
+    CHECK(core::XorRleEncode(base, target, valid_rle));
 
     FuzzRandomGarbage(rng, base);
 
@@ -510,16 +510,16 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
         MutatePayload(rng, mut_comp, mode, false);
         MutatePayload(rng, mut_delta, mode, true);
         MutatePayload(rng, mut_rle, mode, false);
-        (void)runtime::Lz4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
-        (void)runtime::Lz4DeltaCodec::Decode(base, mut_delta, out);
-        (void)runtime::XorRleDecode(base, mut_rle, out);
+        (void)core::Lz4DeltaCodec::Decompress(mut_comp, out, 64UZ * 1024UZ);
+        (void)core::Lz4DeltaCodec::Decode(base, mut_delta, out);
+        (void)core::XorRleDecode(base, mut_rle, out);
     }
 
-    CHECK(runtime::Lz4DeltaCodec::Decompress(valid_comp, out));
+    CHECK(core::Lz4DeltaCodec::Decompress(valid_comp, out));
     CHECK(out == base);
-    CHECK(runtime::Lz4DeltaCodec::Decode(base, valid_delta, out));
+    CHECK(core::Lz4DeltaCodec::Decode(base, valid_delta, out));
     CHECK(out == target);
-    CHECK(runtime::XorRleDecode(base, valid_rle, out));
+    CHECK(core::XorRleDecode(base, valid_rle, out));
     CHECK(out == target);
 }
 } // namespace

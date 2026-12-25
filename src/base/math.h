@@ -1,8 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <type_traits>
 
 namespace core
@@ -76,6 +80,47 @@ template <typename T, typename U>
     using R = std::common_type_t<T, U>;
     const R remainder = static_cast<R>(value) % static_cast<R>(modulus);
     return remainder < 0 ? static_cast<R>(remainder + static_cast<R>(modulus)) : remainder;
+}
+
+[[nodiscard]] constexpr std::uint64_t NextXoshiro256(std::array<std::uint64_t, 4>& state) noexcept
+{
+    constexpr int kRotlOut = 23;
+    constexpr int kRotlState = 45;
+    constexpr unsigned kShiftState = 17U;
+    auto& [s0, s1, s2, s3] = state;
+    const std::uint64_t result = std::rotl(s0 + s3, kRotlOut) + s0;
+    const std::uint64_t shifted = s1 << kShiftState;
+    s2 ^= s0;
+    s3 ^= s1;
+    s1 ^= s2;
+    s0 ^= s3;
+    s2 ^= shifted;
+    s3 = std::rotl(s3, kRotlState);
+    return result;
+}
+
+[[nodiscard]] constexpr std::size_t SystemRamCacheTierScale(int system_ram_mib) noexcept
+{
+    constexpr int kLowRamMiB = 1024;
+    constexpr int kSmallRamMiB = 2048;
+    constexpr int kMidRamMiB = 4096;
+    if (system_ram_mib <= 0)
+    {
+        return 0UZ;
+    }
+    if (system_ram_mib <= kLowRamMiB)
+    {
+        return 1UZ;
+    }
+    if (system_ram_mib <= kSmallRamMiB)
+    {
+        return 2UZ;
+    }
+    if (system_ram_mib <= kMidRamMiB)
+    {
+        return 4UZ;
+    }
+    return 8UZ;
 }
 
 }

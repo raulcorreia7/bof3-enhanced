@@ -228,94 +228,6 @@ bool ParseTOMLFields(std::string_view text, SaveSlotFields& out, std::string& er
     return true;
 }
 
-bool DecodeJSONUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
-{
-    constexpr std::size_t kUnicodeDigits = 4U;
-    constexpr char32_t kSurrogateMin = 0xD800U;
-    constexpr char32_t kSurrogateMax = 0xDFFFU;
-    if (pos + kUnicodeDigits > text.size())
-    {
-        return false;
-    }
-    const auto bytes = core::HexDecode(text.substr(pos, kUnicodeDigits));
-    if (!bytes || bytes->size() != 2U)
-    {
-        return false;
-    }
-    pos += kUnicodeDigits;
-    const char32_t cp = core::ReadBe16(bytes->data());
-    if (cp >= kSurrogateMin && cp <= kSurrogateMax)
-    {
-        return false;
-    }
-    core::AppendUTF8(out, cp);
-    return true;
-}
-
-bool DecodeJSONEscape(std::string_view text, std::size_t& pos, std::string& out)
-{
-    if (pos >= text.size())
-    {
-        return false;
-    }
-    const char esc = text[pos++];
-    switch (esc)
-    {
-    case '"':
-    case '\\':
-    case '/':
-        out.push_back(esc);
-        return true;
-    case 'b':
-        out.push_back('\b');
-        return true;
-    case 'f':
-        out.push_back('\f');
-        return true;
-    case 'n':
-        out.push_back('\n');
-        return true;
-    case 'r':
-        out.push_back('\r');
-        return true;
-    case 't':
-        out.push_back('\t');
-        return true;
-    case 'u':
-        return DecodeJSONUnicodeEscape(text, pos, out);
-    default:
-        return false;
-    }
-}
-
-std::optional<std::string> ParseJSONString(std::string_view text, std::size_t& pos)
-{
-    if (pos >= text.size() || text[pos] != '"')
-    {
-        return std::nullopt;
-    }
-    ++pos;
-    std::string out;
-    while (pos < text.size())
-    {
-        const char ch = text[pos++];
-        if (ch == '"')
-        {
-            return out;
-        }
-        if (ch == '\\')
-        {
-            if (!DecodeJSONEscape(text, pos, out))
-            {
-                return std::nullopt;
-            }
-            continue;
-        }
-        out.push_back(ch);
-    }
-    return std::nullopt;
-}
-
 void SkipJSONWhitespace(std::string_view text, std::size_t& pos) noexcept
 {
     while (pos < text.size() &&
@@ -332,7 +244,7 @@ void SkipJSONBracketed(std::string_view text, std::size_t& pos)
     {
         if (text[pos] == '"')
         {
-            (void)ParseJSONString(text, pos);
+            (void)core::ParseJSONStringAt(text, pos);
             continue;
         }
         if (text[pos] == '{' || text[pos] == '[')
@@ -357,7 +269,7 @@ void SkipJSONValue(std::string_view text, std::size_t& pos)
     }
     if (text[pos] == '"')
     {
-        (void)ParseJSONString(text, pos);
+        (void)core::ParseJSONStringAt(text, pos);
         return;
     }
     if (text[pos] == '{' || text[pos] == '[')
@@ -383,7 +295,7 @@ std::optional<std::string> ParseJSONNextKey(std::string_view text, std::size_t& 
     {
         return std::nullopt;
     }
-    auto parsed_key = ParseJSONString(text, pos);
+    auto parsed_key = core::ParseJSONStringAt(text, pos);
     if (!parsed_key)
     {
         return std::nullopt;
@@ -421,7 +333,7 @@ std::optional<std::string> FindJSONValue(std::string_view text, std::string_view
         {
             if (text[pos] == '"')
             {
-                return ParseJSONString(text, pos);
+                return core::ParseJSONStringAt(text, pos);
             }
             const std::size_t end_tok = text.find_first_of(",}\r\n \t", pos);
             return std::string(text.substr(

@@ -4,7 +4,7 @@
 
 #include "base/endian.h"
 #include "doctest.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_source.h"
 #include "platform/audio/null_audio.h"
 #include "platform/input/null_input.h"
 #include "platform/video/null_video.h"

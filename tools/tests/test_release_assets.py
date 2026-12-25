@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
+import stat
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -257,6 +260,105 @@ class ReleasePeCheckTest(unittest.TestCase):
         verify_sh = (REPO_ROOT / "tools/verify_release.sh").read_text(encoding="utf-8")
         self.assertIn("--check-pe", verify_sh)
         self.assertNotIn("objdump", verify_sh)
+
+    @staticmethod
+    def _make_windows_pkg_dir(root: Path) -> Path:
+        pkg = root / "bof3-enhanced-0.8.8-windows-x64"
+        pkg.mkdir()
+        pe = make_pe_bytes(dll_names=("KERNEL32.dll", "USER32.dll"))
+        for name in ("bof3-enhanced.exe", "bof3-launcher.exe", "game.dll"):
+            path = pkg / name
+            path.write_bytes(pe)
+            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        (pkg / "README.md").write_text("readme\n", encoding="utf-8")
+        (pkg / "NOTICE").write_text("stb\n", encoding="utf-8")
+        (pkg / "NOTICE-game").write_text("Breath of Fire III Decompilation\n", encoding="utf-8")
+        steam = pkg / "steam"
+        steam.mkdir()
+        for asset in (
+            "bof3-enhanced.desktop",
+            "bof3.ico",
+            "bof3.icns",
+            "app-icon-184x184.jpg",
+            "icon-16.png",
+            "icon-24.png",
+            "icon-32.png",
+            "icon-48.png",
+            "icon-64.png",
+            "icon-128.png",
+            "icon-256.png",
+            "icon-512.png",
+            "icon-1024.png",
+            "capsule-460x215.png",
+            "capsule-920x430.png",
+            "capsule-keyart-460x215.png",
+            "capsule-keyart-920x430.png",
+            "capsule-small-462x174.png",
+            "capsule-main-1232x706.png",
+            "capsule-vertical-748x896.png",
+            "library-capsule-600x900.png",
+            "library-hero-3840x1240.png",
+            "library-logo-1280x720.png",
+        ):
+            (steam / asset).write_bytes(b"x")
+        return pkg
+
+    @unittest.skipUnless(sys.platform == "linux", "wine probe runs on Linux")
+    def test_verify_release_wine_probe_skips_when_broken_and_runs_when_healthy(self) -> None:
+        verify_sh = REPO_ROOT / "tools/verify_release.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = self._make_windows_pkg_dir(root)
+
+            broken_wine = root / "broken-wine"
+            broken_wine.write_text("#!/usr/bin/env bash\nexit 139\n", encoding="utf-8")
+            broken_wine.chmod(0o755)
+            env_broken = os.environ.copy()
+            env_broken["VERIFY_WINE"] = str(broken_wine)
+            res_broken = subprocess.run(
+                ["bash", str(verify_sh), str(pkg)],
+                capture_output=True,
+                text=True,
+                env=env_broken,
+                check=False,
+            )
+            self.assertEqual(res_broken.returncode, 0, res_broken.stderr)
+            self.assertIn("wine unavailable or non-functional", res_broken.stdout)
+
+            ok_wine = root / "ok-wine"
+            ok_wine.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                '[ -n "${WINEPREFIX:-}" ] && [ "${WINEDEBUG:-}" = "-all" ] || exit 99\n'
+                'if [ "${1:-}" = "cmd" ]; then exit 0; fi\n'
+                "shift\n"
+                'case "${1:-}" in\n'
+                '  --version) echo "bof3-enhanced 0.8.8" ;;\n'
+                "  --help) echo usage ;;\n"
+                "  --vanilla)\n"
+                '    if [[ "$*" == *"--out no-disc"* ]]; then\n'
+                "      mkdir -p no-disc\n"
+                "      printf '\"bof3-enhanced DISC\", put bof3-enhanced beside\\n' > no-disc/log.txt\n"
+                "      exit 2\n"
+                "    fi\n"
+                '    echo "failed to load game module: game.dll" >&2\n'
+                "    exit 2\n"
+                "    ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            ok_wine.chmod(0o755)
+            env_ok = os.environ.copy()
+            env_ok["VERIFY_WINE"] = str(ok_wine)
+            res_ok = subprocess.run(
+                ["bash", str(verify_sh), str(pkg)],
+                capture_output=True,
+                text=True,
+                env=env_ok,
+                check=False,
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            self.assertIn("bof3-enhanced 0.8.8", res_ok.stdout)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@
 extern "C" uint16_t NativeActiveBattleMagicAbilityID(void);
 
 #include "../cheats/rewards.h"
-#include "../formulas/encounter_tiers.h"
+#include "../formulas/data_encounter_tiers.h"
 #include "audio/se.h"
 #include "battle/records.h"
 #include "common/util.h"

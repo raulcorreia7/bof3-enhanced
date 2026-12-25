@@ -2,7 +2,7 @@
 
 #include "base/arena.h"
 #include "base/scratch_arena.h"
-#include "runtime/saves/codec.h"
+#include "base/snapshot_codec.h"
 
 #include <condition_variable>
 #include <cstddef>
@@ -119,7 +119,7 @@ private:
     core::Arena& EnsureWorkerScratch(std::size_t raw_bytes);
 
     RewindConfig m_config{};
-    Lz4DeltaCodec m_codec;
+    core::Lz4DeltaCodec m_codec;
     std::deque<Gop> m_gops;
     std::vector<std::uint8_t> m_active_keyframe;
     core::ScratchLease m_scratch_lease;

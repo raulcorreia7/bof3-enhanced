@@ -406,26 +406,37 @@ bool EnsureTexScaleTransfer(Uint32 need_bytes)
 
 void EvictForBudget(std::uint64_t need_bytes, std::uint64_t pinned_clock)
 {
-    auto& gpu = ActiveGPU();
-    while (gpu.tex_cache.tex_scale_cache_bytes + need_bytes >
-               gpu.tex_cache.tex_scale_budget_bytes &&
-           !gpu.tex_cache.tex_scale_lru.empty())
+    auto& cache = ActiveGPU().tex_cache;
+    std::size_t skipped_pinned = 0U;
+    while (cache.tex_scale_cache_bytes + need_bytes > cache.tex_scale_budget_bytes &&
+           !cache.tex_scale_lru.Empty())
     {
-        const auto victim = gpu.tex_cache.tex_scale_cache.find(gpu.tex_cache.tex_scale_lru.front());
-        if (victim == gpu.tex_cache.tex_scale_cache.end())
+        const std::uint32_t victim_slot = cache.tex_scale_lru.SelectVictim();
+        if (victim_slot == core::SlotLruPool<TexScaleKey>::kInvalid)
         {
-            gpu.tex_cache.tex_scale_lru.pop_front();
+            break;
+        }
+        const TexScaleKey victim_key = cache.tex_scale_lru.At(victim_slot);
+        const auto victim = cache.tex_scale_cache.find(victim_key);
+        if (victim == cache.tex_scale_cache.end())
+        {
+            cache.tex_scale_lru.Erase(victim_slot);
             continue;
         }
         if (victim->second.last_used > pinned_clock)
         {
-            break;
+            if (++skipped_pinned >= cache.tex_scale_lru.Size())
+            {
+                break;
+            }
+            continue;
         }
-        gpu.tex_cache.tex_scale_cache_bytes -= victim->second.bytes;
-        gpu.tex_cache.tex_scale_lru.pop_front();
-        gpu.tex_cache.tex_scale_cache.erase(victim);
-        ++gpu.tex_cache.tex_scale_evictions;
-        ++gpu.tex_cache.tex_scale_generation;
+        skipped_pinned = 0U;
+        cache.tex_scale_cache_bytes -= victim->second.bytes;
+        cache.tex_scale_lru.Erase(victim_slot);
+        cache.tex_scale_cache.erase(victim);
+        ++cache.tex_scale_evictions;
+        ++cache.tex_scale_generation;
     }
 }
 
@@ -825,8 +836,7 @@ const TexScaleEntry* InsertCacheEntry(GPUContext& gpu, const TexScaleKey& key, G
                                       GPUTextureHandle normal_tex, GPUTextureHandle orm_tex,
                                       std::uint64_t entry_bytes, bool authored)
 {
-    gpu.tex_cache.tex_scale_lru.push_back(key);
-    const auto lru_it = std::prev(gpu.tex_cache.tex_scale_lru.end());
+    const std::uint32_t lru_slot = gpu.tex_cache.tex_scale_lru.EmplaceFront(key);
     const auto entry =
         gpu.tex_cache.tex_scale_cache.emplace(key, TexScaleEntry{
                                                        std::move(tex),
@@ -834,7 +844,7 @@ const TexScaleEntry* InsertCacheEntry(GPUContext& gpu, const TexScaleKey& key, G
                                                        std::move(orm_tex),
                                                        entry_bytes,
                                                        ++gpu.tex_cache.tex_scale_clock,
-                                                       lru_it,
+                                                       lru_slot,
                                                        authored,
                                                    });
     gpu.tex_cache.tex_scale_cache_bytes += entry_bytes;
@@ -944,7 +954,7 @@ const TexScaleEntry* TouchScaledTexture(GPUContext& gpu, const TexScaleKey& key)
         return nullptr;
     }
     it->second.last_used = ++cache.tex_scale_clock;
-    cache.tex_scale_lru.splice(cache.tex_scale_lru.end(), cache.tex_scale_lru, it->second.lru_it);
+    cache.tex_scale_lru.Touch(it->second.lru_slot);
     ++cache.tex_scale_hits;
     return &it->second;
 }
@@ -1194,7 +1204,7 @@ void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
 {
     auto& gpu = ActiveGPU();
     decltype(gpu.tex_cache.tex_scale_cache){}.swap(gpu.tex_cache.tex_scale_cache);
-    gpu.tex_cache.tex_scale_lru.clear();
+    gpu.tex_cache.tex_scale_lru.Clear();
     gpu.tex_cache.tex_scale_cache_bytes = 0U;
     gpu.tex_cache.tex_scale_clock = 0U;
     ++gpu.tex_cache.tex_scale_generation;

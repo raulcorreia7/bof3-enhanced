@@ -2,16 +2,16 @@
 
 #include "game/descriptor.h"
 #ifdef GAME_SCRIPT_BRIDGE
-  #include "game/mod_host_adapter.h"
+  #include "game/mods/mod_host_adapter.h"
 #endif
 #include "game/emi.h"
-#include "game/field_assets.h"
+#include "game/field/field_assets.h"
 #include "game/hooks.h"
 #include "game/qol/auto_battle.h"
 #include "game/qol/desert_directions.h"
 #include "game/save_codec.h"
 #ifdef ENHANCED_WITH_SIM
-  #include "game/sim_setup.h"
+  #include "game/sim/sim_setup.h"
 #endif
 #include "console/cdrom/disc.h"
 #include "console/pad_bits.h"
