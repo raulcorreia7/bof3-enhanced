@@ -461,6 +461,11 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
         ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 1280.0F / 800.0F);
     CHECK((exact_deck.src.w == 1536 && exact_deck.src.h == 960 &&
            std::abs(exact_deck.rendered_aspect - 1.6F) < 1e-4F));
+    // Small gains above 4:3 (e.g. 1300x960, 1.354:1) still expand to fill 100% of real estate.
+    const auto exact_slight =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 1300.0F / 960.0F);
+    CHECK((exact_slight.src.w == 1300 && exact_slight.src.h == 960 &&
+           std::abs(exact_slight.rendered_aspect - (1300.0F / 960.0F)) < 1e-4F));
     // Guard-band columns beyond kMaxWidescreenExtraCols (1056) are never exposed.
     const auto exact_clamped =
         ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 6000.0F / 1000.0F);

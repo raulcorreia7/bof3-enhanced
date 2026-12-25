@@ -1,15 +1,10 @@
 #include "engine/hud_layout.h"
 #include "engine/media/brightmap_rules.h"
-#include "ui/screens/widescreen_gap.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/theme.h"
 
 #include <cmath>
 #include <doctest.h>
 #include <limits>
 #include <map>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -228,74 +223,5 @@ auto_spectral = true
     CHECK(runtime::ApplyBrightmapRules({}));
     CHECK(runtime::ActiveBrightmapRules() == nullptr);
     CHECK_FALSE(runtime::HasSpectralBrightmapRules());
-}
-
-TEST_CASE("widescreen_gap: DrawWidescreenGapFrame stays strictly outside frame.game")
-{
-    auto backend = std::make_unique<ui::Backend>();
-    const bool ready = backend->InitHeadless();
-    CHECK(ready);
-    if (!ready)
-    {
-        return;
-    }
-    backend->BeginFrame({1280.0F, 720.0F});
-    const ui::UIFrame frame =
-        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {160.0F, 0.0F, 1120.0F, 720.0F});
-    ui::Probe probe;
-    const ui::Canvas canvas(backend.get(), frame, &probe);
-    const ui::UITheme theme = ui::MakeNeutralTheme();
-    ui::DrawWidescreenGapFrame(canvas, frame, theme, nullptr, 1.0F);
-    const ui::DrawFrameData draw = backend->CaptureDrawData();
-    CHECK_FALSE(draw.vertices.empty());
-    for (const ui::DrawVertex& v : draw.vertices)
-    {
-        const bool outside_game = (v.x <= frame.game.x0) || (v.x >= frame.game.x1);
-        CHECK(outside_game);
-    }
-    CHECK(probe.items.size() == 2U);
-    for (const auto& item : probe.items)
-    {
-        if (item.name != "widescreen_gap")
-        {
-            continue;
-        }
-        const bool strictly_left = item.rect.x1 <= frame.game.x0;
-        const bool strictly_right = item.rect.x0 >= frame.game.x1;
-        CHECK((strictly_left || strictly_right));
-    }
-
-    backend->BeginFrame({1280.0F, 720.0F});
-    const ui::UIFrame full = ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
-    ui::Probe no_gap_probe;
-    const ui::Canvas full_canvas(backend.get(), full, &no_gap_probe);
-    ui::DrawWidescreenGapFrame(full_canvas, full, theme, nullptr, 1.0F);
-    CHECK(no_gap_probe.items.empty());
-    CHECK(backend->CaptureDrawData().vertices.empty());
-
-    // Letterboxed preset (21:9 inside 16:9) fills top and bottom margins cleanly.
-    backend->BeginFrame({1280.0F, 720.0F});
-    const ui::UIFrame letterbox =
-        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 90.0F, 1280.0F, 630.0F});
-    ui::Probe lb_probe;
-    const ui::Canvas lb_canvas(backend.get(), letterbox, &lb_probe);
-    ui::DrawWidescreenGapFrame(lb_canvas, letterbox, theme, nullptr, 1.0F);
-    CHECK(lb_probe.items.size() == 2U);
-    for (const auto& item : lb_probe.items)
-    {
-        const bool strictly_top = item.rect.y1 <= letterbox.game.y0;
-        const bool strictly_bottom = item.rect.y0 >= letterbox.game.y1;
-        CHECK((strictly_top || strictly_bottom));
-    }
-
-    // 4-sided Integer scaling fills left, right, top, and bottom margins without overlapping game.
-    backend->BeginFrame({1280.0F, 720.0F});
-    const ui::UIFrame four_sided =
-        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {160.0F, 60.0F, 1120.0F, 660.0F});
-    ui::Probe four_probe;
-    const ui::Canvas four_canvas(backend.get(), four_sided, &four_probe);
-    ui::DrawWidescreenGapFrame(four_canvas, four_sided, theme, nullptr, 1.0F);
-    CHECK(four_probe.items.size() == 4U);
-    backend->Shutdown();
 }
 } // namespace

@@ -345,18 +345,19 @@ void CropOverscan(PresentSourceSpec& out, int target_logical_w, int page, int sc
     out.full_src = {margin * scale, page * scale, clamped_disp_w * scale, out.disp_h * scale};
 }
 
-float DesiredExactWideAspect(const GPUContext& gpu, const PresentRect& safe_dst) noexcept
+float DesiredExactWideAspect(const GPUContext& gpu, const PresentRect& safe_dst,
+                             float base_aspect) noexcept
 {
-    if (safe_dst.w <= 0 || safe_dst.h <= 0 || GetWidescreenExtraCols() <= 0)
+    if (safe_dst.w <= 0 || safe_dst.h <= 0)
     {
         return 0.0F;
     }
     const float screen_aspect = static_cast<float>(safe_dst.w) / static_cast<float>(safe_dst.h);
     if (gpu.present.widescreen_auto)
     {
-        return screen_aspect;
+        return screen_aspect > base_aspect ? screen_aspect : 0.0F;
     }
-    if (gpu.present.widescreen_preset_mode)
+    if (GetWidescreenExtraCols() > 0 && gpu.present.widescreen_preset_mode)
     {
         const float preset_aspect =
             ResolveWidescreenPresetAspect(*gpu.present.widescreen_preset_mode);
@@ -375,7 +376,7 @@ void ApplyWideSourceCrop(const GPUContext& gpu, PresentSourceSpec& out, int targ
 {
     if (safe_dst.has_value() && out.mode != AspectMode::Integer && gpu.disp_w > 0)
     {
-        const float desired_aspect = DesiredExactWideAspect(gpu, *safe_dst);
+        const float desired_aspect = DesiredExactWideAspect(gpu, *safe_dst, out.aspect);
         if (desired_aspect > 0.0F)
         {
             const ExactWideSourceCrop exact =
@@ -465,12 +466,12 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
     return out;
 }
 
-AspectMode ResolvePresentAspectMode(const GPUContext& /*gpu*/, const PresentSourceSpec& src,
+AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
                                     const PresentRect& safe_dst) noexcept
 {
     if ((src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt) || safe_dst.w <= 0 ||
         safe_dst.h <= 0 || src.aspect <= 0.0F || !WidePresentActive() ||
-        GetWidescreenExtraCols() <= 0)
+        (!gpu.present.widescreen_auto && GetWidescreenExtraCols() <= 0))
     {
         return src.mode;
     }
