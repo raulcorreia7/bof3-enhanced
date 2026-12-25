@@ -10,13 +10,19 @@
 
   #include <algorithm>
   #include <array>
-  #include <cerrno>
   #include <cstddef>
-  #include <poll.h>
   #include <span>
   #include <string>
   #include <string_view>
   #include <vector>
+
+  #if defined(__has_include) && __has_include(<poll.h>)
+    #define BOF3_HAVE_POSIX_POLL 1
+    #include <cerrno>
+    #include <poll.h>
+  #else
+    #define BOF3_HAVE_POSIX_POLL 0
+  #endif
 
 namespace platform::net
 {
@@ -90,10 +96,12 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
     }
     constexpr std::size_t kChunkBytes = 16384UZ;
     std::array<std::byte, kChunkBytes> chunk{};
+  #if BOF3_HAVE_POSIX_POLL
     const SDL_PropertiesID props = SDL_GetIOProperties(stream);
     const int fd = props != 0U ? static_cast<int>(SDL_GetNumberProperty(
                                      props, SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER, -1))
                                : -1;
+  #endif
     for (;;)
     {
         const std::size_t count = SDL_ReadIO(stream, chunk.data(), chunk.size());
@@ -117,6 +125,7 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
             return false;
         }
         // SDL process pipes are non-blocking; block in poll() until curl writes or closes.
+  #if BOF3_HAVE_POSIX_POLL
         if (fd >= 0)
         {
             pollfd pfd{};
@@ -136,6 +145,9 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
         {
             SDL_Delay(1);
         }
+  #else
+        SDL_Delay(1);
+  #endif
     }
 }
 

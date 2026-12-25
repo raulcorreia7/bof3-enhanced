@@ -2,10 +2,15 @@
 #include "platform/net/transport.h"
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#ifdef _WIN32
+  #include <cstdlib>
+#endif
 #include <curl/curl.h>
+#include <curl/curlver.h>
 #include <curl/easy.h>
 #include <curl/system.h>
 #include <format>
@@ -38,9 +43,33 @@ constexpr long kHTTPSeeOther = 303L;
 constexpr long kHTTPTempRedirect = 307L;
 constexpr long kHTTPPermRedirect = 308L;
 
+#ifdef _WIN32
+std::atomic<bool> g_process_exiting{false};
+
+void MarkProcessExiting() noexcept
+{
+    g_process_exiting.store(true, std::memory_order_release);
+}
+#endif
+
+[[nodiscard]] bool IsProcessExiting() noexcept
+{
+#ifdef _WIN32
+    return g_process_exiting.load(std::memory_order_acquire);
+#else
+    return false;
+#endif
+}
+
 struct CurlGlobalInit
 {
-    CurlGlobalInit() { curl_global_init(CURL_GLOBAL_DEFAULT); }
+    CurlGlobalInit()
+    {
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+#ifdef _WIN32
+        std::atexit(MarkProcessExiting);
+#endif
+    }
 };
 
 struct CurlShare
@@ -79,14 +108,19 @@ struct CurlShare
         curl_share_setopt(ptr, CURLSHOPT_USERDATA, this);
         curl_share_setopt(ptr, CURLSHOPT_LOCKFUNC, Lock);
         curl_share_setopt(ptr, CURLSHOPT_UNLOCKFUNC, Unlock);
+#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x073900
         curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+#endif
+#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x070a03
         curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
         curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+#endif
     }
 
     ~CurlShare()
     {
-        if (ptr != nullptr)
+        // On Windows DLL/process teardown, skipping cleanup avoids loader-lock deadlocks.
+        if (ptr != nullptr && !IsProcessExiting())
         {
             curl_share_cleanup(ptr);
         }
@@ -133,7 +167,8 @@ struct ThreadCurlHandle
 
     ~ThreadCurlHandle()
     {
-        if (ptr != nullptr)
+        // We never call curl_global_cleanup(), and share outlives ptr by member order.
+        if (ptr != nullptr && !IsProcessExiting())
         {
             curl_easy_cleanup(ptr);
         }
@@ -440,6 +475,25 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
     return "";
 }
 
+#if !(defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075500)
+[[nodiscard]] long ProtocolBitmask(TransportScheme scheme) noexcept
+{
+    switch (scheme)
+    {
+    case TransportScheme::Https:
+        return CURLPROTO_HTTPS;
+    case TransportScheme::HTTP:
+        return CURLPROTO_HTTP;
+    case TransportScheme::Sftp:
+        return CURLPROTO_SFTP;
+    case TransportScheme::File:
+    case TransportScheme::Unknown:
+        return 0L;
+    }
+    return 0L;
+}
+#endif
+
 [[nodiscard]] bool IsRedirectCode(long code) noexcept
 {
     return code == kHTTPMoved || code == kHTTPFound || code == kHTTPSeeOther ||
@@ -454,7 +508,7 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
     case CURLE_RECV_ERROR:
     case CURLE_SEND_ERROR:
     case CURLE_GOT_NOTHING:
-#ifdef CURLE_HTTP2_STREAM
+#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x073100
     case CURLE_HTTP2_STREAM:
 #endif
         return true;
@@ -467,7 +521,12 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
                          TransportScheme scheme, std::size_t max_bytes, WriteContext& ctx)
 {
     curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075500
     curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, proto);
+#else
+    (void)proto;
+    curl_easy_setopt(handle, CURLOPT_PROTOCOLS, ProtocolBitmask(scheme));
+#endif
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
     curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, kLowSpeedLimitBytesPerSec);
