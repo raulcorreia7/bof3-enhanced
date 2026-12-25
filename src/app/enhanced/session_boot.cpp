@@ -39,6 +39,8 @@
 #include "features/feature_registry.h"
 #include "features/registry.h"
 #include "platform/api/factories.h"
+#include "platform/api/window_host.h"
+#include "platform/input/null_input.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/shader_hot_reload.h"
@@ -91,6 +93,16 @@
 
 namespace runtime
 {
+
+Session::Session() noexcept
+{
+    services.events = &event_bus;
+    services.audio = &live_audio;
+    services.disk = &disk_worker;
+}
+
+Session::~Session() = default;
+
 namespace
 {
 struct LoggedRngState

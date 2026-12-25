@@ -6,6 +6,7 @@
 #include "platform/video/tex_upscale.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>

@@ -6,28 +6,22 @@
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
 
-#include "engine/assets/asset_cache.h"
-#include "engine/assets/asset_source.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
-#include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#include "platform/api/window_host.h"
 #include "platform/audio/audio_out.h"
-#include "platform/input/null_input.h"
 #include "platform/video/upscaler_module_abi.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/dynamic_module.h"
-#include "runtime/game.h"
 #include "runtime/machine.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/ui_module_abi.h"
@@ -44,14 +38,28 @@
 #include <utility>
 #include <vector>
 
-namespace platform::gfx
+namespace platform
+{
+class IWindowHost;
+
+namespace gfx
 {
 class IHostVideo;
 }
 
+namespace input
+{
+class IPadInputSource;
+}
+} // namespace platform
+
 namespace runtime
 {
+class AssetSource;
+class BoundedByteLruCache;
+struct Game;
 class GameModuleSlot;
+class Machine;
 
 using UiModuleSlot = DynamicModuleSlot<ui::UiModuleHost, ui::UiModuleDescriptor>;
 using UpscalerModuleSlot =
@@ -367,12 +375,12 @@ struct BootState
 
 struct Session
 {
-    Session() noexcept
-    {
-        services.events = &event_bus;
-        services.audio = &live_audio;
-        services.disk = &disk_worker;
-    }
+    Session() noexcept;
+    ~Session();
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    Session(Session&&) = delete;
+    Session& operator=(Session&&) = delete;
 
     runtime::Probe achievements;
     platform::audio::AudioOut live_audio;

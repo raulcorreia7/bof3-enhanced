@@ -10,6 +10,7 @@
 #include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_cpuinfo.h>
 
 #include <algorithm>
 #include <array>

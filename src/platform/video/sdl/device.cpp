@@ -22,6 +22,7 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>

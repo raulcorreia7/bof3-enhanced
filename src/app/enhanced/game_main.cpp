@@ -8,7 +8,6 @@
 #include "console/snapshot.h"
 
 #include "base/build_info.h"
-#include "base/feature_flags.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"

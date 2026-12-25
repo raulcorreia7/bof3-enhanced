@@ -1,5 +1,6 @@
 #include "platform/window/host.h"
 
+#include "platform/window/frame_pacer.h"
 #include "platform/window/sdl_convert.h"
 #ifdef __ANDROID__
   #include <SDL3/SDL_system.h>

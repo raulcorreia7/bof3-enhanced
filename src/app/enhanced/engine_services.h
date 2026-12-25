@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -122,7 +121,7 @@ struct EngineServices
             }
             entry.health = SubsystemHealth::Degraded;
             entry.last_error =
-                std::format("subsystem '{}' failed to initialize", entry.instance->Name());
+                "subsystem '" + std::string(entry.instance->Name()) + "' failed to initialize";
             core::Log::Warn("session", "{}; continuing in degraded mode", entry.last_error);
             PublishToast(entry.last_error, "error");
             if (!entry.instance->IsOptional())

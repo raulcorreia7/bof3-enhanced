@@ -4,7 +4,6 @@
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
 
-#include "base/arena.h"
 #include "base/clock.h"
 #include "base/log.h"
 #include "base/math.h"
@@ -22,13 +21,12 @@
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "engine/settings/setting_text.h"
 #include "engine/worker.h"
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
-#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
+#include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
@@ -47,7 +45,6 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <ratio>
 #include <span>
 #include <string>
 #include <string_view>
