@@ -29,9 +29,29 @@ All user-visible changes to the port. The format follows
     behind `Impl` pointers so public headers stay free of third-party map headers.
   - Organized `src/base/` into topic folders (`memory/`, `jobs/`, `json/`, `log/`, `fs/`, `math/`,
     `os/`, `text/`).
+- **Per-Spell Battle VFX**
+  - Replaced the generic display-rate spell sparkle stream with per-spell visual profiles and
+    `SpellAnchorRole` targeting across Fire, Frost, Thunder, Wind, Earth, Holy, Shadow, Breath,
+    Heal, Drain, and Transform skills, suppressing unanchored screen-center fallbacks, deduplicating
+    AoE waves, and softening spell aura shader flicker.
 
 ### Fixed
 
+- **Video, Widescreen & Sprite Stitching**
+  - Prevented black-screen flashes during field turns, widescreen toggles, and fractional motion by
+    bumping `third_party/bof3-decomp` (`ac163bf4f5`, clamping extended ring rows, covering inset
+    flanks, and guarding near-plane `SZ`), deferring `motion.target` presentation until geometry is
+    drawn, and refreshing camera margins on widescreen changes.
+  - Fixed fast-run (`150%`-`300%`) terrain texture stitching with camera-predicted previous-frame
+    surface matching and dynamic travel limits, and fixed scaled and clipped multi-cell sprite quad
+    stitching (such as Weretiger `DRG02`) across shaders and texture caching.
+- **Party Editor, Audio & Fast-Load Sync**
+  - Fixed Party Editor active slots 1-3 to use real `CharacterId` values with decoded names, era/ID
+    labels, Empty options for slots 2-3, lead-slot blank protection, and roster-slot deduplication.
+  - Eliminated turbo audio aliasing, overrun pops, and XA/AsyncSPU races with a polyphase
+    Kaiser-windowed sinc resampler, refined WSOLA parameters, synchronous SPU pulls during turbo,
+    `DrainSPUWorker()` around XA mutations, and retail-ordered 1-frame EMI fast-load handoff (never
+    triggering `LoadingTurbo` during XA playback or battle walk-in/setup).
 - **Updater & Mod Store Progress States**
   - Fixed update and mod-pack download phase transitions so `SessionUpdater`, `component_updater`,
     and `ModStoreWorker` emit strict monotonic `Checking` / `Downloading` / `Verifying` /
