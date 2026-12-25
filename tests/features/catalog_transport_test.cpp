@@ -561,6 +561,10 @@ public:
         m_drop200_hits = 0;
         m_drop_no_range_hits = 0;
         m_drop_mismatch_hits = 0;
+        m_drop_total_too_big_hits = 0;
+        m_drop_416_hits = 0;
+        m_drop_redir_hits = 0;
+        m_echo_range_hits = 0;
         m_range_headers.clear();
     }
 
@@ -580,6 +584,18 @@ public:
     {
         const std::lock_guard lock(m_mutex);
         return m_drop200_hits;
+    }
+
+    [[nodiscard]] int Drop416Hits() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_drop_416_hits;
+    }
+
+    [[nodiscard]] int EchoRangeHits() const
+    {
+        const std::lock_guard lock(m_mutex);
+        return m_echo_range_hits;
     }
 
     [[nodiscard]] std::vector<std::string> RangeHeaders() const
@@ -702,6 +718,71 @@ private:
             return SendResponse(client, "206 Partial Content", extra, m_drop_payload.data() + 5U,
                                 m_drop_payload.size() - 5U);
         }
+        if (path == "/drop_total_too_big")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop_total_too_big_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            const std::string extra =
+                std::format("Accept-Ranges: bytes\r\nContent-Range: bytes {}-{}/{}\r\n",
+                            kDropCutBytes, m_drop_payload.size() - 1U, 64UZ * 1024UZ * 1024UZ);
+            return SendResponse(client, "206 Partial Content", extra, "", 0U);
+        }
+        if (path == "/drop_416")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop_416_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            (void)SendResponse(client, "416 Range Not Satisfiable", "Connection: close\r\n", "",
+                               0U);
+            return false;
+        }
+        if (path == "/drop_redir")
+        {
+            int hit = 0;
+            {
+                const std::lock_guard lock(m_mutex);
+                hit = ++m_drop_redir_hits;
+            }
+            RecordRange(range);
+            if (hit == 1)
+            {
+                const std::string head = std::format(
+                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\r\n",
+                    m_drop_payload.size());
+                (void)WriteAllFd(client, head.data(), head.size());
+                (void)WriteAllFd(client, m_drop_payload.data(), kDropCutBytes);
+                shutdown(client, SHUT_WR);
+                return false;
+            }
+            return SendResponse(client, "302 Found", "Location: /echo_no_range\r\n", "", 0U);
+        }
         return false;
     }
 
@@ -712,6 +793,16 @@ private:
         if (path == "/item")
         {
             constexpr std::string_view kBody = "reuse-ok";
+            return SendResponse(client, "200 OK", "", kBody.data(), kBody.size());
+        }
+        if (path == "/echo_no_range")
+        {
+            if (!range.empty())
+            {
+                const std::lock_guard lock(m_mutex);
+                ++m_echo_range_hits;
+            }
+            constexpr std::string_view kBody = "clean-hdr";
             return SendResponse(client, "200 OK", "", kBody.data(), kBody.size());
         }
         if (path == "/r0" || path == "/r1" || path == "/r2")
@@ -815,6 +906,10 @@ private:
     int m_drop200_hits = 0;
     int m_drop_no_range_hits = 0;
     int m_drop_mismatch_hits = 0;
+    int m_drop_total_too_big_hits = 0;
+    int m_drop_416_hits = 0;
+    int m_drop_redir_hits = 0;
+    int m_echo_range_hits = 0;
     std::vector<std::string> m_range_headers;
 };
 
@@ -887,6 +982,31 @@ TEST_CASE("catalog_transport: reuse, redirect policy, Content-Length cap, Range 
     // Mismatched Content-Range on 206 is rejected instead of corrupting output.
     const auto mismatch = transport->Fetch(base + "/drop_mismatch", 4UZ * 1024UZ * 1024UZ, kPolicy);
     CHECK(!mismatch.ok);
+
+    // 206 reporting total > max_bytes is rejected upfront.
+    const auto too_big =
+        transport->Fetch(base + "/drop_total_too_big", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(!too_big.ok);
+    CHECK(too_big.error.contains("maximum allowed size"));
+
+    // 416 Range Not Satisfiable fails cleanly without further retries.
+    server.ResetCounters();
+    const auto r416 = transport->Fetch(base + "/drop_416", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(!r416.ok);
+    CHECK(server.Drop416Hits() == 2);
+
+    // Redirect after a partial download clears Range and stale bytes on the next hop.
+    server.ResetCounters();
+    const auto redir_after_drop =
+        transport->Fetch(base + "/drop_redir", 4UZ * 1024UZ * 1024UZ, kPolicy);
+    CHECK(redir_after_drop.ok);
+    CHECK(redir_after_drop.body == ToBytes("clean-hdr"));
+    CHECK(server.EchoRangeHits() == 0);
+
+    // Reused handle carries no Range header into the next unrelated GET.
+    const auto clean_next = transport->Fetch(base + "/echo_no_range", 1024U, kPolicy);
+    CHECK(clean_next.ok);
+    CHECK(server.EchoRangeHits() == 0);
 
     // 4xx responses are never retried.
     server.ResetCounters();

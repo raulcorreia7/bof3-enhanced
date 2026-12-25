@@ -108,9 +108,9 @@ struct CurlShare
         curl_share_setopt(ptr, CURLSHOPT_USERDATA, this);
         curl_share_setopt(ptr, CURLSHOPT_LOCKFUNC, Lock);
         curl_share_setopt(ptr, CURLSHOPT_UNLOCKFUNC, Unlock);
-#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x073900
-        curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
-#endif
+        // Do not share CURL_LOCK_DATA_CONNECT across threads: libcurl 8.24.0 hits a NULL deref
+        // SEGV in curl_multi_perform under concurrent easy handles (7/20 repro with ASan).
+        // Each thread-local CURL* already keeps its own persistent TCP/TLS connection pool.
 #if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x070a03
         curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
         curl_share_setopt(ptr, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
@@ -643,6 +643,10 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
         }
         if (attempt + 1 < max_attempts && IsRetryableCurlError(rc))
         {
+            if (body.size() >= max_bytes)
+            {
+                return {.ok = false, .body = {}, .error = "Download exceeded maximum allowed size"};
+            }
             continue;
         }
         return {.ok = false,
