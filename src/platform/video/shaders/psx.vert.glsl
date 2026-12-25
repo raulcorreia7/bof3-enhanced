@@ -39,8 +39,10 @@ const uint kFlagFlipU = 0x0800u;
 const uint kFlagDither1 = 0x4000u;
 const uint kFlagDither2 = 0x1000u;
 const uint kFlagUntextured = 0x8000u;
-const uint kTpageMask = 0x25FFu;
+const uint kTpageMask = 0x2DFFu;
 const uint kTpagePerspective = 0x10000u;
+const uint kTpageScaledSpriteQuad = 0x20000u;
+const uint kTpageClippedSpriteQuad = 0x40000u;
 const uint kTexDepthMask = 0x180u;
 const uint kTexDepth15 = 0x100u;
 const uint kTexDepth8 = 0x80u;
@@ -49,9 +51,13 @@ void main()
 {
     uint texWord = tc.y;
     bool isPoly = (texWord & kFlagPoly) != 0u;
-    vec2 shift = isPoly ? polyShift : vec2(0.0);
-    bool hasSubpixel = halfPixel.y < 0.5 && projected.z != 0.0;
-    bool usePerspective = halfPixel.y < 0.5 && projected.z > 0.0;
+    bool isSpriteQuad = (texWord & kFlagSpriteQuad) != 0u;
+    bool isClippedSprite = isSpriteQuad && ((texWord & kFlagWallSeam) != 0u);
+    bool isScaledTarget = halfPixel.y < 0.5;
+    bool isScaledSpriteQuad = isScaledTarget && isSpriteQuad;
+    vec2 shift = (isPoly && !isScaledSpriteQuad) ? polyShift : vec2(0.0);
+    bool hasSubpixel = isScaledTarget && projected.z != 0.0;
+    bool usePerspective = isScaledTarget && projected.z > 0.0;
     vec2 p = hasSubpixel ? projected.xy : vec2(pos);
     vec2 ndc = ((p + drawOffset + shift) / targetSize) * 2.0 - 1.0;
     gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? projected.z : 1.0);
@@ -59,14 +65,17 @@ void main()
 
     vertexColor = color;
     ivec2 sampledUV = uv;
-    if ((texWord & kFlagWallSeam) != 0u)
+    if ((texWord & kFlagWallSeam) != 0u && !isSpriteQuad)
     {
         // The high byte holds the wall seam UV for scaled targets.
-        sampledUV = ((halfPixel.y < 0.5) ? (uv >> 8) : uv) & 255;
+        sampledUV = (isScaledTarget ? (uv >> 8) : uv) & 255;
     }
-    rawUV = isPoly ? vec2(sampledUV) : (vec2(sampledUV) - halfPixel);
+    rawUV = (isPoly || isScaledTarget) ? vec2(sampledUV) : (vec2(sampledUV) - halfPixel);
     clut = tc.x;
-    tpage = (texWord & kTpageMask) | (usePerspective ? kTpagePerspective : 0u);
+    uint spriteFlags = isScaledSpriteQuad
+        ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)
+        : 0u;
+    tpage = (texWord & kTpageMask) | (usePerspective ? kTpagePerspective : 0u) | spriteFlags;
     dither = ((texWord & kFlagDither1) != 0u ? 1u : 0u) | ((texWord & kFlagDither2) != 0u ? 2u : 0u);
     subPixelMask = 0u;
     texelShift = 0u;
@@ -103,7 +112,7 @@ void main()
     pageBase = ivec2(int(tpage & 0xFu) * 64, int((tpage >> 4u) & 1u) * 256);
     texWindow = twin;
     uvBounds = bounds;
-    if (halfPixel.y < 0.5 && (texWord & kFlagSpriteQuad) != 0u)
+    if (isScaledSpriteQuad && !isClippedSprite)
     {
         bool flippedU = (texWord & kFlagFlipU) != 0u;
         uvBounds.x += flippedU ? 1 : 0;

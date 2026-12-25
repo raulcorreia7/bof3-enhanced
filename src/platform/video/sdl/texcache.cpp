@@ -208,6 +208,8 @@ struct SampledPageSpec
     bool has_window = false;
 };
 
+} // namespace
+
 SDL_Rect IsolatedSpriteRect(const GPUVertex& v) noexcept
 {
     const bool is_poly = (v.tpage & kTpagePolygonBit) != 0U;
@@ -216,17 +218,34 @@ SDL_Rect IsolatedSpriteRect(const GPUVertex& v) noexcept
     {
         return {};
     }
-    // A sprite quad's trailing edges are one texel beyond the sampled span.
+    // An unclipped sprite quad's trailing edges are one texel beyond the sampled span.
+    const bool clipped_sprite = sprite_quad && ((v.tpage & kTpageSpriteQuadClippedBit) != 0U);
+    const bool shrink_trailing = sprite_quad && !clipped_sprite;
     const bool flipped_u = (v.tpage & kTpageSpriteQuadFlipUBit) != 0U;
-    const int min_u = v.u_min + static_cast<int>(sprite_quad && flipped_u);
-    const int max_u = v.u_max - static_cast<int>(sprite_quad && !flipped_u);
-    const int max_v = v.v_max - static_cast<int>(sprite_quad);
-    if (min_u < 0 || v.v_min < 0 || max_u > kPageMask || max_v > kPageMask)
+    int min_u = v.u_min + static_cast<int>(shrink_trailing && flipped_u);
+    int max_u = v.u_max - static_cast<int>(shrink_trailing && !flipped_u);
+    int min_v = v.v_min;
+    int max_v = v.v_max - static_cast<int>(shrink_trailing);
+    if (min_u >= 0 && max_u >= min_u && (min_u & ~kPageMask) == (max_u & ~kPageMask))
+    {
+        min_u &= kPageMask;
+        max_u &= kPageMask;
+    }
+    if (min_v >= 0 && max_v >= min_v && (min_v & ~kPageMask) == (max_v & ~kPageMask))
+    {
+        min_v &= kPageMask;
+        max_v &= kPageMask;
+    }
+    if (min_u < 0 || min_v < 0 || max_u < min_u || max_v < min_v || max_u > kPageMask ||
+        max_v > kPageMask)
     {
         return {};
     }
-    return {min_u, v.v_min, max_u - min_u + 1, max_v - v.v_min + 1};
+    return {min_u, min_v, max_u - min_u + 1, max_v - min_v + 1};
 }
+
+namespace
+{
 
 void ComputeSampledTexelBounds(const GPUVertex& v, bool has_window, int& min_u, int& max_u,
                                int& min_v, int& max_v) noexcept

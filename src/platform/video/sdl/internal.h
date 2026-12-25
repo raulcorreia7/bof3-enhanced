@@ -270,6 +270,9 @@ inline constexpr std::uint16_t kTpageMask = 0x01FFU;
 inline constexpr std::uint16_t kTpageTileSeamBit = 0x0200U;
 inline constexpr std::uint16_t kTpageSpriteQuadBit = 0x0400U;
 inline constexpr std::uint16_t kTpageSpriteQuadFlipUBit = 0x0800U;
+// Reuses kTpageTileSeamBit only when kTpageSpriteQuadBit is set (mutually exclusive with wall
+// seams packed by PackTileSeamUv).
+inline constexpr std::uint16_t kTpageSpriteQuadClippedBit = kTpageTileSeamBit;
 inline constexpr std::uint16_t kTpageCanDitherBit = 0x1000U;
 inline constexpr std::uint16_t kTpagePolygonBit = 0x2000U;
 inline constexpr std::uint16_t kTpageDitherBit = 0x4000U;
@@ -2186,6 +2189,9 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd);
 int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key);
+[[nodiscard]] std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
+                                            std::uint16_t tpage) noexcept;
+[[nodiscard]] SDL_Rect IsolatedSpriteRect(const GPUVertex& v) noexcept;
 
 } // namespace detail
 } // namespace platform::gfx

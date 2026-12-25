@@ -164,15 +164,35 @@ std::uint16_t PackPolygonTpage(const PolygonFlags& flags, std::uint16_t tpage) n
     return packed;
 }
 
-bool ProjectedCellAxis(int pixels, int texels) noexcept
+enum class ProjectedCellKind : std::uint8_t
 {
-    // Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Beyond
-    // 1.875x it clips the last UV, so the trailing coordinate is no longer exclusive.
+    None = 0U,
+    Unclipped,
+    Clipped,
+};
+
+ProjectedCellKind ProjectedCellAxis(int pixels, int texels) noexcept
+{
+    // Area_DrawObjectSprite uses 8, 16, 24 or 32 texels per cell axis. Up to
+    // 1.875x the trailing UV is exclusive; beyond 1.875x it clips the last UV
+    // so the span is (cell_size - 1) texels.
     constexpr int kCellUnit = 8;
     constexpr int kMaxProjectedUnit = 15;
-    return texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
-           pixels * kCellUnit <= texels * kMaxProjectedUnit;
+    if (texels > 0 && texels <= kMaxCellSize && texels % kCellUnit == 0 &&
+        pixels * kCellUnit <= texels * kMaxProjectedUnit)
+    {
+        return ProjectedCellKind::Unclipped;
+    }
+    const int clipped_cell = texels + 1;
+    if (texels > 0 && clipped_cell <= kMaxCellSize && clipped_cell % kCellUnit == 0 &&
+        pixels * kCellUnit > clipped_cell * kMaxProjectedUnit)
+    {
+        return ProjectedCellKind::Clipped;
+    }
+    return ProjectedCellKind::None;
 }
+
+} // namespace
 
 std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
                               std::uint16_t tpage) noexcept
@@ -190,15 +210,29 @@ std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
     // Projected paletted cells keep their atlas bounds as the camera moves.
     constexpr std::uint16_t kDirectColor = 0x100U;
     const bool one_to_one = std::abs(dx) == std::abs(du) && dy == dv;
-    if (!one_to_one &&
-        ((tpage & kDirectColor) != 0U || !ProjectedCellAxis(std::abs(dx), std::abs(du)) ||
-         !ProjectedCellAxis(dy, dv)))
+    bool clipped = false;
+    if (!one_to_one)
     {
-        return 0;
+        if ((tpage & kDirectColor) != 0U)
+        {
+            return 0;
+        }
+        const ProjectedCellKind kind_u = ProjectedCellAxis(std::abs(dx), std::abs(du));
+        const ProjectedCellKind kind_v = ProjectedCellAxis(dy, dv);
+        if (kind_u == ProjectedCellKind::None || kind_v == ProjectedCellKind::None ||
+            kind_u != kind_v)
+        {
+            return 0;
+        }
+        clipped = kind_u == ProjectedCellKind::Clipped;
     }
     return static_cast<std::uint16_t>(kTpageSpriteQuadBit |
-                                      ((dx > 0) != (du > 0) ? kTpageSpriteQuadFlipUBit : 0U));
+                                      ((dx > 0) != (du > 0) ? kTpageSpriteQuadFlipUBit : 0U) |
+                                      (clipped ? kTpageSpriteQuadClippedBit : 0U));
 }
+
+namespace
+{
 
 void FinalizePolygonAttributes(std::array<GPUVertex, kQuadVertices>& verts, std::size_t n_verts,
                                const PolygonFlags& flags, std::uint16_t clut, std::uint16_t tpage)

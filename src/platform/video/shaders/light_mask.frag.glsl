@@ -54,8 +54,7 @@ void main()
     ivec2 resolved;
     if (textureMode != 0u)
     {
-        float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
-        resolved = ivec2(resolveTexelAt(ivec2(floor(rawUV + bias))));
+        resolved = ivec2(resolveTexelAt(ivec2(floor(resolveAuxStableUV()))));
         texel = fetchResolvedTexel(resolved);
         if (!isTexelOpaque(texel))
             discard;

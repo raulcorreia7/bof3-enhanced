@@ -435,8 +435,18 @@ void main()
                            (texPolicy == 2u && !isPoly) || isSmart;
         bool useTexFilter = policyMatch && (effectiveFilter != 0u);
         float rscale = float(max(fragCtrl.w, 1u));
-        vec2 stableUV = rawUV + vec2(1.0 / 512.0);
-        if (isPoly)
+        vec2 stableUV = rawUV + vec2(fragCtrl.w > 1u ? (1.0 / 4096.0) : (1.0 / 512.0));
+        if ((tpage & 0x20000u) != 0u)
+        {
+            bool flippedU = (tpage & 0x0800u) != 0u;
+            stableUV =
+                rawUV + vec2(flippedU ? (1.0 - 1.0 / 4096.0) : (1.0 / 4096.0), 1.0 / 4096.0);
+        }
+        else if ((tpage & 0x40000u) != 0u)
+        {
+            stableUV = rawUV + vec2(0.5 + 1.0 / 4096.0);
+        }
+        else if (isPoly)
         {
             float extra = (tpage & 0x10000u) != 0u ? 0.0 : (useMsaa ? rscale : (rscale - 1.0));
             stableUV = rawUV + vec2(0.5 + 1.0 / 4096.0) - 0.5 * extra * (uvDx + uvDy);
@@ -446,7 +456,8 @@ void main()
             int upShift = int(texScaleShift);
             int upScale = 1 << upShift;
             float upScaleF = float(upScale);
-            vec2 upCenterUV = isPoly ? stableUV : (rawUV + vec2(0.5 / rscale + 1.0 / 512.0));
+            vec2 upCenterUV =
+                (isPoly || fragCtrl.w > 1u) ? stableUV : (rawUV + vec2(0.5 / rscale + 1.0 / 512.0));
             ivec2 nearestUp = ivec2(floor(upCenterUV * upScaleF));
             bool panel = (tpage & 0x1fu) == 0x1eu && clut == 0x7e81u;
             bool brightmap = (fragCtrl.z & 65536u) != 0u
@@ -522,7 +533,7 @@ void main()
             }
             else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
             {
-                vec2 subUv = clamp(upCenterUV * upScaleF - vec2(nearestUp), vec2(0.0), vec2(1.0));
+                vec2 subUv = clamp(upCenterUV * upScaleF - vec2(refUp), vec2(0.0), vec2(1.0));
                 if (!samplePixelArtSmoothUpscaled(refUp, upScale, upShift, subUv, uvFwidth * upScaleF,
                                                   pixelSmooth, isSemiTrans, texColor))
                 {
@@ -612,7 +623,7 @@ void main()
             }
             else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
             {
-                vec2 subUv = clamp(stableUV - vec2(nearestCoord), vec2(0.0), vec2(1.0));
+                vec2 subUv = clamp(stableUV - vec2(refCoord), vec2(0.0), vec2(1.0));
                 if (!samplePixelArtSmoothVram(refCoord, subUv, uvFwidth, pixelSmooth, isSemiTrans,
                                               texColor))
                 {
@@ -621,7 +632,7 @@ void main()
             }
             else if (useTexFilter)
             {
-                vec2 filterUV = isPoly
+                vec2 filterUV = (isPoly || fragCtrl.w > 1u)
                     ? (stableUV - vec2(0.5 + 1.0 / 4096.0))
                     : (rawUV + vec2(0.5 / rscale - 0.5));
                 ivec2 baseUV = ivec2(floor(filterUV));
