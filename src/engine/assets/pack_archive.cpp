@@ -410,6 +410,7 @@ void PackSet::EnsureIndex() const
 
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
+    const std::scoped_lock lock(m_index_mutex);
     m_index_ready.store(false, std::memory_order_release);
     m_index.reset();
     m_packs.emplace_back(std::move(pack));
@@ -438,6 +439,10 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
     }
     for (const auto& pack : m_packs | std::views::reverse)
     {
+        if (!pack)
+        {
+            continue;
+        }
         switch (pack->Find(*key))
         {
         case PackEntry::File:
@@ -483,6 +488,10 @@ PackEntry PackSet::Find(std::string_view path) const
     }
     for (const auto& pack : m_packs | std::views::reverse)
     {
+        if (!pack)
+        {
+            continue;
+        }
         const PackEntry entry = pack->Find(*key);
         if (entry != PackEntry::Missing)
         {
