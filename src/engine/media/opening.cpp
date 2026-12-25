@@ -2,7 +2,7 @@
 
 #include "base/log.h"
 #include "engine/assets/asset_source.h"
-#include "engine/settings/options.h"
+#include "engine/settings/cli_options.h"
 #include "platform/video/mpeg1.h"
 #include "platform/video/video.h"
 

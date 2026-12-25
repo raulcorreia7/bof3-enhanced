@@ -3,13 +3,11 @@
 #include "console/pad_bits.h"
 
 #include "base/clock.h"
-#include "base/strings.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -85,7 +83,7 @@ enum class InputAction : std::uint8_t
 
 constexpr std::size_t kInputActionCount = static_cast<std::size_t>(InputAction::Count);
 using ActionMask = std::uint64_t;
-static_assert(kInputActionCount <= std::numeric_limits<ActionMask>::digits,
+static_assert(kInputActionCount <= sizeof(ActionMask) * 8U,
               "InputAction count exceeds ActionMask width");
 
 [[nodiscard]] constexpr ActionMask ActionBit(InputAction action) noexcept
@@ -184,12 +182,14 @@ template <typename Token> struct Chord
 
 using PadChord = Chord<PadToken>;
 
+[[nodiscard]] std::vector<std::string_view> SplitChordSpec(std::string_view spec);
+
 template <typename Token, typename ParseFn>
 [[nodiscard]] bool ParseChord(std::string_view spec, Token invalid, ParseFn parse_token,
                               Chord<Token>& out)
 {
     out.tokens.clear();
-    const auto parts = core::SplitTrimmed(spec, '+', false);
+    const auto parts = SplitChordSpec(spec);
     if (parts.empty())
     {
         return false;
@@ -243,7 +243,7 @@ public:
 
     void SuppressCurrentHeld(ActionMask keyboard_action_mask, const PadDeviceState& pad);
 
-    [[nodiscard]] InputLayer Layer() const { return m_layer; }
+    [[nodiscard]] InputLayer Layer() const noexcept;
 
     [[nodiscard]] RouterOutput Update(ActionMask keyboard_action_mask, const PadDeviceState& pad,
                                       std::uint64_t now_ms = 0U,

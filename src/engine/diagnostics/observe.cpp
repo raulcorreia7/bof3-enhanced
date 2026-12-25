@@ -11,7 +11,7 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
-#include "engine/settings/options.h"
+#include "engine/settings/cli_options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -19,6 +19,7 @@
 #include "runtime/overlay_registry.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -142,7 +143,7 @@ std::string FormatActiveImages(const runtime::OverlayRegistry& registry)
 
 } // namespace
 
-struct SessionObserver::FrametimeHistory
+struct FrametimeHistory
 {
     double wall_since_present_ms = 0.0;
     FrametimeRing wall_ms_per_frame;
@@ -167,7 +168,7 @@ struct SessionObserver::FrametimeHistory
     [[nodiscard]] toml::table AudioReport() const;
 };
 
-toml::table SessionObserver::FrametimeHistory::AudioReport() const
+toml::table FrametimeHistory::AudioReport() const
 {
     toml::table factors;
     for (const auto& [factor, ticks] : audio_factors_per_tick)
@@ -244,27 +245,76 @@ void WriteFrametimeRow(std::FILE* stream, std::int64_t vblank, bool presented,
 }
 } // namespace
 
-SessionObserver::SessionObserver() = default;
+struct SessionObserver::Impl
+{
+    struct LoadedImage
+    {
+        std::int64_t vblank = 0;
+        const char* image = nullptr;
+    };
+
+    struct Shot
+    {
+        std::string at;
+        std::int64_t vblank = 0;
+        std::string path;
+    };
+
+    void RecordLoadedImage(const runtime::ProgramImage& image);
+    void WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank);
+    [[nodiscard]] std::vector<std::string> LogTail() const;
+    void WriteReportJSON(int status, const char* reason) const;
+
+    const Options* options = nullptr;
+    std::span<const runtime::ProgramImage> images;
+    const runtime::OverlayRegistry* registry = nullptr;
+    AudioRecorder* audio_out = nullptr;
+    DigestLogger* digest_log = nullptr;
+    std::function<CrashReporter*()> crash_reporter;
+    std::vector<bool> installed;
+    std::vector<LoadedImage> loaded;
+    std::atomic<std::int64_t> vblank{0};
+    core::DisplayEdgeTracker display;
+    std::vector<bool> shot_taken;
+    std::unique_ptr<FrametimeHistory> frametime;
+    core::UniqueFile frametime_stream;
+    std::vector<Shot> shots;
+    std::filesystem::path log;
+    std::string vram;
+    std::atomic<bool> finishing{false};
+};
+
+SessionObserver::SessionObserver() : m_impl(std::make_unique<Impl>()) {}
 
 SessionObserver::~SessionObserver() = default;
 
-void SessionObserver::WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank)
+void SessionObserver::SetDigestLogger(DigestLogger* digest_log) noexcept
 {
-    const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
-    const auto& present = m_options->shot_present;
+    m_impl->digest_log = digest_log;
+}
+
+void SessionObserver::SetCrashReporter(std::function<CrashReporter*()> provider)
+{
+    m_impl->crash_reporter = std::move(provider);
+}
+
+void SessionObserver::Impl::WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank_now)
+{
+    const auto path = options->out_dir / std::format("shot-{}.png", vblank_now);
+    const auto& present = options->shot_present;
     if (present ? WritePresentedPNG(path, *present) : platform::SaveCapturedFramePNG(path, true))
     {
-        m_shots.push_back({.at = anchor.event.empty()
-                                     ? std::to_string(anchor.offset)
-                                     : std::format("{}+{}", anchor.event, anchor.offset),
-                           .vblank = vblank,
-                           .path = path.string()});
+        shots.push_back({.at = anchor.event.empty()
+                                   ? std::to_string(anchor.offset)
+                                   : std::format("{}+{}", anchor.event, anchor.offset),
+                         .vblank = vblank_now,
+                         .path = path.string()});
     }
 }
 
-std::vector<std::string> SessionObserver::LogTail() const
+std::vector<std::string> SessionObserver::Impl::LogTail() const
 {
-    const auto bytes = core::ReadFileBytes(m_log);
+    const auto bytes = core::ReadFileBytes(log);
     if (!bytes)
     {
         return {};
@@ -295,21 +345,21 @@ std::vector<std::string> SessionObserver::LogTail() const
 void SessionObserver::Start(const Options& options, std::span<const runtime::ProgramImage> images,
                             AudioRecorder* audio_out, DigestLogger* digest_log)
 {
-    m_options = &options;
-    m_images = images;
-    m_audio_out = audio_out;
-    m_digest_log = digest_log;
-    m_installed.assign(images.size(), false);
+    m_impl->options = &options;
+    m_impl->images = images;
+    m_impl->audio_out = audio_out;
+    m_impl->digest_log = digest_log;
+    m_impl->installed.assign(images.size(), false);
     const std::filesystem::path frametime_log = FrametimeLogPath();
-    m_frametime = !options.report.empty() || !frametime_log.empty()
-                      ? std::make_unique<FrametimeHistory>()
-                      : nullptr;
+    m_impl->frametime = !options.report.empty() || !frametime_log.empty()
+                            ? std::make_unique<FrametimeHistory>()
+                            : nullptr;
     core::RecordObservedThread();
     if (options.headless)
     {
         platform::ForceOffscreenVideo();
     }
-    OpenFrametimeLog(m_frametime_stream, frametime_log);
+    OpenFrametimeLog(m_impl->frametime_stream, frametime_log);
     if (options.out_dir.empty())
     {
         return;
@@ -317,12 +367,12 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
 
     std::error_code ec;
     std::filesystem::create_directories(options.out_dir, ec);
-    m_log = options.out_dir / "log.txt";
-    (void)core::OpenFile(m_log, "wb");
-    if (std::freopen(m_log.string().c_str(), "a", stdout) == nullptr ||
-        std::freopen(m_log.string().c_str(), "a", stderr) == nullptr)
+    m_impl->log = options.out_dir / "log.txt";
+    (void)core::OpenFile(m_impl->log, "wb");
+    if (std::freopen(m_impl->log.string().c_str(), "a", stdout) == nullptr ||
+        std::freopen(m_impl->log.string().c_str(), "a", stderr) == nullptr)
     {
-        m_log.clear();
+        m_impl->log.clear();
     }
     std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
     std::setvbuf(stderr, nullptr, _IOLBF, BUFSIZ);
@@ -330,23 +380,23 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
 
 void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 {
-    m_vblank = vblank;
-    m_display.Note(vblank, display_on);
+    m_impl->vblank = vblank;
+    m_impl->display.Note(vblank, display_on);
 
-    if (m_options == nullptr)
+    if (m_impl->options == nullptr)
     {
         return;
     }
-    const Options& options = *m_options;
-    m_shot_taken.resize(options.shots.size(), false);
+    const Options& options = *m_impl->options;
+    m_impl->shot_taken.resize(options.shots.size(), false);
     for (std::size_t i = 0; i < options.shots.size(); ++i)
     {
         const core::VBlankAnchor& shot = options.shots[i];
         const std::optional<std::int64_t> base = EventVBlank(shot.event);
-        if (!m_shot_taken[i] && base && vblank >= *base + shot.offset)
+        if (!m_impl->shot_taken[i] && base && vblank >= *base + shot.offset)
         {
-            m_shot_taken[i] = true;
-            WriteShot(shot, vblank);
+            m_impl->shot_taken[i] = true;
+            m_impl->WriteShot(shot, vblank);
         }
     }
     if (options.frames > 0 && vblank >= options.frames)
@@ -361,21 +411,21 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 
 void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 {
-    if (m_frametime == nullptr || sample.vblanks == 0U)
+    if (m_impl->frametime == nullptr || sample.vblanks == 0U)
     {
         return;
     }
-    ++m_frametime->vblanks_per_tick[sample.vblanks];
-    m_frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
+    ++m_impl->frametime->vblanks_per_tick[sample.vblanks];
+    m_impl->frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
     double present_interval_ms = 0.0;
     if (sample.presented)
     {
-        m_frametime->wall_since_present_ms += sample.total_ms;
-        m_frametime->host_present_interval_ms.Push(sample.total_ms);
-        ++m_frametime->host_presents;
-        m_frametime->host_wall_ms += sample.total_ms;
+        m_impl->frametime->wall_since_present_ms += sample.total_ms;
+        m_impl->frametime->host_present_interval_ms.Push(sample.total_ms);
+        ++m_impl->frametime->host_presents;
+        m_impl->frametime->host_wall_ms += sample.total_ms;
     }
-    auto& audio = *m_frametime;
+    auto& audio = *m_impl->frametime;
     audio.audio_fill_min_ms = audio.audio_fill_min_ms < 0.0F
                                   ? sample.audio_fill_ms
                                   : std::min(audio.audio_fill_min_ms, sample.audio_fill_ms);
@@ -404,11 +454,11 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
     }
     if (presented)
     {
-        present_interval_ms = m_frametime->wall_since_present_ms;
-        m_frametime->wall_ms_per_frame.Push(m_frametime->wall_since_present_ms);
-        m_frametime->wall_since_present_ms = 0.0;
+        present_interval_ms = m_impl->frametime->wall_since_present_ms;
+        m_impl->frametime->wall_ms_per_frame.Push(m_impl->frametime->wall_since_present_ms);
+        m_impl->frametime->wall_since_present_ms = 0.0;
     }
-    WriteFrametimeRow(m_frametime_stream.get(), m_vblank.load(), presented, sample,
+    WriteFrametimeRow(m_impl->frametime_stream.get(), m_impl->vblank.load(), presented, sample,
                       present_interval_ms);
 }
 
@@ -417,72 +467,72 @@ std::optional<std::int64_t> SessionObserver::EventVBlank(std::string_view event)
     if (event.starts_with(kImageEvent))
     {
         const std::string_view name = event.substr(kImageEvent.size());
-        const auto hit =
-            std::ranges::find_if(m_loaded, [&](const LoadedImage& x) { return name == x.image; });
-        return hit == m_loaded.end() ? std::nullopt : std::optional(hit->vblank);
+        const auto hit = std::ranges::find_if(m_impl->loaded, [&](const Impl::LoadedImage& x)
+                                              { return name == x.image; });
+        return hit == m_impl->loaded.end() ? std::nullopt : std::optional(hit->vblank);
     }
-    return m_display.Resolve(event);
+    return m_impl->display.Resolve(event);
 }
 
-void SessionObserver::RecordLoadedImage(const runtime::ProgramImage& image)
+void SessionObserver::Impl::RecordLoadedImage(const runtime::ProgramImage& image)
 {
     // One record per image: reloads must not grow the history without bound,
     // and anchors resolve against the first install.
-    const bool known = std::ranges::any_of(m_loaded, [&](const LoadedImage& x)
+    const bool known = std::ranges::any_of(loaded, [&](const LoadedImage& x)
                                            { return std::string_view(x.image) == image.name; });
     if (!known)
     {
-        m_loaded.push_back({m_vblank.load() + 1, image.name});
+        loaded.push_back({vblank.load() + 1, image.name});
     }
 }
 
 void SessionObserver::OnImagesChanged(const runtime::OverlayRegistry& registry)
 {
-    m_registry = &registry;
+    m_impl->registry = &registry;
     const auto images = registry.All();
-    if (m_installed.size() != images.size())
+    if (m_impl->installed.size() != images.size())
     {
-        m_installed.assign(images.size(), false);
+        m_impl->installed.assign(images.size(), false);
     }
     for (std::size_t i = 0; i < images.size(); ++i)
     {
         const runtime::ProgramImage& image = images[i];
         const bool now = registry.IsInstalled(image);
-        if (now && !m_installed[i])
+        if (now && !m_impl->installed[i])
         {
-            RecordLoadedImage(image);
-            if (m_options != nullptr && m_options->until_image == image.name)
+            m_impl->RecordLoadedImage(image);
+            if (m_impl->options != nullptr && m_impl->options->until_image == image.name)
             {
-                m_installed[i] = now;
+                m_impl->installed[i] = now;
                 Finish(kObserveReached, "the --until image installed");
             }
         }
-        m_installed[i] = now;
+        m_impl->installed[i] = now;
     }
-    if (CrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
+    if (CrashReporter* recorder = m_impl->crash_reporter ? m_impl->crash_reporter() : nullptr)
     {
         recorder->SetLoadedImages(FormatActiveImages(registry));
     }
 }
 
-void SessionObserver::WriteReportJSON(int status, const char* reason) const
+void SessionObserver::Impl::WriteReportJSON(int status, const char* reason) const
 {
-    const Options& options = *m_options;
-    const auto missing = m_registry != nullptr ? m_registry->MissingBodies().size() : 0;
+    const Options& opts = *options;
+    const auto missing = registry != nullptr ? registry->MissingBodies().size() : 0;
     const std::int64_t low_read_sites = 0;
     toml::array low_reads{};
     const auto id = [](const std::string& s) { return s; };
-    toml::table audio_table = m_frametime != nullptr ? m_frametime->AudioReport() : toml::table{};
+    toml::table audio_table = frametime != nullptr ? frametime->AudioReport() : toml::table{};
     const toml::table report{
         {"schema", 1},
         {"status", status},
         {"reason", reason},
-        {"vblanks", m_vblank.load()},
-        {"seed", static_cast<std::int64_t>(options.soak_seed)},
+        {"vblanks", vblank.load()},
+        {"seed", static_cast<std::int64_t>(opts.soak_seed)},
         {"images",
-         MapToTOMLArray(m_loaded, [](const LoadedImage& x)
+         MapToTOMLArray(loaded, [](const LoadedImage& x)
                         { return toml::table{{"vblank", x.vblank}, {"image", x.image}}; })},
-        {"display_on", MapToTOMLArray(m_display.edges, [](std::int64_t v) { return v; })},
+        {"display_on", MapToTOMLArray(display.edges, [](std::int64_t v) { return v; })},
         {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
                                {"low_read_sites", low_read_sites}}},
         {"low_reads", std::move(low_reads)},
@@ -494,25 +544,25 @@ void SessionObserver::WriteReportJSON(int status, const char* reason) const
                                          {"calls", static_cast<std::int64_t>(s.calls)}};
                                  })},
         {"frametime",
-         m_frametime != nullptr
-             ? FrametimeTable(m_frametime->wall_ms_per_frame, m_frametime->sim_ms_per_vblank,
-                              m_frametime->host_present_interval_ms, m_frametime->host_presents,
-                              m_frametime->host_wall_ms, m_frametime->vblanks_per_tick)
+         frametime != nullptr
+             ? FrametimeTable(frametime->wall_ms_per_frame, frametime->sim_ms_per_vblank,
+                              frametime->host_present_interval_ms, frametime->host_presents,
+                              frametime->host_wall_ms, frametime->vblanks_per_tick)
              : toml::table{}},
         {"audio", std::move(audio_table)},
         {"stack", toml::array{}},
         {"log_tail", MapToTOMLArray(LogTail(), id)},
         {"artifacts",
          BuildReportArtifacts(
-             m_log.string(), m_vram,
+             log.string(), vram,
              MapToTOMLArray(
-                 m_shots, [](const Shot& s)
+                 shots, [](const Shot& s)
                  { return toml::table{{"at", s.at}, {"vblank", s.vblank}, {"path", s.path}}; }))},
     };
     std::ostringstream oss;
     oss << toml::json_formatter{report} << "\n";
     const std::string json = oss.str();
-    if (const core::UniqueFile out = core::OpenFile(options.report, "wb"))
+    if (const core::UniqueFile out = core::OpenFile(opts.report, "wb"))
     {
         (void)std::fwrite(json.data(), 1U, json.size(), out.get());
     }
@@ -520,34 +570,34 @@ void SessionObserver::WriteReportJSON(int status, const char* reason) const
 
 void SessionObserver::WriteReport(int status, const char* reason)
 {
-    if (m_options == nullptr || m_finishing.exchange(true))
+    if (m_impl->options == nullptr || m_impl->finishing.exchange(true))
     {
         return;
     }
     // The report reads the log from disk, and headless runs exit without joining the writer.
     core::Log::Flush();
-    if (!m_options->report.empty())
+    if (!m_impl->options->report.empty())
     {
-        if (m_options->vram_dump)
+        if (m_impl->options->vram_dump)
         {
-            const auto path = m_options->out_dir / "vram.png";
+            const auto path = m_impl->options->out_dir / "vram.png";
             if (WriteVRAMPNG(path))
             {
-                m_vram = path.string();
+                m_impl->vram = path.string();
             }
         }
         std::fflush(nullptr);
-        WriteReportJSON(status, reason);
+        m_impl->WriteReportJSON(status, reason);
     }
-    if (m_frametime_stream)
+    if (m_impl->frametime_stream)
     {
-        std::fflush(m_frametime_stream.get());
+        std::fflush(m_impl->frametime_stream.get());
     }
 }
 
 void SessionObserver::Finish(int status, const char* reason)
 {
-    core::Log::Info("game", "{} after {} VBlanks", reason, m_vblank.load());
+    core::Log::Info("game", "{} after {} VBlanks", reason, m_impl->vblank.load());
     {
         constexpr double kBytesPerMib = 1024.0 * 1024.0;
         const platform::gfx::VideoStats vs = platform::gfx::GetVideoStats();
@@ -558,21 +608,21 @@ void SessionObserver::Finish(int status, const char* reason)
             static_cast<double>(vs.vram_used_bytes) / kBytesPerMib,
             platform::gfx::GetTextureScale(), vs.tex_scale_cache_hits, vs.tex_scale_cache_misses,
             vs.tex_scale_evictions, static_cast<double>(vs.tex_scale_cache_bytes) / kBytesPerMib,
-            vs.tex_scale_upload_us, m_vblank.load());
+            vs.tex_scale_upload_us, m_impl->vblank.load());
     }
-    if (CrashReporter* recorder = m_crash_reporter ? m_crash_reporter() : nullptr)
+    if (CrashReporter* recorder = m_impl->crash_reporter ? m_impl->crash_reporter() : nullptr)
     {
         recorder->Stop();
     }
     psx::ReportStubs();
     WriteReport(status, reason);
-    if (m_audio_out != nullptr)
+    if (m_impl->audio_out != nullptr)
     {
-        m_audio_out->Close();
+        m_impl->audio_out->Close();
     }
-    if (m_digest_log != nullptr)
+    if (m_impl->digest_log != nullptr)
     {
-        m_digest_log->Close();
+        m_impl->digest_log->Close();
     }
     std::fflush(nullptr);
     std::_Exit(status);

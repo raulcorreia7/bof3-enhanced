@@ -17,6 +17,7 @@ extern "C"
 #include "game/game.h"
 
 #include "battle/records.h"
+#include "slus/exports.h"
 }
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"

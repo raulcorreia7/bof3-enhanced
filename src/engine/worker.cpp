@@ -5,12 +5,16 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -21,6 +25,38 @@ namespace
 constexpr auto kWatchPollInterval = std::chrono::milliseconds(500);
 }
 
+struct DiskWorker::Impl
+{
+    struct Job
+    {
+        std::filesystem::path atomic_path{};
+        std::vector<std::uint8_t> atomic_bytes{};
+        std::function<void()> task{};
+    };
+
+    void WorkerLoop();
+    bool WaitForJobLocked(std::unique_lock<std::mutex>& lock);
+    void PollWatchedFileLocked();
+    static void ExecuteJob(const Job& job);
+
+    mutable std::mutex mutex;
+    std::condition_variable cv;
+    std::condition_variable idle_cv;
+    std::deque<Job> queue;
+    bool in_flight = false;
+    bool running = false;
+    std::atomic<bool> stop_requested{false};
+
+    std::filesystem::path watch_path;
+    std::filesystem::file_time_type watch_mtime;
+    bool watch_has_mtime = false;
+    std::atomic<bool> watch_changed{false};
+
+    std::thread thread;
+};
+
+DiskWorker::DiskWorker() : m_impl(std::make_unique<Impl>()) {}
+
 DiskWorker::~DiskWorker()
 {
     Shutdown();
@@ -28,39 +64,39 @@ DiskWorker::~DiskWorker()
 
 void DiskWorker::Start()
 {
-    std::scoped_lock lock(m_mutex);
-    if (m_running)
+    std::scoped_lock lock(m_impl->mutex);
+    if (m_impl->running)
     {
         return;
     }
-    m_running = true;
-    m_stop_requested.store(false, std::memory_order_release);
-    m_thread = std::thread([this]() { WorkerLoop(); });
+    m_impl->running = true;
+    m_impl->stop_requested.store(false, std::memory_order_release);
+    m_impl->thread = std::thread([impl = m_impl.get()]() { impl->WorkerLoop(); });
 }
 
 void DiskWorker::Shutdown()
 {
     Flush();
     {
-        std::scoped_lock lock(m_mutex);
-        if (!m_running)
+        std::scoped_lock lock(m_impl->mutex);
+        if (!m_impl->running)
         {
             return;
         }
-        m_running = false;
-        m_stop_requested.store(true, std::memory_order_release);
+        m_impl->running = false;
+        m_impl->stop_requested.store(true, std::memory_order_release);
     }
-    m_cv.notify_all();
-    if (m_thread.joinable())
+    m_impl->cv.notify_all();
+    if (m_impl->thread.joinable())
     {
-        m_thread.join();
+        m_impl->thread.join();
     }
 }
 
 void DiskWorker::Flush()
 {
-    std::unique_lock lock(m_mutex);
-    m_idle_cv.wait(lock, [this]() { return m_queue.empty() && !m_in_flight; });
+    std::unique_lock lock(m_impl->mutex);
+    m_impl->idle_cv.wait(lock, [this]() { return m_impl->queue.empty() && !m_impl->in_flight; });
 }
 
 bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std::uint8_t> bytes)
@@ -70,8 +106,8 @@ bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std:
         return false;
     }
     {
-        std::scoped_lock lock(m_mutex);
-        if (!m_running)
+        std::scoped_lock lock(m_impl->mutex);
+        if (!m_impl->running)
         {
             std::string error;
             if (!core::WriteFileAtomic(path, bytes, &error))
@@ -81,7 +117,7 @@ bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std:
             }
             return true;
         }
-        for (Job& queued : m_queue)
+        for (Impl::Job& queued : m_impl->queue)
         {
             if (!queued.atomic_path.empty() && queued.atomic_path == path)
             {
@@ -89,15 +125,16 @@ bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std:
                 return true;
             }
         }
-        if (m_queue.size() >= kMaxQueuedJobs)
+        if (m_impl->queue.size() >= kMaxQueuedJobs)
         {
             core::Log::Warn("disk", "disk worker queue full; dropping write for \"{}\"",
                             path.string());
             return false;
         }
-        m_queue.push_back(Job{.atomic_path = std::move(path), .atomic_bytes = std::move(bytes)});
+        m_impl->queue.push_back(
+            Impl::Job{.atomic_path = std::move(path), .atomic_bytes = std::move(bytes)});
     }
-    m_cv.notify_one();
+    m_impl->cv.notify_one();
     return true;
 }
 
@@ -108,74 +145,74 @@ bool DiskWorker::EnqueueTask(std::function<void()> task)
         return false;
     }
     {
-        std::scoped_lock lock(m_mutex);
-        if (!m_running)
+        std::scoped_lock lock(m_impl->mutex);
+        if (!m_impl->running)
         {
             task();
             return true;
         }
-        if (m_queue.size() >= kMaxQueuedJobs)
+        if (m_impl->queue.size() >= kMaxQueuedJobs)
         {
             core::Log::Warn("disk", "disk worker queue full; dropping async task");
             return false;
         }
-        m_queue.push_back(Job{.task = std::move(task)});
+        m_impl->queue.push_back(Impl::Job{.task = std::move(task)});
     }
-    m_cv.notify_one();
+    m_impl->cv.notify_one();
     return true;
 }
 
 void DiskWorker::WatchFile(std::filesystem::path path)
 {
-    std::scoped_lock lock(m_mutex);
-    m_watch_path = std::move(path);
-    m_watch_changed.store(false, std::memory_order_release);
-    if (m_watch_path.empty())
+    std::scoped_lock lock(m_impl->mutex);
+    m_impl->watch_path = std::move(path);
+    m_impl->watch_changed.store(false, std::memory_order_release);
+    if (m_impl->watch_path.empty())
     {
-        m_watch_has_mtime = false;
+        m_impl->watch_has_mtime = false;
         return;
     }
     std::error_code ec;
-    m_watch_mtime = std::filesystem::last_write_time(m_watch_path, ec);
-    m_watch_has_mtime = !ec;
-    m_cv.notify_one();
+    m_impl->watch_mtime = std::filesystem::last_write_time(m_impl->watch_path, ec);
+    m_impl->watch_has_mtime = !ec;
+    m_impl->cv.notify_one();
 }
 
 void DiskWorker::SyncWatchedFile()
 {
-    std::scoped_lock lock(m_mutex);
-    PollWatchedFileLocked();
-    m_watch_changed.store(false, std::memory_order_release);
+    std::scoped_lock lock(m_impl->mutex);
+    m_impl->PollWatchedFileLocked();
+    m_impl->watch_changed.store(false, std::memory_order_release);
 }
 
 bool DiskWorker::ConsumeWatchedFileChanged() noexcept
 {
-    return m_watch_changed.exchange(false, std::memory_order_acq_rel);
+    return m_impl->watch_changed.exchange(false, std::memory_order_acq_rel);
 }
 
 bool DiskWorker::IsRunning() const noexcept
 {
-    std::scoped_lock lock(m_mutex);
-    return m_running;
+    std::scoped_lock lock(m_impl->mutex);
+    return m_impl->running;
 }
 
-void DiskWorker::PollWatchedFileLocked()
+void DiskWorker::Impl::PollWatchedFileLocked()
 {
-    if (m_watch_path.empty())
+    if (watch_path.empty())
     {
         return;
     }
     std::error_code ec;
-    const auto mtime = std::filesystem::last_write_time(m_watch_path, ec);
-    if (!ec && (!m_watch_has_mtime || mtime != m_watch_mtime))
+    const auto mtime = std::filesystem::last_write_time(watch_path, ec);
+    if (!ec && (!watch_has_mtime || mtime != watch_mtime))
     {
-        m_watch_mtime = mtime;
-        m_watch_has_mtime = true;
-        m_watch_changed.store(true, std::memory_order_release);
+        watch_mtime = mtime;
+        watch_has_mtime = true;
+        watch_changed.store(true, std::memory_order_release);
     }
 }
 
-void DiskWorker::ExecuteJob(const Job& job)
+void DiskWorker::Impl::ExecuteJob(const Job& job)
 {
     if (!job.atomic_path.empty())
     {
@@ -191,28 +228,28 @@ void DiskWorker::ExecuteJob(const Job& job)
     }
 }
 
-bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
+bool DiskWorker::Impl::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
 {
-    while (m_queue.empty())
+    while (queue.empty())
     {
-        if (m_stop_requested.load(std::memory_order_acquire))
+        if (stop_requested.load(std::memory_order_acquire))
         {
             return false;
         }
-        if (m_watch_path.empty())
+        if (watch_path.empty())
         {
-            m_cv.wait(lock,
-                      [this]()
-                      {
-                          return !m_queue.empty() || !m_watch_path.empty() ||
-                                 m_stop_requested.load(std::memory_order_acquire);
-                      });
+            cv.wait(lock,
+                    [this]()
+                    {
+                        return !queue.empty() || !watch_path.empty() ||
+                               stop_requested.load(std::memory_order_acquire);
+                    });
             continue;
         }
-        (void)m_cv.wait_for(
-            lock, kWatchPollInterval, [this]()
-            { return !m_queue.empty() || m_stop_requested.load(std::memory_order_acquire); });
-        if (!m_stop_requested.load(std::memory_order_acquire))
+        (void)cv.wait_for(
+            lock, kWatchPollInterval,
+            [this]() { return !queue.empty() || stop_requested.load(std::memory_order_acquire); });
+        if (!stop_requested.load(std::memory_order_acquire))
         {
             PollWatchedFileLocked();
         }
@@ -220,21 +257,21 @@ bool DiskWorker::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
     return true;
 }
 
-void DiskWorker::WorkerLoop()
+void DiskWorker::Impl::WorkerLoop()
 {
-    std::unique_lock lock(m_mutex);
+    std::unique_lock lock(mutex);
     while (WaitForJobLocked(lock))
     {
-        Job job = std::move(m_queue.front());
-        m_queue.pop_front();
-        m_in_flight = true;
+        Job job = std::move(queue.front());
+        queue.pop_front();
+        in_flight = true;
         lock.unlock();
         ExecuteJob(job);
         lock.lock();
-        m_in_flight = false;
-        if (m_queue.empty())
+        in_flight = false;
+        if (queue.empty())
         {
-            m_idle_cv.notify_all();
+            idle_cv.notify_all();
         }
     }
 }

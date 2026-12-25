@@ -4,7 +4,7 @@
 
 #include "base/fs.h"
 #include "base/strings.h"
-#include "engine/settings/options.h"
+#include "engine/settings/cli_options.h"
 #include "runtime/save_codec.h"
 
 #include <algorithm>
