@@ -45,6 +45,8 @@ public:
 
     [[nodiscard]] TextureHandle Texture() const noexcept { return m_texture; }
 
+    [[nodiscard]] TextureHandle PanelTileTexture() const noexcept { return m_panel_tile_tex; }
+
     [[nodiscard]] const runtime::SkinNineSlice& Frame() const noexcept { return m_frame; }
 
     [[nodiscard]] const runtime::SkinWindowFrame& WindowFrame() const noexcept
@@ -113,6 +115,7 @@ public:
 
 private:
     TextureHandle m_texture = kInvalidTexture;
+    TextureHandle m_panel_tile_tex = kInvalidTexture;
     std::size_t m_atlas_bytes = 0U;
     std::size_t m_sfx_bytes = 0U;
     bool m_attempted = false;

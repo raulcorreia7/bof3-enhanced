@@ -1582,6 +1582,33 @@ void CheckRegistrySearchQueries(const ui::PageRegistry& registry, const ui::Menu
     const std::vector<ui::SearchHit> page_hits = registry.Search("Guides Pocket Guide", ctx);
     CHECK(std::ranges::any_of(page_hits, [](const ui::SearchHit& hit)
                               { return hit.page_id == "system.guides"; }));
+
+    // Verify cached repeat queries, case-insensitive scoring, and invalidation on mutation/locale.
+    const std::vector<ui::SearchHit> repeat_hits = registry.Search("output filter", ctx);
+    CHECK(repeat_hits.size() == output_hits.size());
+    const std::vector<ui::SearchHit> upper_hits = registry.Search("OUTPUT FILTER", ctx);
+    CHECK((upper_hits.size() == output_hits.size() && !upper_hits.empty() &&
+           upper_hits.front().row_id == output_hits.front().row_id &&
+           upper_hits.front().score == output_hits.front().score));
+
+    ui::PageRegistry mutated = registry;
+    CHECK(mutated.Search("uniquecachetoken", ctx).empty());
+    mutated.AddPage({.id = "system.cache_probe",
+                     .tab_id = "system",
+                     .label_key = "page.cache_probe.title",
+                     .title = "UniqueCacheToken",
+                     .help = "Cache invalidation probe"});
+    const auto added_hits = mutated.Search("uniquecachetoken", ctx);
+    CHECK((added_hits.size() == 1U && added_hits.front().page_id == "system.cache_probe"));
+
+    ui::Localization loc;
+    ui::MenuContext loc_ctx = ctx;
+    loc_ctx.localization = &loc;
+    CHECK(mutated.Search("localizedcachehit", loc_ctx).empty());
+    CHECK(loc.LoadCatalog(
+        "version = 1\n[strings]\n\"page.cache_probe.title\" = \"LocalizedCacheHit\"\n"));
+    const auto loc_hits = mutated.Search("localizedcachehit", loc_ctx);
+    CHECK((loc_hits.size() == 1U && loc_hits.front().title == "LocalizedCacheHit"));
 }
 
 void CheckModSearchHit()

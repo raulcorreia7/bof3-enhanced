@@ -309,6 +309,7 @@ struct ManagedNativeTexture
     platform::GpuTextureHandle gpu_tex{};
     bool uploaded = false;
     Backend::TexFilter filter = Backend::TexFilter::Linear;
+    Backend::TexWrap wrap = Backend::TexWrap::Clamp;
 };
 
 struct NativeTextureTable
@@ -1029,6 +1030,7 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
             .tex_w = tex_w,
             .tex_h = tex_h,
             .filter = filter,
+            .repeat = managed != nullptr && managed->wrap == Backend::TexWrap::Repeat,
         });
     }
 }
@@ -1563,7 +1565,7 @@ struct Backend::Impl
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
                                                    std::span<const std::uint8_t> rgba,
-                                                   Backend::TexFilter filter)
+                                                   Backend::TexFilter filter, Backend::TexWrap wrap)
     {
         constexpr std::size_t kRgbaBytes = 4U;
         if (width <= 0 || height <= 0)
@@ -1590,6 +1592,7 @@ struct Backend::Impl
         tex.width = width;
         tex.height = height;
         tex.filter = filter;
+        tex.wrap = wrap;
         tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
         return m_textures.Allocate(std::move(tex));
     }
@@ -2130,9 +2133,9 @@ DrawFrameData Backend::CaptureDrawData()
 }
 
 TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba,
-                                          TexFilter filter)
+                                          TexFilter filter, TexWrap wrap)
 {
-    return m_impl->CreateTextureRgba8(width, height, rgba, filter);
+    return m_impl->CreateTextureRgba8(width, height, rgba, filter, wrap);
 }
 
 void Backend::DestroyTexture(TextureHandle handle)

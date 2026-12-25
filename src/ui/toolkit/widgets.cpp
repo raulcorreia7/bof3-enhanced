@@ -166,6 +166,12 @@ struct GameTextPaint
     Color32 color;
 };
 
+float SkinGlyphAdvance(const runtime::SkinGlyph& glyph, float scale) noexcept
+{
+    return glyph.advance > 0U ? static_cast<float>(glyph.advance) * scale
+                              : kDefaultGlyphAdv * scale;
+}
+
 float LayoutSkinGlyph(const Canvas& c, const ui::UITheme& theme, const runtime::SkinGlyph& glyph,
                       char32_t cp, Vec2 position, float scale, const GameTextPaint* paint)
 {
@@ -176,8 +182,7 @@ float LayoutSkinGlyph(const Canvas& c, const ui::UITheme& theme, const runtime::
         c.Image(theme.skin_tex, {x, y, x + (kGlyphBaseW * scale), y + (kGlyphBaseH * scale)},
                 {glyph.uv.u0, glyph.uv.v0}, {glyph.uv.u1, glyph.uv.v1}, paint->color);
     }
-    return glyph.advance > 0U ? static_cast<float>(glyph.advance) * scale
-                              : kDefaultGlyphAdv * scale;
+    return SkinGlyphAdvance(glyph, scale);
 }
 
 std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const ui::UITheme& theme)
@@ -292,24 +297,61 @@ std::string FitUIText(const Canvas& c, std::string_view text, float size, float 
         return c.Fit(text, size, max_w, bold);
     }
     constexpr float kSlack = 0.5F;
-    if (MeasureUIText(c, text, size, theme, bold).x <= max_w + kSlack)
+    constexpr std::string_view kEllipsis = "...";
+    const int scale = GameFontScale(c, size);
+    const auto sf = static_cast<float>(scale);
+    const float height = kGlyphBaseH * sf;
+    c.SetPixelFontHQ(theme.UsesGameHQFont());
+    const float ellipsis_w = LayoutGameText(c, scale, kEllipsis, theme, bold).x;
+    float line_w = 0.0F;
+    float prev_max_w = 0.0F;
+    std::size_t best_prefix = 0U;
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        if (std::max(prev_max_w, line_w + ellipsis_w) <= max_w)
+        {
+            best_prefix = pos;
+        }
+        const std::size_t start = pos;
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        if (cp == U'\r')
+        {
+            continue;
+        }
+        if (cp == U'\n')
+        {
+            prev_max_w = std::max(prev_max_w, line_w);
+            line_w = 0.0F;
+            continue;
+        }
+        if (const auto* glyph = GameTextGlyph(cp, theme))
+        {
+            line_w += SkinGlyphAdvance(*glyph, sf);
+        }
+        else
+        {
+            line_w += c.MeasureGameTextFallback(text.substr(start, pos - start), height, bold).x;
+        }
+        if (std::max(prev_max_w, line_w) > max_w + kSlack &&
+            std::max(prev_max_w, line_w + ellipsis_w) > max_w)
+        {
+            break;
+        }
+    }
+    if (std::max(prev_max_w, line_w) <= max_w + kSlack)
     {
         return std::string(text);
     }
-    if (MeasureUIText(c, "...", size, theme, bold).x > max_w)
+    if (ellipsis_w > max_w)
     {
         return {};
     }
-    while (!text.empty())
-    {
-        core::RemoveLastUTF8Codepoint(text);
-        auto candidate = std::string(text) + "...";
-        if (MeasureUIText(c, candidate, size, theme, bold).x <= max_w)
-        {
-            return candidate;
-        }
-    }
-    return "...";
+    std::string out;
+    out.reserve(best_prefix + kEllipsis.size());
+    out.append(text.substr(0U, best_prefix));
+    out.append(kEllipsis);
+    return out;
 }
 
 void DrawUIText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,

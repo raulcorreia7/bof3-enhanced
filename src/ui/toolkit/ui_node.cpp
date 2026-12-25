@@ -248,6 +248,7 @@ public:
     void Solve(const UINode& root, const core::Rect& bounds)
     {
         m_out.Clear();
+        m_out.base_font_px = m_ctx.base_font_px;
         if (NodeVisible(root, m_ctx.store))
         {
             ArrangeNode(root, bounds, bounds, 0, true);
@@ -1104,9 +1105,9 @@ void DrawLeafVisual(const ui::Canvas& canvas, const LayoutBox& box, float base_p
     }
 }
 
-void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, const ui::UITheme& theme,
-                    const UITextureBank* textures, const UIDataStore* store,
-                    MarkdownLayoutCache* md_cache)
+void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, float ctx_base_font_px,
+                    const ui::UITheme& theme, const UITextureBank* textures,
+                    const UIDataStore* store, MarkdownLayoutCache* md_cache)
 {
     const UINode& node = *box.node;
     if (box.rect.Empty())
@@ -1120,8 +1121,7 @@ void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, const ui::UI
                                      : ui::ProbeKind::Region;
         canvas.Note(pk, node.id, box.rect);
     }
-    const float base_px =
-        node.font_px > 0.0F ? node.font_px : kDefaultBaseFont * canvas.Frame().scale;
+    const float base_px = node.font_px > 0.0F ? node.font_px : ctx_base_font_px;
     const float alpha = box.enabled ? 1.0F : kDisabledAlpha;
     if (node.kind == NodeKind::Panel)
     {
@@ -1341,6 +1341,8 @@ void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResu
                   MarkdownLayoutCache* md_cache)
 {
     (void)root;
+    const float ctx_base_font_px =
+        layout.base_font_px > 0.0F ? layout.base_font_px : kDefaultBaseFont * canvas.Frame().scale;
     for (const LayoutBox& box : layout.boxes)
     {
         if (box.node == nullptr || !box.visible || box.clipped_out)
@@ -1356,7 +1358,7 @@ void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResu
         {
             canvas.PushClipRect(box.clip_rect, true);
         }
-        DrawNodeVisual(canvas, box, theme, textures, store, md_cache);
+        DrawNodeVisual(canvas, box, ctx_base_font_px, theme, textures, store, md_cache);
         if (needs_clip)
         {
             canvas.PopClipRect();
