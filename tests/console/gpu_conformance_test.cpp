@@ -84,6 +84,7 @@ TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
   #include "console/psyq/libgpu.h"
   #include "console/psyq/precision.h"
 
+  #include "base/os/os.h"
   #include "gpu_conformance_test_common.h"
   #include "platform/video/sdl/internal.h"
   #include "platform/video/video.h"
@@ -2098,11 +2099,23 @@ int RunGPUConformanceTest()
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     platform::SetHeadlessMode(true);
+    const std::optional<platform::RendererMode> prev_renderer = platform::PreferredRenderer();
+    const char* env_renderer = core::GetEnv("BOF3_RENDERER");
+    const bool override_renderer =
+        !prev_renderer.has_value() && (env_renderer == nullptr || env_renderer[0] == '\0');
+    if (override_renderer)
+    {
+        platform::SetPreferredRenderer(platform::RendererMode::Vulkan);
+    }
     if (!InitPlatform() || platform::gfx::SoftwareRendering())
     {
         if (platform::gfx::SoftwareRendering())
         {
             platform::ShutdownPlatform();
+        }
+        if (override_renderer)
+        {
+            platform::SetPreferredRenderer(prev_renderer);
         }
         std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
         constexpr int kSkipReturnCode = 77;
@@ -2113,6 +2126,10 @@ int RunGPUConformanceTest()
     ctx.addFilter("test-case", "gpu_conformance_test*");
     const int rc = ctx.run();
     platform::ShutdownPlatform();
+    if (override_renderer)
+    {
+        platform::SetPreferredRenderer(prev_renderer);
+    }
     return rc;
 }
 

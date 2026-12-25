@@ -79,13 +79,14 @@ namespace
     return key;
 }
 
-[[nodiscard]] std::filesystem::path WatchParentDir(const std::filesystem::path& file_path)
+[[maybe_unused, nodiscard]] std::filesystem::path
+WatchParentDir(const std::filesystem::path& file_path)
 {
     const std::filesystem::path parent = file_path.parent_path();
     return parent.empty() ? std::filesystem::path(".") : parent;
 }
 
-[[nodiscard]] std::string WatchTargetName(const std::filesystem::path& file_path)
+[[maybe_unused, nodiscard]] std::string WatchTargetName(const std::filesystem::path& file_path)
 {
     return file_path.filename().string();
 }
