@@ -1,6 +1,6 @@
 # Settings layer: options, TOML serialization, and keybindings.
 bof3_add_library(
-    bof3_settings
+    settings
     SOURCES
         input/keybindings.cpp
         settings/options.cpp
@@ -33,25 +33,25 @@ bof3_add_library(
         settings/settings_table.h
         settings/ui_settings.h
         settings/video_settings.h
-    PUBLIC_LIBS bof3_core bof3_build_info
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS core build_info
+    PRIVATE_LIBS tomlpp
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
 if(ENHANCED_HAS_SDL)
-    target_compile_definitions(bof3_settings PUBLIC ENGINE_HAS_SDL=1)
+    target_compile_definitions(settings PUBLIC ENGINE_HAS_SDL=1)
 endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
-    target_compile_definitions(bof3_settings PUBLIC ENHANCED_PK4=1)
+    target_compile_definitions(settings PUBLIC ENHANCED_PK4=1)
     if(ENHANCED_HAS_SDL)
-        target_compile_definitions(bof3_settings PUBLIC ENGINE_MOD_MANAGER=1)
+        target_compile_definitions(settings PUBLIC ENGINE_MOD_MANAGER=1)
         if(BOF3_TEXTURE_PACK)
-            target_compile_definitions(bof3_settings PUBLIC ENGINE_TEXTURE_PACK=1)
+            target_compile_definitions(settings PUBLIC ENGINE_TEXTURE_PACK=1)
         endif()
     endif()
 endif()
 bof3_enable_stl_pch(
-    bof3_settings
+    settings
     <chrono>
     "api/runtime/gameplay.h"
     "base/log.h"
@@ -129,58 +129,58 @@ if(ENHANCED_HAS_SDL)
         feedback/visual_feedback.h
         visuals/mechanic_catalog.h
     )
-    # localization.cpp is compiled in bof3_ui_toolkit when SDL is enabled so the
-    # launcher can use UI toolkit without linking bof3_psx/bof3_engine_core.
+    # localization.cpp is compiled in ui_toolkit when SDL is enabled so the
+    # launcher can use UI toolkit without linking psx/engine_core.
 endif()
 
-# Small pure-image decode library shared by bof3_engine_core and bof3_ui_toolkit without pulling bof3_psx.
+# Small pure-image decode library shared by engine_core and ui_toolkit without pulling psx.
 bof3_add_library(
-    bof3_image_decode
+    image_decode
     SOURCES media/image_decode.cpp
     HEADERS media/image_decode.h
-    PUBLIC_LIBS bof3_core
+    PUBLIC_LIBS core
 )
-if(TARGET bof3_stb_image)
-    target_link_libraries(bof3_image_decode PRIVATE bof3_stb_image)
-    target_compile_definitions(bof3_image_decode PRIVATE ENGINE_HAS_STB_IMAGE=1)
+if(TARGET stb_image)
+    target_link_libraries(image_decode PRIVATE stb_image)
+    target_compile_definitions(image_decode PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 
 bof3_add_library(
-    bof3_engine_core
+    engine_core
     SOURCES ${_engine_core_sources}
     HEADERS ${_engine_core_headers}
-    PUBLIC_LIBS bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind bof3_build_info bof3_image_decode
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS settings machine psx core rewind build_info image_decode
+    PRIVATE_LIBS tomlpp
     SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)
-        target_link_libraries(bof3_engine_core PRIVATE PhysFS::PhysFS-static)
+        target_link_libraries(engine_core PRIVATE PhysFS::PhysFS-static)
     elseif(TARGET PhysFS::PhysFS)
-        target_link_libraries(bof3_engine_core PRIVATE PhysFS::PhysFS)
+        target_link_libraries(engine_core PRIVATE PhysFS::PhysFS)
     elseif(PHYSFS_LIBRARY)
-        target_link_libraries(bof3_engine_core PRIVATE "${PHYSFS_LIBRARY}")
-        target_include_directories(bof3_engine_core SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
+        target_link_libraries(engine_core PRIVATE "${PHYSFS_LIBRARY}")
+        target_include_directories(engine_core SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
     endif()
-    target_sources(bof3_engine_core PRIVATE asset_source_physfs.cpp)
-    target_compile_definitions(bof3_engine_core PRIVATE ENGINE_HAS_PHYSFS=1)
+    target_sources(engine_core PRIVATE asset_source_physfs.cpp)
+    target_compile_definitions(engine_core PRIVATE ENGINE_HAS_PHYSFS=1)
 else()
-    target_sources(bof3_engine_core PRIVATE asset_source_fallback.cpp)
+    target_sources(engine_core PRIVATE asset_source_fallback.cpp)
 endif()
-if(TARGET bof3_stb_image)
-    target_link_libraries(bof3_engine_core PRIVATE bof3_stb_image)
-    target_compile_definitions(bof3_engine_core PRIVATE ENGINE_HAS_STB_IMAGE=1)
+if(TARGET stb_image)
+    target_link_libraries(engine_core PRIVATE stb_image)
+    target_compile_definitions(engine_core PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 if(ENHANCED_HAS_SDL)
     target_link_libraries(
-        bof3_engine_core
-        PUBLIC bof3_video_sdl bof3_host_io bof3_digest_log
-        PRIVATE SDL3::SDL3 bof3_stb bof3_post_filters bof3_tex_upscale
+        engine_core
+        PUBLIC video_sdl host_io digest_log
+        PRIVATE SDL3::SDL3 stb post_filters tex_upscale
     )
-    target_compile_definitions(bof3_engine_core PUBLIC ENGINE_HAS_SDL=1)
+    target_compile_definitions(engine_core PUBLIC ENGINE_HAS_SDL=1)
 endif()
 bof3_enable_stl_pch(
-    bof3_engine_core
+    engine_core
     <chrono>
     "api/runtime/gameplay.h"
     "base/log.h"
@@ -189,28 +189,28 @@ bof3_enable_stl_pch(
 
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(
-        bof3_engine_core
+        engine_core
         PRIVATE
             pack_archive.cpp
             asset_mount.cpp
     )
     if(ENHANCED_HAS_SDL)
         target_sources(
-            bof3_engine_core
+            engine_core
             PRIVATE media/opening.cpp
         )
         option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)
-            target_sources(bof3_engine_core PRIVATE media/textures.cpp)
-            target_compile_definitions(bof3_engine_core PUBLIC ENGINE_TEXTURE_PACK=1)
+            target_sources(engine_core PRIVATE media/textures.cpp)
+            target_compile_definitions(engine_core PUBLIC ENGINE_TEXTURE_PACK=1)
         endif()
-        target_compile_definitions(bof3_engine_core PUBLIC ENGINE_MOD_MANAGER=1)
+        target_compile_definitions(engine_core PUBLIC ENGINE_MOD_MANAGER=1)
     endif()
-    target_link_libraries(bof3_engine_core PRIVATE libzip::zip)
+    target_link_libraries(engine_core PRIVATE libzip::zip)
     if(TARGET ZLIB::ZLIB)
-        target_link_libraries(bof3_engine_core PRIVATE ZLIB::ZLIB)
+        target_link_libraries(engine_core PRIVATE ZLIB::ZLIB)
     endif()
-    target_compile_definitions(bof3_engine_core PUBLIC ENHANCED_PK4=1)
+    target_compile_definitions(engine_core PUBLIC ENHANCED_PK4=1)
     install(FILES "${PROJECT_SOURCE_DIR}/docs/packs.md" "${PROJECT_SOURCE_DIR}/docs/localization.md"
         DESTINATION docs COMPONENT enhanced)
     if(libzip_SOURCE_DIR)

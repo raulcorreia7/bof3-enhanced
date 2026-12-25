@@ -1,9 +1,9 @@
-if(NOT TARGET bof3_engine_core)
+if(NOT TARGET engine_core)
     return()
 endif()
 
 bof3_add_library(
-    bof3_features
+    features
     SOURCES
         cheats/cheats.cpp
         registry.cpp
@@ -11,16 +11,16 @@ bof3_add_library(
         cheats/cheats.h
         feature_registry.h
         registry.h
-    PUBLIC_LIBS bof3_engine_core bof3_settings bof3_machine bof3_psx bof3_core bof3_rewind
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS engine_core settings machine psx core rewind
+    PRIVATE_LIBS tomlpp
 )
 if(ENHANCED_HAS_SDL)
-    target_link_libraries(bof3_features PUBLIC bof3_ui_toolkit)
-    target_compile_definitions(bof3_features PUBLIC ENGINE_HAS_SDL=1)
+    target_link_libraries(features PUBLIC ui_toolkit)
+    target_compile_definitions(features PUBLIC ENGINE_HAS_SDL=1)
 endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(
-        bof3_features
+        features
         PRIVATE
             mods/packs.cpp
             mods/mod_catalog.cpp
@@ -28,19 +28,19 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     )
     if(ENHANCED_HAS_SDL)
         target_sources(
-            bof3_features
+            features
             PRIVATE
                 mods/catalog_provider.cpp
                 mods/mod_manager.cpp
                 mods/mod_store.cpp
                 mods/languages.cpp
         )
-        target_link_libraries(bof3_features PRIVATE libzip::zip SDL3::SDL3)
+        target_link_libraries(features PRIVATE libzip::zip SDL3::SDL3)
     endif()
-    target_include_directories(bof3_features SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
+    target_include_directories(features SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 endif()
 bof3_enable_stl_pch(
-    bof3_features
+    features
     <chrono>
     "api/runtime/gameplay.h"
     "base/log.h"

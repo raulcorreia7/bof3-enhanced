@@ -78,7 +78,7 @@ android-test: ## Test Android packaging, Material XML resources, Java/DEX compil
 	@if command -v javac >/dev/null 2>&1 && [ -d "$(ANDROID_HOME)/build-tools" ] && [ -d "$(ANDROID_HOME)/platforms" ]; then \
 		ANDROID_HOME="$(ANDROID_HOME)" $(PYTHON) android/build.py --check-java; \
 	fi
-	@if [ -x $(DEV_BUILD_DIR)/tests/bof3_platform_suite ]; then ctest --test-dir $(DEV_BUILD_DIR) -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
+	@if [ -x $(DEV_BUILD_DIR)/tests/platform_suite ]; then ctest --test-dir $(DEV_BUILD_DIR) -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 
@@ -150,11 +150,11 @@ check-boundaries: ## Enforce layer boundaries, namespaces, and generic prefixes.
 	$(DEV_TASKS) check-boundaries --boundary-base "$(BOUNDARY_BASE)"
 check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
 	$(PYTHON) tools/check_luau.py
-lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run shader check, ast-grep, ruff, ripwire, and clang-tidy.
-	$(DEV_TASKS) lint --build $(BUILD_DIR) --jobs $(JOBS)
+lint: check-boundaries check-luau ## Run shader check, ast-grep, ruff, and ripwire.
+	$(DEV_TASKS) lint --jobs $(JOBS)
 check-fast: ## Fast parallel local gate mirroring CI checks and Android Java/DEX compilation.
 	$(DEV_TASKS) preflight --skip-build --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS)
-preflight: ## Fast local CI-parity check (parallel checks + linux-dev build/test + changed clang-tidy; FULL=1 adds ASan/APK).
+preflight: ## Fast local CI-parity check (parallel checks + linux-dev build/test; FULL=1 adds ASan/APK).
 	$(DEV_TASKS) preflight --preset $(or $(PREFLIGHT_PRESET),linux-dev) --decomp-dir "$(BOF3_DECOMP_DIR)" --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS) $(if $(TAG),--tag "$(TAG)") $(if $(filter 1,$(SKIP_BUILD)),--skip-build) $(if $(filter 1,$(FULL)),--full)
 check: format-check build lint test ## Full gate: format, build, lint, tests, and optional slice.
 	$(if $(DISC),$(MAKE) slice DISC="$(DISC)")

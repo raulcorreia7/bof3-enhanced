@@ -1,10 +1,10 @@
-if(NOT ENHANCED_HAS_SDL OR NOT TARGET bof3_engine_core)
+if(NOT ENHANCED_HAS_SDL OR NOT TARGET engine_core)
     return()
 endif()
 
-# UI toolkit: pure widgets, canvas, fonts, markdown, and theme data (zero bof3_psx/bof3_ui_screens deps).
+# UI toolkit: pure widgets, canvas, fonts, markdown, and theme data (zero psx/ui_screens deps).
 bof3_add_library(
-    bof3_ui_toolkit
+    ui_toolkit
     SOURCES
         ../engine/localization.cpp
         toolkit/backend.cpp
@@ -45,22 +45,22 @@ bof3_add_library(
         toolkit/widgets.h
         toolkit/hud_layout.h
         toolkit/mod_theme.h
-    PUBLIC_LIBS bof3_settings bof3_host_io bof3_core bof3_image_decode
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS settings host_io core image_decode
+    PRIVATE_LIBS tomlpp
 )
 if(BOF3_MD4C_TARGET)
-    target_link_libraries(bof3_ui_toolkit PRIVATE "${BOF3_MD4C_TARGET}")
+    target_link_libraries(ui_toolkit PRIVATE "${BOF3_MD4C_TARGET}")
 endif()
-if(TARGET bof3_stb)
-    target_link_libraries(bof3_ui_toolkit PRIVATE bof3_stb)
-elseif(TARGET bof3_stb_image)
-    target_link_libraries(bof3_ui_toolkit PRIVATE bof3_stb_image)
+if(TARGET stb)
+    target_link_libraries(ui_toolkit PRIVATE stb)
+elseif(TARGET stb_image)
+    target_link_libraries(ui_toolkit PRIVATE stb_image)
 endif()
-bof3_reuse_pch(bof3_settings bof3_ui_toolkit)
+bof3_reuse_pch(settings ui_toolkit)
 
 # UI screens: overlay, settings pages, views, pocket guide, and screen-bound text layer.
 bof3_add_library(
-    bof3_ui_screens
+    ui_screens
     SOURCES
         screens/text_layer.cpp
         screens/bindings_view.cpp
@@ -103,7 +103,7 @@ bof3_add_library(
         screens/update_prompt.h
         screens/views.h
         screens/widescreen_gap.h
-    PUBLIC_LIBS bof3_ui_toolkit bof3_features bof3_engine_core bof3_video_sdl
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS ui_toolkit features engine_core video_sdl
+    PRIVATE_LIBS tomlpp
 )
-bof3_reuse_pch(bof3_features bof3_ui_screens)
+bof3_reuse_pch(features ui_screens)

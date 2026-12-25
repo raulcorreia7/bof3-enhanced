@@ -1,4 +1,4 @@
-id: port-no-raw-magic-hex
+id: no-raw-magic-hex
 language: cpp
 severity: warning
 message: Raw hexadecimal literal in an expression; bind it to a named constexpr constant.

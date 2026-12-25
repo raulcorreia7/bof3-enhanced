@@ -1,4 +1,4 @@
-id: port-provider-names-only-in-backend
+id: provider-names-only-in-backend
 valid:
   - |
     void f() { PsxBackend_SpuInit(); }

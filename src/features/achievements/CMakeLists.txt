@@ -6,14 +6,14 @@
 #   3. FetchContent download pinned to tag v12.5.0 and its SHA-256 hash.
 
 bof3_add_library(
-    bof3_achievements
+    achievements
     SOURCES probe.cpp
     HEADERS client.h probe.h
-    PRIVATE_LIBS bof3_psx bof3_core
+    PRIVATE_LIBS psx core
 )
 
 if(NOT BOF3_RETROACHIEVEMENTS)
-    bof3_reuse_pch(bof3_stl_pch bof3_achievements)
+    bof3_reuse_pch(stl_pch achievements)
     return()
 endif()
 
@@ -79,20 +79,20 @@ if(NOT _ra_target)
         "${_ra_source_dir}/src/rcheevos/*.c"
         "${_ra_source_dir}/src/rhash/*.c"
     )
-    add_library(bof3_rcheevos STATIC
+    add_library(rcheevos_lib STATIC
         ${_ra_sources}
         "${_ra_source_dir}/src/rc_client.c"
         "${_ra_source_dir}/src/rc_compat.c"
         "${_ra_source_dir}/src/rc_util.c"
         "${_ra_source_dir}/src/rc_version.c"
     )
-    set_target_properties(bof3_rcheevos PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON)
-    bof3_disable_ipo(bof3_rcheevos)
-    target_include_directories(bof3_rcheevos SYSTEM PUBLIC "${_ra_source_dir}/include")
-    target_compile_definitions(bof3_rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH PRIVATE RC_DISABLE_LUA)
+    set_target_properties(rcheevos_lib PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON)
+    bof3_disable_ipo(rcheevos_lib)
+    target_include_directories(rcheevos_lib SYSTEM PUBLIC "${_ra_source_dir}/include")
+    target_compile_definitions(rcheevos_lib PUBLIC RC_CLIENT_SUPPORTS_HASH PRIVATE RC_DISABLE_LUA)
     find_package(Threads REQUIRED)
-    target_link_libraries(bof3_rcheevos PRIVATE Threads::Threads)
-    set(_ra_target bof3_rcheevos)
+    target_link_libraries(rcheevos_lib PRIVATE Threads::Threads)
+    set(_ra_target rcheevos_lib)
     if(EXISTS "${_ra_source_dir}/LICENSE")
         foreach(_edition IN ITEMS enhanced classic)
             install(FILES "${_ra_source_dir}/LICENSE" DESTINATION licenses/rcheevos COMPONENT ${_edition})
@@ -100,7 +100,7 @@ if(NOT _ra_target)
     endif()
 endif()
 
-target_sources(bof3_achievements PRIVATE client.cpp)
-target_link_libraries(bof3_achievements PRIVATE ${_ra_target})
-target_compile_definitions(bof3_achievements PUBLIC ENHANCED_RETROACHIEVEMENTS=1)
-target_compile_definitions(bof3_achievements PRIVATE ACHIEVEMENTS_RA_VERSION="${PROJECT_VERSION}")
+target_sources(achievements PRIVATE client.cpp)
+target_link_libraries(achievements PRIVATE ${_ra_target})
+target_compile_definitions(achievements PUBLIC ENHANCED_RETROACHIEVEMENTS=1)
+target_compile_definitions(achievements PRIVATE ACHIEVEMENTS_RA_VERSION="${PROJECT_VERSION}")

@@ -1,4 +1,4 @@
-id: port-anon-ns-uses-s-prefix
+id: anon-ns-uses-s-prefix
 language: cpp
 severity: error
 message: File-local variables in an anonymous namespace must use the s_ prefix, not g_.

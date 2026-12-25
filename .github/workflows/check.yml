@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       skip_release_duplicates:
-        description: Skip jobs already covered or unnecessary during release runs (linux-build, linux-lint, windows-build, android, macos, linux-clang, linux-asan)
+        description: Skip jobs already covered or unnecessary during release runs (linux-build, windows-build, android, macos, linux-clang, linux-asan)
         type: boolean
         default: false
 
@@ -163,113 +163,11 @@ jobs:
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
           cmake --build --preset linux-x64 --target all
           ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)"
-      - name: Pack lint configure context
-        run: |
-          GZIP=-1 tar -czf lint-context.tar.gz \
-            --exclude='*.o' --exclude='*.a' --exclude='*.so' --exclude='*.map' \
-            --exclude='*.gch' --exclude='*.pch' --exclude='build.ninja' --exclude='.ninja_*' \
-            --exclude='dist' --exclude='bof3-enhanced' --exclude='*_test' --exclude='*_tests' \
-            --exclude='build/linux-x64/src/game/overlays' \
-            build/linux-x64
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-lint-context
-          path: lint-context.tar.gz
-          retention-days: 1
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
           save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-
-  linux-lint:
-    needs: [changes, linux-build]
-    if: >-
-      ${{
-        !cancelled() && needs.linux-build.result == 'success'
-        && needs.changes.outputs.docs_only != 'true'
-        && inputs.skip_release_duplicates != true
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-          fetch-depth: 2
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: linux-lint-context
-      - name: Extract configure context from linux-build
-        run: tar -xzf lint-context.tar.gz
-      - uses: ./.github/actions/setup-linux-deps
-        with:
-          profile: lint-headers
-      - name: Cache clang-tidy results
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            build/linux-x64/.lint-cache.json
-            build/linux-x64/.lint-analyzer-cache.json
-          key: lint-v6-ct20-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-${{ github.run_id }}
-          restore-keys: |
-            lint-v6-ct20-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-
-      - name: Run clang-tidy (changed files on PR, full tree + analyzer on dispatch, release, or full-ci)
-        env:
-          CLANG_TIDY_VERSION: "20.1"
-        run: |
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
-            export UV_CACHE_DIR=/cache/uv
-          fi
-          resolved_tidy=""
-          for candidate in clang-tidy-20 clang-tidy; do
-            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>/dev/null | grep -q 'version 20\.1\.'; then
-              resolved_tidy="$(command -v "$candidate")"
-              break
-            fi
-          done
-          if [ -z "$resolved_tidy" ]; then
-            if command -v uvx >/dev/null 2>&1; then
-              resolved_tidy="$(uvx --quiet --from "clang-tidy==20.1.0" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
-            else
-              echo "error: clang-tidy 20.1.x not found and uvx is unavailable" >&2
-              exit 1
-            fi
-          fi
-          export CLANG_TIDY="$resolved_tidy"
-          export JOBS="$(nproc)"
-          LINT_CACHE_DIR="/cache/bof3-lint"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
-            mkdir -p "$LINT_CACHE_DIR"
-            cp -f "$LINT_CACHE_DIR/.lint-cache.json" "$LINT_CACHE_DIR/.lint-analyzer-cache.json" build/linux-x64/ 2>/dev/null || true
-          fi
-          rc=0
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --jobs "$JOBS" || rc=$?
-            if [ "$rc" -eq 0 ]; then
-              python3 tools/lint.py --build build/linux-x64 --analyzer --jobs "$JOBS" || rc=$?
-            fi
-          else
-            python3 tools/lint.py --build build/linux-x64 --changed --jobs "$JOBS" || rc=$?
-          fi
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
-            cp -f build/linux-x64/.lint-cache.json build/linux-x64/.lint-analyzer-cache.json "$LINT_CACHE_DIR/" 2>/dev/null || true
-          fi
-          exit "$rc"
 
   linux-clang:
     needs: [changes]

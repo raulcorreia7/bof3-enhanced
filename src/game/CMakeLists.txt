@@ -7,8 +7,8 @@ bof3_add_library(
     bof3_game_save
     SOURCES save_codec.cpp
     HEADERS save_codec.h
-    PUBLIC_LIBS bof3_machine
-    PRIVATE_LIBS bof3_toml
+    PUBLIC_LIBS machine
+    PRIVATE_LIBS tomlpp
 )
 
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
@@ -23,7 +23,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
             descriptor.h emi.h extended_state.h field_assets.h runtime_lifecycle.h native_runtime.h
             text/text_aliases.h text/text_codec.h text/text_export.h
             text/text_inventory.h text/text_provider.h text/text_table.h
-        PUBLIC_LIBS bof3_machine
+        PUBLIC_LIBS machine
     )
     bof3_enable_stl_pch(bof3_game)
     bof3_add_pch_anchor(bof3_game_pic_pch)
@@ -51,7 +51,7 @@ if(ENHANCED_HAS_SDL)
         bof3_game_ui_skin
         SOURCES ui_skin.cpp
         HEADERS ui_skin.h
-        PUBLIC_LIBS bof3_machine
+        PUBLIC_LIBS machine
         PRIVATE_LIBS bof3_game
     )
     if(NOT TARGET modding)
@@ -68,7 +68,7 @@ set(_native_opts "")
 if(NOT MSVC)
     set(_native_opts -fwrapv)
 endif()
-set(BOF3_DECOMP_NATIVE_PSYQ_TARGET "bof3_psyq_compat" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_PSYQ_TARGET "psyq_compat" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_PRELUDE "${_prelude}" CACHE FILEPATH "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_OPTIONS "${_native_opts}" CACHE STRING "" FORCE)
@@ -230,14 +230,14 @@ function(add_game_object_library target)
     if(ARG_INCLUDE_DIRS)
         target_include_directories(${target} PRIVATE ${ARG_INCLUDE_DIRS})
     endif()
-    target_link_libraries(${target} PRIVATE bof3_psyq_compat)
+    target_link_libraries(${target} PRIVATE psyq_compat)
     target_compile_options(${target} PRIVATE ${_port_c_args} ${ARG_EXTRA_COMPILE_OPTIONS})
     if(NOT ARG_C_ONLY)
         bof3_reuse_pch(bof3_game_port_pch ${target})
     endif()
 endfunction()
 
-bof3_add_pch_anchor(bof3_game_port_pch NO_WARNINGS LIBS bof3_psyq_compat COMPILE_OPTIONS ${_port_c_args})
+bof3_add_pch_anchor(bof3_game_port_pch NO_WARNINGS LIBS psyq_compat COMPILE_OPTIONS ${_port_c_args})
 add_game_object_library(bof3_data_tables SOURCES data_tables.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     add_game_object_library(bof3_title_menu SOURCES title/title_menu.cpp inventory_edit.cpp
@@ -257,7 +257,7 @@ if(BOF3_ENHANCED)
     add_game_object_library(bof3_symbol_db_table C_ONLY SOURCES "${_sym_tbl}" EXTRA_COMPILE_OPTIONS "-I${PROJECT_SOURCE_DIR}/src")
     add_library(bof3_symbol_db STATIC symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
     target_sources(bof3_symbol_db PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES symbol_db.h)
-    target_link_libraries(bof3_symbol_db PRIVATE bof3_warnings)
+    target_link_libraries(bof3_symbol_db PRIVATE project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_symbol_db)
 endif()
 
@@ -288,16 +288,16 @@ if(ENHANCED_HAS_SDL)
     add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_qol_system SOURCES qol/qol_system.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_auto_sort SOURCES auto_sort.cpp)
-    target_link_libraries(bof3_gameplay PUBLIC bof3_machine PRIVATE bof3_qol_hud bof3_auto_battle
+    target_link_libraries(bof3_gameplay PUBLIC machine PRIVATE bof3_qol_hud bof3_auto_battle
         bof3_qol_system bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback
-        bof3_party_editor bof3_game_cheats bof3_warnings)
+        bof3_party_editor bof3_game_cheats project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_gameplay)
 endif()
 if(BOF3_SIM)
     add_game_object_library(bof3_sim_glue SOURCES sim_save.cpp)
     add_library(bof3_game_sim STATIC sim_setup.cpp)
     target_sources(bof3_game_sim PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES sim_setup.h)
-    target_link_libraries(bof3_game_sim PUBLIC bof3_machine PRIVATE bof3_sim bof3_warnings)
+    target_link_libraries(bof3_game_sim PUBLIC machine PRIVATE sim project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_game_sim)
 endif()
 
@@ -305,7 +305,7 @@ add_game_object_library(bof3_native_bindings
     SOURCES native_bindings.cpp field_runtime.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)
-target_link_libraries(bof3_native_runtime PRIVATE bof3_game native_slots bof3_warnings)
+target_link_libraries(bof3_native_runtime PRIVATE bof3_game native_slots project_warnings)
 if(TARGET modding)
     bof3_reuse_pch(bof3_game bof3_game_ui_skin bof3_native_runtime)
 else()

@@ -31,7 +31,7 @@ endfunction()
 # (`<suite> <entry> [args]`) or a doctest source-file filter, so tests keep process isolation.
 function(bof3_add_suite suite)
     add_executable(${suite})
-    target_link_libraries(${suite} PRIVATE bof3_test_main bof3_warnings)
+    target_link_libraries(${suite} PRIVATE test_main project_warnings)
     if(EMSCRIPTEN AND COMMAND bof3_configure_wasm_executable)
         bof3_configure_wasm_executable(${suite})
     endif()
@@ -72,7 +72,7 @@ endfunction()
 function(bof3_add_standalone name)
     cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
     add_executable(${name} ${ARG_SOURCES})
-    target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
+    target_link_libraries(${name} PRIVATE ${ARG_LIBS} project_warnings)
     bof3_ctest(${name} COMMAND ${name})
 endfunction()
 
@@ -83,12 +83,12 @@ function(bof3_add_route_test name fixture source route)
     add_library(${_fixture} OBJECT ${fixture})
     target_include_directories(${_fixture} SYSTEM PRIVATE "${_decomp_include}" "${_bof3_decomp_resolved}/src")
     target_compile_definitions(${_fixture} PRIVATE BOF3_PORT=1)
-    target_link_libraries(${_fixture} PRIVATE bof3_psyq_compat bof3_warnings)
+    target_link_libraries(${_fixture} PRIVATE psyq_compat project_warnings)
     add_executable(${name} ${source})
     target_include_directories(${name} SYSTEM PRIVATE "${_decomp_include}")
     target_link_libraries(
-        ${name} PRIVATE ${_fixture} ${ARG_LIBS} bof3_game bof3_code bof3_gameplay bof3_features bof3_machine
-                        ${_engine_psx_link} SDL3::SDL3 bof3_warnings
+        ${name} PRIVATE ${_fixture} ${ARG_LIBS} bof3_game bof3_code bof3_gameplay features machine
+                        ${_engine_psx_link} SDL3::SDL3 project_warnings
     )
     if(NOT ARG_MODES)
         set(ARG_MODES -)

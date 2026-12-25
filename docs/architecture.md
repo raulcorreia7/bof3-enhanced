@@ -20,13 +20,13 @@ entrypoint, and Layer 2 shims, zero `<SDL3/*>` rows outside `src/app/enhanced/ma
 flowchart TD
     L9["Layer 9: Apps and Launcher (bof3-enhanced, bof3-launcher, headless)"]
     L8["Layer 8: Game DSO (src/game/, bof3-decomp)"]
-    L7["Layer 7: UI Screens and Session (bof3_ui_screens, bof3_app_session)"]
-    L6["Layer 6: Features and Modding (bof3_features, modding, bof3_achievements)"]
-    L5["Layer 5: Engine Framework (bof3_settings, bof3_engine_core, bof3_ui_toolkit)"]
-    L4["Layer 4: Runtime Host (bof3_machine, save store, overlay registry)"]
-    L3["Layer 3: Platform HAL and Backends (platform_api, bof3_host_io, bof3_video_sdl)"]
-    L2["Layer 2: Virtual Console (bof3_psx, bof3_psyq_compat)"]
-    L1["Layer 1: Base and OS HAL (bof3_core, os_*, log_core.h, memory_view.h)"]
+    L7["Layer 7: UI Screens and Session (ui_screens, app_session)"]
+    L6["Layer 6: Features and Modding (features, modding, achievements)"]
+    L5["Layer 5: Engine Framework (settings, engine_core, ui_toolkit)"]
+    L4["Layer 4: Runtime Host (machine, save store, overlay registry)"]
+    L3["Layer 3: Platform HAL and Backends (platform_api, host_io, video_sdl)"]
+    L2["Layer 2: Virtual Console (psx, psyq_compat)"]
+    L1["Layer 1: Base and OS HAL (core, os_*, log_core.h, memory_view.h)"]
     L0["Layer 0: Public ABI Contracts (src/api/hooks, src/api/mod, src/api/runtime)"]
 
     L9 --> L7
@@ -81,7 +81,7 @@ flowchart TD
   `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat
   `Settings` field access and saved `bof3.toml` keys backward compatible. `ISettingsRegistry`
   (`settings_registry.h`) provides schema lookup, dynamic registration, and change subscription.
-- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `bof3_achievements` read
+- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `achievements` read
   guest RAM without including `console/bus/` internals.
 - **Menu contracts (`src/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and `IMenuContributor`
   interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
@@ -89,7 +89,7 @@ flowchart TD
   `ISubsystem` organize session initialization, settings notifications, and shutdown hooks.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
-with `-DTARGET_PSX=0` against `src/console/psyq/` (`bof3_psyq_compat`). Code uses the seven flat C++
+with `-DTARGET_PSX=0` against `src/console/psyq/` (`psyq_compat`). Code uses the seven flat C++
 layer namespaces (`core`, `platform`, `psx`, `runtime`, `ui`, `modding`, and `bof3`). Optional
 features register in one table (`src/features/registry.*`) backed by one settings table
 (`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and remain

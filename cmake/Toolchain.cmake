@@ -29,7 +29,7 @@ if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND (CMAKE_C_COMPILER_ID STREQUAL "GNU"
         endif()
     endif()
     if(_cpu_flags)
-        target_compile_options(bof3_project_options INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:${_cpu_flags}>)
+        target_compile_options(project_options INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:${_cpu_flags}>)
         message(STATUS "CPU_ARCH=${CPU_ARCH} (${_cpu_flags})")
     endif()
 endif()
@@ -100,7 +100,7 @@ if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     set(CMAKE_PCH_INSTANTIATE_TEMPLATES ON)
     if(CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(
-            bof3_project_options
+            project_options
             INTERFACE
                 $<$<AND:$<COMPILE_LANGUAGE:C>,$<C_COMPILER_ID:GNU>>:-fpch-preprocess>
                 $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-fpch-preprocess>
@@ -179,16 +179,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_BUI
         include(CheckCXXCompilerFlag)
         check_cxx_compiler_flag("-gsplit-dwarf" _has_sd)
         if(_has_sd)
-            target_compile_options(bof3_project_options INTERFACE $<$<CONFIG:Debug>:-gsplit-dwarf>)
+            target_compile_options(project_options INTERFACE $<$<CONFIG:Debug>:-gsplit-dwarf>)
             check_cxx_compiler_flag("-gz=zstd" _has_gz)
             if(_has_gz)
-                target_compile_options(bof3_project_options INTERFACE $<$<CONFIG:Debug>:-gz=zstd>)
+                target_compile_options(project_options INTERFACE $<$<CONFIG:Debug>:-gz=zstd>)
             endif()
             if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 check_cxx_compiler_flag("-gsimple-template-names" _has_stn)
                 if(_has_stn)
                     target_compile_options(
-                        bof3_project_options INTERFACE $<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:-gsimple-template-names>
+                        project_options INTERFACE $<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CXX>>:-gsimple-template-names>
                     )
                 endif()
             endif()
@@ -202,7 +202,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_BUI
     endif()
 endif()
 
-if(BOF3_UNITY_BUILD AND NOT CMAKE_CXX_CLANG_TIDY AND NOT CMAKE_C_CLANG_TIDY)
+if(BOF3_UNITY_BUILD)
     if(NOT DEFINED CMAKE_UNITY_BUILD_BATCH_SIZE)
         set(CMAKE_UNITY_BUILD_BATCH_SIZE 16)
     endif()
@@ -210,25 +210,25 @@ if(BOF3_UNITY_BUILD AND NOT CMAKE_CXX_CLANG_TIDY AND NOT CMAKE_C_CLANG_TIDY)
 endif()
 
 set(_bof3_port_rel_flags "")
-add_library(bof3_warnings INTERFACE)
-target_link_libraries(bof3_warnings INTERFACE bof3_project_options)
-target_compile_features(bof3_warnings INTERFACE cxx_std_23)
+add_library(project_warnings INTERFACE)
+target_link_libraries(project_warnings INTERFACE project_options)
+target_compile_features(project_warnings INTERFACE cxx_std_23)
 if(MSVC)
-    target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:/W4 /WX /permissive- /Zc:inline> $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /EHs-c- /GR->)
-    target_compile_definitions(bof3_warnings INTERFACE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(project_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:/W4 /WX /permissive- /Zc:inline> $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /EHs-c- /GR->)
+    target_compile_definitions(project_warnings INTERFACE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
-    target_compile_options(bof3_warnings INTERFACE
+    target_compile_options(project_warnings INTERFACE
         $<$<COMPILE_LANGUAGE:C,CXX>:-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wformat=2 -Wnull-dereference -Wimplicit-fallthrough -Wundef -Werror>
         $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -Wnon-virtual-dtor -Woverloaded-virtual>
     )
     if(NOT EMSCRIPTEN)
-        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wframe-larger-than=65536>)
+        target_compile_options(project_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wframe-larger-than=65536>)
     endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion -Wno-nullability-extension>)
+        target_compile_options(project_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion -Wno-nullability-extension>)
     endif()
     if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
-        target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wno-array-bounds -Wno-stringop-overflow>)
+        target_compile_options(project_warnings INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wno-array-bounds -Wno-stringop-overflow>)
     endif()
     set(_bof3_port_rel_flags -fno-omit-frame-pointer -ffunction-sections -fdata-sections
         $<IF:$<BOOL:$<TARGET_PROPERTY:ENHANCED_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>)
@@ -246,7 +246,7 @@ else()
             endif()
         endforeach()
     endif()
-    target_compile_options(bof3_warnings INTERFACE
+    target_compile_options(project_warnings INTERFACE
         $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_bof3_port_rel_flags}>
         $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CXX>>:-fvisibility-inlines-hidden>
     )
@@ -254,7 +254,7 @@ endif()
 
 # Precompiled header helpers.
 function(bof3_enable_pch target)
-    if(NOT TARGET "${target}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_CLANG_TIDY)
+    if(NOT TARGET "${target}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS)
         return()
     endif()
     set(_hdrs "")
@@ -269,7 +269,7 @@ function(bof3_enable_stl_pch target)
 endfunction()
 
 function(bof3_reuse_pch anchor)
-    if(NOT TARGET "${anchor}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_CLANG_TIDY OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(NOT TARGET "${anchor}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         return()
     endif()
     foreach(_t IN LISTS ARGN)
@@ -280,7 +280,7 @@ function(bof3_reuse_pch anchor)
 endfunction()
 
 function(bof3_add_pch_anchor anchor)
-    if(CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_CLANG_TIDY OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    if(CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         return()
     endif()
     cmake_parse_arguments(ARG "NO_WARNINGS" "" "LIBS;COMPILE_OPTIONS;EXTRA_HEADERS" ${ARGN})
@@ -289,8 +289,8 @@ function(bof3_add_pch_anchor anchor)
     add_library("${anchor}" OBJECT EXCLUDE_FROM_ALL "${_stub}")
     set_target_properties("${anchor}" PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
     set(_libs ${ARG_LIBS})
-    if(NOT ARG_NO_WARNINGS AND TARGET bof3_warnings)
-        list(APPEND _libs bof3_warnings)
+    if(NOT ARG_NO_WARNINGS AND TARGET project_warnings)
+        list(APPEND _libs project_warnings)
     endif()
     if(_libs)
         target_link_libraries("${anchor}" PRIVATE ${_libs})

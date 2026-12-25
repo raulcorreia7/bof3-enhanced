@@ -1,5 +1,5 @@
 bof3_add_library(
-    bof3_build_info
+    build_info
     NO_WARNINGS
     SOURCES build_info.cpp
     HEADERS build_info.h
@@ -15,7 +15,7 @@ if(NOT _decomp_commit_dir)
     set(_decomp_commit_dir "${PROJECT_SOURCE_DIR}/third_party/bof3-decomp")
 endif()
 add_custom_target(
-    bof3_build_commit
+    build_commit
     COMMAND
         "${CMAKE_COMMAND}"
         "-DHEADER=${_build_commit_header}"
@@ -28,7 +28,7 @@ add_custom_target(
     COMMENT "Updating build commit metadata"
     VERBATIM
 )
-add_dependencies(bof3_build_info bof3_build_commit)
+add_dependencies(build_info build_commit)
 set_source_files_properties(
     build_info.cpp
     PROPERTIES
@@ -38,7 +38,7 @@ set_source_files_properties(
 )
 
 bof3_add_library(
-    bof3_core
+    core
     SOURCES
         arena.cpp
         clock.cpp
@@ -77,10 +77,10 @@ bof3_add_library(
         metrics.h
         trace.h
         utf8.h
-    PUBLIC_LIBS bof3_platform
+    PUBLIC_LIBS platform
 )
-bof3_add_pch_anchor(bof3_stl_pch)
-bof3_enable_stl_pch(bof3_core <chrono>)
+bof3_add_pch_anchor(stl_pch)
+bof3_enable_stl_pch(core <chrono>)
 
 set(_platform_src os_posix.cpp)
 if(EMSCRIPTEN)
@@ -91,11 +91,11 @@ endif()
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 bof3_add_library(
-    bof3_platform
+    platform
     SOURCES os.cpp os_symbolize.cpp "${_platform_src}"
     HEADERS os.h
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)
-    target_link_libraries(bof3_platform PRIVATE psapi)
+    target_link_libraries(platform PRIVATE psapi)
 endif()

@@ -28,44 +28,44 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
 endif()
 
 bof3_add_library(
-    bof3_scaling_math
+    scaling_math
     SOURCES scaling_math.cpp
     HEADERS ../api/runtime/scaling_math.h
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_compile_features(bof3_scaling_math PUBLIC cxx_std_23)
+target_compile_features(scaling_math PUBLIC cxx_std_23)
 if(ENHANCED_SHARED_GAME_MODULE)
-    set_target_properties(bof3_scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    set_target_properties(scaling_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 bof3_add_library(
-    bof3_machine
+    machine
     SOURCES ${_machine_sources}
     HEADERS ${_machine_headers}
-    PUBLIC_LIBS bof3_psx bof3_core bof3_scaling_math
+    PUBLIC_LIBS psx core scaling_math
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
     SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
-bof3_enable_stl_pch(bof3_machine)
-bof3_reuse_pch(bof3_machine bof3_platform)
-bof3_reuse_pch(bof3_stl_pch bof3_rewind)
+bof3_enable_stl_pch(machine)
+bof3_reuse_pch(machine platform)
+bof3_reuse_pch(stl_pch rewind)
 
 if(ENHANCED_HAS_SDL)
     bof3_add_library(
-        bof3_digest_log
+        digest_log
         SOURCES diagnostics/digest_log.cpp
         HEADERS diagnostics/digest_log.h
-        PUBLIC_LIBS bof3_video_sdl bof3_host_io bof3_psx bof3_core
+        PUBLIC_LIBS video_sdl host_io psx core
     )
-    bof3_reuse_pch(bof3_stl_pch bof3_digest_log)
+    bof3_reuse_pch(stl_pch digest_log)
 endif()
 
 if(BOF3_SIM)
     bof3_add_library(
-        bof3_sim
+        sim
         SOURCES sim_setup.cpp
-        PUBLIC_LIBS bof3_machine
-        PRIVATE_LIBS bof3_toml
+        PUBLIC_LIBS machine
+        PRIVATE_LIBS tomlpp
     )
-    bof3_reuse_pch(bof3_machine bof3_sim)
+    bof3_reuse_pch(machine sim)
 endif()

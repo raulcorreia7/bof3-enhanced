@@ -1,5 +1,5 @@
 bof3_add_library(
-    bof3_updater
+    updater
     SOURCES
         component_updater.cpp
         content.cpp
@@ -11,8 +11,8 @@ bof3_add_library(
         component_updater.h
         content.h
         update.h
-    PUBLIC_LIBS bof3_core bof3_machine
-    PRIVATE_LIBS bof3_build_info bof3_http bof3_toml libzip::zip ZLIB::ZLIB SDL3::SDL3
+    PUBLIC_LIBS core machine
+    PRIVATE_LIBS build_info net_http tomlpp libzip::zip ZLIB::ZLIB SDL3::SDL3
     SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
-bof3_enable_stl_pch(bof3_updater <chrono>)
+bof3_enable_stl_pch(updater <chrono>)

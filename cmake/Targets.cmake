@@ -86,8 +86,8 @@ function(bof3_add_library name)
     endif()
 
     set(_priv_libs ${ARG_PRIVATE_LIBS})
-    if(NOT ARG_NO_WARNINGS AND NOT _type STREQUAL "INTERFACE" AND TARGET bof3_warnings)
-        list(APPEND _priv_libs bof3_warnings)
+    if(NOT ARG_NO_WARNINGS AND NOT _type STREQUAL "INTERFACE" AND TARGET project_warnings)
+        list(APPEND _priv_libs project_warnings)
     endif()
     if(_priv_libs)
         target_link_libraries("${name}" PRIVATE ${_priv_libs})
@@ -202,14 +202,14 @@ function(bof3_enable_hot_opt target)
     target_compile_options("${target}" PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_hot}>)
 endfunction()
 
-# Links bof3_project_options into every first-party target below <dir>. Vendored dependencies
+# Links project_options into every first-party target below <dir>. Vendored dependencies
 # (third_party/ other than the decomp checkout, and fetched _deps) are left untouched.
 function(bof3_link_project_options dir)
     get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_target IN LISTS _targets)
         get_target_property(_type ${_target} TYPE)
         if(_type MATCHES "^(STATIC_LIBRARY|OBJECT_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|EXECUTABLE)$")
-            target_link_libraries(${_target} PRIVATE bof3_project_options)
+            target_link_libraries(${_target} PRIVATE project_options)
         endif()
     endforeach()
     get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
@@ -234,11 +234,11 @@ function(apply_target_tuning)
             endif()
         endforeach()
     endif()
-    foreach(_ht IN ITEMS bof3_core bof3_psx bof3_host_io bof3_video_sdl psyz bof3_lz4)
+    foreach(_ht IN ITEMS core psx host_io video_sdl psyz lz4_lib)
         bof3_enable_hot_opt(${_ht})
     endforeach()
     if(ENHANCED_SHARED_GAME_MODULE AND NOT MSVC)
-        foreach(_et IN ITEMS bof3_platform bof3_core bof3_psx psyz bof3_machine bof3_sim)
+        foreach(_et IN ITEMS platform core psx psyz machine sim)
             if(TARGET ${_et})
                 target_compile_options(${_et} PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-fvisibility=default>)
             endif()
@@ -249,8 +249,8 @@ endfunction()
 # Recursively collects first-party libraries/executables under <dir> eligible for Release IPO.
 function(_bof3_collect_ipo_targets out_var dir)
     set(_exclude
-        bof3_psx_spv bof3_code native_game native_game_classic_delta native_game_widescreen native_slots bof3_rcheevos
-        psyz bof3_lz4 bof3_stb bof3_stb_image
+        psx_spv bof3_code native_game native_game_classic_delta native_game_widescreen native_slots rcheevos_lib
+        psyz lz4_lib stb stb_image
     )
     set(_collected "${${out_var}}")
     get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
@@ -317,7 +317,7 @@ endfunction()
 
 function(bof3_configure_shared_engine target)
     cmake_parse_arguments(ARG "" "OUTPUT_DIR" "" ${ARGN})
-    foreach(_t bof3_core bof3_platform bof3_machine bof3_psx psyz bof3_host_io bof3_video_sdl)
+    foreach(_t core platform machine psx psyz host_io video_sdl)
         if(TARGET ${_t})
             set_target_properties(${_t} PROPERTIES ENHANCED_EXPORT_SYMBOLS ON)
         endif()

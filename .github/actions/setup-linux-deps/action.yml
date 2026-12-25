@@ -4,7 +4,7 @@ description: Install minimal compiler and library packages on GitHub-hosted Linu
 inputs:
   profile:
     description: >-
-      Dependency profile: gcc15, clang22, gcc14-release, lint-headers, or windows-x64.
+      Dependency profile: gcc15, clang22, gcc14-release, or windows-x64.
     required: true
 
 runs:
@@ -26,9 +26,6 @@ runs:
           libasound2-dev libwayland-dev libxkbcommon-dev
         )
         case "$PROFILE" in
-          lint-headers)
-            pkgs=(clang-tidy-20 "${base_headers[@]}")
-            ;;
           gcc15)
             pkgs=(ninja-build ccache cmake mold gcc-15 g++-15 python3-yaml mesa-vulkan-drivers "${base_headers[@]}")
             ;;

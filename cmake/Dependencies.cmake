@@ -55,7 +55,7 @@ function(bof3_ensure_libzip)
         set(LIBZIP_DO_INSTALL OFF)
         set(CMAKE_POSITION_INDEPENDENT_CODE ON)
         add_subdirectory("${libzip_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/libzip" SYSTEM EXCLUDE_FROM_ALL)
-        if(NOT CMAKE_C_CLANG_TIDY AND NOT CMAKE_CXX_CLANG_TIDY AND NOT WIN32)
+        if(NOT WIN32)
             set_source_files_properties(
                 "${libzip_SOURCE_DIR}/lib/zip_progress.c"
                 "${libzip_SOURCE_DIR}/lib/zip_source_pkware_decode.c"
@@ -160,22 +160,22 @@ if(BOF3_SDL AND BOF3_USE_SYSTEM_LIBS)
     endif()
 endif()
 
-add_library(bof3_toml INTERFACE)
+add_library(tomlpp INTERFACE)
 if(BOF3_USE_SYSTEM_LIBS AND TARGET tomlplusplus::tomlplusplus)
-    target_link_libraries(bof3_toml INTERFACE tomlplusplus::tomlplusplus)
+    target_link_libraries(tomlpp INTERFACE tomlplusplus::tomlplusplus)
     set(BOF3_DEP_SOURCE_TOML "system" CACHE INTERNAL "")
 else()
     target_include_directories(
-        bof3_toml
+        tomlpp
         SYSTEM
         INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
     )
     set(BOF3_DEP_SOURCE_TOML "vendored" CACHE INTERNAL "")
 endif()
 
-add_library(bof3_minicoro INTERFACE)
+add_library(minicoro INTERFACE)
 target_include_directories(
-    bof3_minicoro
+    minicoro
     SYSTEM
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
@@ -307,13 +307,13 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
     bof3_disable_ipo(${_bof3_sdl_targets})
 endif()
 add_subdirectory(third_party)
-bof3_disable_ipo(psyz bof3_lz4 bof3_stb bof3_stb_image)
+bof3_disable_ipo(psyz lz4_lib stb stb_image)
 
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_saved_verify_headers}")
 
 message(STATUS "Dependencies (${_bof3_link_policy}): SDL3=${BOF3_DEP_SOURCE_SDL3} libzip=${BOF3_DEP_SOURCE_LIBZIP} PhysFS=${BOF3_DEP_SOURCE_PHYSFS} md4c=${BOF3_DEP_SOURCE_MD4C} toml++=${BOF3_DEP_SOURCE_TOML} lz4=${BOF3_DEP_SOURCE_LZ4}")
 
-if(ENHANCED_BUILD_GAME AND NOT TARGET bof3_psx_backend)
+if(ENHANCED_BUILD_GAME AND NOT TARGET psx_backend)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run make setup (or git submodule update --init third_party/psyz third_party/SDL third_party/bof3-decomp)")
 endif()
 if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT ENHANCED_HAS_SDL)

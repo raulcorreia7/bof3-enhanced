@@ -1,4 +1,4 @@
-id: port-no-raw-sdk-constants
+id: no-raw-sdk-constants
 valid:
   - "const auto ev = OpenEvent(HwVBLANK, EvSpTRAP, EvMdNOINTR, nullptr);"
   - 'SDL_setenv_unsafe(SDL_HINT_VIDEO_DRIVER, "offscreen", 1);'

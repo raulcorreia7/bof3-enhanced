@@ -190,10 +190,10 @@ if(EMSCRIPTEN)
     find_program(BOF3_WASM_OPT_EXECUTABLE wasm-opt)
 endif()
 
-# Flags for first-party code only. Every first-party target links bof3_warnings, which carries this
+# Flags for first-party code only. Every first-party target links project_warnings, which carries this
 # target, so third_party/ targets never inherit them.
-add_library(bof3_project_options INTERFACE)
-target_compile_definitions(bof3_project_options INTERFACE ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
+add_library(project_options INTERFACE)
+target_compile_definitions(project_options INTERFACE ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
 
 function(bof3_configure_wasm_executable target)
     if(NOT EMSCRIPTEN)

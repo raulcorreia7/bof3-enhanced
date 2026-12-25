@@ -1,4 +1,4 @@
-id: port-no-raw-ps1-addr
+id: no-raw-ps1-addr
 language: cpp
 severity: error
 message: Raw PS1 address literal outside a named constant; use console/bus/address_space.h or a constexpr.
