@@ -3,12 +3,12 @@
 #include "base/build_info.h"
 #include "base/fs/fs.h"
 #include "base/json/json.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "base/text/utf8.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -94,12 +94,6 @@ struct ParsedVersion
         return std::nullopt;
     }
     return out;
-}
-
-[[nodiscard]] std::string SHA256Hex(std::span<const std::byte> data)
-{
-    const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-    return picosha2::hash256_hex_string(begin, begin + data.size());
 }
 
 [[nodiscard]] bool SafeAssetFileName(std::string_view name) noexcept
@@ -274,7 +268,7 @@ bool VerifySHA256(std::span<const std::byte> data, std::string_view expected_hex
     {
         return false;
     }
-    return SHA256Hex(data) == core::LowerAscii(expected_hex);
+    return core::Sha256::Hex(data) == core::LowerAscii(expected_hex);
 }
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
@@ -794,10 +788,16 @@ std::optional<std::string> DownloadRequestError(const UpdateCheck& check,
     return std::nullopt;
 }
 
-std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& check,
-                                                           const UpdateFetchFn& fetch,
-                                                           const UpdateProgressFn& progress,
-                                                           std::string& error)
+struct VerifiedArchive
+{
+    std::vector<std::byte> body;
+    std::string sha256;
+};
+
+std::optional<VerifiedArchive> FetchVerifiedArchive(const UpdateCheck& check,
+                                                    const UpdateFetchFn& fetch,
+                                                    const UpdateProgressFn& progress,
+                                                    std::string& error)
 {
     if (progress)
     {
@@ -817,12 +817,12 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
     {
         progress(UpdatePhase::Verifying);
     }
-    if (core::LowerAscii(SHA256Hex(archive->body)) != *expected_sha)
+    if (core::Sha256::Hex(archive->body) != *expected_sha)
     {
         error = "downloaded archive failed SHA-256 verification";
         return std::nullopt;
     }
-    return std::move(archive->body);
+    return VerifiedArchive{.body = std::move(archive->body), .sha256 = *expected_sha};
 }
 
 UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesystem::path& directory,
@@ -838,20 +838,19 @@ UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesyste
         return UpdateFailure(*request_error);
     }
     std::string error;
-    auto body = FetchVerifiedArchive(check, fetch, progress, error);
-    if (!body)
+    auto verified = FetchVerifiedArchive(check, fetch, progress, error);
+    if (!verified)
     {
         return UpdateFailure(std::move(error));
     }
-    const std::string digest = core::LowerAscii(SHA256Hex(*body));
-    auto target = StageArchive(check, *body, directory, error);
+    auto target = StageArchive(check, verified->body, directory, error);
     if (!target)
     {
         return UpdateFailure(std::move(error));
     }
     return {.ok = true,
             .path = std::move(*target),
-            .archive_sha256 = digest,
+            .archive_sha256 = std::move(verified->sha256),
             .message = std::format("Downloaded {}", check.asset_name)};
 }
 } // namespace

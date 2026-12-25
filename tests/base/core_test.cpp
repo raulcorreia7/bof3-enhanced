@@ -10,6 +10,7 @@
 #include "base/math/endian.h"
 #include "base/math/hash.h"
 #include "base/math/math.h"
+#include "base/math/sha256.h"
 #include "base/memory/arena.h"
 #include "base/memory/cache_pool.h"
 #include "base/memory/memory.h"
@@ -17,6 +18,7 @@
 #include "base/memory/scratch_arena.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
+#include <picosha2.h>
 
 #include <array>
 #include <atomic>
@@ -580,6 +582,76 @@ void TestFastHash()
         buf[len - 1U] ^= 1U;
         CHECK(u::FastHash64(slice) != h0);
         buf[len - 1U] ^= 1U;
+    }
+}
+
+void TestSha256()
+{
+    CHECK(!u::Sha256::BackendName().empty());
+
+    struct Vector
+    {
+        std::string_view input;
+        std::string_view expected;
+    };
+
+    constexpr std::array<Vector, 4> kVectors = {{
+        {"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+        {"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"},
+        {"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqr"
+         "lmnopqrsmnopqrstnopqrstu",
+         "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"},
+    }};
+    for (const Vector& v : kVectors)
+    {
+        const std::string one_shot = u::Sha256::Hex(v.input);
+        CHECK(one_shot == v.expected);
+        CHECK(one_shot == picosha2::hash256_hex_string(v.input.begin(), v.input.end()));
+
+        u::Sha256 stream;
+        CHECK(stream.Ok());
+        stream.Update(v.input);
+        CHECK(stream.FinalizeHex() == v.expected);
+        CHECK(!stream.Finalize().has_value());
+    }
+
+    const std::string million_a(1000000U, 'a');
+    constexpr std::string_view kMillionExpected =
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+    CHECK(u::Sha256::Hex(million_a) == kMillionExpected);
+    u::Sha256 chunked;
+    constexpr std::size_t kChunk = 16384U;
+    for (std::size_t off = 0U; off < million_a.size(); off += kChunk)
+    {
+        const std::size_t n = std::min(kChunk, million_a.size() - off);
+        chunked.Update(std::string_view(million_a).substr(off, n));
+    }
+    CHECK(chunked.FinalizeHex() == kMillionExpected);
+
+    std::vector<std::uint8_t> buf(65537U);
+    for (std::size_t i = 0U; i < buf.size(); ++i)
+    {
+        buf[i] = static_cast<std::uint8_t>((i * 73U + 19U) & 0xFFU);
+    }
+    for (const std::size_t len :
+         {std::size_t{0U}, std::size_t{1U}, std::size_t{55U}, std::size_t{56U}, std::size_t{63U},
+          std::size_t{64U}, std::size_t{65U}, std::size_t{119U}, std::size_t{120U},
+          std::size_t{128U}, std::size_t{4096U}, std::size_t{65537U}})
+    {
+        const std::span<const std::uint8_t> u8_span(buf.data(), len);
+        const std::span<const std::byte> byte_span(reinterpret_cast<const std::byte*>(buf.data()),
+                                                   len);
+        const std::string ref = picosha2::hash256_hex_string(u8_span.begin(), u8_span.end());
+        CHECK(u::Sha256::Hex(u8_span) == ref);
+        CHECK(u::Sha256::Hex(byte_span) == ref);
+        const auto digest = u::Sha256::Digest(u8_span);
+        CHECK(digest.has_value());
+        if (digest)
+        {
+            CHECK(u::Sha256::FormatHex(*digest) == ref);
+        }
     }
 }
 
@@ -1481,6 +1553,7 @@ TEST_CASE("core_test")
     core::test::TestCachePool();
     core::test::TestJson();
     core::test::TestFastHash();
+    core::test::TestSha256();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();
     core::test::TestInteractionLatency();

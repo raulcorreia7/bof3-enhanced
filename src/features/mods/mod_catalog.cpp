@@ -1,13 +1,13 @@
 #include "features/mods/mod_catalog.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "features/mods/script/manifest.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -350,7 +350,7 @@ bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
 }
 
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
-                     picosha2::hash256_one_by_one& hasher)
+                     core::Sha256& hasher)
 {
     constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
     const auto name = path.substr(prefix.size());
@@ -373,8 +373,8 @@ bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string
     {
         return false;
     }
-    hasher.process(path.begin(), path.end());
-    hasher.process(raw, raw + bytes->size());
+    hasher.Update(path);
+    hasher.Update(payload);
     return true;
 }
 
@@ -392,7 +392,7 @@ std::string_view TexturePrefix(std::string_view path)
 
 bool ReadTextures(const PackArchive& pack, ModPack& mod)
 {
-    picosha2::hash256_one_by_one hasher;
+    core::Sha256 hasher;
     bool any = false;
     for (const auto path : pack.Files())
     {
@@ -411,9 +411,8 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     {
         return false;
     }
-    hasher.finish();
-    mod.texture_digest = picosha2::get_hash_hex_string(hasher);
-    return true;
+    mod.texture_digest = hasher.FinalizeHex();
+    return !mod.texture_digest.empty();
 }
 
 template <typename ReadRuleFn> bool LoadBrightmapRules(ModPack& mod, ReadRuleFn&& read_rule)

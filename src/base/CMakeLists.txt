@@ -37,6 +37,19 @@ set_source_files_properties(
         OBJECT_DEPENDS "${_build_commit_header}"
 )
 
+set(_core_sha256_libs "")
+set(_core_sha256_defs "")
+set(_core_sha256_includes "")
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT WIN32)
+    find_package(OpenSSL QUIET)
+endif()
+if(TARGET OpenSSL::Crypto)
+    list(APPEND _core_sha256_libs OpenSSL::Crypto)
+    list(APPEND _core_sha256_defs BOF3_HAS_OPENSSL=1)
+else()
+    list(APPEND _core_sha256_includes "${PROJECT_SOURCE_DIR}/third_party/picosha2")
+endif()
+
 bof3_add_library(
     core
     HOT
@@ -49,6 +62,7 @@ bof3_add_library(
         log/log.cpp
         log/metrics.cpp
         log/sys_stats.cpp
+        math/sha256.cpp
         memory/memory.cpp
         memory/scratch_arena.cpp
         text/strings.cpp
@@ -72,6 +86,7 @@ bof3_add_library(
         math/geometry.h
         math/hash.h
         math/math.h
+        math/sha256.h
         memory/arena.h
         memory/cache_pool.h
         memory/memory.h
@@ -84,7 +99,9 @@ bof3_add_library(
         text/strings.h
         text/utf8.h
     PUBLIC_LIBS platform ankerl::unordered_dense
-    PRIVATE_LIBS yyjson::yyjson
+    PRIVATE_LIBS yyjson::yyjson ${_core_sha256_libs}
+    PRIVATE_DEFS ${_core_sha256_defs}
+    SYSTEM_PRIVATE_INCLUDES ${_core_sha256_includes}
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)
