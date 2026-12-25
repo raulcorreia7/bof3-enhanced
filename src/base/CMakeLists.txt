@@ -44,6 +44,7 @@ bof3_add_library(
         clock.cpp
         file_watcher.cpp
         fs.cpp
+        json.cpp
         log.cpp
         memory.cpp
         strings.cpp
@@ -64,6 +65,7 @@ bof3_add_library(
         fs.h
         geometry.h
         hash.h
+        json.h
         log.h
         log_core.h
         cache_pool.h
@@ -74,13 +76,15 @@ bof3_add_library(
         raii.h
         scratch_arena.h
         state_machine.h
+        string_map.h
         strings.h
         sys_stats.h
         task_pool.h
         metrics.h
         trace.h
         utf8.h
-    PUBLIC_LIBS platform
+    PUBLIC_LIBS platform ankerl::unordered_dense
+    PRIVATE_LIBS yyjson::yyjson
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)

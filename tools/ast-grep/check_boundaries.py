@@ -145,7 +145,7 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
 CANONICAL_NAMESPACES = frozenset({"core", "platform", "psx", "runtime", "ui", "modding", "bof3"})
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
 CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
-    "core": frozenset({"cache", "memory", "jobs"}),
+    "core": frozenset({"cache", "json", "memory", "jobs"}),
     "platform": CANONICAL_PLATFORM_SUB,
     "runtime": frozenset({"data"}),
 }

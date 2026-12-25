@@ -6,6 +6,7 @@
 #include "base/file_watcher.h"
 #include "base/fs.h"
 #include "base/hash.h"
+#include "base/json.h"
 #include "base/log.h"
 #include "base/log_core.h"
 #include "base/math.h"
@@ -1388,6 +1389,80 @@ CORE_NOINLINE void TestCachePool()
     CHECK(pool.BackIndex() == u::cache::CachePool<int>::kInvalid);
 }
 
+CORE_NOINLINE void TestJson()
+{
+    CHECK(u::json::Escape("a\"b\\c\n\t\x01") == R"(a\"b\\c\n\t\u0001)");
+
+    u::json::Writer writer;
+    writer.BeginObject()
+        .Key("name")
+        .Value("Ryu \"Dragon\"")
+        .Key("level")
+        .Value(42)
+        .Key("neg")
+        .Value(static_cast<std::int64_t>(-7))
+        .Key("big")
+        .Value(std::numeric_limits<std::uint64_t>::max())
+        .Key("ok")
+        .Value(true)
+        .Key("empty")
+        .NullValue()
+        .Key("nan")
+        .Value(std::numeric_limits<double>::quiet_NaN())
+        .Key("items")
+        .BeginArray()
+        .Value(1U)
+        .Value(2.5)
+        .RawJson("{\"x\":3}")
+        .EndArray()
+        .EndObject();
+    const std::string written = writer.Take();
+
+    const auto parsed = u::json::Parse(written);
+    CHECK(parsed.has_value());
+    if (!parsed)
+    {
+        return;
+    }
+    CHECK(parsed->IsObject());
+    CHECK(parsed->Find("name")->AsString() == "Ryu \"Dragon\"");
+    CHECK(parsed->Find("level")->AsU64() == 42U);
+    CHECK(parsed->Find("neg")->AsI64() == -7);
+    CHECK(!parsed->Find("neg")->AsU64().has_value());
+    CHECK(parsed->Find("big")->AsU64() == std::numeric_limits<std::uint64_t>::max());
+    CHECK(!parsed->Find("big")->AsI64().has_value());
+    CHECK(parsed->Find("ok")->AsBool() == true);
+    CHECK(parsed->Find("empty")->IsNull());
+    CHECK(parsed->Find("nan")->IsNull());
+    const auto* items = parsed->Find("items")->AsArray();
+    CHECK(items != nullptr);
+    if (items != nullptr)
+    {
+        CHECK(items->size() == 3U);
+        if (items->size() == 3U)
+        {
+            CHECK((*items)[0].AsU64() == 1U);
+            CHECK((*items)[1].AsF64() == 2.5);
+            CHECK((*items)[2].Find("x")->AsU64() == 3U);
+        }
+    }
+
+    const std::string pretty = u::json::Serialize(*parsed, true);
+    CHECK(pretty.find("\"level\": 42") != std::string::npos);
+    const auto roundtrip = u::json::Parse(pretty);
+    CHECK(roundtrip.has_value());
+    if (roundtrip)
+    {
+        CHECK(roundtrip->Find("name")->AsString() == "Ryu \"Dragon\"");
+    }
+
+    CHECK(!u::json::Parse("").has_value());
+    CHECK(!u::json::Parse("{bad").has_value());
+    std::string deep(u::json::kMaxParseDepth + 2U, '[');
+    deep.append(u::json::kMaxParseDepth + 2U, ']');
+    CHECK(!u::json::Parse(deep).has_value());
+}
+
 }
 }
 
@@ -1404,6 +1479,7 @@ TEST_CASE("core_test")
     core::test::TestArenaAndMappedFile();
     core::test::TestSharedScratchLease();
     core::test::TestCachePool();
+    core::test::TestJson();
     core::test::TestFastHash();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();
