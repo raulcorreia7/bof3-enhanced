@@ -423,9 +423,49 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
     CHECK((preset_16_on_32.extra_cols == 53 && !preset_16_on_32.CanAutoFill()));
 
     // ZoomFill Auto IR uses width-driven scale when window aspect exceeds content aspect.
+    CHECK(platform::gfx::detail::AutoInternalResCap(8192) == 8U);
+    CHECK(ResolveAutoInternalResScale(1280, 800, 384, 240, AspectMode::Fit, 8U) == 4U);
     CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::Fit, 8U) == 5U);
+    CHECK(ResolveAutoInternalResScale(2560, 1440, 426, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(3440, 1440, 574, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(5120, 1440, 854, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(3840, 2160, 426, 240, AspectMode::Fit, 8U) == 8U);
     CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::ZoomFill, 8U) == 6U);
     CHECK(ResolveAutoInternalResScale(3440, 1440, 320, 240, AspectMode::ZoomFill, 8U) == 8U);
+
+    // Exact sub-column overscan crop renders exact 1:1 native aspect without stretching or
+    // exposing guard-band columns.
+    const auto exact_1440p =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 2560.0F / 1440.0F);
+    CHECK((exact_1440p.src.w == 2560 && exact_1440p.src.h == 1440 &&
+           std::abs(exact_1440p.rendered_aspect - (2560.0F / 1440.0F)) < 1e-4F));
+    const auto exact_uw1440 =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 3440.0F / 1440.0F);
+    CHECK((exact_uw1440.src.w == 3440 && exact_uw1440.src.h == 1440 &&
+           std::abs(exact_uw1440.rendered_aspect - (3440.0F / 1440.0F)) < 1e-4F));
+    const auto exact_g9 =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 5120.0F / 1440.0F);
+    CHECK((exact_g9.src.w == 5120 && exact_g9.src.h == 1440 &&
+           std::abs(exact_g9.rendered_aspect - (5120.0F / 1440.0F)) < 1e-4F));
+    const auto exact_1080p =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 5, kBase43, 1920.0F / 1080.0F);
+    CHECK((exact_1080p.src.w == 2133 && exact_1080p.src.h == 1200 &&
+           std::abs(exact_1080p.rendered_aspect - (1920.0F / 1080.0F)) / (1920.0F / 1080.0F) <
+               0.0002F));
+    const auto exact_4k =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 8, kBase43, 3840.0F / 2160.0F);
+    CHECK(
+        (exact_4k.src.w == 3413 && exact_4k.src.h == 1920 &&
+         std::abs(exact_4k.rendered_aspect - (3840.0F / 2160.0F)) / (3840.0F / 2160.0F) < 0.0002F));
+    const auto exact_deck =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 1280.0F / 800.0F);
+    CHECK((exact_deck.src.w == 1536 && exact_deck.src.h == 960 &&
+           std::abs(exact_deck.rendered_aspect - 1.6F) < 1e-4F));
+    // Guard-band columns beyond kMaxWidescreenExtraCols (1056) are never exposed.
+    const auto exact_clamped =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 6000.0F / 1000.0F);
+    CHECK((exact_clamped.src.w == (320 + (2 * psx::kMaxWidescreenExtraCols)) * 4 &&
+           exact_clamped.src.x == 48 * 4));
 
     // WidescreenMotionTravelScale supports 32:9 (> 2.0x) and super-ultrawide up to 4.0x.
     CHECK(std::abs(WidescreenMotionTravelScale(854) - (854.0F / 320.0F)) < 1e-5F);

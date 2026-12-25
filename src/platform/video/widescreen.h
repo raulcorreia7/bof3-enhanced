@@ -40,6 +40,22 @@ struct WidescreenRequest
 ResolveWidescreenPresetExtraCols(int mode,
                                  float base_aspect = kWidescreenAspectFourThirds) noexcept;
 
+struct ExactWideSourceCrop
+{
+    PresentRect src{};
+    float rendered_aspect = 0.0F;
+};
+
+/// Return the exact target aspect ratio for an explicit widescreen preset (or 0 for Off/Auto).
+[[nodiscard]] float ResolveWidescreenPresetAspect(int mode) noexcept;
+
+/// Compute an exact sub-column overscan source crop and rendered aspect ratio from real 3D
+/// overscan geometry without stretching or exposing guard-band columns.
+[[nodiscard]] ExactWideSourceCrop ComputeExactWideSourceCrop(int target_logical_w, int base_w,
+                                                             int disp_h, int page_y, int scale,
+                                                             float base_aspect,
+                                                             float desired_aspect) noexcept;
+
 /// Canonical widescreen/ultrawide layout resolver for Off, Auto, and all explicit presets.
 [[nodiscard]] WidescreenLayout ResolveWidescreenLayout(const WidescreenRequest& req) noexcept;
 
