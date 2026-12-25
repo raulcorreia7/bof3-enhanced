@@ -501,16 +501,17 @@ int64_t HandleDamageHook(int64_t value, va_list context)
     {
         return value;
     }
-    sc::ScalingPlan plan = s_options.skill_pwr_scaling != 0
-                               ? BuildDamageHookPlan(value, attacker, defender)
-                               : sc::ScalingPlan{
-                                     .base_value = value,
-                                     .outcome = sc::OutcomeKind::Damage,
-                                     .is_party = IsPartySlot(attacker),
-                                     .enemy_stats_scaled = !IsPartySlot(attacker),
-                                     .min_floor = 1,
-                                     .max_ceiling = sc::kDamageCapUncapped,
-                                 };
+    sc::ScalingPlan plan =
+        (s_options.skill_pwr_scaling != 0 || EffectiveWorldTier() > sc::kWorldTierNeutral)
+            ? BuildDamageHookPlan(value, attacker, defender)
+            : sc::ScalingPlan{
+                  .base_value = value,
+                  .outcome = sc::OutcomeKind::Damage,
+                  .is_party = IsPartySlot(attacker),
+                  .enemy_stats_scaled = !IsPartySlot(attacker),
+                  .min_floor = 1,
+                  .max_ceiling = sc::kDamageCapUncapped,
+              };
     const double off_mult =
         FormationSynergyMult(attacker, defender, sc::FormationBonusKind::Offense);
     const double def_mult =
@@ -783,6 +784,11 @@ static bool RollSpellCritForPair(int actor, int target, int ability_id,
     const Stats* const atk_stats = BattlerStatsFor(actor);
     const int32_t caster_phys_crit =
         atk_stats != nullptr ? static_cast<int32_t>(atk_stats->critical_chance) : 0;
+    const int32_t dt_crit = (atk.is_party && EffectiveWorldTier() > sc::kWorldTierNeutral)
+                                ? sc::EvalWorldTierProfile(EffectiveWorldTier(),
+                                                           PartyAverageLevel(), s_options.max_level)
+                                      .party_crit_bonus_pct
+                                : 0;
     const int32_t chance = sc::EvalSpellCritChancePct({
         .base_pct = s_options.spell_crit_percent,
         .caster_int = atk.intelligence,
@@ -790,7 +796,7 @@ static bool RollSpellCritForPair(int actor, int target, int ability_id,
         .caster_phys_crit = caster_phys_crit,
         .is_party = atk.is_party,
         .curve = ActiveScaleCurve(),
-        .rng_bonus_pct = SpellCritRngBonusPct(),
+        .rng_bonus_pct = SpellCritRngBonusPct() + dt_crit,
         .overdrive_scaling = OverdriveScalingActive(),
     });
     if (chance >= sc::kPercent)
@@ -1044,6 +1050,12 @@ static int64_t EvalCritFlatBonus(int slot, int is_reprisal)
     {
         bonus += kCritSmoothBonus;
     }
+    if (IsPartySlot(slot) && EffectiveWorldTier() > sc::kWorldTierNeutral)
+    {
+        bonus +=
+            sc::EvalWorldTierProfile(EffectiveWorldTier(), PartyAverageLevel(), s_options.max_level)
+                .party_crit_bonus_pct;
+    }
     return bonus;
 }
 
@@ -1101,7 +1113,10 @@ int64_t HandleCritChanceHook(int64_t value, va_list context)
 int64_t HandleTurnSpeedHook(int64_t value, va_list context)
 {
     const int index = va_arg(context, int);
-    if (s_options.turn_speed_scaling == 0 || value <= 0 || !IsValidCombatant(index))
+    const int world_tier = EffectiveWorldTier();
+    const bool party = IsPartySlot(index);
+    if ((s_options.turn_speed_scaling == 0 && (!party || world_tier <= sc::kWorldTierNeutral)) ||
+        value <= 0 || !IsValidCombatant(index))
     {
         return value;
     }
@@ -1110,20 +1125,30 @@ int64_t HandleTurnSpeedHook(int64_t value, va_list context)
     {
         return value;
     }
-    const double spd_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).turn_speed_cap_pct;
-    const int64_t bonus_pct = sc::EvalBoundedStatBonusPct(
-        stats->agility, sc::kTurnSpeedAgiSoftCap, spd_cap, sc::kTurnSpeedHalfK,
-        s_options.turn_speed_scaling, IsPartySlot(index), ActiveScaleCurve(), ExtraPlayerEdgePct(),
-        0, OverdriveScalingActive());
+    double mult = 1.0;
+    if (s_options.turn_speed_scaling != 0)
+    {
+        const double spd_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).turn_speed_cap_pct;
+        const int64_t bonus_pct = sc::EvalBoundedStatBonusPct(
+            stats->agility, sc::kTurnSpeedAgiSoftCap, spd_cap, sc::kTurnSpeedHalfK,
+            s_options.turn_speed_scaling, party, ActiveScaleCurve(), ExtraPlayerEdgePct(), 0,
+            OverdriveScalingActive());
+        mult *= static_cast<double>(bonus_pct) / static_cast<double>(sc::kPercent);
+    }
+    if (party && world_tier > sc::kWorldTierNeutral)
+    {
+        mult *= sc::EvalWorldTierProfile(world_tier, PartyAverageLevel(), s_options.max_level)
+                    .party_agi_mult;
+    }
     const sc::ScalingPlan plan =
         sc::ScalingPlan{
             .base_value = value,
             .outcome = sc::OutcomeKind::Stat,
-            .is_party = IsPartySlot(index),
+            .is_party = party,
             .min_floor = 1,
             .max_ceiling = sc::kBattleStatCap,
         }
-            .WithStatAxis(static_cast<double>(bonus_pct) / static_cast<double>(sc::kPercent));
+            .WithStatAxis(mult);
     return sc::ScalingSystem::ResolveOnce(plan);
 }
 

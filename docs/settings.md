@@ -37,15 +37,14 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset         | TOML value   | Behavior                                                                                                                                                 |
-| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**    | `vanilla`    | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                                                   |
-| **Modern**     | `modern`     | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125% speed, light recovery, half master penalties, combat scaling (area level scaling Off). |
-| **Story**      | `story`      | Modern RNG, instant text, no random encounters, full recovery, free AP, 50% shops, no master penalties, combat scaling.                                  |
-| **Fast Grind** | `fast_grind` | Modern RNG, 4x text, 5x zenny/drops, 100% bench EXP, 200% encounters, full recovery, free AP, no master penalties.                                       |
-| **Hardcore**   | `hardcore`   | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                                                        |
-| **Sandbox**    | `sandbox`    | Modern RNG, instant text, 100x zenny/drops, 100% bench EXP, no random encounters, free AP, free shops, full recovery.                                    |
-| **Custom**     | `custom`     | Manual gameplay settings that do not match a preset.                                                                                                     |
+| Preset        | TOML value  | Behavior                                                                                                                                                                                                                                                                   |
+| ------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Off**       | `off`       | Retail PS1 rules, original RNG, 1x message speed, 0% stat scaling, and all assists off. (Legacy aliases: `vanilla`, `classic`.)                                                                                                                                            |
+| **Balanced**  | `balanced`  | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125%, light recovery, half master penalties, Balanced curve (100% stat scaling, 5% spell crit), Dragon Trial Off. (`modern`.)                                                                                 |
+| **Dynamic**   | `dynamic`   | Balanced QoL plus Dynamic curve (125% stat scaling, 10% spell crit), Dragon Tier II baseline, Standard AI Director, tiered bosses, and adaptive enemy packs.                                                                                                               |
+| **Challenge** | `challenge` | Difficult tactical rules (Raw Modern RNG, no free post-battle recovery, 25% minimal field step regen, retail rewards, 125% stat scaling, 50% battle regen, 125% AP/Dragon AP), Dragon Tier V baseline, Aggressive AI Director. (`challenge_plus`, `tactical`, `hardcore`.) |
+| **Overdrive** | `overdrive` | High-octane QoL and Overdrive curve (150% stat scaling, 15% spell crit, 75% AP/Dragon AP, heroic boost), Dragon Tier IV baseline, Standard AI Director. (`override`, `story`, `fast_grind`, `sandbox`.)                                                                    |
+| **Custom**    | `custom`    | Manual gameplay settings that do not match a preset. Changing any slider after picking a preset or scaling curve is preserved across TOML save and reload.                                                                                                                 |
 
 Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inline under
 `[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
@@ -105,9 +104,8 @@ BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) established baseline sl
 0.829, Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631.
 Unified scaling uses an anchored piecewise growth level `g(L)` (`L + 2` through Lv 40, compressed
 slope `0.28` across Lv 41-99, and `0.14` across Lv 100-255) and tiered enemy exponents (`DEF < PWR`
-at every tier) across nine selectable curves (`cheats.scaling_curve`, `0..8`: `Classic (0)`,
-`Balanced (1)`, `Dynamic (2)`, `Tactical (3)`, `Overdrive (4)`, `Glass Cannon (5)`,
-`Arcane Surge (6)`, `Iron Vanguard (7)`, and `Chaos Trial (8)`):
+at every tier) across five selectable curves (`cheats.scaling_curve`, `0..4`: `Off (0)`,
+`Balanced (1)`, `Dynamic (2)`, `Challenge (3)`, and `Overdrive (4)`):
 
 | Encounter Tier | HP        | AP        | PWR       | DEF       | AGI       | INT       | Ability   |
 | -------------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- |
@@ -136,12 +134,11 @@ and AP preserve `65535` as an infinite sentinel and cap scaled values at `32767`
 All combat scaling options (`magic_int_scaling`, `battle_regen_percent`, `healing_int_scaling`,
 `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) and `field_step_regen_percent`
 accept signed values from `-200%` to `+300%` (UI `-100%` to `+200%`) and apply hyperbolic bounded
-player stat scaling with per-curve opposed bounds (`Classic [85%..118%]`, `Balanced [82%..122%]`,
-`Dynamic [80%..125%]`, `Tactical [78%..128%]`, `Overdrive [84%..126%]`, `Glass Cannon [76%..132%]`,
-`Arcane Surge [82%..128%]`, `Iron Vanguard [86%..118%]`, `Chaos Trial [74%..136%]`). Enemy physical
-attacks avoid double-dipping and enemy spells avoid triple-dipping. Negative `battle_regen_percent`
-and `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party
-takes 10% less combat drain and Peco an extra 10% less).
+player stat scaling with per-curve opposed bounds (`Off [85%..118%]`, `Balanced [82%..122%]`,
+`Dynamic [80%..125%]`, `Challenge [76%..130%]`, `Overdrive [84%..126%]`). Enemy physical attacks
+avoid double-dipping and enemy spells avoid triple-dipping. Negative `battle_regen_percent` and
+`field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party takes
+10% less combat drain and Peco an extra 10% less).
 
 All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleHealAmount`,
 `ScaleItemEffect`, `ScaleRegenStep`, `ScaleHazardDamage`, `ScaleReward`, `ScaleEconomyPrice`,
@@ -166,8 +163,8 @@ All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleH
 
 ```mermaid
 flowchart LR
-    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (9 curves: Classic .. Chaos Trial)"]
-    C --> O["Opposed Tug-of-War [74%..136%] + Triage [100%..115%]"]
+    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (5 curves: Off .. Overdrive)"]
+    C --> O["Opposed Tug-of-War [76%..130%] + Triage [100%..115%]"]
     O --> B["Combat: Physical / Hybrid / Magic / Breath / Drains / Heals / Items"]
     L["Scaled Enemy Level Delta + Pack Size"] --> D["Encounter Difficulty [100%..150%]"]
     D --> R["Battle EXP / Zenny / Drop / Steal / Learn"]
@@ -748,7 +745,7 @@ fast_run = false  # Run faster on the field and world map using the configured F
 fast_run_speed = 150  # Field walking and running speed (10%-1000%, default 150%; exact harmonic cadence)
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (0-1000x; 0 = off, 1x is retail)
-mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, story, fast_grind, hardcore, sandbox, or custom)
+mode_preset = "off"  # Curated gameplay preset (off, balanced, dynamic, challenge, overdrive, or custom)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 message_speed = "1"  # Dialogue reveal speed (0/instant, or 1-64x; quick presets: 1, 2, 4, instant)
@@ -779,7 +776,9 @@ dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (-
 rng = "original"  # Original (PS1), Modern (Fair), Lucky (Generous), or Modern (Unbiased)
 
 [cheats.scaling]
-scaling_curve = "classic"  # Progression curve for combat and level scaling (9 curves: classic, balanced, dynamic, tactical, overdrive, glass_cannon, arcane_surge, iron_vanguard, chaos_trial)
+scaling_curve = "off"  # Progression curve for combat and level scaling (5 curves: off, balanced, dynamic, challenge, overdrive)
+dragon_trial = 0  # Diablo-style Dragon Tier (0 = off, 1-10 = Dragon Tier I through X)
+dragon_trial_director = "off"  # AI Director mode adapting Dragon Tier around your baseline (off, gentle, standard, aggressive)
 max_level = 99  # Maximum reachable party level (99 retail, up to 255 unlocked with extended growth and caps)
 magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with Intelligence (-5000% to +5000%, 0% off; party +10% edge)
 healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)

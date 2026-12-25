@@ -79,14 +79,23 @@ inline constexpr int kWorldTierMin = 0;
 inline constexpr int kWorldTierMax = 10;
 inline constexpr double kWorldTierPosHpBase = 1.11;
 inline constexpr double kWorldTierPosApBase = 1.06;
-inline constexpr double kWorldTierPosCoreBase = 1.035;
-inline constexpr double kWorldTierPosDefBase = 1.018;
+inline constexpr double kWorldTierPosCoreBase = 1.032;
+inline constexpr double kWorldTierPosDefBase = 1.015;
 inline constexpr double kWorldTierPosAgiBase = 1.015;
-inline constexpr double kWorldTierPosAbilityBase = 1.038;
-inline constexpr double kWorldTierPosExpBase = 1.22;
-inline constexpr double kWorldTierPosZennyBase = 1.20;
-inline constexpr int kWorldTierPosRateBonusPerTier = 15;
+inline constexpr double kWorldTierPosAbilityBase = 1.034;
+inline constexpr double kWorldTierPosExpBase = 1.26;
+inline constexpr double kWorldTierPosZennyBase = 1.24;
+inline constexpr int kWorldTierPosRateBonusPerTier = 20;
 inline constexpr int kWorldTierPosPackDivisor = 3;
+// Party-side closed-form Dragon Tier bases (t = 0 -> exact 1.0 / 0 identity).
+inline constexpr double kWorldTierPartyOffenseBase = 1.062;
+inline constexpr double kWorldTierPartyDefenseBase = 1.052;
+inline constexpr double kWorldTierPartyHealBase = 1.040;
+inline constexpr double kWorldTierPartyGrowthBase = 1.028;
+inline constexpr double kWorldTierPartyBuffPctPerTier = 2.5;
+inline constexpr double kWorldTierPartyCritPctPerTier = 1.0;
+inline constexpr double kWorldTierPartyAgiBase = 1.020;
+inline constexpr double kWorldTierPartyApCostBase = 0.98;
 inline constexpr double kPostGameLogCoeff = 0.08;
 inline constexpr double kPostGameLogKnee = 50.0;
 inline constexpr double kMagicWardHalfK = 250.0;
@@ -124,6 +133,8 @@ inline constexpr double kGrowthPostSlope = 0.14;
 struct WorldTierProfile
 {
     int tier = kWorldTierNeutral;
+    int enemy_level_bias = 0;
+    // Enemy side (t = 0..10)
     double hp_mult = 1.0;
     double ap_mult = 1.0;
     double core_mult = 1.0;
@@ -134,6 +145,15 @@ struct WorldTierProfile
     double zenny_mult = 1.0;
     int pack_delta = 0;
     int rate_bonus_pct = 0;
+    // Party side (t = 0..10)
+    double party_offense_mult = 1.0;
+    double party_defense_mult = 1.0;
+    double party_heal_mult = 1.0;
+    std::int32_t party_growth_bonus_pct = 0;
+    double party_buff_bonus_pct = 0.0;
+    std::int32_t party_crit_bonus_pct = 0;
+    double party_agi_mult = 1.0;
+    double party_ap_cost_mult = 1.0;
 };
 
 [[nodiscard]] WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level = 1,
@@ -219,7 +239,7 @@ inline constexpr int kStealRatePercentUIMax = 400;
 inline constexpr int kEscapeRatePercentMax = 500;
 inline constexpr int kEscapeRatePercentUIMax = 400;
 
-inline constexpr int kMaxScaleCurve = 8;
+inline constexpr int kMaxScaleCurve = 4;
 
 // Tiered enemy scaling exponents (DEF < PWR at every tier) shared across stats and abilities.
 struct EnemyTierExponents
@@ -502,8 +522,8 @@ struct ScaleCurveProfile
     std::int32_t status_resist_shift_pct = 0;
 };
 
-inline constexpr std::array<ScaleCurveProfile, 9> kScaleCurveProfiles = {{
-    // Classic: gentle retail-faithful anchored power-law (all extended levers neutral)
+inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
+    // Off / Classic: retail-faithful anchored power-law (all extended levers neutral)
     {
         .skill_cap_pct = 28.0,
         .magic_cap_pct = 32.0,
@@ -542,7 +562,7 @@ inline constexpr std::array<ScaleCurveProfile, 9> kScaleCurveProfiles = {{
         .resistance_pen_pct = 0,
         .status_resist_shift_pct = 0,
     },
-    // Balanced (default Modern): ~10% slight player/build-expression edge, flat HTK Lv 5..255
+    // Balanced: smooth flat-HTK modern balance (~10-12% party build edge)
     {
         .skill_cap_pct = 32.0,
         .magic_cap_pct = 36.0,
@@ -550,17 +570,17 @@ inline constexpr std::array<ScaleCurveProfile, 9> kScaleCurveProfiles = {{
         .breath_cap_pct = 32.0,
         .crit_cap_pct = 8.0,
         .spell_crit_bonus_pct = 1,
-        .comeback_peak_pct = 10,
-        .party_edge_pct = 10,
+        .comeback_peak_pct = 14,
+        .party_edge_pct = 8,
         .opposed_min_pct = 82,
         .opposed_max_pct = 122,
         .boss_pressure_mult = 1.00,
         .post_table_exp = 1.12,
-        .player_growth_pct = 104,
+        .player_growth_pct = 102,
         .enemy_stat_mult = 1.00,
         .enemy_reward_mult = 1.00,
-        .item_effect_mult = 1.04,
-        .weapon_effect_mult = 1.06,
+        .item_effect_mult = 1.06,
+        .weapon_effect_mult = 1.08,
         .buff_max_bonus_pct = 40.0,
         .debuff_ratio_scale = 0.35,
         .hit_evade_bias_pct = 0,
@@ -572,287 +592,132 @@ inline constexpr std::array<ScaleCurveProfile, 9> kScaleCurveProfiles = {{
         .enemy_def_mult = 1.00,
         .turn_speed_cap_pct = 20.0,
         .reprisal_bias_pct = 2,
-        .spell_crit_dmg_pct = 150,
+        .spell_crit_dmg_pct = 160,
         .mechanics_rate_mult = 1.04,
         .ap_cost_mult = 1.00,
         .dragon_ap_mult = 1.00,
-        .formation_synergy_pct = 6,
-        .weakness_mult = 1.10,
+        .formation_synergy_pct = 4,
+        .weakness_mult = 1.16,
         .resistance_pen_pct = 8,
         .status_resist_shift_pct = 0,
     },
-    // Dynamic: mild mid-game progression curve + crisp ~10% opposed payoff
+    // Dynamic: lively adaptive pacing (~12-16% party build edge, slightly closer to thrilling
+    // power)
     {
-        .skill_cap_pct = 38.0,
-        .magic_cap_pct = 44.0,
-        .heal_cap_pct = 44.0,
-        .breath_cap_pct = 38.0,
+        .skill_cap_pct = 33.0,
+        .magic_cap_pct = 40.0,
+        .heal_cap_pct = 42.0,
+        .breath_cap_pct = 35.0,
         .crit_cap_pct = 9.0,
         .spell_crit_bonus_pct = 2,
-        .comeback_peak_pct = 12,
-        .party_edge_pct = 7,
+        .comeback_peak_pct = 18,
+        .party_edge_pct = 10,
         .opposed_min_pct = 80,
         .opposed_max_pct = 125,
-        .boss_pressure_mult = 1.00,
+        .boss_pressure_mult = 1.01,
         .post_table_exp = 1.10,
-        .player_growth_pct = 106,
+        .player_growth_pct = 102,
         .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.04,
-        .item_effect_mult = 1.08,
-        .weapon_effect_mult = 1.10,
-        .buff_max_bonus_pct = 45.0,
-        .debuff_ratio_scale = 0.40,
+        .enemy_reward_mult = 1.06,
+        .item_effect_mult = 1.10,
+        .weapon_effect_mult = 1.12,
+        .buff_max_bonus_pct = 48.0,
+        .debuff_ratio_scale = 0.42,
         .hit_evade_bias_pct = 2,
         .status_hit_bias_pct = 3,
-        .stat_leverage_mult = 1.08,
-        .regen_mult = 1.08,
+        .stat_leverage_mult = 1.06,
+        .regen_mult = 1.10,
         .percent_hp_bonus_pct = 8,
         .enemy_hp_mult = 1.00,
         .enemy_def_mult = 1.00,
         .turn_speed_cap_pct = 24.0,
         .reprisal_bias_pct = 4,
-        .spell_crit_dmg_pct = 155,
-        .mechanics_rate_mult = 1.06,
-        .ap_cost_mult = 0.96,
-        .dragon_ap_mult = 0.96,
-        .formation_synergy_pct = 8,
-        .weakness_mult = 1.10,
-        .resistance_pen_pct = 8,
-        .status_resist_shift_pct = 2,
-    },
-    // Tactical: tighter base edge, ~10% payoff on weakness/formation/debuff mastery
-    {
-        .skill_cap_pct = 36.0,
-        .magic_cap_pct = 42.0,
-        .heal_cap_pct = 42.0,
-        .breath_cap_pct = 36.0,
-        .crit_cap_pct = 7.0,
-        .spell_crit_bonus_pct = 1,
-        .comeback_peak_pct = 8,
-        .party_edge_pct = 6,
-        .opposed_min_pct = 78,
-        .opposed_max_pct = 128,
-        .boss_pressure_mult = 1.04,
-        .post_table_exp = 1.14,
-        .player_growth_pct = 102,
-        .enemy_stat_mult = 1.03,
-        .enemy_reward_mult = 1.08,
-        .item_effect_mult = 1.10,
-        .weapon_effect_mult = 1.14,
-        .buff_max_bonus_pct = 50.0,
-        .debuff_ratio_scale = 0.48,
-        .hit_evade_bias_pct = -2,
-        .status_hit_bias_pct = 4,
-        .stat_leverage_mult = 1.25,
-        .regen_mult = 1.02,
-        .percent_hp_bonus_pct = 7,
-        .enemy_hp_mult = 1.02,
-        .enemy_def_mult = 1.02,
-        .turn_speed_cap_pct = 22.0,
-        .reprisal_bias_pct = 6,
-        .spell_crit_dmg_pct = 160,
-        .mechanics_rate_mult = 1.02,
-        .ap_cost_mult = 1.05,
-        .dragon_ap_mult = 1.05,
-        .formation_synergy_pct = 12,
-        .weakness_mult = 1.18,
-        .resistance_pen_pct = 8,
-        .status_resist_shift_pct = -4,
-    },
-    // Overdrive: heroic high-power curve with escalated boss counter-pressure
-    {
-        .skill_cap_pct = 65.0,
-        .magic_cap_pct = 75.0,
-        .heal_cap_pct = 70.0,
-        .breath_cap_pct = 58.0,
-        .crit_cap_pct = 11.0,
-        .spell_crit_bonus_pct = 4,
-        .comeback_peak_pct = 18,
-        .party_edge_pct = 10,
-        .opposed_min_pct = 84,
-        .opposed_max_pct = 126,
-        .boss_pressure_mult = 1.06,
-        .post_table_exp = 1.06,
-        .player_growth_pct = 112,
-        .enemy_stat_mult = 1.05,
-        .enemy_reward_mult = 1.12,
-        .item_effect_mult = 1.20,
-        .weapon_effect_mult = 1.25,
-        .buff_max_bonus_pct = 55.0,
-        .debuff_ratio_scale = 0.45,
-        .hit_evade_bias_pct = 4,
-        .status_hit_bias_pct = 6,
-        .stat_leverage_mult = 1.12,
-        .regen_mult = 1.18,
-        .percent_hp_bonus_pct = 12,
-        .enemy_hp_mult = 1.05,
-        .enemy_def_mult = 1.00,
-        .turn_speed_cap_pct = 30.0,
-        .reprisal_bias_pct = 10,
-        .spell_crit_dmg_pct = 165,
-        .mechanics_rate_mult = 1.10,
-        .ap_cost_mult = 0.88,
-        .dragon_ap_mult = 0.88,
-        .formation_synergy_pct = 10,
-        .weakness_mult = 1.14,
-        .resistance_pen_pct = 14,
-        .status_resist_shift_pct = 4,
-    },
-    // GlassCannon: fast lethal offense, brittle defense, crisp high-stakes pacing
-    {
-        .skill_cap_pct = 56.0,
-        .magic_cap_pct = 60.0,
-        .heal_cap_pct = 32.0,
-        .breath_cap_pct = 55.0,
-        .crit_cap_pct = 12.0,
-        .spell_crit_bonus_pct = 5,
-        .comeback_peak_pct = 20,
-        .party_edge_pct = 10,
-        .opposed_min_pct = 76,
-        .opposed_max_pct = 132,
-        .boss_pressure_mult = 1.08,
-        .post_table_exp = 1.08,
-        .player_growth_pct = 106,
-        .enemy_stat_mult = 1.06,
-        .enemy_reward_mult = 1.15,
-        .item_effect_mult = 1.12,
-        .weapon_effect_mult = 1.22,
-        .buff_max_bonus_pct = 48.0,
-        .debuff_ratio_scale = 0.48,
-        .hit_evade_bias_pct = 2,
-        .status_hit_bias_pct = 4,
-        .stat_leverage_mult = 1.20,
-        .regen_mult = 0.92,
-        .percent_hp_bonus_pct = 10,
-        .enemy_hp_mult = 0.95,
-        .enemy_def_mult = 0.95,
-        .turn_speed_cap_pct = 28.0,
-        .reprisal_bias_pct = 14,
         .spell_crit_dmg_pct = 170,
         .mechanics_rate_mult = 1.06,
         .ap_cost_mult = 0.95,
-        .dragon_ap_mult = 0.95,
+        .dragon_ap_mult = 0.94,
+        .formation_synergy_pct = 5,
+        .weakness_mult = 1.22,
+        .resistance_pen_pct = 10,
+        .status_resist_shift_pct = 2,
+    },
+    // Challenge: difficult tactical high-stakes curve (strong enemy pressure, high mastery payoff)
+    {
+        .skill_cap_pct = 38.0,
+        .magic_cap_pct = 44.0,
+        .heal_cap_pct = 44.0,
+        .breath_cap_pct = 38.0,
+        .crit_cap_pct = 8.0,
+        .spell_crit_bonus_pct = 1,
+        .comeback_peak_pct = 22,
+        .party_edge_pct = 4,
+        .opposed_min_pct = 76,
+        .opposed_max_pct = 130,
+        .boss_pressure_mult = 1.08,
+        .post_table_exp = 1.12,
+        .player_growth_pct = 102,
+        .enemy_stat_mult = 1.05,
+        .enemy_reward_mult = 1.15,
+        .item_effect_mult = 1.12,
+        .weapon_effect_mult = 1.16,
+        .buff_max_bonus_pct = 50.0,
+        .debuff_ratio_scale = 0.45,
+        .hit_evade_bias_pct = -1,
+        .status_hit_bias_pct = 4,
+        .stat_leverage_mult = 1.22,
+        .regen_mult = 0.95,
+        .percent_hp_bonus_pct = 8,
+        .enemy_hp_mult = 1.08,
+        .enemy_def_mult = 1.03,
+        .turn_speed_cap_pct = 24.0,
+        .reprisal_bias_pct = 6,
+        .spell_crit_dmg_pct = 175,
+        .mechanics_rate_mult = 1.04,
+        .ap_cost_mult = 1.05,
+        .dragon_ap_mult = 1.05,
         .formation_synergy_pct = 12,
-        .weakness_mult = 1.24,
+        .weakness_mult = 1.26,
         .resistance_pen_pct = 12,
         .status_resist_shift_pct = -2,
     },
-    // ArcaneSurge: spellcaster fantasy with elemental mastery and AP efficiency
+    // Overdrive: heroic near-unbalanced power fantasy (~16-22% party edge) with epic bosses
     {
-        .skill_cap_pct = 32.0,
-        .magic_cap_pct = 60.0,
-        .heal_cap_pct = 54.0,
-        .breath_cap_pct = 50.0,
-        .crit_cap_pct = 7.0,
-        .spell_crit_bonus_pct = 6,
-        .comeback_peak_pct = 10,
-        .party_edge_pct = 6,
-        .opposed_min_pct = 82,
-        .opposed_max_pct = 128,
-        .boss_pressure_mult = 1.02,
-        .post_table_exp = 1.10,
-        .player_growth_pct = 105,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.06,
-        .item_effect_mult = 1.15,
-        .weapon_effect_mult = 1.05,
-        .buff_max_bonus_pct = 52.0,
-        .debuff_ratio_scale = 0.46,
-        .hit_evade_bias_pct = 0,
-        .status_hit_bias_pct = 8,
-        .stat_leverage_mult = 1.15,
-        .regen_mult = 1.12,
-        .percent_hp_bonus_pct = 8,
-        .enemy_hp_mult = 1.02,
-        .enemy_def_mult = 1.02,
-        .turn_speed_cap_pct = 24.0,
-        .reprisal_bias_pct = 0,
-        .spell_crit_dmg_pct = 175,
-        .mechanics_rate_mult = 1.05,
-        .ap_cost_mult = 0.85,
-        .dragon_ap_mult = 0.90,
-        .formation_synergy_pct = 10,
-        .weakness_mult = 1.18,
-        .resistance_pen_pct = 12,
-        .status_resist_shift_pct = 2,
-    },
-    // IronVanguard: durable tactical endurance with strong formations and regen
-    {
-        .skill_cap_pct = 40.0,
-        .magic_cap_pct = 42.0,
-        .heal_cap_pct = 58.0,
-        .breath_cap_pct = 44.0,
-        .crit_cap_pct = 7.0,
-        .spell_crit_bonus_pct = 1,
-        .comeback_peak_pct = 14,
-        .party_edge_pct = 7,
-        .opposed_min_pct = 86,
-        .opposed_max_pct = 118,
-        .boss_pressure_mult = 1.01,
-        .post_table_exp = 1.12,
-        .player_growth_pct = 104,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.10,
-        .item_effect_mult = 1.20,
-        .weapon_effect_mult = 1.12,
-        .buff_max_bonus_pct = 48.0,
-        .debuff_ratio_scale = 0.42,
-        .hit_evade_bias_pct = 2,
-        .status_hit_bias_pct = 2,
-        .stat_leverage_mult = 1.05,
-        .regen_mult = 1.22,
-        .percent_hp_bonus_pct = 8,
-        .enemy_hp_mult = 1.05,
-        .enemy_def_mult = 1.04,
-        .turn_speed_cap_pct = 18.0,
-        .reprisal_bias_pct = 8,
-        .spell_crit_dmg_pct = 145,
-        .mechanics_rate_mult = 1.06,
-        .ap_cost_mult = 0.94,
-        .dragon_ap_mult = 0.92,
-        .formation_synergy_pct = 14,
-        .weakness_mult = 1.10,
-        .resistance_pen_pct = 6,
-        .status_resist_shift_pct = 6,
-    },
-    // ChaosTrial: swingy high-variance mastery curve with huge weakness & crit payoff
-    {
-        .skill_cap_pct = 58.0,
-        .magic_cap_pct = 64.0,
+        .skill_cap_pct = 44.0,
+        .magic_cap_pct = 54.0,
         .heal_cap_pct = 52.0,
-        .breath_cap_pct = 52.0,
-        .crit_cap_pct = 13.0,
-        .spell_crit_bonus_pct = 5,
-        .comeback_peak_pct = 22,
-        .party_edge_pct = 8,
-        .opposed_min_pct = 74,
-        .opposed_max_pct = 136,
-        .boss_pressure_mult = 1.06,
-        .post_table_exp = 1.10,
-        .player_growth_pct = 108,
-        .enemy_stat_mult = 1.05,
-        .enemy_reward_mult = 1.18,
-        .item_effect_mult = 1.18,
-        .weapon_effect_mult = 1.22,
+        .breath_cap_pct = 46.0,
+        .crit_cap_pct = 11.0,
+        .spell_crit_bonus_pct = 4,
+        .comeback_peak_pct = 25,
+        .party_edge_pct = 12,
+        .opposed_min_pct = 84,
+        .opposed_max_pct = 128,
+        .boss_pressure_mult = 1.04,
+        .post_table_exp = 1.06,
+        .player_growth_pct = 105,
+        .enemy_stat_mult = 1.02,
+        .enemy_reward_mult = 1.14,
+        .item_effect_mult = 1.20,
+        .weapon_effect_mult = 1.24,
         .buff_max_bonus_pct = 55.0,
-        .debuff_ratio_scale = 0.50,
-        .hit_evade_bias_pct = -3,
+        .debuff_ratio_scale = 0.46,
+        .hit_evade_bias_pct = 4,
         .status_hit_bias_pct = 6,
-        .stat_leverage_mult = 1.28,
-        .regen_mult = 1.10,
+        .stat_leverage_mult = 1.10,
+        .regen_mult = 1.18,
         .percent_hp_bonus_pct = 12,
-        .enemy_hp_mult = 1.08,
-        .enemy_def_mult = 1.04,
-        .turn_speed_cap_pct = 32.0,
-        .reprisal_bias_pct = 20,
-        .spell_crit_dmg_pct = 180,
-        .mechanics_rate_mult = 1.15,
-        .ap_cost_mult = 0.92,
-        .dragon_ap_mult = 0.90,
-        .formation_synergy_pct = 16,
-        .weakness_mult = 1.26,
+        .enemy_hp_mult = 1.04,
+        .enemy_def_mult = 1.00,
+        .turn_speed_cap_pct = 30.0,
+        .reprisal_bias_pct = 10,
+        .spell_crit_dmg_pct = 190,
+        .mechanics_rate_mult = 1.10,
+        .ap_cost_mult = 0.88,
+        .dragon_ap_mult = 0.88,
+        .formation_synergy_pct = 6,
+        .weakness_mult = 1.30,
         .resistance_pen_pct = 16,
-        .status_resist_shift_pct = -5,
+        .status_resist_shift_pct = 4,
     },
 }};
 
@@ -931,6 +796,20 @@ struct StageCurveSpec
     return AreaPresetOffset(mode, matched);
 }
 
+[[nodiscard]] constexpr int EvalWorldTierLevelBias(int raw_tier, int party_avg_level = 1) noexcept
+{
+    const int tier = std::clamp(raw_tier, kWorldTierMin, kWorldTierMax);
+    if (tier == kWorldTierNeutral)
+    {
+        return 0;
+    }
+    const int lvl = std::max(1, party_avg_level);
+    // Strictly monotonic: +1 level per Dragon Tier at low levels, gently scaling past Lv 20
+    // so every +1/-1 AI Director shift tangibly moves enemy target level without a Lv 5 wall.
+    const int extra = (tier * std::max(0, lvl - 20)) / kPercent;
+    return tier + extra;
+}
+
 [[nodiscard]] constexpr int EvalDragonTrialTargetLevel(int base_level, int party_avg_level,
                                                        int world_tier) noexcept
 {
@@ -943,7 +822,7 @@ struct StageCurveSpec
     {
         return base_level;
     }
-    const int tier_bias = tier / 2;
+    const int tier_bias = EvalWorldTierLevelBias(tier, party_avg_level);
     const int target = std::max(base_level, party_avg_level + tier_bias);
     return std::clamp(target, 1, kEnemyLevelCap);
 }
@@ -1459,7 +1338,8 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     constexpr double kDynStatLateExp = 0.60;
     constexpr double kBalStatLateExp = 0.58;
     const double base = soft_cap > 0.0 ? soft_cap : 200.0;
-    if (curve == ScaleCurve::Dynamic || curve == ScaleCurve::Overdrive)
+    if (curve == ScaleCurve::Dynamic || curve == ScaleCurve::Challenge ||
+        curve == ScaleCurve::Overdrive)
     {
         return StageCurveSpec{
             .knee_early = base * kDynStatKneeEarlyRatio,
@@ -1488,7 +1368,8 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     constexpr double kDynLvlMidBoost = 0.06;
     constexpr double kDynLvlMidExp = 1.35;
     constexpr double kDynLvlLateExp = 0.68;
-    if (curve == ScaleCurve::Dynamic || curve == ScaleCurve::Overdrive)
+    if (curve == ScaleCurve::Dynamic || curve == ScaleCurve::Challenge ||
+        curve == ScaleCurve::Overdrive)
     {
         return StageCurveSpec{
             .knee_early = kDynLvlKneeEarly,
@@ -2714,16 +2595,28 @@ struct DirectorModeTuning
 };
 
 inline constexpr std::array<DirectorModeTuning, 4> kDirectorModeTuning = {{
-    {.max_drift = 0, .escalate_tension = 120, .stomp_threshold = kDirectorStompStreakGentle},
-    {.max_drift = 2, .escalate_tension = 120, .stomp_threshold = kDirectorStompStreakGentle},
-    {.max_drift = 3, .escalate_tension = 90, .stomp_threshold = kDirectorStompStreakStandard},
-    {.max_drift = 4, .escalate_tension = 60, .stomp_threshold = kDirectorStompStreakAggressive},
+    {.max_drift = 0, .escalate_tension = 120, .stomp_threshold = 4},
+    {.max_drift = 3, .escalate_tension = 90, .stomp_threshold = 4},
+    {.max_drift = 5, .escalate_tension = 60, .stomp_threshold = 3},
+    {.max_drift = 10, .escalate_tension = 40, .stomp_threshold = 2},
 }};
 
 [[nodiscard]] constexpr DirectorModeTuning GetDirectorModeTuning(int mode) noexcept
 {
     const auto idx = static_cast<std::size_t>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
     return kDirectorModeTuning[idx];
+}
+
+// Clean-victory momentum reward bonus: +8% per stomp streak, capped at +24% (3 streak).
+[[nodiscard]] constexpr int EvalDirectorMomentumBonusPct(int stomp_streak) noexcept
+{
+    constexpr int kMomentumPctPerStomp = 8;
+    constexpr int kMomentumMaxPct = 24;
+    if (stomp_streak <= 0)
+    {
+        return 0;
+    }
+    return std::min(stomp_streak * kMomentumPctPerStomp, kMomentumMaxPct);
 }
 
 constexpr void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept

@@ -23,15 +23,12 @@ struct EconomyScaleRequest;
 
 enum class ScaleCurve : std::uint8_t
 {
+    Off = 0,
     Classic = 0,
     Balanced = 1,
     Dynamic = 2,
-    Tactical = 3,
+    Challenge = 3,
     Overdrive = 4,
-    GlassCannon = 5,
-    ArcaneSurge = 6,
-    IronVanguard = 7,
-    ChaosTrial = 8,
 };
 
 // Orthogonal outcome and enemy-domain classification (prevents double-scaling and misrouted heals).

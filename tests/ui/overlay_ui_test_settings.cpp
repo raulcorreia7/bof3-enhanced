@@ -266,8 +266,24 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
         std::ranges::find(model.sub_rows, "cheats.scaling_curve", &ui::Row::setting_id);
     const auto max_lvl =
         std::ranges::find(model.sub_rows, "cheats.max_level", &ui::Row::setting_id);
-    CHECK((curve != model.sub_rows.end() && max_lvl != model.sub_rows.end()));
+    const auto director =
+        std::ranges::find(model.sub_rows, "cheats.dragon_trial_director", &ui::Row::setting_id);
+    CHECK((curve != model.sub_rows.end() && max_lvl != model.sub_rows.end() &&
+           director != model.sub_rows.end()));
+    CHECK(std::ranges::find(model.sub_rows, "cheats.scaling_preset", &ui::Row::setting_id) ==
+          model.sub_rows.end());
+    curve->set(3);
+    CHECK((settings.cheats.scaling_curve == 3 && settings.cheats.magic_int_scaling == 125 &&
+           settings.cheats.battle_regen_percent == 50 && settings.cheats.spell_crit_percent == 5 &&
+           settings.cheats.ap_cost_percent == 125 && !settings.cheats.overdrive_scaling));
+    curve->set(4);
+    CHECK((settings.cheats.scaling_curve == 4 && settings.cheats.magic_int_scaling == 150 &&
+           settings.cheats.spell_crit_percent == 15 && settings.cheats.ap_cost_percent == 75 &&
+           settings.cheats.overdrive_scaling));
     curve->set(1);
+    CHECK((settings.cheats.scaling_curve == 1 && settings.cheats.magic_int_scaling == 100 &&
+           settings.cheats.spell_crit_percent == 5 && settings.cheats.ap_cost_percent == 100 &&
+           !settings.cheats.overdrive_scaling));
     max_lvl->set(200);
 
     ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");
@@ -1582,6 +1598,78 @@ void TestDevRoomHUDRendersProbes()
     {
         CHECK(nameplate->rect.x1 <= minimap->rect.x0);
     }
+
+    // Dragon Tier badge: centered inside inner content rect with accent-bar clearance.
+    ui::Probe dt_probe;
+    gui.Begin(size);
+    HUDScene dt_scene{};
+    dt_scene.dragon_tier = 4;
+    dt_scene.dragon_tier_base = 3;
+    DrawHUDScene(ui::Canvas(gui.backend.get(), frame, &dt_probe), dt_scene);
+    gui.End();
+    const ui::ProbeItem* dt_region = nullptr;
+    const ui::ProbeItem* dt_label = nullptr;
+    for (const ui::ProbeItem& item : dt_probe.items)
+    {
+        if (item.name == "dragon-tier-badge")
+        {
+            if (item.kind == ui::ProbeKind::Region)
+            {
+                dt_region = &item;
+            }
+            else if (item.kind == ui::ProbeKind::Label)
+            {
+                dt_label = &item;
+            }
+        }
+    }
+    CHECK((dt_region != nullptr && dt_label != nullptr));
+    if (dt_region != nullptr && dt_label != nullptr)
+    {
+        const float accent_w = 3.0F * frame.scale;
+        const float left_pad = dt_label->rect.x0 - (dt_region->rect.x0 + accent_w);
+        const float right_pad = dt_region->rect.x1 - dt_label->rect.x1;
+        const float top_pad = dt_label->rect.y0 - dt_region->rect.y0;
+        const float bottom_pad = dt_region->rect.y1 - dt_label->rect.y1;
+        CHECK(left_pad > 0.0F);
+        CHECK(std::abs(left_pad - right_pad) <= 1.5F);
+        CHECK(top_pad > 0.0F);
+        CHECK(std::abs(top_pad - bottom_pad) <= 1.5F);
+    }
+
+    // Live Director tier escalation/relief toasts + pulse, without manual-edit spam.
+    static int s_live_effective_tier = 2;
+    Settings dt_settings{};
+    dt_settings.cheats.world_tier = 2;
+    dt_settings.cheats.dragon_trial_director = runtime::kDirectorStandard;
+    runtime::Game dt_game{};
+    dt_game.gameplay.read_effective_dragon_tier = []() -> int { return s_live_effective_tier; };
+    OverlayState dt_ov{};
+    dt_ov.cfg.host.settings = &dt_settings;
+    dt_ov.cfg.host.game = &dt_game;
+
+    s_live_effective_tier = 2;
+    ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK((dt_ov.toasts.empty() && dt_ov.dragon_tier_pulse_sec == 0.0F));
+
+    // Director escalates 2 -> 3 with baseline unchanged: emits celebration toast + 1.6s pulse.
+    s_live_effective_tier = 3;
+    ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK((dt_ov.toasts.size() == 1U && dt_ov.toasts.back().text.starts_with("Dragon Tier III!") &&
+           dt_ov.dragon_tier_pulse_sec == 1.6F));
+
+    // Director eases 3 -> 2 with baseline unchanged: emits relief toast + 1.2s pulse.
+    s_live_effective_tier = 2;
+    ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK((dt_ov.toasts.size() == 2U &&
+           dt_ov.toasts.back().text == "Dragon Tier II: Director eased pressure" &&
+           dt_ov.dragon_tier_pulse_sec == 1.2F));
+
+    // Manual baseline edit (2 -> 4) must NOT spam a Director toast.
+    dt_settings.cheats.world_tier = 4;
+    s_live_effective_tier = 4;
+    ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK(dt_ov.toasts.size() == 2U);
     if (const char* dir = std::getenv("TEST_UI_SHOTS"))
     {
         gui.Begin(size);

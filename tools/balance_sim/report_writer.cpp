@@ -175,6 +175,24 @@ bool WriteCsvDomains(const std::filesystem::path& dir, const SweepResults& r, st
             return false;
         }
     }
+    if (!r.phases.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "phase,preset,world_tier,normal_htk,boss_htk,squishy_ttd,mean_heal_pct,walls,"
+             "enemy_walls,overflows,pass\n";
+        for (const auto& ph : r.phases)
+        {
+            s << ph.phase << ',' << ph.preset << ',' << ph.world_tier << ',' << ph.normal_htk << ','
+              << ph.boss_htk << ',' << ph.squishy_ttd << ',' << ph.mean_heal_pct << ',' << ph.walls
+              << ',' << ph.enemy_walls << ',' << ph.overflows << ','
+              << (ph.fairness_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "phases.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -191,15 +209,31 @@ std::string BuildMarkdownReport(const SweepResults& r, const std::string& compar
     if (!r.sweetspots.empty())
     {
         s << "## Presets & Sweet Spots\n\n"
-          << "| Preset | Curve | DT | Mean HTK | Squishy TTD | Heal% | Edge% | Score | Dragon "
-             "Uptime | Status |\n"
-          << "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+          << "| Preset | Curve | DT | Norm HTK | Boss HTK | Squishy TTD | Heal% | Edge% | Score | "
+             "Dragon Uptime | Status |\n"
+          << "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
         for (const auto& ss : r.sweetspots)
         {
             s << "| " << ss.preset << " | " << ss.curve_name << " | " << ss.world_tier << " | "
-              << ss.mean_htk << " | " << ss.squishy_ttd << " | " << ss.mean_heal_pct << " | "
-              << ss.edge_vs_classic_pct << " | " << ss.sweet_spot_score << " | "
-              << ss.dragon_uptime_turns << " | " << (ss.fairness_pass ? "PASS" : "FAIL") << " |\n";
+              << ss.normal_htk << " | " << ss.boss_htk << " | " << ss.squishy_ttd << " | "
+              << ss.mean_heal_pct << " | " << ss.edge_vs_classic_pct << " | " << ss.sweet_spot_score
+              << " | " << ss.dragon_uptime_turns << " | " << (ss.fairness_pass ? "PASS" : "FAIL")
+              << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.phases.empty())
+    {
+        s << "## Per-Phase Breakdown\n\n"
+          << "| Phase | Preset | DT | Norm HTK | Boss HTK | Squishy TTD | Heal% | Walls | Status "
+             "|\n"
+          << "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+        for (const auto& ph : r.phases)
+        {
+            s << "| " << ph.phase << " | " << ph.preset << " | " << ph.world_tier << " | "
+              << ph.normal_htk << " | " << ph.boss_htk << " | " << ph.squishy_ttd << " | "
+              << ph.mean_heal_pct << " | " << ph.walls << " | "
+              << (ph.fairness_pass ? "PASS" : "FAIL") << " |\n";
         }
         s << '\n';
     }

@@ -226,6 +226,7 @@ struct Gameplay
     void (*set_feedback_enabled)(std::uint32_t category_mask) = nullptr;
     bool (*poll_feedback)(FeedbackEvent& out) = nullptr;
     void (*reset_feedback)() = nullptr;
+    int (*read_effective_dragon_tier)() = nullptr;
 };
 
 } // namespace runtime

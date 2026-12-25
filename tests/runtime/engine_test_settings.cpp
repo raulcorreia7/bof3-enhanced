@@ -305,10 +305,6 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return runtime::detail::kLevelingSpeedNeutralPercent;
     }
-    if (spec.id == "cheats.scaling_preset")
-    {
-        return static_cast<int>(ScalingPreset::Classic);
-    }
     return spec.default_int;
 }
 
@@ -853,14 +849,139 @@ void CheckPartyChangeAnywhereSetting()
     CHECK(spec->type == SettingType::Choice);
     CHECK(spec->vanilla_off);
     CHECK(spec->choices.size() == 3U);
-    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Balanced));
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeJoined);
-    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Vanilla));
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Off));
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
     spec->set_int(s, runtime::kPartyChangeAll);
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeAll);
     ApplyVanillaSettings(s);
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+
+    // Clean 5 gameplay presets, 5 scaling curves, legacy alias parsing, and Basic AI Director.
+    CHECK(FindSetting("cheats.scaling_preset") == nullptr);
+    const SettingSpec* mode_spec = FindSetting("gameplay.mode_preset");
+    const SettingSpec* curve_spec = FindSetting("cheats.scaling_curve");
+    const SettingSpec* dir_spec = FindSetting("cheats.dragon_trial_director");
+    CHECK((mode_spec != nullptr && mode_spec->choices.size() == 6U));
+    CHECK((curve_spec != nullptr && curve_spec->choices.size() == 5U));
+    CHECK((dir_spec != nullptr && dir_spec->menu_tier == SettingTier::Basic));
+
+    for (const auto& [alias, expected] :
+         std::array<std::pair<std::string_view, GameplayPreset>, 14>{{
+             {"off", GameplayPreset::Off},
+             {"vanilla", GameplayPreset::Off},
+             {"classic", GameplayPreset::Off},
+             {"balanced", GameplayPreset::Balanced},
+             {"modern", GameplayPreset::Balanced},
+             {"dynamic", GameplayPreset::Dynamic},
+             {"challenge", GameplayPreset::Challenge},
+             {"challenge_plus", GameplayPreset::Challenge},
+             {"tactical", GameplayPreset::Challenge},
+             {"hardcore", GameplayPreset::Challenge},
+             {"overdrive", GameplayPreset::Overdrive},
+             {"override", GameplayPreset::Overdrive},
+             {"story", GameplayPreset::Overdrive},
+             {"sandbox", GameplayPreset::Overdrive},
+         }})
+    {
+        Settings aliased{};
+        CHECK(ApplySettingAssignment(aliased, std::format("gameplay.mode_preset={}", alias)));
+        CHECK(DetectGameplayPreset(aliased) == static_cast<int>(expected));
+    }
+
+    for (const auto& [alias, expected] : std::array<std::pair<std::string_view, int>, 12>{{
+             {"off", 0},
+             {"classic", 0},
+             {"vanilla", 0},
+             {"balanced", 1},
+             {"dynamic", 2},
+             {"challenge", 3},
+             {"tactical", 3},
+             {"hardcore", 3},
+             {"chaos_trial", 3},
+             {"overdrive", 4},
+             {"override", 4},
+             {"glass_cannon", 4},
+         }})
+    {
+        Settings aliased{};
+        CHECK(ApplySettingAssignment(aliased, std::format("cheats.scaling_curve={}", alias)));
+        CHECK(aliased.cheats.scaling_curve == expected);
+    }
+
+    Settings dir_s{};
+    CHECK(ApplySettingAssignment(dir_s, "cheats.dragon_trial_director=standard"));
+    CHECK((dir_s.cheats.dragon_trial_director == runtime::kDirectorStandard &&
+           dir_s.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial));
+
+    Settings ch_s{};
+    ApplyGameplayPreset(ch_s, static_cast<int>(GameplayPreset::Challenge));
+    CHECK((ch_s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
+           ch_s.cheats.field_step_regen_percent == 25 &&
+           DetectGameplayPreset(ch_s) == static_cast<int>(GameplayPreset::Challenge)));
+
+    // Distinct scaling % defaults across all 5 curves on both mode_preset and scaling_curve.
+    struct CurveExpect
+    {
+        std::string_view name;
+        int stat_pct;
+        int regen_pct;
+        int spell_crit;
+        int ap_pct;
+        bool overdrive;
+    };
+
+    constexpr std::array<CurveExpect, 5> kCurveExpects = {{
+        {"off", 0, 0, 0, 100, false},
+        {"balanced", 100, 100, 5, 100, false},
+        {"dynamic", 125, 125, 10, 100, false},
+        {"challenge", 125, 50, 5, 125, false},
+        {"overdrive", 150, 150, 15, 75, true},
+    }};
+    for (const CurveExpect& ex : kCurveExpects)
+    {
+        Settings by_preset{};
+        CHECK(ApplySettingAssignment(by_preset, std::format("gameplay.mode_preset={}", ex.name)));
+        CHECK((by_preset.cheats.magic_int_scaling == ex.stat_pct &&
+               by_preset.cheats.healing_int_scaling == ex.stat_pct &&
+               by_preset.cheats.skill_pwr_scaling == ex.stat_pct &&
+               by_preset.cheats.crit_agi_scaling == ex.stat_pct &&
+               by_preset.cheats.turn_speed_scaling == ex.stat_pct &&
+               by_preset.cheats.battle_regen_percent == ex.regen_pct &&
+               by_preset.cheats.spell_crit_percent == ex.spell_crit &&
+               by_preset.cheats.ap_cost_percent == ex.ap_pct &&
+               by_preset.cheats.dragon_ap_percent == ex.ap_pct &&
+               by_preset.cheats.overdrive_scaling == ex.overdrive));
+
+        Settings by_curve{};
+        CHECK(ApplySettingAssignment(by_curve, std::format("cheats.scaling_curve={}", ex.name)));
+        CHECK((by_curve.cheats.magic_int_scaling == ex.stat_pct &&
+               by_curve.cheats.healing_int_scaling == ex.stat_pct &&
+               by_curve.cheats.skill_pwr_scaling == ex.stat_pct &&
+               by_curve.cheats.crit_agi_scaling == ex.stat_pct &&
+               by_curve.cheats.turn_speed_scaling == ex.stat_pct &&
+               by_curve.cheats.battle_regen_percent == ex.regen_pct &&
+               by_curve.cheats.spell_crit_percent == ex.spell_crit &&
+               by_curve.cheats.ap_cost_percent == ex.ap_pct &&
+               by_curve.cheats.dragon_ap_percent == ex.ap_pct &&
+               by_curve.cheats.overdrive_scaling == ex.overdrive));
+    }
+
+    // Customizing sliders after picking a scaling curve survives SaveSettings -> LoadSettings.
+    Settings custom_curve{};
+    CHECK(ApplySettingAssignment(custom_curve, "cheats.scaling_curve=dynamic"));
+    custom_curve.cheats.magic_int_scaling = 175;
+    custom_curve.cheats.ap_cost_percent = 50;
+    const fs::path curve_toml = fs::temp_directory_path() / "bof3-test-curve-custom-roundtrip.toml";
+    CHECK(SaveSettings(curve_toml, custom_curve));
+    const Settings reloaded_curve = ReadSettings(curve_toml);
+    CHECK((reloaded_curve.cheats.scaling_curve == 2 &&
+           reloaded_curve.cheats.magic_int_scaling == 175 &&
+           reloaded_curve.cheats.ap_cost_percent == 50 &&
+           reloaded_curve.cheats.healing_int_scaling == 125));
+    std::error_code rm_ec;
+    fs::remove(curve_toml, rm_ec);
 }
 
 void CheckSettingsTableDocsAndCli()

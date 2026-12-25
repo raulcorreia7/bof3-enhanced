@@ -7,6 +7,7 @@
 #include "platform/input/touch_pad.h"
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
+#include "runtime/scaling_math.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/views.h"
 #include "ui/screens/widescreen_gap.h"
@@ -1826,24 +1827,52 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
                             : (tier >= 7) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
                             : (tier >= 4) ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
                                           : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
-    const int drop_pct = tier * 15;
-    const int exp_pct = static_cast<int>(std::llround((std::pow(1.22, tier) - 1.0) * 100.0));
+    const runtime::detail::WorldTierProfile wt = runtime::detail::EvalWorldTierProfile(tier);
+    const int drop_pct = wt.rate_bonus_pct;
+    const int exp_pct = static_cast<int>(std::llround((wt.exp_mult - 1.0) * 100.0));
+    const std::string_view roman = kRomans[static_cast<std::size_t>(tier - 1)];
     const std::string label =
-        std::format("DT {}  +{}% EXP  +{}% DROP", kRomans[static_cast<std::size_t>(tier - 1)],
-                    exp_pct, drop_pct);
+        (s.dragon_tier_base >= 0 && tier != s.dragon_tier_base)
+            ? std::format("DT {} ({:+d})  +{}% EXP  +{}% DROP", roman, tier - s.dragon_tier_base,
+                          exp_pct, drop_pct)
+            : std::format("DT {}  +{}% EXP  +{}% DROP", roman, exp_pct, drop_pct);
+    constexpr float kDragonBadgeScale = 1.10F;
     const float bf = f * kHintFontEm;
-    const float pad_x = bf * 0.7F;
-    const float pad_y = bf * 0.38F;
-    const float tw = c.Measure(label, bf, true).x;
-    const Rect r =
-        placer.Place(ui::Anchor::TopRight, {tw + (pad_x * 2.0F), bf + (pad_y * 2.0F)}, margin);
+    const float pad_x = bf * 0.85F;
+    const float pad_y = bf * 0.48F;
+    const ui::Vec2 tsz = c.Measure(label, bf, true);
+    const float text_h = tsz.y > 0.0F ? tsz.y : bf;
+    const float accent_w = c.Px(kToastAccentBarPx);
+    const float box_w = std::ceil((accent_w + tsz.x + (pad_x * kDouble)) * kDragonBadgeScale);
+    const float box_h = std::ceil((text_h + (pad_y * kDouble)) * kDragonBadgeScale);
+    const Rect r = placer.Place(ui::Anchor::TopRight, {box_w, box_h}, margin);
     if (r.Empty())
     {
         return;
     }
-    DrawHUDChrome(c, r, ResolveTheme(s), kHUDBg, 0.88F, 0.90F, bf * kSmallRadiusEm);
-    c.Fill({r.x0, r.y0, r.x0 + c.Px(kToastAccentBarPx), r.y1}, ui::Color(tint, 1.0F), 0.0F);
-    DrawHUDText(c, {r.x0 + pad_x, r.y0 + pad_y}, bf, tint, label, true);
+    const float radius = bf * kSmallRadiusEm;
+    const float pulse = std::clamp(s.dragon_tier_pulse, 0.0F, 1.0F);
+    DrawHUDChrome(c, r, ResolveTheme(s), kHUDBg, 0.88F, 0.90F, radius);
+    if (pulse > 0.0F)
+    {
+        const Rect glow = {r.x0 - c.Px(2.0F), r.y0 - c.Px(2.0F), r.x1 + c.Px(2.0F),
+                           r.y1 + c.Px(2.0F)};
+        c.Fill(glow, ui::Color(tint, 0.16F * pulse), radius + c.Px(2.0F));
+        c.Border(r, ui::Color(tint, 0.85F * pulse), c.Px(1.5F), radius);
+    }
+    const ui::Color4 bar_tint = pulse > 0.0F
+                                    ? ui::Color4{tint.r + ((1.0F - tint.r) * (0.45F * pulse)),
+                                                 tint.g + ((1.0F - tint.g) * (0.45F * pulse)),
+                                                 tint.b + ((1.0F - tint.b) * (0.45F * pulse)), 1.0F}
+                                    : tint;
+    c.Fill({r.x0, r.y0, r.x0 + accent_w, r.y1}, ui::Color(bar_tint, 1.0F), 0.0F);
+    const float content_x0 = r.x0 + accent_w;
+    const float text_x = std::round(content_x0 + (((r.x1 - content_x0) - tsz.x) * kHalf));
+    const float text_y = std::round(r.y0 + ((r.H() - text_h) * kHalf));
+    DrawHUDText(c, {text_x, text_y}, bf, tint, label, true);
+    c.Note(ui::ProbeKind::Region, "dragon-tier-badge", r);
+    c.Note(ui::ProbeKind::Label, "dragon-tier-badge",
+           {text_x, text_y, text_x + tsz.x, text_y + text_h});
 }
 
 void DrawHUDStatusBanners(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,

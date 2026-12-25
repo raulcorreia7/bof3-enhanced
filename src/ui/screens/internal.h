@@ -298,6 +298,9 @@ struct OverlayState
     std::uint32_t last_xruns = 0U;
     std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;
+    int last_effective_dragon_tier = -1;
+    int last_baseline_dragon_tier = -1;
+    float dragon_tier_pulse_sec = 0.0F;
     ui::detail::UpdatePromptState update_prompt;
     OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
 
@@ -334,6 +337,7 @@ inline constexpr float kHalf = 0.5F;
 [[nodiscard]] runtime::PadDeviceState ActivePadState(const OverlayState& ov);
 
 void PushToast(OverlayState& ov, std::string text, Color4 accent = kAccent);
+void PollDragonTierTransition(OverlayState& ov);
 void SyncEffectiveAudio(const OverlayState& ov);
 void SyncEffectiveVsync(const OverlayState& ov);
 void ApplyOverlayRuntimeSettings(const OverlayState& ov);

@@ -165,6 +165,8 @@ struct HUDScene
     const platform::input::TouchPadController* touch_pad = nullptr;
     const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
     int dragon_tier = 0;
+    int dragon_tier_base = -1;
+    float dragon_tier_pulse = 0.0F;
 };
 
 [[nodiscard]] Rect

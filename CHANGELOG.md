@@ -34,6 +34,19 @@ All user-visible changes to the port. The format follows
     `SpellAnchorRole` targeting across Fire, Frost, Thunder, Wind, Earth, Holy, Shadow, Breath,
     Heal, Drain, and Transform skills, suppressing unanchored screen-center fallbacks, deduplicating
     AoE waves, and softening spell aura shader flicker.
+- **Presets, Both-Sides Dragon Tiers & AI Director**
+  - Streamlined game presets to `Off`, `Balanced`, `Dynamic`, `Challenge`, and `Overdrive` (plus
+    `Custom`, with backward-compatible legacy config aliases), collapsed scaling curves to match
+    with distinct per-curve scaling `%` defaults and order-independent TOML customization
+    preservation, and removed the redundant hidden `ScalingPreset` setting.
+  - Unified enemy and party Dragon Tier (`0`-`10`) scaling into closed-form `WorldTierProfile`
+    formulas verified across 5 game phases (Childhood through Post-Game `Lv 100`-`255`) by
+    `balance-sim` with zero 1-damage walls or overflows, paired with superlinear EXP/Zenny/drop
+    rewards, a clean-victory momentum streak bonus, and higher weakness, spell-crit, and comeback
+    payoffs.
+  - Promoted the AI Director (`cheats.dragon_trial_director`) to the Basic tier, wired it to drive
+    live effective Dragon Tier and monotonic enemy target levels, and added live escalation/relief
+    toasts with a larger centered pulsing HUD badge.
 
 ### Fixed
 

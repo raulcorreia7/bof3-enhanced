@@ -29,6 +29,7 @@
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
+#include "runtime/scaling_math.h"
 #include "runtime/ui_skin.h"
 #include "ui/menu/menu_contracts.h"
 #include "ui/screens/internal.h"
@@ -585,6 +586,7 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
         toast.remaining_sec -= dt_sec;
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
+    ov.dragon_tier_pulse_sec = std::max(0.0F, ov.dragon_tier_pulse_sec - dt_sec);
     ui::detail::TickSkinIdleEviction(ov, dt_sec);
     if (!ov.cfg.host.vanilla && ov.cfg.host.settings != nullptr &&
         ov.cfg.host.settings->developer_mode)
@@ -641,6 +643,20 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
                                  core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
+int ReadEffectiveDragonTier(const OverlayState& ov, const Settings* st) noexcept
+{
+    if (st == nullptr || ui::detail::AssistsLocked(ov))
+    {
+        return 0;
+    }
+    const auto* game = ov.cfg.host.game;
+    if (game != nullptr && game->gameplay.read_effective_dragon_tier != nullptr)
+    {
+        return game->gameplay.read_effective_dragon_tier();
+    }
+    return st->cheats.world_tier;
+}
+
 bool HasActiveHUD(const OverlayState& ov, const Settings* st) noexcept
 {
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
@@ -652,8 +668,9 @@ bool HasActiveHUD(const OverlayState& ov, const Settings* st) noexcept
         has_dev_hud || ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible ||
         (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
                            (!ui::detail::AssistsLocked(ov) && st->cheats.desert_compass))) ||
-        ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
-        !ov.card_save.status_label.empty() || !ov.toasts.empty() || ActiveTouchPad(ov) != nullptr;
+        ReadEffectiveDragonTier(ov, st) > 0 || ov.mode == OverlayMode::QuickPause ||
+        ov.mode == OverlayMode::RewindBar || !ov.card_save.status_label.empty() ||
+        !ov.toasts.empty() || ActiveTouchPad(ov) != nullptr;
     return !covered && has_hud;
 }
 
@@ -759,7 +776,9 @@ HUDScene BuildHUDScene(OverlayState& ov, const Settings* st, const ui::UITheme& 
         .card_save_status = ov.card_save.status_label,
         .touch_pad = ActiveTouchPad(ov),
         .dev_room_hud = dev_hud,
-        .dragon_tier = st != nullptr ? st->cheats.world_tier : 0,
+        .dragon_tier = ReadEffectiveDragonTier(ov, st),
+        .dragon_tier_base = st != nullptr ? st->cheats.world_tier : -1,
+        .dragon_tier_pulse = std::clamp(ov.dragon_tier_pulse_sec / 1.6F, 0.0F, 1.0F),
     };
 }
 
@@ -1363,6 +1382,7 @@ void OnOverlayFrame(OverlayState& ov)
     RefreshText(ov);
     TickTimersAndToasts(ov, dt);
     PollGameNotices(ov);
+    ui::detail::PollDragonTierTransition(ov);
     FlushPendingSettingsSave(ov, false, now_ns);
     RefreshLiveMetrics(ov, now_ns);
     if (ov.rebind.active &&
@@ -1568,6 +1588,53 @@ void PushToast(OverlayState& ov, std::string text, ui::Color4 accent)
     {
         ov.toasts.erase(ov.toasts.begin());
     }
+}
+
+void PollDragonTierTransition(OverlayState& ov)
+{
+    const Settings* st = ov.cfg.host.settings;
+    if (st == nullptr || ui::detail::AssistsLocked(ov))
+    {
+        return;
+    }
+    const int baseline_tier = st->cheats.world_tier;
+    const int effective_tier = ReadEffectiveDragonTier(ov, st);
+    if (ov.last_effective_dragon_tier >= 0 &&
+        st->cheats.dragon_trial_director > runtime::kDirectorOff &&
+        baseline_tier == ov.last_baseline_dragon_tier &&
+        effective_tier != ov.last_effective_dragon_tier)
+    {
+        constexpr std::array<std::string_view, 10> kRomans = {
+            "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+        };
+        const int clamped = std::clamp(effective_tier, 1, 10);
+        const std::string_view roman = kRomans[static_cast<std::size_t>(clamped - 1)];
+        const ui::Color4 tint = (effective_tier >= 10)  ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
+                                : (effective_tier >= 7) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
+                                : (effective_tier >= 4) ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
+                                                        : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
+        if (effective_tier > ov.last_effective_dragon_tier)
+        {
+            const runtime::detail::WorldTierProfile wt =
+                runtime::detail::EvalWorldTierProfile(clamped);
+            const int exp_pct = static_cast<int>(std::llround((wt.exp_mult - 1.0) * 100.0));
+            const int drop_pct = wt.rate_bonus_pct;
+            PushToast(ov,
+                      std::format("Dragon Tier {}! +{}% EXP  +{}% DROP", roman, exp_pct, drop_pct),
+                      tint);
+            ov.dragon_tier_pulse_sec = 1.6F;
+        }
+        else
+        {
+            std::string msg = effective_tier > 0
+                                  ? std::format("Dragon Tier {}: Director eased pressure", roman)
+                                  : std::string("Dragon Tier Off: Director eased pressure");
+            PushToast(ov, std::move(msg), ui::detail::ActiveTheme(ov).accent);
+            ov.dragon_tier_pulse_sec = 1.2F;
+        }
+    }
+    ov.last_effective_dragon_tier = effective_tier;
+    ov.last_baseline_dragon_tier = baseline_tier;
 }
 
 void SyncEffectiveAudio(const OverlayState& ov)

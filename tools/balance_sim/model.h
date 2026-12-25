@@ -244,6 +244,21 @@ struct EnemyRosterRow
     bool hit_cap = false;
 };
 
+struct PhasePresetRow
+{
+    std::string phase;
+    std::string preset;
+    int world_tier = 0;
+    double normal_htk = 0.0;
+    double boss_htk = 0.0;
+    double squishy_ttd = 0.0;
+    double mean_heal_pct = 0.0;
+    int walls = 0;
+    int enemy_walls = 0;
+    int overflows = 0;
+    bool fairness_pass = true;
+};
+
 struct SweetSpotRow
 {
     std::string preset;
@@ -251,6 +266,8 @@ struct SweetSpotRow
     std::string curve_name;
     int world_tier = 0;
     double mean_htk = 0.0;
+    double normal_htk = 0.0;
+    double boss_htk = 0.0;
     double squishy_ttd = 0.0;
     double mean_heal_pct = 0.0;
     double edge_vs_classic_pct = 0.0;
@@ -275,6 +292,7 @@ struct SweepResults
     std::vector<PartyTrioRow> party;
     std::vector<EnemyRosterRow> enemies;
     std::vector<SweetSpotRow> sweetspots;
+    std::vector<PhasePresetRow> phases;
 };
 
 struct CliOptions

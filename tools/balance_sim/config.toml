@@ -6,20 +6,20 @@ schema_version = 1
 game = "Breath of Fire III"
 
 [targets]
-balanced_edge_min_pct = 6.0
-balanced_edge_max_pct = 16.0
-modern_min_ttd = 4.0
+balanced_edge_min_pct = 10.0
+balanced_edge_max_pct = 20.0
+modern_min_ttd = 3.2
 hardcore_min_ttd = 2.2
-min_heal_pct = 35.0
+min_heal_pct = 38.0
 min_dragon_uptime_turns = 4
-target_htk_normal = 3.0
-target_htk_boss = 14.0
+target_htk_normal = 2.8
+target_htk_boss = 13.0
 
 [sweep]
 levels = [5, 10, 15, 24, 30, 40, 50, 70, 99, 150, 255]
 growth_checkpoints = [3, 5, 10, 15, 24, 30, 40, 50, 70, 99]
-presets = ["Classic", "Modern", "Challenge++", "Tactical", "Hardcore", "Overdrive"]
-curves = ["Classic", "Balanced", "Dynamic", "Tactical", "Overdrive", "GlassCannon", "ArcaneSurge", "IronVanguard", "ChaosTrial"]
+presets = ["Off", "Balanced", "Dynamic", "Challenge", "Overdrive"]
+curves = ["Off", "Balanced", "Dynamic", "Challenge", "Overdrive"]
 dragon_trials = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 boss_modes = ["Native", "LevelMatched", "TieredBosses"]
 stat_sliders = [75, 100, 125, 150, 175]
@@ -28,7 +28,7 @@ pack_sizes = [0, 1, 2, 3, 4]
 party_trios = [["Ryu", "Nina", "Garr"], ["Ryu", "Rei", "Momo"], ["Ryu", "Momo", "Peco"], ["Ryu", "Teepo", "Nina"], ["Ryu", "Rei", "Peco"], ["Nina", "Garr", "Momo"]]
 
 [[presets]]
-name = "Classic"
+name = "Off"
 curve = 0
 world_tier = 0
 director_mode = 0
@@ -43,12 +43,12 @@ zenny_pct = 100
 rng_mode = 0
 
 [[presets]]
-name = "Modern"
+name = "Balanced"
 curve = 1
 world_tier = 0
 director_mode = 0
-player_stat_pct = 125
-enemy_stat_pct = 125
+player_stat_pct = 100
+enemy_stat_pct = 100
 party_edge_pct = 10
 max_level = 255
 boss_mode = 0
@@ -58,61 +58,46 @@ zenny_pct = 100
 rng_mode = 1
 
 [[presets]]
-name = "Challenge++"
+name = "Dynamic"
 curve = 2
-world_tier = 4
+world_tier = 2
 director_mode = 2
 player_stat_pct = 125
 enemy_stat_pct = 100
 party_edge_pct = 10
 max_level = 255
 boss_mode = 2
-pack_mode = 1
+pack_mode = 4
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 1
 
 [[presets]]
-name = "Tactical"
+name = "Challenge"
 curve = 3
-world_tier = 3
-director_mode = 1
-player_stat_pct = 150
-enemy_stat_pct = 75
-party_edge_pct = 10
+world_tier = 5
+director_mode = 3
+player_stat_pct = 125
+enemy_stat_pct = 100
+party_edge_pct = 4
 max_level = 255
 boss_mode = 2
-pack_mode = 2
+pack_mode = 4
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 3
 
 [[presets]]
-name = "Hardcore"
-curve = 3
-world_tier = 6
-director_mode = 3
-player_stat_pct = 100
-enemy_stat_pct = 50
-party_edge_pct = 5
+name = "Overdrive"
+curve = 4
+world_tier = 4
+director_mode = 2
+player_stat_pct = 150
+enemy_stat_pct = 100
+party_edge_pct = 14
 max_level = 255
 boss_mode = 2
 pack_mode = 4
-exp_pct = 125
-zenny_pct = 125
-rng_mode = 3
-
-[[presets]]
-name = "Overdrive"
-curve = 4
-world_tier = 5
-director_mode = 2
-player_stat_pct = 175
-enemy_stat_pct = 150
-party_edge_pct = 15
-max_level = 255
-boss_mode = 2
-pack_mode = 3
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 2

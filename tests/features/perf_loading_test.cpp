@@ -182,11 +182,10 @@ TEST_CASE("perf_loading: turbo defaults and immediate exit")
     CHECK(exit.batch_vblanks == 1U);
 
     runtime::Settings preset{};
-    runtime::ApplyGameplayPreset(preset, static_cast<int>(runtime::GameplayPreset::Vanilla));
+    runtime::ApplyGameplayPreset(preset, static_cast<int>(runtime::GameplayPreset::Off));
     CHECK(!preset.loading_turbo);
-    for (const auto p : {runtime::GameplayPreset::Modern, runtime::GameplayPreset::Story,
-                         runtime::GameplayPreset::FastGrind, runtime::GameplayPreset::Hardcore,
-                         runtime::GameplayPreset::Sandbox})
+    for (const auto p : {runtime::GameplayPreset::Balanced, runtime::GameplayPreset::Dynamic,
+                         runtime::GameplayPreset::Challenge, runtime::GameplayPreset::Overdrive})
     {
         runtime::ApplyGameplayPreset(preset, static_cast<int>(p));
         CHECK(preset.loading_turbo);

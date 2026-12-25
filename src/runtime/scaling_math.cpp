@@ -318,6 +318,13 @@ struct AbilityPlanRatios
     default:
         break;
     }
+    if (req.world_tier > kWorldTierNeutral)
+    {
+        const WorldTierProfile wt = EvalWorldTierProfile(
+            req.world_tier, ResolvePartyAvgLevelForWorldTier(req.party_avg_level, 1),
+            req.max_level);
+        ratios.stat_mult *= wt.party_offense_mult;
+    }
     if (ratios.stat_mult != 1.0)
     {
         plan = plan.WithStatAxis(ratios.stat_mult);
@@ -367,6 +374,17 @@ struct AbilityPlanRatios
         ratio = 1.0;
         break;
     }
+    if (req.world_tier > kWorldTierNeutral)
+    {
+        const WorldTierProfile wt = EvalWorldTierProfile(
+            req.world_tier,
+            ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.enemy_effective_level),
+            req.max_level);
+        if (wt.party_defense_mult > 0.0)
+        {
+            ratio /= wt.party_defense_mult;
+        }
+    }
     return ratio != 1.0 ? plan.WithStatAxis(ratio) : plan;
 }
 
@@ -390,6 +408,12 @@ struct AbilityPlanRatios
     return mult;
 }
 
+[[nodiscard]] constexpr bool IsEquipmentItemSource(ItemUseSource source) noexcept
+{
+    return source == ItemUseSource::WeaponEffect || source == ItemUseSource::ArmorEffect ||
+           source == ItemUseSource::AccessoryEffect;
+}
+
 [[nodiscard]] ScalingPlan BuildConsumableItemPlan(const ItemScaleRequest& req,
                                                   ScalingPlan plan) noexcept
 {
@@ -398,10 +422,20 @@ struct AbilityPlanRatios
     if (!req.is_party || req.healing_int_scaling == 0)
     {
         const double non_party_mult = std::max(kConsumableFloor, 1.0 + combined_delta);
-        return non_party_mult != 1.0 ? plan.WithStatAxis(non_party_mult) : plan;
+        if (non_party_mult != 1.0)
+        {
+            plan = plan.WithStatAxis(non_party_mult);
+        }
+        if (req.is_party && req.world_tier > kWorldTierNeutral)
+        {
+            const double diff_mult =
+                EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
+            plan = diff_mult != 1.0 ? plan.WithCurveEdge(diff_mult) : plan;
+        }
+        return plan;
     }
-    const double src_mult = req.source == ItemUseSource::WeaponEffect ? profile.weapon_effect_mult
-                                                                      : profile.item_effect_mult;
+    const double src_mult =
+        IsEquipmentItemSource(req.source) ? profile.weapon_effect_mult : profile.item_effect_mult;
     const std::int32_t edge =
         ResolvePartyEdgePct(req.curve, req.healing_int_scaling, req.overdrive_scaling,
                             req.extra_edge_pct, req.comeback_pct);
@@ -463,9 +497,14 @@ WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level, int max
     const auto e = static_cast<double>(t);
     const double pressure = EvalDragonTrialProgression(t, party_avg_level, max_level);
     const double sqrt_pressure = std::sqrt(pressure);
-    const int pack_delta = (t >= 9) ? 3 : ((t >= 6) ? 2 : ((t >= 3) ? 1 : 0));
+    const int pack_delta = t / kWorldTierPosPackDivisor;
+    const auto growth_bonus = static_cast<std::int32_t>(std::llround(
+        (std::pow(kWorldTierPartyGrowthBase, e) - 1.0) * static_cast<double>(kPercent)));
+    const auto crit_bonus =
+        static_cast<std::int32_t>(std::llround(kWorldTierPartyCritPctPerTier * e));
     return WorldTierProfile{
         .tier = t,
+        .enemy_level_bias = EvalWorldTierLevelBias(t, party_avg_level),
         .hp_mult = std::pow(kWorldTierPosHpBase, e) * pressure,
         .ap_mult = std::pow(kWorldTierPosApBase, e) * sqrt_pressure,
         .core_mult = std::pow(kWorldTierPosCoreBase, e) * sqrt_pressure,
@@ -476,33 +515,31 @@ WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level, int max
         .zenny_mult = std::pow(kWorldTierPosZennyBase, e),
         .pack_delta = pack_delta,
         .rate_bonus_pct = t * kWorldTierPosRateBonusPerTier,
+        .party_offense_mult = std::pow(kWorldTierPartyOffenseBase, e),
+        .party_defense_mult = std::pow(kWorldTierPartyDefenseBase, e),
+        .party_heal_mult = std::pow(kWorldTierPartyHealBase, e),
+        .party_growth_bonus_pct = growth_bonus,
+        .party_buff_bonus_pct = kWorldTierPartyBuffPctPerTier * e,
+        .party_crit_bonus_pct = crit_bonus,
+        .party_agi_mult = std::pow(kWorldTierPartyAgiBase, e),
+        .party_ap_cost_mult = std::pow(kWorldTierPartyApCostBase, e),
     };
 }
 
-DynamicDifficultyCoupling EvalDynamicDifficultyCoupling(int world_tier,
-                                                        [[maybe_unused]] int party_avg_level,
+DynamicDifficultyCoupling EvalDynamicDifficultyCoupling(int world_tier, int party_avg_level,
                                                         ScaleCurve curve) noexcept
 {
-    if (world_tier <= kWorldTierNeutral)
+    const WorldTierProfile wt = EvalWorldTierProfile(world_tier, party_avg_level);
+    if (wt.tier == kWorldTierNeutral)
     {
         return DynamicDifficultyCoupling{};
     }
-    const int pos_dt = std::min(world_tier, kWorldTierMax);
-    constexpr int kGrowthTierDivisor = 2;
-    constexpr int kGrowthBonusCapPct = 5;
-    constexpr double kHealItemPerTier = 0.02;
-    constexpr double kHealItemMaxBonus = 0.20;
-    constexpr double kBuffPerTierPct = 2.0;
-    constexpr double kBuffMaxDtBonusPct = 20.0;
-    constexpr double kRegenPerTier = 0.025;
-    constexpr double kRegenMaxBonus = 0.25;
-    const double curve_adj = curve == ScaleCurve::Classic ? 0.85 : 1.0;
+    const double curve_adj = curve == ScaleCurve::Off ? 0.85 : 1.0;
     return DynamicDifficultyCoupling{
-        .growth_bonus_pct = std::min(kGrowthBonusCapPct, pos_dt / kGrowthTierDivisor),
-        .heal_item_mult =
-            1.0 + (std::min(kHealItemMaxBonus, kHealItemPerTier * pos_dt) * curve_adj),
-        .buff_dt_bonus_pct = std::min(kBuffMaxDtBonusPct, kBuffPerTierPct * pos_dt) * curve_adj,
-        .regen_dt_mult = 1.0 + std::min(kRegenMaxBonus, kRegenPerTier * pos_dt),
+        .growth_bonus_pct = wt.party_growth_bonus_pct,
+        .heal_item_mult = 1.0 + ((wt.party_heal_mult - 1.0) * curve_adj),
+        .buff_dt_bonus_pct = wt.party_buff_bonus_pct * curve_adj,
+        .regen_dt_mult = wt.party_heal_mult,
     };
 }
 
@@ -1126,19 +1163,23 @@ namespace
 [[nodiscard]] ScalingPlan BuildPartyHealPlan(const HealScaleRequest& req, bool restore_ap,
                                              ScalingPlan plan) noexcept
 {
-    if (req.healing_int_scaling == 0)
+    if (req.healing_int_scaling == 0 && req.world_tier <= kWorldTierNeutral)
     {
         return plan;
     }
-    const double bonus_mult = EvalPercentMult(EvalBoundedStatBonusPct(
-        req.caster_int, kHealIntSoftCap, GetScaleCurveProfile(req.curve).heal_cap_pct,
-        kHealIntHalfK, req.healing_int_scaling, true, req.curve, req.extra_edge_pct,
-        req.comeback_pct, req.overdrive_scaling));
+    const double bonus_mult =
+        req.healing_int_scaling != 0
+            ? EvalPercentMult(EvalBoundedStatBonusPct(
+                  req.caster_int, kHealIntSoftCap, GetScaleCurveProfile(req.curve).heal_cap_pct,
+                  kHealIntHalfK, req.healing_int_scaling, true, req.curve, req.extra_edge_pct,
+                  req.comeback_pct, req.overdrive_scaling))
+            : 1.0;
     const double dt_mult =
-        EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
+        EvalDynamicDifficultyCoupling(req.world_tier, req.party_avg_level, req.curve)
+            .heal_item_mult;
     plan = bonus_mult != 1.0 ? plan.WithStatAxis(bonus_mult) : plan;
     plan = dt_mult != 1.0 ? plan.WithCurveEdge(dt_mult) : plan;
-    if (req.value > 0 && !restore_ap && req.allow_triage)
+    if (req.value > 0 && !restore_ap && req.allow_triage && req.healing_int_scaling != 0)
     {
         const double triage_mult =
             EvalPercentMult(EvalTriageUrgencyPct(req.target_hp, req.target_max_hp));
@@ -1155,8 +1196,8 @@ namespace
         return plan;
     }
     const ScaleCurveProfile profile = GetScaleCurveProfile(req.curve);
-    const double src_mult = req.source == ItemUseSource::WeaponEffect ? profile.weapon_effect_mult
-                                                                      : profile.item_effect_mult;
+    const double src_mult =
+        IsEquipmentItemSource(req.source) ? profile.weapon_effect_mult : profile.item_effect_mult;
     const std::int64_t atk_stat = req.source == ItemUseSource::WeaponEffect
                                       ? std::max(req.user_int, req.user_pwr / 2)
                                       : req.user_int;
@@ -1173,6 +1214,21 @@ namespace
                                        ? kOverdriveBossPressureMult
                                        : 1.0;
             stat_mult *= src_mult * od_mult;
+        }
+    }
+    if (req.world_tier > kWorldTierNeutral)
+    {
+        const int resolved_party_lvl =
+            ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.enemy_effective_level);
+        const WorldTierProfile wt =
+            EvalWorldTierProfile(req.world_tier, resolved_party_lvl, req.max_level);
+        if (req.is_party)
+        {
+            stat_mult *= wt.party_offense_mult;
+        }
+        else
+        {
+            stat_mult *= wt.ability_mult / std::max(0.1, wt.party_defense_mult);
         }
     }
     const double opposed_mult =

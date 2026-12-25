@@ -170,6 +170,7 @@ void ClearActiveCombatAction() noexcept;
 
 // Encounter, spawn spacing, and Director subsystem (encounter_spawn_system.cpp).
 int EffectiveWorldTier() noexcept;
+int DirectorMomentumBonusPct() noexcept;
 void SyncDirectorOptions() noexcept;
 void ResetEnemyLevelTracking();
 void ResetEncounterSpawnRuntime();

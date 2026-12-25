@@ -443,6 +443,7 @@ runtime::Gameplay GameplayServices() noexcept
         .set_feedback_enabled = &SetFeedbackEnabled,
         .poll_feedback = &PollFeedback,
         .reset_feedback = &ResetFeedback,
+        .read_effective_dragon_tier = &Rewards_GetEffectiveWorldTier,
     };
 }
 

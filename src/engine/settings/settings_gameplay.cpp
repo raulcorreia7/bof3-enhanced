@@ -100,13 +100,14 @@ constexpr std::array<ChoiceOption, 2> kTouchStickModeChoices = {{
     {"analog", "Analog Stick", 1},
 }};
 
-constexpr std::array<ChoiceOption, 7> kGameplayPresetChoices = {{
-    {"vanilla", "Vanilla", static_cast<int>(GameplayPreset::Vanilla)},
-    {"modern", "Modern", static_cast<int>(GameplayPreset::Modern)},
-    {"story", "Story", static_cast<int>(GameplayPreset::Story)},
-    {"fast_grind", "Fast Grind", static_cast<int>(GameplayPreset::FastGrind)},
-    {"hardcore", "Hardcore", static_cast<int>(GameplayPreset::Hardcore)},
-    {"sandbox", "Sandbox", static_cast<int>(GameplayPreset::Sandbox)},
+constexpr std::array<ChoiceOption, 6> kGameplayPresetChoices = {{
+    {"off", "Off (Retail)", static_cast<int>(GameplayPreset::Off), "vanilla,classic"},
+    {"balanced", "Balanced", static_cast<int>(GameplayPreset::Balanced), "modern"},
+    {"dynamic", "Dynamic", static_cast<int>(GameplayPreset::Dynamic)},
+    {"challenge", "Challenge", static_cast<int>(GameplayPreset::Challenge),
+     "challenge_plus,tactical,hardcore"},
+    {"overdrive", "Overdrive", static_cast<int>(GameplayPreset::Overdrive),
+     "override,story,fast_grind,sandbox"},
     {"custom", "Custom", static_cast<int>(GameplayPreset::Custom)},
 }};
 
@@ -132,12 +133,12 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Curated gameplay preset (vanilla, modern, story, fast_grind, hardcore, sandbox, "
-                "or custom)",
-        .menu_help = "Vanilla is retail PS1; Modern adds balanced QoL and scaling; Story skips "
-                     "random battles with instant text; Fast Grind boosts rewards; Hardcore "
-                     "raises challenge; Sandbox unlocks effortless exploration.",
-        .default_int = static_cast<int>(GameplayPreset::Vanilla),
+        .help = "Curated gameplay preset (off, balanced, dynamic, challenge, overdrive, or custom)",
+        .menu_help = "Off is retail PS1; Balanced adds modern QoL and scaling; Dynamic adds "
+                     "adaptive Dragon Trial and AI Director; Challenge raises difficulty with "
+                     "tactical rules and Aggressive Director; Overdrive unlocks high-tier power "
+                     "scaling with adaptive challenge.",
+        .default_int = static_cast<int>(GameplayPreset::Off),
         .choices = kGameplayPresetChoices,
         .get_int = &GetGameplayPresetField,
         .set_int = &SetGameplayPresetField,

@@ -25,7 +25,8 @@ constexpr SettingMetadata kMeta[] = {
 
     // Gameplay root and pages
     {"gameplay.mode_preset", "gameplay", "General", 5, "", "",
-     "game mode preset vanilla modern hardcore custom", "gameplay", false, false, false, false},
+     "game mode preset off balanced dynamic challenge overdrive custom vanilla modern hardcore",
+     "gameplay", false, false, false, false},
     {"qol.message_speed", "gameplay", "General", 10, "", "", "text speed dialogue fast instant", "",
      false, true, false, false},
     {"qol.fast_forward_speed", "gameplay", "General", 20, "", "", "ff turbo speed multiplier", "",
@@ -113,13 +114,9 @@ constexpr SettingMetadata kMeta[] = {
     {"cheats.difficulty_scaling_mode", "gameplay.balance", "Difficulty Setup", 12, "never", "",
      "difficulty scaling mode off dragon trial enemy level mutually exclusive", "", false, false,
      false, false},
-    {"cheats.scaling_preset", "gameplay.balance", "Quick Setup", 5, "", "",
-     "scaling preset classic modern challenge tactical hardcore overdrive", "", false, false, false,
-     false},
     {"cheats.scaling_curve", "gameplay.balance", "Quick Setup", 10, "", "",
-     "scaling curve classic balanced dynamic tactical overdrive glass cannon arcane surge iron "
-     "vanguard chaos trial",
-     "", false, false, false, false},
+     "scaling curve off balanced dynamic challenge overdrive classic tactical hardcore", "", false,
+     false, false, false},
     {"cheats.overdrive_scaling", "gameplay.balance", "Quick Setup", 25, "", "",
      "heroic overdrive power boost scaling", "", false, false, false, false},
     {"cheats.max_level", "gameplay.balance", "Quick Setup", 30, "", "",
