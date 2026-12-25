@@ -37,25 +37,6 @@ set_source_files_properties(
         OBJECT_DEPENDS "${_build_commit_header}"
 )
 
-set(_core_sha256_libs "")
-set(_core_sha256_defs "")
-set(_core_sha256_includes "")
-if(WIN32)
-    list(APPEND _core_sha256_defs BOF3_HAS_BCRYPT=1)
-elseif(APPLE)
-    list(APPEND _core_sha256_defs BOF3_HAS_COMMONCRYPTO=1)
-elseif(NOT EMSCRIPTEN AND NOT ANDROID)
-    find_package(OpenSSL QUIET)
-    if(TARGET OpenSSL::Crypto)
-        list(APPEND _core_sha256_libs OpenSSL::Crypto)
-        list(APPEND _core_sha256_defs BOF3_HAS_OPENSSL=1)
-    else()
-        list(APPEND _core_sha256_includes "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-    endif()
-else()
-    list(APPEND _core_sha256_includes "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-endif()
-
 bof3_add_library(
     core
     HOT
@@ -105,9 +86,7 @@ bof3_add_library(
         text/strings.h
         text/utf8.h
     PUBLIC_LIBS platform ankerl::unordered_dense
-    PRIVATE_LIBS yyjson::yyjson ${_core_sha256_libs}
-    PRIVATE_DEFS ${_core_sha256_defs}
-    SYSTEM_PRIVATE_INCLUDES ${_core_sha256_includes}
+    PRIVATE_LIBS yyjson::yyjson wuffs::wuffs
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)
@@ -127,5 +106,5 @@ bof3_add_library(
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)
-    target_link_libraries(platform PRIVATE psapi bcrypt)
+    target_link_libraries(platform PRIVATE psapi)
 endif()

@@ -1,26 +1,38 @@
 #include "base/math/sha256.h"
 
-#include "base/memory/raii.h"
-
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <new>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
-#if defined(BOF3_HAS_BCRYPT)
-  #include "base/os/os_internal.h"
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-  #include <CommonCrypto/CommonDigest.h>
-#elif defined(BOF3_HAS_OPENSSL)
-  #include <openssl/evp.h>
-#else
-  #include <picosha2.h>
+#if defined(__GNUC__) || defined(__clang__)
+  #pragma GCC diagnostic push
+  #pragma GCC diagnostic ignored "-Wconversion"
+  #pragma GCC diagnostic ignored "-Wsign-conversion"
+  #pragma GCC diagnostic ignored "-Wunused-function"
+  #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+  #pragma GCC diagnostic ignored "-Wunused-parameter"
+  #if !defined(__clang__)
+    #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+  #endif
+#endif
+
+// NOLINTBEGIN(bugprone-reserved-identifier)
+#ifndef __clang_analyzer__
+  #define WUFFS_IMPLEMENTATION
+#endif
+#define WUFFS_CONFIG__MODULES
+#define WUFFS_CONFIG__MODULE__BASE
+#define WUFFS_CONFIG__MODULE__SHA256
+#include <wuffs-v0.4.c> // NOLINT(bugprone-suspicious-include)
+// NOLINTEND(bugprone-reserved-identifier)
+
+#if defined(__GNUC__) || defined(__clang__)
+  #pragma GCC diagnostic pop
 #endif
 
 namespace core
@@ -53,60 +65,41 @@ constexpr std::array<char, 512U> kHexPairs = []
     return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
-#if defined(BOF3_HAS_BCRYPT)
-struct Win32Sha256Deleter
+[[nodiscard]] bool InitHasher(wuffs_sha256__hasher& hasher) noexcept
 {
-    void operator()(void* state) const noexcept { detail::Sha256Win32Close(state); }
-};
-
-using UniqueWin32Sha256 = core::memory::UniqueHandle<void, Win32Sha256Deleter>;
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-[[nodiscard]] bool UpdateCommonCrypto(CC_SHA256_CTX* ctx,
-                                      std::span<const std::uint8_t> data) noexcept
-{
-    constexpr std::size_t kMaxChunk = static_cast<std::size_t>(std::numeric_limits<CC_LONG>::max());
-    const std::uint8_t* ptr = data.data();
-    std::size_t remaining = data.size();
-    while (remaining > 0U)
+    const wuffs_base__status status = wuffs_sha256__hasher__initialize(
+        &hasher, sizeof(hasher), WUFFS_VERSION, WUFFS_INITIALIZE__DEFAULT_OPTIONS);
+    if (!wuffs_base__status__is_ok(&status))
     {
-        const auto chunk = static_cast<CC_LONG>(std::min(remaining, kMaxChunk));
-        if (CC_SHA256_Update(ctx, ptr, chunk) != 1)
-        {
-            return false;
-        }
-        ptr += chunk;
-        remaining -= chunk;
+        return false;
     }
+    // Wuffs lazily seeds the initial SHA-256 state on the first update call.
+    (void)wuffs_sha256__hasher__update(&hasher, wuffs_base__make_slice_u8(nullptr, 0U));
     return true;
 }
-#elif defined(BOF3_HAS_OPENSSL)
-struct EvpMdCtxDeleter
+
+void ExtractDigest(const wuffs_base__bitvec256& bv, Sha256Digest& digest) noexcept
 {
-    void operator()(EVP_MD_CTX* ctx) const noexcept
+    constexpr std::size_t kWords = 4U;
+    constexpr std::size_t kBytesPerWord = 8U;
+    constexpr unsigned kBitsPerByte = 8U;
+    // Wuffs bitvec256 stores the 256-bit digest in little-endian u64 word order.
+    for (std::size_t i = 0U; i < kWords; ++i)
     {
-        if (ctx != nullptr)
+        const std::uint64_t word = bv.elements_u64[(kWords - 1U) - i];
+        for (std::size_t b = 0U; b < kBytesPerWord; ++b)
         {
-            EVP_MD_CTX_free(ctx);
+            const auto shift = static_cast<unsigned>(((kBytesPerWord - 1U) - b) * kBitsPerByte);
+            digest[(i * kBytesPerWord) + b] = static_cast<std::uint8_t>(word >> shift);
         }
     }
-};
-
-using UniqueEvpMdCtx = core::memory::UniqueHandle<EVP_MD_CTX, EvpMdCtxDeleter>;
-#endif
+}
 
 } // namespace
 
 struct Sha256::Impl
 {
-#if defined(BOF3_HAS_BCRYPT)
-    UniqueWin32Sha256 state;
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    CC_SHA256_CTX ctx{};
-#elif defined(BOF3_HAS_OPENSSL)
-    UniqueEvpMdCtx ctx;
-#else
-    picosha2::hash256_one_by_one hasher;
-#endif
+    wuffs_sha256__hasher hasher{};
 };
 
 Sha256::Sha256() noexcept : m_impl(new (std::nothrow) Impl())
@@ -115,21 +108,7 @@ Sha256::Sha256() noexcept : m_impl(new (std::nothrow) Impl())
     {
         return;
     }
-#if defined(BOF3_HAS_BCRYPT)
-    m_impl->state.reset(detail::Sha256Win32Open());
-    m_ok = static_cast<bool>(m_impl->state);
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    m_ok = CC_SHA256_Init(&m_impl->ctx) == 1;
-#elif defined(BOF3_HAS_OPENSSL)
-    m_impl->ctx.reset(EVP_MD_CTX_new());
-    if (!m_impl->ctx)
-    {
-        return;
-    }
-    m_ok = EVP_DigestInit_ex(m_impl->ctx.get(), EVP_sha256(), nullptr) == 1;
-#else
-    m_ok = true;
-#endif
+    m_ok = InitHasher(m_impl->hasher);
 }
 
 Sha256::~Sha256() noexcept = default;
@@ -142,24 +121,9 @@ void Sha256::Update(std::span<const std::uint8_t> data) noexcept
     {
         return;
     }
-#if defined(BOF3_HAS_BCRYPT)
-    if (!detail::Sha256Win32Update(m_impl->state.get(), data.data(), data.size()))
-    {
-        m_ok = false;
-    }
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    if (!UpdateCommonCrypto(&m_impl->ctx, data))
-    {
-        m_ok = false;
-    }
-#elif defined(BOF3_HAS_OPENSSL)
-    if (EVP_DigestUpdate(m_impl->ctx.get(), data.data(), data.size()) != 1)
-    {
-        m_ok = false;
-    }
-#else
-    m_impl->hasher.process(data.data(), data.data() + data.size());
-#endif
+    (void)wuffs_sha256__hasher__update(
+        &m_impl->hasher,
+        wuffs_base__make_slice_u8(const_cast<std::uint8_t*>(data.data()), data.size()));
 }
 
 void Sha256::Update(std::span<const std::byte> data) noexcept
@@ -180,30 +144,8 @@ std::optional<Sha256Digest> Sha256::Finalize() noexcept
     }
     m_finalized = true;
     Sha256Digest digest{};
-#if defined(BOF3_HAS_BCRYPT)
-    if (!detail::Sha256Win32Finish(m_impl->state.get(), digest.data()))
-    {
-        m_ok = false;
-        return std::nullopt;
-    }
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    if (CC_SHA256_Final(digest.data(), &m_impl->ctx) != 1)
-    {
-        m_ok = false;
-        return std::nullopt;
-    }
-#elif defined(BOF3_HAS_OPENSSL)
-    unsigned int out_len = 0U;
-    if (EVP_DigestFinal_ex(m_impl->ctx.get(), digest.data(), &out_len) != 1 ||
-        out_len != kSha256DigestBytes)
-    {
-        m_ok = false;
-        return std::nullopt;
-    }
-#else
-    m_impl->hasher.finish();
-    m_impl->hasher.get_hash_bytes(digest.begin(), digest.end());
-#endif
+    const wuffs_base__bitvec256 bv = wuffs_sha256__hasher__checksum_bitvec256(&m_impl->hasher);
+    ExtractDigest(bv, digest);
     return digest;
 }
 
@@ -215,36 +157,21 @@ std::string Sha256::FinalizeHex()
 
 std::optional<Sha256Digest> Sha256::Digest(std::span<const std::uint8_t> data) noexcept
 {
-#if defined(BOF3_HAS_BCRYPT)
-    Sha256 hasher;
-    hasher.Update(data);
-    return hasher.Finalize();
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    CC_SHA256_CTX ctx{};
-    Sha256Digest digest{};
-    if (CC_SHA256_Init(&ctx) != 1 || !UpdateCommonCrypto(&ctx, data) ||
-        CC_SHA256_Final(digest.data(), &ctx) != 1)
+    wuffs_sha256__hasher hasher{};
+    if (!InitHasher(hasher))
     {
         return std::nullopt;
     }
-    return digest;
-#elif defined(BOF3_HAS_OPENSSL)
-    Sha256Digest digest{};
-    static constexpr std::uint8_t kEmptyByte = 0U;
-    const void* ptr = data.empty() ? static_cast<const void*>(&kEmptyByte)
-                                   : static_cast<const void*>(data.data());
-    unsigned int out_len = 0U;
-    if (EVP_Digest(ptr, data.size(), digest.data(), &out_len, EVP_sha256(), nullptr) != 1 ||
-        out_len != kSha256DigestBytes)
+    if (!data.empty())
     {
-        return std::nullopt;
+        (void)wuffs_sha256__hasher__update(
+            &hasher,
+            wuffs_base__make_slice_u8(const_cast<std::uint8_t*>(data.data()), data.size()));
     }
-    return digest;
-#else
     Sha256Digest digest{};
-    picosha2::hash256(data.data(), data.data() + data.size(), digest.begin(), digest.end());
+    const wuffs_base__bitvec256 bv = wuffs_sha256__hasher__checksum_bitvec256(&hasher);
+    ExtractDigest(bv, digest);
     return digest;
-#endif
 }
 
 std::optional<Sha256Digest> Sha256::Digest(std::span<const std::byte> data) noexcept
@@ -289,15 +216,7 @@ std::string Sha256::FormatHex(const Sha256Digest& digest)
 
 std::string_view Sha256::BackendName() noexcept
 {
-#if defined(BOF3_HAS_BCRYPT)
-    return "bcrypt";
-#elif defined(BOF3_HAS_COMMONCRYPTO)
-    return "commoncrypto";
-#elif defined(BOF3_HAS_OPENSSL)
-    return "openssl";
-#else
-    return "picosha2";
-#endif
+    return "wuffs";
 }
 
 } // namespace core
