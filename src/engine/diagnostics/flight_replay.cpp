@@ -58,12 +58,23 @@ void FlightReplaceAll(std::string& text, std::string_view needle, std::string_vi
     {
         return;
     }
-    std::size_t pos = 0U;
-    while ((pos = text.find(needle, pos)) != std::string::npos)
+    std::size_t pos = text.find(needle);
+    if (pos == std::string::npos)
     {
-        text.replace(pos, needle.size(), repl);
-        pos += repl.size();
+        return;
     }
+    std::string out;
+    out.reserve(text.size());
+    std::size_t cursor = 0U;
+    while (pos != std::string::npos)
+    {
+        out.append(text, cursor, pos - cursor);
+        out.append(repl);
+        cursor = pos + needle.size();
+        pos = text.find(needle, cursor);
+    }
+    out.append(text, cursor, text.size() - cursor);
+    text = std::move(out);
 }
 
 bool IsFlightPathTokenChar(char c) noexcept
@@ -92,6 +103,8 @@ bool IsFlightAbsolutePathStart(std::string_view text, std::size_t idx) noexcept
 
 void RedactAbsolutePaths(std::string& text)
 {
+    std::string out;
+    std::size_t cursor = 0U;
     std::size_t i = 0U;
     while (i + 1U < text.size())
     {
@@ -110,11 +123,20 @@ void RedactAbsolutePaths(std::string& text)
             tok.find('/') != std::string_view::npos || tok.find('\\') != std::string_view::npos;
         if (tok.size() > 1U && has_sep && tok.find('<') == std::string_view::npos)
         {
-            text.replace(i, end - i, kPathTag);
-            i += kPathTag.size();
-            continue;
+            if (out.empty())
+            {
+                out.reserve(text.size());
+            }
+            out.append(text, cursor, i - cursor);
+            out.append(kPathTag);
+            cursor = end;
         }
         i = end;
+    }
+    if (!out.empty())
+    {
+        out.append(text, cursor, text.size() - cursor);
+        text = std::move(out);
     }
 }
 

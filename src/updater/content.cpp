@@ -2,6 +2,7 @@
 
 #include "base/fs/fs.h"
 #include "base/math/sha256.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "updater/update.h"
@@ -2199,33 +2200,56 @@ bool ReadExistingState(const std::filesystem::path& state_file, bool& state_exis
     return true;
 }
 
-void BuildApplyDesiredPaths(const ContentStaged& staged, std::unordered_set<std::string>& desired)
+void BuildApplyDesiredPaths(const ContentStaged& staged, core::memory::StringSet& desired)
 {
+    std::size_t total = 0U;
     for (const auto& entry : staged.unchanged)
     {
+        total += entry.files.size();
+    }
+    for (const auto& entry : staged.updated)
+    {
+        total += entry.files.size();
+    }
+    desired.reserve(total);
+    std::string key;
+    for (const auto& entry : staged.unchanged)
+    {
+        const std::string root = RootName(entry.root);
         for (const auto& file : entry.files)
         {
-            desired.insert(RootName(entry.root) + "|" + file.path);
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
+            desired.insert(key);
         }
     }
     for (const auto& entry : staged.updated)
     {
+        const std::string root = RootName(entry.installed.root);
         for (const auto& file : entry.files)
         {
-            desired.insert(RootName(entry.installed.root) + "|" + file.path);
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
+            desired.insert(key);
         }
     }
 }
 
-void CollectStalePaths(const ContentStaged& staged, const std::unordered_set<std::string>& desired,
+void CollectStalePaths(const ContentStaged& staged, const core::memory::StringSet& desired,
                        std::vector<std::pair<ContentRoot, std::string>>& stale)
 {
-    std::unordered_set<std::string> seen_stale;
+    core::memory::StringSet seen_stale;
+    std::string key;
     for (const auto& entry : staged.removals)
     {
+        const std::string root = RootName(entry.root);
         for (const auto& file : entry.files)
         {
-            const std::string key = RootName(entry.root) + "|" + file.path;
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
             if (!desired.contains(key) && seen_stale.insert(key).second)
             {
                 stale.emplace_back(entry.root, file.path);
@@ -2386,7 +2410,7 @@ bool ApplyTransactionFiles(const ContentStaged& staged, const std::filesystem::p
                            const std::filesystem::path& data_root, std::vector<Operation>& ops,
                            std::string& error)
 {
-    std::unordered_set<std::string> desired;
+    core::memory::StringSet desired;
     BuildApplyDesiredPaths(staged, desired);
     std::vector<std::pair<ContentRoot, std::string>> stale;
     CollectStalePaths(staged, desired, stale);

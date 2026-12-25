@@ -34,7 +34,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -173,19 +172,19 @@ bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) n
         return false;
     }
     const auto mtime_ticks = static_cast<std::uint64_t>(mtime.time_since_epoch().count());
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open())
+    const core::memory::UniqueFile in = core::OpenFile(path, "rb");
+    if (!in)
     {
         return false;
     }
     constexpr std::uint64_t kHeaderSampleBytes = std::uint64_t{64U} * 1024U;
     const auto sample_bytes = static_cast<std::size_t>(std::min(file_size, kHeaderSampleBytes));
     std::vector<std::uint8_t> header(sample_bytes);
+    std::size_t read_count = 0U;
     if (sample_bytes > 0U)
     {
-        in.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(sample_bytes));
+        read_count = std::fread(header.data(), 1U, sample_bytes, in.get());
     }
-    const auto read_count = static_cast<std::size_t>(in.gcount());
     constexpr std::string_view kMetaTag = "meta-hdr:";
     std::uint64_t hash = core::Fnv1a64Update(
         core::kFnv1a64OffsetBasis,

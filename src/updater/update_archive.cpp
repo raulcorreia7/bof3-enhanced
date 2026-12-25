@@ -289,21 +289,74 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
         error = "could not open archive entry";
         return false;
     }
-    std::vector<std::byte> bytes(entry.size);
-    std::size_t done = 0U;
-    while (done < bytes.size())
+    const std::filesystem::path full_path = dest / entry.path;
+    const auto parent = full_path.parent_path();
+    if (!parent.empty())
     {
-        const zip_int64_t got = zip_fread(file, bytes.data() + done, bytes.size() - done);
-        if (got <= 0 || static_cast<std::size_t>(got) > bytes.size() - done)
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+        if (ec)
         {
+            zip_fclose(file);
+            error = "could not create archive directory";
+            return false;
+        }
+    }
+    core::memory::UniqueFile out = core::OpenFile(full_path, "wb");
+    if (!out)
+    {
+        zip_fclose(file);
+        error = "could not create extracted file";
+        return false;
+    }
+    std::array<std::byte, 65536UZ> buf{};
+    std::size_t done = 0U;
+    while (done < entry.size)
+    {
+        const std::size_t want = std::min(buf.size(), entry.size - done);
+        const zip_int64_t got = zip_fread(file, buf.data(), want);
+        if (got <= 0 || static_cast<std::size_t>(got) > want)
+        {
+            out.reset();
+            std::error_code ec;
+            std::filesystem::remove(full_path, ec);
             zip_fclose(file);
             error = "could not read archive entry";
             return false;
         }
+        if (std::fwrite(buf.data(), 1U, static_cast<std::size_t>(got), out.get()) !=
+            static_cast<std::size_t>(got))
+        {
+            out.reset();
+            std::error_code ec;
+            std::filesystem::remove(full_path, ec);
+            zip_fclose(file);
+            error = "could not write extracted file";
+            return false;
+        }
         done += static_cast<std::size_t>(got);
     }
+    if (std::fflush(out.get()) != 0)
+    {
+        out.reset();
+        std::error_code ec;
+        std::filesystem::remove(full_path, ec);
+        zip_fclose(file);
+        error = "could not flush extracted file";
+        return false;
+    }
+    out.reset();
     zip_fclose(file);
-    return WriteExtractedFile(dest, entry.path, bytes, entry.executable, error);
+    if (entry.executable)
+    {
+        std::error_code ec;
+        std::filesystem::permissions(full_path,
+                                     std::filesystem::perms::owner_exec |
+                                         std::filesystem::perms::group_exec |
+                                         std::filesystem::perms::others_exec,
+                                     std::filesystem::perm_options::add, ec);
+    }
+    return true;
 }
 
 bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,

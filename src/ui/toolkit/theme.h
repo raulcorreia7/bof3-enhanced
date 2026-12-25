@@ -177,9 +177,15 @@ struct UITheme
 
 [[nodiscard]] std::shared_ptr<const UITheme> ActiveModTheme();
 
+[[nodiscard]] inline const UITheme& NeutralTheme() noexcept
+{
+    static const UITheme s_neutral{};
+    return s_neutral;
+}
+
 [[nodiscard]] inline UITheme MakeNeutralTheme() noexcept
 {
-    return UITheme{};
+    return NeutralTheme();
 }
 
 [[nodiscard]] UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style = true,

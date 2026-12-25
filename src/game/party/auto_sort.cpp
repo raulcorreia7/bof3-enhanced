@@ -91,26 +91,21 @@ static int ItemSortShouldSwap(u8 category, int32_t order, u8 left, u8 right)
     }
 }
 
-static void SwapItemSlot(u8* ids, u8* counts, unsigned slot) noexcept
-{
-    u8 tmp = ids[slot];
-    ids[slot] = ids[slot + 1U];
-    ids[slot + 1U] = tmp;
-    tmp = counts[slot];
-    counts[slot] = counts[slot + 1U];
-    counts[slot + 1U] = tmp;
-}
-
 static void CompactItemSlots(u8* ids, u8* counts)
 {
-    for (unsigned i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
+    unsigned write = 0U;
+    for (unsigned read = 0U; read < INV_SLOTS_PER_CATEGORY; ++read)
     {
-        for (unsigned j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        if (ids[read] != 0U)
         {
-            if (ids[j] == 0U && ids[j + 1U] != 0U)
+            if (write != read)
             {
-                SwapItemSlot(ids, counts, j);
+                ids[write] = ids[read];
+                counts[write] = counts[read];
+                ids[read] = 0U;
+                counts[read] = 0U;
             }
+            ++write;
         }
     }
 }
@@ -128,16 +123,28 @@ static void SortItems(u8 category, int32_t order)
         return;
     }
     CompactItemSlots(ids, counts);
-    for (unsigned i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
+    unsigned len = 0U;
+    while (len < INV_SLOTS_PER_CATEGORY && ids[len] != 0U)
     {
-        for (unsigned j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        ++len;
+    }
+    for (unsigned i = 1U; i < len; ++i)
+    {
+        const u8 id = ids[i];
+        const u8 count = counts[i];
+        if (!ItemSortShouldSwap(category, order, ids[i - 1U], id))
         {
-            if (ids[j] != 0U && ids[j + 1U] != 0U &&
-                ItemSortShouldSwap(category, order, ids[j], ids[j + 1U]))
-            {
-                SwapItemSlot(ids, counts, j);
-            }
+            continue;
         }
+        unsigned j = i;
+        while (j > 0U && ItemSortShouldSwap(category, order, ids[j - 1U], id))
+        {
+            ids[j] = ids[j - 1U];
+            counts[j] = counts[j - 1U];
+            --j;
+        }
+        ids[j] = id;
+        counts[j] = count;
     }
 }
 
@@ -153,16 +160,17 @@ static bool AbilityShouldSwap(u8 left, u8 right, int32_t order) noexcept
 
 static void CompactAbilitySlots(u8* list, unsigned count)
 {
-    for (unsigned i = 0; i < count - 1U; ++i)
+    unsigned write = 0U;
+    for (unsigned read = 0U; read < count; ++read)
     {
-        for (unsigned j = 0; j < count - 1U - i; ++j)
+        if (list[read] != 0U)
         {
-            if (list[j] == 0U && list[j + 1U] != 0U)
+            if (write != read)
             {
-                const u8 tmp = list[j];
-                list[j] = list[j + 1U];
-                list[j + 1U] = tmp;
+                list[write] = list[read];
+                list[read] = 0U;
             }
+            ++write;
         }
     }
 }
@@ -175,17 +183,25 @@ static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
         return;
     }
     CompactAbilitySlots(list, count);
-    for (unsigned i = 0; i < count - 1U; ++i)
+    unsigned len = 0U;
+    while (len < count && list[len] != 0U)
     {
-        for (unsigned j = 0; j < count - 1U - i; ++j)
+        ++len;
+    }
+    for (unsigned i = 1U; i < len; ++i)
+    {
+        const u8 id = list[i];
+        if (!AbilityShouldSwap(list[i - 1U], id, order))
         {
-            if (AbilityShouldSwap(list[j], list[j + 1U], order))
-            {
-                const u8 tmp = list[j];
-                list[j] = list[j + 1U];
-                list[j + 1U] = tmp;
-            }
+            continue;
         }
+        unsigned j = i;
+        while (j > 0U && AbilityShouldSwap(list[j - 1U], id, order))
+        {
+            list[j] = list[j - 1U];
+            --j;
+        }
+        list[j] = id;
     }
 }
 

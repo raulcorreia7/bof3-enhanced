@@ -166,10 +166,11 @@ ButtonPlan PlanButtons(const ui::Canvas& c, const CardModel& model, const String
                        float font, float inner_w, float button_h, float button_gap)
 {
     ButtonPlan plan;
+    const ui::UITheme& neutral = ui::NeutralTheme();
     for (const CardAction action : model.actions)
     {
         const std::string_view label = ActionLabel(action, strings);
-        const float text_w = ui::MeasureUIText(c, label, font, ui::MakeNeutralTheme(), true).x;
+        const float text_w = ui::MeasureUIText(c, label, font, neutral, true).x;
         const float want =
             std::min(inner_w, std::max(text_w + (font * kButtonTextPadScale), kButtonMinWidthPx));
         plan.sizes.emplace_back(want, button_h);

@@ -1,5 +1,6 @@
 #include "base/jobs/task_pool.h"
 
+#include "base/fs/fs.h"
 #include "base/os/os.h"
 
 #include <algorithm>
@@ -87,12 +88,11 @@ unsigned int AvailableHardwareThreads() noexcept
         }
     }
     // Honor cgroup v2 CPU bandwidth quota when set (e.g. "200000 100000" -> 2 CPUs).
-    if (FILE* f = std::fopen("/sys/fs/cgroup/cpu.max", "r"); f != nullptr)
+    if (const core::memory::UniqueFile f = core::OpenFile("/sys/fs/cgroup/cpu.max", "r"); f)
     {
         unsigned long long quota = 0ULL;
         unsigned long long period = 0ULL;
-        const int parsed = std::fscanf(f, "%llu %llu", &quota, &period);
-        (void)std::fclose(f);
+        const int parsed = std::fscanf(f.get(), "%llu %llu", &quota, &period);
         if (parsed == 2 && quota > 0ULL && period > 0ULL)
         {
             const unsigned long long max_q = std::numeric_limits<unsigned long long>::max();

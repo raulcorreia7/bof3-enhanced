@@ -44,18 +44,18 @@ constexpr long kHTTPTempRedirect = 307L;
 constexpr long kHTTPPermRedirect = 308L;
 
 #ifdef _WIN32
-std::atomic<bool> g_process_exiting{false};
+std::atomic<bool> s_process_exiting{false};
 
 void MarkProcessExiting() noexcept
 {
-    g_process_exiting.store(true, std::memory_order_release);
+    s_process_exiting.store(true, std::memory_order_release);
 }
 #endif
 
 [[nodiscard]] bool IsProcessExiting() noexcept
 {
 #ifdef _WIN32
-    return g_process_exiting.load(std::memory_order_acquire);
+    return s_process_exiting.load(std::memory_order_acquire);
 #else
     return false;
 #endif

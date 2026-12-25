@@ -2,6 +2,7 @@
 
 #include "base/fs/fs.h"
 #include "base/math/sha256.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "engine/assets/pack_archive.h"
@@ -24,7 +25,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -990,7 +990,12 @@ bool ModStoreWorker::RequestInstall(std::string_view id, PackStatus intent)
 
 void ModStoreWorker::SetInstalled(std::span<const std::string> installed_ids)
 {
-    const std::set<std::string_view> present(installed_ids.begin(), installed_ids.end());
+    core::memory::StringSet present;
+    present.reserve(installed_ids.size());
+    for (const std::string& id : installed_ids)
+    {
+        present.insert(id);
+    }
     const std::scoped_lock lock(m_impl->mutex);
     bool changed = false;
     for (const auto& entry : m_impl->catalog)

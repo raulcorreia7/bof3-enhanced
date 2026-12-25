@@ -1896,22 +1896,39 @@ extern "C"
 
     uint8_t BattleCombatantRole(uint64_t name)
     {
-        if (g_GameMode != GAME_MODE_BATTLE || name == 0U || AnyBattleFormEffectPlaying())
+        if (g_GameMode != GAME_MODE_BATTLE || name == 0U)
+        {
+            return 0U;
+        }
+        static uint32_t s_cached_frame = UINT32_MAX;
+        static int s_cached_buffer = -1;
+        static bool s_cached_blocked = false;
+        static uint32_t s_party_begin = 0U;
+        static uint32_t s_party_end = 0U;
+        static uint32_t s_enemy_begin = 0U;
+        static uint32_t s_enemy_end = 0U;
+        if (s_cached_frame != g_FrameCount || s_cached_buffer != g_GfxBufferIndex)
+        {
+            s_cached_frame = g_FrameCount;
+            s_cached_buffer = g_GfxBufferIndex;
+            s_cached_blocked = AnyBattleFormEffectPlaying();
+            s_party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
+            s_party_end =
+                s_party_begin + (sizeof(g_Game.members[0]) * BATTLE_PARTY_CHARACTERS_COUNT);
+            s_enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
+            s_enemy_end =
+                s_enemy_begin + (sizeof(g_BattleEnemyBattlers[0]) * BATTLE_ENEMY_SLOT_COUNT);
+        }
+        if (s_cached_blocked)
         {
             return 0U;
         }
         const auto addr = static_cast<uint32_t>(name >> kFieldOwnerNameShift);
-        const uint32_t party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
-        const uint32_t party_end =
-            party_begin + (sizeof(g_Game.members[0]) * BATTLE_PARTY_CHARACTERS_COUNT);
-        if (addr >= party_begin && addr < party_end)
+        if (addr >= s_party_begin && addr < s_party_end)
         {
             return 1U;
         }
-        const uint32_t enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
-        const uint32_t enemy_end =
-            enemy_begin + (sizeof(g_BattleEnemyBattlers[0]) * BATTLE_ENEMY_SLOT_COUNT);
-        if (addr >= enemy_begin && addr < enemy_end)
+        if (addr >= s_enemy_begin && addr < s_enemy_end)
         {
             return 2U;
         }
@@ -2330,6 +2347,10 @@ extern "C"
     void SetFastRun(int enabled)
     {
         const int next = enabled != 0 ? 1 : 0;
+        if (next == s_fast_run && (next == 0 || s_fast_run_hook_handle != 0U))
+        {
+            return;
+        }
         if (next != s_fast_run)
         {
             s_fast_run = next;

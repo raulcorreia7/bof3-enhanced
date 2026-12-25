@@ -57,7 +57,7 @@ bool ParseExact(std::string_view text, auto& value, int base)
     return ec == std::errc{} && ptr == end;
 }
 
-using Words = std::span<const std::string>;
+using Words = std::span<const std::string_view>;
 
 struct RouteParser
 {
@@ -146,7 +146,10 @@ struct RouteParser
         return !Keyword(words, "timeout") || Number(words, out.timeout);
     }
 
-    bool End(Words words) { return words.empty() || Fail("unexpected \"" + words.front() + "\""); }
+    bool End(Words words)
+    {
+        return words.empty() || Fail("unexpected \"" + std::string(words.front()) + "\"");
+    }
 
     bool ParseWait(Words words)
     {
@@ -220,9 +223,13 @@ struct RouteParser
     bool ParseStep(Words words)
     {
         std::string name;
-        for (const std::string& word : words)
+        for (const std::string_view word : words)
         {
-            name += (name.empty() ? "" : " ") + word;
+            if (!name.empty())
+            {
+                name.push_back(' ');
+            }
+            name.append(word);
         }
         std::erase(name, '"');
         script.steps.push_back(name);
@@ -553,10 +560,20 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
 {
     out = InputScript{};
     RouteParser parser{.script = out, .line = 0, .error = {}};
-    std::istringstream lines{std::string(text)};
-    std::string raw;
-    while (std::getline(lines, raw))
+    std::vector<std::string_view> words;
+    std::size_t line_start = 0U;
+    while (line_start <= text.size())
     {
+        const std::size_t nl = text.find('\n', line_start);
+        std::string_view raw = nl == std::string_view::npos
+                                   ? text.substr(line_start)
+                                   : text.substr(line_start, nl - line_start);
+        const bool done = nl == std::string_view::npos;
+        line_start = done ? text.size() + 1U : nl + 1U;
+        if (done && raw.empty())
+        {
+            break;
+        }
         ++parser.line;
         constexpr std::string_view kRules = "# bof3-replay-v1 ";
         if (raw.starts_with(kRules))
@@ -564,19 +581,39 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
             out.replay_rules = raw.substr(kRules.size());
             std::erase(out.replay_rules, '\r');
         }
-        raw.resize(std::min(raw.find('#'), raw.size()));
-        std::istringstream tokens(raw);
-        std::vector<std::string> words{std::istream_iterator<std::string>(tokens),
-                                       std::istream_iterator<std::string>()};
+        const std::size_t hash = raw.find('#');
+        if (hash != std::string_view::npos)
+        {
+            raw = raw.substr(0U, hash);
+        }
+        words.clear();
+        std::size_t pos = 0U;
+        while (pos < raw.size())
+        {
+            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) != 0)
+            {
+                ++pos;
+            }
+            const std::size_t start = pos;
+            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) == 0)
+            {
+                ++pos;
+            }
+            if (pos > start)
+            {
+                words.push_back(raw.substr(start, pos - start));
+            }
+        }
         if (words.empty())
         {
             continue;
         }
         const std::span verbs(kRouteVerbs);
         const auto verb = std::ranges::find(verbs, words.front(), &RouteVerb::word);
-        const bool ok = verb != verbs.end()
-                            ? (parser.*verb->parse)(Words(words).subspan(1))
-                            : parser.Fail("unknown statement \"" + words.front() + "\"");
+        const bool ok =
+            verb != verbs.end()
+                ? (parser.*verb->parse)(std::span<const std::string_view>(words).subspan(1))
+                : parser.Fail("unknown statement \"" + std::string(words.front()) + "\"");
         if (!ok)
         {
             error = "line " + std::to_string(parser.line) + ": " + parser.error;

@@ -846,20 +846,28 @@ u::InteractionRecord CheckInteractionTimedFlow()
     CHECK(metrics.ComputeInteractionSummary().count == 0U);
     CHECK(!metrics.MarkInteractionMapped(0U));
     CHECK(!metrics.MarkInteractionPresented(1U));
+    const auto sleep_at_least_1ms = []
+    {
+        const std::uint64_t start_ns = Metrics::NowNs();
+        while (Metrics::NowNs() - start_ns < 1'000'000ULL)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
     metrics.BeginFrame();
     const std::uint64_t source_ns = Metrics::NowNs() - 5'000'000ULL;
     const u::InteractionToken token = metrics.BeginInteraction(source_ns);
     CHECK(token != 0U);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionMapped(token));
     CHECK(!metrics.MarkInteractionMapped(token));
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionConsumed(token));
     CHECK(!metrics.MarkInteractionConsumed(token));
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionSimulated(token));
     CHECK(!metrics.MarkInteractionSimulated(token));
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionPresented(token));
     CHECK(!metrics.MarkInteractionPresented(token));
     CHECK(!metrics.MarkInteractionMapped(token));

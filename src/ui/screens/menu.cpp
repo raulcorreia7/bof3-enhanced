@@ -2222,14 +2222,32 @@ void DrawHelpBar(const DrawCtx& ctx, const Layout& lay)
     if (lay.help_bar.H() >= hf * kDouble &&
         MeasureUIText(ctx.canvas, text, hf, ctx.theme).x > width)
     {
-        auto split = text.rfind(' ');
-        while (split != std::string_view::npos && split > 0U &&
-               MeasureUIText(ctx.canvas, text.substr(0, split), hf, ctx.theme).x > width)
+        std::vector<std::size_t> spaces;
+        for (std::size_t i = text.find(' '); i != std::string_view::npos;
+             i = text.find(' ', i + 1U))
         {
-            split = text.rfind(' ', split - 1U);
+            if (i > 0U)
+            {
+                spaces.push_back(i);
+            }
         }
-        if (split != std::string_view::npos && split > 0U)
+        std::size_t lo = 0U;
+        std::size_t hi = spaces.size();
+        while (lo < hi)
         {
+            const std::size_t mid = lo + ((hi - lo) / 2U);
+            if (MeasureUIText(ctx.canvas, text.substr(0, spaces[mid]), hf, ctx.theme).x <= width)
+            {
+                lo = mid + 1U;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+        if (lo > 0U)
+        {
+            const std::size_t split = spaces[lo - 1U];
             DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y - (hf * kHalf)}, hf, color,
                        ctx.alpha, text.substr(0, split), ctx.theme);
             text.remove_prefix(split + 1U);
