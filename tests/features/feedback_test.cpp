@@ -1,4 +1,6 @@
+#include "api/runtime/encounter_tier_overrides.h"
 #include "api/runtime/feedback.h"
+#include "engine/data/data_loaders.h"
 #include "engine/feedback/feedback.h"
 #if defined(ENGINE_HAS_SDL)
   #include "console/gpu/scene.h"
@@ -19,6 +21,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -1066,5 +1070,86 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
     platform::gfx::SetWeatherVanillaDisabled(false);
     platform::gfx::ClearWeatherModOverrides();
+}
+
+TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or malformed files")
+{
+    const std::filesystem::path tmp_root =
+        std::filesystem::temp_directory_path() / "bof3_data_loaders_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_root, ec);
+
+    runtime::ResetEncounterTierOverrides();
+    runtime::ResetMechanicCatalogOverrides();
+
+    // Missing directory returns false and leaves defaults untouched.
+    CHECK_FALSE(runtime::LoadEncounterTierOverrides(tmp_root));
+    CHECK_FALSE(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK_FALSE(runtime::HasEncounterTierOverrides());
+
+    const auto orig_flare = runtime::LookupAbilityVisualProfile(91U);
+    const auto orig_gene0 = runtime::LookupGeneVisualProfile(0U);
+    const auto orig_form4 = runtime::LookupDragonFormVisualProfile(4U);
+    const auto orig_poison =
+        runtime::LookupSustainedStatusProfile(runtime::SustainedStatusKind::Poison);
+
+    std::filesystem::create_directories(tmp_root / "data", ec);
+
+    // Malformed TOML returns false and preserves defaults.
+    {
+        std::ofstream bad_enc(tmp_root / "data" / "data_encounter_tiers.toml");
+        bad_enc << "[[encounters]\nid = not_a_number\n";
+        std::ofstream bad_mech(tmp_root / "data" / "data_mechanic_catalog.toml");
+        bad_mech << "[[abilities]\nid = ???\n";
+    }
+    CHECK_FALSE(runtime::LoadEncounterTierOverrides(tmp_root));
+    CHECK_FALSE(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK_FALSE(runtime::HasEncounterTierOverrides());
+    CHECK(runtime::LookupAbilityVisualProfile(91U).start_rgb == orig_flare.start_rgb);
+
+    // Valid overrides apply cleanly with precedence over defaults.
+    {
+        std::ofstream ok_enc(tmp_root / "data" / "data_encounter_tiers.toml");
+        ok_enc << "[[encounters]]\nid = 42\ntier = \"super_boss\"\n"
+               << "[[enemies]]\nid = 17\ntier = \"mini_boss\"\n";
+        std::ofstream ok_mech(tmp_root / "data" / "data_mechanic_catalog.toml");
+        ok_mech << "[[abilities]]\nid = 91\nstart_rgb = 0x112233\ntier = 3\nimpact_wave = true\n"
+                << "[[genes]]\nid = 0\nstart_rgb = 0x445566\n"
+                << "[[dragon_forms]]\nid = 4\ncadence_ticks = 55\n"
+                << "[[statuses]]\nstatus = \"poison\"\ncadence_ticks = 44\n";
+    }
+    CHECK(runtime::LoadEncounterTierOverrides(tmp_root));
+    CHECK(runtime::LoadMechanicCatalogOverrides(tmp_root));
+    CHECK(runtime::HasEncounterTierOverrides());
+
+    runtime::detail::EnemyEncounterTier tier{};
+    CHECK(runtime::LookupEncounterIdTierOverride(42, tier));
+    CHECK(tier == runtime::detail::EnemyEncounterTier::SuperBoss);
+    CHECK(runtime::LookupEnemyTypeTierOverride(17U, tier));
+    CHECK(tier == runtime::detail::EnemyEncounterTier::MiniBoss);
+    CHECK_FALSE(runtime::LookupEncounterIdTierOverride(99, tier));
+
+    CHECK(runtime::LookupAbilityVisualProfile(91U).start_rgb == 0x112233U);
+    CHECK(runtime::LookupAbilityVisualProfile(91U).tier == 3U);
+    CHECK(runtime::LookupAbilityVisualProfile(91U).impact_wave);
+    CHECK(runtime::LookupAbilityVisualProfile(91U).end_rgb == orig_flare.end_rgb);
+    CHECK(runtime::LookupGeneVisualProfile(0U).start_rgb == 0x445566U);
+    CHECK(runtime::LookupDragonFormVisualProfile(4U).cadence_ticks == 55U);
+    CHECK(
+        runtime::LookupSustainedStatusProfile(runtime::SustainedStatusKind::Poison).cadence_ticks ==
+        44U);
+
+    // Reset restores compiled-in defaults.
+    runtime::ResetEncounterTierOverrides();
+    runtime::ResetMechanicCatalogOverrides();
+    CHECK_FALSE(runtime::HasEncounterTierOverrides());
+    CHECK(runtime::LookupAbilityVisualProfile(91U).start_rgb == orig_flare.start_rgb);
+    CHECK(runtime::LookupGeneVisualProfile(0U).start_rgb == orig_gene0.start_rgb);
+    CHECK(runtime::LookupDragonFormVisualProfile(4U).cadence_ticks == orig_form4.cadence_ticks);
+    CHECK(
+        runtime::LookupSustainedStatusProfile(runtime::SustainedStatusKind::Poison).cadence_ticks ==
+        orig_poison.cadence_ticks);
+
+    std::filesystem::remove_all(tmp_root, ec);
 }
 #endif

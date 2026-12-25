@@ -451,6 +451,27 @@ def directory_namespace_errors(
     return errors
 
 
+_USING_NAMESPACE = re.compile(r"\busing\s+namespace\b")
+
+
+def header_using_namespace_errors(
+    root: Path = ROOT,
+    paths: list[str] | None = None,
+) -> list[str]:
+    source_paths = current_source_paths(root) if paths is None else paths
+    errors: list[str] = []
+    for rel in source_paths:
+        if Path(rel).suffix not in HEADER_SUFFIXES:
+            continue
+        cleaned = _strip_comments_and_literals(
+            (root / rel).read_text(encoding="utf-8", errors="ignore")
+        )
+        for match in _USING_NAMESPACE.finditer(cleaned):
+            line = cleaned.count("\n", 0, match.start()) + 1
+            errors.append(f"{rel}:{line}: 'using namespace' is forbidden in headers")
+    return errors
+
+
 def structure_errors(root: Path = ROOT) -> list[str]:
     paths = current_source_paths(root)
     errors = [
@@ -461,6 +482,7 @@ def structure_errors(root: Path = ROOT) -> list[str]:
     errors.extend(namespace_ratchet_errors(root, paths))
     errors.extend(directory_namespace_errors(root, paths))
     errors.extend(generic_prefix_errors(root, paths))
+    errors.extend(header_using_namespace_errors(root, paths))
     return errors
 
 

@@ -32,6 +32,7 @@ struct WorkerSlot
 };
 
 thread_local WorkerSlot s_worker_slot{};
+std::atomic<bool> s_shared_pool_initialized{false};
 
 std::uint32_t NextVictimSeed(std::uint32_t& state) noexcept
 {
@@ -506,6 +507,19 @@ void TaskPool::Drain()
     }
 }
 
+void TaskPool::DrainPending() noexcept
+{
+    const std::size_t worker_index = CurrentWorkerIndex();
+    while (m_queued.load(std::memory_order_acquire) != 0U ||
+           m_active_submits.load(std::memory_order_acquire) != 0U)
+    {
+        if (!TryRunOne(worker_index))
+        {
+            std::this_thread::yield();
+        }
+    }
+}
+
 void TaskPool::Shutdown() noexcept
 {
     PoolState expected = PoolState::Running;
@@ -547,6 +561,22 @@ TaskPoolStats TaskPool::Stats() const noexcept
     stats.stolen = m_stolen.load(std::memory_order_relaxed);
     stats.workers = m_workers.size();
     return stats;
+}
+
+TaskPool& SharedTaskPool() noexcept
+{
+    static TaskPool s_shared_pool;
+    s_shared_pool_initialized.store(true, std::memory_order_release);
+    return s_shared_pool;
+}
+
+void DrainSharedTaskPool() noexcept
+{
+    if (!s_shared_pool_initialized.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    SharedTaskPool().DrainPending();
 }
 
 } // namespace core

@@ -1,4 +1,4 @@
-#include "../formulas/encounter_tiers.h"
+#include "../formulas/data_encounter_tiers.h"
 #include "../port.h"
 #include "rewards.h"
 #include "rewards_internal.h"

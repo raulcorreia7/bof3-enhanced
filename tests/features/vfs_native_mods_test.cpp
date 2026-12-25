@@ -4,7 +4,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_source.h"
 #include "engine/media/image_decode.h"
 #include "engine/native_mod_loader.h"
 #include "engine/saves/saves.h"

@@ -237,10 +237,36 @@ class BoundaryStructureTests(unittest.TestCase):
             self.assertIn("src/platform/video/bad.cpp", joined)
             self.assertIn("src/ui/screens/bad.h", joined)
 
+    def test_header_using_namespace_guard_rejects_headers_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = {
+                "src/base/ok.h": (
+                    "// using namespace std;\n"
+                    'const char* kMsg = "using namespace foo;";\n'
+                    "namespace core { using std::uint32_t; }\n"
+                ),
+                "src/base/ok.cpp": "using namespace core;\n",
+                "src/base/bad.h": "namespace core { void f() { using namespace detail; } }\n",
+                "src/base/bad.hpp": "using namespace std;\n",
+            }
+            for rel, body in cases.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+
+            errors = check_boundaries.header_using_namespace_errors(root, sorted(cases.keys()))
+            joined = "\n".join(errors)
+            self.assertNotIn("src/base/ok.h", joined)
+            self.assertNotIn("src/base/ok.cpp", joined)
+            self.assertIn("src/base/bad.h:1:", joined)
+            self.assertIn("src/base/bad.hpp:1:", joined)
+
     def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:
         paths = check_boundaries.current_source_paths(REPO_ROOT)
         self.assertEqual(check_boundaries.namespace_ratchet_errors(REPO_ROOT, paths), [])
         self.assertEqual(check_boundaries.generic_prefix_errors(REPO_ROOT, paths), [])
+        self.assertEqual(check_boundaries.header_using_namespace_errors(REPO_ROOT, paths), [])
 
 
 if __name__ == "__main__":

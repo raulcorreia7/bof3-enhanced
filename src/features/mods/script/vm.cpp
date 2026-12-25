@@ -690,8 +690,17 @@ struct Vm::Impl
             lua_rawseti(state, -2, len + 1);
             lua_pop(state, 1);
         };
-        for (const auto& [name, spec] : self.m_specs)
+        std::vector<const std::pair<const std::string, SpecCopy>*> sorted_specs;
+        sorted_specs.reserve(self.m_specs.size());
+        for (const auto& entry : self.m_specs)
         {
+            sorted_specs.push_back(&entry);
+        }
+        std::ranges::sort(sorted_specs,
+                          [](const auto* a, const auto* b) { return a->first < b->first; });
+        for (const auto* entry : sorted_specs)
+        {
+            const auto& [name, spec] = *entry;
             switch (spec.kind)
             {
             case HookKind::Event:
@@ -3925,8 +3934,48 @@ struct Vm::Impl
     struct Pending
     {
         std::vector<Write> writes;
-        std::map<std::pair<int, int>, int> counts;
-        std::map<std::size_t, int> settings;
+        std::vector<std::pair<std::pair<int, int>, int>> counts;
+        std::vector<std::pair<std::size_t, int>> settings;
+
+        const int* FindCount(std::pair<int, int> key) const noexcept
+        {
+            const auto it =
+                std::ranges::find_if(counts, [&](const auto& entry) { return entry.first == key; });
+            return it == counts.end() ? nullptr : &it->second;
+        }
+
+        void SetCount(std::pair<int, int> key, int value)
+        {
+            for (auto& [k, v] : counts)
+            {
+                if (k == key)
+                {
+                    v = value;
+                    return;
+                }
+            }
+            counts.emplace_back(key, value);
+        }
+
+        const int* FindSetting(std::size_t index) const noexcept
+        {
+            const auto it = std::ranges::find_if(settings, [&](const auto& entry)
+                                                 { return entry.first == index; });
+            return it == settings.end() ? nullptr : &it->second;
+        }
+
+        void SetSetting(std::size_t index, int value)
+        {
+            for (auto& [k, v] : settings)
+            {
+                if (k == index)
+                {
+                    v = value;
+                    return;
+                }
+            }
+            settings.emplace_back(index, value);
+        }
     };
 
     static int Integer(lua_State* state, int index, int low = INT32_MIN, int high = INT32_MAX)
@@ -4120,8 +4169,8 @@ struct Vm::Impl
         }
         if (lua_gettop(state) == 2)
         {
-            const auto it = self.m_pending.counts.find(key);
-            lua_pushinteger(state, it == self.m_pending.counts.end() ? current : it->second);
+            const int* pending = self.m_pending.FindCount(key);
+            lua_pushinteger(state, pending == nullptr ? current : *pending);
             return 1;
         }
         if (!self.HasCapability("inventory.write"))
@@ -4130,8 +4179,8 @@ struct Vm::Impl
         }
         constexpr int kStack = 99;
         constexpr int kKeyItems = 4;
-        self.m_pending.counts[key] =
-            Integer(state, kThirdArgIdx, 0, category == kKeyItems ? 1 : kStack);
+        self.m_pending.SetCount(
+            key, Integer(state, kThirdArgIdx, 0, category == kKeyItems ? 1 : kStack));
         return 0;
     }
 
@@ -4463,12 +4512,10 @@ struct Vm::Impl
                 luaL_error(state, "expected editable setting");
             }
             const int value = SettingInput(state, *it);
-            self.m_pending.settings[index] = value;
+            self.m_pending.SetSetting(index, value);
         }
-        const auto change = self.m_pending.settings.find(index);
-        PushSetting(state, *it,
-                    change == self.m_pending.settings.end() ? self.m_menu.get(index)
-                                                            : change->second);
+        const int* change = self.m_pending.FindSetting(index);
+        PushSetting(state, *it, change == nullptr ? self.m_menu.get(index) : *change);
         lua_pushinteger(state, static_cast<int>(index));
         lua_pushboolean(state, it->type == SettingType::Action);
         return kThirdArgIdx;
@@ -4693,14 +4740,14 @@ struct Vm::Impl
     std::vector<std::string> m_capabilities;
     std::vector<std::string> m_internals;
     std::vector<std::pair<std::string, SettingValue>> m_settings;
-    std::map<std::string, SpecCopy, std::less<>> m_specs;
+    StringMap<SpecCopy> m_specs;
     StringMap<std::vector<int>> m_events;
     StringMap<std::vector<int>> m_filters;
     StringMap<FuncRefs> m_funcs;
     StringMap<bool> m_toggles;
     StringMap<std::int64_t> m_caps;
     std::unordered_map<int, std::vector<int>> m_script_opcodes;
-    std::map<std::string, std::vector<RowOverride>, std::less<>> m_data_overrides;
+    StringMap<std::vector<RowOverride>> m_data_overrides;
     std::vector<std::function<void()>> m_staged;
     lua_State* m_state = nullptr;
     lua_State* m_thread = nullptr;

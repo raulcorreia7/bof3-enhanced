@@ -36,8 +36,6 @@ ignores:
   - "src/runtime/machine.cpp"
   - "src/runtime/machine.h"
   - "src/runtime/overlay_registry.cpp"
-  - "src/runtime/saves/codec.cpp"
-  - "src/runtime/saves/codec.h"
   - "src/runtime/sim_setup.cpp"
   - "src/runtime/sim_setup.h"
 rule:

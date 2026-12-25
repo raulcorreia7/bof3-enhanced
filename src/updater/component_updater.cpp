@@ -147,25 +147,6 @@ std::optional<ComponentKind> ParseComponentKind(std::string_view text) noexcept
     return std::nullopt;
 }
 
-void MarkExecutable(const std::filesystem::path& path)
-{
-#if CORE_PLATFORM_WINDOWS
-    (void)path;
-#else
-    std::error_code ec;
-    const auto current = std::filesystem::status(path, ec).permissions();
-    if (ec)
-    {
-        return;
-    }
-    std::filesystem::permissions(path,
-                                 current | std::filesystem::perms::owner_exec |
-                                     std::filesystem::perms::group_exec |
-                                     std::filesystem::perms::others_exec,
-                                 std::filesystem::perm_options::replace, ec);
-#endif
-}
-
 std::string DefaultDestinationFor(const ComponentEntry& entry)
 {
     switch (entry.kind)

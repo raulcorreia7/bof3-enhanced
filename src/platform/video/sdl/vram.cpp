@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "internal.h"
+#include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
@@ -772,14 +773,6 @@ struct VRAMSimdKernels
     PackFn pack = &PackRgbaTo5551ScalarLoop;
 };
 
-enum class VRAMSimdIsa : std::uint8_t
-{
-    Scalar = 0U,
-    Sse2 = 1U,
-    Avx2 = 2U,
-    Neon = 3U,
-};
-
 constexpr std::array<VRAMSimdKernels, 4> kVRAMSimdTable = {{
     {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
@@ -796,42 +789,9 @@ constexpr std::array<VRAMSimdKernels, 4> kVRAMSimdTable = {{
 #endif
 }};
 
-VRAMSimdIsa SelectVRAMSimdIsa() noexcept
-{
-    const core::CPUFeatureSet cpu = core::CPUFeatures();
-#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (cpu.avx2)
-    {
-        return VRAMSimdIsa::Avx2;
-    }
-    if (cpu.sse2)
-    {
-        return VRAMSimdIsa::Sse2;
-    }
-    return VRAMSimdIsa::Scalar;
-#elif defined(__ARM_NEON)
-    if (cpu.neon)
-    {
-        return VRAMSimdIsa::Neon;
-    }
-    return VRAMSimdIsa::Scalar;
-#else
-    (void)cpu;
-    return VRAMSimdIsa::Scalar;
-#endif
-}
-
 const VRAMSimdKernels& ActiveVRAMSimd() noexcept
 {
-    static std::atomic<std::uint32_t> s_gen{0U};
-    static std::atomic<VRAMSimdIsa> s_isa{VRAMSimdIsa::Scalar};
-    const std::uint32_t gen = core::CPUFeaturesGeneration();
-    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
-    {
-        s_isa.store(SelectVRAMSimdIsa(), std::memory_order_release);
-        s_gen.store(gen, std::memory_order_release);
-    }
-    return kVRAMSimdTable[static_cast<std::size_t>(s_isa.load(std::memory_order_acquire))];
+    return platform::gfx::ActiveSimdKernel<false>(kVRAMSimdTable);
 }
 
 }

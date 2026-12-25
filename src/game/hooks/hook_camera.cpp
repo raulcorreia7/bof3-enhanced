@@ -1,8 +1,8 @@
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/libgte.h"
-#include "game/camera_history.h"
-#include "game/field_camera.h"
+#include "game/field/camera_history.h"
+#include "game/field/field_camera.h"
 #include "game/hooks/hook_internal.h"
 
 #include "base/log.h"

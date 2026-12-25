@@ -1,6 +1,7 @@
 #include "platform/video/mpeg1.h"
 
 #include "base/cpu.h"
+#include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL.h>
@@ -393,14 +394,6 @@ struct YuvSimdKernels
     YuvConvertFn convert = &ConvertYuv420ToRgbaScalarImpl;
 };
 
-enum class YuvSimdIsa : std::uint8_t
-{
-    Scalar = 0U,
-    Sse41 = 1U,
-    Avx2 = 2U,
-    Neon = 3U,
-};
-
 constexpr std::array<YuvSimdKernels, 4> kYuvSimdTable = {{
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
@@ -417,42 +410,9 @@ constexpr std::array<YuvSimdKernels, 4> kYuvSimdTable = {{
 #endif
 }};
 
-YuvSimdIsa SelectYuvSimdIsa() noexcept
-{
-    const core::CPUFeatureSet cpu = core::CPUFeatures();
-#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (cpu.avx2)
-    {
-        return YuvSimdIsa::Avx2;
-    }
-    if (cpu.sse4_1)
-    {
-        return YuvSimdIsa::Sse41;
-    }
-    return YuvSimdIsa::Scalar;
-#elif defined(__ARM_NEON)
-    if (cpu.neon)
-    {
-        return YuvSimdIsa::Neon;
-    }
-    return YuvSimdIsa::Scalar;
-#else
-    (void)cpu;
-    return YuvSimdIsa::Scalar;
-#endif
-}
-
 const YuvSimdKernels& ActiveYuvSimd() noexcept
 {
-    static std::atomic<std::uint32_t> s_gen{0U};
-    static std::atomic<YuvSimdIsa> s_isa{YuvSimdIsa::Scalar};
-    const std::uint32_t gen = core::CPUFeaturesGeneration();
-    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
-    {
-        s_isa.store(SelectYuvSimdIsa(), std::memory_order_release);
-        s_gen.store(gen, std::memory_order_release);
-    }
-    return kYuvSimdTable[static_cast<std::size_t>(s_isa.load(std::memory_order_acquire))];
+    return platform::gfx::ActiveSimdKernel<true>(kYuvSimdTable);
 }
 
 constexpr std::size_t kAhead = 6;

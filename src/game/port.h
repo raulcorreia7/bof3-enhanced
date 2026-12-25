@@ -92,7 +92,7 @@ extern "C"
 #define HOOK_TEXT_DRAW_BEGIN(x, y, text)                                                           \
     Port_HookTextDrawBegin((int16_t)(x), (int16_t)(y), (const uint8_t*)(text))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
-  #include "field_camera.h"
+  #include "field/field_camera.h"
   #define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                       \
       Port_OnFieldCamera((Bof3FieldCamera){(tick), (id), (mode), (cam).x, (cam).y, (cam).height,   \
                                            (cam).angle.vx, (cam).angle.vy, (cam).angle.vz, (dx),   \

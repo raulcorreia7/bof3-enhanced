@@ -1,0 +1,511 @@
+# Optional runtime overrides for encounter and enemy tier classification.
+# Values: "normal", "scripted_event", "mini_boss", "major_boss", "super_boss".
+# These entries match the compiled-in defaults in src/game/formulas/data_encounter_tiers.h.
+
+[[encounters]] # BATTLE_ENC_GARY_MOGU
+id = 1
+tier = "scripted_event"
+
+[[encounters]] # BATTLE_ENC_NUE_MOUNT_GLAUS
+id = 2
+tier = "scripted_event"
+
+[[encounters]] # BATTLE_ENC_NUE_CAVE
+id = 3
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_MINER_ENGINEER
+id = 4
+tier = "normal"
+
+[[encounters]] # BATTLE_ENC_ENGINEER_FOREMAN
+id = 5
+tier = "normal"
+
+[[encounters]] # BATTLE_ENC_MINER_FOREMAN
+id = 6
+tier = "normal"
+
+[[encounters]] # BATTLE_ENC_WORKER_OPERATOR
+id = 7
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_TORAST
+id = 8
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_KASSEN
+id = 9
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_GALTEL
+id = 10
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_DOKSEN
+id = 11
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_AMALGAM
+id = 12
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_BALIO_SUNDER_CAPTURE
+id = 13
+tier = "scripted_event"
+
+[[encounters]] # BATTLE_ENC_ROCKY
+id = 14
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_POOCH
+id = 15
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_BALIO_SUNDER_RESCUE
+id = 16
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_MUTANT
+id = 17
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_CONTEST_CLAW
+id = 18
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_CONTEST_CAWER
+id = 19
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_CONTEST_PATRIO
+id = 20
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_CONTEST_EMITAI
+id = 21
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_CONTEST_GARR
+id = 22
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_BULLY
+id = 23
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_STALLION
+id = 24
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_BEYD_TRAINING_1
+id = 25
+tier = "scripted_event"
+
+[[encounters]] # BATTLE_ENC_BEYD_TRAINING_2
+id = 26
+tier = "scripted_event"
+
+[[encounters]] # BATTLE_ENC_BEYD_ZIG_DUEL
+id = 27
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_GAZER
+id = 28
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_DOLPHIN
+id = 29
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_GISSHAN
+id = 30
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_GARR_ANGEL_TOWER
+id = 31
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_DRAGON_ZOMBIE
+id = 32
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_WERETIGER
+id = 33
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_MIKBA
+id = 34
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_GAIST
+id = 35
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_ANGLER
+id = 36
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_ELDER
+id = 37
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_AMMONITE
+id = 38
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_1
+id = 39
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_2
+id = 40
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_3
+id = 41
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_4
+id = 42
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_5
+id = 43
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_6
+id = 44
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_7
+id = 45
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_8
+id = 46
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_9
+id = 47
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SAMPLE_10
+id = 48
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_MANMO
+id = 49
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_CHIMERA
+id = 50
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_ARWAN
+id = 51
+tier = "major_boss"
+
+[[encounters]] # BATTLE_ENC_DRAGON_LORD
+id = 52
+tier = "super_boss"
+
+[[encounters]] # BATTLE_ENC_HUGE_SLUG
+id = 53
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_SHROOM
+id = 54
+tier = "mini_boss"
+
+[[encounters]] # BATTLE_ENC_MYRIA
+id = 55
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_NUE_MOUNT_GLAUS
+id = 13
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_GARY
+id = 29
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_MOGU
+id = 30
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_NINA
+id = 64
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_DODAI_1
+id = 78
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_DODAI_2
+id = 79
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_BEYD
+id = 88
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_BEYD_ALT
+id = 89
+tier = "scripted_event"
+
+[[enemies]] # ENEMY_ID_GOO_KING
+id = 46
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_ARCH_MAGE
+id = 124
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_D_LORD
+id = 191
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_DRAK
+id = 192
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_BERSERKER
+id = 180
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_MYRIA
+id = 181
+tier = "super_boss"
+
+[[enemies]] # ENEMY_ID_NUE_CAVE
+id = 14
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_AMALGAM
+id = 41
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_BALIO
+id = 42
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_SUNDER
+id = 43
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_MUTANT
+id = 65
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_STALLION
+id = 71
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_EMITAI
+id = 75
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_GARR_CONTEST
+id = 195
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_GAZER
+id = 91
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_DOLPHIN
+id = 97
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_GISSHAN
+id = 100
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_GARR_ANGEL_TOWER
+id = 196
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_D_ZOMBIE
+id = 186
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_WERETIGER
+id = 105
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_MIKBA
+id = 198
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_ZOMBIE_DRAGON
+id = 110
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_GAIST
+id = 199
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_ANGLER
+id = 119
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_ELDER
+id = 148
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_AMMONITE
+id = 149
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_AMMONITE_ALT
+id = 150
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_MANMO
+id = 166
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_CHIMERA
+id = 167
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_ARWAN
+id = 205
+tier = "major_boss"
+
+[[enemies]] # ENEMY_ID_OPERATOR
+id = 28
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_TORAST
+id = 37
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_KASSEN
+id = 38
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GALTEL
+id = 39
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_DOKSEN
+id = 40
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GOO_TITAN
+id = 49
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_BOSS_GOBLIN
+id = 50
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_ROCKY
+id = 61
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_POOCH
+id = 62
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_CLAW
+id = 72
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_CAWER
+id = 73
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_PATRIO
+id = 74
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GOLEM
+id = 76
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GOLEM_ALT
+id = 77
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_BULLY_1
+id = 85
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_BULLY_2
+id = 86
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_BULLY_3
+id = 87
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_ZIG
+id = 90
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_SCYLLA
+id = 184
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_CHARYBDIS
+id = 185
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_CEREBUS
+id = 197
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_ADEPT
+id = 123
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_REAPER
+id = 201
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_REVENANT
+id = 202
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_BOLT_LORD
+id = 131
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_KING_TOAD
+id = 133
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_RED_DRAKE
+id = 187
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_ICE_DRAKE
+id = 188
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GIANT_ORC
+id = 139
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_PLANT_42
+id = 145
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_GOLD_EGG
+id = 146
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_TANK_BOT
+id = 147
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_HUGE_SLUG
+id = 176
+tier = "mini_boss"
+
+[[enemies]] # ENEMY_ID_SHROOM
+id = 177
+tier = "mini_boss"

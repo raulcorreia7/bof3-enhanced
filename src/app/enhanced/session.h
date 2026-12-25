@@ -6,8 +6,8 @@
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
 
-#include "engine/asset_cache.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_cache.h"
+#include "engine/assets/asset_source.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/observe.h"
@@ -21,7 +21,9 @@
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
+#include "platform/api/window_host.h"
 #include "platform/audio/audio_out.h"
+#include "platform/input/null_input.h"
 #include "platform/video/upscaler_module_abi.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/dynamic_module.h"
@@ -369,11 +371,14 @@ struct Session
     {
         services.events = &event_bus;
         services.audio = &live_audio;
+        services.disk = &disk_worker;
     }
 
     runtime::Probe achievements;
     platform::audio::AudioOut live_audio;
     platform::audio::NullAudioOutput null_audio;
+    std::unique_ptr<platform::IWindowHost> window_host;
+    std::unique_ptr<platform::input::IPadInputSource> input_backend;
     const runtime::Game* game = nullptr;
     runtime::GameModuleSlot* game_module_slot = nullptr;
     UiModuleSlot* ui_module_slot = nullptr;

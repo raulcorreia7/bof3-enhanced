@@ -1,9 +1,9 @@
 #include "../suite.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_source.h"
+#include "engine/hud_layout.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_manager.h"
-#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>
@@ -229,7 +229,7 @@ bool CheckDefaultHudState(const char* config_name, bool expect_enabled)
     const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
     const std::size_t script = 1U - hud;
     return items[hud].enabled == expect_enabled && !items[script].enabled &&
-           bool(ui::ActiveWidescreenHUDLayout()) == expect_enabled;
+           bool(runtime::ActiveWidescreenHUDLayout()) == expect_enabled;
 }
 
 bool DefaultEnabledAndOptOut()
@@ -243,8 +243,8 @@ bool DefaultEnabledAndOptOut()
         const auto& items = first.manager.Items();
         const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
         const std::size_t script = 1U - hud;
-        if (!items[hud].enabled || items[script].enabled || !ui::ActiveWidescreenHUDLayout() ||
-            !first.Toggle(hud) || items[hud].enabled || ui::ActiveWidescreenHUDLayout())
+        if (!items[hud].enabled || items[script].enabled || !runtime::ActiveWidescreenHUDLayout() ||
+            !first.Toggle(hud) || items[hud].enabled || runtime::ActiveWidescreenHUDLayout())
         {
             return false;
         }
@@ -258,8 +258,8 @@ bool DefaultEnabledAndOptOut()
         }
         const auto& items = opted_out.manager.Items();
         const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
-        if (items[hud].enabled || ui::ActiveWidescreenHUDLayout() || !opted_out.Toggle(hud) ||
-            !items[hud].enabled || !ui::ActiveWidescreenHUDLayout())
+        if (items[hud].enabled || runtime::ActiveWidescreenHUDLayout() || !opted_out.Toggle(hud) ||
+            !items[hud].enabled || !runtime::ActiveWidescreenHUDLayout())
         {
             return false;
         }
@@ -271,7 +271,7 @@ bool DefaultEnabledAndOptOut()
     Harness vanilla;
     vanilla.options.vanilla = true;
     return vanilla.Open("defaults", "defaults-config") && vanilla.manager.Items().empty() &&
-           !ui::ActiveWidescreenHUDLayout();
+           !runtime::ActiveWidescreenHUDLayout();
 }
 }
 
@@ -281,7 +281,7 @@ int RunTest(int /*argc*/, char** /*argv*/)
 {
     if (!Select() || ui::ActiveModTheme() || !Isolated() || !BundledAndInstalled() || !Changed() ||
         !MergedLanguages() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
-        !ExternalMedia() || !DefaultEnabledAndOptOut() || ui::ActiveWidescreenHUDLayout())
+        !ExternalMedia() || !DefaultEnabledAndOptOut() || runtime::ActiveWidescreenHUDLayout())
     {
         std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
         return 1;

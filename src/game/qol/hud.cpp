@@ -5,7 +5,7 @@
 #include "game/enemy.h"
 #include "game/game.h"
 #include "game/item.h"
-#include "game/record_name.h"
+#include "game/mods/record_name.h"
 #include "game/state.h"
 
 #include "battle/records.h"

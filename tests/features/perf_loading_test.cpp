@@ -3,12 +3,12 @@
 
 #include "../test_util.h"
 #include "base/task_pool.h"
-#include "engine/asset_cache.h"
-#include "engine/asset_source.h"
+#include "engine/assets/asset_cache.h"
+#include "engine/assets/asset_source.h"
+#include "engine/assets/perf_loading.h"
 #include "engine/feature_flags.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
-#include "engine/perf_loading.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
@@ -338,7 +338,10 @@ TEST_CASE("perf_loading: texture decode cache")
     (void)cache->DecodeOrGet("tex_3", kRedPixelPNG);
     CHECK(cache->Stats().bytes_used <= kSmallBudget);
     CHECK(cache->Stats().evictions >= 1U);
-    CHECK(cache->TryGet("tex_red") == nullptr);
+    // Under SIEVE eviction, hot tex_red (hit above) survives the cold scan while unvisited tex_2
+    // is evicted.
+    CHECK(cache->TryGet("tex_2") == nullptr);
+    CHECK(cache->TryGet("tex_red") != nullptr);
 
     cache->SetEnabled(false);
     CHECK(cache->Stats().entry_count == 0U);

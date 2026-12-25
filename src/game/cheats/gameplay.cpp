@@ -1,7 +1,6 @@
 #include "runtime/gameplay.h"
 
 #include "console/cdrom/disc.h"
-#include "game/auto_sort.h"
 #include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
@@ -9,12 +8,13 @@
 #include "game/feedback/feedback_observer.h"
 #include "game/formulas/calc_abilities.h"
 #include "game/hooks.h"
-#include "game/party_editor.h"
+#include "game/party/auto_sort.h"
+#include "game/party/party_editor.h"
 #include "game/qol/hud.h"
+#include "game/qol/party_swap.h"
 #include "game/qol/qol_system.h"
 #include "game/runtime_lifecycle.h"
 
-#include "qol/party_swap.h"
 #include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"

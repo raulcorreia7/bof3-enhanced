@@ -6,6 +6,40 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.8] - 2026-12-25
+
+### Changed
+
+- **Performance & Hot Paths**
+  - Replaced heap-node `std::list` LRUs in `GPUTexScaleCache`, `AssetCache`, and
+    `TextureDecodeCache` with a shared flat SIEVE cache pool (`core::SlotLruPool`) and
+    `std::shared_mutex` read-hit locking, added `core::SharedTaskPool()` and `core::ScopedScratch`
+    RAII scopes, and reused scratch buffers in `tex_upscale`.
+  - Replaced hash-map lookups in `ui::toolkit` (`PixelFontAtlas` and native texture tables) with
+    contiguous sorted vectors and a generational slot table.
+  - Replaced remaining `std::map` lookups in the mod script VM (`Pending::counts`,
+    `Pending::settings`, `m_specs`, `m_data_overrides`) with flat vectors and transparent unordered
+    maps.
+- **Data Tables & Architecture**
+  - Added optional runtime TOML override files (`data/data_encounter_tiers.toml` and
+    `data/data_mechanic_catalog.toml`) that fall back to compiled-in defaults when absent or
+    invalid.
+  - Grouped game and engine subsystems into cohesive folders
+    (`src/game/{dev,field,mods,party,sim}/`, `src/engine/{assets,data}/`), moved cross-layer headers
+    (`snapshot_codec`, `hud_layout`) to their owning layers, tightened `arch_rules.txt`, and banned
+    `using namespace` in headers.
+  - Flattened high-complexity functions and removed duplicate helpers across app, base, platform,
+    audio, UI, updater, and game code.
+
+### Fixed
+
+- **Release Verification**
+  - Probed Wine in an isolated temporary prefix inside `tools/verify_release.sh` before running
+    Windows smoke tests on Linux hosts so container environments where Wine crashes skip cleanly
+    after static PE verification passes.
+  - Carries forward all `0.8.7` build-system, runtime, overlay, rendering, and
+    `third_party/bof3-decomp` sync updates into a complete multi-platform release.
+
 ## [0.8.7] - 2026-12-25
 
 ### Changed
@@ -1255,4 +1289,5 @@ All user-visible changes to the port. The format follows
 [0.8.5]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...v0.8.5
 [0.8.6]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...v0.8.6
 [0.8.7]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...v0.8.7
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...HEAD
+[0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...HEAD

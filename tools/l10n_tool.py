@@ -344,11 +344,11 @@ def cmd_extract_overlay(args: argparse.Namespace) -> int:
                 if help_text and _valid_value(help_text):
                     strings[f"setting.{sid}.help"] = help_text
     masters: list[str] = []
-    party_cpp = repo / "src/game/party_editor.cpp"
+    party_cpp = repo / "src/game/party/party_editor.cpp"
     if party_cpp.is_file():
         masters = _parse_c_string_array(party_cpp.read_text(encoding="utf-8"), "kMasterNames[")
     areas: list[str] = []
-    dev_inc = repo / "src/game/dev_room_catalog.inc"
+    dev_inc = repo / "src/game/dev/data_dev_room.inc"
     if dev_inc.is_file():
         areas = _parse_c_string_array(dev_inc.read_text(encoding="utf-8"), "kDevAreaNames[")
 

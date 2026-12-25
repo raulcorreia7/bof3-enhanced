@@ -2,10 +2,10 @@
 
 #include "base/fs.h"
 #include "base/os.h"
+#include "engine/assets/pack_archive.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
-#include "engine/pack_archive.h"
 #include "features/mods/script/manifest.h"
 #include <picosha2.h>
 

@@ -1702,7 +1702,7 @@ AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
 ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Inter Font Family (embedded in src/ui/toolkit/fonts_data.cpp) [OFL-1.1]
+Inter Font Family (embedded in src/ui/toolkit/data_fonts.cpp) [OFL-1.1]
 -----------------------------------------------------------------------
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
@@ -1793,12 +1793,12 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-PromptFont (embedded in src/ui/toolkit/fonts_data.cpp) [OFL-1.1]
+PromptFont (embedded in src/ui/toolkit/data_fonts.cpp) [OFL-1.1]
 ----------------------------------------------------------------
 Copyright 2018-2023, Yukari Hafner (https://github.com/shinmera/promptfont)
 Copyright 2011-2016, Severin Meyer
 
-Same text as embedded in src/ui/toolkit/fonts_data.cpp above.
+Same text as embedded in src/ui/toolkit/data_fonts.cpp above.
 
 MMPX Pixel-Art Magnification (clean-room implementation in src/platform/video/tex_upscale.cpp) [MIT]
 ----------------------------------------------------------------------------------------------------

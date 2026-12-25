@@ -146,6 +146,7 @@ bof3_add_library(
         video/quad_geometry.h
         video/render_overrides.h
         video/shader_hot_reload.h
+        video/simd_dispatch.h
         video/texture_source.h
         video/touch_overlay.h
         video/video.h

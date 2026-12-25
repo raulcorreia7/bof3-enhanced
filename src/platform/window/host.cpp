@@ -493,6 +493,55 @@ HostHardwareInfo ProbeHostHardware() noexcept
 #ifdef __ANDROID__
 namespace
 {
+jobject CallAndroidSystemService(JNIEnv* env, jobject activity, jmethodID get_service,
+                                 const char* service_name) noexcept
+{
+    jstring name = env->NewStringUTF(service_name);
+    if (name == nullptr)
+    {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    jobject service = env->CallObjectMethod(activity, get_service, name);
+    env->DeleteLocalRef(name);
+    if (env->ExceptionCheck())
+    {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    return service;
+}
+
+jobject AcquireAndroidVibratorFromManager(JNIEnv* env, jobject activity,
+                                          jmethodID get_service) noexcept
+{
+    jobject manager = CallAndroidSystemService(env, activity, get_service, "vibrator_manager");
+    if (manager == nullptr)
+    {
+        return nullptr;
+    }
+    jobject vibrator = nullptr;
+    jclass mgr_cls = env->GetObjectClass(manager);
+    jmethodID get_default = mgr_cls != nullptr ? env->GetMethodID(mgr_cls, "getDefaultVibrator",
+                                                                  "()Landroid/os/Vibrator;")
+                                               : nullptr;
+    if (get_default != nullptr)
+    {
+        vibrator = env->CallObjectMethod(manager, get_default);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionClear();
+            vibrator = nullptr;
+        }
+    }
+    if (mgr_cls != nullptr)
+    {
+        env->DeleteLocalRef(mgr_cls);
+    }
+    env->DeleteLocalRef(manager);
+    return vibrator;
+}
+
 jobject AcquireAndroidVibrator(JNIEnv* env, jobject activity) noexcept
 {
     jclass activity_cls = env->GetObjectClass(activity);
@@ -509,52 +558,15 @@ jobject AcquireAndroidVibrator(JNIEnv* env, jobject activity) noexcept
         env->ExceptionClear();
         return nullptr;
     }
-    jobject vibrator = nullptr;
     if (SDL_GetAndroidSDKVersion() >= 31)
     {
-        jstring mgr_name = env->NewStringUTF("vibrator_manager");
-        jobject manager = env->CallObjectMethod(activity, get_service, mgr_name);
-        env->DeleteLocalRef(mgr_name);
-        if (env->ExceptionCheck())
+        if (jobject vibrator = AcquireAndroidVibratorFromManager(env, activity, get_service);
+            vibrator != nullptr)
         {
-            env->ExceptionClear();
-            manager = nullptr;
-        }
-        if (manager != nullptr)
-        {
-            jclass mgr_cls = env->GetObjectClass(manager);
-            jmethodID get_default =
-                mgr_cls != nullptr
-                    ? env->GetMethodID(mgr_cls, "getDefaultVibrator", "()Landroid/os/Vibrator;")
-                    : nullptr;
-            if (get_default != nullptr)
-            {
-                vibrator = env->CallObjectMethod(manager, get_default);
-                if (env->ExceptionCheck())
-                {
-                    env->ExceptionClear();
-                    vibrator = nullptr;
-                }
-            }
-            if (mgr_cls != nullptr)
-            {
-                env->DeleteLocalRef(mgr_cls);
-            }
-            env->DeleteLocalRef(manager);
+            return vibrator;
         }
     }
-    if (vibrator == nullptr)
-    {
-        jstring vib_name = env->NewStringUTF("vibrator");
-        vibrator = env->CallObjectMethod(activity, get_service, vib_name);
-        env->DeleteLocalRef(vib_name);
-        if (env->ExceptionCheck())
-        {
-            env->ExceptionClear();
-            vibrator = nullptr;
-        }
-    }
-    return vibrator;
+    return CallAndroidSystemService(env, activity, get_service, "vibrator");
 }
 
 bool VibrateWithEffectOrLegacy(JNIEnv* env, jobject vibrator, jclass vib_cls, jlong ms,

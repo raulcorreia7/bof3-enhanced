@@ -830,51 +830,38 @@ REVERB_TARGET_AVX2 inline void ApplyStereoWidthAvx2(float* stereo, std::size_t f
     }
 }
 
-REVERB_TARGET_SSE2 inline void ApplySoftLimiterSse2(float* samples, std::size_t count) noexcept
-{
-    const __m128 sign_mask = _mm_set1_ps(-0.0F);
-    const __m128 thr = _mm_set1_ps(kLimiterThreshold);
-    const __m128 head = _mm_set1_ps(kLimiterHeadroom);
-    const __m128 zero = _mm_setzero_ps();
-    std::size_t i = 0U;
-    for (; i + kSseFloatLanes <= count; i += kSseFloatLanes)
-    {
-        const __m128 x = _mm_loadu_ps(samples + i);
-        const __m128 ax = _mm_andnot_ps(sign_mask, x);
-        const __m128 excess = _mm_max_ps(zero, _mm_sub_ps(ax, thr));
-        const __m128 comp = _mm_div_ps(_mm_mul_ps(head, excess), _mm_add_ps(head, excess));
-        const __m128 mag = _mm_min_ps(ax, thr);
-        const __m128 limited = _mm_or_ps(_mm_add_ps(mag, comp), _mm_and_ps(x, sign_mask));
-        _mm_storeu_ps(samples + i, limited);
-    }
-    if (i < count)
-    {
-        ApplySoftLimiterScalar(samples + i, count - i);
-    }
-}
+  #define BOF3_APPLY_SOFT_LIMITER_SIMD(VecT, Lanes, Prefix, TailFn)                                \
+      const VecT sign_mask = Prefix##_set1_ps(-0.0F);                                              \
+      const VecT thr = Prefix##_set1_ps(kLimiterThreshold);                                        \
+      const VecT head = Prefix##_set1_ps(kLimiterHeadroom);                                        \
+      const VecT zero = Prefix##_setzero_ps();                                                     \
+      std::size_t i = 0U;                                                                          \
+      for (; i + (Lanes) <= count; i += (Lanes))                                                   \
+      {                                                                                            \
+          const VecT x = Prefix##_loadu_ps(samples + i);                                           \
+          const VecT ax = Prefix##_andnot_ps(sign_mask, x);                                        \
+          const VecT excess = Prefix##_max_ps(zero, Prefix##_sub_ps(ax, thr));                     \
+          const VecT comp =                                                                        \
+              Prefix##_div_ps(Prefix##_mul_ps(head, excess), Prefix##_add_ps(head, excess));       \
+          const VecT mag = Prefix##_min_ps(ax, thr);                                               \
+          const VecT limited =                                                                     \
+              Prefix##_or_ps(Prefix##_add_ps(mag, comp), Prefix##_and_ps(x, sign_mask));           \
+          Prefix##_storeu_ps(samples + i, limited);                                                \
+      }                                                                                            \
+      if (i < count)                                                                               \
+      {                                                                                            \
+          TailFn(samples + i, count - i);                                                          \
+      }
+
+REVERB_TARGET_SSE2 inline void ApplySoftLimiterSse2(float* samples, std::size_t count) noexcept {
+    BOF3_APPLY_SOFT_LIMITER_SIMD(__m128, kSseFloatLanes, _mm, ApplySoftLimiterScalar)}
 
 REVERB_TARGET_AVX2 inline void ApplySoftLimiterAvx2(float* samples, std::size_t count) noexcept
 {
-    const __m256 sign_mask = _mm256_set1_ps(-0.0F);
-    const __m256 thr = _mm256_set1_ps(kLimiterThreshold);
-    const __m256 head = _mm256_set1_ps(kLimiterHeadroom);
-    const __m256 zero = _mm256_setzero_ps();
-    std::size_t i = 0U;
-    for (; i + kAvxFloatLanes <= count; i += kAvxFloatLanes)
-    {
-        const __m256 x = _mm256_loadu_ps(samples + i);
-        const __m256 ax = _mm256_andnot_ps(sign_mask, x);
-        const __m256 excess = _mm256_max_ps(zero, _mm256_sub_ps(ax, thr));
-        const __m256 comp = _mm256_div_ps(_mm256_mul_ps(head, excess), _mm256_add_ps(head, excess));
-        const __m256 mag = _mm256_min_ps(ax, thr);
-        const __m256 limited = _mm256_or_ps(_mm256_add_ps(mag, comp), _mm256_and_ps(x, sign_mask));
-        _mm256_storeu_ps(samples + i, limited);
-    }
-    if (i < count)
-    {
-        ApplySoftLimiterSse2(samples + i, count - i);
-    }
+    BOF3_APPLY_SOFT_LIMITER_SIMD(__m256, kAvxFloatLanes, _mm256, ApplySoftLimiterSse2)
 }
+
+  #undef BOF3_APPLY_SOFT_LIMITER_SIMD
 
 inline constexpr SpuSimdOps kSse2SimdOps{
     .fir_dot20 = &ReverbFirDot20Sse2,

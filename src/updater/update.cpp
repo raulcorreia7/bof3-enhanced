@@ -34,10 +34,7 @@ constexpr std::size_t kMaxUpdateArchiveBytes = 128UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kVersionParts = 4UZ;
 constexpr std::size_t kMaxTagChars = 64UZ;
-constexpr std::size_t kHexEscapeDigits = 4U;
 constexpr std::size_t kMaxAssetNameChars = 160U;
-constexpr std::uint32_t kAsciiCodePointMax = 0x80U;
-constexpr unsigned kHexBase = 16U;
 
 struct ParsedVersion
 {
@@ -143,88 +140,6 @@ void SkipJSONWhitespace(std::string_view json, std::size_t& pos) noexcept
     }
 }
 
-[[nodiscard]] bool AppendSimpleJSONEscape(char esc, std::string& out) noexcept
-{
-    constexpr std::array<std::pair<char, char>, 7> kEscapes = {{
-        {'"', '"'},
-        {'\\', '\\'},
-        {'/', '/'},
-        {'b', '\b'},
-        {'f', '\f'},
-        {'n', '\n'},
-        {'r', '\r'},
-    }};
-    if (esc == 't')
-    {
-        out.push_back('\t');
-        return true;
-    }
-    for (const auto& [key, value] : kEscapes)
-    {
-        if (esc == key)
-        {
-            out.push_back(value);
-            return true;
-        }
-    }
-    return false;
-}
-
-[[nodiscard]] bool AppendJSONEscape(std::string_view json, std::size_t& pos, std::string& out)
-{
-    if (pos >= json.size())
-    {
-        return false;
-    }
-    const char esc = json[pos++];
-    if (esc != 'u')
-    {
-        return AppendSimpleJSONEscape(esc, out);
-    }
-    if (pos + kHexEscapeDigits > json.size())
-    {
-        return false;
-    }
-    std::uint32_t code = 0U;
-    const auto [ptr, ec] =
-        std::from_chars(json.data() + pos, json.data() + pos + kHexEscapeDigits, code, kHexBase);
-    if (ec != std::errc{} || ptr != json.data() + pos + kHexEscapeDigits)
-    {
-        return false;
-    }
-    pos += kHexEscapeDigits;
-    out.push_back(code < kAsciiCodePointMax ? static_cast<char>(code) : '?');
-    return true;
-}
-
-[[nodiscard]] std::optional<std::string> ParseJSONStringAt(std::string_view json, std::size_t pos)
-{
-    if (pos >= json.size() || json[pos] != '"')
-    {
-        return std::nullopt;
-    }
-    ++pos;
-    std::string out;
-    while (pos < json.size())
-    {
-        const char ch = json[pos++];
-        if (ch == '"')
-        {
-            return out;
-        }
-        if (ch == '\\')
-        {
-            if (!AppendJSONEscape(json, pos, out))
-            {
-                return std::nullopt;
-            }
-            continue;
-        }
-        out.push_back(ch);
-    }
-    return std::nullopt;
-}
-
 [[nodiscard]] std::size_t FindJSONValuePos(std::string_view json, std::string_view key,
                                            std::size_t start = 0U) noexcept
 {
@@ -248,12 +163,12 @@ void SkipJSONWhitespace(std::string_view json, std::size_t& pos) noexcept
 [[nodiscard]] std::optional<std::string> JSONStringField(std::string_view json,
                                                          std::string_view key)
 {
-    const std::size_t pos = FindJSONValuePos(json, key);
+    std::size_t pos = FindJSONValuePos(json, key);
     if (pos == std::string_view::npos)
     {
         return std::nullopt;
     }
-    return ParseJSONStringAt(json, pos);
+    return core::ParseJSONStringAt(json, pos);
 }
 
 [[nodiscard]] bool SkipJSONString(std::string_view json, std::size_t& pos) noexcept

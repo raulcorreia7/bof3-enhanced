@@ -7,9 +7,9 @@
 #include "engine/settings/options.h"
 #include "features/mods/script/manifest.h"
 #ifdef ENGINE_MOD_MANAGER
+  #include "engine/hud_layout.h"
   #include "features/mods/mod_manager.h"
   #include "features/mods/script_session.h"
-  #include "ui/toolkit/hud_layout.h"
 #endif
 
 #include <array>
@@ -477,7 +477,7 @@ default_enabled = true
                                         : mgr.Items()[1].enabled;
         CHECK(hud_enabled);
         CHECK_FALSE(script_enabled);
-        const auto active = ui::ActiveWidescreenHUDLayout();
+        const auto active = runtime::ActiveWidescreenHUDLayout();
         CHECK(active != nullptr);
         if (active != nullptr)
         {
@@ -485,7 +485,7 @@ default_enabled = true
                   doctest::Approx(0.66F));
         }
     }
-    CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+    CHECK(runtime::ActiveWidescreenHUDLayout() == nullptr);
 
     // --vanilla always disables everything including default_enabled = true asset packs.
     {
@@ -497,7 +497,7 @@ default_enabled = true
         modding::ModManager mgr;
         CHECK(mgr.Open(opts, dir, settings_dir, st, ov));
         CHECK(mgr.Items().empty());
-        CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+        CHECK(runtime::ActiveWidescreenHUDLayout() == nullptr);
     }
     fs::remove_all(dir);
 }

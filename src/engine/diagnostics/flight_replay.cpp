@@ -1243,49 +1243,4 @@ void FlightSession::Stop() noexcept
     (void)TransitionTo(ReplayState::Idle);
 }
 
-bool ParseEnvelopeMetadata(const toml::table& root, FlightSessionEnvelope& out,
-                           std::string& error_out)
-{
-    if (!ParseBuildSection(root, out.build, error_out))
-    {
-        return false;
-    }
-    if (const toml::table* disc = root["disc"].as_table(); disc != nullptr)
-    {
-        out.disc_sha256 = ReadStringField(*disc, "sha256");
-        out.disc_id = ReadStringField(*disc, "id");
-        out.active_profile = ReadStringField(*disc, "active_profile");
-        out.replay_rules = ReadStringField(*disc, "replay_rules");
-    }
-    if (const toml::table* settings = root["settings"].as_table(); settings != nullptr)
-    {
-        for (const auto& [k, v] : *settings)
-        {
-            if (const auto s = v.value<std::string>())
-            {
-                out.initial_settings.emplace(std::string(k.str()), *s);
-            }
-        }
-    }
-    return true;
-}
-
-bool VerifyIntegritySection(const toml::table& root, const FlightSessionEnvelope& envelope,
-                            std::string& error_out)
-{
-    const toml::table* integrity = root["integrity"].as_table();
-    if (integrity == nullptr)
-    {
-        return true;
-    }
-    std::uint64_t expected_hash = 0U;
-    if (!ParseHashHex(ReadStringField(*integrity, "envelope_fnv1a64"), expected_hash) ||
-        expected_hash != ComputeFlightEnvelopeHash(envelope))
-    {
-        error_out = "flight envelope integrity hash mismatch";
-        return false;
-    }
-    return true;
-}
-
 } // namespace runtime

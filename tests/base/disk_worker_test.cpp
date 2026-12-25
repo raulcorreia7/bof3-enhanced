@@ -1,5 +1,7 @@
 #include "../test_util.h"
 #include "base/fs.h"
+#include "base/task_pool.h"
+#include "engine/assets/asset_cache.h"
 #include "engine/worker.h"
 
 #include <atomic>
@@ -88,6 +90,37 @@ TEST_CASE("disk_worker: watched file change")
     worker.Shutdown();
 
     fs::remove_all(dir, ec);
+}
+
+TEST_CASE("task_pool: SharedTaskPool and DrainSharedTaskPool reuse cleanly")
+{
+    core::TaskPool& pool = core::SharedTaskPool();
+    CHECK(&pool == &core::SharedTaskPool());
+    const core::TaskPoolStats initial = pool.Stats();
+    CHECK(initial.workers >= 1U);
+    CHECK(initial.workers <= 8U);
+
+    std::atomic<int> sum{0};
+    for (int i = 1; i <= 16; ++i)
+    {
+        CHECK(pool.Submit([&sum, i] { sum.fetch_add(i, std::memory_order_relaxed); }));
+    }
+    core::DrainSharedTaskPool();
+    CHECK(sum.load(std::memory_order_acquire) == 136);
+    CHECK_FALSE(pool.IsShutdown());
+
+    // Pool stays usable after draining and supports BoundedByteLruCache prefetch.
+    auto cache = std::make_shared<BoundedByteLruCache>();
+    CHECK(cache->Prefetch(
+        "shared/prefetch.bin", []() -> std::optional<std::vector<std::uint8_t>>
+        { return std::vector<std::uint8_t>{0x11U, 0x22U, 0x33U}; }, pool));
+    core::DrainSharedTaskPool();
+    const auto hit = cache->Get("shared/prefetch.bin");
+    CHECK(hit != nullptr);
+    if (hit)
+    {
+        CHECK(hit->size() == 3U);
+    }
 }
 } // namespace
 } // namespace engine::test

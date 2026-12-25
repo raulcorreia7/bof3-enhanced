@@ -1,6 +1,6 @@
 #include "game/hooks.h"
 #include "game/listener.h"
-#include "game/mod_dispatch.h"
+#include "game/mods/mod_dispatch.h"
 
 #include "mod/mod_api.h"
 
