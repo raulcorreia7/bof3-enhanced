@@ -69,32 +69,39 @@ struct SurfaceLimits
     int max_warp = 0;
 };
 
-SurfaceLimits ComputeSurfaceLimits(bool flat_2d, bool camera_rotating) noexcept
+SurfaceLimits ComputeSurfaceLimits(bool flat_2d, bool camera_rotating,
+                                   int travel_boost = 0) noexcept
 {
-    // Flat 2D tiles keep tight thresholds for 16 px disambiguation; non-axis-aligned 3D
-    // perspective polygons scale allowed travel and warp with widescreen orbit width (clamped 2x).
+    // Flat 2D tiles keep tight thresholds for 16 px disambiguation at 1x speed; non-axis-aligned
+    // 3D perspective polygons scale allowed travel and warp with widescreen orbit width (clamped
+    // 2x). High-speed camera translation (150%-300% fast run) widens limits dynamically.
     constexpr int kFlatMaxTravel = 15;
     constexpr int kFlatMaxWarp = 3;
     constexpr int kPerspBaseTravel = 22;
     constexpr int kPerspRotTravel = 34;
     constexpr int kPerspBaseWarp = 6;
     constexpr int kPerspRotWarp = 10;
+    constexpr int kWarpBoostDiv = 4;
+    const int boost = std::max(0, travel_boost);
+    const int warp_boost = boost / kWarpBoostDiv;
     if (flat_2d)
     {
-        return {kFlatMaxTravel, kFlatMaxWarp};
+        return {kFlatMaxTravel + boost, kFlatMaxWarp + warp_boost};
     }
-    return {UltrawideMotionTravelLimit(camera_rotating ? kPerspRotTravel : kPerspBaseTravel),
-            UltrawideMotionTravelLimit(camera_rotating ? kPerspRotWarp : kPerspBaseWarp)};
+    return {
+        UltrawideMotionTravelLimit(camera_rotating ? kPerspRotTravel : kPerspBaseTravel) + boost,
+        UltrawideMotionTravelLimit(camera_rotating ? kPerspRotWarp : kPerspBaseWarp) + warp_boost};
 }
 
-bool SameSurface(std::span<const GPUVertex> a, std::span<const GPUVertex> b, bool camera_rotating)
+bool SameSurface(std::span<const GPUVertex> a, std::span<const GPUVertex> b, bool camera_rotating,
+                 int travel_boost = 0)
 {
     if (a.size() != b.size() || a.front().a != b.front().a)
     {
         return false;
     }
     const SurfaceLimits limits =
-        ComputeSurfaceLimits(AxisAligned(a) || AxisAligned(b), camera_rotating);
+        ComputeSurfaceLimits(AxisAligned(a) || AxisAligned(b), camera_rotating, travel_boost);
     const int dx = a.front().x - b.front().x;
     const int dy = a.front().y - b.front().y;
     if (std::abs(dx) > limits.max_travel || std::abs(dy) > limits.max_travel ||
@@ -365,6 +372,84 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
         .interp = InterpolateCamera(prev, cur, alpha),
         .valid = true,
     };
+}
+
+struct PredictedSurface
+{
+    std::array<GPUVertex, kQuadVertices> vertices{};
+    std::size_t count = 0U;
+    bool valid = false;
+
+    [[nodiscard]] std::span<const GPUVertex> Points() const noexcept
+    {
+        return {vertices.data(), count};
+    }
+};
+
+PredictedSurface
+PredictPreviousSurface(const CameraPairContext& cam, std::span<const GPUVertex> points,
+                       std::span<const FieldMotion::PreProjVertex> cur_pre) noexcept
+{
+    PredictedSurface out{};
+    if (!cam.valid || points.empty() || points.size() > kQuadVertices ||
+        cur_pre.size() < points.size())
+    {
+        return out;
+    }
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        if (!cur_pre[i].valid)
+        {
+            return {};
+        }
+        const Vec3d world =
+            WorldFromView(cam.cur, {cur_pre[i].view_x, cur_pre[i].view_y, cur_pre[i].view_z});
+        const Vec3d prev_view = ViewFromWorld(cam.prev, world);
+        float px = 0.0F;
+        float py = 0.0F;
+        float pz = 0.0F;
+        if (!ProjectViewPoint(prev_view, cam.prev.focal, cam.prev.cx, cam.prev.cy, px, py, pz))
+        {
+            return {};
+        }
+        GPUVertex v = points[i];
+        v.x = static_cast<std::int16_t>(std::lround(px));
+        v.y = static_cast<std::int16_t>(std::lround(py));
+        out.vertices[i] = v;
+    }
+    out.count = points.size();
+    out.valid = true;
+    return out;
+}
+
+int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept
+{
+    if (!cam.valid || cam.cur.focal <= 0.0F)
+    {
+        return 0;
+    }
+    constexpr double kForegroundDepthScale = 0.65;
+    const double ref_z =
+        std::max(static_cast<double>(cam.cur.focal), kFieldCameraBaseZ * kForegroundDepthScale);
+    const Vec3d world = WorldFromView(cam.cur, {0.0, 0.0, ref_z});
+    const Vec3d prev_view = ViewFromWorld(cam.prev, world);
+    float px = 0.0F;
+    float py = 0.0F;
+    float pz = 0.0F;
+    if (!ProjectViewPoint(prev_view, cam.prev.focal, cam.prev.cx, cam.prev.cy, px, py, pz))
+    {
+        return 0;
+    }
+    const double dx = std::abs(static_cast<double>(px) - static_cast<double>(cam.cur.cx));
+    const double dy = std::abs(static_cast<double>(py) - static_cast<double>(cam.cur.cy));
+    const int screen_travel = static_cast<int>(std::ceil(std::max(dx, dy)));
+    constexpr int kNormalWalkThresholdPx = 12;
+    constexpr int kMaxTranslationBoostPx = 48;
+    if (screen_travel <= kNormalWalkThresholdPx)
+    {
+        return 0;
+    }
+    return std::min(screen_travel - kNormalWalkThresholdPx, kMaxTranslationBoostPx);
 }
 
 CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
@@ -645,23 +730,25 @@ int SurfaceTravel(std::span<const GPUVertex> a, std::span<const GPUVertex> b)
 
 FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size_t bucket,
                                           std::uint32_t key, std::span<const GPUVertex> points,
-                                          bool camera_rotating)
+                                          std::span<const GPUVertex> ref_points, bool predicted,
+                                          bool camera_rotating, int travel_boost)
 {
     FieldMotion::Surface* match = nullptr;
     constexpr int kNoMatch = std::numeric_limits<int>::max();
     int nearest = kNoMatch;
     int next = kNoMatch;
+    const int match_boost = predicted ? 0 : travel_boost;
     auto index = previous.heads[bucket];
     while (index != 0U)
     {
         auto& surface = previous.surfaces[index - 1U];
         index = surface.next;
         if (surface.matched || surface.name != 0U || surface.key != key ||
-            !SameSurface(surface.Points(), points, camera_rotating))
+            !SameSurface(surface.Points(), ref_points, camera_rotating, match_boost))
         {
             continue;
         }
-        const int distance = SurfaceTravel(surface.Points(), points);
+        const int distance = SurfaceTravel(surface.Points(), ref_points);
         if (distance < nearest)
         {
             next = nearest;
@@ -677,7 +764,8 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
     // Resolve duplicates only when the nearest match is clearly closer than the runner-up.
     constexpr int kDisambigNum = 3;
     constexpr int kDisambigDen = 2;
-    if (next != kNoMatch && (AxisAligned(points) || kDisambigNum * nearest >= kDisambigDen * next))
+    if (next != kNoMatch &&
+        ((!predicted && AxisAligned(points)) || kDisambigNum * nearest >= kDisambigDen * next))
     {
         return nullptr;
     }
@@ -686,26 +774,29 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
 
 bool IsNamedSurfaceCandidate(const FieldMotion::Surface& surface,
                              const FieldMotion::Surface& current,
-                             std::span<const GPUVertex> cur_pts, int& out_distance)
+                             std::span<const GPUVertex> ref_pts, int travel_boost,
+                             int& out_distance)
 {
     constexpr int kBaseNamedTravel = 28;
-    const int max_named_travel = UltrawideMotionTravelLimit(kBaseNamedTravel);
+    const int max_named_travel =
+        UltrawideMotionTravelLimit(kBaseNamedTravel) + std::max(0, travel_boost);
     if (surface.matched || surface.name != current.name || surface.count != current.count ||
         surface.key != current.key)
     {
         return false;
     }
     const auto prev_pts = surface.Points();
-    if (!SameSurfaceUvAndTwin(prev_pts, cur_pts))
+    if (!SameSurfaceUvAndTwin(prev_pts, ref_pts))
     {
         return false;
     }
-    out_distance = SurfaceTravel(prev_pts, cur_pts);
+    out_distance = SurfaceTravel(prev_pts, ref_pts);
     return out_distance <= max_named_travel;
 }
 
 FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t bucket,
-                                       const FieldMotion::Surface& current)
+                                       const FieldMotion::Surface& current,
+                                       std::span<const GPUVertex> ref_pts, int travel_boost)
 {
     constexpr int kNoMatch = std::numeric_limits<int>::max();
     constexpr int kDisambigNum = 3;
@@ -713,14 +804,13 @@ FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t 
     FieldMotion::Surface* nearest_match = nullptr;
     int nearest = kNoMatch;
     int next = kNoMatch;
-    const auto cur_pts = current.Points();
     auto index = previous.heads[bucket];
     while (index != 0U)
     {
         auto& surface = previous.surfaces[index - 1U];
         index = surface.next;
         int distance = 0;
-        if (!IsNamedSurfaceCandidate(surface, current, cur_pts, distance))
+        if (!IsNamedSurfaceCandidate(surface, current, ref_pts, travel_boost, distance))
         {
             continue;
         }
@@ -976,9 +1066,34 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
         return;
     }
     const bool camera_rotating = IsCameraRotating(motion.prev_camera, motion.cur_camera);
-    auto* match = name != 0U
-                      ? FindNamedSurface(motion.previous, bucket, surface)
-                      : FindPreviousSurface(motion.previous, bucket, key, points, camera_rotating);
+    const CameraPairContext cam = GetCachedMidpointCamera(motion);
+    const PredictedSurface pred = PredictPreviousSurface(cam, points, cur_pre);
+    const int travel_boost = CameraTranslationTravelBoost(cam);
+    FieldMotion::Surface* match = nullptr;
+    if (name != 0U)
+    {
+        if (pred.valid)
+        {
+            match = FindNamedSurface(motion.previous, bucket, surface, pred.Points(), 0);
+        }
+        if (match == nullptr)
+        {
+            match = FindNamedSurface(motion.previous, bucket, surface, points, travel_boost);
+        }
+    }
+    else
+    {
+        if (pred.valid)
+        {
+            match = FindPreviousSurface(motion.previous, bucket, key, points, pred.Points(), true,
+                                        camera_rotating, 0);
+        }
+        if (match == nullptr)
+        {
+            match = FindPreviousSurface(motion.previous, bucket, key, points, points, false,
+                                        camera_rotating, travel_boost);
+        }
+    }
     if (match == nullptr)
     {
         if (shared && all_matched)
@@ -1042,10 +1157,21 @@ bool StageMotionSlice(const GPUVertex* verts, std::size_t vert_count, const std:
 {
     constexpr Uint32 kAlign = 16U;
     GPUContext& gpu = ActiveGPU();
-    out_vtx_bytes = static_cast<Uint32>(vert_count * sizeof(GPUVertex));
-    out_idx_bytes = static_cast<Uint32>(idx_count * sizeof(std::uint16_t));
-    const Uint32 vtx_aligned = (out_vtx_bytes + kAlign - 1U) & ~(kAlign - 1U);
-    const Uint32 total_bytes = out_idx_bytes > 0U ? (vtx_aligned + out_idx_bytes) : out_vtx_bytes;
+    const auto vtx_bytes64 = static_cast<std::uint64_t>(vert_count) * sizeof(GPUVertex);
+    const auto idx_bytes64 = static_cast<std::uint64_t>(idx_count) * sizeof(std::uint16_t);
+    const std::uint64_t vtx_aligned64 =
+        (vtx_bytes64 + kAlign - 1U) & ~static_cast<std::uint64_t>(kAlign - 1U);
+    const std::uint64_t total_bytes64 =
+        idx_bytes64 > 0U ? (vtx_aligned64 + idx_bytes64) : vtx_bytes64;
+    if (vtx_bytes64 == 0U || vtx_bytes64 > kVbufRingBytes || idx_bytes64 > kIbufRingBytes ||
+        total_bytes64 > kVtxTransferRingBytes)
+    {
+        return false;
+    }
+    out_vtx_bytes = static_cast<Uint32>(vtx_bytes64);
+    out_idx_bytes = static_cast<Uint32>(idx_bytes64);
+    const auto vtx_aligned = static_cast<Uint32>(vtx_aligned64);
+    const auto total_bytes = static_cast<Uint32>(total_bytes64);
     bool xfer_cycle = true;
     AllocGPURingSlot(total_bytes, kVtxTransferRingBytes, gpu.res.vtx_transfer_used,
                      gpu.res.vtx_transfer_cycle, out_vtx_xfer, xfer_cycle);
@@ -1218,9 +1344,13 @@ void AppendFractionalPools(const GPUContext& gpu, FieldMotion& motion, bool draw
 void RecordFractionalBatch(const GPUContext& gpu, FieldMotion& motion, bool needs_dst,
                            bool draw_upscaled)
 {
-    if (!motion.fractional.valid || !FractionalModeActive() ||
-        motion.batch_deltas.size() != gpu.batch.vertex_count)
+    if (!motion.fractional.valid || !FractionalModeActive())
     {
+        return;
+    }
+    if (motion.batch_deltas.size() != gpu.batch.vertex_count)
+    {
+        motion.fractional.valid = false;
         return;
     }
     constexpr std::size_t kMaxFractionalVertices = 262144U;
@@ -1276,7 +1406,9 @@ bool MotionTargetReady(const GPUContext& gpu) noexcept
     const bool size_ok = motion.scale == scale && std::cmp_equal(motion.width, WideLogicalWidth());
     const bool display_ok = !gpu.present.debug_show_vram && !gpu.display_rgb24 && gpu.disp_on &&
                             IsWidescreenScene() && motion.target;
-    return motion.rendering && motion.moved != 0U && match_ok && size_ok && display_ok;
+    const bool target_ready = FractionalModeActive() || motion.target_is_midpoint;
+    return motion.rendering && target_ready && motion.moved != 0U && match_ok && size_ok &&
+           display_ok;
 }
 
 bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
@@ -1683,6 +1815,10 @@ bool TryDeferFractionalMidpoint(GPUContext& gpu, FieldMotion& motion, bool needs
     if (motion.fractional.valid)
     {
         RecordFractionalBatch(gpu, motion, needs_dst, draw_upscaled);
+        if (!motion.fractional.valid)
+        {
+            motion.rendering = false;
+        }
         motion.rendered_alpha = -1.0F;
         motion.target_is_midpoint = false;
         return true;
@@ -1732,6 +1868,8 @@ void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upsc
                             .needs_dst = needs_dst,
                             .units_per_pixel = kHalfPixelUnits});
     DispatchMidpointAuxPasses(cmd, gpu, gpu.present.scene_layer, vbuf_off, kHalfPixelUnits);
+    motion.rendered_alpha = kMidpointAlpha;
+    motion.target_is_midpoint = true;
 }
 
 bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept
@@ -1757,25 +1895,35 @@ bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
     return std::fabs(alpha - rendered) > kAlphaEps;
 }
 
-void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion)
+[[nodiscard]] bool ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
+                                           FieldMotion& motion)
 {
     const ScopedBatchState saved(gpu);
     auto& frac = motion.fractional;
     StagedMotionSlice frame_slice{};
     const bool coalesced = StageAndUploadFrameSlices(cmd, gpu, frac, frame_slice);
     const auto clip = BatchWideClip(frac.extra_cols);
+    bool drew_any = false;
     for (const auto& batch : frac.batches)
     {
         if (batch.vertex_count == 0U || batch.index_count == 0U)
         {
             continue;
         }
+        if (batch.first_vertex > frac.scratch_vertices.size() ||
+            batch.vertex_count > frac.scratch_vertices.size() - batch.first_vertex ||
+            batch.first_index > frac.indices.size() ||
+            batch.index_count > frac.indices.size() - batch.first_index)
+        {
+            return false;
+        }
         if (!coalesced)
         {
             if (!ReplayFractionalBatch(cmd, gpu, motion, batch))
             {
-                break;
+                return false;
             }
+            drew_any = true;
             continue;
         }
         const auto vbuf_off =
@@ -1786,7 +1934,9 @@ void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMo
         const GPUVertex* vptr = frac.scratch_vertices.data() + batch.first_vertex;
         UploadBatchDstCopyIfNeeded(cmd, motion, batch, vptr, clip);
         DispatchFractionalBatchDraw(cmd, gpu, motion, batch, vbuf_off, ibuf_off, clip);
+        drew_any = true;
     }
+    return drew_any;
 }
 
 void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
@@ -1803,10 +1953,20 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
         return;
     }
     auto& frac = motion.fractional;
-    if (!frac.valid || frac.tex_cache_gen != gpu.tex_cache.tex_scale_generation ||
-        frac.vertices.size() != frac.deltas.size() || !motion.target)
+    const auto invalidate = [&]() noexcept
     {
         frac.valid = false;
+        motion.rendering = false;
+        motion.rendered_alpha = -1.0F;
+        motion.target_is_midpoint = false;
+    };
+    const bool has_geometry =
+        std::ranges::any_of(frac.batches, [](const FieldMotion::MotionBatch& batch) noexcept
+                            { return batch.vertex_count > 0U && batch.index_count > 0U; });
+    if (!frac.valid || frac.tex_cache_gen != gpu.tex_cache.tex_scale_generation ||
+        frac.vertices.size() != frac.deltas.size() || !motion.target || !has_geometry)
+    {
+        invalidate();
         return;
     }
     if (frac.has_light_mask)
@@ -1815,7 +1975,11 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
     }
     InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, true);
     ClearFractionalTargets(motion);
-    ReplayFractionalBatches(cmd, gpu, motion);
+    if (!ReplayFractionalBatches(cmd, gpu, motion))
+    {
+        invalidate();
+        return;
+    }
     motion.rendered_alpha = alpha;
     motion.target_is_midpoint = false;
 }

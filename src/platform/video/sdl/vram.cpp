@@ -229,9 +229,6 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.rendering = false;
         return;
     }
-    constexpr float kVramMidpointAlpha = 0.5F;
-    motion.rendered_alpha = kVramMidpointAlpha;
-    motion.target_is_midpoint = true;
     InitFractionalFrame(motion, gpu, r, g, b);
     const SDL_Rect clear_rect =
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
