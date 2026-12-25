@@ -101,8 +101,6 @@ bool ValidateSnapshotMeta(std::span<const std::uint8_t> data, std::uint32_t expe
     return true;
 }
 
-constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{6U} * 1024U * 1024U;
-
 struct ResidentStateGuard
 {
     std::uint64_t build_id = 0U;
@@ -1078,17 +1076,17 @@ bool Machine::CanSnapshot() const
 psx::SnapshotError FinishArenaSnapshot(core::memory::Arena& arena, core::memory::ArenaMark mark,
                                        std::span<std::uint8_t> storage, psx::SnapshotWriter& sink,
                                        std::vector<std::uint8_t>& scratch,
-                                       std::span<const std::uint8_t>& out_view)
+                                       std::span<const std::uint8_t>& out_view, bool skip_crc)
 {
     if (!storage.empty())
     {
-        out_view = sink.FinishInPlace();
+        out_view = sink.FinishInPlace(skip_crc);
         const auto* const end_ptr = out_view.data() + out_view.size();
         const auto used = static_cast<std::size_t>(end_ptr - storage.data());
         (void)arena.Rewind(mark, used);
         return psx::SnapshotError::Ok;
     }
-    sink.FinishInto(scratch);
+    sink.FinishInto(scratch, skip_crc);
     const std::span<std::uint8_t> copied = arena.AllocSpanNoZero<std::uint8_t>(scratch.size());
     if (copied.empty())
     {
@@ -1176,7 +1174,8 @@ psx::SnapshotError Machine::AddSnapshotChunks() const
 }
 
 psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
-                                            std::span<const std::uint8_t>& out_view) const
+                                            std::span<const std::uint8_t>& out_view,
+                                            bool skip_crc) const
 {
     out_view = {};
     if (!CanSnapshot() || (m_game.has_resume_sites && !psx::CurrentResumeSites()))
@@ -1198,7 +1197,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
     auto err = AddSnapshotChunks();
     if (err == psx::SnapshotError::Ok)
     {
-        err = FinishArenaSnapshot(arena, mark, storage, sink, m_snapshot_chunk, out_view);
+        err = FinishArenaSnapshot(arena, mark, storage, sink, m_snapshot_chunk, out_view, skip_crc);
     }
     sink.AttachBuffer({});
     if (err != psx::SnapshotError::Ok)

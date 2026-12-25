@@ -382,62 +382,61 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkID& id, std::span<const std::u
     return SnapshotError::Ok;
 }
 
-std::span<const std::uint8_t> SnapshotWriter::FinishInPlace()
+void WriteSnapshotHeader(std::uint8_t* hdr, std::uint32_t flags, std::uint64_t vsync_count,
+                         std::uint32_t chunk_count, std::uint32_t crc) noexcept
+{
+    core::memory::MemoryCopy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, flags);
+    core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, vsync_count);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset, chunk_count);
+    core::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, crc);
+}
+
+std::span<const std::uint8_t> SnapshotWriter::FinishInPlace(bool skip_crc)
 {
     if (m_ext_storage.size() < kSnapshotHeaderSize || m_ext_used < kSnapshotHeaderSize)
     {
         return {};
     }
-    std::uint8_t* hdr = m_ext_storage.data();
-    const std::uint32_t crc = ComputePayloadCrc32(
-        {m_ext_storage.data() + kSnapshotHeaderSize, m_ext_used - kSnapshotHeaderSize});
-    core::memory::MemoryCopy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, m_flags);
-    core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, m_vsync_count);
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset,
-                                         static_cast<std::uint32_t>(m_chunk_ids.size()));
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, crc);
+    const std::uint32_t crc = skip_crc
+                                  ? 0U
+                                  : ComputePayloadCrc32({m_ext_storage.data() + kSnapshotHeaderSize,
+                                                         m_ext_used - kSnapshotHeaderSize});
+    WriteSnapshotHeader(m_ext_storage.data(), m_flags, m_vsync_count,
+                        static_cast<std::uint32_t>(m_chunk_ids.size()), crc);
     return {m_ext_storage.data(), m_ext_used};
 }
 
-void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out) const
+void SnapshotWriter::FinishInto(std::vector<std::uint8_t>& out, bool skip_crc) const
 {
     if (!m_ext_storage.empty() && m_ext_used >= kSnapshotHeaderSize)
     {
         out.resize(m_ext_used);
         core::memory::MemoryCopy(out.data(), m_ext_storage.data(), m_ext_used);
-        const std::uint32_t crc = ComputePayloadCrc32(
-            {out.data() + kSnapshotHeaderSize, m_ext_used - kSnapshotHeaderSize});
-        core::memory::MemoryCopy(out.data(), kSnapshotMagic.data(), kSnapshotMagic.size());
-        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderVersionOffset,
-                                             kSnapshotFormatVersion);
-        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderFlagsOffset, m_flags);
-        core::WriteInt<std::uint64_t, false>(out.data() + kHeaderVsyncOffset, m_vsync_count);
-        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderChunkCountOffset,
-                                             static_cast<std::uint32_t>(m_chunk_ids.size()));
-        core::WriteInt<std::uint32_t, false>(out.data() + kHeaderCrcOffset, crc);
+        const std::uint32_t crc = skip_crc
+                                      ? 0U
+                                      : ComputePayloadCrc32({out.data() + kSnapshotHeaderSize,
+                                                             m_ext_used - kSnapshotHeaderSize});
+        WriteSnapshotHeader(out.data(), m_flags, m_vsync_count,
+                            static_cast<std::uint32_t>(m_chunk_ids.size()), crc);
         return;
     }
-    const std::uint32_t crc = ComputePayloadCrc32(m_payload);
-    out.clear();
-    out.reserve(kSnapshotHeaderSize + m_payload.size());
-    for (const char ch : kSnapshotMagic)
+    const std::uint32_t crc = skip_crc ? 0U : ComputePayloadCrc32(m_payload);
+    out.resize(kSnapshotHeaderSize + m_payload.size());
+    WriteSnapshotHeader(out.data(), m_flags, m_vsync_count,
+                        static_cast<std::uint32_t>(m_chunk_ids.size()), crc);
+    if (!m_payload.empty())
     {
-        out.push_back(static_cast<std::uint8_t>(ch));
+        core::memory::MemoryCopy(out.data() + kSnapshotHeaderSize, m_payload.data(),
+                                 m_payload.size());
     }
-    core::AppendLe<std::uint32_t>(out, kSnapshotFormatVersion);
-    core::AppendLe<std::uint32_t>(out, m_flags);
-    core::AppendLe<std::uint64_t>(out, m_vsync_count);
-    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_chunk_ids.size()));
-    core::AppendLe<std::uint32_t>(out, crc);
-    out.insert(out.end(), m_payload.begin(), m_payload.end());
 }
 
-std::vector<std::uint8_t> SnapshotWriter::Finish() const
+std::vector<std::uint8_t> SnapshotWriter::Finish(bool skip_crc) const
 {
     std::vector<std::uint8_t> out;
-    FinishInto(out);
+    FinishInto(out, skip_crc);
     return out;
 }
 

@@ -149,9 +149,9 @@ public:
         return static_cast<std::uint32_t>(m_chunk_ids.size());
     }
 
-    [[nodiscard]] std::vector<std::uint8_t> Finish() const;
-    void FinishInto(std::vector<std::uint8_t>& out) const;
-    [[nodiscard]] std::span<const std::uint8_t> FinishInPlace();
+    [[nodiscard]] std::vector<std::uint8_t> Finish(bool skip_crc = false) const;
+    void FinishInto(std::vector<std::uint8_t>& out, bool skip_crc = false) const;
+    [[nodiscard]] std::span<const std::uint8_t> FinishInPlace(bool skip_crc = false);
 
 private:
     std::uint64_t m_vsync_count = 0;
