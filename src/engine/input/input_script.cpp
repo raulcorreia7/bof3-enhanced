@@ -135,7 +135,8 @@ struct RouteParser
         {
             return Fail("expected an event name");
         }
-        script.events.push_back((image ? "image:" : "display:") + words.front());
+        script.events.push_back(
+            (image ? std::string("image:") : std::string("display:")).append(words.front()));
         out.event = script.events.size();
         words = words.subspan(1);
         return true;

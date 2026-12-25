@@ -498,14 +498,20 @@ TEST_CASE("rewind_fuzz: delta header validation and tight 8MiB GOP wraps")
             CHECK(!core::Lz4DeltaCodec::Decode(base, bad_magic, out));
 
             auto old_page = delta;
-            old_page[8] = 0x00U;
-            old_page[9] = 0x10U; // 4096
-            CHECK(!core::Lz4DeltaCodec::Decode(base, old_page, out));
+            if (old_page.size() >= 10U)
+            {
+                old_page[8] = 0x00U;
+                old_page[9] = 0x10U; // 4096
+                CHECK(!core::Lz4DeltaCodec::Decode(base, old_page, out));
+            }
 
             auto page_512 = delta;
-            page_512[8] = 0x00U;
-            page_512[9] = 0x02U; // 512
-            CHECK(!core::Lz4DeltaCodec::Decode(base, page_512, out));
+            if (page_512.size() >= 10U)
+            {
+                page_512[8] = 0x00U;
+                page_512[9] = 0x02U; // 512
+                CHECK(!core::Lz4DeltaCodec::Decode(base, page_512, out));
+            }
 
             auto truncated = delta;
             truncated.resize(delta.size() - 1U);

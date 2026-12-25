@@ -171,8 +171,12 @@ void TestChunksAndCorruption()
     CHECK((SnapshotReader::Open(crc_view, crc_reader) == SnapshotError::Ok &&
            crc_reader.Header().payload_crc32 != 0U));
     std::vector<std::uint8_t> tampered(crc_view.begin(), crc_view.end());
-    tampered.back() ^= 0xFFU;
-    CHECK(SnapshotReader::Open(tampered, crc_reader) == SnapshotError::InvalidPayload);
+    CHECK(!tampered.empty());
+    if (!tampered.empty())
+    {
+        tampered.back() ^= 0xFFU;
+        CHECK(SnapshotReader::Open(tampered, crc_reader) == SnapshotError::InvalidPayload);
+    }
 }
 
 void TestXorRle()

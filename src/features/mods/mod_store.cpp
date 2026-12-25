@@ -212,7 +212,7 @@ std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool c
                                                 std::string_view base_uri)
 {
     std::vector<StorePackEntry> entries;
-    std::set<std::string> seen_ids;
+    core::memory::StringSet seen_ids;
     for (const toml::node& node : packs)
     {
         const auto* tbl = node.as_table();
@@ -697,7 +697,7 @@ struct ModStoreJob
 void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider,
                           std::vector<StorePackEntry>& merged,
                           std::map<std::string, std::shared_ptr<const CatalogProvider>>& owners,
-                          std::set<std::string>& seen, std::vector<std::string>& failed)
+                          core::memory::StringSet& seen, std::vector<std::string>& failed)
 {
     if (!provider)
     {
@@ -826,7 +826,7 @@ struct ModStoreWorker::Impl
         std::vector<std::string> failed;
         std::vector<StorePackEntry> merged;
         std::map<std::string, std::shared_ptr<const CatalogProvider>> owners;
-        std::set<std::string> seen;
+        core::memory::StringSet seen;
         for (const auto& provider : providers)
         {
             {

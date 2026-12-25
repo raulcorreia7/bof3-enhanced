@@ -192,27 +192,6 @@ std::optional<std::size_t> ParseOctal(std::string_view field, int base = kBaseEi
     return static_cast<std::size_t>(value);
 }
 
-bool WriteExtractedFile(const std::filesystem::path& dest, std::string_view relative,
-                        std::span<const std::byte> bytes, bool executable, std::string& error)
-{
-    const std::filesystem::path target = dest / std::filesystem::path(relative);
-    const auto data = std::span<const std::uint8_t>(
-        reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
-    if (!core::WriteFileAtomic(target, data, &error))
-    {
-        if (error.empty())
-        {
-            error = std::format("could not write extracted file {}", relative);
-        }
-        return false;
-    }
-    if (executable)
-    {
-        MarkExecutable(target);
-    }
-    return true;
-}
-
 bool CreateExtractDir(const std::filesystem::path& dest, std::string_view relative,
                       std::string& error)
 {
@@ -309,7 +288,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
         error = "could not create extracted file";
         return false;
     }
-    std::array<std::byte, 65536UZ> buf{};
+    std::array<std::byte, 32768UZ> buf{};
     std::size_t done = 0U;
     while (done < entry.size)
     {
@@ -349,12 +328,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
     zip_fclose(file);
     if (entry.executable)
     {
-        std::error_code ec;
-        std::filesystem::permissions(full_path,
-                                     std::filesystem::perms::owner_exec |
-                                         std::filesystem::perms::group_exec |
-                                         std::filesystem::perms::others_exec,
-                                     std::filesystem::perm_options::add, ec);
+        MarkExecutable(full_path);
     }
     return true;
 }

@@ -554,7 +554,11 @@ TEST_CASE("update_pipeline: streaming tar.gz multi-chunk, limits, and corruption
 
     // Trailing non-zero byte after tar end-of-archive zero blocks is rejected.
     std::vector<std::byte> tar_trailer_junk = multi_tar;
-    tar_trailer_junk.back() = std::byte{0x01};
+    CHECK_FALSE(tar_trailer_junk.empty());
+    if (!tar_trailer_junk.empty())
+    {
+        tar_trailer_junk.back() = std::byte{0x01};
+    }
     const auto tar_trailer_path = work / "tar_trailer.tar.gz";
     write_bytes(tar_trailer_path, GzipCompress(tar_trailer_junk));
     const auto tar_trailer_out = work / "tar_trailer_out";
