@@ -189,11 +189,11 @@ constexpr std::array<ChoiceOption, 4> kEscapeRateChoices = {{
     {"pity", "Smart Pity", 3},
 }};
 constexpr std::array<ChoiceOption, 5> kScalingCurveChoices = {{
-    {"off", "Off (Retail)", 0, "classic,vanilla"},
+    {"off", "Off (Retail)", 0},
     {"balanced", "Balanced", 1},
     {"dynamic", "Dynamic", 2},
-    {"challenge", "Challenge", 3, "tactical,hardcore,chaos_trial"},
-    {"overdrive", "Overdrive", 4, "override,glass_cannon,arcane_surge,iron_vanguard"},
+    {"challenge", "Challenge", 3},
+    {"overdrive", "Overdrive", 4},
 }};
 constexpr std::array<ChoiceOption, 3> kDifficultyScalingModeChoices = {{
     {"off", "Off", 0},
@@ -656,22 +656,6 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .choices = kScalingCurveChoices,
         .get_int = &GetCheatInt<&CheatSettings::scaling_curve>,
         .set_int = &SetScalingCurve,
-    },
-    {
-        .id = "cheats.overdrive_scaling",
-        .type = SettingType::Bool,
-        .section = "cheats",
-        .key = "overdrive_scaling",
-        .menu_page = SettingPage::None,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Heroic Power Boost",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Layer a heroic high-power boost onto non-Overdrive scaling curves with elevated "
-                "stat caps and modest boss counter-pressure (non-stacking with Overdrive curve)",
-        .default_bool = false,
-        .get_bool = &GetCheatBool<&CheatSettings::overdrive_scaling>,
-        .set_bool = &SetCheatBool<&CheatSettings::overdrive_scaling>,
     },
     {
         .id = "cheats.enemy_pack_scaling",

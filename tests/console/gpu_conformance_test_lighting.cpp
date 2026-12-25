@@ -135,7 +135,7 @@ void CheckWidescreenClampAndEdgeCases()
     constexpr platform::gfx::PresentRect kMaxWideSrc{0, 240,
                                                      320 + (2 * psx::kMaxWidescreenExtraCols), 240};
     const auto clamped_fit = platform::gfx::ComputePresentLayout(
-        platform::gfx::AspectMode::FourThree, 6000, 1000, kMaxWideSrc, kMaxWideSrc.w, kMaxWideSrc.h,
+        platform::gfx::AspectMode::Fit, 6000, 1000, kMaxWideSrc, kMaxWideSrc.w, kMaxWideSrc.h,
         extreme_6_1.rendered_aspect);
     CHECK((clamped_fit.dst.x == 800 && clamped_fit.dst.w == 4400 && clamped_fit.dst.h == 1000));
     // Portrait phones stay cleanly at 4:3 with portrait flag set.
@@ -242,22 +242,18 @@ void CheckUnifiedWidescreenModule()
     CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode16x10) ==
           32);
     CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode16x9) ==
-          54);
+          53);
     CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode21x9) ==
           120);
     CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenModeAuto) ==
           platform::gfx::kWidescreenAutoSentinel);
-    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode18x9) ==
-          80);
-    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode32x10) ==
-          224);
     CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode32x9) ==
           267);
-    const float par_base = platform::gfx::ResolveBaseDisplayAspect(
-        platform::gfx::AspectMode::ConsolePar, 256, 240, false);
+    const float par_base =
+        platform::gfx::ResolveBaseDisplayAspect(platform::gfx::AspectMode::FitCrt, 256, 240, false);
     CHECK(std::abs(par_base - platform::gfx::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
-    const float std_base = platform::gfx::ResolveBaseDisplayAspect(
-        platform::gfx::AspectMode::FourThree, 256, 240, false);
+    const float std_base =
+        platform::gfx::ResolveBaseDisplayAspect(platform::gfx::AspectMode::Fit, 256, 240, false);
     CHECK(std::abs(std_base - platform::gfx::kWidescreenAspectFourThirds) < 1e-5F);
     CheckUnifiedWidescreenLayouts();
     CheckUnifiedWidescreenUltrawideAndPortrait();
@@ -273,12 +269,65 @@ void TestWidescreenViewportGeometry()
     CheckUnifiedWidescreenModule();
     constexpr platform::gfx::PresentRect kWideSource{0, 240, 560, 240};
     constexpr platform::gfx::PresentRect kCropped{66, 240, 427, 240};
-    const auto crop = platform::gfx::ComputePresentLayout(platform::gfx::AspectMode::Crop16x9, 1280,
+    const auto crop = platform::gfx::ComputePresentLayout(platform::gfx::AspectMode::ZoomFill, 1280,
                                                           720, kWideSource, 560, 240, 21.0F / 9.0F);
     CHECK(crop.src == kCropped);
     constexpr platform::gfx::PresentRect kSafe{20, 10, 760, 420};
     constexpr platform::gfx::PresentRect kScaledSafe{40, 20, 1520, 840};
     CHECK(platform::gfx::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+
+    // Auto internal resolution scaling against visible display dimensions.
+    using AM = platform::gfx::AspectMode;
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1280, 800, 384, 240, AM::Fit, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 8U) == 5U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(2560, 1440, 426, 240, AM::Fit, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(3440, 1440, 574, 240, AM::Fit, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(3840, 2160, 426, 240, AM::Fit, 8U) == 8U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1080, 2400, 320, 240, AM::Fit, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1280, 800, 384, 240, AM::Integer, 8U) == 3U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 480, 240, AM::Integer, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(2560, 1440, 426, 240, AM::Integer, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 2U) == 2U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(0, 1080, 320, 240, AM::Fit, 8U) == 1U);
+
+    // Integer + Auto Widescreen expands logical width to exact integer columns with zero pillars.
+    const auto int_1080 = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeAuto,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+        .integer_scale = true,
+    });
+    CHECK((int_1080.extra_cols == 80 && int_1080.logical_width == 480 && !int_1080.CanAutoFill()));
+    const auto int_deck = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeAuto,
+        .drawable_w = 1280,
+        .drawable_h = 800,
+        .safe_area = {0, 0, 1280, 800},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+        .integer_scale = true,
+    });
+    CHECK((int_deck.extra_cols == 53 && int_deck.logical_width == 426 && !int_deck.CanAutoFill()));
+
+    // True window-aspect Zoom-Fill (Crop16x9) on 16:10 (Steam Deck) and 21:9 (ultrawide).
+    constexpr platform::gfx::PresentRect kFourThreeSrc{0, 0, 320, 240};
+    const auto deck_fill = platform::gfx::ComputePresentLayout(
+        AM::ZoomFill, 1280, 800, kFourThreeSrc, 320, 240, 4.0F / 3.0F);
+    CHECK((deck_fill.dst == platform::gfx::PresentRect{0, 0, 1280, 800} &&
+           deck_fill.src == platform::gfx::PresentRect{0, 20, 320, 200}));
+    constexpr platform::gfx::PresentRect kWide16x9Src{0, 0, 426, 240};
+    const auto uw_fill = platform::gfx::ComputePresentLayout(AM::ZoomFill, 3440, 1440, kWide16x9Src,
+                                                             426, 240, 16.0F / 9.0F);
+    CHECK((uw_fill.dst == platform::gfx::PresentRect{0, 0, 3440, 1440} && uw_fill.src.w == 426 &&
+           uw_fill.src.h < 240 && uw_fill.src.y > 0));
+    constexpr platform::gfx::PresentRect kSuw32x9Src{0, 0, 854, 240};
+    const auto uw_crop_x = platform::gfx::ComputePresentLayout(AM::ZoomFill, 3440, 1440,
+                                                               kSuw32x9Src, 854, 240, 32.0F / 9.0F);
+    CHECK((uw_crop_x.dst == platform::gfx::PresentRect{0, 0, 3440, 1440} &&
+           uw_crop_x.src.h == 240 && uw_crop_x.src.w < 854 && uw_crop_x.src.x > 0));
 }
 
 namespace
@@ -699,7 +748,7 @@ void TestWidescreenOutputFilters()
     constexpr int kHeight = 360;
     BeginCanvas(1U);
     platform::gfx::SetWidescreenExtraCols(kExtra);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     EmitWidescreenTestScene();
     // A sky strip spanning both margins, with a different colour at each edge.
     EmitTile(-kExtra, 0, 280, 16, 240U, 0U, 0U);
@@ -748,7 +797,10 @@ void TestSmaaTargetReuse()
         platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::Smaa));
         const auto filtered = CapturePresentVec(kOutW, kOutH);
         const auto width = 320U + (2U * static_cast<std::uint64_t>(extra));
-        const auto target_bytes = width * 240U * scale * scale * kRgbaBytes;
+        const auto post_w = std::min(width * scale, static_cast<std::uint64_t>(kOutW));
+        const auto post_h =
+            std::min<std::uint64_t>(240ULL * scale, static_cast<std::uint64_t>(kOutH));
+        const auto target_bytes = post_w * post_h * kRgbaBytes;
         const auto used = platform::gfx::GetVideoStats().vram_used_bytes - before;
         CHECK(used == 2U * target_bytes);
         CHECK((filtered.size() == base.size() && !filtered.empty()));
@@ -854,7 +906,7 @@ void TestPausedWidescreenRetainsGeometry()
     constexpr int kNativeHeight = 240;
     BeginCanvas(1U);
     platform::gfx::SetWidescreenExtraCols(0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     EmitWidescreenTestScene();
     int width = 0;
     int height = 0;
@@ -1562,7 +1614,7 @@ void TestRadianceCascades()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes);
     }
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestEffectLighting()
@@ -1612,7 +1664,7 @@ void TestEffectLighting()
         CHECK(quarter < green(224, 128, 1));
     }
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void CheckSuppressedSpellLighting(const auto& sample, std::uint8_t base)
@@ -1673,7 +1725,7 @@ void TestSpellLighting()
     CHECK(beam(0) > base);
     CHECK(beam(64) == base);
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestSpriteLightResponse()
@@ -1695,7 +1747,7 @@ void TestSpriteLightResponse()
         CHECK(sample(quality, 112) > fabric);
     }
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestSoftShadows()
@@ -1722,7 +1774,7 @@ void TestSoftShadows()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == base);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes);
     }
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestRestoredLighting()
@@ -1773,7 +1825,7 @@ void TestPausedShadows()
     platform::gfx::SetSceneLighting(0, 0);
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) > resized.at(feet));
     platform::gfx::SetInternalResolution(1U);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestLightControls()
@@ -1809,7 +1861,7 @@ void TestLightControls()
     CHECK(render(0, 2, {.shadow_strength = 150}).at(feet) <
           render(0, 2, {.shadow_strength = 50}).at(feet));
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestSceneLightLimits()
@@ -1848,7 +1900,7 @@ void TestSceneLightLimits()
     }
     g_field_environment = {};
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestLightDirection()
@@ -1877,7 +1929,7 @@ void TestLightDirection()
     CHECK(shade(162) > 0);
     CHECK(shade(200) < 0);
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std::int16_t foot_x,
@@ -1944,7 +1996,7 @@ void TestFieldEffects()
     check({.water_effects = 2}, MakeFieldEnv(SceneRoad, 64U), false);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestSelectiveGlow()
@@ -2013,7 +2065,7 @@ void TestExtendedOutputAndPostMethods()
     CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
 
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void EmitDiagGouraudPoly()
@@ -2636,7 +2688,7 @@ void TestFaithfulMatchesOff()
     platform::gfx::SetPresentLinearFilter(false);
     platform::gfx::SetWidescreenExtraCols(0);
     CHECK(CapturePresentVec(kOutW, kOutH) == img_off);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawScrollingPage(int page, int start, bool scrolling, int spacing, int slope, bool backing)

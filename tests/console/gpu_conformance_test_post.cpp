@@ -69,7 +69,7 @@ void TestDaylight()
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestPausedLightAndSecondaryOt()
@@ -107,7 +107,7 @@ void TestPausedLightAndSecondaryOt()
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawDeferredActorOt()
@@ -207,7 +207,7 @@ void TestDeferredLightAndWidescreenRetention()
     platform::gfx::KeepWidescreenOverscan(false);
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestFractionalMotionModes()
@@ -330,7 +330,7 @@ void TestSemiTransOverlayPreservesActorShadow()
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawOverlayFadeScene(bool semi, std::uint8_t shade, int page = 0)
@@ -514,7 +514,7 @@ void TestTransitionShaderPersistence()
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestNightSpellLightingSmoothness()
@@ -556,7 +556,7 @@ void TestNightSpellLightingSmoothness()
 
     platform::gfx::SetFieldEffects({});
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     g_field_environment = prev_env;
 }
 
@@ -1430,7 +1430,7 @@ void CheckWidescreenOverscanEdges(int height, int max_extra, int presented_w)
         CHECK((edge[1] > 200U && edge[0] < 32U && edge[2] < 32U));
         CHECK((right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U));
     }
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
     platform::gfx::SetScreenShakeOffset(2.0F, 0.0F);
     const auto shaken = CapturePresentVec(presented_w, height);
@@ -3290,7 +3290,7 @@ void CheckModernAtmosphereModes()
     }
     platform::gfx::SetFieldEffects({});
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void CheckKhronosTonemapCmaa2AndCas()
@@ -3321,7 +3321,7 @@ void CheckKhronosTonemapCmaa2AndCas()
     platform::gfx::SetPostAaMode(static_cast<int>(platform::gfx::PostAaMode::None));
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void CheckUltrawideBackdropWings()

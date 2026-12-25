@@ -79,7 +79,7 @@ bool CheckNonCompoundingInvariants()
     const double bonus =
         static_cast<double>(rd::EvalBoundedStatBonusPct(
             300, 99, rd::GetScaleCurveProfile(rd::ScaleCurve::Overdrive).skill_cap_pct,
-            rd::kSkillPwrHalfK, 125, true, rd::ScaleCurve::Overdrive, false)) /
+            rd::kSkillPwrHalfK, 125, true, rd::ScaleCurve::Overdrive)) /
         100.0;
     const double opp = static_cast<double>(rd::EvalOpposedFactorPct(300, scaled.stats.def, 125,
                                                                     rd::ScaleCurve::Overdrive)) /

@@ -36,9 +36,9 @@ All user-visible changes to the port. The format follows
     AoE waves, and softening spell aura shader flicker.
 - **Presets, Both-Sides Dragon Tiers & AI Director**
   - Streamlined game presets to `Off`, `Balanced`, `Dynamic`, `Challenge`, and `Overdrive` (plus
-    `Custom`, with backward-compatible legacy config aliases), collapsed scaling curves to match
-    with distinct per-curve scaling `%` defaults and order-independent TOML customization
-    preservation, and removed the redundant hidden `ScalingPreset` setting.
+    `Custom`), collapsed scaling curves to match with distinct per-curve scaling `%` defaults and
+    order-independent TOML customization preservation, and removed the redundant hidden
+    `ScalingPreset` setting, `overdrive_scaling` boolean, and legacy config aliases.
   - Unified enemy and party Dragon Tier (`0`-`10`) scaling into closed-form `WorldTierProfile`
     formulas verified across 5 game phases (Childhood through Post-Game `Lv 100`-`255`) by
     `balance-sim` with zero 1-damage walls or overflows, paired with superlinear EXP/Zenny/drop
@@ -47,6 +47,16 @@ All user-visible changes to the port. The format follows
   - Promoted the AI Director (`cheats.dragon_trial_director`) to the Basic tier, wired it to drive
     live effective Dragon Tier and monotonic enemy target levels, and added live escalation/relief
     toasts with a larger centered pulsing HUD badge.
+  - Simplified core scaling formulas in `scaling_math.{h,cpp}` onto five bounded, overflow-safe
+    primitives (`SafeScale`, `EvalLevelRatio`, `EvalHyperbolicBonus`, `EvalOpposedRatio`, and
+    `EvalWorldTierProfile`), removing redundant piecewise curve and coupling layers.
+- **Display Scaling, Modern Look Presets & GPU Fill-Rate**
+  - Clarified display settings into three orthogonal axes (`Render Resolution`,
+    `Viewport (Widescreen)` with sequential `Off`/`Auto`/`16:10`/`16:9`/`21:9`/`32:9`, and
+    `Screen Scaling` with `Fit`/`FitCrt`/`Integer`/`ZoomFill`/`Stretch`), upgraded `ModernHd`,
+    `SteamDeck`, `Smooth`, and `Enhanced` look presets to crisp `Auto (Match Display)` resolution
+    out of the box, and capped pre-scale post-FX and SMAA/CMAA2 passes to output resolution to cut
+    supersampled GPU fill-rate waste.
 
 ### Fixed
 

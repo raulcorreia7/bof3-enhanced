@@ -9,6 +9,7 @@
 #include "internal.h"
 #include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_cpuinfo.h>
 
@@ -292,19 +293,15 @@ unsigned ClampInternalRes(unsigned requested)
 
 unsigned ResolveTargetInternalRes()
 {
-    if (ActiveGPU().present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
+    const GPUContext& gpu = ActiveGPU();
+    if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
-        const int denom = std::max(1, ActiveGPU().disp_h);
-        int scale = ActiveGPU().present.win_h / denom;
-        if (psx::WidescreenHostExtraCols() > 0)
-        {
-            scale = std::min(ActiveGPU().present.win_h / denom,
-                             ActiveGPU().present.win_w / WideLogicalWidth());
-        }
-        const auto auto_scale = static_cast<unsigned>(std::max(1, scale));
-        return ClampInternalRes(std::min(auto_scale, AutoInternalResCap(SDL_GetSystemRAM())));
+        const unsigned auto_scale = ResolveAutoInternalResScale(
+            gpu.present.win_w, gpu.present.win_h, EffectiveDisplayWidth(), gpu.disp_h,
+            gpu.present.present_aspect_mode, AutoInternalResCap(SDL_GetSystemRAM()));
+        return ClampInternalRes(auto_scale);
     }
-    return ClampInternalRes(ActiveGPU().present.pending_internal_res);
+    return ClampInternalRes(gpu.present.pending_internal_res);
 }
 
 bool HasRgb24Shadow() noexcept

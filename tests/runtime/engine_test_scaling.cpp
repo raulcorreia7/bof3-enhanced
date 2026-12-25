@@ -185,8 +185,8 @@ void CheckAreaScalingPresets()
          balanced.cheats.world_tier == runtime::detail::kWorldTierNeutral &&
          balanced.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
          balanced.cheats.scaling_curve == static_cast<int>(runtime::detail::ScaleCurve::Balanced) &&
-         !balanced.cheats.overdrive_scaling && balanced.cheats.magic_int_scaling == 100 &&
-         balanced.cheats.healing_int_scaling == 100 && balanced.cheats.skill_pwr_scaling == 100 &&
+         balanced.cheats.magic_int_scaling == 100 && balanced.cheats.healing_int_scaling == 100 &&
+         balanced.cheats.skill_pwr_scaling == 100 &&
          balanced.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern));
     CheckAreaScalingPresetsSecondary();
 }
@@ -296,7 +296,6 @@ void CheckScalingRateSettingsAndHardcoreLock()
     CHECK(ApplySettingAssignment(rate_settings, "cheats.steal_rate_percent=300"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_percent=175"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.scaling_curve=balanced"));
-    CHECK(ApplySettingAssignment(rate_settings, "cheats.overdrive_scaling=true"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.enemy_pack_scaling=swarm"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.boss_scaling_mode=tiered"));
     CHECK(ApplySettingAssignment(rate_settings, "cheats.max_level=200"));
@@ -306,7 +305,7 @@ void CheckScalingRateSettingsAndHardcoreLock()
            rate_settings.cheats.learn_rate_percent == 250 &&
            rate_settings.cheats.steal_rate_percent == 300 &&
            rate_settings.cheats.escape_rate_percent == 175 &&
-           rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.overdrive_scaling &&
+           rate_settings.cheats.scaling_curve == 1 &&
            rate_settings.cheats.enemy_pack_scaling == sc::kEnemyPackSwarm &&
            rate_settings.cheats.boss_scaling_mode == sc::kBossScalingTiered &&
            rate_settings.cheats.max_level == 200));
@@ -335,15 +334,17 @@ void CheckScalingRateSettingsAndHardcoreLock()
 void CheckScalingCurveAndRetailHelpers()
 {
     namespace sc = runtime::detail;
-    const sc::StageCurveSpec lvl_dyn = sc::LevelCurveSpec(sc::ScaleCurve::Dynamic);
-    CHECK((sc::EvalStageCurve(1.0, lvl_dyn) == 1.0 && sc::EvalStageCurve(22.0, lvl_dyn) == 22.0));
-    CHECK(sc::EvalStageCurve(50.0, lvl_dyn) > 50.0);
-    CHECK(sc::EvalStageCurve(150.0, lvl_dyn) > sc::EvalStageCurve(99.0, lvl_dyn));
-    CHECK(sc::EvalStageCurve(255.0, lvl_dyn) > sc::EvalStageCurve(150.0, lvl_dyn));
+    CHECK((sc::EvalEffectiveStat(0, 200, sc::ScaleCurve::Dynamic) == 0 &&
+           sc::EvalEffectiveStat(-50, 200, sc::ScaleCurve::Dynamic) == 0 &&
+           sc::EvalEffectiveStat(150, 200, sc::ScaleCurve::Dynamic) == 150 &&
+           sc::EvalEffectiveStat(200, 200, sc::ScaleCurve::Dynamic) == 200));
     CHECK(sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Overdrive) >
           sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Dynamic));
     CHECK(sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Dynamic) >
           sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Balanced));
+    CHECK((sc::EvalEffectiveGrowthLevel(1.0) == 3.0 && sc::EvalEffectiveGrowthLevel(40.0) == 42.0 &&
+           sc::EvalEffectiveGrowthLevel(99.0) > sc::EvalEffectiveGrowthLevel(40.0) &&
+           sc::EvalEffectiveGrowthLevel(255.0) > sc::EvalEffectiveGrowthLevel(99.0)));
     CHECK((sc::EvalTrueHit2RN(90) == 98 && sc::EvalTrueHit2RN(50) == 50 &&
            sc::EvalTrueHit2RN(10) == 2));
     CHECK(sc::EvalRationalMitigation(100.0, 100.0) == 0.5);
@@ -384,9 +385,16 @@ void CheckScalingMathPrimitives()
 {
     namespace sc = runtime::detail;
     CHECK((sc::SoftCap(500, 200) == 350 && sc::SoftCap(150, 200) == 150));
-    CHECK(sc::CombatScalePercent(350, 400, 100, false) == 188);
-    CHECK(sc::CombatScalePercent(350, 400, 100, true) == 207);
-    CHECK(sc::CombatScalePercent(350, 400, -1000, false) == 1);
+    CHECK(sc::SafeScale(100, 1.5, 1, 999) == 150);
+    CHECK(sc::SafeScale(100, std::numeric_limits<double>::quiet_NaN(), 1, 999) == 1);
+    CHECK(sc::SafeScale(100, std::numeric_limits<double>::infinity(), 1, 999) == 999);
+    CHECK(sc::SafeScale(100, -5.0, 1, 999) == 1);
+    CHECK(sc::SafeScale(-10, 2.0, 1, 999) == -10);
+    CHECK(sc::EvalHyperbolicBonus(200.0, 40.0, 200.0, 100) == doctest::Approx(20.0));
+    CHECK(sc::EvalHyperbolicBonus(-10.0, 40.0, 200.0, 100) == 0.0);
+    CHECK((sc::EvalOpposedRatio(200.0, 200.0, 100, 80, 125) == 100 &&
+           sc::EvalOpposedRatio(400.0, 100.0, 100, 80, 125) > 100 &&
+           sc::EvalOpposedRatio(100.0, 400.0, 100, 80, 125) < 100));
     CHECK(sc::ScalePercentRoundPositive(200, 0, 32767) == 1);
     CHECK(sc::ScalePercentRoundPositive(200, 100000, 32767) == 32767);
     CHECK(sc::ScalePercentRound(200, 0, 32767) == 0);
@@ -483,15 +491,14 @@ void CheckEncounterPackScalingMath()
 void CheckUnifiedEnemyStatExponents()
 {
     namespace sc = runtime::detail;
-    CHECK((sc::kNormalTierExponents.defense < sc::kNormalTierExponents.power &&
-           sc::kMiniBossTierExponents.defense < sc::kMiniBossTierExponents.power &&
-           sc::kMajorBossTierExponents.defense < sc::kMajorBossTierExponents.power &&
-           sc::kSuperBossTierExponents.defense < sc::kSuperBossTierExponents.power));
-    CHECK((sc::kBossHpExponent > sc::kEnemyHpExponent &&
-           sc::kBossApExponent > sc::kEnemyApExponent &&
-           sc::kBossCoreStatExponent > sc::kEnemyCoreStatExponent &&
-           sc::kBossAgiExponent > sc::kEnemyAgiExponent &&
-           sc::kBossAbilityExponent > sc::kEnemyAbilityExponent));
+    const auto norm = sc::GetEnemyTierExponents(sc::EnemyEncounterTier::Normal);
+    const auto mini = sc::GetEnemyTierExponents(sc::EnemyEncounterTier::MiniBoss);
+    const auto major = sc::GetEnemyTierExponents(sc::EnemyEncounterTier::MajorBoss);
+    const auto super = sc::GetEnemyTierExponents(sc::EnemyEncounterTier::SuperBoss);
+    CHECK((norm.defense < norm.power && mini.defense < mini.power && major.defense < major.power &&
+           super.defense < super.power));
+    CHECK((major.hp > norm.hp && major.ap > norm.ap && major.power > norm.power &&
+           major.agility > norm.agility && major.ability > norm.ability));
     using K = sc::EnemyStatKind;
     const auto sc_stat = [](std::int64_t val, K k, int base, int eff)
     {
@@ -528,7 +535,7 @@ void CheckLoweredCritAndAdditivePlan()
     namespace sc = runtime::detail;
     // Lowered physical and spell crit bounds (Lv 15 / Lv 35 Nina Modern profile).
     CHECK((sc::kCritAgiMaxBonusPct == 8.0 && sc::kCritAgiHalfK == 300.0));
-    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).crit_cap_pct == 6.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Off).crit_cap_pct == 6.0);
     CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).crit_cap_pct == 8.0);
     CHECK((sc::kSpellCritDefaultModern == 5 && sc::kSpellCritIntDivisor == 45 &&
            sc::kSpellCritPhysicalShareDivisor == 6 && sc::kSpellCritMaxNonGuaranteedPct == 45));
@@ -554,9 +561,9 @@ void CheckLoweredCritAndAdditivePlan()
     CHECK((nina_lv35 >= 10 && nina_lv35 <= 16));
     // Negative scaling never grants a positive party edge, and combined edge caps at 15%.
     CHECK(sc::PartyEdgePercent(-100) == 0);
-    CHECK(sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Balanced, -100, true) == 0);
-    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Balanced, -100, true, 10, 10) == 0);
-    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Overdrive, 125, true, 10, 10) ==
+    CHECK(sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Balanced, -100) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Balanced, -100, 10, 10) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Overdrive, 125, 10, 10) ==
           sc::kPartyEdgeHardCapPct);
     // Combat modifier slots compose additively in ResolveOnce while crit stays multiplicative.
     const sc::ScalingPlan additive_plan =
@@ -622,10 +629,10 @@ void CheckClosedLoopOpposedFactors()
 {
     namespace sc = runtime::detail;
     // 2. Closed-loop opposed factor, triage urgency, and encounter difficulty.
-    CHECK(sc::EvalOpposedFactorPct(200, 200, 100, sc::ScaleCurve::Classic) == 100);
-    CHECK(sc::EvalOpposedFactorPct(200, 0, 100, sc::ScaleCurve::Classic) == 100);
-    CHECK(sc::EvalOpposedFactorPct(500, 100, 200, sc::ScaleCurve::Classic) <= sc::kOpposedMaxPct);
-    CHECK(sc::EvalOpposedFactorPct(100, 500, 200, sc::ScaleCurve::Classic) >= sc::kOpposedMinPct);
+    CHECK(sc::EvalOpposedFactorPct(200, 200, 100, sc::ScaleCurve::Off) == 100);
+    CHECK(sc::EvalOpposedFactorPct(200, 0, 100, sc::ScaleCurve::Off) == 100);
+    CHECK(sc::EvalOpposedFactorPct(500, 100, 200, sc::ScaleCurve::Off) <= sc::kOpposedMaxPct);
+    CHECK(sc::EvalOpposedFactorPct(100, 500, 200, sc::ScaleCurve::Off) >= sc::kOpposedMinPct);
     CHECK(sc::EvalTriageUrgencyPct(500, 1000) == 100);
     CHECK(sc::EvalTriageUrgencyPct(100, 1000) > 100);
     CHECK(sc::EvalEncounterDifficultyPct(0, 0) == 100);
@@ -732,8 +739,8 @@ void CheckDebuffCaps()
     const auto buff_od = sc::EvalStatChangeDelta({.delta = 10,
                                                   .atk_int = 300,
                                                   .is_party_caster = true,
-                                                  .overdrive_scaling = true,
-                                                  .scaling_active = true});
+                                                  .scaling_active = true,
+                                                  .curve = sc::ScaleCurve::Overdrive});
     CHECK((buff_mid >= 10 && buff_mid <= 15 && buff_od >= buff_mid && buff_od <= 15));
     CHECK(sc::EvalStatChangeDelta(
               {.delta = 48, .atk_int = 400, .is_party_caster = true, .scaling_active = true}) ==
@@ -885,20 +892,16 @@ void CheckWorldTierAndHyperbolicCap()
 void CheckOrthogonalityAndBossRewards()
 {
     namespace sc = runtime::detail;
-    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).enemy_stat_mult == 1.0 &&
+    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Off).enemy_stat_mult == 1.0 &&
            sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).enemy_stat_mult == 1.0 &&
            sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).enemy_stat_mult == 1.0));
-    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).boss_pressure_mult == 1.0 &&
+    CHECK((sc::GetScaleCurveProfile(sc::ScaleCurve::Off).boss_pressure_mult == 1.0 &&
            sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).boss_pressure_mult == 1.0 &&
            sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).boss_pressure_mult >= 1.0));
-    CHECK((!sc::HeroicBoostActive(sc::ScaleCurve::Overdrive, true) &&
-           sc::HeroicBoostActive(sc::ScaleCurve::Balanced, true)));
-    CHECK((sc::ScalePlayerLevelUpGain(100, sc::ScaleCurve::Classic, false) == 100 &&
-           sc::ScalePlayerLevelUpGain(100, sc::ScaleCurve::Dynamic, false) > 100));
-    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, true) ==
-          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, false));
-    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced, true) >
-          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced, false));
+    CHECK((sc::ScalePlayerLevelUpGain(100, sc::ScaleCurve::Off) == 100 &&
+           sc::ScalePlayerLevelUpGain(100, sc::ScaleCurve::Dynamic) > 100));
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive) >
+          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced));
     const auto native_boss_exp = sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
                                                   .value = 1000,
                                                   .world_tier = 8,
@@ -973,7 +976,7 @@ void CheckItemSourceWeaponVsConsumable()
                                                           .curve = sc::ScaleCurve::Challenge});
     CHECK(heal_dt_zero_slider > 100);
     CHECK(sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Overdrive) >
-          sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Classic));
+          sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Off));
 }
 
 void CheckCurveDiffsAndItemSources()
@@ -985,7 +988,7 @@ void CheckCurveDiffsAndItemSources()
                                                        .is_party_caster = true,
                                                        .is_boss_target = true,
                                                        .scaling_active = true,
-                                                       .curve = sc::ScaleCurve::Classic});
+                                                       .curve = sc::ScaleCurve::Off});
     const auto bdeb_dynamic = sc::EvalStatChangeDelta({.delta = -20,
                                                        .atk_int = 220,
                                                        .def_int = 60,
@@ -1003,7 +1006,7 @@ void CheckCurveDiffsAndItemSources()
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
                               .effective_level = 40,
-                              .curve = sc::ScaleCurve::Classic}));
+                              .curve = sc::ScaleCurve::Off}));
     CHECK(sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
                            .value = 100,
                            .base_level = 10,
@@ -1013,7 +1016,7 @@ void CheckCurveDiffsAndItemSources()
                            .value = 100,
                            .base_level = 10,
                            .effective_level = 40,
-                           .curve = sc::ScaleCurve::Classic}));
+                           .curve = sc::ScaleCurve::Off}));
     CheckItemSourceWeaponVsConsumable();
 }
 
@@ -1045,7 +1048,7 @@ void CheckExclusiveModesAndFormations()
            sc::GetScaleCurveProfile(sc::ScaleCurve::Overdrive).enemy_hp_mult > 1.0 &&
            sc::ApplySpellCritDamage(100, sc::kDamageCapUncapped, 190) == 190));
     CHECK((sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
-                                          sc::ScaleCurve::Classic) == 100 &&
+                                          sc::ScaleCurve::Off) == 100 &&
            sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
                                           sc::ScaleCurve::Overdrive) > 100 &&
            sc::EvalFormationCurveBonusPct(2, 0, true, sc::FormationBonusKind::Defense,
@@ -1076,7 +1079,7 @@ void CheckOverdriveVsClassicCurves()
                                    .atk_int = 200,
                                    .is_party_caster = true,
                                    .scaling_active = true,
-                                   .curve = sc::ScaleCurve::Classic}));
+                                   .curve = sc::ScaleCurve::Off}));
     CHECK(sc::ScaleItemEffect({.value = 100,
                                .kind = sc::ItemEffectKind::HealHp,
                                .source = sc::ItemUseSource::ArmorEffect,
@@ -1094,7 +1097,7 @@ void CheckOverdriveVsClassicCurves()
                                .target_max_pool = 500,
                                .healing_int_scaling = 125,
                                .is_party = true,
-                               .curve = sc::ScaleCurve::Classic}));
+                               .curve = sc::ScaleCurve::Off}));
     CHECK(sc::ScaleAbilityDamage({.value = 100,
                                   .category = sc::AbilityScaleCategory::PercentHp,
                                   .magic_int_scaling = 125,
@@ -1104,20 +1107,20 @@ void CheckOverdriveVsClassicCurves()
                                   .category = sc::AbilityScaleCategory::PercentHp,
                                   .magic_int_scaling = 125,
                                   .is_party = true,
-                                  .curve = sc::ScaleCurve::Classic}));
+                                  .curve = sc::ScaleCurve::Off}));
 }
 
 void CheckDynamicDifficultyCoupling()
 {
     namespace sc = runtime::detail;
-    const auto ddc0 = sc::EvalDynamicDifficultyCoupling(0, 50, sc::ScaleCurve::Balanced);
-    const auto ddc10 = sc::EvalDynamicDifficultyCoupling(10, 50, sc::ScaleCurve::Balanced);
-    CHECK((ddc0.growth_bonus_pct == 0 && ddc0.heal_item_mult == 1.0 && ddc0.regen_dt_mult == 1.0));
-    CHECK((ddc10.growth_bonus_pct == sc::EvalWorldTierProfile(10, 50).party_growth_bonus_pct &&
-           ddc10.growth_bonus_pct >= 25 && ddc10.heal_item_mult >= 1.4 &&
-           ddc10.regen_dt_mult >= 1.4));
-    CHECK(sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 16) >
-          sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 0));
+    const auto wt0 = sc::EvalWorldTierProfile(0, 50);
+    const auto wt10 = sc::EvalWorldTierProfile(10, 50);
+    CHECK((wt0.party_growth_bonus_pct == 0 && wt0.party_heal_mult == 1.0 &&
+           wt0.party_offense_mult == 1.0 && wt0.party_defense_mult == 1.0));
+    CHECK((wt10.party_growth_bonus_pct >= 25 && wt10.party_heal_mult >= 1.4 &&
+           wt10.party_offense_mult >= 1.8 && wt10.party_defense_mult >= 1.6));
+    CHECK(sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, 16) >
+          sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, 0));
     CHECK(sc::ScaleHealAmount({.value = 150,
                                .caster_int = 120,
                                .target_hp = 200,
@@ -1137,6 +1140,82 @@ void CheckDynamicDifficultyCoupling()
     CHECK(sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Balanced, 16) >
           sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Balanced, 0));
     CheckOverdriveVsClassicCurves();
+}
+
+void CheckExtremeInputStability()
+{
+    namespace sc = runtime::detail;
+    constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    constexpr std::int64_t kHugeStat = std::numeric_limits<std::int64_t>::max() / 8;
+
+    // 1. SafeScale handles 0, negative, NaN, +/-Inf, and huge factors without overflow.
+    CHECK(sc::SafeScale(0, 5.0, 1, 999) == 0);
+    CHECK(sc::SafeScale(-42, 5.0, 1, 999) == -42);
+    CHECK(sc::SafeScale(100, kNan, 1, 999) == 1);
+    CHECK(sc::SafeScale(100, kInf, 1, 999) == 999);
+    CHECK(sc::SafeScale(100, -kInf, 1, 999) == 1);
+    CHECK(sc::SafeScale(kHugeStat, 1e100, 1, sc::kSafeRewardCeiling) == sc::kSafeRewardCeiling);
+
+    // 2. EvalEffectiveGrowthLevel + EvalLevelRatio stay finite and strictly monotonic.
+    CHECK(sc::EvalEffectiveGrowthLevel(-50.0) == sc::EvalEffectiveGrowthLevel(0.0));
+    CHECK(sc::EvalLevelRatio(0, 10, 1.2) == 1.0);
+    CHECK(sc::EvalLevelRatio(10, -5, 1.2) == 1.0);
+    double prev_lvl = sc::EvalEffectiveGrowthLevel(1.0);
+    for (int lv : {10, 40, 60, 99, 150, 255, 1000})
+    {
+        const double cur = sc::EvalEffectiveGrowthLevel(static_cast<double>(lv));
+        CHECK((std::isfinite(cur) && cur > prev_lvl));
+        prev_lvl = cur;
+    }
+
+    // 3. EvalEffectiveStat: strictly monotonic and bounded across all 5 curves & extreme inputs.
+    for (const sc::ScaleCurve c :
+         {sc::ScaleCurve::Off, sc::ScaleCurve::Balanced, sc::ScaleCurve::Dynamic,
+          sc::ScaleCurve::Challenge, sc::ScaleCurve::Overdrive})
+    {
+        CHECK((sc::EvalEffectiveStat(0, 200, c) == 0 && sc::EvalEffectiveStat(-100, 200, c) == 0));
+        std::int64_t prev = 0;
+        for (const std::int64_t s : {std::int64_t{50}, std::int64_t{200}, std::int64_t{400},
+                                     std::int64_t{999}, std::int64_t{100000}, kHugeStat})
+        {
+            const std::int64_t eff = sc::EvalEffectiveStat(s, 200, c);
+            CHECK((eff >= prev && eff <= std::numeric_limits<std::int64_t>::max() / 4));
+            if (s > prev)
+            {
+                CHECK(eff > prev);
+            }
+            prev = eff;
+        }
+    }
+
+    // 4. EvalHyperbolicBonus and EvalOpposedRatio: finite, bounded, NaN/Inf-safe.
+    CHECK((sc::EvalHyperbolicBonus(kNan, 40.0, 200.0, 100) == 0.0 &&
+           sc::EvalHyperbolicBonus(kInf, 40.0, 200.0, 100) == 0.0 &&
+           sc::EvalHyperbolicBonus(1e12, 40.0, 200.0, 150) <= 60.0));
+    CHECK((sc::EvalOpposedRatio(kNan, 100.0, 100, 80, 125) == 100 &&
+           sc::EvalOpposedRatio(100.0, kInf, 100, 80, 125) == 100 &&
+           sc::EvalOpposedRatio(1e9, 1.0, 150, 80, 125) == 125 &&
+           sc::EvalOpposedRatio(1.0, 1e9, 150, 80, 125) == 80));
+
+    // 5. EvalWorldTierProfile: exact identity at DT 0, strict monotonicity across DT 0..10,
+    //    and safe clamping for out-of-range tiers.
+    const auto wt_neg = sc::EvalWorldTierProfile(-5, 50, 255);
+    const auto wt_hi = sc::EvalWorldTierProfile(99, 50, 255);
+    CHECK((wt_neg.tier == 0 && wt_neg.hp_mult == 1.0 && wt_neg.party_offense_mult == 1.0));
+    CHECK(wt_hi.tier == 10);
+    auto prev_wt = sc::EvalWorldTierProfile(0, 50, 255);
+    for (int t = 1; t <= 10; ++t)
+    {
+        const auto cur = sc::EvalWorldTierProfile(t, 50, 255);
+        CHECK((cur.hp_mult > prev_wt.hp_mult && cur.core_mult > prev_wt.core_mult &&
+               cur.exp_mult > prev_wt.exp_mult && cur.zenny_mult > prev_wt.zenny_mult &&
+               cur.party_offense_mult > prev_wt.party_offense_mult &&
+               cur.party_defense_mult > prev_wt.party_defense_mult &&
+               cur.party_heal_mult > prev_wt.party_heal_mult &&
+               cur.party_ap_cost_mult < prev_wt.party_ap_cost_mult));
+        prev_wt = cur;
+    }
 }
 
 void CheckBossStatScaling()
@@ -1410,19 +1489,16 @@ void CheckFeatureBehaviors()
     CHECK(host_reg.Register(widescreen));
     CHECK(host_reg.Register(tex_scale));
     Settings s{};
-    s.widescreen_mode = 2;
+    s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect16x9);
     s.texture_scale = 4;
     host_reg.OnSettingsAll(s, false);
-    CHECK((s_ws_extra == 54 && s_tex_scale == 4 && s_tex_algo == 1));
-    s.widescreen_mode = 4;
+    CHECK((s_ws_extra == 53 && s_tex_scale == 4 && s_tex_algo == 1));
+    s.widescreen_mode = static_cast<int>(WidescreenMode::Auto);
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == WidescreenController::kExtraColsAuto);
-    s.widescreen_mode = 5;
+    s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect21x9);
     host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == 80);
-    s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x10);
-    host_reg.OnSettingsAll(s, false);
-    CHECK(s_ws_extra == WidescreenController::kExtraCols32x10);
+    CHECK(s_ws_extra == 120);
     s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x9);
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == WidescreenController::kExtraCols32x9);
@@ -1760,8 +1836,8 @@ void CheckDrainHpAndContextHelpers(runtime::detail::AbilityScaleRequest& drain_r
                                  .healing_int_scaling = 125,
                                  .monster_level_scaling = sc::kAreaScalingOff};
     CHECK(sc::ResolvePartyEdgePct(ctx, ctx.magic_int_scaling) ==
-          sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Dynamic, 125, false));
-    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Classic, 125, false) < sc::PartyEdgePercent(125));
+          sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Dynamic, 125));
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Off, 125) < sc::PartyEdgePercent(125));
     CHECK(sc::EvalBoundedStatBonusDelta(120, sc::kCritAgiSoftCap, 25.0, 120.0, 125,
                                         sc::ScaleCurve::Balanced) > 0);
 }
@@ -2006,6 +2082,7 @@ void CheckGameplayPresets()
     CheckCurveDiffsAndItemSources();
     CheckExclusiveModesAndFormations();
     CheckDynamicDifficultyCoupling();
+    CheckExtremeInputStability();
     CheckUnboundCheatsAndCustomPresets();
 }
 

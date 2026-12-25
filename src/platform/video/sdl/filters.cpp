@@ -2192,11 +2192,11 @@ void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int p
     }
     else if (post_aa == PostAaMode::Smaa)
     {
-        RunSmaaPass(cmd, cur, cur.rect.w, cur.rect.h, midpoint, page);
+        RunSmaaPass(cmd, cur, post_w, post_h, midpoint, page);
     }
     else if (post_aa == PostAaMode::Cmaa2)
     {
-        RunCmaa2Pass(cmd, cur, cur.rect.w, cur.rect.h);
+        RunCmaa2Pass(cmd, cur, post_w, post_h);
     }
 }
 
@@ -2223,9 +2223,10 @@ PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsig
     return ubo;
 }
 
-void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, DisplayEffect effect)
+void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
+                                 DisplayEffect effect)
 {
-    if (!IsWorldStylisticEffect(effect) || cur.tex == nullptr || cur.rect.w <= 0 || cur.rect.h <= 0)
+    if (!IsWorldStylisticEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
     {
         return;
     }
@@ -2234,8 +2235,8 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
     {
         return;
     }
-    const auto dw = static_cast<unsigned>(cur.rect.w);
-    const auto dh = static_cast<unsigned>(cur.rect.h);
+    const auto dw = static_cast<unsigned>(post_w);
+    const auto dh = static_cast<unsigned>(post_h);
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     auto& slot = PostPass(DisplayEffectSlot(effect));
     SDL_GPUTexture* out_tex = EnsurePostTarget(slot, dw, dh, post_fmt);
@@ -2245,7 +2246,7 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
     {
         return;
     }
-    const SDL_Rect dst{0, 0, cur.rect.w, cur.rect.h};
+    const SDL_Rect dst{0, 0, post_w, post_h};
     const auto eff_w = static_cast<float>(std::max(1, EffectiveDisplayWidth()));
     const auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, effect);
     DrawFullscreenPass(cmd, pipe, out_tex, false, dst, cur.tex, ubo);
@@ -2277,15 +2278,16 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
             pres_scale /= 2U;
         }
     }
+    // Cap post-processing to the output rect when supersampling (e.g. 4x/5x on 800p/1080p) so
+    // Chroma Smooth, Deband, Bloom, DoF, WorldStylisticEffect, SMAA, and CMAA2 do not shade
+    // extra supersampled pixels that the final present pass immediately downscales away.
+    const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
+    const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
     if (plan.run_chroma_smooth)
     {
         RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h);
+                          post_w, post_h);
     }
-    // Cap Deband/FXAA to the output rect when supersampling (e.g. 4x on 720p/800p) so we do not
-    // shade and write 2.3x extra pixels that the final present pass immediately downscales away.
-    const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
-    const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
     if (plan.run_deband)
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
@@ -2299,7 +2301,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     {
         RunDofPass(cmd, cur, post_w, post_h, midpoint, page, plan.dof_level);
     }
-    RunWorldStylisticEffectPass(cmd, cur, plan.world_stylistic_effect);
+    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, plan.world_stylistic_effect);
     // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
     RunPendingBattleOcclusionReveal(cmd, cur);
     // Stage 6: Post-AA (CMAA2 / SMAA / FXAA).

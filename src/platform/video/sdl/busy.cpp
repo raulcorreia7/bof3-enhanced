@@ -62,6 +62,7 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
     DrmBusyTotals totals;
 #ifdef __linux__
     std::vector<std::pair<std::string, std::uint64_t>> seen;
+    seen.reserve(8U);
     std::error_code error;
     for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
          it.increment(error))

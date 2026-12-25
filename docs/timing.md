@@ -34,7 +34,7 @@ out=$(mktemp -d)
 python3 -c 'from pathlib import Path; from tools.route import load; print(load(Path("tests/routes/dauna-exit.txt")).flat)' > "$out/route.txt"
 shots=$(python3 -c 'print(",".join(map(str, range(2441, 2501))))')
 build/linux-x64/bin/bof3-enhanced --disc "$BOF3_DISC" --headless --fast-cd-load \
-  --input "$out/route.txt" --frames 2500 --set video.aspect=display --set video.widescreen=21_9 \
+  --input "$out/route.txt" --frames 2500 --set video.aspect=fit --set video.widescreen=21_9 \
   --out "$out" --shot "$shots" --digest-log "$out/trace.tsv"
 ```
 

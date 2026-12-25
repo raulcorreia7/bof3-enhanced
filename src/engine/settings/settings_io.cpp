@@ -35,29 +35,11 @@ namespace runtime
 namespace
 {
 
-bool MatchesLegacyAlias(std::string_view aliases, std::string_view lower) noexcept
-{
-    while (!aliases.empty())
-    {
-        const std::size_t comma = aliases.find(',');
-        if (aliases.substr(0U, comma) == lower)
-        {
-            return true;
-        }
-        if (comma == std::string_view::npos)
-        {
-            break;
-        }
-        aliases.remove_prefix(comma + 1U);
-    }
-    return false;
-}
-
 int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
     for (const ChoiceOption& opt : spec.choices)
     {
-        if (opt.config_name == lower || MatchesLegacyAlias(opt.legacy_name, lower))
+        if (opt.config_name == lower)
         {
             return opt.value;
         }

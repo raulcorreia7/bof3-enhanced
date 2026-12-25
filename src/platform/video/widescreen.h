@@ -6,18 +6,17 @@ namespace platform::gfx
 {
 
 inline constexpr int kWidescreenBaseWidth = 320;
+inline constexpr int kWidescreenBaseHeight = 240;
 inline constexpr float kWidescreenAspectFourThirds = 4.0F / 3.0F;
 inline constexpr float kWidescreenBaseHorizRange = 256.0F;
 inline constexpr int kWidescreenAutoSentinel = -1;
 
 inline constexpr int kWidescreenModeOff = 0;
-inline constexpr int kWidescreenMode16x10 = 1;
-inline constexpr int kWidescreenMode16x9 = 2;
-inline constexpr int kWidescreenMode21x9 = 3;
-inline constexpr int kWidescreenModeAuto = 4;
-inline constexpr int kWidescreenMode18x9 = 5;
-inline constexpr int kWidescreenMode32x10 = 6;
-inline constexpr int kWidescreenMode32x9 = 7;
+inline constexpr int kWidescreenModeAuto = 1;
+inline constexpr int kWidescreenMode16x10 = 2;
+inline constexpr int kWidescreenMode16x9 = 3;
+inline constexpr int kWidescreenMode21x9 = 4;
+inline constexpr int kWidescreenMode32x9 = 5;
 
 struct WidescreenRequest
 {
@@ -27,6 +26,7 @@ struct WidescreenRequest
     PresentRect safe_area{};
     float base_aspect = kWidescreenAspectFourThirds;
     float pixel_aspect_ratio = 1.0F;
+    bool integer_scale = false;
 };
 
 /// Compute the base display aspect ratio for the active console timing and aspect mode.
@@ -44,5 +44,10 @@ ResolveWidescreenPresetExtraCols(int mode,
 
 /// Scale factor applied to 3D perspective motion travel limits (clamped to [1.0, 2.0]).
 [[nodiscard]] float WidescreenMotionTravelScale(int logical_width) noexcept;
+
+/// Resolve the Auto internal resolution scale factor against the visible display dimensions.
+[[nodiscard]] unsigned ResolveAutoInternalResScale(int win_w, int win_h, int visible_w,
+                                                   int visible_h, AspectMode aspect_mode,
+                                                   unsigned cap) noexcept;
 
 } // namespace platform::gfx

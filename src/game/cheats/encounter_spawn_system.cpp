@@ -1100,7 +1100,6 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
         .boss_scaling_mode = s_options.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
     }));

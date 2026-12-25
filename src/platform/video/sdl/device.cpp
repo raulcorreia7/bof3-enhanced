@@ -2255,6 +2255,7 @@ void ApplyPendingWidescreen()
         .safe_area = full,
         .base_aspect = base_aspect,
         .pixel_aspect_ratio = 1.0F,
+        .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
     });
     SetWidescreenExtraCols(layout.extra_cols);
 }
@@ -2308,9 +2309,19 @@ std::uint32_t GetInternalResolution()
 
 void SetAspectMode(int mode)
 {
-    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::ConsolePar);
-    const int clamped = core::Clamp(mode, 0, kMaxAspectMode);
-    ActiveGPU().present.present_aspect_mode = static_cast<AspectMode>(clamped);
+    constexpr int kMaxAspectMode = static_cast<int>(AspectMode::Stretch);
+    const auto next = static_cast<AspectMode>(core::Clamp(mode, 0, kMaxAspectMode));
+    GPUContext& gpu = ActiveGPU();
+    if (gpu.present.present_aspect_mode == next)
+    {
+        return;
+    }
+    gpu.present.present_aspect_mode = next;
+    gpu.present.display_target_dirty = true;
+    if (gpu.present.widescreen_auto)
+    {
+        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+    }
 }
 
 WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h, PresentRect safe_area,

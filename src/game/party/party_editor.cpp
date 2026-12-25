@@ -766,7 +766,7 @@ static CalcRules ResolveExtendedLevelRules(int max_level, runtime::detail::Scale
     rules.levels.max_level =
         std::clamp(max_level, runtime::detail::kMaxLevelRetail, runtime::detail::kMaxLevelUnlocked);
     rules.levels.scaling_curve = static_cast<int32_t>(curve);
-    if (curve != runtime::detail::ScaleCurve::Classic)
+    if (curve != runtime::detail::ScaleCurve::Off)
     {
         rules.levels.post_cap_efficiency_pct = curve == runtime::detail::ScaleCurve::Overdrive
                                                    ? kSurgePostCapEffPct
@@ -785,7 +785,7 @@ static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, 
     while (new_level < capped_max)
     {
         uint32_t step_exp = CalcLevelUpExp(ops, &rules, char_id, new_level);
-        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Classic)
+        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Off)
         {
             step_exp = runtime::detail::EvalPostTableExp(
                 new_level, vanilla_rows, rules.levels.past_table_exp_base,

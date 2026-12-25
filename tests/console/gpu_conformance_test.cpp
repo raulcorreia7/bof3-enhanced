@@ -1288,7 +1288,7 @@ void TestScaledTargetRetry()
 {
     namespace detail = platform::gfx::detail;
     BeginCanvas(2U);
-    auto& gpu = detail::ActiveGPU();
+    auto& gpu = platform::gfx::detail::ActiveGPU();
     const unsigned scale = gpu.targets.requested_nx_scale;
     const SDL_GPUSampleCount samples = gpu.targets.requested_samples;
     gpu.targets.requested_samples = SDL_GPU_SAMPLECOUNT_2;
@@ -1471,19 +1471,41 @@ void TestPresentAspectModes()
     platform::gfx::SetPresentShader(1);
     UploadBorderTestFrame();
     constexpr std::array<PresentBorderCase, 8> kCases = {{
-        {640, 360, platform::gfx::AspectMode::FourThree, 80, 0, 480, 360, false},
+        {640, 360, platform::gfx::AspectMode::Fit, 80, 0, 480, 360, false},
         {640, 360, platform::gfx::AspectMode::Integer, 160, 60, 320, 240, false},
         {640, 360, platform::gfx::AspectMode::Stretch, 0, 0, 640, 360, false},
-        {640, 360, platform::gfx::AspectMode::Crop16x9, 0, 0, 640, 360, true},
-        {1280, 720, platform::gfx::AspectMode::FourThree, 160, 0, 960, 720, false},
+        {640, 360, platform::gfx::AspectMode::ZoomFill, 0, 0, 640, 360, true},
+        {1280, 720, platform::gfx::AspectMode::Fit, 160, 0, 960, 720, false},
         {1280, 720, platform::gfx::AspectMode::Integer, 160, 0, 960, 720, false},
         {1280, 720, platform::gfx::AspectMode::Stretch, 0, 0, 1280, 720, false},
-        {1280, 720, platform::gfx::AspectMode::Crop16x9, 0, 0, 1280, 720, true},
+        {1280, 720, platform::gfx::AspectMode::ZoomFill, 0, 0, 1280, 720, true},
     }};
     for (const PresentBorderCase& c : kCases)
     {
         CheckPresentBorderCase(c);
     }
+    // Verify Auto Widescreen never overrides explicit Integer or ZoomFill into Stretch.
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const bool prev_auto = gpu.present.widescreen_auto;
+    const int prev_cols = gpu.present.present_widescreen_extra_cols;
+    gpu.present.widescreen_auto = true;
+    CheckPresentBorderCase(
+        {640, 360, platform::gfx::AspectMode::Integer, 160, 60, 320, 240, false});
+    CheckPresentBorderCase({1280, 720, platform::gfx::AspectMode::ZoomFill, 0, 0, 1280, 720, true});
+    // 16:10 ZoomFill (1280x800): fills entire window width & height with cropped top/bottom edges.
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::ZoomFill));
+    unsigned char* deck_rgb = platform::gfx::AllocCapturedPresentFrame(1280, 800);
+    CHECK(deck_rgb != nullptr);
+    if (deck_rgb != nullptr)
+    {
+        CHECK(PixelMatches(deck_rgb, 1280, 0, 400, 0U, 0U, 248U));
+        CHECK(PixelMatches(deck_rgb, 1280, 1279, 400, 248U, 248U, 0U));
+        CHECK(!PixelMatches(deck_rgb, 1280, 640, 0, 248U, 0U, 0U));
+        CHECK(!PixelMatches(deck_rgb, 1280, 640, 799, 0U, 248U, 0U));
+        std::free(deck_rgb);
+    }
+    gpu.present.widescreen_auto = prev_auto;
+    gpu.present.present_widescreen_extra_cols = prev_cols;
     platform::gfx::SetAspectMode(0);
     platform::gfx::SetPresentShader(0);
 }
@@ -1887,7 +1909,7 @@ void TestOutputFilterSelectors()
     const auto game_bicubic = CaptureFrameVec(gw, gh);
 
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 
     // Each output filter pass produces a distinct result.
     CHECK(out_nearest != out_bilinear);
@@ -1969,7 +1991,7 @@ void TestPostFilterChainAndLazyMemory()
     CHECK(CapturePresentVec(kOutW, kOutH) == out_none);
 
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void EmitWidescreenTestScene()

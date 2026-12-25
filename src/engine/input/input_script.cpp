@@ -689,7 +689,6 @@ constexpr std::array<std::pair<std::string_view, bool CheatSettings::*>, kCheatB
         {"always_run", &CheatSettings::always_run},
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
-        {"overdrive_scaling", &CheatSettings::overdrive_scaling},
         {"desert_compass", &CheatSettings::desert_compass},
     }};
 

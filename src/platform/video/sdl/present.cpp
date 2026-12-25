@@ -90,28 +90,28 @@ PresentRect IntegerRectInWindow(int win_w, int win_h, int disp_w, int disp_h,
     return {(win_w - w) / 2, (win_h - h) / 2, w, h};
 }
 
-PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
+PresentLayout ZoomFillLayout(int win_w, int win_h, PresentRect full_src,
                              float display_aspect) noexcept
 {
     if (win_w <= 0 || win_h <= 0)
     {
         return {full_src, {0, 0, 0, 0}};
     }
-    constexpr float kAspect16x9 = 16.0F / 9.0F;
-    const PresentRect dst = FitRectToWindow(kAspect16x9, win_w, win_h);
+    const float win_aspect = static_cast<float>(win_w) / static_cast<float>(win_h);
+    const PresentRect dst{0, 0, win_w, win_h};
     PresentRect src = full_src;
-    if (std::isfinite(display_aspect) && display_aspect > 0.0F && display_aspect < kAspect16x9 &&
+    if (std::isfinite(display_aspect) && display_aspect > 0.0F && display_aspect < win_aspect &&
         full_src.h > 0)
     {
-        const float keep = display_aspect / kAspect16x9;
+        const float keep = display_aspect / win_aspect;
         const int crop_h = core::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.h) * keep)), 1, full_src.h);
         src.y = full_src.y + ((full_src.h - crop_h) / 2);
         src.h = crop_h;
     }
-    else if (std::isfinite(display_aspect) && display_aspect > kAspect16x9 && full_src.w > 0)
+    else if (std::isfinite(display_aspect) && display_aspect > win_aspect && full_src.w > 0)
     {
-        const float keep = kAspect16x9 / display_aspect;
+        const float keep = win_aspect / display_aspect;
         const int crop_w = core::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.w) * keep)), 1, full_src.w);
         src.x = full_src.x + ((full_src.w - crop_w) / 2);
@@ -330,7 +330,7 @@ struct PresentSourceSpec
     int disp_w = 0;
     int disp_h = 0;
     float aspect = kAspectFourThirds;
-    AspectMode mode = AspectMode::FourThree;
+    AspectMode mode = AspectMode::Fit;
 };
 
 void CropOverscan(PresentSourceSpec& out, int page, int scale) noexcept
@@ -365,7 +365,7 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     PresentSourceSpec out{};
     out.disp_w = gpu.disp_w;
     out.disp_h = gpu.disp_h;
-    out.aspect = gpu.present.present_aspect_mode == AspectMode::ConsolePar
+    out.aspect = gpu.present.present_aspect_mode == AspectMode::FitCrt
                      ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
                                             gpu.present.display_pal)
                      : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
@@ -405,7 +405,7 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
         out.disp_w = kVRAMWidth;
         out.disp_h = kVRAMHeight;
         out.aspect = static_cast<float>(kVRAMWidth) / static_cast<float>(kVRAMHeight);
-        out.mode = AspectMode::FourThree;
+        out.mode = AspectMode::Fit;
         return out;
     }
     out.full_src = {gpu.disp_x * scale, gpu.disp_y * scale, gpu.disp_w * scale, gpu.disp_h * scale};
@@ -415,6 +415,10 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
 AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
                                     const PresentRect& full_dst) noexcept
 {
+    if (src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt)
+    {
+        return src.mode;
+    }
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
@@ -853,9 +857,9 @@ PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, Presen
         return {full_src, platform::gfx::detail::IntegerRectInWindow(win_w, win_h, disp_w, disp_h,
                                                                      display_aspect)};
     }
-    if (mode == AspectMode::Crop16x9)
+    if (mode == AspectMode::ZoomFill)
     {
-        return platform::gfx::detail::Crop16x9Layout(win_w, win_h, full_src, display_aspect);
+        return platform::gfx::detail::ZoomFillLayout(win_w, win_h, full_src, display_aspect);
     }
     return {full_src, platform::gfx::detail::FitRectToWindow(display_aspect, win_w, win_h)};
 }

@@ -216,11 +216,6 @@ int32_t ExtraPlayerEdgePct() noexcept
     return s_options.rng_mode == kRngModeLucky ? kLuckyExtraEdgePct : 0;
 }
 
-bool OverdriveScalingActive() noexcept
-{
-    return s_options.overdrive_scaling != 0U;
-}
-
 int32_t ComebackBonusForSlot(int slot)
 {
     if (!IsPartySlot(slot))
@@ -228,8 +223,8 @@ int32_t ComebackBonusForSlot(int slot)
         return 0;
     }
     return sc::EvalComebackBonusPct(g_Game.members[slot].chr.hp,
-                                    g_Game.members[slot].chr.stats.max_hp, true, ActiveScaleCurve(),
-                                    OverdriveScalingActive());
+                                    g_Game.members[slot].chr.stats.max_hp, true,
+                                    ActiveScaleCurve());
 }
 
 int32_t EffectiveMagicScaling()
@@ -278,7 +273,6 @@ std::int64_t EvalEvadeHookValue(std::int64_t value, const HitHookContext& ctx,
         .is_party_defender = IsPartySlot(ctx.defender),
         .modern_rng = ctx.modern_rng,
         .lucky_rng = ctx.lucky_rng,
-        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
     });
     return evade_pct <= 0 ? -1 : (evade_pct - 1);
@@ -333,7 +327,6 @@ static std::int64_t EvalStatChangeDeltaHookValue(std::int64_t value, const HitHo
         .def_int = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->intelligence) : 0,
         .is_party_caster = IsPartySlot(ctx.attacker),
         .is_boss_target = sc::IsBossEncounterTier(target_tier),
-        .overdrive_scaling = OverdriveScalingActive(),
         .scaling_active = ctx.scaling_active,
         .tier = target_tier,
         .curve = ActiveScaleCurve(),
@@ -407,7 +400,7 @@ static int64_t ApplyFormationSynergy(int64_t value, int actor, int target,
         return value;
     }
     const double mult = FormationSynergyMult(actor, target, kind);
-    return mult == 1.0 ? value : sc::EvalCurveFactor(value, mult, sc::kDamageCapUncapped);
+    return mult == 1.0 ? value : sc::SafeScale(value, mult, 1, sc::kDamageCapUncapped);
 }
 
 int64_t HandleElementResistanceHook(int64_t value, va_list context)
@@ -472,7 +465,6 @@ MakeAbilityRequest(int64_t value, sc::AbilityScaleCategory category, int actor,
         .is_boss = meta.is_boss,
         .tier = meta.tier,
         .boss_scaling_mode = meta.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
@@ -628,7 +620,6 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
         .is_boss = meta.is_boss,
         .tier = meta.tier,
         .boss_scaling_mode = meta.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(caster),
@@ -675,7 +666,6 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
         .is_boss = meta.is_boss,
         .tier = meta.tier,
         .boss_scaling_mode = meta.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
@@ -797,7 +787,6 @@ static bool RollSpellCritForPair(int actor, int target, int ability_id,
         .is_party = atk.is_party,
         .curve = ActiveScaleCurve(),
         .rng_bonus_pct = SpellCritRngBonusPct() + dt_crit,
-        .overdrive_scaling = OverdriveScalingActive(),
     });
     if (chance >= sc::kPercent)
     {
@@ -1063,10 +1052,11 @@ static bool ApplyAdditiveCritAgi(int slot, int is_reprisal, int64_t& chance)
 {
     if (const Stats* stats = BattlerStatsFor(slot); stats != nullptr)
     {
-        const double max_bonus_pct = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct;
-        const int64_t delta = sc::EvalBoundedStatBonusDelta(
-            stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
-            s_options.crit_agi_scaling, ActiveScaleCurve(), OverdriveScalingActive());
+        const sc::ScaleCurve eff_curve = ActiveScaleCurve();
+        const double max_bonus_pct = sc::GetScaleCurveProfile(eff_curve).crit_cap_pct;
+        const int64_t delta =
+            sc::EvalBoundedStatBonusDelta(stats->agility, sc::kCritAgiSoftCap, max_bonus_pct,
+                                          sc::kCritAgiHalfK, s_options.crit_agi_scaling, eff_curve);
         chance = s_options.crit_agi_scaling > 0 ? (chance + delta) : (chance - delta);
         if (chance <= 0)
         {
@@ -1128,11 +1118,11 @@ int64_t HandleTurnSpeedHook(int64_t value, va_list context)
     double mult = 1.0;
     if (s_options.turn_speed_scaling != 0)
     {
-        const double spd_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).turn_speed_cap_pct;
+        const sc::ScaleCurve eff_curve = ActiveScaleCurve();
+        const double spd_cap = sc::GetScaleCurveProfile(eff_curve).turn_speed_cap_pct;
         const int64_t bonus_pct = sc::EvalBoundedStatBonusPct(
             stats->agility, sc::kTurnSpeedAgiSoftCap, spd_cap, sc::kTurnSpeedHalfK,
-            s_options.turn_speed_scaling, party, ActiveScaleCurve(), ExtraPlayerEdgePct(), 0,
-            OverdriveScalingActive());
+            s_options.turn_speed_scaling, party, eff_curve, ExtraPlayerEdgePct(), 0);
         mult *= static_cast<double>(bonus_pct) / static_cast<double>(sc::kPercent);
     }
     if (party && world_tier > sc::kWorldTierNeutral)
@@ -1206,10 +1196,8 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
     rate_bp = static_cast<uint64_t>(std::max<int64_t>(edged, 0));
     if (healing)
     {
-        const double rmult =
-            sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult *
-            sc::EvalDynamicDifficultyCoupling(EffectiveWorldTier(), 1, ActiveScaleCurve())
-                .regen_dt_mult;
+        const double rmult = sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult *
+                             sc::EvalWorldTierProfile(EffectiveWorldTier()).party_heal_mult;
         if (rmult != 1.0)
         {
             rate_bp = static_cast<uint64_t>(

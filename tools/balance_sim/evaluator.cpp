@@ -226,7 +226,7 @@ int EvalPlayerPhysicalDamage(const StatBlock& attacker, const ScaledEnemy& enemy
     const double bonus_pct = slider > 0
                                  ? static_cast<double>(rd::EvalBoundedStatBonusPct(
                                        attacker.pwr, kDefaultPlayerSoftCap, profile.skill_cap_pct,
-                                       rd::kSkillPwrHalfK, slider, true, c, false))
+                                       rd::kSkillPwrHalfK, slider, true, c))
                                  : kPercentD;
     const double opp_pct = slider > 0 ? static_cast<double>(rd::EvalOpposedFactorPct(
                                             attacker.pwr, enemy.stats.def, slider, c))
@@ -253,7 +253,7 @@ int EvalPlayerSpellDamage(const StatBlock& caster, const ScaledEnemy& enemy, con
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
     const double bonus_pct = slider > 0 ? static_cast<double>(rd::EvalBoundedStatBonusPct(
                                               caster.intel, kMagicIntSoftCap, profile.magic_cap_pct,
-                                              kMagicIntHalfK, slider, true, c, false))
+                                              kMagicIntHalfK, slider, true, c))
                                         : kPercentD;
     const double opp_pct = slider > 0 ? static_cast<double>(rd::EvalOpposedFactorPct(
                                             caster.intel, enemy.stats.intel, slider, c))
@@ -331,16 +331,16 @@ int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int format
 {
     const rd::ScaleCurve c = ToCurveEnum(curve);
     const auto profile = rd::GetScaleCurveProfile(c);
-    const auto ddc = rd::EvalDynamicDifficultyCoupling(world_tier, 1, c);
+    const auto wt = rd::EvalWorldTierProfile(world_tier);
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
     const double bonus_pct = slider > 0 ? static_cast<double>(rd::EvalBoundedStatBonusPct(
                                               healer.intel, kMagicIntSoftCap, profile.heal_cap_pct,
-                                              kMagicIntHalfK, slider, true, c, false))
+                                              kMagicIntHalfK, slider, true, c))
                                         : kPercentD;
     const double form_pct = static_cast<double>(
         rd::EvalFormationCurveBonusPct(formation_id, slot == kFormationOffenseSlot ? 2 : slot, true,
                                        rd::FormationBonusKind::Heal, c));
-    const double combat_mult = CombineAdditiveCombatMult(bonus_pct / kPercentD, ddc.heal_item_mult,
+    const double combat_mult = CombineAdditiveCombatMult(bonus_pct / kPercentD, wt.party_heal_mult,
                                                          form_pct / kPercentD, 1.0);
     const double heal = static_cast<double>(std::max(1, base_heal)) * combat_mult;
     return std::clamp(static_cast<int>(std::llround(heal)), 1, 9999);

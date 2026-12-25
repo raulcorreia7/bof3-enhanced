@@ -57,7 +57,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     {
         .preset = LookPreset::Vanilla,
         .internal_res = kInternalRes1x,
-        .aspect_mode = kDefaultAspectMode,
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FitCrt),
         .widescreen_mode = static_cast<int>(WidescreenMode::Off),
         .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
@@ -67,7 +67,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     {
         .preset = LookPreset::Enhanced,
         .internal_res = kAutoInternalRes,
-        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
         .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
         .pixel_art_smoothing = 1,
@@ -75,6 +75,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
             static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
+        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
@@ -85,9 +86,9 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     },
     {
         .preset = LookPreset::Smooth,
-        .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .internal_res = kAutoInternalRes,
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa4x),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::SharpBilinear),
         .pixel_art_smoothing = 2,
@@ -106,14 +107,15 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     },
     {
         .preset = LookPreset::SteamDeck,
-        .internal_res = kInternalRes2x,
-        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .internal_res = kAutoInternalRes,
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
         .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
         .battle_occlusion_reveal =
             static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Fxaa),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
+        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
@@ -124,8 +126,8 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     },
     {
         .preset = LookPreset::ModernHd,
-        .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree),
+        .internal_res = kAutoInternalRes,
+        .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
         .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::gfx::TextureFilter::PixelArtAA),
@@ -222,7 +224,6 @@ struct GameplayPresetSpec
     int steal_rate_percent = kPresetPercentDefault;
     int escape_rate_percent = kPresetPercentDefault;
     int scaling_curve = 0;
-    bool overdrive_scaling = false;
     int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
     int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;
@@ -392,7 +393,6 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .steal_rate_mode = 2,
         .escape_rate_mode = 3,
         .scaling_curve = 4,
-        .overdrive_scaling = true,
         .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
         .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .max_level = runtime::detail::kMaxLevelUnlocked,
@@ -504,7 +504,6 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"cheats.escape_rate_percent", "cheats.battle"},
     {"cheats.rng_mode", "cheats.battle", "rng"},
     {"cheats.scaling_curve", "cheats.scaling"},
-    {"cheats.overdrive_scaling", "cheats.scaling"},
     {"cheats.enemy_pack_scaling", "cheats.scaling"},
     {"cheats.boss_scaling_mode", "cheats.scaling"},
     {"cheats.difficulty_scaling_mode", "cheats.scaling"},
@@ -806,7 +805,6 @@ bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p)
            c.learn_rate_percent == p.learn_rate_percent &&
            c.steal_rate_percent == p.steal_rate_percent &&
            c.escape_rate_percent == p.escape_rate_percent && c.scaling_curve == p.scaling_curve &&
-           c.overdrive_scaling == p.overdrive_scaling &&
            c.enemy_pack_scaling == p.enemy_pack_scaling &&
            c.boss_scaling_mode == p.boss_scaling_mode && c.max_level == p.max_level &&
            c.magic_int_scaling == p.magic_int_scaling &&
@@ -908,7 +906,6 @@ void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) n
     c.steal_rate_percent = p.steal_rate_percent;
     c.escape_rate_percent = p.escape_rate_percent;
     c.scaling_curve = p.scaling_curve;
-    c.overdrive_scaling = p.overdrive_scaling;
     c.enemy_pack_scaling = p.enemy_pack_scaling;
     c.boss_scaling_mode = p.boss_scaling_mode;
     c.max_level = p.max_level;
@@ -1060,7 +1057,6 @@ void ApplyScalingCurveDefaults(CheatSettings& cheats, int curve) noexcept
     int regen_pct = kPresetPercentOff;
     int spell_crit = kPresetPercentOff;
     int ap_pct = kPresetPercentDefault;
-    bool overdrive = false;
     switch (clamped)
     {
     case kCurveBalanced:
@@ -1084,7 +1080,6 @@ void ApplyScalingCurveDefaults(CheatSettings& cheats, int curve) noexcept
         regen_pct = kPresetPercentScalingOverdrive;
         spell_crit = kPresetSpellCritOverdrive;
         ap_pct = kPresetPercentApOverdrive;
-        overdrive = true;
         break;
     default:
         break;
@@ -1098,7 +1093,6 @@ void ApplyScalingCurveDefaults(CheatSettings& cheats, int curve) noexcept
     cheats.spell_crit_percent = spell_crit;
     cheats.ap_cost_percent = ap_pct;
     cheats.dragon_ap_percent = ap_pct;
-    cheats.overdrive_scaling = overdrive;
 }
 
 namespace
@@ -1230,7 +1224,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
         }
     }
     settings.internal_res = kInternalRes1x;
-    settings.aspect_mode = kDefaultAspectMode;
+    settings.aspect_mode = static_cast<int>(platform::gfx::AspectMode::FitCrt);
     settings.widescreen_mode = static_cast<int>(WidescreenMode::Off);
     settings.texture_policy = kDefaultTexturePolicy;
     settings.precise_geometry = false;

@@ -26,7 +26,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -1499,7 +1498,7 @@ struct GPUPresentConfig
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
     TexturePolicy texture_policy = TexturePolicy::All;
-    AspectMode present_aspect_mode = AspectMode::FourThree;
+    AspectMode present_aspect_mode = AspectMode::Fit;
     bool widescreen_auto = false;
     enum class SceneAspectMode : std::uint8_t
     {
@@ -1698,7 +1697,7 @@ struct DrmClientBusy
     std::uint64_t busy_ns = 0;
 };
 
-using DrmBusyTotals = std::unordered_map<std::string, std::uint64_t>;
+using DrmBusyTotals = ankerl::unordered_dense::map<std::string, std::uint64_t>;
 [[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
                                                           std::string_view driver);
 [[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;

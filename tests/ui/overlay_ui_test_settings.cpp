@@ -275,15 +275,13 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     curve->set(3);
     CHECK((settings.cheats.scaling_curve == 3 && settings.cheats.magic_int_scaling == 125 &&
            settings.cheats.battle_regen_percent == 50 && settings.cheats.spell_crit_percent == 5 &&
-           settings.cheats.ap_cost_percent == 125 && !settings.cheats.overdrive_scaling));
+           settings.cheats.ap_cost_percent == 125));
     curve->set(4);
     CHECK((settings.cheats.scaling_curve == 4 && settings.cheats.magic_int_scaling == 150 &&
-           settings.cheats.spell_crit_percent == 15 && settings.cheats.ap_cost_percent == 75 &&
-           settings.cheats.overdrive_scaling));
+           settings.cheats.spell_crit_percent == 15 && settings.cheats.ap_cost_percent == 75));
     curve->set(1);
     CHECK((settings.cheats.scaling_curve == 1 && settings.cheats.magic_int_scaling == 100 &&
-           settings.cheats.spell_crit_percent == 5 && settings.cheats.ap_cost_percent == 100 &&
-           !settings.cheats.overdrive_scaling));
+           settings.cheats.spell_crit_percent == 5 && settings.cheats.ap_cost_percent == 100));
     max_lvl->set(200);
 
     ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");

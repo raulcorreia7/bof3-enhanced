@@ -54,7 +54,7 @@ std::uint64_t ComputeRegenRateBp(int raw_stat, bool is_hp, bool healing, int set
     if (healing)
     {
         const double rmult = sc::GetScaleCurveProfile(curve).regen_mult *
-                             sc::EvalDynamicDifficultyCoupling(world_tier, 1, curve).regen_dt_mult;
+                             sc::EvalWorldTierProfile(world_tier).party_heal_mult;
         if (rmult != 1.0)
         {
             rate_bp = static_cast<std::uint64_t>(
@@ -178,9 +178,9 @@ TEST_CASE("mechanics_sim: learn byte clamp, steal pity, drop rate, escape, econo
     CHECK(sc::ScaleEconomyPrice({sc::EconomyKind::DragonApCost, 200, 200, 255}) == 255);
     CHECK(sc::ScaleAdventureRate({sc::AdventureKind::FishingBiteChance, 10, 2, 16}) == 16);
     CHECK(sc::EvalPostTableExp(120, 99, 1000000U, 50000U, 99999999U, sc::ScaleCurve::Balanced) >
-          sc::EvalPostTableExp(120, 99, 1000000U, 50000U, 99999999U, sc::ScaleCurve::Classic));
+          sc::EvalPostTableExp(120, 99, 1000000U, 50000U, 99999999U, sc::ScaleCurve::Off));
     CHECK(sc::ScaleEquipRegen(100, 2000, 50, sc::ScaleCurve::Overdrive, 8) >
-          sc::ScaleEquipRegen(100, 2000, 0, sc::ScaleCurve::Classic, 0));
+          sc::ScaleEquipRegen(100, 2000, 0, sc::ScaleCurve::Off, 0));
     CHECK(sc::ScaleHazardDamage({20, 4000, true, true, 100}) <
           sc::ScaleHazardDamage({20, 4000, true, false, 100}));
 }

@@ -27,7 +27,7 @@ int NormalizeHUDMode(std::int64_t raw)
 }
 
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
-    {"0", "Auto (Native)", 0},
+    {"0", "Auto (Match Display)", 0},
     {"1", "1x (240p)", 1},
     {"2", "2x (480p)", 2},
     {"3", "3x (720p)", 3},
@@ -39,21 +39,19 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
-    {"console", "Original", static_cast<int>(platform::gfx::AspectMode::ConsolePar)},
-    {"display", "Native", static_cast<int>(platform::gfx::AspectMode::FourThree)},
+    {"fit", "Fit", static_cast<int>(platform::gfx::AspectMode::Fit)},
+    {"fit_crt", "Fit (CRT 4:3)", static_cast<int>(platform::gfx::AspectMode::FitCrt)},
     {"integer", "Integer", static_cast<int>(platform::gfx::AspectMode::Integer)},
-    {"fill", "Stretch", static_cast<int>(platform::gfx::AspectMode::Stretch)},
-    {"crop_16_9", "16:9 Crop", static_cast<int>(platform::gfx::AspectMode::Crop16x9)},
+    {"zoom_fill", "Fill (Zoom)", static_cast<int>(platform::gfx::AspectMode::ZoomFill)},
+    {"stretch", "Stretch", static_cast<int>(platform::gfx::AspectMode::Stretch)},
 }};
 
-constexpr std::array<ChoiceOption, 8> kWidescreenChoices = {{
-    {"off", "Off", static_cast<int>(WidescreenMode::Off)},
-    {"auto", "Auto", static_cast<int>(WidescreenMode::Auto)},
+constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
+    {"off", "Off (4:3)", static_cast<int>(WidescreenMode::Off)},
+    {"auto", "Auto (Match Display)", static_cast<int>(WidescreenMode::Auto)},
     {"16_10", "16:10", static_cast<int>(WidescreenMode::Aspect16x10)},
     {"16_9", "16:9", static_cast<int>(WidescreenMode::Aspect16x9)},
-    {"18_9", "18:9", static_cast<int>(WidescreenMode::Aspect18x9)},
     {"21_9", "21:9", static_cast<int>(WidescreenMode::Aspect21x9)},
-    {"32_10", "32:10", static_cast<int>(WidescreenMode::Aspect32x10)},
     {"32_9", "32:9", static_cast<int>(WidescreenMode::Aspect32x9)},
 }};
 
@@ -266,13 +264,14 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .cli_group = "Settings",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Basic,
-        .label = "Rendering Resolution",
+        .label = "Render Resolution",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Draw at N times the PS1 resolution (default: 4x 960p; Auto matches the window)",
-        .menu_help = "Higher resolution makes 3D scenes and edges sharper. Auto (Native) matches "
-                     "your monitor and window size.",
+        .help = "Internal 3D render scale (1x-8x or Auto). Auto matches display height cleanly "
+                "(4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K).",
+        .menu_help = "Higher resolution makes 3D scenes and edges sharper. Auto (Match Display) "
+                     "picks 4x on 800p, 5x on 1080p, 6x on 1440p, and 8x on 4K.",
         .default_int = kDefaultInternalRes,
         .choices = kInternalResChoices,
         .get_int = &GetUIntField<&Settings::internal_res>,
@@ -286,12 +285,12 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .key = "aspect",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Basic,
-        .label = "Aspect Ratio",
+        .label = "Screen Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Picture shape. Original matches the console on a TV, Native uses square pixels, "
-                "Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop "
-                "trims the top and bottom.",
+        .help = "How the rendered frame fits the window. Fit uses square pixels, Fit (CRT 4:3) "
+                "matches a console TV, Integer keeps sharp whole-pixel scaling, Fill (Zoom) fills "
+                "the display without stretching, and Stretch fills the window.",
         .default_int = kDefaultAspectMode,
         .choices = kAspectChoices,
         .get_int = &GetIntField<&Settings::aspect_mode>,
@@ -304,10 +303,11 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .key = "widescreen",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Basic,
-        .label = "Widescreen",
+        .label = "Viewport (Widescreen)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Render wider or let Auto pick the best aspect for the current display",
+        .help = "Renders extra horizontal world geometry for a true wider field of view (not "
+                "stretching). Auto matches the current display aspect.",
         .default_int = kDefaultWidescreenMode,
         .choices = kWidescreenChoices,
         .get_int = &GetIntField<&Settings::widescreen_mode>,

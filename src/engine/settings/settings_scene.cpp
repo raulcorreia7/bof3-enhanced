@@ -29,7 +29,7 @@ int NormalizeUIScalePercent(std::int64_t raw)
 constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
-    {"hd2d", "2D HD", 2, "hd2d_warm"},
+    {"hd2d", "2D HD", 2},
     {"hd2d_plus", "2D HD+", 3},
     {"custom", "Custom", 4},
 }};

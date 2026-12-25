@@ -371,7 +371,7 @@ static int64_t ApplyMechanicsRateMult(int64_t value, int64_t ceiling) noexcept
     {
         return value;
     }
-    return sc::EvalCurveFactor(value, mult, ceiling);
+    return sc::SafeScale(value, mult, 1, ceiling);
 }
 
 static int64_t EffectiveLootRateBonusPct() noexcept
@@ -638,11 +638,9 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
 {
     int64_t adjusted = ApplyMasterPenaltyMode(gain, char_id, stat);
     const sc::ScaleCurve curve = ActiveScaleCurve();
-    const bool overdrive = OverdriveScalingActive();
-    if (curve != sc::ScaleCurve::Classic || overdrive ||
-        EffectiveWorldTier() > sc::kWorldTierNeutral)
+    if (curve != sc::ScaleCurve::Off || EffectiveWorldTier() > sc::kWorldTierNeutral)
     {
-        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive, EffectiveWorldTier());
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, EffectiveWorldTier());
     }
     return adjusted;
 }

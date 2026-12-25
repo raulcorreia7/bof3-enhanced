@@ -67,8 +67,9 @@ preset for original presentation and rules):
 
 - **Display and pacing**: borderless fullscreen, automatic window resolution, 90 fps frame limit,
   VSync off, decoupled renderer enabled, pause when unfocused.
-- **Rendering**: 4× internal resolution, 4× texture scaling, CMAA2 post-AA, MSAA 2×, translucent
-  battle occlusion, and Standard (60 fps) motion smoothing.
+- **Rendering**: Auto render resolution (matches display cleanly: 4x on 800p, 5x on 1080p, 6x on
+  1440p, 8x on 4K), 4x texture scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and
+  Standard (60 fps) motion smoothing.
 - **Safety and QoL**: rewind and save states disabled by default; Modern progression rates default
   to XP 125%, Zeny 2×, drops 3×, items 2×, bench XP 25%, and fish 3×.
 

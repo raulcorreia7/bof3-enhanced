@@ -37,14 +37,14 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset        | TOML value  | Behavior                                                                                                                                                                                                                                                                   |
-| ------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Off**       | `off`       | Retail PS1 rules, original RNG, 1x message speed, 0% stat scaling, and all assists off. (Legacy aliases: `vanilla`, `classic`.)                                                                                                                                            |
-| **Balanced**  | `balanced`  | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125%, light recovery, half master penalties, Balanced curve (100% stat scaling, 5% spell crit), Dragon Trial Off. (`modern`.)                                                                                 |
-| **Dynamic**   | `dynamic`   | Balanced QoL plus Dynamic curve (125% stat scaling, 10% spell crit), Dragon Tier II baseline, Standard AI Director, tiered bosses, and adaptive enemy packs.                                                                                                               |
-| **Challenge** | `challenge` | Difficult tactical rules (Raw Modern RNG, no free post-battle recovery, 25% minimal field step regen, retail rewards, 125% stat scaling, 50% battle regen, 125% AP/Dragon AP), Dragon Tier V baseline, Aggressive AI Director. (`challenge_plus`, `tactical`, `hardcore`.) |
-| **Overdrive** | `overdrive` | High-octane QoL and Overdrive curve (150% stat scaling, 15% spell crit, 75% AP/Dragon AP, heroic boost), Dragon Tier IV baseline, Standard AI Director. (`override`, `story`, `fast_grind`, `sandbox`.)                                                                    |
-| **Custom**    | `custom`    | Manual gameplay settings that do not match a preset. Changing any slider after picking a preset or scaling curve is preserved across TOML save and reload.                                                                                                                 |
+| Preset        | TOML value  | Behavior                                                                                                                                                                                                                       |
+| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Off**       | `off`       | Retail PS1 rules, original RNG, 1x message speed, 0% stat scaling, and all assists off.                                                                                                                                        |
+| **Balanced**  | `balanced`  | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125%, light recovery, half master penalties, Balanced curve (100% stat scaling, 5% spell crit), Dragon Trial Off.                                                 |
+| **Dynamic**   | `dynamic`   | Balanced QoL plus Dynamic curve (125% stat scaling, 10% spell crit), Dragon Tier II baseline, Standard AI Director, tiered bosses, and adaptive enemy packs.                                                                   |
+| **Challenge** | `challenge` | Difficult tactical rules (Raw Modern RNG, no free post-battle recovery, 25% minimal field step regen, retail rewards, 125% stat scaling, 50% battle regen, 125% AP/Dragon AP), Dragon Tier V baseline, Aggressive AI Director. |
+| **Overdrive** | `overdrive` | High-octane QoL and Overdrive curve (150% stat scaling, 15% spell crit, 75% AP/Dragon AP), Dragon Tier IV baseline, Standard AI Director.                                                                                      |
+| **Custom**    | `custom`    | Manual gameplay settings that do not match a preset. Changing any slider after picking a preset or scaling curve is preserved across TOML save and reload.                                                                     |
 
 Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inline under
 `[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
@@ -115,10 +115,8 @@ at every tier) across five selectable curves (`cheats.scaling_curve`, `0..4`: `O
 | SuperBoss      | 1.20      | 0.88      | 0.92      | 0.80      | 0.56      | 0.87      | 0.50      |
 | ScriptedEvent  | untouched | untouched | untouched | untouched | untouched | untouched | untouched |
 
-Three explicit scaling controls configure behavior independently:
+Two explicit scaling controls configure encounter behavior independently:
 
-- `cheats.overdrive_scaling` (bool, default `false`): layers a heroic boost onto non-Overdrive
-  curves with elevated hyperbolic caps and mild boss counter-pressure (`1.03x`).
 - `cheats.enemy_pack_scaling` (choice `0=Off`, `1=Subtle (+1 max)`, `2=Balanced (+2 max)`,
   `3=Swarm (+3 max)`, `4=Adaptive (Dragon Trial)`, default `0`): adds extra reinforcements in normal
   random encounters only, never in bosses or scripted fights. `Adaptive` scales pack pressure with
@@ -442,14 +440,21 @@ valid; other values are rejected.
 For one run, use `--set video.look_preset=modern_hd` or write `look_preset` under `[display]`.
 **Custom** indicates manual settings.
 
-- **Rendering Resolution** selects a fixed scale from 1x through 8x. Set `internal_res = 0` (Auto)
-  under `[display.resolution]` to follow the drawable width and height.
-- **Widescreen → Auto** (`widescreen = "auto"` under `[display.resolution]`) picks the best ratio
-  for the drawable aspect. Fixed ratios (`16_10`, `16_9`, `18_9`, `21_9`, `32_10`, `32_9`) keep
-  their extent across displays and **Off** uses the original bounds. The horizontal extension is
-  capped at 368 columns per side (plus a 48-column render overdraw guardband per side for diagonal
-  and vertical camera rotation). Resizing, switching monitors, or toggling fullscreen takes effect
-  after the current frame.
+- **Render Resolution** (`internal_res` under `[display.resolution]`) selects a fixed internal 3D
+  scale from 1x through 8x, or `0` (**Auto (Match Display)**) to match the display height cleanly
+  (4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K; exact integer floor when paired with Integer
+  scaling).
+- **Viewport (Widescreen)** (`widescreen` under `[display.resolution]`) renders extra horizontal
+  world geometry for a true wider field of view rather than stretching. **Auto (Match Display)**
+  picks the best ratio for the drawable aspect (expanding integer pixel columns cleanly under
+  Integer scaling); fixed ratios (`16_10`, `16_9`, `21_9`, `32_9`) keep their extent across
+  displays, and **Off (4:3)** uses the original bounds. The horizontal extension is capped at 368
+  columns per side (plus a 48-column render overdraw guardband per side for diagonal and vertical
+  camera rotation). Resizing, switching monitors, or toggling fullscreen takes effect after the
+  current frame.
+- **Screen Scaling** (`aspect` under `[display.resolution]`) controls how the rendered frame fits
+  the window: **Fit** (`fit`), **Fit (CRT 4:3)** (`fit_crt`), **Integer** (`integer`), **Fill
+  (Zoom)** (`zoom_fill`), and **Stretch** (`stretch`).
 - **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`) uses the display refresh when it
   matches the console rate, forces driver VSync off, or forces driver VSync on.
 - **Frame Limit**
@@ -642,9 +647,9 @@ height = 0  # Saved window height in pixels
 fullscreen = false  # Borderless fullscreen window
 
 [display.resolution]
-internal_res = 1  # Draw at N times the PS1 resolution (default: 1x 240p; Auto matches the window)
-aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
-widescreen = "auto"  # Render wider or let Auto pick the best aspect for the current display
+internal_res = 1  # Internal 3D render scale (1x-8x or 0/Auto: 4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K)
+aspect = "fit"  # Screen scaling: fit, fit_crt (CRT 4:3), integer, zoom_fill (Fill Zoom), or stretch
+widescreen = "auto"  # Viewport width: renders extra horizontal world geometry (off, auto, 16_10, 16_9, 21_9, 32_9)
 
 [display.rendering]
 texture_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)

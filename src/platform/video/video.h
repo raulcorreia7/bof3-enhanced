@@ -54,11 +54,11 @@ enum class VsyncMode : int
 
 enum class AspectMode : int
 {
-    FourThree = 0,
-    Integer = 1,
-    Stretch = 2,
-    Crop16x9 = 3,
-    ConsolePar = 4,
+    Fit = 0,
+    FitCrt = 1,
+    Integer = 2,
+    ZoomFill = 3,
+    Stretch = 4,
 };
 
 enum class TextureFilter : int
@@ -192,7 +192,7 @@ struct PresentLayout
 struct VideoConfigSnapshot
 {
     std::uint32_t internal_res = 1;
-    AspectMode aspect_mode = AspectMode::FourThree;
+    AspectMode aspect_mode = AspectMode::Fit;
     OutputFilter output_filter = OutputFilter::SharpBilinear;
     PostFilter post_filter = PostFilter::None;
     PostAaMode post_aa_mode = PostAaMode::None;

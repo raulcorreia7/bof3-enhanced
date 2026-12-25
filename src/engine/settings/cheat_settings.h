@@ -40,7 +40,6 @@ struct CheatSettings
     int steal_rate_percent = runtime::detail::kRatePercentDefault;
     int escape_rate_percent = runtime::detail::kRatePercentDefault;
     int scaling_curve = 0;
-    bool overdrive_scaling = false;
     int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
     int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;

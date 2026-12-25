@@ -101,13 +101,11 @@ constexpr std::array<ChoiceOption, 2> kTouchStickModeChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 6> kGameplayPresetChoices = {{
-    {"off", "Off (Retail)", static_cast<int>(GameplayPreset::Off), "vanilla,classic"},
-    {"balanced", "Balanced", static_cast<int>(GameplayPreset::Balanced), "modern"},
+    {"off", "Off (Retail)", static_cast<int>(GameplayPreset::Off)},
+    {"balanced", "Balanced", static_cast<int>(GameplayPreset::Balanced)},
     {"dynamic", "Dynamic", static_cast<int>(GameplayPreset::Dynamic)},
-    {"challenge", "Challenge", static_cast<int>(GameplayPreset::Challenge),
-     "challenge_plus,tactical,hardcore"},
-    {"overdrive", "Overdrive", static_cast<int>(GameplayPreset::Overdrive),
-     "override,story,fast_grind,sandbox"},
+    {"challenge", "Challenge", static_cast<int>(GameplayPreset::Challenge)},
+    {"overdrive", "Overdrive", static_cast<int>(GameplayPreset::Overdrive)},
     {"custom", "Custom", static_cast<int>(GameplayPreset::Custom)},
 }};
 

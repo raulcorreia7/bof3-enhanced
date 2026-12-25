@@ -237,7 +237,7 @@ void ApplyFaithfulDefaults()
 {
     platform::SetWindowTitle("Breath of Fire III (Vanilla Reference)");
     platform::gfx::SetInternalResolution(1U);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::ConsolePar));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FitCrt));
     platform::gfx::SetPresentLinearFilter(false);
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
     platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
