@@ -16,6 +16,32 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _default_jobs() -> int:
+    cpus = os.cpu_count() or 4
+    raw = os.environ.get("BOF3_MAX_JOBS", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        return min(cpus, int(raw))
+    return cpus
+
+
+def _load_limit(args: argparse.Namespace) -> int:
+    explicit = getattr(args, "load_limit", None)
+    if explicit and explicit >= 1:
+        return explicit
+    raw = os.environ.get("BOF3_LOAD_LIMIT", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        return int(raw)
+    return max(1, getattr(args, "jobs", _default_jobs()))
+
+
+def _ninja_load_args(load_limit: int) -> list[str]:
+    if sys.platform.startswith("win"):
+        return []
+    return ["--", "-l", str(max(1, load_limit))]
+
+
 PY_SOURCES = ("tools", "android/build.py", "android/tests")
 MD_SOURCES = (
     "AGENTS.md",
@@ -112,7 +138,8 @@ def _run_clang_format(check: bool, jobs: int) -> None:
         return
     args = ["--dry-run", "--Werror"] if check else ["-i"]
     if len(fmt) == 1 and shutil.which("xargs"):
-        cmd = ["xargs", "-0", "-r", "-P", str(max(1, jobs)), "-n", "32", *fmt, *args]
+        fmt_jobs = min(max(1, jobs), 8)
+        cmd = ["xargs", "-0", "-r", "-P", str(fmt_jobs), "-n", "32", *fmt, *args]
         proc = subprocess.run(
             cmd,
             input=b"\0".join(f.encode("utf-8") for f in files) + b"\0",
@@ -294,11 +321,34 @@ def cmd_test_asan(args: argparse.Namespace) -> None:
             *extra,
         ]
     )
-    _run(["cmake", "--build", "--preset", args.preset, "-j", str(args.jobs)])
+    load_limit = _load_limit(args)
+    _run(
+        [
+            "cmake",
+            "--build",
+            "--preset",
+            args.preset,
+            "-j",
+            str(args.jobs),
+            *_ninja_load_args(load_limit),
+        ]
+    )
     env = os.environ.copy()
     env.setdefault("SDL_VIDEO_DRIVER", "offscreen")
     env.setdefault("SDL_AUDIO_DRIVER", "dummy")
-    _run(["ctest", "--preset", args.preset, "--output-on-failure", "-j", str(args.jobs)], env=env)
+    _run(
+        [
+            "ctest",
+            "--preset",
+            args.preset,
+            "--output-on-failure",
+            "-j",
+            str(args.jobs),
+            "--test-load",
+            str(load_limit),
+        ],
+        env=env,
+    )
 
 
 def _find_emcmake() -> str:
@@ -316,6 +366,7 @@ def cmd_wasm(args: argparse.Namespace) -> None:
     preset = args.preset
     extra = shlex.split(args.cmake_args) if args.cmake_args else []
     _run([emcmake, "cmake", "--preset", preset, *extra])
+    load_limit = _load_limit(args)
     _run(
         [
             "cmake",
@@ -326,6 +377,7 @@ def cmd_wasm(args: argparse.Namespace) -> None:
             "base_suite",
             "-j",
             str(args.jobs),
+            *_ninja_load_args(load_limit),
         ]
     )
     if args.test:
@@ -566,8 +618,18 @@ def _preflight_build_stage(args: argparse.Namespace) -> list[_StepResult]:
         if cfg.status == "FAIL":
             return out
 
+    load_limit = _load_limit(args)
     bld = _capture_step(
-        "build", ["cmake", "--build", "--preset", args.preset, "-j", str(args.jobs)]
+        "build",
+        [
+            "cmake",
+            "--build",
+            "--preset",
+            args.preset,
+            "-j",
+            str(args.jobs),
+            *_ninja_load_args(load_limit),
+        ],
     )
     out.append(bld)
     if bld.status != "PASS":
@@ -588,6 +650,8 @@ def _preflight_build_stage(args: argparse.Namespace) -> list[_StepResult]:
                 "--output-on-failure",
                 "-j",
                 str(args.jobs),
+                "--test-load",
+                str(load_limit),
             ],
             env=env,
         )
@@ -658,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     fmt = sub.add_parser("format", help="Format or verify C++, Python, and Markdown files.")
     fmt.add_argument("--check", action="store_true")
-    fmt.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    fmt.add_argument("--jobs", type=int, default=_default_jobs())
     fmt.set_defaults(func=cmd_format)
 
     bounds = sub.add_parser("check-boundaries", help="Run architecture boundary checks.")
@@ -670,7 +734,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lint.add_argument("--build", default="")
     lint.add_argument("--boundary-base", default="")
-    lint.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    lint.add_argument("--jobs", type=int, default=_default_jobs())
     lint.set_defaults(func=cmd_lint)
 
     rel_chk = sub.add_parser("release-check", help="Validate CHANGELOG.md and optional tag.")
@@ -685,13 +749,15 @@ def build_parser() -> argparse.ArgumentParser:
     asan.add_argument("--preset", default="linux-x64-asan")
     asan.add_argument("--decomp-dir", default="third_party/bof3-decomp")
     asan.add_argument("--cmake-args", default="")
-    asan.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    asan.add_argument("--jobs", type=int, default=_default_jobs())
+    asan.add_argument("--load-limit", type=int, default=0)
     asan.set_defaults(func=cmd_test_asan)
 
     wasm = sub.add_parser("wasm", help="Configure, build, and optionally test WebAssembly preset.")
     wasm.add_argument("--preset", default="wasm-dev")
     wasm.add_argument("--cmake-args", default="")
-    wasm.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    wasm.add_argument("--jobs", type=int, default=_default_jobs())
+    wasm.add_argument("--load-limit", type=int, default=0)
     wasm.add_argument("--test", action="store_true")
     wasm.set_defaults(func=cmd_wasm)
 
@@ -715,7 +781,8 @@ def build_parser() -> argparse.ArgumentParser:
     preflight.add_argument("--preset", default="linux-dev")
     preflight.add_argument("--decomp-dir", default="third_party/bof3-decomp")
     preflight.add_argument("--boundary-base", default="")
-    preflight.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    preflight.add_argument("--jobs", type=int, default=_default_jobs())
+    preflight.add_argument("--load-limit", type=int, default=0)
     preflight.add_argument("--skip-build", action="store_true")
     preflight.add_argument("--full", action="store_true")
     preflight.add_argument("--tag", default="")

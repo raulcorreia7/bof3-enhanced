@@ -65,6 +65,8 @@
             "displayName": "Linux x86_64 (ASan + UBSan)",
             "inherits": "linux-x64",
             "cacheVariables": {
+                "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fsanitize-recover=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fsanitize-recover=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
@@ -78,6 +80,8 @@
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
                 "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
