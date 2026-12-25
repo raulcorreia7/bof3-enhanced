@@ -117,10 +117,10 @@ vec3 evalModernBattleArenaFx(vec2 p, vec3 litLin, vec4 material, bool ground, bo
         litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
     if (!muted && emSpell)
     {
-        float gl = 0.5 + 0.5 * sin(eyeCandyTime.x * 3.1 + p.x * 0.57 + p.y * 0.43);
+        float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);
         litLin += (1.0 - min(litLin, vec3(0.95))) *
-                  (material.rgb * 0.5 + vec3(0.5)) *
-                  (pow(clamp(gl, 0.0, 1.0), 12.0) * 0.055 * bmLvl);
+                  (material.rgb * 0.6 + vec3(0.4)) *
+                  min(0.024 * pulse * bmLvl, 0.028);
     }
     if (actor && doGi && !muted && bmInk > 0.001)
     {

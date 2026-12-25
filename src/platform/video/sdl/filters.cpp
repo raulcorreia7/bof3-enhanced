@@ -2098,66 +2098,6 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
-constexpr int kBattleMicroActorRaise = 14;
-
-std::optional<LightViewAnchor> CombatantCentroid(const FieldEnvironment& field) noexcept
-{
-    CentroidAccum acc;
-    const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        const BattleCombatantVisual& c = field.combatants[i];
-        if (ValidSceneScreenPos(c.screen_x, c.screen_y))
-        {
-            acc.Add(static_cast<float>(c.screen_x), static_cast<float>(c.screen_y));
-        }
-    }
-    if (acc.count == 0)
-    {
-        return std::nullopt;
-    }
-    return LightViewAnchor{acc.MeanX(), acc.MeanY()};
-}
-
-void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
-{
-    const int level = std::max(gpu.present.field_effects.combat_particles,
-                               gpu.present.field_effects.spell_particles);
-    if (level == 0 || gpu.present.flash_reduction || !IsBattleRegion(field.region) ||
-        field.active_bmagic_id == 0U || (field.flags & SceneEnvFlagNoEffectLight) != 0U ||
-        IsWeatherVanillaDisabled())
-    {
-        return;
-    }
-    float sx = 0.0F;
-    float sy = 0.0F;
-    if ((field.battle_visual_flags & SceneBattleVisTargetActor) != 0U)
-    {
-        sx = static_cast<float>(field.target_actor_x);
-        sy = static_cast<float>(field.target_actor_y);
-    }
-    else if ((field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
-    {
-        sx = static_cast<float>(field.active_actor_x);
-        sy = static_cast<float>(field.active_actor_y);
-    }
-    else if (const auto centroid = CombatantCentroid(field))
-    {
-        sx = centroid->x;
-        sy = centroid->y;
-    }
-    else
-    {
-        return;
-    }
-    const VisualViewportCoord coord =
-        MapScreenToVisualCoord(sx, sy - static_cast<float>(kBattleMicroActorRaise));
-    const bool spell_active = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
-    (void)DispatchVisualMotif(
-        MakeActiveSpellStreamMotif(coord, field.active_element_mask, level, spell_active),
-        gpu.present.flash_reduction);
-}
-
 void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
                                 const RenderPassPlan& plan, const LightView& view,
                                 SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
@@ -2218,7 +2158,6 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     const RenderAtmosphereOverride atmo = ResolveAtmosphereForArea(field.area_id);
     field.region = atmo.region.value_or(field.region);
     StepWeatherForCurrentTick(gpu, field);
-    MaybeEmitBattleSpellParticles(gpu, field);
     NotifySustainedAura(gpu, field);
     const float fade = UpdateSceneFade(gpu, field.region);
     const bool has_dyn_lights = HasDynamicRenderLights();

@@ -12,13 +12,14 @@ secondary = "ember"
 start_rgb = 0xFFE07A
 end_rgb = 0xE84418
 gravity = -0.34
-drag = 3.2
+drag = 3.6
 speed = 0.43
-life_sec = 0.32
+life_sec = 0.24
 alpha_scale = 0.90
 impulse = "fire"
 directional = false
 impact_wave = false
+anchor_role = "target_burst"
 
 [[abilities]] # Frost (tier 1 frost spell)
 id = 94
@@ -30,13 +31,14 @@ secondary = "shimmer_glint"
 start_rgb = 0xD8F6FF
 end_rgb = 0x3AA0F0
 gravity = 0.72
-drag = 2.8
+drag = 3.4
 speed = 0.40
-life_sec = 0.36
+life_sec = 0.26
 alpha_scale = 0.88
 impulse = "frost"
 directional = false
 impact_wave = false
+anchor_role = "target_burst"
 
 [[abilities]] # Jolts (tier 1 thunder spell)
 id = 97
@@ -48,13 +50,14 @@ secondary = "shimmer_glint"
 start_rgb = 0xFFF2A8
 end_rgb = 0x4E8BFF
 gravity = 0.05
-drag = 5.6
-speed = 0.59
-life_sec = 0.24
+drag = 5.4
+speed = 0.58
+life_sec = 0.16
 alpha_scale = 0.92
 impulse = "thunder"
 directional = false
 impact_wave = false
+anchor_role = "target_burst"
 
 [[genes]] # 0: Flame
 id = 0

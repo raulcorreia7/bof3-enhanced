@@ -830,8 +830,11 @@ void HandleHitHp(int64_t value, va_list context)
     const bool is_crit =
         ((g_Battle.flags & BATTLE_STATE_CRITICAL) != 0) || Rewards_ConsumeLastSpellCrit();
     const uint32_t elem_mask = ActiveActionElementMask(0U);
-    const HitFeedback hit{
-        .target = target, .damage = value, .element_mask = elem_mask, .is_crit = is_crit};
+    const HitFeedback hit{.attacker = static_cast<int>(g_Battle.active_battler),
+                          .target = target,
+                          .damage = value,
+                          .element_mask = elem_mask,
+                          .is_crit = is_crit};
     if (target >= 0 && target < kPartyMemberCount)
     {
         EmitPartyHitFeedback(hit);
@@ -942,8 +945,13 @@ void HandleAbilityUse(va_list context)
         s_state.early_cast.Matches(static_cast<int>(g_Battle.round), caster, ability_id);
     const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
                            (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
+    const bool is_elemental_or_special =
+        ability_id >= 0 && ability_id < ABILITY_COUNT &&
+        (g_Abilities[ability_id].element != 0U || IsBreathOrBeamAbility(ability_id) ||
+         IsUltimateVisualAbility(ability_id));
     if (ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 && !is_assist)
+        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 && !is_assist &&
+        !is_elemental_or_special)
     {
         return;
     }
@@ -1140,8 +1148,11 @@ void Bof3FeedbackBattlePollEarlyCast(void)
         return;
     }
     const uint8_t type_low = g_Abilities[ability_id].type & kAbilityTypeMask;
+    const bool is_elemental_or_special = g_Abilities[ability_id].element != 0U ||
+                                         IsBreathOrBeamAbility(ability_id) ||
+                                         IsUltimateVisualAbility(ability_id);
     if ((g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 &&
-        type_low != ABILITY_TYPE_ASSIST)
+        type_low != ABILITY_TYPE_ASSIST && !is_elemental_or_special)
     {
         return;
     }

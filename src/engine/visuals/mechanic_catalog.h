@@ -62,6 +62,17 @@ enum class LuminanceClass : std::uint8_t
     RadiantUltimate = 3,
 };
 
+enum class SpellAnchorRole : std::uint8_t
+{
+    TargetBurst = 0,
+    OriginToTarget,
+    TargetToOriginDrain,
+    SelfOrigin,
+    RisingColumn,
+    FallingBarrage,
+    AreaSweep,
+};
+
 enum class SustainedStatusKind : std::uint8_t
 {
     Poison = 0,
@@ -102,6 +113,7 @@ struct AbilityVisualProfile
     platform::gfx::LightImpulsePreset impulse_preset = platform::gfx::LightImpulsePreset::Custom;
     bool directional = false;
     bool impact_wave = false;
+    SpellAnchorRole anchor_role = SpellAnchorRole::TargetBurst;
 };
 
 struct GeneVisualProfile
