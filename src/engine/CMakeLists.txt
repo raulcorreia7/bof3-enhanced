@@ -140,11 +140,15 @@ endif()
 
 # Small pure-image decode library shared by engine_core and ui_toolkit without pulling psx.
 bof3_add_library(
-    image_decode
+    image_decode HOT
     SOURCES media/image_decode.cpp
     HEADERS media/image_decode.h
     PUBLIC_LIBS core
 )
+if(TARGET wuffs::wuffs)
+    target_link_libraries(image_decode PRIVATE wuffs::wuffs)
+    target_compile_definitions(image_decode PRIVATE ENGINE_HAS_WUFFS=1)
+endif()
 if(TARGET stb_image)
     target_link_libraries(image_decode PRIVATE stb_image)
     target_compile_definitions(image_decode PRIVATE ENGINE_HAS_STB_IMAGE=1)
