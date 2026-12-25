@@ -1049,16 +1049,20 @@ extern "C"
             (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
     }
 
-    static int s_last_widescreen_extra_cols = -1;
+    static int s_last_widescreen_host_extra_cols = -1;
+    static int s_last_widescreen_present_extra_cols = -1;
 
     static void RefreshAreaCameraOnWidescreenChange() noexcept
     {
-        const int extra_cols = psx::WidescreenHostExtraCols();
-        if (extra_cols == s_last_widescreen_extra_cols)
+        const int host_extra_cols = psx::WidescreenHostExtraCols();
+        const int present_extra_cols = psx::WidescreenVisibleExtraCols();
+        if (host_extra_cols == s_last_widescreen_host_extra_cols &&
+            present_extra_cols == s_last_widescreen_present_extra_cols)
         {
             return;
         }
-        s_last_widescreen_extra_cols = extra_cols;
+        s_last_widescreen_host_extra_cols = host_extra_cols;
+        s_last_widescreen_present_extra_cols = present_extra_cols;
         const AreaMapBundle* bundle = AREA_MAP_BUNDLE;
         if (bundle != nullptr && bundle->width != 0U && bundle->height != 0U)
         {

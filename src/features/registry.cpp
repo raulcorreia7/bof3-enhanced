@@ -383,7 +383,11 @@ void WidescreenController::Disable()
 {
     m_aspect_mode = kDefaultAspectMode;
     m_widescreen_mode = 0;
-    if (m_apply != nullptr)
+    if (m_apply_preset != nullptr)
+    {
+        m_apply_preset(kDefaultAspectMode, 0);
+    }
+    else if (m_apply != nullptr)
     {
         m_apply(kDefaultAspectMode, 0);
     }
@@ -393,7 +397,11 @@ void WidescreenController::OnSettings(const Settings& settings)
 {
     m_aspect_mode = settings.aspect_mode;
     m_widescreen_mode = settings.widescreen_mode;
-    if (m_apply != nullptr)
+    if (m_apply_preset != nullptr)
+    {
+        m_apply_preset(m_aspect_mode, m_widescreen_mode);
+    }
+    else if (m_apply != nullptr)
     {
         m_apply(m_aspect_mode, ExtraCols());
     }

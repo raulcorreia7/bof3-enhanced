@@ -10,6 +10,7 @@
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL.h>
 
@@ -2076,15 +2077,35 @@ bool SoftwareVideo::Scanout()
     {
         return true;
     }
-    const auto layout =
-        ComputePresentLayout(AspectMode::FitCrt, width, height, {0, 0, w, h}, w, h,
-                             ConsoleDisplayAspect(m_gpu.disp_horiz, m_vertical, m_pal));
+    PresentRect safe{0, 0, width, height};
+    if (m_window != nullptr)
+    {
+        SDL_Rect win_safe{};
+        int win_w = 0;
+        int win_h = 0;
+        if (SDL_GetWindowSize(m_window, &win_w, &win_h) &&
+            SDL_GetWindowSafeArea(m_window, &win_safe))
+        {
+            safe = MapSafeAreaToDrawable({win_safe.x, win_safe.y, win_safe.w, win_safe.h}, win_w,
+                                         win_h, width, height);
+        }
+    }
+    const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
+    const float display_aspect =
+        ResolveBaseDisplayAspect(aspect_mode, m_gpu.disp_horiz, m_vertical, m_pal);
+    PresentLayout layout =
+        ComputePresentLayout(aspect_mode, safe.w, safe.h, {0, 0, w, h}, w, h, display_aspect);
+    layout.dst.x += safe.x;
+    layout.dst.y += safe.y;
     const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
+    const float disp_w_f = static_cast<float>(std::max(1, w));
+    const float disp_h_f = static_cast<float>(std::max(1, h));
     const auto shake_px_x =
-        static_cast<float>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / 320.0F)));
+        static_cast<float>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
     const auto shake_px_y =
-        static_cast<float>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
-    const SDL_FRect src{0, 0, static_cast<float>(w), static_cast<float>(h)};
+        static_cast<float>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / disp_h_f)));
+    const SDL_FRect src{static_cast<float>(layout.src.x), static_cast<float>(layout.src.y),
+                        static_cast<float>(layout.src.w), static_cast<float>(layout.src.h)};
     const SDL_FRect dst{static_cast<float>(layout.dst.x) + shake_px_x,
                         static_cast<float>(layout.dst.y) + shake_px_y,
                         static_cast<float>(layout.dst.w), static_cast<float>(layout.dst.h)};

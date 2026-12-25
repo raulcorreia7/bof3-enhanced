@@ -1553,13 +1553,11 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
     ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
-    app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
-                             {
-                                 platform::gfx::SetAspectMode(aspect_mode);
-                                 platform::gfx::SetWidescreenMode(
-                                     extra_cols,
-                                     extra_cols == WidescreenController::kExtraColsAuto);
-                             });
+    app.widescreen.BindPresetApply(+[](int aspect_mode, int widescreen_mode)
+                                   {
+                                       platform::gfx::SetAspectMode(aspect_mode);
+                                       platform::gfx::SetWidescreenPresetMode(widescreen_mode);
+                                   });
     app.video_filters.BindApply(&ApplyVideoFilters);
     app.texture_scale.BindApply(+[](int scale, int algo)
                                 {

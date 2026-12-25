@@ -778,7 +778,8 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
                                        gpu.present.feature_caps);
     const CascadeQualitySpec spec = ResolveCascadeQuality(eff.radiance_cascades);
     const int spacing = spec.spacing;
-    const SDL_Rect dst{0, 0, src.rect.w / scale, src.rect.h / scale};
+    const SDL_Rect dst{0, 0, std::max(1, (src.rect.w + scale - 1) / scale),
+                       std::max(1, (src.rect.h + scale - 1) / scale)};
     auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst,
                               radiance ? static_cast<float>(spacing) : 0.0F);
     const int origin_x = (src.rect.x / scale) + margin;
@@ -858,7 +859,7 @@ SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
         auto* sampler = ActiveGPU().res.linear_sampler.Get();
         const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
             {{scene, sampler}, {farther, sampler}}};
-        DrawFullscreenPassBindings(cmd, pipe, target, false, dst, inputs, ubo);
+        DrawFullscreenPassBindings(cmd, pipe, target, true, dst, inputs, ubo);
         farther = target;
     }
     return farther;

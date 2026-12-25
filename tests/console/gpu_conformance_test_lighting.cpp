@@ -213,16 +213,28 @@ void CheckUnifiedWidescreenUltrawideAndPortrait()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK((uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide()));
-    const auto suw_32_9 = platform::gfx::ResolveWidescreenLayout({
-        .mode = platform::gfx::kWidescreenMode32x9,
-        .drawable_w = 1280,
-        .drawable_h = 720,
-        .safe_area = {0, 0, 1280, 720},
+    CHECK((uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide() &&
+           !uw_21_9.CanAutoFill() && std::abs(uw_21_9.effective_aspect - (16.0F / 9.0F)) < 1e-4F));
+    const auto uw_21_9_native = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenMode21x9,
+        .drawable_w = 2560,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 2560, 1080},
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK((suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide()));
+    CHECK((uw_21_9_native.extra_cols == 120 && uw_21_9_native.IsUltrawide() &&
+           uw_21_9_native.CanAutoFill()));
+    const auto suw_32_9 = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenMode32x9,
+        .drawable_w = 5120,
+        .drawable_h = 1440,
+        .safe_area = {0, 0, 5120, 1440},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide() &&
+           suw_32_9.CanAutoFill()));
     const auto portrait = platform::gfx::ResolveWidescreenLayout({
         .mode = platform::gfx::kWidescreenModeAuto,
         .drawable_w = 1080,
@@ -233,7 +245,8 @@ void CheckUnifiedWidescreenUltrawideAndPortrait()
     });
     CHECK((portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait()));
     CHECK(platform::gfx::WidescreenMotionTravelScale(320) == 1.0F);
-    CHECK(platform::gfx::WidescreenMotionTravelScale(1280) == 2.0F);
+    CHECK(platform::gfx::WidescreenMotionTravelScale(854) > 2.0F);
+    CHECK(platform::gfx::WidescreenMotionTravelScale(1280) == 4.0F);
 }
 
 void CheckUnifiedWidescreenModule()
@@ -328,6 +341,23 @@ void TestWidescreenViewportGeometry()
                                                                kSuw32x9Src, 854, 240, 32.0F / 9.0F);
     CHECK((uw_crop_x.dst == platform::gfx::PresentRect{0, 0, 3440, 1440} &&
            uw_crop_x.src.h == 240 && uw_crop_x.src.w < 854 && uw_crop_x.src.x > 0));
+
+    // EnsureWideTarget clamps scale down instead of dropping back to 4:3 when ultrawide * scale
+    // exceeds EffectiveMaxTextureDim().
+    BeginCanvas(1U);
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const unsigned prev_res = gpu.present.internal_res;
+    platform::gfx::KeepWidescreenOverscan(true);
+    platform::gfx::SetWidescreenExtraCols(psx::kMaxWidescreenExtraCols);
+    platform::gfx::MarkWidescreenWorld(VSyncCount());
+    gpu.present.internal_res = 32U;
+    CHECK(platform::gfx::detail::EnsureWideTarget(false));
+    CHECK(gpu.targets.wide_target_w > 0U);
+    CHECK(gpu.targets.wide_target_w <= platform::gfx::detail::EffectiveMaxTextureDim());
+    CHECK(gpu.targets.wide_target_scale >= 1U);
+    gpu.present.internal_res = prev_res;
+    platform::gfx::SetWidescreenExtraCols(0);
+    platform::gfx::KeepWidescreenOverscan(false);
 }
 
 namespace

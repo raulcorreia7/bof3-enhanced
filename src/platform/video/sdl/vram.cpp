@@ -298,9 +298,10 @@ unsigned ResolveTargetInternalRes()
     const GPUContext& gpu = ActiveGPU();
     if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
+        const PresentRect safe = DrawableSafeArea(gpu.present.win_w, gpu.present.win_h);
         const unsigned auto_scale = ResolveAutoInternalResScale(
-            gpu.present.win_w, gpu.present.win_h, EffectiveDisplayWidth(), gpu.disp_h,
-            gpu.present.present_aspect_mode, AutoInternalResCap(SDL_GetSystemRAM()));
+            safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
+            AutoInternalResCap(SDL_GetSystemRAM()));
         return ClampInternalRes(auto_scale);
     }
     return ClampInternalRes(gpu.present.pending_internal_res);
@@ -1384,6 +1385,15 @@ void ReleaseWideTargets()
     ActiveGPU().targets.wide_requested_w = 0U;
     ActiveGPU().targets.wide_requested_h = 0U;
     ActiveGPU().targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
+    PostPass(PostSlot::GameUIPage0).ResetTarget();
+    PostPass(PostSlot::GameUIPage1).ResetTarget();
+    PostPass(PostSlot::TopFadePage0).ResetTarget();
+    PostPass(PostSlot::TopFadePage1).ResetTarget();
+    for (auto& page : ActiveGPU().present.pages)
+    {
+        page.game_ui = OverlayLayerState::Empty;
+        page.top_fade = OverlayLayerState::Empty;
+    }
 }
 
 void ReleaseDisplayTargets()
@@ -1546,11 +1556,18 @@ bool EnsureWideTarget(bool seed_from_vram)
     {
         return false;
     }
-    unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
-    unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
-    unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
-    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
+    const int logical_w = WideLogicalWidth();
+    const int logical_h = kWideBaseHeight;
+    if (logical_w <= 0 || logical_h <= 0)
+    {
+        return false;
+    }
     const unsigned tex_limit = EffectiveMaxTextureDim();
+    unsigned scale = ClampWideTargetScale(TargetRenderScaleFor(ActiveGPU().present.internal_res),
+                                          logical_w, logical_h, tex_limit);
+    unsigned w = static_cast<unsigned>(logical_w) * scale;
+    unsigned h = static_cast<unsigned>(logical_h) * scale;
+    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
     if (w == 0U || h == 0U || w > tex_limit || h > tex_limit)
     {
         return false;

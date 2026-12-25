@@ -278,6 +278,7 @@ void SetInternalResolution(std::uint32_t scale);
 void SetAspectMode(int mode);
 void SetWidescreenExtraCols(int extra_cols);
 void SetWidescreenMode(int extra_cols, bool automatic);
+void SetWidescreenPresetMode(int mode);
 void KeepWidescreenOverscan(bool enabled);
 void MarkWidescreenWorld(std::uint64_t vblank);
 

@@ -100,7 +100,10 @@ void DrawWidescreenGapFrame(const Canvas& canvas, const UIFrame& frame, const UI
     }
     const float left_w = std::max(0.0F, frame.game.x0);
     const float right_w = std::max(0.0F, frame.size.x - frame.game.x1);
-    if (left_w < kMinGapWidthPx && right_w < kMinGapWidthPx)
+    const float top_h = std::max(0.0F, frame.game.y0);
+    const float bottom_h = std::max(0.0F, frame.size.y - frame.game.y1);
+    if (left_w < kMinGapWidthPx && right_w < kMinGapWidthPx && top_h < kMinGapWidthPx &&
+        bottom_h < kMinGapWidthPx)
     {
         return;
     }
@@ -113,6 +116,16 @@ void DrawWidescreenGapFrame(const Canvas& canvas, const UIFrame& frame, const UI
     {
         const core::Rect right_gap{frame.game.x1, 0.0F, frame.size.x, frame.size.y};
         DrawGapPanel(canvas, right_gap, theme, textures, clamped_alpha);
+    }
+    if (top_h >= kMinGapWidthPx)
+    {
+        const core::Rect top_gap{frame.game.x0, 0.0F, frame.game.x1, frame.game.y0};
+        DrawGapPanel(canvas, top_gap, theme, textures, clamped_alpha);
+    }
+    if (bottom_h >= kMinGapWidthPx)
+    {
+        const core::Rect bottom_gap{frame.game.x0, frame.game.y1, frame.game.x1, frame.size.y};
+        DrawGapPanel(canvas, bottom_gap, theme, textures, clamped_alpha);
     }
 }
 

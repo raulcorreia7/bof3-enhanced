@@ -2065,7 +2065,7 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
     const bool blend_hazard = blend == PsxBlendMode::Software &&
                               (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
                                (psx::WidescreenHostExtraCols() > 0 &&
-                                OverlapsTileBits(gpu.batch.wide_pending_tiles, wide_box)));
+                                OverlapsWideTileBits(gpu.batch.wide_pending_tiles, wide_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
@@ -2146,7 +2146,7 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     MarkTileBits(gpu.batch.pending_tiles, box);
     if (wide_box.w > 0 && wide_box.h > 0)
     {
-        MarkTileBits(gpu.batch.wide_pending_tiles, wide_box);
+        MarkWideTileBits(gpu.batch.wide_pending_tiles, wide_box);
     }
 }
 

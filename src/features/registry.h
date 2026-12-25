@@ -148,10 +148,13 @@ public:
     static constexpr int kExtraCols18x9 = 80;
 
     using ApplyFn = void (*)(int aspect_mode, int extra_cols);
+    using ApplyPresetFn = void (*)(int aspect_mode, int widescreen_mode);
 
     [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
+
+    void BindPresetApply(ApplyPresetFn fn) noexcept { m_apply_preset = fn; }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "widescreen"; }
 
@@ -168,6 +171,7 @@ public:
 
 private:
     ApplyFn m_apply = nullptr;
+    ApplyPresetFn m_apply_preset = nullptr;
     int m_aspect_mode = kDefaultAspectMode;
     int m_widescreen_mode = 0;
 };

@@ -234,6 +234,19 @@ inline constexpr unsigned kAndroidMaxTextureDim = 4096U;
 #endif
 }
 
+[[nodiscard]] constexpr unsigned ClampWideTargetScale(unsigned requested_scale, int logical_w,
+                                                      int logical_h, unsigned tex_limit) noexcept
+{
+    if (logical_w <= 0 || logical_h <= 0)
+    {
+        return 1U;
+    }
+    const unsigned max_fit_w = tex_limit / static_cast<unsigned>(logical_w);
+    const unsigned max_fit_h = tex_limit / static_cast<unsigned>(logical_h);
+    const unsigned max_fit_scale = std::max(1U, std::min(max_fit_w, max_fit_h));
+    return std::min(std::max(1U, requested_scale), max_fit_scale);
+}
+
 inline constexpr std::uint32_t kUploadAlign = 16U;
 inline constexpr std::uint32_t kGeomAlign = 16U;
 inline constexpr std::size_t kMaxVertices = 16384;
@@ -1600,6 +1613,7 @@ struct GPUPresentConfig
 
     SceneAspectState scene_aspect{};
     std::optional<int> pending_widescreen_extra_cols;
+    std::optional<int> widescreen_preset_mode;
     int present_widescreen_extra_cols = 0;
     std::uint64_t guest_draw_tick = 0;
     int dither_setting = 0;
@@ -1862,6 +1876,66 @@ inline bool OverlapsTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) no
     return false;
 }
 
+inline constexpr int kWideTileShift = 5;
+inline constexpr int kWideTileMaxWidth = 64 << kWideTileShift;
+
+inline std::uint64_t WideTileRowMask(int x0, int x1) noexcept
+{
+    const int t0 = x0 >> kWideTileShift;
+    const int t1 = (x1 - 1) >> kWideTileShift;
+    const int count = t1 - t0 + 1;
+    if (count >= 64)
+    {
+        return ~0ULL;
+    }
+    return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
+}
+
+inline SDL_Rect ClampToWideCanvas(const SDL_Rect& area) noexcept
+{
+    const int x0 = std::clamp(area.x, 0, kWideTileMaxWidth);
+    const int y0 = std::clamp(area.y, 0, kVRAMHeight);
+    const int x1 = std::clamp(area.x + area.w, 0, kWideTileMaxWidth);
+    const int y1 = std::clamp(area.y + area.h, 0, kVRAMHeight);
+    return {x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+}
+
+inline void MarkWideTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+{
+    const SDL_Rect c = ClampToWideCanvas(area);
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return;
+    }
+    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        tiles[static_cast<std::size_t>(row)] |= mask;
+    }
+}
+
+inline bool OverlapsWideTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+{
+    const SDL_Rect c = ClampToWideCanvas(area);
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return false;
+    }
+    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline bool TilesOverlap(const VRAMTileMask& a, const VRAMTileMask& b) noexcept
 {
     for (std::size_t row = 0U; row < kShadowTileRows; ++row)
@@ -1975,6 +2049,7 @@ void UpdateTargetFramerate(double fps);
 void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
+void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h);
 [[nodiscard]] float DayPhaseNorm(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);

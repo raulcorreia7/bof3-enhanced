@@ -27,6 +27,7 @@ struct WidescreenRequest
     float base_aspect = kWidescreenAspectFourThirds;
     float pixel_aspect_ratio = 1.0F;
     bool integer_scale = false;
+    int base_height = kWidescreenBaseHeight;
 };
 
 /// Compute the base display aspect ratio for the active console timing and aspect mode.
@@ -42,7 +43,7 @@ ResolveWidescreenPresetExtraCols(int mode,
 /// Canonical widescreen/ultrawide layout resolver for Off, Auto, and all explicit presets.
 [[nodiscard]] WidescreenLayout ResolveWidescreenLayout(const WidescreenRequest& req) noexcept;
 
-/// Scale factor applied to 3D perspective motion travel limits (clamped to [1.0, 2.0]).
+/// Scale factor applied to 3D perspective motion travel limits (clamped to [1.0, 4.0]).
 [[nodiscard]] float WidescreenMotionTravelScale(int logical_width) noexcept;
 
 /// Resolve the Auto internal resolution scale factor against the visible display dimensions.

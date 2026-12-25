@@ -22,7 +22,7 @@ constexpr double kWidescreenMinAspectGain = 0.025;
 constexpr double kWidescreenAutoFillTolerance = 0.02;
 constexpr double kUltrawideAspectThreshold = 2.3;
 constexpr double kHalf = 0.5;
-constexpr int kMaxMotionTravelFactor = 2;
+constexpr int kMaxMotionTravelFactor = 4;
 
 struct PresetRatio
 {
@@ -97,7 +97,8 @@ struct PresetRatio
 
     if (req.integer_scale)
     {
-        const int scale = std::max(1, eff.h / kWidescreenBaseHeight);
+        const int base_h = std::max(1, req.base_height);
+        const int scale = std::max(1, eff.h / base_h);
         const int target_logical_w = eff.w / scale;
         if (target_logical_w <= kWidescreenBaseWidth)
         {
@@ -218,7 +219,25 @@ WidescreenLayout ResolveWidescreenLayout(const WidescreenRequest& req) noexcept
         .base_aspect = req.base_aspect,
         .pixel_aspect_ratio = 1.0F,
     };
-    return ComputeAutoLayout(preset_req);
+    WidescreenLayout out = ComputeAutoLayout(preset_req);
+    if (ValidRequestDimensions(req))
+    {
+        const PresentRect eff =
+            ClampSafeAreaToDrawable(req.safe_area, req.drawable_w, req.drawable_h);
+        const double effective_aspect = (static_cast<double>(eff.w) / static_cast<double>(eff.h)) *
+                                        static_cast<double>(req.pixel_aspect_ratio);
+        out.effective_aspect = static_cast<float>(effective_aspect);
+        const double rel_mismatch =
+            std::abs(effective_aspect - static_cast<double>(out.rendered_aspect)) /
+            effective_aspect;
+        if (out.fit_mode != WidescreenFitMode::ClampedPillarbox)
+        {
+            out.fit_mode = (out.extra_cols > 0 && rel_mismatch <= kWidescreenAutoFillTolerance)
+                               ? WidescreenFitMode::AutoFillWide
+                               : WidescreenFitMode::NativeAspect;
+        }
+    }
+    return out;
 }
 
 float WidescreenMotionTravelScale(int logical_width) noexcept
@@ -239,6 +258,13 @@ unsigned ResolveAutoInternalResScale(int win_w, int win_h, int visible_w, int vi
     {
         const int scale = std::min(win_w / visible_w, win_h / visible_h);
         return std::clamp<unsigned>(static_cast<unsigned>(std::max(1, scale)), 1U, cap);
+    }
+    if (aspect_mode == AspectMode::ZoomFill)
+    {
+        const int scale_w = (win_w + visible_w - 1) / visible_w;
+        const int scale_h = (win_h + visible_h - 1) / visible_h;
+        const int ceil_scale = std::max(1, std::max(scale_w, scale_h));
+        return std::clamp<unsigned>(static_cast<unsigned>(ceil_scale), 1U, cap);
     }
     int present_h = win_h;
     if ((aspect_mode == AspectMode::Fit || aspect_mode == AspectMode::FitCrt) &&

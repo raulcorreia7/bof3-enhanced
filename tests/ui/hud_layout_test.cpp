@@ -272,6 +272,30 @@ TEST_CASE("widescreen_gap: DrawWidescreenGapFrame stays strictly outside frame.g
     ui::DrawWidescreenGapFrame(full_canvas, full, theme, nullptr, 1.0F);
     CHECK(no_gap_probe.items.empty());
     CHECK(backend->CaptureDrawData().vertices.empty());
+
+    // Letterboxed preset (21:9 inside 16:9) fills top and bottom margins cleanly.
+    backend->BeginFrame({1280.0F, 720.0F});
+    const ui::UIFrame letterbox =
+        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 90.0F, 1280.0F, 630.0F});
+    ui::Probe lb_probe;
+    const ui::Canvas lb_canvas(backend.get(), letterbox, &lb_probe);
+    ui::DrawWidescreenGapFrame(lb_canvas, letterbox, theme, nullptr, 1.0F);
+    CHECK(lb_probe.items.size() == 2U);
+    for (const auto& item : lb_probe.items)
+    {
+        const bool strictly_top = item.rect.y1 <= letterbox.game.y0;
+        const bool strictly_bottom = item.rect.y0 >= letterbox.game.y1;
+        CHECK((strictly_top || strictly_bottom));
+    }
+
+    // 4-sided Integer scaling fills left, right, top, and bottom margins without overlapping game.
+    backend->BeginFrame({1280.0F, 720.0F});
+    const ui::UIFrame four_sided =
+        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {160.0F, 60.0F, 1120.0F, 660.0F});
+    ui::Probe four_probe;
+    const ui::Canvas four_canvas(backend.get(), four_sided, &four_probe);
+    ui::DrawWidescreenGapFrame(four_canvas, four_sided, theme, nullptr, 1.0F);
+    CHECK(four_probe.items.size() == 4U);
     backend->Shutdown();
 }
 } // namespace
