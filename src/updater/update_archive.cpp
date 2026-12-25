@@ -1,6 +1,6 @@
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
+#include "base/text/strings.h"
 #include "updater/component_updater.h"
 #include "updater/update.h"
 

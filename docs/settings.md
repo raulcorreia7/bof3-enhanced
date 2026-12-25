@@ -37,15 +37,14 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset         | TOML value   | Behavior                                                                                                                                                 |
-| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**    | `vanilla`    | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                                                   |
-| **Modern**     | `modern`     | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125% speed, light recovery, half master penalties, combat scaling (area level scaling Off). |
-| **Story**      | `story`      | Modern RNG, instant text, no random encounters, full recovery, free AP, 50% shops, no master penalties, combat scaling.                                  |
-| **Fast Grind** | `fast_grind` | Modern RNG, 4x text, 5x zenny/drops, 100% bench EXP, 200% encounters, full recovery, free AP, no master penalties.                                       |
-| **Hardcore**   | `hardcore`   | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                                                        |
-| **Sandbox**    | `sandbox`    | Modern RNG, instant text, 100x zenny/drops, 100% bench EXP, no random encounters, free AP, free shops, full recovery.                                    |
-| **Custom**     | `custom`     | Manual gameplay settings that do not match a preset.                                                                                                     |
+| Preset        | TOML value  | Behavior                                                                                                                                                                                                                       |
+| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Off**       | `off`       | Retail PS1 rules, original RNG, 1x message speed, 0% stat scaling, and all assists off.                                                                                                                                        |
+| **Balanced**  | `balanced`  | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125%, light recovery, half master penalties, Balanced curve (100% stat scaling, 5% spell crit), Dragon Trial Off.                                                 |
+| **Dynamic**   | `dynamic`   | Balanced QoL plus Dynamic curve (125% stat scaling, 10% spell crit), Dragon Tier II baseline, Standard AI Director, tiered bosses, and adaptive enemy packs.                                                                   |
+| **Challenge** | `challenge` | Difficult tactical rules (Raw Modern RNG, no free post-battle recovery, 25% minimal field step regen, retail rewards, 125% stat scaling, 50% battle regen, 125% AP/Dragon AP), Dragon Tier V baseline, Aggressive AI Director. |
+| **Overdrive** | `overdrive` | High-octane QoL and Overdrive curve (150% stat scaling, 15% spell crit, 75% AP/Dragon AP), Dragon Tier IV baseline, Standard AI Director.                                                                                      |
+| **Custom**    | `custom`    | Manual gameplay settings that do not match a preset. Changing any slider after picking a preset or scaling curve is preserved across TOML save and reload.                                                                     |
 
 Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inline under
 `[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
@@ -105,9 +104,8 @@ BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) established baseline sl
 0.829, Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631.
 Unified scaling uses an anchored piecewise growth level `g(L)` (`L + 2` through Lv 40, compressed
 slope `0.28` across Lv 41-99, and `0.14` across Lv 100-255) and tiered enemy exponents (`DEF < PWR`
-at every tier) across nine selectable curves (`cheats.scaling_curve`, `0..8`: `Classic (0)`,
-`Balanced (1)`, `Dynamic (2)`, `Tactical (3)`, `Overdrive (4)`, `Glass Cannon (5)`,
-`Arcane Surge (6)`, `Iron Vanguard (7)`, and `Chaos Trial (8)`):
+at every tier) across five selectable curves (`cheats.scaling_curve`, `0..4`: `Off (0)`,
+`Balanced (1)`, `Dynamic (2)`, `Challenge (3)`, and `Overdrive (4)`):
 
 | Encounter Tier | HP        | AP        | PWR       | DEF       | AGI       | INT       | Ability   |
 | -------------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- |
@@ -117,10 +115,8 @@ at every tier) across nine selectable curves (`cheats.scaling_curve`, `0..8`: `C
 | SuperBoss      | 1.20      | 0.88      | 0.92      | 0.80      | 0.56      | 0.87      | 0.50      |
 | ScriptedEvent  | untouched | untouched | untouched | untouched | untouched | untouched | untouched |
 
-Three explicit scaling controls configure behavior independently:
+Two explicit scaling controls configure encounter behavior independently:
 
-- `cheats.overdrive_scaling` (bool, default `false`): layers a heroic boost onto non-Overdrive
-  curves with elevated hyperbolic caps and mild boss counter-pressure (`1.03x`).
 - `cheats.enemy_pack_scaling` (choice `0=Off`, `1=Subtle (+1 max)`, `2=Balanced (+2 max)`,
   `3=Swarm (+3 max)`, `4=Adaptive (Dragon Trial)`, default `0`): adds extra reinforcements in normal
   random encounters only, never in bosses or scripted fights. `Adaptive` scales pack pressure with
@@ -136,12 +132,11 @@ and AP preserve `65535` as an infinite sentinel and cap scaled values at `32767`
 All combat scaling options (`magic_int_scaling`, `battle_regen_percent`, `healing_int_scaling`,
 `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) and `field_step_regen_percent`
 accept signed values from `-200%` to `+300%` (UI `-100%` to `+200%`) and apply hyperbolic bounded
-player stat scaling with per-curve opposed bounds (`Classic [85%..118%]`, `Balanced [82%..122%]`,
-`Dynamic [80%..125%]`, `Tactical [78%..128%]`, `Overdrive [84%..126%]`, `Glass Cannon [76%..132%]`,
-`Arcane Surge [82%..128%]`, `Iron Vanguard [86%..118%]`, `Chaos Trial [74%..136%]`). Enemy physical
-attacks avoid double-dipping and enemy spells avoid triple-dipping. Negative `battle_regen_percent`
-and `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party
-takes 10% less combat drain and Peco an extra 10% less).
+player stat scaling with per-curve opposed bounds (`Off [85%..118%]`, `Balanced [82%..122%]`,
+`Dynamic [80%..125%]`, `Challenge [76%..130%]`, `Overdrive [84%..126%]`). Enemy physical attacks
+avoid double-dipping and enemy spells avoid triple-dipping. Negative `battle_regen_percent` and
+`field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party takes
+10% less combat drain and Peco an extra 10% less).
 
 All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleHealAmount`,
 `ScaleItemEffect`, `ScaleRegenStep`, `ScaleHazardDamage`, `ScaleReward`, `ScaleEconomyPrice`,
@@ -166,8 +161,8 @@ All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleH
 
 ```mermaid
 flowchart LR
-    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (9 curves: Classic .. Chaos Trial)"]
-    C --> O["Opposed Tug-of-War [74%..136%] + Triage [100%..115%]"]
+    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (5 curves: Off .. Overdrive)"]
+    C --> O["Opposed Tug-of-War [76%..130%] + Triage [100%..115%]"]
     O --> B["Combat: Physical / Hybrid / Magic / Breath / Drains / Heals / Items"]
     L["Scaled Enemy Level Delta + Pack Size"] --> D["Encounter Difficulty [100%..150%]"]
     D --> R["Battle EXP / Zenny / Drop / Steal / Learn"]
@@ -445,24 +440,34 @@ valid; other values are rejected.
 For one run, use `--set video.look_preset=modern_hd` or write `look_preset` under `[display]`.
 **Custom** indicates manual settings.
 
-- **Rendering Resolution** selects a fixed scale from 1x through 8x. Set `internal_res = 0` (Auto)
-  under `[display.resolution]` to follow the drawable width and height.
-- **Widescreen → Auto** (`widescreen = "auto"` under `[display.resolution]`) picks the best ratio
-  for the drawable aspect. Fixed ratios (`16_10`, `16_9`, `18_9`, `21_9`, `32_10`, `32_9`) keep
-  their extent across displays and **Off** uses the original bounds. The horizontal extension is
-  capped at 368 columns per side (plus a 48-column render overdraw guardband per side for diagonal
-  and vertical camera rotation). Resizing, switching monitors, or toggling fullscreen takes effect
-  after the current frame.
-- **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`) uses the display refresh when it
-  matches the console rate, forces driver VSync off, or forces driver VSync on.
+- **Render Resolution** (`internal_res` under `[display.resolution]`) selects a fixed internal 3D
+  scale from 1x through 8x, or `0` (**Auto (Match Display)**) to match the display height cleanly
+  (4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K; exact integer floor when paired with Integer
+  scaling).
+- **Viewport (Widescreen)** (`widescreen` under `[display.resolution]`) renders extra horizontal
+  world geometry for a true wider field of view rather than stretching. **Auto (Match Display)**
+  picks the best ratio for the drawable aspect (expanding integer pixel columns cleanly under
+  Integer scaling); fixed ratios (`16_10`, `16_9`, `21_9`, `32_9`) keep their extent across
+  displays, and **Off (4:3)** uses the original bounds. The horizontal extension is capped at 368
+  columns per side (plus a 48-column render overdraw guardband per side for diagonal and vertical
+  camera rotation). Resizing, switching monitors, or toggling fullscreen takes effect after the
+  current frame.
+- **Screen Scaling** (`aspect` under `[display.resolution]`) controls how the rendered frame fits
+  the window: **Fit** (`fit`), **Fit (CRT 4:3)** (`fit_crt`), **Integer** (`integer`), **Fill
+  (Zoom)** (`zoom_fill`), and **Stretch** (`stretch`).
+- **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`, default `auto`) keeps driver VSync
+  active on matching 60 Hz displays and on high-refresh displays (90/120/144/180/240 Hz) when
+  **Motion Smoothing** is `smooth` or `fluid`, engaging Harmonic VSync Lock on 60/90/120/150/180/240
+  Hz displays for zero phase-walk stutter.
 - **Frame Limit**
   (`frame_limit = "vsync" | "adaptive" | "30" | "60" | "90" | "120" | "144" | "240" | "unlimited"`
-  under `[display]`, CLI `--frame-limit MODE`) caps presentation rate without changing game speed.
-  Follow VSync leaves pacing to VSync and uses software pacing when the display refresh differs.
-  Adaptive matches the detected display refresh. Explicit limits present at the target interval when
-  work is due and can present interpolated frames while idle. Unlimited skips host-only frames
-  unless motion interpolation is active; the game still advances at its console rate and the driver
-  or display can limit output.
+  under `[display]`, default `vsync`, CLI `--frame-limit MODE`) caps presentation rate without
+  changing game speed. Follow VSync leaves pacing to hardware VSync (with harmonic lock on
+  60/90/120/150/180/240 Hz displays) and uses adaptive software pacing when the display refresh
+  differs. Adaptive matches the detected display refresh. Explicit limits present at the target
+  interval when work is due and can present interpolated frames while idle. Unlimited skips
+  host-only frames unless motion interpolation is active; the game still advances at its console
+  rate and the driver or display can limit output.
 - **Display → Rendering & Textures → Decoupled Render** (`decoupled_render = false | true` under
   `[display]`, CLI `--decoupled-render`) renders and presents frames at the configured **Frame
   Limit** or display refresh rate independently of **Motion Smoothing**. With **Motion Smoothing**
@@ -645,9 +650,9 @@ height = 0  # Saved window height in pixels
 fullscreen = false  # Borderless fullscreen window
 
 [display.resolution]
-internal_res = 1  # Draw at N times the PS1 resolution (default: 1x 240p; Auto matches the window)
-aspect = "console"  # Picture shape. Original matches the console on a TV, Native uses square pixels, Integer keeps sharp whole-pixel scaling, Stretch fills the window and 16:9 Crop trims the top and bottom.
-widescreen = "auto"  # Render wider or let Auto pick the best aspect for the current display
+internal_res = 1  # Internal 3D render scale (1x-8x or 0/Auto: 4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K)
+aspect = "fit"  # Screen scaling: fit, fit_crt (CRT 4:3), integer, zoom_fill (Fill Zoom), or stretch
+widescreen = "auto"  # Viewport width: renders extra horizontal world geometry (off, auto, 16_10, 16_9, 21_9, 32_9)
 
 [display.rendering]
 texture_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
@@ -748,7 +753,7 @@ fast_run = false  # Run faster on the field and world map using the configured F
 fast_run_speed = 150  # Field walking and running speed (10%-1000%, default 150%; exact harmonic cadence)
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (0-1000x; 0 = off, 1x is retail)
-mode_preset = "vanilla"  # Curated gameplay preset (vanilla, modern, story, fast_grind, hardcore, sandbox, or custom)
+mode_preset = "off"  # Curated gameplay preset (off, balanced, dynamic, challenge, overdrive, or custom)
 always_run = false  # Keep the game's auto-run option switched on
 always_sort = false  # Keep inventory and ability lists sorted in the last chosen order
 message_speed = "1"  # Dialogue reveal speed (0/instant, or 1-64x; quick presets: 1, 2, 4, instant)
@@ -779,7 +784,9 @@ dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (-
 rng = "original"  # Original (PS1), Modern (Fair), Lucky (Generous), or Modern (Unbiased)
 
 [cheats.scaling]
-scaling_curve = "classic"  # Progression curve for combat and level scaling (9 curves: classic, balanced, dynamic, tactical, overdrive, glass_cannon, arcane_surge, iron_vanguard, chaos_trial)
+scaling_curve = "off"  # Progression curve for combat and level scaling (5 curves: off, balanced, dynamic, challenge, overdrive)
+dragon_trial = 0  # Diablo-style Dragon Tier (0 = off, 1-10 = Dragon Tier I through X)
+dragon_trial_director = "off"  # AI Director mode adapting Dragon Tier around your baseline (off, gentle, standard, aggressive)
 max_level = 99  # Maximum reachable party level (99 retail, up to 255 unlocked with extended growth and caps)
 magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with Intelligence (-5000% to +5000%, 0% off; party +10% edge)
 healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)

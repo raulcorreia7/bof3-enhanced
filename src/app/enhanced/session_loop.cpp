@@ -5,14 +5,14 @@
 #include "console/spu/audio.h"
 
 #include "base/clock.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/metrics.h"
-#include "base/os.h"
-#include "base/profile.h"
-#include "base/scratch_arena.h"
+#include "base/log/log.h"
+#include "base/log/metrics.h"
+#include "base/log/profile.h"
+#include "base/log/trace.h"
+#include "base/math/math.h"
+#include "base/memory/scratch_arena.h"
+#include "base/os/os.h"
 #include "base/state_machine.h"
-#include "base/trace.h"
 #include "engine/assets/perf_loading.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
@@ -523,10 +523,15 @@ void PushAsyncAudio(std::span<const std::int16_t> pcm, double factor, void* user
     static_cast<platform::audio::IAudioOutput*>(user)->PushVBlank(pcm, factor);
 }
 
-bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, double audio_factor)
+bool ConfigureAsyncSPU(Session& app, runtime::Machine& machine, unsigned vblanks,
+                       double audio_factor)
 {
-    const bool use_async = !app.audio_out.IsOpen() && (app.digest_log.Logger() == nullptr ||
-                                                       !app.digest_log.Logger()->IsOpen());
+    constexpr double kUnitAudioFactorEpsilon = 1e-4;
+    const bool normal_pace =
+        vblanks <= 1U && std::fabs(audio_factor - kMinAudioFactor) <= kUnitAudioFactorEpsilon;
+    const bool use_async =
+        normal_pace && !app.audio_out.IsOpen() &&
+        (app.digest_log.Logger() == nullptr || !app.digest_log.Logger()->IsOpen());
     if (use_async)
     {
         machine.SetAsyncAudioReady(&PushAsyncAudio, &app.Audio(), audio_factor);
@@ -881,7 +886,8 @@ struct AudioPaceTracker
             speed = pacing.speed;
             return;
         }
-        if (dt <= 0.0)
+        constexpr double kMaxPlanDtSeconds = 0.1;
+        if (dt <= 0.0 || dt > kMaxPlanDtSeconds)
         {
             return;
         }
@@ -954,6 +960,12 @@ public:
         m_loop.ResetClock();
         m_audio_pace.Reset();
         m_latched_port1 = 0U;
+        if (platform::IsHostInBackground())
+        {
+            constexpr int kBackgroundPauseWaitMs = 50;
+            platform::WaitHostEventsTimeoutMs(kBackgroundPauseWaitMs);
+            return true;
+        }
         app.overlay.StepPaused();
         return true;
     }
@@ -1342,7 +1354,7 @@ private:
         bool any_presented = false;
         const double audio_factor = m_host.AudioDecimation();
         UpdateFlightRuntimeSettings(m_app);
-        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, audio_factor);
+        const bool use_async_spu = ConfigureAsyncSPU(m_app, *m_app.machine, vblanks, audio_factor);
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {

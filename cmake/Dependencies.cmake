@@ -77,6 +77,7 @@ set(BOF3_DEP_SOURCE_TOML "vendored" CACHE INTERNAL "")
 set(BOF3_DEP_SOURCE_MD4C "off" CACHE INTERNAL "")
 set(BOF3_DEP_SOURCE_SDL3 "off" CACHE INTERNAL "")
 set(BOF3_DEP_SOURCE_LZ4 "off" CACHE INTERNAL "")
+set(BOF3_DEP_SOURCE_MIMALLOC "off" CACHE INTERNAL "")
 
 set(ENHANCED_HAS_PHYSFS FALSE)
 if(BOF3_ENHANCED OR BUILD_TESTING)
@@ -153,6 +154,85 @@ target_include_directories(
     SYSTEM
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
+
+add_library(ankerl_unordered_dense INTERFACE)
+target_include_directories(
+    ankerl_unordered_dense
+    SYSTEM
+    INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unordered_dense/include"
+)
+add_library(ankerl::unordered_dense ALIAS ankerl_unordered_dense)
+
+add_library(wuffs_headers INTERFACE)
+target_include_directories(
+    wuffs_headers
+    SYSTEM
+    INTERFACE "${PROJECT_SOURCE_DIR}/third_party/wuffs"
+)
+add_library(wuffs::wuffs ALIAS wuffs_headers)
+
+add_library(yyjson STATIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yyjson/yyjson.c")
+set_target_properties(
+    yyjson
+    PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        POSITION_INDEPENDENT_CODE ON
+        UNITY_BUILD OFF
+)
+target_include_directories(yyjson SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/yyjson")
+if(MSVC)
+    target_compile_options(yyjson PRIVATE /W0)
+else()
+    target_compile_options(yyjson PRIVATE -w)
+endif()
+target_link_libraries(yyjson PRIVATE project_hot_opt)
+add_library(yyjson::yyjson ALIAS yyjson)
+
+set(BOF3_ALLOCATOR "auto" CACHE STRING "Memory allocator for top-level executable: auto, mimalloc, or system")
+set_property(CACHE BOF3_ALLOCATOR PROPERTY STRINGS auto mimalloc system)
+string(TOLOWER "${BOF3_ALLOCATOR}" _bof3_allocator)
+if(NOT _bof3_allocator MATCHES "^(auto|mimalloc|system)$")
+    message(FATAL_ERROR "Invalid BOF3_ALLOCATOR='${BOF3_ALLOCATOR}'; expected auto, mimalloc, or system")
+endif()
+set(_bof3_has_sanitizer FALSE)
+if("${CMAKE_C_FLAGS} ${CMAKE_CXX_FLAGS}" MATCHES "-fsanitize=")
+    set(_bof3_has_sanitizer TRUE)
+endif()
+set(_bof3_use_mimalloc FALSE)
+if(NOT _bof3_has_sanitizer AND NOT MINGW AND NOT WIN32 AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT IOS
+   AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+    if(_bof3_allocator STREQUAL "mimalloc" OR (_bof3_allocator STREQUAL "auto" AND CMAKE_BUILD_TYPE STREQUAL "Release"))
+        set(_bof3_use_mimalloc TRUE)
+    endif()
+endif()
+if(_bof3_use_mimalloc AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mimalloc/CMakeLists.txt")
+    block()
+        set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+        set(MI_BUILD_SHARED OFF)
+        set(MI_BUILD_STATIC ON)
+        set(MI_BUILD_OBJECT OFF)
+        set(MI_BUILD_TESTS OFF)
+        set(MI_INSTALL_TOPLEVEL OFF)
+        set(MI_OVERRIDE ON)
+        set(CMAKE_UNITY_BUILD OFF)
+        add_subdirectory(
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mimalloc"
+            "${CMAKE_CURRENT_BINARY_DIR}/mimalloc"
+            SYSTEM
+            EXCLUDE_FROM_ALL
+        )
+    endblock()
+    if(TARGET mimalloc-static)
+        if(MSVC)
+            target_compile_options(mimalloc-static PRIVATE /W0)
+        else()
+            target_compile_options(mimalloc-static PRIVATE -w)
+        endif()
+        bof3_disable_ipo(mimalloc-static)
+        set(BOF3_DEP_SOURCE_MIMALLOC "vendored" CACHE INTERNAL "")
+    endif()
+endif()
 
 # Always link the single resolved md4c target (never mix system headers with a fetched library;
 # MD_SPAN_INS shifts MD_SPAN_DEL between md4c 0.5.x and 0.6.x).
@@ -273,7 +353,7 @@ endforeach()
 
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_saved_verify_headers}")
 
-message(STATUS "Dependencies (${_bof3_link_policy}): SDL3=${BOF3_DEP_SOURCE_SDL3} libzip=${BOF3_DEP_SOURCE_LIBZIP} PhysFS=${BOF3_DEP_SOURCE_PHYSFS} md4c=${BOF3_DEP_SOURCE_MD4C} toml++=${BOF3_DEP_SOURCE_TOML} lz4=${BOF3_DEP_SOURCE_LZ4}")
+message(STATUS "Dependencies (${_bof3_link_policy}): SDL3=${BOF3_DEP_SOURCE_SDL3} libzip=${BOF3_DEP_SOURCE_LIBZIP} PhysFS=${BOF3_DEP_SOURCE_PHYSFS} md4c=${BOF3_DEP_SOURCE_MD4C} toml++=${BOF3_DEP_SOURCE_TOML} lz4=${BOF3_DEP_SOURCE_LZ4} mimalloc=${BOF3_DEP_SOURCE_MIMALLOC}")
 
 if(ENHANCED_BUILD_GAME AND NOT TARGET psx_backend)
     message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run make setup (or git submodule update --init third_party/psyz third_party/SDL third_party/bof3-decomp)")

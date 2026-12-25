@@ -4,9 +4,9 @@
 #include "console/memcard.h"
 #include "console/psyq/_abi.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/math/endian.h"
+#include "base/os/os.h"
 
 #include <algorithm>
 #include <array>

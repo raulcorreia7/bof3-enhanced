@@ -6,6 +6,98 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **Memory-Safe Image & JSON Decoders**
+  - Added a Wuffs v0.4 image decoder backend (`PNG`, `JPEG`, `BMP`, `GIF`, `TGA`, `WebP`, `QOI`) in
+    `src/engine/media/image_decode.cpp` with `stb_image` fallback for unrecognized formats.
+  - Added `core::json` (`src/base/json/`) backed by vendored `yyjson` 0.12.0 behind a private TU
+    boundary, replacing hand-rolled JSON parsing and serialization in `src/updater/update.cpp` and
+    `src/game/save_codec.cpp`.
+
+### Changed
+
+- **Allocators, Hash Tables & Base Layout**
+  - Vendored `mimalloc` v3.7.2 (`BOF3_ALLOCATOR=auto|mimalloc|system`), enabled by default on Linux
+    and macOS Release non-sanitizer builds of `bof3-enhanced` and automatically disabled under
+    sanitizers, Windows MinGW, Android, and WASM.
+  - Vendored `ankerl::unordered_dense` v5.4.0 (`core::memory::StringMap` / `StringSet`) across
+    `BoundedLruCache`, `EmiFastLoadCache`, disc path maps, `tex_scale_cache`, render overrides, and
+    UI toolkit tables, while encapsulating `FontAtlas`, `UIDataStore`, and `TextureDecodeCache`
+    behind `Impl` pointers so public headers stay free of third-party map headers.
+  - Organized `src/base/` into topic folders (`memory/`, `jobs/`, `json/`, `log/`, `fs/`, `math/`,
+    `os/`, `text/`).
+- **Per-Spell Battle VFX**
+  - Replaced the generic display-rate spell sparkle stream with per-spell visual profiles and
+    `SpellAnchorRole` targeting across Fire, Frost, Thunder, Wind, Earth, Holy, Shadow, Breath,
+    Heal, Drain, and Transform skills, suppressing unanchored screen-center fallbacks, deduplicating
+    AoE waves, and softening spell aura shader flicker.
+- **Presets, Both-Sides Dragon Tiers & AI Director**
+  - Streamlined game presets to `Off`, `Balanced`, `Dynamic`, `Challenge`, and `Overdrive` (plus
+    `Custom`), collapsed scaling curves to match with distinct per-curve scaling `%` defaults and
+    order-independent TOML customization preservation, and removed the redundant hidden
+    `ScalingPreset` setting, `overdrive_scaling` boolean, and legacy config aliases.
+  - Unified enemy and party Dragon Tier (`0`-`10`) scaling into closed-form `WorldTierProfile`
+    formulas verified across 5 game phases (Childhood through Post-Game `Lv 100`-`255`) by
+    `balance-sim` with zero 1-damage walls or overflows, paired with superlinear EXP/Zenny/drop
+    rewards, a clean-victory momentum streak bonus, and higher weakness, spell-crit, and comeback
+    payoffs.
+  - Promoted the AI Director (`cheats.dragon_trial_director`) to the Basic tier, wired it to drive
+    live effective Dragon Tier and monotonic enemy target levels, and added live escalation/relief
+    toasts with a larger centered pulsing HUD badge.
+  - Simplified core scaling formulas in `scaling_math.{h,cpp}` onto five bounded, overflow-safe
+    primitives (`SafeScale`, `EvalLevelRatio`, `EvalHyperbolicBonus`, `EvalOpposedRatio`, and
+    `EvalWorldTierProfile`), removing redundant piecewise curve and coupling layers.
+- **Display Scaling, Modern Look Presets & GPU Fill-Rate**
+  - Clarified display settings into three orthogonal axes (`Render Resolution`,
+    `Viewport (Widescreen)` with sequential `Off`/`Auto`/`16:10`/`16:9`/`21:9`/`32:9`, and
+    `Screen Scaling` with `Fit`/`FitCrt`/`Integer`/`ZoomFill`/`Stretch`), upgraded `ModernHd`,
+    `SteamDeck`, `Smooth`, and `Enhanced` look presets to crisp `Auto (Match Display)` resolution
+    and `Smooth` fractional motion interpolation out of the box, and capped pre-scale post-FX,
+    Bloom, layer composite, and SMAA/CMAA2 passes to output resolution to cut supersampled GPU
+    fill-rate waste.
+- **CPU, GPU, High-Hz VSync & Handheld Power Efficiency**
+  - Added a paused scene cache (`paused_scene_tex`) to eliminate redundant paused-frame GPU
+    post-FX/lighting passes while keeping the overlay UI live at full refresh rate, fixed
+    minimized/background paused spin loops, added hardware `LOADOP_CLEAR` fast-clears and targeted
+    MSAA resolves, deduplicated `UI2dBatcher` scissor calls, cached per-frame motion-tracking camera
+    transforms and sub-frame SLERP quaternions, tightened 144-360 Hz fractional alpha precision, and
+    cut redundant fragment shader texture fetches in `psx.frag.glsl` and
+    `post_cmaa2_blend.frag.glsl`.
+  - Added Harmonic VSync Lock for 60/90/120/150/180/240 Hz displays (`kVsyncAuto` keeping driver
+    VSync active on high-Hz displays in `Smooth` mode without idle-present drops), enabled native
+    SDL3 GPU transient post-target cycling and Android `frames_in_flight = 1`, replaced the fixed 1
+    ms software pacing busy-spin with an adaptive OS-jitter sleep margin (capped on battery and
+    handheld/Gamescope sessions), added native OS thread QoS/timer-slack tuning and screensaver
+    release on background/minimize, skipped idle cursor syscalls during gamepad play, added a
+    lock-free audio callback fast-path for idle UI SFX, and reduced background `DiskWorker` and
+    `TaskPool` wakeups.
+
+### Fixed
+
+- **Video, Widescreen & Sprite Stitching**
+  - Prevented black-screen flashes during field turns, widescreen toggles, and fractional motion by
+    bumping `third_party/bof3-decomp` (`ac163bf4f5`, clamping extended ring rows, covering inset
+    flanks, and guarding near-plane `SZ`), deferring `motion.target` presentation until geometry is
+    drawn, and refreshing camera margins on widescreen changes.
+  - Fixed fast-run (`150%`-`300%`) terrain texture stitching with camera-predicted previous-frame
+    surface matching and dynamic travel limits, and fixed scaled and clipped multi-cell sprite quad
+    stitching (such as Weretiger `DRG02`) across shaders and texture caching.
+- **Party Editor, Audio & Fast-Load Sync**
+  - Fixed Party Editor active slots 1-3 to use real `CharacterId` values with decoded names, era/ID
+    labels, Empty options for slots 2-3, lead-slot blank protection, and roster-slot deduplication.
+  - Eliminated turbo audio aliasing, overrun pops, and XA/AsyncSPU races with a polyphase
+    Kaiser-windowed sinc resampler, refined WSOLA parameters, synchronous SPU pulls during turbo,
+    `DrainSPUWorker()` around XA mutations, and retail-ordered 1-frame EMI fast-load handoff (never
+    triggering `LoadingTurbo` during XA playback or battle walk-in/setup).
+- **Updater & Mod Store Progress States**
+  - Fixed update and mod-pack download phase transitions so `SessionUpdater`, `component_updater`,
+    and `ModStoreWorker` emit strict monotonic `Checking` / `Downloading` / `Verifying` /
+    `Extracting` / `Staging` / `Applying` (and `Downloading` / `Verifying` / `Installing`) states
+    and reset cleanly on completion or failure.
+
 ## [0.8.9] - 2026-12-25
 
 ### Changed
@@ -1317,4 +1409,5 @@ All user-visible changes to the port. The format follows
 [0.8.7]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...v0.8.7
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...HEAD
+[0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...HEAD

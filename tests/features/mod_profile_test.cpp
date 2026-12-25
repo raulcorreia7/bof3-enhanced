@@ -13,7 +13,7 @@ namespace
 constexpr std::string_view kHd = R"(schema_version = 1
 [display.resolution]
 internal_res = 4
-aspect = "display"
+aspect = "fit"
 widescreen = "16_9"
 [display.filters]
 output_filter = "pixel_art_aa"

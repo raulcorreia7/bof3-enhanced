@@ -59,6 +59,7 @@ struct CharacterSnapshot
 {
     bool valid = false;
     bool joined = false;
+    int character_id = -1;
     char name[kPartyEditorNameMax]{};
     int level = 1;
     std::uint32_t exp = 0;
@@ -167,7 +168,6 @@ struct CheatFrame
     int escape_rate_percent = 100;
     int rng_mode = 0;
     int scaling_curve = 0;
-    bool overdrive_scaling = false;
     int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
     int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;
@@ -225,6 +225,7 @@ struct Gameplay
     void (*set_feedback_enabled)(std::uint32_t category_mask) = nullptr;
     bool (*poll_feedback)(FeedbackEvent& out) = nullptr;
     void (*reset_feedback)() = nullptr;
+    int (*read_effective_dragon_tier)() = nullptr;
 };
 
 } // namespace runtime

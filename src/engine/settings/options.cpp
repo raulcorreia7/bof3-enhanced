@@ -2,7 +2,7 @@
 
 #include "base/clock.h"
 #include "base/feature_flags.h"
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/settings/settings_table.h"
 #include "runtime/game.h"
 
@@ -255,7 +255,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Read this settings file (default: <name>.toml in your user folder)", 1,
      SetPath<&Options::config>},
     {"--set", "", "--set KEY=VALUE", "Settings",
-     "Override any setting key for this run (e.g. --set video.aspect=crop_16_9)", 1,
+     "Override any setting key for this run (e.g. --set video.aspect=zoom_fill)", 1,
      ApplySettingOverride},
     {"--fullscreen", "", "--fullscreen", "Settings", "Start in borderless fullscreen", 0,
      [](Options& o, std::span<const char* const>) { o.fullscreen_override = true; }},

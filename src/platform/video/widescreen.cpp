@@ -2,7 +2,7 @@
 
 #include "console/gpu/video.h"
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "platform/video/video.h"
 
 #include <algorithm>
@@ -23,9 +23,6 @@ constexpr double kWidescreenAutoFillTolerance = 0.02;
 constexpr double kUltrawideAspectThreshold = 2.3;
 constexpr double kHalf = 0.5;
 constexpr int kMaxMotionTravelFactor = 2;
-// Preserve historical explicit 16:9 preset width (54 vs rounded 53 in Auto) for existing callers.
-constexpr int kPreset16x9ExtraCols = 54;
-constexpr float kAspectMatchEpsilon = 1e-4F;
 
 struct PresetRatio
 {
@@ -56,12 +53,10 @@ struct PresetRatio
 
 [[nodiscard]] PresetRatio RatioForExplicitMode(int mode) noexcept
 {
-    constexpr std::array<std::pair<int, PresetRatio>, 6> kPresets = {{
+    constexpr std::array<std::pair<int, PresetRatio>, 4> kPresets = {{
         {kWidescreenMode16x10, {1600, 1000}},
         {kWidescreenMode16x9, {1600, 900}},
         {kWidescreenMode21x9, {2100, 900}},
-        {kWidescreenMode18x9, {1800, 900}},
-        {kWidescreenMode32x10, {3200, 1000}},
         {kWidescreenMode32x9, {3200, 900}},
     }};
     for (const auto& [preset_mode, ratio] : kPresets)
@@ -98,6 +93,35 @@ struct PresetRatio
     if (effective_aspect < 1.0)
     {
         out.category = WidescreenCategory::Portrait;
+    }
+
+    if (req.integer_scale)
+    {
+        const int scale = std::max(1, eff.h / kWidescreenBaseHeight);
+        const int target_logical_w = eff.w / scale;
+        if (target_logical_w <= kWidescreenBaseWidth)
+        {
+            return out;
+        }
+        const int raw_extra_int = (target_logical_w - kWidescreenBaseWidth) / 2;
+        const bool aspect_clamped = raw_extra_int > psx::kMaxWidescreenExtraCols;
+        out.extra_cols = std::clamp(raw_extra_int, 0, psx::kMaxWidescreenExtraCols);
+        out.logical_width = kWidescreenBaseWidth + (2 * out.extra_cols);
+        out.motion_travel_scale = WidescreenMotionTravelScale(out.logical_width);
+        out.rendered_aspect =
+            static_cast<float>(base * (static_cast<double>(out.logical_width) /
+                                       static_cast<double>(kWidescreenBaseWidth)));
+        if (out.extra_cols > 0)
+        {
+            out.category = effective_aspect >= kUltrawideAspectThreshold
+                               ? WidescreenCategory::Ultrawide
+                               : WidescreenCategory::Widescreen;
+        }
+        if (aspect_clamped)
+        {
+            out.fit_mode = WidescreenFitMode::ClampedPillarbox;
+        }
+        return out;
     }
 
     const double ratio = effective_aspect / base;
@@ -138,7 +162,7 @@ struct PresetRatio
 float ResolveBaseDisplayAspect(AspectMode mode, int disp_horiz, int disp_v_lines,
                                bool is_pal) noexcept
 {
-    if (mode == AspectMode::ConsolePar)
+    if (mode == AspectMode::FitCrt)
     {
         return ConsoleDisplayAspect(disp_horiz, disp_v_lines, is_pal);
     }
@@ -151,11 +175,6 @@ int ResolveWidescreenPresetExtraCols(int mode, float base_aspect) noexcept
     if (mode == kWidescreenModeAuto)
     {
         return kWidescreenAutoSentinel;
-    }
-    if (mode == kWidescreenMode16x9 &&
-        std::abs(base_aspect - kWidescreenAspectFourThirds) < kAspectMatchEpsilon)
-    {
-        return kPreset16x9ExtraCols;
     }
     const PresetRatio ratio = RatioForExplicitMode(mode);
     if (ratio.width <= 0 || ratio.height <= 0)
@@ -207,6 +226,30 @@ float WidescreenMotionTravelScale(int logical_width) noexcept
     const int clamped = std::clamp(logical_width, kWidescreenBaseWidth,
                                    kWidescreenBaseWidth * kMaxMotionTravelFactor);
     return static_cast<float>(clamped) / static_cast<float>(kWidescreenBaseWidth);
+}
+
+unsigned ResolveAutoInternalResScale(int win_w, int win_h, int visible_w, int visible_h,
+                                     AspectMode aspect_mode, unsigned cap) noexcept
+{
+    if (win_w <= 0 || win_h <= 0 || visible_w <= 0 || visible_h <= 0 || cap <= 1U)
+    {
+        return 1U;
+    }
+    if (aspect_mode == AspectMode::Integer)
+    {
+        const int scale = std::min(win_w / visible_w, win_h / visible_h);
+        return std::clamp<unsigned>(static_cast<unsigned>(std::max(1, scale)), 1U, cap);
+    }
+    int present_h = win_h;
+    if ((aspect_mode == AspectMode::Fit || aspect_mode == AspectMode::FitCrt) &&
+        static_cast<std::int64_t>(win_w) * visible_h < static_cast<std::int64_t>(win_h) * visible_w)
+    {
+        present_h = std::max(1, static_cast<int>(std::lround(static_cast<double>(win_w) *
+                                                             (static_cast<double>(visible_h) /
+                                                              static_cast<double>(visible_w)))));
+    }
+    const int ceil_scale = (present_h + visible_h - 1) / visible_h;
+    return std::clamp<unsigned>(static_cast<unsigned>(std::max(1, ceil_scale)), 1U, cap);
 }
 
 } // namespace platform::gfx

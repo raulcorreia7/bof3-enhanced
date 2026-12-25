@@ -1,11 +1,11 @@
 id: no-raw-uintptr-max
 language: cpp
 severity: error
-message: Raw UINTPTR_MAX check; use CORE_PTR32 from base/os.h.
+message: Raw UINTPTR_MAX check; use CORE_PTR32 from base/os/os.h.
 ignores:
   - "src/console/psyq/**"
   - "src/platform/video/shaders/**"
-  - "src/base/os.h"
+  - "src/base/os/os.h"
   - "src/game/port.h"
 rule:
   any:

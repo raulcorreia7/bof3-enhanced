@@ -4,9 +4,9 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/cache_pool.h"
-#include "base/math.h"
-#include "base/raii.h"
+#include "base/math/math.h"
+#include "base/memory/cache_pool.h"
+#include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
@@ -16,6 +16,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -25,7 +26,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -269,6 +269,9 @@ inline constexpr std::uint16_t kTpageMask = 0x01FFU;
 inline constexpr std::uint16_t kTpageTileSeamBit = 0x0200U;
 inline constexpr std::uint16_t kTpageSpriteQuadBit = 0x0400U;
 inline constexpr std::uint16_t kTpageSpriteQuadFlipUBit = 0x0800U;
+// Reuses kTpageTileSeamBit only when kTpageSpriteQuadBit is set (mutually exclusive with wall
+// seams packed by PackTileSeamUv).
+inline constexpr std::uint16_t kTpageSpriteQuadClippedBit = kTpageTileSeamBit;
 inline constexpr std::uint16_t kTpageCanDitherBit = 0x1000U;
 inline constexpr std::uint16_t kTpagePolygonBit = 0x2000U;
 inline constexpr std::uint16_t kTpageDitherBit = 0x4000U;
@@ -749,11 +752,24 @@ struct FieldMotion
         bool check_mask = false;
     };
 
+    struct FractionalCameraXform
+    {
+        std::array<std::array<double, 3U>, 3U> r{};
+        double tx = 0.0;
+        double ty = 0.0;
+        double tz = 0.0;
+        float focal = 0.0F;
+        float cx = 0.0F;
+        float cy = 0.0F;
+        bool valid = false;
+    };
+
     struct FractionalFrame
     {
         bool valid = false;
         bool has_light_mask = false;
         bool has_camera_pair = false;
+        bool cam_pair_cached = false;
         std::uint8_t clear_r = 0;
         std::uint8_t clear_g = 0;
         std::uint8_t clear_b = 0;
@@ -761,6 +777,10 @@ struct FieldMotion
         std::uint64_t tex_cache_gen = 0;
         psx::FieldCameraSnapshot prev_camera{};
         psx::FieldCameraSnapshot cur_camera{};
+        FractionalCameraXform prev_cam_xform{};
+        FractionalCameraXform cur_cam_xform{};
+        std::array<double, 4U> prev_cam_quat{1.0, 0.0, 0.0, 0.0};
+        std::array<double, 4U> cur_cam_quat{1.0, 0.0, 0.0, 0.0};
         std::vector<GPUVertex> vertices;
         std::vector<MotionDelta> deltas;
         std::vector<std::uint16_t> indices;
@@ -1057,6 +1077,12 @@ struct GPUVramTargets
     unsigned composite_tex_w = 0;
     unsigned composite_tex_h = 0;
     SDL_GPUTextureFormat composite_tex_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    platform::gfx::detail::GPUTextureHandle paused_scene_tex;
+    unsigned paused_scene_w = 0;
+    unsigned paused_scene_h = 0;
+    SDL_GPUTextureFormat paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::uint64_t paused_scene_gen = 1U;
+    std::uint64_t paused_scene_cached_gen = 0U;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
@@ -1112,8 +1138,9 @@ struct GPUBatchState
 
 struct GPUTexScaleCache
 {
-    std::unordered_map<platform::gfx::detail::TexScaleKey, platform::gfx::detail::TexScaleEntry,
-                       platform::gfx::detail::TexScaleKeyHash>
+    ankerl::unordered_dense::map<platform::gfx::detail::TexScaleKey,
+                                 platform::gfx::detail::TexScaleEntry,
+                                 platform::gfx::detail::TexScaleKeyHash>
         tex_scale_cache;
     core::cache::CachePool<platform::gfx::detail::TexScaleKey> tex_scale_lru;
     std::uint64_t tex_scale_cache_bytes = 0U;
@@ -1494,7 +1521,7 @@ struct GPUPresentConfig
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
     TexturePolicy texture_policy = TexturePolicy::All;
-    AspectMode present_aspect_mode = AspectMode::FourThree;
+    AspectMode present_aspect_mode = AspectMode::Fit;
     bool widescreen_auto = false;
     enum class SceneAspectMode : std::uint8_t
     {
@@ -1674,7 +1701,7 @@ struct GPUContext : psx::GPURegisters
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
     void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
-                               const SDL_Rect&, int) = nullptr;
+                               const SDL_Rect&, const SDL_Rect&, int) = nullptr;
     void (*flatten_layer_pages_fn)(SDL_GPUCommandBuffer*, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
@@ -1693,7 +1720,7 @@ struct DrmClientBusy
     std::uint64_t busy_ns = 0;
 };
 
-using DrmBusyTotals = std::unordered_map<std::string, std::uint64_t>;
+using DrmBusyTotals = ankerl::unordered_dense::map<std::string, std::uint64_t>;
 [[nodiscard]] std::optional<DrmClientBusy> ParseDrmFdinfo(std::string_view text,
                                                           std::string_view driver);
 [[nodiscard]] std::string_view DrmDriverFor(std::string_view sdl_driver) noexcept;
@@ -1894,7 +1921,14 @@ void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
 void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_tex,
                                SDL_GPUTexture* resolved_tex, unsigned target_w, unsigned target_h,
                                SDL_Rect& dirty_rect, bool& needs_resolve);
+
+inline void InvalidatePausedSceneCache() noexcept
+{
+    ++ActiveGPU().targets.paused_scene_gen;
+}
+
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
+void ResolvePresentedMsaaTarget(SDL_GPUCommandBuffer* cmd, bool midpoint, bool wide);
 
 SDL_GPUCommandBuffer* AcquireCmd();
 void SubmitCmd();
@@ -2098,21 +2132,22 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            SDL_GPUTexture* target_tex, bool clear_target,
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
-                           Uint32 ubo_size);
+                           Uint32 ubo_size, bool cycle_target = false);
 void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                             SDL_GPUTexture* target_tex, bool clear_target,
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size);
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
+                            bool cycle_target = false);
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
                                 std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                                const PresentUbo& ubo);
+                                const PresentUbo& ubo, bool cycle_target = false);
 void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                         SDL_GPUTexture* target_tex, bool clear_target,
                         const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
-                        const PresentUbo& ubo);
+                        const PresentUbo& ubo, bool cycle_target = false);
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept;
 
@@ -2184,6 +2219,9 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd);
 int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushTile(const GPUPacketWord* packets, int max_len, std::uint8_t code, std::uint16_t item_key);
+[[nodiscard]] std::uint16_t SpriteQuadFlags(const std::array<GPUVertex, kQuadVertices>& verts,
+                                            std::uint16_t tpage) noexcept;
+[[nodiscard]] SDL_Rect IsolatedSpriteRect(const GPUVertex& v) noexcept;
 
 } // namespace detail
 } // namespace platform::gfx

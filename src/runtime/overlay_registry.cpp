@@ -1,8 +1,8 @@
 #include "runtime/overlay_registry.h"
 
-#include "base/endian.h"
-#include "base/log.h"
-#include "base/memory.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/memory/memory.h"
 #include "runtime/images.h"
 
 #include <algorithm>

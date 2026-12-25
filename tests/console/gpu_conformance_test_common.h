@@ -7,8 +7,8 @@
 #include "console/psyq/libgte.h"
 #include "console/psyq/precision.h"
 
-#include "base/cpu.h"
-#include "base/math.h"
+#include "base/math/math.h"
+#include "base/os/cpu.h"
 #if defined(ENGINE_MOD_STORE_HTTP)
   #include "platform/video/mpeg1.h"
 #endif

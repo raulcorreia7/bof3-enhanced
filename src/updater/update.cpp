@@ -1,10 +1,11 @@
 #include "updater/update.h"
 
 #include "base/build_info.h"
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/strings.h"
-#include "base/utf8.h"
+#include "base/fs/fs.h"
+#include "base/json/json.h"
+#include "base/os/os.h"
+#include "base/text/strings.h"
+#include "base/text/utf8.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 #include <picosha2.h>
@@ -131,171 +132,54 @@ struct ParsedVersion
     return std::format("{}{}/{}", download_base, tag, file);
 }
 
-void SkipJSONWhitespace(std::string_view json, std::size_t& pos) noexcept
+[[nodiscard]] std::optional<std::string_view> JSONStringField(const core::json::Value& object,
+                                                              std::string_view key) noexcept
 {
-    while (pos < json.size() &&
-           (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\n' || json[pos] == '\r'))
-    {
-        ++pos;
-    }
+    const core::json::Value* field = object.Find(key);
+    return field != nullptr ? field->AsString() : std::nullopt;
 }
 
-[[nodiscard]] std::size_t FindJSONValuePos(std::string_view json, std::string_view key,
-                                           std::size_t start = 0U) noexcept
+[[nodiscard]] bool JSONBoolField(const core::json::Value& object, std::string_view key) noexcept
 {
-    const std::string needle = std::format("\"{}\"", key);
-    std::size_t pos = json.find(needle, start);
-    while (pos != std::string_view::npos)
-    {
-        std::size_t cursor = pos + needle.size();
-        SkipJSONWhitespace(json, cursor);
-        if (cursor < json.size() && json[cursor] == ':')
-        {
-            ++cursor;
-            SkipJSONWhitespace(json, cursor);
-            return cursor;
-        }
-        pos = json.find(needle, pos + needle.size());
-    }
-    return std::string_view::npos;
+    const core::json::Value* field = object.Find(key);
+    return field != nullptr && field->AsBool().value_or(false);
 }
 
-[[nodiscard]] std::optional<std::string> JSONStringField(std::string_view json,
-                                                         std::string_view key)
+void ParseAssetMetadata(const core::json::Value& release, UpdateCheck& out)
 {
-    std::size_t pos = FindJSONValuePos(json, key);
-    if (pos == std::string_view::npos)
-    {
-        return std::nullopt;
-    }
-    return core::ParseJSONStringAt(json, pos);
-}
-
-[[nodiscard]] bool SkipJSONString(std::string_view json, std::size_t& pos) noexcept
-{
-    if (pos >= json.size() || json[pos] != '"')
-    {
-        return false;
-    }
-    ++pos;
-    while (pos < json.size())
-    {
-        if (json[pos] == '\\')
-        {
-            pos += 2U;
-            continue;
-        }
-        if (json[pos] == '"')
-        {
-            ++pos;
-            return true;
-        }
-        ++pos;
-    }
-    return false;
-}
-
-[[nodiscard]] std::size_t FindJSONObjectEnd(std::string_view json, std::size_t open_pos) noexcept
-{
-    if (open_pos >= json.size() || json[open_pos] != '{')
-    {
-        return std::string_view::npos;
-    }
-    std::size_t depth = 0U;
-    std::size_t i = open_pos;
-    while (i < json.size())
-    {
-        if (json[i] == '"')
-        {
-            if (!SkipJSONString(json, i))
-            {
-                return std::string_view::npos;
-            }
-            continue;
-        }
-        if (json[i] == '{')
-        {
-            ++depth;
-        }
-        else if (json[i] == '}' && --depth == 0U)
-        {
-            return i;
-        }
-        ++i;
-    }
-    return std::string_view::npos;
-}
-
-[[nodiscard]] std::optional<std::size_t> ParseAssetSize(std::string_view object,
-                                                        std::string_view asset)
-{
-    const auto name = JSONStringField(object, "name");
-    if (!name || *name != asset)
-    {
-        return std::nullopt;
-    }
-    const std::size_t size_pos = FindJSONValuePos(object, "size");
-    if (size_pos == std::string_view::npos)
-    {
-        return std::nullopt;
-    }
-    std::uint64_t value = 0U;
-    const auto [ptr, ec] =
-        std::from_chars(object.data() + size_pos, object.data() + object.size(), value);
-    if (ec != std::errc{} || ptr == object.data() + size_pos)
-    {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(value);
-}
-
-void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
-{
-    const std::size_t assets_pos = FindJSONValuePos(json, "assets");
-    if (assets_pos == std::string_view::npos || assets_pos >= json.size() ||
-        json[assets_pos] != '[')
+    const core::json::Value* assets_val = release.Find("assets");
+    const auto* assets = assets_val != nullptr ? assets_val->AsArray() : nullptr;
+    if (assets == nullptr)
     {
         return;
     }
-    std::size_t pos = assets_pos + 1U;
-    while (pos < json.size())
+    for (const core::json::Value& asset : *assets)
     {
-        SkipJSONWhitespace(json, pos);
-        if (pos >= json.size() || json[pos] == ']')
+        const auto name = JSONStringField(asset, "name");
+        if (!name || *name != out.asset_name)
         {
-            return;
-        }
-        if (json[pos] == ',')
-        {
-            ++pos;
             continue;
         }
-        const std::size_t object_end = FindJSONObjectEnd(json, pos);
-        if (object_end == std::string_view::npos)
+        const core::json::Value* size_val = asset.Find("size");
+        if (const auto size = size_val != nullptr ? size_val->AsU64() : std::nullopt)
         {
+            out.asset_size = static_cast<std::size_t>(*size);
             return;
         }
-        if (const auto size =
-                ParseAssetSize(json.substr(pos, object_end - pos + 1U), out.asset_name))
-        {
-            out.asset_size = *size;
-            return;
-        }
-        pos = object_end + 1U;
     }
 }
 
-void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
+void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
 {
-    if (const auto title = JSONStringField(json, "name"))
+    if (const auto title = JSONStringField(release, "name"))
     {
-        out.release_title = *title;
+        out.release_title = std::string(*title);
     }
-    if (const auto notes = JSONStringField(json, "body"))
+    if (const auto notes = JSONStringField(release, "body"))
     {
-        out.release_notes = *notes;
+        out.release_notes = std::string(*notes);
     }
-    ParseAssetMetadata(json, out);
+    ParseAssetMetadata(release, out);
 }
 
 [[nodiscard]] bool SafeRepositoryComponent(std::string_view part) noexcept
@@ -346,67 +230,35 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
     return std::format("https://api.github.com/repos/{}/releases/latest", repository);
 }
 
-[[nodiscard]] bool JSONObjectIsDraft(std::string_view object) noexcept
+[[nodiscard]] const core::json::Value* SelectReleaseObject(const core::json::Value& root,
+                                                           std::string_view channel) noexcept
 {
-    const std::size_t pos = FindJSONValuePos(object, "draft");
-    return pos != std::string_view::npos && object.substr(pos).starts_with("true");
-}
-
-[[nodiscard]] bool JSONObjectIsPrerelease(std::string_view object) noexcept
-{
-    const std::size_t pos = FindJSONValuePos(object, "prerelease");
-    return pos != std::string_view::npos && object.substr(pos).starts_with("true");
-}
-
-[[nodiscard]] std::string_view NextReleaseObject(std::string_view json, std::size_t& pos) noexcept
-{
-    SkipJSONWhitespace(json, pos);
-    if (pos < json.size() && json[pos] == ',')
+    if (root.IsObject())
     {
-        ++pos;
-        SkipJSONWhitespace(json, pos);
+        return &root;
     }
-    if (pos >= json.size() || json[pos] == ']')
+    const auto* arr = root.AsArray();
+    if (arr == nullptr)
     {
-        return {};
+        return nullptr;
     }
-    const std::size_t end = FindJSONObjectEnd(json, pos);
-    if (end == std::string_view::npos)
+    const core::json::Value* first_non_draft = nullptr;
+    for (const core::json::Value& obj : *arr)
     {
-        return {};
-    }
-    const std::string_view obj = json.substr(pos, end - pos + 1U);
-    pos = end + 1U;
-    return obj;
-}
-
-[[nodiscard]] std::string_view SelectReleaseObject(std::string_view json, std::string_view channel)
-{
-    std::size_t pos = 0U;
-    SkipJSONWhitespace(json, pos);
-    if (pos >= json.size() || json[pos] != '[')
-    {
-        return json;
-    }
-    ++pos;
-    std::string_view first_non_draft;
-    for (std::string_view obj = NextReleaseObject(json, pos); !obj.empty();
-         obj = NextReleaseObject(json, pos))
-    {
-        if (JSONObjectIsDraft(obj))
+        if (!obj.IsObject() || JSONBoolField(obj, "draft"))
         {
             continue;
         }
-        if (first_non_draft.empty())
+        if (first_non_draft == nullptr)
         {
-            first_non_draft = obj;
+            first_non_draft = &obj;
         }
-        if (channel == "dev" || (channel == "beta" && JSONObjectIsPrerelease(obj)))
+        if (channel == "dev" || (channel == "beta" && JSONBoolField(obj, "prerelease")))
         {
-            return obj;
+            return &obj;
         }
     }
-    return first_non_draft.empty() ? json : first_non_draft;
+    return first_non_draft;
 }
 
 [[nodiscard]] std::string DefaultDownloadBase(std::string_view repository)
@@ -454,12 +306,17 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
 
 bool ParseLatestReleaseTag(std::string_view json, std::string& tag_out)
 {
-    const auto tag = JSONStringField(json, "tag_name");
+    const auto parsed = core::json::Parse(json);
+    if (!parsed)
+    {
+        return false;
+    }
+    const auto tag = JSONStringField(*parsed, "tag_name");
     if (!tag || !ValidTag(*tag))
     {
         return false;
     }
-    tag_out = *tag;
+    tag_out = std::string(*tag);
     return true;
 }
 
@@ -773,12 +630,16 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
     }
     const std::string_view raw_body(reinterpret_cast<const char*>(response.body.data()),
                                     response.body.size());
-    const std::string_view body = SelectReleaseObject(raw_body, resolved.channel);
-    if (!ParseLatestReleaseTag(body, out.tag))
+    const auto parsed = core::json::Parse(raw_body);
+    const core::json::Value* release =
+        parsed ? SelectReleaseObject(*parsed, resolved.channel) : nullptr;
+    const auto tag = release != nullptr ? JSONStringField(*release, "tag_name") : std::nullopt;
+    if (!tag || !ValidTag(*tag))
     {
         out.error = "latest release response has no valid tag_name";
         return out;
     }
+    out.tag = std::string(*tag);
     out.latest_version = std::string(StripTagPrefix(out.tag));
     out.custom_source = resolved.custom;
     out.asset_name = ReleaseAssetName(out.latest_version, resolved.target);
@@ -791,7 +652,7 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
                                     : "release asset URL is outside the HTTPS allowlist";
         return out;
     }
-    ParseReleaseMetadata(body, out);
+    ParseReleaseMetadata(*release, out);
     out.update_available = CompareVersions(out.latest_version, out.current_version) > 0;
     out.ok = true;
     return out;
@@ -854,16 +715,12 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
 }
 
 std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
-                                              std::string& error, const UpdateProgressFn& progress)
+                                              std::string& error)
 {
     if (!IsAllowedUpdateURL(check.asset_url, check.custom_source))
     {
         error = "archive URL is outside the HTTPS allowlist";
         return std::nullopt;
-    }
-    if (progress)
-    {
-        progress(UpdatePhase::Downloading);
     }
     UpdateFetchResult archive = fetch(check.asset_url, kMaxUpdateArchiveBytes);
     if (!archive.ok)
@@ -944,14 +801,14 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
 {
     if (progress)
     {
-        progress(UpdatePhase::Verifying);
+        progress(UpdatePhase::Downloading);
     }
     const auto expected_sha = FetchExpectedChecksum(check, fetch, error);
     if (!expected_sha)
     {
         return std::nullopt;
     }
-    auto archive = FetchArchive(check, fetch, error, progress);
+    auto archive = FetchArchive(check, fetch, error);
     if (!archive)
     {
         return std::nullopt;

@@ -246,12 +246,15 @@ static int64_t FilterExp(int64_t share, int source)
             .value = share,
             .factor = s_options.leveling_speed,
         });
-        if (s_battle_difficulty_pct > sc::kPercent && share > 0)
+        const int reward_pct =
+            std::max(s_battle_difficulty_pct, sc::kPercent) + DirectorMomentumBonusPct();
+        if (reward_pct > sc::kPercent && share > 0)
         {
-            plan = plan.WithDifficultyBonus(static_cast<double>(s_battle_difficulty_pct) /
+            plan = plan.WithDifficultyBonus(static_cast<double>(reward_pct) /
                                             static_cast<double>(sc::kPercent));
         }
-        const int64_t final_share = sc::ScalingSystem::ResolveOnce(plan);
+        const int64_t final_share =
+            std::min<int64_t>(sc::ScalingSystem::ResolveOnce(plan), sc::kSafeRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
@@ -368,7 +371,7 @@ static int64_t ApplyMechanicsRateMult(int64_t value, int64_t ceiling) noexcept
     {
         return value;
     }
-    return sc::EvalCurveFactor(value, mult, ceiling);
+    return sc::SafeScale(value, mult, 1, ceiling);
 }
 
 static int64_t EffectiveLootRateBonusPct() noexcept
@@ -635,11 +638,9 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
 {
     int64_t adjusted = ApplyMasterPenaltyMode(gain, char_id, stat);
     const sc::ScaleCurve curve = ActiveScaleCurve();
-    const bool overdrive = OverdriveScalingActive();
-    if (curve != sc::ScaleCurve::Classic || overdrive ||
-        EffectiveWorldTier() > sc::kWorldTierNeutral)
+    if (curve != sc::ScaleCurve::Off || EffectiveWorldTier() > sc::kWorldTierNeutral)
     {
-        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive, EffectiveWorldTier());
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, EffectiveWorldTier());
     }
     return adjusted;
 }
@@ -741,12 +742,14 @@ int64_t HandleZennyHook(int64_t value, va_list context)
         .value = value,
         .factor = s_options.zenny_multiplier,
     });
-    if (source == SOURCE_BATTLE && s_battle_difficulty_pct > sc::kPercent && value > 0)
+    const int reward_pct =
+        std::max(s_battle_difficulty_pct, sc::kPercent) + DirectorMomentumBonusPct();
+    if (source == SOURCE_BATTLE && reward_pct > sc::kPercent && value > 0)
     {
-        plan = plan.WithDifficultyBonus(static_cast<double>(s_battle_difficulty_pct) /
+        plan = plan.WithDifficultyBonus(static_cast<double>(reward_pct) /
                                         static_cast<double>(sc::kPercent));
     }
-    return sc::ScalingSystem::ResolveOnce(plan);
+    return std::min<int64_t>(sc::ScalingSystem::ResolveOnce(plan), sc::kSafeRewardCeiling);
 }
 
 int64_t HandleItemCountHook(int64_t value, va_list context)
@@ -841,21 +844,23 @@ int64_t HandleSkillInkFreeHook(int64_t value, va_list context)
 int64_t HandleApCostHook(int64_t value, va_list context)
 {
     (void)context;
+    const double wt_ap = sc::EvalWorldTierProfile(EffectiveWorldTier()).party_ap_cost_mult;
     return sc::ScaleEconomyPrice({
         .kind = sc::EconomyKind::ApCost,
         .value = value,
         .percent = s_options.ap_cost_percent,
-        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).ap_cost_mult,
+        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).ap_cost_mult * wt_ap,
     });
 }
 
 int64_t HandleDragonApCostHook(int64_t value, va_list context)
 {
+    const double wt_ap = sc::EvalWorldTierProfile(EffectiveWorldTier()).party_ap_cost_mult;
     const int64_t upkeep = sc::ScaleEconomyPrice({
         .kind = sc::EconomyKind::DragonApCost,
         .value = value,
         .percent = s_options.dragon_ap_percent,
-        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult,
+        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult * wt_ap,
     });
     if (g_GameMode != GAME_MODE_BATTLE || s_options.battle_regen_percent == 0)
     {

@@ -3,8 +3,8 @@
 #include "console/gpu/video.h"
 #include "game/hooks.h"
 
-#include "base/endian.h"
-#include "base/hash.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
 #include "runtime/gameplay.h"
 #include "runtime/scaling_math.h"
 
@@ -1049,8 +1049,30 @@ extern "C"
             (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
     }
 
+    static int s_last_widescreen_extra_cols = -1;
+
+    static void RefreshAreaCameraOnWidescreenChange() noexcept
+    {
+        const int extra_cols = psx::WidescreenHostExtraCols();
+        if (extra_cols == s_last_widescreen_extra_cols)
+        {
+            return;
+        }
+        s_last_widescreen_extra_cols = extra_cols;
+        const AreaMapBundle* bundle = AREA_MAP_BUNDLE;
+        if (bundle != nullptr && bundle->width != 0U && bundle->height != 0U)
+        {
+            constexpr u8 kWidescreenRefreshFrames = 3U;
+            if (g_AreaCameraRefreshCount < kWidescreenRefreshFrames)
+            {
+                g_AreaCameraRefreshCount = kWidescreenRefreshFrames;
+            }
+        }
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
+        RefreshAreaCameraOnWidescreenChange();
         const void* result = nullptr;
         if (IsWorldBackdropRoot(root))
         {
@@ -2344,19 +2366,22 @@ extern "C"
         PureBlockingLoad,
     };
 
+    static bool IsBlockingEmiDataLoad() noexcept
+    {
+        return EMI_IsReady() == 0 && g_EmiStreamMode == 1U &&
+               g_SndXA.emi_service_state == SND_XA_STATE_IDLE;
+    }
+
     static GameLoadPhase ResolveBattleLoadPhase(unsigned substate) noexcept
     {
-        // Only archive load (3), battle return (7), or post-walk setup (2, 4) while camera and
-        // EMI are idle are pure blocking loads; turns (0, 1), active battle (5), and victory (6)
-        // must always run at 1x.
-        constexpr unsigned kBattleSubstateWalkIn = 2U;
+        // Only archive load (3) and battle return (7) while camera is idle and an EMI data load
+        // is blocking (never WalkIn (2), Setup (4), or active XA audio) are pure blocking loads;
+        // turns (0, 1), active battle (5), and victory (6) must always run at 1x.
         constexpr unsigned kBattleSubstateLoadArchive = 3U;
-        constexpr unsigned kBattleSubstateSetup = 4U;
         constexpr unsigned kBattleSubstateReturn = 7U;
         const bool is_load_substate =
-            substate == kBattleSubstateWalkIn || substate == kBattleSubstateLoadArchive ||
-            substate == kBattleSubstateSetup || substate == kBattleSubstateReturn;
-        if (!is_load_substate || g_AreaCameraMoving != 0 || EMI_IsReady() != 0)
+            substate == kBattleSubstateLoadArchive || substate == kBattleSubstateReturn;
+        if (!is_load_substate || g_AreaCameraMoving != 0 || !IsBlockingEmiDataLoad())
         {
             return GameLoadPhase::GameplayOrBattle;
         }
@@ -2369,7 +2394,7 @@ extern "C"
         constexpr unsigned kSubmenuSubstateReturn = 2U;
         const bool is_load_substate =
             substate == kSubmenuSubstateLoad || substate == kSubmenuSubstateReturn;
-        if (!is_load_substate || EMI_IsReady() != 0)
+        if (!is_load_substate || !IsBlockingEmiDataLoad())
         {
             return GameLoadPhase::GameplayOrBattle;
         }
@@ -2384,8 +2409,8 @@ extern "C"
         }
         if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
         {
-            return EMI_IsReady() == 0 ? GameLoadPhase::PureBlockingLoad
-                                      : GameLoadPhase::GameplayOrBattle;
+            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
+                                           : GameLoadPhase::GameplayOrBattle;
         }
         if (g_SysThreads[0].entry != Game_UpdateMain)
         {
@@ -2395,8 +2420,8 @@ extern "C"
         {
         case GAME_MODE_NEW_GAME:
         case GAME_MODE_AREA_LOAD:
-            return EMI_IsReady() == 0 ? GameLoadPhase::PureBlockingLoad
-                                      : GameLoadPhase::GameplayOrBattle;
+            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
+                                           : GameLoadPhase::GameplayOrBattle;
         case GAME_MODE_MENU:
         case GAME_MODE_SHOP:
         case GAME_MODE_ABILITY_MENU:

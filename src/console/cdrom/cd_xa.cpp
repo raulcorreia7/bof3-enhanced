@@ -3,6 +3,7 @@
 #include "console/bus/console.h"
 #include "console/cdrom/xa_decoder.h"
 #include "console/psyq/_backend.h"
+#include "console/spu/audio.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,21 +14,25 @@ namespace psx
 
 void XaReset()
 {
+    psx::DrainSPUWorker();
     ActiveConsole()->xa.Reset();
 }
 
 void XaPlay(const std::uint8_t* raw_sector, std::span<const std::uint8_t> pcm)
 {
+    psx::DrainSPUWorker();
     ActiveConsole()->xa.DecodeSector(raw_sector, pcm);
 }
 
 void XaSetVolume(const XaVolume& volume)
 {
+    psx::DrainSPUWorker();
     ActiveConsole()->xa.SetVolume(volume);
 }
 
 void XaSetMute(bool mute)
 {
+    psx::DrainSPUWorker();
     ActiveConsole()->xa.SetMute(mute);
 }
 

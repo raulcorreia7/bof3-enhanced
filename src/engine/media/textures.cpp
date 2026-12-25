@@ -2,11 +2,11 @@
 
 #include "console/gpu/video.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/log.h"
-#include "base/task_pool.h"
+#include "base/fs/fs.h"
+#include "base/jobs/task_pool.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/assets/perf_loading.h"
 #include "engine/media/brightmap_rules.h"

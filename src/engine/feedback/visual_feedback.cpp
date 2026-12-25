@@ -10,6 +10,7 @@
 #include "runtime/feedback.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -192,7 +193,7 @@ constexpr BurstTuning kDragonShiftBurst{platform::gfx::ParticleKind::AuraMote,
                                         0.050F,
                                         0.40F,
                                         0.86F,
-                                        0.52F,
+                                        0.38F,
                                         0.62F,
                                         0U,
                                         0U,
@@ -200,14 +201,14 @@ constexpr BurstTuning kDragonShiftBurst{platform::gfx::ParticleKind::AuraMote,
                                         kUpAngle,
                                         kPi,
                                         0.0F,
-                                        2.6F};
+                                        3.2F};
 constexpr BurstTuning kDragonRevertBurst{platform::gfx::ParticleKind::ShimmerGlint,
                                          platform::gfx::ParticleLayer::EffectFront,
                                          0.055F,
                                          0.050F,
                                          0.22F,
                                          0.66F,
-                                         0.38F,
+                                         0.30F,
                                          0.28F,
                                          0U,
                                          0U,
@@ -215,7 +216,7 @@ constexpr BurstTuning kDragonRevertBurst{platform::gfx::ParticleKind::ShimmerGli
                                          kUpAngle,
                                          kPi,
                                          0.0F,
-                                         2.6F};
+                                         3.2F};
 constexpr int kDragonBaseCount = 4;
 constexpr int kDragonCountPerLevel = 3;
 constexpr int kDragonBeamCap = 5;
@@ -241,7 +242,7 @@ constexpr BurstTuning kChestBurst{platform::gfx::ParticleKind::ChrysmSparkle,
                                   0.025F,
                                   0.22F,
                                   0.78F,
-                                  0.56F,
+                                  0.40F,
                                   0.65F,
                                   0xFFF2A4U,
                                   0xF09C2CU,
@@ -249,7 +250,7 @@ constexpr BurstTuning kChestBurst{platform::gfx::ParticleKind::ChrysmSparkle,
                                   kUpAngle,
                                   0.65F,
                                   -0.22F,
-                                  2.4F,
+                                  2.8F,
                                   false,
                                   true};
 constexpr CascadeTuning kChestCascade{{0xFFF6C8U, 0xF2A83CU}, 1U, 0.34F, 0.58F};
@@ -263,7 +264,7 @@ constexpr BurstTuning kCampBurst{platform::gfx::ParticleKind::HolyMote,
                                  0.032F,
                                  0.12F,
                                  0.74F,
-                                 0.74F,
+                                 0.44F,
                                  0.45F,
                                  0x9AFFC2U,
                                  0xFFF098U,
@@ -271,7 +272,7 @@ constexpr BurstTuning kCampBurst{platform::gfx::ParticleKind::HolyMote,
                                  kUpAngle,
                                  0.85F,
                                  -0.20F,
-                                 1.8F,
+                                 2.4F,
                                  false,
                                  true};
 constexpr CascadeTuning kCampCascade{{0xA4FFD0U, 0xFFF2A8U}, 2U, 0.36F, 0.52F};
@@ -283,7 +284,7 @@ constexpr BurstTuning kDoorBurst{platform::gfx::ParticleKind::AuraMote,
                                  0.045F,
                                  0.16F,
                                  0.76F,
-                                 0.60F,
+                                 0.38F,
                                  0.38F,
                                  0xB8F2FFU,
                                  0x8A64F8U,
@@ -291,7 +292,7 @@ constexpr BurstTuning kDoorBurst{platform::gfx::ParticleKind::AuraMote,
                                  kUpAngle,
                                  kPi,
                                  -0.14F,
-                                 2.0F,
+                                 2.6F,
                                  false,
                                  true};
 constexpr CascadeTuning kDoorCascade{{0xB8F2FFU, 0x8A64F8U}, 1U, 0.32F, 0.55F};
@@ -302,7 +303,7 @@ constexpr BurstTuning kFloorDamageBurst{platform::gfx::ParticleKind::FlameCinder
                                         0.02F,
                                         0.20F,
                                         0.68F,
-                                        0.36F,
+                                        0.32F,
                                         0.45F,
                                         0xFF883CU,
                                         0xB82820U,
@@ -310,7 +311,7 @@ constexpr BurstTuning kFloorDamageBurst{platform::gfx::ParticleKind::FlameCinder
                                         kUpAngle,
                                         0.90F,
                                         -0.26F,
-                                        2.8F,
+                                        3.2F,
                                         false,
                                         true};
 constexpr float kFloorCountMul = 3.0F;
@@ -415,7 +416,7 @@ constexpr BurstTuning kDefeatBurst{platform::gfx::ParticleKind::Ember,
                                    0.036F,
                                    0.22F,
                                    0.74F,
-                                   0.52F,
+                                   0.38F,
                                    0.42F,
                                    0xFFA852U,
                                    0xC83A28U,
@@ -423,14 +424,14 @@ constexpr BurstTuning kDefeatBurst{platform::gfx::ParticleKind::Ember,
                                    kUpAngle,
                                    1.05F,
                                    -0.26F,
-                                   1.4F};
+                                   2.4F};
 constexpr BurstTuning kBossDefeatBurst{platform::gfx::ParticleKind::ChrysmSparkle,
                                        platform::gfx::ParticleLayer::EffectFront,
                                        0.065F,
                                        0.055F,
                                        0.22F,
                                        0.96F,
-                                       0.76F,
+                                       0.48F,
                                        0.78F,
                                        0xFFF2B8U,
                                        0x74C8FFU,
@@ -438,7 +439,7 @@ constexpr BurstTuning kBossDefeatBurst{platform::gfx::ParticleKind::ChrysmSparkl
                                        kUpAngle,
                                        1.05F,
                                        -0.26F,
-                                       1.4F};
+                                       2.4F};
 constexpr float kDefeatCountMul = 5.0F;
 constexpr float kBossScaleMul = 1.65F;
 constexpr float kBossDefeatWaveIntensity = 0.92F;
@@ -511,7 +512,7 @@ constexpr int kAuraAnchorLiftPx = 14;
 constexpr std::uint32_t kDragonCadenceFloor = 32U;
 constexpr std::uint64_t kDragonAuraStagger = 19U;
 constexpr float kDragonMoteSpeed = 0.055F;
-constexpr float kDragonMoteLife = 0.92F;
+constexpr float kDragonMoteLife = 0.58F;
 constexpr float kDragonMoteAlpha = 0.46F;
 constexpr float kDragonRibbonAlpha = 0.26F;
 constexpr float kDragonRibbonEmissiveFloor = 0.32F;
@@ -729,17 +730,54 @@ float ResolveRetailPowerMul(std::uint8_t retail_power) noexcept
     return retail_power > 0U ? (kRetailPowerBase + (kRetailPowerGain * power_ratio)) : 1.0F;
 }
 
-void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& target,
-                           const NormPos& origin, bool has_origin, bool is_hit, bool drain,
-                           float& dir, float& cone) noexcept
+void ResolveBurstAnchorAndDirection(const AbilityVisualProfile& prof, const NormPos& target,
+                                    const NormPos& origin, bool has_origin, bool is_hit, bool drain,
+                                    NormPos& out_anchor, float& dir, float& cone) noexcept
 {
+    constexpr float kDownAngle = std::numbers::pi_v<float> * 0.5F;
+    constexpr float kColumnCone = 0.42F;
+    constexpr float kBarrageCone = 0.46F;
+    constexpr float kSweepCone = 0.68F;
+    constexpr float kBarrageLiftNorm = 0.06F;
+    out_anchor = target;
     dir = kUpAngle;
     cone = kPi;
-    if (drain)
+    if (drain || prof.anchor_role == SpellAnchorRole::TargetToOriginDrain)
     {
-        dir = platform::gfx::ComputeVisualTrajectoryAngle(target, origin, kUpAngle);
+        dir = has_origin ? platform::gfx::ComputeVisualTrajectoryAngle(target, origin, kUpAngle)
+                         : kUpAngle;
         cone = kDrainCone;
         return;
+    }
+    switch (prof.anchor_role)
+    {
+    case SpellAnchorRole::SelfOrigin:
+        out_anchor = has_origin ? origin : target;
+        cone = kPi;
+        return;
+    case SpellAnchorRole::OriginToTarget:
+        if (has_origin)
+        {
+            dir = platform::gfx::ComputeVisualTrajectoryAngle(origin, target, kUpAngle);
+            cone = kDirectionalCone;
+        }
+        return;
+    case SpellAnchorRole::RisingColumn:
+        dir = kUpAngle;
+        cone = kColumnCone;
+        return;
+    case SpellAnchorRole::FallingBarrage:
+        out_anchor.norm_y = std::max(0.02F, target.norm_y - kBarrageLiftNorm);
+        dir = kDownAngle;
+        cone = kBarrageCone;
+        return;
+    case SpellAnchorRole::AreaSweep:
+        dir = has_origin ? platform::gfx::ComputeVisualTrajectoryAngle(origin, target, 0.0F) : 0.0F;
+        cone = kSweepCone;
+        return;
+    case SpellAnchorRole::TargetToOriginDrain:
+    case SpellAnchorRole::TargetBurst:
+        break;
     }
     if (prof.directional && has_origin)
     {
@@ -751,6 +789,33 @@ void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& targ
     {
         cone = kHitCone;
     }
+}
+
+struct AoeDedupeState
+{
+    std::uint16_t spell_id = 0U;
+    std::chrono::steady_clock::time_point last_emit{};
+};
+
+AoeDedupeState s_aoe_dedupe{};
+
+[[nodiscard]] bool ShouldAttachAoeUnifiedFx(std::uint16_t spell_id, bool retail_aoe) noexcept
+{
+    if (!retail_aoe || spell_id == 0U)
+    {
+        return true;
+    }
+    constexpr auto kDedupeWindow = std::chrono::milliseconds(120);
+    const auto now = std::chrono::steady_clock::now();
+    if (s_aoe_dedupe.spell_id == spell_id &&
+        s_aoe_dedupe.last_emit.time_since_epoch().count() != 0 &&
+        (now - s_aoe_dedupe.last_emit) < kDedupeWindow)
+    {
+        return false;
+    }
+    s_aoe_dedupe.spell_id = spell_id;
+    s_aoe_dedupe.last_emit = now;
+    return true;
 }
 
 void AttachProfileSecondary(platform::gfx::VisualMotifDesc& motif, const AbilityVisualProfile& prof,
@@ -867,27 +932,39 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     }
     const float scale = LevelScale(level);
     const float retail_power_mul = ResolveRetailPowerMul(retail_power);
-    const bool drain = IsDrainFamily(prof.family);
+    const bool drain =
+        IsDrainFamily(prof.family) || prof.anchor_role == SpellAnchorRole::TargetToOriginDrain;
+    NormPos anchor = target;
     float dir = kUpAngle;
     float cone = kPi;
-    ResolveBurstDirection(prof, target, origin, has_origin, is_hit, drain, dir, cone);
+    ResolveBurstAnchorAndDirection(prof, target, origin, has_origin, is_hit, drain, anchor, dir,
+                                   cone);
     const float count_f = static_cast<float>(ResolveProfileBaseCount(prof)) * scale *
                           retail_power_mul * PickF(retail_aoe, kAoeCountMul, 1.0F) *
                           CritMul(crit_boost, kCritCountMul);
     const auto count =
         std::min<std::size_t>(kMaxBurstCount, static_cast<std::size_t>(std::lround(count_f)));
     const float emissive = ResolveProfileEmissive(prof.luminance);
-    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(
-        target, MakeProfileEmit(prof, target,
-                                {count, emissive, dir, cone, crit_boost,
-                                 IsVelocityAlignedFamily(prof.family) || drain || crit_boost}));
-    AttachProfileSecondary(motif, prof, target, count, emissive, dir, cone);
-    AttachPresetImpulse(motif, prof.luminance, prof.impulse_preset,
-                        scale * retail_power_mul *
-                            PickF(crit_boost, kCritImpulseScale, kHitImpulseScale),
-                        prof.start_rgb);
-    AttachProfileCascadeAndWave(motif, prof, target, level, crit_boost, battle_modern_fx_level,
-                                retail_aoe, exp_spell_aura_mode);
+    platform::gfx::ParticleEmitParams primary_emit =
+        MakeProfileEmit(prof, anchor,
+                        {count, emissive, dir, cone, crit_boost,
+                         IsVelocityAlignedFamily(prof.family) || drain || crit_boost});
+    if (prof.anchor_role == SpellAnchorRole::AreaSweep)
+    {
+        constexpr float kAreaSweepSpreadX = 0.09F;
+        primary_emit.spread_x = kAreaSweepSpreadX;
+    }
+    platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(anchor, primary_emit);
+    AttachProfileSecondary(motif, prof, anchor, count, emissive, dir, cone);
+    if (ShouldAttachAoeUnifiedFx(prof.ability_id, retail_aoe))
+    {
+        AttachPresetImpulse(motif, prof.luminance, prof.impulse_preset,
+                            scale * retail_power_mul *
+                                PickF(crit_boost, kCritImpulseScale, kHitImpulseScale),
+                            prof.start_rgb);
+        AttachProfileCascadeAndWave(motif, prof, anchor, level, crit_boost, battle_modern_fx_level,
+                                    retail_aoe, exp_spell_aura_mode);
+    }
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
@@ -1026,13 +1103,13 @@ SustainedStatusKind ResolveStatusKind(std::uint16_t status_mask) noexcept
     return SustainedStatusKind::Poison;
 }
 
-void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, int level,
-                       const Gates& gates) noexcept
+void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
+                       bool has_origin, int level, const Gates& gates) noexcept
 {
     if (ev.spell_id != 0U)
     {
-        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, target, false, level,
-                             false, false, 0, gates);
+        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, has_origin,
+                             level, false, false, 0, gates);
         return;
     }
     const auto& prof = LookupSustainedStatusProfile(ResolveStatusKind(ev.status_mask));
@@ -1352,12 +1429,12 @@ platform::gfx::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityV
     constexpr float kAnticipationSpreadY = 0.022F;
     constexpr float kAnticipationSpeed = 0.06F;
     constexpr float kAnticipationSize = 0.54F;
-    constexpr float kAnticipationLifeSec = 0.30F;
+    constexpr float kAnticipationLifeSec = 0.18F;
     constexpr float kAnticipationEmissiveScale = 0.65F;
     constexpr float kAnticipationAlpha = 0.52F;
     constexpr float kAnticipationConeRad = 1.2F;
     constexpr float kAnticipationGravity = -0.04F;
-    constexpr float kAnticipationDrag = 2.4F;
+    constexpr float kAnticipationDrag = 3.4F;
     const std::size_t power_bonus =
         static_cast<std::size_t>(power / kAnticipationPowerDiv) + (aoe ? 1U : 0U);
     const std::size_t aura_bonus = exp_spell_aura_mode >= 2 ? kAnticipationAuraBonus : 0U;
@@ -1427,7 +1504,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
     constexpr float kAfterglowSpreadY = 0.024F;
     constexpr float kAfterglowSpeed = 0.055F;
     constexpr float kAfterglowSize = 0.52F;
-    constexpr float kAfterglowLifeSec = 0.22F;
+    constexpr float kAfterglowLifeSec = 0.16F;
     constexpr float kAfterglowEmissiveScale = 0.45F;
     constexpr float kAfterglowAlpha = 0.28F;
     constexpr float kAfterglowConeRad = 1.4F;
@@ -1554,7 +1631,7 @@ void DispatchCritCue(const FeedbackEvent& ev, const NormPos& target, const NormP
 }
 
 bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
-                       bool has_origin, int plevel, int battle_modern_fx_level,
+                       bool has_target, bool has_origin, int plevel, int battle_modern_fx_level,
                        int exp_spell_aura_mode, const Gates& gates) noexcept
 {
     switch (ev.cue)
@@ -1574,15 +1651,14 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         HandleParryBurst(ev, target, plevel, gates);
         return true;
     case FeedbackCueID::SpellCast:
-        if (ev.spell_id != 0U)
+        if (ev.spell_id != 0U && has_origin)
         {
-            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id),
-                                  has_origin ? origin : target, plevel, ev.power, ev.aoe != 0U,
-                                  exp_spell_aura_mode, gates);
+            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id), origin, plevel, ev.power,
+                                  ev.aoe != 0U, exp_spell_aura_mode, gates);
         }
         return true;
     case FeedbackCueID::SpellImpact:
-        if (ev.spell_id != 0U)
+        if (ev.spell_id != 0U && has_target)
         {
             const auto& prof = LookupAbilityVisualProfile(ev.spell_id);
             const bool crit_or_heavy = ev.aoe || ((ev.style & runtime::kFeedbackFlagSevere) != 0U);
@@ -1594,8 +1670,11 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         return true;
     case FeedbackCueID::Heal:
     case FeedbackCueID::Revive:
-        DispatchHealOrReviveCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level,
-                                exp_spell_aura_mode, gates);
+        if (has_target)
+        {
+            DispatchHealOrReviveCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level,
+                                    exp_spell_aura_mode, gates);
+        }
         return true;
     default:
         return false;
@@ -1629,7 +1708,7 @@ void DispatchBossRoarCue(const NormPos& target, int battle_modern_fx_level,
 }
 
 bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
-                        bool has_origin, int plevel, int battle_modern_fx_level,
+                        bool has_target, bool has_origin, int plevel, int battle_modern_fx_level,
                         const Gates& gates) noexcept
 {
     switch (ev.cue)
@@ -1661,11 +1740,17 @@ bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const No
         return true;
     case FeedbackCueID::StatusInflict:
     case FeedbackCueID::PoisonTick:
-        HandleStatusEvent(ev, target, plevel, gates);
+        if (has_target)
+        {
+            HandleStatusEvent(ev, target, origin, has_origin, plevel, gates);
+        }
         return true;
     case FeedbackCueID::StatusRecover:
-        DispatchProfileBurst(LookupAbilityVisualProfile(kStatusRecoverPresetId), target, origin,
-                             has_origin, std::min(plevel, 1), false, false, 0, gates);
+        if (has_target)
+        {
+            DispatchProfileBurst(LookupAbilityVisualProfile(kStatusRecoverPresetId), target, origin,
+                                 has_origin, std::min(plevel, 1), false, false, 0, gates);
+        }
         return true;
     default:
         return false;
@@ -1794,15 +1879,18 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
     };
     const NormPos target = ToNormPos(ev.screen_x, ev.screen_y);
     const NormPos origin = ToNormPos(ev.origin_x, ev.origin_y);
+    const bool has_target =
+        ev.screen_x != kFeedbackCoordUnset && ev.screen_y != kFeedbackCoordUnset;
     const bool has_origin =
         ev.origin_x != kFeedbackCoordUnset && ev.origin_y != kFeedbackCoordUnset;
     const int plevel = std::max(0, combat_particles_level);
-    if (DispatchCombatCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level,
-                          experimental_spell_aura_mode, gates))
+    if (DispatchCombatCue(ev, target, origin, has_target, has_origin, plevel,
+                          battle_modern_fx_level, experimental_spell_aura_mode, gates))
     {
         return;
     }
-    if (DispatchOutcomeCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level, gates))
+    if (DispatchOutcomeCue(ev, target, origin, has_target, has_origin, plevel,
+                           battle_modern_fx_level, gates))
     {
         return;
     }

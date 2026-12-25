@@ -3,10 +3,10 @@
 #include "console/spu/audio.h"
 #include "console/spu/resampler.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/raii.h"
-#include "base/trace.h"
+#include "base/log/log.h"
+#include "base/log/trace.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -272,6 +272,7 @@ struct AudioOut::Impl
     std::mutex ui_sfx_mutex;
     std::array<UISfxState, kMaxUISfxVoices> ui_sfx{};
     std::size_t ui_sfx_next = 0U;
+    std::atomic<std::uint8_t> ui_sfx_active_count{0U};
 
     std::atomic<float> volume{1.0F};
     std::atomic<bool> muted{false};
@@ -317,6 +318,10 @@ struct AudioOut::Impl
 
     void MixUISfxFloat(std::span<float> stereo, bool is_muted) noexcept
     {
+        if (ui_sfx_active_count.load(std::memory_order_acquire) == 0U)
+        {
+            return;
+        }
         constexpr float kInvS16Scale = 1.0F / 32768.0F;
         const std::unique_lock lock(ui_sfx_mutex, std::try_to_lock);
         if (!lock.owns_lock())
@@ -324,6 +329,7 @@ struct AudioOut::Impl
             return;
         }
         const std::size_t dst_frames = stereo.size() / kChannels;
+        std::uint8_t active = 0U;
         for (UISfxState& v : ui_sfx)
         {
             const float scale = v.gain * kInvS16Scale;
@@ -331,17 +337,27 @@ struct AudioOut::Impl
                 v, dst_frames, kChannels, is_muted,
                 [stereo, scale](std::size_t dst_idx, float sample) noexcept
                 { stereo[dst_idx] = std::clamp(stereo[dst_idx] + (sample * scale), -1.0F, 1.0F); });
+            if (v.active)
+            {
+                ++active;
+            }
         }
+        ui_sfx_active_count.store(active, std::memory_order_release);
     }
 
     void MixUISfxS16(std::span<std::int16_t> stereo, bool is_muted) noexcept
     {
+        if (ui_sfx_active_count.load(std::memory_order_acquire) == 0U)
+        {
+            return;
+        }
         const std::unique_lock lock(ui_sfx_mutex, std::try_to_lock);
         if (!lock.owns_lock())
         {
             return;
         }
         const std::size_t dst_frames = stereo.size() / kChannels;
+        std::uint8_t active = 0U;
         for (UISfxState& v : ui_sfx)
         {
             const float gain = v.gain;
@@ -355,7 +371,12 @@ struct AudioOut::Impl
                                     stereo[dst_idx] = static_cast<std::int16_t>(
                                         std::clamp(mixed, kMinS16, kMaxS16));
                                 });
+            if (v.active)
+            {
+                ++active;
+            }
         }
+        ui_sfx_active_count.store(active, std::memory_order_release);
     }
 
     void PullIntoStream(void* sdl_stream, int additional_amount)
@@ -555,6 +576,15 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
         v.gain = std::clamp(gain, 0.0F, 1.0F);
         v.active = true;
         m_impl->ui_sfx_next = (slot + 1U) % m_impl->ui_sfx.size();
+        std::uint8_t active = 0U;
+        for (const UISfxState& voice : m_impl->ui_sfx)
+        {
+            if (voice.active)
+            {
+                ++active;
+            }
+        }
+        m_impl->ui_sfx_active_count.store(active, std::memory_order_release);
     }
     if (m_impl->stream && !m_impl->in_background.load(std::memory_order_acquire))
     {

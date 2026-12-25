@@ -22,7 +22,7 @@
 #include "game/native_runtime.h"
 #include "game/text/text_service.h"
 
-#include "base/log.h"
+#include "base/log/log.h"
 #include "mod/mod_api.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"

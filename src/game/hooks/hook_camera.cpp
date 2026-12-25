@@ -5,9 +5,9 @@
 #include "game/field/field_camera.h"
 #include "game/hooks/hook_internal.h"
 
-#include "base/log.h"
-#include "base/log_core.h"
-#include "base/os.h"
+#include "base/log/log.h"
+#include "base/log/log_core.h"
+#include "base/os/os.h"
 
 #include <cstdint>
 #include <string_view>

@@ -6,7 +6,7 @@
 #include "console/psyq/libgte.h"
 #include "console/psyq/precision.h"
 
-#include "base/cpu.h"
+#include "base/os/cpu.h"
 #include "gpu_conformance_test_common.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/mpeg1.h"
@@ -69,7 +69,7 @@ void TestDaylight()
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestPausedLightAndSecondaryOt()
@@ -107,7 +107,7 @@ void TestPausedLightAndSecondaryOt()
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == lit);
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawDeferredActorOt()
@@ -207,7 +207,7 @@ void TestDeferredLightAndWidescreenRetention()
     platform::gfx::KeepWidescreenOverscan(false);
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestFractionalMotionModes()
@@ -330,7 +330,7 @@ void TestSemiTransOverlayPreservesActorShadow()
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet) < unlit.at(feet));
     platform::gfx::SetSceneLighting(0, 0);
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawOverlayFadeScene(bool semi, std::uint8_t shade, int page = 0)
@@ -514,7 +514,7 @@ void TestTransitionShaderPersistence()
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFieldEffects({});
     g_field_environment = {};
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void TestNightSpellLightingSmoothness()
@@ -556,7 +556,7 @@ void TestNightSpellLightingSmoothness()
 
     platform::gfx::SetFieldEffects({});
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     g_field_environment = prev_env;
 }
 
@@ -1430,7 +1430,7 @@ void CheckWidescreenOverscanEdges(int height, int max_extra, int presented_w)
         CHECK((edge[1] > 200U && edge[0] < 32U && edge[2] < 32U));
         CHECK((right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U));
     }
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
     platform::gfx::SetScreenShakeOffset(2.0F, 0.0F);
     const auto shaken = CapturePresentVec(presented_w, height);
@@ -1463,9 +1463,284 @@ void TestWidescreenRenderGuardAndOverscanShake()
     platform::gfx::KeepWidescreenOverscan(false);
 }
 
+void TestFieldMotionBlackFrameGuards()
+{
+    constexpr int kPageHeight = 240;
+    const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    const auto seed_page0 = [&]()
+    {
+        BeginCanvas(1U);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    };
+
+    // 1. BeginFieldPage without any DrawFieldMidpoint call must leave CanPresentFieldMotion false.
+    seed_page0();
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+    BeginMotionPage(0, kPageHeight, false);
+    EmitFt4(20, 40, 36, 40, 20, 56, 36, 56, 0, 0, 16, 16, tpage);
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    {
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        auto& motion = gpu.motion_state.motion;
+        CHECK(motion.rendering);
+        CHECK(!motion.target_is_midpoint);
+        CHECK(motion.rendered_alpha < 0.0F);
+        motion.tracked = 1U;
+        motion.matched = 1U;
+        motion.moved = 1U;
+        motion.previous.remaining = 0U;
+        ConsumeOneVBlank();
+        ConsumeOneVBlank();
+        float alpha = 0.0F;
+        CHECK(!platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+    }
+    platform::gfx::SetMotionInterpolationMode(0);
+
+    // 2. RecordFractionalBatch vertex/delta mismatch invalidates fractional.valid and aborts
+    // motion.
+    seed_page0();
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+    BeginMotionPage(0, kPageHeight, false);
+    EmitFt4(20, 40, 36, 40, 20, 56, 36, 56, 0, 0, 16, 16, tpage);
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    {
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        auto& motion = gpu.motion_state.motion;
+        CHECK(motion.rendering);
+        CHECK(motion.fractional.valid);
+        const std::size_t saved_vcount = gpu.batch.vertex_count;
+        gpu.batch.vertex_count = 4U;
+        motion.batch_deltas.assign(2U, {});
+        platform::gfx::detail::DrawFieldMidpoint(nullptr, false, false);
+        gpu.batch.vertex_count = saved_vcount;
+        motion.batch_deltas.clear();
+        CHECK(!motion.fractional.valid);
+        CHECK(!motion.rendering);
+        CHECK(motion.rendered_alpha < 0.0F);
+        CHECK(!motion.target_is_midpoint);
+        ConsumeOneVBlank();
+        ConsumeOneVBlank();
+        float alpha = 0.0F;
+        CHECK(!platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+    }
+    platform::gfx::SetMotionInterpolationMode(0);
+
+    // 3a. PrepareFractionalMotionForPresent with empty frac.batches falls back cleanly.
+    seed_page0();
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    BeginMotionPage(0, kPageHeight, false);
+    EmitFt4(20, 40, 36, 40, 20, 56, 36, 56, 0, 0, 16, 16, tpage);
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    {
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        auto& motion = gpu.motion_state.motion;
+        motion.tracked = 1U;
+        motion.matched = 1U;
+        motion.moved = 1U;
+        motion.previous.remaining = 0U;
+        motion.fractional.batches.clear();
+        ConsumeOneVBlank();
+        ConsumeOneVBlank();
+        float alpha = 0.0F;
+        CHECK(platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+        platform::gfx::detail::PrepareFractionalMotionForPresent(nullptr);
+        CHECK(!motion.fractional.valid);
+        CHECK(!motion.rendering);
+        CHECK(motion.rendered_alpha < 0.0F);
+        CHECK(!platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+    }
+
+    // 3b. PrepareFractionalMotionForPresent with failed replay falls back cleanly.
+    seed_page0();
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    BeginMotionPage(0, kPageHeight, false);
+    EmitFt4(20, 40, 36, 40, 20, 56, 36, 56, 0, 0, 16, 16, tpage);
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    {
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        auto& motion = gpu.motion_state.motion;
+        motion.tracked = 1U;
+        motion.matched = 1U;
+        motion.moved = 1U;
+        motion.previous.remaining = 0U;
+        motion.fractional.vertices.assign(1U, {});
+        motion.fractional.deltas.assign(1U, {});
+        motion.fractional.indices.assign(3U, 0U);
+        motion.fractional.batches.assign(1U, platform::gfx::detail::FieldMotion::MotionBatch{
+                                                 .vertex_count = 4U, .index_count = 3U});
+        ConsumeOneVBlank();
+        ConsumeOneVBlank();
+        float alpha = 0.0F;
+        CHECK(platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+        auto* cmd = platform::gfx::detail::AcquireCmd();
+        CHECK(cmd != nullptr);
+        if (cmd != nullptr)
+        {
+            platform::gfx::detail::PrepareFractionalMotionForPresent(cmd);
+            platform::gfx::detail::SubmitCmd();
+        }
+        CHECK(!motion.fractional.valid);
+        CHECK(!motion.rendering);
+        CHECK(motion.rendered_alpha < 0.0F);
+        CHECK(!platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
+    }
+    platform::gfx::SetMotionInterpolationMode(0);
+    platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
+}
+
+void TestFastRunTerrainStitching()
+{
+    using platform::gfx::detail::FieldMotion;
+    using platform::gfx::detail::GPUVertex;
+    using platform::gfx::detail::kOpaqueAlpha;
+    using platform::gfx::detail::kTpagePolygonBit;
+    using platform::gfx::detail::TrackFieldVertices;
+
+    BeginCanvas(1U);
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    auto& motion = gpu.motion_state.motion;
+    const auto saved_scissor = gpu.batch.scissor;
+    const int saved_off_x = gpu.draw_offset_x;
+    const int saved_off_y = gpu.draw_offset_y;
+    const std::size_t saved_vcount = gpu.batch.vertex_count;
+
+    gpu.batch.scissor = {0, 0, 320, 240};
+    gpu.draw_offset_x = 0;
+    gpu.draw_offset_y = 0;
+    motion.page = 0;
+    motion.scale = 2U;
+    motion.in_overlay_layer = false;
+
+    constexpr float kFocal = 256.0F;
+    constexpr float kCx = 160.0F;
+    constexpr float kCy = 120.0F;
+    constexpr int kFastRunCamShiftX = -620; // view dx = -310 -> ~36 px fg, ~22 px mid-ground
+    const psx::FieldCameraSnapshot prev_cam{
+        .x = 0, .focal = kFocal, .cx = kCx, .cy = kCy, .epoch = 11U, .valid = true};
+    psx::FieldCameraSnapshot cur_cam = prev_cam;
+    cur_cam.x = kFastRunCamShiftX;
+
+    const std::uint16_t tex_tpage = kTpagePolygonBit | 2U;
+    auto make_tile = [&](float wx0, float wx1, float wy0, float wy1, float wz,
+                         const psx::FieldCameraSnapshot& cam,
+                         std::array<FieldMotion::PreProjVertex, 4>& out_pre)
+    {
+        const float tx =
+            static_cast<float>(static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.x) >> 1U));
+        const std::array<std::pair<float, float>, 4> corners = {
+            {{wx0, wy0}, {wx1, wy0}, {wx0, wy1}, {wx1, wy1}}};
+        const std::array<std::pair<std::int16_t, std::int16_t>, 4> uvs = {
+            {{0, 0}, {16, 0}, {0, 16}, {16, 16}}};
+        std::array<GPUVertex, 4> q{};
+        for (std::size_t i = 0; i < 4U; ++i)
+        {
+            const float vx = corners[i].first + tx;
+            const float vy = corners[i].second;
+            const float vz = wz;
+            const float sx = kCx + (vx * kFocal / vz);
+            const float sy = kCy + (vy * kFocal / vz);
+            q[i] = {.x = static_cast<std::int16_t>(std::lround(sx)),
+                    .y = static_cast<std::int16_t>(std::lround(sy)),
+                    .u = uvs[i].first,
+                    .v = uvs[i].second,
+                    .clut = 1U,
+                    .tpage = tex_tpage,
+                    .a = kOpaqueAlpha,
+                    .projected = {sx, sy, vz}};
+            out_pre[i] = {vx, vy, vz, kFocal, kCx, kCy, true};
+        }
+        return q;
+    };
+
+    // Repeating 16px/32px terrain grid: 4 foreground tiles (z=2200, ~36 px/frame) +
+    // 4 mid-ground tiles (z=3600, ~22 px/frame), all sharing identical UVs/tpage/clut.
+    constexpr std::array<float, 2> kDepths = {2200.0F, 3600.0F};
+    constexpr float kTileW = 140.0F;
+    constexpr float kTileH = 140.0F;
+
+    motion.prev_camera = prev_cam;
+    motion.cur_camera = prev_cam;
+    motion.previous.Begin();
+    motion.current.Begin();
+    motion.rendering = false;
+    motion.vertices.clear();
+    motion.owner = {};
+    motion.sources = {};
+    for (float wz : kDepths)
+    {
+        for (int col = 0; col < 4; ++col)
+        {
+            std::array<FieldMotion::PreProjVertex, 4> pre{};
+            const float wx0 = -280.0F + (static_cast<float>(col) * kTileW);
+            const auto q = make_tile(wx0, wx0 + kTileW, -70.0F, -70.0F + kTileH, wz, prev_cam, pre);
+            motion.pending_preproj = pre;
+            TrackFieldVertices(q.data(), q.size(), true);
+        }
+    }
+
+    // Frame 1 at 300% fast-run camera translation: all 8 repeating tiles must match 100%,
+    // and a 9th newly entering edge tile must reproject cleanly via cam.interp.
+    motion.previous = std::move(motion.current);
+    motion.current.Begin();
+    motion.prev_camera = prev_cam;
+    motion.cur_camera = cur_cam;
+    motion.rendering = true;
+    motion.tracked = 0U;
+    motion.matched = 0U;
+    motion.moved = 0U;
+    motion.vertices.clear();
+    gpu.batch.vertex_count = 0U;
+
+    for (float wz : kDepths)
+    {
+        for (int col = 0; col < 4; ++col)
+        {
+            std::array<FieldMotion::PreProjVertex, 4> pre{};
+            const float wx0 = -280.0F + (static_cast<float>(col) * kTileW);
+            const auto q = make_tile(wx0, wx0 + kTileW, -70.0F, -70.0F + kTileH, wz, cur_cam, pre);
+            motion.pending_preproj = pre;
+            TrackFieldVertices(q.data(), q.size(), true);
+            gpu.batch.vertex_count += q.size();
+        }
+    }
+    CHECK(motion.tracked == 8U);
+    CHECK(motion.matched == 8U);
+    CHECK(motion.moved == 8U);
+
+    // Adjacent foreground tiles (col 0 right edge vs col 1 left edge) must stitch seamlessly.
+    CHECK(std::abs(motion.vertices[1].x - motion.vertices[4].x) <= 1);
+    CHECK(std::abs(motion.vertices[3].x - motion.vertices[6].x) <= 1);
+
+    // Newly entering foreground edge tile (col 4) reprojects identically via cam.interp.
+    std::array<FieldMotion::PreProjVertex, 4> edge_pre{};
+    const auto edge_q =
+        make_tile(280.0F, 280.0F + kTileW, -70.0F, -70.0F + kTileH, kDepths[0], cur_cam, edge_pre);
+    motion.pending_preproj = edge_pre;
+    TrackFieldVertices(edge_q.data(), edge_q.size(), true);
+    const float expected_mid_x = kCx + ((280.0F - 155.0F) * kFocal / kDepths[0]);
+    CHECK(std::fabs(motion.vertices[32].projected.x - (expected_mid_x * 2.0F)) < 1.0F);
+
+    motion.pending_preproj = {};
+    motion.rendering = false;
+    motion.vertices.clear();
+    gpu.batch.vertex_count = saved_vcount;
+    gpu.batch.scissor = saved_scissor;
+    gpu.draw_offset_x = saved_off_x;
+    gpu.draw_offset_y = saved_off_y;
+}
+
 void TestFieldMotionAndResNoOp()
 {
     TestFieldMotion();
+    TestFieldMotionBlackFrameGuards();
+    TestFastRunTerrainStitching();
     TestFractionalMotionModes();
     TestMotionDirectionReversal();
     TestFixed60HzCadenceLocksAlpha();
@@ -3015,7 +3290,7 @@ void CheckModernAtmosphereModes()
     }
     platform::gfx::SetFieldEffects({});
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void CheckKhronosTonemapCmaa2AndCas()
@@ -3046,7 +3321,7 @@ void CheckKhronosTonemapCmaa2AndCas()
     platform::gfx::SetPostAaMode(static_cast<int>(platform::gfx::PostAaMode::None));
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
     platform::gfx::SetSceneLighting(0, 0);
-    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::FourThree));
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void CheckUltrawideBackdropWings()

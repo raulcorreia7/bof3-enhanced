@@ -73,15 +73,15 @@ bool CheckNonCompoundingInvariants()
     ok = ok && RequireCheck(edge_cap < edge_zero, "party edge reduces enemy damage");
 
     balance_sim::StatBlock atk_stats{};
-    atk_stats.pwr = 120;
+    atk_stats.pwr = 300;
     const int phys = balance_sim::EvalPlayerPhysicalDamage(atk_stats, scaled, 4, 0, 0, 100, false);
-    const double base_raw = std::max(1.0, 120.0 - (static_cast<double>(scaled.stats.def) * 0.5));
+    const double base_raw = std::max(1.0, 300.0 - (static_cast<double>(scaled.stats.def) * 0.5));
     const double bonus =
         static_cast<double>(rd::EvalBoundedStatBonusPct(
-            120, 99, rd::GetScaleCurveProfile(rd::ScaleCurve::Overdrive).skill_cap_pct,
-            rd::kSkillPwrHalfK, 125, true, rd::ScaleCurve::Overdrive, false)) /
+            300, 99, rd::GetScaleCurveProfile(rd::ScaleCurve::Overdrive).skill_cap_pct,
+            rd::kSkillPwrHalfK, 125, true, rd::ScaleCurve::Overdrive)) /
         100.0;
-    const double opp = static_cast<double>(rd::EvalOpposedFactorPct(120, scaled.stats.def, 125,
+    const double opp = static_cast<double>(rd::EvalOpposedFactorPct(300, scaled.stats.def, 125,
                                                                     rd::ScaleCurve::Overdrive)) /
                        100.0;
     const double form =
@@ -91,6 +91,44 @@ bool CheckNonCompoundingInvariants()
     const double compounded = base_raw * bonus * opp * form;
     ok = ok && RequireCheck(static_cast<double>(phys) <= compounded + 1.0,
                             "additive physical damage does not compound above product");
+
+    // AI Director closed-loop check: stomps increment active_tier & enemy target level,
+    // struggles/wipes decrement them, and EvalDragonTrialTargetLevel is strictly monotonic.
+    for (int lv : {5, 25, 50, 99, 200})
+    {
+        int prev_target = rd::EvalDragonTrialTargetLevel(lv, lv, 0);
+        for (int t = 1; t <= rd::kWorldTierMax; ++t)
+        {
+            const int cur_target = rd::EvalDragonTrialTargetLevel(lv, lv, t);
+            ok = ok && RequireCheck(cur_target > prev_target || cur_target == rd::kEnemyLevelCap,
+                                    "EvalDragonTrialTargetLevel strictly monotonic across tiers");
+            prev_target = cur_target;
+        }
+    }
+    rd::DragonTrialDirectorState dir{};
+    dir.baseline_tier = 2;
+    dir.active_tier = 2;
+    dir.phase = rd::DirectorPhase::Calibrating;
+    const int lvl_before = rd::EvalDragonTrialTargetLevel(30, 30, dir.active_tier);
+    const rd::DirectorBattleSample stomp{.turns = 1, .avg_party_hp_pct = 98, .ko_count = 0};
+    for (int b = 0; b < 6; ++b)
+    {
+        rd::StepDragonTrialDirector(dir, rd::kDirectorStandard, stomp);
+    }
+    const int lvl_escalated = rd::EvalDragonTrialTargetLevel(30, 30, dir.active_tier);
+    ok = ok && RequireCheck(dir.active_tier > 2, "Director stomps increment active_tier");
+    ok = ok &&
+         RequireCheck(lvl_escalated > lvl_before, "Director stomps increment enemy target level");
+    const rd::DirectorBattleSample wipe{
+        .turns = 12, .avg_party_hp_pct = 5, .ko_count = 3, .party_wiped = true};
+    for (int b = 0; b < 4; ++b)
+    {
+        rd::StepDragonTrialDirector(dir, rd::kDirectorStandard, wipe);
+    }
+    const int lvl_relieved = rd::EvalDragonTrialTargetLevel(30, 30, dir.active_tier);
+    ok =
+        ok && RequireCheck(lvl_relieved < lvl_escalated,
+                           "Director struggles/wipes decrement active_tier and enemy target level");
     return ok;
 }
 
@@ -107,7 +145,7 @@ int RunSelfTests(const std::string& config_path)
     ok = ok && RequireCheck(cfg.formations.size() == 6, "6 formations");
     ok = ok && RequireCheck(cfg.enemies.size() == 73, "73 enemies");
     ok = ok && RequireCheck(cfg.spells.size() == 64, "64 spells");
-    ok = ok && RequireCheck(cfg.presets.size() == 6, "6 presets");
+    ok = ok && RequireCheck(cfg.presets.size() == 5, "5 presets");
     ok = ok && CheckNonCompoundingInvariants();
     if (!ok)
     {

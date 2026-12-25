@@ -1,7 +1,7 @@
 #include "console/gpu/video.h"
 
-#include "base/bits.h"
-#include "base/endian.h"
+#include "base/math/bits.h"
+#include "base/math/endian.h"
 
 #include <algorithm>
 #include <array>

@@ -78,13 +78,123 @@ int ResolveThreads(int requested)
     return hw > 0 ? static_cast<int>(hw) : 1;
 }
 
+struct GamePhaseSpec
+{
+    const char* name = "";
+    std::vector<int> levels;
+    int min_enemy_level = 1;
+    int max_enemy_level = 255;
+};
+
+std::vector<GamePhaseSpec> BuildBoF3Phases()
+{
+    return {
+        {"Childhood", {5, 10, 15}, 1, 18},  {"Early Adult", {24, 30}, 15, 35},
+        {"Late Adult", {40, 50}, 30, 58},   {"Endgame", {70, 99}, 45, 255},
+        {"Post-Game", {150, 255}, 45, 255},
+    };
+}
+
+const GamePhaseSpec& PhaseForLevel(int lv, const std::vector<GamePhaseSpec>& phases)
+{
+    if (lv <= 18)
+    {
+        return phases[0];
+    }
+    if (lv <= 32)
+    {
+        return phases[1];
+    }
+    if (lv <= 50)
+    {
+        return phases[2];
+    }
+    if (lv <= 99)
+    {
+        return phases[3];
+    }
+    return phases[4];
+}
+
+const FormSpec& PhaseFormForLevel(const BalanceConfig& cfg, int lv)
+{
+    if (lv < 10)
+    {
+        return FindForm(cfg, "Human");
+    }
+    if (lv < 20)
+    {
+        return FindForm(cfg, "Whelp");
+    }
+    if (lv < 35)
+    {
+        return FindForm(cfg, "Myrmidon");
+    }
+    if (lv < 45)
+    {
+        return FindForm(cfg, "Trygon");
+    }
+    return FindForm(cfg, "Kaiser");
+}
+
+const MasterSpec& PhaseMasterForLevel(const BalanceConfig& cfg, int lv, bool is_caster)
+{
+    if (is_caster)
+    {
+        return FindMaster(cfg, "None");
+    }
+    if (lv < 10)
+    {
+        return FindMaster(cfg, "None");
+    }
+    if (lv < 35)
+    {
+        return FindMaster(cfg, "Bunyan");
+    }
+    return FindMaster(cfg, "Fahl");
+}
+
+int BestUnlockedHealBase(const BalanceConfig& cfg, int lv)
+{
+    int best = 35;
+    for (const auto& sp : cfg.spells)
+    {
+        if (sp.side == "player" && sp.category == "heal" && !sp.is_aoe && sp.unlock_level <= lv)
+        {
+            best = std::max(best, sp.base_value);
+        }
+    }
+    return best;
+}
+
+const SpellSpec* BestUnlockedAttackSpell(const BalanceConfig& cfg, int lv)
+{
+    const SpellSpec* best = nullptr;
+    for (const auto& sp : cfg.spells)
+    {
+        if (sp.side == "player" && sp.category == "magic" && sp.unlock_level <= lv)
+        {
+            if (best == nullptr || sp.base_value > best->base_value)
+            {
+                best = &sp;
+            }
+        }
+    }
+    return best;
+}
+
 struct MetricsAccum
 {
     double htk_sum = 0.0;
+    double normal_htk_sum = 0.0;
+    double boss_htk_sum = 0.0;
     double ttd_min = 999.0;
     double heal_pct_sum = 0.0;
     int count = 0;
+    int normal_count = 0;
+    int boss_count = 0;
     int walls = 0;
+    int enemy_walls = 0;
     int overflows = 0;
     std::vector<double> damages;
 };
@@ -93,8 +203,7 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
                                  const std::vector<int>& levels, int formation_id)
 {
     MetricsAccum acc;
-    const FormSpec& human = FindForm(cfg, "Human");
-    const MasterSpec& none = FindMaster(cfg, "None");
+    const auto phases = BuildBoF3Phases();
     const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
     const CharacterSpec* nina = FindCharacter(cfg, "Nina");
     const FormationSpec& form = cfg.formations[static_cast<std::size_t>(
@@ -106,39 +215,95 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
         {
             continue;
         }
-        const StatBlock ryu_s =
-            ComputePlayerStats(*ryu, lv, none, human, preset.curve, preset.player_stat_pct,
-                               cfg.sweep.growth_checkpoints);
-        const StatBlock nina_s =
-            ComputePlayerStats(*nina, lv, none, human, preset.curve, preset.player_stat_pct,
-                               cfg.sweep.growth_checkpoints);
-        const int heal = EvalHealAmount(nina_s, 90, preset.curve, form.id, 2);
+        const GamePhaseSpec& phase = PhaseForLevel(lv, phases);
+        const FormSpec& ryu_boss_form = PhaseFormForLevel(cfg, lv);
+        const FormSpec& human = FindForm(cfg, "Human");
+        const MasterSpec& ryu_master = PhaseMasterForLevel(cfg, lv, false);
+        const MasterSpec& nina_master = PhaseMasterForLevel(cfg, lv, true);
+        const int best_heal_base = BestUnlockedHealBase(cfg, lv);
+        const SpellSpec* best_spell = BestUnlockedAttackSpell(cfg, lv);
+
+        StatBlock ryu_human =
+            ComputePlayerStats(*ryu, lv, ryu_master, human, preset.curve, preset.player_stat_pct,
+                               cfg.sweep.growth_checkpoints, preset.world_tier);
+        StatBlock ryu_boss = ComputePlayerStats(*ryu, lv, ryu_master, ryu_boss_form, preset.curve,
+                                                preset.player_stat_pct,
+                                                cfg.sweep.growth_checkpoints, preset.world_tier);
+        StatBlock nina_s =
+            ComputePlayerStats(*nina, lv, nina_master, human, preset.curve, preset.player_stat_pct,
+                               cfg.sweep.growth_checkpoints, preset.world_tier);
+        const int gear_weapon = std::min(145, 10 + (lv * 2));
+        const int gear_armor = std::min(125, 14 + ((lv * 9) / 5));
+        ryu_human.pwr = std::min(999, ryu_human.pwr + gear_weapon);
+        ryu_human.def = std::min(999, ryu_human.def + gear_armor);
+        ryu_boss.pwr = std::min(999, ryu_boss.pwr + gear_weapon);
+        ryu_boss.def = std::min(999, ryu_boss.def + gear_armor);
+        nina_s.def = std::min(999, nina_s.def + ((gear_armor * 4) / 5));
+
+        const int heal = EvalHealAmount(nina_s, best_heal_base, preset.curve, form.id, 2,
+                                        preset.world_tier, preset.player_stat_pct);
         const double heal_pct =
             100.0 * static_cast<double>(heal) / static_cast<double>(std::max(1, nina_s.hp));
+
         for (const auto& enemy : cfg.enemies)
         {
             if (enemy.tier == 1)
             {
                 continue;
             }
-            if (preset.boss_mode == 0 && enemy.base_level > lv + 8)
+            if (enemy.base_level < phase.min_enemy_level ||
+                enemy.base_level > phase.max_enemy_level)
             {
                 continue;
             }
+            const int target_level = preset.world_tier > runtime::detail::kWorldTierNeutral
+                                         ? runtime::detail::EvalDragonTrialTargetLevel(
+                                               enemy.base_level, lv, preset.world_tier)
+                                         : enemy.base_level;
             const ScaledEnemy scaled =
-                ComputeScaledEnemy(enemy, lv, preset.world_tier, preset.boss_mode, preset.curve,
-                                   preset.enemy_stat_pct, preset.max_level);
-            const int dmg =
-                EvalPlayerPhysicalDamage(ryu_s, scaled, preset.curve, form.id, 0, 120, false);
-            const int edmg = EvalEnemyHitDamage(scaled, nina_s, preset.curve, form.id, 2,
-                                                form.dmg_taken_mult, preset.party_edge_pct);
-            acc.damages.push_back(static_cast<double>(dmg));
-            acc.htk_sum +=
+                ComputeScaledEnemy(enemy, target_level, preset.world_tier, preset.boss_mode,
+                                   preset.curve, preset.enemy_stat_pct, preset.max_level);
+            const bool is_boss_enc = enemy.tier >= 3;
+            const StatBlock& ryu_active = is_boss_enc ? ryu_boss : ryu_human;
+            const bool is_dragon_form = is_boss_enc && (ryu_boss_form.name != "Human");
+            const int phys_dmg =
+                EvalPlayerPhysicalDamage(ryu_active, scaled, preset.curve, form.id, 0, 120,
+                                         is_dragon_form, preset.world_tier, preset.player_stat_pct);
+            const int spell_dmg =
+                best_spell != nullptr
+                    ? EvalPlayerSpellDamage(nina_s, scaled, *best_spell, preset.curve, form.id, 2,
+                                            preset.world_tier, preset.player_stat_pct)
+                    : phys_dmg;
+            const int dmg = std::max(phys_dmg, spell_dmg);
+            const int ephys = EvalEnemyHitDamage(scaled, nina_s, preset.curve, form.id, 2,
+                                                 form.dmg_taken_mult, preset.party_edge_pct,
+                                                 preset.world_tier, preset.player_stat_pct);
+            const int espell = EvalEnemySpellDamage(scaled, nina_s, preset.curve, form.id, 2,
+                                                    form.dmg_taken_mult, preset.party_edge_pct,
+                                                    preset.world_tier, preset.player_stat_pct);
+            const int edmg = std::max(ephys, espell);
+            const double htk =
                 static_cast<double>(scaled.stats.hp) / static_cast<double>(std::max(1, dmg));
-            acc.ttd_min = std::min(acc.ttd_min, static_cast<double>(nina_s.hp) /
-                                                    static_cast<double>(std::max(1, edmg)));
+            acc.damages.push_back(static_cast<double>(dmg));
+            acc.htk_sum += htk;
+            if (enemy.tier == 0)
+            {
+                acc.normal_htk_sum += htk;
+                ++acc.normal_count;
+            }
+            else if (enemy.tier >= 3)
+            {
+                acc.boss_htk_sum += htk;
+                ++acc.boss_count;
+            }
+            if (enemy.tier == 0 && enemy.base_level <= lv + 2)
+            {
+                acc.ttd_min = std::min(acc.ttd_min, static_cast<double>(nina_s.hp) /
+                                                        static_cast<double>(std::max(1, edmg)));
+            }
             acc.heal_pct_sum += heal_pct;
             acc.walls += (dmg <= 1 && enemy.base.hp > 50) ? 1 : 0;
+            acc.enemy_walls += (edmg <= 1 && enemy.base.pwr > 15) ? 1 : 0;
             acc.overflows += (scaled.stats.hp > runtime::detail::kEnemyHpSentinel) ? 1 : 0;
             ++acc.count;
         }
@@ -205,6 +370,7 @@ std::vector<DragonTierRow> RunDragonsDomain(const BalanceConfig& cfg, std::uint6
     const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
     const StatBlock ryu50 =
         ComputePlayerStats(*ryu, 50, none, kaiser, 1, 125, cfg.sweep.growth_checkpoints);
+    const std::vector<int> phase_levels = {10, 24, 45, 70, 150};
     for (const int tier : cfg.sweep.dragon_trials)
     {
         double best_score = -1.0;
@@ -216,14 +382,23 @@ std::vector<DragonTierRow> RunDragonsDomain(const BalanceConfig& cfg, std::uint6
             p.curve = c;
             p.world_tier = tier;
             p.boss_mode = 2;
+            p.player_stat_pct = c == 4 ? 150 : ((c == 0 || c == 1) ? 100 : 125);
+            p.party_edge_pct = c == 4 ? 14 : (c == 0 ? 0 : (c == 3 ? 4 : 10));
             p.max_level = 255;
-            const auto acc = EvaluatePresetSlice(cfg, p, {50}, 0);
+            const auto acc = EvaluatePresetSlice(cfg, p, phase_levels, 0);
+            const double norm_htk =
+                acc.normal_count > 0 ? (acc.normal_htk_sum / static_cast<double>(acc.normal_count))
+                                     : 0.0;
+            const double boss_htk =
+                acc.boss_count > 0 ? (acc.boss_htk_sum / static_cast<double>(acc.boss_count)) : 0.0;
             const double denom = static_cast<double>(std::max(1, acc.count));
-            const double htk = acc.htk_sum / denom;
             const double heal_pct = acc.heal_pct_sum / denom;
             const double score =
-                EvalSweetSpotScore(htk, cfg.targets.target_htk_boss, acc.ttd_min,
-                                   cfg.targets.hardcore_min_ttd, heal_pct, 10.0, cfg.targets);
+                0.5 * EvalSweetSpotScore(norm_htk, cfg.targets.target_htk_normal, acc.ttd_min,
+                                         cfg.targets.hardcore_min_ttd, heal_pct, 15.0,
+                                         cfg.targets) +
+                0.5 * EvalSweetSpotScore(boss_htk, cfg.targets.target_htk_boss, acc.ttd_min,
+                                         cfg.targets.hardcore_min_ttd, heal_pct, 15.0, cfg.targets);
             if (score > best_score)
             {
                 best_score = score;
@@ -231,12 +406,12 @@ std::vector<DragonTierRow> RunDragonsDomain(const BalanceConfig& cfg, std::uint6
                     .world_tier = tier,
                     .best_curve = cfg.sweep.curves[static_cast<std::size_t>(c)],
                     .sweet_spot_score = score,
-                    .mean_htk = htk,
+                    .mean_htk = boss_htk,
                     .squishy_ttd = acc.ttd_min,
                     .mean_heal_pct = heal_pct,
                     .reward_mult = wt.exp_mult,
                     .pack_delta = wt.pack_delta,
-                    .kaiser_uptime_turns = EvalDragonUptimeTurns(ryu50, kaiser, c),
+                    .kaiser_uptime_turns = EvalDragonUptimeTurns(ryu50, kaiser, c, tier),
                     .fairness_pass =
                         CheckFairnessGuardrails(acc.ttd_min, cfg.targets.hardcore_min_ttd, heal_pct,
                                                 acc.walls, acc.overflows, 0, cfg.targets),
@@ -275,8 +450,10 @@ std::vector<SpellCurveRow> RunSpellsDomain(const BalanceConfig& cfg, std::uint64
                 {
                     continue;
                 }
-                const ScaledEnemy scaled = ComputeScaledEnemy(enemy, lv, 0, 2, 1, 125, 255);
-                const int dmg = EvalPlayerSpellDamage(caster, scaled, sp, 1, 4, 2);
+                const int target_lv =
+                    runtime::detail::EvalDragonTrialTargetLevel(enemy.base_level, lv, 2);
+                const ScaledEnemy scaled = ComputeScaledEnemy(enemy, target_lv, 2, 2, 1, 100, 255);
+                const int dmg = EvalPlayerSpellDamage(caster, scaled, sp, 1, 4, 2, 2);
                 sum_dmg += dmg;
                 max_dmg = std::max(max_dmg, dmg);
                 ++enemies_tested;
@@ -393,11 +570,13 @@ std::vector<EnemyRosterRow> RunEnemiesDomain(const BalanceConfig& cfg, std::uint
 }
 
 std::vector<SweetSpotRow> RunSweetSpotsDomain(const BalanceConfig& cfg,
-                                              const std::string& preset_filter, int& overflows,
-                                              int& walls, int& dragon_underflows,
+                                              const std::string& preset_filter,
+                                              std::vector<PhasePresetRow>& out_phases,
+                                              int& overflows, int& walls, int& dragon_underflows,
                                               std::uint64_t& permutations)
 {
     std::vector<SweetSpotRow> rows;
+    const auto phases = BuildBoF3Phases();
     const FormSpec& kaiser = FindForm(cfg, "Kaiser");
     const MasterSpec& none = FindMaster(cfg, "None");
     const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
@@ -405,25 +584,31 @@ std::vector<SweetSpotRow> RunSweetSpotsDomain(const BalanceConfig& cfg,
 
     for (const auto& preset : cfg.presets)
     {
-        if (!preset_filter.empty() && preset.name != preset_filter && preset.name != "Classic")
+        if (!preset_filter.empty() && preset.name != preset_filter && preset.name != "Off")
         {
             continue;
         }
         const auto acc = EvaluatePresetSlice(cfg, preset, cfg.sweep.levels, 0);
         const double denom = static_cast<double>(std::max(1, acc.count));
         const double htk = acc.htk_sum / denom;
+        const double normal_htk = acc.normal_count > 0
+                                      ? (acc.normal_htk_sum / static_cast<double>(acc.normal_count))
+                                      : 0.0;
+        const double boss_htk =
+            acc.boss_count > 0 ? (acc.boss_htk_sum / static_cast<double>(acc.boss_count)) : 0.0;
         const double heal = acc.heal_pct_sum / denom;
-        if (preset.name == "Classic" && htk > 0.0)
+        if (preset.name == "Off" && htk > 0.0)
         {
             classic_htk = htk;
         }
         const double edge_pct = 100.0 * ((classic_htk / std::max(0.01, htk)) - 1.0);
         const StatBlock ryu50 =
             ComputePlayerStats(*ryu, 50, none, kaiser, preset.curve, preset.player_stat_pct,
-                               cfg.sweep.growth_checkpoints);
-        const int uptime = EvalDragonUptimeTurns(ryu50, kaiser, preset.curve);
-        const double min_ttd =
-            (preset.name == "Modern") ? cfg.targets.modern_min_ttd : cfg.targets.hardcore_min_ttd;
+                               cfg.sweep.growth_checkpoints, preset.world_tier);
+        const int uptime = EvalDragonUptimeTurns(ryu50, kaiser, preset.curve, preset.world_tier);
+        const double min_ttd = (preset.name == "Balanced" || preset.name == "Dynamic")
+                                   ? cfg.targets.modern_min_ttd
+                                   : cfg.targets.hardcore_min_ttd;
         const bool pass = CheckFairnessGuardrails(
             acc.ttd_min, min_ttd, heal, acc.walls, acc.overflows,
             uptime < cfg.targets.min_dragon_uptime_turns ? 1 : 0, cfg.targets);
@@ -437,21 +622,60 @@ std::vector<SweetSpotRow> RunSweetSpotsDomain(const BalanceConfig& cfg,
             (preset.curve >= 0 && preset.curve < static_cast<int>(cfg.sweep.curves.size()))
                 ? cfg.sweep.curves[static_cast<std::size_t>(preset.curve)]
                 : "Unknown";
+        const double score =
+            0.5 * EvalSweetSpotScore(normal_htk, cfg.targets.target_htk_normal, acc.ttd_min,
+                                     min_ttd, heal, edge_pct, cfg.targets) +
+            0.5 * EvalSweetSpotScore(boss_htk, cfg.targets.target_htk_boss, acc.ttd_min, min_ttd,
+                                     heal, edge_pct, cfg.targets);
         rows.push_back(SweetSpotRow{
             .preset = preset.name,
             .curve = preset.curve,
             .curve_name = cname,
             .world_tier = preset.world_tier,
             .mean_htk = htk,
+            .normal_htk = normal_htk,
+            .boss_htk = boss_htk,
             .squishy_ttd = acc.ttd_min,
             .mean_heal_pct = heal,
             .edge_vs_classic_pct = edge_pct,
-            .sweet_spot_score = EvalSweetSpotScore(htk, cfg.targets.target_htk_boss, acc.ttd_min,
-                                                   min_ttd, heal, edge_pct, cfg.targets),
+            .sweet_spot_score = score,
             .dragon_uptime_turns = uptime,
             .fairness_pass = pass,
         });
         permutations += static_cast<std::uint64_t>(acc.count);
+
+        for (const auto& phase : phases)
+        {
+            const auto pacc = EvaluatePresetSlice(cfg, preset, phase.levels, 0);
+            if (pacc.count == 0)
+            {
+                continue;
+            }
+            const double p_norm =
+                pacc.normal_count > 0
+                    ? (pacc.normal_htk_sum / static_cast<double>(pacc.normal_count))
+                    : 0.0;
+            const double p_boss = pacc.boss_count > 0
+                                      ? (pacc.boss_htk_sum / static_cast<double>(pacc.boss_count))
+                                      : 0.0;
+            const double p_heal = pacc.heal_pct_sum / static_cast<double>(pacc.count);
+            const double p_ttd = pacc.ttd_min < 900.0 ? pacc.ttd_min : 9.99;
+            const bool p_pass = CheckFairnessGuardrails(p_ttd, min_ttd, p_heal, pacc.walls,
+                                                        pacc.overflows, 0, cfg.targets);
+            out_phases.push_back(PhasePresetRow{
+                .phase = phase.name,
+                .preset = preset.name,
+                .world_tier = preset.world_tier,
+                .normal_htk = p_norm,
+                .boss_htk = p_boss,
+                .squishy_ttd = p_ttd,
+                .mean_heal_pct = p_heal,
+                .walls = pacc.walls,
+                .enemy_walls = pacc.enemy_walls,
+                .overflows = pacc.overflows,
+                .fairness_pass = p_pass,
+            });
+        }
     }
     return rows;
 }
@@ -491,8 +715,8 @@ SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& opti
     if (WantsDomain(options.domain, "sweetspot"))
     {
         results.sweetspots = RunSweetSpotsDomain(
-            config, options.preset_filter, results.overflow_count, results.one_dmg_walls,
-            results.dragon_ap_underflows, results.permutations);
+            config, options.preset_filter, results.phases, results.overflow_count,
+            results.one_dmg_walls, results.dragon_ap_underflows, results.permutations);
         for (const auto& r : results.sweetspots)
         {
             if (!r.fairness_pass)

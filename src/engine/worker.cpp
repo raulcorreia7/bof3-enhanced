@@ -1,7 +1,8 @@
 #include "engine/worker.h"
 
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/os/os.h"
 
 #include <atomic>
 #include <chrono>
@@ -22,7 +23,7 @@ namespace runtime
 {
 namespace
 {
-constexpr auto kWatchPollInterval = std::chrono::milliseconds(500);
+constexpr auto kWatchPollInterval = std::chrono::milliseconds(2000);
 }
 
 struct DiskWorker::Impl
@@ -270,6 +271,7 @@ bool DiskWorker::Impl::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
 
 void DiskWorker::Impl::WorkerLoop()
 {
+    core::ConfigureCurrentThreadForBackground();
     std::unique_lock lock(mutex);
     while (WaitForJobLocked(lock))
     {

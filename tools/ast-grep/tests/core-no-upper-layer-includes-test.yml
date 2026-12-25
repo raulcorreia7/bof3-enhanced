@@ -1,7 +1,7 @@
 id: core-no-upper-layer-includes
 valid:
-  - '#include "base/fs.h"'
-  - '#include "base/os.h"'
+  - '#include "base/fs/fs.h"'
+  - '#include "base/os/os.h"'
   - '#include <lz4.h>'
 invalid:
   - '#include "console/cdrom/disc.h"'

@@ -2,6 +2,7 @@
 
 #include "platform/api/handles.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -105,6 +106,39 @@ struct SafeFraction
 [[nodiscard]] SafeFraction WindowSafeFraction() noexcept;
 [[nodiscard]] bool IsHostWindowVisible() noexcept;
 [[nodiscard]] bool IsHostInBackground() noexcept;
+void WaitHostEventsTimeoutMs(int timeout_ms) noexcept;
+
+namespace detail
+{
+struct AdaptiveSleepMargin
+{
+    static constexpr std::int64_t kLowPowerCapNs = 150'000;
+    std::int64_t min_ns = 80'000;
+    std::int64_t max_ns = 500'000;
+    std::int64_t margin_ns = 180'000;
+
+    [[nodiscard]] constexpr std::int64_t EffectiveMarginNs(bool low_power) const noexcept
+    {
+        const std::int64_t cap = low_power ? std::min(max_ns, kLowPowerCapNs) : max_ns;
+        return std::clamp(margin_ns, std::min(min_ns, cap), cap);
+    }
+
+    constexpr void ObserveOversleep(std::int64_t oversleep_ns) noexcept
+    {
+        if (oversleep_ns > margin_ns)
+        {
+            const std::int64_t boost = (oversleep_ns - margin_ns) / 4;
+            margin_ns = std::clamp(oversleep_ns + boost, min_ns, max_ns);
+        }
+        else if (oversleep_ns >= 0)
+        {
+            constexpr std::int64_t kCushionNs = 25'000;
+            const std::int64_t target = std::clamp(oversleep_ns + kCushionNs, min_ns, max_ns);
+            margin_ns = std::clamp(margin_ns - ((margin_ns - target) / 16), min_ns, max_ns);
+        }
+    }
+};
+} // namespace detail
 /// Who reacts to a timing reset (return from background). Each consumer clears only its own bit,
 /// so the frame pacer and the GPU presenter both see every reset.
 enum class TimingResetConsumer : int

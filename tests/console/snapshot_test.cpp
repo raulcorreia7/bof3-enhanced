@@ -5,7 +5,7 @@
 #include "console/kernel/vsync.h"
 #include "console/snapshot.h"
 
-#include "base/scratch_arena.h"
+#include "base/memory/scratch_arena.h"
 #include "base/snapshot_codec.h"
 #include "features/rewind/rewind.h"
 

@@ -5,7 +5,7 @@
 #include "game/extended_state.h"
 #include "game/runtime_lifecycle.h"
 
-#include "base/log.h"
+#include "base/log/log.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 

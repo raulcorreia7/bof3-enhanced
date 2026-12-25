@@ -12,19 +12,19 @@
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 
-#include "base/bits.h"
 #include "base/clock.h"
-#include "base/cpu.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/metrics.h"
-#include "base/os.h"
-#include "base/profile.h"
-#include "base/raii.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/log/metrics.h"
+#include "base/log/profile.h"
+#include "base/log/trace.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
+#include "base/os/cpu.h"
+#include "base/os/os.h"
 #include "base/state_machine.h"
-#include "base/strings.h"
-#include "base/trace.h"
+#include "base/text/strings.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
@@ -329,11 +329,19 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
              event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 1);
+        if (!s_host.headless_mode)
+        {
+            (void)SDL_EnableScreenSaver();
+        }
         platform::gfx::detail::GPUNotifyLifecycleEvent(true);
     }
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
+        if (!s_host.headless_mode)
+        {
+            (void)SDL_DisableScreenSaver();
+        }
         SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
                                                    static_cast<int>(TimingResetConsumer::GPU));
         platform::gfx::detail::GPUNotifyLifecycleEvent(false);
@@ -361,6 +369,18 @@ void HandleSystemEvent(const SDL_Event& event)
     {
     case SDL_EVENT_QUIT:
         SDL_SetAtomicInt(&s_host.quit_requested, 1);
+        break;
+    case SDL_EVENT_WINDOW_MINIMIZED:
+        if (!s_host.headless_mode)
+        {
+            (void)SDL_EnableScreenSaver();
+        }
+        break;
+    case SDL_EVENT_WINDOW_RESTORED:
+        if (!s_host.headless_mode)
+        {
+            (void)SDL_DisableScreenSaver();
+        }
         break;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -424,6 +444,10 @@ void RemoveHostEventListener(HostEventPriority slot, const IEventListener* liste
 
 void HideIdleHostCursor(std::uint64_t now_ns) noexcept
 {
+    if (s_host.cursor_seen_ns == 0U)
+    {
+        return;
+    }
     constexpr std::uint64_t kIdleNs = SDL_SECONDS_TO_NS(3);
     if (SDL_CursorVisible() && now_ns >= s_host.cursor_seen_ns + kIdleNs)
     {
@@ -450,7 +474,10 @@ void PollHostEvents()
             }
         }
     }
-    HideIdleHostCursor(SDL_GetTicksNS());
+    if (s_host.cursor_seen_ns != 0U)
+    {
+        HideIdleHostCursor(SDL_GetTicksNS());
+    }
 }
 
 std::uint64_t TakePendingInputTimestampNs() noexcept
@@ -1221,6 +1248,11 @@ bool InitHostPlatform()
     {
         psx::SetActiveVideo(s_host.software.get());
     }
+    if (!s_host.headless_mode)
+    {
+        core::ConfigureCurrentThreadForPacing();
+        (void)SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    }
     s_host.event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
     (void)s_host.lifecycle.Transition(HostLifecycle::Ready);
     if (s_host.window)
@@ -1360,6 +1392,14 @@ bool IsHostWindowVisible() noexcept
 bool IsHostInBackground() noexcept
 {
     return SDL_GetAtomicInt(&s_host.in_background) != 0;
+}
+
+void WaitHostEventsTimeoutMs(int timeout_ms) noexcept
+{
+    if (!s_host.headless_mode && timeout_ms > 0)
+    {
+        (void)SDL_WaitEventTimeout(nullptr, timeout_ms);
+    }
 }
 
 bool ConsumeHostTimingReset(TimingResetConsumer consumer) noexcept
@@ -1606,6 +1646,23 @@ constexpr std::uint32_t kPlanCatchupTicks = 2U;
 constexpr std::int64_t kFramePresentToleranceNs = 1'500'000;
 constexpr std::int64_t kMinPresentIntervalNs = 1;
 
+bool IsLowPowerSession(std::uint64_t now_ns) noexcept
+{
+    if (IsHandheldOrGamescopeSession())
+    {
+        return true;
+    }
+    constexpr std::uint64_t kPowerPollIntervalNs = SDL_SECONDS_TO_NS(2);
+    static std::uint64_t s_last_power_poll_ns = 0U;
+    static SDL_PowerState s_cached_power_state = SDL_POWERSTATE_UNKNOWN;
+    if (s_last_power_poll_ns == 0U || now_ns >= s_last_power_poll_ns + kPowerPollIntervalNs)
+    {
+        s_last_power_poll_ns = now_ns;
+        s_cached_power_state = SDL_GetPowerInfo(nullptr, nullptr);
+    }
+    return s_cached_power_state == SDL_POWERSTATE_ON_BATTERY;
+}
+
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
     // Browser requestAnimationFrame paces the main loop; blocking inside a tick stalls JS.
@@ -1617,13 +1674,33 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Single OS sleep up to a short spin tail avoids SDL_DelayPrecise's 1 ms hrtimer loop
-    // (~10 wakeups/frame) while landing on the deadline with microsecond precision.
-    constexpr std::int64_t kSpinTailNs = 1'000'000;
-    const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
-    if (sleep_ns > kSpinTailNs)
+    // Single OS sleep up to a measured adaptive spin tail so handhelds and battery hosts enter
+    // deep C-states cleanly between frames while landing on every VBlank.
+#if defined(_WIN32) || defined(__APPLE__)
+    static detail::AdaptiveSleepMargin s_sleep_margin{
+        .min_ns = 150'000,
+        .max_ns = 750'000,
+        .margin_ns = 350'000,
+    };
+#else
+    static detail::AdaptiveSleepMargin s_sleep_margin{
+        .min_ns = 80'000,
+        .max_ns = 500'000,
+        .margin_ns = 180'000,
+    };
+#endif
+    const std::uint64_t now_ns = SDL_GetTicksNS();
+    const std::uint64_t deadline_ns = now_ns + static_cast<std::uint64_t>(sleep_ns);
+    const std::int64_t margin_ns = s_sleep_margin.EffectiveMarginNs(IsLowPowerSession(now_ns));
+    if (sleep_ns > margin_ns)
     {
-        SDL_DelayNS(static_cast<Uint64>(sleep_ns - kSpinTailNs));
+        const std::uint64_t req_sleep_ns = static_cast<std::uint64_t>(sleep_ns - margin_ns);
+        const std::uint64_t req_wake_ns = now_ns + req_sleep_ns;
+        SDL_DelayNS(req_sleep_ns);
+        const std::uint64_t woke_ns = SDL_GetTicksNS();
+        const std::int64_t oversleep_ns =
+            woke_ns > req_wake_ns ? static_cast<std::int64_t>(woke_ns - req_wake_ns) : 0;
+        s_sleep_margin.ObserveOversleep(oversleep_ns);
     }
     while (SDL_GetTicksNS() < deadline_ns)
     {
@@ -1728,10 +1805,10 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp ne
     return true;
 }
 
-bool TrySkipIdleForVBlank(PacedPlan& out, std::int64_t vblank_ns) noexcept
+bool TrySkipIdleForVBlank(PacedPlan& out, bool driver_vsync, std::int64_t vblank_ns) noexcept
 {
-    if (out.vblanks != 0U || !out.idle_present ||
-        out.clock_plan.time_to_next_tick_ns > kFramePresentToleranceNs)
+    if (!ShouldSkipIdleForVBlank(driver_vsync, out.vblanks, out.idle_present,
+                                 out.clock_plan.time_to_next_tick_ns))
     {
         return false;
     }
@@ -1805,16 +1882,45 @@ void PacedLoop::ResetClock() noexcept
     m_clock.Reset();
     m_prev_clock_tp = m_prev_frame_tp = std::chrono::steady_clock::now();
     m_next_present_tp = {};
+    m_harmonic_rem_ns = 0;
     m_pending_vblanks = 0U;
     m_pending_sim_ms = 0.0F;
     m_pending_input_step_ms = 0.0F;
+}
+
+int ResolveHarmonicVsyncHalfRatio(double display_hz, double console_hz) noexcept
+{
+    constexpr double kVsyncLockSkewLimit = 0.0045;
+    if (display_hz <= 0.0 || console_hz <= 0.0)
+    {
+        return 0;
+    }
+    constexpr std::array<int, 6> kHalfRatios = {2, 3, 4, 5, 6, 8};
+    for (const int k : kHalfRatios)
+    {
+        const double target_hz = (static_cast<double>(k) * 0.5) * console_hz;
+        if (std::abs(display_hz - target_hz) / target_hz <= kVsyncLockSkewLimit)
+        {
+            return k;
+        }
+    }
+    return 0;
+}
+
+bool ShouldSkipIdleForVBlank(bool driver_vsync, unsigned vblanks, bool idle_present,
+                             std::int64_t time_to_next_tick_ns) noexcept
+{
+    if (driver_vsync)
+    {
+        return false;
+    }
+    return vblanks == 0U && idle_present && time_to_next_tick_ns <= kFramePresentToleranceNs;
 }
 
 bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, int frame_limit,
                          double display_hz, double console_hz, std::int64_t dt_ns,
                          std::int64_t vblank_ns) noexcept
 {
-    constexpr double kVsyncLockSkewLimit = 0.0045;
     const bool vsync_mode =
         frame_limit == core::kFrameLimitFollowVsync || frame_limit == core::kFrameLimitAdaptive;
     if (!driver_vsync || idle_present || speed != 1U || !vsync_mode || display_hz <= 0.0 ||
@@ -1822,7 +1928,7 @@ bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, i
     {
         return false;
     }
-    if (std::abs(display_hz - console_hz) / console_hz > kVsyncLockSkewLimit)
+    if (ResolveHarmonicVsyncHalfRatio(display_hz, console_hz) != 2)
     {
         return false;
     }
@@ -1890,7 +1996,7 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
     out.present_interval_ns =
         ComputeHighHzPresentIntervalNs(high_rate_present, vblank_ns, m_display_hz);
     out.idle_present = out.present_interval_ns > 0;
-    if (TrySkipIdleForVBlank(out, vblank_ns))
+    if (TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
     {
         return;
     }
@@ -1920,7 +2026,7 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
             kMinPresentIntervalNs,
             std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
         out.idle_present = true;
-        if (TrySkipIdleForVBlank(out, vblank_ns))
+        if (TrySkipIdleForVBlank(out, false, vblank_ns))
         {
             return;
         }
@@ -1974,7 +2080,7 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     const bool idle_allowed =
         high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
-    if (TrySkipIdleForVBlank(out, vblank_ns))
+    if (TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
     {
         return;
     }
@@ -2015,15 +2121,38 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     const bool will_idle_present =
         high_rate_present && m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin;
-    if (!m_clock.IsPaused() && mult == 1U &&
-        ShouldLockVsyncTick(driver_vsync, will_idle_present, speed, m_frame_limit, m_display_hz,
-                            console_hz, dt_ns, vblank_ns))
+    const bool vsync_mode =
+        m_frame_limit == core::kFrameLimitFollowVsync || m_frame_limit == core::kFrameLimitAdaptive;
+    const int harmonic_k =
+        (!m_clock.IsPaused() && mult == 1U && driver_vsync && speed == 1U && vsync_mode)
+            ? ResolveHarmonicVsyncHalfRatio(m_display_hz, console_hz)
+            : 0;
+    bool harmonic_locked = false;
+    if (harmonic_k > 0 && m_display_hz > 0.0 && vblank_ns > 0)
     {
-        m_clock.Reset();
-        out.clock_plan = m_clock.Advance(vblank_ns);
+        const std::int64_t display_period_ns = std::max<std::int64_t>(
+            1, std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / m_display_hz));
+        const bool dt_in_window =
+            dt_ns >= (display_period_ns / 2) && dt_ns <= ((display_period_ns * 3) / 2);
+        if (dt_in_window && harmonic_k == 2 && !will_idle_present)
+        {
+            m_harmonic_rem_ns = 0;
+            m_clock.Reset();
+            out.clock_plan = m_clock.Advance(vblank_ns);
+            harmonic_locked = true;
+        }
+        else if (dt_in_window && harmonic_k >= 3 && will_idle_present)
+        {
+            const std::int64_t numerator = (2 * vblank_ns) + m_harmonic_rem_ns;
+            const std::int64_t step_ns = numerator / harmonic_k;
+            m_harmonic_rem_ns = numerator % harmonic_k;
+            out.clock_plan = m_clock.Advance(step_ns);
+            harmonic_locked = true;
+        }
     }
-    else
+    if (!harmonic_locked)
     {
+        m_harmonic_rem_ns = 0;
         out.clock_plan = m_clock.Advance(dt_ns);
     }
     const std::uint64_t scaled =

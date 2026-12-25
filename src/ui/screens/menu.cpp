@@ -1,7 +1,7 @@
 #include "ui/screens/menu.h"
 
 #include "base/build_info.h"
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"

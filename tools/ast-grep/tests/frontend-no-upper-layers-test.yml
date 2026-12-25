@@ -1,7 +1,7 @@
 id: frontend-no-upper-layers
 valid:
   - '#include "console/gpu/video.h"'
-  - '#include "base/hash.h"'
+  - '#include "base/math/hash.h"'
   - '#include "platform/window/host.h"'
   - '#include <SDL3/SDL.h>'
 invalid:

@@ -12,7 +12,7 @@ configuration:
 
 1. **CMake preset.** Add a configure, build, and test preset in `CMakePresets.json` (plus a
    toolchain file if cross-compiling). Check: `cmake --preset <name>` configures.
-1. **OS helpers.** Verify `src/base/os.cpp` and `src/base/fs.cpp` for user config paths and
+1. **OS helpers.** Verify `src/base/os/os.cpp` and `src/base/fs/fs.cpp` for user config paths and
    filesystem conventions. Check: `make test PRESET=<name>` passes.
 1. **SDL3 and shaders (`src/platform/`).** Confirm SDL3 GPU (Vulkan, Direct3D 12, or Metal) and SDL3
    audio initialize on the target. Run `BOF3_DISC=GAME.cue make slice PRESET=<name>` on the target

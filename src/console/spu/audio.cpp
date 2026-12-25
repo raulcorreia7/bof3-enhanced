@@ -6,8 +6,8 @@
 #include "console/kernel/vsync.h"
 #include "console/spu/spu.h"
 
-#include "base/memory.h"
-#include "base/profile.h"
+#include "base/log/profile.h"
+#include "base/memory/memory.h"
 
 #include <atomic>
 #include <condition_variable>

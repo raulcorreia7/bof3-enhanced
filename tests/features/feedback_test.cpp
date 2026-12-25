@@ -964,6 +964,8 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     low_spell.aoe = false;
     low_spell.screen_x = 180;
     low_spell.screen_y = 120;
+    low_spell.origin_x = 100;
+    low_spell.origin_y = 120;
     runtime::DispatchVisualFeedbackEvent(low_spell, 2, 0, 0);
     const std::size_t low_count = platform::gfx::ActiveParticleCount();
 
@@ -1010,6 +1012,8 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     spell.spell_id = 93U; // Inferno
     spell.screen_x = 180;
     spell.screen_y = 120;
+    spell.origin_x = 100;
+    spell.origin_y = 120;
     runtime::DispatchVisualFeedbackEvent(spell, 2, 2);
     CHECK(platform::gfx::ActiveParticleCount() > 0U);
     CHECK(platform::gfx::ActiveRenderLightImpulseCount() > 0U);
@@ -1070,6 +1074,91 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     CHECK(platform::gfx::ActiveParticleCount() == 0U);
     platform::gfx::SetWeatherVanillaDisabled(false);
     platform::gfx::ClearWeatherModOverrides();
+
+    // Slice F: per-spell anchor roles, crisp duration bounds, unanchored suppression, and AoE
+    // wave/cascade deduplication.
+    using AR = runtime::SpellAnchorRole;
+    CHECK(runtime::LookupAbilityVisualProfile(91U).anchor_role == AR::TargetBurst);
+    CHECK(runtime::LookupAbilityVisualProfile(93U).anchor_role == AR::RisingColumn);
+    CHECK(runtime::LookupAbilityVisualProfile(96U).anchor_role == AR::FallingBarrage);
+    CHECK(runtime::LookupAbilityVisualProfile(97U).life_sec <= 0.17F);
+    CHECK(runtime::LookupAbilityVisualProfile(98U).anchor_role == AR::FallingBarrage);
+    CHECK(runtime::LookupAbilityVisualProfile(99U).anchor_role == AR::FallingBarrage);
+    CHECK(runtime::LookupAbilityVisualProfile(102U).anchor_role == AR::RisingColumn);
+    CHECK(runtime::LookupAbilityVisualProfile(102U).gravity >= 0.80F);
+    CHECK(runtime::LookupAbilityVisualProfile(105U).anchor_role == AR::RisingColumn);
+    CHECK(runtime::LookupAbilityVisualProfile(66U).anchor_role == AR::AreaSweep);
+    CHECK(runtime::LookupAbilityVisualProfile(64U).anchor_role == AR::SelfOrigin);
+    CHECK(runtime::LookupAbilityVisualProfile(151U).anchor_role == AR::SelfOrigin);
+    CHECK(runtime::LookupAbilityVisualProfile(78U).anchor_role == AR::TargetToOriginDrain);
+    CHECK(runtime::LookupAbilityVisualProfile(123U).anchor_role == AR::OriginToTarget);
+    CHECK(runtime::LookupAbilityVisualProfile(226U).anchor_role == AR::FallingBarrage);
+    for (std::uint16_t id = 0U; id < runtime::kMechanicAbilityCount; ++id)
+    {
+        const auto& p = runtime::LookupAbilityVisualProfile(id);
+        if (p.family == runtime::MechanicFamily::Placeholder)
+        {
+            continue;
+        }
+        CHECK(p.life_sec <= 0.42F);
+        CHECK(p.drag >= 3.0F);
+    }
+    for (std::uint8_t s = 0U; s < static_cast<std::uint8_t>(runtime::SustainedStatusKind::Count);
+         ++s)
+    {
+        const auto& sp =
+            runtime::LookupSustainedStatusProfile(static_cast<runtime::SustainedStatusKind>(s));
+        CHECK(sp.life_sec >= 0.35F);
+        CHECK(sp.life_sec <= 0.65F);
+    }
+
+    // Unanchored SpellCast / SpellImpact / Heal / StatusInflict must be suppressed (no (160, 120)
+    // fallback).
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent unanchored_cast{};
+    unanchored_cast.cue = runtime::FeedbackCueID::SpellCast;
+    unanchored_cast.spell_id = 91U;
+    unanchored_cast.screen_x = 180;
+    unanchored_cast.screen_y = 120;
+    unanchored_cast.origin_x = runtime::kFeedbackCoordUnset;
+    unanchored_cast.origin_y = runtime::kFeedbackCoordUnset;
+    runtime::DispatchVisualFeedbackEvent(unanchored_cast, 3, 3, 3);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+
+    runtime::FeedbackEvent unanchored_impact{};
+    unanchored_impact.cue = runtime::FeedbackCueID::SpellImpact;
+    unanchored_impact.spell_id = 93U;
+    unanchored_impact.screen_x = runtime::kFeedbackCoordUnset;
+    unanchored_impact.screen_y = runtime::kFeedbackCoordUnset;
+    unanchored_impact.origin_x = 100;
+    unanchored_impact.origin_y = 120;
+    runtime::DispatchVisualFeedbackEvent(unanchored_impact, 3, 3, 3);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+
+    // AoE SpellImpact across multiple targets emits unified impulse once while emitting per-target
+    // bursts.
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent aoe_hit{};
+    aoe_hit.cue = runtime::FeedbackCueID::SpellImpact;
+    aoe_hit.spell_id = 93U; // Inferno
+    aoe_hit.aoe = true;
+    aoe_hit.origin_x = 80;
+    aoe_hit.origin_y = 120;
+    aoe_hit.screen_x = 200;
+    aoe_hit.screen_y = 110;
+    runtime::DispatchVisualFeedbackEvent(aoe_hit, 2, 2, 3);
+    const std::size_t after_first_impulses = platform::gfx::ActiveRenderLightImpulseCount();
+    const std::size_t after_first_particles = platform::gfx::ActiveParticleCount();
+    CHECK(after_first_impulses == 1U);
+    aoe_hit.screen_x = 230;
+    aoe_hit.screen_y = 135;
+    runtime::DispatchVisualFeedbackEvent(aoe_hit, 2, 2, 3);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == after_first_impulses);
+    CHECK(platform::gfx::ActiveParticleCount() > after_first_particles);
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
 }
 
 TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or malformed files")

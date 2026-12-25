@@ -23,6 +23,16 @@ The standalone `tools/timing.py` helper was removed when unreferenced; any caden
 should emit `null` for counts that the log cannot establish rather than claiming the event never
 happened.
 
+## Harmonic VSync Lock (60 / 90 / 120 / 150 / 180 / 240 Hz)
+
+When hardware VSync is active in Follow VSync or Adaptive mode with Smooth or Fluid motion
+interpolation enabled, `PacedLoop` locks to exact half-integer multiples of the console refresh rate
+(`k` in `{2, 3, 4, 5, 6, 8}`, covering NTSC 60/90/120/150/180/240 Hz and PAL 50/75/100/125/150/200
+Hz within 0.45% skew). Each refresh advances the simulation clock by exact rational
+`(2 * vblank_ns) / k` with remainder carry, locking 90 Hz displays to exact `0.000, 0.333, 0.667`
+phases and 120 Hz displays to exact `0.000, 0.250, 0.500, 0.750` phases without periodic phase-walk
+stutter, while `AudioRingResampler` absorbs the small clock nudge transparently.
+
 ## Measure captured RGB cadence
 
 Use Enhanced with a fresh output directory and keep the digest log, report and shots together. This
@@ -34,7 +44,7 @@ out=$(mktemp -d)
 python3 -c 'from pathlib import Path; from tools.route import load; print(load(Path("tests/routes/dauna-exit.txt")).flat)' > "$out/route.txt"
 shots=$(python3 -c 'print(",".join(map(str, range(2441, 2501))))')
 build/linux-x64/bin/bof3-enhanced --disc "$BOF3_DISC" --headless --fast-cd-load \
-  --input "$out/route.txt" --frames 2500 --set video.aspect=display --set video.widescreen=21_9 \
+  --input "$out/route.txt" --frames 2500 --set video.aspect=fit --set video.widescreen=21_9 \
   --out "$out" --shot "$shots" --digest-log "$out/trace.tsv"
 ```
 

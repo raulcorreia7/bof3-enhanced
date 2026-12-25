@@ -1,6 +1,6 @@
 #include "console/gpu/video.h"
 
-#include "base/raii.h"
+#include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/sdl/vulkan_device.h"
@@ -233,6 +233,99 @@ TEST_CASE("renderer_selection: windowless CreateSoftwareVideo validates driver n
     std::string gles_active;
     auto gles = CreateSoftwareVideo(nullptr, "opengles2", &gles_active);
     CHECK(gles == nullptr);
+}
+
+TEST_CASE("video: SpriteQuadFlags handles 1:1, scaled, flipped, and clipped sprite quads")
+{
+    using namespace platform::gfx::detail;
+    auto make_quad = [](std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int16_t y1,
+                        std::int16_t u0, std::int16_t v0, std::int16_t u1, std::int16_t v1)
+    {
+        std::array<GPUVertex, platform::gfx::detail::kQuadVertices> verts{};
+        verts[0].x = x0;
+        verts[0].y = y0;
+        verts[0].u = u0;
+        verts[0].v = v0;
+        verts[1].x = x1;
+        verts[1].y = y0;
+        verts[1].u = u1;
+        verts[1].v = v0;
+        verts[2].x = x0;
+        verts[2].y = y1;
+        verts[2].u = u0;
+        verts[2].v = v1;
+        verts[3].x = x1;
+        verts[3].y = y1;
+        verts[3].u = u1;
+        verts[3].v = v1;
+        return verts;
+    };
+
+    constexpr std::uint16_t kPalettedTpage = 0x0000U;
+    constexpr std::uint16_t kDirectTpage = 0x0100U;
+
+    // 1:1 sprite quad (paletted or direct color).
+    CHECK(SpriteQuadFlags(make_quad(10, 20, 26, 36, 0, 0, 16, 16), kPalettedTpage) ==
+          kTpageSpriteQuadBit);
+    CHECK(SpriteQuadFlags(make_quad(10, 20, 26, 36, 0, 0, 16, 16), kDirectTpage) ==
+          kTpageSpriteQuadBit);
+
+    // Scaled <= 1.875x (16 texels -> 30 pixels = 1.875x exactly): unclipped.
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 30, 30, 0, 0, 16, 16), kPalettedTpage) ==
+          kTpageSpriteQuadBit);
+    // Direct-color scaled quad is rejected.
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 30, 30, 0, 0, 16, 16), kDirectTpage) == 0U);
+
+    // Horizontally flipped (du < 0 with dx > 0, or dx < 0 with du > 0).
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 24, 24, 16, 0, 0, 16), kPalettedTpage) ==
+          (kTpageSpriteQuadBit | kTpageSpriteQuadFlipUBit));
+    CHECK(SpriteQuadFlags(make_quad(24, 0, 0, 24, 0, 0, 16, 16), kPalettedTpage) ==
+          (kTpageSpriteQuadBit | kTpageSpriteQuadFlipUBit));
+
+    // Clipped sprite quad (> 1.875x: 16-texel cell clipped to 15 texel span, 32 pixels > 30).
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 32, 32, 0, 0, 15, 15), kPalettedTpage) ==
+          (kTpageSpriteQuadBit | kTpageSpriteQuadClippedBit));
+    // Clipped + flipped U.
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 32, 32, 15, 0, 0, 15), kPalettedTpage) ==
+          (kTpageSpriteQuadBit | kTpageSpriteQuadFlipUBit | kTpageSpriteQuadClippedBit));
+    // Mixed clipped U + unclipped V is rejected.
+    CHECK(SpriteQuadFlags(make_quad(0, 0, 32, 24, 0, 0, 15, 16), kPalettedTpage) == 0U);
+}
+
+TEST_CASE("video: IsolatedSpriteRect handles normal, flipped, wrapped, and clipped quads")
+{
+    using namespace platform::gfx::detail;
+    GPUVertex v{};
+    v.twin = kDefaultTwin;
+    v.tpage = kTpagePolygonBit | kTpageSpriteQuadBit;
+    v.u_min = 16;
+    v.u_max = 32;
+    v.v_min = 32;
+    v.v_max = 48;
+
+    // Normal unclipped sprite quad shrinks trailing max_u and max_v by 1.
+    SDL_Rect r = IsolatedSpriteRect(v);
+    CHECK((r.x == 16 && r.y == 32 && r.w == 16 && r.h == 16));
+
+    // Flipped U shrinks leading min_u and trailing max_v by 1.
+    v.tpage = kTpagePolygonBit | kTpageSpriteQuadBit | kTpageSpriteQuadFlipUBit;
+    r = IsolatedSpriteRect(v);
+    CHECK((r.x == 17 && r.y == 32 && r.w == 16 && r.h == 16));
+
+    // Wrapped page-aligned U (u_min=255 -> flipped min_u=256, u_max=271 -> normalized to 0..15).
+    v.u_min = 255;
+    v.u_max = 271;
+    r = IsolatedSpriteRect(v);
+    CHECK((r.x == 0 && r.y == 32 && r.w == 16 && r.h == 16));
+
+    // Clipped sprite quad preserves all inclusive bounds without shrinking.
+    v.tpage = kTpagePolygonBit | kTpageSpriteQuadBit | kTpageSpriteQuadClippedBit;
+    v.u_min = 16;
+    v.u_max = 31;
+    v.v_min = 32;
+    v.v_max = 47;
+    r = IsolatedSpriteRect(v);
+    CHECK((r.x == 16 && r.y == 32 && r.w == 16 && r.h == 16));
 }
 
 } // namespace

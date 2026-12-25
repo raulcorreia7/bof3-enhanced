@@ -57,7 +57,7 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 HEADLESS_FORBIDDEN_PATTERNS = (
     *CLASSIC_FORBIDDEN_PATTERNS,
     ("sdl", re.compile(r"\bSDL_")),
-    ("frontend", re.compile(r"\bplatform::")),
+    ("frontend", re.compile(r"\bplatform::(?!memory::)")),
 )
 
 NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

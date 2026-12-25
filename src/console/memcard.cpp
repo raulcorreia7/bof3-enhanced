@@ -6,11 +6,11 @@
 #include "console/psyq/_backend.h"
 #include "console/psyq/kernel.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/memory.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/memory/memory.h"
+#include "base/os/os.h"
 
 #include <algorithm>
 #include <array>

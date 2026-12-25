@@ -23,13 +23,58 @@ enum class UpdateLifecyclePhase : std::uint8_t
 {
     Idle = 0,
     Checking,
-    Staging,
+    Downloading,
     Verifying,
+    Extracting,
+    Staging,
     Applying,
     ReadyToRestart,
     Failed,
     Stopping,
 };
+
+[[nodiscard]] constexpr bool CanTransitionUpdateLifecycle(UpdateLifecyclePhase from,
+                                                          UpdateLifecyclePhase to) noexcept
+{
+    if (from == UpdateLifecyclePhase::Stopping)
+    {
+        return to == UpdateLifecyclePhase::Stopping;
+    }
+    if (to == UpdateLifecyclePhase::Stopping)
+    {
+        return true;
+    }
+    switch (from)
+    {
+    case UpdateLifecyclePhase::Idle:
+        return to == UpdateLifecyclePhase::Idle || to == UpdateLifecyclePhase::Checking ||
+               to == UpdateLifecyclePhase::Verifying || to == UpdateLifecyclePhase::ReadyToRestart;
+    case UpdateLifecyclePhase::Checking:
+        return to == UpdateLifecyclePhase::Downloading || to == UpdateLifecyclePhase::Applying ||
+               to == UpdateLifecyclePhase::Idle || to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::Downloading:
+        return to == UpdateLifecyclePhase::Verifying || to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::Verifying:
+        return to == UpdateLifecyclePhase::Extracting || to == UpdateLifecyclePhase::Idle ||
+               to == UpdateLifecyclePhase::ReadyToRestart || to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::Extracting:
+        return to == UpdateLifecyclePhase::Staging || to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::Staging:
+        return to == UpdateLifecyclePhase::Applying || to == UpdateLifecyclePhase::ReadyToRestart ||
+               to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::Applying:
+        return to == UpdateLifecyclePhase::ReadyToRestart || to == UpdateLifecyclePhase::Failed;
+    case UpdateLifecyclePhase::ReadyToRestart:
+        return to == UpdateLifecyclePhase::Idle || to == UpdateLifecyclePhase::Checking ||
+               to == UpdateLifecyclePhase::Verifying || to == UpdateLifecyclePhase::ReadyToRestart;
+    case UpdateLifecyclePhase::Failed:
+        return to == UpdateLifecyclePhase::Checking || to == UpdateLifecyclePhase::Verifying ||
+               to == UpdateLifecyclePhase::Idle;
+    case UpdateLifecyclePhase::Stopping:
+        return false;
+    }
+    return false;
+}
 
 struct SessionUpdaterConfig
 {
@@ -44,6 +89,7 @@ struct SessionUpdaterConfig
     bool auto_apply = false;
     std::string skip_version;
     std::function<void(std::string_view)> on_skip_version;
+    std::function<void(UpdateLifecyclePhase)> on_phase_change;
 #ifdef BOF3_HAS_UPDATER
     UpdateSourceConfig source{};
     UpdateFetchFn fetch_fn;

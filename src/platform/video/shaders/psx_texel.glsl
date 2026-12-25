@@ -76,3 +76,18 @@ float maskIntensity(float alpha)
 {
     return float(uint(alpha * 255.0 + 0.5) & 127u) / 127.0;
 }
+
+vec2 resolveAuxStableUV()
+{
+    if ((tpage & 0x20000u) != 0u)
+    {
+        bool flippedU = (tpage & 0x0800u) != 0u;
+        return rawUV + vec2(flippedU ? (1.0 - 1.0 / 4096.0) : (1.0 / 4096.0), 1.0 / 4096.0);
+    }
+    if ((tpage & 0x40000u) != 0u)
+    {
+        return rawUV + vec2(0.5 + 1.0 / 4096.0);
+    }
+    float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
+    return rawUV + vec2(bias);
+}

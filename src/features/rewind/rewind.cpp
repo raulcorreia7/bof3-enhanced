@@ -1,7 +1,7 @@
 #include "features/rewind/rewind.h"
 
-#include "base/arena.h"
-#include "base/scratch_arena.h"
+#include "base/memory/arena.h"
+#include "base/memory/scratch_arena.h"
 #include "base/snapshot_codec.h"
 
 #include <algorithm>

@@ -23,15 +23,11 @@ struct EconomyScaleRequest;
 
 enum class ScaleCurve : std::uint8_t
 {
-    Classic = 0,
+    Off = 0,
     Balanced = 1,
     Dynamic = 2,
-    Tactical = 3,
+    Challenge = 3,
     Overdrive = 4,
-    GlassCannon = 5,
-    ArcaneSurge = 6,
-    IronVanguard = 7,
-    ChaosTrial = 8,
 };
 
 // Orthogonal outcome and enemy-domain classification (prevents double-scaling and misrouted heals).
@@ -63,23 +59,12 @@ enum class ScalingDomain : std::uint16_t
     DifficultyBonus = static_cast<std::uint16_t>(1U << 9U),
 };
 
-enum class EnemyScalingDomain : std::uint8_t
-{
-    BaseStatHp = 0,
-    BaseStatCombat = 1,
-    AbilityOutput = 2,
-    HealOutput = 3,
-    Economy = 4,
-    Reward = 5,
-};
-
 // Flat data-oriented scaling context passed explicitly (zero hidden globals).
 struct ScalingContext
 {
-    ScaleCurve curve = ScaleCurve::Classic;
+    ScaleCurve curve = ScaleCurve::Off;
     int world_tier = kWorldTierNeutral;
     int boss_scaling_mode = kBossScalingNative;
-    bool overdrive_scaling = false;
     std::int32_t extra_edge_pct = 0;
     std::int32_t comeback_pct = 0;
     int party_avg_level = 0;

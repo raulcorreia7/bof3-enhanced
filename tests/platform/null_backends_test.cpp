@@ -2,7 +2,7 @@
 #include "console/spu/audio.h"
 #include "console/spu/resampler.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 #include "doctest.h"
 #include "engine/assets/asset_source.h"
 #include "platform/audio/null_audio.h"

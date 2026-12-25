@@ -1,4 +1,4 @@
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
@@ -29,7 +29,7 @@ int NormalizeUIScalePercent(std::int64_t raw)
 constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
-    {"hd2d", "2D HD", 2, "hd2d_warm"},
+    {"hd2d", "2D HD", 2},
     {"hd2d_plus", "2D HD+", 3},
     {"custom", "Custom", 4},
 }};
@@ -1057,7 +1057,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
                 "or fluid). Uses original poses at cuts and keeps game timing.",
-        .default_int = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .default_int = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
         .choices = kMotionChoices,
         .get_int = &GetIntField<&Settings::motion_interpolation>,
         .set_int = &SetIntField<&Settings::motion_interpolation>,

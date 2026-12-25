@@ -1,10 +1,10 @@
 #include "platform/window/bundled_packs.h"
 
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/text/strings.h"
 #ifdef __ANDROID__
-  #include "base/raii.h"
+  #include "base/memory/raii.h"
   #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_stdinc.h>
 #endif

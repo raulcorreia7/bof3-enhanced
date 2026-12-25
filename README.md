@@ -65,10 +65,12 @@ automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recov
 Enhanced ships ready to play with tuned **Modern** defaults (use `--vanilla` or the **Vanilla**
 preset for original presentation and rules):
 
-- **Display and pacing**: borderless fullscreen, automatic window resolution, 90 fps frame limit,
-  VSync off, decoupled renderer enabled, pause when unfocused.
-- **Rendering**: 4× internal resolution, 4× texture scaling, CMAA2 post-AA, MSAA 2×, translucent
-  battle occlusion, and Standard (60 fps) motion smoothing.
+- **Display and pacing**: borderless fullscreen, automatic window resolution, Follow VSync frame
+  limit with Auto VSync (harmonic VSync lock on 60/90/120/150/180/240 Hz displays), decoupled
+  renderer enabled, pause when unfocused.
+- **Rendering**: Auto render resolution (matches display cleanly: 4x on 800p, 5x on 1080p, 6x on
+  1440p, 8x on 4K), 4x texture scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and
+  Smooth high-refresh motion smoothing.
 - **Safety and QoL**: rewind and save states disabled by default; Modern progression rates default
   to XP 125%, Zeny 2×, drops 3×, items 2×, bench XP 25%, and fish 3×.
 
@@ -165,6 +167,21 @@ and Android. Keep the two development histories separate, bring reviewed Classic
 branch here, and publish tested artifacts to
 [releases](https://github.com/raulcorreia7/bof3-enhanced/releases/latest) and the
 [downloads repository](https://github.com/raulcorreia7/bof3-downloads).
+
+## Provenance
+
+This project and the underlying [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp)
+decompilation started over from a clean slate and contain no code from `loopyd`. Earlier work by
+`loopyd` prior to that restart was limited in scope, consisting mainly of an EMI extractor
+(`emi-ex`) alongside early code that required continuous cleanup and removal rather than being
+carried forward.
+
+Separately, [loopyd/bof3-decompilation](https://github.com/loopyd/bof3-decompilation) is an
+unauthorized external project published from a snapshot of private `rebof3-simple` work (its
+earliest 324 commits from April to July 2026 are authored by `raulcorreia7`) without permission. A
+pull request to remove that private infrastructure
+([loopyd/bof3-decompilation#2](https://github.com/loopyd/bof3-decompilation/pull/2)) was closed
+without being merged. That repository is unaffiliated with this project.
 
 ## License
 

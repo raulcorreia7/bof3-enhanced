@@ -1,6 +1,6 @@
 #include "ui/toolkit/prompts.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "platform/api/events.h"
 #include "platform/api/host_os.h"

@@ -2,9 +2,9 @@
 
 #include "console/spu/audio.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
 
 #include <algorithm>
 #include <array>

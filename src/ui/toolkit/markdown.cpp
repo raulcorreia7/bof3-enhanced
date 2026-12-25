@@ -1,9 +1,9 @@
 #include "ui/toolkit/markdown.h"
 
-#include "base/geometry.h"
-#include "base/hash.h"
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/math/geometry.h"
+#include "base/math/hash.h"
+#include "base/math/math.h"
+#include "base/text/strings.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/texture_bank.h"

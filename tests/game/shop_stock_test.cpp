@@ -6,7 +6,7 @@
 #include "game/save_codec.h"
 
 #include "../test_util.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
 #include "platform/video/video.h"

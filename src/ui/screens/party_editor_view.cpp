@@ -504,6 +504,64 @@ struct PartySwapChoices
     std::vector<std::string> labels;
 };
 
+[[nodiscard]] std::string_view PartySwapEraLabel(int char_id) noexcept
+{
+    switch (char_id)
+    {
+    case 0:
+    case 1:
+        return "Young";
+    case 7:
+    case 8:
+        return "Adult";
+    case 9:
+        return "Pajama";
+    case 10:
+        return "Whelp";
+    default:
+        return {};
+    }
+}
+
+[[nodiscard]] std::string_view FallbackNameForCharId(int char_id) noexcept
+{
+    switch (char_id)
+    {
+    case 0:
+    case 7:
+    case 9:
+        return "Ryu";
+    case 1:
+    case 8:
+        return "Nina";
+    case 2:
+        return "Garr";
+    case 3:
+        return "Teepo";
+    case 4:
+        return "Rei";
+    case 5:
+        return "Momo";
+    case 6:
+        return "Peco";
+    case 10:
+        return "Whelp";
+    default:
+        return "Character";
+    }
+}
+
+[[nodiscard]] std::string FormatPartySwapLabel(std::string_view name, int char_id)
+{
+    const std::string_view display_name = name.empty() ? FallbackNameForCharId(char_id) : name;
+    const std::string_view era = PartySwapEraLabel(char_id);
+    if (!era.empty())
+    {
+        return std::format("{} ({}, #{})", display_name, era, char_id);
+    }
+    return std::format("{} (#{})", display_name, char_id);
+}
+
 PartySwapChoices BuildPartySwapChoices(const runtime::PartyEditor& pe, const PartyRoster& roster,
                                        bool allow_all)
 {
@@ -517,8 +575,15 @@ PartySwapChoices BuildPartySwapChoices(const runtime::PartyEditor& pe, const Par
         }
         if (allow_all || snap.joined)
         {
-            out.indices.push_back(roster.indices[i]);
-            out.labels.push_back(roster.labels[i]);
+            const int cid = snap.character_id >= 0 ? snap.character_id : roster.indices[i];
+            if (std::ranges::find(out.indices, cid) != out.indices.end())
+            {
+                continue;
+            }
+            const std::string_view name =
+                snap.name[0] != '\0' ? std::string_view(snap.name) : FallbackNameForCharId(cid);
+            out.indices.push_back(cid);
+            out.labels.push_back(FormatPartySwapLabel(name, cid));
         }
     }
     return out;
@@ -561,14 +626,31 @@ void AppendActivePartySwapRows(OverlayState& ov, const runtime::PartyEditor& pe,
     {
         const int slot = static_cast<int>(idx);
         const int cur_id = pe.read_party_slot(slot);
-        const auto found = std::ranges::find(choices.indices, cur_id);
-        const int cur_pos =
-            found == choices.indices.end() ? 0 : static_cast<int>(found - choices.indices.begin());
+        std::vector<int> slot_ids = choices.indices;
+        std::vector<std::string> slot_labels = choices.labels;
+        if (slot > 0)
+        {
+            slot_ids.push_back(-1);
+            slot_labels.emplace_back("Empty");
+        }
+        auto found = std::ranges::find(slot_ids, cur_id);
+        if (found == slot_ids.end())
+        {
+            slot_ids.push_back(cur_id);
+            slot_labels.push_back(
+                cur_id < 0 ? std::string("Empty")
+                           : FormatPartySwapLabel(FallbackNameForCharId(cur_id), cur_id));
+            found = slot_ids.end() - 1;
+        }
+        const int cur_pos = static_cast<int>(found - slot_ids.begin());
+        const std::string help = std::format(
+            "Current: {}. Swap active party slot immediately (keeps field order and actors "
+            "synchronized).",
+            slot_labels[static_cast<std::size_t>(cur_pos)]);
         rows.push_back(ui::Choice(
-            std::string(kSlotLabels[idx]), choices.labels, [cur_pos] { return cur_pos; },
-            [&ov, pe, slot, ids = choices.indices](int next)
-            { HandlePartySlotSwapChoice(ov, pe, slot, ids, next); },
-            "Swap active party slot immediately (keeps field order and actors synchronized)."));
+            std::string(kSlotLabels[idx]), std::move(slot_labels), [cur_pos] { return cur_pos; },
+            [&ov, pe, slot, ids = std::move(slot_ids)](int next)
+            { HandlePartySlotSwapChoice(ov, pe, slot, ids, next); }, help));
     }
 }
 

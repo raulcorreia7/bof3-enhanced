@@ -1,7 +1,7 @@
 #include "runtime/game_module_loader.h"
 
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "runtime/dynamic_module.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"

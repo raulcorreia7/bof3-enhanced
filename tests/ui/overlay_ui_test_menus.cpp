@@ -962,8 +962,8 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[kTabDisplay], "Look Preset"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Widescreen"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Screen Scaling"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Viewport (Widescreen)"));
     CHECK(HasRowLabel(model[kTabDisplay], "Color & HDR"));
     CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
     CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Anti-Aliasing"));
@@ -1335,7 +1335,7 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Reset Gameplay Settings"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Screen Scaling"));
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 6);
     for (int t = 0; t < model.tab_count; ++t)

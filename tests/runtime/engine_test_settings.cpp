@@ -4,7 +4,7 @@
 
 #include "base/build_info.h"
 #include "base/clock.h"
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
@@ -282,7 +282,7 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     }
     if (spec.id == "video.aspect")
     {
-        return 4;
+        return static_cast<int>(platform::gfx::AspectMode::FitCrt);
     }
     if (spec.id == "video.look_preset" || spec.id == "video.widescreen" ||
         spec.id == "video.texture_policy" || spec.id == "video.tex_3d_filter" ||
@@ -304,10 +304,6 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     if (spec.id == "cheats.leveling_speed")
     {
         return runtime::detail::kLevelingSpeedNeutralPercent;
-    }
-    if (spec.id == "cheats.scaling_preset")
-    {
-        return static_cast<int>(ScalingPreset::Classic);
     }
     return spec.default_int;
 }
@@ -357,13 +353,13 @@ void CheckRuntimeVideoDefaults(const Settings& def)
 {
     ui::ApplyRuntimeSettings(def);
     const platform::gfx::VideoConfigSnapshot v = platform::gfx::GetVideoConfigSnapshot();
-    CHECK((v.internal_res == 4U && v.aspect_mode == platform::gfx::AspectMode::FourThree &&
+    CHECK((v.internal_res == kAutoInternalRes && v.aspect_mode == platform::gfx::AspectMode::Fit &&
            v.output_filter == platform::gfx::OutputFilter::PixelArtAA &&
            v.tex_3d_filter == platform::gfx::TextureFilter::PixelArtAA &&
            platform::gfx::GetTextureScale() == 4 &&
            v.dither_mode == platform::gfx::DitherMode::Deband && v.color_24bit &&
            !v.present_linear && !v.flash_reduction &&
-           v.vsync_mode == platform::gfx::VsyncMode::Off && !psx::IsFastCdLoadEnabled()));
+           v.vsync_mode == platform::gfx::VsyncMode::Auto && !psx::IsFastCdLoadEnabled()));
 }
 
 void CheckCompatPreservation(const fs::path& folder)
@@ -399,10 +395,10 @@ void CheckCompatPreservation(const fs::path& folder)
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK((def.internal_res == 4U && def.window_width == 0U && def.window_height == 0U &&
-           def.fullscreen &&
-           def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FourThree) &&
-           def.widescreen_mode == 4 && !def.linear_filter &&
+    CHECK((def.internal_res == kAutoInternalRes && def.window_width == 0U &&
+           def.window_height == 0U && def.fullscreen &&
+           def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
+           def.widescreen_mode == static_cast<int>(WidescreenMode::Auto) && !def.linear_filter &&
            def.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
            def.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
            def.pixel_art_smoothing == 2 &&
@@ -412,11 +408,11 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
            def.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
            def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
            def.display_effect == 0 && !def.flash_reduction &&
-           def.vsync_mode == platform::gfx::kVsyncOff &&
-           def.frame_limit == core::kFrameLimitFps90 && def.decoupled_render &&
+           def.vsync_mode == platform::gfx::kVsyncAuto &&
+           def.frame_limit == core::kFrameLimitFollowVsync && def.decoupled_render &&
            def.metrics_hud_mode == 0 && def.precise_geometry &&
            def.motion_interpolation ==
-               static_cast<int>(platform::gfx::MotionInterpolationMode::Standard) &&
+               static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
            def.battle_occlusion_reveal ==
                static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
            def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
@@ -458,8 +454,8 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     settings.widescreen_mode = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(settings.internal_res == 0U);
-    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FourThree));
-    CHECK(settings.widescreen_mode == 4);
+    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit));
+    CHECK(settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     CHECK(settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x));
     CHECK(settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::Nearest));
     CHECK(settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA));
@@ -499,19 +495,20 @@ void CheckSteamDeckLookPreset()
                                    "video.look_preset=steam_deck"});
     CHECK(ApplyCliSettingOverrides(options, settings));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
-    CHECK((settings.internal_res == 2U &&
+    CHECK((settings.internal_res == kAutoInternalRes &&
            settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
-           settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
+           settings.texture_scale == 2 &&
+           settings.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
            settings.display_effect == 0 && settings.decoupled_render));
     CHECK((settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::Nearest) &&
            settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA)));
-    CHECK((settings.widescreen_mode == 4 &&
-           settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FourThree)));
+    CHECK((settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
+           settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit)));
     settings.widescreen_mode = 0;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK((settings.window_width == 1100U && settings.window_height == 700U &&
            settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1));
+           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 2));
     ApplyVanillaSettings(settings);
     CHECK((settings.motion_interpolation == 0 && !settings.precise_geometry &&
            !settings.decoupled_render && settings.frame_limit == kFrameLimitFollowVsync &&
@@ -577,7 +574,7 @@ void CheckNonModernAndLegacyLookPresets(Settings& settings)
         CHECK(cleared.battle_occlusion_reveal ==
               static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
         CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
-        CHECK(cleared.motion_interpolation == 1);
+        CHECK(cleared.motion_interpolation == 2);
         cleared.radiance_cascades = 2;
         cleared.soft_shadows = 2;
         cleared.ambient_occlusion = 2;
@@ -589,7 +586,7 @@ void CheckNonModernAndLegacyLookPresets(Settings& settings)
         const int expected_motion =
             std::string_view(non_modern) == "vanilla"
                 ? static_cast<int>(platform::gfx::MotionInterpolationMode::Off)
-                : static_cast<int>(platform::gfx::MotionInterpolationMode::Standard);
+                : static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
         CHECK(cleared.motion_interpolation == expected_motion);
         CheckAllSceneEffectsOff(cleared);
         const int expected_reveal =
@@ -630,14 +627,15 @@ void CheckHdPresets(const fs::path& folder)
     settings.bloom = 2;
     settings.depth_of_field = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
-    CHECK((settings.internal_res == 4U &&
+    CHECK((settings.internal_res == kAutoInternalRes &&
            settings.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
            settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x)));
     CHECK(settings.battle_occlusion_reveal ==
           static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
     CHECK((settings.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
-           settings.widescreen_mode == 4 && settings.motion_interpolation == 1 &&
-           settings.decoupled_render && settings.precise_geometry && settings.vsync_mode == 2));
+           settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
+           settings.motion_interpolation == 2 && settings.decoupled_render &&
+           settings.precise_geometry && settings.vsync_mode == 2));
     CHECK((settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
            settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
            settings.pixel_art_smoothing == 2 &&
@@ -685,8 +683,9 @@ void CheckQuickLookPresets()
     CHECK((settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit));
     CHECK((settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
            settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::Nearest)));
-    CHECK((settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FourThree) &&
-           settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr"));
+    CHECK((settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
+           settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
+           settings.memcard_slot1 == "keep.mcr"));
 }
 
 void CheckHardwareProbeBudgets()
@@ -729,8 +728,8 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
     ApplyHardwareDefaultSettings(
         capable,
         {.logical_cpus = kQuadCore, .system_ram_mib = kRam16Gb, .software_renderer = false});
-    CHECK((capable.internal_res == 4U &&
-           capable.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FourThree) &&
+    CHECK((capable.internal_res == kAutoInternalRes &&
+           capable.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
            capable.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
            capable.texture_scale == 4 && capable.rewind_memory_mb == kDefaultRewindMemoryMb));
     CHECK(DetectLookPreset(capable) == static_cast<int>(LookPreset::ModernHd));
@@ -853,14 +852,120 @@ void CheckPartyChangeAnywhereSetting()
     CHECK(spec->type == SettingType::Choice);
     CHECK(spec->vanilla_off);
     CHECK(spec->choices.size() == 3U);
-    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Balanced));
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeJoined);
-    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Vanilla));
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Off));
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
     spec->set_int(s, runtime::kPartyChangeAll);
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeAll);
     ApplyVanillaSettings(s);
     CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+
+    // Clean 5 gameplay presets, 5 scaling curves, canonical choice names, and Basic AI Director.
+    CHECK(FindSetting("cheats.scaling_preset") == nullptr);
+    CHECK(FindSetting("cheats.overdrive_scaling") == nullptr);
+    const SettingSpec* mode_spec = FindSetting("gameplay.mode_preset");
+    const SettingSpec* curve_spec = FindSetting("cheats.scaling_curve");
+    const SettingSpec* dir_spec = FindSetting("cheats.dragon_trial_director");
+    CHECK((mode_spec != nullptr && mode_spec->choices.size() == 6U));
+    CHECK((curve_spec != nullptr && curve_spec->choices.size() == 5U));
+    CHECK((dir_spec != nullptr && dir_spec->menu_tier == SettingTier::Basic));
+
+    for (const auto& [name, expected] : std::array<std::pair<std::string_view, GameplayPreset>, 5>{{
+             {"off", GameplayPreset::Off},
+             {"balanced", GameplayPreset::Balanced},
+             {"dynamic", GameplayPreset::Dynamic},
+             {"challenge", GameplayPreset::Challenge},
+             {"overdrive", GameplayPreset::Overdrive},
+         }})
+    {
+        Settings preset_s{};
+        CHECK(ApplySettingAssignment(preset_s, std::format("gameplay.mode_preset={}", name)));
+        CHECK(DetectGameplayPreset(preset_s) == static_cast<int>(expected));
+    }
+
+    for (const auto& [name, expected] : std::array<std::pair<std::string_view, int>, 5>{{
+             {"off", 0},
+             {"balanced", 1},
+             {"dynamic", 2},
+             {"challenge", 3},
+             {"overdrive", 4},
+         }})
+    {
+        Settings curve_s{};
+        CHECK(ApplySettingAssignment(curve_s, std::format("cheats.scaling_curve={}", name)));
+        CHECK(curve_s.cheats.scaling_curve == expected);
+    }
+
+    Settings dir_s{};
+    CHECK(ApplySettingAssignment(dir_s, "cheats.dragon_trial_director=standard"));
+    CHECK((dir_s.cheats.dragon_trial_director == runtime::kDirectorStandard &&
+           dir_s.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial));
+
+    Settings ch_s{};
+    ApplyGameplayPreset(ch_s, static_cast<int>(GameplayPreset::Challenge));
+    CHECK((ch_s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
+           ch_s.cheats.field_step_regen_percent == 25 &&
+           DetectGameplayPreset(ch_s) == static_cast<int>(GameplayPreset::Challenge)));
+
+    // Distinct scaling % defaults across all 5 curves on both mode_preset and scaling_curve.
+    struct CurveExpect
+    {
+        std::string_view name;
+        int stat_pct;
+        int regen_pct;
+        int spell_crit;
+        int ap_pct;
+    };
+
+    constexpr std::array<CurveExpect, 5> kCurveExpects = {{
+        {"off", 0, 0, 0, 100},
+        {"balanced", 100, 100, 5, 100},
+        {"dynamic", 125, 125, 10, 100},
+        {"challenge", 125, 50, 5, 125},
+        {"overdrive", 150, 150, 15, 75},
+    }};
+    for (const CurveExpect& ex : kCurveExpects)
+    {
+        Settings by_preset{};
+        CHECK(ApplySettingAssignment(by_preset, std::format("gameplay.mode_preset={}", ex.name)));
+        CHECK((by_preset.cheats.magic_int_scaling == ex.stat_pct &&
+               by_preset.cheats.healing_int_scaling == ex.stat_pct &&
+               by_preset.cheats.skill_pwr_scaling == ex.stat_pct &&
+               by_preset.cheats.crit_agi_scaling == ex.stat_pct &&
+               by_preset.cheats.turn_speed_scaling == ex.stat_pct &&
+               by_preset.cheats.battle_regen_percent == ex.regen_pct &&
+               by_preset.cheats.spell_crit_percent == ex.spell_crit &&
+               by_preset.cheats.ap_cost_percent == ex.ap_pct &&
+               by_preset.cheats.dragon_ap_percent == ex.ap_pct));
+
+        Settings by_curve{};
+        CHECK(ApplySettingAssignment(by_curve, std::format("cheats.scaling_curve={}", ex.name)));
+        CHECK((by_curve.cheats.magic_int_scaling == ex.stat_pct &&
+               by_curve.cheats.healing_int_scaling == ex.stat_pct &&
+               by_curve.cheats.skill_pwr_scaling == ex.stat_pct &&
+               by_curve.cheats.crit_agi_scaling == ex.stat_pct &&
+               by_curve.cheats.turn_speed_scaling == ex.stat_pct &&
+               by_curve.cheats.battle_regen_percent == ex.regen_pct &&
+               by_curve.cheats.spell_crit_percent == ex.spell_crit &&
+               by_curve.cheats.ap_cost_percent == ex.ap_pct &&
+               by_curve.cheats.dragon_ap_percent == ex.ap_pct));
+    }
+
+    // Customizing sliders after picking a scaling curve survives SaveSettings -> LoadSettings.
+    Settings custom_curve{};
+    CHECK(ApplySettingAssignment(custom_curve, "cheats.scaling_curve=dynamic"));
+    custom_curve.cheats.magic_int_scaling = 175;
+    custom_curve.cheats.ap_cost_percent = 50;
+    const fs::path curve_toml = fs::temp_directory_path() / "bof3-test-curve-custom-roundtrip.toml";
+    CHECK(SaveSettings(curve_toml, custom_curve));
+    const Settings reloaded_curve = ReadSettings(curve_toml);
+    CHECK((reloaded_curve.cheats.scaling_curve == 2 &&
+           reloaded_curve.cheats.magic_int_scaling == 175 &&
+           reloaded_curve.cheats.ap_cost_percent == 50 &&
+           reloaded_curve.cheats.healing_int_scaling == 125));
+    std::error_code rm_ec;
+    fs::remove(curve_toml, rm_ec);
 }
 
 void CheckSettingsTableDocsAndCli()
@@ -923,8 +1028,8 @@ void CheckPresentLayoutEdgeCases(const platform::gfx::PresentRect& full, float a
 {
     using platform::gfx::AspectMode;
     constexpr std::array<AspectMode, 5> kModes = {
-        AspectMode::FourThree, AspectMode::Integer,    AspectMode::Stretch,
-        AspectMode::Crop16x9,  AspectMode::ConsolePar,
+        AspectMode::Fit,      AspectMode::FitCrt,  AspectMode::Integer,
+        AspectMode::ZoomFill, AspectMode::Stretch,
     };
     constexpr platform::gfx::PresentRect kEmptyDst{0, 0, 0, 0};
     for (const AspectMode mode : kModes)
@@ -993,26 +1098,26 @@ void CheckPresentLayout()
     };
 
     constexpr std::array<Case, 20> kCases = {{
-        {640, 360, AspectMode::FourThree, kFull, {80, 0, 480, 360}},
+        {640, 360, AspectMode::Fit, kFull, {80, 0, 480, 360}},
         {640, 360, AspectMode::Integer, kFull, {160, 60, 320, 240}},
         {640, 360, AspectMode::Stretch, kFull, {0, 0, 640, 360}},
-        {640, 360, AspectMode::Crop16x9, kCrop, {0, 0, 640, 360}},
-        {1280, 720, AspectMode::FourThree, kFull, {160, 0, 960, 720}},
+        {640, 360, AspectMode::ZoomFill, kCrop, {0, 0, 640, 360}},
+        {1280, 720, AspectMode::Fit, kFull, {160, 0, 960, 720}},
         {1280, 720, AspectMode::Integer, kFull, {160, 0, 960, 720}},
         {1280, 720, AspectMode::Stretch, kFull, {0, 0, 1280, 720}},
-        {1280, 720, AspectMode::Crop16x9, kCrop, {0, 0, 1280, 720}},
-        {1920, 1080, AspectMode::FourThree, kFull, {240, 0, 1440, 1080}},
+        {1280, 720, AspectMode::ZoomFill, kCrop, {0, 0, 1280, 720}},
+        {1920, 1080, AspectMode::Fit, kFull, {240, 0, 1440, 1080}},
         {1920, 1080, AspectMode::Integer, kFull, {320, 60, 1280, 960}},
         {1920, 1080, AspectMode::Stretch, kFull, {0, 0, 1920, 1080}},
-        {1920, 1080, AspectMode::Crop16x9, kCrop, {0, 0, 1920, 1080}},
-        {2560, 1080, AspectMode::FourThree, kFull, {560, 0, 1440, 1080}},
+        {1920, 1080, AspectMode::ZoomFill, kCrop, {0, 0, 1920, 1080}},
+        {2560, 1080, AspectMode::Fit, kFull, {560, 0, 1440, 1080}},
         {2560, 1080, AspectMode::Integer, kFull, {640, 60, 1280, 960}},
         {2560, 1080, AspectMode::Stretch, kFull, {0, 0, 2560, 1080}},
-        {2560, 1080, AspectMode::Crop16x9, kCrop, {320, 0, 1920, 1080}},
-        {1080, 1920, AspectMode::FourThree, kFull, {0, 555, 1080, 810}},
+        {2560, 1080, AspectMode::ZoomFill, {0, 52, 320, 135}, {0, 0, 2560, 1080}},
+        {1080, 1920, AspectMode::Fit, kFull, {0, 555, 1080, 810}},
         {1080, 1920, AspectMode::Integer, kFull, {60, 600, 960, 720}},
         {1080, 1920, AspectMode::Stretch, kFull, {0, 0, 1080, 1920}},
-        {1080, 1920, AspectMode::Crop16x9, kCrop, {0, 656, 1080, 608}},
+        {1080, 1920, AspectMode::ZoomFill, {92, 0, 135, 240}, {0, 0, 1080, 1920}},
     }};
     for (const Case& c : kCases)
     {
@@ -1162,8 +1267,7 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     CHECK((vanilla.depth_fog == 0 && vanilla.surface_sheen == 0 && vanilla.depth_of_field == 0 &&
            vanilla.bloom == 0 && vanilla.weather == 0 && vanilla.color_grade == 0));
     Settings legacy{};
-    CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
-    CHECK(spec->get_int(legacy) == 2);
+    CHECK(!ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
     CheckNewAtmosphereModesAndVanillaReset();
 }
 
@@ -1273,7 +1377,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     const Settings defaults{};
     CHECK(defaults.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart));
     CHECK(defaults.motion_interpolation ==
-          static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+          static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
     CHECK((defaults.light_intensity == 65 && defaults.light_reach == 80 &&
            defaults.shadow_strength == 80));
 
@@ -1305,7 +1409,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=true"));
     CHECK(!ApplySettingAssignment(invalid_motion, "video.motion_interpolation=false"));
     CHECK(invalid_motion.motion_interpolation ==
-          static_cast<int>(platform::gfx::MotionInterpolationMode::Standard));
+          static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
 }
 
 void CheckScenePresetAtmosphereDefaults()
@@ -1396,6 +1500,24 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
     CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
     CHECK(ApplySettingAssignment(settings, "video.aspect=integer"));
+    CHECK(ApplySettingAssignment(settings, "video.aspect=fit"));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit));
+    CHECK(ApplySettingAssignment(settings, "video.aspect=fit_crt"));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::FitCrt));
+    CHECK(ApplySettingAssignment(settings, "video.aspect=zoom_fill"));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::ZoomFill));
+    CHECK(ApplySettingAssignment(settings, "video.aspect=stretch"));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Stretch));
+    CHECK(!ApplySettingAssignment(settings, "video.aspect=crop_16_9"));
+    const SettingSpec* res_spec = FindSetting("video.internal_res");
+    const SettingSpec* ws_spec = FindSetting("video.widescreen");
+    const SettingSpec* asp_spec = FindSetting("video.aspect");
+    CHECK((res_spec != nullptr && res_spec->label == "Render Resolution" &&
+           res_spec->choices[0].label == "Auto (Match Display)"));
+    CHECK((ws_spec != nullptr && ws_spec->label == "Viewport (Widescreen)" &&
+           ws_spec->choices.size() == 6U && ws_spec->choices[0].label == "Off (4:3)" &&
+           ws_spec->choices[1].label == "Auto (Match Display)"));
+    CHECK((asp_spec != nullptr && asp_spec->label == "Screen Scaling"));
     CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
     CHECK((settings.rng_mode == runtime::RngMode::Modern && settings.fix_item_rollback));
 
@@ -1477,6 +1599,22 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
     CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = -1\n"));
     CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = 101\n"));
     CHECK(ReadSettings(speed_file).fast_forward_speed == 100U);
+
+    // Adaptive low-power frame-pacing sleep margin convergence, spike, decay, and handheld cap.
+    platform::detail::AdaptiveSleepMargin margin{};
+    CHECK(
+        (margin.EffectiveMarginNs(false) == 180'000 && margin.EffectiveMarginNs(true) == 150'000));
+    margin.ObserveOversleep(320'000);
+    CHECK((margin.margin_ns >= 320'000 && margin.margin_ns <= 500'000 &&
+           margin.EffectiveMarginNs(true) == 150'000));
+    margin.ObserveOversleep(900'000);
+    CHECK((margin.margin_ns == 500'000 && margin.EffectiveMarginNs(true) == 150'000));
+    for (int i = 0; i < 64; ++i)
+    {
+        margin.ObserveOversleep(40'000);
+    }
+    CHECK((margin.margin_ns >= 80'000 && margin.margin_ns < 140'000 &&
+           margin.EffectiveMarginNs(true) == margin.margin_ns));
     for (const int msg_speed : {0, 1, 2, 4, 10, 32, 64})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay.qol",
@@ -1695,8 +1833,8 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
-    CHECK((legacy.vsync_mode == platform::gfx::kVsyncOff &&
-           legacy.frame_limit == core::kFrameLimitFps90));
+    CHECK((legacy.vsync_mode == platform::gfx::kVsyncAuto &&
+           legacy.frame_limit == core::kFrameLimitFollowVsync));
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
     std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
@@ -1727,14 +1865,14 @@ void CheckFrameLimitCliAndPresets()
     }
     Settings modern_hd{};
     ApplyLookPreset(modern_hd, static_cast<int>(LookPreset::ModernHd));
-    CHECK(modern_hd.internal_res == kInternalRes4x);
+    CHECK(modern_hd.internal_res == kAutoInternalRes);
 }
 
 void CheckFrameLimitAndVsync(const fs::path& folder)
 {
     Settings def{};
-    CHECK(def.vsync_mode == platform::gfx::kVsyncOff);
-    CHECK(def.frame_limit == core::kFrameLimitFps90);
+    CHECK(def.vsync_mode == platform::gfx::kVsyncAuto);
+    CHECK(def.frame_limit == core::kFrameLimitFollowVsync);
     CHECK(def.decoupled_render);
     CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");
@@ -1897,7 +2035,7 @@ void CheckCliOverridesAndConfigPath()
     CHECK(ResolveConfigPath(resolved_cfg, folder, "bof3") == (folder / "bof3.toml"));
     Settings cli_applied;
     const Options override_opt =
-        Parse({"bof3", "--fullscreen", "--set", "video.aspect=crop_16_9", "--set",
+        Parse({"bof3", "--fullscreen", "--set", "video.aspect=zoom_fill", "--set",
                "audio.volume=0.5", "--set", "qol.title_settings_shortcut=false"});
     std::string override_err;
     CHECK(cli_applied.title_settings_shortcut);

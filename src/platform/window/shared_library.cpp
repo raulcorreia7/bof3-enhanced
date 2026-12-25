@@ -1,6 +1,6 @@
 #include "platform/window/shared_library.h"
 
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_loadso.h>
 #include <SDL3/SDL_log.h>

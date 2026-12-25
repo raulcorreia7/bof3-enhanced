@@ -2,7 +2,7 @@
 
 #include "console/bus/address_space.h"
 
-#include "base/memory.h"
+#include "base/memory/memory.h"
 
 #include <cstddef>
 #include <cstdint>

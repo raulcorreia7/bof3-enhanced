@@ -2,8 +2,8 @@
 
 #include "console/bus/address_space.h"
 
-#include "base/endian.h"
-#include "base/memory.h"
+#include "base/math/endian.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <atomic>

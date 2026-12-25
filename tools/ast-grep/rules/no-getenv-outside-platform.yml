@@ -1,7 +1,7 @@
 id: no-getenv-outside-platform
 language: cpp
 severity: error
-message: Use core::GetEnv from base/os.h instead of std::getenv / getenv outside src/platform/.
+message: Use core::GetEnv from base/os/os.h instead of std::getenv / getenv outside src/platform/.
 files:
   - "src/api/**"
   - "src/app/enhanced/**"
@@ -16,15 +16,15 @@ files:
 ignores:
   - "src/console/psyq/**"
   - "src/app/enhanced/main.cpp"
-  - "src/base/os.cpp"
-  - "src/base/os.h"
-  - "src/base/os_internal.h"
-  - "src/base/os_posix.cpp"
-  - "src/base/os_win32.cpp"
-  - "src/base/os_symbolize.cpp"
+  - "src/base/os/os.cpp"
+  - "src/base/os/os.h"
+  - "src/base/os/os_internal.h"
+  - "src/base/os/os_posix.cpp"
+  - "src/base/os/os_win32.cpp"
+  - "src/base/os/os_symbolize.cpp"
   # Base metrics/trace seam reads env directly; platform seam cleanup is tracked separately.
-  - "src/base/metrics.*"
-  - "src/base/trace.h"
+  - "src/base/log/metrics.*"
+  - "src/base/log/trace.h"
   - "src/features/achievements/client.cpp"
   - "src/features/achievements/client.h"
   - "src/features/achievements/probe.cpp"

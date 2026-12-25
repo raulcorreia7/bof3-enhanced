@@ -7,8 +7,8 @@
 #include "console/psyq/libetc.h"
 #include "console/psyq/libgte.h"
 
-#include "base/log.h"
-#include "base/log_core.h"
+#include "base/log/log.h"
+#include "base/log/log_core.h"
 
 #include <array>
 #include <cstdarg>

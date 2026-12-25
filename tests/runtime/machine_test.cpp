@@ -14,8 +14,8 @@
 #include "game/native_runtime.h"
 
 #include "../suite.h"
-#include "base/endian.h"
-#include "base/hash.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "replay_test.h"

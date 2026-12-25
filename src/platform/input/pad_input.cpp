@@ -2,10 +2,10 @@
 
 #include "console/pad_bits.h"
 
-#include "base/geometry.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/raii.h"
+#include "base/log/log.h"
+#include "base/math/geometry.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/input/touch_pad.h"

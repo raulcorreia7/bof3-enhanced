@@ -10,9 +10,9 @@
 #include "console/psyq/libgpu.h"
 #include "console/psyq/libpress.h"
 
-#include "base/endian.h"
-#include "base/log.h"
-#include "base/memory.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/memory/memory.h"
 #include "cd_xa.h"
 
 #include <algorithm>

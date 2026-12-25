@@ -170,6 +170,7 @@ void ClearActiveCombatAction() noexcept;
 
 // Encounter, spawn spacing, and Director subsystem (encounter_spawn_system.cpp).
 int EffectiveWorldTier() noexcept;
+int DirectorMomentumBonusPct() noexcept;
 void SyncDirectorOptions() noexcept;
 void ResetEnemyLevelTracking();
 void ResetEncounterSpawnRuntime();
@@ -194,7 +195,6 @@ sc::CombatantSnapshot SnapshotCombatant(int slot) noexcept;
 int64_t FindPartyMaxHpByCharId(int character_id) noexcept;
 sc::ScaleCurve ActiveScaleCurve() noexcept;
 int32_t ExtraPlayerEdgePct() noexcept;
-bool OverdriveScalingActive() noexcept;
 int32_t ComebackBonusForSlot(int slot);
 int32_t EffectiveMagicScaling();
 void ResetCombatScalingRuntime();

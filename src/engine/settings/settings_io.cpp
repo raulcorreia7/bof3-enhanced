@@ -1,8 +1,8 @@
 #include "api/runtime/gameplay.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -39,7 +39,7 @@ int MatchChoiceString(std::string_view lower, const SettingSpec& spec)
 {
     for (const ChoiceOption& opt : spec.choices)
     {
-        if (opt.config_name == lower || (!opt.legacy_name.empty() && opt.legacy_name == lower))
+        if (opt.config_name == lower)
         {
             return opt.value;
         }
@@ -568,18 +568,21 @@ bool ValidateCanonicalTable(const toml::table& root)
 Settings DecodeCanonicalTable(const toml::table& table)
 {
     Settings out;
-    if (const SettingSpec* preset = FindSetting("gameplay.mode_preset"); preset != nullptr)
+    for (const std::string_view early_id : {"gameplay.mode_preset", "cheats.scaling_curve"})
     {
-        const auto node =
-            FindPathNode(table, SettingConfigSection(*preset), SettingConfigKey(*preset));
-        if (const toml::node* raw = node.node(); raw != nullptr)
+        if (const SettingSpec* spec = FindSetting(early_id); spec != nullptr)
         {
-            (void)ApplySettingNode(*preset, *raw, out);
+            const auto node =
+                FindPathNode(table, SettingConfigSection(*spec), SettingConfigKey(*spec));
+            if (const toml::node* raw = node.node(); raw != nullptr)
+            {
+                (void)ApplySettingNode(*spec, *raw, out);
+            }
         }
     }
     for (const SettingSpec& spec : SettingsTable())
     {
-        if (spec.id == "gameplay.mode_preset")
+        if (spec.id == "gameplay.mode_preset" || spec.id == "cheats.scaling_curve")
         {
             continue;
         }

@@ -1,8 +1,8 @@
 #include "ui/screens/pocket_guide.h"
 
-#include "base/fs.h"
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/math/math.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu.h"

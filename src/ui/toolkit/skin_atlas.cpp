@@ -1,9 +1,9 @@
 #include "ui/toolkit/skin_atlas.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/math.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/math/math.h"
 #include "platform/audio/audio_out.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"

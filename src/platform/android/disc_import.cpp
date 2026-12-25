@@ -1,4 +1,4 @@
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "platform/android/disc_import_abi.h"
 #include "platform/android/disc_import_internal.h"
 #include "sha1.hpp"

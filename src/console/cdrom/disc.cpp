@@ -2,8 +2,8 @@
 
 #include "console/cdrom/disc_catalog.h"
 
-#include "base/arena.h"
-#include "base/strings.h"
+#include "base/memory/arena.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>

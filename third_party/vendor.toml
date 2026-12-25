@@ -77,3 +77,28 @@ url = "https://github.com/icculus/physfs/archive/refs/tags/release-3.2.0.tar.gz"
 archive_sha256 = "1991500eaeb8d5325e3a8361847ff3bf8e03ec89252b7915e1f25b3f8ab5d560"
 kept = "src and LICENSE.txt, README.txt, and our CMakeLists.txt"
 tree_sha256 = "13d4cc0942270f24529366da68cda3710fa25d604b9fbbe32f1046a8df94fc7c"
+
+[unordered_dense]
+version = "5.4.0"
+url = "https://github.com/martinus/unordered_dense/archive/refs/tags/v5.4.0.tar.gz"
+kept = "include/ankerl/unordered_dense.h, include/ankerl/stl.h and LICENSE"
+tree_sha256 = "c195a05c054f0fe0f144f9e58017609c1f0cf3029068558fca6b6f047d8068b2"
+
+[yyjson]
+version = "0.12.0"
+url = "https://github.com/ibireme/yyjson/archive/refs/tags/0.12.0.tar.gz"
+archive_sha256 = "b16246f617b2a136c78d73e5e2647c6f1de1313e46678062985bdcf1f40bb75d"
+kept = "yyjson.h, yyjson.c and LICENSE"
+tree_sha256 = "34370bb79cdd5d28dfd2b6fbe3d58f81624ec7d52e238553d50f60495c0311b2"
+
+[mimalloc]
+version = "3.7.2"
+url = "https://github.com/microsoft/mimalloc/archive/refs/tags/v3.7.2.tar.gz"
+kept = "CMakeLists.txt, mimalloc.pc.in, cmake, include, src and LICENSE"
+tree_sha256 = "55ca60aa34fc5530370f092370a32110b82b3f43379abd22feaa733d11a5f2dc"
+
+[wuffs]
+version = "0.4"
+url = "https://github.com/google/wuffs"
+kept = "wuffs-v0.4.c and LICENSE"
+tree_sha256 = "bb775c2eebdec9ca56cc9bef08ca17fd3ed667ef9215af01b190ed94463ef862"

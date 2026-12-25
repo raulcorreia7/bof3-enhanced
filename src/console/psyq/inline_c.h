@@ -65,6 +65,15 @@ static inline uint32_t StoreScreenTriple(void* first, void* second, void* third)
 }
 
 #define gte_stsxy3(r0, r1, r2) StoreScreenTriple((r0), (r1), (r2))
+
+static inline void StoreScreenZTriple(void* first, void* second, void* third)
+{
+    *(int32_t*)first = (int32_t)PsxBackend_GteDataRead(17);
+    *(int32_t*)second = (int32_t)PsxBackend_GteDataRead(18);
+    *(int32_t*)third = (int32_t)PsxBackend_GteDataRead(19);
+}
+
+#define gte_stsz3(r0, r1, r2) StoreScreenZTriple((r0), (r1), (r2))
 #define gte_stsz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(19))
 #define gte_stszotz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(19) >> 2)
 #define gte_stopz(r0) (*(int32_t*)(r0) = (int32_t)PsxBackend_GteDataRead(24))

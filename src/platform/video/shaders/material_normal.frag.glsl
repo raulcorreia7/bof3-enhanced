@@ -18,8 +18,7 @@ void main()
     bool overlay = fragCtrl.z == 0u;
     if (textureMode != 0u)
     {
-        float bias = (tpage & 0x2000u) != 0u ? (0.5 + 1.0 / 4096.0) : (1.0 / 512.0);
-        ivec2 resolved = ivec2(resolveTexelAt(ivec2(floor(rawUV + bias))));
+        ivec2 resolved = ivec2(resolveTexelAt(ivec2(floor(resolveAuxStableUV()))));
         vec4 texel = fetchResolvedTexel(resolved);
         if (!isTexelOpaque(texel))
             discard;

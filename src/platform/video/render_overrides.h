@@ -10,7 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace platform::gfx
@@ -162,9 +162,9 @@ struct RenderMaterialProfile
 
 struct RenderOverrides
 {
-    std::unordered_map<std::uint16_t, RenderSpellRule> spell_rules;
+    std::vector<std::pair<std::uint16_t, RenderSpellRule>> spell_rules;
     RenderAtmosphereOverride global_atmosphere;
-    std::unordered_map<std::uint16_t, RenderAtmosphereOverride> area_atmosphere;
+    std::vector<std::pair<std::uint16_t, RenderAtmosphereOverride>> area_atmosphere;
     std::vector<RenderDynamicLight> dynamic_lights;
     std::vector<RenderVRAMLightRule> vram_light_rules;
     std::array<RenderMaterialProfile, 4> surface_materials{};

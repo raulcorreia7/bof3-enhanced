@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/cpu.h"
+#include "base/os/cpu.h"
 
 #include <array>
 #include <atomic>

@@ -4,7 +4,7 @@
 #include "console/memcard.h"
 
 #include "base/build_info.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"

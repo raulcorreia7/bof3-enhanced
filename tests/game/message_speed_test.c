@@ -2772,7 +2772,8 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     // AP cost curve multiplier clamps to u8 kApCostCeiling (255), never wrapping
     opts.ap_cost_percent = 300;
     opts.dragon_ap_percent = 300;
-    opts.scaling_curve = 3; // Tactical (ap_cost_mult > 1.0)
+    opts.scaling_curve = 1; // Balanced (ap_cost_mult == 1.0)
+    opts.world_tier = 0;
     Rewards_Configure(&opts);
     CHECK(Filter(HOOK_AP_COST, 255) == 255);
     CHECK(Filter(HOOK_DRAGON_AP_COST, 255) == 255);

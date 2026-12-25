@@ -1,5 +1,5 @@
-#include "base/log.h"
-#include "base/math.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "platform/api/events.h"

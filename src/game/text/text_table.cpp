@@ -1,6 +1,6 @@
 #include "game/text/text_table.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 
 #include <algorithm>
 #include <cstddef>

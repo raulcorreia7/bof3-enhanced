@@ -1,6 +1,6 @@
 id: no-fstream-in-headers
 valid:
-  - '#include "base/fs.h"'
+  - '#include "base/fs/fs.h"'
   - '#include <cstdio>'
 invalid:
   - '#include <fstream>'

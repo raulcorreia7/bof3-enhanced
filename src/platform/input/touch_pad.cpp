@@ -2,8 +2,8 @@
 
 #include "console/pad_bits.h"
 
-#include "base/geometry.h"
-#include "base/math.h"
+#include "base/math/geometry.h"
+#include "base/math/math.h"
 
 #include <algorithm>
 #include <array>

@@ -2,10 +2,11 @@
 #include "console/cdrom/disc.h"
 #include "console/cdrom/disc_catalog.h"
 
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/memory.h"
-#include "base/raii.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/memory/memory.h"
+#include "base/memory/raii.h"
+#include "base/memory/string_map.h"
 #include <sha1.hpp>
 
 #include <algorithm>
@@ -24,7 +25,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -42,18 +42,7 @@ constexpr std::size_t kSubheaderBytes = 8;
 
 using FileHandle = core::memory::UniqueFile;
 
-struct DiscPathHash
-{
-    using is_transparent = void;
-
-    [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-    {
-        return std::hash<std::string_view>{}(sv);
-    }
-};
-
-template <typename V>
-using DiscPathMap = std::unordered_map<std::string, V, DiscPathHash, std::equal_to<>>;
+template <typename V> using DiscPathMap = core::memory::StringMap<V>;
 
 struct TreeFile
 {

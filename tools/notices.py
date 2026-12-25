@@ -172,6 +172,30 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
         license_file="third_party/stb/LICENSE",
     ),
     NoticeComponent(
+        name="ankerl::unordered_dense",
+        location="third_party/unordered_dense",
+        license_name="MIT",
+        license_file="third_party/unordered_dense/LICENSE",
+    ),
+    NoticeComponent(
+        name="yyjson",
+        location="third_party/yyjson",
+        license_name="MIT",
+        license_file="third_party/yyjson/LICENSE",
+    ),
+    NoticeComponent(
+        name="mimalloc",
+        location="third_party/mimalloc, statically linked into Release desktop builds",
+        license_name="MIT",
+        license_file="third_party/mimalloc/LICENSE",
+    ),
+    NoticeComponent(
+        name="Wuffs",
+        location="third_party/wuffs",
+        license_name="Apache-2.0 OR MIT",
+        license_file="third_party/wuffs/LICENSE",
+    ),
+    NoticeComponent(
         name="Inter Font Family",
         location="embedded in src/ui/toolkit/data_fonts.cpp",
         license_name="OFL-1.1",

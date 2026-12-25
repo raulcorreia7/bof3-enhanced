@@ -53,7 +53,7 @@ bool RunSinglePostPass(SDL_GPUCommandBuffer* cmd, PostSlot slot_id, ShaderBlob b
     }
     const SDL_Rect dst{0, 0, out_w, out_h};
     DrawFullscreenPass(cmd, pipe, out_tex, false, dst, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, param0));
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, param0), true);
     src = {out_tex, dst, static_cast<unsigned>(out_w), static_cast<unsigned>(out_h)};
     return true;
 }
@@ -145,13 +145,13 @@ void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out
         return;
     }
     DrawFullscreenPass(cmd, edge_pipe, edge_tex, false, dst, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F));
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F), true);
     const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {{
         {src.tex, ActiveGPU().res.linear_sampler.Get()},
         {edge_tex, ActiveGPU().res.sampler.Get()},
     }};
     DrawFullscreenPassBindings(cmd, blend_pipe, blend_tex, false, dst, bindings,
-                               MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F));
+                               MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F), true);
     src = {blend_tex, dst, w, h};
 }
 
@@ -216,9 +216,9 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int mip_w, int mip
     constexpr float kBloomRadiusBase = 0.80F;
     constexpr float kBloomRadiusGain = 0.20F;
     constexpr Uint32 kTwoSamplers = 2U;
-    const auto full_w = static_cast<unsigned>(src.rect.w);
-    const auto full_h = static_cast<unsigned>(src.rect.h);
-    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    const auto full_w = static_cast<unsigned>(mip_w);
+    const auto full_h = static_cast<unsigned>(mip_h);
+    const SDL_Rect dst{0, 0, mip_w, mip_h};
     const SDL_GPUTextureFormat fmt = ScenePostFmt();
     std::array<BloomMip, kBloomMipCount> mips{};
     SDL_GPUTexture* up = EnsurePostTarget(PostPass(PostSlot::BloomUp), full_w, full_h, fmt);
@@ -232,12 +232,13 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int mip_w, int mip
     }
     PresentUbo u0 = MakePresentUbo(src.rect, src.tex_w, src.tex_h, mips[0].rect, 1.0F);
     u0.disp_h = kBloomThreshold;
-    DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0);
+    DrawFullscreenPass(cmd, mips[0].down_pipe, mips[0].down, false, mips[0].rect, src.tex, u0,
+                       true);
     for (std::size_t i = 1U; i < kBloomMipCount; ++i)
     {
         const auto& prev = mips[i - 1U];
         DrawFullscreenPass(cmd, mips[i].down_pipe, mips[i].down, false, mips[i].rect, prev.down,
-                           MakePresentUbo(prev.rect, prev.w, prev.h, mips[i].rect, 0.0F));
+                           MakePresentUbo(prev.rect, prev.w, prev.h, mips[i].rect, 0.0F), true);
     }
     auto* linear = ActiveGPU().res.linear_sampler.Get();
     SDL_GPUTexture* coarse = mips[kBloomMipCount - 1U].down;
@@ -247,7 +248,7 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int mip_w, int mip
         PresentUbo uup = MakePresentUbo(cur.rect, cur.w, cur.h, cur.rect, kMipBlendWeight);
         uup.disp_h = 1.0F;
         DrawFullscreenPassBindings(cmd, cur.up_pipe, cur.up, false, cur.rect,
-                                   {{{cur.down, linear}, {coarse, linear}}}, uup);
+                                   {{{cur.down, linear}, {coarse, linear}}}, uup, true);
         coarse = cur.up;
     }
     const float scale = EffectIntensityScalar(intensity);
@@ -255,7 +256,7 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int mip_w, int mip
         MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale * bloom_damp);
     uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     DrawFullscreenPassBindings(cmd, pup, up, false, dst, {{{src.tex, linear}, {coarse, linear}}},
-                               uup);
+                               uup, true);
     src = {up, dst, full_w, full_h};
 }
 
@@ -298,7 +299,7 @@ void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out_h
     }};
     DrawFullscreenPassUbos(cmd, dof_pipe, dof_tex, false, dst, bindings, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), depth_rect.data(),
-                           static_cast<Uint32>(sizeof(depth_rect)));
+                           static_cast<Uint32>(sizeof(depth_rect)), true);
     src = {dof_tex, dst, w, h};
 }
 
@@ -392,7 +393,7 @@ bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTex
     }
     const SDL_Rect mid{0, 0, dst_rect.w, dst_rect.h};
     DrawFullscreenPass(cmd, easu_pipe, easu_tex, false, mid, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, mid, 0.0F));
+                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, mid, 0.0F), true);
     DrawFullscreenPass(cmd, rcas_pipe, target_tex, clear_target, dst_rect, easu_tex,
                        MakePresentUbo(mid, dw, dh, dst_rect, 0.0F));
     return true;
@@ -886,7 +887,7 @@ SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {{{src, sampler}, {mask, sampler}}};
     DrawFullscreenPassUbos(cmd, pipe, scene, false, view.rect, inputs, &view.ubo,
                            static_cast<Uint32>(sizeof(view.ubo)), &mod_ubo,
-                           static_cast<Uint32>(sizeof(mod_ubo)));
+                           static_cast<Uint32>(sizeof(mod_ubo)), true);
     return TraceCascades(cmd, view, scene, light_fmt);
 }
 
@@ -1032,7 +1033,7 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
         BuildLightAoModUbo(ActiveGPU(), field, fade, has_depth, atmo, view.ubo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
-                           static_cast<Uint32>(sizeof(mod_ubo)));
+                           static_cast<Uint32>(sizeof(mod_ubo)), true);
     return target;
 }
 
@@ -1398,7 +1399,7 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
         gpu, field, sun_phase, fade, has_mat_buf, has_depth, atmo, view.ubo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, capped, inputs, &view.ubo,
                            static_cast<Uint32>(sizeof(view.ubo)), &mod_ubo,
-                           static_cast<Uint32>(sizeof(mod_ubo)));
+                           static_cast<Uint32>(sizeof(mod_ubo)), true);
     src = {target, capped, w, h};
 }
 
@@ -1585,7 +1586,7 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
         {{src.tex, scene_sampler}, {mask, sampler}, {depth_tex, sampler}}};
     DrawFullscreenPassUbos(cmd, pipe, target, false, capped, inputs, &field_ubo,
                            static_cast<Uint32>(sizeof(field_ubo)), &mod_ubo,
-                           static_cast<Uint32>(sizeof(mod_ubo)));
+                           static_cast<Uint32>(sizeof(mod_ubo)), true);
     src = {target, capped, w, h};
 }
 
@@ -1878,8 +1879,13 @@ bool ShouldSkipLayerComposite(const GPUContext& gpu, const PassSource& cur,
            gpu.present.debug_show_vram || cur.tex == nullptr || cur.rect.w <= 0 || cur.rect.h <= 0;
 }
 
+int CappedPostDim(int src_dim, int dst_dim) noexcept
+{
+    return dst_dim > 0 ? std::min(src_dim, dst_dim) : src_dim;
+}
+
 void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
-                           const SDL_Rect& orig_src_rect, int page_y)
+                           const SDL_Rect& orig_src_rect, const SDL_Rect& dst_rect, int page_y)
 {
     auto& gpu = ActiveGPU();
     const LayerIsolationDebugMode mode = gpu.present.layer_isolation_debug;
@@ -1896,8 +1902,10 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
     {
         return;
     }
-    const auto dst_w = static_cast<unsigned>(cur.rect.w);
-    const auto dst_h = static_cast<unsigned>(cur.rect.h);
+    const int out_w = CappedPostDim(cur.rect.w, dst_rect.w);
+    const int out_h = CappedPostDim(cur.rect.h, dst_rect.h);
+    const auto dst_w = static_cast<unsigned>(out_w);
+    const auto dst_h = static_cast<unsigned>(out_h);
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     auto& comp_slot = PostPass(PostSlot::LayerComposite);
     SDL_GPUTexture* out_tex = EnsurePostTarget(comp_slot, dst_w, dst_h, post_fmt);
@@ -1924,10 +1932,10 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
         {has_ui ? ui_res.target.Get() : cur.tex, gpu.res.sampler.Get()},
         {has_top ? top_res.target.Get() : cur.tex, gpu.res.sampler.Get()},
     }};
-    const SDL_Rect dst_rect{0, 0, cur.rect.w, cur.rect.h};
-    DrawFullscreenPassUbo(cmd, pipe, out_tex, false, dst_rect, bindings, &ubo,
-                          static_cast<Uint32>(sizeof(ubo)));
-    cur = {out_tex, dst_rect, dst_w, dst_h};
+    const SDL_Rect out_rect{0, 0, out_w, out_h};
+    DrawFullscreenPassUbo(cmd, pipe, out_tex, false, out_rect, bindings, &ubo,
+                          static_cast<Uint32>(sizeof(ubo)), true);
+    cur = {out_tex, out_rect, dst_w, dst_h};
 }
 
 void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
@@ -2098,66 +2106,6 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
-constexpr int kBattleMicroActorRaise = 14;
-
-std::optional<LightViewAnchor> CombatantCentroid(const FieldEnvironment& field) noexcept
-{
-    CentroidAccum acc;
-    const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        const BattleCombatantVisual& c = field.combatants[i];
-        if (ValidSceneScreenPos(c.screen_x, c.screen_y))
-        {
-            acc.Add(static_cast<float>(c.screen_x), static_cast<float>(c.screen_y));
-        }
-    }
-    if (acc.count == 0)
-    {
-        return std::nullopt;
-    }
-    return LightViewAnchor{acc.MeanX(), acc.MeanY()};
-}
-
-void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
-{
-    const int level = std::max(gpu.present.field_effects.combat_particles,
-                               gpu.present.field_effects.spell_particles);
-    if (level == 0 || gpu.present.flash_reduction || !IsBattleRegion(field.region) ||
-        field.active_bmagic_id == 0U || (field.flags & SceneEnvFlagNoEffectLight) != 0U ||
-        IsWeatherVanillaDisabled())
-    {
-        return;
-    }
-    float sx = 0.0F;
-    float sy = 0.0F;
-    if ((field.battle_visual_flags & SceneBattleVisTargetActor) != 0U)
-    {
-        sx = static_cast<float>(field.target_actor_x);
-        sy = static_cast<float>(field.target_actor_y);
-    }
-    else if ((field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
-    {
-        sx = static_cast<float>(field.active_actor_x);
-        sy = static_cast<float>(field.active_actor_y);
-    }
-    else if (const auto centroid = CombatantCentroid(field))
-    {
-        sx = centroid->x;
-        sy = centroid->y;
-    }
-    else
-    {
-        return;
-    }
-    const VisualViewportCoord coord =
-        MapScreenToVisualCoord(sx, sy - static_cast<float>(kBattleMicroActorRaise));
-    const bool spell_active = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
-    (void)DispatchVisualMotif(
-        MakeActiveSpellStreamMotif(coord, field.active_element_mask, level, spell_active),
-        gpu.present.flash_reduction);
-}
-
 void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
                                 const RenderPassPlan& plan, const LightView& view,
                                 SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
@@ -2218,7 +2166,6 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     const RenderAtmosphereOverride atmo = ResolveAtmosphereForArea(field.area_id);
     field.region = atmo.region.value_or(field.region);
     StepWeatherForCurrentTick(gpu, field);
-    MaybeEmitBattleSpellParticles(gpu, field);
     NotifySustainedAura(gpu, field);
     const float fade = UpdateSceneFade(gpu, field.region);
     const bool has_dyn_lights = HasDynamicRenderLights();
@@ -2238,11 +2185,6 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     QueuePendingBattleReveal(gpu, plan, view, mask, midpoint, page);
 }
 
-int CappedPostDim(int src_dim, int dst_dim) noexcept
-{
-    return dst_dim > 0 ? std::min(src_dim, dst_dim) : src_dim;
-}
-
 void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
                    PostAaMode post_aa, bool midpoint, std::size_t page)
 {
@@ -2253,11 +2195,11 @@ void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int p
     }
     else if (post_aa == PostAaMode::Smaa)
     {
-        RunSmaaPass(cmd, cur, cur.rect.w, cur.rect.h, midpoint, page);
+        RunSmaaPass(cmd, cur, post_w, post_h, midpoint, page);
     }
     else if (post_aa == PostAaMode::Cmaa2)
     {
-        RunCmaa2Pass(cmd, cur, cur.rect.w, cur.rect.h);
+        RunCmaa2Pass(cmd, cur, post_w, post_h);
     }
 }
 
@@ -2284,9 +2226,10 @@ PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsig
     return ubo;
 }
 
-void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, DisplayEffect effect)
+void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
+                                 DisplayEffect effect)
 {
-    if (!IsWorldStylisticEffect(effect) || cur.tex == nullptr || cur.rect.w <= 0 || cur.rect.h <= 0)
+    if (!IsWorldStylisticEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
     {
         return;
     }
@@ -2295,8 +2238,8 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
     {
         return;
     }
-    const auto dw = static_cast<unsigned>(cur.rect.w);
-    const auto dh = static_cast<unsigned>(cur.rect.h);
+    const auto dw = static_cast<unsigned>(post_w);
+    const auto dh = static_cast<unsigned>(post_h);
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     auto& slot = PostPass(DisplayEffectSlot(effect));
     SDL_GPUTexture* out_tex = EnsurePostTarget(slot, dw, dh, post_fmt);
@@ -2306,10 +2249,10 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
     {
         return;
     }
-    const SDL_Rect dst{0, 0, cur.rect.w, cur.rect.h};
+    const SDL_Rect dst{0, 0, post_w, post_h};
     const auto eff_w = static_cast<float>(std::max(1, EffectiveDisplayWidth()));
     const auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, effect);
-    DrawFullscreenPass(cmd, pipe, out_tex, false, dst, cur.tex, ubo);
+    DrawFullscreenPass(cmd, pipe, out_tex, false, dst, cur.tex, ubo, true);
     cur = {out_tex, dst, dw, dh};
 }
 
@@ -2338,15 +2281,16 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
             pres_scale /= 2U;
         }
     }
+    // Cap post-processing to the output rect when supersampling (e.g. 4x/5x on 800p/1080p) so
+    // Chroma Smooth, Deband, Bloom, DoF, WorldStylisticEffect, SMAA, and CMAA2 do not shade
+    // extra supersampled pixels that the final present pass immediately downscales away.
+    const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
+    const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
     if (plan.run_chroma_smooth)
     {
         RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
-                          cur.rect.w, cur.rect.h);
+                          post_w, post_h);
     }
-    // Cap Deband/FXAA to the output rect when supersampling (e.g. 4x on 720p/800p) so we do not
-    // shade and write 2.3x extra pixels that the final present pass immediately downscales away.
-    const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
-    const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
     if (plan.run_deband)
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
@@ -2360,7 +2304,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     {
         RunDofPass(cmd, cur, post_w, post_h, midpoint, page, plan.dof_level);
     }
-    RunWorldStylisticEffectPass(cmd, cur, plan.world_stylistic_effect);
+    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, plan.world_stylistic_effect);
     // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
     RunPendingBattleOcclusionReveal(cmd, cur);
     // Stage 6: Post-AA (CMAA2 / SMAA / FXAA).
@@ -2450,7 +2394,7 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
     });
     RunPreScalePostPasses(cmd, cur, dst_rect, plan, midpoint, page);
     // Stage 7: GameUI + TopFade strictly on top of world FX, silhouettes, and Post-AA.
-    RunLayerCompositePass(cmd, cur, orig_src_rect, page_y);
+    RunLayerCompositePass(cmd, cur, orig_src_rect, dst_rect, page_y);
 
     // Stage 8: DisplayEffect (CRT/LCD/NTSC) -> OutputScale / FSR1.
     if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,

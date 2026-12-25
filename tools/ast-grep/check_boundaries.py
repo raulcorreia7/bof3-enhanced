@@ -145,7 +145,7 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
 CANONICAL_NAMESPACES = frozenset({"core", "platform", "psx", "runtime", "ui", "modding", "bof3"})
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
 CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
-    "core": frozenset({"cache", "memory", "jobs"}),
+    "core": frozenset({"cache", "json", "memory", "jobs"}),
     "platform": CANONICAL_PLATFORM_SUB,
     "runtime": frozenset({"data"}),
 }
@@ -392,8 +392,11 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/api/mod/", ("modding",)),
     ("src/api/runtime/", ("runtime",)),
     ("src/app/", ("runtime",)),
-    ("src/base/cache_pool.h", ("core::cache",)),
-    ("src/base/os", ("core", "platform::memory")),
+    ("src/base/jobs/", ("core::jobs",)),
+    ("src/base/json/", ("core::json",)),
+    ("src/base/memory/cache_pool.h", ("core::cache",)),
+    ("src/base/memory/", ("core::memory",)),
+    ("src/base/os/", ("core", "platform::memory")),
     ("src/base/", ("core",)),
     ("src/console/", ("psx",)),
     ("src/engine/data/", ("runtime::data",)),

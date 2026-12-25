@@ -2,7 +2,7 @@
 #include "console/pad_bits.h"
 
 #include "../suite.h"
-#include "base/geometry.h"
+#include "base/math/geometry.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"

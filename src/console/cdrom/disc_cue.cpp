@@ -1,13 +1,14 @@
 #include "console/cdrom/disc.h"
 #include "console/cdrom/disc_catalog.h"
 
-#include "base/arena.h"
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/memory.h"
-#include "base/raii.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/memory/arena.h"
+#include "base/memory/memory.h"
+#include "base/memory/raii.h"
+#include "base/memory/string_map.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>
@@ -24,7 +25,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -287,7 +287,7 @@ private:
     std::vector<Extent> m_unavailable;
     std::unique_ptr<IDiscSource> m_source;
     std::optional<DiscFile> m_root_dir;
-    std::unordered_map<std::string, std::optional<DiscFile>> m_find_cache;
+    core::memory::StringMap<std::optional<DiscFile>> m_find_cache;
 };
 
 std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path& cue)

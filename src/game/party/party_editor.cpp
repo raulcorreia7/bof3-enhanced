@@ -20,6 +20,7 @@ extern "C"
 #include "game/formulas/calc.h"
 #include "game/formulas/game_canonical.h"
 #include "game/formulas/game_limits.h"
+#include "game/mods/record_name.h"
 #include "game/party/party_lineup_sync.h"
 #include "game/qol/party_swap.h"
 
@@ -320,6 +321,37 @@ int PartyEditorCharacterCount(void)
     return LEVEL_GROWTH_CHARACTER_COUNT;
 }
 
+static const char* const kCanonicalRosterNames[CHAR_INDEX_COUNT] = {
+    "Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco", "Whelp",
+};
+
+static int ResolveCharacterIdForRoster(int roster_index) noexcept
+{
+    if (roster_index < 0 || roster_index >= CHAR_INDEX_COUNT)
+    {
+        return -1;
+    }
+    const auto target_slot = static_cast<u8>(roster_index);
+    for (int slot = 0; slot < kActivePartySlots; ++slot)
+    {
+        const u8 cid = g_SaveData.party.order[PARTY_ORDER_FIELD][slot];
+        if (cid < CHAR_ID_SLOT_COUNT && bof3::CharacterIdToRosterSlot(cid) == target_slot)
+        {
+            return static_cast<int>(cid);
+        }
+    }
+    const u8 stored = g_SaveData.characters[roster_index].character_id;
+    if (stored < CHAR_ID_SLOT_COUNT && bof3::CharacterIdToRosterSlot(stored) == target_slot)
+    {
+        return static_cast<int>(stored);
+    }
+    if (roster_index == 7)
+    {
+        return CHAR_ID_WHELP;
+    }
+    return roster_index;
+}
+
 int PartyEditorRead(int index, PartyEditorSnapshot* out)
 {
     if (out == nullptr || !IsEditableCharacter(index))
@@ -329,8 +361,15 @@ int PartyEditorRead(int index, PartyEditorSnapshot* out)
     const Character* c = &g_SaveData.characters[index];
     memset(out, 0, sizeof(*out));
     out->joined = (c->party_flags & PARTY_FLAG_JOINED) != 0 ? 1 : 0;
-    memcpy(out->name, c->name, CHARACTER_NAME_LENGTH);
-    out->name[CHARACTER_NAME_LENGTH] = '\0';
+    out->character_id = ResolveCharacterIdForRoster(index);
+    bof3::DecodeRecordName(c->name, CHARACTER_NAME_LENGTH, out->name, sizeof(out->name));
+    if (out->name[0] == '\0' && index >= 0 && index < CHAR_INDEX_COUNT)
+    {
+        const char* fallback = kCanonicalRosterNames[index];
+        const std::size_t len = std::min(std::strlen(fallback), sizeof(out->name) - 1U);
+        std::memcpy(out->name, fallback, len);
+        out->name[len] = '\0';
+    }
     out->level = c->level;
     out->exp = c->exp;
     out->hp = c->hp;
@@ -727,7 +766,7 @@ static CalcRules ResolveExtendedLevelRules(int max_level, runtime::detail::Scale
     rules.levels.max_level =
         std::clamp(max_level, runtime::detail::kMaxLevelRetail, runtime::detail::kMaxLevelUnlocked);
     rules.levels.scaling_curve = static_cast<int32_t>(curve);
-    if (curve != runtime::detail::ScaleCurve::Classic)
+    if (curve != runtime::detail::ScaleCurve::Off)
     {
         rules.levels.post_cap_efficiency_pct = curve == runtime::detail::ScaleCurve::Overdrive
                                                    ? kSurgePostCapEffPct
@@ -746,7 +785,7 @@ static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, 
     while (new_level < capped_max)
     {
         uint32_t step_exp = CalcLevelUpExp(ops, &rules, char_id, new_level);
-        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Classic)
+        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Off)
         {
             step_exp = runtime::detail::EvalPostTableExp(
                 new_level, vanilla_rows, rules.levels.past_table_exp_base,
@@ -845,7 +884,24 @@ int PartyEditorReadSlot(int slot)
 
 int PartyEditorSwapSlot(int slot, int char_id)
 {
-    if (slot < 0 || slot >= kActivePartySlots || char_id < 0 || char_id >= CHAR_ID_SLOT_COUNT)
+    if (slot < 0 || slot >= kActivePartySlots)
+    {
+        return 0;
+    }
+    u8 target_id = CHAR_ID_BLANK;
+    if (char_id == -1)
+    {
+        if (slot == 0)
+        {
+            return 0;
+        }
+        target_id = CHAR_ID_BLANK;
+    }
+    else if (char_id >= 0 && char_id < CHAR_ID_SLOT_COUNT)
+    {
+        target_id = static_cast<u8>(char_id);
+    }
+    else
     {
         return 0;
     }
@@ -856,7 +912,7 @@ int PartyEditorSwapSlot(int slot, int char_id)
         field_order[static_cast<std::size_t>(i)] = g_SaveData.party.order[PARTY_ORDER_FIELD][i];
         battle_order[static_cast<std::size_t>(i)] = g_SaveData.party.order[PARTY_ORDER_BATTLE][i];
     }
-    if (!bof3::ApplyPartyOrderSwap(field_order, battle_order, slot, static_cast<u8>(char_id)))
+    if (!bof3::ApplyPartyOrderSwap(field_order, battle_order, slot, target_id))
     {
         return 0;
     }

@@ -3,11 +3,11 @@
 #include "console/spu/snd_snapshot.h"
 
 #include "base/build_info.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "platform/video/video.h"
 #include "runtime/game_module.h"
 #ifdef BOF3_HAS_UPDATER
-  #include "base/strings.h"
+  #include "base/text/strings.h"
   #include "platform/window/host.h"
   #include "platform/window/update_process.h"
   #include "updater/update.h"

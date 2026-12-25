@@ -1,9 +1,9 @@
 #include "base/snapshot_codec.h"
 
-#include "base/arena.h"
-#include "base/endian.h"
-#include "base/math.h"
-#include "base/scratch_arena.h"
+#include "base/math/endian.h"
+#include "base/math/math.h"
+#include "base/memory/arena.h"
+#include "base/memory/scratch_arena.h"
 #include <lz4.h>
 
 #include <algorithm>

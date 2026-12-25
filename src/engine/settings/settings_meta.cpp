@@ -1,6 +1,6 @@
 #include "engine/settings/settings_meta.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
@@ -25,7 +25,8 @@ constexpr SettingMetadata kMeta[] = {
 
     // Gameplay root and pages
     {"gameplay.mode_preset", "gameplay", "General", 5, "", "",
-     "game mode preset vanilla modern hardcore custom", "gameplay", false, false, false, false},
+     "game mode preset off balanced dynamic challenge overdrive custom vanilla modern hardcore",
+     "gameplay", false, false, false, false},
     {"qol.message_speed", "gameplay", "General", 10, "", "", "text speed dialogue fast instant", "",
      false, true, false, false},
     {"qol.fast_forward_speed", "gameplay", "General", 20, "", "", "ff turbo speed multiplier", "",
@@ -113,15 +114,8 @@ constexpr SettingMetadata kMeta[] = {
     {"cheats.difficulty_scaling_mode", "gameplay.balance", "Difficulty Setup", 12, "never", "",
      "difficulty scaling mode off dragon trial enemy level mutually exclusive", "", false, false,
      false, false},
-    {"cheats.scaling_preset", "gameplay.balance", "Quick Setup", 5, "", "",
-     "scaling preset classic modern challenge tactical hardcore overdrive", "", false, false, false,
-     false},
     {"cheats.scaling_curve", "gameplay.balance", "Quick Setup", 10, "", "",
-     "scaling curve classic balanced dynamic tactical overdrive glass cannon arcane surge iron "
-     "vanguard chaos trial",
-     "", false, false, false, false},
-    {"cheats.overdrive_scaling", "gameplay.balance", "Quick Setup", 25, "", "",
-     "heroic overdrive power boost scaling", "", false, false, false, false},
+     "scaling curve off balanced dynamic challenge overdrive", "", false, false, false, false},
     {"cheats.max_level", "gameplay.balance", "Quick Setup", 30, "", "",
      "max level cap unlock 99 255 extended growth", "", false, false, false, false},
     {"cheats.magic_int_scaling", "gameplay.balance.stats", "Stat Scaling Tuning", 60, "", "",
@@ -206,12 +200,12 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false, false},
     {"video.fullscreen", "display", "Window", 20, "", "", "borderless window full screen", "",
      false, false, false, false},
-    {"video.internal_res", "display", "Resolution", 30, "", "", "render resolution upscale", "",
-     false, false, false, false},
-    {"video.aspect", "display", "Resolution", 40, "", "", "aspect ratio stretch integer", "", false,
-     false, false, false},
-    {"video.widescreen", "display", "Resolution", 50, "", "", "wide 16:9 21:9 32:9 ultrawide", "",
-     false, false, false, false},
+    {"video.internal_res", "display", "Resolution", 30, "", "", "render resolution upscale auto",
+     "", false, false, false, false},
+    {"video.aspect", "display", "Resolution", 40, "", "",
+     "screen scaling aspect ratio stretch integer zoom crop fill", "", false, false, false, false},
+    {"video.widescreen", "display", "Resolution", 50, "", "",
+     "viewport widescreen wide 16:9 21:9 32:9 ultrawide", "", false, false, false, false},
     {"video.vsync", "display", "Window", 60, "", "", "tearing vertical sync frames pacing", "",
      false, false, false, false},
     {"video.frame_limit", "display", "Window", 65, "", "",

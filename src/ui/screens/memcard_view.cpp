@@ -1,7 +1,7 @@
 #include "console/memcard.h"
 
-#include "base/fs.h"
-#include "base/math.h"
+#include "base/fs/fs.h"
+#include "base/math/math.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"

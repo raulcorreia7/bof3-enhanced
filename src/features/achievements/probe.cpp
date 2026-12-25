@@ -2,9 +2,9 @@
 
 #include "console/cdrom/disc.h"
 
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/os/os.h"
 #include "features/achievements/client.h"
 
 #ifdef ENHANCED_RETROACHIEVEMENTS
@@ -12,7 +12,7 @@
   #include <rc_hash.h>
 #endif
 
-#include "base/memory_view.h"
+#include "base/memory/memory_view.h"
 
 #include <algorithm>
 #include <array>

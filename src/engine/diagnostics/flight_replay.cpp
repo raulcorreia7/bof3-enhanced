@@ -1,9 +1,9 @@
 #include "engine/diagnostics/flight_replay.h"
 
 #include "base/build_info.h"
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/math/hash.h"
+#include "base/text/strings.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
 

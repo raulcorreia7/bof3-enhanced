@@ -2,7 +2,7 @@
 #include "game/text/text_export.h"
 #include "game/title/enhanced.h"
 
-#include "base/os.h"
+#include "base/os/os.h"
 #include "build_commit.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"

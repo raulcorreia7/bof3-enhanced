@@ -33,7 +33,6 @@ extern "C"
         int32_t scaling_curve;
         int32_t enemy_pack_scaling;
         int32_t boss_scaling_mode;
-        uint8_t overdrive_scaling;
         int32_t max_level;
         int32_t master_penalty_mode;
         int32_t master_level_mode;

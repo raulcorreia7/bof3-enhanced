@@ -1,7 +1,7 @@
 #include "ui/screens/widescreen_gap.h"
 
-#include "base/geometry.h"
-#include "base/math.h"
+#include "base/math/geometry.h"
+#include "base/math/math.h"
 #include "engine/hud_layout.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"

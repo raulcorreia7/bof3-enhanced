@@ -2,9 +2,9 @@
 
 #include "console/kernel/vsync.h"
 
-#include "base/bits.h"
-#include "base/math.h"
-#include "base/memory.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <array>
@@ -256,8 +256,10 @@ void AudioRingResampler::ResetDecimator() noexcept
     m_decim_received = 0U;
     m_decim_center = 0U;
     std::ranges::fill(m_decim_hist, IntFrame{});
-    m_pitch_phase = 0.0;
-    m_pitch_prev = {};
+    m_pitch_center = 0.0;
+    m_pitch_cached_factor = 0.0;
+    m_pitch_half = 0U;
+    m_pitch_taps = 0U;
 }
 
 void AudioRingResampler::ResetStretchState() noexcept
@@ -600,21 +602,68 @@ std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::ui
     return out_count > 0U ? accepted + WriteRing(out.data(), out_count) : accepted;
 }
 
-namespace
+void AudioRingResampler::BuildPitchFilter(double factor) noexcept
 {
-void InterpolateStereoPair(const std::int16_t* src, std::array<std::int16_t, 2> prev,
-                           std::uint32_t idx, float frac, std::int16_t* dst) noexcept
-{
-    const std::size_t p1 = static_cast<std::size_t>(idx) * 2U;
-    const auto* p0 = idx == 0U ? prev.data() : (src + p1 - 2U);
-    const auto l0 = static_cast<float>(p0[0]);
-    const auto r0 = static_cast<float>(p0[1]);
-    const auto l1 = static_cast<float>(src[p1]);
-    const auto r1 = static_cast<float>(src[p1 + 1U]);
-    dst[0] = ClampSample(l0 + ((l1 - l0) * frac));
-    dst[1] = ClampSample(r0 + ((r1 - r0) * frac));
+    constexpr double kPitchCutoffScale = 0.45;
+    constexpr double kPitchHalfPerFactor = 8.0;
+    constexpr std::uint32_t kMinPitchHalf = 16U;
+    const double cutoff = kPitchCutoffScale / factor;
+    const auto half =
+        core::Clamp(static_cast<std::uint32_t>(std::ceil(kPitchHalfPerFactor * factor)),
+                    kMinPitchHalf, kPitchMaxHalf);
+    const std::uint32_t taps = (2U * half) + 1U;
+    const double i0_beta = BesselI0(kKaiserDecimBeta);
+    const double inv_half = 1.0 / static_cast<double>(half + 1U);
+    for (std::uint32_t q = 0U; q <= kPitchPhases; ++q)
+    {
+        const double t = static_cast<double>(q) / static_cast<double>(kPitchPhases);
+        float* row = &m_pitch_coeff[static_cast<std::size_t>(q) * kPitchMaxTaps];
+        double sum = 0.0;
+        for (std::uint32_t j = 0U; j < taps; ++j)
+        {
+            const double d = t + static_cast<double>(half) - static_cast<double>(j);
+            const double u = d * inv_half;
+            double value = 0.0;
+            if (std::fabs(u) < 1.0)
+            {
+                value = kTwo * cutoff * Sinc(kTwo * cutoff * d) *
+                        KaiserWindow(u, kKaiserDecimBeta, i0_beta);
+            }
+            row[j] = static_cast<float>(value);
+            sum += value;
+        }
+        const double scale = sum > 1e-12 ? (1.0 / sum) : 1.0;
+        for (std::uint32_t j = 0U; j < taps; ++j)
+        {
+            row[j] = static_cast<float>(static_cast<double>(row[j]) * scale);
+        }
+    }
+    m_pitch_cached_factor = factor;
+    m_pitch_half = half;
+    m_pitch_taps = taps;
 }
-} // namespace
+
+AudioRingResampler::IntFrame AudioRingResampler::ComputePitchSample(std::uint64_t center_i,
+                                                                    double frac) const noexcept
+{
+    const double phase = frac * static_cast<double>(kPitchPhases);
+    const auto q = std::min(static_cast<std::uint32_t>(phase), kPitchPhases - 1U);
+    const auto a = static_cast<float>(phase - static_cast<double>(q));
+    const float* c0 = &m_pitch_coeff[static_cast<std::size_t>(q) * kPitchMaxTaps];
+    const float* c1 = c0 + kPitchMaxTaps;
+    const std::uint64_t base = center_i - static_cast<std::uint64_t>(m_pitch_half);
+    float sum_l = 0.0F;
+    float sum_r = 0.0F;
+    for (std::uint32_t j = 0U; j < m_pitch_taps; ++j)
+    {
+        const IntFrame& frame =
+            m_decim_hist[(base + static_cast<std::uint64_t>(j)) & kDecimHistoryMask];
+        const float coeff = c0[j] + ((c1[j] - c0[j]) * a);
+        sum_l += static_cast<float>(frame[0]) * coeff;
+        sum_r += static_cast<float>(frame[1]) * coeff;
+    }
+    return {ClampSample(sum_l), ClampSample(sum_r)};
+}
 
 std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std::uint32_t frames,
                                                    double factor)
@@ -633,27 +682,44 @@ std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std:
     {
         MarkInputMode(InputMode::PitchShift, 0U);
     }
+    const bool first_filter = (m_pitch_half == 0U);
+    if (first_filter || std::fabs(factor - m_pitch_cached_factor) > kPitchFactorRecalcThreshold)
+    {
+        BuildPitchFilter(factor);
+        if (first_filter)
+        {
+            m_pitch_center = static_cast<double>(m_pitch_half);
+        }
+    }
     std::array<std::int16_t, kDecimOutChunkFrames * kChannels> out{};
     std::uint32_t out_count = 0U;
     std::uint32_t accepted = 0U;
-    const auto dframes = static_cast<double>(frames);
-    double pos = m_pitch_phase;
-    while (pos < dframes)
+    const auto half64 = static_cast<std::uint64_t>(m_pitch_half);
+    for (std::uint32_t i = 0U; i < frames; ++i)
     {
-        const auto idx = static_cast<std::uint32_t>(pos);
-        const auto frac = static_cast<float>(pos - static_cast<double>(idx));
-        InterpolateStereoPair(src, m_pitch_prev, idx, frac,
-                              out.data() + (static_cast<std::size_t>(out_count) * kChannels));
-        if (++out_count == kDecimOutChunkFrames)
+        const std::size_t pos = static_cast<std::size_t>(i) * kChannels;
+        m_decim_hist[m_decim_received & kDecimHistoryMask] = {src[pos], src[pos + 1U]};
+        ++m_decim_received;
+        while (true)
         {
-            accepted += WriteRing(out.data(), out_count);
-            out_count = 0U;
+            const auto center_i = static_cast<std::uint64_t>(std::floor(m_pitch_center));
+            if (m_decim_received <= center_i + half64 + 1U)
+            {
+                break;
+            }
+            const double frac = m_pitch_center - static_cast<double>(center_i);
+            const IntFrame sample = ComputePitchSample(center_i, frac);
+            out[static_cast<std::size_t>(out_count) * kChannels] = sample[0];
+            out[(static_cast<std::size_t>(out_count) * kChannels) + 1U] = sample[1];
+            ++out_count;
+            if (out_count == kDecimOutChunkFrames)
+            {
+                accepted += WriteRing(out.data(), out_count);
+                out_count = 0U;
+            }
+            m_pitch_center += factor;
         }
-        pos += factor;
     }
-    m_pitch_phase = pos - dframes;
-    const std::size_t last = static_cast<std::size_t>(frames - 1U) * kChannels;
-    m_pitch_prev = {src[last], src[last + 1U]};
     return out_count > 0U ? accepted + WriteRing(out.data(), out_count) : accepted;
 }
 

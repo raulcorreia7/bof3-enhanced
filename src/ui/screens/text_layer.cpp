@@ -1,6 +1,6 @@
 #include "ui/screens/text_layer.h"
 
-#include "base/utf8.h"
+#include "base/text/utf8.h"
 #include "engine/localization.h"
 #include "platform/video/video.h"
 #include "runtime/machine.h"

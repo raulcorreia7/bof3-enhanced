@@ -1,14 +1,15 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/cpu.h"
-#include "base/endian.h"
-#include "base/hash.h"
-#include "base/log.h"
-#include "base/math.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/math/math.h"
+#include "base/os/cpu.h"
 #include "internal.h"
 #include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_cpuinfo.h>
 
@@ -112,6 +113,7 @@ void ResetMotionFrameState(FieldMotion& motion)
     motion.fractional.valid = false;
     motion.fractional.has_light_mask = false;
     motion.fractional.has_camera_pair = false;
+    motion.fractional.cam_pair_cached = false;
     motion.fractional.prev_camera = {};
     motion.fractional.cur_camera = {};
     motion.fractional.vertices.clear();
@@ -196,6 +198,7 @@ void InitFractionalFrame(FieldMotion& motion, const GPUContext& gpu, std::uint8_
     motion.fractional.cur_camera = motion.cur_camera;
     motion.fractional.has_camera_pair = motion.prev_camera.valid && motion.cur_camera.valid &&
                                         motion.prev_camera.epoch == motion.cur_camera.epoch;
+    motion.fractional.cam_pair_cached = false;
 }
 
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
@@ -229,9 +232,6 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.rendering = false;
         return;
     }
-    constexpr float kVramMidpointAlpha = 0.5F;
-    motion.rendered_alpha = kVramMidpointAlpha;
-    motion.target_is_midpoint = true;
     InitFractionalFrame(motion, gpu, r, g, b);
     const SDL_Rect clear_rect =
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
@@ -295,19 +295,15 @@ unsigned ClampInternalRes(unsigned requested)
 
 unsigned ResolveTargetInternalRes()
 {
-    if (ActiveGPU().present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
+    const GPUContext& gpu = ActiveGPU();
+    if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
-        const int denom = std::max(1, ActiveGPU().disp_h);
-        int scale = ActiveGPU().present.win_h / denom;
-        if (psx::WidescreenHostExtraCols() > 0)
-        {
-            scale = std::min(ActiveGPU().present.win_h / denom,
-                             ActiveGPU().present.win_w / WideLogicalWidth());
-        }
-        const auto auto_scale = static_cast<unsigned>(std::max(1, scale));
-        return ClampInternalRes(std::min(auto_scale, AutoInternalResCap(SDL_GetSystemRAM())));
+        const unsigned auto_scale = ResolveAutoInternalResScale(
+            gpu.present.win_w, gpu.present.win_h, EffectiveDisplayWidth(), gpu.disp_h,
+            gpu.present.present_aspect_mode, AutoInternalResCap(SDL_GetSystemRAM()));
+        return ClampInternalRes(auto_scale);
     }
-    return ClampInternalRes(ActiveGPU().present.pending_internal_res);
+    return ClampInternalRes(gpu.present.pending_internal_res);
 }
 
 bool HasRgb24Shadow() noexcept
@@ -1283,6 +1279,44 @@ void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd)
     }
 }
 
+void ResolvePresentedMsaaTarget(SDL_GPUCommandBuffer* cmd, bool midpoint, bool wide)
+{
+    GPUContext& gpu = ActiveGPU();
+    if (midpoint)
+    {
+        if (gpu.motion_state.motion.target && gpu.motion_state.motion.msaa_target)
+        {
+            ResolveMsaaTargetIfNeeded(cmd, gpu.motion_state.motion.msaa_target.Get(),
+                                      gpu.motion_state.motion.target.Get(),
+                                      gpu.motion_state.motion.width * gpu.motion_state.motion.scale,
+                                      static_cast<unsigned>(kWideBaseHeight) *
+                                          gpu.motion_state.motion.scale,
+                                      gpu.motion_state.motion.msaa_dirty_rect,
+                                      gpu.motion_state.motion.msaa_needs_resolve);
+        }
+        return;
+    }
+    if (wide)
+    {
+        if (gpu.targets.wide_target && gpu.targets.wide_msaa_target)
+        {
+            ResolveMsaaTargetIfNeeded(cmd, gpu.targets.wide_msaa_target.Get(),
+                                      gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                                      gpu.targets.wide_target_h, gpu.targets.wide_msaa_dirty_rect,
+                                      gpu.targets.wide_msaa_needs_resolve);
+        }
+        return;
+    }
+    if (HasDisplayTarget() && gpu.targets.msaa_target)
+    {
+        const unsigned rs = ActiveRenderScale();
+        ResolveMsaaTargetIfNeeded(cmd, gpu.targets.msaa_target.Get(), gpu.targets.display_nx.Get(),
+                                  static_cast<unsigned>(kVRAMWidth) * rs,
+                                  static_cast<unsigned>(kVRAMHeight) * rs,
+                                  gpu.targets.msaa_dirty_rect, gpu.targets.msaa_needs_resolve);
+    }
+}
+
 bool EnsureDstNx()
 {
     if (!HasDisplayTarget())
@@ -1458,6 +1492,7 @@ void ResetTargetsBeforeWideAlloc()
         return;
     }
     NotifyGPURebuild();
+    InvalidatePausedSceneCache();
     WaitGPUIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
@@ -1704,6 +1739,7 @@ void ApplyPendingInternalRes()
         ResolveAllActiveMsaaTargets(cmd);
     }
     NotifyGPURebuild();
+    InvalidatePausedSceneCache();
     WaitGPUIdle();
     // The guest VRAM only contains the center 320 columns. Keep both display pages
     // until the new render target owns the frozen scene, including the margins.
@@ -1773,8 +1809,26 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
                             SDL_GPUGraphicsPipeline* pipe_override)
 {
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
-    if (cmd == nullptr || area.w <= 0 || area.h <= 0 ||
-        !UploadClearQuadVertices(cmd, area, r, g, b))
+    if (cmd == nullptr || area.w <= 0 || area.h <= 0)
+    {
+        return;
+    }
+    if (pipe_override == nullptr && area.x == 0 && area.y == 0 &&
+        area.w == static_cast<int>(target_w) && area.h == static_cast<int>(target_h))
+    {
+        constexpr float kInvByte = 1.0F / 255.0F;
+        SDL_GPUColorTargetInfo clear_target{};
+        clear_target.texture = target;
+        clear_target.clear_color = {static_cast<float>(r) * kInvByte,
+                                    static_cast<float>(g) * kInvByte,
+                                    static_cast<float>(b) * kInvByte, 0.0F};
+        clear_target.load_op = SDL_GPU_LOADOP_CLEAR;
+        clear_target.store_op = SDL_GPU_STOREOP_STORE;
+        const ScopedRenderPass clear_pass(cmd, &clear_target, 1);
+        (void)clear_pass;
+        return;
+    }
+    if (!UploadClearQuadVertices(cmd, area, r, g, b))
     {
         return;
     }

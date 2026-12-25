@@ -52,7 +52,6 @@ struct ChoiceOption
     std::string_view config_name{};
     std::string_view label{};
     int value = 0;
-    std::string_view legacy_name{};
 };
 
 struct DynamicChoice
@@ -165,24 +164,12 @@ enum class LookPreset : std::uint8_t
 
 enum class GameplayPreset : std::uint8_t
 {
-    Vanilla = 0,
-    Modern = 1,
-    Story = 2,
-    FastGrind = 3,
-    Hardcore = 4,
-    Sandbox = 5,
-    Custom = 6,
-};
-
-enum class ScalingPreset : std::uint8_t
-{
-    Classic = 0,
-    Modern = 1,
-    ChallengePlus = 2,
-    Tactical = 3,
-    Hardcore = 4,
-    Overdrive = 5,
-    Custom = 6,
+    Off = 0,
+    Balanced = 1,
+    Dynamic = 2,
+    Challenge = 3,
+    Overdrive = 4,
+    Custom = 5,
 };
 
 enum class AudioPreset : std::uint8_t
@@ -227,9 +214,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept;
 
 [[nodiscard]] int DetectGameplayPreset(const Settings& settings) noexcept;
 
-void ApplyScalingPreset(Settings& settings, int preset) noexcept;
-
-[[nodiscard]] int DetectScalingPreset(const Settings& settings) noexcept;
+void ApplyScalingCurveDefaults(CheatSettings& cheats, int curve) noexcept;
 
 void ApplyAudioPreset(Settings& settings, int preset) noexcept;
 

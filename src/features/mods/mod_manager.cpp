@@ -1,9 +1,9 @@
 #include "features/mods/mod_manager.h"
 
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/log.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/hash.h"
+#include "base/os/os.h"
 #include "engine/hud_layout.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"

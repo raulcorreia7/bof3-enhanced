@@ -1,7 +1,7 @@
 #include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_constants.h"
 #include "api/runtime/scaling_math.h"
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -111,6 +111,11 @@ void SetDragonTrialDirector(Settings& s, int v)
                          runtime::detail::TransitionDragonTrialDirector(ReadDifficultyState(s), v));
 }
 
+void SetScalingCurve(Settings& s, int v)
+{
+    ApplyScalingCurveDefaults(s.cheats, v);
+}
+
 constexpr std::array<ChoiceOption, 3> kPartyChangeChoices = {{
     {"off", "Off", runtime::kPartyChangeOff},
     {"joined", "Anywhere (Joined)", runtime::kPartyChangeJoined},
@@ -183,16 +188,12 @@ constexpr std::array<ChoiceOption, 4> kEscapeRateChoices = {{
     {"guaranteed", "Guaranteed", 2},
     {"pity", "Smart Pity", 3},
 }};
-constexpr std::array<ChoiceOption, 9> kScalingCurveChoices = {{
-    {"classic", "Vanilla (Original)", 0},
-    {"dynamic", "Adaptive (Dynamic)", 2},
-    {"balanced", "Balanced (Standard)", 1},
-    {"tactical", "Tactical (High Strategy)", 3},
-    {"overdrive", "Power Fantasy (Fast Growth)", 4},
-    {"glass_cannon", "Glass Cannon (High Risk)", 5},
-    {"arcane_surge", "Magic Focus (Strong Spells)", 6},
-    {"iron_vanguard", "Tanky (High Defense)", 7},
-    {"chaos_trial", "Hardcore Chaos (Brutal)", 8},
+constexpr std::array<ChoiceOption, 5> kScalingCurveChoices = {{
+    {"off", "Off (Retail)", 0},
+    {"balanced", "Balanced", 1},
+    {"dynamic", "Dynamic", 2},
+    {"challenge", "Challenge", 3},
+    {"overdrive", "Overdrive", 4},
 }};
 constexpr std::array<ChoiceOption, 3> kDifficultyScalingModeChoices = {{
     {"off", "Off", 0},
@@ -205,25 +206,6 @@ constexpr std::array<ChoiceOption, 4> kDragonTrialDirectorChoices = {{
     {"standard", "Standard", 2},
     {"aggressive", "Aggressive", 3},
 }};
-constexpr std::array<ChoiceOption, 7> kScalingPresetChoices = {{
-    {"classic", "Classic", 0},
-    {"modern", "Modern", 1},
-    {"challenge_plus", "Challenge++", 2},
-    {"tactical", "Tactical", 3},
-    {"hardcore", "Hardcore", 4},
-    {"overdrive", "Overdrive", 5},
-    {"custom", "Custom", 6},
-}};
-
-int GetScalingPreset(const Settings& s)
-{
-    return DetectScalingPreset(s);
-}
-
-void SetScalingPreset(Settings& s, int v)
-{
-    ApplyScalingPreset(s, v);
-}
 
 constexpr std::array<ChoiceOption, 5> kEnemyPackScalingChoices = {{
     {"off", "Off", 0},
@@ -659,24 +641,6 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
     },
     {
-        .id = "cheats.scaling_preset",
-        .type = SettingType::Choice,
-        .section = "cheats",
-        .key = "scaling_preset",
-        .menu_page = SettingPage::None,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Scaling Preset",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .save_in_bulk = false,
-        .help = "One-click Dragon Trial scaling profile (Classic, Modern, Challenge++, Tactical, "
-                "Hardcore, or Overdrive); displays Custom after individual tweaks",
-        .default_int = static_cast<int>(ScalingPreset::Custom),
-        .choices = kScalingPresetChoices,
-        .get_int = &GetScalingPreset,
-        .set_int = &SetScalingPreset,
-    },
-    {
         .id = "cheats.scaling_curve",
         .type = SettingType::Choice,
         .section = "cheats",
@@ -686,28 +650,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Scaling Curve",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Progression formula for combat and level scaling (Classic, Balanced, Dynamic, "
-                "Tactical, Overdrive, Glass Cannon, Arcane Surge, Iron Vanguard, or Chaos Trial)",
+        .help = "Progression formula for combat and level scaling (Off, Balanced, Dynamic, "
+                "Challenge, or Overdrive)",
         .default_int = 0,
         .choices = kScalingCurveChoices,
         .get_int = &GetCheatInt<&CheatSettings::scaling_curve>,
-        .set_int = &SetCheatValue<&CheatSettings::scaling_curve>,
-    },
-    {
-        .id = "cheats.overdrive_scaling",
-        .type = SettingType::Bool,
-        .section = "cheats",
-        .key = "overdrive_scaling",
-        .menu_page = SettingPage::None,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Heroic Power Boost",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Layer a heroic high-power boost onto non-Overdrive scaling curves with elevated "
-                "stat caps and modest boss counter-pressure (non-stacking with Overdrive curve)",
-        .default_bool = false,
-        .get_bool = &GetCheatBool<&CheatSettings::overdrive_scaling>,
-        .set_bool = &SetCheatBool<&CheatSettings::overdrive_scaling>,
+        .set_int = &SetScalingCurve,
     },
     {
         .id = "cheats.enemy_pack_scaling",
@@ -1315,11 +1263,11 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .section = "cheats",
         .key = "dragon_trial_director",
         .menu_page = SettingPage::Game,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Dragon Trial Director",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Adapts Dragon Trial within a bounded tier range around your choice using battle "
+        .help = "Adapts Dragon Tier within a bounded range around your baseline using battle "
                 "momentum (bosses get extra turn allowance; 2-battle cooldown)",
         .default_int = runtime::kDirectorOff,
         .choices = kDragonTrialDirectorChoices,

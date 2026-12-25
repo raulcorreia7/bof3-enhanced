@@ -23,7 +23,7 @@
 #include <winhttp.h>
 // clang-format on
 #else
-  #include "base/strings.h"
+  #include "base/text/strings.h"
   #include "platform/net/curl_process.h"
   #include <SDL3/SDL_error.h>
   #include <SDL3/SDL_iostream.h>

@@ -1,7 +1,8 @@
 #include "ui/toolkit/ui_state.h"
 
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/math/math.h"
+#include "base/memory/string_map.h"
+#include "base/text/strings.h"
 
 #include <charconv>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <format>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -316,13 +318,44 @@ bool UIValueTruthy(const UIValue& value) noexcept
     return !std::get<std::vector<std::string>>(value).empty();
 }
 
+struct UIDataStore::Impl
+{
+    core::memory::StringMap<UIValue> values;
+    std::uint64_t revision = 1U;
+};
+
+UIDataStore::UIDataStore() noexcept = default;
+UIDataStore::~UIDataStore() = default;
+UIDataStore::UIDataStore(UIDataStore&&) noexcept = default;
+UIDataStore& UIDataStore::operator=(UIDataStore&&) noexcept = default;
+
+UIDataStore::Impl& UIDataStore::EnsureImpl()
+{
+    if (m_impl == nullptr)
+    {
+        m_impl = std::make_unique<Impl>();
+    }
+    return *m_impl;
+}
+
+std::uint64_t UIDataStore::Revision() const noexcept
+{
+    return m_impl != nullptr ? m_impl->revision : 1U;
+}
+
+std::size_t UIDataStore::Size() const noexcept
+{
+    return m_impl != nullptr ? m_impl->values.size() : 0U;
+}
+
 void UIDataStore::Set(std::string_view key, UIValue value)
 {
     if (key.empty())
     {
         return;
     }
-    if (auto it = m_values.find(key); it != m_values.end())
+    Impl& impl = EnsureImpl();
+    if (auto it = impl.values.find(key); it != impl.values.end())
     {
         if (it->second == value)
         {
@@ -332,9 +365,9 @@ void UIDataStore::Set(std::string_view key, UIValue value)
     }
     else
     {
-        m_values.emplace(std::string(key), std::move(value));
+        impl.values.emplace(std::string(key), std::move(value));
     }
-    ++m_revision;
+    ++impl.revision;
 }
 
 void UIDataStore::SetBool(std::string_view key, bool value)
@@ -364,8 +397,12 @@ void UIDataStore::SetList(std::string_view key, std::vector<std::string> value)
 
 const UIValue* UIDataStore::Get(std::string_view key) const noexcept
 {
-    const auto it = m_values.find(key);
-    return it == m_values.end() ? nullptr : &it->second;
+    if (m_impl == nullptr)
+    {
+        return nullptr;
+    }
+    const auto it = m_impl->values.find(key);
+    return it == m_impl->values.end() ? nullptr : &it->second;
 }
 
 std::string UIDataStore::GetString(std::string_view key, std::string_view fallback) const
@@ -434,24 +471,28 @@ double UIDataStore::GetDouble(std::string_view key, double fallback) const noexc
 
 bool UIDataStore::Remove(std::string_view key)
 {
-    const auto it = m_values.find(key);
-    if (it == m_values.end())
+    if (m_impl == nullptr)
     {
         return false;
     }
-    m_values.erase(it);
-    ++m_revision;
+    const auto it = m_impl->values.find(key);
+    if (it == m_impl->values.end())
+    {
+        return false;
+    }
+    m_impl->values.erase(it);
+    ++m_impl->revision;
     return true;
 }
 
 void UIDataStore::Clear()
 {
-    if (m_values.empty())
+    if (m_impl == nullptr || m_impl->values.empty())
     {
         return;
     }
-    m_values.clear();
-    ++m_revision;
+    m_impl->values.clear();
+    ++m_impl->revision;
 }
 
 namespace

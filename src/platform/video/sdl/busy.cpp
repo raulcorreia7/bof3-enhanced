@@ -1,5 +1,5 @@
-#include "base/fs.h"
-#include "base/raii.h"
+#include "base/fs/fs.h"
+#include "base/memory/raii.h"
 #include "internal.h"
 #include "platform/video/video.h"
 #include "platform/window/shared_library.h"
@@ -62,6 +62,7 @@ DrmBusyTotals ReadDrmTotals(std::string_view driver)
     DrmBusyTotals totals;
 #ifdef __linux__
     std::vector<std::pair<std::string, std::uint64_t>> seen;
+    seen.reserve(8U);
     std::error_code error;
     for (std::filesystem::directory_iterator it("/proc/self/fd", error), end; !error && it != end;
          it.increment(error))

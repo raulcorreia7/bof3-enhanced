@@ -2,7 +2,7 @@ id: machine-no-frontend
 valid:
   - '#include "console/gpu/video.h"'
   - '#include "runtime/machine.h"'
-  - '#include "base/hash.h"'
+  - '#include "base/math/hash.h"'
   - '#include <cstdint>'
   - 'std::uint64_t ticks = 0;'
 invalid:

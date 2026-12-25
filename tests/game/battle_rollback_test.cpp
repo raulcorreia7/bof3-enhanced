@@ -2,7 +2,7 @@
 #include "console/cdrom/disc.h"
 #include "game/descriptor.h"
 
-#include "base/os.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
 #include "platform/video/video.h"

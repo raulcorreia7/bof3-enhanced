@@ -1,7 +1,7 @@
 #include "features/mods/mod_catalog.h"
 
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"

@@ -1,8 +1,7 @@
 #pragma once
 
-#include "base/math.h"
-#include "base/task_pool.h"
-#include "engine/assets/lru_cache.h"
+#include "base/jobs/task_pool.h"
+#include "base/math/math.h"
 #include "engine/media/image_decode.h"
 
 #include <cstddef>
@@ -65,6 +64,7 @@ public:
     using EncodedLoaderFn = std::function<std::optional<std::vector<std::uint8_t>>()>;
 
     explicit TextureDecodeCache(TextureDecodeCacheConfig config = {});
+    ~TextureDecodeCache();
 
     TextureDecodeCache(const TextureDecodeCache&) = delete;
     TextureDecodeCache& operator=(const TextureDecodeCache&) = delete;
@@ -95,13 +95,7 @@ public:
     [[nodiscard]] TextureDecodeCacheStats Stats() const;
 
 private:
-    struct ImageSize
-    {
-        [[nodiscard]] std::size_t operator()(const DecodedImage& image) const noexcept
-        {
-            return image.rgba.size();
-        }
-    };
+    struct Impl;
 
     [[nodiscard]] std::function<void()> PrepareAsyncDecode(std::string key, EncodedLoaderFn loader,
                                                            ImageDecodeLimits limits,
@@ -109,7 +103,7 @@ private:
     void CompleteAsyncDecode(const std::string& key, std::uint64_t expected_generation,
                              std::optional<DecodedImage> decoded);
 
-    runtime::BoundedLruCache<DecodedImage, ImageSize> m_cache;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace platform::media

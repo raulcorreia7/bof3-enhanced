@@ -23,19 +23,17 @@ inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps
 enum class WidescreenMode : int
 {
     Off = 0,
-    Aspect16x10 = 1,
-    Aspect16x9 = 2,
-    Aspect21x9 = 3,
-    Auto = 4,
-    Aspect18x9 = 5,
-    Aspect32x10 = 6,
-    Aspect32x9 = 7,
+    Auto = 1,
+    Aspect16x10 = 2,
+    Aspect16x9 = 3,
+    Aspect21x9 = 4,
+    Aspect32x9 = 5,
 };
 
-inline constexpr int kDefaultAspectMode = static_cast<int>(platform::gfx::AspectMode::ConsolePar);
+inline constexpr int kDefaultAspectMode = static_cast<int>(platform::gfx::AspectMode::Fit);
 inline constexpr int kDefaultWidescreenMode = static_cast<int>(WidescreenMode::Auto);
 inline constexpr int kDefaultTexturePolicy = static_cast<int>(platform::gfx::TexturePolicy::All);
-inline constexpr unsigned kDefaultInternalRes = kInternalRes4x;
+inline constexpr unsigned kDefaultInternalRes = kAutoInternalRes;
 inline constexpr int kDefaultPixelArtSmoothing = 2;
 inline constexpr int kDefaultLightIntensity = 65;
 inline constexpr int kDefaultLightReach = 80;
@@ -48,7 +46,7 @@ struct VideoSettings
     unsigned window_width = 0;
     unsigned window_height = 0;
     bool fullscreen = true;
-    int aspect_mode = static_cast<int>(platform::gfx::AspectMode::FourThree);
+    int aspect_mode = kDefaultAspectMode;
     int widescreen_mode = kDefaultWidescreenMode;
     bool linear_filter = false;
     int present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA);
@@ -99,11 +97,11 @@ struct VideoSettings
     int surface_sheen = 0;
     int depth_of_field = 0;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
-    int vsync_mode = platform::gfx::kVsyncOff;
-    int frame_limit = core::kFrameLimitFps90;
+    int vsync_mode = platform::gfx::kVsyncAuto;
+    int frame_limit = core::kFrameLimitFollowVsync;
     bool decoupled_render = true;
     bool precise_geometry = true;
-    int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard);
+    int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);
 };
 
 } // namespace runtime

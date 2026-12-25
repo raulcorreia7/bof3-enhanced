@@ -1,8 +1,8 @@
 #include "console/pad_bits.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
@@ -689,7 +689,6 @@ constexpr std::array<std::pair<std::string_view, bool CheatSettings::*>, kCheatB
         {"always_run", &CheatSettings::always_run},
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
-        {"overdrive_scaling", &CheatSettings::overdrive_scaling},
         {"desert_compass", &CheatSettings::desert_compass},
     }};
 

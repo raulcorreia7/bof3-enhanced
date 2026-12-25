@@ -2,10 +2,10 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/bits.h"
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/profile.h"
+#include "base/fs/fs.h"
+#include "base/log/profile.h"
+#include "base/math/bits.h"
+#include "base/os/os.h"
 #include "internal.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
@@ -289,16 +289,7 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
     for (const BatchDrawRun& run : ActiveGPU().batch.batch_runs)
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
-        if (pipe != bound_pipe)
-        {
-            SDL_BindGPUGraphicsPipeline(pass, pipe);
-            if (run.blend == PsxBlendMode::HwMix50)
-            {
-                constexpr SDL_FColor kHalfBlend{0.5F, 0.5F, 0.5F, 1.0F};
-                SDL_SetGPUBlendConstants(pass, kHalfBlend);
-            }
-            bound_pipe = pipe;
-        }
+        BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
         SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
         if (dst != bound_dst)
         {
@@ -651,11 +642,16 @@ void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), 1U);
     const FragUbo base{.flags = 1U};
     SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
+    std::uint8_t pushed_role = 0xFFU;
     for (const auto& run : gpu.batch.battle_actor_runs)
     {
-        const float role_alpha = run.role == 1U ? 0.6F : 1.0F;
-        const std::array<float, 4> role_ubo{role_alpha, 0.0F, 0.0F, 0.0F};
-        SDL_PushGPUFragmentUniformData(cmd, 1, role_ubo.data(), sizeof(role_ubo));
+        if (run.role != pushed_role)
+        {
+            const float role_alpha = run.role == 1U ? 0.6F : 1.0F;
+            const std::array<float, 4> role_ubo{role_alpha, 0.0F, 0.0F, 0.0F};
+            SDL_PushGPUFragmentUniformData(cmd, 1, role_ubo.data(), sizeof(role_ubo));
+            pushed_role = run.role;
+        }
         SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
     }
 }

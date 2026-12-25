@@ -115,7 +115,6 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.scaling_curve = frame.scaling_curve;
     out.enemy_pack_scaling = frame.enemy_pack_scaling;
     out.boss_scaling_mode = frame.boss_scaling_mode;
-    out.overdrive_scaling = static_cast<std::uint8_t>(frame.overdrive_scaling);
     out.max_level = frame.max_level;
     out.master_penalty_mode = frame.master_penalty_mode;
     out.master_level_mode = frame.master_level_mode;
@@ -322,6 +321,7 @@ bool ReadCharacter(int index, runtime::CharacterSnapshot& out)
     out = {};
     out.valid = true;
     out.joined = snap.joined != 0;
+    out.character_id = snap.character_id;
     std::memcpy(out.name, snap.name, sizeof(out.name));
     out.name[sizeof(out.name) - 1U] = '\0';
     out.level = snap.level;
@@ -442,6 +442,7 @@ runtime::Gameplay GameplayServices() noexcept
         .set_feedback_enabled = &SetFeedbackEnabled,
         .poll_feedback = &PollFeedback,
         .reset_feedback = &ResetFeedback,
+        .read_effective_dragon_tier = &Rewards_GetEffectiveWorldTier,
     };
 }
 

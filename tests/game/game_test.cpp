@@ -6,7 +6,7 @@
 #include "game/native_runtime.h"
 #include "game/ui_skin.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"

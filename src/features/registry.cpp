@@ -1,9 +1,9 @@
 #include "features/registry.h"
 
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"

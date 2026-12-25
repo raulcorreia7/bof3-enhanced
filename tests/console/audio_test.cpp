@@ -1,12 +1,15 @@
+#include "console/bus/console.h"
+#include "console/cdrom/cd_xa.h"
 #include "console/cdrom/xa_decoder.h"
 #include "console/kernel/vsync.h"
+#include "console/spu/audio.h"
 #include "console/spu/resampler.h"
 #include "console/spu/spu.h"
 
 #include "../test_util.h"
-#include "base/bits.h"
-#include "base/cpu.h"
-#include "base/math.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/os/cpu.h"
 
 #include <algorithm>
 #include <array>
@@ -455,16 +458,16 @@ void TestAudioRingResamplerTrimsOnSmallPulls()
 {
     AudioRingResampler r;
     r.Configure(48000U, 512U);
-    std::array<std::int16_t, 6144> input{};
+    constexpr std::uint32_t kOverrunPush = AudioRingResampler::kHighWaterHeadroom + 1024U;
+    std::vector<std::int16_t> input(static_cast<std::size_t>(kOverrunPush) * 2U, 12000);
     std::array<float, 256> output{};
-    input.fill(12000);
     r.Push(input.data(), 2048U);
     r.PullFloat(output.data(), 128U, false, 1.0F);
     float previous = output.back();
     CHECK(previous > 0.36F);
 
-    input.fill(-12000);
-    r.Push(input.data(), 3072U);
+    std::ranges::fill(input, static_cast<std::int16_t>(-12000));
+    r.Push(input.data(), kOverrunPush);
     for (int batch = 0; batch < 3; ++batch)
     {
         r.PullFloat(output.data(), 32U, false, 1.0F);
@@ -785,7 +788,7 @@ void TestAudioRingResamplerFlushDiscardsStaleAudio()
 
 void TestAudioRingResamplerFloorHeadroom()
 {
-    CHECK(AudioRingResampler::kHighWaterHeadroom == 2048U);
+    CHECK(AudioRingResampler::kHighWaterHeadroom == 4096U);
     const auto pal_vblank = static_cast<std::uint32_t>(core::CeilDiv(
         static_cast<std::uint64_t>(AudioRingResampler::kSourceRate) * kPalRateDen, kPalRateNum));
     AudioRingResampler r;
@@ -796,7 +799,7 @@ void TestAudioRingResamplerFloorHeadroom()
             static_cast<std::uint64_t>(period) * AudioRingResampler::kSourceRate, 48000U));
         const std::uint32_t min_safe = p_src + pal_vblank + 160U + 128U;
         CHECK(r.TargetFillFrames() >= min_safe);
-        CHECK(r.HighWaterFrames() == r.TargetFillFrames() + 2048U);
+        CHECK(r.HighWaterFrames() == r.TargetFillFrames() + 4096U);
         CHECK(r.TargetFillFrames() <= min_safe + 64U);
     }
 }
@@ -2285,6 +2288,137 @@ void TestResamplerPushFloatDirectPath()
     CHECK(peak < (0.6F / 32768.0F));
 }
 
+void TestPitchShiftedAntiAliasing()
+{
+    auto measure_rms = [](double factor, double freq_hz) -> double
+    {
+        AudioRingResampler r;
+        r.Configure(44100U, 512U);
+        constexpr std::uint32_t kInFrames = 8192U;
+        std::vector<std::int16_t> in(static_cast<std::size_t>(kInFrames) * 2U);
+        for (std::uint32_t i = 0U; i < kInFrames; ++i)
+        {
+            const double s =
+                16000.0 * std::sin((2.0 * std::numbers::pi * freq_hz * static_cast<double>(i)) /
+                                   static_cast<double>(AudioRingResampler::kSourceRate));
+            const auto sample = static_cast<std::int16_t>(std::llround(s));
+            in[static_cast<std::size_t>(i) * 2U] = sample;
+            in[(static_cast<std::size_t>(i) * 2U) + 1U] = sample;
+        }
+        for (std::uint32_t offset = 0U; offset < kInFrames; offset += 512U)
+        {
+            (void)r.PushPitchShifted(in.data() + (static_cast<std::size_t>(offset) * 2U), 512U,
+                                     factor);
+        }
+        std::vector<std::int16_t> out(std::size_t{1024U} * 2U, 0);
+        r.Pull(out.data(), 1024U, false, 1.0F);
+        double energy = 0.0;
+        constexpr std::size_t kSkip = 256U;
+        for (std::size_t i = kSkip; i < 1024U; ++i)
+        {
+            const auto v = static_cast<double>(out[i * 2U]);
+            energy += v * v;
+        }
+        return std::sqrt(energy / static_cast<double>(1024U - kSkip));
+    };
+
+    const double pass_2x = measure_rms(2.0, 500.0);
+    const double stop_2x = measure_rms(2.0, 15000.0);
+    CHECK(pass_2x > 8000.0);
+    CHECK(stop_2x < pass_2x * 0.03); // >30 dB rejection above Nyquist/2
+
+    const double pass_4x = measure_rms(4.0, 500.0);
+    const double stop_4x = measure_rms(4.0, 10000.0);
+    CHECK(pass_4x > 8000.0);
+    CHECK(stop_4x < pass_4x * 0.03); // >30 dB rejection above Nyquist/4
+}
+
+void TestTimeStretchTransitionStability()
+{
+    AudioRingResampler r;
+    r.Configure(44100U, 512U);
+    constexpr std::uint32_t kVBlankFrames = 735U;
+    std::vector<std::int16_t> in(static_cast<std::size_t>(kVBlankFrames) * 2U);
+    std::vector<std::int16_t> out(std::size_t{512U} * 2U, 0);
+    std::uint64_t sample_idx = 0U;
+    auto fill_sine = [&]()
+    {
+        for (std::uint32_t i = 0U; i < kVBlankFrames; ++i)
+        {
+            const auto s = static_cast<std::int16_t>(std::llround(
+                10000.0 *
+                std::sin((2.0 * std::numbers::pi * 440.0 * static_cast<double>(sample_idx++)) /
+                         44100.0)));
+            in[static_cast<std::size_t>(i) * 2U] = s;
+            in[(static_cast<std::size_t>(i) * 2U) + 1U] = s;
+        }
+    };
+    // Prime ring to target fill at 1x.
+    for (int f = 0; f < 4; ++f)
+    {
+        fill_sine();
+        (void)r.Push(in.data(), kVBlankFrames);
+    }
+    double pull_acc = 0.0;
+    auto drain_callbacks = [&](double frames_produced)
+    {
+        pull_acc += frames_produced;
+        while (pull_acc >= 512.0)
+        {
+            r.ReserveCallbackFrames(512U);
+            r.Pull(out.data(), 512U, false, 1.0F);
+            pull_acc -= 512.0;
+        }
+    };
+    // 1x -> 4x -> 1x transitions.
+    for (int step = 0; step < 30; ++step)
+    {
+        fill_sine();
+        (void)r.Push(in.data(), kVBlankFrames);
+        drain_callbacks(static_cast<double>(kVBlankFrames));
+    }
+    for (int step = 0; step < 40; ++step)
+    {
+        for (int sub = 0; sub < 4; ++sub)
+        {
+            fill_sine();
+            (void)r.PushTimeStretched(in.data(), kVBlankFrames, 4.0);
+        }
+        drain_callbacks(static_cast<double>(kVBlankFrames));
+    }
+    for (int step = 0; step < 30; ++step)
+    {
+        fill_sine();
+        (void)r.Push(in.data(), kVBlankFrames);
+        drain_callbacks(static_cast<double>(kVBlankFrames));
+    }
+    const ResamplerStats stats = r.Stats();
+    CHECK(stats.overflows == 0U);
+    CHECK(stats.underruns == 0U);
+}
+
+void TestXaThreadSafetyWithAsyncSPU()
+{
+    auto console = std::make_unique<Console>();
+    console->Init();
+    Console* prev = ActiveConsole();
+    SetActiveConsole(console.get());
+    std::array<std::uint8_t, 2352U> raw_sector{};
+    raw_sector[18] = 0x04U; // audio submode bit
+    raw_sector[19] = 0x01U; // stereo 37.8kHz
+    std::array<std::int16_t, 735U * 2U> scratch{};
+    for (int i = 0; i < 16; ++i)
+    {
+        psx::XaSetVolume(psx::XaVolume{0x4000, 0x4000});
+        psx::XaPlay(raw_sector.data(), {});
+        psx::XaSetMute((i & 1) != 0);
+        (void)psx::XaPullSamples(scratch.data(), 256U);
+    }
+    psx::XaReset();
+    psx::DrainSPUWorker();
+    SetActiveConsole(prev);
+}
+
 } // namespace
 
 int RunAudioTest()
@@ -2323,6 +2457,9 @@ int RunAudioTest()
     TestResamplerDrcDrift();
     TestResamplerTimeStretch();
     TestResamplerFractionalPitchShift();
+    TestPitchShiftedAntiAliasing();
+    TestTimeStretchTransitionStability();
+    TestXaThreadSafetyWithAsyncSPU();
     return 0;
 }
 

@@ -50,21 +50,28 @@ static bool s_battle_is_scripted = false;
 
 int EffectiveWorldTier() noexcept
 {
-    if (s_options.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial ||
-        s_options.dragon_trial_director <= sc::kDirectorOff)
+    if (s_options.dragon_trial_director > sc::kDirectorOff)
     {
-        return s_options.world_tier;
+        return std::clamp(s_director_state.active_tier, static_cast<int>(sc::kWorldTierMin),
+                          static_cast<int>(sc::kWorldTierMax));
     }
-    return std::clamp(s_director_state.active_tier, static_cast<int>(sc::kWorldTierMin),
-                      static_cast<int>(sc::kWorldTierMax));
+    return s_options.world_tier;
+}
+
+int DirectorMomentumBonusPct() noexcept
+{
+    if (s_options.dragon_trial_director <= sc::kDirectorOff)
+    {
+        return 0;
+    }
+    return sc::EvalDirectorMomentumBonusPct(s_director_state.stomp_streak);
 }
 
 void SyncDirectorOptions() noexcept
 {
     const int prev_baseline = s_director_state.baseline_tier;
     s_director_state.baseline_tier = s_options.world_tier;
-    if (s_options.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial ||
-        s_options.dragon_trial_director <= sc::kDirectorOff)
+    if (s_options.dragon_trial_director <= sc::kDirectorOff)
     {
         sc::ResetDirectorDisabled(s_director_state);
         return;
@@ -965,7 +972,8 @@ static int EffectiveEnemyLevel(int base_level)
     {
         return base_level;
     }
-    if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
+    if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial ||
+        s_options.dragon_trial_director > sc::kDirectorOff)
     {
         return sc::EvalDragonTrialTargetLevel(base_level, PartyAverageLevel(),
                                               EffectiveWorldTier());
@@ -1092,7 +1100,6 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
         .boss_scaling_mode = s_options.boss_scaling_mode,
-        .overdrive_scaling = OverdriveScalingActive(),
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
     }));

@@ -1,9 +1,9 @@
 #include "console/memcard.h"
 
-#include "base/arena.h"
-#include "base/os.h"
-#include "base/scratch_arena.h"
-#include "base/task_pool.h"
+#include "base/jobs/task_pool.h"
+#include "base/memory/arena.h"
+#include "base/memory/scratch_arena.h"
+#include "base/os/os.h"
 #include "runtime/saves/save_store.h"
 
 #include <array>

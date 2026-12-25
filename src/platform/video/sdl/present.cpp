@@ -1,11 +1,11 @@
 #include "console/backend.h"
 #include "console/gpu/video.h"
 
-#include "base/bits.h"
-#include "base/log.h"
-#include "base/math.h"
-#include "base/profile.h"
-#include "base/raii.h"
+#include "base/log/log.h"
+#include "base/log/profile.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
 #include "internal.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_video.h"
@@ -14,6 +14,7 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -90,28 +91,28 @@ PresentRect IntegerRectInWindow(int win_w, int win_h, int disp_w, int disp_h,
     return {(win_w - w) / 2, (win_h - h) / 2, w, h};
 }
 
-PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
+PresentLayout ZoomFillLayout(int win_w, int win_h, PresentRect full_src,
                              float display_aspect) noexcept
 {
     if (win_w <= 0 || win_h <= 0)
     {
         return {full_src, {0, 0, 0, 0}};
     }
-    constexpr float kAspect16x9 = 16.0F / 9.0F;
-    const PresentRect dst = FitRectToWindow(kAspect16x9, win_w, win_h);
+    const float win_aspect = static_cast<float>(win_w) / static_cast<float>(win_h);
+    const PresentRect dst{0, 0, win_w, win_h};
     PresentRect src = full_src;
-    if (std::isfinite(display_aspect) && display_aspect > 0.0F && display_aspect < kAspect16x9 &&
+    if (std::isfinite(display_aspect) && display_aspect > 0.0F && display_aspect < win_aspect &&
         full_src.h > 0)
     {
-        const float keep = display_aspect / kAspect16x9;
+        const float keep = display_aspect / win_aspect;
         const int crop_h = core::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.h) * keep)), 1, full_src.h);
         src.y = full_src.y + ((full_src.h - crop_h) / 2);
         src.h = crop_h;
     }
-    else if (std::isfinite(display_aspect) && display_aspect > kAspect16x9 && full_src.w > 0)
+    else if (std::isfinite(display_aspect) && display_aspect > win_aspect && full_src.w > 0)
     {
-        const float keep = kAspect16x9 / display_aspect;
+        const float keep = win_aspect / display_aspect;
         const int crop_w = core::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.w) * keep)), 1, full_src.w);
         src.x = full_src.x + ((full_src.w - crop_w) / 2);
@@ -169,23 +170,25 @@ void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* p
                            SDL_GPUTexture* target_tex, bool clear_target,
                            const SDL_Rect& viewport_rect,
                            std::span<const SDL_GPUTextureSamplerBinding> bindings, const void* ubo,
-                           Uint32 ubo_size)
+                           Uint32 ubo_size, bool cycle_target)
 {
     DrawFullscreenPassUbos(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo,
-                           ubo_size, nullptr, 0U);
+                           ubo_size, nullptr, 0U, cycle_target);
 }
 
 void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                             SDL_GPUTexture* target_tex, bool clear_target,
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size)
+                            const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
+                            bool cycle_target)
 {
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target_tex;
     color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color_target.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
+    color_target.cycle = cycle_target && !clear_target;
     const ScopedRenderPass pass(cmd, &color_target, 1);
     if (!pass)
     {
@@ -215,20 +218,21 @@ void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeli
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
                                 std::span<const SDL_GPUTextureSamplerBinding> bindings,
-                                const PresentUbo& ubo)
+                                const PresentUbo& ubo, bool cycle_target)
 {
     DrawFullscreenPassUbo(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, &ubo,
-                          static_cast<Uint32>(sizeof(ubo)));
+                          static_cast<Uint32>(sizeof(ubo)), cycle_target);
 }
 
 void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                         SDL_GPUTexture* target_tex, bool clear_target,
                         const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
-                        const PresentUbo& ubo)
+                        const PresentUbo& ubo, bool cycle_target)
 {
     const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
         {{src_tex, ActiveGPU().res.linear_sampler.Get()}}};
-    DrawFullscreenPassBindings(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo);
+    DrawFullscreenPassBindings(cmd, pipe, target_tex, clear_target, viewport_rect, bindings, ubo,
+                               cycle_target);
 }
 
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
@@ -330,7 +334,7 @@ struct PresentSourceSpec
     int disp_w = 0;
     int disp_h = 0;
     float aspect = kAspectFourThirds;
-    AspectMode mode = AspectMode::FourThree;
+    AspectMode mode = AspectMode::Fit;
 };
 
 void CropOverscan(PresentSourceSpec& out, int page, int scale) noexcept
@@ -365,7 +369,7 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     PresentSourceSpec out{};
     out.disp_w = gpu.disp_w;
     out.disp_h = gpu.disp_h;
-    out.aspect = gpu.present.present_aspect_mode == AspectMode::ConsolePar
+    out.aspect = gpu.present.present_aspect_mode == AspectMode::FitCrt
                      ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
                                             gpu.present.display_pal)
                      : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
@@ -405,7 +409,7 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
         out.disp_w = kVRAMWidth;
         out.disp_h = kVRAMHeight;
         out.aspect = static_cast<float>(kVRAMWidth) / static_cast<float>(kVRAMHeight);
-        out.mode = AspectMode::FourThree;
+        out.mode = AspectMode::Fit;
         return out;
     }
     out.full_src = {gpu.disp_x * scale, gpu.disp_y * scale, gpu.disp_w * scale, gpu.disp_h * scale};
@@ -415,6 +419,10 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
 AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
                                     const PresentRect& full_dst) noexcept
 {
+    if (src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt)
+    {
+        return src.mode;
+    }
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
@@ -499,11 +507,65 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     }
 }
 
+bool EnsurePausedSceneTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
+{
+    auto& t = ActiveGPU().targets;
+    if (t.paused_scene_tex && t.paused_scene_w == sc_w && t.paused_scene_h == sc_h &&
+        t.paused_scene_fmt == fmt)
+    {
+        return true;
+    }
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    t.paused_scene_tex.Reset(
+        dev, CreateTexture2D(dev, sc_w, sc_h, fmt,
+                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    t.paused_scene_cached_gen = 0U;
+    if (!t.paused_scene_tex)
+    {
+        t.paused_scene_w = 0U;
+        t.paused_scene_h = 0U;
+        t.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+        return false;
+    }
+    t.paused_scene_w = sc_w;
+    t.paused_scene_h = sc_h;
+    t.paused_scene_fmt = fmt;
+    return true;
+}
+
+void BlitCachedPausedScene(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src, SDL_GPUTexture* dst,
+                           Uint32 w, Uint32 h) noexcept
+{
+    SDL_GPUBlitInfo blit{};
+    blit.source.texture = src;
+    blit.source.w = w;
+    blit.source.h = h;
+    blit.destination.texture = dst;
+    blit.destination.w = w;
+    blit.destination.h = h;
+    blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    blit.filter = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &blit);
+}
+
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
-                        SDL_GPUTexture* rgb24)
+                        SDL_GPUTexture* rgb24, PresentMode mode = PresentMode::Running)
 {
-    if (!ActiveGPU().disp_on)
+    GPUContext& gpu = ActiveGPU();
+    if (mode == PresentMode::Running)
+    {
+        InvalidatePausedSceneCache();
+        if (gpu.targets.paused_scene_tex)
+        {
+            gpu.targets.paused_scene_tex.Reset();
+            gpu.targets.paused_scene_w = 0U;
+            gpu.targets.paused_scene_h = 0U;
+            gpu.targets.paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+            gpu.targets.paused_scene_cached_gen = 0U;
+        }
+    }
+    if (!gpu.disp_on)
     {
         SDL_GPUColorTargetInfo blank{};
         blank.texture = swapchain;
@@ -513,13 +575,29 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
         const ScopedRenderPass clear_pass(cmd, &blank, 1);
         (void)clear_pass;
     }
+    else if (mode == PresentMode::Paused && !gpu.present.debug_show_vram &&
+             EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
+    {
+        auto& t = gpu.targets;
+        if (t.paused_scene_cached_gen != t.paused_scene_gen)
+        {
+            if (rgb24 == nullptr)
+            {
+                PrepareFractionalMotionForPresent(cmd);
+            }
+            ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
+            BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h, rgb24);
+            t.paused_scene_cached_gen = t.paused_scene_gen;
+        }
+        BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
+    }
     else
     {
         if (rgb24 == nullptr)
         {
             PrepareFractionalMotionForPresent(cmd);
         }
-        ResolveAllActiveMsaaTargets(cmd);
+        ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
         BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, rgb24);
     }
     RenderSwapchainOverlay(cmd, swapchain);
@@ -527,15 +605,23 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
 
 void PreparePausedTargets(const RasterSettings& applied)
 {
+    const int prev_ws = GetWidescreenExtraCols();
+    const bool prev_wide = static_cast<bool>(ActiveGPU().targets.wide_target);
     ApplyPendingWidescreen();
     const GPUContext& gpu = ActiveGPU();
     if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
     {
         (void)EnsureWideTarget();
     }
-    if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
+    const bool replayed = CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty;
+    if (replayed)
     {
         ReplayRecordedFrames();
+    }
+    if (replayed || prev_ws != GetWidescreenExtraCols() ||
+        prev_wide != static_cast<bool>(ActiveGPU().targets.wide_target))
+    {
+        InvalidatePausedSceneCache();
     }
 }
 
@@ -657,7 +743,7 @@ bool HasVisibleSwapchain() noexcept
     return (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
 }
 
-void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
+void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24, PresentMode mode)
 {
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
@@ -689,7 +775,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
             SDL_GetGPUSwapchainTextureFormat(ActiveGPU().res.device.get(), ActiveGPU().res.window);
         if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
         {
-            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24, mode);
         }
     }
 }
@@ -718,7 +804,7 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         {
             return;
         }
-        PresentToVisibleSwapchain(cmd, rgb24);
+        PresentToVisibleSwapchain(cmd, rgb24, mode);
     }
     UpdateFlashDamping();
     if (ActiveGPU().present.frame_batches > 0U || ActiveGPU().present.frame_triangles > 0U)
@@ -796,6 +882,12 @@ void PresentDisplay(bool flush_pending)
 void PresentPausedFrame()
 {
     PresentWithTiming(false, PresentMode::Paused);
+    if (!HasVisibleSwapchain())
+    {
+        constexpr int kMinimizedPausedWaitMs = 50;
+        SDL_WaitEventTimeout(nullptr, kMinimizedPausedWaitMs);
+        return;
+    }
     if (!ActiveGPU().present.use_driver_vsync)
     {
         const double hz = DisplayRefreshHz();
@@ -853,9 +945,9 @@ PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, Presen
         return {full_src, platform::gfx::detail::IntegerRectInWindow(win_w, win_h, disp_w, disp_h,
                                                                      display_aspect)};
     }
-    if (mode == AspectMode::Crop16x9)
+    if (mode == AspectMode::ZoomFill)
     {
-        return platform::gfx::detail::Crop16x9Layout(win_w, win_h, full_src, display_aspect);
+        return platform::gfx::detail::ZoomFillLayout(win_w, win_h, full_src, display_aspect);
     }
     return {full_src, platform::gfx::detail::FitRectToWindow(display_aspect, win_w, win_h)};
 }
@@ -987,7 +1079,7 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     }
     else if (gpu.layer_composite_fn != nullptr)
     {
-        gpu.layer_composite_fn(cmd, src, orig_src, page_y);
+        gpu.layer_composite_fn(cmd, src, orig_src, orig_src, page_y);
     }
     width = src.rect.w;
     height = src.rect.h;

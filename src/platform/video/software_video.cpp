@@ -3,10 +3,10 @@
 // Copyright (c) 2026 Raúl Correia and BOF3 contributors. See NOTICE.
 #include "console/gpu/video.h"
 
-#include "base/bits.h"
-#include "base/endian.h"
-#include "base/geometry.h"
-#include "base/log.h"
+#include "base/log/log.h"
+#include "base/math/bits.h"
+#include "base/math/endian.h"
+#include "base/math/geometry.h"
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
@@ -2077,7 +2077,7 @@ bool SoftwareVideo::Scanout()
         return true;
     }
     const auto layout =
-        ComputePresentLayout(AspectMode::ConsolePar, width, height, {0, 0, w, h}, w, h,
+        ComputePresentLayout(AspectMode::FitCrt, width, height, {0, 0, w, h}, w, h,
                              ConsoleDisplayAspect(m_gpu.disp_horiz, m_vertical, m_pal));
     const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
     const auto shake_px_x =

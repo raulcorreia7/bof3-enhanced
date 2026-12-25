@@ -1,10 +1,10 @@
 #include "engine/localization.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/log.h"
-#include "base/utf8.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/text/utf8.h"
 
 #include <algorithm>
 #include <array>

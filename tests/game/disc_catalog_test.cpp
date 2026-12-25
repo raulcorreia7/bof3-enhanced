@@ -8,7 +8,7 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 #include <sys/lz77.h>
 
 #include <algorithm>
@@ -33,6 +33,16 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
+#include "sys/sched.h"
+
+    struct AreaCameraMotionView
+    {
+        uint8_t bytes[0x0C];
+    };
+
+    constexpr std::size_t kOffCamMoving = 0x0AU;
+    extern AreaCameraMotionView g_AreaCameraMotion;
+
     struct EmiStreamView
     {
         uint8_t bytes[0x32C];
@@ -70,6 +80,9 @@ extern "C"
     int Port_FastEmiArchiveLoad(uint32_t emi_id);
     void EMI_ArchiveLoad(uint32_t emi_id);
     void EMI_Update(void);
+    int EMI_IsReady(void);
+    int NativeIsLoadingTransition(void);
+    void Game_UpdateMain(void);
 }
 // NOLINTEND(readability-identifier-naming)
 
@@ -420,9 +433,13 @@ void TestDirectHostEmiAndCache(MemoryDisc& disc)
     CHECK((s_overlay_hook_calls == 2 && s_first_bytes_left == kCopyPayloadSize &&
            s_last_bytes_left <= psx::kSectorSize));
     CHECK((core::ReadLe32(g_EmiStream.bytes + kOffRequestedSlot) == 0U && g_EmiStreamMode == 1U &&
-           g_EmiStream.bytes[kOffState] == 3U && g_EmiStream.bytes[kOffCdState] == kCdStateIdle &&
+           g_EmiStream.bytes[kOffState] == 2U && g_EmiStream.bytes[kOffCdState] == kCdStateIdle &&
            g_EmiStreamFlags == 0U && g_EmiStream.bytes[kOffReadStatus] == 0U &&
            g_EmiStream.bytes[kOffVabUploadBusy] == 0U));
+    CHECK(EMI_IsReady() == 0);
+    EMI_Update();
+    CHECK(g_EmiStream.bytes[kOffState] == 3U);
+    CHECK(EMI_IsReady() == 1);
     CHECK((g_EmiUploadRect.w == 0x20 && g_EmiUploadRect.h == 0x20 && g_EmiVRAMEntryCount == 2U &&
            g_EmiVRAMRow == 1U && g_EmiVRAMStep == 0U));
     CHECK((std::memcmp(psx_host_ptr(kCopyDestAddr), copy_data.data(), copy_data.size()) == 0 &&
@@ -578,6 +595,57 @@ TEST_CASE("disc_catalog_test")
     TestFallbacks(disc);
     TestFastLoadThrottleFix(*console);
     BenchmarkEmiLoad(disc);
+
+    // LoadingTurbo must never fire when XA is active (g_EmiStreamMode == 2 or XA service busy)
+    // or during battle WalkIn (2) / Setup (4) substates.
+    {
+        const auto saved_entry = g_SysThreads[0].entry;
+        const auto saved_mode = g_SysThreads[0].tail.game_entry.state;
+        const auto saved_substate = g_SysThreads[0].tail.game_entry.substate;
+        const uint8_t saved_cam = g_AreaCameraMotion.bytes[kOffCamMoving];
+        const uint8_t saved_emi_mode = g_EmiStreamMode;
+        const uint8_t saved_emi_state = g_EmiStream.bytes[kOffState];
+        const uint8_t saved_xa_state = g_SndXA.bytes[kOffXaServiceState];
+
+        constexpr uint8_t kGameModeBattle = 5U;
+        g_SysThreads[0].entry = &Game_UpdateMain;
+        g_SysThreads[0].tail.game_entry.state = kGameModeBattle;
+        g_AreaCameraMotion.bytes[kOffCamMoving] = 0U;
+        g_EmiStream.bytes[kOffState] = 1U; // EMI_IsReady() == 0
+        g_SndXA.bytes[kOffXaServiceState] = 0U;
+
+        // LoadArchive (3) with EMI data load active -> PureBlockingLoad (1).
+        g_SysThreads[0].tail.game_entry.substate = 3U;
+        g_EmiStreamMode = 1U;
+        CHECK(NativeIsLoadingTransition() == 1);
+
+        // Return (7) with EMI data load active -> PureBlockingLoad (1).
+        g_SysThreads[0].tail.game_entry.substate = 7U;
+        CHECK(NativeIsLoadingTransition() == 1);
+
+        // WalkIn (2) and Setup (4) must never trigger LoadingTurbo.
+        g_SysThreads[0].tail.game_entry.substate = 2U;
+        CHECK(NativeIsLoadingTransition() == 0);
+        g_SysThreads[0].tail.game_entry.substate = 4U;
+        CHECK(NativeIsLoadingTransition() == 0);
+
+        // Active XA stream (g_EmiStreamMode == 2) or busy XA service must never trigger
+        // LoadingTurbo.
+        g_SysThreads[0].tail.game_entry.substate = 3U;
+        g_EmiStreamMode = 2U;
+        CHECK(NativeIsLoadingTransition() == 0);
+        g_EmiStreamMode = 1U;
+        g_SndXA.bytes[kOffXaServiceState] = 1U;
+        CHECK(NativeIsLoadingTransition() == 0);
+
+        g_SysThreads[0].entry = saved_entry;
+        g_SysThreads[0].tail.game_entry.state = saved_mode;
+        g_SysThreads[0].tail.game_entry.substate = saved_substate;
+        g_AreaCameraMotion.bytes[kOffCamMoving] = saved_cam;
+        g_EmiStreamMode = saved_emi_mode;
+        g_EmiStream.bytes[kOffState] = saved_emi_state;
+        g_SndXA.bytes[kOffXaServiceState] = saved_xa_state;
+    }
 
     psx::DetachDisc();
     psx::SetActiveConsole(nullptr);

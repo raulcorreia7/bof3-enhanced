@@ -1,0 +1,374 @@
+#include "base/os/os.h"
+#include "base/os/os_internal.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <emscripten/emscripten.h>
+#include <fcntl.h>
+#include <filesystem>
+#include <new>
+#include <span>
+#include <string>
+#include <string_view>
+#include <sys/stat.h>
+#include <system_error>
+#include <unistd.h>
+
+namespace core
+{
+namespace
+{
+
+// clang-format off
+// NOLINTBEGIN(readability-identifier-naming)
+EM_JS(int, emscripten_is_browser_runtime, (), {
+    return (typeof window !== 'undefined' && typeof requestAnimationFrame !== 'undefined') ? 1 : 0;
+});
+
+EM_JS(void, emscripten_mount_idbfs, (const char* path_ptr), {
+    if (typeof FS === 'undefined' || typeof IDBFS === 'undefined') {
+        return;
+    }
+    const dir = UTF8ToString(path_ptr);
+    try {
+        FS.mkdirTree(dir);
+        FS.mount(IDBFS, {autoPersist: true}, dir);
+        FS.syncfs(true, function(err) {
+            if (err && typeof console !== 'undefined') {
+                console.error('IDBFS mount sync failed:', err);
+            }
+        });
+    } catch (err) {
+        // Already mounted or running without IndexedDB.
+    }
+});
+
+EM_JS(void, emscripten_flush_idbfs, (), {
+    if (typeof FS === 'undefined' || typeof IDBFS === 'undefined') {
+        return;
+    }
+    FS.syncfs(false, function(err) {
+        if (err && typeof console !== 'undefined') {
+            console.error('IDBFS flush failed:', err);
+        }
+    });
+});
+// NOLINTEND(readability-identifier-naming)
+// clang-format on
+
+struct MainLoopContext
+{
+    MainLoopStepFn step = nullptr;
+    void* user_data = nullptr;
+    bool active = false;
+};
+
+MainLoopContext s_main_loop{};
+
+bool IsBrowserRuntime() noexcept
+{
+    return emscripten_is_browser_runtime() != 0;
+}
+
+void MainLoopTrampoline(void* raw_ctx)
+{
+    auto* ctx = static_cast<MainLoopContext*>(raw_ctx);
+    if (ctx == nullptr || ctx->step == nullptr || !ctx->active)
+    {
+        emscripten_cancel_main_loop();
+        return;
+    }
+    if (!ctx->step(ctx->user_data))
+    {
+        ctx->active = false;
+        emscripten_cancel_main_loop();
+    }
+}
+
+} // namespace
+
+bool IsStderrTty()
+{
+    return isatty(STDERR_FILENO) != 0;
+}
+
+void RecordObservedThread() {}
+
+std::span<const std::uintptr_t> SampleObservedThreadStack()
+{
+    return {};
+}
+
+std::size_t CaptureCurrentStack(std::span<std::uintptr_t> /*out*/) noexcept
+{
+    return 0U;
+}
+
+void InstallCrashHandlers(CrashHandlerFn handler)
+{
+    detail::StoreCrashHandler(handler);
+}
+
+void UninstallCrashHandlers()
+{
+    detail::StoreCrashHandler(nullptr);
+}
+
+bool MakeDirectoryRaw(const char* path) noexcept
+{
+    constexpr mode_t kDirMode = 0755;
+    return path != nullptr && mkdir(path, kDirMode) == 0;
+}
+
+int OpenWriteFileRaw(const char* path) noexcept
+{
+    constexpr mode_t kFileMode = 0644;
+    return path != nullptr ? open(path, O_CREAT | O_WRONLY | O_TRUNC, kFileMode) : -1;
+}
+
+void WriteBytesRaw(int fd, std::span<const char> data) noexcept
+{
+    if (fd < 0)
+    {
+        return;
+    }
+    std::size_t offset = 0U;
+    while (offset < data.size())
+    {
+        const auto wrote = write(fd, data.data() + offset, data.size() - offset);
+        if (wrote <= 0)
+        {
+            break;
+        }
+        offset += static_cast<std::size_t>(wrote);
+    }
+}
+
+void WriteStderrRaw(std::string_view text) noexcept
+{
+    WriteTextRaw(STDERR_FILENO, text);
+}
+
+void CloseFileRaw(int fd) noexcept
+{
+    if (fd >= 0)
+    {
+        (void)close(fd);
+    }
+}
+
+std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::error_code& ec)
+{
+    return std::filesystem::symlink_status(path, ec);
+}
+
+bool IsExecutableFile(const std::filesystem::path& /*path*/) noexcept
+{
+    return false;
+}
+
+std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
+{
+    return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;
+}
+
+std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path)
+{
+    constexpr mode_t kOwnerReadWrite = S_IRUSR | S_IWUSR;
+    const int fd = open(file_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kOwnerReadWrite);
+    if (fd < 0)
+    {
+        return nullptr;
+    }
+    std::FILE* file = fdopen(fd, "wb");
+    if (file == nullptr)
+    {
+        (void)close(fd);
+    }
+    return file;
+}
+
+bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept
+{
+    if (file == nullptr || offset < 0)
+    {
+        return false;
+    }
+    return fseeko(file, static_cast<off_t>(offset), SEEK_SET) == 0;
+}
+
+bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::filesystem::path& to,
+                               std::string* error_out)
+{
+    std::error_code ec;
+    std::filesystem::rename(from, to, ec);
+    if (ec)
+    {
+        detail::SetProcessError(error_out, "cannot rename \"" + from.string() + "\" to \"" +
+                                               to.string() + "\": " + ec.message());
+        return false;
+    }
+    return true;
+}
+
+RawProcessCounters ReadProcessCountersPlatform() noexcept
+{
+    return RawProcessCounters{};
+}
+
+bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
+{
+    return localtime_r(&seconds, &out) != nullptr;
+}
+
+} // namespace core
+
+namespace platform::memory
+{
+namespace
+{
+
+bool ReadFdExact(int fd, std::uint8_t* dst, std::size_t size) noexcept
+{
+    std::size_t offset = 0U;
+    while (offset < size)
+    {
+        const auto got = ::read(fd, dst + offset, size - offset);
+        if (got <= 0)
+        {
+            return false;
+        }
+        offset += static_cast<std::size_t>(got);
+    }
+    return true;
+}
+
+} // namespace
+
+bool MapReadOnlyFile(const std::filesystem::path& file_path, MappedFileView& out,
+                     bool /*sequential*/) noexcept
+{
+    out = {};
+    const int fd = ::open(file_path.c_str(), O_RDONLY);
+    if (fd < 0)
+    {
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0)
+    {
+        (void)::close(fd);
+        return false;
+    }
+    const auto size = static_cast<std::size_t>(st.st_size);
+    auto* buffer = new (std::nothrow) std::uint8_t[size];
+    if (buffer == nullptr)
+    {
+        (void)::close(fd);
+        return false;
+    }
+    const bool ok = ReadFdExact(fd, buffer, size);
+    (void)::close(fd);
+    if (!ok)
+    {
+        delete[] buffer;
+        return false;
+    }
+    out.data = buffer;
+    out.size = size;
+    return true;
+}
+
+void UnmapReadOnlyFile(MappedFileView& view) noexcept
+{
+    delete[] view.data;
+    view = {};
+}
+
+} // namespace platform::memory
+
+namespace core
+{
+
+std::string_view SharedLibraryExtension() noexcept
+{
+    return "wasm";
+}
+
+void RunMainLoopPlatform(MainLoopStepFn step, void* user_data)
+{
+    if (step == nullptr)
+    {
+        return;
+    }
+    if (!IsBrowserRuntime())
+    {
+        while (step(user_data))
+        {
+        }
+        return;
+    }
+    s_main_loop = MainLoopContext{.step = step, .user_data = user_data, .active = true};
+    emscripten_set_main_loop_arg(MainLoopTrampoline, &s_main_loop, 0, true);
+}
+
+void MountPersistentSavesPlatform(std::string_view mount_path)
+{
+    if (mount_path.empty() || !IsBrowserRuntime())
+    {
+        return;
+    }
+    const std::string path_str(mount_path);
+    emscripten_mount_idbfs(path_str.c_str());
+}
+
+void FlushPersistentSavesPlatform()
+{
+    if (!IsBrowserRuntime())
+    {
+        return;
+    }
+    emscripten_flush_idbfs();
+}
+
+void ConfigureCurrentThreadForPacing() noexcept {}
+
+void ConfigureCurrentThreadForBackground() noexcept {}
+
+namespace detail
+{
+
+unsigned long ProcessIDForNames() noexcept
+{
+    return static_cast<unsigned long>(getpid());
+}
+
+void MarkExecutable(const std::filesystem::path& /*path*/) noexcept {}
+
+bool WaitForParentExit(unsigned long /*pid*/) noexcept
+{
+    return false;
+}
+
+bool LaunchDetached(const std::filesystem::path& /*executable*/,
+                    const std::vector<std::string>& /*args*/, bool /*helper*/,
+                    std::string* error_out)
+{
+    SetProcessError(error_out, "detached process launch is not supported on WebAssembly");
+    return false;
+}
+
+bool LaunchHelperProcess(const std::filesystem::path& /*helper_exe*/,
+                         const std::vector<std::string>& /*helper_args*/, std::string& error_out)
+{
+    error_out = "self-update helper processes are not supported on WebAssembly";
+    return false;
+}
+
+void CleanupUpdateHelperDir(char** /*argv*/) noexcept {}
+
+} // namespace detail
+} // namespace core

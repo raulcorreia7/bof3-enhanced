@@ -9,7 +9,7 @@
 #include "game/party/party_lineup_sync.h"
 #include "game/runtime_lifecycle.h"
 
-#include "base/log.h"
+#include "base/log/log.h"
 
 #include <algorithm>
 #include <array>

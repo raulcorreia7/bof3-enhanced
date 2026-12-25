@@ -44,7 +44,7 @@ bof3_add_library(
         toolkit/widgets.h
         toolkit/mod_theme.h
     PUBLIC_LIBS settings host_io core image_decode
-    PRIVATE_LIBS tomlpp
+    PRIVATE_LIBS tomlpp ankerl::unordered_dense
 )
 if(BOF3_MD4C_TARGET)
     target_link_libraries(ui_toolkit PRIVATE "${BOF3_MD4C_TARGET}")

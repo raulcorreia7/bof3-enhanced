@@ -1,6 +1,6 @@
 #include "engine/dev/inspector_model.h"
 
-#include "base/metrics.h"
+#include "base/log/metrics.h"
 #include "engine/diagnostics/metrics.h"
 
 #include <cstddef>

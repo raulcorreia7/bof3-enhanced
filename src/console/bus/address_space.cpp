@@ -2,8 +2,8 @@
 
 #include "console/bus/arena.h"
 
-#include "base/memory.h"
-#include "base/os.h"
+#include "base/memory/memory.h"
+#include "base/os/os.h"
 
 #include <algorithm>
 #include <array>

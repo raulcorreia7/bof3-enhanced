@@ -2,7 +2,7 @@
 #include "console/bus/arena.h"
 
 #include "../suite.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "features/achievements/client.h"
 #include "features/achievements/probe.h"
 
@@ -13,7 +13,7 @@
   #include <rc_hash.h>
 #endif
 
-#include "base/memory_view.h"
+#include "base/memory/memory_view.h"
 
 #include <array>
 #include <atomic>

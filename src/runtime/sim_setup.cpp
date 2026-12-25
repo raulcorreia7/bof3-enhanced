@@ -1,6 +1,6 @@
 #include "runtime/sim_setup.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include <toml++/toml.hpp>
 
 #include <cstdint>
