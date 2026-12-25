@@ -1234,6 +1234,22 @@ void CheckTaskPoolDrainPendingWaits()
     pool.DrainPending();
     CHECK(finished.load(std::memory_order_acquire));
     CHECK(pool.Stats().queued == 0U);
+
+    // Stress concurrent DrainPending waiters against bursts of short jobs to catch lost wakeups.
+    u::jobs::TaskPool stress_pool(4, 256);
+    std::atomic<int> total{0};
+    for (int iter = 0; iter < 200; ++iter)
+    {
+        for (int j = 0; j < 4; ++j)
+        {
+            CHECK(stress_pool.Submit([&total] { total.fetch_add(1, std::memory_order_relaxed); }));
+        }
+        std::thread waiter([&stress_pool] { stress_pool.DrainPending(); });
+        stress_pool.DrainPending();
+        waiter.join();
+    }
+    CHECK(total.load(std::memory_order_acquire) == 800);
+    CHECK(stress_pool.Stats().queued == 0U);
 }
 
 void TestTaskPool()
@@ -1364,6 +1380,36 @@ void CheckFileWatcherNestedSubdirAndIgnore(const fs::path& dir)
     fs::remove(late_dir / "mod.lua", ec);
     const auto deleted = watcher.Poll(50U);
     CHECK((deleted.size() == 1U && deleted[0] == id));
+
+    // Broken symlink must be ignored without throwing or crashing.
+    fs::create_symlink(dir / "does_not_exist.lua", root / "broken.lua", ec);
+    (void)watcher.Poll(60U);
+
+    // Moving a directory containing a matching file into the watch root must attach watches to it.
+    const fs::path external_dir = dir / "external_mod";
+    fs::create_directories(external_dir, ec);
+    WriteTextFile(external_dir / "entry.lua", "return 1");
+    const fs::path moved_dir = root / "moved_in";
+    fs::rename(external_dir, moved_dir, ec);
+    const auto moved_hit = watcher.Poll(70U);
+    CHECK((moved_hit.size() == 1U && moved_hit[0] == id));
+
+    // Editing and renaming a file inside the moved-in directory must still fire.
+    WriteTextFile(moved_dir / "entry.lua", "return 2345");
+    const auto edited_hit = watcher.Poll(80U);
+    CHECK((edited_hit.size() == 1U && edited_hit[0] == id));
+
+    fs::rename(moved_dir / "entry.lua", moved_dir / "renamed.lua", ec);
+    const auto renamed_hit = watcher.Poll(90U);
+    CHECK((renamed_hit.size() == 1U && renamed_hit[0] == id));
+
+    // Repeated add/remove cycles must remain clean.
+    for (int i = 0; i < 16; ++i)
+    {
+        const std::uint64_t tmp_id = watcher.AddDirectory("tmp", root, {".lua"}, true, 0U);
+        CHECK(watcher.Remove(tmp_id));
+    }
+    CHECK(watcher.Count() == 1U);
 }
 
 void TestFileWatcher()
