@@ -8,6 +8,7 @@
 #include "console/spu/audio.h"
 
 #include "base/build_info.h"
+#include "base/cpu.h"
 #include "base/feature_flags.h"
 #include "base/fs.h"
 #include "base/log.h"
@@ -1992,6 +1993,7 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
         if (perf.asset_cache)
         {
             const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
+            core::SetSystemRamMiB(hw.system_ram_mib);
             app.asset_cache = std::make_shared<BoundedByteLruCache>(
                 AssetCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
             vfs->SetCache(app.asset_cache);
@@ -2418,6 +2420,7 @@ void ConfigurePostHostPerformance(Session& app)
     psx::SetAssetCacheEnabled(perf.asset_cache);
     psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
     const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
+    core::SetSystemRamMiB(hw.system_ram_mib);
     platform::gfx::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
     platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));

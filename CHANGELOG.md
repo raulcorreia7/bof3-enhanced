@@ -13,8 +13,9 @@ All user-visible changes to the port. The format follows
 - **Performance & Memory**
   - Cached decoded SPU ADPCM blocks, tightened voice mixing and resampler loops, and batched GPU
     texture uploads with a VRAM `RegionIndex`.
-  - Moved HD texture decoding onto `core::jobs::SharedTaskPool()` during interactive play and added
-    parallel EMI predecode on boot.
+  - Moved HD texture decoding onto `core::jobs::SharedTaskPool()` during interactive play, added
+    parallel EMI predecode on boot scaled to host RAM (`16 MiB` / `32 MiB` / `64 MiB`), and added
+    MSVC CPUID probing in `core::CPUFeatures()`.
   - Replaced per-task heap allocations in `core::jobs::TaskPool` with a lock-free slot pool,
     simplified `core::memory::Arena` to direct `StackArena` and `HeapArena` types, moved
     `SharedScratchPool` to `thread_local`, pre-reserved GPU hot buffers on device init, and reused

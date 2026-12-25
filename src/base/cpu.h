@@ -3,6 +3,10 @@
 #include <atomic>
 #include <cstdint>
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+  #include <intrin.h>
+#endif
+
 namespace core
 {
 
@@ -45,6 +49,34 @@ inline constexpr std::uint32_t kCPUBitNeon = 1U << 3U;
     f.sse2 = __builtin_cpu_supports("sse2") != 0;
     f.sse4_1 = __builtin_cpu_supports("sse4.1") != 0;
     f.avx2 = __builtin_cpu_supports("avx2") != 0;
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    int leaf0[4]{};
+    __cpuid(leaf0, 0);
+    const int max_leaf = leaf0[0];
+    if (max_leaf >= 1)
+    {
+        int leaf1[4]{};
+        __cpuid(leaf1, 1);
+        constexpr int kEdxSse2Bit = 1 << 26;
+        constexpr int kEcxSse41Bit = 1 << 19;
+        constexpr int kEcxOsxsaveBit = 1 << 27;
+        constexpr int kEcxAvxBit = 1 << 28;
+        f.sse2 = (leaf1[3] & kEdxSse2Bit) != 0;
+        f.sse4_1 = (leaf1[2] & kEcxSse41Bit) != 0;
+        const bool osxsave_avx =
+            (leaf1[2] & (kEcxOsxsaveBit | kEcxAvxBit)) == (kEcxOsxsaveBit | kEcxAvxBit);
+        if (osxsave_avx && max_leaf >= 7)
+        {
+            constexpr unsigned long long kXcr0SseAvxMask = (1ULL << 1U) | (1ULL << 2U);
+            if ((_xgetbv(0) & kXcr0SseAvxMask) == kXcr0SseAvxMask)
+            {
+                int leaf7[4]{};
+                __cpuidex(leaf7, 7, 0);
+                constexpr int kEbxAvx2Bit = 1 << 5;
+                f.avx2 = (leaf7[1] & kEbxAvx2Bit) != 0;
+            }
+        }
+    }
 #elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
     f.sse2 = true;
 #endif
@@ -66,7 +98,23 @@ inline std::atomic<std::uint32_t>& CPUFeatureGeneration() noexcept
     return s_gen;
 }
 
+inline std::atomic<int>& SystemRamMiBStore() noexcept
+{
+    static std::atomic<int> s_mib{0};
+    return s_mib;
+}
+
 } // namespace detail
+
+inline void SetSystemRamMiB(int mib) noexcept
+{
+    detail::SystemRamMiBStore().store(mib > 0 ? mib : 0, std::memory_order_release);
+}
+
+[[nodiscard]] inline int SystemRamMiB() noexcept
+{
+    return detail::SystemRamMiBStore().load(std::memory_order_acquire);
+}
 
 inline void SetCPUFeatures(CPUFeatureSet features) noexcept
 {

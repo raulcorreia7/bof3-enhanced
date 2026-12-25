@@ -5,8 +5,10 @@
 #include "game/hooks.h"
 
 #include "base/cache_pool.h"
+#include "base/cpu.h"
 #include "base/endian.h"
 #include "base/hash.h"
+#include "base/math.h"
 #include "base/task_pool.h"
 
 #include <algorithm>
@@ -52,8 +54,33 @@ constexpr std::size_t kEmiTocRowBytes = 16U;
 constexpr std::size_t kEmiOffLoadArg = 4U;
 constexpr std::size_t kEmiOffFirstWord = 8U;
 constexpr std::size_t kEmiOffType = 12U;
-constexpr std::size_t kMaxCacheBytes = 64ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMaxCacheEntries = 512U;
+constexpr std::size_t kMaxCacheBytesDefault = 64ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheBytesMedium = 32ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheBytesLow = 16ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxCacheEntriesDefault = 512U;
+constexpr std::size_t kMaxCacheEntriesMedium = 256U;
+constexpr std::size_t kMaxCacheEntriesLow = 128U;
+
+struct CacheBudget
+{
+    std::size_t max_bytes = kMaxCacheBytesDefault;
+    std::size_t max_entries = kMaxCacheEntriesDefault;
+};
+
+[[nodiscard]] CacheBudget CurrentCacheBudget() noexcept
+{
+    const std::size_t scale = core::SystemRamCacheTierScale(core::SystemRamMiB());
+    if (scale == 1U)
+    {
+        return {kMaxCacheBytesLow, kMaxCacheEntriesLow};
+    }
+    if (scale == 2U)
+    {
+        return {kMaxCacheBytesMedium, kMaxCacheEntriesMedium};
+    }
+    return {kMaxCacheBytesDefault, kMaxCacheEntriesDefault};
+}
+
 constexpr std::size_t kMaxVramTileX = 0x3E9U;
 constexpr std::size_t kMaxVramTileY = 0x1F5U;
 constexpr std::int16_t kVramTileDim = 0x20;
@@ -143,7 +170,8 @@ public:
 
     void Put(const CacheKey& key, std::vector<std::uint8_t> decoded)
     {
-        if (decoded.size() > kMaxCacheBytes)
+        const CacheBudget budget = CurrentCacheBudget();
+        if (decoded.size() > budget.max_bytes)
         {
             return;
         }
@@ -153,7 +181,7 @@ public:
             return;
         }
         while (!m_pool.Empty() &&
-               (m_bytes + decoded.size() > kMaxCacheBytes || m_pool.Size() >= kMaxCacheEntries))
+               (m_bytes + decoded.size() > budget.max_bytes || m_pool.Size() >= budget.max_entries))
         {
             const std::uint32_t victim = m_pool.SelectVictim();
             if (victim == core::cache::CachePool<DecodedArchive>::kInvalid)
@@ -797,7 +825,7 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
             }
         }
         const std::size_t cap = GuestRamCapacityFrom(entry.load_arg);
-        if (cap > 0U && cap <= kMaxCacheBytes)
+        if (cap > 0U && cap <= CurrentCacheBudget().max_bytes)
         {
             jobs.push_back(DecodeJob{i, cap});
         }
