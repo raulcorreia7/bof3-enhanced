@@ -1744,11 +1744,42 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
     CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
 }
 
+void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
+{
+    // Regression: at 90 Hz with decoupled render, sleeping straight to m_next_present_tp must
+    // skip the intermediate 59.826 Hz VBlank wake so EndTick never sleeps a second time.
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+    platform::PacedLoop loop;
+    loop.SetDecoupledRender(true);
+    loop.SetFrameLimit(core::kFrameLimitFps90);
+    const platform::PacedPlan first = loop.BeginTick(1U, false, true);
+    CHECK((first.vblanks == 1U && first.present && first.idle_present));
+    (void)loop.EndTick(video, first, false, false);
+
+    // Idle slot at ~11.1 ms.
+    const platform::PacedPlan sleep_idle = loop.BeginTick(1U, false, true);
+    CHECK((sleep_idle.vblanks == 0U && !sleep_idle.present && sleep_idle.slept));
+    const platform::PacedPlan idle_present = loop.BeginTick(1U, false, true);
+    CHECK((idle_present.vblanks == 0U && idle_present.present));
+    const platform::PacedTickTiming t_idle = loop.EndTick(video, idle_present, false, false);
+    CHECK((t_idle.presented && t_idle.pace_ms < 2.0F));
+
+    // Next VBlank (~16.7 ms) falls before the ~22.2 ms present deadline; must wake at ~22.2 ms.
+    const platform::PacedPlan sleep_vblank = loop.BeginTick(1U, false, true);
+    CHECK((sleep_vblank.vblanks == 0U && !sleep_vblank.present && sleep_vblank.slept));
+    const platform::PacedPlan vblank_present = loop.BeginTick(1U, false, true);
+    CHECK((vblank_present.vblanks == 1U && vblank_present.present));
+    const platform::PacedTickTiming t_vblank = loop.EndTick(video, vblank_present, false, false);
+    CHECK((t_vblank.presented && t_vblank.pace_ms < 2.0F));
+}
+
 void CheckPacedLoopDecoupledRender()
 {
     platform::gfx::NullHostVideo video;
     CheckDecoupledExplicitRates(video);
     CheckDecoupledUnlimitedAndSmooth(video);
+    CheckDecoupledSingleSleepPerPresent(video);
     platform::gfx::SetMotionInterpolationMode(
         static_cast<int>(platform::gfx::MotionInterpolationMode::Off));
     platform::PacedLoop gated;
