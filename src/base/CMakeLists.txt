@@ -39,6 +39,7 @@ set_source_files_properties(
 
 bof3_add_library(
     core
+    HOT
     SOURCES
         arena.cpp
         clock.cpp

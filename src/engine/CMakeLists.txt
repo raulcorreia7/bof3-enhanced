@@ -200,7 +200,6 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             engine_core
             PRIVATE media/opening.cpp
         )
-        option(BOF3_TEXTURE_PACK "Read GPU-ready RGBA texture overrides from PK4" ON)
         if(BOF3_TEXTURE_PACK)
             target_sources(engine_core PRIVATE media/textures.cpp)
             target_compile_definitions(engine_core PUBLIC ENGINE_TEXTURE_PACK=1)

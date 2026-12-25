@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -222,6 +223,34 @@ std::expected<void, std::string> RunAllDataPasses(Vm& vm, const ModLoadRequest& 
 
 }
 
+std::expected<std::unique_ptr<Vm>, std::string>
+ModScriptRuntime::BuildInitializedModVm(const ModLoadRequest& request)
+{
+    std::string error;
+    auto vm = CreateConfiguredVm(request, error);
+    if (!vm)
+    {
+        return std::unexpected(std::move(error));
+    }
+    const DataStageState snapshot = *m_data_stage;
+    if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
+    {
+        return std::unexpected(std::move(data_res.error()));
+    }
+    m_data_stage->frozen = true;
+    if (!request.control_source.empty())
+    {
+        if (auto loaded =
+                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
+            !loaded)
+        {
+            *m_data_stage = snapshot;
+            return std::unexpected(std::move(loaded.error()));
+        }
+    }
+    return vm;
+}
+
 std::expected<void, std::string> ModScriptRuntime::AddMod(ModLoadRequest request)
 {
     if (request.id.empty())
@@ -232,30 +261,13 @@ std::expected<void, std::string> ModScriptRuntime::AddMod(ModLoadRequest request
     {
         return std::unexpected("mod already loaded: " + request.id);
     }
-    std::string error;
-    auto vm = CreateConfiguredVm(request, error);
+    auto vm = BuildInitializedModVm(request);
     if (!vm)
     {
-        return std::unexpected(std::move(error));
-    }
-    const DataStageState snapshot = *m_data_stage;
-    if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
-    {
-        return data_res;
-    }
-    m_data_stage->frozen = true;
-    if (!request.control_source.empty())
-    {
-        if (auto loaded =
-                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
-            !loaded)
-        {
-            *m_data_stage = snapshot;
-            return loaded;
-        }
+        return std::unexpected(std::move(vm.error()));
     }
     m_mods.push_back(LoadedMod{
-        .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(vm)});
+        .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
@@ -269,30 +281,13 @@ std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest requ
     {
         return AddMod(std::move(request));
     }
-    std::string error;
-    auto vm = CreateConfiguredVm(request, error);
+    auto vm = BuildInitializedModVm(request);
     if (!vm)
     {
-        return std::unexpected(std::move(error));
-    }
-    const DataStageState snapshot = *m_data_stage;
-    if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
-    {
-        return data_res;
-    }
-    m_data_stage->frozen = true;
-    if (!request.control_source.empty())
-    {
-        if (auto loaded =
-                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
-            !loaded)
-        {
-            *m_data_stage = snapshot;
-            return loaded;
-        }
+        return std::unexpected(std::move(vm.error()));
     }
     it->version = std::move(request.version);
-    it->vm = std::move(vm);
+    it->vm = std::move(*vm);
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();

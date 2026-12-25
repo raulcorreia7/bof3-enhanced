@@ -22,6 +22,7 @@ endif()
 
 bof3_add_library(
     host_io
+    HOT
     SOURCES
         audio/audio_out.cpp
         window/bundled_packs.cpp
@@ -52,16 +53,16 @@ bof3_add_library(
 )
 if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
-bof3_add_library(
-    net_http
-    SOURCES
-        net/curl_process.cpp
-        net/http_client.cpp
-        net/http_client_os.cpp
-        net/transport.cpp
-    PUBLIC_LIBS core
-    PRIVATE_LIBS SDL3::SDL3
-)
+    bof3_add_library(
+        net_http
+        SOURCES
+            net/curl_process.cpp
+            net/http_client.cpp
+            net/http_client_os.cpp
+            net/transport.cpp
+        PUBLIC_LIBS core
+        PRIVATE_LIBS SDL3::SDL3
+    )
     if(WIN32)
         target_link_libraries(net_http PRIVATE winhttp)
     endif()
@@ -104,6 +105,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
     set_target_properties(psx_spv PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 set_target_properties(psx_spv PROPERTIES UNITY_BUILD OFF)
+bof3_disable_ipo(psx_spv)
 target_link_libraries(host_io PRIVATE psx_spv)
 if(TARGET net_http)
     target_link_libraries(host_io PUBLIC net_http)
@@ -116,6 +118,7 @@ bof3_enable_stl_pch(host_io <chrono> <cmath> <SDL3/SDL.h>)
 
 bof3_add_library(
     video_sdl
+    HOT
     SOURCES
         api_factories.cpp
         input/input_sdl.cpp
@@ -190,15 +193,9 @@ function(bof3_define_shared_upscaler_module)
         "${PROJECT_SOURCE_DIR}/src/platform/video/tex_upscale.cpp"
     )
     target_include_directories(tex_upscale_module PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
-    target_compile_definitions(tex_upscale_module PRIVATE ENHANCED_VERSION="${ENHANCED_DISPLAY_VERSION}")
     target_link_libraries(tex_upscale_module PRIVATE $<COMPILE_ONLY:video_sdl> project_warnings)
-    if(APPLE)
-        target_link_options(tex_upscale_module PRIVATE -Wl,-undefined,dynamic_lookup)
-    elseif(UNIX AND NOT ANDROID)
-        target_link_options(tex_upscale_module PRIVATE -Wl,--allow-shlib-undefined)
-    endif()
     bof3_strip_release(tex_upscale_module)
-    bof3_configure_shared_engine_module(tex_upscale_module ENGINE "${ARG_ENGINE}" OUTPUT_NAME tex_upscale)
+    bof3_configure_shared_module(tex_upscale_module ALLOW_UNDEFINED ENGINE "${ARG_ENGINE}" OUTPUT_NAME tex_upscale)
 endfunction()
 
 if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))

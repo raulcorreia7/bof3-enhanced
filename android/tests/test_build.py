@@ -336,7 +336,8 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("dladdr(", shared_lib_cpp)
 
         options_cpp = (repo_root / "src/engine/settings/options.cpp").read_text(encoding="utf-8")
-        self.assertIn("#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)", options_cpp)
+        self.assertIn("core::kPlatformMobile", options_cpp)
+        self.assertIn('"opengles"', options_cpp)
 
         launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
         self.assertNotIn("HttpURLConnection", launcher_java)

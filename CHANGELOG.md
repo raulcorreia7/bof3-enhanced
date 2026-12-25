@@ -6,6 +6,33 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.7] - 2026-12-25
+
+### Changed
+
+- **Build System & Packaging**
+  - Modularized CMake configuration, unified dependency resolution, and removed hardcoded target
+    lists and redundant shared-module aliases across `cmake/` and `src/`.
+  - Streamlined CI workflows and replaced `objdump` PE inspection in `tools/verify_release.sh` with
+    a cross-platform Python PE32+ and import verifier (`tools/check_release_assets.py --check-pe`).
+- **Runtime, Overlays & Rendering**
+  - Cleaned up the EMI overlay registry, fault-tolerant composition paths, and compile-time
+    feature/platform seams (`if constexpr` / `core::k*`), and flattened session boot, loop, option
+    parsing, and mod script dispatch helpers.
+  - Synced `third_party/bof3-decomp` to 428/428 byte-matching `main` + `enhanced` (`ab0bc6bb84`),
+    consolidating 28 fragmented engine/overlay translation units and migrating 56 `Seam_*` call
+    sites to `common/bounds.h`.
+  - Polished rendering paths and replaced hot-path `std::map` lookups in the mod script runtime with
+    `std::unordered_map`.
+
+### Fixed
+
+- **Compiler Warnings & Release Verification**
+  - Fixed a GCC `-Wstringop-overflow=` warning in `src/game/dev_room.cpp` by clamping formation slot
+    bounds.
+  - Fixed a Windows release verifier crash when inspecting PE32+ binaries on hosts without GNU
+    `objdump` PE support.
+
 ## [0.8.6] - 2026-12-24
 
 ### Fixed
@@ -1227,4 +1254,5 @@ All user-visible changes to the port. The format follows
 [0.8.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...v0.8.4
 [0.8.5]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...v0.8.5
 [0.8.6]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...v0.8.6
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...HEAD
+[0.8.7]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.6...v0.8.7
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...HEAD

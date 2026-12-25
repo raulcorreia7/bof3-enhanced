@@ -1,6 +1,26 @@
-# Target helpers, Release IPO/LTO tuning, and shared engine/game-module linking.
+# Target helpers, Release IPO/LTO tuning, and shared engine/module linking.
 
-# bof3_add_library(<name> [STATIC|OBJECT|INTERFACE] [PIC] [NO_WARNINGS] [NO_DEFAULT_INCLUDE]
+# Opt-in INTERFACE option targets so individual libraries declare their own tuning/visibility
+# without maintaining hardcoded target-name lists here.
+add_library(project_hot_opt INTERFACE)
+if(NOT MSVC)
+    set(_bof3_hot_flags -O3)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND _bof3_hot_flags ${_bof3_port_rel_flags})
+    endif()
+    target_compile_options(
+        project_hot_opt INTERFACE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_bof3_hot_flags}>
+    )
+endif()
+
+add_library(project_export_symbols INTERFACE)
+if(NOT MSVC)
+    target_compile_options(
+        project_export_symbols INTERFACE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-fvisibility=default>
+    )
+endif()
+
+# bof3_add_library(<name> [STATIC|OBJECT|INTERFACE] [PIC] [HOT] [NO_WARNINGS] [NO_DEFAULT_INCLUDE]
 #     [SOURCES ...] [HEADERS ...] [HEADER_BASE_DIR <dir>]
 #     [PUBLIC_LIBS ...] [PRIVATE_LIBS ...]
 #     [PUBLIC_INCLUDES ...] [PRIVATE_INCLUDES ...] [SYSTEM_PRIVATE_INCLUDES ...]
@@ -8,7 +28,7 @@
 function(bof3_add_library name)
     cmake_parse_arguments(
         ARG
-        "STATIC;OBJECT;INTERFACE;PIC;NO_WARNINGS;NO_DEFAULT_INCLUDE"
+        "STATIC;OBJECT;INTERFACE;PIC;HOT;NO_WARNINGS;NO_DEFAULT_INCLUDE"
         "HEADER_BASE_DIR"
         "SOURCES;HEADERS;PUBLIC_LIBS;PRIVATE_LIBS;PUBLIC_INCLUDES;PRIVATE_INCLUDES;SYSTEM_PRIVATE_INCLUDES;PUBLIC_DEFS;PRIVATE_DEFS"
         ${ARGN}
@@ -86,6 +106,9 @@ function(bof3_add_library name)
     endif()
 
     set(_priv_libs ${ARG_PRIVATE_LIBS})
+    if(ARG_HOT AND NOT _type STREQUAL "INTERFACE")
+        list(APPEND _priv_libs project_hot_opt)
+    endif()
     if(NOT ARG_NO_WARNINGS AND NOT _type STREQUAL "INTERFACE" AND TARGET project_warnings)
         list(APPEND _priv_libs project_warnings)
     endif()
@@ -144,39 +167,23 @@ function(bof3_strip_release target)
     endif()
 endfunction()
 
-function(bof3_finalize_targets)
-    bof3_disable_ipo(psx_spv)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BOF3_LINKER_MAP AND CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT _bof3_fast_ld_name STREQUAL "wild")
-        foreach(_mt IN ITEMS bof3-enhanced bof3_game_module)
-            if(TARGET ${_mt})
-                target_link_options(${_mt} PRIVATE $<$<CONFIG:Release>:LINKER:-Map,$<TARGET_FILE:${_mt}>.map>)
-            endif()
-        endforeach()
+function(bof3_enable_linker_map target)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BOF3_LINKER_MAP AND CMAKE_BUILD_TYPE STREQUAL "Release"
+       AND NOT _bof3_fast_ld_name STREQUAL "wild" AND TARGET "${target}")
+        target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:LINKER:-Map,$<TARGET_FILE:${target}>.map>)
     endif()
-    if(NOT MSVC)
-        set(_hot -O3)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            list(APPEND _hot ${_bof3_port_rel_flags})
-        endif()
-        foreach(_ht IN ITEMS core psx host_io video_sdl psyz lz4_lib)
-            if(TARGET ${_ht})
-                get_target_property(_type ${_ht} TYPE)
-                if(NOT _type STREQUAL "INTERFACE_LIBRARY")
-                    target_compile_options(${_ht} PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_hot}>)
-                endif()
+endfunction()
+
+function(bof3_export_symbols)
+    foreach(_t IN LISTS ARGN)
+        if(TARGET "${_t}")
+            get_target_property(_type "${_t}" TYPE)
+            if(NOT _type STREQUAL "INTERFACE_LIBRARY")
+                set_target_properties("${_t}" PROPERTIES ENHANCED_EXPORT_SYMBOLS ON)
+                target_link_libraries("${_t}" PRIVATE project_export_symbols)
             endif()
-        endforeach()
-        if(ENHANCED_SHARED_GAME_MODULE)
-            foreach(_et IN ITEMS platform core psx psyz machine sim)
-                if(TARGET ${_et})
-                    get_target_property(_type ${_et} TYPE)
-                    if(NOT _type STREQUAL "INTERFACE_LIBRARY")
-                        target_compile_options(${_et} PRIVATE $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-fvisibility=default>)
-                    endif()
-                endif()
-            endforeach()
         endif()
-    endif()
+    endforeach()
 endfunction()
 
 # Linker rescan groups and shared engine/game-module configuration.
@@ -209,19 +216,10 @@ function(_bof3_apply_static_cpp_runtime target)
 endfunction()
 
 function(bof3_configure_shared_engine target)
-    cmake_parse_arguments(ARG "" "OUTPUT_DIR" "" ${ARGN})
-    set(_export_targets core platform machine psx psyz host_io video_sdl)
-    if(ENHANCED_HOT_RELOAD_MODULES)
-        list(APPEND _export_targets
-            post_filters tex_upscale digest_log settings image_decode engine_core
-            ui_toolkit features achievements modding
-        )
+    cmake_parse_arguments(ARG "" "OUTPUT_DIR" "EXPORT_TARGETS" ${ARGN})
+    if(ARG_EXPORT_TARGETS)
+        bof3_export_symbols(${ARG_EXPORT_TARGETS})
     endif()
-    foreach(_t IN LISTS _export_targets)
-        if(TARGET ${_t})
-            set_target_properties(${_t} PROPERTIES ENHANCED_EXPORT_SYMBOLS ON)
-        endif()
-    endforeach()
     target_compile_definitions(${target} PRIVATE ENHANCED_SHARED_GAME_MODULE=1)
     set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON WINDOWS_EXPORT_ALL_SYMBOLS ON)
     if(ARG_OUTPUT_DIR)
@@ -234,6 +232,7 @@ function(bof3_configure_shared_engine target)
 endfunction()
 
 function(bof3_export_runtime target)
+    bof3_export_symbols(${ARGN})
     if(MSVC)
         target_link_options(${target} PRIVATE "/EXPORT:SsFCALL,DATA")
         foreach(_r IN LISTS ARGN)
@@ -254,8 +253,8 @@ function(bof3_export_runtime target)
     endif()
 endfunction()
 
-function(bof3_configure_shared_game_module target)
-    cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR;OUTPUT_NAME;VERSION_DEFINE;VERSION" "" ${ARGN})
+function(bof3_configure_shared_module target)
+    cmake_parse_arguments(ARG "ALLOW_UNDEFINED" "ENGINE;OUTPUT_DIR;OUTPUT_NAME;VERSION_DEFINE;VERSION" "" ${ARGN})
     set(_ver "${ARG_VERSION}")
     if(NOT _ver)
         set(_ver "${ENHANCED_DISPLAY_VERSION}")
@@ -291,11 +290,10 @@ function(bof3_configure_shared_game_module target)
             target_link_options(${target} PRIVATE -Wl,-z,max-page-size=16384)
         endif()
     else()
+        if(ARG_ALLOW_UNDEFINED)
+            target_link_options(${target} PRIVATE -Wl,--allow-shlib-undefined)
+        endif()
         add_dependencies(${ARG_ENGINE} ${target})
     endif()
     _bof3_apply_static_cpp_runtime(${target})
-endfunction()
-
-function(bof3_configure_shared_engine_module target)
-    bof3_configure_shared_game_module(${target} ${ARGN})
 endfunction()
