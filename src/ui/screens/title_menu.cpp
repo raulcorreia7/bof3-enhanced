@@ -32,10 +32,10 @@ constexpr std::uint8_t kConfirmSoundVBlanks = 96U;
 
 bool OffersTitleSettings(const OverlayState& ov)
 {
-    return ov.IsInstalled() && !ov.cfg.vanilla && ov.cfg.settings != nullptr &&
-           ov.cfg.settings->title_settings_shortcut && ov.boot_phase == BootPhase::Running &&
-           ov.cfg.initial_surface.empty() && ov.cfg.game != nullptr &&
-           ov.cfg.game->read_title_menu != nullptr;
+    return ov.IsInstalled() && !ov.cfg.host.vanilla && ov.cfg.host.settings != nullptr &&
+           ov.cfg.host.settings->title_settings_shortcut && ov.boot_phase == BootPhase::Running &&
+           ov.cfg.host.initial_surface.empty() && ov.cfg.host.game != nullptr &&
+           ov.cfg.host.game->read_title_menu != nullptr;
 }
 
 std::string_view TitleLabel(const OverlayState& ov)
@@ -107,15 +107,15 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
 
 ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
 {
-    if (ov.active_backend == nullptr || ov.cfg.game == nullptr ||
-        ov.cfg.game->read_title_settings_art == nullptr)
+    if (ov.active_backend == nullptr || ov.cfg.host.game == nullptr ||
+        ov.cfg.host.game->read_title_settings_art == nullptr)
     {
         return ui::kInvalidTexture;
     }
 
-    const int scale = TitleArtScale(ov.cfg.settings);
+    const int scale = TitleArtScale(ov.cfg.host.settings);
     const int algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
-    const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.settings, scale);
+    const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.host.settings, scale);
     TitleSettingsState& ts = ov.title_settings;
     if (ts.art_texture != ui::kInvalidTexture && ts.art_scale == scale && ts.art_algo == algo &&
         ts.art_filter == filter)
@@ -127,7 +127,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
 
     std::vector<std::uint32_t> src(static_cast<std::size_t>(runtime::kTitleSettingsArtW) *
                                    static_cast<std::size_t>(runtime::kTitleSettingsArtH));
-    if (!ov.cfg.game->read_title_settings_art(src))
+    if (!ov.cfg.host.game->read_title_settings_art(src))
     {
         return ui::kInvalidTexture;
     }
@@ -159,9 +159,9 @@ runtime::TitleSettingsRow CurrentTitleRow(const OverlayState& ov)
 
 void ShowTitleRow(const OverlayState& ov)
 {
-    if (ov.cfg.game != nullptr && ov.cfg.game->show_title_settings != nullptr)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->show_title_settings != nullptr)
     {
-        ov.cfg.game->show_title_settings(CurrentTitleRow(ov));
+        ov.cfg.host.game->show_title_settings(CurrentTitleRow(ov));
     }
 }
 
@@ -181,9 +181,9 @@ void StepConfirmSound(OverlayState& ov)
 
 void ApplyTitleAction(const OverlayState& ov, runtime::TitleMenuAction action)
 {
-    if (ov.cfg.game != nullptr && ov.cfg.game->title_menu_action != nullptr)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->title_menu_action != nullptr)
     {
-        ov.cfg.game->title_menu_action(action);
+        ov.cfg.host.game->title_menu_action(action);
     }
 }
 
@@ -264,7 +264,7 @@ runtime::TitleMenu ReadTitleMenu(const OverlayState& ov)
     {
         return {};
     }
-    return ov.cfg.game->read_title_menu();
+    return ov.cfg.host.game->read_title_menu();
 }
 
 void ReleaseTitleSettingsTexture(OverlayState& ov)

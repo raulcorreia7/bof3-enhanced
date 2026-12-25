@@ -1,6 +1,7 @@
 #include "console/bus/arena.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/video.h"
+#include "game/hooks.h"
 
 #include "base/endian.h"
 #include "base/hash.h"
@@ -1079,17 +1080,23 @@ extern "C"
 
     // START panels park at x=-100 and x=320. Keep the wallpaper in the
     // extra columns, but clip the task list just as the original display did.
+    static const void* s_panel_tail;
     static const void* s_panel_start;
     static u32 s_panel_frame;
     static u8 s_panel_buffer;
 
-    void UpdatePanelTasks(void)
+    void Port_UiPanelUpdateBegin(void)
     {
-        const auto* tail = g_GfxOTHeads[GFX_LAYER_UI];
-        UI_PanelUpdateTasks();
+        s_panel_tail = g_GfxOTHeads[GFX_LAYER_UI];
+    }
+
+    void Port_UiPanelUpdateEnd(void)
+    {
         if (g_GameMode == GAME_MODE_MENU)
         {
-            s_panel_start = tail && tail != g_GfxOTHeads[GFX_LAYER_UI] ? nextPrim(tail) : nullptr;
+            s_panel_start = s_panel_tail && s_panel_tail != g_GfxOTHeads[GFX_LAYER_UI]
+                                ? nextPrim(s_panel_tail)
+                                : nullptr;
             s_panel_frame = g_FrameCount;
             s_panel_buffer = g_GfxBufferIndex;
         }
@@ -1186,9 +1193,8 @@ extern "C"
     static u32 s_label_frame;
     static u16 s_label_key;
 
-    u8* ItemLabelRecord(s32 category, s32 id)
+    u8* Port_HookItemRecord(s32 category, s32 id, u8* record)
     {
-        u8* record = Item_GetRecord(category, id);
         s_label_record = record;
         s_label_frame = g_FrameCount;
         const auto group = static_cast<unsigned>(category) & BYTE_MASK;
@@ -1243,13 +1249,12 @@ extern "C"
         }
     }
 
-    void DrawItemLabel(s16 x, s16 y, s32 palette, u32 byte_count, u8* text)
+    void Port_HookTextDrawBegin(s16 x, s16 y, const u8* text)
     {
         if (s_label_key && text == s_label_record && s_label_frame == g_FrameCount)
         {
             TagItemIcon(x, y, s_label_key);
         }
-        UI_TextDraw(x, y, palette, byte_count, text);
     }
 
     u16 ItemIconPacketKey(const void* packet)
@@ -2234,12 +2239,8 @@ extern "C"
         return (unsigned long)(sizeof(D_80148A50) / SS_SEQ_TABSIZ);
     }
 
-    extern void RetailAreaRunWalk(void);
-    extern void RetailAreaSetWalkVelocity(void);
-
     enum : std::uint8_t
     {
-        kFieldLeaderFreeMode = 1,
         kFieldSpeedMin = 1,
         kFieldSpeedWalk = 3,
         kFieldSpeedFastRun = 5,
@@ -2248,13 +2249,60 @@ extern "C"
 
     static int s_fast_run = 0;
     static int s_fast_run_speed = runtime::kFastRunSpeedDefaultPercent;
-    static int s_scaled_walk_depth = 0;
     static std::array<int, kFastRunMemberSlots> s_fast_run_accum{};
+    static int s_pending_scroll_speed = kFieldSpeedWalk;
+    static bool s_pending_scroll_active = false;
+    static std::uint64_t s_fast_run_hook_handle = 0U;
 
     void ResetFastRunCadence()
     {
-        s_scaled_walk_depth = 0;
         s_fast_run_accum.fill(0);
+        s_pending_scroll_active = false;
+    }
+
+    int SelectWalkSpeedIndex(int slot, int base_idx) noexcept
+    {
+        int& accum = s_fast_run_accum[static_cast<std::size_t>(
+            std::clamp(slot, 0, kFastRunMemberSlots - 1))];
+        return runtime::detail::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
+                                                         static_cast<int>(kFieldSpeedMin),
+                                                         static_cast<int>(kFieldSpeedFastRun));
+    }
+
+    static Bof3HookResult OnWalkSpeedHook([[maybe_unused]] const Bof3HookEvent* event,
+                                          Bof3HookPayload* payload, [[maybe_unused]] void* userdata)
+    {
+        if (!s_fast_run || s_fast_run_speed == runtime::detail::kPercent || payload == nullptr ||
+            payload->argc < 2U)
+        {
+            return BOF3_HOOK_CONTINUE;
+        }
+        const int actor = static_cast<int>(payload->args[0]);
+        const bool free_walk = payload->args[1] != 0;
+        if (!free_walk || actor < 0 || actor >= kFastRunMemberSlots)
+        {
+            return BOF3_HOOK_CONTINUE;
+        }
+        const int base_speed = static_cast<int>(payload->value);
+        if (base_speed != kFieldSpeedWalk && base_speed != FIELD_SPEED_RUN)
+        {
+            return BOF3_HOOK_CONTINUE;
+        }
+        if (actor == 0 && s_pending_scroll_active && g_Self != nullptr &&
+            reinterpret_cast<const Actor*>(g_Self)->timer > 0)
+        {
+            s_pending_scroll_active = false;
+            payload->value = s_pending_scroll_speed;
+            return BOF3_HOOK_MODIFY;
+        }
+        const int chosen = SelectWalkSpeedIndex(actor, base_speed);
+        if (actor == 0)
+        {
+            s_pending_scroll_speed = chosen;
+            s_pending_scroll_active = true;
+        }
+        payload->value = chosen;
+        return BOF3_HOOK_MODIFY;
     }
 
     void SetFastRun(int enabled)
@@ -2264,6 +2312,17 @@ extern "C"
         {
             s_fast_run = next;
             ResetFastRunCadence();
+        }
+        if (s_fast_run_hook_handle != 0U)
+        {
+            bof3::HookSystem::Unregister(s_fast_run_hook_handle);
+            s_fast_run_hook_handle = 0U;
+        }
+        if (next != 0)
+        {
+            const Bof3HookRegistration reg =
+                Bof3HookMakeRegistration("field.walk_speed", 0, &OnWalkSpeedHook, nullptr);
+            s_fast_run_hook_handle = bof3::HookSystem::RegisterRaw(reg);
         }
     }
 
@@ -2276,88 +2335,6 @@ extern "C"
             s_fast_run_speed = clamped;
             ResetFastRunCadence();
         }
-    }
-
-    int FastRunMemberSlot(const Actor* actor) noexcept
-    {
-        for (int slot = 0; slot < kFastRunMemberSlots; ++slot)
-        {
-            if (actor == (const Actor*)&g_Game.members[slot])
-            {
-                return slot;
-            }
-        }
-        return 0;
-    }
-
-    int SelectWalkSpeedIndex(int slot, int base_idx) noexcept
-    {
-        int& accum = s_fast_run_accum[static_cast<std::size_t>(
-            std::clamp(slot, 0, kFastRunMemberSlots - 1))];
-        return runtime::detail::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
-                                                         static_cast<int>(kFieldSpeedMin),
-                                                         static_cast<int>(kFieldSpeedFastRun));
-    }
-
-    static bool IsFreeFieldActor(const Actor* self, int include_followers) noexcept
-    {
-        if (self == (const Actor*)&g_Game.members[0])
-        {
-            return self->header.mode == kFieldLeaderFreeMode;
-        }
-        return include_followers != 0 &&
-               (self == (const Actor*)&g_Game.members[1] ||
-                self == (const Actor*)&g_Game.members[2]) &&
-               self->header.mode == kFieldLeaderFreeMode &&
-               g_Game.members[0].header.mode == kFieldLeaderFreeMode;
-    }
-
-    static int CanBoostRunSpeed(int include_followers)
-    {
-        if (!s_fast_run || s_fast_run_speed == runtime::detail::kPercent)
-        {
-            return 0;
-        }
-        const auto* self = (const Actor*)g_Self;
-        if (self == nullptr || g_Game.current == nullptr ||
-            (g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) != 0 ||
-            (g_Game.walk_flags & AREA_WALK_ENTRY_PENDING) != 0)
-        {
-            return 0;
-        }
-        const unsigned speed = g_Game.current->u.field.counter.unsigned_value;
-        if (speed != kFieldSpeedWalk && speed != FIELD_SPEED_RUN)
-        {
-            return 0;
-        }
-        return IsFreeFieldActor(self, include_followers) ? 1 : 0;
-    }
-
-    static void RunWithScaledWalkSpeed(int include_followers, void (*retail_fn)())
-    {
-        if (s_scaled_walk_depth == 0 && CanBoostRunSpeed(include_followers))
-        {
-            const int slot = FastRunMemberSlot((const Actor*)g_Self);
-            const u8 saved_speed = g_Game.current->u.field.counter.unsigned_value;
-            g_Game.current->u.field.counter.unsigned_value =
-                static_cast<u8>(SelectWalkSpeedIndex(slot, static_cast<int>(saved_speed)));
-            ++s_scaled_walk_depth;
-            retail_fn();
-            --s_scaled_walk_depth;
-            g_Game.current->u.field.counter.unsigned_value = saved_speed;
-            return;
-        }
-        retail_fn();
-    }
-
-    void Area_RunWalk(void)
-    {
-        RunWithScaledWalkSpeed(0, &RetailAreaRunWalk);
-    }
-
-    void Area_SetWalkVelocity(void)
-    {
-        RunWithScaledWalkSpeed(1, &RetailAreaSetWalkVelocity);
     }
 
     enum class GameLoadPhase : std::uint8_t

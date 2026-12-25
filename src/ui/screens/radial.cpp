@@ -96,7 +96,7 @@ bool FastForwardHeld(const OverlayState& ov, const RouterOutput& router)
         return false;
     }
     return ActionHit(router.shell_active, InputAction::FastForwardHold) ||
-           (!ov.cfg.settings->fast_forward_toggle &&
+           (!ov.cfg.host.settings->fast_forward_toggle &&
             ActionHit(router.shell_active, InputAction::FastForward));
 }
 
@@ -107,19 +107,19 @@ void ToggleFastForward(OverlayState& ov)
     SyncEffectiveAudio(ov);
     SyncEffectiveVsync(ov);
     PushToast(ov,
-              ov.fast_forward_active && ov.cfg.settings != nullptr
-                  ? FormatFastForwardLabel(ov.cfg.settings->fast_forward_speed)
+              ov.fast_forward_active && ov.cfg.host.settings != nullptr
+                  ? FormatFastForwardLabel(ov.cfg.host.settings->fast_forward_speed)
                   : "Normal Speed",
               ActiveTheme(ov).accent);
 }
 
 void ToggleFastStory(OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    int& speed = ov.cfg.settings->message_speed;
+    int& speed = ov.cfg.host.settings->message_speed;
     if (speed == kInstantMessageSpeed)
     {
         speed = ov.previous_message_speed;
@@ -180,83 +180,83 @@ void StepActiveSlot(OverlayState& ov, int delta)
 void CycleFastForwardSpeed(OverlayState& ov)
 {
     const SettingSpec* spec = FindSetting("qol.fast_forward_speed");
-    if (ov.cfg.settings == nullptr || spec == nullptr || spec->choices.empty())
+    if (ov.cfg.host.settings == nullptr || spec == nullptr || spec->choices.empty())
     {
         return;
     }
     const int cur =
-        ChoiceIndexForValue(*spec, static_cast<int>(ov.cfg.settings->fast_forward_speed));
+        ChoiceIndexForValue(*spec, static_cast<int>(ov.cfg.host.settings->fast_forward_speed));
     const auto next_val = static_cast<unsigned>(
         ChoiceValueForIndex(*spec, (cur + 1) % static_cast<int>(spec->choices.size())));
-    ov.cfg.settings->fast_forward_speed = next_val;
+    ov.cfg.host.settings->fast_forward_speed = next_val;
     SaveCurrentSettings(ov);
     PushToast(ov, FormatFastForwardLabel(next_val), ActiveTheme(ov).accent);
 }
 
 void CycleMetricsHUDMode(OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    ov.cfg.settings->metrics_hud_mode =
-        (ov.cfg.settings->metrics_hud_mode + 1) % kMetricsHUDModeCount;
+    ov.cfg.host.settings->metrics_hud_mode =
+        (ov.cfg.host.settings->metrics_hud_mode + 1) % kMetricsHUDModeCount;
     SaveCurrentSettings(ov);
     static constexpr std::array<const char*, kMetricsHUDModeCount> kNames = {
         "Performance HUD: Off", "Performance HUD: Simple", "Performance HUD: Detailed"};
-    PushToast(ov, kNames[static_cast<std::size_t>(ov.cfg.settings->metrics_hud_mode)],
+    PushToast(ov, kNames[static_cast<std::size_t>(ov.cfg.host.settings->metrics_hud_mode)],
               ActiveTheme(ov).accent);
 }
 
 void ToggleCheatBool(OverlayState& ov, bool CheatSettings::* field)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    bool& flag = ov.cfg.settings->cheats.*field;
+    bool& flag = ov.cfg.host.settings->cheats.*field;
     flag = !flag;
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+        ov.cfg.host.cheats->SetSettings(ov.cfg.host.settings->cheats);
     }
     SaveCurrentSettings(ov);
 }
 
 void RunCheatAction(OverlayState& ov, void (CheatSystem::*fn)())
 {
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        (ov.cfg.cheats->*fn)();
+        (ov.cfg.host.cheats->*fn)();
     }
 }
 
 void CycleCheatMult(OverlayState& ov, int CheatSettings::* field)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    int& mult = ov.cfg.settings->cheats.*field;
+    int& mult = ov.cfg.host.settings->cheats.*field;
     mult = NextCheatMultiplier(mult);
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+        ov.cfg.host.cheats->SetSettings(ov.cfg.host.settings->cheats);
     }
     SaveCurrentSettings(ov);
 }
 
 void CycleLevelingSpeed(OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    int& speed = ov.cfg.settings->cheats.leveling_speed;
+    int& speed = ov.cfg.host.settings->cheats.leveling_speed;
     speed = NextLevelingSpeed(speed);
-    if (ov.cfg.cheats != nullptr)
+    if (ov.cfg.host.cheats != nullptr)
     {
-        ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);
+        ov.cfg.host.cheats->SetSettings(ov.cfg.host.settings->cheats);
     }
     SaveCurrentSettings(ov);
 }
@@ -335,9 +335,9 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
     {{OverlayCommand::ToggleFullscreen, "fullscreen", "Fullscreen", false, true},
      [](OverlayState& ov)
      {
-         if (ov.cfg.settings != nullptr)
+         if (ov.cfg.host.settings != nullptr)
          {
-             ov.cfg.settings->fullscreen = !platform::IsFullscreen();
+             ov.cfg.host.settings->fullscreen = !platform::IsFullscreen();
              SaveCurrentSettings(ov);
          }
      }},
@@ -489,10 +489,10 @@ RadialSlot CommandSlot(const OverlayCommandInfo& info) noexcept
 RadialSlot ResolveRadialSlot(const OverlayState& ov, int index) noexcept
 {
     const auto idx = static_cast<std::size_t>(core::Clamp(index, 0, kRadialCount - 1));
-    if (ov.cfg.settings != nullptr)
+    if (ov.cfg.host.settings != nullptr)
     {
         constexpr std::string_view kSettingPrefix = "setting:";
-        const std::string_view id = ov.cfg.settings->radial_slots[idx];
+        const std::string_view id = ov.cfg.host.settings->radial_slots[idx];
         if (id.starts_with(kSettingPrefix))
         {
             const SettingSpec* spec = FindSetting(id.substr(kSettingPrefix.size()));
@@ -579,8 +579,9 @@ int PickRadial(ui::Vec2 center, float inner_r, float outer_r, ui::Vec2 stick, co
 
 std::string FastForwardBadge(const OverlayState& ov)
 {
-    const unsigned speed =
-        ov.cfg.settings != nullptr ? ov.cfg.settings->fast_forward_speed : kDefaultFastForwardSpeed;
+    const unsigned speed = ov.cfg.host.settings != nullptr
+                               ? ov.cfg.host.settings->fast_forward_speed
+                               : kDefaultFastForwardSpeed;
     const char* state = ov.fast_forward_active ? "ON" : "OFF";
     return speed == kUncappedFastForwardSpeed ? std::format("{} Max", state)
                                               : std::format("{} {}x", state, speed);
@@ -609,17 +610,18 @@ std::string CheatMultiplierBadge(OverlayCommand cmd, const Settings* s)
 
 std::string SettingBadgeText(const OverlayState& ov, const RadialSlot& slot)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return {};
     }
-    const ui::Row row = ui::MakeSettingRow(*slot.setting, *ov.cfg.settings, &ov.dynamic_choices);
+    const ui::Row row =
+        ui::MakeSettingRow(*slot.setting, *ov.cfg.host.settings, &ov.dynamic_choices);
     return row.get != nullptr ? row.ValueText(row.get()) : std::string{};
 }
 
 std::string CheatBadgeText(const OverlayState& ov, OverlayCommand cmd)
 {
-    const Settings* st = ov.cfg.settings;
+    const Settings* st = ov.cfg.host.settings;
     switch (cmd)
     {
     case OverlayCommand::ToggleNoEncounters:
@@ -644,7 +646,7 @@ std::string CommandBadgeText(const OverlayState& ov, OverlayCommand cmd)
         return FastForwardBadge(ov);
     case OverlayCommand::OpenRewind:
     {
-        if (ov.cfg.settings == nullptr || !ov.cfg.settings->rewind_enabled)
+        if (ov.cfg.host.settings == nullptr || !ov.cfg.host.settings->rewind_enabled)
         {
             return "Off";
         }
@@ -860,11 +862,11 @@ void DrawGameRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cen
 
 void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int direction)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
-    ui::Row row = ui::MakeSettingRow(spec, *ov.cfg.settings, &ov.dynamic_choices);
+    ui::Row row = ui::MakeSettingRow(spec, *ov.cfg.host.settings, &ov.dynamic_choices);
     if (row.get == nullptr || row.set == nullptr)
     {
         return;
@@ -892,9 +894,9 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
     if (spec.id == "qol.message_speed")
     {
         ov.radial.message_speed_adjusted = true;
-        if (ov.cfg.settings->message_speed != kInstantMessageSpeed)
+        if (ov.cfg.host.settings->message_speed != kInstantMessageSpeed)
         {
-            ov.previous_message_speed = ov.cfg.settings->message_speed;
+            ov.previous_message_speed = ov.cfg.host.settings->message_speed;
         }
     }
     if (spec.id == "qol.fast_run_speed")
@@ -1359,7 +1361,7 @@ void HandleHotkeys(OverlayState& ov, const RouterOutput& router)
 
 void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
 {
-    if (ov.cfg.settings == nullptr || AssistsLocked(ov))
+    if (ov.cfg.host.settings == nullptr || AssistsLocked(ov))
     {
         ov.fast_forward_toggled = false;
         ov.fast_forward_active = false;
@@ -1368,7 +1370,7 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
     const bool ff_trig = ov.mode == OverlayMode::Hidden &&
                          ActionHit(router.shell_triggers, InputAction::FastForward);
     const bool prev_ff = ov.fast_forward_active;
-    const bool toggle_mode = ov.cfg.settings->fast_forward_toggle;
+    const bool toggle_mode = ov.cfg.host.settings->fast_forward_toggle;
     if (ff_trig && (toggle_mode || ov.fast_forward_toggled))
     {
         ov.fast_forward_toggled = !ov.fast_forward_toggled;
@@ -1384,7 +1386,7 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
     {
         PushToast(ov,
                   ov.fast_forward_active
-                      ? FormatFastForwardLabel(ov.cfg.settings->fast_forward_speed)
+                      ? FormatFastForwardLabel(ov.cfg.host.settings->fast_forward_speed)
                       : "Normal Speed",
                   ActiveTheme(ov).accent);
     }

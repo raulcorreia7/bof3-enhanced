@@ -38,6 +38,11 @@ namespace platform::gfx
 {
 namespace
 {
+#if defined(__ANDROID__)
+inline constexpr bool kIsAndroid = true;
+#else
+inline constexpr bool kIsAndroid = false;
+#endif
 constexpr int kWidth = static_cast<int>(psx::kCanonicalVRAMWidth);
 constexpr int kHeight = static_cast<int>(psx::kCanonicalVRAMHeight);
 constexpr int kXMask = kWidth - 1;
@@ -884,6 +889,25 @@ __attribute__((target("avx512f,avx512bw"))) void ShadeFlatSpanAvx512(Pixel* dst,
     }
 }
   #endif
+
+SimdKernels SelectSimdKernels() noexcept
+{
+  #if defined(__GNUC__) || defined(__clang__)
+    if (SDL_HasAVX512F() && __builtin_cpu_supports("avx512bw"))
+    {
+        return {"avx512bw", &ShadeFlatSpanAvx512, &ExpandRow15Avx2};
+    }
+    if (SDL_HasAVX2())
+    {
+        return {"avx2", &ShadeFlatSpanAvx2, &ExpandRow15Avx2};
+    }
+    if (SDL_HasSSE41())
+    {
+        return {"sse4.1", &ShadeFlatSpanSse41, &ExpandRow15Sse2};
+    }
+  #endif
+    return {"sse2", &ShadeFlatSpanSse2, &ExpandRow15Sse2};
+}
 #elif defined(__ARM_NEON)
 void ShadeFlatSpanNeon(Pixel* dst, const Pixel* texels, int count, int r, int g, int b,
                        int set_mask) noexcept
@@ -944,36 +968,21 @@ void ExpandRow15Neon(Word* dst, const Pixel* src, int w) noexcept
         ExpandRow15Scalar(dst + i, src + i, w - i);
     }
 }
-#endif
 
 SimdKernels SelectSimdKernels() noexcept
 {
-#if defined(__SSE2__)
-  #if defined(__GNUC__) || defined(__clang__)
-    if (SDL_HasAVX512F() && __builtin_cpu_supports("avx512bw"))
-    {
-        return {"avx512bw", &ShadeFlatSpanAvx512, &ExpandRow15Avx2};
-    }
-    if (SDL_HasAVX2())
-    {
-        return {"avx2", &ShadeFlatSpanAvx2, &ExpandRow15Avx2};
-    }
-    if (SDL_HasSSE41())
-    {
-        return {"sse4.1", &ShadeFlatSpanSse41, &ExpandRow15Sse2};
-    }
-  #endif
-    return {"sse2", &ShadeFlatSpanSse2, &ExpandRow15Sse2};
-#elif defined(__ARM_NEON)
     if (SDL_HasNEON())
     {
         return {"neon", &ShadeFlatSpanNeon, &ExpandRow15Neon};
     }
     return {"scalar", &ShadeFlatSpanScalar, &ExpandRow15Scalar};
-#else
-    return {"scalar", &ShadeFlatSpanScalar, &ExpandRow15Scalar};
-#endif
 }
+#else
+SimdKernels SelectSimdKernels() noexcept
+{
+    return {"scalar", &ShadeFlatSpanScalar, &ExpandRow15Scalar};
+}
+#endif
 
 const SimdKernels& ActiveSimdKernels() noexcept
 {
@@ -2177,34 +2186,35 @@ void SoftwareVideo::Present(bool /*flush_pending*/)
     if (!frame_ok)
     {
         const char* err = SDL_GetError();
-#if defined(__ANDROID__)
-        constexpr int kMaxAndroidPresentFailures = 30;
-        if (!m_surface_error_warned)
+        if constexpr (kIsAndroid)
         {
-            m_surface_error_warned = true;
-            core::Log::Warn("video", "Software presentation reset on Android: {}", err);
-        }
-        if (!m_texture_recreate_attempted)
-        {
-            m_texture_recreate_attempted = true;
-            if (RecreateTexture())
+            constexpr int kMaxAndroidPresentFailures = 30;
+            if (!m_surface_error_warned)
+            {
+                m_surface_error_warned = true;
+                core::Log::Warn("video", "Software presentation reset on Android: {}", err);
+            }
+            if (!m_texture_recreate_attempted)
+            {
+                m_texture_recreate_attempted = true;
+                if (RecreateTexture())
+                {
+                    return;
+                }
+            }
+            if (!m_renderer_recreate_attempted)
+            {
+                m_renderer_recreate_attempted = true;
+                if (RecreateRendererAndTexture())
+                {
+                    return;
+                }
+            }
+            if (++m_consecutive_present_failures < kMaxAndroidPresentFailures)
             {
                 return;
             }
         }
-        if (!m_renderer_recreate_attempted)
-        {
-            m_renderer_recreate_attempted = true;
-            if (RecreateRendererAndTexture())
-            {
-                return;
-            }
-        }
-        if (++m_consecutive_present_failures < kMaxAndroidPresentFailures)
-        {
-            return;
-        }
-#endif
         core::Log::Error("video", "Software presentation failed: {}", err);
         RequestQuit();
         return;

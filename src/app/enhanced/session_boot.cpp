@@ -8,6 +8,7 @@
 #include "console/spu/audio.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/metrics.h"
@@ -770,12 +771,21 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     {
         app.game->dev_room.reset();
     }
-    app.game_module_slot->SwapActive(std::move(candidate));
+    auto previous = app.game_module_slot->SwapActive(std::move(candidate));
     app.game = &app.game_module_slot->GameDescriptor();
     UpdateModuleInfoFromSlot(*app.game_module_slot);
     if (!CreateOrResetMachine(app, *app.active_disc, *app.active_video))
     {
-        return {false, "failed to recreate machine after module swap"};
+        app.game_module_slot->Rollback(std::move(previous));
+        app.game = &app.game_module_slot->GameDescriptor();
+        UpdateModuleInfoFromSlot(*app.game_module_slot);
+        if (CreateOrResetMachine(app, *app.active_disc, *app.active_video) && had_snapshot)
+        {
+            (void)app.machine->Restore(snapshot);
+        }
+        app.services.PublishToast("Game module reload failed; rolled back to previous build",
+                                  "error");
+        return {false, "failed to recreate machine after module swap; rolled back"};
     }
     if (had_snapshot && app.machine->Restore(snapshot) != psx::SnapshotError::Ok)
     {
@@ -811,8 +821,17 @@ ReloadOutcome ReloadUiModuleTarget(Session& app)
     const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
     app.overlay.Close();
     app.overlay.Destroy();
-    app.ui_module_slot->SwapActive(std::move(candidate));
-    app.overlay.Bind(&app.ui_module_slot->Active());
+    auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
+    if (!app.overlay.Bind(&app.ui_module_slot->Active()))
+    {
+        app.ui_module_slot->Rollback(std::move(previous));
+        (void)app.overlay.Bind(&app.ui_module_slot->Active());
+        app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
+        app.overlay.RestoreHotReloadState(snapshot);
+        app.services.PublishToast("UI module reload failed; rolled back to previous build",
+                                  "error");
+        return {false, "ui module failed to create overlay; rolled back"};
+    }
     app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
     app.overlay.RestoreHotReloadState(snapshot);
     app.event_bus.Publish(ModuleReloadedEvent{
@@ -847,11 +866,21 @@ ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
     {
         old_desc.unregister_upscalers(&host);
     }
-    app.upscaler_module_slot->SwapActive(std::move(candidate));
+    auto previous = app.upscaler_module_slot->SwapActive(std::move(candidate));
     const auto& new_desc = app.upscaler_module_slot->Active();
     if (new_desc.register_upscalers != nullptr)
     {
         new_desc.register_upscalers(&host);
+    }
+    else
+    {
+        app.upscaler_module_slot->Rollback(std::move(previous));
+        if (const auto& prev_desc = app.upscaler_module_slot->Active();
+            prev_desc.register_upscalers != nullptr)
+        {
+            prev_desc.register_upscalers(&host);
+        }
+        return {false, "upscaler module missing register_upscalers; rolled back"};
     }
     app.event_bus.Publish(ModuleReloadedEvent{
         .module_name = "upscaler",
@@ -1042,24 +1071,24 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
 
 void ConnectDevOverlay(ui::OverlayConfig& config, Session& app)
 {
-    config.dev_reload = [&app](std::string_view target)
+    config.dev.reload = [&app](std::string_view target)
     { return HandleDevReloadCommand(app, target); };
-    config.dev_watch_cmd = [&app](std::string_view args)
+    config.dev.watch_cmd = [&app](std::string_view args)
     { return HandleDevWatchCommand(app, args); };
-    config.read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); };
-    config.dev_metrics_reset = []() { core::Metrics::Instance().Reset(); };
+    config.dev.read_inspector = [&app]() { return BuildInspectorSnapshot(app); };
+    config.dev.metrics_reset = []() { core::Metrics::Instance().Reset(); };
 }
 
 void ConnectUpdaterOverlay(ui::OverlayConfig& config, Session& app)
 {
-    config.update_status = [&app]() { return app.updater.StatusSummary(); };
-    config.update_check_async = [&app]() { app.updater.CheckAsync(); };
-    config.update_stage_next_launch_async = [&app]() { app.updater.StageNextLaunchAsync(false); };
-    config.update_force_reinstall_async = [&app]() { app.updater.ForceReinstallAsync(); };
-    config.update_verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
-    config.update_apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
-    config.update_skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
-    config.update_poll = [&app]() { return app.updater.PollPrompt(); };
+    config.updater.status = [&app]() { return app.updater.StatusSummary(); };
+    config.updater.check_async = [&app]() { app.updater.CheckAsync(); };
+    config.updater.stage_next_launch_async = [&app]() { app.updater.StageNextLaunchAsync(false); };
+    config.updater.force_reinstall_async = [&app]() { app.updater.ForceReinstallAsync(); };
+    config.updater.verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
+    config.updater.apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
+    config.updater.skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
+    config.updater.poll = [&app]() { return app.updater.PollPrompt(); };
 }
 
 ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
@@ -1069,43 +1098,45 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
     app.active_video = &video;
     SetupHotReload(app);
     ui::OverlayConfig config{
-        .game = app.game,
-        .machine = app.machine.get(),
-        .disc = &disc,
-        .settings = &app.settings,
-        .cheats = &app.cheats,
-        .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
-        .input = &app.input,
-        .audio = &app.live_audio,
-        .disk_worker = &app.disk_worker,
-        .crash_reporter = [&app]() -> CrashReporter* { return app.flight.Reporter(); },
-        .localization = &app.localization,
-        .reset_machine = [&app, &disc, &video]() -> runtime::Machine*
-        { return ResetMachineForOverlay(app, disc, video); },
-        .reset_to_title = [&app, &disc, &video]() -> runtime::Machine*
-        { return ResetToTitleForOverlay(app, disc, video); },
-        .open_card_save = [&app]() { return OpenCardSave(app); },
-        .save_suspend = [&app]() { return SaveSuspendNow(app); },
-        .rewind_buffer = [&app]() -> RewindBuffer* { return app.rewind.Buffer(); },
-        .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
-        .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
-        .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
-        .push_feedback = [&app](const runtime::FeedbackEvent& event)
-        { (void)app.feedback.TriggerEvent(event); },
-        .settings_file = app.settings_file,
-        .launch_overrides = &app.launch_overrides,
-        .save_dir = app.save_dir,
-        .data_dir = app.data_dir,
-        .force_fast_cd_load = app.options.fast_cd_load,
-        .offscreen = app.options.offscreen,
-        .vanilla = app.options.vanilla,
-        .is_hardcore = [&app]() { return app.achievements.IsHardcoreActive(); },
-        .achievements_status = [&app]() { return app.achievements.StatusSummary(); },
-        .achievements_logout = [&app]() { app.achievements.Logout(true); },
-        .guides_dir = app.data_dir / "guides",
-        .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
-        .initial_surface = app.options.ui_open,
-        .open_menu = app.options.open_menu,
+        .host = {
+            .game = app.game,
+            .machine = app.machine.get(),
+            .disc = &disc,
+            .settings = &app.settings,
+            .cheats = &app.cheats,
+            .metrics = [&app]() -> MetricsTracker* { return app.hud.Metrics(); },
+            .input = &app.input,
+            .audio = &app.Audio(),
+            .disk_worker = &app.disk_worker,
+            .crash_reporter = [&app]() -> CrashReporter* { return app.flight.Reporter(); },
+            .localization = &app.localization,
+            .reset_machine = [&app, &disc, &video]() -> runtime::Machine*
+            { return ResetMachineForOverlay(app, disc, video); },
+            .reset_to_title = [&app, &disc, &video]() -> runtime::Machine*
+            { return ResetToTitleForOverlay(app, disc, video); },
+            .open_card_save = [&app]() { return OpenCardSave(app); },
+            .save_suspend = [&app]() { return SaveSuspendNow(app); },
+            .rewind_buffer = [&app]() -> RewindBuffer* { return app.rewind.Buffer(); },
+            .save_envelope = [&app]() { return BuildCurrentSaveEnvelope(app); },
+            .on_settings_changed = [&app]() { OnOverlaySettingsChanged(app); },
+            .test_feedback = [&app]() { PreviewFeedbackFromOverlay(app); },
+            .push_feedback = [&app](const runtime::FeedbackEvent& event)
+            { (void)app.feedback.TriggerEvent(event); },
+            .settings_file = app.settings_file,
+            .launch_overrides = &app.launch_overrides,
+            .save_dir = app.save_dir,
+            .data_dir = app.data_dir,
+            .guides_dir = app.data_dir / "guides",
+            .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
+            .initial_surface = app.options.ui_open,
+            .open_menu = app.options.open_menu,
+            .force_fast_cd_load = app.options.fast_cd_load,
+            .offscreen = app.options.offscreen,
+            .vanilla = app.options.vanilla,
+            .is_hardcore = [&app]() { return app.achievements.IsHardcoreActive(); },
+            .achievements_status = [&app]() { return app.achievements.StatusSummary(); },
+            .achievements_logout = [&app]() { app.achievements.Logout(true); },
+        },
     };
     ConnectDevOverlay(config, app);
     ConnectUpdaterOverlay(config, app);
@@ -1204,7 +1235,23 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::gfx
     }
     if (!app.options.offscreen && !app.options.mute_audio)
     {
-        (void)app.live_audio.Open();
+        if (app.live_audio.Open())
+        {
+            app.services.audio = &app.live_audio;
+        }
+        else
+        {
+            core::Log::Warn("audio",
+                            "audio backend failed to open; falling back to NullAudioOutput");
+            (void)app.null_audio.Open();
+            app.services.audio = &app.null_audio;
+            app.services.PublishToast("Audio device unavailable; continuing muted", "error");
+        }
+    }
+    else
+    {
+        (void)app.null_audio.Open();
+        app.services.audio = &app.null_audio;
     }
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
     if (!platform::UsesSdlRendererFallback())
@@ -2276,11 +2323,11 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     if (const auto* ui = app.overlay.Descriptor();
         ui != nullptr && ui->apply_runtime_settings != nullptr)
     {
-        ui->apply_runtime_settings(app.settings, Windowed(app.options) ? &app.live_audio : nullptr);
+        ui->apply_runtime_settings(app.settings, Windowed(app.options) ? &app.Audio() : nullptr);
     }
     SyncEffectiveMotion(app);
-    app.live_audio.SetOutputMuted(app.options.headless || app.options.offscreen ||
-                                  app.settings.mute_output);
+    app.Audio().SetOutputMuted(app.options.headless || app.options.offscreen ||
+                               app.settings.mute_output);
     platform::SetWindowTitle(std::string(app.game->title).c_str());
     if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty())
     {

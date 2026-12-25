@@ -128,9 +128,9 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
         PushToast(ov, "Memory card directory unavailable", ui::kDanger);
         return;
     }
-    if (ov.cfg.disk_worker != nullptr)
+    if (ov.cfg.host.disk_worker != nullptr)
     {
-        ov.cfg.disk_worker->Flush();
+        ov.cfg.host.disk_worker->Flush();
     }
     std::vector<std::uint8_t> data;
     std::string dst_name;
@@ -165,9 +165,9 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
 void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Settings& st,
                      const std::string& name)
 {
-    if (ov.cfg.disk_worker != nullptr)
+    if (ov.cfg.host.disk_worker != nullptr)
     {
-        ov.cfg.disk_worker->Flush();
+        ov.cfg.host.disk_worker->Flush();
     }
     const std::string safe_name = psx::DiskCardStore::NormalizeCardName(0, name);
     std::error_code ec;
@@ -283,12 +283,12 @@ void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     Settings& st = *context.settings;
-    if (!ov.cfg.vanilla && ov.cfg.open_card_save)
+    if (!ov.cfg.host.vanilla && ov.cfg.host.open_card_save)
     {
         builder.Add(MakeCommandRow(ov, kCardSave));
     }
     const std::filesystem::path dir =
-        !ov.cfg.save_dir.empty() ? ov.cfg.save_dir : OverlayDataDir(ov);
+        !ov.cfg.host.save_dir.empty() ? ov.cfg.host.save_dir : OverlayDataDir(ov);
     const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
     AppendMemoryCardSlotRows(builder, st, cards);
     AppendMemoryCardCreateRows(ov, builder, dir, st);

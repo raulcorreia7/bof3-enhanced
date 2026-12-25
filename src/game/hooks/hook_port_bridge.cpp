@@ -414,6 +414,18 @@ extern "C"
         psx::SetResumeSite(site);
     }
 
+    void Port_OnEmiNextEntry(std::uint32_t emi_slot, std::uint8_t entry_slot,
+                             [[maybe_unused]] std::uint16_t type,
+                             [[maybe_unused]] std::uint32_t load_arg,
+                             [[maybe_unused]] std::uint32_t first_word,
+                             [[maybe_unused]] std::uint32_t size)
+    {
+        if (bof3::EmiLoader* loader = bof3::EmiLoader::Active())
+        {
+            loader->OnNextEntry(emi_slot, entry_slot);
+        }
+    }
+
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
                              std::uint32_t bytes_left)
     {

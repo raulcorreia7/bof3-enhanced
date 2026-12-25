@@ -247,7 +247,7 @@ void AppendActionControls(PickerControls& controls, const OverlayState& ov)
     if (ov.boot.validation == BootValidationKind::Success)
     {
         AppendControl(controls, PickerAction::Play, ov);
-        if (ov.cfg.settings != nullptr)
+        if (ov.cfg.host.settings != nullptr)
         {
             AppendControl(controls, PickerAction::Accessibility, ov);
         }
@@ -266,7 +266,7 @@ void AppendActionControls(PickerControls& controls, const OverlayState& ov)
             AppendControl(controls, PickerAction::OpenLog, ov);
         }
         AppendControl(controls, PickerAction::Exit, ov);
-        if (ov.cfg.settings != nullptr)
+        if (ov.cfg.host.settings != nullptr)
         {
             AppendControl(controls, PickerAction::Accessibility, ov);
         }
@@ -318,9 +318,10 @@ PickerControls BuildPickerControls(const OverlayState& ov)
 
 void SavePickerSettings(OverlayState& ov)
 {
-    if (ov.cfg.settings != nullptr && !ov.cfg.settings_file.empty())
+    if (ov.cfg.host.settings != nullptr && !ov.cfg.host.settings_file.empty())
     {
-        (void)SaveSettings(ov.cfg.settings_file, *ov.cfg.settings, ov.cfg.launch_overrides);
+        (void)SaveSettings(ov.cfg.host.settings_file, *ov.cfg.host.settings,
+                           ov.cfg.host.launch_overrides);
     }
 }
 
@@ -328,7 +329,7 @@ void SetAccessibilitySheet(OverlayState& ov, bool open)
 {
     if (open)
     {
-        if (ov.cfg.settings == nullptr)
+        if (ov.cfg.host.settings == nullptr)
         {
             return;
         }
@@ -351,7 +352,7 @@ void SetAccessibilitySheet(OverlayState& ov, bool open)
 
 void ApplyPickerAccessibilityPreset(OverlayState& ov, int index)
 {
-    if (ov.cfg.settings == nullptr || index < 0)
+    if (ov.cfg.host.settings == nullptr || index < 0)
     {
         return;
     }
@@ -361,14 +362,14 @@ void ApplyPickerAccessibilityPreset(OverlayState& ov, int index)
     {
         return;
     }
-    ui::ApplySettingPreset(presets[idx], *ov.cfg.settings);
+    ui::ApplySettingPreset(presets[idx], *ov.cfg.host.settings);
     SavePickerSettings(ov);
     ov.boot.accessibility_status = std::format("{} applied", presets[idx].label);
 }
 
 void ResetPickerAccessibility(OverlayState& ov)
 {
-    if (ov.cfg.settings == nullptr)
+    if (ov.cfg.host.settings == nullptr)
     {
         return;
     }
@@ -376,7 +377,7 @@ void ResetPickerAccessibility(OverlayState& ov)
     {
         if (spec.accessibility || !spec.preset_tags.empty())
         {
-            ui::ResetSettingToDefault(spec, *ov.cfg.settings);
+            ui::ResetSettingToDefault(spec, *ov.cfg.host.settings);
         }
     }
     SavePickerSettings(ov);

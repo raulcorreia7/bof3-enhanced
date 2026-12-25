@@ -1,7 +1,20 @@
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/modules")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
-include("${CMAKE_CURRENT_LIST_DIR}/doctest.cmake")
+
+# doctest v2.5.3 (MIT); see third_party/vendor.toml and NOTICE.
+add_library(doctest_headers INTERFACE)
+if(BOF3_USE_SYSTEM_LIBS)
+    find_package(doctest 2.4 CONFIG QUIET)
+endif()
+if(BOF3_USE_SYSTEM_LIBS AND TARGET doctest::doctest)
+    target_link_libraries(doctest_headers INTERFACE doctest::doctest)
+else()
+    target_include_directories(doctest_headers SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/third_party/doctest")
+endif()
+add_library(test_main STATIC "${CMAKE_CURRENT_LIST_DIR}/suite_main.cpp")
+target_link_libraries(test_main PUBLIC doctest_headers PRIVATE project_warnings)
+
 include("${CMAKE_CURRENT_LIST_DIR}/helpers.cmake")
 
 set(_py "${Python3_EXECUTABLE}")
@@ -403,9 +416,10 @@ if(TARGET bof3-enhanced)
 endif()
 if(TARGET bof3-classic-headless)
     bof3_ctest(
-        classic_headless_boot COMMAND "${CMAKE_COMMAND}" "-DTEST_HEADLESS_BINARY=$<TARGET_FILE:bof3-classic-headless>"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/headless_boot.cmake"
-        LABEL medium TIMEOUT 60 PROPS SKIP_REGULAR_EXPRESSION "headless boot skipped: BOF3_DISC is unset"
+        classic_headless_boot
+        COMMAND ${_py} -c "import os,subprocess,sys; d=os.environ.get('BOF3_DISC',''); sys.exit(77) if not d else sys.exit(subprocess.call([sys.argv[1], d]))"
+                "$<TARGET_FILE:bof3-classic-headless>"
+        LABEL medium TIMEOUT 60 SKIP
     )
     find_program(_bof3_nm nm)
     if(_bof3_nm AND NOT WIN32)
@@ -422,12 +436,3 @@ if(TARGET bof3_game AND TARGET bof3_code AND TARGET machine)
     bof3_add_pch_anchor(test_game_pch LIBS bof3_game bof3_code machine ${_engine_psx_link})
     bof3_reuse_pch(test_game_pch game_code_suite game_light_suite)
 endif()
-get_property(_bof3_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-bof3_disable_ipo(${_bof3_test_targets})
-foreach(_target IN LISTS _bof3_test_targets)
-    get_target_property(_type ${_target} TYPE)
-    if(_type STREQUAL "EXECUTABLE")
-        bof3_limit_link_jobs(${_target})
-        bof3_link_ipo_consumer(${_target})
-    endif()
-endforeach()

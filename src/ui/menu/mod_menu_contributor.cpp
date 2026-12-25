@@ -48,37 +48,37 @@ struct ModElement
 
 bool ModExists(const OverlayState& ov, std::size_t index)
 {
-    return ov.cfg.mod_count && index < ov.cfg.mod_count();
+    return ov.cfg.mods.count && index < ov.cfg.mods.count();
 }
 
 bool ModEnabled(const OverlayState& ov, std::size_t index)
 {
-    return ModExists(ov, index) && ov.cfg.mod_enabled && ov.cfg.mod_enabled(index);
+    return ModExists(ov, index) && ov.cfg.mods.enabled && ov.cfg.mods.enabled(index);
 }
 
 const Manifest* ModInfo(const OverlayState& ov, std::size_t index)
 {
-    return ov.cfg.mod_info ? ov.cfg.mod_info(index) : nullptr;
+    return ov.cfg.mods.info ? ov.cfg.mods.info(index) : nullptr;
 }
 
 std::string ModName(const OverlayState& ov, std::size_t index)
 {
-    return ov.cfg.mod_name ? ov.cfg.mod_name(index) : std::format("Mod {}", index + 1U);
+    return ov.cfg.mods.name ? ov.cfg.mods.name(index) : std::format("Mod {}", index + 1U);
 }
 
 std::string ModHelp(const OverlayState& ov, std::size_t index)
 {
-    return ov.cfg.mod_help ? ov.cfg.mod_help(index)
-                           : std::string("Changes take effect immediately.");
+    return ov.cfg.mods.help ? ov.cfg.mods.help(index)
+                            : std::string("Changes take effect immediately.");
 }
 
 std::string ModKeywords(const OverlayState& ov, std::size_t index, const Manifest* info)
 {
     std::string terms = ModName(ov, index);
-    if (ov.cfg.mod_help)
+    if (ov.cfg.mods.help)
     {
         terms += " ";
-        terms += ov.cfg.mod_help(index);
+        terms += ov.cfg.mods.help(index);
     }
     if (info != nullptr)
     {
@@ -92,13 +92,13 @@ std::string ModKeywords(const OverlayState& ov, std::size_t index, const Manifes
 
 void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
 {
-    if (!ui::detail::CanManageMods(ov) || index >= ov.cfg.mod_count() ||
-        ov.cfg.mod_enabled(index) == enabled)
+    if (!ui::detail::CanManageMods(ov) || index >= ov.cfg.mods.count() ||
+        ov.cfg.mods.enabled(index) == enabled)
     {
         return;
     }
     const std::string name = ModName(ov, index);
-    if (!ov.cfg.toggle_mod(index))
+    if (!ov.cfg.mods.toggle(index))
     {
         ui::detail::PushToast(
             ov, std::format("Could not {} {}", enabled ? "enable" : "disable", name), ui::kDanger);
@@ -110,12 +110,12 @@ void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
 Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting, const Setting& spec)
 {
     auto get = [&ov, index, setting]
-    { return ov.cfg.mod_setting ? ov.cfg.mod_setting(index, setting) : 0; };
+    { return ov.cfg.mods.setting ? ov.cfg.mods.setting(index, setting) : 0; };
     auto set = [&ov, index, setting](int value)
     {
-        if (ov.cfg.set_mod_setting)
+        if (ov.cfg.mods.set_setting)
         {
-            (void)ov.cfg.set_mod_setting(index, setting, value);
+            (void)ov.cfg.mods.set_setting(index, setting, value);
         }
     };
     std::string label = spec.label;
@@ -139,14 +139,14 @@ void AddModToggle(OverlayState& ov, std::size_t index, PageBuilder& builder, con
 {
     std::string help = ModHelp(ov, index);
     const std::string badge = info != nullptr && !info->internals.empty() ? "Game internals" : "";
-    const bool consent = ov.cfg.mod_needs_consent && ov.cfg.mod_needs_consent(index);
-    if (!ov.cfg.mod_enabled(index) && consent)
+    const bool consent = ov.cfg.mods.needs_consent && ov.cfg.mods.needs_consent(index);
+    if (!ov.cfg.mods.enabled(index) && consent)
     {
         Row row = Action(
             ModName(ov, index),
             [&ov, index]
             {
-                if (ov.cfg.consent_mod && ov.cfg.consent_mod(index))
+                if (ov.cfg.mods.consent && ov.cfg.mods.consent(index))
                 {
                     SetModEnabled(ov, index, true);
                 }
@@ -162,8 +162,8 @@ void AddModToggle(OverlayState& ov, std::size_t index, PageBuilder& builder, con
         return;
     }
     Row row = Action(
-        ModName(ov, index), [&ov, index] { SetModEnabled(ov, index, !ov.cfg.mod_enabled(index)); },
-        [&ov, index] { return std::string(ov.cfg.mod_enabled(index) ? "Enabled" : "Disabled"); },
+        ModName(ov, index), [&ov, index] { SetModEnabled(ov, index, !ov.cfg.mods.enabled(index)); },
+        [&ov, index] { return std::string(ov.cfg.mods.enabled(index) ? "Enabled" : "Disabled"); },
         {}, std::move(help), badge);
     row.id = std::format("mod.toggle.{}", index);
     builder.Add(std::move(row));
@@ -175,7 +175,8 @@ bool WidgetVisible(const OverlayState& ov, std::size_t index, const Setting& spe
     {
         return true;
     }
-    const int value = ov.cfg.mod_setting ? ov.cfg.mod_setting(index, spec.visible_when->index) : 0;
+    const int value =
+        ov.cfg.mods.setting ? ov.cfg.mods.setting(index, spec.visible_when->index) : 0;
     return value == spec.visible_when->value;
 }
 
@@ -185,7 +186,8 @@ bool WidgetEnabled(const OverlayState& ov, std::size_t index, const Setting& spe
     {
         return true;
     }
-    const int value = ov.cfg.mod_setting ? ov.cfg.mod_setting(index, spec.enabled_when->index) : 0;
+    const int value =
+        ov.cfg.mods.setting ? ov.cfg.mods.setting(index, spec.enabled_when->index) : 0;
     return value == spec.enabled_when->value;
 }
 
@@ -215,9 +217,9 @@ void AppendWidget(OverlayState& ov, PageBuilder& builder, std::size_t index, std
             spec.label,
             [&ov, index, setting]
             {
-                if (ov.cfg.mod_action)
+                if (ov.cfg.mods.action)
                 {
-                    ov.cfg.mod_action(index, setting);
+                    ov.cfg.mods.action(index, setting);
                 }
             },
             {}, {}, spec.help);
@@ -280,16 +282,16 @@ void AppendModListEntry(OverlayState& ov, PageBuilder& builder, std::size_t inde
     const std::string badge = !info->internals.empty() ? "Game internals" : "";
     builder.Link(
         ModName(ov, index), std::format("mod.{}", index), [&ov, index]
-        { return std::string(ov.cfg.mod_enabled(index) ? "Enabled" : "Disabled"); }, help, badge);
+        { return std::string(ov.cfg.mods.enabled(index) ? "Enabled" : "Disabled"); }, help, badge);
 }
 
 void AppendNativeModsPermissionRow(OverlayState& ov, PageBuilder& builder)
 {
-    if (ov.cfg.settings == nullptr || ui::detail::AssistsLocked(ov))
+    if (ov.cfg.host.settings == nullptr || ui::detail::AssistsLocked(ov))
     {
         return;
     }
-    Settings& st = *ov.cfg.settings;
+    Settings& st = *ov.cfg.host.settings;
     builder.Header("Mod Security", "group:mod_security");
     if (!st.allow_native_mods)
     {
@@ -488,7 +490,7 @@ void ContributeModToggleAndReset(PageRegistry& registry, OverlayState& ov, std::
         std::format("mod.{:04}.toggle", index), root_id, {}, name, help, terms, name,
         kModToggleOrder, ModEntryVisible(index), [&ov, index](PageBuilder& builder, MenuContext&)
         { AddModToggle(ov, index, builder, ModInfo(ov, index)); }));
-    if (!ov.cfg.reset_mod_settings)
+    if (!ov.cfg.mods.reset_settings)
     {
         return;
     }
@@ -498,7 +500,7 @@ void ContributeModToggleAndReset(PageRegistry& registry, OverlayState& ov, std::
         [&ov, index](PageBuilder& builder, MenuContext&)
         {
             Row row = Action(
-                "Reset to defaults", [&ov, index] { ov.cfg.reset_mod_settings(index); }, {},
+                "Reset to defaults", [&ov, index] { ov.cfg.mods.reset_settings(index); }, {},
                 "Reset all settings for " + ModName(ov, index) + "?");
             row.id = std::format("mod.reset.{}", index);
             builder.Add(std::move(row));
@@ -573,7 +575,7 @@ void ContributeNativeSecurity(PageRegistry& registry, OverlayState& ov)
         "mods.native_code", "system.mods", {}, {}, {}, {}, "system", kModNativeSecurityOrder,
         [](const MenuContext& ctx)
         {
-            return ctx.overlay != nullptr && ctx.overlay->cfg.settings != nullptr &&
+            return ctx.overlay != nullptr && ctx.overlay->cfg.host.settings != nullptr &&
                    !ui::detail::AssistsLocked(*ctx.overlay);
         },
         [&ov](PageBuilder& builder, MenuContext&) { AppendNativeModsPermissionRow(ov, builder); }));
@@ -593,7 +595,7 @@ void ModMenuContributor::Contribute(MenuContext& context, PageRegistry& registry
     {
         return;
     }
-    const std::size_t count = ov.cfg.mod_count();
+    const std::size_t count = ov.cfg.mods.count();
     for (std::size_t index = 0U; index < count; ++index)
     {
         const Manifest* info = ModInfo(ov, index);

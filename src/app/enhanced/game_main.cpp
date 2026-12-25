@@ -8,6 +8,7 @@
 #include "console/snapshot.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/fs.h"
 #include "base/log.h"
 #include "base/os.h"
@@ -267,13 +268,14 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.observer.SetDigestLogger(nullptr);
     app.observer.SetCrashReporter({});
     platform::gfx::SetGPURebuildCallback(nullptr, nullptr);
+    app.services.ShutdownAll();
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
     app.input.Close();
     psx::SetMemCardStore(nullptr);
     app.disk_worker.Shutdown();
-    app.live_audio.Close();
+    app.Audio().Close();
     app.audio_out.Close();
     app.spu_log.Close();
     platform::ShutdownPlatform();
@@ -455,7 +457,7 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
 #endif
     app->ui_module_slot = owned_ui_slot.get();
     app->upscaler_module_slot = owned_upscaler_slot.get();
-    app->overlay.Bind(&app->ui_module_slot->Active());
+    (void)app->overlay.Bind(&app->ui_module_slot->Active());
     const std::string command = app->CommandName();
 #ifdef ENHANCED_PK4
     modding::RegisterPackLoader();

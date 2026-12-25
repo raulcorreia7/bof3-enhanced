@@ -529,6 +529,15 @@ SplitClut4 BuildSplitClut4(const std::array<std::uint32_t, kClut8Colors>& pal) n
     return lut;
 }
 
+enum class TexDecodeIsa : std::uint8_t
+{
+    Scalar = 0U,
+    Sse2 = 1U,
+    Sse41 = 2U,
+    Avx2 = 3U,
+    Neon = 4U,
+};
+
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
 __attribute__((target("sse4.1"))) void Decode4bppSpanSse41(const std::uint8_t* src_bytes,
                                                            const SplitClut4& lut,
@@ -637,6 +646,67 @@ __attribute__((target("avx2"))) void Decode16bppSpanAvx2(const std::uint16_t* sr
     _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + kSpan8),
                         _mm256_permute2x128_si256(u_lo, u_hi, 0x31));
 }
+
+TexDecodeIsa SelectTexDecodeIsa() noexcept
+{
+    const core::CPUFeatureSet cpu = core::CPUFeatures();
+    if (cpu.avx2)
+    {
+        return TexDecodeIsa::Avx2;
+    }
+    if (cpu.sse4_1)
+    {
+        return TexDecodeIsa::Sse41;
+    }
+    if (cpu.sse2)
+    {
+        return TexDecodeIsa::Sse2;
+    }
+    return TexDecodeIsa::Scalar;
+}
+
+int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
+                      std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+    const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
+    if (isa == TexDecodeIsa::Avx2)
+    {
+        for (; col + kSpan32 <= w; col += kSpan32)
+        {
+            Decode4bppSpanAvx2(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+    if (isa == TexDecodeIsa::Avx2 || isa == TexDecodeIsa::Sse41)
+    {
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode4bppSpanSse41(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+    return col;
+}
+
+int Decode16bppRowSimd(const std::uint16_t* src, int w, std::uint32_t* dst_row,
+                       TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+    if (isa == TexDecodeIsa::Avx2)
+    {
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode16bppSpanAvx2(src + col, dst_row + col);
+        }
+    }
+    if (isa >= TexDecodeIsa::Sse2)
+    {
+        for (; col + kSpan8 <= w; col += kSpan8)
+        {
+            Decode16bppSpanSse2(src + col, dst_row + col);
+        }
+    }
+    return col;
+}
 #elif defined(__ARM_NEON)
 void Decode4bppSpanNeon(const std::uint8_t* src_bytes, const SplitClut4& lut,
                         std::uint32_t* dst) noexcept
@@ -674,6 +744,56 @@ void Decode16bppSpanNeon(const std::uint16_t* src, std::uint32_t* dst) noexcept
     rgba.val[2] = vmovn_u16(vorrq_u16(vshlq_n_u16(b5, 3), vshrq_n_u16(b5, 2)));
     rgba.val[3] = vmovn_u16(vreinterpretq_u16_s16(vshrq_n_s16(vreinterpretq_s16_u16(v), 15)));
     vst4_u8(reinterpret_cast<std::uint8_t*>(dst), rgba);
+}
+
+TexDecodeIsa SelectTexDecodeIsa() noexcept
+{
+    return core::CPUFeatures().neon ? TexDecodeIsa::Neon : TexDecodeIsa::Scalar;
+}
+
+int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
+                      std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+    if (isa == TexDecodeIsa::Neon)
+    {
+        const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode4bppSpanNeon(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+    return col;
+}
+
+int Decode16bppRowSimd(const std::uint16_t* src, int w, std::uint32_t* dst_row,
+                       TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+    if (isa == TexDecodeIsa::Neon)
+    {
+        for (; col + kSpan8 <= w; col += kSpan8)
+        {
+            Decode16bppSpanNeon(src + col, dst_row + col);
+        }
+    }
+    return col;
+}
+#else
+TexDecodeIsa SelectTexDecodeIsa() noexcept
+{
+    return TexDecodeIsa::Scalar;
+}
+
+int Decode4bppRowSimd(const std::uint16_t*, int, const SplitClut4&, std::uint32_t*,
+                      TexDecodeIsa) noexcept
+{
+    return 0;
+}
+
+int Decode16bppRowSimd(const std::uint16_t*, int, std::uint32_t*, TexDecodeIsa) noexcept
+{
+    return 0;
 }
 #endif
 
@@ -719,44 +839,6 @@ void DecodePsx8bppFast(std::span<const std::uint16_t> vram_shadow, int page_x, i
     }
 }
 
-enum class TexDecodeIsa : std::uint8_t
-{
-    Scalar = 0U,
-    Sse2 = 1U,
-    Sse41 = 2U,
-    Avx2 = 3U,
-    Neon = 4U,
-};
-
-TexDecodeIsa SelectTexDecodeIsa() noexcept
-{
-    const core::CPUFeatureSet cpu = core::CPUFeatures();
-#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (cpu.avx2)
-    {
-        return TexDecodeIsa::Avx2;
-    }
-    if (cpu.sse4_1)
-    {
-        return TexDecodeIsa::Sse41;
-    }
-    if (cpu.sse2)
-    {
-        return TexDecodeIsa::Sse2;
-    }
-    return TexDecodeIsa::Scalar;
-#elif defined(__ARM_NEON)
-    if (cpu.neon)
-    {
-        return TexDecodeIsa::Neon;
-    }
-    return TexDecodeIsa::Scalar;
-#else
-    (void)cpu;
-    return TexDecodeIsa::Scalar;
-#endif
-}
-
 TexDecodeIsa ActiveTexDecodeIsa() noexcept
 {
     static std::atomic<std::uint32_t> s_gen{0U};
@@ -768,45 +850,6 @@ TexDecodeIsa ActiveTexDecodeIsa() noexcept
         s_gen.store(gen, std::memory_order_release);
     }
     return s_isa.load(std::memory_order_acquire);
-}
-
-int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
-                      std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
-{
-    int col = 0;
-#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
-    if (isa == TexDecodeIsa::Avx2)
-    {
-        for (; col + kSpan32 <= w; col += kSpan32)
-        {
-            Decode4bppSpanAvx2(src_bytes + (col >> 1), lut, dst_row + col);
-        }
-    }
-    if (isa == TexDecodeIsa::Avx2 || isa == TexDecodeIsa::Sse41)
-    {
-        for (; col + kSpan16 <= w; col += kSpan16)
-        {
-            Decode4bppSpanSse41(src_bytes + (col >> 1), lut, dst_row + col);
-        }
-    }
-#elif defined(__ARM_NEON)
-    if (isa == TexDecodeIsa::Neon)
-    {
-        const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
-        for (; col + kSpan16 <= w; col += kSpan16)
-        {
-            Decode4bppSpanNeon(src_bytes + (col >> 1), lut, dst_row + col);
-        }
-    }
-#else
-    (void)src_row;
-    (void)w;
-    (void)lut;
-    (void)dst_row;
-    (void)isa;
-#endif
-    return col;
 }
 
 void DecodePsx4bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
@@ -828,42 +871,6 @@ void DecodePsx4bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, i
             linear ? Decode4bppRowSimd(vram_row + page_x + (u0 >> 2), w, lut, dst_row, isa) : 0;
         Decode4bppRowTail(vram_row, page_x, u0, col, w, pal, dst_row);
     }
-}
-
-int Decode16bppRowSimd(const std::uint16_t* src, int w, std::uint32_t* dst_row,
-                       TexDecodeIsa isa) noexcept
-{
-    int col = 0;
-#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    if (isa == TexDecodeIsa::Avx2)
-    {
-        for (; col + kSpan16 <= w; col += kSpan16)
-        {
-            Decode16bppSpanAvx2(src + col, dst_row + col);
-        }
-    }
-    if (isa >= TexDecodeIsa::Sse2)
-    {
-        for (; col + kSpan8 <= w; col += kSpan8)
-        {
-            Decode16bppSpanSse2(src + col, dst_row + col);
-        }
-    }
-#elif defined(__ARM_NEON)
-    if (isa == TexDecodeIsa::Neon)
-    {
-        for (; col + kSpan8 <= w; col += kSpan8)
-        {
-            Decode16bppSpanNeon(src + col, dst_row + col);
-        }
-    }
-#else
-    (void)src;
-    (void)w;
-    (void)dst_row;
-    (void)isa;
-#endif
-    return col;
 }
 
 void DecodePsx16bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y, int u0,

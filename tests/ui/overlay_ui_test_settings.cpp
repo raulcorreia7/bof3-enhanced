@@ -370,12 +370,12 @@ void CheckActiveModsBannerAndLegacyRejection()
 {
     Settings settings{};
     OverlayState ov{};
-    ov.cfg.settings = &settings;
+    ov.cfg.host.settings = &settings;
     bool mod_on = true;
-    ov.cfg.mod_count = [] { return std::size_t{1}; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string("Second Wind"); };
-    ov.cfg.mod_enabled = [&mod_on](std::size_t) { return mod_on; };
-    ov.cfg.toggle_mod = [&mod_on](std::size_t) { return (mod_on = !mod_on, true); };
+    ov.cfg.mods.count = [] { return std::size_t{1}; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string("Second Wind"); };
+    ov.cfg.mods.enabled = [&mod_on](std::size_t) { return mod_on; };
+    ov.cfg.mods.toggle = [&mod_on](std::size_t) { return (mod_on = !mod_on, true); };
 
     ui::Model model{};
 
@@ -401,11 +401,11 @@ void TestPerCharLevelLockAndQolToggles()
 {
     Settings settings{};
     OverlayState ov{};
-    ov.cfg.settings = &settings;
-    ov.cfg.mod_count = [] { return std::size_t{0}; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string{}; };
-    ov.cfg.mod_enabled = [](std::size_t) { return false; };
-    ov.cfg.toggle_mod = [](std::size_t) { return false; };
+    ov.cfg.host.settings = &settings;
+    ov.cfg.mods.count = [] { return std::size_t{0}; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string{}; };
+    ov.cfg.mods.enabled = [](std::size_t) { return false; };
+    ov.cfg.mods.toggle = [](std::size_t) { return false; };
     CheckCheatAndQolRows(ov, settings);
     CheckPerCharLevelLockAndNativeMods(ov, settings);
     CheckActiveModsBannerAndLegacyRejection();
@@ -443,13 +443,13 @@ void CheckHardcoreCheatsFeature(const Settings& settings, CheatSystem& cheats)
 void CheckHardcoreOverlayLockout(Settings& settings, CheatSystem& cheats)
 {
     OverlayState ov{};
-    ov.cfg.settings = &settings;
-    ov.cfg.cheats = &cheats;
-    ov.cfg.ra_hardcore = true;
-    ov.cfg.mod_count = [] { return std::size_t{1}; };
-    ov.cfg.mod_name = [](std::size_t) { return std::string("Mod"); };
-    ov.cfg.mod_enabled = [](std::size_t) { return false; };
-    ov.cfg.toggle_mod = [](std::size_t) { return true; };
+    ov.cfg.host.settings = &settings;
+    ov.cfg.host.cheats = &cheats;
+    ov.cfg.host.ra_hardcore = true;
+    ov.cfg.mods.count = [] { return std::size_t{1}; };
+    ov.cfg.mods.name = [](std::size_t) { return std::string("Mod"); };
+    ov.cfg.mods.enabled = [](std::size_t) { return false; };
+    ov.cfg.mods.toggle = [](std::size_t) { return true; };
 
     ui::Model model{};
 
@@ -478,9 +478,9 @@ void CheckHardcoreOverlayLockout(Settings& settings, CheatSystem& cheats)
     ui::ExecuteConsoleCommand(con, "set cheats.uncapped_damage true", ov);
     CHECK(!settings.cheats.uncapped_damage);
 
-    ov.cfg.ra_hardcore = false;
+    ov.cfg.host.ra_hardcore = false;
     bool live_hc = false;
-    ov.cfg.is_hardcore = [&live_hc] { return live_hc; };
+    ov.cfg.host.is_hardcore = [&live_hc] { return live_hc; };
     CHECK(!ui::detail::AssistsLocked(ov));
     live_hc = true;
     CHECK(ui::detail::AssistsLocked(ov));
@@ -1169,12 +1169,12 @@ void TestZeroDuplicateOverlayEntries()
     settings.developer_mode = true;
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
-    cfg.mod_count = [] { return std::size_t{0}; };
-    cfg.mod_name = [](std::size_t) { return std::string{}; };
-    cfg.mod_enabled = [](std::size_t) { return false; };
-    cfg.toggle_mod = [](std::size_t) { return false; };
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
+    cfg.mods.count = [] { return std::size_t{0}; };
+    cfg.mods.name = [](std::size_t) { return std::string{}; };
+    cfg.mods.enabled = [](std::size_t) { return false; };
+    cfg.mods.toggle = [](std::size_t) { return false; };
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ov.menu.ResetTransientOnClose();
@@ -1266,8 +1266,8 @@ void TestPocketGuideOverlayTransitionAndTitleMenu()
 
     OverlayController controller;
     OverlayConfig config;
-    config.settings = &settings;
-    config.game = &game;
+    config.host.settings = &settings;
+    config.host.game = &game;
     controller.Install(config);
     OverlayState& ov = controller.State();
     ov.active_backend = gui.backend.get();
@@ -1289,11 +1289,11 @@ void TestPocketGuideOverlayTransitionAndTitleMenu()
 OverlayConfig MakeReplTestConfig(Settings& settings)
 {
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.console_eval_lua = [](std::string_view code) -> std::pair<bool, std::string>
+    cfg.host.settings = &settings;
+    cfg.dev.console_eval_lua = [](std::string_view code) -> std::pair<bool, std::string>
     { return {true, "eval:" + std::string(code)}; };
-    cfg.console_script_cmd = [](std::string_view name,
-                                std::string_view args) -> std::optional<std::string>
+    cfg.dev.console_script_cmd = [](std::string_view name,
+                                    std::string_view args) -> std::optional<std::string>
     {
         if (name == "greet")
         {
@@ -1301,10 +1301,10 @@ OverlayConfig MakeReplTestConfig(Settings& settings)
         }
         return std::nullopt;
     };
-    cfg.console_script_cmds = []() -> std::vector<std::pair<std::string, std::string>>
+    cfg.dev.console_script_cmds = []() -> std::vector<std::pair<std::string, std::string>>
     { return {{"greet", "say hi"}}; };
-    cfg.console_mods_list = []() -> std::string { return "mods: demo@1.0"; };
-    cfg.console_mods_reload = []() -> std::string { return "reloaded 1 script mod(s)"; };
+    cfg.dev.console_mods_list = []() -> std::string { return "mods: demo@1.0"; };
+    cfg.dev.console_mods_reload = []() -> std::string { return "reloaded 1 script mod(s)"; };
     return cfg;
 }
 
@@ -1336,7 +1336,7 @@ void TestConsoleReplAndScriptCommands()
     CHECK(saw_greet);
 
     // Gated off in vanilla/hardcore mode.
-    ov.cfg.vanilla = true;
+    ov.cfg.host.vanilla = true;
     ui::ExecuteConsoleCommand(con, "lua return 3", ov);
     CHECK((!con.output.empty() && con.output.back().contains("disabled")));
     ui::ExecuteConsoleCommand(con, "mods reload", ov);
@@ -1649,13 +1649,13 @@ void TestDevModeConsoleTabAndOverlays()
     Settings settings{};
     settings.developer_mode = true;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.dev_reload = [](std::string_view target) -> std::pair<bool, std::string>
+    cfg.host.settings = &settings;
+    cfg.dev.reload = [](std::string_view target) -> std::pair<bool, std::string>
     { return {true, std::string("reloaded:") + std::string(target)}; };
-    cfg.dev_watch_cmd = [](std::string_view args) -> std::string
+    cfg.dev.watch_cmd = [](std::string_view args) -> std::string
     { return std::string("watch:") + std::string(args); };
     const InspectorSnapshot snap = MakeDevInspectorFixture();
-    cfg.read_dev_inspector = [&snap]() { return InspectorSnapshot(snap); };
+    cfg.dev.read_inspector = [&snap]() { return InspectorSnapshot(snap); };
 
     OverlayController controller;
     controller.Install(cfg);
@@ -1876,8 +1876,8 @@ void CheckSubmenuModifiedBadgesAndSectionReset()
     Settings settings{};
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ui::Model model{};
@@ -2004,8 +2004,8 @@ void CheckExpanderResetAndInput()
     Settings settings{};
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     Gui gui;
@@ -2178,19 +2178,20 @@ void CheckModsAndStoreUXRework()
     };
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
-    cfg.mod_count = [&local_mods] { return local_mods.size(); };
-    cfg.mod_name = [&local_mods](std::size_t i) { return local_mods[i].first; };
-    cfg.mod_enabled = [&local_mods](std::size_t i) { return local_mods[i].second; };
-    cfg.toggle_mod = [&local_mods](std::size_t i)
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
+    cfg.mods.count = [&local_mods] { return local_mods.size(); };
+    cfg.mods.name = [&local_mods](std::size_t i) { return local_mods[i].first; };
+    cfg.mods.enabled = [&local_mods](std::size_t i) { return local_mods[i].second; };
+    cfg.mods.toggle = [&local_mods](std::size_t i)
     {
         local_mods[i].second = !local_mods[i].second;
         return true;
     };
-    cfg.mod_store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
-    cfg.mod_store_install = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
-    cfg.mod_store_remove = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
+    cfg.mods.store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
+    cfg.mods.store_install = [](std::string_view)
+    { return std::pair<bool, std::string>{true, {}}; };
+    cfg.mods.store_remove = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
@@ -2314,7 +2315,7 @@ void CheckDevHudAndDevRoomUX(OverlayState& ov, Gui& gui, const ui::UIFrame& fram
                           out.name);
         return true;
     };
-    ov.cfg.game = &game;
+    ov.cfg.host.game = &game;
     ui::DevRoomState dr{};
     dr.initialized = true;
     dr.EnterMapView();
@@ -2349,7 +2350,7 @@ void CheckDevHudAndDevRoomUX(OverlayState& ov, Gui& gui, const ui::UIFrame& fram
     clear_ev.text = "\x15";
     (void)ui::UpdateDevRoom(dr, clear_ev, 0U, ov);
     CHECK(dr.search.empty());
-    ov.cfg.game = nullptr;
+    ov.cfg.host.game = nullptr;
 }
 
 void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
@@ -2414,8 +2415,8 @@ void CheckTouchAutoHidePresetPillsAndMasterPreview()
     Settings settings{};
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     CheckTouchSafeAreaAndPresetPills(controller.State(), settings);
     const ui::detail::MasterGrowthPreview bunyan_start =
@@ -2437,8 +2438,8 @@ void TestDevUpdateModMenusUXRework()
     Settings settings{};
     OverlayController controller;
     OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
+    cfg.host.settings = &settings;
+    cfg.host.offscreen = true;
     controller.Install(cfg);
     OverlayState& ov = controller.State();
     CheckDeveloperPageUXRework(ov, settings);

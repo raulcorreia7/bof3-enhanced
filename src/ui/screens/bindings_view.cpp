@@ -82,7 +82,7 @@ ui::Device ControllerDevice(const OverlayState& ov)
 {
     constexpr std::array<ui::Device, 3> kForced = {ui::Device::PlayStation, ui::Device::Xbox,
                                                    ui::Device::Switch};
-    const int style = ov.cfg.settings != nullptr ? ov.cfg.settings->glyph_style : 0;
+    const int style = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->glyph_style : 0;
     return style >= 1 && std::cmp_less_equal(style, kForced.size())
                ? kForced[static_cast<std::size_t>(style - 1)]
                : ov.pad_device;
