@@ -674,11 +674,14 @@ ReloadOutcome ReloadLocalesTarget(Session& app)
 ReloadOutcome ReloadTexturesTarget(Session& app)
 {
     platform::gfx::ReloadRenderOverrides();
-#ifdef ENGINE_TEXTURE_PACK
-    platform::gfx::SetTextureModPacks(SessionTexturePackPaths(app));
-#else
-    (void)app;
-#endif
+    if constexpr (core::kTexturePackEnabled)
+    {
+        platform::gfx::SetTextureModPacks(SessionTexturePackPaths(app));
+    }
+    else
+    {
+        (void)app;
+    }
     return {true, "render overrides and texture cache reloaded"};
 }
 
@@ -723,28 +726,31 @@ void UpdateModuleInfoFromSlot(const runtime::GameModuleSlot& slot)
 
 bool CanReloadGameModule(const Session& app, std::string& reason)
 {
-#ifdef __ANDROID__
-    (void)app;
-    reason = "game module hot-reload is unavailable on Android";
-    return false;
-#else
-    if (SessionAssistsLocked(app))
+    if constexpr (core::kPlatformAndroid)
     {
-        reason = "game module reload blocked in vanilla or hardcore mode";
+        (void)app;
+        reason = "game module hot-reload is unavailable on Android";
         return false;
     }
-    if (app.game_module_slot == nullptr)
+    else
     {
-        reason = "game module is statically linked";
-        return false;
+        if (SessionAssistsLocked(app))
+        {
+            reason = "game module reload blocked in vanilla or hardcore mode";
+            return false;
+        }
+        if (app.game_module_slot == nullptr)
+        {
+            reason = "game module is statically linked";
+            return false;
+        }
+        if (app.active_disc == nullptr || app.active_video == nullptr || !app.machine)
+        {
+            reason = "active runtime session is unavailable";
+            return false;
+        }
+        return true;
     }
-    if (app.active_disc == nullptr || app.active_video == nullptr || !app.machine)
-    {
-        reason = "active runtime session is unavailable";
-        return false;
-    }
-    return true;
-#endif
 }
 
 ReloadOutcome ReloadGameModuleTarget(Session& app)
@@ -800,95 +806,101 @@ ui::OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc,
 
 ReloadOutcome ReloadUiModuleTarget(Session& app)
 {
-#ifdef __ANDROID__
-    (void)app;
-    return {false, "ui module hot-reload is unavailable on Android"};
-#else
-    if (app.ui_module_slot == nullptr || !app.ui_module_slot->IsDynamic())
+    if constexpr (core::kPlatformAndroid)
     {
-        return {false, "ui module is statically linked"};
+        (void)app;
+        return {false, "ui module hot-reload is unavailable on Android"};
     }
-    if (app.active_disc == nullptr || app.active_video == nullptr)
+    else
     {
-        return {false, "active runtime session is unavailable"};
-    }
-    std::string reason;
-    auto candidate = app.ui_module_slot->LoadReloadCandidate(reason);
-    if (!candidate)
-    {
-        return {false, reason.empty() ? "failed to load ui module candidate" : reason};
-    }
-    const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
-    app.overlay.Close();
-    app.overlay.Destroy();
-    auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
-    if (!app.overlay.Bind(&app.ui_module_slot->Active()))
-    {
-        app.ui_module_slot->Rollback(std::move(previous));
-        (void)app.overlay.Bind(&app.ui_module_slot->Active());
+        if (app.ui_module_slot == nullptr || !app.ui_module_slot->IsDynamic())
+        {
+            return {false, "ui module is statically linked"};
+        }
+        if (app.active_disc == nullptr || app.active_video == nullptr)
+        {
+            return {false, "active runtime session is unavailable"};
+        }
+        std::string reason;
+        auto candidate = app.ui_module_slot->LoadReloadCandidate(reason);
+        if (!candidate)
+        {
+            return {false, reason.empty() ? "failed to load ui module candidate" : reason};
+        }
+        const ui::UiHotReloadSnapshot snapshot = app.overlay.CaptureHotReloadState();
+        app.overlay.Close();
+        app.overlay.Destroy();
+        auto previous = app.ui_module_slot->SwapActive(std::move(candidate));
+        if (!app.overlay.Bind(&app.ui_module_slot->Active()))
+        {
+            app.ui_module_slot->Rollback(std::move(previous));
+            (void)app.overlay.Bind(&app.ui_module_slot->Active());
+            app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
+            app.overlay.RestoreHotReloadState(snapshot);
+            app.services.PublishToast("UI module reload failed; rolled back to previous build",
+                                      "error");
+            return {false, "ui module failed to create overlay; rolled back"};
+        }
         app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
         app.overlay.RestoreHotReloadState(snapshot);
-        app.services.PublishToast("UI module reload failed; rolled back to previous build",
-                                  "error");
-        return {false, "ui module failed to create overlay; rolled back"};
+        app.event_bus.Publish(ModuleReloadedEvent{
+            .module_name = "ui",
+            .generation = app.ui_module_slot->Generation(),
+        });
+        return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
     }
-    app.overlay.Install(MakeOverlayConfig(app, *app.active_disc, *app.active_video));
-    app.overlay.RestoreHotReloadState(snapshot);
-    app.event_bus.Publish(ModuleReloadedEvent{
-        .module_name = "ui",
-        .generation = app.ui_module_slot->Generation(),
-    });
-    return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
-#endif
 }
 
 ReloadOutcome ReloadUpscalerModuleTarget(Session& app)
 {
-#ifdef __ANDROID__
-    (void)app;
-    return {false, "upscaler module hot-reload is unavailable on Android"};
-#else
-    if (app.upscaler_module_slot == nullptr || !app.upscaler_module_slot->IsDynamic())
+    if constexpr (core::kPlatformAndroid)
     {
-        return {false, "upscaler module is statically linked"};
-    }
-    std::string reason;
-    auto candidate = app.upscaler_module_slot->LoadReloadCandidate(reason);
-    if (!candidate)
-    {
-        return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
-    }
-    const platform::gfx::UpscalerModuleHost host{
-        .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
-    };
-    const auto& old_desc = app.upscaler_module_slot->Active();
-    if (old_desc.unregister_upscalers != nullptr)
-    {
-        old_desc.unregister_upscalers(&host);
-    }
-    auto previous = app.upscaler_module_slot->SwapActive(std::move(candidate));
-    const auto& new_desc = app.upscaler_module_slot->Active();
-    if (new_desc.register_upscalers != nullptr)
-    {
-        new_desc.register_upscalers(&host);
+        (void)app;
+        return {false, "upscaler module hot-reload is unavailable on Android"};
     }
     else
     {
-        app.upscaler_module_slot->Rollback(std::move(previous));
-        if (const auto& prev_desc = app.upscaler_module_slot->Active();
-            prev_desc.register_upscalers != nullptr)
+        if (app.upscaler_module_slot == nullptr || !app.upscaler_module_slot->IsDynamic())
         {
-            prev_desc.register_upscalers(&host);
+            return {false, "upscaler module is statically linked"};
         }
-        return {false, "upscaler module missing register_upscalers; rolled back"};
+        std::string reason;
+        auto candidate = app.upscaler_module_slot->LoadReloadCandidate(reason);
+        if (!candidate)
+        {
+            return {false, reason.empty() ? "failed to load upscaler module candidate" : reason};
+        }
+        const platform::gfx::UpscalerModuleHost host{
+            .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
+        };
+        const auto& old_desc = app.upscaler_module_slot->Active();
+        if (old_desc.unregister_upscalers != nullptr)
+        {
+            old_desc.unregister_upscalers(&host);
+        }
+        auto previous = app.upscaler_module_slot->SwapActive(std::move(candidate));
+        const auto& new_desc = app.upscaler_module_slot->Active();
+        if (new_desc.register_upscalers != nullptr)
+        {
+            new_desc.register_upscalers(&host);
+        }
+        else
+        {
+            app.upscaler_module_slot->Rollback(std::move(previous));
+            if (const auto& prev_desc = app.upscaler_module_slot->Active();
+                prev_desc.register_upscalers != nullptr)
+            {
+                prev_desc.register_upscalers(&host);
+            }
+            return {false, "upscaler module missing register_upscalers; rolled back"};
+        }
+        app.event_bus.Publish(ModuleReloadedEvent{
+            .module_name = "upscaler",
+            .generation = app.upscaler_module_slot->Generation(),
+        });
+        return {true, std::format("reloaded upscaler module (gen {})",
+                                  app.upscaler_module_slot->Generation())};
     }
-    app.event_bus.Publish(ModuleReloadedEvent{
-        .module_name = "upscaler",
-        .generation = app.upscaler_module_slot->Generation(),
-    });
-    return {true, std::format("reloaded upscaler module (gen {})",
-                              app.upscaler_module_slot->Generation())};
-#endif
 }
 
 void RegisterHotReloadWatches(Session& app)
@@ -1954,6 +1966,36 @@ void StartSessionAchievements(Session& app, psx::IDiscSource& disc, const runtim
     app.achievements.Start(disc, game.read_area);
 }
 
+std::unique_ptr<psx::IDiscSource>
+PromptForDiscIfNeeded(Session& app, const runtime::Game& game, const std::string& problem,
+                      std::optional<std::filesystem::path>& picked)
+{
+    if (!app.options.disc.empty() || !Windowed(app.options))
+    {
+        return nullptr;
+    }
+    const ui::UiModuleDescriptor* ui = app.overlay.Descriptor();
+    if (ui == nullptr || ui->ask_for_disc == nullptr)
+    {
+        return nullptr;
+    }
+    std::unique_ptr<psx::IDiscSource> disc;
+    ui->ask_for_disc(
+        game, problem,
+        [&](const std::filesystem::path& path)
+        {
+            std::string why;
+            disc = OpenChosen(path, game, ui, why);
+            if (disc)
+            {
+                picked = path;
+            }
+            return why;
+        },
+        app.settings_file, &app.settings);
+    return disc;
+}
+
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     const runtime::Game& game = *app.game;
@@ -1962,25 +2004,9 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
     std::string problem;
     auto disc = LocateVerifiedDisc(app, exe_dir, settings_dir, game, problem);
     std::optional<std::filesystem::path> picked;
-    if (!disc && app.options.disc.empty() && Windowed(app.options))
+    if (!disc)
     {
-        const ui::UiModuleDescriptor* ui = app.overlay.Descriptor();
-        if (ui != nullptr && ui->ask_for_disc != nullptr)
-        {
-            ui->ask_for_disc(
-                game, problem,
-                [&](const std::filesystem::path& path)
-                {
-                    std::string why;
-                    disc = OpenChosen(path, game, ui, why);
-                    if (disc)
-                    {
-                        picked = path;
-                    }
-                    return why;
-                },
-                app.settings_file, &app.settings);
-        }
+        disc = PromptForDiscIfNeeded(app, game, problem, picked);
     }
     if (!disc)
     {
@@ -2189,20 +2215,21 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-    if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
+    if constexpr (core::kPlatformMobile)
     {
-        const std::string_view backend = platform::ActiveRendererName();
-        platform::ShowHostInfoDialog(
-            "OpenGL ES compatibility mode",
-            std::format("Running with hardware {} presentation because Vulkan is unavailable or "
-                        "OpenGL ES was selected. Gameplay runs on the GPU, while Vulkan-only "
-                        "features (overlay menu, widescreen, upscaling, shaders, and motion "
-                        "smoothing) are disabled.",
-                        backend.empty() ? "OpenGL ES" : backend));
-        return true;
+        if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
+        {
+            const std::string_view backend = platform::ActiveRendererName();
+            platform::ShowHostInfoDialog(
+                "OpenGL ES compatibility mode",
+                std::format("Running with hardware {} presentation because Vulkan is unavailable "
+                            "or OpenGL ES was selected. Gameplay runs on the GPU, while "
+                            "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
+                            "and motion smoothing) are disabled.",
+                            backend.empty() ? "OpenGL ES" : backend));
+            return true;
+        }
     }
-#endif
     platform::ShowHostWarningDialog(
         "Software rendering",
         "Vulkan is unavailable, or software rendering was selected "
@@ -2305,13 +2332,8 @@ void ApplyPendingUpdateBootstrap(Session& app)
 #endif
 }
 
-bool PrepareToRun(Session& app, psx::IDiscSource& disc)
+void ConfigurePreHostRuntime(Session& app)
 {
-    ApplyPendingUpdateBootstrap(app);
-    if (app.update_relaunch_pending)
-    {
-        return true;
-    }
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
@@ -2333,6 +2355,29 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     {
         platform::gfx::SetVsyncMode(platform::gfx::kVsyncLimitless);
     }
+}
+
+void ConfigurePostHostPerformance(Session& app)
+{
+    psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
+    const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+    psx::SetAssetCacheEnabled(perf.asset_cache);
+    psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
+    const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
+    platform::gfx::SetTextureScaleCacheBudgetBytes(
+        RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
+    platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
+    UpdateFlightRuntimeSettings(app);
+}
+
+bool PrepareToRun(Session& app, psx::IDiscSource& disc)
+{
+    ApplyPendingUpdateBootstrap(app);
+    if (app.update_relaunch_pending)
+    {
+        return true;
+    }
+    ConfigurePreHostRuntime(app);
     if (!PrepareHost(app, disc) || !EnableRunFeatures(app))
     {
         return false;
@@ -2347,15 +2392,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
         return false;
     }
     BeginCrashBackupSession(app);
-    psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
-    const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
-    psx::SetAssetCacheEnabled(perf.asset_cache);
-    psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
-    const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
-    platform::gfx::SetTextureScaleCacheBudgetBytes(
-        RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
-    platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
-    UpdateFlightRuntimeSettings(app);
+    ConfigurePostHostPerformance(app);
     return true;
 }
 

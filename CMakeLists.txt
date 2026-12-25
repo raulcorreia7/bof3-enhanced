@@ -1,9 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.8.6 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.8.7 LANGUAGES C CXX ASM)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -77,7 +76,6 @@ if(EXISTS "${_bof3_decomp_resolved}/Makefile")
     endif()
 endif()
 
-bof3_finalize_targets()
 if(BUILD_TESTING)
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
     add_subdirectory(tests)

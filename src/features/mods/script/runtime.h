@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace modding
@@ -136,12 +138,25 @@ private:
     void RebindCustomEmitters();
     [[nodiscard]] std::unique_ptr<Vm> CreateConfiguredVm(const ModLoadRequest& request,
                                                          std::string& error);
+    [[nodiscard]] std::expected<std::unique_ptr<Vm>, std::string>
+    BuildInitializedModVm(const ModLoadRequest& request);
+
+    struct TransparentStringHash
+    {
+        using is_transparent = void;
+
+        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
+        {
+            return std::hash<std::string_view>{}(sv);
+        }
+    };
 
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
-    std::map<std::string, HookDispatchSlot, std::less<>> m_dispatch;
-    std::map<int, std::vector<Vm*>> m_script_opcodes;
+    std::unordered_map<std::string, HookDispatchSlot, TransparentStringHash, std::equal_to<>>
+        m_dispatch;
+    std::unordered_map<int, std::vector<Vm*>> m_script_opcodes;
     std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
     unsigned m_emit_depth = 0U;
     bool m_dispatch_dirty = false;

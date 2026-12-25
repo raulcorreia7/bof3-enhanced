@@ -1,6 +1,7 @@
 #include "engine/settings/options.h"
 
 #include "base/clock.h"
+#include "base/feature_flags.h"
 #include "base/strings.h"
 #include "engine/settings/settings_table.h"
 #include "runtime/game.h"
@@ -81,6 +82,7 @@ struct OptionSpec
     std::string_view help;
     int arity = 0;
     void (*apply)(Options& options, std::span<const char* const> args) = nullptr;
+    bool enabled = true;
 };
 
 void ApplySaveCommand(Options& o, std::string_view cmd, std::span<const char* const> a)
@@ -109,6 +111,66 @@ void ApplySettingOverride(Options& options, std::span<const char* const> args)
         SetDisc(options, assignment.substr(eq + 1U));
     }
     options.set_overrides.emplace_back(assignment);
+}
+
+void ApplyOpeningTierOption(Options& o, std::span<const char* const> a)
+{
+    const std::string_view value = a.front();
+    if (value == "auto")
+    {
+        o.opening_tier = OpeningTier::Auto;
+    }
+    else if (value == "native")
+    {
+        o.opening_tier = OpeningTier::Native;
+    }
+    else if (value == "720")
+    {
+        o.opening_tier = OpeningTier::Small;
+    }
+    else if (value == "1080")
+    {
+        o.opening_tier = OpeningTier::Hd;
+    }
+    else if (value == "1440")
+    {
+        o.opening_tier = OpeningTier::Qhd;
+    }
+    else
+    {
+        o.parse_error = "--opening-tier expects auto, native, 720, 1080 or 1440";
+        return;
+    }
+    o.opening_tier_given = true;
+}
+
+void ApplyRendererOption(Options& o, std::span<const char* const> a)
+{
+    const std::string_view mode = core::TrimAscii(a[0]);
+    if (core::EqualsIgnoreCaseAscii(mode, "auto"))
+    {
+        o.renderer = "auto";
+        return;
+    }
+    if (core::EqualsIgnoreCaseAscii(mode, "vulkan"))
+    {
+        o.renderer = "vulkan";
+        return;
+    }
+    if (core::kPlatformMobile &&
+        (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
+         core::EqualsIgnoreCaseAscii(mode, "gles") || core::EqualsIgnoreCaseAscii(mode, "opengl")))
+    {
+        o.renderer = "opengles";
+        return;
+    }
+    if (core::EqualsIgnoreCaseAscii(mode, "software"))
+    {
+        o.renderer = "software";
+        return;
+    }
+    o.parse_error = core::kPlatformMobile ? "--renderer expects auto, vulkan, opengles, or software"
+                                          : "--renderer expects auto, vulkan, or software";
 }
 
 constexpr OptionSpec kOptionSpecs[] = {
@@ -159,54 +221,36 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--format", "", "--format FMT", "Play",
      "Format for --save-export / --save-import (toml or json)", 1,
      [](Options& o, std::span<const char* const> a) { o.save_format = a[0]; }},
-#ifdef ENGINE_MOD_MANAGER
     {"--watch-mods", "", "--watch-mods", "Developer",
-     "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>},
+     "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>,
+     core::kModManagerEnabled},
     {"--unrestricted-mods", "", "--unrestricted-mods", "Developer",
      "Grant script mods full unrestricted access outside --vanilla/Hardcore (UNTRUSTED CODE)", 0,
-     SetFlag<&Options::unrestricted_mods>},
+     SetFlag<&Options::unrestricted_mods>, core::kModManagerEnabled},
     {"--mods-dir", "", "--mods-dir DIR", "Play",
      "Find selectable PK4 mods here for this run (default: mods beside the executable)", 1,
-     SetPath<&Options::mods_dir>},
+     SetPath<&Options::mods_dir>, core::kModManagerEnabled},
     {"--mod", "", "--mod ID", "Play",
      "Enable a trusted mod by ID for this run (repeatable, replaces the saved selection)", 1,
-     [](Options& o, std::span<const char* const> a) { o.mod_ids.emplace_back(a[0]); }},
+     [](Options& o, std::span<const char* const> a) { o.mod_ids.emplace_back(a[0]); },
+     core::kModManagerEnabled},
     {"--mod-source", "", "--mod-source URL", "Play",
      "Also read a mod catalog from this HTTPS URL (repeatable; verified packs only)", 1,
-     [](Options& o, std::span<const char* const> a) { o.mod_sources.emplace_back(a[0]); }},
-#endif
-#ifdef ENHANCED_PK4
-  #ifdef ENGINE_TEXTURE_PACK
+     [](Options& o, std::span<const char* const> a) { o.mod_sources.emplace_back(a[0]); },
+     core::kModManagerEnabled},
     {"--dump-textures", "", "--dump-textures DIR", "Developer",
      "Capture decoded textures on 4x cache misses in a fresh directory", 1,
-     SetPath<&Options::texture_dump>},
-  #endif
+     SetPath<&Options::texture_dump>, core::kPk4Enabled && core::kTexturePackEnabled},
     {"--asset-pack", "", "--asset-pack PATH", "Play",
-     "Apply verified local replacements from a PK4 or folder", 1, SetPath<&Options::asset_pack>},
+     "Apply verified local replacements from a PK4 or folder", 1, SetPath<&Options::asset_pack>,
+     core::kPk4Enabled},
     {"--opening-tier", "", "--opening-tier auto|native|720|1080|1440", "Play",
-     "Select the opening movie resolution for this run", 1,
-     [](Options& o, std::span<const char* const> a)
-     {
-         const std::string_view value = a.front();
-         if (value == "auto")
-             o.opening_tier = OpeningTier::Auto;
-         else if (value == "native")
-             o.opening_tier = OpeningTier::Native;
-         else if (value == "720")
-             o.opening_tier = OpeningTier::Small;
-         else if (value == "1080")
-             o.opening_tier = OpeningTier::Hd;
-         else if (value == "1440")
-             o.opening_tier = OpeningTier::Qhd;
-         else
-             o.parse_error = "--opening-tier expects auto, native, 720, 1080 or 1440";
-         if (o.parse_error.empty())
-             o.opening_tier_given = true;
-     }},
+     "Select the opening movie resolution for this run", 1, ApplyOpeningTierOption,
+     core::kPk4Enabled},
     {"--pack", "", "--pack FILE", "Settings",
      "Mount a read-only PK4 for pack:NAME paths (repeatable, later packs win)", 1,
-     [](Options& o, std::span<const char* const> a) { o.packs.emplace_back(a[0]); }},
-#endif
+     [](Options& o, std::span<const char* const> a) { o.packs.emplace_back(a[0]); },
+     core::kPk4Enabled},
     {"--config", "", "--config FILE", "Settings",
      "Read this settings file (default: <name>.toml in your user folder)", 1,
      SetPath<&Options::config>},
@@ -274,43 +318,9 @@ constexpr OptionSpec kOptionSpecs[] = {
          }
      }},
     {"--renderer", "", "--renderer MODE", "Settings",
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-     "Select renderer backend (auto, vulkan, opengles, or software)", 1,
-#else
-     "Select renderer backend (auto, vulkan, or software)", 1,
-#endif
-     [](Options& o, std::span<const char* const> a)
-     {
-         const std::string_view mode = core::TrimAscii(a[0]);
-         if (core::EqualsIgnoreCaseAscii(mode, "auto"))
-         {
-             o.renderer = "auto";
-         }
-         else if (core::EqualsIgnoreCaseAscii(mode, "vulkan"))
-         {
-             o.renderer = "vulkan";
-         }
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-         else if (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
-                  core::EqualsIgnoreCaseAscii(mode, "gles") ||
-                  core::EqualsIgnoreCaseAscii(mode, "opengl"))
-         {
-             o.renderer = "opengles";
-         }
-#endif
-         else if (core::EqualsIgnoreCaseAscii(mode, "software"))
-         {
-             o.renderer = "software";
-         }
-         else
-         {
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-             o.parse_error = "--renderer expects auto, vulkan, opengles, or software";
-#else
-             o.parse_error = "--renderer expects auto, vulkan, or software";
-#endif
-         }
-     }},
+     core::kPlatformMobile ? "Select renderer backend (auto, vulkan, opengles, or software)"
+                           : "Select renderer backend (auto, vulkan, or software)",
+     1, ApplyRendererOption},
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (1..100) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)
@@ -435,6 +445,10 @@ const OptionSpec* FindOption(std::string_view arg)
 {
     for (const OptionSpec& spec : kOptionSpecs)
     {
+        if (!spec.enabled)
+        {
+            continue;
+        }
         if ((!spec.name.empty() && spec.name == arg) ||
             (!spec.short_name.empty() && spec.short_name == arg))
         {
@@ -489,6 +503,10 @@ std::string FormatUnknownOptionError(std::string_view flag)
     std::string_view best_flag;
     for (const OptionSpec& spec : kOptionSpecs)
     {
+        if (!spec.enabled)
+        {
+            continue;
+        }
         ConsiderNearestFlag(flag, spec.name, best_dist, best_flag);
         ConsiderNearestFlag(flag, spec.short_name, best_dist, best_flag);
     }
@@ -593,7 +611,7 @@ void AppendHelpGroup(std::string& text, std::string_view group, std::string_view
     text += "\n" + std::string(group) + ":\n";
     for (const OptionSpec& spec : kOptionSpecs)
     {
-        if (spec.group == group && !spec.usage.empty())
+        if (spec.enabled && spec.group == group && !spec.usage.empty())
         {
             text +=
                 std::format("  {}\n      {}\n", spec.usage, FormatHelpLine(spec.help, config_name));

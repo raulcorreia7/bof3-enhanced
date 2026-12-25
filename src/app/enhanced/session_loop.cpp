@@ -418,6 +418,27 @@ unsigned TurboSpeed(const Session& app)
 namespace
 {
 
+std::string_view ToastStyleForKind(runtime::ToastKind kind) noexcept
+{
+    switch (kind)
+    {
+    case runtime::ToastKind::Success:
+        return "success";
+    case runtime::ToastKind::Error:
+        return "error";
+    default:
+        return "info";
+    }
+}
+
+void FlushAchievementToasts(Session& app)
+{
+    for (const auto& toast : app.achievements.TakePendingToasts())
+    {
+        app.overlay.ShowToast(toast.text, ToastStyleForKind(toast.kind));
+    }
+}
+
 runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const runtime::Pads& pads)
 {
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
@@ -427,27 +448,16 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
     runtime::Pads effective_pads = pads;
     effective_pads.port1 = ApplySessionScriptInputs(app, pads.port1);
     const auto step = machine.RunVBlank(effective_pads);
-    if (step.running)
+    if (!step.running)
     {
-        app.achievements.Frame();
-        for (const auto& toast : app.achievements.TakePendingToasts())
-        {
-            std::string_view style = "info";
-            if (toast.kind == runtime::ToastKind::Success)
-            {
-                style = "success";
-            }
-            else if (toast.kind == runtime::ToastKind::Error)
-            {
-                style = "error";
-            }
-            app.overlay.ShowToast(toast.text, style);
-        }
-        if (app.achievements.Hardcore() != was_hardcore)
-        {
-            SyncSessionAssistPolicy(app);
-            ApplyGameFixes(app);
-        }
+        return step;
+    }
+    app.achievements.Frame();
+    FlushAchievementToasts(app);
+    if (app.achievements.Hardcore() != was_hardcore)
+    {
+        SyncSessionAssistPolicy(app);
+        ApplyGameFixes(app);
     }
     return step;
 }

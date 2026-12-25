@@ -15,6 +15,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+step() {
+    printf '[verify_release] %s\n' "$*" >&2
+}
+
+step "extract: $PKG_PATH"
 if [ -d "$PKG_PATH" ]; then
     ROOT_DIR="$(cd "$PKG_PATH" && pwd)"
 elif [[ "$PKG_PATH" == *.tar.gz || "$PKG_PATH" == *.tgz ]]; then
@@ -51,6 +56,7 @@ else
     GAME_MOD_NAME="game.so"
 fi
 
+step "assets: required files, steam assets, disc & movie guards"
 for req in "$BIN_NAME" "$LAUNCHER_NAME" "$GAME_MOD_NAME" "$GUIDE" NOTICE NOTICE-game; do
     if [ ! -f "$ROOT_DIR/$req" ]; then
         echo "Missing required file in package: $req" >&2
@@ -149,7 +155,8 @@ if ! grep -q "Breath of Fire III Decompilation" "$ROOT_DIR/NOTICE-game"; then
 fi
 
 # Release binaries ship stripped: no static symbol table or debug sections.
-if command -v readelf >/dev/null 2>&1; then
+if [ -z "$EXE" ] && command -v readelf >/dev/null 2>&1; then
+    step "elf: strip, x86-64 ISA floor, GLIBC ceiling"
     for binary in "$ROOT_DIR"/*; do
         [ -f "$binary" ] || continue
         readelf -h "$binary" >/dev/null 2>&1 || continue
@@ -207,21 +214,10 @@ if [[ -z "$EXE" && "$(uname -s)" == Darwin ]] && command -v lipo >/dev/null 2>&1
 fi
 
 # A Windows build must have the expected PE architecture and not need unbundled MinGW DLLs.
-if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
-    pe_arch="i386:x86-64"
-    for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
-        if ! objdump -f "$ROOT_DIR/$target_bin" | grep -Fq "architecture: $pe_arch"; then
-            echo "$target_bin is not a Windows $pe_arch binary" >&2
-            exit 1
-        fi
-        FOREIGN_DLLS="$(objdump -p "$ROOT_DIR/$target_bin" | sed -n 's/^[[:space:]]*DLL Name: //p' |
-            grep -iE '^(lib(stdc\+\+|gcc_s|winpthread)|libssp|SDL3|zlib1)[^ ]*\.dll$' || true)"
-        if [ -n "$FOREIGN_DLLS" ]; then
-            echo "$target_bin depends on DLLs that are not shipped:" >&2
-            echo "$FOREIGN_DLLS" >&2
-            exit 1
-        fi
-    done
+if [ -n "$EXE" ]; then
+    step "pe: verifying PE32+ x86-64 headers and DLL imports ($BIN_NAME, $GAME_MOD_NAME)"
+    python3 "$(dirname "$0")/check_release_assets.py" --check-pe \
+        "$ROOT_DIR/$BIN_NAME" "$ROOT_DIR/$GAME_MOD_NAME" >&2 || exit 1
 fi
 
 # Native-only verification: cross-compiled archives are verified on a matching host.
@@ -259,6 +255,7 @@ run_binary() {
 
 WORK_DIR="$STAGE_DIR/clean-run"
 mkdir -p "$WORK_DIR"
+step "exec: runtime smoke test (wine=$is_wine)"
 (
     cd "$WORK_DIR"
     version="$(run_binary --version)"
