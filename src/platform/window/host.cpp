@@ -1646,23 +1646,6 @@ constexpr std::uint32_t kPlanCatchupTicks = 2U;
 constexpr std::int64_t kFramePresentToleranceNs = 1'500'000;
 constexpr std::int64_t kMinPresentIntervalNs = 1;
 
-bool IsLowPowerSession(std::uint64_t now_ns) noexcept
-{
-    if (IsHandheldOrGamescopeSession())
-    {
-        return true;
-    }
-    constexpr std::uint64_t kPowerPollIntervalNs = SDL_SECONDS_TO_NS(2);
-    static std::uint64_t s_last_power_poll_ns = 0U;
-    static SDL_PowerState s_cached_power_state = SDL_POWERSTATE_UNKNOWN;
-    if (s_last_power_poll_ns == 0U || now_ns >= s_last_power_poll_ns + kPowerPollIntervalNs)
-    {
-        s_last_power_poll_ns = now_ns;
-        s_cached_power_state = SDL_GetPowerInfo(nullptr, nullptr);
-    }
-    return s_cached_power_state == SDL_POWERSTATE_ON_BATTERY;
-}
-
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
     // Browser requestAnimationFrame paces the main loop; blocking inside a tick stalls JS.
@@ -1674,42 +1657,10 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    if (core::SleepPreciseNs(static_cast<std::uint64_t>(sleep_ns)))
-    {
-        return;
-    }
-    // Single OS sleep up to a measured adaptive spin tail so platforms without a high-resolution
-    // waitable timer still enter deep C-states cleanly between frames.
-#if defined(_WIN32) || defined(__APPLE__)
-    static detail::AdaptiveSleepMargin s_sleep_margin{
-        .min_ns = 150'000,
-        .max_ns = 750'000,
-        .margin_ns = 350'000,
-    };
-#else
-    static detail::AdaptiveSleepMargin s_sleep_margin{
-        .min_ns = 80'000,
-        .max_ns = 500'000,
-        .margin_ns = 180'000,
-    };
-#endif
-    const std::uint64_t now_ns = SDL_GetTicksNS();
-    const std::uint64_t deadline_ns = now_ns + static_cast<std::uint64_t>(sleep_ns);
-    const std::int64_t margin_ns = s_sleep_margin.EffectiveMarginNs(IsLowPowerSession(now_ns));
-    if (sleep_ns > margin_ns)
-    {
-        const std::uint64_t req_sleep_ns = static_cast<std::uint64_t>(sleep_ns - margin_ns);
-        const std::uint64_t req_wake_ns = now_ns + req_sleep_ns;
-        SDL_DelayNS(req_sleep_ns);
-        const std::uint64_t woke_ns = SDL_GetTicksNS();
-        const std::int64_t oversleep_ns =
-            woke_ns > req_wake_ns ? static_cast<std::int64_t>(woke_ns - req_wake_ns) : 0;
-        s_sleep_margin.ObserveOversleep(oversleep_ns);
-    }
-    while (SDL_GetTicksNS() < deadline_ns)
-    {
-        SDL_CPUPauseInstruction();
-    }
+    // Vendored SDL_DelayNS uses nanosleep() on Unix (accurate to ~15 us on Linux with
+    // PR_SET_TIMERSLACK=1) and high-resolution waitable timers on Windows, without a busy-spin
+    // tail. Avoid SDL_DelayPrecise(), which wakes in 1 ms chunks.
+    SDL_DelayNS(static_cast<std::uint64_t>(sleep_ns));
 }
 
 bool IsHighHzInterpolationEnabled() noexcept

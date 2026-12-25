@@ -44,7 +44,6 @@
   #include <execinfo.h>
   #include <fcntl.h>
   #include <mach/mach.h>
-  #include <mach/mach_time.h>
   #include <pthread/qos.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
@@ -861,61 +860,6 @@ void ConfigureCurrentThreadForBackground() noexcept
     (void)setpriority(PRIO_PROCESS, 0, kBackgroundNiceValue);
 #elif defined(__APPLE__)
     (void)pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-#endif
-}
-
-bool SleepPreciseNs(std::uint64_t sleep_ns) noexcept
-{
-    if (sleep_ns == 0U)
-    {
-        return true;
-    }
-#if CORE_PLATFORM_LINUX
-    constexpr std::uint64_t kNsPerSec = 1'000'000'000ULL;
-    // With PR_SET_TIMERSLACK=1 set in ConfigureCurrentThreadForPacing(), an absolute
-    // CLOCK_MONOTONIC sleep wakes near the deadline without a busy-spin tail.
-    struct timespec deadline{};
-    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0)
-    {
-        return false;
-    }
-    const std::uint64_t sec_add = sleep_ns / kNsPerSec;
-    const std::uint64_t nsec_sum =
-        static_cast<std::uint64_t>(deadline.tv_nsec) + (sleep_ns % kNsPerSec);
-    deadline.tv_sec = static_cast<time_t>(static_cast<std::uint64_t>(deadline.tv_sec) + sec_add +
-                                          (nsec_sum >= kNsPerSec ? 1U : 0U));
-    deadline.tv_nsec = static_cast<long>(nsec_sum >= kNsPerSec ? nsec_sum - kNsPerSec : nsec_sum);
-    int rc = 0;
-    do
-    {
-        rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr);
-    } while (rc == EINTR);
-    return rc == 0;
-#elif CORE_PLATFORM_MACOS
-    static const mach_timebase_info_data_t s_timebase = []() noexcept
-    {
-        mach_timebase_info_data_t info{};
-        if (mach_timebase_info(&info) != KERN_SUCCESS || info.numer == 0U || info.denom == 0U)
-        {
-            return mach_timebase_info_data_t{0U, 0U};
-        }
-        return info;
-    }();
-    if (s_timebase.numer == 0U || s_timebase.denom == 0U)
-    {
-        return false;
-    }
-    const unsigned __int128 ticks =
-        (static_cast<unsigned __int128>(sleep_ns) * s_timebase.denom) / s_timebase.numer;
-    const std::uint64_t now = mach_absolute_time();
-    const std::uint64_t max_u64 = ~std::uint64_t{0U};
-    if (ticks > static_cast<unsigned __int128>(max_u64 - now))
-    {
-        return false;
-    }
-    return mach_wait_until(now + static_cast<std::uint64_t>(ticks)) == KERN_SUCCESS;
-#else
-    return false;
 #endif
 }
 
