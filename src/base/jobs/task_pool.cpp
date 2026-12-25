@@ -12,6 +12,8 @@
 #include <utility>
 
 #if defined(__linux__)
+  #include <cstdio>
+  #include <limits>
   #include <sched.h>
 #endif
 
@@ -72,19 +74,40 @@ void CompleteDroppedJob(TaskCounter* counter) noexcept
 
 unsigned int AvailableHardwareThreads() noexcept
 {
+    unsigned int count = std::thread::hardware_concurrency();
 #if defined(__linux__)
     cpu_set_t mask{};
     CPU_ZERO(&mask);
     if (sched_getaffinity(0, sizeof(mask), &mask) == 0)
     {
-        const int count = CPU_COUNT(&mask);
-        if (count > 0)
+        const int aff = CPU_COUNT(&mask);
+        if (aff > 0)
         {
-            return static_cast<unsigned int>(count);
+            count = static_cast<unsigned int>(aff);
+        }
+    }
+    // Honor cgroup v2 CPU bandwidth quota when set (e.g. "200000 100000" -> 2 CPUs).
+    if (FILE* f = std::fopen("/sys/fs/cgroup/cpu.max", "r"); f != nullptr)
+    {
+        unsigned long long quota = 0ULL;
+        unsigned long long period = 0ULL;
+        const int parsed = std::fscanf(f, "%llu %llu", &quota, &period);
+        (void)std::fclose(f);
+        if (parsed == 2 && quota > 0ULL && period > 0ULL)
+        {
+            const unsigned long long max_q = std::numeric_limits<unsigned long long>::max();
+            const unsigned long long rounded = quota <= max_q - (period - 1ULL)
+                                                   ? (quota + period - 1ULL) / period
+                                                   : quota / period;
+            const unsigned long long clamped = std::max<unsigned long long>(1ULL, rounded);
+            const unsigned int cgroup_cpus = clamped > std::numeric_limits<unsigned int>::max()
+                                                 ? std::numeric_limits<unsigned int>::max()
+                                                 : static_cast<unsigned int>(clamped);
+            count = count > 0U ? std::min(count, cgroup_cpus) : cgroup_cpus;
         }
     }
 #endif
-    return std::thread::hardware_concurrency();
+    return count;
 }
 
 } // namespace
@@ -593,6 +616,8 @@ void TaskPool::Drain()
 
 void TaskPool::DrainPending() noexcept
 {
+    // External callers wait until m_queued transitions to 0 (notified via notify_all on 1 -> 0).
+    // If m_queued is already 0, re-check m_active_submits so in-flight SubmitNode calls finish.
     const std::size_t worker_index = CurrentWorkerIndex();
     for (;;)
     {

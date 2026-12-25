@@ -534,7 +534,12 @@ struct NativeFileWatch::Impl
         }
         if (Init())
         {
-            return ScanDirectoryOs(dir, extensions, recursive, &OnDirVisit, this);
+            NativeScanResult res = ScanDirectoryOs(dir, extensions, recursive, &OnDirVisit, this);
+            if (!watched)
+            {
+                Close();
+            }
+            return res;
         }
         return ScanDirectoryOs(dir, extensions, recursive);
     }
@@ -587,32 +592,31 @@ struct NativeFileWatch::Impl
             {
                 struct inotify_event ev{};
                 std::memcpy(&ev, buf.data() + offset, sizeof(ev));
-                const std::size_t step = sizeof(struct inotify_event) + ev.len;
-                if (offset + step > total)
+                if (ev.len > total - offset - sizeof(struct inotify_event))
                 {
                     needs_rewatch = true;
-                    dirty = true;
-                    break;
+                    return true;
                 }
+                const std::size_t step = sizeof(struct inotify_event) + ev.len;
                 const char* name_ptr = buf.data() + offset + sizeof(struct inotify_event);
                 const std::string_view name =
                     ev.len > 0U ? std::string_view(name_ptr, ::strnlen(name_ptr, ev.len))
                                 : std::string_view{};
                 offset += step;
 
-                if ((ev.mask & IN_Q_OVERFLOW) != 0U)
+                if ((ev.mask & (IN_Q_OVERFLOW | IN_UNMOUNT)) != 0U)
                 {
-                    dirty = true;
                     needs_rewatch = true;
-                    continue;
+                    return true;
                 }
                 if ((ev.mask & IN_IGNORED) != 0U)
                 {
+                    dirty = true;
                     if (ev.wd == root_wd)
                     {
                         root_wd = -1;
                         needs_rewatch = true;
-                        dirty = true;
+                        return true;
                     }
                     continue;
                 }
@@ -622,6 +626,7 @@ struct NativeFileWatch::Impl
                     if (ev.wd == root_wd)
                     {
                         needs_rewatch = true;
+                        return true;
                     }
                     continue;
                 }
@@ -633,6 +638,7 @@ struct NativeFileWatch::Impl
                         if (recursive && (ev.mask & (IN_CREATE | IN_MOVED_TO)) != 0U)
                         {
                             needs_rewatch = true;
+                            return true;
                         }
                     }
                     else if (!name.empty() && MatchesWatchExtensions(name, extensions))
@@ -658,7 +664,6 @@ struct NativeFileWatch::Impl
                                                  NOTE_RENAME | NOTE_DELETE | NOTE_LINK |
                                                  NOTE_REVOKE;
     static constexpr std::size_t kHardMaxFds = 128U;
-    static constexpr std::size_t kMinFallbackCap = 16U;
 
     int kq = -1;
     std::vector<int> fds;
@@ -694,7 +699,12 @@ struct NativeFileWatch::Impl
         if (::getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
         {
             const auto soft = static_cast<std::size_t>(rl.rlim_cur);
-            max_fds = std::min(kHardMaxFds, soft > 64U ? soft / 4U : kMinFallbackCap);
+            max_fds = std::min(kHardMaxFds, soft > 64U ? soft / 4U : soft / 2U);
+            if (max_fds == 0U)
+            {
+                fallback = true;
+                return false;
+            }
         }
         kq = ::kqueue();
         if (kq < 0)
@@ -775,7 +785,12 @@ struct NativeFileWatch::Impl
         }
         if (Init())
         {
-            return ScanDirectoryOs(dir, extensions, recursive, &OnDirVisit, this);
+            NativeScanResult res = ScanDirectoryOs(dir, extensions, recursive, &OnDirVisit, this);
+            if (!watched)
+            {
+                Close();
+            }
+            return res;
         }
         return ScanDirectoryOs(dir, extensions, recursive);
     }
@@ -846,9 +861,10 @@ struct NativeFileWatch::Impl
     {
         if (pending_io && dir_handle != INVALID_HANDLE_VALUE)
         {
-            (void)CancelIoEx(dir_handle, &overlapped);
+            const BOOL canceled = CancelIoEx(dir_handle, &overlapped);
             DWORD bytes = 0;
-            (void)GetOverlappedResult(dir_handle, &overlapped, &bytes, TRUE);
+            (void)GetOverlappedResult(dir_handle, &overlapped, &bytes,
+                                      canceled != 0 ? TRUE : FALSE);
             pending_io = false;
         }
         if (event_handle != nullptr)
@@ -962,39 +978,42 @@ struct NativeFileWatch::Impl
             std::memcpy(&info, buffer.data() + offset, sizeof(info));
             const auto name_bytes = static_cast<std::size_t>(info.FileNameLength);
             const std::size_t name_off = offset + offsetof(FILE_NOTIFY_INFORMATION, FileName);
-            if (name_off + name_bytes > total)
+            if ((name_bytes % sizeof(wchar_t)) != 0U || name_off > total ||
+                name_bytes > total - name_off)
             {
                 return true;
             }
             const auto* wchars = reinterpret_cast<const wchar_t*>(buffer.data() + name_off);
             const std::wstring_view wname(wchars, name_bytes / sizeof(wchar_t));
             const std::string utf8 = WideToUtf8(wname);
+            const std::size_t sep = utf8.find_last_of("\\/");
+            const std::string_view base = sep == std::string::npos
+                                              ? std::string_view(utf8)
+                                              : std::string_view(utf8).substr(sep + 1U);
             if (is_directory)
             {
                 if (info.Action == FILE_ACTION_ADDED || info.Action == FILE_ACTION_REMOVED ||
                     info.Action == FILE_ACTION_RENAMED_OLD_NAME ||
                     info.Action == FILE_ACTION_RENAMED_NEW_NAME ||
-                    MatchesWatchExtensions(utf8, extensions))
+                    MatchesWatchExtensions(base, extensions))
                 {
                     return true;
                 }
             }
-            else
+            else if (base == target_name)
             {
-                const std::size_t sep = utf8.find_last_of("\\/");
-                const std::string_view base = sep == std::string::npos
-                                                  ? std::string_view(utf8)
-                                                  : std::string_view(utf8).substr(sep + 1U);
-                if (base == target_name)
-                {
-                    return true;
-                }
+                return true;
             }
             if (info.NextEntryOffset == 0U)
             {
                 break;
             }
-            offset += static_cast<std::size_t>(info.NextEntryOffset);
+            const auto next_off = static_cast<std::size_t>(info.NextEntryOffset);
+            if (next_off > total - offset)
+            {
+                return true;
+            }
+            offset += next_off;
         }
         return false;
     }
