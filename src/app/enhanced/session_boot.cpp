@@ -1253,24 +1253,15 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .shadow_strength = state.shadow_strength,
             .ambient_occlusion = state.ambient_occlusion,
             .rim_lighting = state.rim_lighting,
-            .light_shafts = state.light_shafts,
             .radiance_all_lighting = state.radiance_all_lighting,
             .contact_shadows = state.contact_shadows,
             .pbr_micro_relief = state.pbr_micro_relief,
-            .dynamic_caustics = state.dynamic_caustics,
             .spell_impact_fx = state.spell_impact_fx,
-            .sprite_lighting = state.sprite_lighting,
-            .spell_geometry_polish = state.spell_geometry_polish,
-            .gi_bounce = state.gi_bounce,
-            .character_micro_fx = state.character_micro_fx,
-            .reactive_world_light = state.reactive_world_light,
             .pbr_shading = state.pbr_shading,
-            .shadow_maps = state.shadow_maps,
             .battle_modern_fx = state.battle_modern_fx,
             .experimental_pbr_mode = state.experimental_pbr_mode,
             .experimental_shadow_mode = state.experimental_shadow_mode,
             .experimental_spell_aura_mode = state.experimental_spell_aura_mode,
-            .yoshikawa_style = state.yoshikawa_style,
         });
 }
 
@@ -1285,13 +1276,10 @@ void ApplyVideoFilters(const VideoFilterState& state)
     ApplySceneLightingFilters(state);
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
-        .environment_light = state.environment_light,
         .water_effects = state.water_effects,
-        .footstep_particles = state.footstep_particles,
         .day_night_cycle = state.day_night_cycle,
         .weather = state.weather,
         .color_grade = state.color_grade,
-        .mist = state.mist,
         .scene_detail = state.scene_detail,
         .depth_fog = state.depth_fog,
         .surface_sheen = state.surface_sheen,
@@ -1303,8 +1291,6 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .bloom = state.bloom,
         .depth_of_field = state.depth_of_field,
         .cas_sharpness = state.cas_sharpness,
-        .cinematic_vignette = state.cinematic_vignette,
-        .transition_polish = state.transition_polish,
     });
     platform::SetPresentLinearFilter(state.linear_filter);
     platform::SetAntiAliasMode(state.aa_mode);
@@ -1341,7 +1327,7 @@ void BindAudioAndRebuildCallbacks(Session& app)
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
-    platform::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
+    platform::KeepWidescreenOverscan(!app.options.headless);
     platform::SetWeatherVanillaDisabled(app.options.vanilla);
     platform::SetRenderImpulsesEnabled(!app.options.vanilla);
     platform::SetSustainedAuraCallback(app.options.vanilla ? nullptr
@@ -1683,7 +1669,6 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
         app.settings.aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
         app.settings.bloom = 0;
         app.settings.depth_of_field = 0;
-        app.settings.cinematic_vignette = 0;
         app.settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
         app.settings.internal_res = kInternalRes1x;
         app.settings.display_effect = static_cast<int>(platform::DisplayEffect::None);

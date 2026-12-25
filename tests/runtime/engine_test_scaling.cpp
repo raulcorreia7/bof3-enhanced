@@ -854,6 +854,13 @@ void CheckWorldTierAndHyperbolicCap()
            brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64));
     CHECK((brood8_99.hp_mult == brood8_30.hp_mult && brood8_99.exp_mult == brood8_30.exp_mult));
     CHECK((kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult));
+    // Dragon Trial encompasses party-level scaling alongside tier multipliers.
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 2) == 30);
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, 8) == 32);
+    CHECK(sc::EvalDragonTrialTargetLevel(30, 30, 2) == 30);
+    CHECK(sc::EvalDragonTrialTargetLevel(40, 15, 2) == 40);
+    CHECK(sc::EvalDragonTrialTargetLevel(30, 10, -5) == 9);
+    CHECK(sc::EvalDragonTrialTargetLevel(3, 30, -5) == 3);
     CHECK(sc::EvalEffectiveGrowthLevel(40.0) == 42.0);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(99.0) - 58.52) < 1e-6);
     CHECK(std::abs(sc::EvalEffectiveGrowthLevel(255.0) - 80.36) < 1e-6);
@@ -1302,7 +1309,8 @@ void CheckVanillaLookPresetMatchesVanilla()
     vanilla.display_effect = 2;
     ApplyVanillaSettings(vanilla);
     CHECK((!preset.precise_geometry && !vanilla.precise_geometry));
-    CHECK((preset.widescreen_mode == 4 && vanilla.widescreen_mode == 4));
+    CHECK((preset.widescreen_mode == static_cast<int>(WidescreenMode::Off) &&
+           vanilla.widescreen_mode == static_cast<int>(WidescreenMode::Off)));
     CHECK((preset.internal_res == vanilla.internal_res &&
            preset.aspect_mode == vanilla.aspect_mode && preset.aa_mode == vanilla.aa_mode &&
            preset.texture_scale == vanilla.texture_scale &&
@@ -1328,7 +1336,10 @@ void CheckLookPresetDetection()
         Settings ps{};
         ps.widescreen_mode = 2;
         ApplyLookPreset(ps, preset);
-        CHECK(ps.widescreen_mode == 4);
+        const int expected = preset == static_cast<int>(LookPreset::Vanilla)
+                                 ? static_cast<int>(WidescreenMode::Off)
+                                 : static_cast<int>(WidescreenMode::Auto);
+        CHECK(ps.widescreen_mode == expected);
         CHECK(DetectLookPreset(ps) == preset);
     }
     Settings custom{};
@@ -1605,6 +1616,34 @@ void CheckPresetSpellCritDefaults()
 
 namespace
 {
+void CheckDirectorMomentumAndDrift()
+{
+    namespace sc = runtime::detail;
+    // Bounded drift: Gentle never climbs beyond baseline + 2.
+    sc::DragonTrialDirectorState drift_st{.baseline_tier = 2, .active_tier = 4};
+    drift_st.phase = sc::DirectorPhase::Steady;
+    const sc::DirectorBattleSample stomp{.turns = 2, .avg_party_hp_pct = 95, .ko_count = 0};
+    for (int i = 0; i < 6; ++i)
+    {
+        sc::StepDragonTrialDirector(drift_st, runtime::kDirectorGentle, stomp);
+    }
+    CHECK(drift_st.active_tier == 4);
+    // Clean 4-turn wins build tension momentum without resetting.
+    sc::DragonTrialDirectorState mom_st{.baseline_tier = 0, .active_tier = 0};
+    mom_st.phase = sc::DirectorPhase::Steady;
+    const sc::DirectorBattleSample clean{.turns = 4, .avg_party_hp_pct = 90, .ko_count = 0};
+    sc::StepDragonTrialDirector(mom_st, runtime::kDirectorAggressive, clean);
+    sc::StepDragonTrialDirector(mom_st, runtime::kDirectorAggressive, clean);
+    CHECK((mom_st.tension == 40 && mom_st.active_tier == 0));
+    sc::StepDragonTrialDirector(mom_st, runtime::kDirectorAggressive, clean);
+    CHECK((mom_st.phase == sc::DirectorPhase::Escalating && mom_st.active_tier == 1));
+    // Boss fights taking 12 turns at 55% HP do not trigger grueling relief.
+    const sc::DirectorBattleSample boss_win{
+        .turns = 12, .avg_party_hp_pct = 55, .ko_count = 0, .is_boss = true};
+    CHECK(!sc::IsGruelingWinSample(boss_win));
+    CHECK(sc::EvalDirectorBattleDelta(boss_win) == 0);
+}
+
 void CheckDragonTrialDirectorFsm()
 {
     namespace sc = runtime::detail;
@@ -1903,6 +1942,33 @@ void CheckUndeadTriageAndS16Caps()
 }
 } // namespace
 
+void CheckDragonApTurnStateFsm()
+{
+    namespace sc = runtime::detail;
+    sc::DragonApTurnState st{};
+    const auto drain_rev = st.ResolveUpkeep(2, 10, 8, 4);
+    CHECK((drain_rev.upkeep_cost == 12 && drain_rev.clear_regen_acc &&
+           st.phase == sc::DragonApTurnPhase::Reverted));
+    const auto sup = st.ConsumeRegenHook(2, false, 5);
+    CHECK((sup.handled && sup.clear_regen_acc && sup.value == 5));
+    const auto low_ap = st.ResolveUpkeep(3, 5, 8, -10);
+    CHECK((low_ap.upkeep_cost == 8 && low_ap.clear_regen_acc &&
+           st.phase == sc::DragonApTurnPhase::Reverted));
+    const auto excess = st.ResolveUpkeep(4, 20, 8, -12);
+    CHECK((excess.upkeep_cost == 0 && !excess.clear_regen_acc &&
+           st.phase == sc::DragonApTurnPhase::Handled));
+    const auto deferred = st.ConsumeRegenHook(4, false, 10);
+    CHECK((deferred.handled && !deferred.clear_regen_acc && deferred.value == 6));
+    const auto second = st.ConsumeRegenHook(4, false, 10);
+    CHECK((second.handled && second.value == 10));
+    CHECK(!st.ConsumeRegenHook(5, false, 10).handled);
+    st.OnReverted(6);
+    const auto exp_rev = st.ConsumeRegenHook(6, false, 10);
+    CHECK((exp_rev.handled && exp_rev.clear_regen_acc));
+    const auto mid_rev = st.ConsumeRegenHook(7, true, 10);
+    CHECK((mid_rev.handled && mid_rev.clear_regen_acc));
+}
+
 void CheckGameplayPresets()
 {
     const SettingSpec* spec = FindSetting("gameplay.mode_preset");
@@ -1928,7 +1994,9 @@ void CheckGameplayPresets()
     CHECK(untouched.cheats.fast_run_speed == 175);
     ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Custom));
     CHECK(DetectGameplayPreset(untouched) == static_cast<int>(GameplayPreset::Hardcore));
+    CheckDirectorMomentumAndDrift();
     CheckDragonTrialDirectorFsm();
+    CheckDragonApTurnStateFsm();
     CheckScalingPresetRoundTrips();
     Settings ov{};
     ApplyScalingPreset(ov, static_cast<int>(ScalingPreset::Overdrive));

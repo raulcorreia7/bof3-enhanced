@@ -819,10 +819,6 @@ void ExtendMenuBackdrop(TileSpec tile)
     {
         return;
     }
-    if (tile.x == 0 && tile.y == 0)
-    {
-        MarkWidescreenWorld(gpu.present.guest_draw_tick);
-    }
     const int base_x = tile.x;
     for (int shifted_x = base_x + kWideBaseWidth; shifted_x < kWideBaseWidth + extra;
          shifted_x += kWideBaseWidth)

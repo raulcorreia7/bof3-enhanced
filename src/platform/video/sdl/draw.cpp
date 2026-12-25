@@ -335,6 +335,10 @@ SDL_GPUViewport MakeBatchViewport(const BatchTargetSpec& spec) noexcept
 
 constexpr std::size_t kUboVec4Lanes = 4U;
 constexpr std::size_t kLightMaskModUboBytes = 800U;
+constexpr std::size_t kRuleHeaderCount = 0U;
+constexpr std::size_t kRuleHeaderSpellMod = 1U;
+constexpr std::size_t kRuleHeaderActiveLuminous = 2U;
+constexpr std::size_t kRuleHeaderElemMask = 3U;
 constexpr float kColorByteMax = 255.0F;
 
 struct LightMaskModUbo
@@ -364,11 +368,17 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
             b = static_cast<float>(c & kByteMask) / kColorByteMax;
         }
         mod.spell_mod = {r, g, b, rule->gain};
-        mod.rule_header[1] = 1;
+        mod.rule_header[kRuleHeaderSpellMod] = 1;
     }
     const auto rules = GetEffectiveVRAMLightRules();
     const int count = static_cast<int>(std::min(rules.size(), kMaxVRAMLightRules));
-    mod.rule_header[0] = count;
+    const bool active_luminous = IsBattleRegion(field.region) && field.active_bmagic_id != 0U &&
+                                 (field.flags & SceneEnvFlagNoEffectLight) == 0U &&
+                                 (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    mod.rule_header[kRuleHeaderCount] = count;
+    mod.rule_header[kRuleHeaderActiveLuminous] = active_luminous ? 1 : 0;
+    mod.rule_header[kRuleHeaderElemMask] =
+        active_luminous ? static_cast<std::int32_t>(field.active_element_mask) : 0;
     has_vram_rules = count > 0;
     for (int i = 0; i < count; ++i)
     {
@@ -456,7 +466,7 @@ Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* 
     {
         if (run.authored_brightmap)
         {
-            gpu.present.light_sources[page] = true;
+            gpu.present.pages[page].light_sources = true;
             EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
             EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
             first = run.first_index + run.index_count;
@@ -471,7 +481,7 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const auto& gpu = ActiveGPU();
     SDL_BindGPUGraphicsPipeline(pass, pipe);
     const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
-    const auto& field = gpu.present.environment[page];
+    const auto& field = gpu.present.pages[page].environment;
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
     const RadianceLightMode rad_mode = gpu.present.LightMode();
     const bool radiance = world && rad_mode != RadianceLightMode::Off;
@@ -482,9 +492,10 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
-    if (keyed || all_lighting || battle_arena || (world && has_vram_rules))
+    if (keyed || all_lighting || battle_arena || (world && has_vram_rules) ||
+        (world && mod_ubo.rule_header[kRuleHeaderActiveLuminous] != 0))
     {
-        ActiveGPU().present.light_sources[page] = true;
+        ActiveGPU().present.pages[page].light_sources = true;
     }
     const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
@@ -1132,9 +1143,8 @@ void RecordLightSource()
     auto& gpu = ActiveGPU();
     if (IsMainDisplayScissor(gpu.batch.scissor))
     {
-        gpu.present
-            .light_sources[static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2))] =
-            true;
+        gpu.present.pages[static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2))]
+            .light_sources = true;
     }
 }
 
@@ -1167,7 +1177,7 @@ bool IsUILightSprite(const GPUVertex& v) noexcept
         return false;
     }
     const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-    const auto region = gpu.present.environment[page].region;
+    const auto region = gpu.present.pages[page].environment.region;
     const bool battle = IsBattleRegion(region);
     return battle && page_idx == kBattlePanelPageIdx && v.clut == kBattlePanelClut;
 }
@@ -1219,9 +1229,9 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
     const auto page_idx =
         static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
     bool suppress_effect =
-        (gpu.present.environment[page_idx].flags & SceneEnvFlagNoEffectLight) != 0U;
+        (gpu.present.pages[page_idx].environment.flags & SceneEnvFlagNoEffectLight) != 0U;
     if (const auto rule =
-            ResolveRenderSpellRule(gpu.present.environment[page_idx].active_bmagic_id);
+            ResolveRenderSpellRule(gpu.present.pages[page_idx].environment.active_bmagic_id);
         rule && rule->suppress.has_value())
     {
         suppress_effect = *rule->suppress;
@@ -1395,6 +1405,10 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GPUVertex& top_ref,
     const PsxBlendMode blend = ResolveBlendMode(false, is_semi, top_ref.tpage, 0U, {0, 0, 0, 0});
     FlushForHazard(false, blend, top_ref.tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
                    kQuadIndices);
+    if (IsHwBlendMode(blend))
+    {
+        RecordHwBlendDepth({0, 0, 0, 0}, wide_box);
+    }
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     AppendVertices(wing.data(), wing.size(), kIdx.data(), kIdx.size(), false, is_semi, blend,
                    {0, 0, 0, 0}, wide_box, 0U, is_semi);
@@ -1902,9 +1916,15 @@ SDL_Rect BatchWideClip(int extra) noexcept
     return WideScissorRect(clip, extra);
 }
 
+bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept;
+
 void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept
 {
     GPUContext& gpu = ActiveGPU();
+    if (!NeedsHwBlendSnap5(gpu))
+    {
+        return;
+    }
     if (wide_box.w > 0 && wide_box.h > 0)
     {
         gpu.batch.wide_hw_blend_dirty_box = UnionRect(gpu.batch.wide_hw_blend_dirty_box, wide_box);
@@ -2070,7 +2090,7 @@ void RecordBattleActorRun(GPUContext& gpu, bool is_textured, bool is_semi,
         return;
     }
     const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-    if (!IsBattleRegion(gpu.present.environment[page].region))
+    if (!IsBattleRegion(gpu.present.pages[page].environment.region))
     {
         return;
     }
@@ -2193,19 +2213,24 @@ PsxBlendMode ResolvePrimitiveBlend(const std::array<GPUVertex, kQuadVertices>& a
     return overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
 }
 
+bool RectIsEmpty(const SDL_Rect& r) noexcept
+{
+    return r.w <= 0 || r.h <= 0;
+}
+
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
 {
     const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
-    const bool did_stretch = stretched.has_value();
-    const auto& active_vertices = did_stretch ? *stretched : vertices;
+    const auto& active_vertices = stretched.has_value() ? *stretched : vertices;
     const auto* verts = active_vertices.data();
-    const bool bypass_clip = did_stretch || BypassesViewportClip(verts, n_verts, textured);
+    const bool was_clipped = ActiveGPU().batch.clip_to_viewport;
+    const bool bypass_clip =
+        was_clipped && (stretched.has_value() || BypassesViewportClip(verts, n_verts, textured));
     const SDL_Rect box = VerticesBounds(verts, n_verts);
-    const SDL_Rect pre_wide_box =
-        bypass_clip ? SDL_Rect{0, 0, 0, 0} : WideVerticesBounds(verts, n_verts);
-    if (!bypass_clip && (box.w <= 0 || box.h <= 0) && (pre_wide_box.w <= 0 || pre_wide_box.h <= 0))
+    const SDL_Rect wide_box = WideVerticesBounds(verts, n_verts);
+    if (!bypass_clip && RectIsEmpty(box) && RectIsEmpty(wide_box))
     {
         return;
     }
@@ -2215,7 +2240,6 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
         ActiveGPU().batch.clip_to_viewport = false;
     }
     FlushForOverlaySubTransition(textured, semi, tpage);
-    const SDL_Rect wide_box = bypass_clip ? WideVerticesBounds(verts, n_verts) : pre_wide_box;
     const auto blend =
         ResolvePrimitiveBlend(active_vertices, n_idx, textured, semi, tpage, clut, box);
     FlushForHazard(textured, blend, tpage, clut, box, wide_box, n_verts, n_idx);
@@ -2294,7 +2318,7 @@ void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 off
                             { return r.normal_tex != nullptr || r.orm_tex != nullptr; });
     const auto page =
         static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
-    if (!batch_has_maps && !gpu.present.material_normal_pages[page])
+    if (!batch_has_maps && !gpu.present.pages[page].material_normal)
     {
         return;
     }
@@ -2306,7 +2330,7 @@ void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 off
     {
         return;
     }
-    if (freshly_allocated || !gpu.present.material_normal_pages[page])
+    if (freshly_allocated || !gpu.present.pages[page].material_normal)
     {
         constexpr int kPageHeight = kWideBaseHeight / 2;
         constexpr std::uint8_t kNeutralNormalByte = 128U;
@@ -2317,7 +2341,7 @@ void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 off
                        kNeutralNormalByte, kDefaultRoughnessByte);
         if (slot == PostSlot::MaterialNormal)
         {
-            gpu.present.material_normal_pages[page] = true;
+            gpu.present.pages[page].material_normal = true;
         }
     }
     const int extra = psx::WidescreenHostExtraCols();
@@ -2342,7 +2366,7 @@ void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset
         return;
     }
     const auto page = DisplayPageIndex(gpu.batch.scissor.y);
-    if (!IsBattleRegion(gpu.present.environment[page].region))
+    if (!IsBattleRegion(gpu.present.pages[page].environment.region))
     {
         return;
     }
@@ -2364,11 +2388,11 @@ void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset
                             .units_per_pixel = units});
     if (slot == PostSlot::BattleActor)
     {
-        gpu.present.battle_reveal_pages[page] = true;
+        gpu.present.pages[page].battle_reveal = true;
     }
     else if (slot == PostSlot::BattleActorMidpoint)
     {
-        gpu.present.battle_reveal_midpoint_pages[page] = true;
+        gpu.present.pages[page].battle_reveal_midpoint = true;
     }
 }
 
@@ -2427,10 +2451,10 @@ extern "C"
     {
         Draw_FlushBuffer();
         platform::ResetFieldMotion();
+        ActiveGPU().batch.clip_to_viewport = false;
         ActiveGPU().present.scene_layer = psx::SceneLayer::Inactive;
         ClearLightPages();
-        ActiveGPU().present.scene_fade = 1.0F;
-        ActiveGPU().present.scene_fade_valid = false;
+        ActiveGPU().present.scene_fade.Reset();
         ActiveGPU().motion_state.replay_world_layer = false;
         ActiveGPU().present.pending_world_layer = false;
         ActiveGPU().motion_state.replay_dirty = false;
@@ -2688,9 +2712,9 @@ extern "C"
         const unsigned scale = std::max(1U, gpu.targets.wide_target_scale);
         const unsigned layer_w = gpu.targets.wide_target_w;
         const unsigned layer_h = static_cast<unsigned>(kPageHeight) * scale;
-        auto& cleared =
-            is_ui ? gpu.present.game_ui_cleared[page] : gpu.present.top_fade_cleared[page];
-        auto& has_page = is_ui ? gpu.present.game_ui_pages[page] : gpu.present.top_fade_pages[page];
+        auto& page_state = gpu.present.pages[page];
+        auto& cleared = is_ui ? page_state.game_ui_cleared : page_state.top_fade_cleared;
+        auto& has_page = is_ui ? page_state.game_ui : page_state.top_fade;
         SDL_GPUTexture* target =
             EnsureLayerPageTarget(slot, cleared, has_page, layer_w, layer_h, cmd);
         if (target == nullptr)

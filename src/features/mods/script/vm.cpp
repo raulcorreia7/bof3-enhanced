@@ -2255,9 +2255,7 @@ struct Vm::Impl
         spec.weather = TableOptIntOpt(state, idx, "weather");
         spec.color_grade = TableOptIntOpt(state, idx, "color_grade");
         spec.ambient_particles = TableOptBool(state, idx, "ambient_particles");
-        spec.environment_light = TableOptBool(state, idx, "environment_light");
         spec.water_effects = TableOptBool(state, idx, "water_effects");
-        spec.mist = TableOptBool(state, idx, "mist");
         spec.scene_detail = TableOptBool(state, idx, "scene_detail");
         lua_rawgetfield(state, idx, "glow_colors");
         if (lua_type(state, -1) == LUA_TTABLE)
@@ -2482,9 +2480,7 @@ struct Vm::Impl
         PushOptInt(state, "weather", a.weather);
         PushOptInt(state, "color_grade", a.color_grade);
         PushOptBool(state, "ambient_particles", a.ambient_particles);
-        PushOptBool(state, "environment_light", a.environment_light);
         PushOptBool(state, "water_effects", a.water_effects);
-        PushOptBool(state, "mist", a.mist);
         PushOptBool(state, "scene_detail", a.scene_detail);
         if (a.glow_colors.has_value())
         {

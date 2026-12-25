@@ -958,7 +958,16 @@ static void RefreshBattleDifficultyPct(int level_delta) noexcept
 
 static int EffectiveEnemyLevel(int base_level)
 {
-    if (base_level <= 0 || s_options.monster_level_scaling <= sc::kAreaScalingOff)
+    if (base_level <= 0)
+    {
+        return base_level;
+    }
+    if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
+    {
+        return sc::EvalDragonTrialTargetLevel(base_level, PartyAverageLevel(),
+                                              EffectiveWorldTier());
+    }
+    if (s_options.monster_level_scaling <= sc::kAreaScalingOff)
     {
         return base_level;
     }
@@ -1093,7 +1102,8 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
     const int native_level = va_arg(context, int);
     (void)va_arg(context, int);
     if (value <= 0 || native_level <= 0 ||
-        (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
+        (s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
+         s_options.monster_level_scaling <= sc::kAreaScalingOff &&
          EffectiveWorldTier() == sc::kWorldTierNeutral))
     {
         return value;
@@ -1134,7 +1144,8 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
 
 std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
 {
-    if (s_options.monster_level_scaling <= sc::kAreaScalingOff ||
+    if ((s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
+         s_options.monster_level_scaling <= sc::kAreaScalingOff) ||
         battler_index < BATTLE_PARTY_CHARACTERS_COUNT || battler_index >= COMBATANT_COUNT)
     {
         return std::nullopt;
@@ -1250,7 +1261,8 @@ sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
 void HandleEnemySpawnEvent(va_list context)
 {
     const int slot = va_arg(context, int);
-    if ((s_options.monster_level_scaling <= sc::kAreaScalingOff &&
+    if ((s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
+         s_options.monster_level_scaling <= sc::kAreaScalingOff &&
          EffectiveWorldTier() == sc::kWorldTierNeutral &&
          s_options.enemy_pack_scaling <= sc::kEnemyPackOff) ||
         slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)

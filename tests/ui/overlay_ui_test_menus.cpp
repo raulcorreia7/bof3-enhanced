@@ -599,15 +599,13 @@ void CheckPresets(const ui::Row& preset)
     }
 }
 
-void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, int rim, int shafts,
-                                 int water, int sheen)
+void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, int rim,
+                                 int /*shafts*/, int water, int sheen)
 {
     CHECK((settings.radiance_cascades == quality && settings.soft_shadows == quality));
-    CHECK((settings.light_shafts == shafts && settings.rim_lighting == rim &&
-           settings.ambient_occlusion == ao));
-    CHECK((settings.ambient_particles == 0 && !settings.environment_light &&
-           settings.water_effects == water && settings.surface_sheen == sheen &&
-           settings.footstep_particles == 0));
+    CHECK((settings.rim_lighting == rim && settings.ambient_occlusion == ao));
+    CHECK((settings.ambient_particles == 0 && settings.water_effects == water &&
+           settings.surface_sheen == sheen));
 }
 
 void TestAtmosphereDisplay()
@@ -635,7 +633,7 @@ void TestAtmosphereDisplay()
     CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 0, 0);
     CHECK(settings.color_grade == 0);
     preset.set(3);
-    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 0, 1);
+    CheckAtmospherePresetValues(settings, 3, 2, 1, 0, 0, 1);
     CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);

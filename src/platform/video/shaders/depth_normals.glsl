@@ -14,16 +14,17 @@ vec3 reconstructDepthNormal(vec2 p, float dC)
     float dL = sampleViewDepth(p + vec2(-1.0, 0.0));
     float dD = sampleViewDepth(p + vec2(0.0, 1.0));
     float dU = sampleViewDepth(p + vec2(0.0, -1.0));
+    // XeGTAO closest-neighbor selection stays on the same surface plane across depth silhouettes.
     float dx = 0.0;
     if (dR > 0.0 && dL > 0.0)
-        dx = (dR - dL) * 0.5;
+        dx = (abs(dR - dC) < abs(dL - dC)) ? (dR - dC) : (dC - dL);
     else if (dR > 0.0)
         dx = dR - dC;
     else if (dL > 0.0)
         dx = dC - dL;
     float dy = 0.0;
     if (dD > 0.0 && dU > 0.0)
-        dy = (dD - dU) * 0.5;
+        dy = (abs(dD - dC) < abs(dU - dC)) ? (dD - dC) : (dC - dU);
     else if (dD > 0.0)
         dy = dD - dC;
     else if (dU > 0.0)

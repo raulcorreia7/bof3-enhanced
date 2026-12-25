@@ -58,7 +58,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::Vanilla,
         .internal_res = kInternalRes1x,
         .aspect_mode = kDefaultAspectMode,
-        .widescreen_mode = kDefaultWidescreenMode,
+        .widescreen_mode = static_cast<int>(WidescreenMode::Off),
         .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
         .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off),
@@ -956,41 +956,27 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.ambient_occlusion = 0;
     settings.water_effects = 0;
     settings.scene_detail = 0;
-    settings.environment_light = false;
     settings.area_atmospheres = false;
     settings.ambient_particles = 0;
     settings.day_night_cycle = 0;
     settings.weather = 0;
     settings.color_grade = 0;
-    settings.mist = 0;
     settings.depth_fog = 0;
     settings.rim_lighting = 0;
-    settings.light_shafts = 0;
     settings.surface_sheen = 0;
     settings.depth_of_field = 0;
     settings.bloom = 0;
     settings.contact_shadows = 0;
     settings.pbr_micro_relief = 0;
-    settings.dynamic_caustics = 0;
     settings.spell_impact_fx = 0;
-    settings.cinematic_vignette = 0;
-    settings.sprite_lighting = 0;
     settings.spell_particles = 0;
-    settings.spell_geometry_polish = 0;
-    settings.gi_bounce = 0;
-    settings.character_micro_fx = 0;
-    settings.transition_polish = 0;
-    settings.reactive_world_light = 0;
     settings.pbr_shading = 0;
-    settings.shadow_maps = 0;
     settings.combat_particles = 0;
     settings.status_aura_fx = 0;
     settings.battle_modern_fx = 0;
     settings.experimental_pbr_mode = 0;
     settings.experimental_shadow_mode = 0;
     settings.experimental_spell_aura_mode = 0;
-    settings.yoshikawa_style = 0;
-    settings.footstep_particles = 0;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -1316,7 +1302,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     }
     settings.internal_res = kInternalRes1x;
     settings.aspect_mode = kDefaultAspectMode;
-    settings.widescreen_mode = kDefaultWidescreenMode;
+    settings.widescreen_mode = static_cast<int>(WidescreenMode::Off);
     settings.texture_policy = kDefaultTexturePolicy;
     settings.precise_geometry = false;
     settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);

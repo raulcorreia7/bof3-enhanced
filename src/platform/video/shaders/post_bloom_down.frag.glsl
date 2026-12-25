@@ -19,10 +19,13 @@ vec3 sampleThresholded(PostBounds b, vec2 offset, float threshold)
     return c * saturate(contrib);
 }
 
-vec3 karisGroup(vec3 a, vec3 b, vec3 c, vec3 d)
+void accumKarisGroup(vec3 a, vec3 b, vec3 c, vec3 d, float groupWeight, inout vec3 colorSum,
+                     inout float weightSum)
 {
     vec3 avg = (a + b + c + d) * 0.25;
-    return avg * karisWeight(avg);
+    float w = karisWeight(avg) * groupWeight;
+    colorSum += avg * w;
+    weightSum += w;
 }
 
 void main()
@@ -47,17 +50,14 @@ void main()
         vec3 l = sampleThresholded(b, vec2(-1.0, 1.0), threshold);
         vec3 m = sampleThresholded(b, vec2(1.0, 1.0), threshold);
 
-        vec3 g0 = karisGroup(j, k, l, m) * 0.50;
-        vec3 g1 = karisGroup(a, c0, d, e) * 0.125;
-        vec3 g2 = karisGroup(c0, c1, e, f) * 0.125;
-        vec3 g3 = karisGroup(d, e, g, h) * 0.125;
-        vec3 g4 = karisGroup(e, f, h, i) * 0.125;
-        vec3 wSum = vec3(karisWeight((j + k + l + m) * 0.25) * 0.50 +
-                         karisWeight((a + c0 + d + e) * 0.25) * 0.125 +
-                         karisWeight((c0 + c1 + e + f) * 0.25) * 0.125 +
-                         karisWeight((d + e + g + h) * 0.25) * 0.125 +
-                         karisWeight((e + f + h + i) * 0.25) * 0.125);
-        FragColor = vec4((g0 + g1 + g2 + g3 + g4) / max(wSum, vec3(1e-5)), 1.0);
+        vec3 colorSum = vec3(0.0);
+        float weightSum = 0.0;
+        accumKarisGroup(j, k, l, m, 0.50, colorSum, weightSum);
+        accumKarisGroup(a, c0, d, e, 0.125, colorSum, weightSum);
+        accumKarisGroup(c0, c1, e, f, 0.125, colorSum, weightSum);
+        accumKarisGroup(d, e, g, h, 0.125, colorSum, weightSum);
+        accumKarisGroup(e, f, h, i, 0.125, colorSum, weightSum);
+        FragColor = vec4(colorSum / max(weightSum, 1e-5), 1.0);
         return;
     }
 

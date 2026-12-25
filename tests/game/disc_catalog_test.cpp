@@ -329,8 +329,12 @@ void TestLz77BitIdentical()
 
     // Malformed cases must fail cleanly without overflowing.
     std::vector<std::uint8_t> bad_marker = packed;
-    bad_marker[LZ77_MARKER_OFFSET] = 0xFEU;
-    CHECK(!bof3::DecodeEmiLz77(bad_marker, host_out.data(), host_out.size()));
+    CHECK(bad_marker.size() > LZ77_MARKER_OFFSET);
+    if (bad_marker.size() > LZ77_MARKER_OFFSET)
+    {
+        bad_marker[LZ77_MARKER_OFFSET] = 0xFEU;
+        CHECK(!bof3::DecodeEmiLz77(bad_marker, host_out.data(), host_out.size()));
+    }
     CHECK(!bof3::DecodeEmiLz77(packed, host_out.data(), expected.size() - 1U));
     std::vector<std::uint8_t> no_end(packed.begin(), packed.end() - 1);
     CHECK(!bof3::DecodeEmiLz77(no_end, host_out.data(), host_out.size()));

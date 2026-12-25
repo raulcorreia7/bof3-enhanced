@@ -75,9 +75,7 @@ struct RenderAtmosphereOverride
     std::optional<int> weather = std::nullopt;
     std::optional<int> color_grade = std::nullopt;
     std::optional<bool> ambient_particles = std::nullopt;
-    std::optional<bool> environment_light = std::nullopt;
     std::optional<bool> water_effects = std::nullopt;
-    std::optional<bool> mist = std::nullopt;
     std::optional<bool> scene_detail = std::nullopt;
     std::optional<std::array<int, 4>> glow_colors = std::nullopt;
     bool builtin_only = false;

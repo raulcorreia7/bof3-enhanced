@@ -115,6 +115,9 @@ void ResetMotionFrameState(FieldMotion& motion)
     motion.fractional.vertices.clear();
     motion.fractional.deltas.clear();
     motion.fractional.indices.clear();
+    motion.fractional.runs.clear();
+    motion.fractional.tex_runs.clear();
+    motion.fractional.battle_actor_runs.clear();
     motion.fractional.batches.clear();
     motion.rendered_alpha = -1.0F;
     motion.target_is_midpoint = false;
@@ -1747,7 +1750,7 @@ void ApplyPendingInternalRes()
     const SDL_Rect previous_area{0, 0, static_cast<int>(gpu.targets.wide_target_w),
                                  static_cast<int>(gpu.targets.wide_target_h)};
     GPUTextureHandle previous;
-    if (gpu.present.keep_widescreen_overscan && CanDropDisplayTargetsForWide())
+    if (gpu.present.scene_aspect.keep_overscan && CanDropDisplayTargetsForWide())
     {
         previous = std::move(gpu.targets.wide_target);
     }
@@ -2152,14 +2155,15 @@ std::size_t MaskBytes()
 void SavePage(std::uint8_t* info, std::size_t page)
 {
     const auto& gpu = ActiveGPU();
-    const auto& field = gpu.present.environment[page];
+    const auto& page_state = gpu.present.pages[page];
+    const auto& field = page_state.environment;
     std::memset(info, 0, kPageInfoBytes);
-    if (!gpu.present.light_pages[page])
+    if (!page_state.light)
     {
         return;
     }
-    info[0] = gpu.present.light_pages[page];
-    info[1] = gpu.present.light_sources[page];
+    info[0] = page_state.light;
+    info[1] = page_state.light_sources;
     info[2] = static_cast<std::uint8_t>(field.region);
     info[kWalkingOffset] = field.walking != 0;
     core::WriteLe32(info + kFrameOffset, field.frame);
@@ -2175,18 +2179,13 @@ void SavePage(std::uint8_t* info, std::size_t page)
 void RestorePage(const std::uint8_t* info, std::size_t page)
 {
     auto& gpu = ActiveGPU();
-    gpu.present.light_pages[page] = info[0] != 0 && info[2] <= SceneOutdoorBattle;
-    gpu.present.light_sources[page] = info[1] != 0;
-    gpu.present.material_normal_pages[page] = false;
-    gpu.present.battle_reveal_pages[page] = false;
-    gpu.present.battle_reveal_midpoint_pages[page] = false;
-    gpu.present.game_ui_pages[page] = false;
-    gpu.present.top_fade_pages[page] = false;
-    gpu.present.game_ui_cleared[page] = false;
-    gpu.present.top_fade_cleared[page] = false;
-    gpu.present.light_page_tick[page].reset();
+    auto& page_state = gpu.present.pages[page];
+    page_state.light = info[0] != 0 && info[2] <= SceneOutdoorBattle;
+    page_state.light_sources = info[1] != 0;
+    page_state.ClearAuxAttachments();
+    page_state.light_tick.reset();
     gpu.present.pending_world_layer = false;
-    if (gpu.present.light_pages[page])
+    if (page_state.light)
     {
         FieldEnvironment env{};
         env.region = static_cast<SceneEnvironment>(info[2]);
@@ -2203,13 +2202,13 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
         env.active_actor_y = kNoActorPosition;
         env.target_actor_x = kNoActorPosition;
         env.target_actor_y = kNoActorPosition;
-        gpu.present.environment[page] = env;
+        gpu.present.pages[page].environment = env;
     }
 }
 
 void ApplyGPURegisters(const psx::GPURegisters& registers)
 {
-    ActiveGPU().present.widescreen_world_tick.reset();
+    ActiveGPU().present.scene_aspect.Reset();
     ActiveGPU().present.guest_draw_tick = 0;
     static_cast<psx::GPURegisters&>(ActiveGPU()) = registers;
     ActiveGPU().targets.rgb24_dirty = true;
@@ -2230,7 +2229,7 @@ void CSDL3Video::CaptureScene(std::vector<std::uint8_t>& out)
     const auto& mask = PostPass(PostSlot::LightMask);
     if (!gpu.LightingEnabled() || !mask.target ||
         !std::cmp_equal(mask.target_w, WideLogicalWidth()) ||
-        (!gpu.present.light_pages[0] && !gpu.present.light_pages[1]))
+        (!gpu.present.pages[0].light && !gpu.present.pages[1].light))
     {
         return;
     }
@@ -2244,10 +2243,10 @@ void CSDL3Video::CaptureScene(std::vector<std::uint8_t>& out)
         out.clear();
         return;
     }
-    for (std::size_t page = 0; page < gpu.present.light_pages.size(); ++page)
+    for (std::size_t page = 0; page < gpu.present.pages.size(); ++page)
     {
         SavePage(out.data() + (page * kPageInfoBytes), page);
-        if (!gpu.present.light_pages[page])
+        if (!gpu.present.pages[page].light)
         {
             std::memset(pixels + (page * (bytes / 2)), 0, bytes / 2);
         }
@@ -2281,8 +2280,7 @@ void CSDL3Video::RestoreScene(std::span<const std::uint8_t> data)
     {
         RestorePage(data.data(), 0);
         RestorePage(data.data() + kPageInfoBytes, 1);
-        ActiveGPU().present.scene_fade = 1.0F;
-        ActiveGPU().present.scene_fade_valid = false;
+        ActiveGPU().present.scene_fade.Reset();
         psx::RestoreSceneOwners(data.subspan(kSceneHeader + bytes));
     }
 }
@@ -2347,12 +2345,11 @@ bool CSDL3Video::ValidateSnapshot(std::span<const std::uint8_t> vram_in,
 
 void ResetRestoredSceneState(GPUContext& gpu) noexcept
 {
+    gpu.batch.clip_to_viewport = false;
+    gpu.present.scene_aspect.Reset();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     ClearLightPages();
-    gpu.present.light_sources = {};
-    gpu.present.environment = {};
-    gpu.present.scene_fade = 1.0F;
-    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade.Reset();
     gpu.motion_state.replay_world_layer = false;
     gpu.motion_state.replay_dirty = false;
 }
@@ -2455,10 +2452,7 @@ extern "C"
             const int py = static_cast<int>(p) * kPageHeight;
             if (area.y <= py && (area.y + area.h) >= (py + kPageHeight))
             {
-                gpu.present.game_ui_pages[p] = false;
-                gpu.present.top_fade_pages[p] = false;
-                gpu.present.game_ui_cleared[p] = false;
-                gpu.present.top_fade_cleared[p] = false;
+                gpu.present.pages[p].ClearOverlayLayers();
             }
         }
     }
@@ -2854,8 +2848,8 @@ extern "C"
             return false;
         }
         const auto sp = static_cast<std::size_t>(src_page);
-        const bool active = gpu.LightingEnabled() ||
-                            gpu.present.BattleRevealActiveFor(gpu.present.environment[sp].region);
+        const bool active = gpu.LightingEnabled() || gpu.present.BattleRevealActiveFor(
+                                                         gpu.present.pages[sp].environment.region);
         const auto& mask = PostPass(PostSlot::LightMask);
         if (!active || gpu.display_rgb24 || !mask.target ||
             !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
@@ -2865,7 +2859,7 @@ extern "C"
         }
         return (src_r.y + src_r.h) <= ((src_page + 1) * page_height) &&
                (dst_r.y + src_r.h) <= ((dst_page + 1) * page_height) &&
-               gpu.present.light_pages[sp] && EnsureLightMaskDst(mask.target_w);
+               gpu.present.pages[sp].light && EnsureLightMaskDst(mask.target_w);
     }
 
     void MirrorOptionalMask(SDL_GPUCopyPass* copy, bool enabled, PostSlot slot,
@@ -2886,17 +2880,7 @@ extern "C"
 
     void CopyLightPageMetadata(platform::GPUContext& gpu, std::size_t sp, std::size_t dp)
     {
-        gpu.present.light_pages[dp] = true;
-        gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
-        gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
-        gpu.present.battle_reveal_pages[dp] = gpu.present.battle_reveal_pages[sp];
-        gpu.present.scene_depth_pages[dp] = gpu.present.scene_depth_pages[sp];
-        gpu.present.game_ui_pages[dp] = false;
-        gpu.present.top_fade_pages[dp] = false;
-        gpu.present.game_ui_cleared[dp] = false;
-        gpu.present.top_fade_cleared[dp] = false;
-        gpu.present.environment[dp] = gpu.present.environment[sp];
-        gpu.present.light_page_tick[dp] = platform::CurrentVideoTick();
+        gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
     }
 
     void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
@@ -2919,11 +2903,11 @@ extern "C"
         CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
                             gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
         const auto sp = static_cast<std::size_t>(src_page);
-        MirrorOptionalMask(copy, gpu.present.material_normal_pages[sp], PostSlot::MaterialNormal,
+        MirrorOptionalMask(copy, gpu.present.pages[sp].material_normal, PostSlot::MaterialNormal,
                            EnsureMaterialNormalDst, mask_src_r, mask_dx, dy, overlaps);
-        MirrorOptionalMask(copy, gpu.present.battle_reveal_pages[sp], PostSlot::BattleActor,
+        MirrorOptionalMask(copy, gpu.present.pages[sp].battle_reveal, PostSlot::BattleActor,
                            EnsureBattleActorDst, mask_src_r, mask_dx, dy, overlaps);
-        if (gpu.targets.scene_depth_mrt_supported && gpu.present.scene_depth_pages[sp])
+        if (gpu.targets.scene_depth_mrt_supported && gpu.present.pages[sp].scene_depth)
         {
             MirrorOptionalMask(copy, true, PostSlot::SceneDepth, EnsureSceneDepthDst, mask_src_r,
                                mask_dx, dy, overlaps);

@@ -150,6 +150,29 @@ void DrawDeferredActorOt()
     DrawSync(0);
 }
 
+void CheckExplicitSceneAspectFlags(int extra)
+{
+    int w = 0;
+    int h = 0;
+    FieldEnvironment wide_env{};
+    wide_env.flags = SceneEnvFlagWidescreenScene;
+    platform::DefaultVideo().SetSceneLayer(psx::SceneLayer::Inactive, wide_env);
+    for (int i = 0; i < 20; ++i)
+    {
+        ConsumeOneVBlank();
+        RECT clear_area{0, 0, 320, 240};
+        ClearImage(&clear_area, 32U, 64U, 96U);
+        DrawSync(0);
+    }
+    (void)CaptureFrameVec(w, h);
+    CHECK(w == 320 + (2 * extra));
+    FieldEnvironment std_env{};
+    std_env.flags = SceneEnvFlagStandard4x3Scene;
+    platform::DefaultVideo().SetSceneLayer(psx::SceneLayer::Inactive, std_env);
+    (void)CaptureFrameVec(w, h);
+    CHECK(w == 320);
+}
+
 void TestDeferredLightAndWidescreenRetention()
 {
     BeginCanvas(1U);
@@ -179,6 +202,7 @@ void TestDeferredLightAndWidescreenRetention()
     int h = 0;
     (void)CaptureFrameVec(w, h);
     CHECK(w == 320 + (2 * kExtra));
+    CheckExplicitSceneAspectFlags(kExtra);
     platform::SetWidescreenExtraCols(0);
     platform::KeepWidescreenOverscan(false);
     platform::SetSceneLighting(0, 0);
@@ -823,6 +847,39 @@ void EmitFlatQuad(int x0, int x1, int y0, int y1, std::uint8_t r, std::uint8_t g
     SubmitPrim(q);
 }
 
+void CheckUnclippedAfterStretchedOverlay(int extra, int full_w, int height)
+{
+    int w = 0;
+    int h = 0;
+    platform::DefaultVideo().SetViewportClip(false);
+    // Regression: a stretched semi-transparent textured overlay while unclipped must not latch
+    // clip_to_viewport=true and clip subsequent unclipped draws out of the widescreen margins.
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 31)));
+    EmitFlatQuad(-extra, 320 + extra, 0, height, 200U, 0U, 0U, false);
+    auto* overlay = AllocPrim<POLY_FT4>();
+    SetPolyFT4(overlay);
+    SetSemiTrans(overlay, 1);
+    SetShadeTex(overlay, 1);
+    overlay->tpage = GetTPage(2, 1, kTexPageX, kTexPageY);
+    overlay->clut = 0U;
+    setXY4(overlay, 0, 0, 319, 0, 0, 239, 319, 239);
+    setUV4(overlay, 0, 0, 15, 0, 0, 15, 15, 15);
+    SubmitPrim(overlay);
+    EmitFlatQuad(-extra, -10, 0, height, 0U, 200U, 0U, false);
+    EmitFlatQuad(330, 320 + extra, 0, height, 0U, 200U, 0U, false);
+    const auto frame_c = CaptureFrameVec(w, h);
+    CHECK((w == full_w && h == height && !frame_c.empty()));
+    if (w == full_w && h == height && !frame_c.empty())
+    {
+        for (const int x : {10, full_w - 10})
+        {
+            const auto idx = GridIdx(x, 120, w) * 3U;
+            CHECK((frame_c[idx] < 16U && frame_c[idx + 1U] > 120U && frame_c[idx + 2U] < 16U));
+        }
+    }
+}
+
 void TestWideBypassClipSemiTransMargins()
 {
     constexpr int kExtra = 54;
@@ -870,7 +927,7 @@ void TestWideBypassClipSemiTransMargins()
             CHECK((frame_b[idx] > 60U && frame_b[idx + 1U] > 60U && frame_b[idx + 2U] < 16U));
         }
     }
-    platform::DefaultVideo().SetViewportClip(false);
+    CheckUnclippedAfterStretchedOverlay(kExtra, kFullW, kHeight);
     platform::SetWidescreenExtraCols(0);
     platform::KeepWidescreenOverscan(false);
 }
@@ -2534,11 +2591,9 @@ void TestBattleOcclusionRevealAndOverdraw()
     RunBattleRevealMatrix();
     {
         g_field_environment.battle_visual_flags = SceneBattleVisBoss;
-        platform::LightControls style_lc{};
-        style_lc.yoshikawa_style = 2;
         BeginCanvas(1U);
         platform::SetWidescreenExtraCols(0);
-        platform::SetSceneLighting(0, 0, style_lc);
+        platform::SetSceneLighting(0, 0);
         platform::SetFieldEffects({});
         std::uint16_t clut = 0;
         std::uint16_t unused = 0;

@@ -102,12 +102,12 @@ struct StreamAccentTuning
 };
 
 constexpr StreamAccentTuning kBeamAccentTuning{0.06F, 0.03F, 0.92F, 0.30F, 0.34F};
-constexpr StreamAccentTuning kElementalAccentTuning{0.12F, 0.08F, 0.78F, 0.26F, 0.66F};
-constexpr float kStreamSpreadX = 0.14F;
-constexpr float kStreamSpreadY = 0.10F;
-constexpr float kStreamSize = 0.92F;
+constexpr StreamAccentTuning kElementalAccentTuning{0.08F, 0.055F, 0.60F, 0.26F, 0.60F};
+constexpr float kStreamSpreadX = 0.085F;
+constexpr float kStreamSpreadY = 0.065F;
+constexpr float kStreamSize = 0.68F;
 constexpr float kStreamLifeSec = 0.32F;
-constexpr float kStreamAlpha = 0.84F;
+constexpr float kStreamAlpha = 0.68F;
 constexpr float kAccentSpeed = 0.16F;
 constexpr float kAccentEmissive = 0.74F;
 constexpr float kAccentGravity = -0.14F;
@@ -215,8 +215,6 @@ std::atomic<int> s_combat_particles{0};
 std::atomic<int> s_spell_particles{0};
 std::atomic<int> s_status_aura_fx{0};
 std::atomic<int> s_battle_modern_fx{0};
-std::atomic<int> s_character_micro_fx{0};
-std::atomic<int> s_yoshikawa_style{0};
 std::atomic<int> s_exp_spell_aura_mode{0};
 std::atomic<int> s_visual_viewport_w{kMinViewportWidth};
 
@@ -368,8 +366,6 @@ void SyncVisualFxFieldControls(const FieldEffects& effects) noexcept
 void SyncVisualFxLightControls(const LightControls& controls) noexcept
 {
     s_battle_modern_fx.store(controls.battle_modern_fx, std::memory_order_relaxed);
-    s_character_micro_fx.store(controls.character_micro_fx, std::memory_order_relaxed);
-    s_yoshikawa_style.store(controls.yoshikawa_style, std::memory_order_relaxed);
     s_exp_spell_aura_mode.store(controls.experimental_spell_aura_mode, std::memory_order_relaxed);
 }
 
@@ -525,8 +521,6 @@ VisualFxPolicy ResolveActiveVisualFxPolicy() noexcept
         .spell_particles = s_spell_particles.load(std::memory_order_relaxed),
         .status_aura_fx = s_status_aura_fx.load(std::memory_order_relaxed),
         .battle_modern_fx = s_battle_modern_fx.load(std::memory_order_relaxed),
-        .character_micro_fx = s_character_micro_fx.load(std::memory_order_relaxed),
-        .yoshikawa_style = s_yoshikawa_style.load(std::memory_order_relaxed),
         .experimental_spell_aura_mode = s_exp_spell_aura_mode.load(std::memory_order_relaxed),
     };
 }

@@ -204,15 +204,11 @@ struct VideoConfigSnapshot
     int shadow_strength = 80;
     int ambient_occlusion = 0;
     int rim_lighting = 0;
-    int light_shafts = 0;
     int ambient_particles = 0;
-    bool environment_light = false;
     int water_effects = 0;
-    int footstep_particles = 0;
     int day_night_cycle = 0;
     int weather = 0;
     int color_grade = 0;
-    int mist = 0;
     int scene_detail = 0;
     TextureFilter tex_3d_filter = TextureFilter::Nearest;
     TexturePolicy texture_policy = TexturePolicy::All;
@@ -223,18 +219,13 @@ struct VideoConfigSnapshot
     TextureScaleAlgo tex_scale_algo = TextureScaleAlgo::Mmpx;
     bool present_linear = false;
     bool flash_reduction = false;
-    int character_micro_fx = 0;
-    int transition_polish = 0;
-    int reactive_world_light = 0;
     int pbr_shading = 0;
-    int shadow_maps = 0;
     int combat_particles = 0;
     int status_aura_fx = 0;
     int battle_modern_fx = 0;
     int experimental_pbr_mode = 0;
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
-    int yoshikawa_style = 0;
     int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
@@ -363,34 +354,22 @@ struct LightControls
     int shadow_strength = 80;
     int ambient_occlusion = 0;
     int rim_lighting = 0;
-    int light_shafts = 0;
     bool radiance_all_lighting = false;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
-    int dynamic_caustics = 0;
     int spell_impact_fx = 0;
-    int sprite_lighting = 0;
-    int spell_geometry_polish = 0;
-    int gi_bounce = 0;
-    int character_micro_fx = 0;
-    int reactive_world_light = 0;
     int pbr_shading = 0;
-    int shadow_maps = 0;
     int battle_modern_fx = 0;
     int experimental_pbr_mode = 0;
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
-    int yoshikawa_style = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
-               contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
-               spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
-               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0 ||
-               pbr_shading != 0 || shadow_maps != 0 || battle_modern_fx != 0 ||
-               experimental_pbr_mode != 0 || experimental_shadow_mode != 0 ||
-               experimental_spell_aura_mode != 0 || yoshikawa_style != 0;
+        return ambient_occlusion != 0 || rim_lighting != 0 || contact_shadows != 0 ||
+               pbr_micro_relief != 0 || spell_impact_fx != 0 || pbr_shading != 0 ||
+               battle_modern_fx != 0 || experimental_pbr_mode != 0 ||
+               experimental_shadow_mode != 0 || experimental_spell_aura_mode != 0;
     }
 
     bool operator==(const LightControls&) const = default;
@@ -446,13 +425,10 @@ void SetHdrConfig(const HdrConfig& config) noexcept;
 struct FieldEffects
 {
     int ambient_particles = 0;
-    bool environment_light = false;
     int water_effects = 0;
-    int footstep_particles = 0;
     int day_night_cycle = 0;
     int weather = 0;
     int color_grade = 0;
-    int mist = 0;
     int scene_detail = 0;
     int depth_fog = 0;
     int surface_sheen = 0;
@@ -462,9 +438,8 @@ struct FieldEffects
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_particles != 0 || environment_light || water_effects != 0 ||
-               footstep_particles != 0 || day_night_cycle != 0 || weather != 0 ||
-               color_grade != 0 || mist != 0 || scene_detail != 0 || depth_fog != 0 ||
+        return ambient_particles != 0 || water_effects != 0 || day_night_cycle != 0 ||
+               weather != 0 || color_grade != 0 || scene_detail != 0 || depth_fog != 0 ||
                surface_sheen != 0 || spell_particles != 0 || combat_particles != 0 ||
                status_aura_fx != 0;
     }
@@ -477,14 +452,8 @@ struct PostEffects
     int bloom = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
-    int cinematic_vignette = 0;
-    int transition_polish = 0;
 
-    [[nodiscard]] bool Enabled() const noexcept
-    {
-        return bloom != 0 || depth_of_field != 0 || cinematic_vignette != 0 ||
-               transition_polish != 0;
-    }
+    [[nodiscard]] bool Enabled() const noexcept { return bloom != 0 || depth_of_field != 0; }
 
     bool operator==(const PostEffects&) const = default;
 };
@@ -539,7 +508,6 @@ struct RequestedRenderFeatures
     int soft_shadows = 0;
     int ambient_occlusion = 0;
     int rim_lighting = 0;
-    int light_shafts = 0;
     int depth_fog = 0;
     int surface_sheen = 0;
     int depth_of_field = 0;
@@ -556,7 +524,6 @@ struct EffectiveRenderFeatures
     int soft_shadows = 0;
     int ambient_occlusion = 0;
     int rim_lighting = 0;
-    int light_shafts = 0;
     int depth_fog = 0;
     int surface_sheen = 0;
     int depth_of_field = 0;
@@ -622,7 +589,6 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
         .soft_shadows = ClampFxLevel(req.soft_shadows, kMaxLightingQuality),
         .ambient_occlusion = ClampFxLevel(req.ambient_occlusion, kMaxLightingQuality),
         .rim_lighting = ClampFxLevel(req.rim_lighting, kMaxEffectIntensity),
-        .light_shafts = ClampFxLevel(req.light_shafts, kMaxEffectIntensity),
         .depth_fog = ClampFxLevel(req.depth_fog, kMaxEffectIntensity),
         .surface_sheen = ClampFxLevel(req.surface_sheen, kMaxEffectIntensity),
         .depth_of_field = ClampFxLevel(req.depth_of_field, kMaxEffectIntensity),
@@ -643,7 +609,6 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
     if (!caps.supports_hdr_float)
     {
         out.hdr_output = false;
-        out.bloom = 0;
     }
     if (!caps.supports_compute)
     {

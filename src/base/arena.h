@@ -207,7 +207,10 @@ public:
     [[nodiscard]] void* AllocBytesNoZero(std::size_t size,
                                          std::size_t alignment = alignof(std::max_align_t)) noexcept
     {
-        if (m_base == nullptr || !std::has_single_bit(alignment) || size > Remaining())
+        constexpr std::size_t kMaxAllocSize =
+            static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+        if (m_base == nullptr || !std::has_single_bit(alignment) || size > kMaxAllocSize ||
+            size > Remaining())
         {
             return nullptr;
         }
@@ -235,7 +238,9 @@ public:
     [[nodiscard]] void* AllocBytes(std::size_t size,
                                    std::size_t alignment = alignof(std::max_align_t)) noexcept
     {
-        if (size > Remaining())
+        constexpr std::size_t kMaxAllocSize =
+            static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+        if (size > kMaxAllocSize || size > Remaining())
         {
             return nullptr;
         }

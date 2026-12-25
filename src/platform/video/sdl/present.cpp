@@ -941,10 +941,9 @@ bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
                                   : gpu.disp_y;
     const auto page_idx = DisplayPageIndex(active_page_y);
     const bool battle_reveal =
-        gpu.present.BattleRevealActiveFor(gpu.present.environment[page_idx].region);
+        gpu.present.BattleRevealActiveFor(gpu.present.pages[page_idx].environment.region);
     const bool layer_or_weather =
-        HasActiveWeatherParticles() || gpu.present.game_ui_pages[page_idx] ||
-        gpu.present.top_fade_pages[page_idx] ||
+        HasActiveWeatherParticles() || gpu.present.pages[page_idx].HasOverlayLayers() ||
         gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite;
     return gpu.LightingEnabled() || battle_reveal || layer_or_weather;
 }

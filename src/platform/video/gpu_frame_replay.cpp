@@ -181,8 +181,7 @@ void ReplayRecordedFrames()
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
     gpu.present.draw_bucket = psx::DrawBucket::Unknown;
     ClearLightPages();
-    gpu.present.scene_fade = 1.0F;
-    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade.Reset();
     gpu.motion_state.replay_dirty = false;
     gpu.motion_state.motion.tracking = false;
     gpu.motion_state.motion.rendering = false;

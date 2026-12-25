@@ -321,7 +321,7 @@ void MarkRenderOverridesDirty() noexcept
     gpu.present.render_overrides_scene = scene_active;
     gpu.present.render_overrides_any = any_active;
     gpu.motion_state.replay_dirty = true;
-    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade.Reset();
 }
 
 [[nodiscard]] std::optional<float> AsFloat(const toml::node& node) noexcept
@@ -474,11 +474,9 @@ bool ApplyAtmosphereFloatField(RenderAtmosphereOverride& a, std::string_view key
 bool ApplyAtmosphereBoolField(RenderAtmosphereOverride& a, std::string_view key,
                               const toml::node& val) noexcept
 {
-    const std::array<std::pair<std::string_view, std::optional<bool>*>, 5> fields = {{
+    const std::array<std::pair<std::string_view, std::optional<bool>*>, 3> fields = {{
         {"ambient_particles", &a.ambient_particles},
-        {"environment_light", &a.environment_light},
         {"water_effects", &a.water_effects},
-        {"mist", &a.mist},
         {"scene_detail", &a.scene_detail},
     }};
     for (const auto& [name, ptr] : fields)
@@ -488,7 +486,7 @@ bool ApplyAtmosphereBoolField(RenderAtmosphereOverride& a, std::string_view key,
             return SetOptBool(*ptr, val);
         }
     }
-    return false;
+    return key == "environment_light" || key == "mist";
 }
 
 void ApplyAtmosphereIntField(RenderAtmosphereOverride& a, std::string_view key,
@@ -923,8 +921,7 @@ bool RenderAtmosphereOverride::Empty() const noexcept
            !shadow_strength && !shadow_softness && !ao_strength && !rim_strength &&
            !shaft_strength && !reflection_strength && !reflection_ripple && !reflection_zone_mask &&
            !fog_density && !fog_color && !ambient_color && !key_color && !weather && !color_grade &&
-           !ambient_particles && !environment_light && !water_effects && !mist && !scene_detail &&
-           !glow_colors;
+           !ambient_particles && !water_effects && !scene_detail && !glow_colors;
 }
 
 void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) noexcept
@@ -949,9 +946,7 @@ void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) 
     MergeOptional(weather, patch.weather);
     MergeOptional(color_grade, patch.color_grade);
     MergeOptional(ambient_particles, patch.ambient_particles);
-    MergeOptional(environment_light, patch.environment_light);
     MergeOptional(water_effects, patch.water_effects);
-    MergeOptional(mist, patch.mist);
     MergeOptional(scene_detail, patch.scene_detail);
     MergeOptional(glow_colors, patch.glow_colors);
 }
@@ -1605,7 +1600,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .fog_density = 0.12F,
              .fog_color = 0x2A1F18U,
              .ambient_particles = false,
-             .environment_light = false,
          }},
         {"torch",
          RenderAtmosphereOverride{
@@ -1617,7 +1611,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .rim_strength = 0.75F,
              .fog_density = 0.18F,
              .fog_color = 0x1D140EU,
-             .environment_light = true,
          }},
         {"crystal",
          RenderAtmosphereOverride{
@@ -1630,7 +1623,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .shaft_strength = 0.85F,
              .fog_density = 0.15F,
              .fog_color = 0x1A2338U,
-             .environment_light = true,
          }},
         {"sanctuary",
          RenderAtmosphereOverride{
@@ -1644,7 +1636,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .shaft_strength = 1.25F,
              .fog_density = 0.08F,
              .fog_color = 0xEAE0C5U,
-             .environment_light = true,
          }},
         {"lava",
          RenderAtmosphereOverride{
@@ -1656,7 +1647,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .rim_strength = 1.05F,
              .fog_density = 0.22F,
              .fog_color = 0x3A1208U,
-             .environment_light = true,
          }},
         {"storm",
          RenderAtmosphereOverride{
@@ -1671,7 +1661,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .fog_density = 0.26F,
              .fog_color = 0x1E2A3AU,
              .weather = 2,
-             .environment_light = true,
          }},
         {"dauna-mine",
          RenderAtmosphereOverride{
@@ -1686,7 +1675,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .ambient_color = 0x26313EU,
              .key_color = 0xF4B462U,
              .ambient_particles = true,
-             .environment_light = true,
          }},
         {"cedar-woods",
          RenderAtmosphereOverride{
@@ -1702,7 +1690,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .ambient_color = 0x344A39U,
              .key_color = 0xFFE8B0U,
              .ambient_particles = true,
-             .environment_light = true,
          }},
         {"rhapala",
          RenderAtmosphereOverride{
@@ -1718,7 +1705,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .ambient_color = 0x587FA1U,
              .key_color = 0xFFF4DEU,
              .ambient_particles = true,
-             .environment_light = true,
              .water_effects = true,
          }},
         {"desert",
@@ -1736,7 +1722,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .key_color = 0xFFE4A6U,
              .weather = 7,
              .ambient_particles = true,
-             .environment_light = true,
          }},
         {"volcano",
          RenderAtmosphereOverride{
@@ -1752,7 +1737,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .key_color = 0xFF7F3FU,
              .weather = 6,
              .ambient_particles = true,
-             .environment_light = true,
          }},
         {"caer-xhan",
          RenderAtmosphereOverride{
@@ -1769,7 +1753,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .key_color = 0x9CD9FFU,
              .weather = 8,
              .ambient_particles = true,
-             .environment_light = true,
          }},
         {"camp-night",
          RenderAtmosphereOverride{
@@ -1784,7 +1767,6 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .key_color = 0xFF9E44U,
              .weather = 0,
              .ambient_particles = false,
-             .environment_light = false,
          }},
     }};
 

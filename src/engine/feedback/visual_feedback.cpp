@@ -112,11 +112,11 @@ struct MoteTuning
 // Basic hit and combo-step bursts.
 constexpr BurstTuning kBasicHitBurst{platform::ParticleKind::ShimmerGlint,
                                      platform::ParticleLayer::Effect,
-                                     0.032F,
-                                     0.028F,
-                                     0.38F,
-                                     0.72F,
-                                     0.26F,
+                                     0.020F,
+                                     0.018F,
+                                     0.32F,
+                                     0.34F,
+                                     0.22F,
                                      0.60F,
                                      0xFFD888U,
                                      0xD8762CU,
@@ -128,11 +128,11 @@ constexpr BurstTuning kBasicHitBurst{platform::ParticleKind::ShimmerGlint,
                                      true};
 constexpr BurstTuning kBasicCritBurst{platform::ParticleKind::ShimmerGlint,
                                       platform::ParticleLayer::Effect,
-                                      0.032F,
-                                      0.028F,
-                                      0.50F,
-                                      0.90F,
-                                      0.34F,
+                                      0.024F,
+                                      0.020F,
+                                      0.42F,
+                                      0.46F,
+                                      0.28F,
                                       0.88F,
                                       0xFFF4C8U,
                                       0xFF6A28U,
@@ -142,8 +142,8 @@ constexpr BurstTuning kBasicCritBurst{platform::ParticleKind::ShimmerGlint,
                                       0.95F,
                                       3.8F,
                                       true};
-constexpr float kBasicHitCount = 5.0F;
-constexpr float kBasicCritCount = 9.0F;
+constexpr float kBasicHitCount = 4.0F;
+constexpr float kBasicCritCount = 6.0F;
 constexpr float kComboStepGain = 0.12F;
 constexpr int kComboStepCap = 6;
 
@@ -156,18 +156,18 @@ struct BasicHitExtras
 };
 
 constexpr ImpulseTuning kBasicPlainImpulse{0xFFD888U, 34.0F, 0.11F, 0.14F};
-constexpr BasicHitExtras kBasicCritExtras{{0xFFF4C8U, 52.0F, 0.26F, 0.24F}, 0.88F, 0.88F, 56.0F};
-constexpr BasicHitExtras kBasicComboExtras{{0xFFD888U, 40.0F, 0.16F, 0.16F}, 0.72F, 0.55F, 42.0F};
+constexpr BasicHitExtras kBasicCritExtras{{0xFFF4C8U, 52.0F, 0.26F, 0.24F}, 0.44F, 0.88F, 56.0F};
+constexpr BasicHitExtras kBasicComboExtras{{0xFFD888U, 40.0F, 0.16F, 0.16F}, 0.36F, 0.55F, 42.0F};
 constexpr float kBasicExtrasCascadeEmissive = 0.72F;
 constexpr int kBasicGlimmerCap = 4;
 
 // Parry flash.
 constexpr BurstTuning kParryBurst{platform::ParticleKind::FrostShard,
                                   platform::ParticleLayer::EffectFront,
-                                  0.025F,
-                                  0.025F,
+                                  0.018F,
+                                  0.018F,
                                   0.42F,
-                                  0.72F,
+                                  0.36F,
                                   0.26F,
                                   0.55F,
                                   0xE8F6FFU,
@@ -582,13 +582,14 @@ void AttachCustomImpulse(platform::VisualMotifDesc& motif, LuminanceClass lum,
 }
 
 void AttachPresetImpulse(platform::VisualMotifDesc& motif, LuminanceClass lum,
-                         platform::LightImpulsePreset preset, float scale) noexcept
+                         platform::LightImpulsePreset preset, float scale,
+                         std::uint32_t fallback_rgb = kPresetImpulseRgb) noexcept
 {
     motif.luminance = ToPlatformLum(lum);
     motif.use_preset_impulse = true;
     motif.impulse_preset = preset;
     motif.preset_impulse_scale = scale;
-    motif.custom_impulse_rgb = kPresetImpulseRgb;
+    motif.custom_impulse_rgb = fallback_rgb != 0U ? fallback_rgb : kPresetImpulseRgb;
 }
 
 void AttachWave(platform::VisualMotifDesc& motif, const NormPos& pos, float intensity, float radius,
@@ -761,6 +762,8 @@ void AttachProfileSecondary(platform::VisualMotifDesc& motif, const AbilityVisua
         return;
     }
     motif.emit_secondary = true;
+    constexpr float kWeaponParticleSizeScale = 0.52F;
+    const bool is_weapon = IsVelocityAlignedFamily(prof.family);
     motif.secondary = {
         .kind = prof.secondary_kind,
         .layer = platform::ParticleLayer::EffectFront,
@@ -770,7 +773,7 @@ void AttachProfileSecondary(platform::VisualMotifDesc& motif, const AbilityVisua
         .spread_x = kSecondarySpreadX,
         .spread_y = kSecondarySpreadY,
         .speed = prof.speed * kSecondarySpeedMul,
-        .size = kSecondarySize,
+        .size = kSecondarySize * PickF(is_weapon, kWeaponParticleSizeScale, 1.0F),
         .life_sec = prof.life_sec * kSecondaryLifeMul,
         .emissive = emissive * kSecondaryEmissiveMul,
         .color_rgb = prof.start_rgb,
@@ -823,7 +826,10 @@ platform::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
                                              const NormPos& target,
                                              const ProfileEmitCtx& ctx) noexcept
 {
+    constexpr float kWeaponParticleSizeScale = 0.52F;
     const bool high_tier = prof.tier >= kHighTier;
+    const float family_size_scale =
+        PickF(IsVelocityAlignedFamily(prof.family), kWeaponParticleSizeScale, 1.0F);
     return {
         .kind = prof.primary_kind,
         .layer = platform::ParticleLayer::Effect,
@@ -834,7 +840,7 @@ platform::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
         .spread_y = PickF(high_tier, kHighTierSpreadY, kLowTierSpreadY),
         .speed = prof.speed * CritMul(ctx.crit, kCritSpeedMul),
         .size = (kProfileSizeBase + (kProfileSizePerTier * static_cast<float>(prof.tier))) *
-                CritMul(ctx.crit, kCritSizeMul),
+                CritMul(ctx.crit, kCritSizeMul) * family_size_scale,
         .life_sec = prof.life_sec * CritMul(ctx.crit, kCritLifeMul),
         .emissive = ctx.emissive,
         .color_rgb = prof.start_rgb,
@@ -878,7 +884,8 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     AttachProfileSecondary(motif, prof, target, count, emissive, dir, cone);
     AttachPresetImpulse(motif, prof.luminance, prof.impulse_preset,
                         scale * retail_power_mul *
-                            PickF(crit_boost, kCritImpulseScale, kHitImpulseScale));
+                            PickF(crit_boost, kCritImpulseScale, kHitImpulseScale),
+                        prof.start_rgb);
     AttachProfileCascadeAndWave(motif, prof, target, level, crit_boost, battle_modern_fx_level,
                                 retail_aoe, exp_spell_aura_mode);
     (void)platform::DispatchVisualMotif(motif, gates);
@@ -1341,12 +1348,12 @@ platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisual
     constexpr std::uint8_t kAnticipationPowerDiv = 60U;
     constexpr std::size_t kAnticipationMinCount = 2U;
     constexpr std::size_t kAnticipationAuraBonus = 2U;
-    constexpr float kAnticipationSpreadX = 0.032F;
-    constexpr float kAnticipationSpreadY = 0.028F;
+    constexpr float kAnticipationSpreadX = 0.028F;
+    constexpr float kAnticipationSpreadY = 0.022F;
     constexpr float kAnticipationSpeed = 0.06F;
-    constexpr float kAnticipationSize = 0.62F;
+    constexpr float kAnticipationSize = 0.54F;
     constexpr float kAnticipationLifeSec = 0.30F;
-    constexpr float kAnticipationEmissive = 0.45F;
+    constexpr float kAnticipationEmissiveScale = 0.65F;
     constexpr float kAnticipationAlpha = 0.52F;
     constexpr float kAnticipationConeRad = 1.2F;
     constexpr float kAnticipationGravity = -0.04F;
@@ -1367,7 +1374,7 @@ platform::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityVisual
         .speed = kAnticipationSpeed,
         .size = kAnticipationSize,
         .life_sec = kAnticipationLifeSec,
-        .emissive = kAnticipationEmissive,
+        .emissive = ResolveProfileEmissive(prof.luminance) * kAnticipationEmissiveScale,
         .color_rgb = prof.start_rgb,
         .end_color_rgb = prof.end_rgb,
         .alpha_scale = kAnticipationAlpha,
@@ -1384,6 +1391,10 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
                            std::uint8_t power, bool aoe, int exp_spell_aura_mode,
                            const Gates& gates) noexcept
 {
+    if (prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    {
+        return;
+    }
     constexpr float kAnticipationImpulsePeak = 0.08F;
     constexpr float kAnticipationImpulseRadius = 34.0F;
     constexpr float kAnticipationImpulseDurationSec = 0.22F;
@@ -1406,13 +1417,18 @@ void EmitSpellAnticipation(const AbilityVisualProfile& prof, const NormPos& orig
 void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
                         const Gates& gates) noexcept
 {
+    if (prof.luminance == LuminanceClass::NonLuminous ||
+        prof.family == MechanicFamily::Placeholder || prof.family == MechanicFamily::TacticalTrick)
+    {
+        return;
+    }
     constexpr std::size_t kAfterglowCount = 2U;
     constexpr float kAfterglowSpreadX = 0.032F;
     constexpr float kAfterglowSpreadY = 0.024F;
     constexpr float kAfterglowSpeed = 0.055F;
     constexpr float kAfterglowSize = 0.52F;
     constexpr float kAfterglowLifeSec = 0.22F;
-    constexpr float kAfterglowEmissive = 0.32F;
+    constexpr float kAfterglowEmissiveScale = 0.45F;
     constexpr float kAfterglowAlpha = 0.28F;
     constexpr float kAfterglowConeRad = 1.4F;
     constexpr float kAfterglowGravityMul = 0.25F;
@@ -1432,7 +1448,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
         .speed = kAfterglowSpeed,
         .size = kAfterglowSize,
         .life_sec = kAfterglowLifeSec,
-        .emissive = kAfterglowEmissive,
+        .emissive = ResolveProfileEmissive(prof.luminance) * kAfterglowEmissiveScale,
         .color_rgb = prof.end_rgb,
         .end_color_rgb = prof.start_rgb,
         .alpha_scale = kAfterglowAlpha,
@@ -1560,8 +1576,9 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
     case FeedbackCueID::SpellCast:
         if (ev.spell_id != 0U)
         {
-            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id), origin, plevel, ev.power,
-                                  ev.aoe != 0U, exp_spell_aura_mode, gates);
+            EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id),
+                                  has_origin ? origin : target, plevel, ev.power, ev.aoe != 0U,
+                                  exp_spell_aura_mode, gates);
         }
         return true;
     case FeedbackCueID::SpellImpact:

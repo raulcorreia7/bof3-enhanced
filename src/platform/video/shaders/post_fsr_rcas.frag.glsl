@@ -32,11 +32,12 @@ void main()
     vec3 mn4 = min(min(n, d), min(f, h));
     vec3 mx4 = max(max(n, d), max(f, h));
 
+    float peak = max(1.0, max3(max(mx4, e)));
     vec3 hitMin = min(mn4, e) / max(4.0 * mx4, vec3(1e-4));
-    vec3 hitMax = (1.0 - max(mx4, e)) / min(4.0 * mn4 - 4.0, vec3(-1e-4));
+    vec3 hitMax = (peak - max(mx4, e)) / min(4.0 * mn4 - 4.0 * peak, vec3(-1e-4));
     vec3 lobeRGB = max(-hitMin, hitMax);
     float lobe = max(-0.1875, min(max3(lobeRGB), 0.0)) * (0.85 * nz);
 
     vec3 outCol = (lobe * (n + d + f + h) + e) / (4.0 * lobe + 1.0);
-    FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+    FragColor = vec4(max(outCol, vec3(0.0)), 1.0);
 }

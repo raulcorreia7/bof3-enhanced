@@ -395,9 +395,8 @@ void CheckRadianceAndRenderPassPlan()
     platform::RenderPassPlanInputs candy{};
     candy.can_light_scene = true;
     candy.has_eye_candy = true;
-    candy.cinematic_vignette = 2;
     const auto candy_plan = platform::ResolveRenderPassPlan(candy);
-    CHECK((candy_plan.run_composite_lighting && candy_plan.vignette_level == 2));
+    CHECK(candy_plan.run_composite_lighting);
 }
 } // namespace
 
@@ -1778,9 +1777,8 @@ void TestLightControls()
     };
     const auto base = render(0, 0, {});
     const auto base_mid = render(0, 0, {}, {144, 144, 144});
-    for (const auto& controls :
-         {platform::LightControls{.ambient_occlusion = 2},
-          platform::LightControls{.rim_lighting = 2}, platform::LightControls{.light_shafts = 2}})
+    for (const auto& controls : {platform::LightControls{.ambient_occlusion = 2},
+                                 platform::LightControls{.rim_lighting = 2}})
     {
         const std::array<unsigned char, 3> color =
             controls.rim_lighting != 0 ? std::array<unsigned char, 3>{144, 144, 144}
@@ -1921,11 +1919,7 @@ void TestFieldEffects()
         CHECK(image == CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
     };
     check({.ambient_particles = 2}, MakeFieldEnv(SceneMine, 64U), true);
-    check({.environment_light = true}, MakeFieldEnv(SceneWoods, 64U), true);
-    check({.environment_light = true}, MakeFieldEnv(SceneMine, 64U), false);
     check({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U), true);
-    check({.mist = 2}, MakeFieldEnv(SceneRoad, 64U), true);
-    check({.mist = 2}, MakeFieldEnv(SceneMine, 64U), false);
     check({.weather = 2}, MakeFieldEnv(SceneMine, 64U), false);
     for (int mode : {1, 2, 3, 4})
     {
@@ -1935,8 +1929,6 @@ void TestFieldEffects()
     TestWorldAnchoredWeather();
     check({.scene_detail = 2}, MakeFieldEnv(SceneMine, 64U), true);
     check({.water_effects = 2}, MakeFieldEnv(SceneRoad, 64U), false);
-    check({.footstep_particles = 2}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 1), true);
-    check({.footstep_particles = 2}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 0), false);
     platform::SetFieldEffects({});
     g_field_environment = {};
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
@@ -3397,24 +3389,15 @@ platform::LightControls MakeKitchenSinkLightControls() noexcept
     lc.shadow_strength = 100;
     lc.ambient_occlusion = 4;
     lc.rim_lighting = 3;
-    lc.light_shafts = 3;
     lc.radiance_all_lighting = true;
     lc.contact_shadows = 3;
     lc.pbr_micro_relief = 3;
-    lc.dynamic_caustics = 3;
     lc.spell_impact_fx = 3;
-    lc.sprite_lighting = 3;
-    lc.spell_geometry_polish = 3;
-    lc.gi_bounce = 3;
-    lc.character_micro_fx = 3;
-    lc.reactive_world_light = 3;
     lc.pbr_shading = 3;
-    lc.shadow_maps = 3;
     lc.battle_modern_fx = 3;
     lc.experimental_pbr_mode = 3;
     lc.experimental_shadow_mode = 3;
     lc.experimental_spell_aura_mode = 3;
-    lc.yoshikawa_style = 3;
     return lc;
 }
 
@@ -3423,24 +3406,17 @@ void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
 {
     platform::SetSceneLighting(4, 4, MakeKitchenSinkLightControls());
     platform::SetFieldEffects({.ambient_particles = 3,
-                               .environment_light = true,
                                .water_effects = 3,
-                               .footstep_particles = 3,
                                .day_night_cycle = 2,
                                .weather = 0,
                                .color_grade = 0,
-                               .mist = 3,
                                .scene_detail = 3,
                                .depth_fog = 3,
                                .surface_sheen = 3,
                                .spell_particles = 3,
                                .combat_particles = 3,
                                .status_aura_fx = 3});
-    platform::SetPostEffects({.bloom = 3,
-                              .depth_of_field = 3,
-                              .cas_sharpness = 50,
-                              .cinematic_vignette = 3,
-                              .transition_polish = 3});
+    platform::SetPostEffects({.bloom = 3, .depth_of_field = 3, .cas_sharpness = 50});
     platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
     platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
     platform::SetPixelArtSmoothing(3);
@@ -3506,16 +3482,6 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
 void CheckMicroFxIsolationAndFadeProgression()
 {
     ResetAllComposabilityEffects();
-    platform::LightControls micro_only{};
-    micro_only.character_micro_fx = 2;
-    micro_only.reactive_world_light = 2;
-    platform::SetSceneLighting(0, 0, micro_only);
-    CHECK(platform::GetVideoConfigSnapshot().character_micro_fx == 2);
-    CHECK(platform::GetVideoConfigSnapshot().reactive_world_light == 2);
-
-    platform::SetPostEffects({.transition_polish = 3});
-    CHECK(platform::GetVideoConfigSnapshot().transition_polish == 3);
-
     platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
     platform::SetPixelArtSmoothing(2);
     platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
@@ -3524,7 +3490,7 @@ void CheckMicroFxIsolationAndFadeProgression()
     CHECK(snap.pixel_art_smoothing == 2);
     CHECK(snap.output_filter == platform::OutputFilter::PixelArtSmooth);
 
-    // RenderPassPlan enables LightComposite when character_micro_fx/transition_polish set
+    // RenderPassPlan enables LightComposite when eye candy is active
     // even with radiance_cascades == Off.
     platform::RenderPassPlanInputs in{};
     in.can_light_scene = true;
@@ -3544,31 +3510,6 @@ void CheckMicroFxIsolationAndFadeProgression()
     }
     CHECK((0.0F * 0.0F * (3.0F - 0.0F)) == 0.0F);
     CHECK((1.0F * 1.0F * (3.0F - 2.0F)) == 1.0F);
-}
-
-void CheckReactiveWorldLightTemporalDelta()
-{
-    ResetAllComposabilityEffects();
-    platform::LightControls lc{};
-    lc.light_shafts = 2;
-    lc.reactive_world_light = 3;
-    lc.character_micro_fx = 2;
-    platform::SetSceneLighting(2, 2, lc);
-    platform::SetFieldEffects({.water_effects = 2});
-    g_field_environment = {};
-    g_field_environment.region = SceneWater;
-    g_field_environment.area_id = 1U;
-    g_field_environment.frame = 0U;
-    DrawLightScene(true, 100, 0, {140, 140, 140});
-    const auto t0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    g_field_environment.frame = 17U;
-    DrawLightScene(true, 100, 0, {140, 140, 140});
-    const auto t17 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK((!t0.empty() && t0.size() == t17.size()));
-    CHECK(t0 != t17);
-    const double luma_delta = std::abs(MeanRgbLuma(t17) - MeanRgbLuma(t0));
-    CHECK(luma_delta < 25.0);
-    CHECK(CountClippedWhitePixels(t17) < (t17.size() / 3U) / 4U);
 }
 } // namespace
 
@@ -3595,14 +3536,6 @@ void SetupModernVisualBattleEnvironment() noexcept
 
 void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline)
 {
-    platform::LightControls style_only{};
-    style_only.yoshikawa_style = 2;
-    platform::SetSceneLighting(0, 0, style_only);
-    DrawLightScene(true);
-    const auto style_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK((style_frame.size() == baseline.size() && MeanRgbLuma(style_frame) > 1.0));
-    CHECK(CountClippedWhitePixels(style_frame) < (style_frame.size() / 3U) / 10U);
-    CHECK(platform::GetVideoConfigSnapshot().yoshikawa_style == 2);
     g_field_environment.combatant_count = 2U;
     g_field_environment.combatants[1] = {
         .screen_x = 200,
@@ -3612,21 +3545,16 @@ void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline
         .form_or_stat_hint = SceneCombatantEnemyFlag,
     };
     g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
-    for (const int lvl : {2, 3})
-    {
-        style_only.yoshikawa_style = lvl;
-        platform::SetSceneLighting(0, 0, style_only);
-        g_field_environment.region = SceneBattle;
-        DrawLightScene(true);
-        const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK((boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0));
-        CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
-        g_field_environment.region = SceneOutdoor;
-        DrawLightScene(true);
-        const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        CHECK((field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0));
-        CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
-    }
+    g_field_environment.region = SceneBattle;
+    DrawLightScene(true);
+    const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK((boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0));
+    CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
+    g_field_environment.region = SceneOutdoor;
+    DrawLightScene(true);
+    const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK((field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0));
+    CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
     g_field_environment.region = SceneBattle;
     g_field_environment.battle_visual_flags &= ~static_cast<std::uint8_t>(SceneBattleVisBoss);
     g_field_environment.combatant_count = 1U;
@@ -3672,6 +3600,19 @@ void CheckModernVisualExperimentalAndPrisms(const std::vector<std::uint8_t>& bas
         CHECK(CountClippedWhitePixels(pf) < (pf.size() / 3U) / 10U);
     }
     g_field_environment.active_element_mask = 0U;
+    // Regression: experimental_shadow_mode must stay disabled on SceneMap overworld across both
+    // LightAO and LightComposite UBOs so overworld rendering matches mode 0 identically.
+    g_field_environment.region = SceneMap;
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    const auto map_base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::LightControls map_exp_lc{};
+    map_exp_lc.experimental_shadow_mode = 2;
+    platform::SetSceneLighting(0, 0, map_exp_lc);
+    DrawLightScene(true);
+    const auto map_shadow = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(map_shadow == map_base);
+    g_field_environment.region = SceneBattle;
     ResetAllComposabilityEffects();
 }
 
@@ -3686,12 +3627,6 @@ void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& ba
     const auto pbr_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK((pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0));
     CHECK(CountClippedWhitePixels(pbr_frame) < (pbr_frame.size() / 3U) / 10U);
-    platform::LightControls smap_only{};
-    smap_only.shadow_maps = 2;
-    platform::SetSceneLighting(0, 0, smap_only);
-    DrawLightScene(true);
-    const auto smap_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK((smap_frame.size() == baseline.size() && MeanRgbLuma(smap_frame) > 1.0));
     platform::LightControls modern_lc{};
     modern_lc.battle_modern_fx = 3;
     platform::SetSceneLighting(0, 0, modern_lc);
@@ -3735,7 +3670,6 @@ void TestComposabilityAndMicroFxMatrix()
     CHECK(!baseline.empty());
 
     CheckMicroFxIsolationAndFadeProgression();
-    CheckReactiveWorldLightTemporalDelta();
     CheckModernVisualStandaloneAndFlashGate(baseline);
     CheckKitchenSinkAndRestore(baseline);
 

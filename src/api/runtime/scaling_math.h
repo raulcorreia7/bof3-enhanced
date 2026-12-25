@@ -974,6 +974,204 @@ struct StageCurveSpec
     return AreaPresetOffset(mode, matched);
 }
 
+[[nodiscard]] constexpr int EvalDragonTrialTargetLevel(int base_level, int party_avg_level,
+                                                       int world_tier) noexcept
+{
+    if (base_level <= 0 || party_avg_level <= 0)
+    {
+        return base_level;
+    }
+    const int tier = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+    if (tier < kWorldTierNeutral)
+    {
+        constexpr int kWhelpBaseAllowance = 4;
+        const int cap = std::max(1, party_avg_level + kWhelpBaseAllowance + tier);
+        return std::clamp(std::min(base_level, cap), 1, kEnemyLevelCap);
+    }
+    constexpr int kTrialLevelBiasDivisor = 4;
+    const int tier_bias = tier / kTrialLevelBiasDivisor;
+    const int target = std::max(base_level, party_avg_level + tier_bias);
+    return std::clamp(target, 1, kEnemyLevelCap);
+}
+
+struct DifficultyScalingState
+{
+    int mode = kDifficultyModeOff;
+    int world_tier = kWorldTierNeutral;
+    int director = kDirectorOff;
+    int monster_level_scaling = kAreaScalingOff;
+    int monster_level_offset = kAreaScalingOffsetDefault;
+    int monster_level_target = 0;
+
+    [[nodiscard]] constexpr bool IsActive() const noexcept { return mode != kDifficultyModeOff; }
+
+    [[nodiscard]] constexpr bool IsDragonTrial() const noexcept
+    {
+        return mode == kDifficultyModeDragonTrial;
+    }
+
+    [[nodiscard]] constexpr bool IsEnemyLevel() const noexcept
+    {
+        return mode == kDifficultyModeEnemyLevel;
+    }
+};
+
+[[nodiscard]] constexpr DifficultyScalingState
+NormalizeDifficultyScalingState(DifficultyScalingState s) noexcept
+{
+    s.mode = std::clamp(s.mode, kDifficultyModeOff, kMaxDifficultyMode);
+    s.world_tier = std::clamp(s.world_tier, kWorldTierMin, kWorldTierMax);
+    s.director = std::clamp(s.director, kDirectorOff, kMaxDirectorMode);
+    s.monster_level_scaling =
+        std::clamp(s.monster_level_scaling, kAreaScalingOff, kAreaScalingCustom);
+    s.monster_level_offset =
+        std::clamp(s.monster_level_offset, kAreaScalingOffsetMin, kAreaScalingOffsetMax);
+    s.monster_level_target =
+        std::clamp(s.monster_level_target, kAreaScalingTargetMin, kAreaScalingTargetMax);
+
+    if (s.mode == kDifficultyModeDragonTrial)
+    {
+        s.monster_level_scaling = kAreaScalingOff;
+        return s;
+    }
+    if (s.mode == kDifficultyModeEnemyLevel)
+    {
+        s.world_tier = kWorldTierNeutral;
+        s.director = kDirectorOff;
+        return s;
+    }
+    if (s.world_tier != kWorldTierNeutral)
+    {
+        s.mode = kDifficultyModeDragonTrial;
+        s.monster_level_scaling = kAreaScalingOff;
+        return s;
+    }
+    if (s.monster_level_scaling > kAreaScalingOff)
+    {
+        s.mode = kDifficultyModeEnemyLevel;
+        s.world_tier = kWorldTierNeutral;
+        s.director = kDirectorOff;
+        return s;
+    }
+    if (s.director != kDirectorOff)
+    {
+        s.mode = kDifficultyModeDragonTrial;
+        s.monster_level_scaling = kAreaScalingOff;
+        return s;
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState TransitionDifficultyMode(DifficultyScalingState s,
+                                                                        int next_mode) noexcept
+{
+    s.mode = std::clamp(next_mode, kDifficultyModeOff, kMaxDifficultyMode);
+    if (s.mode == kDifficultyModeOff)
+    {
+        s.world_tier = kWorldTierNeutral;
+        s.director = kDirectorOff;
+        s.monster_level_scaling = kAreaScalingOff;
+        return s;
+    }
+    if (s.mode == kDifficultyModeDragonTrial)
+    {
+        s.monster_level_scaling = kAreaScalingOff;
+        if (s.world_tier == kWorldTierNeutral)
+        {
+            s.world_tier = 1;
+        }
+        return s;
+    }
+    s.world_tier = kWorldTierNeutral;
+    s.director = kDirectorOff;
+    if (s.monster_level_scaling <= kAreaScalingOff)
+    {
+        s.monster_level_scaling = kAreaScalingClose;
+        s.monster_level_offset = AreaPresetOffset(kAreaScalingClose);
+        s.monster_level_target = 0;
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState TransitionDragonTrialTier(DifficultyScalingState s,
+                                                                         int tier) noexcept
+{
+    s.world_tier = std::clamp(tier, kWorldTierMin, kWorldTierMax);
+    if (s.world_tier != kWorldTierNeutral)
+    {
+        s.mode = kDifficultyModeDragonTrial;
+        s.monster_level_scaling = kAreaScalingOff;
+    }
+    else if (s.director == kDirectorOff && s.mode == kDifficultyModeDragonTrial)
+    {
+        s.mode = kDifficultyModeOff;
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState
+TransitionDragonTrialDirector(DifficultyScalingState s, int director) noexcept
+{
+    s.director = std::clamp(director, kDirectorOff, kMaxDirectorMode);
+    if (s.director != kDirectorOff)
+    {
+        s.mode = kDifficultyModeDragonTrial;
+        s.monster_level_scaling = kAreaScalingOff;
+    }
+    else if (s.world_tier == kWorldTierNeutral && s.mode == kDifficultyModeDragonTrial)
+    {
+        s.mode = kDifficultyModeOff;
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState TransitionEnemyLevelPreset(DifficultyScalingState s,
+                                                                          int preset) noexcept
+{
+    s.monster_level_scaling = std::clamp(preset, kAreaScalingOff, kAreaScalingCustom);
+    if (s.monster_level_scaling > kAreaScalingOff)
+    {
+        s.mode = kDifficultyModeEnemyLevel;
+        s.world_tier = kWorldTierNeutral;
+        s.director = kDirectorOff;
+    }
+    bool is_preset = false;
+    const int offset = AreaPresetOffset(s.monster_level_scaling, is_preset);
+    if (is_preset)
+    {
+        s.monster_level_offset = offset;
+        s.monster_level_target = 0;
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState TransitionEnemyLevelOffset(DifficultyScalingState s,
+                                                                          int offset) noexcept
+{
+    s.monster_level_offset = std::clamp(offset, kAreaScalingOffsetMin, kAreaScalingOffsetMax);
+    if (s.monster_level_scaling != kAreaScalingOff)
+    {
+        bool is_preset = false;
+        const int preset_offset = AreaPresetOffset(s.monster_level_scaling, is_preset);
+        if (!is_preset || s.monster_level_target > 0 || s.monster_level_offset != preset_offset)
+        {
+            s.monster_level_scaling = kAreaScalingCustom;
+        }
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr DifficultyScalingState TransitionEnemyLevelTarget(DifficultyScalingState s,
+                                                                          int target) noexcept
+{
+    s.monster_level_target = std::clamp(target, kAreaScalingTargetMin, kAreaScalingTargetMax);
+    if (s.monster_level_target > 0 && s.monster_level_scaling != kAreaScalingOff)
+    {
+        s.monster_level_scaling = kAreaScalingCustom;
+    }
+    return s;
+}
+
 [[nodiscard]] constexpr int AreaScalingDelta(int scaling_mode, int level_offset, int level_target,
                                              int party_avg_level) noexcept
 {
@@ -2573,7 +2771,6 @@ ScaleElementResistanceRate(std::int64_t rate, std::uint16_t element_mask, bool i
                                                          bool is_dragon_action,
                                                          ScaleCurve curve) noexcept;
 
-inline constexpr int kMaxDirectorMode = 3;
 inline constexpr int kDirectorCooldownBattles = 2;
 inline constexpr int kDirectorStompTurnsMax = 3;
 inline constexpr int kDirectorStompHpMinPct = 75;
@@ -2584,6 +2781,98 @@ inline constexpr int kDirectorGruelingStreakThreshold = 2;
 inline constexpr int kDirectorStompStreakGentle = 4;
 inline constexpr int kDirectorStompStreakStandard = 3;
 inline constexpr int kDirectorStompStreakAggressive = 2;
+
+enum class DragonApTurnPhase : std::uint8_t
+{
+    Idle = 0,
+    Handled = 1,
+    Reverted = 2,
+};
+
+struct DragonApResolution
+{
+    std::int64_t upkeep_cost = 0;
+    bool clear_regen_acc = false;
+};
+
+struct DragonApRegenConsumeResult
+{
+    bool handled = false;
+    bool clear_regen_acc = false;
+    std::int64_t value = 0;
+};
+
+struct DragonApTurnState
+{
+    DragonApTurnPhase phase = DragonApTurnPhase::Idle;
+    std::int32_t round = -1;
+    std::int64_t deferred_regen = 0;
+
+    constexpr void Reset() noexcept
+    {
+        phase = DragonApTurnPhase::Idle;
+        round = -1;
+        deferred_regen = 0;
+    }
+
+    constexpr void OnReverted(std::int32_t current_round) noexcept
+    {
+        phase = DragonApTurnPhase::Reverted;
+        round = current_round;
+        deferred_regen = 0;
+    }
+
+    constexpr DragonApResolution ResolveUpkeep(std::int32_t current_round, std::int64_t cur_ap,
+                                               std::int64_t base_upkeep,
+                                               std::int64_t ap_delta) noexcept
+    {
+        phase = DragonApTurnPhase::Handled;
+        round = current_round;
+        deferred_regen = 0;
+        if (ap_delta > 0)
+        {
+            const std::int64_t effective = base_upkeep + ap_delta;
+            if (cur_ap < effective)
+            {
+                phase = DragonApTurnPhase::Reverted;
+                return {.upkeep_cost = effective, .clear_regen_acc = true};
+            }
+            return {.upkeep_cost = effective, .clear_regen_acc = false};
+        }
+        if (ap_delta < 0)
+        {
+            if (cur_ap < base_upkeep)
+            {
+                phase = DragonApTurnPhase::Reverted;
+                return {.upkeep_cost = base_upkeep, .clear_regen_acc = true};
+            }
+            const std::int64_t net = base_upkeep + ap_delta;
+            if (net > 0)
+            {
+                return {.upkeep_cost = net, .clear_regen_acc = false};
+            }
+            deferred_regen = net;
+            return {.upkeep_cost = 0, .clear_regen_acc = false};
+        }
+        return {.upkeep_cost = base_upkeep, .clear_regen_acc = false};
+    }
+
+    constexpr DragonApRegenConsumeResult
+    ConsumeRegenHook(std::int32_t current_round, bool mid_revert, std::int64_t base_value) noexcept
+    {
+        if (mid_revert || (phase == DragonApTurnPhase::Reverted && round == current_round))
+        {
+            return {.handled = true, .clear_regen_acc = true, .value = base_value};
+        }
+        if (phase == DragonApTurnPhase::Handled && round == current_round)
+        {
+            const std::int64_t deferred = deferred_regen;
+            deferred_regen = 0;
+            return {.handled = true, .clear_regen_acc = false, .value = base_value + deferred};
+        }
+        return {.handled = false, .clear_regen_acc = false, .value = base_value};
+    }
+};
 
 enum class DirectorPhase : std::uint8_t
 {
@@ -2614,7 +2903,41 @@ struct DragonTrialDirectorState
     int stomp_streak = 0;
     int struggle_streak = 0;
     int cooldown_battles = 0;
+    int tension = 0;
 };
+
+[[nodiscard]] constexpr int DirectorMaxDrift(int mode) noexcept
+{
+    switch (mode)
+    {
+    case kDirectorGentle:
+        return 2;
+    case kDirectorStandard:
+        return 3;
+    case kDirectorAggressive:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+[[nodiscard]] constexpr int DirectorEscalateThreshold(int mode) noexcept
+{
+    constexpr int kGentleTension = 120;
+    constexpr int kStandardTension = 90;
+    constexpr int kAggressiveTension = 60;
+    switch (mode)
+    {
+    case kDirectorGentle:
+        return kGentleTension;
+    case kDirectorStandard:
+        return kStandardTension;
+    case kDirectorAggressive:
+        return kAggressiveTension;
+    default:
+        return kGentleTension;
+    }
+}
 
 [[nodiscard]] constexpr int DirectorStompThreshold(int mode) noexcept
 {
@@ -2638,16 +2961,29 @@ constexpr void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept
     state.stomp_streak = 0;
     state.struggle_streak = 0;
     state.cooldown_battles = 0;
+    state.tension = 0;
+}
+
+constexpr void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta,
+                                  DirectorPhase shift_phase) noexcept
+{
+    const int drift = DirectorMaxDrift(mode);
+    const int min_tier =
+        drift > 0 ? std::max(kWorldTierMin, state.baseline_tier - drift) : kWorldTierMin;
+    const int max_tier =
+        drift > 0 ? std::min(kWorldTierMax, state.baseline_tier + drift) : kWorldTierMax;
+    state.active_tier = std::clamp(state.active_tier + delta, min_tier, max_tier);
+    state.phase = shift_phase;
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.tension = 0;
+    state.cooldown_battles = kDirectorCooldownBattles;
 }
 
 constexpr void EnterDirectorShift(DragonTrialDirectorState& state, int delta,
                                   DirectorPhase shift_phase) noexcept
 {
-    state.active_tier = std::clamp(state.active_tier + delta, kWorldTierMin, kWorldTierMax);
-    state.phase = shift_phase;
-    state.stomp_streak = 0;
-    state.struggle_streak = 0;
-    state.cooldown_battles = kDirectorCooldownBattles;
+    EnterDirectorShift(state, kDirectorOff, delta, shift_phase);
 }
 
 [[nodiscard]] constexpr bool IsCleanStompSample(const DirectorBattleSample& sample) noexcept
@@ -2659,38 +2995,81 @@ constexpr void EnterDirectorShift(DragonTrialDirectorState& state, int delta,
 
 [[nodiscard]] constexpr bool IsGruelingWinSample(const DirectorBattleSample& sample) noexcept
 {
+    constexpr int kDirectorBossGruelingTurnsMin = 16;
+    const int turns_limit =
+        sample.is_boss ? kDirectorBossGruelingTurnsMin : kDirectorGruelingTurnsMin;
     return sample.ko_count >= kDirectorGruelingKoMin ||
-           sample.avg_party_hp_pct < kDirectorGruelingHpMaxPct ||
-           sample.turns >= kDirectorGruelingTurnsMin;
+           sample.avg_party_hp_pct < kDirectorGruelingHpMaxPct || sample.turns >= turns_limit;
+}
+
+[[nodiscard]] constexpr int EvalDirectorBattleDelta(const DirectorBattleSample& sample) noexcept
+{
+    constexpr int kStrongStompDelta = 30;
+    constexpr int kCleanWinDelta = 20;
+    constexpr int kGruelingDelta = -30;
+    constexpr int kStrainDelta = -15;
+    constexpr int kCleanWinTurnsMax = 5;
+    constexpr int kCleanWinHpMinPct = 80;
+    constexpr int kStrainHpMaxPct = 45;
+    if (IsCleanStompSample(sample))
+    {
+        return kStrongStompDelta;
+    }
+    if (sample.turns <= kCleanWinTurnsMax && sample.avg_party_hp_pct >= kCleanWinHpMinPct &&
+        sample.ko_count == 0 && !sample.party_wiped)
+    {
+        return kCleanWinDelta;
+    }
+    if (IsGruelingWinSample(sample))
+    {
+        return kGruelingDelta;
+    }
+    if (sample.ko_count == 1 || sample.avg_party_hp_pct < kStrainHpMaxPct)
+    {
+        return kStrainDelta;
+    }
+    return 0;
 }
 
 constexpr void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode,
                                           const DirectorBattleSample& sample) noexcept
 {
+    constexpr int kDirectorReliefThreshold = -60;
     if (sample.party_wiped || sample.escaped_struggle)
     {
-        EnterDirectorShift(state, -1, DirectorPhase::Relief);
+        EnterDirectorShift(state, mode, -1, DirectorPhase::Relief);
         return;
     }
-    if (IsCleanStompSample(sample))
+    const int delta = EvalDirectorBattleDelta(sample);
+    if (delta > 0)
     {
         state.struggle_streak = 0;
-        ++state.stomp_streak;
-        if (state.stomp_streak >= DirectorStompThreshold(mode))
+        if (IsCleanStompSample(sample))
         {
-            EnterDirectorShift(state, 1, DirectorPhase::Escalating);
+            ++state.stomp_streak;
+        }
+        state.tension = std::max(0, state.tension) + delta;
+        if (state.tension >= DirectorEscalateThreshold(mode) ||
+            state.stomp_streak >= DirectorStompThreshold(mode))
+        {
+            EnterDirectorShift(state, mode, 1, DirectorPhase::Escalating);
             return;
         }
         state.phase = DirectorPhase::Steady;
         return;
     }
-    if (IsGruelingWinSample(sample))
+    if (delta < 0)
     {
         state.stomp_streak = 0;
-        ++state.struggle_streak;
-        if (state.struggle_streak >= kDirectorGruelingStreakThreshold)
+        if (IsGruelingWinSample(sample))
         {
-            EnterDirectorShift(state, -1, DirectorPhase::Relief);
+            ++state.struggle_streak;
+        }
+        state.tension = std::min(0, state.tension) + delta;
+        if (state.tension <= kDirectorReliefThreshold ||
+            state.struggle_streak >= kDirectorGruelingStreakThreshold)
+        {
+            EnterDirectorShift(state, mode, -1, DirectorPhase::Relief);
             return;
         }
         state.phase = DirectorPhase::Steady;
@@ -2698,6 +3077,7 @@ constexpr void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int m
     }
     state.stomp_streak = 0;
     state.struggle_streak = 0;
+    state.tension /= 2;
     state.phase = DirectorPhase::Steady;
 }
 

@@ -98,9 +98,7 @@ platform::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtm
     out.weather = s.weather;
     out.color_grade = s.color_grade;
     out.ambient_particles = s.ambient_particles;
-    out.environment_light = s.environment_light;
     out.water_effects = s.water_effects;
-    out.mist = s.mist;
     out.scene_detail = s.scene_detail;
     out.glow_colors = s.glow_colors;
     return out;
@@ -130,9 +128,7 @@ modding::RenderAtmosphereSpec ToModAtmosphere(const platform::RenderAtmosphereOv
     out.weather = a.weather;
     out.color_grade = a.color_grade;
     out.ambient_particles = a.ambient_particles;
-    out.environment_light = a.environment_light;
     out.water_effects = a.water_effects;
-    out.mist = a.mist;
     out.scene_detail = a.scene_detail;
     out.glow_colors = a.glow_colors;
     return out;

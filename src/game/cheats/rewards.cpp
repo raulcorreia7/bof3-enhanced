@@ -126,52 +126,22 @@ static void NormalizeRewardMultipliers(RewardOptions& out)
     }
 }
 
-static void ReconcileDifficultyMode(RewardOptions& out)
-{
-    if (out.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
-    {
-        out.monster_level_scaling = sc::kAreaScalingOff;
-    }
-    else if (out.difficulty_scaling_mode == sc::kDifficultyModeEnemyLevel)
-    {
-        out.world_tier = sc::kWorldTierNeutral;
-    }
-    else if (out.world_tier != sc::kWorldTierNeutral)
-    {
-        out.difficulty_scaling_mode = sc::kDifficultyModeDragonTrial;
-        out.monster_level_scaling = sc::kAreaScalingOff;
-    }
-    else if (out.monster_level_scaling > sc::kAreaScalingOff)
-    {
-        out.difficulty_scaling_mode = sc::kDifficultyModeEnemyLevel;
-        out.world_tier = sc::kWorldTierNeutral;
-    }
-    if (out.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial)
-    {
-        out.dragon_trial_director = sc::kDirectorOff;
-    }
-}
-
 static void NormalizeScalingOptions(RewardOptions& out)
 {
-    out.difficulty_scaling_mode =
-        std::clamp(out.difficulty_scaling_mode, static_cast<int32_t>(sc::kDifficultyModeOff),
-                   static_cast<int32_t>(sc::kMaxDifficultyMode));
-    out.monster_level_scaling =
-        std::clamp(out.monster_level_scaling, static_cast<int32_t>(sc::kAreaScalingOff),
-                   static_cast<int32_t>(sc::kAreaScalingCustom));
-    out.monster_level_offset =
-        std::clamp(out.monster_level_offset, static_cast<int32_t>(sc::kAreaScalingOffsetMin),
-                   static_cast<int32_t>(sc::kAreaScalingOffsetMax));
-    out.monster_level_target =
-        std::clamp(out.monster_level_target, static_cast<int32_t>(sc::kAreaScalingTargetMin),
-                   static_cast<int32_t>(sc::kAreaScalingTargetMax));
-    out.world_tier = std::clamp(out.world_tier, static_cast<int32_t>(sc::kWorldTierMin),
-                                static_cast<int32_t>(sc::kWorldTierMax));
-    out.dragon_trial_director =
-        std::clamp(out.dragon_trial_director, static_cast<int32_t>(sc::kDirectorOff),
-                   static_cast<int32_t>(sc::kMaxDirectorMode));
-    ReconcileDifficultyMode(out);
+    const sc::DifficultyScalingState diff = sc::NormalizeDifficultyScalingState({
+        .mode = out.difficulty_scaling_mode,
+        .world_tier = out.world_tier,
+        .director = out.dragon_trial_director,
+        .monster_level_scaling = out.monster_level_scaling,
+        .monster_level_offset = out.monster_level_offset,
+        .monster_level_target = out.monster_level_target,
+    });
+    out.difficulty_scaling_mode = diff.mode;
+    out.world_tier = diff.world_tier;
+    out.dragon_trial_director = diff.director;
+    out.monster_level_scaling = diff.monster_level_scaling;
+    out.monster_level_offset = diff.monster_level_offset;
+    out.monster_level_target = diff.monster_level_target;
     out.field_step_regen =
         std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
                    static_cast<int32_t>(sc::kFieldStepRegenCustom));

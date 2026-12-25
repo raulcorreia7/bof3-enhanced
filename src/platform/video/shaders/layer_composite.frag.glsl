@@ -13,7 +13,7 @@ layout(set = 3, binding = 0) uniform LayerCompositeUbo
     vec4 layerUvRect; // u0, v0, du, dv in normalized per-page layer UVs
     vec2 texSize;     // world texture width, height
     vec2 flags;       // x = has_ui (0/1), y = has_top (0/1)
-    vec4 modeInfo;    // x = mode (0=Composite, 1=WorldOnly, 2=GameUIOnly, 3=TopFadeOnly), y = transition_polish, z = hdr_active
+    vec4 modeInfo;    // x = mode (0=Composite, 1=WorldOnly, 2=GameUIOnly, 3=TopFadeOnly), y = reserved, z = hdr_active
 };
 
 float InterleavedGradientNoise(vec2 px)

@@ -63,49 +63,42 @@ constexpr int kCombatScalingHardMin = runtime::detail::kCombatScalingMinPercent;
 constexpr int kCombatScalingHardMax = runtime::detail::kCombatScalingMaxPercent;
 constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
 
+runtime::detail::DifficultyScalingState ReadDifficultyState(const Settings& s) noexcept
+{
+    return {
+        .mode = s.cheats.difficulty_scaling_mode,
+        .world_tier = s.cheats.world_tier,
+        .director = s.cheats.dragon_trial_director,
+        .monster_level_scaling = s.cheats.monster_level_scaling,
+        .monster_level_offset = s.cheats.monster_level_offset,
+        .monster_level_target = s.cheats.monster_level_target,
+    };
+}
+
+void WriteDifficultyState(Settings& s, const runtime::detail::DifficultyScalingState& st) noexcept
+{
+    s.cheats.difficulty_scaling_mode = st.mode;
+    s.cheats.world_tier = st.world_tier;
+    s.cheats.dragon_trial_director = st.director;
+    s.cheats.monster_level_scaling = st.monster_level_scaling;
+    s.cheats.monster_level_offset = st.monster_level_offset;
+    s.cheats.monster_level_target = st.monster_level_target;
+}
+
 void SetDifficultyScalingMode(Settings& s, int v)
 {
-    const int mode =
-        core::Clamp(v, runtime::kDifficultyModeOff, runtime::detail::kMaxDifficultyMode);
-    s.cheats.difficulty_scaling_mode = mode;
-    if (mode == runtime::kDifficultyModeOff)
-    {
-        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
-        s.cheats.dragon_trial_director = runtime::kDirectorOff;
-        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
-    }
-    else if (mode == runtime::kDifficultyModeDragonTrial)
-    {
-        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
-        if (s.cheats.world_tier == runtime::detail::kWorldTierNeutral)
-        {
-            s.cheats.world_tier = 1;
-        }
-    }
-    else
-    {
-        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
-        s.cheats.dragon_trial_director = runtime::kDirectorOff;
-        if (s.cheats.monster_level_scaling <= runtime::kAreaScalingOff)
-        {
-            s.cheats.monster_level_scaling = runtime::kAreaScalingClose;
-            s.cheats.monster_level_offset =
-                runtime::detail::AreaPresetOffset(runtime::kAreaScalingClose);
-            s.cheats.monster_level_target = 0;
-        }
-    }
+    WriteDifficultyState(s, runtime::detail::TransitionDifficultyMode(ReadDifficultyState(s), v));
 }
 
 void SetWorldTier(Settings& s, int v)
 {
-    const int clamped =
-        core::Clamp(v, runtime::detail::kWorldTierMin, runtime::detail::kWorldTierMax);
-    s.cheats.world_tier = clamped;
-    if (clamped != runtime::detail::kWorldTierNeutral)
-    {
-        s.cheats.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
-        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
-    }
+    WriteDifficultyState(s, runtime::detail::TransitionDragonTrialTier(ReadDifficultyState(s), v));
+}
+
+void SetDragonTrialDirector(Settings& s, int v)
+{
+    WriteDifficultyState(s,
+                         runtime::detail::TransitionDragonTrialDirector(ReadDifficultyState(s), v));
 }
 
 constexpr std::array<ChoiceOption, 3> kPartyChangeChoices = {{
@@ -127,48 +120,17 @@ void SetDebugNoClip(Settings& s, bool v)
 
 void SetMonsterLevelScaling(Settings& s, int v)
 {
-    s.cheats.monster_level_scaling =
-        core::Clamp(v, runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
-    if (s.cheats.monster_level_scaling > runtime::kAreaScalingOff)
-    {
-        s.cheats.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
-        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
-    }
-    bool is_preset = false;
-    const int offset = runtime::detail::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
-    if (is_preset)
-    {
-        s.cheats.monster_level_offset = offset;
-        s.cheats.monster_level_target = 0;
-    }
+    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelPreset(ReadDifficultyState(s), v));
 }
 
 void SetMonsterLevelOffset(Settings& s, int v)
 {
-    const int clamped =
-        core::Clamp(v, runtime::kAreaScalingOffsetMin, runtime::kAreaScalingOffsetMax);
-    s.cheats.monster_level_offset = clamped;
-    if (s.cheats.monster_level_scaling != runtime::kAreaScalingOff)
-    {
-        bool is_preset = false;
-        const int preset_offset =
-            runtime::detail::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
-        if (!is_preset || s.cheats.monster_level_target > 0 || clamped != preset_offset)
-        {
-            s.cheats.monster_level_scaling = runtime::kAreaScalingCustom;
-        }
-    }
+    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelOffset(ReadDifficultyState(s), v));
 }
 
 void SetMonsterLevelTarget(Settings& s, int v)
 {
-    const int clamped =
-        core::Clamp(v, runtime::kAreaScalingTargetMin, runtime::kAreaScalingTargetMax);
-    s.cheats.monster_level_target = clamped;
-    if (clamped > 0 && s.cheats.monster_level_scaling != runtime::kAreaScalingOff)
-    {
-        s.cheats.monster_level_scaling = runtime::kAreaScalingCustom;
-    }
+    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelTarget(ReadDifficultyState(s), v));
 }
 
 void SetFieldStepRegen(Settings& s, int v)
@@ -1241,8 +1203,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Difficulty Scaling Mode",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Choose Off, Dragon Trial (progressive difficulty), or Area Level Scaling "
-                "(matches enemies to your party)",
+        .help = "Choose Off, Dragon Trial (scales enemy levels with your party plus tier "
+                "difficulty), or Area Level Scaling (matches enemies to your party)",
         .default_int = runtime::kDifficultyModeOff,
         .choices = kDifficultyScalingModeChoices,
         .get_int = &GetCheatInt<&CheatSettings::difficulty_scaling_mode>,
@@ -1323,8 +1285,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Trial",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Signed difficulty tier: -5..-1 Whelp V..I (easier), 0 Standard (retail), "
-                "+1..+12 Brood I..XII, +13..+16 Kaiser XIII..XVI (ramps Lv 50-255)",
+        .help = "Scales enemy levels with your party plus tier multipliers: -5..-1 Whelp V..I "
+                "(easier cap), 0 Standard, +1..+12 Brood I..XII, +13..+16 Kaiser XIII..XVI",
         .default_int = runtime::detail::kWorldTierNeutral,
         .int_min = runtime::detail::kWorldTierMin,
         .int_max = runtime::detail::kWorldTierMax,
@@ -1347,12 +1309,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Trial Director",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Automatically shifts Dragon Trial up by 1 after easy win streaks and down by 1 "
-                "after tough battles or defeats, with a 2-battle cooldown",
+        .help = "Adapts Dragon Trial within a bounded tier range around your choice using battle "
+                "momentum (bosses get extra turn allowance; 2-battle cooldown)",
         .default_int = runtime::kDirectorOff,
         .choices = kDragonTrialDirectorChoices,
         .get_int = &GetCheatInt<&CheatSettings::dragon_trial_director>,
-        .set_int = &SetCheatValue<&CheatSettings::dragon_trial_director>,
+        .set_int = &SetDragonTrialDirector,
     },
     {
         .id = "cheats.field_step_regen",

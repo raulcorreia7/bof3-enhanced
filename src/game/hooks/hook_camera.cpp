@@ -80,18 +80,20 @@ extern "C"
 
     int Port_RingInset(int inset)
     {
-        if (ActiveHookRegistry().vanilla)
-        {
-            return inset;
-        }
         const int margin = psx::WidescreenHostExtraCols();
         if (margin <= 0)
         {
+            if (ActiveHookRegistry().vanilla)
+            {
+                return inset;
+            }
             // Expand the 4:3 terrain ring slightly so diagonal yaw and pitch rotations do not
             // clip corner cells; original g_AreaRingInset still drives plume RNG.
             constexpr int kRotationRingGuardCells = 2;
             return inset > kRotationRingGuardCells ? inset - kRotationRingGuardCells : 0;
         }
+        // Always expand the terrain culling ring whenever widescreen columns are active so
+        // explicit --vanilla + widescreen cannot cull side terrain into jagged black voids.
         constexpr int kRingOverdrawMarginPx = 128;
         constexpr int kPixelsPerCell = 20;
         const int cells = (margin + kRingOverdrawMarginPx + (kPixelsPerCell - 1)) / kPixelsPerCell;

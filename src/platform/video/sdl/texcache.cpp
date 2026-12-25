@@ -847,9 +847,12 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
     // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
     // Allow a higher ceiling when replacement packs are installed so authored assets load quickly.
     constexpr unsigned kMaxPackMissesPerFrame = 8U;
+    constexpr unsigned kMaxComputeScaleMissesPerFrame = 8U;
     constexpr unsigned kMaxScaleMissesPerFrame = 4U;
     const unsigned max_misses =
-        gpu.textures != nullptr ? kMaxPackMissesPerFrame : kMaxScaleMissesPerFrame;
+        (gpu.textures != nullptr || gpu.present.feature_caps.supports_compute)
+            ? std::max(kMaxPackMissesPerFrame, kMaxComputeScaleMissesPerFrame)
+            : kMaxScaleMissesPerFrame;
     if (!gpu.res.headless_mode && gpu.res.window_claim &&
         gpu.tex_cache.tex_scale_frame_misses >= max_misses)
     {

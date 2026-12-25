@@ -162,7 +162,6 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
             CHECK(p->ambient_color.has_value());
             CHECK(p->key_color.has_value());
             CHECK(p->ambient_particles.value_or(false));
-            CHECK(p->environment_light.value_or(false));
         }
     }
     const auto camp_night = platform::GetBuiltinAtmospherePreset("camp-night");
@@ -173,7 +172,6 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
         CHECK(!camp_night->fog_color.has_value());
         CHECK(camp_night->weather.value_or(0) == 0);
         CHECK(!camp_night->ambient_particles.value_or(false));
-        CHECK(!camp_night->environment_light.value_or(false));
     }
 
     const auto dauna = platform::GetBuiltinAtmospherePreset("dauna-mine");
@@ -243,7 +241,6 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
             CHECK(!resolved.ambient_color.has_value());
             CHECK(!resolved.weather.has_value());
             CHECK(!resolved.ambient_particles.has_value());
-            CHECK(!resolved.environment_light.has_value());
         }
     };
     auto apply_camp = [&]()
@@ -263,7 +260,6 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
             CHECK(!resolved.ambient_color.has_value());
             CHECK(resolved.weather.value_or(0) == 0);
             CHECK(!resolved.ambient_particles.value_or(false));
-            CHECK(!resolved.environment_light.value_or(false));
         }
     };
 
@@ -271,8 +267,8 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
     apply_camp();
     check_all_applied();
     CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
-    platform::SetRenderAreaAtmosphere(
-        kCampAreas.front(), {.weather = 2, .ambient_particles = false, .environment_light = false});
+    platform::SetRenderAreaAtmosphere(kCampAreas.front(),
+                                      {.weather = 2, .ambient_particles = false});
     CHECK(!platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
     CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).weather == 2);
     platform::ClearRenderAreaAtmosphere(kCampAreas.front());

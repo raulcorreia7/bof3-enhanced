@@ -122,7 +122,6 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
         .soft_shadows = 4,
         .ambient_occlusion = 4,
         .rim_lighting = 3,
-        .light_shafts = 3,
         .depth_fog = 3,
         .surface_sheen = 3,
         .depth_of_field = 3,

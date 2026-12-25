@@ -7,6 +7,7 @@
 #include "runtime/scaling_system.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -37,9 +38,7 @@ void NoteEncounterTurnEnd() noexcept;
 
 static uint64_t s_battle_hp_regen_acc[COMBATANT_COUNT] = {0};
 static uint64_t s_battle_ap_regen_acc[COMBATANT_COUNT] = {0};
-static int32_t s_dragon_ap_handled_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
-static int32_t s_dragon_reverted_round[BATTLE_PARTY_CHARACTERS_COUNT] = {-1, -1, -1};
-static int64_t s_dragon_deferred_ap_regen[BATTLE_PARTY_CHARACTERS_COUNT] = {0, 0, 0};
+static std::array<sc::DragonApTurnState, BATTLE_PARTY_CHARACTERS_COUNT> s_dragon_ap_turns{};
 static constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
 static constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
 static constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
@@ -60,6 +59,11 @@ struct PrerolledSpellCrit
     int round = -1;
     int actor = -1;
     int ability_id = -1;
+
+    [[nodiscard]] bool Matches(int r, int a, int id) const noexcept
+    {
+        return valid && round == r && actor == a && ability_id == id;
+    }
 };
 
 static uint64_t s_spell_crit_rng = kSpellCritSeed;
@@ -75,11 +79,9 @@ void ClearPrerolledSpellCrit() noexcept
 
 static void ResetDragonTurnTracking() noexcept
 {
-    for (int i = 0; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    for (auto& state : s_dragon_ap_turns)
     {
-        s_dragon_ap_handled_round[i] = -1;
-        s_dragon_reverted_round[i] = -1;
-        s_dragon_deferred_ap_regen[i] = 0;
+        state.Reset();
     }
 }
 
@@ -811,10 +813,7 @@ static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilitySt
         return 1.0;
     }
     const int round = static_cast<int>(g_Battle.round);
-    const bool use_prerolled = s_prerolled_spell_crit.valid &&
-                               s_prerolled_spell_crit.round == round &&
-                               s_prerolled_spell_crit.actor == actor &&
-                               s_prerolled_spell_crit.ability_id == s_active_action.id;
+    const bool use_prerolled = s_prerolled_spell_crit.Matches(round, actor, s_active_action.id);
     const bool is_crit = use_prerolled
                              ? s_prerolled_spell_crit.is_crit
                              : RollSpellCritForPair(actor, target, s_active_action.id, atk, def);
@@ -1309,8 +1308,8 @@ void HandleFormChangeEvent(va_list context) noexcept
     if (IsPartySlot(slot) &&
         (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U)
     {
-        s_dragon_reverted_round[slot] = static_cast<int32_t>(g_Battle.round);
-        s_dragon_deferred_ap_regen[slot] = 0;
+        s_dragon_ap_turns[static_cast<std::size_t>(slot)].OnReverted(
+            static_cast<int32_t>(g_Battle.round));
         s_battle_ap_regen_acc[slot] = 0U;
     }
 }
@@ -1324,37 +1323,16 @@ int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
         return base_upkeep;
     }
     const auto round = static_cast<int32_t>(g_Battle.round);
-    s_dragon_ap_handled_round[slot] = round;
-    s_dragon_deferred_ap_regen[slot] = 0;
     const int64_t ap_delta = ComputeRegenDelta(slot, true, CombatPool::Ap, 0);
     const int64_t cur_ap = g_Game.members[slot].chr.ap;
-    if (ap_delta > 0)
+    const sc::DragonApResolution res =
+        s_dragon_ap_turns[static_cast<std::size_t>(slot)].ResolveUpkeep(round, cur_ap, base_upkeep,
+                                                                        ap_delta);
+    if (res.clear_regen_acc)
     {
-        const int64_t effective = base_upkeep + ap_delta;
-        if (cur_ap < effective)
-        {
-            s_dragon_reverted_round[slot] = round;
-            s_battle_ap_regen_acc[slot] = 0U;
-        }
-        return effective;
+        s_battle_ap_regen_acc[slot] = 0U;
     }
-    if (ap_delta < 0)
-    {
-        if (cur_ap < base_upkeep)
-        {
-            s_dragon_reverted_round[slot] = round;
-            s_battle_ap_regen_acc[slot] = 0U;
-            return base_upkeep;
-        }
-        const int64_t net = base_upkeep + ap_delta;
-        if (net > 0)
-        {
-            return net;
-        }
-        s_dragon_deferred_ap_regen[slot] = net;
-        return 0;
-    }
-    return base_upkeep;
+    return res.upkeep_cost;
 }
 
 static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
@@ -1370,16 +1348,16 @@ static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
         const auto round = static_cast<int32_t>(g_Battle.round);
         const bool mid_revert =
             g_Game.members[slot].header.mode == 6 && g_Game.members[slot].header.step == 4;
-        if (mid_revert || s_dragon_reverted_round[slot] == round)
+        const sc::DragonApRegenConsumeResult consumed =
+            s_dragon_ap_turns[static_cast<std::size_t>(slot)].ConsumeRegenHook(round, mid_revert,
+                                                                               value);
+        if (consumed.clear_regen_acc)
         {
             s_battle_ap_regen_acc[slot] = 0U;
-            return value;
         }
-        if (s_dragon_ap_handled_round[slot] == round)
+        if (consumed.handled)
         {
-            const int64_t deferred = s_dragon_deferred_ap_regen[slot];
-            s_dragon_deferred_ap_regen[slot] = 0;
-            return value + deferred;
+            return consumed.value;
         }
     }
     return ComputeRegenDelta(slot, is_party, pool_kind, value);
@@ -1447,8 +1425,7 @@ void HandleBattleSePlayEvent(va_list context)
     {
         return;
     }
-    if (s_prerolled_spell_crit.valid && s_prerolled_spell_crit.round == round &&
-        s_prerolled_spell_crit.actor == actor && s_prerolled_spell_crit.ability_id == ability_id)
+    if (s_prerolled_spell_crit.Matches(round, actor, ability_id))
     {
         return;
     }
@@ -1479,10 +1456,8 @@ void HandleAbilityUseEvent(va_list context)
     const int ability_id = va_arg(context, int);
     if (IsValidCombatant(attacker) && ability_id > 0)
     {
-        const bool keep_preroll = s_prerolled_spell_crit.valid &&
-                                  std::cmp_equal(s_prerolled_spell_crit.round, g_Battle.round) &&
-                                  s_prerolled_spell_crit.actor == attacker &&
-                                  s_prerolled_spell_crit.ability_id == ability_id;
+        const bool keep_preroll =
+            s_prerolled_spell_crit.Matches(static_cast<int>(g_Battle.round), attacker, ability_id);
         if (!keep_preroll)
         {
             ClearPrerolledSpellCrit();

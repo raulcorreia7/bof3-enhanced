@@ -393,15 +393,11 @@ void ApplyFilterCoreSettings(VideoFilterState& state, const Settings& settings) 
     state.shadow_strength = settings.shadow_strength;
     state.ambient_occlusion = settings.ambient_occlusion;
     state.rim_lighting = settings.rim_lighting;
-    state.light_shafts = settings.light_shafts;
     state.ambient_particles = settings.ambient_particles;
-    state.environment_light = settings.environment_light;
     state.water_effects = settings.water_effects;
-    state.footstep_particles = settings.footstep_particles;
     state.day_night_cycle = settings.day_night_cycle;
     state.weather = settings.weather;
     state.color_grade = settings.color_grade;
-    state.mist = settings.mist;
 }
 
 void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings) noexcept
@@ -412,16 +408,8 @@ void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings
     state.bloom = settings.bloom;
     state.contact_shadows = settings.contact_shadows;
     state.pbr_micro_relief = settings.pbr_micro_relief;
-    state.dynamic_caustics = settings.dynamic_caustics;
     state.spell_impact_fx = settings.spell_impact_fx;
-    state.cinematic_vignette = settings.cinematic_vignette;
-    state.sprite_lighting = settings.sprite_lighting;
     state.spell_particles = settings.spell_particles;
-    state.spell_geometry_polish = settings.spell_geometry_polish;
-    state.gi_bounce = settings.gi_bounce;
-    state.character_micro_fx = settings.character_micro_fx;
-    state.transition_polish = settings.transition_polish;
-    state.reactive_world_light = settings.reactive_world_light;
     state.depth_of_field = settings.depth_of_field;
     state.cas_sharpness = settings.cas_sharpness;
     state.aa_mode = settings.aa_mode;
@@ -434,14 +422,12 @@ void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings
 void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings) noexcept
 {
     state.pbr_shading = settings.pbr_shading;
-    state.shadow_maps = settings.shadow_maps;
     state.combat_particles = settings.combat_particles;
     state.status_aura_fx = settings.status_aura_fx;
     state.battle_modern_fx = settings.battle_modern_fx;
     state.experimental_pbr_mode = settings.experimental_pbr_mode;
     state.experimental_shadow_mode = settings.experimental_shadow_mode;
     state.experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
-    state.yoshikawa_style = settings.yoshikawa_style;
 }
 } // namespace
 

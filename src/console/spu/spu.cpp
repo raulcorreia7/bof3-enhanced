@@ -2839,18 +2839,30 @@ void SPU::RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const 
         return;
     }
     const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
-    const Sinc8DotFn sinc_fn = GetSinc8DotKernel(kernel);
-    const CubicHermiteDotFn cubic_fn = GetCubicHermiteDotKernel(kernel);
-    for (int k = 0; k < count; ++k)
+    if (m_voice_interpolation == VoiceInterpolation::Sinc8)
     {
-        const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
-        const float raw_f = (m_voice_interpolation == VoiceInterpolation::Sinc8)
-                                ? InterpolateSinc8Ptr(win + idx, counter, sinc_fn)
-                                : InterpolateCubicHermitePtr(win + kVoiceWindowGaussOffset + idx,
-                                                             counter, cubic_fn);
-        AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k, FloatToS16(raw_f), env, vl_cur,
-                                           vr_cur);
-        counter += step;
+        const Sinc8DotFn sinc_fn = GetSinc8DotKernel(kernel);
+        for (int k = 0; k < count; ++k)
+        {
+            const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
+            const float raw_f = InterpolateSinc8Ptr(win + idx, counter, sinc_fn);
+            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k, FloatToS16(raw_f), env, vl_cur,
+                                               vr_cur);
+            counter += step;
+        }
+    }
+    else
+    {
+        const CubicHermiteDotFn cubic_fn = GetCubicHermiteDotKernel(kernel);
+        const std::int16_t* const gwin = win + kVoiceWindowGaussOffset;
+        for (int k = 0; k < count; ++k)
+        {
+            const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
+            const float raw_f = InterpolateCubicHermitePtr(gwin + idx, counter, cubic_fn);
+            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k, FloatToS16(raw_f), env, vl_cur,
+                                               vr_cur);
+            counter += step;
+        }
     }
     v.counter = counter;
 }
