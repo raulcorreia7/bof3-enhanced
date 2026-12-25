@@ -822,7 +822,10 @@ AudioRingResampler::Frame AudioRingResampler::NextUnderrunFrame(float target_gai
 AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float right,
                                                              float target_gain)
 {
-    m_cur_gain = core::MoveTowards(m_cur_gain, target_gain, kGainStep);
+    if (m_cur_gain != target_gain) [[unlikely]]
+    {
+        m_cur_gain = core::MoveTowards(m_cur_gain, target_gain, kGainStep);
+    }
     m_last_sample[0] = left;
     m_last_sample[1] = right;
     return {left * m_cur_gain, right * m_cur_gain};
@@ -1259,13 +1262,19 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
     }
     Frame raw =
         (m_frac == 0.0) ? m_hist[m_pos & kResampleHistoryMask] : ComputeResampled(m_pos, m_frac);
-    const float boundary_gain = BoundaryGain(m_pos, m_frac, step);
-    if (boundary_gain != 1.0F)
+    if (m_boundary_active || m_pending_disc_count > 0U || m_boundary_fade_in_rem > 0U) [[unlikely]]
     {
-        raw[0] *= boundary_gain;
-        raw[1] *= boundary_gain;
+        const float boundary_gain = BoundaryGain(m_pos, m_frac, step);
+        if (boundary_gain != 1.0F)
+        {
+            raw[0] *= boundary_gain;
+            raw[1] *= boundary_gain;
+        }
     }
-    raw = ApplyFadeIn(raw);
+    if (m_fade_in_rem > 0U) [[unlikely]]
+    {
+        raw = ApplyFadeIn(raw);
+    }
     m_frac += step;
     return NextGainScaled(raw[0], raw[1], target_gain);
 }
@@ -1287,11 +1296,23 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
     std::uint32_t r = m_read_pos.load(std::memory_order_relaxed);
     ApplyPendingRequests(w, r);
     const double step = PrepareCallback(w, r, paused);
-    for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
+    if (paused) [[unlikely]]
     {
-        WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
-                         NextResampledFrame(w, r, paused, target_gain, step, float_mode),
-                         float_mode);
+        EnterUnderrun(true);
+        for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
+        {
+            WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
+                             NextUnderrunFrame(target_gain), float_mode);
+        }
+    }
+    else
+    {
+        for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
+        {
+            WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
+                             NextResampledFrame(w, r, false, target_gain, step, float_mode),
+                             float_mode);
+        }
     }
     m_callback_frames_remaining -= out_frames;
     m_read_pos.store(r, std::memory_order_release);
