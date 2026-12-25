@@ -7,10 +7,6 @@
 
   #include <jni.h>
 #endif
-#if defined(__linux__)
-  #include <cerrno>
-  #include <ctime>
-#endif
 
 #include "console/backend.h"
 #include "console/gpu/video.h"
@@ -1650,7 +1646,6 @@ constexpr std::uint32_t kPlanCatchupTicks = 2U;
 constexpr std::int64_t kFramePresentToleranceNs = 1'500'000;
 constexpr std::int64_t kMinPresentIntervalNs = 1;
 
-#if !defined(__linux__)
 bool IsLowPowerSession(std::uint64_t now_ns) noexcept
 {
     if (IsHandheldOrGamescopeSession())
@@ -1667,7 +1662,6 @@ bool IsLowPowerSession(std::uint64_t now_ns) noexcept
     }
     return s_cached_power_state == SDL_POWERSTATE_ON_BATTERY;
 }
-#endif
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
@@ -1680,45 +1674,25 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-#if defined(__linux__)
-    // With PR_SET_TIMERSLACK=1 set in ConfigureCurrentThreadForPacing(), an absolute
-    // CLOCK_MONOTONIC sleep wakes near the deadline without a busy-spin tail.
-    struct timespec deadline{};
-    if (clock_gettime(CLOCK_MONOTONIC, &deadline) == 0)
+    if (core::SleepPreciseNs(static_cast<std::uint64_t>(sleep_ns)))
     {
-        constexpr std::int64_t kNsPerSec = core::FrameClock::kNsPerSecond;
-        const std::int64_t sec =
-            static_cast<std::int64_t>(deadline.tv_sec) + (sleep_ns / kNsPerSec);
-        const std::int64_t nsec =
-            static_cast<std::int64_t>(deadline.tv_nsec) + (sleep_ns % kNsPerSec);
-        deadline.tv_sec = static_cast<time_t>(sec + (nsec >= kNsPerSec ? 1 : 0));
-        deadline.tv_nsec = static_cast<long>(nsec >= kNsPerSec ? nsec - kNsPerSec : nsec);
-        int rc = 0;
-        do
-        {
-            rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, nullptr);
-        } while (rc == EINTR);
-        if (rc == 0)
-        {
-            return;
-        }
+        return;
     }
-#else
-    // Single OS sleep up to a measured adaptive spin tail so handhelds and battery hosts enter
-    // deep C-states cleanly between frames while landing on every VBlank.
-  #if defined(_WIN32) || defined(__APPLE__)
+    // Single OS sleep up to a measured adaptive spin tail so platforms without a high-resolution
+    // waitable timer still enter deep C-states cleanly between frames.
+#if defined(_WIN32) || defined(__APPLE__)
     static detail::AdaptiveSleepMargin s_sleep_margin{
         .min_ns = 150'000,
         .max_ns = 750'000,
         .margin_ns = 350'000,
     };
-  #else
+#else
     static detail::AdaptiveSleepMargin s_sleep_margin{
         .min_ns = 80'000,
         .max_ns = 500'000,
         .margin_ns = 180'000,
     };
-  #endif
+#endif
     const std::uint64_t now_ns = SDL_GetTicksNS();
     const std::uint64_t deadline_ns = now_ns + static_cast<std::uint64_t>(sleep_ns);
     const std::int64_t margin_ns = s_sleep_margin.EffectiveMarginNs(IsLowPowerSession(now_ns));
@@ -1736,7 +1710,6 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         SDL_CPUPauseInstruction();
     }
-#endif
 }
 
 bool IsHighHzInterpolationEnabled() noexcept

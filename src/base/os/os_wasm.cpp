@@ -338,6 +338,11 @@ void ConfigureCurrentThreadForPacing() noexcept {}
 
 void ConfigureCurrentThreadForBackground() noexcept {}
 
+bool SleepPreciseNs(std::uint64_t /*sleep_ns*/) noexcept
+{
+    return false;
+}
+
 namespace detail
 {
 

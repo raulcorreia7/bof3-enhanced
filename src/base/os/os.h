@@ -313,4 +313,9 @@ void ConfigureCurrentThreadForPacing() noexcept;
 /// Configure the current thread for low-power background work (timer coalescing / E-core QoS).
 void ConfigureCurrentThreadForBackground() noexcept;
 
+/// Sleep for sleep_ns using the platform high-resolution monotonic timer.
+/// Returns true when the sleep completed (or sleep_ns is 0); returns false when unavailable
+/// so the caller can fall back to SDL delay plus adaptive spin.
+[[nodiscard]] bool SleepPreciseNs(std::uint64_t sleep_ns) noexcept;
+
 }
