@@ -1,8 +1,8 @@
 #include "console/pad_bits.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/strings.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"

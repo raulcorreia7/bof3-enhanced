@@ -3,7 +3,7 @@
 #include "console/cdrom/disc.h"
 #include "game/emi.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 #include "runtime/game.h"
 
 #include <algorithm>

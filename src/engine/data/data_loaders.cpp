@@ -1,6 +1,6 @@
 #include "engine/data/data_loaders.h"
 
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #if defined(ENGINE_HAS_SDL)
   #include "engine/visuals/mechanic_catalog.h"
 #endif

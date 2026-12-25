@@ -3,8 +3,8 @@
 #include "console/gpu/video.h"
 #include "game/hooks.h"
 
-#include "base/endian.h"
-#include "base/hash.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
 #include "runtime/gameplay.h"
 #include "runtime/scaling_math.h"
 

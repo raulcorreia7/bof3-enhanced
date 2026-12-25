@@ -5,8 +5,8 @@
 #include "console/gpu/video.h"
 #include "console/spu/spu.h"
 
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
 #include "platform/video/video.h"
 
 #include <array>

@@ -1,6 +1,6 @@
 #include "console/cdrom/disc.h"
 
-#include "base/os.h"
+#include "base/os/os.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 

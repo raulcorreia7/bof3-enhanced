@@ -2,8 +2,8 @@
 #include "game/save_codec.h"
 
 #include "../test_util.h"
-#include "base/endian.h"
-#include "base/fs.h"
+#include "base/fs/fs.h"
+#include "base/math/endian.h"
 #include "base/snapshot_codec.h"
 #include "engine/saves/save_cli.h"
 #include "engine/settings/options.h"

@@ -1,6 +1,6 @@
 #include "game/text/text_codec.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 
 #include <array>
 #include <cstddef>

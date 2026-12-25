@@ -1,7 +1,7 @@
 #include "launcher/flow.h"
 
 #include "base/build_info.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "launcher/config.h"
 #include "launcher/state.h"
 #include "platform/window/update_process.h"

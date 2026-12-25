@@ -111,10 +111,11 @@ implementation):
   device-boundary resampling.
 - **Input (`platform::DefaultPadHost`, `src/platform/input/pad_input.h`):** Port-1 digital button
   mask (`psx::PadBit`) plus quit and fullscreen triggers.
-- **Window, events & time (`src/platform/window/host.h`, `src/base/os.h`):** Event pump, fullscreen
-  toggle, monotonic clock / sleep (`platform::PacedLoop`), and sandbox-safe executable/pref paths.
-- **Storage (`psx::ICardStore`, `src/console/memcard.h`; `src/base/fs.h`):** Read-only disc access
-  and atomic 128 KB memory card persistence.
+- **Window, events & time (`src/platform/window/host.h`, `src/base/os/os.h`):** Event pump,
+  fullscreen toggle, monotonic clock / sleep (`platform::PacedLoop`), and sandbox-safe
+  executable/pref paths.
+- **Storage (`psx::ICardStore`, `src/console/memcard.h`; `src/base/fs/fs.h`):** Read-only disc
+  access and atomic 128 KB memory card persistence.
 
 On the PSX itself (`bof3-classic-psx`), none of these interfaces exist: the game runs directly on
 hardware and BIOS.

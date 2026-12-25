@@ -1,9 +1,9 @@
 #include "ui/toolkit/texture_bank.h"
 
-#include "base/fs.h"
-#include "base/geometry.h"
-#include "base/math.h"
-#include "base/string_map.h"
+#include "base/fs/fs.h"
+#include "base/math/geometry.h"
+#include "base/math/math.h"
+#include "base/memory/string_map.h"
 #include "engine/media/image_decode.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"

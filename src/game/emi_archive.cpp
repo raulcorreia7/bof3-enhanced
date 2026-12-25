@@ -1,7 +1,7 @@
 #include "console/cdrom/disc.h"
 #include "game/emi.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 
 #ifdef PORT_HAS_EMI_CODEC
   #include <content/retail/emi.hpp>

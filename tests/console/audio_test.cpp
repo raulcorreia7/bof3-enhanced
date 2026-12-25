@@ -4,9 +4,9 @@
 #include "console/spu/spu.h"
 
 #include "../test_util.h"
-#include "base/bits.h"
-#include "base/cpu.h"
-#include "base/math.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/os/cpu.h"
 
 #include <algorithm>
 #include <array>

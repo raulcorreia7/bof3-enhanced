@@ -6,8 +6,8 @@
 #include "console/psyq/libetc.h"
 #include "console/psyq/libgpu.h"
 
-#include "base/bits.h"
-#include "base/math.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
 #include "gpu_tag.h"
 
 #include <algorithm>

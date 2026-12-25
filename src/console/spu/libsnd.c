@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 // Compile the SDK routine here so SNDS can save its two file-local transfer fields.
-#include "../../base/memory.h"
+#include "../../base/memory/memory.h"
 #include "snd_snapshot.h"
 #include "vs_vtbp.c"
 

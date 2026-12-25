@@ -1,6 +1,6 @@
 #include "../test_util.h"
-#include "base/fs.h"
-#include "base/task_pool.h"
+#include "base/fs/fs.h"
+#include "base/jobs/task_pool.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/worker.h"
 

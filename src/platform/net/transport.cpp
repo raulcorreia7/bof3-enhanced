@@ -1,7 +1,7 @@
 #include "platform/net/transport.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/text/strings.h"
 #include "platform/net/http_client.h"
 
 #ifndef _WIN32

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/log_core.h"
+#include "base/log/log_core.h"
 
 #include <cstddef>
 #include <cstdint>

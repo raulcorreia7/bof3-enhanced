@@ -3,10 +3,10 @@
 #include "console/spu/audio.h"
 #include "console/spu/resampler.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/raii.h"
-#include "base/trace.h"
+#include "base/log/log.h"
+#include "base/log/trace.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>

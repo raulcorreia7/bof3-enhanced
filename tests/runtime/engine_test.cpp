@@ -6,8 +6,8 @@
 
 #include "../suite.h"
 #include "base/clock.h"
-#include "base/hash.h"
-#include "base/log.h"
+#include "base/log/log.h"
+#include "base/math/hash.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"

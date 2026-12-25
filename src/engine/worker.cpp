@@ -1,7 +1,7 @@
 #include "engine/worker.h"
 
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
 
 #include <atomic>
 #include <chrono>

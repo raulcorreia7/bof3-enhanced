@@ -1,8 +1,8 @@
 #include "updater/content.h"
 
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
+#include "base/text/strings.h"
 #include "updater/update.h"
 #include <picosha2.h>
 

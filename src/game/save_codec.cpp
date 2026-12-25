@@ -1,8 +1,8 @@
 #include "game/save_codec.h"
 
-#include "base/endian.h"
-#include "base/json.h"
-#include "base/strings.h"
+#include "base/json/json.h"
+#include "base/math/endian.h"
+#include "base/text/strings.h"
 #include "runtime/save_codec.h"
 
 #include <algorithm>

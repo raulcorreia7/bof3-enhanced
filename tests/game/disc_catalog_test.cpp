@@ -8,7 +8,7 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 #include <sys/lz77.h>
 
 #include <algorithm>

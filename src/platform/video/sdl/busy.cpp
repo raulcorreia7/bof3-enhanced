@@ -1,5 +1,5 @@
-#include "base/fs.h"
-#include "base/raii.h"
+#include "base/fs/fs.h"
+#include "base/memory/raii.h"
 #include "internal.h"
 #include "platform/video/video.h"
 #include "platform/window/shared_library.h"

@@ -6,7 +6,7 @@
 #include "console/psyq/libgte.h"
 #include "console/psyq/precision.h"
 
-#include "base/cpu.h"
+#include "base/os/cpu.h"
 #include "gpu_conformance_test_common.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/mpeg1.h"

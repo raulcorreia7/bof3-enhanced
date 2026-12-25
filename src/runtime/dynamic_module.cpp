@@ -1,7 +1,7 @@
 #include "runtime/dynamic_module.h"
 
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 
 #include <atomic>
 #include <cstdint>

@@ -2,7 +2,7 @@
 
 #include "console/pad_bits.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/input/pad_input.h"

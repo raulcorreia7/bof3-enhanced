@@ -1,7 +1,7 @@
 #include "app/enhanced/session.h"
 #include "console/cdrom/disc.h"
 
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #include "engine/feature_flags.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"

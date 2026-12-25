@@ -1,6 +1,6 @@
 #include "engine/settings/settings_meta.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>

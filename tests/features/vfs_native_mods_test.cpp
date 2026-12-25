@@ -1,9 +1,9 @@
 #include "console/cdrom/disc.h"
 #include "console/cdrom/disc_catalog.h"
 
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/hash.h"
 #include "engine/assets/asset_source.h"
 #include "engine/media/image_decode.h"
 #include "engine/native_mod_loader.h"

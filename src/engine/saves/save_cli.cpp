@@ -2,8 +2,8 @@
 
 #include "console/memcard.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/text/strings.h"
 #include "engine/settings/cli_options.h"
 #include "runtime/save_codec.h"
 

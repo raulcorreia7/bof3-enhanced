@@ -1,5 +1,5 @@
 #include "../test_util.h"
-#include "base/utf8.h"
+#include "base/text/utf8.h"
 #include "engine/localization.h"
 #include "platform/api/handles.h"
 #include "platform/window/host.h"

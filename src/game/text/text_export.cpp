@@ -6,7 +6,7 @@
 #include "game/text/text_codec.h"
 #include "game/text/text_inventory.h"
 
-#include "base/fs.h"
+#include "base/fs/fs.h"
 
 #include <algorithm>
 #include <cstddef>

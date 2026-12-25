@@ -5,7 +5,7 @@
 #include "game/hooks/hook_internal.h"
 #include "game/text/text_service.h"
 
-#include "base/log.h"
+#include "base/log/log.h"
 #include "hooks/mods.h"
 #include "runtime/machine.h"
 

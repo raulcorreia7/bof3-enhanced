@@ -1,8 +1,8 @@
-#include "base/file_watcher.h"
+#include "base/fs/file_watcher.h"
 
-#include "base/endian.h"
-#include "base/hash.h"
-#include "base/strings.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>

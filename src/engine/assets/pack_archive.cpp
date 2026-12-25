@@ -1,7 +1,7 @@
 #include "engine/assets/pack_archive.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/text/strings.h"
 #include "engine/assets/asset_source.h"
 
 #include <algorithm>

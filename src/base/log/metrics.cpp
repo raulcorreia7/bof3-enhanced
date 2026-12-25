@@ -1,7 +1,7 @@
-#include "base/metrics.h"
+#include "base/log/metrics.h"
 
-#include "base/log.h"
-#include "base/os.h"
+#include "base/log/log.h"
+#include "base/os/os.h"
 
 #include <algorithm>
 #include <array>

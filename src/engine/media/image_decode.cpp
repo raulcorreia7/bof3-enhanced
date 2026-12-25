@@ -1,6 +1,6 @@
 #include "engine/media/image_decode.h"
 
-#include "base/raii.h"
+#include "base/memory/raii.h"
 
 #include <array>
 #include <cstddef>

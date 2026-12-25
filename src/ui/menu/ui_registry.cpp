@@ -1,6 +1,6 @@
 #include "ui/menu/ui_registry.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "ui/menu/setting_row.h"

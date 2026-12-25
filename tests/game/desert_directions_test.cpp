@@ -3,8 +3,8 @@
 #include "game/emi.h"
 #include "game/qol/desert_directions.h"
 
-#include "base/endian.h"
-#include "base/os.h"
+#include "base/math/endian.h"
+#include "base/os/os.h"
 
 #include <algorithm>
 #include <array>

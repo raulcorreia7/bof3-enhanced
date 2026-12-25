@@ -4,8 +4,8 @@
 #include "console/gpu/scene.h"
 
 #include "base/build_info.h"
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/media/opening.h"

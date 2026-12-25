@@ -1,4 +1,4 @@
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "features/mods/mod_store.h"
 #include "features/mods/script/manifest.h"
 #include "ui/menu/ui_registry.h"

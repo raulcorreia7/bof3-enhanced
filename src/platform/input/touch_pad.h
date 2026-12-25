@@ -2,7 +2,7 @@
 
 #include "console/pad_bits.h" // IWYU pragma: export
 
-#include "base/geometry.h"
+#include "base/math/geometry.h"
 
 #include <array>
 #include <cstddef>

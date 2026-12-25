@@ -1,6 +1,6 @@
-#include "base/scratch_arena.h"
+#include "base/memory/scratch_arena.h"
 
-#include "base/arena.h"
+#include "base/memory/arena.h"
 
 #include <cstddef>
 

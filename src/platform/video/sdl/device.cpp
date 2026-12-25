@@ -2,9 +2,9 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/os.h"
+#include "base/log/log.h"
+#include "base/math/math.h"
+#include "base/os/os.h"
 #include "internal.h"
 #include "platform/api/handles.h"
 #include "platform/api/video_types.h"

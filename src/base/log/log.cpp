@@ -1,11 +1,11 @@
-#include "base/log.h"
+#include "base/log/log.h"
 
-#include "base/fs.h"
-#include "base/log_core.h"
-#include "base/math.h"
-#include "base/os.h"
-#include "base/raii.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/log/log_core.h"
+#include "base/math/math.h"
+#include "base/memory/raii.h"
+#include "base/os/os.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>

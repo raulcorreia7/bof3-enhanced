@@ -4,9 +4,9 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
-#include "base/cache_pool.h"
-#include "base/math.h"
-#include "base/raii.h"
+#include "base/math/math.h"
+#include "base/memory/cache_pool.h"
+#include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"

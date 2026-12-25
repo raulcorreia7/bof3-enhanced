@@ -4,7 +4,7 @@
 
 #include "base/build_info.h"
 #include "base/clock.h"
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"

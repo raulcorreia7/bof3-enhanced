@@ -18,11 +18,11 @@ SPEC.loader.exec_module(check_boundaries)
 class BoundaryStructureTests(unittest.TestCase):
     def test_base_metrics_trace_and_task_pool_are_core(self) -> None:
         for path in (
-            "src/base/metrics.cpp",
-            "src/base/metrics.h",
-            "src/base/task_pool.cpp",
-            "src/base/task_pool.h",
-            "src/base/trace.h",
+            "src/base/log/metrics.cpp",
+            "src/base/log/metrics.h",
+            "src/base/jobs/task_pool.cpp",
+            "src/base/jobs/task_pool.h",
+            "src/base/log/trace.h",
         ):
             self.assertEqual(check_boundaries.layer(path), "core", path)
 
@@ -43,8 +43,8 @@ class BoundaryStructureTests(unittest.TestCase):
 
     def test_unassigned_sources_reports_only_sources_without_layer(self) -> None:
         paths = [
-            "src/base/metrics.cpp",
-            "src/base/trace.h",
+            "src/base/log/metrics.cpp",
+            "src/base/log/trace.h",
             "src/unknown/feature.cpp",
             "src/unknown/readme.md",
         ]
@@ -210,7 +210,7 @@ class BoundaryStructureTests(unittest.TestCase):
                     "namespace core::detail { int Helper(); }\n"
                     "namespace core::cache::detail { int Slot(); }\n"
                 ),
-                "src/base/cache_pool.h": "namespace core::cache { struct CachePool {}; }\n",
+                "src/base/memory/cache_pool.h": "namespace core::cache { struct CachePool {}; }\n",
                 "src/engine/data/loaders.h": "namespace runtime::data { bool Load(); }\n",
                 "src/engine/data/bad.h": "namespace runtime { bool Unscoped(); }\n",
                 "src/platform/video/ok.cpp": (
@@ -234,7 +234,7 @@ class BoundaryStructureTests(unittest.TestCase):
             errors = check_boundaries.directory_namespace_errors(root, sorted(cases.keys()))
             joined = "\n".join(errors)
             self.assertNotIn("src/base/ok.h", joined)
-            self.assertNotIn("src/base/cache_pool.h", joined)
+            self.assertNotIn("src/base/memory/cache_pool.h", joined)
             self.assertNotIn("src/engine/data/loaders.h", joined)
             self.assertNotIn("src/platform/video/ok.cpp", joined)
             self.assertNotIn("src/features/mods/ok.h", joined)

@@ -2,8 +2,8 @@
 
 #include "console/spu/audio.h"
 
-#include "base/fs.h"
-#include "base/log.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
 
 #include <cstdint>
 #include <cstdio>

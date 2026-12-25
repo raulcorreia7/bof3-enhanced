@@ -5,7 +5,7 @@
 #include "game/text/text_table.h"
 
 #include "../suite.h"
-#include "base/os.h"
+#include "base/os/os.h"
 #include "menu_help_fixture.h"
 
 #include <array>

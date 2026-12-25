@@ -2,7 +2,7 @@
 
 #ifndef _WIN32
 
-  #include "base/os.h"
+  #include "base/os/os.h"
   #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
   #include <SDL3/SDL_properties.h>

@@ -1,8 +1,8 @@
 #include "ui/toolkit/font_atlas.h"
 
-#include "base/endian.h"
-#include "base/log.h"
-#include "base/utf8.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/text/utf8.h"
 #include "engine/localization.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/fonts.h"

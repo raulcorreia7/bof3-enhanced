@@ -1,8 +1,8 @@
 #include "platform/video/tex_upscale.h"
 
-#include "base/cpu.h"
-#include "base/math.h"
-#include "base/task_pool.h"
+#include "base/jobs/task_pool.h"
+#include "base/math/math.h"
+#include "base/os/cpu.h"
 #include "platform/video/video.h"
 
 #include <algorithm>

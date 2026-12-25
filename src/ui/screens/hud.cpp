@@ -1,5 +1,5 @@
-#include "base/geometry.h"
-#include "base/math.h"
+#include "base/math/geometry.h"
+#include "base/math/math.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"

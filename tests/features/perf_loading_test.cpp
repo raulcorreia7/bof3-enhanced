@@ -2,7 +2,7 @@
 #include "console/psyq/libcd.h"
 
 #include "../test_util.h"
-#include "base/task_pool.h"
+#include "base/jobs/task_pool.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/perf_loading.h"

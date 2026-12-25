@@ -1,6 +1,6 @@
 #include "platform/video/mpeg1.h"
 
-#include "base/cpu.h"
+#include "base/os/cpu.h"
 #include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"

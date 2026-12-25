@@ -2,9 +2,9 @@
 
 #include "console/kernel/vsync.h"
 
-#include "base/bits.h"
-#include "base/math.h"
-#include "base/memory.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <array>

@@ -8,9 +8,9 @@
 #include "game/text/text_service.h"
 #include "game/text/text_table.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/utf8.h"
+#include "base/fs/fs.h"
+#include "base/math/endian.h"
+#include "base/text/utf8.h"
 #include "engine/localization.h"
 #include "runtime/text_output.h"
 

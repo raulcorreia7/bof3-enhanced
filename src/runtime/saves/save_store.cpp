@@ -2,8 +2,8 @@
 
 #include "console/memcard.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
+#include "base/fs/fs.h"
+#include "base/math/endian.h"
 #include <picosha2.h>
 
 #include <algorithm>

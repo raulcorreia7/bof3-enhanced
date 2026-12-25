@@ -1,8 +1,8 @@
 #include "app/enhanced/session_updater.h"
 
 #include "../test_util.h"
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "updater/update.h"
 #include <picosha2.h>
 

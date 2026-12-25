@@ -1,6 +1,6 @@
 #include "console/gpu/video.h"
 
-#include "base/hash.h"
+#include "base/math/hash.h"
 #include "internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/tex_upscale.h"

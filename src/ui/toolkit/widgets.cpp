@@ -1,7 +1,7 @@
 #include "ui/toolkit/widgets.h"
 
-#include "base/math.h"
-#include "base/utf8.h"
+#include "base/math/math.h"
+#include "base/text/utf8.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"

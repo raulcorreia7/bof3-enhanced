@@ -3,7 +3,6 @@
 // Heterogeneous dense string map and set (zero-allocation std::string_view lookup).
 
 #include <ankerl/unordered_dense.h>
-
 #include <functional>
 #include <string>
 #include <string_view>

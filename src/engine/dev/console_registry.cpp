@@ -1,6 +1,6 @@
 #include "engine/dev/console_registry.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <cstddef>

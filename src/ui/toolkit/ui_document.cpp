@@ -1,7 +1,7 @@
 #include "ui/toolkit/ui_document.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/text/strings.h"
 #include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/ui_node.h"
 

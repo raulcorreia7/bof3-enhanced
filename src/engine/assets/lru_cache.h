@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/cache_pool.h"
-#include "base/string_map.h"
+#include "base/memory/cache_pool.h"
+#include "base/memory/string_map.h"
 
 #include <atomic>
 #include <cstddef>

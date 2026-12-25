@@ -2,8 +2,8 @@
 #include "console/gpu/video.h"
 #include "console/psyq/precision.h"
 
-#include "base/bits.h"
-#include "base/math.h"
+#include "base/math/bits.h"
+#include "base/math/math.h"
 #include "internal.h"
 #include "platform/video/video.h"
 

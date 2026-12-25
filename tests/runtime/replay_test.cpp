@@ -12,7 +12,7 @@
 #include "console/spu/spu.h"
 
 #include "base/clock.h"
-#include "base/hash.h"
+#include "base/math/hash.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"

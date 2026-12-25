@@ -1,6 +1,6 @@
 #include "../test_util.h"
-#include "base/fs.h"
-#include "base/metrics.h"
+#include "base/fs/fs.h"
+#include "base/log/metrics.h"
 #include "engine/dev/console_registry.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"

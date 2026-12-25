@@ -1,7 +1,7 @@
 #include "updater/component_updater.h"
 
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "platform/net/transport.h"
 #include "runtime/game_module.h"
 #include "runtime/game_module_loader.h"

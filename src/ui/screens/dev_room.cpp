@@ -1,8 +1,8 @@
 #include "ui/screens/dev_room.h"
 
 #include "base/build_info.h"
-#include "base/geometry.h"
-#include "base/strings.h"
+#include "base/math/geometry.h"
+#include "base/text/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"

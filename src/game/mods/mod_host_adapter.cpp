@@ -9,7 +9,7 @@
 #include "game/mods/mod_records.h"
 
 #include "api/hooks/bof3_hook_abi.h"
-#include "base/log.h"
+#include "base/log/log.h"
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
 #include "mod/mod_api.h"

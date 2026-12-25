@@ -1,7 +1,7 @@
 #include "console/cdrom/disc.h"
 
 #include "base/build_info.h"
-#include "base/fs.h"
+#include "base/fs/fs.h"
 #include "platform/net/transport.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game.h"

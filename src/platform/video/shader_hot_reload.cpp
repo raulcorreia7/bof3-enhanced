@@ -1,7 +1,7 @@
 #include "platform/video/shader_hot_reload.h"
 
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "platform/video/video.h"
 
 #include <array>

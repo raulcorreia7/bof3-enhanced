@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/endian.h"
+#include "base/math/endian.h"
 
 #include <concepts>
 #include <cstddef>

@@ -4,12 +4,12 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
-#include "base/cache_pool.h"
-#include "base/cpu.h"
-#include "base/endian.h"
-#include "base/hash.h"
-#include "base/math.h"
-#include "base/task_pool.h"
+#include "base/jobs/task_pool.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/math/math.h"
+#include "base/memory/cache_pool.h"
+#include "base/os/cpu.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

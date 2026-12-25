@@ -1,6 +1,6 @@
 #include "console/gpu/video.h"
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "internal.h"
 #include "platform/video/video.h"
 #include "platform/video/widescreen.h"

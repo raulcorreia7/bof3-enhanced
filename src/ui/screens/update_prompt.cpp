@@ -1,7 +1,7 @@
 #include "ui/screens/update_prompt.h"
 
-#include "base/geometry.h"
-#include "base/utf8.h"
+#include "base/math/geometry.h"
+#include "base/text/utf8.h"
 #include "platform/api/events.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"

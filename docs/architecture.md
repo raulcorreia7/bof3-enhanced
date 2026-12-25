@@ -83,8 +83,8 @@ flowchart TD
   `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat
   `Settings` field access and saved `bof3.toml` keys backward compatible. `ISettingsRegistry`
   (`settings_registry.h`) provides schema lookup, dynamic registration, and change subscription.
-- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `achievements` read
-  guest RAM without including `console/bus/` internals.
+- **Memory view (`src/base/memory/memory_view.h`)**: pure `core::IMemoryView` lets `achievements`
+  read guest RAM without including `console/bus/` internals.
 - **Menu contracts (`src/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and `IMenuContributor`
   interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
 - **Subsystem composition (`src/app/enhanced/engine_services.h`)**: `EngineServices` and
@@ -133,7 +133,7 @@ game-module extensions:
 | Directory                                                                               | Layer       | Namespace                    | Owns                                                                                                    |
 | --------------------------------------------------------------------------------------- | ----------- | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `src/api/{hooks,mod,runtime}/`                                                          | Public ABI  | `runtime`                    | Versioned host-to-game, hook, and mod-v1 contracts                                                      |
-| `src/base/`                                                                             | Base / OS   | `core`                       | Allocators, files, logging, math, geometry, snapshot codec, and OS wrappers                             |
+| `src/base/{fs,jobs,json,log,math,memory,os,text}/`                                      | Base / OS   | `core`                       | Allocators, jobs, JSON, files, logging, math, geometry, snapshot codec, text, and OS wrappers           |
 | `src/console/{bus,cdrom,gpu,kernel,psyq,spu}/`                                          | PS1 Console | `psx`                        | PS1 hardware devices (including `cdrom/xa_decoder`), PsyQ compat headers, headless video sink           |
 | `src/platform/{android,api,audio,input,net,video,window}/`                              | Platform    | `platform`                   | SDL3 GPU/audio/input/touch/MPEG-1/window, HAL interfaces, networking, and shared-library loader         |
 | `src/runtime/{diagnostics,saves}/`                                                      | Runtime     | `runtime`                    | Machine, overlay registry, game module loader, save store, and diagnostics                              |

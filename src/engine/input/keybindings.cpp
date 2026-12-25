@@ -2,8 +2,8 @@
 
 #include "console/pad_bits.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/text/strings.h"
 #include "engine/settings/options.h"
 
 #include <algorithm>

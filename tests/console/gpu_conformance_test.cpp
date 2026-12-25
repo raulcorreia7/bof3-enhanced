@@ -6,7 +6,7 @@
 
   #include "console/gpu/video.h"
 
-  #include "base/hash.h"
+  #include "base/math/hash.h"
 
   #include <array>
   #include <bit>

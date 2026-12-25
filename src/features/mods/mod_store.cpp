@@ -1,8 +1,8 @@
 #include "features/mods/mod_store.h"
 
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/strings.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
+#include "base/text/strings.h"
 #include "engine/assets/pack_archive.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"

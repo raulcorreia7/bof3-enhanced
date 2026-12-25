@@ -4,11 +4,11 @@
 #include "console/spu/audio.h"
 #include "game/emi.h"
 
-#include "base/bits.h"
-#include "base/endian.h"
-#include "base/hash.h"
-#include "base/math.h"
-#include "base/memory.h"
+#include "base/math/bits.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/math/math.h"
+#include "base/memory/memory.h"
 #include "runtime/ui_skin.h"
 
 #include <algorithm>

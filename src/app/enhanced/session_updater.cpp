@@ -1,8 +1,8 @@
 #include "app/enhanced/session_updater.h"
 
 #include "base/build_info.h"
-#include "base/log.h"
-#include "base/os.h"
+#include "base/log/log.h"
+#include "base/os/os.h"
 #include "ui/screens/overlay.h"
 
 #include <atomic>

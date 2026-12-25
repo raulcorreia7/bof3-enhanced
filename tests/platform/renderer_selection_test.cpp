@@ -1,6 +1,6 @@
 #include "console/gpu/video.h"
 
-#include "base/raii.h"
+#include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/sdl/vulkan_device.h"

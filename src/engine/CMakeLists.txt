@@ -54,7 +54,7 @@ bof3_enable_stl_pch(
     settings
     <chrono>
     "api/runtime/gameplay.h"
-    "base/log.h"
+    "base/log/log.h"
     "engine/settings/options.h"
 )
 
@@ -192,7 +192,7 @@ bof3_enable_stl_pch(
     engine_core
     <chrono>
     "api/runtime/gameplay.h"
-    "base/log.h"
+    "base/log/log.h"
     "engine/settings/options.h"
 )
 

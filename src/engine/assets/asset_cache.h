@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/assets/lru_cache.h"
 
 #include <cstddef>

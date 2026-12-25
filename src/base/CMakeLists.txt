@@ -42,65 +42,65 @@ bof3_add_library(
     HOT
     SOURCES
         clock.cpp
-        file_watcher.cpp
-        fs.cpp
-        json.cpp
-        log.cpp
-        memory.cpp
-        strings.cpp
-        sys_stats.cpp
-        task_pool.cpp
-        metrics.cpp
-        scratch_arena.cpp
-        utf8.cpp
+        fs/file_watcher.cpp
+        fs/fs.cpp
+        jobs/task_pool.cpp
+        json/json.cpp
+        log/log.cpp
+        log/metrics.cpp
+        log/sys_stats.cpp
+        memory/memory.cpp
+        memory/scratch_arena.cpp
+        text/strings.cpp
+        text/utf8.cpp
     HEADERS
-        arena.h
-        bits.h
         clock.h
-        cpu.h
-        endian.h
         event_bus.h
         feature_flags.h
-        file_watcher.h
-        fs.h
-        geometry.h
-        hash.h
-        json.h
-        log.h
-        log_core.h
-        cache_pool.h
-        math.h
-        memory.h
-        memory_view.h
-        profile.h
-        raii.h
-        scratch_arena.h
+        fs/file_watcher.h
+        fs/fs.h
+        jobs/task_pool.h
+        json/json.h
+        log/log.h
+        log/log_core.h
+        log/metrics.h
+        log/profile.h
+        log/sys_stats.h
+        log/trace.h
+        math/bits.h
+        math/endian.h
+        math/geometry.h
+        math/hash.h
+        math/math.h
+        memory/arena.h
+        memory/cache_pool.h
+        memory/memory.h
+        memory/memory_view.h
+        memory/raii.h
+        memory/scratch_arena.h
+        memory/string_map.h
+        os/cpu.h
         state_machine.h
-        string_map.h
-        strings.h
-        sys_stats.h
-        task_pool.h
-        metrics.h
-        trace.h
-        utf8.h
+        text/strings.h
+        text/utf8.h
     PUBLIC_LIBS platform ankerl::unordered_dense
     PRIVATE_LIBS yyjson::yyjson
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)
 
-set(_platform_src os_posix.cpp)
+set(_platform_src os/os_posix.cpp)
 if(EMSCRIPTEN)
-    set(_platform_src os_wasm.cpp)
+    set(_platform_src os/os_wasm.cpp)
 elseif(WIN32)
-    set(_platform_src os_win32.cpp)
+    set(_platform_src os/os_win32.cpp)
 endif()
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 bof3_add_library(
     platform
-    SOURCES os.cpp os_symbolize.cpp "${_platform_src}"
-    HEADERS os.h
+    SOURCES os/os.cpp os/os_symbolize.cpp "${_platform_src}"
+    HEADERS os/os.h
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)

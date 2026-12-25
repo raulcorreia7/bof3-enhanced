@@ -1,6 +1,6 @@
 #include "console/memcard.h"
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"

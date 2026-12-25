@@ -1,6 +1,6 @@
 #include "../test_util.h"
-#include "base/fs.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/os/os.h"
 #include "platform/window/update_process.h"
 #include "updater/content.h"
 #include "updater/update.h"

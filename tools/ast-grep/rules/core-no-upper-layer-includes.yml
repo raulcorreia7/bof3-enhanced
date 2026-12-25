@@ -6,12 +6,12 @@ files:
   - "src/base/**"
   - "src/features/rewind/**"
 ignores:
-  - "src/base/os.cpp"
-  - "src/base/os.h"
-  - "src/base/os_internal.h"
-  - "src/base/os_posix.cpp"
-  - "src/base/os_win32.cpp"
-  - "src/base/os_symbolize.cpp"
+  - "src/base/os/os.cpp"
+  - "src/base/os/os.h"
+  - "src/base/os/os_internal.h"
+  - "src/base/os/os_posix.cpp"
+  - "src/base/os/os_win32.cpp"
+  - "src/base/os/os_symbolize.cpp"
 rule:
   kind: preproc_include
   has:

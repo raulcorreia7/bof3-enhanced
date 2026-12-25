@@ -3,11 +3,11 @@
 #include "console/pad_bits.h"
 
 #include "base/build_info.h"
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/os.h"
-#include "base/raii.h"
-#include "base/scratch_arena.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/memory/raii.h"
+#include "base/memory/scratch_arena.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
 

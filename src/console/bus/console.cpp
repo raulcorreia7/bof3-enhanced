@@ -6,8 +6,8 @@
 #include "console/psyq/kernel.h"
 #include "console/psyq/libetc.h"
 
-#include "base/math.h"
-#include "base/memory.h"
+#include "base/math/math.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <array>

@@ -2,7 +2,7 @@
 
 #include "console/pad_bits.h"
 
-#include "base/raii.h"
+#include "base/memory/raii.h"
 #include "platform/api/handles.h"
 #include "platform/input/null_input.h"
 #include "platform/input/touch_pad.h"

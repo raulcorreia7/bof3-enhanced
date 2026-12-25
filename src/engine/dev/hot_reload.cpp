@@ -1,7 +1,7 @@
 #include "engine/dev/hot_reload.h"
 
-#include "base/file_watcher.h"
-#include "base/strings.h"
+#include "base/fs/file_watcher.h"
+#include "base/text/strings.h"
 
 #include <array>
 #include <chrono>

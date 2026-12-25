@@ -4,8 +4,8 @@
 #include "console/kernel/vsync.h"
 #include "console/psyq/kernel.h"
 
-#include "base/log.h"
-#include "base/raii.h"
+#include "base/log/log.h"
+#include "base/memory/raii.h"
 
 #include <array>
 #include <cstddef>

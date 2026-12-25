@@ -2,8 +2,8 @@
 
 #include "console/gpu/video.h"
 
-#include "base/endian.h"
-#include "base/memory.h"
+#include "base/math/endian.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <array>

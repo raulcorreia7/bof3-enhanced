@@ -5,7 +5,7 @@
 #include "game/text_presentation.h"
 
 #include "api/hooks/bof3_hook_abi.h"
-#include "base/log.h"
+#include "base/log/log.h"
 #include "mod/mod_api.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"

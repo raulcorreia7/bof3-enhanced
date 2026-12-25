@@ -4,7 +4,7 @@
 #include "console/psyq/libetc.h"
 
 #include "../test_util.h"
-#include "base/raii.h"
+#include "base/memory/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"

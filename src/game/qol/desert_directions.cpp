@@ -2,8 +2,8 @@
 
 #include "console/bus/address_space.h"
 
-#include "base/endian.h"
-#include "base/hash.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
 
 #include <algorithm>
 #include <array>

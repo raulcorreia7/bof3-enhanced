@@ -4,11 +4,11 @@
 #include "console/gpu/video.h"
 #include "console/snapshot.h"
 
-#include "base/endian.h"
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/log.h"
-#include "base/os.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/math/endian.h"
+#include "base/math/hash.h"
+#include "base/os/os.h"
 #include "engine/worker.h"
 #include <picosha2.h>
 

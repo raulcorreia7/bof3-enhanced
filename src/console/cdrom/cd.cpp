@@ -12,7 +12,7 @@
 #include "console/psyq/kernel.h"
 #include "console/psyq/libcd.h"
 
-#include "base/memory.h"
+#include "base/memory/memory.h"
 
 #include <algorithm>
 #include <array>

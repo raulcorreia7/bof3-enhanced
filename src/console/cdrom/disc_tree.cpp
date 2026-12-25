@@ -2,11 +2,11 @@
 #include "console/cdrom/disc.h"
 #include "console/cdrom/disc_catalog.h"
 
-#include "base/fs.h"
-#include "base/log.h"
-#include "base/memory.h"
-#include "base/raii.h"
-#include "base/string_map.h"
+#include "base/fs/fs.h"
+#include "base/log/log.h"
+#include "base/memory/memory.h"
+#include "base/memory/raii.h"
+#include "base/memory/string_map.h"
 #include <sha1.hpp>
 
 #include <algorithm>

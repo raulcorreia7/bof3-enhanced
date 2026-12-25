@@ -1,6 +1,6 @@
 #include "engine/settings/setting_text.h"
 
-#include "base/strings.h"
+#include "base/text/strings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 

@@ -2,7 +2,7 @@
 
 #include "console/gpu/video.h"
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "platform/video/video.h"
 
 #include <algorithm>

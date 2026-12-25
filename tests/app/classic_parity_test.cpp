@@ -5,9 +5,9 @@
 #include "game/descriptor.h"
 
 #include "../suite.h"
-#include "base/fs.h"
-#include "base/os.h"
-#include "base/raii.h"
+#include "base/fs/fs.h"
+#include "base/memory/raii.h"
+#include "base/os/os.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"

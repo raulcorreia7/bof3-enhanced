@@ -1,8 +1,8 @@
 #include "ui/toolkit/backend.h"
 
-#include "base/arena.h"
-#include "base/math.h"
-#include "base/utf8.h"
+#include "base/math/math.h"
+#include "base/memory/arena.h"
+#include "base/text/utf8.h"
 #include "engine/localization.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"

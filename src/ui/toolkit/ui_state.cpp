@@ -1,8 +1,8 @@
 #include "ui/toolkit/ui_state.h"
 
-#include "base/math.h"
-#include "base/string_map.h"
-#include "base/strings.h"
+#include "base/math/math.h"
+#include "base/memory/string_map.h"
+#include "base/text/strings.h"
 
 #include <charconv>
 #include <cmath>

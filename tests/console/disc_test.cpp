@@ -2,7 +2,7 @@
 #include "console/cdrom/disc_catalog.h"
 
 #include "../test_util.h"
-#include "base/endian.h"
+#include "base/math/endian.h"
 
 #include <algorithm>
 #include <array>

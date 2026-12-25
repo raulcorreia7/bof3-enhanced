@@ -1,7 +1,7 @@
-#include "base/fs.h"
+#include "base/fs/fs.h"
 
-#include "base/os.h"
-#include "base/raii.h"
+#include "base/memory/raii.h"
+#include "base/os/os.h"
 
 #include <atomic>
 #include <cstddef>

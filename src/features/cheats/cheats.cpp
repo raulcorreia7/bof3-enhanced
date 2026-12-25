@@ -1,6 +1,6 @@
 #include "features/cheats/cheats.h"
 
-#include "base/math.h"
+#include "base/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "features/feature_registry.h"
