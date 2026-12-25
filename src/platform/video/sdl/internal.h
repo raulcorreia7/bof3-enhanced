@@ -2037,6 +2037,7 @@ void ConvertRgbaToRgb5551Le16(const std::uint8_t* src, std::uint8_t* dst_le16, s
 void ConvertRgbaToRgb5551Le16Scalar(const std::uint8_t* src, std::uint8_t* dst_le16,
                                     std::size_t pixels);
 [[nodiscard]] const char* ActiveVRAMSimdName() noexcept;
+void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word);
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVRAMDirty(const SDL_Rect& rect);
