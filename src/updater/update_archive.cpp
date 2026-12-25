@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <zconf.h>
@@ -44,10 +45,11 @@ constexpr std::size_t kMaxPaxLengthDigits = 8U;
 constexpr std::size_t kTarPrefixOffset = 345U;
 constexpr std::size_t kTarPrefixLength = 155U;
 constexpr std::size_t kTarMagicOffset = 257U;
+constexpr std::size_t kTarUstarMagicLength = 6U;
+constexpr std::string_view kTarUstarMagic{"ustar\0", kTarUstarMagicLength};
 constexpr unsigned char kArchiveMinPrintableAscii = 0x20U;
 constexpr std::size_t kReservedDeviceStemLength = 4U;
 constexpr std::size_t kReservedDevicePrefixLength = 3U;
-constexpr std::size_t kTarMagicLength = 5U;
 constexpr std::size_t kTarNameOffset = 0U;
 constexpr std::size_t kTarNameLength = 100U;
 constexpr std::size_t kTarModeOffset = 100U;
@@ -62,6 +64,10 @@ constexpr std::uint32_t kFileTypeMask = 0xF000U;
 constexpr std::uint32_t kExecBits = 0x49U;
 constexpr unsigned kUnixModeShift = 16U;
 constexpr std::string_view kPaxPathPrefix = "path=";
+constexpr unsigned char kGnuBase256Mask = 0x80U;
+constexpr unsigned char kGzipMagic0 = 0x1FU;
+constexpr unsigned char kGzipMagic1 = 0x8BU;
+constexpr std::size_t kMinTarZeroBlocks = 2U;
 constexpr std::size_t kMaxTarExtensionBytes = 64UZ * 1024UZ;
 constexpr std::size_t kGzipInChunk = 64UZ * 1024UZ;
 constexpr std::size_t kGzipOutChunk = 128UZ * 1024UZ;
@@ -359,11 +365,48 @@ std::string TarTextField(std::string_view block, std::size_t offset, std::size_t
     return std::string(field);
 }
 
+std::optional<std::size_t> ParseTarSize(std::string_view field) noexcept
+{
+    if (field.empty())
+    {
+        return std::nullopt;
+    }
+    const auto first = static_cast<unsigned char>(field.front());
+    if ((first & kGnuBase256Mask) != 0U)
+    {
+        // Support positive GNU base-256 sizes (0x80 prefix); reject negative (0xFF) or overflow.
+        if (first != kGnuBase256Mask)
+        {
+            return std::nullopt;
+        }
+        std::uint64_t value = 0U;
+        for (std::size_t i = 1U; i < field.size(); ++i)
+        {
+            if (value > (std::numeric_limits<std::uint64_t>::max() >> 8U))
+            {
+                return std::nullopt;
+            }
+            value = (value << 8U) | static_cast<unsigned char>(field[i]);
+        }
+        if (value > std::numeric_limits<std::size_t>::max())
+        {
+            return std::nullopt;
+        }
+        return static_cast<std::size_t>(value);
+    }
+    return ParseOctal(field);
+}
+
 std::optional<std::string> ParsePaxPath(std::string_view data)
 {
+    std::optional<std::string> found;
     std::size_t pos = 0U;
-    while (pos + kPaxMinLine <= data.size())
+    while (pos < data.size())
     {
+        if (pos + kPaxMinLine > data.size())
+        {
+            return std::nullopt;
+        }
         const std::size_t space = data.find(' ', pos);
         if (space == std::string_view::npos || space - pos > kMaxPaxLengthDigits)
         {
@@ -372,19 +415,24 @@ std::optional<std::string> ParsePaxPath(std::string_view data)
         std::size_t len = 0U;
         const auto [ptr, ec] =
             std::from_chars(data.data() + pos, data.data() + space, len, kBaseTen);
+        const std::size_t header_bytes = (space - pos) + 2U;
         if (ec != std::errc{} || ptr != data.data() + space || len < kPaxMinLine ||
-            pos + len > data.size() || data[pos + len - 1U] != '\n')
+            len < header_bytes || len > data.size() - pos || data[pos + len - 1U] != '\n')
         {
             return std::nullopt;
         }
-        const std::string_view line = data.substr(space + 1U, len - (space - pos) - 2U);
+        const std::string_view line = data.substr(space + 1U, len - header_bytes);
         if (line.starts_with(kPaxPathPrefix))
         {
-            return std::string(line.substr(kPaxPathPrefix.size()));
+            if (found.has_value())
+            {
+                return std::nullopt;
+            }
+            found = std::string(line.substr(kPaxPathPrefix.size()));
         }
         pos += len;
     }
-    return std::nullopt;
+    return found;
 }
 
 struct TarPermissions
@@ -393,8 +441,7 @@ struct TarPermissions
     bool executable = false;
 };
 
-std::optional<TarPermissions> ParseTarEntry(std::string_view block, std::string& name,
-                                            std::size_t& size)
+std::optional<TarPermissions> ParseTarEntry(std::string_view block, std::string& name)
 {
     if (block.size() < kTarBlockBytes)
     {
@@ -407,25 +454,23 @@ std::optional<TarPermissions> ParseTarEntry(std::string_view block, std::string&
     {
         return std::nullopt;
     }
-    const auto parsed_size = ParseOctal(block.substr(kTarSizeOffset, kTarSizeLength));
     const auto parsed_mode = ParseOctal(block.substr(kTarModeOffset, kTarModeLength));
-    if (!parsed_size || !parsed_mode)
+    if (!parsed_mode)
     {
         return std::nullopt;
     }
-    const std::string prefix = block.substr(kTarMagicOffset, kTarMagicLength) == "ustar"
+    const std::string prefix = block.substr(kTarMagicOffset, kTarUstarMagicLength) == kTarUstarMagic
                                    ? TarTextField(block, kTarPrefixOffset, kTarPrefixLength)
                                    : std::string{};
     name = TarTextField(block, kTarNameOffset, kTarNameLength);
-    if (!prefix.empty())
+    if (!prefix.empty() && !name.empty())
     {
         name = prefix + "/" + name;
     }
-    if (directory && !name.ends_with('/'))
+    if (directory && !name.empty() && !name.ends_with('/'))
     {
         name.push_back('/');
     }
-    size = *parsed_size;
     return TarPermissions{.directory = directory, .executable = (*parsed_mode & kExecBits) != 0U};
 }
 
@@ -469,7 +514,7 @@ bool CheckArchiveFileSize(const std::filesystem::path& archive_path, std::string
         error = "update archive is empty";
         return false;
     }
-    if (raw_size > kMaxArchiveFileBytes)
+    if (raw_size > static_cast<std::uintmax_t>(kMaxArchiveFileBytes))
     {
         error = "update archive exceeds the safe file size limit";
         return false;
@@ -477,21 +522,41 @@ bool CheckArchiveFileSize(const std::filesystem::path& archive_path, std::string
     return true;
 }
 
-bool HasTrailingFileData(std::FILE* file, std::string& error)
+bool HasTrailingFileData(const z_stream& stream, std::FILE* file, std::string& error)
 {
-    std::byte extra{};
-    const std::size_t got = std::fread(&extra, 1U, 1U, file);
-    if (std::ferror(file) != 0)
+    std::array<unsigned char, 2> head{};
+    std::size_t count = 0U;
+    while (count < head.size() && count < stream.avail_in)
     {
-        error = "could not read update archive";
+        head[count] = stream.next_in[count];
+        ++count;
+    }
+    while (count < head.size())
+    {
+        unsigned char extra = 0U;
+        const std::size_t got = std::fread(&extra, 1U, 1U, file);
+        if (std::ferror(file) != 0)
+        {
+            error = "could not read update archive";
+            return true;
+        }
+        if (got == 0U)
+        {
+            break;
+        }
+        head[count++] = extra;
+    }
+    if (count == 0U)
+    {
+        return false;
+    }
+    if (count == 2U && head[0] == kGzipMagic0 && head[1] == kGzipMagic1)
+    {
+        error = "update archive contains multiple gzip members";
         return true;
     }
-    if (got > 0U)
-    {
-        error = "update archive contains trailing data";
-        return true;
-    }
-    return false;
+    error = "update archive contains trailing data";
+    return true;
 }
 
 class TarStreamExtractor
@@ -597,6 +662,12 @@ public:
                     error = "update archive contains trailing data";
                     return false;
                 }
+                {
+                    const std::size_t total_trailer = m_trailer_pos + data.size();
+                    const std::size_t completed = total_trailer / kTarBlockBytes;
+                    m_zero_blocks = std::min(kMinTarZeroBlocks, m_zero_blocks + completed);
+                    m_trailer_pos = total_trailer % kTarBlockBytes;
+                }
                 return true;
             }
         }
@@ -605,7 +676,10 @@ public:
 
     bool Finish(std::string& error)
     {
-        if (m_phase != Phase::Trailer && !(m_phase == Phase::Header && m_header_pos == 0U))
+        const bool clean_trailer =
+            m_phase == Phase::Trailer && m_zero_blocks >= kMinTarZeroBlocks && m_trailer_pos == 0U;
+        const bool clean_block_eof = m_phase == Phase::Header && m_header_pos == 0U;
+        if (!clean_trailer && !clean_block_eof)
         {
             Abort();
             error = "update archive is truncated or malformed";
@@ -662,6 +736,8 @@ private:
         if (std::ranges::all_of(block, [](char c) { return c == '\0'; }))
         {
             m_phase = Phase::Trailer;
+            m_zero_blocks = 1U;
+            m_trailer_pos = 0U;
             return true;
         }
         if (!IsValidTarChecksum(block))
@@ -669,7 +745,7 @@ private:
             error = "update archive has a corrupt tar header";
             return false;
         }
-        const auto parsed_size = ParseOctal(block.substr(kTarSizeOffset, kTarSizeLength));
+        const auto parsed_size = ParseTarSize(block.substr(kTarSizeOffset, kTarSizeLength));
         if (!parsed_size || *parsed_size > kMaxExtractedBytes)
         {
             error = "update archive is truncated or malformed";
@@ -705,6 +781,11 @@ private:
         }
         if (type == 'g')
         {
+            if (size > kMaxTarExtensionBytes)
+            {
+                error = "update archive has an oversized metadata header";
+                return false;
+            }
             EnterPayloadOrPadding(Phase::SkipData);
             return true;
         }
@@ -715,7 +796,18 @@ private:
     {
         if (m_ext_type == 'L')
         {
-            m_state.long_name = TarTextField(m_ext_buf, 0U, m_ext_buf.size());
+            std::string_view long_view(m_ext_buf);
+            while (!long_view.empty() && long_view.back() == '\0')
+            {
+                long_view.remove_suffix(1U);
+            }
+            if (long_view.find('\0') != std::string_view::npos)
+            {
+                m_ext_buf.clear();
+                error = "update archive contains an unsafe path";
+                return false;
+            }
+            m_state.long_name = std::string(long_view);
             m_ext_buf.clear();
             return true;
         }
@@ -733,9 +825,8 @@ private:
     bool StartEntry(std::string_view block, std::size_t size, std::string& error)
     {
         std::string name;
-        std::size_t parsed_size = 0U;
-        const auto entry = ParseTarEntry(block, name, parsed_size);
-        if (!entry || parsed_size != size)
+        const auto entry = ParseTarEntry(block, name);
+        if (!entry)
         {
             error = "update archive has an unsupported entry type";
             return false;
@@ -754,9 +845,15 @@ private:
             error = "archive contains an unsafe path";
             return false;
         }
-        m_state.total += size;
         if (entry->directory)
         {
+            if (m_seen_files.contains(*safe))
+            {
+                error = "archive contains a duplicate or conflicting path";
+                return false;
+            }
+            m_seen_dirs.insert(*safe);
+            m_state.total += size;
             if (!CreateExtractDir(m_dest, *safe, error))
             {
                 return false;
@@ -764,6 +861,13 @@ private:
             EnterPayloadOrPadding(Phase::SkipData);
             return true;
         }
+        if (m_seen_files.contains(*safe) || m_seen_dirs.contains(*safe))
+        {
+            error = "archive contains a duplicate or conflicting path";
+            return false;
+        }
+        m_seen_files.insert(*safe);
+        m_state.total += size;
         const std::filesystem::path target = m_dest / std::filesystem::path(*safe);
         if (!core::EnsureParentDir(target, &error))
         {
@@ -817,10 +921,14 @@ private:
     std::string m_ext_buf;
     std::size_t m_remaining = 0U;
     std::size_t m_padding = 0U;
+    std::size_t m_zero_blocks = 0U;
+    std::size_t m_trailer_pos = 0U;
     core::memory::UniqueFile m_current_file;
     std::filesystem::path m_current_path;
     bool m_current_exec = false;
     TarState m_state;
+    std::unordered_set<std::string> m_seen_files;
+    std::unordered_set<std::string> m_seen_dirs;
 };
 
 bool ExtractTarGzip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
@@ -897,12 +1005,7 @@ bool ExtractTarGzip(const std::filesystem::path& archive_path, const std::filesy
         }
         if (rc == Z_STREAM_END)
         {
-            if (stream.avail_in > 0U)
-            {
-                error = "update archive contains trailing data";
-                return false;
-            }
-            if (HasTrailingFileData(file.get(), error))
+            if (HasTrailingFileData(stream, file.get(), error))
             {
                 return false;
             }
