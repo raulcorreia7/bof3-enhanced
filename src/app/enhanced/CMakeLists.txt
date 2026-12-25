@@ -74,6 +74,7 @@ else()
     endif()
 endif()
 bof3_strip_release(bof3-enhanced)
+bof3_enable_linker_map(bof3-enhanced)
 
 format_rescan_group(_bof3_psx_link psx psx_backend video_sdl host_io)
 
@@ -114,8 +115,11 @@ if(NOT BOF3_ANDROID_APP AND TARGET updater)
 endif()
 
 if(ENHANCED_SHARED_GAME_MODULE)
-    bof3_configure_shared_engine(bof3-enhanced)
-    set(_exported_runtime machine psx psyz core platform sim)
+    bof3_configure_shared_engine(bof3-enhanced EXPORT_TARGETS host_io video_sdl)
+    set(_exported_runtime machine psx psyz core platform)
+    if(BOF3_SIM)
+        list(APPEND _exported_runtime sim)
+    endif()
     if(ENHANCED_HOT_RELOAD_MODULES)
         list(APPEND _exported_runtime
             ui_toolkit features engine_core settings image_decode

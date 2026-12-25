@@ -3941,6 +3941,7 @@ int StageCustomSquad(const int* catalog_enemy_indices, int count, int level_over
 bool BuildAndLaunchFormation0(const std::array<Enemy, ENCOUNTER_ENEMY_COUNT>& staged,
                               int built_slots)
 {
+    built_slots = std::clamp(built_slots, 0, static_cast<int>(staged.size()));
     for (int i = 0; i < built_slots; ++i)
     {
         ENCOUNTER_ENEMIES[i] = staged[i];

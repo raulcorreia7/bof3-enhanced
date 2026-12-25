@@ -74,24 +74,6 @@ set(BOF3_DECOMP_NATIVE_COMPILE_DEFS "BOF3_PORT=1" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_COMPILE_OPTIONS "${_native_opts}" CACHE STRING "" FORCE)
 set(BOF3_DECOMP_NATIVE_WIDESCREEN ON CACHE BOOL "" FORCE)
 
-set(ENHANCED_DECOMP_PYTHON "" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp")
-if(NOT ENHANCED_DECOMP_PYTHON)
-    find_program(_sys_py3 NAMES python3 PATHS /usr/bin /usr/local/bin NO_DEFAULT_PATH)
-    foreach(_py IN ITEMS "${Python3_EXECUTABLE}" "${_sys_py3}")
-        if(_py)
-            execute_process(COMMAND "${_py}" -c "import yaml" RESULT_VARIABLE _yr OUTPUT_QUIET ERROR_QUIET)
-            if(_yr EQUAL 0)
-                set(ENHANCED_DECOMP_PYTHON "${_py}" CACHE FILEPATH "Python interpreter with PyYAML for bof3-decomp" FORCE)
-                break()
-            endif()
-        endif()
-    endforeach()
-endif()
-set(_catalog_py "${ENHANCED_DECOMP_PYTHON}")
-if(NOT _catalog_py)
-    set(_catalog_py "${Python3_EXECUTABLE}")
-endif()
-
 target_sources(bof3_game PRIVATE game.cpp hooks/hook_camera.cpp hooks/hook_port_bridge.cpp hooks/hook_registry.cpp)
 set(_hook_table "${_bof3_decomp_resolved}/config/hooks.toml")
 set(_hook_hdr "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
@@ -125,7 +107,7 @@ endif()
 
 set(_disc_catalog "${CMAKE_CURRENT_BINARY_DIR}/generated/game/disc_catalog.h")
 add_custom_command(OUTPUT "${_disc_catalog}"
-    COMMAND "${_catalog_py}" "${PROJECT_SOURCE_DIR}/tools/disc_catalog.py"
+    COMMAND "${BOF3_PYTHON_YAML}" "${PROJECT_SOURCE_DIR}/tools/disc_catalog.py"
         --manifest "${_bof3_decomp_resolved}/config/disc.toml" --output "${_disc_catalog}"
     DEPENDS "${PROJECT_SOURCE_DIR}/tools/disc_catalog.py" "${_bof3_decomp_resolved}/config/disc.toml"
     COMMENT "Generating NTSC-U disc catalog" VERBATIM)
@@ -218,7 +200,7 @@ if(BOF3_ENHANCED)
     file(GLOB_RECURSE _sym_in CONFIGURE_DEPENDS
         "${_bof3_decomp_resolved}/config/symbols/*.toml" "${_bof3_decomp_resolved}/include/*.h" "${_bof3_decomp_resolved}/src/*.c")
     add_custom_command(OUTPUT "${_sym_tbl}"
-        COMMAND "${_catalog_py}" "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" --decomp "${_bof3_decomp_resolved}" --output "${_sym_tbl}"
+        COMMAND "${BOF3_PYTHON_YAML}" "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" --decomp "${_bof3_decomp_resolved}" --output "${_sym_tbl}"
         DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" "${_bof3_decomp_resolved}/tools/harness/cparse.py" ${_sym_in}
         COMMENT "Generating symbol and type registry" VERBATIM)
     add_game_object_library(bof3_symbol_db_table C_ONLY SOURCES "${_sym_tbl}" EXTRA_COMPILE_OPTIONS "-I${PROJECT_SOURCE_DIR}/src")
@@ -301,6 +283,7 @@ function(bof3_define_shared_game_module)
     add_library(bof3_game_module SHARED "${PROJECT_SOURCE_DIR}/src/game/module_entry.cpp"
         "${PROJECT_SOURCE_DIR}/src/game/qol/desert_directions.cpp" "${PROJECT_SOURCE_DIR}/src/game/title/enhanced.cpp")
     bof3_strip_release(bof3_game_module)
+    bof3_enable_linker_map(bof3_game_module)
     target_link_libraries(
         bof3_game_module
         PRIVATE
@@ -338,5 +321,5 @@ function(bof3_define_shared_game_module)
     if(TARGET content::retail)
         target_link_libraries(bof3_game_module PRIVATE content::retail)
     endif()
-    bof3_configure_shared_game_module(bof3_game_module ENGINE "${ARG_ENGINE}")
+    bof3_configure_shared_module(bof3_game_module ENGINE "${ARG_ENGINE}")
 endfunction()

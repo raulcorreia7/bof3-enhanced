@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import struct
 import sys
 import tarfile
 import tempfile
@@ -162,6 +163,100 @@ class ReleaseMovieGuardTest(unittest.TestCase):
             with zipfile.ZipFile(archive, "w") as zf:
                 zf.writestr("languages/languages.pk4", lang_pk4)
             self.assertEqual(check_release_assets.verify_archive(archive), [])
+
+
+def make_pe_bytes(
+    *,
+    machine: int = 0x8664,
+    opt_magic: int = 0x020B,
+    dll_names: tuple[str, ...] = ("KERNEL32.dll", "USER32.dll"),
+) -> bytes:
+    """Build a minimal synthetic PE32+ binary with an .idata section and import descriptors."""
+    e_lfanew = 0x40
+    dos_header = bytearray(e_lfanew)
+    dos_header[:2] = b"MZ"
+    struct.pack_into("<I", dos_header, 0x3C, e_lfanew)
+
+    size_of_opt = 240
+    coff = struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, size_of_opt, 0x0022)
+
+    idata_rva = 0x1000
+    idata_raw_ptr = 0x200
+    desc_table_size = (len(dll_names) + 1) * 20
+    name_blobs = [name.encode("ascii") + b"\x00" for name in dll_names]
+    idata = bytearray(desc_table_size)
+    cursor = desc_table_size
+    for idx, blob in enumerate(name_blobs):
+        name_rva = idata_rva + cursor
+        struct.pack_into("<IIIII", idata, idx * 20, 0, 0, 0, name_rva, 0)
+        idata.extend(blob)
+        cursor += len(blob)
+
+    opt = bytearray(size_of_opt)
+    struct.pack_into("<H", opt, 0, opt_magic)
+    struct.pack_into("<I", opt, 108, 16)
+    if dll_names:
+        struct.pack_into("<II", opt, 120, idata_rva, desc_table_size)
+
+    section = struct.pack(
+        "<8sIIIIIIHHI",
+        b".idata\x00\x00",
+        len(idata),
+        idata_rva,
+        len(idata),
+        idata_raw_ptr,
+        0,
+        0,
+        0,
+        0,
+        0xC0000040,
+    )
+
+    headers = bytes(dos_header) + b"PE\x00\x00" + coff + bytes(opt) + section
+    assert len(headers) <= idata_raw_ptr
+    return headers.ljust(idata_raw_ptr, b"\x00") + bytes(idata)
+
+
+class ReleasePeCheckTest(unittest.TestCase):
+    def test_valid_pe32_plus_passes(self) -> None:
+        pe = make_pe_bytes(dll_names=("KERNEL32.dll", "WS2_32.dll", "ole32.dll"))
+        self.assertEqual(check_release_assets.verify_pe_bytes(pe, "bof3-enhanced.exe"), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "bof3-enhanced.exe"
+            exe.write_bytes(pe)
+            self.assertEqual(check_release_assets.main(["--check-pe", str(exe)]), 0)
+
+    def test_wrong_arch_fails(self) -> None:
+        pe_x86 = make_pe_bytes(machine=0x014C)
+        violations = check_release_assets.verify_pe_bytes(pe_x86, "game.dll")
+        self.assertEqual(len(violations), 1)
+        self.assertIn("0x014c", violations[0])
+
+    def test_forbidden_dll_imports_fail(self) -> None:
+        for bad_dll in (
+            "libstdc++-6.dll",
+            "libgcc_s_seh-1.dll",
+            "libwinpthread-1.dll",
+            "libssp-0.dll",
+            "SDL3.dll",
+            "zlib1.dll",
+            "sdl3.DLL",
+        ):
+            pe = make_pe_bytes(dll_names=("KERNEL32.dll", bad_dll))
+            violations = check_release_assets.verify_pe_bytes(pe, "bof3-enhanced.exe")
+            self.assertTrue(
+                any(bad_dll in v for v in violations),
+                f"expected forbidden DLL violation for {bad_dll}, got {violations}",
+            )
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_exe = Path(tmp) / "bof3-enhanced.exe"
+            bad_exe.write_bytes(make_pe_bytes(dll_names=("KERNEL32.dll", "libstdc++-6.dll")))
+            self.assertEqual(check_release_assets.main(["--check-pe", str(bad_exe)]), 1)
+
+    def test_verify_release_uses_python_pe_checker_not_objdump(self) -> None:
+        verify_sh = (REPO_ROOT / "tools/verify_release.sh").read_text(encoding="utf-8")
+        self.assertIn("--check-pe", verify_sh)
+        self.assertNotIn("objdump", verify_sh)
 
 
 if __name__ == "__main__":

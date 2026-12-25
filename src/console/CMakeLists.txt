@@ -71,6 +71,7 @@ endif()
 
 bof3_add_library(
     psx
+    HOT
     SOURCES ${_psx_sources}
     HEADERS ${_psx_headers}
     PUBLIC_LIBS core
