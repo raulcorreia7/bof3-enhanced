@@ -150,9 +150,11 @@ jobs:
           prefix: linux-build
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset linux-x64 --target all
-          ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)"
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON \
+            -DCMAKE_C_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer"
+          cmake --build --preset linux-x64 --target all -- -l "$(nproc)"
+          ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)" --test-load "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:

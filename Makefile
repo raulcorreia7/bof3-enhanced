@@ -1,5 +1,5 @@
 # Port build, check, and run targets driven by CMakePresets.json.
-PRESET ?= linux-x64
+PRESET ?= linux-dev
 RELEASE_PRESET ?= linux-x64-release
 ASAN_PRESET ?= linux-x64-asan
 BENCH_PRESET ?= $(RELEASE_PRESET)
@@ -10,7 +10,10 @@ DEV_BUILD_DIR := build/linux-dev
 GAME_BIN := $(BUILD_DIR)/bin/bof3-enhanced
 BOF3_DECOMP_DIR ?= $(abspath third_party/bof3-decomp)
 CMAKE_ARGS ?=
-JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+_HOST_CPUS := $(shell nproc 2>/dev/null || echo 4)
+JOBS ?= $(if $(BOF3_MAX_JOBS),$(shell [ "$(BOF3_MAX_JOBS)" -lt "$(_HOST_CPUS)" ] 2>/dev/null && echo "$(BOF3_MAX_JOBS)" || echo "$(_HOST_CPUS)"),$(_HOST_CPUS))
+LOAD_LIMIT ?= $(or $(BOF3_LOAD_LIMIT),$(JOBS))
+NINJA_LOAD := $(if $(filter Windows_NT,$(OS)),,-- -l $(LOAD_LIMIT))
 PYTHON ?= python3
 DEV_TASKS := $(PYTHON) tools/dev_tasks.py
 
@@ -54,16 +57,16 @@ $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 dev: ## Configure and build the fast linux-dev inner-loop preset.
 	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
-	cmake --build --preset linux-dev -j $(JOBS)
+	cmake --build --preset linux-dev -j $(JOBS) $(NINJA_LOAD)
 build: $(BUILD_DIR)/build.ninja ## Build the game binary and module for PRESET.
-	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module $(if $(filter android-%,$(PRESET)),,bof3-launcher) -j $(JOBS)
+	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module $(if $(filter android-%,$(PRESET)),,bof3-launcher) -j $(JOBS) $(NINJA_LOAD)
 release: ## Build the optimized game binary for RELEASE_PRESET.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 debug: build ## Alias for build.
 headers: $(BUILD_DIR)/build.ninja ## Verify interface header sets for PRESET.
-	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets -j $(JOBS)
+	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets -j $(JOBS) $(NINJA_LOAD)
 tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
-	cmake --build --preset $(PRESET) -j $(JOBS)
+	cmake --build --preset $(PRESET) -j $(JOBS) $(NINJA_LOAD)
 package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PKG_PRESET)
 	tools/package.sh build/$(PKG_PRESET)
@@ -71,7 +74,7 @@ deploy: ## Build, package, verify, and sync to remote target.
 	tools/deploy.sh update $(DEPLOY_ARGS)
 android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset $(ANDROID_PRESET) -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_PK4=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
-	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS)
+	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign $(if $(ANDROID_LOCALES_DIR),--locales-dir "$(ANDROID_LOCALES_DIR)",)
 android-test: ## Test Android packaging, Material XML resources, Java/DEX compile, and native disc import on host.
 	$(PYTHON) -m unittest discover -s android/tests
@@ -111,9 +114,9 @@ run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
 	$(DEV_BUILD_DIR)/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
 test: tests ## Build and run unit tests for PRESET.
-	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS)
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 test-dev: dev ## Run unit tests for linux-dev.
-	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir $(DEV_BUILD_DIR) --output-on-failure -j $(JOBS)
+	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir $(DEV_BUILD_DIR) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)
 test-rpi3: ## Run Raspberry Pi 3B+ hardware profile check.
@@ -126,7 +129,7 @@ sim: build ## Run quick simulation cases.
 	$(PYTHON) tools/simulate.py --suite all --tier quick --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/sim
 balance-sim: ## Build and run the opt-in C++23 data-driven balance simulator.
 	cmake --preset $(PRESET) -B build/balance-sim-build -DBOF3_GAME=OFF -DBALANCE_SIM=ON $(CMAKE_ARGS)
-	cmake --build build/balance-sim-build --target balance-sim -j $(JOBS)
+	cmake --build build/balance-sim-build --target balance-sim -j $(JOBS) $(NINJA_LOAD)
 	build/balance-sim-build/bin/balance-sim --config tools/balance_sim/config.toml --out build/balance-sim $(BALANCE_SIM_ARGS)
 balance-sim-report: balance-sim ## Run balance-sim and generate interactive Plotly dashboard and SVGs.
 	@if $(PYTHON) -c "import plotly" >/dev/null 2>&1; then \
