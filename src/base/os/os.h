@@ -212,6 +212,7 @@ struct SymbolizeResult
 };
 
 [[nodiscard]] ProcessBinaryInfo ReadProcessBinaryInfo();
+[[nodiscard]] std::string ReadBinaryBuildID(const std::filesystem::path& binary_path);
 
 [[nodiscard]] SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_path,
                                                          std::string_view expected_build_id,

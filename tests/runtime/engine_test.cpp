@@ -8,6 +8,7 @@
 #include "base/clock.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
@@ -31,6 +32,7 @@
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
+#include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
 #include "runtime/sim_setup_iface.h"
 #include "ui/screens/overlay.h"
@@ -638,6 +640,9 @@ void CheckSearchOrder()
     CHECK(EffectiveInternalRes(options, settings) == 3);
 
     options.dump_at = {VBlankAnchor{.event = {}, .offset = 60}};
+    CHECK(EffectiveInternalRes(options, settings) == 1);
+    options.dump_at.clear();
+    options.headless = true;
     CHECK(EffectiveInternalRes(options, settings) == 1);
     options.internal_res = 4;
     options.internal_res_given = true;
@@ -2354,6 +2359,21 @@ void CheckEngineServicesFaultIsolation()
     CHECK(!required_fail.InitAll());
 }
 
+void CheckResidentImageID()
+{
+    runtime::Machine::SetResidentImagePath({});
+    const std::uint64_t base_id = runtime::Machine::ResidentImageID();
+    CHECK(base_id != 0U);
+    CHECK(runtime::Machine::ResidentImageID() == base_id);
+#if CORE_PLATFORM_LINUX
+    CHECK(!core::ReadBinaryBuildID(core::MainExecutablePath()).empty());
+#endif
+    runtime::Machine::SetResidentImagePath("/nonexistent/bof3_missing_module.so");
+    CHECK(runtime::Machine::ResidentImageID() == 0U);
+    runtime::Machine::SetResidentImagePath({});
+    CHECK(runtime::Machine::ResidentImageID() == base_id);
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
@@ -2362,6 +2382,7 @@ int RunEngineTest()
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
     CheckEngineServicesFaultIsolation();
+    CheckResidentImageID();
     CHECK(RunInputHotplugTest() == 0);
     return 0;
 }

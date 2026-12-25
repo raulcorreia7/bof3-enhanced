@@ -67,6 +67,7 @@ struct Invocation
                                             const std::vector<std::string>& args);
 [[nodiscard]] bool SaveSkippedVersion(const std::filesystem::path& file, std::string_view version,
                                       std::string* error_out = nullptr);
+[[nodiscard]] bool ShouldBypassUpdateCheck(const Invocation& invocation) noexcept;
 [[nodiscard]] Invocation ParseInvocation(int argc, char** argv);
 
 } // namespace launcher

@@ -34,10 +34,12 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -137,6 +139,63 @@ std::uint64_t& ResidentImageIDCache() noexcept
     return s_id;
 }
 
+bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) noexcept
+{
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+    {
+        return false;
+    }
+    const std::string build_id = core::ReadBinaryBuildID(path);
+    if (!build_id.empty())
+    {
+        constexpr std::string_view kBuildIdTag = "build-id:";
+        std::uint64_t hash = core::Fnv1a64Update(
+            core::kFnv1a64OffsetBasis,
+            {reinterpret_cast<const std::uint8_t*>(kBuildIdTag.data()), kBuildIdTag.size()});
+        hash = core::Fnv1a64Update(
+            hash, {reinterpret_cast<const std::uint8_t*>(build_id.data()), build_id.size()});
+        out = hash != 0U ? hash : 1U;
+        return true;
+    }
+    // Fall back to metadata plus leading header bytes to avoid mapping large debug sections.
+    const std::uint64_t file_size = std::filesystem::file_size(path, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const auto mtime = std::filesystem::last_write_time(path, ec);
+    if (ec)
+    {
+        return false;
+    }
+    const auto mtime_ticks = static_cast<std::uint64_t>(mtime.time_since_epoch().count());
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open())
+    {
+        return false;
+    }
+    constexpr std::uint64_t kHeaderSampleBytes = std::uint64_t{64U} * 1024U;
+    const auto sample_bytes = static_cast<std::size_t>(std::min(file_size, kHeaderSampleBytes));
+    std::vector<std::uint8_t> header(sample_bytes);
+    if (sample_bytes > 0U)
+    {
+        in.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(sample_bytes));
+    }
+    const auto read_count = static_cast<std::size_t>(in.gcount());
+    constexpr std::string_view kMetaTag = "meta-hdr:";
+    std::uint64_t hash = core::Fnv1a64Update(
+        core::kFnv1a64OffsetBasis,
+        {reinterpret_cast<const std::uint8_t*>(kMetaTag.data()), kMetaTag.size()});
+    hash = core::Fnv1a64Update(
+        hash, {reinterpret_cast<const std::uint8_t*>(&file_size), sizeof(file_size)});
+    hash = core::Fnv1a64Update(
+        hash, {reinterpret_cast<const std::uint8_t*>(&mtime_ticks), sizeof(mtime_ticks)});
+    hash = core::Fnv1a64Update(hash, {header.data(), read_count});
+    out = hash != 0U ? hash : 1U;
+    return true;
+}
+
 std::uint64_t ResidentImageID() noexcept
 {
     std::uint64_t& cached = ResidentImageIDCache();
@@ -144,23 +203,25 @@ std::uint64_t ResidentImageID() noexcept
     {
         return cached;
     }
-    const auto exe_image = core::MappedFile::Open(core::MainExecutablePath(), true);
-    if (!exe_image.IsOpen())
+    std::uint64_t id = 0U;
+    if (!HashBinaryIdentity(core::MainExecutablePath(), id))
     {
         return 0U;
     }
-    std::uint64_t id = core::FastHash64(exe_image.Bytes());
     const std::filesystem::path& module_path = ResidentImagePathStorage();
     if (!module_path.empty())
     {
-        const auto mod_image = core::MappedFile::Open(module_path, true);
-        if (!mod_image.IsOpen())
+        std::uint64_t mod_hash = 0U;
+        if (!HashBinaryIdentity(module_path, mod_hash))
         {
             return 0U;
         }
-        const std::uint64_t mod_hash = core::FastHash64(mod_image.Bytes());
         id = core::Fnv1a64Update(
             id, {reinterpret_cast<const std::uint8_t*>(&mod_hash), sizeof(mod_hash)});
+        if (id == 0U)
+        {
+            id = 1U;
+        }
     }
     cached = id;
     return cached;
