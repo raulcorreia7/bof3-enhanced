@@ -390,6 +390,33 @@ public:
         return DiscFile{.lba = file.lba, .size = size};
     }
 
+    std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path) override
+    {
+        const std::string want = NormalizeDiscPath(path);
+        const auto it = m_path_to_file.find(want);
+        if (it == m_path_to_file.end())
+        {
+            return m_fallback ? m_fallback->ReadFile(path) : std::nullopt;
+        }
+        const TreeFile& file = m_files[it->second];
+        if (IsXa(file))
+        {
+            return IDiscSource::ReadFile(path);
+        }
+        const auto size = LogicalSize(file);
+        constexpr std::size_t kMaxReadBytes = 128UZ * 1024UZ * 1024UZ;
+        if (size == 0U || size > kMaxReadBytes)
+        {
+            return std::nullopt;
+        }
+        std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+        if (m_source->ReadAt(file.path, 0U, data) != data.size())
+        {
+            return std::nullopt;
+        }
+        return data;
+    }
+
     std::span<const std::uint8_t>
     SectorView(std::uint32_t lba, std::span<std::uint8_t, kRawSectorSize> scratch) override
     {

@@ -33,7 +33,7 @@ bof3_add_library(
         settings/settings_table.h
         settings/ui_settings.h
         settings/video_settings.h
-    PUBLIC_LIBS core build_info
+    PUBLIC_LIBS core build_info scaling
     PRIVATE_LIBS tomlpp
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
@@ -158,9 +158,8 @@ bof3_add_library(
     engine_core
     SOURCES ${_engine_core_sources}
     HEADERS ${_engine_core_headers}
-    PUBLIC_LIBS settings machine psx core rewind build_info image_decode
+    PUBLIC_LIBS settings machine psx core rewind build_info image_decode scaling_toml
     PRIVATE_LIBS tomlpp
-    SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
 if(ENHANCED_HAS_PHYSFS)
     if(TARGET PhysFS::PhysFS-static)

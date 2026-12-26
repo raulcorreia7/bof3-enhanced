@@ -19,6 +19,9 @@
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
+#ifdef ENHANCED_PK4
+  #include "engine/assets/pack_archive.h"
+#endif
 #include "engine/assets/perf_loading.h"
 #include "engine/data/data_loaders.h"
 #include "engine/dev/hot_reload.h"
@@ -1001,8 +1004,17 @@ void SetupHotReload(Session& app)
                                    [&app]() { return ReloadUIModuleTarget(app); });
     app.hot_reload.RegisterHandler(ReloadCategory::UpscalerModule,
                                    [&app]() { return ReloadUpscalerModuleTarget(app); });
-    RegisterHotReloadWatches(app);
-    app.hot_reload.SetWatchingEnabled(app.settings.developer_mode || app.options.watch_mods);
+    const bool watch_enabled = app.settings.developer_mode || app.options.watch_mods;
+    if (watch_enabled)
+    {
+        RegisterHotReloadWatches(app);
+    }
+    else if (const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
+             !shader_dir.empty())
+    {
+        platform::gfx::SetShaderOverrideDirectory(shader_dir);
+    }
+    app.hot_reload.SetWatchingEnabled(watch_enabled);
 }
 
 std::pair<bool, std::string> FormatReloadAllResult(std::span<const ReloadEvent> events)
@@ -1044,6 +1056,11 @@ std::string HandleDevWatchCommand(Session& app, std::string_view args)
 {
     if (args == "on")
     {
+        const auto status = app.hot_reload.Status();
+        if (std::ranges::none_of(status, [](const auto& st) { return st.watched; }))
+        {
+            RegisterHotReloadWatches(app);
+        }
         app.hot_reload.SetWatchingEnabled(true);
         return "hot-reload watching: ON";
     }
@@ -1553,13 +1570,11 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
     ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
-    app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
-                             {
-                                 platform::gfx::SetAspectMode(aspect_mode);
-                                 platform::gfx::SetWidescreenMode(
-                                     extra_cols,
-                                     extra_cols == WidescreenController::kExtraColsAuto);
-                             });
+    app.widescreen.BindPresetApply(+[](int aspect_mode, int widescreen_mode)
+                                   {
+                                       platform::gfx::SetAspectMode(aspect_mode);
+                                       platform::gfx::SetWidescreenPresetMode(widescreen_mode);
+                                   });
     app.video_filters.BindApply(&ApplyVideoFilters);
     app.texture_scale.BindApply(+[](int scale, int algo)
                                 {
@@ -1974,8 +1989,26 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
     auto vfs = std::make_shared<AssetSource>();
+    bool packs_mounted_from_set = false;
+#ifdef ENHANCED_PK4
+    if (app.options.pack_files && !app.options.pack_files->Archives().empty())
+    {
+        std::string error;
+        if (vfs->MountPackSet(app.options.pack_files, MountPriority::Prepend, &error))
+        {
+            packs_mounted_from_set = true;
+        }
+        else
+        {
+            core::Log::Warn("vfs", "cannot mount pack set: {}", error);
+        }
+    }
+#endif
     std::vector<std::filesystem::path> packs = SessionMediaPacks(app);
-    packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
+    if (!packs_mounted_from_set)
+    {
+        packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
+    }
     // Explicit overrides have first claim on the bounded search path, last pack first.
     std::ranges::reverse(packs);
     for (const auto& path : packs)
@@ -2389,14 +2422,12 @@ void ConfigurePreHostRuntime(Session& app)
 {
     const std::filesystem::path install_dir = ExecutableDir();
     (void)runtime::data::LoadEncounterTierOverrides(install_dir);
+    (void)runtime::data::LoadScalingConfigOverrides(install_dir);
     (void)runtime::data::LoadMechanicCatalogOverrides(install_dir);
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
-    if (app.options.internal_res_given)
-    {
-        app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
-    }
+    app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     platform::SetHeadlessMode(!Windowed(app.options));
     if (const auto* ui = app.overlay.Descriptor();
         ui != nullptr && ui->apply_runtime_settings != nullptr)

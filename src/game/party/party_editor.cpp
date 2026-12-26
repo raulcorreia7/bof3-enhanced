@@ -26,9 +26,7 @@ extern "C"
 
 #include "match/bss_aliases.h"
 #include "menu/save_data.h"
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <cstring>
@@ -757,26 +755,25 @@ void PartyEditorWriteZenny(uint32_t amount)
     g_SaveData.zenny = amount > max_zenny ? max_zenny : amount;
 }
 
-static CalcRules ResolveExtendedLevelRules(int max_level, runtime::detail::ScaleCurve curve)
+static CalcRules ResolveExtendedLevelRules(int max_level, scaling::ScaleCurve curve)
 {
     constexpr int kSurgePostCapEffPct = 80;
     constexpr int kRevampedPostCapEffPct = 65;
     CalcRules rules{};
     CalcRulesLoadPreset(&rules, CALC_PRESET_UNBOUNDED);
     rules.levels.max_level =
-        std::clamp(max_level, runtime::detail::kMaxLevelRetail, runtime::detail::kMaxLevelUnlocked);
+        std::clamp(max_level, scaling::kMaxLevelRetail, scaling::kMaxLevelUnlocked);
     rules.levels.scaling_curve = static_cast<int32_t>(curve);
-    if (curve != runtime::detail::ScaleCurve::Off)
+    if (curve != scaling::ScaleCurve::Off)
     {
-        rules.levels.post_cap_efficiency_pct = curve == runtime::detail::ScaleCurve::Overdrive
-                                                   ? kSurgePostCapEffPct
-                                                   : kRevampedPostCapEffPct;
+        rules.levels.post_cap_efficiency_pct =
+            curve == scaling::ScaleCurve::Overdrive ? kSurgePostCapEffPct : kRevampedPostCapEffPct;
     }
     return rules;
 }
 
 static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, int char_id,
-                                    uint64_t current_exp, runtime::detail::ScaleCurve curve)
+                                    uint64_t current_exp, scaling::ScaleCurve curve)
 {
     const int capped_max = rules.levels.max_level;
     const int vanilla_rows = GameCanonicalCountsGet()->growth_level_count;
@@ -785,9 +782,9 @@ static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, 
     while (new_level < capped_max)
     {
         uint32_t step_exp = CalcLevelUpExp(ops, &rules, char_id, new_level);
-        if (new_level >= vanilla_rows && curve != runtime::detail::ScaleCurve::Off)
+        if (new_level >= vanilla_rows && curve != scaling::ScaleCurve::Off)
         {
-            step_exp = runtime::detail::EvalPostTableExp(
+            step_exp = scaling::EvalPostTableExp(
                 new_level, vanilla_rows, rules.levels.past_table_exp_base,
                 rules.levels.past_table_exp_step, rules.levels.exp_ceiling, curve);
         }
@@ -807,8 +804,8 @@ void PartyEditorApplyExtendedLevelUps(int char_id, int max_level, int scaling_cu
     {
         return;
     }
-    const auto curve = static_cast<runtime::detail::ScaleCurve>(
-        std::clamp(scaling_curve, 0, runtime::detail::kMaxScaleCurve));
+    const auto curve =
+        static_cast<scaling::ScaleCurve>(std::clamp(scaling_curve, 0, scaling::kMaxScaleCurve));
     const CalcRules rules = ResolveExtendedLevelRules(max_level, curve);
     const CalcOps* ops = CalcDefaultOps();
     Character* c = &g_SaveData.characters[char_id];

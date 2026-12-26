@@ -2,9 +2,8 @@
 #include "../port.h"
 #include "rewards.h"
 #include "rewards_internal.h"
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "runtime/encounter_tier_overrides.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -1005,6 +1004,34 @@ static void SetEnemyLevelTracking(int slot, int native_level, int effective_leve
     }
 }
 
+static sc::EnemyFamily EnemyFamilyForSlot(int slot) noexcept
+{
+    if (slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
+    {
+        return sc::EnemyFamily::None;
+    }
+    const uint8_t flags = g_BattleEnemyBattlers[slot].type;
+    if ((flags & static_cast<uint8_t>(sc::EnemyFamily::Dragon)) != 0U)
+    {
+        return sc::EnemyFamily::Dragon;
+    }
+    if ((flags & static_cast<uint8_t>(sc::EnemyFamily::Demon)) != 0U)
+    {
+        return sc::EnemyFamily::Demon;
+    }
+    return sc::EnemyFamily::None;
+}
+
+static sc::EnemyScalingOverride EnemyOverrideForSlot(int slot) noexcept
+{
+    const int enemy_type = (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+                               ? static_cast<int>(g_BattleEnemyBattlers[slot].enemy_id.byte.type)
+                               : -1;
+    const int encounter_id = static_cast<int>(g_Battle.encounter);
+    return runtime::ResolveHostEnemyScalingOverride(enemy_type, encounter_id,
+                                                    EnemyFamilyForSlot(slot));
+}
+
 int64_t HandleEnemyLevelHook(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
@@ -1029,14 +1056,14 @@ int64_t HandleEnemyLevelHook(int64_t value, va_list context)
         SetEnemyLevelTracking(slot, 0, 0);
         return value;
     }
-    const int effective = EffectiveEnemyLevel(base_level);
-    if (effective == base_level)
+    int effective = EffectiveEnemyLevel(base_level);
+    const sc::EnemyScalingOverride ovr = EnemyOverrideForSlot(slot);
+    if (ovr.active && ovr.level_offset != 0)
     {
-        SetEnemyLevelTracking(slot, 0, 0);
-        return native_level;
+        effective = std::clamp<int>(effective + ovr.level_offset, 1, sc::kEnemyLevelCap);
     }
     SetEnemyLevelTracking(slot, base_level, effective);
-    return effective;
+    return effective == base_level ? native_level : effective;
 }
 
 static bool IsEnemyStatAtSentinel(int stat, int64_t value) noexcept
@@ -1089,6 +1116,7 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
     {
         return value;
     }
+    const sc::EnemyScalingOverride ovr = EnemyOverrideForSlot(slot);
     return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildEnemyStatPlan({
         .value = value,
         .kind = *kind,
@@ -1102,6 +1130,13 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .boss_scaling_mode = s_options.boss_scaling_mode,
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
+        .enemy_type = (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+                          ? static_cast<int>(g_BattleEnemyBattlers[slot].enemy_id.byte.type)
+                          : -1,
+        .encounter_id = static_cast<int>(g_Battle.encounter),
+        .family = EnemyFamilyForSlot(slot),
+        .config = &runtime::HostScalingConfig(),
+        .enemy_override = ovr,
     }));
 }
 
@@ -1111,8 +1146,9 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
     (void)va_arg(context, int);
     const int native_level = va_arg(context, int);
     (void)va_arg(context, int);
+    const sc::EnemyScalingOverride ovr = EnemyOverrideForSlot(slot);
     if (value <= 0 || native_level <= 0 ||
-        (s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
+        (!ovr.active && s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
          s_options.monster_level_scaling <= sc::kAreaScalingOff &&
          EffectiveWorldTier() == sc::kWorldTierNeutral))
     {
@@ -1149,13 +1185,22 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
         .boss_scaling_mode = s_options.boss_scaling_mode,
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
+        .enemy_type = (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+                          ? static_cast<int>(g_BattleEnemyBattlers[slot].enemy_id.byte.type)
+                          : -1,
+        .encounter_id = static_cast<int>(g_Battle.encounter),
+        .family = EnemyFamilyForSlot(slot),
+        .config = &runtime::HostScalingConfig(),
+        .enemy_override = ovr,
     }));
 }
 
 std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
 {
     if ((s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
-         s_options.monster_level_scaling <= sc::kAreaScalingOff) ||
+         s_options.monster_level_scaling <= sc::kAreaScalingOff &&
+         EffectiveWorldTier() <= sc::kWorldTierNeutral &&
+         ActiveScaleCurve() == sc::ScaleCurve::Off) ||
         battler_index < BATTLE_PARTY_CHARACTERS_COUNT || battler_index >= COMBATANT_COUNT)
     {
         return std::nullopt;
@@ -1163,7 +1208,7 @@ std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
     const int slot = battler_index - BATTLE_PARTY_CHARACTERS_COUNT;
     const int base_level = s_enemy_native_level[slot];
     const int effective_level = s_enemy_effective_level[slot];
-    if (base_level <= 0 || effective_level <= 0 || effective_level == base_level)
+    if (base_level <= 0 || effective_level <= 0)
     {
         return std::nullopt;
     }
@@ -1271,11 +1316,15 @@ sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
 void HandleEnemySpawnEvent(va_list context)
 {
     const int slot = va_arg(context, int);
-    if ((s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
-         s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         EffectiveWorldTier() == sc::kWorldTierNeutral &&
-         s_options.enemy_pack_scaling <= sc::kEnemyPackOff) ||
-        slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
+    if (slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
+    {
+        return;
+    }
+    const sc::EnemyScalingOverride ovr = EnemyOverrideForSlot(slot);
+    if (!ovr.active && s_options.difficulty_scaling_mode == sc::kDifficultyModeOff &&
+        s_options.monster_level_scaling <= sc::kAreaScalingOff &&
+        EffectiveWorldTier() == sc::kWorldTierNeutral &&
+        s_options.enemy_pack_scaling <= sc::kEnemyPackOff)
     {
         return;
     }
@@ -1284,7 +1333,7 @@ void HandleEnemySpawnEvent(va_list context)
     const int effective = s_enemy_effective_level[slot];
     RefreshBattleDifficultyPct(effective - base_level);
     const uint16_t zenny = g_BattleEnemyBattlers[slot].zenny;
-    if (zenny == 0U || ((base_level <= 0 || effective == base_level) &&
+    if (zenny == 0U || (!ovr.active && (base_level <= 0 || effective == base_level) &&
                         EffectiveWorldTier() == sc::kWorldTierNeutral))
     {
         return;
@@ -1304,6 +1353,11 @@ void HandleEnemySpawnEvent(va_list context)
             .boss_scaling_mode = s_options.boss_scaling_mode,
             .party_avg_level = PartyAverageLevel(),
             .max_level = s_options.max_level,
+            .enemy_type = static_cast<int>(g_BattleEnemyBattlers[slot].enemy_id.byte.type),
+            .encounter_id = static_cast<int>(g_Battle.encounter),
+            .family = EnemyFamilyForSlot(slot),
+            .config = &runtime::HostScalingConfig(),
+            .enemy_override = ovr,
         })));
 }
 

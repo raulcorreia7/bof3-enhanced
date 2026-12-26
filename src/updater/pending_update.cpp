@@ -120,8 +120,12 @@ void CleanupInvalidPending(const std::filesystem::path& data_dir,
                            const std::filesystem::path& install_dir,
                            const PendingUpdateManifest& manifest)
 {
-    if (!manifest.staging_dir.empty() && !install_dir.empty() &&
-        !PathsOverlap(install_dir, manifest.staging_dir))
+    const bool safe_to_remove_staging =
+        !manifest.staging_dir.empty() && !install_dir.empty() &&
+        !PathsOverlap(install_dir, manifest.staging_dir) &&
+        (manifest.backup_dir.empty() || !PathsOverlap(manifest.backup_dir, manifest.staging_dir)) &&
+        (data_dir.empty() || !PathsOverlap(data_dir, manifest.staging_dir));
+    if (safe_to_remove_staging)
     {
         core::RemoveDirectoryQuietly(manifest.staging_dir);
     }

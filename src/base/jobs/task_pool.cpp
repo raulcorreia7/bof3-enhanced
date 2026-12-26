@@ -1,5 +1,6 @@
 #include "base/jobs/task_pool.h"
 
+#include "base/fs/fs.h"
 #include "base/os/os.h"
 
 #include <algorithm>
@@ -10,6 +11,12 @@
 #include <memory>
 #include <thread>
 #include <utility>
+
+#if defined(__linux__)
+  #include <cstdio>
+  #include <limits>
+  #include <sched.h>
+#endif
 
 namespace core::jobs
 {
@@ -64,6 +71,43 @@ void CompleteDroppedJob(TaskCounter* counter) noexcept
     {
         counter->Done(1U);
     }
+}
+
+unsigned int AvailableHardwareThreads() noexcept
+{
+    unsigned int count = std::thread::hardware_concurrency();
+#if defined(__linux__)
+    cpu_set_t mask{};
+    CPU_ZERO(&mask);
+    if (sched_getaffinity(0, sizeof(mask), &mask) == 0)
+    {
+        const int aff = CPU_COUNT(&mask);
+        if (aff > 0)
+        {
+            count = static_cast<unsigned int>(aff);
+        }
+    }
+    // Honor cgroup v2 CPU bandwidth quota when set (e.g. "200000 100000" -> 2 CPUs).
+    if (const core::memory::UniqueFile f = core::OpenFile("/sys/fs/cgroup/cpu.max", "r"); f)
+    {
+        unsigned long long quota = 0ULL;
+        unsigned long long period = 0ULL;
+        const int parsed = std::fscanf(f.get(), "%llu %llu", &quota, &period);
+        if (parsed == 2 && quota > 0ULL && period > 0ULL)
+        {
+            const unsigned long long max_q = std::numeric_limits<unsigned long long>::max();
+            const unsigned long long rounded = quota <= max_q - (period - 1ULL)
+                                                   ? (quota + period - 1ULL) / period
+                                                   : quota / period;
+            const unsigned long long clamped = std::max<unsigned long long>(1ULL, rounded);
+            const unsigned int cgroup_cpus = clamped > std::numeric_limits<unsigned int>::max()
+                                                 ? std::numeric_limits<unsigned int>::max()
+                                                 : static_cast<unsigned int>(clamped);
+            count = count > 0U ? std::min(count, cgroup_cpus) : cgroup_cpus;
+        }
+    }
+#endif
+    return count;
 }
 
 } // namespace
@@ -265,7 +309,7 @@ TaskPool::TaskPool(std::size_t worker_count, std::size_t capacity_per_queue)
     }
     if (worker_count == 0U)
     {
-        const unsigned int hardware = std::thread::hardware_concurrency();
+        const unsigned int hardware = AvailableHardwareThreads();
         const std::size_t available = hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
         worker_count =
             std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U, kMaxDefaultWorkers);
@@ -388,7 +432,10 @@ bool TaskPool::SubmitNode(JobNode* job, TaskPriority priority) noexcept
         BoundedQueue& queue = priority == TaskPriority::High ? m_high : m_normal;
         if (!queue.Enqueue(job))
         {
-            m_queued.fetch_sub(1U, std::memory_order_relaxed);
+            if (m_queued.fetch_sub(1U, std::memory_order_acq_rel) == 1U)
+            {
+                m_queued.notify_all();
+            }
             m_submitted.fetch_sub(1U, std::memory_order_relaxed);
             m_dropped.fetch_add(1U, std::memory_order_relaxed);
             m_active_submits.fetch_sub(1U, std::memory_order_acq_rel);
@@ -472,7 +519,10 @@ void TaskPool::ExecuteJob(JobNode* job) noexcept
     std::shared_ptr<TaskCounter> owned = std::move(job->owned_counter);
     ReleaseJobNode(job);
     m_completed.fetch_add(1U, std::memory_order_release);
-    m_queued.fetch_sub(1U, std::memory_order_release);
+    if (m_queued.fetch_sub(1U, std::memory_order_acq_rel) == 1U)
+    {
+        m_queued.notify_all();
+    }
     if (raw != nullptr)
     {
         raw->Done(1U);
@@ -566,11 +616,25 @@ void TaskPool::Drain()
 
 void TaskPool::DrainPending() noexcept
 {
+    // External callers wait until m_queued transitions to 0 (notified via notify_all on 1 -> 0).
+    // If m_queued is already 0, re-check m_active_submits so in-flight SubmitNode calls finish.
     const std::size_t worker_index = CurrentWorkerIndex();
-    while (m_queued.load(std::memory_order_acquire) != 0U ||
-           m_active_submits.load(std::memory_order_acquire) != 0U)
+    for (;;)
     {
-        if (!TryRunOne(worker_index))
+        const std::uint64_t q = m_queued.load(std::memory_order_acquire);
+        if (q == 0U && m_active_submits.load(std::memory_order_acquire) == 0U)
+        {
+            return;
+        }
+        if (TryRunOne(worker_index))
+        {
+            continue;
+        }
+        if (q != 0U)
+        {
+            m_queued.wait(q, std::memory_order_acquire);
+        }
+        else
         {
             std::this_thread::yield();
         }

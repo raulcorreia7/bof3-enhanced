@@ -16,6 +16,7 @@
 #include "../suite.h"
 #include "base/math/endian.h"
 #include "base/math/hash.h"
+#include "base/memory/raii.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "replay_test.h"
@@ -416,6 +417,7 @@ void VerifyNonGPUResidentPointers(psx::IDiscSource& disc, runtime::Game game, ps
         CHECK((machine && machine->CanSnapshot()));
         return;
     }
+    const auto clear_resident = core::memory::MakeScopeExit(psx::ClearResidentRegions);
     psx::RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(&target_value),
                                 sizeof(target_value));
     psx::RegisterResidentRegion(reinterpret_cast<std::uint8_t*>(ptrs.data()), sizeof(ptrs));

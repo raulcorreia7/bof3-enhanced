@@ -41,15 +41,16 @@ add_custom_command(
     VERBATIM
 )
 bof3_add_suite(base_suite)
-target_link_libraries(base_suite PRIVATE core build_info scaling_math)
+target_link_libraries(base_suite PRIVATE core build_info scaling_toml)
 target_include_directories(
     base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
+target_include_directories(base_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 bof3_reuse_pch(stl_pch base_suite)
 bof3_suite_add(base_suite core_test DOCTEST SOURCES base/core_test.cpp TIMEOUT 60)
 bof3_suite_add(base_suite build_info_test DOCTEST SOURCES base/build_info_test.cpp)
 bof3_suite_add(base_suite dev_room_layout_test DOCTEST SOURCES game/dev_room_layout_test.cpp)
-bof3_suite_add(base_suite mechanics_sim_test DOCTEST SOURCES runtime/engine_test_mechanics_sim.cpp)
+bof3_suite_add(base_suite scaling_test DOCTEST SOURCES scaling/scaling_test.cpp)
 bof3_suite_add(
     base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mods/mod_dispatch.cpp" "${_hook_table}"
 )
@@ -334,7 +335,7 @@ if(ENHANCED_BUILD_GAME)
         add_library(field_records_test_obj OBJECT game/field_records_test.cpp)
         target_compile_options(field_records_test_obj PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
         target_link_libraries(field_records_test_obj PRIVATE doctest_headers psyq_compat game_code_headers project_options)
-        bof3_suite_add(game_code_suite field_records_test DOCTEST CASES game/field_records_test.cpp LIBS field_records_test_obj scaling_math)
+        bof3_suite_add(game_code_suite field_records_test DOCTEST CASES game/field_records_test.cpp LIBS field_records_test_obj scaling)
     endif()
 endif()
 

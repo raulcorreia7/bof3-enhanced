@@ -1,7 +1,10 @@
 #include "console/memcard.h"
 
 #include "base/fs/fs.h"
+#include "base/math/endian.h"
 #include "base/math/math.h"
+#include "base/memory/string_map.h"
+#include "base/os/os.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
@@ -32,6 +35,9 @@ using namespace runtime;
 namespace
 {
 
+constexpr std::size_t kMemCardDirBytes = (psx::kMemCardSlotCount + 1U) * psx::kMemCardFrameSize;
+constexpr std::uint32_t kMemCardBlockInUseFirst = 0x51U;
+
 struct MemCardEntry
 {
     std::string name;
@@ -39,62 +45,158 @@ struct MemCardEntry
     bool exists = false;
 };
 
-int CountUsedCardBlocks(const std::filesystem::path& path)
+struct CachedCardFile
 {
-    const auto bytes = core::ReadFileBytes(path, nullptr, psx::kMemCardSize);
-    if (!bytes || !psx::IsMemCardImage(*bytes))
+    core::RegularFileStamp stamp{};
+    int used_blocks = 0;
+    std::uint64_t seen_gen = 0U;
+};
+
+struct MemCardListCache
+{
+    std::filesystem::path dir;
+    std::string slot1;
+    std::string slot2;
+    bool valid = false;
+    std::uint64_t generation = 0U;
+    core::memory::StringMap<CachedCardFile> files;
+    std::vector<MemCardEntry> entries;
+};
+
+MemCardListCache& CardListCache()
+{
+    static MemCardListCache s_cache;
+    return s_cache;
+}
+
+void InvalidateCardListCache() noexcept
+{
+    MemCardListCache& cache = CardListCache();
+    cache.valid = false;
+    cache.files.clear();
+    cache.entries.clear();
+}
+
+int CountUsedCardBlocks(const std::filesystem::path& path, std::uintmax_t file_size)
+{
+    if (file_size != psx::kMemCardSize)
+    {
+        return 0;
+    }
+    const core::memory::UniqueFile file = core::OpenFile(path, "rb");
+    if (!file)
+    {
+        return 0;
+    }
+    std::array<std::uint8_t, kMemCardDirBytes> header{};
+    if (std::fread(header.data(), 1U, header.size(), file.get()) != header.size())
+    {
+        return 0;
+    }
+    if (header[0] != 'M' || header[1] != 'C')
     {
         return 0;
     }
     int used = 0;
-    for (int slot = 1; std::cmp_less_equal(slot, psx::kMemCardSlotCount); ++slot)
+    for (std::size_t slot = 1U; slot <= psx::kMemCardSlotCount; ++slot)
     {
-        used += psx::IsMemCardSlotOccupied(*bytes, slot) ? 1 : 0;
+        const std::uint8_t* frame = header.data() + (slot * psx::kMemCardFrameSize);
+        used += core::ReadLe32(frame) == kMemCardBlockInUseFirst ? 1 : 0;
     }
     return used;
 }
 
-void AddUniqueName(std::vector<std::string>& names, std::string n)
+void AppendMissingSlotEntry(std::vector<MemCardEntry>& entries,
+                            const core::memory::StringMap<CachedCardFile>& files,
+                            std::string_view slot_name)
 {
-    if (!n.empty() && std::ranges::find(names, n) == names.end())
+    if (!slot_name.empty() && !files.contains(slot_name))
     {
-        names.push_back(std::move(n));
+        entries.push_back({std::string(slot_name), 0, false});
     }
 }
 
-std::vector<std::string> CollectCardNames(const std::filesystem::path& dir, const Settings& st)
+void RebuildCardEntries(MemCardListCache& cache, std::string slot1, std::string slot2)
 {
-    std::vector<std::string> names;
-    AddUniqueName(names, psx::DiskCardStore::NormalizeCardName(0, st.memcard_slot1));
-    AddUniqueName(names, psx::DiskCardStore::NormalizeCardName(1, st.memcard_slot2));
-    std::error_code ec;
-    if (!dir.empty() && std::filesystem::is_directory(dir, ec))
+    cache.entries.clear();
+    cache.entries.reserve(cache.files.size() + 2U);
+    for (const auto& [name, info] : cache.files)
     {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        cache.entries.push_back({name, info.used_blocks, true});
+    }
+    AppendMissingSlotEntry(cache.entries, cache.files, slot1);
+    if (slot2 != slot1)
+    {
+        AppendMissingSlotEntry(cache.entries, cache.files, slot2);
+    }
+    std::ranges::sort(cache.entries, {}, &MemCardEntry::name);
+    cache.slot1 = std::move(slot1);
+    cache.slot2 = std::move(slot2);
+    cache.valid = true;
+}
+
+const std::vector<MemCardEntry>& ListMemoryCardImages(const std::filesystem::path& dir,
+                                                      const Settings& st)
+{
+    MemCardListCache& cache = CardListCache();
+    std::string slot1 = psx::DiskCardStore::NormalizeCardName(0, st.memcard_slot1);
+    std::string slot2 = psx::DiskCardStore::NormalizeCardName(1, st.memcard_slot2);
+    bool changed = !cache.valid || cache.slot1 != slot1 || cache.slot2 != slot2;
+    if (cache.dir != dir)
+    {
+        cache.dir = dir;
+        cache.files.clear();
+        changed = true;
+    }
+    const std::uint64_t gen = ++cache.generation;
+    std::size_t seen_count = 0U;
+    std::error_code ec;
+    if (!dir.empty() && std::filesystem::is_directory(dir, ec) && !ec)
+    {
+        std::filesystem::directory_iterator it(dir, ec);
+        const std::filesystem::directory_iterator end;
+        for (; !ec && it != end; it.increment(ec))
         {
-            if (entry.is_regular_file(ec) && psx::IsMemCardPath(entry.path()))
+            const std::filesystem::directory_entry& entry = *it;
+            if (!psx::IsMemCardPath(entry.path()))
             {
-                AddUniqueName(names, entry.path().filename().generic_string());
+                continue;
+            }
+            core::RegularFileStamp stamp{};
+            if (!core::ReadRegularFileStamp(entry.path(), stamp))
+            {
+                continue;
+            }
+            std::string name = entry.path().filename().generic_string();
+            ++seen_count;
+            if (const auto found = cache.files.find(name); found != cache.files.end())
+            {
+                found->second.seen_gen = gen;
+                if (found->second.stamp != stamp)
+                {
+                    found->second.stamp = stamp;
+                    found->second.used_blocks = CountUsedCardBlocks(entry.path(), stamp.size);
+                    changed = true;
+                }
+            }
+            else
+            {
+                const int used = CountUsedCardBlocks(entry.path(), stamp.size);
+                cache.files.emplace(std::move(name), CachedCardFile{stamp, used, gen});
+                changed = true;
             }
         }
     }
-    std::ranges::sort(names);
-    return names;
-}
-
-std::vector<MemCardEntry> ListMemoryCardImages(const std::filesystem::path& dir, const Settings& st)
-{
-    std::vector<std::string> names = CollectCardNames(dir, st);
-    std::vector<MemCardEntry> out;
-    out.reserve(names.size());
-    std::error_code ec;
-    for (std::string& name : names)
+    if (seen_count != cache.files.size())
     {
-        const std::filesystem::path full = dir.empty() ? std::filesystem::path{} : (dir / name);
-        const bool exists = !full.empty() && std::filesystem::exists(full, ec);
-        out.push_back({std::move(name), exists ? CountUsedCardBlocks(full) : 0, exists});
+        std::erase_if(cache.files, [gen](const auto& kv) { return kv.second.seen_gen != gen; });
+        changed = true;
     }
-    return out;
+    if (changed)
+    {
+        RebuildCardEntries(cache, std::move(slot1), std::move(slot2));
+    }
+    return cache.entries;
 }
 
 std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem,
@@ -117,6 +219,10 @@ void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const st
                     const std::string& fail_msg)
 {
     const bool ok = core::WriteFileAtomic(dir / name, data);
+    if (ok)
+    {
+        InvalidateCardListCache();
+    }
     PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : ui::kDanger);
 }
 
@@ -179,6 +285,7 @@ void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Setting
         }
         return;
     }
+    InvalidateCardListCache();
     st.memcard_slot1 = st.memcard_slot1 == name ? "card1.mcr" : st.memcard_slot1;
     st.memcard_slot2 = st.memcard_slot2 == name ? "card2.mcr" : st.memcard_slot2;
     SaveCurrentSettings(ov);
@@ -289,7 +396,7 @@ void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     const std::filesystem::path dir =
         !ov.cfg.host.save_dir.empty() ? ov.cfg.host.save_dir : OverlayDataDir(ov);
-    const std::vector<MemCardEntry> cards = ListMemoryCardImages(dir, st);
+    const std::vector<MemCardEntry>& cards = ListMemoryCardImages(dir, st);
     AppendMemoryCardSlotRows(builder, st, cards);
     AppendMemoryCardCreateRows(ov, builder, dir, st);
     AppendMemoryCardDeleteRows(ov, builder, dir, st, cards);

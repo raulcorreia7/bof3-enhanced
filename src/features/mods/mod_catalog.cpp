@@ -1,13 +1,13 @@
 #include "features/mods/mod_catalog.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "features/mods/script/manifest.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -350,7 +350,7 @@ bool ValidMask(const PackArchive& pack, std::string_view name, int scale,
 }
 
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
-                     picosha2::hash256_one_by_one& hasher)
+                     core::Sha256& hasher)
 {
     constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
     const auto name = path.substr(prefix.size());
@@ -373,8 +373,8 @@ bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string
     {
         return false;
     }
-    hasher.process(path.begin(), path.end());
-    hasher.process(raw, raw + bytes->size());
+    hasher.Update(path);
+    hasher.Update(payload);
     return true;
 }
 
@@ -392,7 +392,7 @@ std::string_view TexturePrefix(std::string_view path)
 
 bool ReadTextures(const PackArchive& pack, ModPack& mod)
 {
-    picosha2::hash256_one_by_one hasher;
+    core::Sha256 hasher;
     bool any = false;
     for (const auto path : pack.Files())
     {
@@ -411,9 +411,8 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     {
         return false;
     }
-    hasher.finish();
-    mod.texture_digest = picosha2::get_hash_hex_string(hasher);
-    return true;
+    mod.texture_digest = hasher.FinalizeHex();
+    return !mod.texture_digest.empty();
 }
 
 template <typename ReadRuleFn> bool LoadBrightmapRules(ModPack& mod, ReadRuleFn&& read_rule)
@@ -454,6 +453,7 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
                          ModPack& mod)
 {
     if (!ReadOptionalArchiveDoc(pack, manifest.ui_layout, mod.ui_layout) ||
+        !ReadOptionalArchiveDoc(pack, manifest.scaling_rules, mod.scaling_rules) ||
         !ReadOptionalArchiveDoc(pack, manifest.brightmaps, mod.brightmaps) ||
         !ReadOptionalArchiveDoc(pack, manifest.mapping, mod.mapping))
     {
@@ -471,8 +471,9 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
 
 bool HasAuxiliaryPayload(const ModPack& mod) noexcept
 {
-    return !mod.ui_layout.empty() || !mod.brightmaps.empty() || !mod.mapping.empty() ||
-           !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() || mod.session_media;
+    return !mod.ui_layout.empty() || !mod.scaling_rules.empty() || !mod.brightmaps.empty() ||
+           !mod.mapping.empty() || !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() ||
+           mod.session_media;
 }
 
 bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
@@ -829,6 +830,7 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
         ReadFirstLooseFont(path, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
                                   "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
     if (!ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) ||
+        !ReadLooseAsset(path, manifest.scaling_rules, mod.scaling_rules) ||
         !ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) ||
         !ReadLooseAsset(path, manifest.mapping, mod.mapping))
     {
@@ -845,7 +847,8 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
 
 bool HasDevelopmentAuxAssets(const modding::PackManifest& entry) noexcept
 {
-    return entry.movie || entry.media || entry.ui_layout || entry.brightmaps || entry.mapping;
+    return entry.movie || entry.media || entry.ui_layout || entry.scaling_rules ||
+           entry.brightmaps || entry.mapping;
 }
 
 std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)

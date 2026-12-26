@@ -137,9 +137,15 @@ bool StepSmallToken(StbDecompState& st, std::uint8_t b0)
     constexpr std::uint8_t kTagMatchMed = 0x40U;
     constexpr std::uint8_t kTagLitShort = 0x20U;
     constexpr std::uint32_t kMedBase = 0x4000U;
+    const std::size_t avail = st.in.size() - st.in_pos;
     const std::uint8_t* p = st.in.data() + st.in_pos;
     if (b0 >= kTagMatchShort)
     {
+        if (avail < 2U)
+        {
+            st.error = true;
+            return false;
+        }
         st.CopyMatch(static_cast<std::size_t>(p[1]) + 1U,
                      static_cast<std::size_t>(b0 - kTagMatchShort) + 1U);
         st.in_pos += 2U;
@@ -147,6 +153,11 @@ bool StepSmallToken(StbDecompState& st, std::uint8_t b0)
     }
     if (b0 >= kTagMatchMed)
     {
+        if (avail < kTokLen3)
+        {
+            st.error = true;
+            return false;
+        }
         st.CopyMatch(static_cast<std::size_t>(core::ReadBe16(p) - kMedBase) + 1U,
                      static_cast<std::size_t>(p[2]) + 1U);
         st.in_pos += kTokLen3;
@@ -169,9 +180,15 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     constexpr std::uint32_t kBase24A = 0x180000U;
     constexpr std::uint32_t kBase24B = 0x100000U;
     constexpr std::uint32_t kBaseLitMed = 0x0800U;
+    const std::size_t avail = st.in.size() - st.in_pos;
     const std::uint8_t* p = st.in.data() + st.in_pos;
     if (b0 >= kTagMatch24A)
     {
+        if (avail < kTokLen4)
+        {
+            st.error = true;
+            return false;
+        }
         st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24A) + 1U,
                      static_cast<std::size_t>(p[kByteIdx3]) + 1U);
         st.in_pos += kTokLen4;
@@ -179,6 +196,11 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     }
     if (b0 >= kTagMatch24B)
     {
+        if (avail < kTokLen5)
+        {
+            st.error = true;
+            return false;
+        }
         st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24B) + 1U,
                      static_cast<std::size_t>(core::ReadBe16(p + kByteIdx3)) + 1U);
         st.in_pos += kTokLen5;
@@ -186,6 +208,11 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     }
     if (b0 >= kTagLitMed)
     {
+        if (avail < 2U)
+        {
+            st.error = true;
+            return false;
+        }
         const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p) - kBaseLitMed) + 1U;
         st.CopyLit(st.in_pos + 2U, len);
         st.in_pos += 2U + len;
@@ -193,6 +220,11 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     }
     if (b0 == kTagLitLong)
     {
+        if (avail < kTokLen3)
+        {
+            st.error = true;
+            return false;
+        }
         const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p + 1)) + 1U;
         st.CopyLit(st.in_pos + kTokLen3, len);
         st.in_pos += kTokLen3 + len;
@@ -201,6 +233,12 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     if (b0 == kTagMatchLongA || b0 == kTagMatchLongB)
     {
         const bool is_a = b0 == kTagMatchLongA;
+        const std::size_t hdr = is_a ? kTokLen5 : kTokLen6;
+        if (avail < hdr)
+        {
+            st.error = true;
+            return false;
+        }
         const std::size_t len =
             (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : core::ReadBe16(p + kByteIdx4)) + 1U;
         st.CopyMatch(static_cast<std::size_t>(ReadBe24(p + 1)) + 1U, len);
@@ -877,6 +915,14 @@ bool FontAtlas::Impl::GrowAtlasHeight()
             (void)cp;
             g.v0 *= kGrowHalf;
             g.v1 *= kGrowHalf;
+        }
+        for (std::size_t i = 0U; i < face.ascii_glyphs.size(); ++i)
+        {
+            if (face.ascii_glyph_valid[i] != 0U)
+            {
+                face.ascii_glyphs[i].v0 *= kGrowHalf;
+                face.ascii_glyphs[i].v1 *= kGrowHalf;
+            }
         }
     }
     band_y = old_h;

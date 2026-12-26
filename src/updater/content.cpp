@@ -1,10 +1,11 @@
 #include "updater/content.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "updater/update.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -44,12 +45,6 @@ constexpr std::size_t kMaxStateFiles = 65536U;
 constexpr std::size_t kContentSHA256HexChars = 64U;
 constexpr unsigned char kContentMinPrintableAscii = 0x20U;
 
-std::string SHA256Text(std::string_view text)
-{
-    const auto* begin = reinterpret_cast<const unsigned char*>(text.data());
-    return picosha2::hash256_hex_string(begin, begin + text.size());
-}
-
 bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::string& hash_out)
 {
     std::error_code ec;
@@ -66,17 +61,18 @@ bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::s
     size_out = static_cast<std::uint64_t>(raw_size);
     if (size_out == 0U)
     {
-        hash_out = SHA256Text({});
-        return true;
+        hash_out = core::Sha256::Hex(std::string_view{});
+        return !hash_out.empty();
     }
     core::MappedFile mapped = core::MappedFile::Open(path, true);
     if (!mapped.IsOpen() || mapped.Size() != size_out)
     {
         return false;
     }
-    const auto* begin = reinterpret_cast<const unsigned char*>(mapped.Data());
-    hash_out = picosha2::hash256_hex_string(begin, begin + mapped.Size());
-    return true;
+    const std::span<const std::uint8_t> view(reinterpret_cast<const std::uint8_t*>(mapped.Data()),
+                                             mapped.Size());
+    hash_out = core::Sha256::Hex(view);
+    return !hash_out.empty();
 }
 
 bool ValidRelativePart(std::string_view part) noexcept
@@ -486,7 +482,7 @@ std::string SourceDigest(const ContentEntry& entry)
         canonical += NormalizeSha(file->sha256);
         canonical.push_back('\n');
     }
-    return SHA256Text(canonical);
+    return core::Sha256::Hex(canonical);
 }
 
 bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
@@ -1612,19 +1608,32 @@ bool AddStagedFile(const StageFileTarget& target, const std::string& relative,
 bool StageLooseEntry(const ContentEntry& entry, const std::vector<StageJob>& jobs,
                      std::size_t& job_index, const StageFileTarget& target, std::string& error)
 {
-    for (const auto& file : entry.files)
+    if (entry.type == ContentType::Files)
     {
-        const StageJob& job = jobs[job_index++];
-        const std::string output = JoinRelative(entry.target, file.path);
-        if (!SafeRelativePath(output) || IsProtectedContentPath(output) ||
-            !AddStagedFile(target, output, job.download_path, job.size, job.sha256))
+        for (const auto& file : entry.files)
+        {
+            if (job_index >= jobs.size())
+            {
+                error = std::format("cannot stage content entry {}", entry.id);
+                return false;
+            }
+            const StageJob& job = jobs[job_index++];
+            const std::string output = JoinRelative(entry.target, file.path);
+            if (!SafeRelativePath(output) || IsProtectedContentPath(output) ||
+                !AddStagedFile(target, output, job.download_path, job.size, job.sha256))
+            {
+                error = std::format("cannot stage content entry {}", entry.id);
+                return false;
+            }
+        }
+    }
+    else
+    {
+        if (job_index >= jobs.size())
         {
             error = std::format("cannot stage content entry {}", entry.id);
             return false;
         }
-    }
-    if (entry.type != ContentType::Files)
-    {
         const StageJob& job = jobs[job_index++];
         if (!SafeRelativePath(entry.target) || IsProtectedContentPath(entry.target) ||
             !AddStagedFile(target, entry.target, job.download_path, job.size, job.sha256))
@@ -1903,7 +1912,8 @@ bool ReplaceWithRestoreFile(const std::filesystem::path& temp, const std::filesy
         std::filesystem::rename(destination, old, ec);
         if (ec)
         {
-            std::filesystem::remove(temp, ec);
+            std::error_code cleanup_ec;
+            std::filesystem::remove(temp, cleanup_ec);
             error = std::format("cannot replace content file {}: {}", destination.string(),
                                 ec.message());
             return false;
@@ -1917,7 +1927,7 @@ bool ReplaceWithRestoreFile(const std::filesystem::path& temp, const std::filesy
         {
             std::filesystem::rename(old, destination, restore_ec);
         }
-        std::filesystem::remove(temp, ec);
+        std::filesystem::remove(temp, restore_ec);
         error =
             std::format("cannot restore content file {}: {}", destination.string(), ec.message());
         return false;
@@ -1990,7 +2000,8 @@ bool MoveOldFileAside(const std::filesystem::path& destination,
         std::filesystem::rename(destination, old_temp, ec);
         if (ec)
         {
-            std::filesystem::remove(new_temp, ec);
+            std::error_code cleanup_ec;
+            std::filesystem::remove(new_temp, cleanup_ec);
             error = std::format("cannot back up content file {}: {}", destination.string(),
                                 ec.message());
             return false;
@@ -1999,7 +2010,8 @@ bool MoveOldFileAside(const std::filesystem::path& destination,
     }
     if (ec != std::errc::no_such_file_or_directory)
     {
-        std::filesystem::remove(new_temp, ec);
+        std::error_code cleanup_ec;
+        std::filesystem::remove(new_temp, cleanup_ec);
         error = std::format("cannot inspect content destination {}: {}", destination.string(),
                             ec.message());
         return false;
@@ -2094,7 +2106,14 @@ bool RemoveOldFile(const std::filesystem::path& root, std::string_view relative,
         return false;
     }
     std::error_code missing_ec;
-    if (root.empty() || !std::filesystem::is_directory(root, missing_ec))
+    if (!std::filesystem::is_directory(root, missing_ec))
+    {
+        return true;
+    }
+    const std::filesystem::path candidate = root / std::filesystem::path(relative);
+    std::error_code probe_ec;
+    (void)std::filesystem::symlink_status(candidate, probe_ec);
+    if (probe_ec == std::errc::no_such_file_or_directory)
     {
         return true;
     }
@@ -2156,7 +2175,6 @@ struct ContentTransaction::Impl
     bool state_existed = false;
     std::vector<std::uint8_t> old_state;
     bool active = false;
-    bool finalized = false;
 };
 
 ContentTransaction::ContentTransaction() : m_impl(std::make_unique<Impl>()) {}
@@ -2204,33 +2222,56 @@ bool ReadExistingState(const std::filesystem::path& state_file, bool& state_exis
     return true;
 }
 
-void BuildApplyDesiredPaths(const ContentStaged& staged, std::unordered_set<std::string>& desired)
+void BuildApplyDesiredPaths(const ContentStaged& staged, core::memory::StringSet& desired)
 {
+    std::size_t total = 0U;
     for (const auto& entry : staged.unchanged)
     {
+        total += entry.files.size();
+    }
+    for (const auto& entry : staged.updated)
+    {
+        total += entry.files.size();
+    }
+    desired.reserve(total);
+    std::string key;
+    for (const auto& entry : staged.unchanged)
+    {
+        const std::string root = RootName(entry.root);
         for (const auto& file : entry.files)
         {
-            desired.insert(RootName(entry.root) + "|" + file.path);
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
+            desired.insert(key);
         }
     }
     for (const auto& entry : staged.updated)
     {
+        const std::string root = RootName(entry.installed.root);
         for (const auto& file : entry.files)
         {
-            desired.insert(RootName(entry.installed.root) + "|" + file.path);
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
+            desired.insert(key);
         }
     }
 }
 
-void CollectStalePaths(const ContentStaged& staged, const std::unordered_set<std::string>& desired,
+void CollectStalePaths(const ContentStaged& staged, const core::memory::StringSet& desired,
                        std::vector<std::pair<ContentRoot, std::string>>& stale)
 {
-    std::unordered_set<std::string> seen_stale;
+    core::memory::StringSet seen_stale;
+    std::string key;
     for (const auto& entry : staged.removals)
     {
+        const std::string root = RootName(entry.root);
         for (const auto& file : entry.files)
         {
-            const std::string key = RootName(entry.root) + "|" + file.path;
+            key.assign(root);
+            key.push_back('|');
+            key.append(file.path);
             if (!desired.contains(key) && seen_stale.insert(key).second)
             {
                 stale.emplace_back(entry.root, file.path);
@@ -2391,7 +2432,7 @@ bool ApplyTransactionFiles(const ContentStaged& staged, const std::filesystem::p
                            const std::filesystem::path& data_root, std::vector<Operation>& ops,
                            std::string& error)
 {
-    std::unordered_set<std::string> desired;
+    core::memory::StringSet desired;
     BuildApplyDesiredPaths(staged, desired);
     std::vector<std::pair<ContentRoot, std::string>> stale;
     CollectStalePaths(staged, desired, stale);
@@ -2459,8 +2500,6 @@ bool ContentTransaction::Apply(const ContentStaged& staged,
         (void)Rollback(rollback_error);
         return false;
     }
-    m_impl->active = true;
-    m_impl->finalized = false;
     return true;
 }
 
@@ -2498,7 +2537,6 @@ void ContentTransaction::Finalize() noexcept
     m_impl->ops.clear();
     m_impl->active = false;
     m_impl->old_state.clear();
-    m_impl->finalized = true;
     if (!m_impl->backup_dir.empty())
     {
         core::RemoveDirectoryQuietly(m_impl->backup_dir);

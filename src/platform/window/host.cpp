@@ -660,8 +660,14 @@ bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr)
     {
+        if (env != nullptr && activity != nullptr)
+        {
+            env->DeleteLocalRef(activity);
+        }
         return false;
     }
+    const auto free_activity =
+        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
     jobject vibrator = AcquireAndroidVibrator(env, activity);
     if (vibrator == nullptr)
     {
@@ -697,6 +703,8 @@ void StopHostVibration() noexcept
     {
         return;
     }
+    const auto free_activity =
+        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
     jobject vibrator = AcquireAndroidVibrator(env, activity);
     if (vibrator == nullptr)
     {
@@ -839,11 +847,6 @@ IHostVideo& HostVideo() noexcept
 bool UsesSdlRendererFallback() noexcept
 {
     return s_host.software != nullptr;
-}
-
-bool IsCpuSoftwareRenderer() noexcept
-{
-    return s_host.active_renderer == ActiveRendererBackend::Software;
 }
 
 namespace gfx
@@ -1179,11 +1182,6 @@ void AppendPriorVulkanError(std::string&& prior_vulkan_error)
             std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
     }
 }
-
-RendererFallbackPlan ResolvePlatformFallbackPlan(RendererMode mode) noexcept
-{
-    return ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
-}
 } // namespace
 
 static bool InitRenderer()
@@ -1199,8 +1197,12 @@ static bool InitRenderer()
                           : "Renderer must be auto, vulkan, or software.";
         return false;
     }
-    const RendererMode mode = *resolved;
-    const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
+    // Default headless runs to software rendering unless a backend was explicitly requested.
+    const RendererMode mode = (s_host.headless_mode && *resolved == RendererMode::Auto)
+                                  ? RendererMode::Software
+                                  : *resolved;
+    const RendererFallbackPlan plan =
+        ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
     if (plan.count == 0U)
     {
         if constexpr (kIsWasm)
@@ -1633,10 +1635,11 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
     {
         return false;
     }
-    std::fprintf(out.get(), "P6\n%d %d\n255\n", w, h);
-    std::fwrite(rgb.get(), static_cast<std::size_t>(kRgbBpp),
-                static_cast<std::size_t>(w) * static_cast<std::size_t>(h), out.get());
-    return true;
+    const std::size_t pixel_count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    const int header_written = std::fprintf(out.get(), "P6\n%d %d\n255\n", w, h);
+    const std::size_t pixels_written =
+        std::fwrite(rgb.get(), static_cast<std::size_t>(kRgbBpp), pixel_count, out.get());
+    return header_written > 0 && pixels_written == pixel_count && std::ferror(out.get()) == 0;
 }
 
 namespace
@@ -1645,23 +1648,6 @@ constexpr int kBackgroundWaitMs = 50;
 constexpr std::uint32_t kPlanCatchupTicks = 2U;
 constexpr std::int64_t kFramePresentToleranceNs = 1'500'000;
 constexpr std::int64_t kMinPresentIntervalNs = 1;
-
-bool IsLowPowerSession(std::uint64_t now_ns) noexcept
-{
-    if (IsHandheldOrGamescopeSession())
-    {
-        return true;
-    }
-    constexpr std::uint64_t kPowerPollIntervalNs = SDL_SECONDS_TO_NS(2);
-    static std::uint64_t s_last_power_poll_ns = 0U;
-    static SDL_PowerState s_cached_power_state = SDL_POWERSTATE_UNKNOWN;
-    if (s_last_power_poll_ns == 0U || now_ns >= s_last_power_poll_ns + kPowerPollIntervalNs)
-    {
-        s_last_power_poll_ns = now_ns;
-        s_cached_power_state = SDL_GetPowerInfo(nullptr, nullptr);
-    }
-    return s_cached_power_state == SDL_POWERSTATE_ON_BATTERY;
-}
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
@@ -1674,38 +1660,10 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Single OS sleep up to a measured adaptive spin tail so handhelds and battery hosts enter
-    // deep C-states cleanly between frames while landing on every VBlank.
-#if defined(_WIN32) || defined(__APPLE__)
-    static detail::AdaptiveSleepMargin s_sleep_margin{
-        .min_ns = 150'000,
-        .max_ns = 750'000,
-        .margin_ns = 350'000,
-    };
-#else
-    static detail::AdaptiveSleepMargin s_sleep_margin{
-        .min_ns = 80'000,
-        .max_ns = 500'000,
-        .margin_ns = 180'000,
-    };
-#endif
-    const std::uint64_t now_ns = SDL_GetTicksNS();
-    const std::uint64_t deadline_ns = now_ns + static_cast<std::uint64_t>(sleep_ns);
-    const std::int64_t margin_ns = s_sleep_margin.EffectiveMarginNs(IsLowPowerSession(now_ns));
-    if (sleep_ns > margin_ns)
-    {
-        const std::uint64_t req_sleep_ns = static_cast<std::uint64_t>(sleep_ns - margin_ns);
-        const std::uint64_t req_wake_ns = now_ns + req_sleep_ns;
-        SDL_DelayNS(req_sleep_ns);
-        const std::uint64_t woke_ns = SDL_GetTicksNS();
-        const std::int64_t oversleep_ns =
-            woke_ns > req_wake_ns ? static_cast<std::int64_t>(woke_ns - req_wake_ns) : 0;
-        s_sleep_margin.ObserveOversleep(oversleep_ns);
-    }
-    while (SDL_GetTicksNS() < deadline_ns)
-    {
-        SDL_CPUPauseInstruction();
-    }
+    // Vendored SDL_DelayNS uses nanosleep() on Unix (accurate to ~15 us on Linux with
+    // PR_SET_TIMERSLACK=1) and high-resolution waitable timers on Windows, without a busy-spin
+    // tail. Avoid SDL_DelayPrecise(), which wakes in 1 ms chunks.
+    SDL_DelayNS(static_cast<std::uint64_t>(sleep_ns));
 }
 
 bool IsHighHzInterpolationEnabled() noexcept
@@ -1787,14 +1745,40 @@ void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp ne
     }
 }
 
+std::optional<std::int64_t> SoftwareIdlePresentWaitNs(bool driver_vsync, bool idle_present,
+                                                      std::int64_t present_interval_ns,
+                                                      SteadyTp next_present, SteadyTp now) noexcept
+{
+    if (driver_vsync || !idle_present || present_interval_ns <= 0 || next_present == SteadyTp{})
+    {
+        return std::nullopt;
+    }
+    const std::int64_t to_present = NsBetween(now, next_present);
+    if (to_present <= 0)
+    {
+        return std::nullopt;
+    }
+    return core::Clamp<std::int64_t>(to_present, 0, present_interval_ns);
+}
+
 bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp next_present,
                            std::int64_t vblank_ns) noexcept
 {
     const bool idle_present_due = plan.idle_present && plan.present_interval_ns > 0 &&
                                   (next_present == SteadyTp{} || plan.sim_start >= next_present);
     const bool idle_vsync = plan.idle_present && driver_vsync;
-    if (plan.vblanks != 0U || idle_vsync || idle_present_due ||
-        plan.clock_plan.time_to_next_tick_ns <= 0)
+    if (plan.vblanks != 0U || idle_vsync || idle_present_due)
+    {
+        return false;
+    }
+    if (const auto wait_ns =
+            SoftwareIdlePresentWaitNs(driver_vsync, plan.idle_present, plan.present_interval_ns,
+                                      next_present, plan.sim_start))
+    {
+        SleepPacedNs(*wait_ns);
+        return true;
+    }
+    if (plan.clock_plan.time_to_next_tick_ns <= 0)
     {
         return false;
     }
@@ -2046,6 +2030,16 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
 
 void PacedLoop::SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept
 {
+    // Sleep directly to the software present grid instead of waking early at a VBlank boundary
+    // only to sleep again inside WaitBeforeSoftwarePresent.
+    if (const auto wait_ns =
+            SoftwareIdlePresentWaitNs(out.driver_vsync, out.idle_present, out.present_interval_ns,
+                                      m_next_present_tp, out.sim_start))
+    {
+        SleepPacedNs(*wait_ns);
+        out.slept = true;
+        return;
+    }
     if (out.clock_plan.time_to_next_tick_ns <= 0)
     {
         return;
@@ -2080,10 +2074,6 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     const bool idle_allowed =
         high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
-    if (TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
-    {
-        return;
-    }
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
     // target_hz; gating on a software deadline would only phase-beat and drop frames.
@@ -2097,6 +2087,10 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     if (out.vblanks > 0U)
     {
         out.present = console_caps_rate || due;
+        return;
+    }
+    if (idle_allowed && due && TrySkipIdleForVBlank(out, driver_vsync, vblank_ns))
+    {
         return;
     }
     out.present = idle_allowed && due;
@@ -2368,17 +2362,6 @@ extern "C"
     bool InitPlatform(void)
     {
         return platform::InitHostPlatform();
-    }
-
-    void ResetPlatform(void)
-    {
-        platform::gfx::detail::ResetGPUState();
-        platform::ShutdownHostPlatform();
-    }
-
-    void PsxBackend_SetTitle(const char* str)
-    {
-        platform::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

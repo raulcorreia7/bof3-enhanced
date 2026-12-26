@@ -29,13 +29,12 @@
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
-#include "runtime/scaling_math.h"
 #include "runtime/ui_skin.h"
+#include "scaling/formulas.h"
 #include "ui/menu/menu_contracts.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/settings_internal.h"
 #include "ui/screens/text_layer.h"
-#include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
@@ -1255,43 +1254,6 @@ void UpdateNav(OverlayState& ov, float dt)
     }
 }
 
-bool IsTitleOrLoadingScene(const runtime::Game& game)
-{
-    if (game.loading_title != nullptr && game.loading_title())
-    {
-        return true;
-    }
-    if (game.is_loading_transition != nullptr && game.is_loading_transition())
-    {
-        return true;
-    }
-    return game.read_title_menu != nullptr && game.read_title_menu().opacity > 0.0F;
-}
-
-bool ShouldDrawWidescreenGap(const OverlayState& ov)
-{
-    if (ov.mode == OverlayMode::MainMenu || platform::gfx::ShouldSuppressWidescreenBackdrop())
-    {
-        return false;
-    }
-    const runtime::Game* game = ov.cfg.host.game;
-    if (game == nullptr)
-    {
-        return true;
-    }
-    if (IsTitleOrLoadingScene(*game))
-    {
-        return false;
-    }
-    if (game->read_scene_state == nullptr)
-    {
-        return true;
-    }
-    constexpr std::int32_t kOpeningScenarioId = 16;
-    const runtime::SceneState world = game->read_scene_state();
-    return world.scenario_id != kOpeningScenarioId && (world.has_position || world.has_battle);
-}
-
 void DrawActiveOverlayLayers(OverlayState& ov)
 {
     if (ov.boot_phase != BootPhase::Running)
@@ -1304,14 +1266,6 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     {
         DrawForcedCaptureSurface(ov);
         return;
-    }
-    if (ov.active_backend != nullptr && !ov.cfg.host.vanilla && ShouldDrawWidescreenGap(ov))
-    {
-        ui::detail::EnsureSkinAtlasLoaded(ov);
-        const ui::UIFrame gap_frame = ui::detail::CurrentFrame(ov);
-        const ui::UITheme gap_theme = ui::detail::ActiveTheme(ov);
-        ui::DrawWidescreenGapFrame(ui::Canvas(ov.active_backend, gap_frame), gap_frame, gap_theme,
-                                   nullptr);
     }
     if (ov.text_layer)
     {
@@ -1604,19 +1558,16 @@ void PollDragonTierTransition(OverlayState& ov)
         baseline_tier == ov.last_baseline_dragon_tier &&
         effective_tier != ov.last_effective_dragon_tier)
     {
-        constexpr std::array<std::string_view, 10> kRomans = {
-            "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
-        };
-        const int clamped = std::clamp(effective_tier, 1, 10);
-        const std::string_view roman = kRomans[static_cast<std::size_t>(clamped - 1)];
-        const ui::Color4 tint = (effective_tier >= 10)  ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
-                                : (effective_tier >= 7) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
-                                : (effective_tier >= 4) ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
-                                                        : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
+        const int clamped = std::clamp(effective_tier, 1, scaling::kWorldTierMax);
+        const std::string_view roman = scaling::FormatDragonTierRoman(clamped);
+        const ui::Color4 tint = (effective_tier >= 20)   ? ui::Color4{0.62F, 0.94F, 1.00F, 1.0F}
+                                : (effective_tier >= 15) ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
+                                : (effective_tier >= 10) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
+                                : (effective_tier >= 5)  ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
+                                                         : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
         if (effective_tier > ov.last_effective_dragon_tier)
         {
-            const runtime::detail::WorldTierProfile wt =
-                runtime::detail::EvalWorldTierProfile(clamped);
+            const scaling::WorldTierProfile wt = scaling::EvalWorldTierProfile(clamped);
             const int exp_pct = static_cast<int>(std::llround((wt.exp_mult - 1.0) * 100.0));
             const int drop_pct = wt.rate_bonus_pct;
             PushToast(ov,

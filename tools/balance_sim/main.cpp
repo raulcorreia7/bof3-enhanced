@@ -2,12 +2,15 @@
 #include "evaluator.h"
 #include "model.h"
 #include "report_writer.h"
+#include "scaling/toml_codec.h"
 #include "sweep_runner.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #ifndef BALANCE_SIM_CONFIG
@@ -22,6 +25,8 @@ void PrintUsage()
     std::cout
         << "Usage: balance-sim [options]\n"
         << "  --config <path>      TOML config path (default: tools/balance_sim/config.toml)\n"
+        << "  --scaling <path>     Load custom data_scaling.toml override before sweeping\n"
+        << "  --dump-scaling       Print active ScalingConfig as canonical TOML and exit\n"
         << "  --out <dir>          Output directory (default: build/balance-sim)\n"
         << "  --threads <n>        Worker threads (default: hardware_concurrency)\n"
         << "  --preset <name>      Filter preset rows\n"
@@ -44,7 +49,7 @@ bool RequireCheck(bool ok, const char* msg)
 
 bool CheckNonCompoundingInvariants()
 {
-    namespace rd = runtime::detail;
+    namespace rd = scaling;
     bool ok = RequireCheck(rd::kCritAgiMaxBonusPct == 8.0, "lowered kCritAgiMaxBonusPct == 8.0");
     ok = ok && RequireCheck(rd::kSpellCritDefaultModern == 5, "lowered kSpellCritDefaultModern");
     ok = ok && RequireCheck(rd::kPartyEdgeHardCapPct == 15, "kPartyEdgeHardCapPct == 15");
@@ -63,34 +68,48 @@ bool CheckNonCompoundingInvariants()
     ok = ok && RequireCheck(scaled.stats.ap == rd::kEnemyApSentinel, "AP sentinel preserved");
 
     balance_sim::StatBlock def_stats{};
-    def_stats.def = 20;
-    const int edge_neg = balance_sim::EvalEnemyHitDamage(scaled, def_stats, 1, 0, 2, 1.0, -25);
-    const int edge_zero = balance_sim::EvalEnemyHitDamage(scaled, def_stats, 1, 0, 2, 1.0, 0);
-    const int edge_cap = balance_sim::EvalEnemyHitDamage(scaled, def_stats, 1, 0, 2, 1.0, 15);
-    const int edge_over = balance_sim::EvalEnemyHitDamage(scaled, def_stats, 1, 0, 2, 1.0, 50);
-    ok = ok && RequireCheck(edge_neg == edge_zero, "negative party edge ignored");
-    ok = ok && RequireCheck(edge_cap == edge_over, "party edge capped at 15%");
-    ok = ok && RequireCheck(edge_cap < edge_zero, "party edge reduces enemy damage");
-
-    balance_sim::StatBlock atk_stats{};
-    atk_stats.pwr = 300;
-    const int phys = balance_sim::EvalPlayerPhysicalDamage(atk_stats, scaled, 4, 0, 0, 100, false);
-    const double base_raw = std::max(1.0, 300.0 - (static_cast<double>(scaled.stats.def) * 0.5));
-    const double bonus =
-        static_cast<double>(rd::EvalBoundedStatBonusPct(
-            300, 99, rd::GetScaleCurveProfile(rd::ScaleCurve::Overdrive).skill_cap_pct,
-            rd::kSkillPwrHalfK, 125, true, rd::ScaleCurve::Overdrive)) /
-        100.0;
-    const double opp = static_cast<double>(rd::EvalOpposedFactorPct(300, scaled.stats.def, 125,
-                                                                    rd::ScaleCurve::Overdrive)) /
-                       100.0;
-    const double form =
-        static_cast<double>(rd::EvalFormationCurveBonusPct(
-            0, 0, true, rd::FormationBonusKind::Offense, rd::ScaleCurve::Overdrive)) /
-        100.0;
-    const double compounded = base_raw * bonus * opp * form;
-    ok = ok && RequireCheck(static_cast<double>(phys) <= compounded + 1.0,
-                            "additive physical damage does not compound above product");
+    def_stats.hp = 250;
+    def_stats.def = 40;
+    def_stats.intel = 40;
+    balance_sim::EnemySpec sample_enemy;
+    sample_enemy.name = "Dragonfly";
+    sample_enemy.tier = 0;
+    sample_enemy.base_level = 50;
+    sample_enemy.base.hp = 1440;
+    sample_enemy.base.ap = 160;
+    sample_enemy.base.pwr = 138;
+    sample_enemy.base.def = 60;
+    sample_enemy.base.agi = 64;
+    sample_enemy.base.intel = 74;
+    sample_enemy.spell = 58;
+    sample_enemy.breath = 66;
+    const balance_sim::ScaledEnemy dt0_e =
+        balance_sim::ComputeScaledEnemy(sample_enemy, 50, 0, 2, 2, 100, 255);
+    const balance_sim::ScaledEnemy dt5_e =
+        balance_sim::ComputeScaledEnemy(sample_enemy, 55, 5, 2, 2, 100, 255);
+    const balance_sim::ScaledEnemy dt10_e =
+        balance_sim::ComputeScaledEnemy(sample_enemy, 60, 10, 2, 2, 100, 255);
+    ok = ok && RequireCheck(
+                   balance_sim::EvalEnemyHitDamage(dt5_e, def_stats, 2, 0, 2, 1.0, 10, 5, 125) >
+                       balance_sim::EvalEnemyHitDamage(dt0_e, def_stats, 2, 0, 2, 1.0, 10, 0, 125),
+                   "enemy physical damage scales up from DT 0 to DT 5");
+    ok = ok && RequireCheck(
+                   balance_sim::EvalEnemyHitDamage(dt10_e, def_stats, 2, 0, 2, 1.0, 10, 10, 125) >
+                       balance_sim::EvalEnemyHitDamage(dt5_e, def_stats, 2, 0, 2, 1.0, 10, 5, 125),
+                   "enemy physical damage scales up from DT 5 to DT 10");
+    ok =
+        ok && RequireCheck(
+                  balance_sim::EvalEnemySpellDamage(dt10_e, def_stats, 2, 0, 2, 1.0, 10, 10, 125) >
+                      balance_sim::EvalEnemySpellDamage(dt0_e, def_stats, 2, 0, 2, 1.0, 10, 0, 125),
+                  "enemy spell damage scales up across DT");
+    ok = ok && RequireCheck(
+                   balance_sim::EvalEnemyBreathDamage(dt10_e, def_stats, 2, 0, 2, 1.0, 10, 125) >
+                       balance_sim::EvalEnemyBreathDamage(dt0_e, def_stats, 2, 0, 2, 1.0, 0, 125),
+                   "enemy breath damage scales up across DT");
+    ok = ok &&
+         RequireCheck(balance_sim::EvalEnemyDrainDamage(dt10_e, def_stats, 2, 0, 2, 1.0, 10, 125) >
+                          balance_sim::EvalEnemyDrainDamage(dt0_e, def_stats, 2, 0, 2, 1.0, 0, 125),
+                      "enemy drain damage scales up across DT");
 
     // AI Director closed-loop check: stomps increment active_tier & enemy target level,
     // struggles/wipes decrement them, and EvalDragonTrialTargetLevel is strictly monotonic.
@@ -201,9 +220,23 @@ bool ParseArgs(int argc, char** argv, balance_sim::CliOptions& opts, std::string
             opts.self_test = true;
             continue;
         }
+        if (arg == "--dump-scaling")
+        {
+            opts.dump_scaling = true;
+            continue;
+        }
         if (arg == "--quiet")
         {
             opts.quiet = true;
+        }
+        else if (arg == "--scaling")
+        {
+            const char* v = next();
+            if (v == nullptr)
+            {
+                return false;
+            }
+            opts.scaling_path = v;
         }
         else if (arg == "--config")
         {
@@ -291,6 +324,32 @@ int main(int argc, char** argv)
     if (opts.show_help)
     {
         PrintUsage();
+        return 0;
+    }
+    if (!opts.scaling_path.empty())
+    {
+        std::ifstream in(opts.scaling_path);
+        if (!in)
+        {
+            std::cerr << "balance-sim: failed to open scaling file: " << opts.scaling_path << '\n';
+            return 1;
+        }
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        scaling::ParsedScalingBundle bundle{};
+        std::string parse_err;
+        if (!scaling::ParseScalingConfigTOML(ss.str(), scaling::DefaultScalingConfig(), bundle,
+                                             &parse_err))
+        {
+            std::cerr << "balance-sim: invalid scaling TOML (" << opts.scaling_path
+                      << "): " << parse_err << '\n';
+            return 1;
+        }
+        scaling::ApplyParsedScalingBundle(bundle, true);
+    }
+    if (opts.dump_scaling)
+    {
+        std::cout << scaling::SerializeScalingConfigTOML(scaling::ActiveScalingConfig());
         return 0;
     }
     if (opts.self_test)

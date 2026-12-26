@@ -7,11 +7,13 @@
 #include <lz4.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -26,9 +28,21 @@ constexpr std::uint8_t kLiteralFlag = 0x80U;
 constexpr std::uint8_t kLiteralExtTag = 0xFFU;
 constexpr std::size_t kMaxShortRun = 127U;
 constexpr std::size_t kMinZeroRunBreak = 6U;
-constexpr std::size_t kDeltaPageBytes = 4096U;
+constexpr std::size_t kDeltaPageBytes = 256U;
 constexpr unsigned kBitsPerByte = 8U;
 constexpr std::size_t kCodecHeaderBytes = sizeof(std::uint32_t);
+constexpr std::array<std::uint8_t, 4> kDeltaMagic = {'B', 'D', 'L', '2'};
+constexpr std::size_t kDeltaSizeOffset = kDeltaMagic.size();
+constexpr std::size_t kDeltaPageSizeOffset = kDeltaSizeOffset + sizeof(std::uint32_t);
+constexpr std::size_t kDeltaHeaderBytes = kDeltaPageSizeOffset + sizeof(std::uint16_t);
+
+void WriteDeltaHeader(std::uint8_t* dst, std::uint32_t raw_size) noexcept
+{
+    std::memcpy(dst, kDeltaMagic.data(), kDeltaMagic.size());
+    core::WriteInt<std::uint32_t, false>(dst + kDeltaSizeOffset, raw_size);
+    core::WriteInt<std::uint16_t, false>(dst + kDeltaPageSizeOffset,
+                                         static_cast<std::uint16_t>(kDeltaPageBytes));
+}
 
 struct RleRun
 {
@@ -261,6 +275,11 @@ void Lz4DeltaCodec::ReleaseState()
     std::vector<std::uint64_t>().swap(m_lz4_state);
 }
 
+std::size_t Lz4DeltaCodec::StateBytes() const noexcept
+{
+    return m_lz4_state.capacity() * sizeof(std::uint64_t);
+}
+
 namespace
 {
 std::size_t DeltaPageCount(std::size_t raw_bytes) noexcept
@@ -299,10 +318,8 @@ bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std:
     return true;
 }
 
-std::size_t CollectDirtyXorPages(std::span<const std::uint8_t> base,
-                                 std::span<const std::uint8_t> target,
-                                 std::span<std::uint8_t> bitmap,
-                                 std::span<std::uint8_t> dirty_xor) noexcept
+std::size_t MarkDirtyPages(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
+                           std::span<std::uint8_t> bitmap) noexcept
 {
     const std::size_t raw_size = base.size();
     const std::size_t page_count = DeltaPageCount(raw_size);
@@ -317,12 +334,33 @@ std::size_t CollectDirtyXorPages(std::span<const std::uint8_t> base,
             bitmap[page / kBitsPerByte] =
                 static_cast<std::uint8_t>(bitmap[page / kBitsPerByte] |
                                           static_cast<std::uint8_t>(1U << (page % kBitsPerByte)));
-            XorBuffers(base.subspan(off, len), target.subspan(off, len),
-                       dirty_xor.subspan(dirty_bytes, len));
             dirty_bytes += len;
         }
     }
     return dirty_bytes;
+}
+
+void FillDirtyXorPages(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
+                       std::span<const std::uint8_t> bitmap,
+                       std::span<std::uint8_t> dirty_xor) noexcept
+{
+    const std::size_t raw_size = base.size();
+    std::size_t dst_off = 0U;
+    for (std::size_t b = 0U; b < bitmap.size(); ++b)
+    {
+        unsigned mask = bitmap[b];
+        while (mask != 0U)
+        {
+            const auto bit = static_cast<std::size_t>(std::countr_zero(mask));
+            mask &= (mask - 1U);
+            const std::size_t page = (b * kBitsPerByte) + bit;
+            const std::size_t off = page * kDeltaPageBytes;
+            const std::size_t len = std::min(kDeltaPageBytes, raw_size - off);
+            XorBuffers(base.subspan(off, len), target.subspan(off, len),
+                       dirty_xor.subspan(dst_off, len));
+            dst_off += len;
+        }
+    }
 }
 
 bool CountBitmapDirtyBytes(const std::uint8_t* bitmap, std::size_t bitmap_bytes,
@@ -378,7 +416,7 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
                         std::span<const std::uint8_t> dirty_xor,
                         std::vector<std::uint8_t>& out_delta, core::memory::Arena& scratch)
 {
-    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap.size();
+    const std::size_t prefix_bytes = kDeltaHeaderBytes + bitmap.size();
     const int max_dst = LZ4_compressBound(static_cast<int>(dirty_xor.size()));
     if (max_dst <= 0)
     {
@@ -387,9 +425,8 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
     std::vector<std::uint8_t> compress_fallback;
     const std::span<std::uint8_t> compress_scratch = AllocCodecScratch(
         scratch, prefix_bytes + static_cast<std::size_t>(max_dst), compress_fallback);
-    core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
-                                         static_cast<std::uint32_t>(raw_size));
-    std::memcpy(compress_scratch.data() + kCodecHeaderBytes, bitmap.data(), bitmap.size());
+    WriteDeltaHeader(compress_scratch.data(), static_cast<std::uint32_t>(raw_size));
+    std::memcpy(compress_scratch.data() + kDeltaHeaderBytes, bitmap.data(), bitmap.size());
     const int written = LZ4_compress_fast_extState(
         lz4_state.data(), reinterpret_cast<const char*>(dirty_xor.data()),
         reinterpret_cast<char*>(compress_scratch.data() + prefix_bytes),
@@ -403,27 +440,41 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
     return true;
 }
 
-bool DecodeAndApplyDirtyPages(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta,
-                              std::size_t prefix_bytes, const std::uint8_t* bitmap,
-                              std::size_t bitmap_bytes, std::size_t last_page,
-                              std::size_t last_page_len, std::size_t dirty_bytes)
+bool DecompressAndApply(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta,
+                        std::size_t prefix_bytes, const std::uint8_t* bitmap,
+                        std::size_t bitmap_bytes, std::size_t last_page, std::size_t last_page_len,
+                        std::span<std::uint8_t> dirty_xor) noexcept
 {
-    core::memory::ScratchLease lease;
-    lease.Acquire();
-    core::memory::ArenaScope scope(core::memory::SharedScratchArena());
-    std::vector<std::uint8_t> xor_fallback;
-    const std::span<std::uint8_t> dirty_xor =
-        AllocCodecScratch(core::memory::SharedScratchArena(), dirty_bytes, xor_fallback);
     const int decoded = LZ4_decompress_safe(
         reinterpret_cast<const char*>(delta.data() + prefix_bytes),
         reinterpret_cast<char*>(dirty_xor.data()), static_cast<int>(delta.size() - prefix_bytes),
-        static_cast<int>(dirty_bytes));
-    if (decoded < 0 || std::cmp_not_equal(decoded, dirty_bytes))
+        static_cast<int>(dirty_xor.size()));
+    if (decoded < 0 || std::cmp_not_equal(decoded, dirty_xor.size()))
     {
         return false;
     }
     ApplyDirtyXorPages(state, bitmap, bitmap_bytes, last_page, last_page_len, dirty_xor.data());
     return true;
+}
+
+bool DecodeAndApplyDirtyPages(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta,
+                              std::size_t prefix_bytes, const std::uint8_t* bitmap,
+                              std::size_t bitmap_bytes, std::size_t last_page,
+                              std::size_t last_page_len, std::size_t dirty_bytes)
+{
+    if (core::memory::SharedScratchUserCount() > 0U)
+    {
+        core::memory::Arena& arena = core::memory::SharedScratchArena();
+        const core::memory::ArenaScope scope(arena);
+        std::vector<std::uint8_t> xor_fallback;
+        const std::span<std::uint8_t> dirty_xor =
+            AllocCodecScratch(arena, dirty_bytes, xor_fallback);
+        return DecompressAndApply(state, delta, prefix_bytes, bitmap, bitmap_bytes, last_page,
+                                  last_page_len, dirty_xor);
+    }
+    const auto dirty_xor_buf = std::make_unique_for_overwrite<std::uint8_t[]>(dirty_bytes);
+    return DecompressAndApply(state, delta, prefix_bytes, bitmap, bitmap_bytes, last_page,
+                              last_page_len, {dirty_xor_buf.get(), dirty_bytes});
 }
 } // namespace
 
@@ -446,29 +497,29 @@ bool Lz4DeltaCodec::Encode(std::span<const std::uint8_t> base, std::span<const s
     const std::size_t raw_size = base.size();
     if (raw_size == 0U)
     {
-        out_delta.resize(kCodecHeaderBytes, 0U);
+        out_delta.resize(kDeltaHeaderBytes, 0U);
+        WriteDeltaHeader(out_delta.data(), 0U);
         return true;
     }
     const std::size_t bitmap_bytes = DeltaBitmapBytes(DeltaPageCount(raw_size));
-    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap_bytes;
+    const std::size_t prefix_bytes = kDeltaHeaderBytes + bitmap_bytes;
 
     const core::memory::ArenaScope scope(scratch);
-    std::vector<std::uint8_t> xor_fallback;
-    const std::span<std::uint8_t> dirty_xor = AllocCodecScratch(scratch, raw_size, xor_fallback);
     std::vector<std::uint8_t> bitmap_fallback;
     const std::span<std::uint8_t> bitmap =
         AllocCodecScratch(scratch, bitmap_bytes, bitmap_fallback);
-    const std::size_t dirty_bytes = CollectDirtyXorPages(base, target, bitmap, dirty_xor);
+    const std::size_t dirty_bytes = MarkDirtyPages(base, target, bitmap);
     if (dirty_bytes == 0U)
     {
         out_delta.resize(prefix_bytes, 0U);
-        core::WriteInt<std::uint32_t, false>(out_delta.data(),
-                                             static_cast<std::uint32_t>(raw_size));
+        WriteDeltaHeader(out_delta.data(), static_cast<std::uint32_t>(raw_size));
         return true;
     }
+    std::vector<std::uint8_t> xor_fallback;
+    const std::span<std::uint8_t> dirty_xor = AllocCodecScratch(scratch, dirty_bytes, xor_fallback);
+    FillDirtyXorPages(base, target, bitmap, dirty_xor);
     EnsureState();
-    return CompressDirtyDelta(m_lz4_state, raw_size, bitmap, dirty_xor.first(dirty_bytes),
-                              out_delta, scratch);
+    return CompressDirtyDelta(m_lz4_state, raw_size, bitmap, dirty_xor, out_delta, scratch);
 }
 
 bool Lz4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
@@ -533,37 +584,41 @@ bool Lz4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
 
 bool Lz4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta)
 {
-    if (delta.size() < kCodecHeaderBytes)
+    if (delta.size() < kDeltaHeaderBytes ||
+        std::memcmp(delta.data(), kDeltaMagic.data(), kDeltaMagic.size()) != 0)
     {
         return false;
     }
-    const auto expected = core::ReadInt<std::uint32_t, false>(delta.data());
-    if (expected != state.size())
+    const auto expected = core::ReadInt<std::uint32_t, false>(delta.data() + kDeltaSizeOffset);
+    const auto page_bytes =
+        core::ReadInt<std::uint16_t, false>(delta.data() + kDeltaPageSizeOffset);
+    if (expected != state.size() || page_bytes != kDeltaPageBytes)
     {
         return false;
     }
     if (expected == 0U)
     {
-        return delta.size() == kCodecHeaderBytes;
+        return delta.size() == kDeltaHeaderBytes;
     }
-    if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE) ||
-        delta.size() - kCodecHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+    if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;
     }
     const std::size_t page_count = DeltaPageCount(expected);
     const std::size_t bitmap_bytes = DeltaBitmapBytes(page_count);
-    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap_bytes;
-    if (delta.size() < prefix_bytes)
+    const std::size_t prefix_bytes = kDeltaHeaderBytes + bitmap_bytes;
+    if (delta.size() < prefix_bytes ||
+        delta.size() - prefix_bytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;
     }
 
-    const std::uint8_t* const bitmap = delta.data() + kCodecHeaderBytes;
+    const std::uint8_t* const bitmap = delta.data() + kDeltaHeaderBytes;
     const std::size_t last_page = page_count - 1U;
     const std::size_t last_page_len = expected - (last_page * kDeltaPageBytes);
     std::size_t dirty_bytes = 0U;
-    if (!CountBitmapDirtyBytes(bitmap, bitmap_bytes, page_count, last_page_len, dirty_bytes))
+    if (!CountBitmapDirtyBytes(bitmap, bitmap_bytes, page_count, last_page_len, dirty_bytes) ||
+        dirty_bytes > expected)
     {
         return false;
     }

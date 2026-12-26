@@ -81,15 +81,6 @@ template <typename Byte> Byte* FramePtr(std::span<Byte> data, std::size_t frame)
     return data.data() + (frame * kMemCardFrameSize);
 }
 
-template <typename Byte> Byte* SlotFrame(std::span<Byte> card, int slot) noexcept
-{
-    if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount))
-    {
-        return nullptr;
-    }
-    return FramePtr(card, static_cast<std::size_t>(slot));
-}
-
 void UpdateFrameChecksum(std::uint8_t* frame)
 {
     frame[kMemCardFrameSize - 1] = MemCardFrameChecksum(
@@ -118,11 +109,6 @@ bool VerifyHeader(std::span<const std::uint8_t> data)
            header[kMemCardFrameSize - 1] ==
                MemCardFrameChecksum(
                    std::span<const std::uint8_t, kMemCardFrameSize>(header, kMemCardFrameSize));
-}
-
-void FormatCardData(std::span<std::uint8_t, kMemCardSize> data)
-{
-    FormatBlankMemCard(std::span<std::uint8_t>(data));
 }
 
 std::optional<ParsedPath> ParseBuPath(std::string_view path, bool allow_no_colon)
@@ -542,7 +528,7 @@ void MemoryCards::EnsureCardLoaded(int port)
     {
         return;
     }
-    FormatCardData(card.data);
+    FormatBlankMemCard(card.data);
     card.loaded = true;
     card.dirty = false;
     if (m_store != nullptr && !card_exists)
@@ -836,7 +822,7 @@ void MemoryCards::SetCardName(int port, std::string_view name)
     {
         return;
     }
-    if (m_store == &m_disk_store &&
+    if (m_store == &m_disk_store && !m_disk_store.HasExplicitPath(port) &&
         m_disk_store.CardName(port) == DiskCardStore::NormalizeCardName(port, name))
     {
         return;
@@ -1031,7 +1017,7 @@ std::int32_t MemoryCards::Format(const char* fs)
         m_search = SearchState{};
     }
     CardImage& card = m_cards[static_cast<std::size_t>(parsed->port)];
-    FormatCardData(card.data);
+    FormatBlankMemCard(card.data);
     card.loaded = true;
     card.dirty = true;
     card.unconfirmed = false;

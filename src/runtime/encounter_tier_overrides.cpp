@@ -47,7 +47,7 @@ ENCOUNTER_TIER_EXPORT void ResetEncounterTierOverrides() noexcept
 }
 
 ENCOUNTER_TIER_EXPORT void SetEncounterIdTierOverride(int encounter_id,
-                                                      detail::EnemyEncounterTier tier) noexcept
+                                                      scaling::EnemyEncounterTier tier) noexcept
 {
     if (encounter_id < 0 || static_cast<std::size_t>(encounter_id) >= kMaxEncounterIdSlots)
     {
@@ -59,14 +59,14 @@ ENCOUNTER_TIER_EXPORT void SetEncounterIdTierOverride(int encounter_id,
 }
 
 ENCOUNTER_TIER_EXPORT void SetEnemyTypeTierOverride(std::uint8_t enemy_type,
-                                                    detail::EnemyEncounterTier tier) noexcept
+                                                    scaling::EnemyEncounterTier tier) noexcept
 {
     s_overrides.enemy_tiers[enemy_type] = static_cast<std::uint8_t>(tier);
     s_has_overrides.store(true, std::memory_order_release);
 }
 
 ENCOUNTER_TIER_EXPORT bool LookupEncounterIdTierOverride(int encounter_id,
-                                                         detail::EnemyEncounterTier& out) noexcept
+                                                         scaling::EnemyEncounterTier& out) noexcept
 {
     if (!s_has_overrides.load(std::memory_order_acquire) || encounter_id < 0 ||
         static_cast<std::size_t>(encounter_id) >= kMaxEncounterIdSlots)
@@ -78,12 +78,12 @@ ENCOUNTER_TIER_EXPORT bool LookupEncounterIdTierOverride(int encounter_id,
     {
         return false;
     }
-    out = static_cast<detail::EnemyEncounterTier>(raw);
+    out = static_cast<scaling::EnemyEncounterTier>(raw);
     return true;
 }
 
 ENCOUNTER_TIER_EXPORT bool LookupEnemyTypeTierOverride(std::uint8_t enemy_type,
-                                                       detail::EnemyEncounterTier& out) noexcept
+                                                       scaling::EnemyEncounterTier& out) noexcept
 {
     if (!s_has_overrides.load(std::memory_order_acquire))
     {
@@ -94,13 +94,67 @@ ENCOUNTER_TIER_EXPORT bool LookupEnemyTypeTierOverride(std::uint8_t enemy_type,
     {
         return false;
     }
-    out = static_cast<detail::EnemyEncounterTier>(raw);
+    out = static_cast<scaling::EnemyEncounterTier>(raw);
     return true;
 }
 
 ENCOUNTER_TIER_EXPORT bool HasEncounterTierOverrides() noexcept
 {
     return s_has_overrides.load(std::memory_order_acquire);
+}
+
+ENCOUNTER_TIER_EXPORT const scaling::ScalingConfig& HostScalingConfig() noexcept
+{
+    return scaling::ActiveScalingConfig();
+}
+
+ENCOUNTER_TIER_EXPORT void SyncHostScalingConfig(const scaling::ScalingConfig& config) noexcept
+{
+    scaling::SetActiveScalingConfig(config);
+}
+
+ENCOUNTER_TIER_EXPORT void ResetHostScalingConfig() noexcept
+{
+    scaling::ResetActiveScalingConfig();
+}
+
+ENCOUNTER_TIER_EXPORT void
+SyncHostGlobalEnemyScalingOverride(const scaling::EnemyScalingOverride& override_cfg) noexcept
+{
+    scaling::SetGlobalEnemyScalingOverride(override_cfg);
+}
+
+ENCOUNTER_TIER_EXPORT void
+SyncHostEnemyTypeScalingOverride(std::uint8_t enemy_type,
+                                 const scaling::EnemyScalingOverride& override_cfg) noexcept
+{
+    scaling::SetEnemyTypeScalingOverride(enemy_type, override_cfg);
+}
+
+ENCOUNTER_TIER_EXPORT void
+SyncHostEncounterScalingOverride(int encounter_id,
+                                 const scaling::EnemyScalingOverride& override_cfg) noexcept
+{
+    scaling::SetEncounterScalingOverride(encounter_id, override_cfg);
+}
+
+ENCOUNTER_TIER_EXPORT void
+SyncHostFamilyScalingOverride(scaling::EnemyFamily family,
+                              const scaling::EnemyScalingOverride& override_cfg) noexcept
+{
+    scaling::SetFamilyScalingOverride(family, override_cfg);
+}
+
+ENCOUNTER_TIER_EXPORT void ResetHostScalingOverrides() noexcept
+{
+    scaling::ResetEnemyScalingOverrides();
+}
+
+ENCOUNTER_TIER_EXPORT scaling::EnemyScalingOverride
+ResolveHostEnemyScalingOverride(int enemy_type, int encounter_id,
+                                scaling::EnemyFamily family) noexcept
+{
+    return scaling::ResolveEnemyScalingOverride(enemy_type, encounter_id, family);
 }
 
 } // namespace runtime

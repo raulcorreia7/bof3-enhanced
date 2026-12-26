@@ -9,11 +9,15 @@
 #include "base/text/strings.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source_backend.h"
+#ifdef ENHANCED_PK4
+  #include "engine/assets/pack_archive.h"
+#endif
 #include "runtime/game.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -346,23 +350,54 @@ private:
 
 struct AssetSource::State
 {
+    struct Layer
+    {
+        runtime::detail::BackendPtr backend;
+#ifdef ENHANCED_PK4
+        std::shared_ptr<const PackSet> packs;
+#endif
+    };
+
     AssetLimits limits;
-    runtime::detail::BackendPtr backend;
+    std::vector<Layer> layers;
     std::shared_ptr<BoundedByteLruCache> cache;
 
-    explicit State(AssetLimits lim) : limits(lim), backend(runtime::detail::Create()) {}
+    explicit State(AssetLimits lim) : limits(lim) {}
 
     ~State() { UnmountAll(); }
 
     State(const State&) = delete;
     State& operator=(const State&) = delete;
 
+    [[nodiscard]] std::size_t MountCount() const noexcept
+    {
+        std::size_t total = 0U;
+        for (const auto& layer : layers)
+        {
+            if (layer.backend)
+            {
+                total += runtime::detail::MountCount(*layer.backend);
+            }
+#ifdef ENHANCED_PK4
+            else if (layer.packs)
+            {
+                total += layer.packs->Archives().size();
+            }
+#endif
+        }
+        return total;
+    }
+
     void UnmountAll()
     {
-        if (backend)
+        for (auto& layer : layers)
         {
-            runtime::detail::UnmountAll(*backend);
+            if (layer.backend)
+            {
+                runtime::detail::UnmountAll(*layer.backend);
+            }
         }
+        layers.clear();
         if (cache)
         {
             cache->Clear();
@@ -441,13 +476,72 @@ std::optional<std::string> AssetSource::EmiOverridePath(std::string_view archive
 bool AssetSource::Mount(const std::filesystem::path& path, MountPriority priority,
                         std::string* error_out)
 {
-    if (!m_state || !m_state->backend || path.empty())
+    if (!m_state || path.empty())
     {
         runtime::detail::SetError(error_out, "mount path is empty");
         return false;
     }
-    return runtime::detail::Mount(*m_state->backend, m_state->limits, path, priority, error_out);
+    if (m_state->MountCount() >= m_state->limits.max_mounts)
+    {
+        runtime::detail::SetError(error_out, "mount limit exceeded");
+        return false;
+    }
+    const bool prepend = priority == MountPriority::Prepend;
+    if (!m_state->layers.empty())
+    {
+        auto& edge = prepend ? m_state->layers.front() : m_state->layers.back();
+        if (edge.backend)
+        {
+            return runtime::detail::Mount(*edge.backend, m_state->limits, path, priority,
+                                          error_out);
+        }
+    }
+    runtime::detail::BackendPtr backend = runtime::detail::Create();
+    if (!runtime::detail::Mount(*backend, m_state->limits, path, priority, error_out))
+    {
+        return false;
+    }
+    State::Layer layer{};
+    layer.backend = std::move(backend);
+    if (prepend)
+    {
+        m_state->layers.insert(m_state->layers.begin(), std::move(layer));
+    }
+    else
+    {
+        m_state->layers.push_back(std::move(layer));
+    }
+    return true;
 }
+
+#ifdef ENHANCED_PK4
+bool AssetSource::MountPackSet(std::shared_ptr<const PackSet> packs, MountPriority priority,
+                               std::string* error_out)
+{
+    if (!m_state || !packs || packs->Archives().empty())
+    {
+        runtime::detail::SetError(error_out, "pack set is empty");
+        return false;
+    }
+    const std::size_t adding = packs->Archives().size();
+    if (adding > m_state->limits.max_mounts ||
+        m_state->MountCount() > m_state->limits.max_mounts - adding)
+    {
+        runtime::detail::SetError(error_out, "mount limit exceeded");
+        return false;
+    }
+    State::Layer layer{.backend = {}, .packs = std::move(packs)};
+    if (priority == MountPriority::Prepend)
+    {
+        m_state->layers.insert(m_state->layers.begin(), std::move(layer));
+    }
+    else
+    {
+        m_state->layers.push_back(std::move(layer));
+    }
+    return true;
+}
+#endif
 
 std::size_t AssetSource::MountEnabledPacks(std::span<const std::filesystem::path> enabled_packs,
                                            std::string* error_out)
@@ -543,29 +637,83 @@ void AssetSource::UnmountAll()
 
 std::size_t AssetSource::MountCount() const noexcept
 {
-    return (m_state && m_state->backend) ? runtime::detail::MountCount(*m_state->backend) : 0U;
+    return m_state ? m_state->MountCount() : 0U;
 }
 
 bool AssetSource::Exists(std::string_view path) const
 {
-    const auto normalized = (m_state && m_state->backend) ? NormalizePath(path) : std::nullopt;
-    return normalized && runtime::detail::Exists(*m_state->backend, *normalized);
+    const auto normalized =
+        m_state && !m_state->layers.empty() ? NormalizePath(path) : std::nullopt;
+    if (!normalized)
+    {
+        return false;
+    }
+    for (const auto& layer : m_state->layers)
+    {
+#ifdef ENHANCED_PK4
+        if (layer.packs)
+        {
+            const PackEntry entry = layer.packs->Find(*normalized);
+            if (entry == PackEntry::File)
+            {
+                return true;
+            }
+            if (entry != PackEntry::Missing)
+            {
+                return false;
+            }
+            continue;
+        }
+#endif
+        if (layer.backend && runtime::detail::Exists(*layer.backend, *normalized))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::optional<std::uint64_t> AssetSource::FileSize(std::string_view path) const
 {
-    const auto normalized = (m_state && m_state->backend) ? NormalizePath(path) : std::nullopt;
+    const auto normalized =
+        m_state && !m_state->layers.empty() ? NormalizePath(path) : std::nullopt;
     if (!normalized)
     {
         return std::nullopt;
     }
-    return runtime::detail::FileSize(*m_state->backend, *normalized);
+    for (const auto& layer : m_state->layers)
+    {
+#ifdef ENHANCED_PK4
+        if (layer.packs)
+        {
+            const PackEntry entry = layer.packs->Find(*normalized);
+            if (entry == PackEntry::File)
+            {
+                return layer.packs->FileSize(*normalized);
+            }
+            if (entry != PackEntry::Missing)
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
+#endif
+        if (layer.backend)
+        {
+            if (const auto sz = runtime::detail::FileSize(*layer.backend, *normalized))
+            {
+                return sz;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view path,
                                                               std::size_t max_bytes) const
 {
-    const auto normalized = (m_state && m_state->backend) ? NormalizePath(path) : std::nullopt;
+    const auto normalized =
+        m_state && !m_state->layers.empty() ? NormalizePath(path) : std::nullopt;
     if (!normalized)
     {
         return std::nullopt;
@@ -587,7 +735,42 @@ std::optional<std::vector<std::uint8_t>> AssetSource::ReadAll(std::string_view p
         }
     }
 
-    auto result = runtime::detail::ReadEntry(*m_state->backend, *normalized, effective_limit);
+    std::optional<std::vector<std::uint8_t>> result;
+    for (const auto& layer : m_state->layers)
+    {
+#ifdef ENHANCED_PK4
+        if (layer.packs)
+        {
+            const PackEntry entry = layer.packs->Find(*normalized);
+            if (entry == PackEntry::File)
+            {
+                if (const auto bytes = layer.packs->ReadAll(
+                        *normalized, static_cast<std::size_t>(effective_limit)))
+                {
+                    result.emplace(bytes->size());
+                    if (!bytes->empty())
+                    {
+                        std::memcpy(result->data(), bytes->data(), bytes->size());
+                    }
+                }
+                break;
+            }
+            if (entry != PackEntry::Missing)
+            {
+                break;
+            }
+            continue;
+        }
+#endif
+        if (layer.backend)
+        {
+            result = runtime::detail::ReadEntry(*layer.backend, *normalized, effective_limit);
+            if (result || runtime::detail::Exists(*layer.backend, *normalized))
+            {
+                break;
+            }
+        }
+    }
     if (result && use_cache)
     {
         (void)m_state->cache->Put(*normalized, *result);
@@ -611,18 +794,58 @@ std::shared_ptr<BoundedByteLruCache> AssetSource::Cache() const noexcept
 std::optional<std::size_t> AssetSource::ReadAt(std::string_view path, std::uint64_t offset,
                                                std::span<std::uint8_t> out) const
 {
-    const auto normalized = (m_state && m_state->backend) ? NormalizePath(path) : std::nullopt;
+    const auto normalized =
+        m_state && !m_state->layers.empty() ? NormalizePath(path) : std::nullopt;
     if (!normalized || offset > m_state->limits.max_file_size ||
         out.size() > m_state->limits.max_file_size)
     {
         return std::nullopt;
     }
-    return runtime::detail::ReadAt(*m_state->backend, m_state->limits, *normalized, offset, out);
+    for (const auto& layer : m_state->layers)
+    {
+#ifdef ENHANCED_PK4
+        if (layer.packs)
+        {
+            const PackEntry entry = layer.packs->Find(*normalized);
+            if (entry == PackEntry::File)
+            {
+                const auto sz = layer.packs->FileSize(*normalized);
+                if (!sz || *sz > m_state->limits.max_file_size || offset > *sz)
+                {
+                    return std::nullopt;
+                }
+                if (out.empty())
+                {
+                    return 0U;
+                }
+                return layer.packs->Read(*normalized, offset, std::as_writable_bytes(out));
+            }
+            if (entry != PackEntry::Missing)
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
+#endif
+        if (layer.backend)
+        {
+            if (const auto got = runtime::detail::ReadAt(*layer.backend, m_state->limits,
+                                                         *normalized, offset, out))
+            {
+                return got;
+            }
+            if (runtime::detail::Exists(*layer.backend, *normalized))
+            {
+                return std::nullopt;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::vector<std::string> AssetSource::Enumerate(std::string_view directory) const
 {
-    if (!m_state || !m_state->backend)
+    if (!m_state || m_state->layers.empty())
     {
         return {};
     }
@@ -636,7 +859,41 @@ std::vector<std::string> AssetSource::Enumerate(std::string_view directory) cons
         }
         normalized_dir = *normalized;
     }
-    return runtime::detail::Enumerate(*m_state->backend, normalized_dir);
+    if (m_state->layers.size() == 1U && m_state->layers.front().backend)
+    {
+        return runtime::detail::Enumerate(*m_state->layers.front().backend, normalized_dir);
+    }
+    std::vector<std::string> entries;
+    for (const auto& layer : m_state->layers)
+    {
+#ifdef ENHANCED_PK4
+        if (layer.packs)
+        {
+            if (!normalized_dir.empty())
+            {
+                const PackEntry entry = layer.packs->Find(normalized_dir);
+                if (entry == PackEntry::File || entry == PackEntry::Hidden)
+                {
+                    break;
+                }
+            }
+            auto listed = layer.packs->Enumerate(normalized_dir);
+            entries.insert(entries.end(), std::make_move_iterator(listed.begin()),
+                           std::make_move_iterator(listed.end()));
+            continue;
+        }
+#endif
+        if (layer.backend)
+        {
+            auto listed = runtime::detail::Enumerate(*layer.backend, normalized_dir);
+            entries.insert(entries.end(), std::make_move_iterator(listed.begin()),
+                           std::make_move_iterator(listed.end()));
+        }
+    }
+    std::ranges::sort(entries);
+    const auto [first, last] = std::ranges::unique(entries);
+    entries.erase(first, last);
+    return entries;
 }
 
 std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::string_view archive,

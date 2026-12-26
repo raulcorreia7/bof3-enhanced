@@ -308,6 +308,21 @@ bool PreviewRewindCursor(OverlayState& ov, std::size_t cursor)
     return true;
 }
 
+void FinalizeRestoredState(OverlayState& ov)
+{
+    SyncRestoredRng(*ov.cfg.host.machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
+    MarkTimelineRestored(ov);
+    if (ov.cfg.host.settings != nullptr)
+    {
+        ApplyOverlayRuntimeSettings(ov);
+    }
+    if (ov.cfg.host.audio != nullptr)
+    {
+        ov.cfg.host.audio->Flush();
+        ov.cfg.host.audio->ArmSmoothRamp();
+    }
+}
+
 void ConfirmRewindBar(OverlayState& ov)
 {
     runtime::RewindBuffer* rewind = ActiveRewind(ov);
@@ -332,17 +347,7 @@ void ConfirmRewindBar(OverlayState& ov)
         CancelRewindBar(ov);
         return;
     }
-    SyncRestoredRng(*ov.cfg.host.machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
-    MarkTimelineRestored(ov);
-    if (ov.cfg.host.settings != nullptr)
-    {
-        ApplyOverlayRuntimeSettings(ov);
-    }
-    if (ov.cfg.host.audio != nullptr)
-    {
-        ov.cfg.host.audio->Flush();
-        ov.cfg.host.audio->ArmSmoothRamp();
-    }
+    FinalizeRestoredState(ov);
     const std::uint64_t cancel_vsync = ov.rewind_cancel ? ov.rewind_cancel->vsync : 0U;
     const auto newest_vsync =
         std::max(cancel_vsync, rewind->VSyncAt(rewind->Size() - 1U).value_or(vsync));
@@ -511,17 +516,7 @@ void FinishSlotLoad(OverlayState& ov, int slot, const std::filesystem::path& pat
 {
     auto& machine = *ov.cfg.host.machine;
     ov.active_slot = slot;
-    SyncRestoredRng(machine, ov.cfg.host.settings, ov.cfg.host.vanilla);
-    MarkTimelineRestored(ov);
-    if (ov.cfg.host.settings != nullptr)
-    {
-        ApplyOverlayRuntimeSettings(ov);
-    }
-    if (ov.cfg.host.audio != nullptr)
-    {
-        ov.cfg.host.audio->Flush();
-        ov.cfg.host.audio->ArmSmoothRamp();
-    }
+    FinalizeRestoredState(ov);
     ClearRewindHistory(ov, machine.VSync());
     CloseAllMenus(ov);
     NotifyLoadedSlot(ov, slot, path, bytes);
@@ -676,10 +671,15 @@ void CancelPendingCardSave(OverlayState& ov)
 
 void RequestCardSave(OverlayState& ov)
 {
-    if (AssistsLocked(ov) || !ov.cfg.host.open_card_save)
+    if (AssistsLocked(ov))
     {
         PushToast(ov, ov.cfg.host.vanilla ? "Save to Card is unavailable in vanilla mode."
                                           : "Save to Card is disabled in Hardcore mode.");
+        return;
+    }
+    if (!ov.cfg.host.open_card_save)
+    {
+        PushToast(ov, "Save to Card is currently unavailable.");
         return;
     }
     if (ov.card_save.phase != CardSavePhase::Idle)
@@ -1037,13 +1037,26 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     {
         rewind->Clear();
     }
-    const core::memory::ScopedScratch scratch;
-    std::span<const std::uint8_t> snap;
-    if (ov.cfg.host.machine->SnapshotToArena(scratch.Get(), snap) == psx::SnapshotError::Ok)
+    if (rewind->MemoryBudgetBytes() == 0U)
     {
-        (void)rewind->TryPush(vsync, snap);
+        return;
+    }
+    runtime::RewindBuffer::CaptureBuffer capture =
+        rewind->AcquireCaptureBuffer(runtime::kMaxSnapshotWriteBytes);
+    core::memory::Arena capture_arena(reinterpret_cast<std::byte*>(capture.data.get()),
+                                      capture.capacity);
+    std::span<const std::uint8_t> snap;
+    if (ov.cfg.host.machine->SnapshotToArena(capture_arena, snap, true) == psx::SnapshotError::Ok &&
+        snap.data() == capture.data.get())
+    {
+        capture.size = snap.size();
+        (void)rewind->TryPushOwned(vsync, std::move(capture));
         ov.last_rewind_vsync = vsync;
         ov.last_rewind_sites = cur_sites;
+    }
+    else
+    {
+        rewind->ReleaseCaptureBuffer(std::move(capture));
     }
 }
 

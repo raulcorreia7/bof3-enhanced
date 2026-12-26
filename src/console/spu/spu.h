@@ -63,8 +63,8 @@ struct VolumeSweep
 
 inline constexpr std::size_t kSPUVoiceCacheLine = 64U;
 inline constexpr std::size_t kSPUVoiceWideAlign = 8U;
-inline constexpr std::size_t kSPUVoiceWideTailPadding = 62U;
-inline constexpr std::size_t kSPUVoiceNarrowTailPadding = 6U;
+inline constexpr std::size_t kSPUVoiceWideTailPadding = 63U;
+inline constexpr std::size_t kSPUVoiceNarrowTailPadding = 7U;
 inline constexpr std::size_t kSPUVoiceTailPadding = alignof(std::int64_t) == kSPUVoiceWideAlign
                                                         ? kSPUVoiceWideTailPadding
                                                         : kSPUVoiceNarrowTailPadding;
@@ -87,7 +87,6 @@ struct alignas(kSPUVoiceCacheLine) SPUVoice
     AdsrPhase env_phase = AdsrPhase::Off;
     bool loop_addr_written = false;
     bool ended = false;
-    bool key_off_pending = false;
     std::array<std::byte, kSPUVoiceTailPadding> padding{};
 };
 
@@ -241,7 +240,8 @@ private:
     template <VoiceInterpolation Interp, bool ReverbSend>
     void RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
                                      const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
-                                     std::int32_t vr_cur, std::uint32_t step) noexcept;
+                                     std::int32_t vr_cur, int bus_gain,
+                                     std::uint32_t step) noexcept;
     [[nodiscard]] float SampleVoiceFloat(std::size_t voice, std::size_t idx,
                                          std::uint32_t counter) const noexcept;
     [[nodiscard]] bool AdvanceToReadyBlock(std::size_t voice);
@@ -250,7 +250,7 @@ private:
                             std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
     void EmitSimpleVoiceRunFloat(std::size_t voice, int start, int run,
                                  const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
-                                 std::int32_t vr_cur, std::uint32_t step) noexcept;
+                                 std::int32_t vr_cur, int bus_gain, std::uint32_t step) noexcept;
     [[nodiscard]] bool StepSimpleVoiceEnvelope(std::size_t voice, int run,
                                                std::int64_t& stuck_cycles);
     template <typename Ctx>
@@ -260,9 +260,6 @@ private:
                                 const VoiceBlockParams& p);
     void RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
                                      const VoiceBlockParams& p);
-    void RenderScaledSimpleVoiceBlockFloat(std::size_t voice, int block,
-                                           const VoiceBlockCtxFloat& ctx,
-                                           const VoiceBlockParams& p);
     template <bool SimpleVoice>
     [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
                                         const VoiceBlockParams& p);

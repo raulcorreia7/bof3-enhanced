@@ -1,6 +1,8 @@
 #include "features/mods/mod_store.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "engine/assets/pack_archive.h"
@@ -8,7 +10,6 @@
 #include "features/mods/mod_catalog.h"
 #include "features/mods/script/manifest.h"
 #include "platform/net/transport.h"
-#include <picosha2.h>
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -24,7 +25,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,12 +44,6 @@ constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxStoreArchiveEntries = 1024UZ;
 constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
-
-[[nodiscard]] std::string SHA256Hex(std::span<const std::byte> data)
-{
-    const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-    return picosha2::hash256_hex_string(begin, begin + data.size());
-}
 
 [[nodiscard]] bool ValidStoreDescription(std::string_view text) noexcept
 {
@@ -218,7 +212,7 @@ std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool c
                                                 std::string_view base_uri)
 {
     std::vector<StorePackEntry> entries;
-    std::set<std::string> seen_ids;
+    core::memory::StringSet seen_ids;
     for (const toml::node& node : packs)
     {
         const auto* tbl = node.as_table();
@@ -473,7 +467,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
-    if (SHA256Hex(data) != core::LowerAscii(entry.sha256))
+    if (core::Sha256::Hex(data) != core::LowerAscii(entry.sha256))
     {
         return {.ok = false, .message = "SHA-256 verification failed"};
     }
@@ -703,7 +697,7 @@ struct ModStoreJob
 void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider,
                           std::vector<StorePackEntry>& merged,
                           std::map<std::string, std::shared_ptr<const CatalogProvider>>& owners,
-                          std::set<std::string>& seen, std::vector<std::string>& failed)
+                          core::memory::StringSet& seen, std::vector<std::string>& failed)
 {
     if (!provider)
     {
@@ -832,7 +826,7 @@ struct ModStoreWorker::Impl
         std::vector<std::string> failed;
         std::vector<StorePackEntry> merged;
         std::map<std::string, std::shared_ptr<const CatalogProvider>> owners;
-        std::set<std::string> seen;
+        core::memory::StringSet seen;
         for (const auto& provider : providers)
         {
             {
@@ -996,7 +990,12 @@ bool ModStoreWorker::RequestInstall(std::string_view id, PackStatus intent)
 
 void ModStoreWorker::SetInstalled(std::span<const std::string> installed_ids)
 {
-    const std::set<std::string_view> present(installed_ids.begin(), installed_ids.end());
+    core::memory::StringSet present;
+    present.reserve(installed_ids.size());
+    for (const std::string& id : installed_ids)
+    {
+        present.insert(id);
+    }
     const std::scoped_lock lock(m_impl->mutex);
     bool changed = false;
     for (const auto& entry : m_impl->catalog)

@@ -1,11 +1,14 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,6 +59,7 @@ public:
                                                   std::span<std::byte> out) const;
 
 private:
+    friend class PackSet;
     struct State;
     explicit PackArchive(std::unique_ptr<State> state);
     std::unique_ptr<State> m_state;
@@ -65,6 +69,12 @@ private:
 class PackSet
 {
 public:
+    PackSet();
+    ~PackSet();
+
+    PackSet(const PackSet&) = delete;
+    PackSet& operator=(const PackSet&) = delete;
+
     void Add(std::unique_ptr<const PackArchive> pack);
 
     // A media subsystem can retain just the validated archives it consumes.
@@ -75,13 +85,21 @@ public:
 
     // Related assets such as a texture and its masks must come from the same archive.
     [[nodiscard]] const PackArchive* Resolve(std::string_view path) const;
+    [[nodiscard]] PackEntry Find(std::string_view path) const;
     [[nodiscard]] std::optional<std::uint64_t> FileSize(std::string_view path) const;
     [[nodiscard]] std::optional<std::vector<std::byte>> ReadAll(std::string_view path,
                                                                 std::size_t limit) const;
     [[nodiscard]] std::optional<std::size_t> Read(std::string_view path, std::uint64_t offset,
                                                   std::span<std::byte> out) const;
+    [[nodiscard]] std::vector<std::string> Enumerate(std::string_view directory = {}) const;
 
 private:
+    struct Index;
+    void EnsureIndex() const;
+
     std::vector<std::shared_ptr<const PackArchive>> m_packs;
+    mutable std::mutex m_index_mutex;
+    mutable std::unique_ptr<Index> m_index;
+    mutable std::atomic<bool> m_index_ready{false};
 };
 } // namespace runtime

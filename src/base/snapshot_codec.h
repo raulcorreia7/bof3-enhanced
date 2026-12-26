@@ -29,6 +29,7 @@ public:
     Lz4DeltaCodec() = default;
 
     void ReleaseState();
+    [[nodiscard]] std::size_t StateBytes() const noexcept;
 
     [[nodiscard]] bool Encode(std::span<const std::uint8_t> base,
                               std::span<const std::uint8_t> target,

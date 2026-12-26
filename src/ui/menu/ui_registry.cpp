@@ -364,6 +364,9 @@ void PageBuilder::FlushAdvanced()
 
 void PageRegistry::AddTab(TabSpec spec)
 {
+    ++m_version;
+    m_search_cache.valid = false;
+    m_search_cache.has_last_query = false;
     const auto it = std::ranges::find(m_tabs, spec.id, &TabSpec::id);
     if (it != m_tabs.end())
     {
@@ -375,6 +378,9 @@ void PageRegistry::AddTab(TabSpec spec)
 
 void PageRegistry::AddPage(PageSpec spec)
 {
+    ++m_version;
+    m_search_cache.valid = false;
+    m_search_cache.has_last_query = false;
     const auto it = std::ranges::find(m_pages, spec.id, &PageSpec::id);
     if (it != m_pages.end())
     {
@@ -386,6 +392,9 @@ void PageRegistry::AddPage(PageSpec spec)
 
 void PageRegistry::Contribute(Contribution contribution)
 {
+    ++m_version;
+    m_search_cache.valid = false;
+    m_search_cache.has_last_query = false;
     contribution.sequence = m_next_sequence++;
     m_contributions.push_back(std::move(contribution));
 }
@@ -792,87 +801,139 @@ std::vector<SearchEntry> BuildSearchEntries(const PageRegistry& registry,
     return entries;
 }
 
-std::vector<std::string> QueryTokens(std::string_view query)
+bool ConditionsEqual(const SettingConditionContext& a, const SettingConditionContext& b) noexcept
 {
-    std::vector<std::string> tokens;
-    for (const std::string_view word : core::SplitTrimmed(query, ' '))
+    return a.vanilla == b.vanilla && a.assists_locked == b.assists_locked &&
+           a.developer == b.developer && a.save_states == b.save_states &&
+           a.mods_manageable == b.mods_manageable && a.mod_store == b.mod_store &&
+           a.party_editor == b.party_editor && a.language == b.language &&
+           a.open_card_save == b.open_card_save && a.dragon_trial_mode == b.dragon_trial_mode &&
+           a.enemy_level_mode == b.enemy_level_mode &&
+           a.difficulty_scaling_active == b.difficulty_scaling_active;
+}
+
+template <typename Key> bool SearchKeysEqual(const Key& a, const Key& b) noexcept
+{
+    return a.registry_version == b.registry_version && a.localization == b.localization &&
+           a.localization_revision == b.localization_revision && a.settings == b.settings &&
+           a.choices == b.choices && a.overlay == b.overlay &&
+           ConditionsEqual(a.conditions, b.conditions);
+}
+
+std::string_view SliceField(const std::string& buf, std::uint32_t off, std::uint32_t len) noexcept
+{
+    return std::string_view(buf).substr(off, len);
+}
+
+void AppendLowerField(std::string& dst, std::string_view src, std::uint32_t& off,
+                      std::uint32_t& len, bool leading_space)
+{
+    if (leading_space)
     {
-        tokens.push_back(Lower(word));
+        dst.push_back(' ');
+    }
+    off = static_cast<std::uint32_t>(dst.size());
+    for (const char ch : src)
+    {
+        const unsigned char u = static_cast<unsigned char>(ch);
+        dst.push_back((u >= 'A' && u <= 'Z') ? static_cast<char>(u + ('a' - 'A')) : ch);
+    }
+    len = static_cast<std::uint32_t>(dst.size()) - off;
+}
+
+template <typename CachedEntry> CachedEntry MakeCachedSearchEntry(SearchEntry&& entry)
+{
+    CachedEntry out{};
+    out.lower_buf.reserve(entry.title.size() + entry.help.size() + entry.id.size() +
+                          entry.path.size() + entry.synonyms.size() + entry.terms.size() +
+                          kHaystackSeparators);
+    std::uint32_t title_off = 0U;
+    AppendLowerField(out.lower_buf, entry.title, title_off, out.title_len, false);
+    AppendLowerField(out.lower_buf, entry.help, out.help_off, out.help_len, true);
+    AppendLowerField(out.lower_buf, entry.id, out.id_off, out.id_len, true);
+    AppendLowerField(out.lower_buf, entry.path, out.path_off, out.path_len, true);
+    AppendLowerField(out.lower_buf, entry.synonyms, out.synonyms_off, out.synonyms_len, true);
+    AppendLowerField(out.lower_buf, entry.terms, out.terms_off, out.terms_len, true);
+    out.hit = SearchHit{
+        .page_id = std::move(entry.page_id),
+        .tab_id = std::move(entry.tab_id),
+        .row_id = std::move(entry.row_id),
+        .title = std::move(entry.title),
+        .path = std::move(entry.path),
+        .help = std::move(entry.help),
+        .score = entry.base_score,
+    };
+    out.base_score = entry.base_score;
+    return out;
+}
+
+std::vector<std::string_view> QueryTokenViews(std::string_view query_lower)
+{
+    std::vector<std::string_view> tokens;
+    for (const std::string_view word : core::SplitTrimmed(query_lower, ' '))
+    {
+        if (!word.empty())
+        {
+            tokens.push_back(word);
+        }
     }
     return tokens;
 }
 
-struct LowerSearchEntry
+template <typename CachedEntry>
+int TokenScore(const CachedEntry& entry, std::string_view token) noexcept
 {
-    std::string title;
-    std::string help;
-    std::string id;
-    std::string path;
-    std::string synonyms;
-    std::string terms;
-    std::string haystack;
-
-    explicit LowerSearchEntry(const SearchEntry& entry)
-        : title(Lower(entry.title)), help(Lower(entry.help)), id(Lower(entry.id)),
-          path(Lower(entry.path)), synonyms(Lower(entry.synonyms)), terms(Lower(entry.terms))
-    {
-        haystack.reserve(title.size() + help.size() + id.size() + path.size() + synonyms.size() +
-                         terms.size() + kHaystackSeparators);
-        haystack += title;
-        haystack += ' ';
-        haystack += help;
-        haystack += ' ';
-        haystack += id;
-        haystack += ' ';
-        haystack += path;
-        haystack += ' ';
-        haystack += synonyms;
-        haystack += ' ';
-        haystack += terms;
-    }
-};
-
-int TokenScore(const LowerSearchEntry& entry, const std::string& token)
-{
-    if (ContainsToken(entry.title, token))
+    if (SliceField(entry.lower_buf, 0U, entry.title_len).find(token) != std::string_view::npos)
     {
         return kScoreTitleToken;
     }
-    if (ContainsToken(entry.synonyms, token))
+    if (SliceField(entry.lower_buf, entry.synonyms_off, entry.synonyms_len).find(token) !=
+        std::string_view::npos)
     {
         return kScoreSynonymToken;
     }
-    if (ContainsToken(entry.id, token))
+    if (SliceField(entry.lower_buf, entry.id_off, entry.id_len).find(token) !=
+        std::string_view::npos)
     {
         return kScoreIDToken;
     }
-    if (ContainsToken(entry.help, token) || ContainsToken(entry.terms, token))
+    if (SliceField(entry.lower_buf, entry.help_off, entry.help_len).find(token) !=
+            std::string_view::npos ||
+        SliceField(entry.lower_buf, entry.terms_off, entry.terms_len).find(token) !=
+            std::string_view::npos)
     {
         return kScoreHelpToken;
     }
-    return ContainsToken(entry.path, token) ? kScorePathToken : 0;
+    return SliceField(entry.lower_buf, entry.path_off, entry.path_len).find(token) !=
+                   std::string_view::npos
+               ? kScorePathToken
+               : 0;
 }
 
-std::optional<int> ScoreSearchEntry(const SearchEntry& entry, const LowerSearchEntry& lowered,
-                                    std::string_view query_lower,
-                                    const std::vector<std::string>& tokens)
+template <typename CachedEntry>
+std::optional<int> ScoreCachedEntry(const CachedEntry& entry, std::string_view query_lower,
+                                    const std::vector<std::string_view>& tokens) noexcept
 {
     int score = entry.base_score;
-    for (const std::string& token : tokens)
+    for (const std::string_view token : tokens)
     {
-        if (!ContainsToken(lowered.haystack, token))
+        if (!ContainsToken(entry.lower_buf, token))
         {
             return std::nullopt;
         }
-        score += TokenScore(lowered, token);
+        score += TokenScore(entry, token);
     }
-    if (!query_lower.empty() && lowered.title == query_lower)
+    if (!query_lower.empty())
     {
-        score += kScoreExactTitle;
-    }
-    else if (!query_lower.empty() && lowered.title.starts_with(query_lower))
-    {
-        score += kScoreTitlePrefix;
+        const std::string_view title = SliceField(entry.lower_buf, 0U, entry.title_len);
+        if (title == query_lower)
+        {
+            score += kScoreExactTitle;
+        }
+        else if (title.starts_with(query_lower))
+        {
+            score += kScoreTitlePrefix;
+        }
     }
     return score;
 }
@@ -882,43 +943,60 @@ std::optional<int> ScoreSearchEntry(const SearchEntry& entry, const LowerSearchE
 std::vector<SearchHit> PageRegistry::Search(std::string_view query,
                                             const MenuContext& context) const
 {
-    const std::vector<SearchEntry> entries = BuildSearchEntries(*this, context);
-    const std::string query_lower = Lower(query);
-    const std::vector<std::string> tokens = QueryTokens(query);
-
-    struct Scored
-    {
-        SearchEntry entry;
-        int score = 0;
+    const SearchCacheKey want{
+        .registry_version = m_version,
+        .localization = context.localization,
+        .localization_revision =
+            context.localization != nullptr ? context.localization->FontRevision() : 0U,
+        .settings = context.settings,
+        .choices = context.choices,
+        .overlay = context.overlay,
+        .conditions = context.conditions,
     };
-
-    std::vector<Scored> scored;
-    scored.reserve(entries.size());
-    for (const SearchEntry& entry : entries)
+    if (!m_search_cache.valid || !SearchKeysEqual(m_search_cache.key, want))
     {
-        const LowerSearchEntry lowered(entry);
-        const std::optional<int> score = ScoreSearchEntry(entry, lowered, query_lower, tokens);
+        std::vector<SearchEntry> raw = BuildSearchEntries(*this, context);
+        m_search_cache.entries.clear();
+        m_search_cache.entries.reserve(raw.size());
+        for (SearchEntry& entry : raw)
+        {
+            m_search_cache.entries.push_back(
+                MakeCachedSearchEntry<CachedSearchEntry>(std::move(entry)));
+        }
+        m_search_cache.key = want;
+        m_search_cache.valid = true;
+        m_search_cache.has_last_query = false;
+    }
+    if (m_search_cache.has_last_query && m_search_cache.last_query == query)
+    {
+        return m_search_cache.last_hits;
+    }
+    const std::string query_lower = Lower(query);
+    const std::vector<std::string_view> tokens = QueryTokenViews(query_lower);
+    std::vector<std::pair<std::size_t, int>> scored;
+    scored.reserve(m_search_cache.entries.size());
+    for (std::size_t i = 0U; i < m_search_cache.entries.size(); ++i)
+    {
+        const std::optional<int> score =
+            ScoreCachedEntry(m_search_cache.entries[i], query_lower, tokens);
         if (score.has_value())
         {
-            scored.push_back({entry, *score});
+            scored.emplace_back(i, *score);
         }
     }
     std::ranges::stable_sort(scored,
-                             [](const Scored& a, const Scored& b) { return a.score > b.score; });
+                             [](const auto& a, const auto& b) { return a.second > b.second; });
     std::vector<SearchHit> hits;
     hits.reserve(scored.size());
-    for (const Scored& item : scored)
+    for (const auto& [idx, score] : scored)
     {
-        hits.push_back(SearchHit{
-            .page_id = item.entry.page_id,
-            .tab_id = item.entry.tab_id,
-            .row_id = item.entry.row_id,
-            .title = item.entry.title,
-            .path = item.entry.path,
-            .help = item.entry.help,
-            .score = item.score,
-        });
+        SearchHit hit = m_search_cache.entries[idx].hit;
+        hit.score = score;
+        hits.push_back(std::move(hit));
     }
+    m_search_cache.last_query.assign(query);
+    m_search_cache.last_hits = hits;
+    m_search_cache.has_last_query = true;
     return hits;
 }
 

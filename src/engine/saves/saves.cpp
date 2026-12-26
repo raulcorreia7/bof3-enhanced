@@ -8,15 +8,16 @@
 #include "base/log/log.h"
 #include "base/math/endian.h"
 #include "base/math/hash.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "engine/worker.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -168,20 +169,29 @@ bool WriteModSidecar(const std::filesystem::path& path, std::string_view content
 SaveSlotModManifestStatus CompareManifestBytes(std::FILE* file, std::string_view manifest)
 {
     using Status = SaveSlotModManifestStatus;
-    for (const char expected : manifest)
+    constexpr std::size_t kChunkBytes = 8192U;
+    std::array<char, kChunkBytes> buf{};
+    std::size_t offset = 0U;
+    while (offset < manifest.size())
     {
-        const int actual = std::fgetc(file);
-        if (std::cmp_not_equal(actual, static_cast<unsigned char>(expected)))
+        const std::size_t want = std::min(kChunkBytes, manifest.size() - offset);
+        const std::size_t got = std::fread(buf.data(), 1U, want, file);
+        if (std::ferror(file))
         {
-            return std::ferror(file) ? Status::Unreadable : Status::Mismatch;
+            return Status::Unreadable;
         }
+        if (got != want || std::memcmp(buf.data(), manifest.data() + offset, got) != 0)
+        {
+            return Status::Mismatch;
+        }
+        offset += got;
     }
-    const int extra = std::fgetc(file);
+    const std::size_t extra = std::fread(buf.data(), 1U, 1U, file);
     if (std::ferror(file))
     {
         return Status::Unreadable;
     }
-    return extra == EOF ? Status::Match : Status::Mismatch;
+    return extra == 0U ? Status::Match : Status::Mismatch;
 }
 
 SaveSlotModManifestStatus CompareModSidecar(std::FILE* file, std::span<const std::uint8_t> snapshot,
@@ -555,8 +565,8 @@ std::string StripLineBreaks(std::string_view text)
     return out;
 }
 
-void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path,
-                      picosha2::hash256_one_by_one& hasher, std::size_t& hashed_items)
+void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path, core::Sha256& hasher,
+                      std::size_t& hashed_items)
 {
     const auto file = disc.Find(path);
     if (!file)
@@ -570,7 +580,7 @@ void HashDiscFileHead(psx::IDiscSource& disc, std::string_view path,
     {
         if (const auto view = disc.SectorView(file->lba + i, sector); !view.empty())
         {
-            hasher.process(view.begin(), view.end());
+            hasher.Update(view);
             ++hashed_items;
         }
     }
@@ -651,17 +661,17 @@ bool ParseEnvelopeText(std::string_view text, SaveStateEnvelope& out)
 
 std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc, std::string_view boot_exe)
 {
-    picosha2::hash256_one_by_one hasher;
+    core::Sha256 hasher;
     std::size_t hashed_items = 0U;
     if (const std::string_view serial = disc.DataSerial(); !serial.empty())
     {
-        hasher.process(serial.begin(), serial.end());
+        hasher.Update(serial);
         ++hashed_items;
     }
     std::array<std::uint8_t, psx::kRawSectorSize> pvd{};
     if (const auto view = disc.SectorView(kIsoPvdLba, pvd); !view.empty())
     {
-        hasher.process(view.begin(), view.end());
+        hasher.Update(view);
         ++hashed_items;
     }
     HashDiscFileHead(disc, "SYSTEM.CNF", hasher, hashed_items);
@@ -677,15 +687,14 @@ std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc, std::string_view b
             return {};
         }
         const auto* raw = reinterpret_cast<const std::uint8_t*>(&sectors);
-        hasher.process(raw, raw + sizeof(sectors));
+        hasher.Update(std::span<const std::uint8_t>(raw, sizeof(sectors)));
     }
-    hasher.finish();
-    return picosha2::get_hash_hex_string(hasher);
+    return hasher.FinalizeHex();
 }
 
 std::string ComputeTogglesDigest(std::string_view rules_text)
 {
-    return picosha2::hash256_hex_string(rules_text.begin(), rules_text.end());
+    return core::Sha256::Hex(rules_text);
 }
 
 psx::SnapshotError AttachSaveEnvelope(std::span<const std::uint8_t> snapshot_bytes,

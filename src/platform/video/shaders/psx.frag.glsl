@@ -265,12 +265,19 @@ void computeAnisoAxis(vec2 dx, vec2 dy, float maxFootprint, out vec2 major, out 
     taps = clamp(int(ceil(ratio)), 1, 8);
 }
 
-float perceptualColorDist(vec3 a, vec3 b)
+const float kCornerInvScale = 0.3333333;
+const float kCornerPairMax = 0.16 / kCornerInvScale;
+const float kCornerPairMaxSq = kCornerPairMax * kCornerPairMax;
+const float kCornerSim = 0.12 / kCornerInvScale;
+const float kCornerSimSq = kCornerSim * kCornerSim;
+const float kCornerEdgeGap = 0.06 / kCornerInvScale;
+const float kCornerEdgeGapSq = kCornerEdgeGap * kCornerEdgeGap;
+
+float perceptualColorDistSq(vec3 a, vec3 b)
 {
     vec3 d = a - b;
     float rm = 0.5 * (a.r + b.r);
-    return sqrt(max((2.0 + rm) * d.r * d.r + 4.0 * d.g * d.g + (3.0 - rm) * d.b * d.b, 0.0)) *
-           0.3333333;
+    return max((2.0 + rm) * d.r * d.r + 4.0 * d.g * d.g + (3.0 - rm) * d.b * d.b, 0.0);
 }
 
 float pixelSmoothRadius(uint level)
@@ -284,34 +291,45 @@ float pixelSmoothRadius(uint level)
     return 0.0;
 }
 
-// Analytical 3x3 perceptual diagonal corner-rounding for interior corners and exterior sprite
-// silhouettes while preserving 1px checkerboard details (eyes, pupils, ink tips).
-bool finishCornerSmooth(vec4 cE, vec4 cA, vec4 cB, vec4 cDiag, vec4 cOppDiag, float dAB,
-                        float dCorner, float radius, float aa, bool isSemiTrans, out vec4 outColor)
+bool cornerPairValid(vec4 cE, bool centerOpaque, vec4 cA, vec4 cB, float dEASq, bool isSemiTrans)
 {
-    vec3 midRgb = 0.5 * (cA.rgb + cB.rgb);
-    if (!isTexelOpaque(cE))
+    if (!isTexelOpaque(cB))
+        return false;
+    if (isSemiTrans && ((cA.a >= 0.5) != (cB.a >= 0.5)))
+        return false;
+    if (!centerOpaque)
     {
-        if (isTexelOpaque(cDiag) || dCorner >= radius - aa)
-            return false;
-        outColor = vec4(midRgb, cA.a >= 0.5 ? 1.0 : 0.0);
-        return true;
+        return perceptualColorDistSq(cA.rgb, cB.rgb) < kCornerPairMaxSq;
     }
-    if (isSemiTrans && ((cA.a >= 0.5) != (cE.a >= 0.5)))
+    float dEBSq = perceptualColorDistSq(cE.rgb, cB.rgb);
+    if (dEBSq <= kCornerEdgeGapSq)
         return false;
-    float dEA = perceptualColorDist(cE.rgb, cA.rgb);
-    float dEB = perceptualColorDist(cE.rgb, cB.rgb);
-    if (min(dEA, dEB) <= dAB + 0.06)
+    float dABSq = perceptualColorDistSq(cA.rgb, cB.rgb);
+    if (dABSq >= kCornerPairMaxSq)
         return false;
-    bool simDiag = isTexelOpaque(cDiag) && perceptualColorDist(cE.rgb, cDiag.rgb) < 0.12;
-    bool simOpp = isTexelOpaque(cOppDiag) && perceptualColorDist(cE.rgb, cOppDiag.rgb) < 0.12;
-    if (simDiag && simOpp)
-        return false;
-    float t = 1.0 - smoothstep(radius - aa, radius + aa, dCorner);
-    outColor = vec4(mix(cE.rgb, midRgb, t), cE.a);
+    if (dABSq > 0.0)
+    {
+        float lim = sqrt(dABSq) + kCornerEdgeGap;
+        if (min(dEASq, dEBSq) <= lim * lim)
+            return false;
+    }
     return true;
 }
 
+vec4 applyCornerBlend(vec4 cE, bool centerOpaque, vec4 cA, vec4 cB, float dCorner, float radius,
+                      float aa)
+{
+    vec3 midRgb = 0.5 * (cA.rgb + cB.rgb);
+    if (!centerOpaque)
+        return vec4(midRgb, cA.a >= 0.5 ? 1.0 : 0.0);
+    float t = 1.0 - smoothstep(radius - aa, radius + aa, dCorner);
+    return vec4(mix(cE.rgb, midRgb, t), cE.a);
+}
+
+// Analytical 3x3 perceptual diagonal corner-rounding for interior corners and exterior sprite
+// silhouettes while preserving 1px checkerboard details (eyes, pupils, ink tips).
+// Exits before neighbor fetches outside the active quadrant corner band and stops after the
+// minimum taps needed to reject flat interiors, straight edges, and non-matching diagonals.
 bool samplePixelArtSmoothVram(ivec2 refCoord, vec2 subUv, vec2 uvFwidth, uint level,
                               bool isSemiTrans, inout vec4 texColor)
 {
@@ -320,33 +338,44 @@ bool samplePixelArtSmoothVram(ivec2 refCoord, vec2 subUv, vec2 uvFwidth, uint le
     vec2 cornerUv = vec2(subUv.x < 0.5 ? subUv.x : 1.0 - subUv.x,
                          subUv.y < 0.5 ? subUv.y : 1.0 - subUv.y);
     float dCorner = cornerUv.x + cornerUv.y;
-    if (dCorner >= radius + aa)
-        return isTexelOpaque(texColor);
+    bool centerOpaque = isTexelOpaque(texColor);
+    if (dCorner >= (centerOpaque ? radius + aa : radius - aa))
+        return centerOpaque;
 
     int sx = subUv.x < 0.5 ? -1 : 1;
     int sy = subUv.y < 0.5 ? -1 : 1;
     vec4 cA = fetchTexelAt(clampTapToPage(refCoord + ivec2(sx, 0), refCoord));
+    if (!isTexelOpaque(cA))
+        return centerOpaque;
+    float dEASq = 0.0;
+    if (centerOpaque)
+    {
+        if (isSemiTrans && ((cA.a >= 0.5) != (texColor.a >= 0.5)))
+            return true;
+        dEASq = perceptualColorDistSq(texColor.rgb, cA.rgb);
+        if (dEASq <= kCornerEdgeGapSq)
+            return true;
+    }
+
     vec4 cB = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, sy), refCoord));
-    if (!isTexelOpaque(cA) || !isTexelOpaque(cB))
-        return isTexelOpaque(texColor);
-    if (isSemiTrans && ((cA.a >= 0.5) != (cB.a >= 0.5)))
-        return isTexelOpaque(texColor);
-    float dAB = perceptualColorDist(cA.rgb, cB.rgb);
-    if (dAB >= 0.16)
-        return isTexelOpaque(texColor);
+    if (!cornerPairValid(texColor, centerOpaque, cA, cB, dEASq, isSemiTrans))
+        return centerOpaque;
 
     vec4 cDiag = fetchTexelAt(clampTapToPage(refCoord + ivec2(sx, sy), refCoord));
-    vec4 cOppDiag = isTexelOpaque(texColor)
-                        ? fetchTexelAt(clampTapToPage(refCoord + ivec2(-sx, -sy), refCoord))
-                        : vec4(0.0);
-    vec4 cand;
-    if (finishCornerSmooth(texColor, cA, cB, cDiag, cOppDiag, dAB, dCorner, radius, aa, isSemiTrans,
-                           cand))
+    if (!centerOpaque)
     {
-        texColor = cand;
-        return true;
+        if (isTexelOpaque(cDiag))
+            return false;
     }
-    return isTexelOpaque(texColor);
+    else if (isTexelOpaque(cDiag) && perceptualColorDistSq(texColor.rgb, cDiag.rgb) < kCornerSimSq)
+    {
+        vec4 cOppDiag = fetchTexelAt(clampTapToPage(refCoord + ivec2(-sx, -sy), refCoord));
+        if (isTexelOpaque(cOppDiag) &&
+            perceptualColorDistSq(texColor.rgb, cOppDiag.rgb) < kCornerSimSq)
+            return true;
+    }
+    texColor = applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
+    return true;
 }
 
 bool samplePixelArtSmoothUpscaled(ivec2 refUp, int upScale, int upShift, vec2 subUv, vec2 uvFwidth,
@@ -357,39 +386,50 @@ bool samplePixelArtSmoothUpscaled(ivec2 refUp, int upScale, int upShift, vec2 su
     vec2 cornerUv = vec2(subUv.x < 0.5 ? subUv.x : 1.0 - subUv.x,
                          subUv.y < 0.5 ? subUv.y : 1.0 - subUv.y);
     float dCorner = cornerUv.x + cornerUv.y;
-    if (dCorner >= radius + aa)
-        return isTexelOpaque(texColor);
+    bool centerOpaque = isTexelOpaque(texColor);
+    if (dCorner >= (centerOpaque ? radius + aa : radius - aa))
+        return centerOpaque;
 
     int sx = subUv.x < 0.5 ? -1 : 1;
     int sy = subUv.y < 0.5 ? -1 : 1;
     vec3 dummy;
     vec4 cA = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(sx, 0), refUp, upScale), upScale,
                                    upShift, false, dummy);
+    if (!isTexelOpaque(cA))
+        return centerOpaque;
+    float dEASq = 0.0;
+    if (centerOpaque)
+    {
+        if (isSemiTrans && ((cA.a >= 0.5) != (texColor.a >= 0.5)))
+            return true;
+        dEASq = perceptualColorDistSq(texColor.rgb, cA.rgb);
+        if (dEASq <= kCornerEdgeGapSq)
+            return true;
+    }
+
     vec4 cB = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(0, sy), refUp, upScale), upScale,
                                    upShift, false, dummy);
-    if (!isTexelOpaque(cA) || !isTexelOpaque(cB))
-        return isTexelOpaque(texColor);
-    if (isSemiTrans && ((cA.a >= 0.5) != (cB.a >= 0.5)))
-        return isTexelOpaque(texColor);
-    float dAB = perceptualColorDist(cA.rgb, cB.rgb);
-    if (dAB >= 0.16)
-        return isTexelOpaque(texColor);
+    if (!cornerPairValid(texColor, centerOpaque, cA, cB, dEASq, isSemiTrans))
+        return centerOpaque;
 
     vec4 cDiag = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(sx, sy), refUp, upScale),
                                       upScale, upShift, false, dummy);
-    vec4 cOppDiag = isTexelOpaque(texColor)
-                        ? fetchUpscaledTexelAt(
-                              clampUpTapToPage(refUp + ivec2(-sx, -sy), refUp, upScale), upScale,
-                              upShift, false, dummy)
-                        : vec4(0.0);
-    vec4 cand;
-    if (finishCornerSmooth(texColor, cA, cB, cDiag, cOppDiag, dAB, dCorner, radius, aa, isSemiTrans,
-                           cand))
+    if (!centerOpaque)
     {
-        texColor = cand;
-        return true;
+        if (isTexelOpaque(cDiag))
+            return false;
     }
-    return isTexelOpaque(texColor);
+    else if (isTexelOpaque(cDiag) && perceptualColorDistSq(texColor.rgb, cDiag.rgb) < kCornerSimSq)
+    {
+        vec4 cOppDiag = fetchUpscaledTexelAt(
+            clampUpTapToPage(refUp + ivec2(-sx, -sy), refUp, upScale), upScale, upShift, false,
+            dummy);
+        if (isTexelOpaque(cOppDiag) &&
+            perceptualColorDistSq(texColor.rgb, cOppDiag.rgb) < kCornerSimSq)
+            return true;
+    }
+    texColor = applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
+    return true;
 }
 
 void main()

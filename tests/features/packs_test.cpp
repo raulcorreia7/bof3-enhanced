@@ -2,6 +2,7 @@
 
 #include "../suite.h"
 #include "engine/assets/asset_mount.h"
+#include "engine/assets/asset_source.h"
 #include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
   #include "console/gpu/video.h"
@@ -16,14 +17,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace
@@ -167,6 +171,208 @@ bool Profiles()
     const runtime::PackSet& files = *options.pack_files;
     const auto read = files.Read("DATA\\FILE.EMI;1", 1, bytes);
     return read && *read == bytes.size() && bytes.front() == std::byte{1} && bytes.back() == kLast;
+}
+
+bool PackSetVfsParity()
+{
+    const auto options = Parse({"game", "--pack", "base.pk4", "--pack", "override.pk4"});
+    if (!options.parse_error.empty() || !options.pack_files)
+    {
+        return false;
+    }
+    const runtime::PackSet& files = *options.pack_files;
+    runtime::AssetSource vfs;
+    std::string error;
+    if (!vfs.MountPackSet(options.pack_files, runtime::MountPriority::Prepend, &error) ||
+        vfs.MountCount() != 2U)
+    {
+        return false;
+    }
+
+    // Later pack (override.pk4) wins over base.pk4, with case-insensitive lookup.
+    const auto expected_profile = files.ReadAll("profile.toml", 4096U);
+    const auto vfs_profile = vfs.ReadAll("PROFILE.TOML", 4096U);
+    if (!expected_profile || !vfs_profile || expected_profile->size() != vfs_profile->size())
+    {
+        return false;
+    }
+    const std::string_view profile_text(reinterpret_cast<const char*>(vfs_profile->data()),
+                                        vfs_profile->size());
+    if (!profile_text.contains("width = 800") ||
+        vfs.FileSize("profile.toml") != files.FileSize("profile.toml"))
+    {
+        return false;
+    }
+
+    // Hit, miss, directory, ReadAt, bounded read, and Enumerate parity.
+    if (!vfs.Exists("DATA\\FILE.EMI;1") || vfs.Exists("missing/nope.bin") ||
+        vfs.FileSize("missing/nope.bin").has_value() || vfs.Exists("data") ||
+        vfs.FileSize("data").has_value() || vfs.ReadAll("data/file.emi", 2U).has_value())
+    {
+        return false;
+    }
+    std::array<std::uint8_t, 2> slice{};
+    const auto got = vfs.ReadAt("DATA\\FILE.EMI;1", 1U, slice);
+    if (!got || *got != 2U || slice[0] != 1U || slice[1] != 0xFFU)
+    {
+        return false;
+    }
+    const auto root = vfs.Enumerate();
+    const auto data_dir = vfs.Enumerate("DATA");
+    if (root != files.Enumerate() || data_dir != std::vector<std::string>{"file.emi"} ||
+        data_dir != files.Enumerate("data"))
+    {
+        return false;
+    }
+
+    // Precedence against lower-priority (Append) and higher-priority (Prepend) loose dirs.
+    const std::filesystem::path low_dir = "vfs_low_dir";
+    const std::filesystem::path high_dir = "vfs_high_dir";
+    std::filesystem::create_directories(low_dir);
+    std::filesystem::create_directories(high_dir);
+    {
+        std::ofstream(low_dir / "profile.toml") << "low";
+        std::ofstream(low_dir / "only_low.txt") << "hello";
+        std::ofstream(high_dir / "profile.toml") << "high";
+    }
+    const bool low_ok = vfs.Mount(low_dir, runtime::MountPriority::Append);
+    const auto after_low = vfs.ReadAll("profile.toml", 4096U);
+    const auto only_low = vfs.ReadAll("only_low.txt", 4096U);
+    const bool high_ok = vfs.Mount(high_dir, runtime::MountPriority::Prepend);
+    const auto after_high = vfs.ReadAll("profile.toml", 4096U);
+    std::filesystem::remove_all(low_dir);
+    std::filesystem::remove_all(high_dir);
+    if (!low_ok || !high_ok || !after_low || !only_low || !after_high ||
+        std::string_view(reinterpret_cast<const char*>(after_low->data()), after_low->size()) !=
+            profile_text ||
+        std::string_view(reinterpret_cast<const char*>(only_low->data()), only_low->size()) !=
+            "hello" ||
+        std::string_view(reinterpret_cast<const char*>(after_high->data()), after_high->size()) !=
+            "high")
+    {
+        return false;
+    }
+
+    // File-over-directory shadowing across 3 packs (later dir does not revive earlier hidden file).
+    const auto shadow =
+        Parse({"game", "--pack", "directory.pk4", "--pack", "blocked.pk4", "--pack", "raw.pk4"});
+    if (!shadow.pack_files)
+    {
+        return false;
+    }
+    // Compute exact nested entry path from directory.pk4 instead of hardcoding hash.
+    const auto first_entries = shadow.pack_files->Archives().front()->Files();
+    if (first_entries.empty())
+    {
+        return false;
+    }
+    const std::string_view nested_path = first_entries.front();
+    runtime::AssetSource shadow_vfs;
+    if (!shadow_vfs.MountPackSet(shadow.pack_files, runtime::MountPriority::Prepend))
+    {
+        return false;
+    }
+    return shadow.pack_files->Find(nested_path) == runtime::PackEntry::Hidden &&
+           shadow.pack_files->Resolve(nested_path) == nullptr &&
+           shadow.pack_files->Find("media/render") == runtime::PackEntry::Directory &&
+           shadow_vfs.Exists("media/render") == false && !shadow_vfs.Exists(nested_path) &&
+           shadow_vfs.Enumerate("media/render").size() == 1U;
+}
+
+bool PackSetEdgeCasesAndConcurrency()
+{
+    // Empty archive and empty PackSet behavior.
+    const auto empty_opts = Parse({"game", "--pack", "empty.pk4"});
+    if (!empty_opts.parse_error.empty() || !empty_opts.pack_files)
+    {
+        return false;
+    }
+    runtime::AssetSource empty_vfs;
+    if (!empty_vfs.MountPackSet(empty_opts.pack_files, runtime::MountPriority::Prepend) ||
+        empty_vfs.MountCount() != 1U || empty_vfs.Exists("profile.toml") ||
+        !empty_vfs.Enumerate().empty() ||
+        empty_opts.pack_files->Find("x") != runtime::PackEntry::Missing)
+    {
+        return false;
+    }
+    // Empty PackSet rejected cleanly without changing MountCount.
+    const auto null_set = std::make_shared<runtime::PackSet>();
+    if (empty_vfs.MountPackSet(null_set) || empty_vfs.MountCount() != 1U)
+    {
+        return false;
+    }
+
+    // max_mounts enforcement across PackSet + Mount.
+    const auto two_packs = Parse({"game", "--pack", "base.pk4", "--pack", "override.pk4"});
+    if (!two_packs.pack_files)
+    {
+        return false;
+    }
+    runtime::AssetSource tight_vfs(runtime::AssetLimits{.max_mounts = 1U});
+    if (tight_vfs.MountPackSet(two_packs.pack_files) || tight_vfs.MountCount() != 0U)
+    {
+        return false;
+    }
+    runtime::AssetSource exact_vfs(runtime::AssetLimits{.max_mounts = 2U});
+    if (!exact_vfs.MountPackSet(two_packs.pack_files) || exact_vfs.MountCount() != 2U ||
+        exact_vfs.Mount("empty.pk4", runtime::MountPriority::Append))
+    {
+        return false;
+    }
+
+    // Leading, trailing, double slashes and traversal rejection.
+    for (const std::string_view bad : {"/profile.toml", "profile.toml/", "data//file.emi",
+                                       "data/../profile.toml", "data/./file.emi", "../base.pk4"})
+    {
+        if (two_packs.pack_files->Find(bad) != runtime::PackEntry::Missing ||
+            two_packs.pack_files->Resolve(bad) != nullptr ||
+            !two_packs.pack_files->Enumerate(bad).empty() || exact_vfs.Exists(bad) ||
+            exact_vfs.FileSize(bad).has_value() || exact_vfs.ReadAll(bad).has_value() ||
+            !exact_vfs.Enumerate(bad).empty())
+        {
+            return false;
+        }
+    }
+
+    // Concurrent Find/Resolve/Read/Enumerate racing on initial lazy index build.
+    auto fresh_set = std::make_shared<runtime::PackSet>();
+    fresh_set->Add(runtime::PackArchive::Open("base.pk4"));
+    fresh_set->Add(runtime::PackArchive::Open("override.pk4"));
+    std::atomic<bool> start{false};
+    std::atomic<bool> ok{true};
+    constexpr std::size_t kThreads = 8U;
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (std::size_t t = 0U; t < kThreads; ++t)
+    {
+        workers.emplace_back(
+            [&]
+            {
+                while (!start.load(std::memory_order_acquire))
+                {
+                    std::this_thread::yield();
+                }
+                for (int i = 0; i < 200; ++i)
+                {
+                    const bool valid =
+                        fresh_set->Find("PROFILE.TOML") == runtime::PackEntry::File &&
+                        fresh_set->Find("missing/file.bin") == runtime::PackEntry::Missing &&
+                        fresh_set->Resolve("data/file.emi") != nullptr &&
+                        fresh_set->FileSize("data/file.emi") == 3U &&
+                        fresh_set->Enumerate("data") == std::vector<std::string>{"file.emi"};
+                    if (!valid)
+                    {
+                        ok.store(false, std::memory_order_relaxed);
+                    }
+                }
+            });
+    }
+    start.store(true, std::memory_order_release);
+    for (auto& w : workers)
+    {
+        w.join();
+    }
+    return ok.load(std::memory_order_relaxed);
 }
 
 runtime::Game AssetGame()
@@ -381,7 +587,8 @@ int RunTest(int /*argc*/, char** /*argv*/)
         return 1;
     }
 #endif
-    if (!Profiles() || !Rejections() || !Assets())
+    if (!Profiles() || !PackSetVfsParity() || !PackSetEdgeCasesAndConcurrency() || !Rejections() ||
+        !Assets())
     {
         std::fputs("PK4 settings or validation failed\n", stderr);
         return 1;

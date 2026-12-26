@@ -38,7 +38,10 @@ std::string BuildSummaryJson(const SweepResults& r)
       << "  \"threads_used\": " << r.threads_used << ",\n"
       << "  \"overflow_count\": " << r.overflow_count << ",\n"
       << "  \"one_dmg_walls\": " << r.one_dmg_walls << ",\n"
+      << "  \"enemy_walls\": " << r.enemy_walls << ",\n"
       << "  \"dragon_ap_underflows\": " << r.dragon_ap_underflows << ",\n"
+      << "  \"dt_monotonic_pass\": " << (r.dt_monotonic_pass ? "true" : "false") << ",\n"
+      << "  \"low_level_upscale_pass\": " << (r.low_level_upscale_pass ? "true" : "false") << ",\n"
       << "  \"all_guardrails_pass\": " << (r.all_guardrails_pass ? "true" : "false") << ",\n"
       << "  \"sweetspots\": [\n";
     for (std::size_t i = 0; i < r.sweetspots.size(); ++i)
@@ -193,6 +196,39 @@ bool WriteCsvDomains(const std::filesystem::path& dir, const SweepResults& r, st
             return false;
         }
     }
+    if (!r.dragon_threat.empty())
+    {
+        std::ostringstream s;
+        s << "world_tier,phys_dmg,magic_dmg,breath_dmg,drain_dmg,monotonic_pass\n";
+        for (const auto& d : r.dragon_threat)
+        {
+            s << d.world_tier << ',' << d.phys_dmg << ',' << d.magic_dmg << ',' << d.breath_dmg
+              << ',' << d.drain_dmg << ',' << (d.monotonic_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "dragon_threat.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.low_level_upscale.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "enemy,base_level,preset,dt,party_level,hp,pwr,def,int,phys,magic,breath,drain,htk,"
+             "ttd,pass\n";
+        for (const auto& u : r.low_level_upscale)
+        {
+            s << '"' << u.enemy_name << '"' << ',' << u.base_level << ',' << u.preset << ','
+              << u.world_tier << ',' << u.party_level << ',' << u.scaled_hp << ',' << u.scaled_pwr
+              << ',' << u.scaled_def << ',' << u.scaled_int << ',' << u.phys_dmg << ','
+              << u.magic_dmg << ',' << u.breath_dmg << ',' << u.drain_dmg << ',' << u.htk << ','
+              << u.squishy_ttd << ',' << (u.fairness_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "low_level_upscale.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -234,6 +270,40 @@ std::string BuildMarkdownReport(const SweepResults& r, const std::string& compar
               << ph.normal_htk << " | " << ph.boss_htk << " | " << ph.squishy_ttd << " | "
               << ph.mean_heal_pct << " | " << ph.walls << " | "
               << (ph.fairness_pass ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.dragon_threat.empty())
+    {
+        s << "## Dragon Tier Enemy Threat Monotonicity (Lv 50 Dragonfly vs Nina)\n\n"
+          << "| DT | Phys | Magic | Breath | Drain | Monotonic |\n"
+          << "| ---: | ---: | ---: | ---: | ---: | --- |\n";
+        for (const auto& d : r.dragon_threat)
+        {
+            s << "| " << d.world_tier << " | " << d.phys_dmg << " | " << d.magic_dmg << " | "
+              << d.breath_dmg << " | " << d.drain_dmg << " | "
+              << (d.monotonic_pass ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.low_level_upscale.empty())
+    {
+        s << "## Low-Level Enemy Upscaling Sample (Dynamic DT 2)\n\n"
+          << "| Enemy | Base Lv | Party Lv | HP | PWR | DEF | INT | Phys | Magic | Breath | Drain "
+             "| HTK | TTD | Status |\n"
+          << "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
+             "---: | --- |\n";
+        for (const auto& u : r.low_level_upscale)
+        {
+            if (u.preset != "Dynamic")
+            {
+                continue;
+            }
+            s << "| " << u.enemy_name << " | " << u.base_level << " | " << u.party_level << " | "
+              << u.scaled_hp << " | " << u.scaled_pwr << " | " << u.scaled_def << " | "
+              << u.scaled_int << " | " << u.phys_dmg << " | " << u.magic_dmg << " | "
+              << u.breath_dmg << " | " << u.drain_dmg << " | " << u.htk << " | " << u.squishy_ttd
+              << " | " << (u.fairness_pass ? "PASS" : "FAIL") << " |\n";
         }
         s << '\n';
     }

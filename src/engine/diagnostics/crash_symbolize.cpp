@@ -314,12 +314,23 @@ void ReplaceAll(std::string& text, std::string_view needle, std::string_view rep
     {
         return;
     }
-    std::size_t pos = 0U;
-    while ((pos = text.find(needle, pos)) != std::string::npos)
+    std::size_t pos = text.find(needle);
+    if (pos == std::string::npos)
     {
-        text.replace(pos, needle.size(), repl);
-        pos += repl.size();
+        return;
     }
+    std::string out;
+    out.reserve(text.size());
+    std::size_t cursor = 0U;
+    while (pos != std::string::npos)
+    {
+        out.append(text, cursor, pos - cursor);
+        out.append(repl);
+        cursor = pos + needle.size();
+        pos = text.find(needle, cursor);
+    }
+    out.append(text, cursor, text.size() - cursor);
+    text = std::move(out);
 }
 
 bool IsPathTokenChar(char c) noexcept
@@ -343,6 +354,8 @@ bool IsAbsolutePathStart(std::string_view text, std::size_t i) noexcept
 
 void RedactUnrestrictedPaths(std::string& text)
 {
+    std::string out;
+    std::size_t cursor = 0U;
     std::size_t i = 0U;
     while (i + 1U < text.size())
     {
@@ -362,11 +375,20 @@ void RedactUnrestrictedPaths(std::string& text)
         if (tok.size() > 1U && has_sep && tok.find('<') == std::string_view::npos)
         {
             constexpr std::string_view kRedacted = "<PATH>";
-            text.replace(i, end - i, kRedacted);
-            i += kRedacted.size();
-            continue;
+            if (out.empty())
+            {
+                out.reserve(text.size());
+            }
+            out.append(text, cursor, i - cursor);
+            out.append(kRedacted);
+            cursor = end;
         }
         i = end;
+    }
+    if (!out.empty())
+    {
+        out.append(text, cursor, text.size() - cursor);
+        text = std::move(out);
     }
 }
 

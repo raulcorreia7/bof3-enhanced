@@ -2,6 +2,7 @@
 
 #include "base/math/endian.h"
 #include "base/math/hash.h"
+#include "base/os/file_watcher_os.h"
 #include "base/text/strings.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -69,55 +69,13 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
     return Fnv1a64Update(hash, bytes);
 }
 
-struct FileSignature
-{
-    std::string rel_path;
-    std::uint64_t size = 0U;
-    std::uint64_t mtime = 0U;
-};
-
 struct ProbeResult
 {
     std::uint64_t fingerprint = 0U;
     bool missing = true;
 };
 
-[[nodiscard]] bool MatchesExtensions(const std::filesystem::path& path,
-                                     std::span<const std::string> extensions)
-{
-    if (extensions.empty())
-    {
-        return true;
-    }
-    const std::string ext = LowerAscii(path.extension().generic_string());
-    return std::ranges::find(extensions, ext) != extensions.end();
-}
-
-[[nodiscard]] bool ReadFileStat(const std::filesystem::path& path, std::uint64_t& size_out,
-                                std::uint64_t& mtime_out)
-{
-    std::error_code ec;
-    const auto status = std::filesystem::status(path, ec);
-    if (ec || !std::filesystem::is_regular_file(status))
-    {
-        return false;
-    }
-    const std::uintmax_t size = std::filesystem::file_size(path, ec);
-    if (ec)
-    {
-        return false;
-    }
-    const auto write_time = std::filesystem::last_write_time(path, ec);
-    if (ec)
-    {
-        return false;
-    }
-    size_out = static_cast<std::uint64_t>(size);
-    mtime_out = static_cast<std::uint64_t>(write_time.time_since_epoch().count());
-    return true;
-}
-
-[[nodiscard]] std::uint64_t HashSignature(std::uint64_t hash, const FileSignature& sig) noexcept
+[[nodiscard]] std::uint64_t HashSignature(std::uint64_t hash, const RawFileSignature& sig) noexcept
 {
     hash = HashText(hash, sig.rel_path);
     hash = HashByte(hash, kFieldSeparator);
@@ -127,88 +85,23 @@ struct ProbeResult
     return HashByte(hash, kRecordSeparator);
 }
 
-[[nodiscard]] ProbeResult ProbeFile(const std::filesystem::path& path)
+[[nodiscard]] ProbeResult DigestScan(NativeScanResult& scan, bool sort_entries)
 {
-    std::uint64_t size = 0U;
-    std::uint64_t mtime = 0U;
-    if (!ReadFileStat(path, size, mtime))
+    if (scan.missing)
     {
         return ProbeResult{.fingerprint = 0U, .missing = true};
     }
-    const FileSignature sig{.rel_path = path.generic_string(), .size = size, .mtime = mtime};
-    return ProbeResult{.fingerprint = HashSignature(kFnv1a64OffsetBasis, sig), .missing = false};
-}
-
-void MaybeCollectEntry(const std::filesystem::directory_entry& item,
-                       const std::filesystem::path& root, std::span<const std::string> extensions,
-                       std::vector<FileSignature>& out)
-{
-    std::error_code ec;
-    if (!item.is_regular_file(ec) || ec)
+    if (sort_entries)
     {
-        return;
+        std::ranges::sort(scan.files, [](const RawFileSignature& a, const RawFileSignature& b)
+                          { return a.rel_path < b.rel_path; });
     }
-    if (!MatchesExtensions(item.path(), extensions))
-    {
-        return;
-    }
-    std::uint64_t size = 0U;
-    std::uint64_t mtime = 0U;
-    if (!ReadFileStat(item.path(), size, mtime))
-    {
-        return;
-    }
-    const std::filesystem::path rel = std::filesystem::relative(item.path(), root, ec);
-    const std::string key = ec ? item.path().generic_string() : rel.generic_string();
-    out.push_back(FileSignature{.rel_path = key, .size = size, .mtime = mtime});
-}
-
-template <typename Iterator>
-void CollectWithIterator(const std::filesystem::path& dir, std::span<const std::string> extensions,
-                         std::vector<FileSignature>& out)
-{
-    constexpr auto kOpts = std::filesystem::directory_options::skip_permission_denied;
-    std::error_code ec;
-    for (Iterator it(dir, kOpts, ec); !ec && it != Iterator(); it.increment(ec))
-    {
-        MaybeCollectEntry(*it, dir, extensions, out);
-    }
-}
-
-[[nodiscard]] ProbeResult ProbeDirectory(const std::filesystem::path& dir,
-                                         std::span<const std::string> extensions, bool recursive)
-{
-    std::error_code ec;
-    if (!std::filesystem::exists(dir, ec) || ec || !std::filesystem::is_directory(dir, ec) || ec)
-    {
-        return ProbeResult{.fingerprint = 0U, .missing = true};
-    }
-    std::vector<FileSignature> files;
-    if (recursive)
-    {
-        CollectWithIterator<std::filesystem::recursive_directory_iterator>(dir, extensions, files);
-    }
-    else
-    {
-        CollectWithIterator<std::filesystem::directory_iterator>(dir, extensions, files);
-    }
-    std::ranges::sort(files, [](const FileSignature& a, const FileSignature& b)
-                      { return a.rel_path < b.rel_path; });
     std::uint64_t hash = kFnv1a64OffsetBasis;
-    for (const FileSignature& sig : files)
+    for (const RawFileSignature& sig : scan.files)
     {
         hash = HashSignature(hash, sig);
     }
     return ProbeResult{.fingerprint = hash, .missing = false};
-}
-
-[[nodiscard]] ProbeResult ProbeWatch(const WatchEntry& entry, bool is_directory)
-{
-    if (is_directory)
-    {
-        return ProbeDirectory(entry.path, entry.extensions, entry.recursive);
-    }
-    return ProbeFile(entry.path);
 }
 
 [[nodiscard]] bool ShouldFirePending(const WatchEntry& entry, std::uint64_t pending_since_ms,
@@ -226,15 +119,16 @@ void CollectWithIterator(const std::filesystem::path& dir, std::span<const std::
 std::uint64_t FileWatcher::AddFile(std::string label, std::filesystem::path path,
                                    std::uint32_t debounce_ms)
 {
-    const ProbeResult initial = ProbeFile(path);
     InternalEntry item{};
     item.entry.id = m_next_id++;
     item.entry.label = std::move(label);
     item.entry.path = std::move(path);
     item.entry.debounce_ms = debounce_ms;
+    item.is_directory = false;
+    NativeScanResult scan = item.native.AttachAndScanFile(item.entry.path);
+    const ProbeResult initial = DigestScan(scan, false);
     item.entry.fingerprint = initial.fingerprint;
     item.entry.missing = initial.missing;
-    item.is_directory = false;
     const std::uint64_t id = item.entry.id;
     m_entries.push_back(std::move(item));
     return id;
@@ -244,18 +138,19 @@ std::uint64_t FileWatcher::AddDirectory(std::string label, std::filesystem::path
                                         const std::vector<std::string>& extensions, bool recursive,
                                         std::uint32_t debounce_ms)
 {
-    std::vector<std::string> normalized = NormalizeExtensions(extensions);
-    const ProbeResult initial = ProbeDirectory(dir, normalized, recursive);
     InternalEntry item{};
     item.entry.id = m_next_id++;
     item.entry.label = std::move(label);
     item.entry.path = std::move(dir);
-    item.entry.extensions = std::move(normalized);
+    item.entry.extensions = NormalizeExtensions(extensions);
     item.entry.recursive = recursive;
     item.entry.debounce_ms = debounce_ms;
+    item.is_directory = true;
+    NativeScanResult scan =
+        item.native.AttachAndScanDirectory(item.entry.path, item.entry.extensions, recursive);
+    const ProbeResult initial = DigestScan(scan, true);
     item.entry.fingerprint = initial.fingerprint;
     item.entry.missing = initial.missing;
-    item.is_directory = true;
     const std::uint64_t id = item.entry.id;
     m_entries.push_back(std::move(item));
     return id;
@@ -297,7 +192,32 @@ std::vector<std::uint64_t> FileWatcher::Poll(std::uint64_t now_ms)
     std::vector<std::uint64_t> triggered;
     for (InternalEntry& item : m_entries)
     {
-        const ProbeResult probe = ProbeWatch(item.entry, item.is_directory);
+        bool needs_rewatch = false;
+        const bool dirty =
+            item.native.CheckDirty(item.entry.path, item.entry.extensions, item.is_directory,
+                                   item.entry.recursive, needs_rewatch);
+        ProbeResult probe{.fingerprint = item.entry.fingerprint, .missing = item.entry.missing};
+        if (dirty || item.forced)
+        {
+            NativeScanResult scan;
+            if (needs_rewatch)
+            {
+                scan = item.is_directory ? item.native.AttachAndScanDirectory(item.entry.path,
+                                                                              item.entry.extensions,
+                                                                              item.entry.recursive)
+                                         : item.native.AttachAndScanFile(item.entry.path);
+            }
+            else if (item.is_directory)
+            {
+                scan = item.native.ScanDirectory(item.entry.path, item.entry.extensions,
+                                                 item.entry.recursive);
+            }
+            else
+            {
+                scan = item.native.ScanFile(item.entry.path);
+            }
+            probe = DigestScan(scan, item.is_directory);
+        }
         if (item.forced)
         {
             item.forced = false;

@@ -1,19 +1,15 @@
 #pragma once
 
-#include "scaling_constants.h"
+#include "scaling/constants.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
-namespace runtime::detail
+namespace scaling
 {
-// Core ABI and neutral sentinel constants shared by the scaling subsystem.
-inline constexpr int kBattleStatCap = 32767; // Battle_ScaleStat / s16
-inline constexpr int kDamageCapUncapped = 32767; // BattleTurn.hp_change / s16
-
-// Forward declarations for domain request types defined in scaling_math.h.
+// Forward declarations for domain request types defined in scaling/formulas.h.
 struct AbilityScaleRequest;
 struct EnemyStatScaleRequest;
 struct HealScaleRequest;
@@ -234,7 +230,7 @@ struct ScalingPlan
     }
 };
 
-// Stateless id Tech-style subsystem facade for deferred plan construction and single-pass resolve.
+// Stateless subsystem facade for deferred plan construction and single-pass resolve.
 struct ScalingSystem
 {
     [[nodiscard]] static constexpr bool ShouldRouteToHeal(OutcomeKind outcome) noexcept
@@ -261,7 +257,6 @@ struct ScalingSystem
 
     [[nodiscard]] static std::int64_t ResolveOnce(const ScalingPlan& plan) noexcept;
 
-    // Domain plan builders (defined inline in scaling_math.h once request structs are complete).
     [[nodiscard]] static ScalingPlan BuildEconomyPlan(const EconomyScaleRequest& req) noexcept;
     [[nodiscard]] static ScalingPlan BuildAbilityPlan(const AbilityScaleRequest& req,
                                                       bool absorbed_element = false) noexcept;
@@ -273,42 +268,4 @@ struct ScalingSystem
     [[nodiscard]] static ScalingPlan BuildEnemyStatPlan(const EnemyStatScaleRequest& req) noexcept;
 };
 
-[[nodiscard]] inline std::int64_t ScalingSystem::ResolveOnce(const ScalingPlan& plan) noexcept
-{
-    if (plan.base_value == 0 && plan.flat_bonus == 0)
-    {
-        return 0;
-    }
-    const bool negative = plan.base_value < 0;
-    const std::int64_t ceiling = plan.max_ceiling > 0 ? plan.max_ceiling : kDamageCapUncapped;
-    const auto abs_base = static_cast<double>(AbsClamped(plan.base_value, ceiling));
-    const bool immune = (plan.stat_ratio_mult == 0.0) || (plan.curve_edge_mult == 0.0) ||
-                        (plan.formation_mult == 0.0) || (plan.elemental_mult == 0.0) ||
-                        (plan.triage_mult == 0.0);
-    constexpr double kMinCombatModFloor = 0.25;
-    const double combat_raw = 1.0 + (plan.stat_ratio_mult - 1.0) + (plan.curve_edge_mult - 1.0) +
-                              (plan.formation_mult - 1.0) + (plan.elemental_mult - 1.0) +
-                              (plan.triage_mult - 1.0);
-    const bool is_combat = plan.outcome == OutcomeKind::Damage ||
-                           plan.outcome == OutcomeKind::Heal ||
-                           plan.outcome == OutcomeKind::RestoreAp;
-    const double combat_mult =
-        immune ? 0.0
-               : (is_combat ? std::max(kMinCombatModFloor, combat_raw) : std::max(0.0, combat_raw));
-    const double macro_mult = plan.base_tier_mult * plan.boss_pressure_mult *
-                              plan.difficulty_bonus_mult * plan.economy_curve_mult;
-    const double product = (abs_base * macro_mult * combat_mult * plan.crit_mult) +
-                           static_cast<double>(plan.flat_bonus);
-    if (!std::isfinite(product) || product <= 0.0)
-    {
-        return 0;
-    }
-    if (product >= static_cast<double>(ceiling))
-    {
-        return negative ? -ceiling : ceiling;
-    }
-    const std::int64_t rounded = ClampResult(std::llround(product), plan.min_floor, ceiling);
-    return negative ? -rounded : rounded;
-}
-
-} // namespace runtime::detail
+} // namespace scaling

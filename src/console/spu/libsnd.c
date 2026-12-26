@@ -289,6 +289,10 @@ static void RefreshChannel(short access, short seq)
 
 void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel)
 {
+    if (!ValidScoreIndex(access, seq))
+    {
+        return;
+    }
     struct SeqStruct* score = Score(access, seq);
     short sep = SEQ_SEP(access, seq);
     int channel = score->channel_idx;
@@ -297,8 +301,7 @@ void _SsNoteOn(short access, short seq, unsigned char note, unsigned char vel)
 
     if (vel == 0)
     {
-        int damper_on =
-            ValidScoreIndex(access, seq) && ((s_damper_mask[access][seq] & (1u << channel)) != 0);
+        int damper_on = (s_damper_mask[access][seq] & (1u << channel)) != 0;
         for (i = 0; i < _SsVmMaxVoice; i++)
         {
             struct SpuVoice* v = &_svm_voice[i];
@@ -520,27 +523,25 @@ void _SsContNrpn1(short access, short seq, unsigned char value)
 
 void _SsContNrpn2(short access, short seq, unsigned char value)
 {
-    struct SeqStruct* score = Score(access, seq);
-    SeqNrpnState* st = ValidScoreIndex(access, seq) ? &s_nrpn[access][seq] : NULL;
-
-    if (st != NULL)
+    if (!ValidScoreIndex(access, seq))
     {
-        st->msb = value;
-        st->has_msb = 1;
-        st->has_lsb = 0;
+        return;
     }
+    struct SeqStruct* score = Score(access, seq);
+    SeqNrpnState* st = &s_nrpn[access][seq];
+
+    st->msb = value;
+    st->has_msb = 1;
+    st->has_lsb = 0;
     if (value == NRPN_LOOP_START)
     {
         score->loop_pos = score->seq_ptr;
         score->unk21 = 0;
-        if (st != NULL)
-        {
-            st->has_loop_count = 0;
-        }
+        st->has_loop_count = 0;
     }
     else if (value == NRPN_LOOP_END)
     {
-        if (st != NULL && st->has_loop_count)
+        if (st->has_loop_count)
         {
             unsigned char count = st->loop_count;
             if (count == 0)
@@ -562,14 +563,13 @@ void _SsContNrpn2(short access, short seq, unsigned char value)
 
 void _SsContDamper(short access, short seq, unsigned char value)
 {
-    struct SeqStruct* score = Score(access, seq);
-    int channel = score->channel_idx;
-    short sep = SEQ_SEP(access, seq);
-
     if (!ValidScoreIndex(access, seq))
     {
         return;
     }
+    struct SeqStruct* score = Score(access, seq);
+    int channel = score->channel_idx;
+    short sep = SEQ_SEP(access, seq);
     if (value >= 64)
     {
         s_damper_mask[access][seq] |= (unsigned short)(1u << channel);
@@ -935,6 +935,11 @@ void _SsSndDecrescendo(short access, short seq)
     int rate = score->unk4C;
 
     score->v_time_r--;
+    if (score->v_time_r < 0)
+    {
+        score->flags &= ~SEQ_FLAG_DECRESCENDO;
+        return;
+    }
     if (rate > 0)
     {
         if (score->v_time_r % rate == 0)
@@ -978,7 +983,7 @@ void _SsSndDecrescendo(short access, short seq)
             }
             else
             {
-                score->flags &= ~SEQ_FLAG_DECRESCENDO;
+                SetSeqVol(access, seq, 1, 1);
             }
         }
     }
@@ -1060,17 +1065,18 @@ void SetAutoVol(short voice)
 
 void _SsSndStop(short sep_access_num, short seq_num)
 {
+    if (!ValidScoreIndex(sep_access_num, seq_num))
+    {
+        return;
+    }
     struct SeqStruct* score = Score(sep_access_num, seq_num);
     int i;
 
     score->flags &= ~(SEQ_FLAG_1 | SEQ_FLAG_2 | SEQ_FLAG_8 | SEQ_FLAG_400);
     score->flags |= SEQ_FLAG_4;
-    if (ValidScoreIndex(sep_access_num, seq_num))
-    {
-        s_damper_mask[sep_access_num][seq_num] = 0;
-        s_nrpn[sep_access_num][seq_num].has_msb = 0;
-        s_nrpn[sep_access_num][seq_num].has_lsb = 0;
-    }
+    s_damper_mask[sep_access_num][seq_num] = 0;
+    s_nrpn[sep_access_num][seq_num].has_msb = 0;
+    s_nrpn[sep_access_num][seq_num].has_lsb = 0;
     for (i = 0; i < NUM_VOICES; i++)
     {
         if (_svm_voice[i].seq_sep_no == (sep_access_num | (seq_num << 8)))

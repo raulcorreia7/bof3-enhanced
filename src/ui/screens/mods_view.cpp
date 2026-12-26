@@ -1,3 +1,4 @@
+#include "base/memory/string_map.h"
 #include "base/text/strings.h"
 #include "features/mods/mod_store.h"
 #include "features/mods/script/manifest.h"
@@ -19,7 +20,6 @@
 #include <format>
 #include <functional>
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -55,12 +55,36 @@ enum class PackAction : std::uint8_t
     Remove,
 };
 
+struct ModLookupEntry
+{
+    std::size_t index = 0U;
+    bool enabled = false;
+};
+
+struct ModIndex
+{
+    std::size_t total = 0U;
+    std::size_t active = 0U;
+    core::memory::StringMap<ModLookupEntry> by_name;
+};
+
+enum class PackCategory : std::uint8_t
+{
+    Gameplay = 0,
+    VisualsUI = 1,
+    OptionalMedia = 2,
+    Languages = 3,
+};
+
 struct StoreView
 {
     CatalogState catalog;
-    std::map<std::string, PackState> packs;
+    core::memory::StringMap<PackState> packs;
+    ModIndex mod_index;
     StoreFilter filter = StoreFilter::All;
     std::uint64_t ui_revision = 0U;
+    std::array<std::size_t, kCategoryFilterLabels.size()> filter_counts{};
+    bool filter_counts_valid = false;
     std::array<std::string, kCategoryFilterLabels.size()> filter_labels{};
     std::array<std::string_view, kCategoryFilterLabels.size()> filter_views{};
 };
@@ -110,7 +134,7 @@ void SyncPacks(const OverlayState& ov, StoreView& vm)
 {
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        PackState& lc = vm.packs[item.id];
+        PackState& lc = vm.packs.try_emplace(item.id).first->second;
         if (!lc.IsBusy())
         {
             lc.SyncInstalled(item.installed);
@@ -132,6 +156,8 @@ void SyncStoreView(const OverlayState& ov, StoreView& vm)
             (void)vm.catalog.Transition(CatalogStatus::Idle);
         }
         vm.packs.clear();
+        vm.mod_index.by_name.clear();
+        vm.filter_counts_valid = false;
         return;
     }
     SyncCatalog(ov, vm, busy);
@@ -155,28 +181,61 @@ const PackState& PackFor(const StoreView& vm, const ModStoreItem& item)
     return s_empty_pack;
 }
 
-std::string_view CategoryName(std::string_view raw_category)
+PackCategory ClassifyCategory(std::string_view raw_category) noexcept
 {
-    const std::string lower = core::LowerAscii(raw_category);
-    if (lower == "language" || lower == "languages" || lower == "localization" ||
-        lower == "translation" || lower == "l10n")
+    if (core::EqualsIgnoreCaseAscii(raw_category, "language") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "languages") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "localization") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "translation") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "l10n"))
     {
+        return PackCategory::Languages;
+    }
+    if (core::EqualsIgnoreCaseAscii(raw_category, "movie") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "media"))
+    {
+        return PackCategory::OptionalMedia;
+    }
+    if (core::EqualsIgnoreCaseAscii(raw_category, "visual") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "visuals") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "ui") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "hud") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "theme") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "themes") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "texture") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "textures") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "graphics") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "font") ||
+        core::EqualsIgnoreCaseAscii(raw_category, "fonts"))
+    {
+        return PackCategory::VisualsUI;
+    }
+    return PackCategory::Gameplay;
+}
+
+std::string_view CategoryLabel(PackCategory category) noexcept
+{
+    switch (category)
+    {
+    case PackCategory::Languages:
         return "Languages";
-    }
-    if (lower == "movie" || lower == "media")
-    {
+    case PackCategory::OptionalMedia:
         return "Optional Media";
-    }
-    if (lower == "visual" || lower == "visuals" || lower == "ui" || lower == "hud" ||
-        lower == "theme" || lower == "themes" || lower == "texture" || lower == "textures" ||
-        lower == "graphics" || lower == "font" || lower == "fonts")
-    {
+    case PackCategory::VisualsUI:
         return "Visuals & UI";
+    case PackCategory::Gameplay:
+        return "Gameplay";
     }
     return "Gameplay";
 }
 
-bool MatchesFilter(const ModStoreItem& item, const PackState& lc, StoreFilter filter)
+std::string_view CategoryName(std::string_view raw_category) noexcept
+{
+    return CategoryLabel(ClassifyCategory(raw_category));
+}
+
+bool MatchesFilter(const ModStoreItem& item, const PackState& lc, PackCategory category,
+                   StoreFilter filter) noexcept
 {
     switch (filter)
     {
@@ -187,41 +246,52 @@ bool MatchesFilter(const ModStoreItem& item, const PackState& lc, StoreFilter fi
     case StoreFilter::Updates:
         return item.update_available && !item.incompatible;
     case StoreFilter::Gameplay:
-        return CategoryName(item.category) == "Gameplay";
+        return category == PackCategory::Gameplay;
     case StoreFilter::VisualsUI:
-        return CategoryName(item.category) == "Visuals & UI" ||
-               CategoryName(item.category) == "Optional Media";
+        return category == PackCategory::VisualsUI || category == PackCategory::OptionalMedia;
     case StoreFilter::Languages:
-        return CategoryName(item.category) == "Languages";
+        return category == PackCategory::Languages;
     }
     return true;
 }
 
-std::optional<std::size_t> FindModIndex(const OverlayState& ov, const ModStoreItem& item)
+void RebuildModIndex(const OverlayState& ov, ModIndex& index)
 {
+    index.by_name.clear();
+    index.total = 0U;
+    index.active = 0U;
     if (!ov.cfg.mods.count)
     {
-        return std::nullopt;
+        return;
     }
-    const std::size_t count = ov.cfg.mods.count();
-    for (std::size_t i = 0U; i < count; ++i)
+    index.total = ov.cfg.mods.count();
+    index.by_name.reserve(index.total);
+    for (std::size_t i = 0U; i < index.total; ++i)
     {
-        if (ov.cfg.mods.name && ov.cfg.mods.name(i) == item.name)
+        const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(i);
+        if (enabled)
         {
-            return i;
+            ++index.active;
+        }
+        if (ov.cfg.mods.name)
+        {
+            index.by_name.try_emplace(ov.cfg.mods.name(i), ModLookupEntry{i, enabled});
         }
     }
-    return std::nullopt;
 }
 
-bool IsModEnabled(const OverlayState& ov, const ModStoreItem& item)
+const ModLookupEntry* FindModEntry(const ModIndex& index, std::string_view name) noexcept
 {
-    if (!ov.cfg.mods.enabled)
+    if (const auto it = index.by_name.find(name); it != index.by_name.end())
     {
-        return false;
+        return &it->second;
     }
-    const auto idx = FindModIndex(ov, item);
-    return idx.has_value() && ov.cfg.mods.enabled(*idx);
+    return nullptr;
+}
+
+bool IsModEnabled(const ModLookupEntry* entry) noexcept
+{
+    return entry != nullptr && entry->enabled;
 }
 
 void MarkStoreItemState(OverlayState& ov, std::string_view id, bool install)
@@ -560,8 +630,10 @@ std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
 }
 
 std::pair<::ui::Tone, std::string> PackBadge(const OverlayState& ov, const ModStoreItem& item,
-                                             const PackState& lc, ::ui::ViewState view_state)
+                                             const PackState& lc, const ModLookupEntry* mod_entry,
+                                             ::ui::ViewState view_state)
 {
+    (void)ov;
     switch (lc.Status())
     {
     case PackStatus::Failed:
@@ -591,7 +663,7 @@ std::pair<::ui::Tone, std::string> PackBadge(const OverlayState& ov, const ModSt
     }
     if (item.installed || lc.IsInstalled())
     {
-        if (IsModEnabled(ov, item))
+        if (IsModEnabled(mod_entry))
         {
             return {::ui::Tone::Success, item.badge == "Default On" ? std::string("Default On")
                                                                     : std::string("Enabled")};
@@ -662,9 +734,11 @@ std::string EnabledBadgeLabel(const ModStoreItem& item, bool enabled)
 }
 
 void AddToggleRow(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                  const ModStoreItem& item, std::size_t mod_idx, std::string_view id_prefix)
+                  const ModStoreItem& item, const ModLookupEntry& mod_entry,
+                  std::string_view id_prefix)
 {
-    const bool enabled = ov.cfg.mods.enabled && ov.cfg.mods.enabled(mod_idx);
+    const std::size_t mod_idx = mod_entry.index;
+    const bool enabled = mod_entry.enabled;
     const std::string name = item.name;
     ui::Row toggle = ui::Action(
         std::format("  {} {}", enabled ? "Disable" : "Enable", name),
@@ -713,12 +787,13 @@ void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
 }
 
 void AddInstalledActions(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
-                         const ModStoreItem& item, const PackState& lc, std::string_view id_prefix)
+                         const ModStoreItem& item, const PackState& lc,
+                         const ModLookupEntry* mod_entry, std::string_view id_prefix)
 {
-    if (const auto mod_idx = FindModIndex(ov, item))
+    if (mod_entry != nullptr)
     {
-        AddToggleRow(ov, vm, builder, item, *mod_idx, id_prefix);
-        AddSettingsLink(ov, builder, item, *mod_idx);
+        AddToggleRow(ov, vm, builder, item, *mod_entry, id_prefix);
+        AddSettingsLink(ov, builder, item, mod_entry->index);
     }
     AddUninstallRow(ov, builder, item, lc, id_prefix);
 }
@@ -728,10 +803,11 @@ void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
                  bool include_installed_extras)
 {
     const PackState& lc = PackFor(vm, item);
+    const ModLookupEntry* mod_entry = FindModEntry(vm.mod_index, item.name);
     const std::string id = item.id;
     const std::string name = item.name;
     const std::string help = FormatStoreHelp(item, lc);
-    const auto [tone, badge_label] = PackBadge(ov, item, lc, ResolveModStoreState(ov));
+    const auto [tone, badge_label] = PackBadge(ov, item, lc, mod_entry, ResolveModStoreState(ov));
     (void)tone;
     if (item.incompatible)
     {
@@ -769,7 +845,7 @@ void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
     builder.Add(std::move(row));
     if (include_installed_extras && (item.installed || lc.IsInstalled()))
     {
-        AddInstalledActions(ov, vm, builder, item, lc, id_prefix);
+        AddInstalledActions(ov, vm, builder, item, lc, mod_entry, id_prefix);
     }
 }
 
@@ -984,22 +1060,46 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
     return false;
 }
 
-void AppendCategoryFilterRow(const OverlayState& ov, StoreView& vm, ui::PageBuilder& builder)
+std::size_t AppendCategoryFilterRow(const OverlayState& ov, StoreView& vm, ui::PageBuilder& builder)
 {
+    std::array<std::size_t, kCategoryFilterLabels.size()> counts{};
+    counts[static_cast<std::size_t>(StoreFilter::All)] = ov.mod_store_items.size();
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        const PackState& lc = PackFor(vm, item);
+        if (item.installed || lc.IsInstalled())
+        {
+            ++counts[static_cast<std::size_t>(StoreFilter::Installed)];
+        }
+        if (item.update_available && !item.incompatible)
+        {
+            ++counts[static_cast<std::size_t>(StoreFilter::Updates)];
+        }
+        const PackCategory cat = ClassifyCategory(item.category);
+        switch (cat)
+        {
+        case PackCategory::Gameplay:
+            ++counts[static_cast<std::size_t>(StoreFilter::Gameplay)];
+            break;
+        case PackCategory::VisualsUI:
+        case PackCategory::OptionalMedia:
+            ++counts[static_cast<std::size_t>(StoreFilter::VisualsUI)];
+            break;
+        case PackCategory::Languages:
+            ++counts[static_cast<std::size_t>(StoreFilter::Languages)];
+            break;
+        }
+    }
     for (std::size_t i = 0U; i < kCategoryFilterLabels.size(); ++i)
     {
-        const auto filter = static_cast<StoreFilter>(i);
-        std::size_t count = 0U;
-        for (const ModStoreItem& item : ov.mod_store_items)
+        if (!vm.filter_counts_valid || vm.filter_counts[i] != counts[i])
         {
-            if (MatchesFilter(item, PackFor(vm, item), filter))
-            {
-                ++count;
-            }
+            vm.filter_labels[i] = std::format("{} ({})", kCategoryFilterLabels[i], counts[i]);
+            vm.filter_views[i] = vm.filter_labels[i];
+            vm.filter_counts[i] = counts[i];
         }
-        vm.filter_labels[i] = std::format("{} ({})", kCategoryFilterLabels[i], count);
-        vm.filter_views[i] = vm.filter_labels[i];
     }
+    vm.filter_counts_valid = true;
     builder.Filter(
         "store.filter", "Category", vm.filter_views, [&vm] { return static_cast<int>(vm.filter); },
         [&vm](int next)
@@ -1008,6 +1108,7 @@ void AppendCategoryFilterRow(const OverlayState& ov, StoreView& vm, ui::PageBuil
             ++vm.ui_revision;
         },
         "Filter packs by install status, updates, gameplay, visuals, or language.");
+    return counts[static_cast<std::size_t>(StoreFilter::Updates)];
 }
 
 void AppendUpdateAllRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t update_count,
@@ -1181,34 +1282,25 @@ struct ModsSummaryCounts
     std::size_t installed = 0U;
 };
 
-ModsSummaryCounts ComputeModsSummary(const OverlayState& ov,
+ModsSummaryCounts ComputeModsSummary(const StoreView& vm,
                                      const std::vector<const ModStoreItem*>& installed_store)
 {
-    const std::size_t mod_total = ov.cfg.mods.count ? ov.cfg.mods.count() : 0U;
-    std::size_t active = 0U;
-    for (std::size_t i = 0U; i < mod_total; ++i)
-    {
-        if (ov.cfg.mods.enabled && ov.cfg.mods.enabled(i))
-        {
-            ++active;
-        }
-    }
     std::size_t store_only = 0U;
     for (const ModStoreItem* item : installed_store)
     {
-        if (!FindModIndex(ov, *item).has_value())
+        if (FindModEntry(vm.mod_index, item->name) == nullptr)
         {
             ++store_only;
         }
     }
-    return {.active = active, .installed = mod_total + store_only};
+    return {.active = vm.mod_index.active, .installed = vm.mod_index.total + store_only};
 }
 
-void AppendModsHeroHeader(ui::PageBuilder& builder, const OverlayState& ov,
+void AppendModsHeroHeader(ui::PageBuilder& builder, const StoreView& vm,
                           const std::vector<const ModStoreItem*>& installed_store,
                           std::size_t update_count)
 {
-    const ModsSummaryCounts counts = ComputeModsSummary(ov, installed_store);
+    const ModsSummaryCounts counts = ComputeModsSummary(vm, installed_store);
     ui::Row hero =
         ui::Header(std::format("{} Active / {} Installed", counts.active, counts.installed));
     hero.id = "mods.summary";
@@ -1225,6 +1317,7 @@ std::vector<const ModStoreItem*> InstalledStorePacks(const OverlayState& ov, con
                                                      std::size_t& update_count)
 {
     std::vector<const ModStoreItem*> installed_store;
+    installed_store.reserve(ov.mod_store_items.size());
     update_count = 0U;
     for (const ModStoreItem& item : ov.mod_store_items)
     {
@@ -1253,9 +1346,11 @@ void AddInstalledSection(OverlayState& ov, StoreView& vm, ui::PageBuilder& build
     AppendUpdateAllRow(ov, builder, update_count, "mods.store.update_all");
     std::vector<const ModStoreItem*> active_packs;
     std::vector<const ModStoreItem*> inactive_packs;
+    active_packs.reserve(installed_store.size());
+    inactive_packs.reserve(installed_store.size());
     for (const ModStoreItem* item : installed_store)
     {
-        if (IsModEnabled(ov, *item))
+        if (IsModEnabled(FindModEntry(vm.mod_index, item->name)))
         {
             active_packs.push_back(item);
         }
@@ -1291,15 +1386,16 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     PollModStore(ov);
     StoreView& vm = ViewFor(ov);
+    RebuildModIndex(ov, vm.mod_index);
     std::size_t installed_updates = 0U;
     const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
     if (HasModStore(ov) || !installed_store.empty())
     {
-        AppendModsHeroHeader(builder, ov, installed_store, installed_updates);
+        AppendModsHeroHeader(builder, vm, installed_store, installed_updates);
         AppendModStoreBrowseRow(builder, ov);
     }
     AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
-    if (ov.cfg.mods.count() == 0U && installed_store.empty())
+    if (vm.mod_index.total == 0U && installed_store.empty())
     {
         builder.Empty(
             "No mods installed",
@@ -1332,9 +1428,11 @@ void AppendStorePackGroups(OverlayState& ov, StoreView& vm, ui::PageBuilder& bui
 {
     std::vector<const ModStoreItem*> standard_packs;
     std::vector<const ModStoreItem*> optional_media;
+    standard_packs.reserve(ov.mod_store_items.size());
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        if (!MatchesFilter(item, PackFor(vm, item), vm.filter))
+        const PackCategory category = ClassifyCategory(item.category);
+        if (!MatchesFilter(item, PackFor(vm, item), category, vm.filter))
         {
             continue;
         }
@@ -1368,15 +1466,8 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         return;
     }
-    AppendCategoryFilterRow(ov, vm, builder);
-    std::size_t update_count = 0U;
-    for (const ModStoreItem& item : ov.mod_store_items)
-    {
-        if (item.update_available && !item.incompatible)
-        {
-            ++update_count;
-        }
-    }
+    RebuildModIndex(ov, vm.mod_index);
+    const std::size_t update_count = AppendCategoryFilterRow(ov, vm, builder);
     AppendUpdateAllRow(ov, builder, update_count, "store.update_all");
     AppendStorePackGroups(ov, vm, builder);
 }

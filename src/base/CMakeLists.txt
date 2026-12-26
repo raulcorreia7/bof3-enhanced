@@ -49,6 +49,7 @@ bof3_add_library(
         log/log.cpp
         log/metrics.cpp
         log/sys_stats.cpp
+        math/sha256.cpp
         memory/memory.cpp
         memory/scratch_arena.cpp
         text/strings.cpp
@@ -72,6 +73,7 @@ bof3_add_library(
         math/geometry.h
         math/hash.h
         math/math.h
+        math/sha256.h
         memory/arena.h
         memory/cache_pool.h
         memory/memory.h
@@ -84,7 +86,7 @@ bof3_add_library(
         text/strings.h
         text/utf8.h
     PUBLIC_LIBS platform ankerl::unordered_dense
-    PRIVATE_LIBS yyjson::yyjson
+    PRIVATE_LIBS yyjson::yyjson wuffs::wuffs
 )
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)
@@ -99,8 +101,8 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 bof3_add_library(
     platform
-    SOURCES os/os.cpp os/os_symbolize.cpp "${_platform_src}"
-    HEADERS os/os.h
+    SOURCES os/file_watcher_os.cpp os/os.cpp os/os_symbolize.cpp "${_platform_src}"
+    HEADERS os/file_watcher_os.h os/os.h
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)

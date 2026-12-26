@@ -1245,5 +1245,32 @@ TEST_CASE("extended limits SDK requires provider and stays single-surface")
         CHECK(!err.has_value());
     }
 }
+
+TEST_CASE("CallExport rejects malformed args and stale func handle does not erase replacement")
+{
+    const std::array specs = {
+        HookSpec{.api = "combat.damage", .kind = HookKind::Func, .cancel = false},
+    };
+    auto vm = Vm::Create(VmConfig{.specs = specs});
+    CHECK(vm.has_value());
+    if (!vm.has_value())
+    {
+        return;
+    }
+    const auto loaded = (*vm)->Load("regression.luau", R"lua(
+        mods.export("echo", function(x) return x or 42 end)
+        local h1 = mods.func("combat.damage", {
+            replace = function(orig, v) return v + 10 end
+        })
+        local h2 = mods.func("combat.damage", {
+            replace = function(orig, v) return v + 20 end
+        })
+        mods.off(h1)
+    )lua");
+    CHECK(loaded.has_value());
+    const auto bad = (*vm)->CallExport("echo", "\xFF\xFF\xFF");
+    CHECK(!bad.has_value());
+    CHECK((*vm)->HasFuncReplace("combat.damage"));
+}
 } // namespace
 } // namespace modding::test

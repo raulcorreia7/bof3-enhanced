@@ -1059,7 +1059,16 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
             center.x + (std::cos(a) * inner), center.y + (std::sin(a) * inner)};
     }
     const bool lit = hot && !disabled;
-    c.ConcavePolyFilled(poly, ui::Color(lit ? ui_theme.card_active : ui_theme.card));
+    const ui::Color32 fill_col = ui::Color(lit ? ui_theme.card_active : ui_theme.card);
+    for (std::size_t s = 0U; s < static_cast<std::size_t>(kArcSegments); ++s)
+    {
+        const ui::Vec2 o0 = poly[s];
+        const ui::Vec2 o1 = poly[s + 1U];
+        const ui::Vec2 i1 = poly[kPolyVerts - 2U - s];
+        const ui::Vec2 i0 = poly[kPolyVerts - 1U - s];
+        c.TriangleFilled(o0, o1, i1, fill_col);
+        c.TriangleFilled(o0, i1, i0, fill_col);
+    }
     c.Polyline(poly, ui::Color(lit ? ui_theme.accent : ui_theme.border),
                lit ? c.Px(kRadialHotBorderPx) : 1.0F, true);
     const float mid = a0 + (sector * kRadialHalf);

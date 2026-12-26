@@ -44,25 +44,6 @@ BoundedByteLruCache::BytesPtr BoundedByteLruCache::Put(std::string key,
     return m_cache.Put(std::move(key), std::move(bytes));
 }
 
-BoundedByteLruCache::BytesPtr BoundedByteLruCache::GetOrLoad(std::string_view key,
-                                                             const LoaderFn& loader)
-{
-    if (auto cached = Get(key))
-    {
-        return cached;
-    }
-    if (!loader)
-    {
-        return nullptr;
-    }
-    auto loaded = loader();
-    if (!loaded)
-    {
-        return nullptr;
-    }
-    return Put(std::string(key), std::move(*loaded));
-}
-
 BoundedByteLruCache::BytesPtr
 BoundedByteLruCache::DecompressLz77Cached(std::string_view key,
                                           std::span<const std::uint8_t> compressed,
@@ -87,29 +68,31 @@ BoundedByteLruCache::DecompressLz77Cached(std::string_view key,
 bool BoundedByteLruCache::PrefetchWith(std::string key, LoaderFn loader,
                                        const std::function<bool(std::function<void()>)>& enqueue)
 {
-    if (key.empty() || !loader || !m_cache.BeginAsync(key))
+    std::uint64_t generation = 0U;
+    if (key.empty() || !loader || !m_cache.BeginAsync(key, &generation))
     {
         return false;
     }
     std::weak_ptr<BoundedByteLruCache> weak_self = weak_from_this();
     if (weak_self.expired())
     {
-        m_cache.CancelAsync(key);
+        m_cache.CancelAsync(key, generation);
         return false;
     }
     const std::string in_flight_key = key;
     const bool queued = enqueue(
-        [weak_self = std::move(weak_self), key = std::move(key), loader = std::move(loader)]
+        [weak_self = std::move(weak_self), key = std::move(key), generation,
+         loader = std::move(loader)]
         {
             auto loaded = loader();
             if (auto self = weak_self.lock())
             {
-                self->CompletePrefetch(key, std::move(loaded));
+                self->CompletePrefetch(key, generation, std::move(loaded));
             }
         });
     if (!queued)
     {
-        m_cache.CancelAsync(in_flight_key);
+        m_cache.CancelAsync(in_flight_key, generation);
     }
     return queued;
 }
@@ -144,24 +127,6 @@ bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
         { return vfs->ReadAll(path, max_bytes); }, worker);
 }
 
-bool BoundedByteLruCache::PrefetchAsset(std::string_view vfs_path,
-                                        std::shared_ptr<const AssetSource> vfs,
-                                        core::jobs::TaskPool& pool, std::size_t max_bytes)
-{
-    if (!vfs || vfs_path.empty())
-    {
-        return false;
-    }
-    const auto normalized = AssetSource::NormalizePath(vfs_path);
-    if (!normalized)
-    {
-        return false;
-    }
-    return Prefetch(
-        *normalized, [vfs = std::move(vfs), path = *normalized, max_bytes]
-        { return vfs->ReadAll(path, max_bytes); }, pool);
-}
-
 void BoundedByteLruCache::Clear()
 {
     m_cache.Clear();
@@ -183,13 +148,10 @@ AssetCacheStats BoundedByteLruCache::Stats() const
 }
 
 void BoundedByteLruCache::CompletePrefetch(const std::string& key,
+                                           std::uint64_t expected_generation,
                                            std::optional<std::vector<std::uint8_t>> loaded)
 {
-    if (loaded)
-    {
-        (void)Put(key, std::move(*loaded));
-    }
-    m_cache.FinishAsync(key);
+    m_cache.CompleteAsync(key, expected_generation, std::move(loaded));
 }
 
 } // namespace runtime

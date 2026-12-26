@@ -12,8 +12,10 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -362,6 +364,30 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& bake
     {
         return false;
     }
+    const runtime::SkinUvRect& tile = baked.panel_tile;
+    if (tile.Valid() && tile.width > 0 && tile.height > 0)
+    {
+        const int tx = static_cast<int>(std::lround(tile.u0 * static_cast<float>(baked.width)));
+        const int ty = static_cast<int>(std::lround(tile.v0 * static_cast<float>(baked.height)));
+        if (tx >= 0 && ty >= 0 && tx + tile.width <= baked.width &&
+            ty + tile.height <= baked.height)
+        {
+            constexpr std::size_t kRgbaBytes = 4U;
+            const std::size_t row_bytes = static_cast<std::size_t>(tile.width) * kRgbaBytes;
+            const std::size_t stride = static_cast<std::size_t>(baked.width) * kRgbaBytes;
+            std::vector<std::uint8_t> tile_rgba(row_bytes * static_cast<std::size_t>(tile.height));
+            for (int row = 0; row < tile.height; ++row)
+            {
+                const std::size_t src_off = (static_cast<std::size_t>(ty + row) * stride) +
+                                            (static_cast<std::size_t>(tx) * kRgbaBytes);
+                std::memcpy(tile_rgba.data() + (static_cast<std::size_t>(row) * row_bytes),
+                            baked.rgba.data() + src_off, row_bytes);
+            }
+            m_panel_tile_tex = backend->CreateTextureRgba8(tile.width, tile.height, tile_rgba,
+                                                           Backend::TexFilter::PixelArtAA,
+                                                           Backend::TexWrap::Repeat);
+        }
+    }
     m_atlas_bytes = baked.rgba.size();
     m_frame = baked.frame;
     m_window_frame = baked.window_frame;
@@ -438,7 +464,12 @@ void SkinAtlas::Release(Backend* backend)
     {
         backend->DestroyTexture(m_texture);
     }
+    if (backend != nullptr && m_panel_tile_tex != kInvalidTexture)
+    {
+        backend->DestroyTexture(m_panel_tile_tex);
+    }
     m_texture = kInvalidTexture;
+    m_panel_tile_tex = kInvalidTexture;
     m_atlas_bytes = 0U;
     m_sfx_bytes = 0U;
     m_attempted = false;
@@ -535,6 +566,7 @@ void AttachGameSkinAssets(UITheme& t, const ui::SkinAtlas& skin) noexcept
     t.scrollbar_thumb = skin.ScrollbarThumb();
     t.panel_tile = skin.PanelTile();
     t.panel_tiles = skin.PanelTiles();
+    t.panel_tile_tex = skin.PanelTileTexture();
     t.cursor = skin.Cursor();
     t.cursor_alt = skin.CursorAlt();
     t.ps_buttons = skin.PsButtons();

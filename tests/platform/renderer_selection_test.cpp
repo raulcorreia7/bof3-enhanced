@@ -1,22 +1,29 @@
 #include "console/gpu/video.h"
 
 #include "base/memory/raii.h"
+#include "base/os/cpu.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <doctest.h>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace platform::gfx
 {
@@ -326,6 +333,601 @@ TEST_CASE("video: IsolatedSpriteRect handles normal, flipped, wrapped, and clipp
     v.v_max = 47;
     r = IsolatedSpriteRect(v);
     CHECK((r.x == 16 && r.y == 32 && r.w == 16 && r.h == 16));
+}
+
+std::uint32_t Expand5551Ref(std::uint16_t p) noexcept
+{
+    const auto expand = [](std::uint32_t c) noexcept { return (c << 3U) | (c >> 2U); };
+    const std::uint32_t r = expand(p & 0x1FU);
+    const std::uint32_t g = expand((p >> 5U) & 0x1FU);
+    const std::uint32_t b = expand((p >> 10U) & 0x1FU);
+    return (r << 16U) | (g << 8U) | b;
+}
+
+std::uint32_t Pixel24Ref(const std::vector<std::uint16_t>& vram, int disp_x, int disp_y, int x,
+                         int y) noexcept
+{
+    const int row = (disp_y + y) & 511;
+    const auto byte = [&](int i) -> std::uint32_t
+    {
+        const int pos = (x * 3) + i;
+        const int vx = (disp_x + (pos / 2)) & 1023;
+        const auto shift = static_cast<unsigned>(pos & 1) * 8U;
+        return (vram[(static_cast<std::size_t>(row) * 1024U) + static_cast<std::size_t>(vx)] >>
+                shift) &
+               0xFFU;
+    };
+    return (byte(0) << 16U) | (byte(1) << 8U) | byte(2);
+}
+
+void CheckSurfaceParity(SDL_Window* window, IHostVideo& sw,
+                        const std::vector<std::uint16_t>& vram_pattern, int win_w, int win_h,
+                        int disp_x, int disp_y, unsigned hres, unsigned vres, bool hres_384,
+                        int disp_horiz, bool rgb24, bool disp_on)
+{
+    constexpr std::array<int, 4> kWidths{256, 320, 512, 640};
+    const int disp_w = hres_384 ? 384 : kWidths[hres & 3U];
+    const int disp_h = vres != 0U ? 480 : 240;
+
+    const bool resized = SDL_SetWindowSize(window, win_w, win_h);
+    CHECK(resized);
+    if (!resized)
+    {
+        return;
+    }
+    SDL_SyncWindow(window);
+
+    psx::VideoDisplayMode mode{};
+    mode.horizontal_resolution = hres;
+    mode.vertical_resolution = vres;
+    mode.horizontal_resolution_384 = hres_384 ? 1U : 0U;
+    mode.rgb24 = rgb24 ? 1U : 0U;
+    mode.pal = 0U;
+    sw.SetDisplayMode(mode);
+    sw.DisplayHorizontalRange(0, static_cast<unsigned>(disp_horiz * 10));
+    sw.DisplayVerticalRange(0, 240U);
+    sw.DisplayArea(static_cast<unsigned>(disp_x), static_cast<unsigned>(disp_y));
+    sw.DisplayEnable(disp_on);
+    sw.Present(false);
+
+    SDL_Surface* got = SDL_GetWindowSurface(window);
+    CHECK(got != nullptr);
+    if (got == nullptr)
+    {
+        return;
+    }
+    CHECK(got->w == win_w);
+    CHECK(got->h == win_h);
+    CHECK(SDL_BYTESPERPIXEL(got->format) == 4);
+    if (got->w != win_w || got->h != win_h || SDL_BYTESPERPIXEL(got->format) != 4)
+    {
+        return;
+    }
+
+    // Reference path: SDL_CreateSoftwareRenderer + SDL_RenderClear + SDL_RenderTexture.
+    SDL_Surface* ref = SDL_CreateSurface(win_w, win_h, got->format);
+    CHECK(ref != nullptr);
+    if (ref == nullptr)
+    {
+        return;
+    }
+    SDL_Renderer* ref_ren = SDL_CreateSoftwareRenderer(ref);
+    CHECK(ref_ren != nullptr);
+    if (ref_ren == nullptr)
+    {
+        SDL_DestroySurface(ref);
+        return;
+    }
+    (void)SDL_SetRenderDrawColor(ref_ren, 0U, 0U, 0U, 255U);
+    CHECK(SDL_RenderClear(ref_ren));
+    if (disp_on)
+    {
+        SDL_Texture* tex = SDL_CreateTexture(ref_ren, SDL_PIXELFORMAT_XRGB8888,
+                                             SDL_TEXTUREACCESS_STREAMING, disp_w, disp_h);
+        CHECK(tex != nullptr);
+        if (tex == nullptr)
+        {
+            SDL_DestroyRenderer(ref_ren);
+            SDL_DestroySurface(ref);
+            return;
+        }
+        CHECK(SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST));
+        void* buf = nullptr;
+        int pitch = 0;
+        const bool locked = SDL_LockTexture(tex, nullptr, &buf, &pitch);
+        CHECK(locked);
+        if (locked)
+        {
+            auto* bytes = static_cast<std::uint8_t*>(buf);
+            for (int y = 0; y < disp_h; ++y)
+            {
+                auto* row = reinterpret_cast<std::uint32_t*>(
+                    bytes + (static_cast<std::ptrdiff_t>(y) * pitch));
+                for (int x = 0; x < disp_w; ++x)
+                {
+                    if (rgb24)
+                    {
+                        row[x] = Pixel24Ref(vram_pattern, disp_x, disp_y, x, y);
+                    }
+                    else
+                    {
+                        const int vy = (disp_y + y) & 511;
+                        const int vx = (disp_x + x) & 1023;
+                        row[x] = Expand5551Ref(vram_pattern[(static_cast<std::size_t>(vy) * 1024U) +
+                                                            static_cast<std::size_t>(vx)]);
+                    }
+                }
+            }
+            SDL_UnlockTexture(tex);
+            const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
+            const auto layout = ComputePresentLayout(
+                aspect_mode, win_w, win_h, {0, 0, disp_w, disp_h}, disp_w, disp_h,
+                ResolveBaseDisplayAspect(aspect_mode, disp_horiz, 240, false));
+            const SDL_FRect src{0.0F, 0.0F, static_cast<float>(disp_w), static_cast<float>(disp_h)};
+            const SDL_FRect dst{static_cast<float>(layout.dst.x), static_cast<float>(layout.dst.y),
+                                static_cast<float>(layout.dst.w), static_cast<float>(layout.dst.h)};
+            CHECK(SDL_RenderTexture(ref_ren, tex, &src, &dst));
+        }
+        SDL_DestroyTexture(tex);
+    }
+    CHECK(SDL_RenderPresent(ref_ren));
+
+    const std::uint32_t cmp_mask =
+        (got->format == SDL_PIXELFORMAT_XRGB8888) ? 0x00FFFFFFU : 0xFFFFFFFFU;
+    std::size_t mismatches = 0U;
+    for (int y = 0; y < win_h; ++y)
+    {
+        const auto* got_row =
+            reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(got->pixels) +
+                                                   (static_cast<std::ptrdiff_t>(y) * got->pitch));
+        const auto* ref_row =
+            reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(ref->pixels) +
+                                                   (static_cast<std::ptrdiff_t>(y) * ref->pitch));
+        for (int x = 0; x < win_w; ++x)
+        {
+            if ((got_row[x] & cmp_mask) != (ref_row[x] & cmp_mask))
+            {
+                ++mismatches;
+            }
+        }
+    }
+    CHECK(mismatches == 0U);
+    SDL_DestroyRenderer(ref_ren);
+    SDL_DestroySurface(ref);
+}
+
+TEST_CASE("software_video: direct window surface matches SDL_RenderTexture pixel-for-pixel")
+{
+    PreferOffscreenVideo();
+    if (!InitHostVideo(false))
+    {
+        return;
+    }
+    auto* window = static_cast<SDL_Window*>(HostWindowHandle().value);
+    CHECK(window != nullptr);
+    if (window == nullptr)
+    {
+        ShutdownHostPlatform();
+        return;
+    }
+
+    std::string active;
+    auto sw = CreateSoftwareVideo(window, "software", &active);
+    CHECK(sw != nullptr);
+    if (!sw)
+    {
+        ShutdownHostPlatform();
+        return;
+    }
+    CHECK(active == "software");
+
+    std::vector<std::uint16_t> vram(1024U * 512U, 0U);
+    for (int y = 0; y < 512; ++y)
+    {
+        for (int x = 0; x < 1024; ++x)
+        {
+            const std::uint16_t r = static_cast<std::uint16_t>((x * 7 + y) & 0x1F);
+            const std::uint16_t g = static_cast<std::uint16_t>((y * 5 + x * 3) & 0x1F);
+            const std::uint16_t b = static_cast<std::uint16_t>((x + y * 11) & 0x1F);
+            vram[(static_cast<std::size_t>(y) * 1024U) + static_cast<std::size_t>(x)] =
+                static_cast<std::uint16_t>(r | (g << 5U) | (b << 10U));
+        }
+    }
+    std::vector<std::uint32_t> packed(vram.size() / 2U);
+    static_assert(sizeof(std::uint16_t) * 2U == sizeof(std::uint32_t));
+    std::memcpy(packed.data(), vram.data(), vram.size() * sizeof(std::uint16_t));
+    sw->LoadImage({0, 0, 1024, 512}, packed.data());
+
+    // Exact integer 3x FitCrt (320x240 -> 960x720 inside 1280x720).
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 1U, 0U, false, 280, false, true);
+    // Non-integer X scale (256x240, 384x240, 512x240) and prime output size (640x480 -> 961x721).
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 0U, 0U, false, 280, false, true);
+    CheckSurfaceParity(window, *sw, vram, 1000, 700, 0, 0, 0U, 0U, true, 280, false, true);
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 2U, 0U, false, 280, false, true);
+    CheckSurfaceParity(window, *sw, vram, 961, 721, 0, 0, 3U, 1U, false, 280, false, true);
+    // VRAM horizontal wrap path.
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 900, 200, 1U, 0U, false, 280, false, true);
+    // RGB24 fast non-wrapping path and wrapping fallback path.
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 1U, 0U, false, 280, true, true);
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 900, 0, 1U, 0U, false, 280, true, true);
+    // disp_on toggle clears entire viewport and restores borders on re-enable.
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 1U, 0U, false, 280, false, false);
+    CheckSurfaceParity(window, *sw, vram, 1280, 720, 0, 0, 1U, 0U, false, 280, false, true);
+
+    sw.reset();
+    ShutdownHostPlatform();
+}
+
+TEST_CASE("vram: UpdateRgb24ShadowFill fills merged and partial rects cleanly")
+{
+    using namespace platform::gfx::detail;
+    auto& targets = ActiveGPU().targets;
+    const auto saved_shadow = targets.rgb24_shadow;
+    const bool saved_valid = targets.rgb24_shadow_valid;
+    const auto saved_cpu = core::CPUFeatures();
+
+    constexpr std::uint16_t kSentinel = 0x5A5AU;
+    targets.rgb24_shadow.assign(kVRAMPixels, kSentinel);
+    targets.rgb24_shadow_valid = true;
+
+    auto verify_fill = [&](const SDL_Rect& area, std::uint16_t word)
+    {
+        std::fill(targets.rgb24_shadow.begin(), targets.rgb24_shadow.end(), kSentinel);
+        UpdateRgb24ShadowFill(area, word);
+        std::size_t wrong = 0U;
+        for (int y = 0; y < kVRAMHeight; ++y)
+        {
+            const auto* row =
+                targets.rgb24_shadow.data() + (static_cast<std::size_t>(y) * kVRAMWidth);
+            for (int x = 0; x < kVRAMWidth; ++x)
+            {
+                const bool inside =
+                    x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h;
+                const std::uint16_t expected = inside ? word : kSentinel;
+                if (row[x] != expected)
+                {
+                    ++wrong;
+                }
+            }
+        }
+        CHECK(wrong == 0U);
+    };
+
+    const std::array<SDL_Rect, 6> rects{{
+        {0, 0, kVRAMWidth, kVRAMHeight},
+        {0, 17, kVRAMWidth, 23},
+        {3, 5, 321, 19},
+        {1, 0, 1, 1},
+        {7, 2, 63, 3},
+        {7, 2, 65, 3},
+    }};
+    const std::array<std::uint16_t, 4> words{{0x0000U, 0xFFFFU, 0x1234U, 0xABCDU}};
+
+    for (const SDL_Rect& r : rects)
+    {
+        for (const std::uint16_t w : words)
+        {
+            verify_fill(r, w);
+        }
+    }
+    // Empty rect is a no-op.
+    verify_fill({10, 10, 0, 5}, 0x1234U);
+
+    // Explicitly exercise scalar fallback dispatch too.
+    core::SetCPUFeatures({});
+    verify_fill({3, 5, 137, 7}, 0x1234U);
+    core::SetCPUFeatures(saved_cpu);
+
+    targets.rgb24_shadow = saved_shadow;
+    targets.rgb24_shadow_valid = saved_valid;
+}
+
+TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomFill, and scale")
+{
+    constexpr float kBase43 = kWidescreenAspectFourThirds;
+    auto auto_layout = [&](int w, int h, PresentRect safe = {}, bool int_scale = false,
+                           int base_h = kWidescreenBaseHeight)
+    {
+        return ResolveWidescreenLayout({
+            .mode = kWidescreenModeAuto,
+            .drawable_w = w,
+            .drawable_h = h,
+            .safe_area = safe.w > 0 ? safe : PresentRect{0, 0, w, h},
+            .base_aspect = kBase43,
+            .pixel_aspect_ratio = 1.0F,
+            .integer_scale = int_scale,
+            .base_height = base_h,
+        });
+    };
+
+    // Standard aspect matrix: 4:3, 16:10, 16:9, 21:9, 32:9, 48:9 super-ultrawide, 9:16 portrait.
+    CHECK(auto_layout(1024, 768).extra_cols == 0);
+    CHECK(auto_layout(1280, 800).extra_cols == 32);
+    CHECK(auto_layout(1920, 1080).extra_cols == 53);
+    const auto uw219 = auto_layout(3440, 1440);
+    CHECK((uw219.extra_cols == 127 && uw219.IsUltrawide() && uw219.CanAutoFill()));
+    const auto suw329 = auto_layout(5120, 1440);
+    CHECK((suw329.extra_cols == 267 && suw329.IsUltrawide() && suw329.CanAutoFill()));
+    const auto suw489 = auto_layout(4800, 900);
+    CHECK((suw489.extra_cols == psx::kMaxWidescreenExtraCols && suw489.IsClamped() &&
+           !suw489.CanAutoFill() && suw489.IsUltrawide()));
+    const auto portrait = auto_layout(1080, 1920);
+    CHECK((portrait.extra_cols == 0 && portrait.IsPortrait() && !portrait.IsWidescreen()));
+
+    // Notched safe_area insets reduce effective width cleanly.
+    const auto notched = auto_layout(2400, 1080, PresentRect{120, 0, 2220, 1080});
+    CHECK((notched.extra_cols == 87 && notched.logical_width == 494 && notched.CanAutoFill()));
+
+    // PAL 256-line and 224-line Integer scaling use req.base_height instead of hardcoded 240.
+    const auto pal_int = auto_layout(1280, 768, {}, true, 256);
+    CHECK((pal_int.extra_cols == 53 && pal_int.logical_width == 426 && !pal_int.CanAutoFill()));
+    const auto ntsc224_int = auto_layout(1920, 1120, {}, true, 224);
+    CHECK((ntsc224_int.extra_cols == 32 && ntsc224_int.logical_width == 384 &&
+           !ntsc224_int.CanAutoFill()));
+
+    // Explicit presets preserve preset category while evaluating effective_aspect and fit_mode
+    // against actual clamped safe area.
+    const auto preset_21_on_16 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode21x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_21_on_16.extra_cols == 120 && preset_21_on_16.logical_width == 560 &&
+           std::abs(preset_21_on_16.effective_aspect - (16.0F / 9.0F)) < 1e-4F &&
+           preset_21_on_16.IsUltrawide() && !preset_21_on_16.CanAutoFill()));
+    const auto preset_16_on_portrait = ResolveWidescreenLayout({
+        .mode = kWidescreenMode16x9,
+        .drawable_w = 1080,
+        .drawable_h = 1920,
+        .safe_area = {0, 0, 1080, 1920},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_16_on_portrait.extra_cols == 53 && preset_16_on_portrait.IsWidescreen() &&
+           std::abs(preset_16_on_portrait.effective_aspect - (9.0F / 16.0F)) < 1e-4F &&
+           !preset_16_on_portrait.CanAutoFill()));
+    const auto preset_32_on_32 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode32x9,
+        .drawable_w = 5120,
+        .drawable_h = 1440,
+        .safe_area = {0, 0, 5120, 1440},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_32_on_32.extra_cols == 267 && preset_32_on_32.IsUltrawide() &&
+           preset_32_on_32.CanAutoFill()));
+    const auto preset_16_on_16 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode16x9,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_16_on_16.extra_cols == 53 && preset_16_on_16.CanAutoFill()));
+    const auto preset_16_on_32 = ResolveWidescreenLayout({
+        .mode = kWidescreenMode16x9,
+        .drawable_w = 5120,
+        .drawable_h = 1440,
+        .safe_area = {0, 0, 5120, 1440},
+        .base_aspect = kBase43,
+    });
+    CHECK((preset_16_on_32.extra_cols == 53 && !preset_16_on_32.CanAutoFill()));
+
+    // ZoomFill Auto IR uses width-driven scale when window aspect exceeds content aspect.
+    CHECK(platform::gfx::detail::AutoInternalResCap(8192) == 8U);
+    CHECK(ResolveAutoInternalResScale(1280, 800, 384, 240, AspectMode::Fit, 8U) == 4U);
+    CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::Fit, 8U) == 5U);
+    CHECK(ResolveAutoInternalResScale(2560, 1440, 426, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(3440, 1440, 574, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(5120, 1440, 854, 240, AspectMode::Fit, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(3840, 2160, 426, 240, AspectMode::Fit, 8U) == 8U);
+    CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::ZoomFill, 8U) == 6U);
+    CHECK(ResolveAutoInternalResScale(3440, 1440, 320, 240, AspectMode::ZoomFill, 8U) == 8U);
+
+    // Exact sub-column overscan crop renders exact 1:1 native aspect without stretching or
+    // exposing guard-band columns.
+    const auto exact_1440p =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 2560.0F / 1440.0F);
+    CHECK((exact_1440p.src.w == 2560 && exact_1440p.src.h == 1440 &&
+           std::abs(exact_1440p.rendered_aspect - (2560.0F / 1440.0F)) < 1e-4F));
+    const auto exact_uw1440 =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 3440.0F / 1440.0F);
+    CHECK((exact_uw1440.src.w == 3440 && exact_uw1440.src.h == 1440 &&
+           std::abs(exact_uw1440.rendered_aspect - (3440.0F / 1440.0F)) < 1e-4F));
+    const auto exact_g9 =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 6, kBase43, 5120.0F / 1440.0F);
+    CHECK((exact_g9.src.w == 5120 && exact_g9.src.h == 1440 &&
+           std::abs(exact_g9.rendered_aspect - (5120.0F / 1440.0F)) < 1e-4F));
+    const auto exact_1080p =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 5, kBase43, 1920.0F / 1080.0F);
+    CHECK((exact_1080p.src.w == 2133 && exact_1080p.src.h == 1200 &&
+           std::abs(exact_1080p.rendered_aspect - (1920.0F / 1080.0F)) / (1920.0F / 1080.0F) <
+               0.0002F));
+    const auto exact_4k =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 8, kBase43, 3840.0F / 2160.0F);
+    CHECK(
+        (exact_4k.src.w == 3413 && exact_4k.src.h == 1920 &&
+         std::abs(exact_4k.rendered_aspect - (3840.0F / 2160.0F)) / (3840.0F / 2160.0F) < 0.0002F));
+    const auto exact_deck =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 1280.0F / 800.0F);
+    CHECK((exact_deck.src.w == 1536 && exact_deck.src.h == 960 &&
+           std::abs(exact_deck.rendered_aspect - 1.6F) < 1e-4F));
+    // Small gains above 4:3 (e.g. 1300x960, 1.354:1) still expand to fill 100% of real estate.
+    const auto exact_slight =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 1300.0F / 960.0F);
+    CHECK((exact_slight.src.w == 1300 && exact_slight.src.h == 960 &&
+           std::abs(exact_slight.rendered_aspect - (1300.0F / 960.0F)) < 1e-4F));
+    // Guard-band columns beyond kMaxWidescreenExtraCols (1056) are never exposed.
+    const auto exact_clamped =
+        ComputeExactWideSourceCrop(1152, 320, 240, 0, 4, kBase43, 6000.0F / 1000.0F);
+    CHECK((exact_clamped.src.w == (320 + (2 * psx::kMaxWidescreenExtraCols)) * 4 &&
+           exact_clamped.src.x == 48 * 4));
+
+    // WidescreenMotionTravelScale supports 32:9 (> 2.0x) and super-ultrawide up to 4.0x.
+    CHECK(std::abs(WidescreenMotionTravelScale(854) - (854.0F / 320.0F)) < 1e-5F);
+    CHECK(WidescreenMotionTravelScale(854) > 2.0F);
+    CHECK(std::abs(WidescreenMotionTravelScale(1056) - (1056.0F / 320.0F)) < 1e-5F);
+    CHECK(WidescreenMotionTravelScale(1600) == 4.0F);
+
+    // ClampWideTargetScale clamps ultrawide + high IR instead of failing.
+    CHECK(platform::gfx::detail::ClampWideTargetScale(8U, 854, 240, 4096U) == 4U);
+    CHECK(platform::gfx::detail::ClampWideTargetScale(8U, 1056, 240, 4096U) == 3U);
+    CHECK(platform::gfx::detail::ClampWideTargetScale(16U, 1152, 240, 16384U) == 14U);
+
+    // Wide tile hazard mask covers ultrawide columns beyond canonical 1024px VRAM width.
+    platform::gfx::detail::VRAMTileMask wide_tiles{};
+    platform::gfx::detail::MarkWideTileBits(wide_tiles, {1040, 32, 64, 32});
+    CHECK(platform::gfx::detail::OverlapsWideTileBits(wide_tiles, {1056, 40, 16, 16}));
+    CHECK(!platform::gfx::detail::OverlapsWideTileBits(wide_tiles, {0, 32, 64, 32}));
+    CHECK(!platform::gfx::detail::OverlapsWideTileBits(wide_tiles, {1040, 128, 64, 32}));
+
+    // Dynamic preset re-resolution across AspectMode changes and window resize notifications.
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const AspectMode prev_aspect = gpu.present.present_aspect_mode;
+    const bool prev_headless = gpu.res.headless_mode;
+    const bool prev_keep = gpu.present.scene_aspect.keep_overscan;
+    const int prev_disp_horiz = gpu.disp_horiz;
+    const int prev_disp_v_lines = gpu.present.disp_v_lines;
+    const bool prev_pal = gpu.present.display_pal;
+    gpu.disp_horiz = 256;
+    gpu.present.disp_v_lines = 240;
+    gpu.present.display_pal = false;
+    SetAspectMode(static_cast<int>(AspectMode::Fit));
+    SetWidescreenPresetMode(kWidescreenMode16x9);
+    platform::gfx::detail::ApplyPendingWidescreen();
+    const int fit_16x9_cols = GetWidescreenExtraCols();
+    CHECK(fit_16x9_cols == 53);
+    SetAspectMode(static_cast<int>(AspectMode::FitCrt));
+    platform::gfx::detail::ApplyPendingWidescreen();
+    const int crt_16x9_cols = GetWidescreenExtraCols();
+    CHECK(crt_16x9_cols != fit_16x9_cols);
+
+    // GPUNotifyWindowResized and GPUNotifyDisplayChanged mark dirty and queue re-resolution.
+    gpu.present.display_target_dirty = false;
+    gpu.present.pending_widescreen_extra_cols.reset();
+    platform::gfx::detail::GPUNotifyWindowResized(2560, 1080);
+    CHECK((gpu.present.display_target_dirty &&
+           gpu.present.pending_widescreen_extra_cols.has_value()));
+    gpu.present.display_target_dirty = false;
+    gpu.present.pending_widescreen_extra_cols.reset();
+    platform::gfx::detail::GPUNotifyDisplayChanged();
+    CHECK((gpu.present.display_target_dirty &&
+           gpu.present.pending_widescreen_extra_cols.has_value()));
+
+    // SyncLiveWidescreenForSwapchain adapts on the same frame when render_extra is unchanged.
+    gpu.res.headless_mode = false;
+    SetAspectMode(static_cast<int>(AspectMode::Fit));
+    KeepWidescreenOverscan(true);
+    SetWidescreenPresetMode(kWidescreenModeAuto);
+    platform::gfx::detail::SyncLiveWidescreenForSwapchain(2560, 1080);
+    CHECK(GetWidescreenExtraCols() == 124);
+    platform::gfx::detail::SyncLiveWidescreenForSwapchain(1920, 1080);
+    CHECK(GetWidescreenExtraCols() == 53);
+
+    // Restore GPU state.
+    SetWidescreenPresetMode(kWidescreenModeOff);
+    platform::gfx::detail::ApplyPendingWidescreen();
+    KeepWidescreenOverscan(prev_keep);
+    SetAspectMode(static_cast<int>(prev_aspect));
+    gpu.res.headless_mode = prev_headless;
+    gpu.disp_horiz = prev_disp_horiz;
+    gpu.present.disp_v_lines = prev_disp_v_lines;
+    gpu.present.display_pal = prev_pal;
+}
+
+TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual display size")
+{
+    const std::optional<RendererMode> prev_pref = PreferredRenderer();
+    const AspectMode prev_mode = GetVideoConfigSnapshot().aspect_mode;
+    PreferOffscreenVideo();
+    SetHeadlessMode(false);
+    SetPreferredRenderer(RendererMode::Software);
+    if (!InitPlatform())
+    {
+        SetPreferredRenderer(prev_pref);
+        return;
+    }
+    CHECK(SoftwareRendering());
+    int win_count = 0;
+    SDL_Window** wins = SDL_GetWindows(&win_count);
+    SDL_Window* win = (wins != nullptr && win_count > 0) ? wins[0] : nullptr;
+    SDL_Renderer* renderer = win != nullptr ? SDL_GetRenderer(win) : nullptr;
+    SDL_Surface* win_surface =
+        (win != nullptr && renderer == nullptr) ? SDL_GetWindowSurface(win) : nullptr;
+    if (wins != nullptr)
+    {
+        SDL_free(wins);
+    }
+    CHECK((win != nullptr && (renderer != nullptr || win_surface != nullptr)));
+    if (win == nullptr || (renderer == nullptr && win_surface == nullptr))
+    {
+        ShutdownPlatform();
+        SetPreferredRenderer(prev_pref);
+        return;
+    }
+    (void)SDL_SetWindowSize(win, 640, 240);
+    SDL_SyncWindow(win);
+
+    IHostVideo& sw = HostVideo();
+    // Enable 256x240 display filled with solid red.
+    sw.DisplayEnable(true);
+    sw.DisplayArea(0U, 0U);
+    sw.SetDisplayMode(psx::VideoDisplayMode{});
+    sw.ClearImage(psx::VideoRect{0, 0, 256, 240}, 255U, 0U, 0U);
+
+    auto read_red = [win, renderer](int x, int y) -> Uint8
+    {
+        Uint8 r = 0U;
+        Uint8 g = 0U;
+        Uint8 b = 0U;
+        Uint8 a = 0U;
+        if (renderer != nullptr)
+        {
+            SDL_Rect px{x, y, 1, 1};
+            SDL_Surface* surf = SDL_RenderReadPixels(renderer, &px);
+            if (surf == nullptr)
+            {
+                return 0U;
+            }
+            (void)SDL_ReadSurfacePixel(surf, 0, 0, &r, &g, &b, &a);
+            SDL_DestroySurface(surf);
+            return r;
+        }
+        SDL_Surface* surf = SDL_GetWindowSurface(win);
+        if (surf == nullptr)
+        {
+            return 0U;
+        }
+        (void)SDL_ReadSurfacePixel(surf, x, y, &r, &g, &b, &a);
+        return r;
+    };
+
+    SetScreenShakeOffset(0.0F, 0.0F);
+
+    // Stretch fills entire 640x240 output, including left/right edges.
+    SetAspectMode(static_cast<int>(AspectMode::Stretch));
+    sw.Present(true);
+    CHECK(read_red(8, 120) > 200U);
+    CHECK(read_red(631, 120) > 200U);
+
+    // Fit pillarboxes 4:3 (320px centered at x=160..480) on 640x240 output.
+    SetAspectMode(static_cast<int>(AspectMode::Fit));
+    sw.Present(true);
+    CHECK(read_red(8, 120) < 16U);
+    CHECK(read_red(320, 120) > 200U);
+    CHECK(read_red(631, 120) < 16U);
+
+    // Shake scales by actual disp_w=256 (not hardcoded 320): dx=64 on dst.w=320 shifts +80px
+    // (x=240..560), whereas hardcoded 320 would only shift +64px (x=224..544).
+    SetScreenShakeOffset(64.0F, 0.0F);
+    sw.Present(true);
+    CHECK(read_red(232, 120) < 16U);
+    CHECK(read_red(552, 120) > 200U);
+
+    SetScreenShakeOffset(0.0F, 0.0F);
+    SetAspectMode(static_cast<int>(prev_mode));
+    ShutdownPlatform();
+    SetPreferredRenderer(prev_pref);
 }
 
 } // namespace

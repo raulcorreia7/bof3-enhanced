@@ -33,6 +33,12 @@ inline int& WidescreenHostExtraColsSlot() noexcept
     static int s_extra_cols = 0;
     return s_extra_cols;
 }
+
+inline int& WidescreenVisibleExtraColsSlot() noexcept
+{
+    static int s_visible_extra_cols = 0;
+    return s_visible_extra_cols;
+}
 } // namespace detail
 
 inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
@@ -44,6 +50,16 @@ inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
 [[nodiscard]] inline int WidescreenHostExtraCols() noexcept
 {
     return detail::WidescreenHostExtraColsSlot();
+}
+
+inline void SetWidescreenVisibleExtraCols(int extra_cols) noexcept
+{
+    detail::WidescreenVisibleExtraColsSlot() = core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+}
+
+[[nodiscard]] inline int WidescreenVisibleExtraCols() noexcept
+{
+    return detail::WidescreenVisibleExtraColsSlot();
 }
 
 struct FrameInfo
@@ -245,7 +261,6 @@ void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGPUGlobals() noexcept;
 [[nodiscard]] bool HasPendingGPUStores() noexcept;
 void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept;
-[[nodiscard]] std::size_t GPUGlobalsSnapshotSize() noexcept;
 [[nodiscard]] bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 [[nodiscard]] bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;

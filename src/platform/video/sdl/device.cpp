@@ -1394,8 +1394,15 @@ void ResetGPUState()
 
 void GPUNotifyWindowResized(int width, int height)
 {
-    ActiveGPU().present.win_w = width;
-    ActiveGPU().present.win_h = height;
+    GPUContext& gpu = ActiveGPU();
+    gpu.present.win_w = width;
+    gpu.present.win_h = height;
+    gpu.present.display_target_dirty = true;
+    InvalidatePausedSceneCache();
+    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    {
+        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+    }
 }
 
 namespace
@@ -1406,9 +1413,16 @@ std::atomic<std::uint64_t> s_display_config_gen{0U};
 void GPUNotifyDisplayChanged()
 {
     s_display_config_gen.fetch_add(1U, std::memory_order_release);
-    if (ActiveGPU().res.IsReady())
+    GPUContext& gpu = ActiveGPU();
+    gpu.present.display_target_dirty = true;
+    InvalidatePausedSceneCache();
+    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
     {
-        ActiveGPU().present.pending_vsync_mode = ActiveGPU().present.EffectiveVsyncMode();
+        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+    }
+    if (gpu.res.IsReady())
+    {
+        gpu.present.pending_vsync_mode = gpu.present.EffectiveVsyncMode();
     }
 }
 
@@ -1516,8 +1530,7 @@ PresentRect DrawableSafeArea(int width, int height) noexcept
 {
     const GPUContext& gpu = ActiveGPU();
     const PresentRect full{0, 0, width, height};
-    if (gpu.res.window == nullptr ||
-        (!gpu.present.widescreen_auto && gpu.present.present_widescreen_extra_cols == 0))
+    if (gpu.res.window == nullptr)
     {
         return full;
     }
@@ -2227,16 +2240,52 @@ void SetViewportClipNow(bool enabled)
     ActiveGPU().batch.clip_to_viewport = enabled;
 }
 
+namespace
+{
+[[nodiscard]] std::optional<int> ComputeDesiredWidescreenExtraCols(const GPUContext& gpu, int win_w,
+                                                                   int win_h) noexcept
+{
+    const float base_aspect =
+        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
+                                 gpu.present.disp_v_lines, gpu.present.display_pal);
+    if (gpu.present.widescreen_auto)
+    {
+        if (gpu.res.headless_mode || win_w <= 0 || win_h <= 0)
+        {
+            return 0;
+        }
+        const PresentRect safe = DrawableSafeArea(win_w, win_h);
+        const WidescreenLayout layout = ResolveWidescreenLayout({
+            .mode = kWidescreenModeAuto,
+            .drawable_w = win_w,
+            .drawable_h = win_h,
+            .safe_area = safe,
+            .base_aspect = base_aspect,
+            .pixel_aspect_ratio = 1.0F,
+            .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
+            .base_height = std::max(1, gpu.disp_h),
+        });
+        return layout.extra_cols;
+    }
+    if (gpu.present.widescreen_preset_mode)
+    {
+        return ResolveWidescreenPresetExtraCols(*gpu.present.widescreen_preset_mode, base_aspect);
+    }
+    return std::nullopt;
+}
+} // namespace
+
 void ApplyPendingWidescreen()
 {
     GPUContext& gpu = ActiveGPU();
-    if (!gpu.present.pending_widescreen_extra_cols && !gpu.present.widescreen_auto)
+    if (!gpu.present.pending_widescreen_extra_cols && !gpu.present.widescreen_auto &&
+        !gpu.present.widescreen_preset_mode)
     {
         return;
     }
     const auto pending_cols =
         std::exchange(gpu.present.pending_widescreen_extra_cols, std::nullopt);
-    if (!gpu.present.widescreen_auto)
+    if (!gpu.present.widescreen_auto && !gpu.present.widescreen_preset_mode)
     {
         if (pending_cols)
         {
@@ -2244,7 +2293,7 @@ void ApplyPendingWidescreen()
         }
         return;
     }
-    if (!gpu.res.headless_mode && gpu.res.window != nullptr)
+    if (gpu.present.widescreen_auto && !gpu.res.headless_mode && gpu.res.window != nullptr)
     {
         int px_w = 0;
         int px_h = 0;
@@ -2254,25 +2303,41 @@ void ApplyPendingWidescreen()
             gpu.present.win_h = px_h;
         }
     }
-    if (gpu.res.headless_mode || gpu.present.win_w <= 0 || gpu.present.win_h <= 0)
+    if (const auto desired =
+            ComputeDesiredWidescreenExtraCols(gpu, gpu.present.win_w, gpu.present.win_h))
     {
-        SetWidescreenExtraCols(0);
+        SetWidescreenExtraCols(*desired);
+    }
+}
+
+void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
+{
+    GPUContext& gpu = ActiveGPU();
+    if (sc_w > 0 && sc_h > 0 && (gpu.present.win_w != sc_w || gpu.present.win_h != sc_h))
+    {
+        gpu.present.win_w = sc_w;
+        gpu.present.win_h = sc_h;
+        gpu.present.display_target_dirty = true;
+    }
+    std::optional<int> desired = ComputeDesiredWidescreenExtraCols(gpu, sc_w, sc_h);
+    if (!desired && gpu.present.pending_widescreen_extra_cols &&
+        *gpu.present.pending_widescreen_extra_cols >= 0)
+    {
+        desired = *gpu.present.pending_widescreen_extra_cols;
+    }
+    if (!desired)
+    {
         return;
     }
-    const float base_aspect =
-        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
-                                 gpu.present.disp_v_lines, gpu.present.display_pal);
-    const PresentRect full{0, 0, gpu.present.win_w, gpu.present.win_h};
-    const WidescreenLayout layout = ResolveWidescreenLayout({
-        .mode = kWidescreenModeAuto,
-        .drawable_w = gpu.present.win_w,
-        .drawable_h = gpu.present.win_h,
-        .safe_area = full,
-        .base_aspect = base_aspect,
-        .pixel_aspect_ratio = 1.0F,
-        .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
-    });
-    SetWidescreenExtraCols(layout.extra_cols);
+    const int clamped_desired = core::Clamp(*desired, 0, psx::kMaxWidescreenExtraCols);
+    const int next_render_extra = ComputeRenderExtraCols(
+        clamped_desired, gpu.present.scene_aspect.keep_overscan, SoftwareRendering());
+    if (next_render_extra == psx::WidescreenHostExtraCols() &&
+        clamped_desired != gpu.present.present_widescreen_extra_cols)
+    {
+        gpu.present.pending_widescreen_extra_cols.reset();
+        SetWidescreenExtraCols(clamped_desired);
+    }
 }
 
 void ApplyDisplayPendingChanges()
@@ -2334,7 +2399,7 @@ void SetAspectMode(int mode)
     gpu.present.present_aspect_mode = next;
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto)
+    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
     {
         gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
     }
@@ -2368,21 +2433,57 @@ int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcep
 
 void SetWidescreenMode(int extra_cols, bool automatic)
 {
-    ActiveGPU().present.widescreen_auto = automatic;
-    ActiveGPU().present.pending_widescreen_extra_cols = extra_cols;
+    GPUContext& gpu = ActiveGPU();
+    gpu.present.widescreen_auto = automatic;
+    gpu.present.widescreen_preset_mode.reset();
+    gpu.present.pending_widescreen_extra_cols = extra_cols;
+    InvalidatePausedSceneCache();
+}
+
+void SetWidescreenPresetMode(int mode)
+{
+    GPUContext& gpu = ActiveGPU();
+    if (mode == kWidescreenModeAuto)
+    {
+        gpu.present.widescreen_auto = true;
+        gpu.present.widescreen_preset_mode = kWidescreenModeAuto;
+        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+    }
+    else if (mode == kWidescreenModeOff)
+    {
+        gpu.present.widescreen_auto = false;
+        gpu.present.widescreen_preset_mode.reset();
+        gpu.present.pending_widescreen_extra_cols = 0;
+    }
+    else
+    {
+        gpu.present.widescreen_auto = false;
+        gpu.present.widescreen_preset_mode = mode;
+        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+    }
     InvalidatePausedSceneCache();
 }
 
 void SetWidescreenExtraCols(int extra_cols)
 {
     GPUContext& gpu = ActiveGPU();
+    const int prev_present_extra = gpu.present.present_widescreen_extra_cols;
     gpu.present.present_widescreen_extra_cols =
         core::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
+    psx::SetWidescreenVisibleExtraCols(gpu.present.present_widescreen_extra_cols);
+    const bool present_changed = prev_present_extra != gpu.present.present_widescreen_extra_cols;
     int render_extra =
         ComputeRenderExtraCols(gpu.present.present_widescreen_extra_cols,
                                gpu.present.scene_aspect.keep_overscan, SoftwareRendering());
     if (psx::WidescreenHostExtraCols() == render_extra)
     {
+        if (present_changed)
+        {
+            gpu.present.display_target_dirty = true;
+            SetActiveVisualViewportWidth(WidePresentActive() ? EffectiveDisplayWidth()
+                                                             : kWideBaseWidth);
+            InvalidatePausedSceneCache();
+        }
         return;
     }
     Draw_FlushBuffer();
@@ -2393,12 +2494,10 @@ void SetWidescreenExtraCols(int extra_cols)
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);
-    SetActiveVisualViewportWidth(WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth);
-    if (render_extra == 0)
-    {
-        ActiveGPU().present.display_target_dirty = true;
-        ApplyPendingInternalRes();
-    }
+    SetActiveVisualViewportWidth(WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
+    ActiveGPU().present.display_target_dirty = true;
+    InvalidatePausedSceneCache();
+    ApplyPendingInternalRes();
 }
 
 int GetWidescreenExtraCols()

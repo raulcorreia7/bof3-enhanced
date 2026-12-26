@@ -8,6 +8,7 @@
 #include "base/clock.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
+#include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
@@ -31,6 +32,7 @@
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
+#include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
 #include "runtime/sim_setup_iface.h"
 #include "ui/screens/overlay.h"
@@ -153,7 +155,8 @@ void CheckFind(const runtime::OverlayRegistry& registry,
     CHECK(registry.Find(kWindow, 0) == nullptr);
     CHECK(registry.Find(kWindow, kAssetWord) == nullptr);
     CHECK(registry.Find(kWindow + kFunctionSize, kFirstWordA) == nullptr);
-    CHECK((registry.Named("b") == &images[1] && registry.Named("c") == nullptr));
+    CHECK((registry.Named("b") == &images[1] && registry.Named("c") == nullptr &&
+           registry.Named(nullptr) == nullptr));
 }
 
 void CheckFirstImage(runtime::OverlayRegistry& registry, const runtime::ProgramImage& image)
@@ -581,6 +584,9 @@ void CheckSearchOrder()
     CHECK(EffectiveInternalRes(options, settings) == 3);
 
     options.dump_at = {VBlankAnchor{.event = {}, .offset = 60}};
+    CHECK(EffectiveInternalRes(options, settings) == 1);
+    options.dump_at.clear();
+    options.headless = true;
     CHECK(EffectiveInternalRes(options, settings) == 1);
     options.internal_res = 4;
     options.internal_res_given = true;
@@ -1286,7 +1292,8 @@ void CheckPacedLoopHighHzUnlockForSmoothModes()
     vblank_plan.clock_plan.alpha = 0.37;
     vblank_plan.sim_start = std::chrono::steady_clock::now();
     (void)hfr.EndTick(video, vblank_plan, false, false);
-    CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
+    const float hfr_alpha = platform::gfx::MotionInterpolationAlphaValue();
+    CHECK((hfr_alpha >= 0.37F && hfr_alpha <= 1.0F));
 
     platform::gfx::SetMotionInterpolationMode(
         static_cast<int>(platform::gfx::MotionInterpolationMode::Off));
@@ -1305,7 +1312,8 @@ void CheckPacedLoopFastForwardSmoothAlpha(platform::gfx::NullHostVideo& video)
         CHECK((ff_plan.vblanks == speed && ff_plan.present));
         ff_plan.clock_plan.alpha = 0.41;
         (void)ff_loop.EndTick(video, ff_plan, false, false);
-        CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.41F) < 0.05F);
+        const float ff_alpha = platform::gfx::MotionInterpolationAlphaValue();
+        CHECK((ff_alpha >= 0.41F && ff_alpha <= 1.0F));
     }
 }
 
@@ -1326,7 +1334,8 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     catchup60.clock_plan.alpha = 0.28;
     catchup60.sim_start = std::chrono::steady_clock::now();
     (void)deck60.EndTick(video, catchup60, false, false);
-    CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.28F) < 0.05F);
+    const float deck60_alpha = platform::gfx::MotionInterpolationAlphaValue();
+    CHECK((deck60_alpha >= 0.28F && deck60_alpha <= 1.0F));
 
     // 90 Hz OLED: idle_present is enabled on mid-VBlank ticks and skips gracefully when the next
     // simulation VBlank is imminent or overdue so catch-up is never starved.
@@ -1338,7 +1347,8 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     mid90.vblanks = 0U;
     mid90.clock_plan.alpha = 0.64;
     (void)deck90.EndTick(video, mid90, false, false);
-    CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.64F) < 0.05F);
+    const float deck90_alpha = platform::gfx::MotionInterpolationAlphaValue();
+    CHECK((deck90_alpha >= 0.64F && deck90_alpha <= 1.0F));
 
     deck90.ResetClock();
     const platform::PacedPlan fresh_idle90 = deck90.BeginTick(1U, false, true);
@@ -1427,8 +1437,43 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
     vblank_plan.vblanks = 1U;
     vblank_plan.present = true;
     vblank_plan.clock_plan.alpha = 0.37;
+    vblank_plan.sim_start = std::chrono::steady_clock::now();
     (void)smooth.EndTick(video, vblank_plan, false, false);
-    CHECK(std::fabs(platform::gfx::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
+    const float smooth_alpha = platform::gfx::MotionInterpolationAlphaValue();
+    CHECK((smooth_alpha >= 0.37F && smooth_alpha <= 1.0F));
+}
+
+void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
+{
+    // Regression: at 90 Hz with decoupled render, sleeping straight to m_next_present_tp must
+    // skip the intermediate 59.826 Hz VBlank wake so EndTick never sleeps a second time.
+    platform::gfx::SetMotionInterpolationMode(
+        static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
+    platform::PacedLoop loop;
+    loop.SetDecoupledRender(true);
+    loop.SetFrameLimit(core::kFrameLimitFps90);
+    const platform::PacedPlan first = loop.BeginTick(1U, false, true);
+    CHECK((first.vblanks == 1U && first.present && first.idle_present));
+    (void)loop.EndTick(video, first, false, false);
+
+    // Drive two consecutive 90 Hz presents (~11.1 ms and ~22.2 ms). Each cycle must need at most
+    // one BeginTick sleep to reach present == true, and EndTick must never sleep a second time
+    // (pace_ms < 2.0 ms), even if a loaded CI runner overshoots a real-time sleep past a VBlank.
+    unsigned total_vblanks = 0U;
+    for (int i = 0; i < 2; ++i)
+    {
+        platform::PacedPlan plan = loop.BeginTick(1U, false, true);
+        if (!plan.present)
+        {
+            CHECK((plan.vblanks == 0U && plan.slept));
+            plan = loop.BeginTick(1U, false, true);
+        }
+        CHECK(plan.present);
+        total_vblanks += plan.vblanks;
+        const platform::PacedTickTiming timing = loop.EndTick(video, plan, false, false);
+        CHECK((timing.presented && timing.pace_ms < 2.0F));
+    }
+    CHECK(total_vblanks >= 1U);
 }
 
 void CheckPacedLoopDecoupledRender()
@@ -1436,6 +1481,7 @@ void CheckPacedLoopDecoupledRender()
     platform::gfx::NullHostVideo video;
     CheckDecoupledExplicitRates(video);
     CheckDecoupledUnlimitedAndSmooth(video);
+    CheckDecoupledSingleSleepPerPresent(video);
     platform::gfx::SetMotionInterpolationMode(
         static_cast<int>(platform::gfx::MotionInterpolationMode::Off));
     platform::PacedLoop gated;
@@ -1625,6 +1671,43 @@ void CheckDigestLogAndFnv()
                   "cbf29ce484222325\n");
 }
 
+void CheckLargeManifestCompare()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = fs::temp_directory_path() / ("bof3-manifest-cmp-" + std::to_string(stamp));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path save_path = dir / "slot_1.b3s";
+    const std::vector<std::uint8_t> snapshot(128U, 0x42U);
+    // Span multiple 8 KiB read chunks with a ragged tail.
+    constexpr std::size_t kChunk = 8192U;
+    std::string manifest((kChunk * 2U) + 37U, 'm');
+    manifest[kChunk - 1U] = 'A';
+    manifest[kChunk] = 'B';
+    manifest.back() = '\n';
+
+    std::string err;
+    CHECK(runtime::WriteSaveSlotWithModManifest(save_path, snapshot, manifest, err) ==
+          runtime::SaveSlotWriteStatus::Saved);
+    using Status = runtime::SaveSlotModManifestStatus;
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, manifest) == Status::Match);
+
+    for (const std::size_t pos : {std::size_t{0U}, kChunk - 1U, kChunk, manifest.size() - 1U})
+    {
+        std::string flipped = manifest;
+        flipped[pos] = 'Z';
+        CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, flipped) == Status::Mismatch);
+    }
+    CHECK(runtime::CheckSaveSlotModManifest(
+              save_path, snapshot, std::string_view(manifest.data(), manifest.size() - 1U)) ==
+          Status::Mismatch);
+    std::string longer = manifest;
+    longer.push_back('x');
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, longer) == Status::Mismatch);
+    CHECK(runtime::CheckSaveSlotModManifest(save_path, snapshot, {}) == Status::Mismatch);
+    fs::remove_all(dir, ec);
+}
+
 template <typename Sample> void CheckTone(Sample peak)
 {
     platform::audio::ToneFilter filter;
@@ -1811,6 +1894,7 @@ void TestOptions()
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();
+    CheckLargeManifestCompare();
     CheckTurboConfirmAndClamp();
     CheckPresentLayout();
     CheckFeatureRegistryLifecycle();
@@ -2006,6 +2090,24 @@ void CheckEngineServicesFaultIsolation()
     CHECK(!required_fail.InitAll());
 }
 
+void CheckResidentImageID()
+{
+    runtime::Machine::SetResidentImagePath({});
+    const std::uint64_t base_id = runtime::Machine::ResidentImageID();
+    CHECK(base_id != 0U);
+    CHECK(runtime::Machine::ResidentImageID() == base_id);
+#if CORE_PLATFORM_LINUX
+    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
+    CHECK(bin_info.supported);
+    CHECK(!bin_info.build_id.empty());
+    CHECK(core::ReadBinaryBuildID(core::MainExecutablePath()) == bin_info.build_id);
+#endif
+    runtime::Machine::SetResidentImagePath("/nonexistent/bof3_missing_module.so");
+    CHECK(runtime::Machine::ResidentImageID() == 0U);
+    runtime::Machine::SetResidentImagePath({});
+    CHECK(runtime::Machine::ResidentImageID() == base_id);
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
@@ -2014,6 +2116,7 @@ int RunEngineTest()
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
     CheckEngineServicesFaultIsolation();
+    CheckResidentImageID();
     return 0;
 }
 

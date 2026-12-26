@@ -2,8 +2,8 @@
 
 #include "battle/records.h"
 #include "rewards.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/director.h"
+#include "scaling/formulas.h"
 
 #include <cstdarg>
 #include <cstdint>
@@ -15,7 +15,7 @@ extern "C"
 
 namespace bof3
 {
-namespace sc = runtime::detail;
+namespace sc = scaling;
 
 enum
 {

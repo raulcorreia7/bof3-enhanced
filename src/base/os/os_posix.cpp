@@ -26,8 +26,10 @@
 
 #if CORE_PLATFORM_LINUX
   #include <csignal>
+  #include <elf.h>
   #include <execinfo.h>
   #include <fcntl.h>
+  #include <link.h>
   #include <pthread.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
@@ -40,6 +42,9 @@
   #include <ucontext.h> // IWYU pragma: keep
   #include <unistd.h>
 #elif CORE_PLATFORM_MACOS
+  #include <mach-o/dyld.h>
+  #include <mach-o/loader.h>
+
   #include <csignal>
   #include <execinfo.h>
   #include <fcntl.h>
@@ -576,6 +581,35 @@ bool IsExecutableFile(const std::filesystem::path& path) noexcept
            ::access(path.c_str(), X_OK) == 0;
 }
 
+bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
+{
+    if (path.empty())
+    {
+        return false;
+    }
+    struct stat sb{};
+    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
+    {
+        return false;
+    }
+    out = RegularFileStamp{};
+    out.size = static_cast<std::uint64_t>(sb.st_size);
+    out.dev = static_cast<std::uint64_t>(sb.st_dev);
+    out.ino = static_cast<std::uint64_t>(sb.st_ino);
+#if defined(__APPLE__)
+    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtimespec.tv_sec);
+    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtimespec.tv_nsec);
+    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctimespec.tv_sec);
+    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctimespec.tv_nsec);
+#else
+    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtim.tv_sec);
+    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtim.tv_nsec);
+    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctim.tv_sec);
+    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctim.tv_nsec);
+#endif
+    return true;
+}
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;
@@ -667,6 +701,315 @@ bool LocalTimePlatform(std::time_t seconds, std::tm& out) noexcept
 {
     return localtime_r(&seconds, &out) != nullptr;
 }
+
+#if CORE_PLATFORM_LINUX
+namespace
+{
+constexpr std::size_t kSelfExePathBufSize = 4096U;
+constexpr std::size_t kMaxInMemoryNoteBytes = std::size_t{64U} * 1024U;
+constexpr std::size_t kGnuNoteNameBytes = 4U;
+
+constexpr std::size_t AlignUpNote(std::size_t n, std::size_t align) noexcept
+{
+    return (n + (align - 1U)) & ~(align - 1U);
+}
+
+std::string ParseInMemoryElfBuildID(std::span<const std::uint8_t> bytes, std::size_t align)
+{
+    std::size_t pos = 0U;
+    while (pos + sizeof(ElfW(Nhdr)) <= bytes.size())
+    {
+        ElfW(Nhdr) nhdr{};
+        std::memcpy(&nhdr, bytes.data() + pos, sizeof(nhdr));
+        pos += sizeof(nhdr);
+        const std::size_t name_padded = AlignUpNote(static_cast<std::size_t>(nhdr.n_namesz), align);
+        const std::size_t desc_padded = AlignUpNote(static_cast<std::size_t>(nhdr.n_descsz), align);
+        if (name_padded > bytes.size() - pos || desc_padded > bytes.size() - pos - name_padded)
+        {
+            break;
+        }
+        const bool is_gnu_build_id =
+            nhdr.n_type == NT_GNU_BUILD_ID && nhdr.n_namesz == kGnuNoteNameBytes &&
+            std::memcmp(bytes.data() + pos, "GNU\0", kGnuNoteNameBytes) == 0;
+        if (is_gnu_build_id && nhdr.n_descsz > 0U)
+        {
+            return detail::FormatHexLowerBytes(
+                bytes.subspan(pos + name_padded, static_cast<std::size_t>(nhdr.n_descsz)));
+        }
+        pos += name_padded + desc_padded;
+    }
+    return {};
+}
+
+bool NoteSegmentIsMapped(const dl_phdr_info* info, const ElfW(Phdr) & note) noexcept
+{
+    if (note.p_vaddr == 0U || note.p_memsz < sizeof(ElfW(Nhdr)) ||
+        note.p_memsz > kMaxInMemoryNoteBytes)
+    {
+        return false;
+    }
+    const auto note_vaddr = static_cast<std::uintptr_t>(note.p_vaddr);
+    const auto note_size = static_cast<std::size_t>(note.p_memsz);
+    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+    {
+        const ElfW(Phdr) & load = info->dlpi_phdr[i];
+        if (load.p_type != PT_LOAD || (load.p_flags & PF_R) == 0U)
+        {
+            continue;
+        }
+        const auto load_vaddr = static_cast<std::uintptr_t>(load.p_vaddr);
+        const auto load_size = static_cast<std::size_t>(load.p_memsz);
+        if (note_vaddr >= load_vaddr && note_size <= load_size &&
+            (note_vaddr - load_vaddr) <= (load_size - note_size))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string ReadBuildIDFromPhdrs(const dl_phdr_info* info)
+{
+    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+    {
+        const ElfW(Phdr) & ph = info->dlpi_phdr[i];
+        if (ph.p_type != PT_NOTE || !NoteSegmentIsMapped(info, ph))
+        {
+            continue;
+        }
+        const auto addr =
+            static_cast<std::uintptr_t>(info->dlpi_addr) + static_cast<std::uintptr_t>(ph.p_vaddr);
+        const std::span<const std::uint8_t> note_bytes(reinterpret_cast<const std::uint8_t*>(addr),
+                                                       static_cast<std::size_t>(ph.p_memsz));
+        // GNU build-id notes typically use 4-byte alignment; retry 8-byte for mixed PT_NOTE.
+        std::string id = ParseInMemoryElfBuildID(note_bytes, 4U);
+        if (id.empty() && ph.p_align == 8U)
+        {
+            id = ParseInMemoryElfBuildID(note_bytes, 8U);
+        }
+        if (!id.empty())
+        {
+            return id;
+        }
+    }
+    return {};
+}
+
+std::uintptr_t LowestLoadBase(const dl_phdr_info* info) noexcept
+{
+    bool has_load = false;
+    std::uintptr_t min_vaddr = 0U;
+    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+    {
+        const ElfW(Phdr) & ph = info->dlpi_phdr[i];
+        if (ph.p_type != PT_LOAD)
+        {
+            continue;
+        }
+        const auto vaddr = static_cast<std::uintptr_t>(ph.p_vaddr);
+        if (!has_load || vaddr < min_vaddr)
+        {
+            min_vaddr = vaddr;
+            has_load = true;
+        }
+    }
+    return has_load ? static_cast<std::uintptr_t>(info->dlpi_addr) + min_vaddr : 0U;
+}
+
+std::string ReadProcSelfExeLink()
+{
+    std::array<char, kSelfExePathBufSize> buf{};
+    const auto len = readlink("/proc/self/exe", buf.data(), buf.size() - 1U);
+    if (len <= 0)
+    {
+        return {};
+    }
+    return {buf.data(), static_cast<std::size_t>(len)};
+}
+
+struct LoadedImageInfoQuery
+{
+    std::uintptr_t module_base = 0U;
+    std::string build_id;
+    bool found = false;
+};
+
+int ReadMainImageCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size, void* data)
+{
+    auto* out = static_cast<LoadedImageInfoQuery*>(data);
+    if (info == nullptr || info->dlpi_phdr == nullptr || out == nullptr)
+    {
+        return 0;
+    }
+    const bool is_main = info->dlpi_name == nullptr || info->dlpi_name[0] == '\0';
+    if (!out->found || is_main)
+    {
+        out->module_base = LowestLoadBase(info);
+        out->build_id = ReadBuildIDFromPhdrs(info);
+        out->found = true;
+    }
+    return is_main ? 1 : 0;
+}
+
+struct LoadedModuleQuery
+{
+    std::filesystem::path target_path;
+    std::filesystem::path target_filename;
+    std::string build_id;
+    bool found = false;
+};
+
+int FindModuleBuildIDCallback(dl_phdr_info* info, [[maybe_unused]] std::size_t size, void* data)
+{
+    auto* q = static_cast<LoadedModuleQuery*>(data);
+    if (info == nullptr || info->dlpi_phdr == nullptr || q == nullptr ||
+        info->dlpi_name == nullptr || info->dlpi_name[0] == '\0')
+    {
+        return 0;
+    }
+    const std::filesystem::path loaded(info->dlpi_name);
+    if (loaded != q->target_path)
+    {
+        if (q->target_filename.empty() || loaded.filename() != q->target_filename)
+        {
+            return 0;
+        }
+        std::error_code ec_a;
+        std::error_code ec_b;
+        const auto canon_loaded = std::filesystem::weakly_canonical(loaded, ec_a);
+        const auto canon_target = std::filesystem::weakly_canonical(q->target_path, ec_b);
+        if (ec_a || ec_b || canon_loaded != canon_target)
+        {
+            return 0;
+        }
+    }
+    q->build_id = ReadBuildIDFromPhdrs(info);
+    q->found = true;
+    return 1;
+}
+} // namespace
+#elif CORE_PLATFORM_MACOS
+namespace
+{
+std::string ReadMacMainExecutablePath()
+{
+    std::uint32_t size = 0U;
+    (void)_NSGetExecutablePath(nullptr, &size);
+    if (size == 0U)
+    {
+        return {};
+    }
+    std::vector<char> path(size);
+    if (_NSGetExecutablePath(path.data(), &size) != 0)
+    {
+        return {};
+    }
+    return {path.data()};
+}
+
+std::string ReadMachOUuid(const mach_header* header)
+{
+    if (header == nullptr)
+    {
+        return {};
+    }
+    std::size_t header_size = 0U;
+    if (header->magic == MH_MAGIC_64)
+    {
+        header_size = sizeof(mach_header_64);
+    }
+    else if (header->magic == MH_MAGIC)
+    {
+        header_size = sizeof(mach_header);
+    }
+    else
+    {
+        return {};
+    }
+    const auto* base = reinterpret_cast<const std::uint8_t*>(header);
+    const std::size_t cmds_size = header->sizeofcmds;
+    std::size_t offset = 0U;
+    for (std::uint32_t i = 0U; i < header->ncmds; ++i)
+    {
+        if (sizeof(load_command) > cmds_size - offset)
+        {
+            break;
+        }
+        load_command lc{};
+        std::memcpy(&lc, base + header_size + offset, sizeof(lc));
+        if (lc.cmdsize < sizeof(load_command) || lc.cmdsize > cmds_size - offset)
+        {
+            break;
+        }
+        if (lc.cmd == LC_UUID && lc.cmdsize >= sizeof(uuid_command))
+        {
+            uuid_command uuid_cmd{};
+            std::memcpy(&uuid_cmd, base + header_size + offset, sizeof(uuid_cmd));
+            return detail::FormatHexLowerBytes(
+                std::span<const std::uint8_t>(uuid_cmd.uuid, sizeof(uuid_cmd.uuid)));
+        }
+        offset += lc.cmdsize;
+    }
+    return {};
+}
+} // namespace
+#endif
+
+ProcessBinaryInfo ReadProcessBinaryInfo()
+{
+#if CORE_PLATFORM_LINUX
+    LoadedImageInfoQuery query{};
+    dl_iterate_phdr(&ReadMainImageCallback, &query);
+    return ProcessBinaryInfo{
+        .supported = true,
+        .module_base = query.module_base,
+        .build_id = std::move(query.build_id),
+        .executable_path = ReadProcSelfExeLink(),
+        .status = "ok",
+    };
+#elif CORE_PLATFORM_MACOS
+    const mach_header* header = _dyld_get_image_header(0U);
+    return ProcessBinaryInfo{
+        .supported = true,
+        .module_base = reinterpret_cast<std::uintptr_t>(header),
+        .build_id = ReadMachOUuid(header),
+        .executable_path = ReadMacMainExecutablePath(),
+        .status = "ok",
+    };
+#else
+    ProcessBinaryInfo info;
+    info.status = "not supported yet";
+    return info;
+#endif
+}
+
+namespace detail
+{
+std::string FindLoadedElfBuildID(const std::filesystem::path& binary_path)
+{
+#if CORE_PLATFORM_LINUX
+    if (binary_path.empty())
+    {
+        return {};
+    }
+    if (binary_path == "/proc/self/exe")
+    {
+        return ReadProcessBinaryInfo().build_id;
+    }
+    LoadedModuleQuery query{
+        .target_path = binary_path,
+        .target_filename = binary_path.filename(),
+        .build_id = {},
+        .found = false,
+    };
+    dl_iterate_phdr(&FindModuleBuildIDCallback, &query);
+    return std::move(query.build_id);
+#else
+    (void)binary_path;
+    return {};
+#endif
+}
+} // namespace detail
 
 } // namespace core
 

@@ -9,24 +9,30 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import struct
 import sys
-import tomllib
 import zipfile
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 1
-MAX_KEY_BYTES = 256
-MAX_VALUE_BYTES = 8192
-MAX_FONT_BYTES = 8 * 1024 * 1024
-KEY_RE = re.compile(r"^[a-z0-9._-]+$")
-MARKER_RE = re.compile(r"\{[^{}]*\}")
-HEX_LINE_RE = re.compile(r"^([0-9A-Fa-f]{4,6}):([0-9A-Fa-f]{32}|[0-9A-Fa-f]{64})$")
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+import l10n_tool  # noqa: E402
+
+SCHEMA_VERSION = l10n_tool.SCHEMA_VERSION
+MAX_KEY_BYTES = l10n_tool.MAX_KEY_BYTES
+MAX_VALUE_BYTES = l10n_tool.MAX_VALUE_BYTES
+MAX_FONT_BYTES = l10n_tool.MAX_FONT_BYTES
+KEY_RE = l10n_tool.KEY_RE
+HEX_LINE_RE = l10n_tool.HEX_LINE_RE
+DOMAIN_ROOTS = l10n_tool.DOMAIN_ROOTS
 SERIAL_RE = re.compile(r"\b((?:SLUS|SLES|SLPS|ULUS|ULES|ULJM)[-_]?\d{5})\b", re.IGNORECASE)
+REGION_TOKEN_RE = re.compile(
+    r"(?:^|[^A-Z0-9])(ZH[-_]CN|ZH[-_]TW|DE|FR|ES|IT|JP|UK|US)(?:$|[^A-Z0-9])"
+)
 
 REGION_DEFAULT_LANG: dict[str, str] = {
     "US": "en",
@@ -76,8 +82,6 @@ REGION_ENCODINGS: dict[str, tuple[str, ...]] = {
     "ZH-TW": ("utf-8-sig", "big5", "cp950"),
 }
 
-DOMAIN_ROOTS = ("game", "master", "area")
-
 
 @dataclass(frozen=True)
 class DiscInfo:
@@ -87,21 +91,6 @@ class DiscInfo:
     emi_files: tuple[str, ...]
 
 
-def _zip_date_time() -> tuple[int, int, int, int, int, int]:
-    raw = os.environ.get("SOURCE_DATE_EPOCH")
-    moment = None
-    if raw:
-        try:
-            moment = datetime.fromtimestamp(int(raw), tz=UTC)
-        except (ValueError, OverflowError, OSError):
-            moment = None
-    if moment is None:
-        moment = datetime.now(tz=UTC)
-    if moment.year < 1980:
-        moment = moment.replace(year=1980, month=1, day=1, hour=0, minute=0, second=0)
-    return (moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
-
-
 def _normalize_serial(raw: str) -> str:
     clean = raw.upper().replace("_", "-")
     if "-" not in clean and len(clean) == 9:
@@ -109,51 +98,12 @@ def _normalize_serial(raw: str) -> str:
     return clean
 
 
-def _is_valid_key(key: str) -> bool:
-    return bool(key) and len(key.encode("utf-8")) <= MAX_KEY_BYTES and bool(KEY_RE.match(key))
-
-
-def _is_valid_value(value: str) -> bool:
-    if not value or len(value.encode("utf-8")) > MAX_VALUE_BYTES:
-        return False
-    for ch in value:
-        cp = ord(ch)
-        if cp < 0x20 or (0x7F <= cp <= 0x9F) or (0xD800 <= cp <= 0xDFFF):
-            return False
-    return True
-
-
 def extract_control_codes(text: str) -> list[str]:
     """Return ordered {TOKEN} control markers in text, or raise ValueError if unbalanced."""
-    markers: list[str] = []
-    depth = 0
-    start = -1
-    for idx, ch in enumerate(text):
-        if ch == "{":
-            if depth != 0:
-                raise ValueError("nested '{' in control marker")
-            depth = 1
-            start = idx
-        elif ch == "}":
-            if depth != 1:
-                raise ValueError("unmatched '}' in control marker")
-            markers.append(text[start : idx + 1])
-            depth = 0
-    if depth != 0:
-        raise ValueError("unterminated '{' in control marker")
+    markers = l10n_tool.extract_markers(text)
+    if markers is None:
+        raise ValueError("unbalanced '{' or '}' in control marker")
     return markers
-
-
-def _is_trailing_end_only(original: str) -> bool:
-    first = original.find("{")
-    if first == -1:
-        return False
-    tail = original[first:]
-    while tail:
-        if not tail.startswith("{END}"):
-            return False
-        tail = tail[len("{END}") :]
-    return True
 
 
 def validate_control_parity(key: str, original: str, translated: str) -> str | None:
@@ -163,31 +113,11 @@ def validate_control_parity(key: str, original: str, translated: str) -> str | N
         trans_codes = extract_control_codes(translated)
     except ValueError as exc:
         return f"{key}: {exc}"
-    if not trans_codes and _is_trailing_end_only(original):
+    if l10n_tool.is_name_key(key) and not trans_codes and l10n_tool.is_trailing_end_only(original):
         return None
     if orig_codes != trans_codes:
         return f"{key}: control-code mismatch expected={orig_codes} got={trans_codes}"
     return None
-
-
-def _flatten_toml(table: dict[str, object], prefix: str, out: dict[str, str]) -> list[str]:
-    errors: list[str] = []
-    for raw_key, value in table.items():
-        full_key = f"{prefix}.{raw_key}" if prefix else raw_key
-        if isinstance(value, dict):
-            errors.extend(_flatten_toml(value, full_key, out))
-            continue
-        if not isinstance(value, str):
-            errors.append(f"{full_key}: expected string value")
-            continue
-        if not _is_valid_key(full_key):
-            errors.append(f"{full_key}: invalid key")
-            continue
-        if not _is_valid_value(value):
-            errors.append(f"{full_key}: invalid translation value")
-            continue
-        out[full_key] = value
-    return errors
 
 
 def _decode_bytes(raw: bytes, region: str, encoding_override: str | None) -> str:
@@ -309,19 +239,8 @@ def _normalize_entry_key(raw_key: str, default_prefix: str) -> str:
 
 
 def _load_toml_file(path: Path, out: dict[str, str]) -> list[str]:
-    try:
-        parsed = tomllib.loads(path.read_bytes().decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return [f"{path}: {exc}"]
-    version = parsed.get("version", parsed.get("schema", parsed.get("schema_version")))
-    if version != SCHEMA_VERSION or isinstance(version, bool):
-        return [f"{path}: expected version = {SCHEMA_VERSION}"]
-    errors: list[str] = []
-    if isinstance(parsed.get("strings"), dict):
-        errors.extend(_flatten_toml(parsed["strings"], "", out))
-    for root in DOMAIN_ROOTS:
-        if isinstance(parsed.get(root), dict):
-            errors.extend(_flatten_toml(parsed[root], root, out))
+    loaded, errors = l10n_tool.load_catalog_file(path)
+    out.update(loaded)
     return errors
 
 
@@ -349,10 +268,10 @@ def _load_kv_file(
         value = v_raw.strip()
         if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
             value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-        if not _is_valid_key(key):
+        if not l10n_tool._valid_key(key):
             errors.append(f"{path}:{line_no}: invalid key {key!r}")
             continue
-        if not _is_valid_value(value):
+        if not l10n_tool._valid_value(value):
             errors.append(f"{path}:{line_no}: invalid value for {key}")
             continue
         out[key] = value
@@ -369,7 +288,10 @@ def _load_json_file(
         return [f"{path}: {exc}"]
     if not isinstance(parsed, dict):
         return [f"{path}: expected top-level JSON object"]
-    return _flatten_toml(parsed, "", out)
+    loaded: dict[str, str] = {}
+    errors = l10n_tool._flatten_table(parsed, "", 0, loaded, path)
+    out.update(loaded)
+    return errors
 
 
 def load_source_entries(
@@ -391,36 +313,14 @@ def load_source_entries(
 
 
 def validate_hex_font(font_bytes: bytes) -> list[str]:
-    if not font_bytes or len(font_bytes) > MAX_FONT_BYTES:
-        return [f"font exceeds valid bounds (1..{MAX_FONT_BYTES} bytes)"]
-    seen: set[int] = set()
-    errors: list[str] = []
-    for line_no, raw in enumerate(
-        font_bytes.decode("ascii", errors="strict").splitlines(), start=1
-    ):
-        if not raw or raw.startswith("#"):
-            continue
-        match = HEX_LINE_RE.fullmatch(raw)
-        if not match:
-            errors.append(f"font line {line_no}: invalid hex glyph format")
-            continue
-        cp = int(match.group(1), 16)
-        if cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF or cp in seen:
-            errors.append(f"font line {line_no}: invalid or duplicate codepoint U+{cp:04X}")
-            continue
-        seen.add(cp)
+    _, errors = l10n_tool.validate_hex_font_bytes(font_bytes)
     return errors
-
-
-def _toml_quote(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
 
 
 def _render_catalog_toml(entries: dict[str, str], title: str) -> bytes:
     lines = ["version = 1", f"# {title}", "", "[strings]"]
     for key in sorted(entries):
-        lines.append(f"{_toml_quote(key)} = {_toml_quote(entries[key])}")
+        lines.append(f"{l10n_tool._toml_quote(key)} = {l10n_tool._toml_quote(entries[key])}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -457,7 +357,7 @@ def _partition_entries(entries: dict[str, str]) -> tuple[dict[str, str], dict[st
 
 def _write_deterministic_zip(out_path: Path, files: list[tuple[str, bytes]]) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    stamp = _zip_date_time()
+    stamp = l10n_tool._zip_date_time()
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in sorted(files, key=lambda item: item[0]):
             info = zipfile.ZipInfo(name, date_time=stamp)
@@ -469,10 +369,10 @@ def _write_deterministic_zip(out_path: Path, files: list[tuple[str, bytes]]) -> 
 def _infer_region(source: Path, requested: str | None) -> str:
     if requested:
         return requested.upper()
-    upper = str(source).upper()
-    for candidate in ("ZH-CN", "ZH-TW", "DE", "FR", "ES", "IT", "JP", "UK", "US"):
-        if candidate in upper:
-            return candidate
+    for part in (source.stem, source.name):
+        match = REGION_TOKEN_RE.search(part.upper())
+        if match:
+            return match.group(1).replace("_", "-")
     return "US"
 
 
@@ -523,13 +423,16 @@ def _write_locale_pack(
     font_bytes: bytes | None,
 ) -> None:
     ui_entries, modular = _partition_entries(entries)
-    manifest = (
-        f'id = "{pack_id}"\n'
-        f'name = "{pack_name}"\n'
-        'version = "1.0.0"\n'
-        "api_version = 1\n"
-        f'language = "{lang}"\n'
-    )
+    manifest_lines = [
+        f"id = {l10n_tool._toml_quote(pack_id)}",
+        f"name = {l10n_tool._toml_quote(pack_name)}",
+        'version = "1.0.0"',
+        "api_version = 1",
+        'localization = "assets/localization.toml"',
+    ]
+    if font_bytes is not None:
+        manifest_lines.append('font = "assets/localization.hex"')
+    manifest = "\n".join(manifest_lines) + "\n"
     pack_files: list[tuple[str, bytes]] = [
         ("mod.toml", manifest.encode("utf-8")),
         ("assets/localization.toml", _render_catalog_toml(ui_entries or {}, f"BOF3 locale {lang}")),

@@ -4,16 +4,19 @@
 
 #include "base/fs/fs.h"
 #include "base/math/endian.h"
-#include <picosha2.h>
+#include "base/math/sha256.h"
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -67,6 +70,8 @@ struct BodyReader
 {
     std::span<const std::uint8_t> data;
     std::size_t pos = 0U;
+    std::uint64_t total_size = 0U;
+    bool need_more = false;
 
     [[nodiscard]] bool RemainingAtLeast(std::size_t n) const noexcept
     {
@@ -78,6 +83,10 @@ struct BodyReader
     {
         if (!RemainingAtLeast(n))
         {
+            if (total_size > data.size() && pos <= total_size && n <= total_size - pos)
+            {
+                need_more = true;
+            }
             return MakeError(SaveStoreErrorCode::CorruptData, "truncated modern save body");
         }
         const auto slice = data.subspan(pos, n);
@@ -124,6 +133,10 @@ struct BodyReader
         }
         if (*len > data.size() - pos)
         {
+            if (total_size > data.size() && *len <= total_size - pos)
+            {
+                need_more = true;
+            }
             return MakeError(SaveStoreErrorCode::CorruptData, "string length exceeds save bounds");
         }
         auto raw = ReadRaw(static_cast<std::size_t>(*len));
@@ -143,6 +156,10 @@ struct BodyReader
         }
         if (*len > data.size() - pos)
         {
+            if (total_size > data.size() && *len <= total_size - pos)
+            {
+                need_more = true;
+            }
             return MakeError(SaveStoreErrorCode::CorruptData, "payload length exceeds save bounds");
         }
         auto raw = ReadRaw(static_cast<std::size_t>(*len));
@@ -175,9 +192,9 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
     const std::size_t digest_off = schema_off + sizeof(std::uint32_t) + sizeof(std::uint32_t);
     const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSHA256Bytes);
     body_out = bytes.subspan(kStoreHeaderBytes);
-    std::array<std::uint8_t, kSHA256Bytes> actual_digest{};
-    picosha2::hash256(body_out.begin(), body_out.end(), actual_digest.begin(), actual_digest.end());
-    if (!std::equal(expected_digest.begin(), expected_digest.end(), actual_digest.begin()))
+    const auto actual_digest = core::Sha256::Digest(body_out);
+    if (!actual_digest ||
+        !std::equal(expected_digest.begin(), expected_digest.end(), actual_digest->begin()))
     {
         return MakeError(SaveStoreErrorCode::ChecksumMismatch, "modern save SHA-256 mismatch");
     }
@@ -345,16 +362,40 @@ std::filesystem::path NextBackupPath(const std::filesystem::path& backup_dir,
                                      std::string_view slot_id)
 {
     const std::string stem = EncodeSlotStem(slot_id);
+    const std::string prefix = stem + ".bak.";
+    std::uint64_t max_index = 0U;
     std::error_code ec;
-    for (std::uint64_t index = 1U;; ++index)
+    for (const auto& entry : std::filesystem::directory_iterator(backup_dir, ec))
     {
-        const std::filesystem::path candidate =
-            backup_dir / std::format("{}.bak.{}{}", stem, index, kModernSaveExtension);
-        if (!std::filesystem::exists(candidate, ec))
+        if (ec)
         {
-            return candidate;
+            break;
+        }
+        const std::string name = core::PathUTF8(entry.path().filename());
+        if (!name.starts_with(prefix) || !name.ends_with(kModernSaveExtension))
+        {
+            continue;
+        }
+        const std::size_t digits_len = name.size() - prefix.size() - kModernSaveExtension.size();
+        if (digits_len == 0U)
+        {
+            continue;
+        }
+        const std::string_view digits(name.data() + prefix.size(), digits_len);
+        if (digits.front() == '0')
+        {
+            continue;
+        }
+        std::uint64_t parsed = 0U;
+        const char* const end = digits.data() + digits.size();
+        const auto [ptr, parse_ec] = std::from_chars(digits.data(), end, parsed);
+        if (parse_ec == std::errc{} && ptr == end &&
+            parsed < std::numeric_limits<std::uint64_t>::max() && parsed > max_index)
+        {
+            max_index = parsed;
         }
     }
+    return backup_dir / std::format("{}.bak.{}{}", stem, max_index + 1U, kModernSaveExtension);
 }
 
 std::expected<void, SaveStoreError>
@@ -571,15 +612,18 @@ SerializeModernSave(const SaveRecord& record)
         core::AppendLe<std::uint32_t>(body, section.schema_version);
         AppendLengthPrefixedBytes(body, section.payload);
     }
-    std::array<std::uint8_t, kSHA256Bytes> digest{};
-    picosha2::hash256(body.begin(), body.end(), digest.begin(), digest.end());
+    const auto digest = core::Sha256::Digest(body);
+    if (!digest)
+    {
+        return MakeError(SaveStoreErrorCode::CorruptData, "failed to compute modern save SHA-256");
+    }
 
     std::vector<std::uint8_t> out;
     out.reserve(kStoreHeaderBytes + body.size());
     AppendBytes(out, kModernSaveMagic);
     core::AppendLe<std::uint32_t>(out, kModernSaveSchemaVersion);
     core::AppendLe<std::uint32_t>(out, kModernSaveFlags);
-    AppendBytes(out, digest);
+    AppendBytes(out, *digest);
     AppendBytes(out, body);
     return out;
 }
@@ -759,6 +803,132 @@ ModernSaveStore::ModernSaveStore(std::filesystem::path root_dir) : m_root_dir(st
 {
 }
 
+std::optional<SaveSlotInfo> ReadModernSaveSlotInfo(const std::filesystem::path& path,
+                                                   std::uint64_t file_size)
+{
+    constexpr std::size_t kInitialMetaBytes = 4096U;
+    constexpr std::uint64_t kMinSectionBytes =
+        sizeof(std::uint64_t) + 1U + sizeof(std::uint32_t) + sizeof(std::uint64_t);
+    if (file_size < kStoreHeaderBytes + sizeof(std::uint64_t))
+    {
+        return std::nullopt;
+    }
+    const std::uint64_t body_size = file_size - kStoreHeaderBytes;
+    const auto file = core::OpenFile(path, "rb");
+    if (!file)
+    {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, kStoreHeaderBytes + kInitialMetaBytes> stack_buf{};
+    const auto first_want = static_cast<std::size_t>(
+        std::min<std::uint64_t>(body_size, kInitialMetaBytes) + kStoreHeaderBytes);
+    const std::size_t first_got = std::fread(stack_buf.data(), 1U, first_want, file.get());
+    if (first_got < kStoreHeaderBytes)
+    {
+        return std::nullopt;
+    }
+    if (!std::equal(kModernSaveMagic.begin(), kModernSaveMagic.end(), stack_buf.begin()))
+    {
+        return std::nullopt;
+    }
+    if (core::ReadLe32(stack_buf.data() + kModernSaveMagic.size()) != kModernSaveSchemaVersion)
+    {
+        return std::nullopt;
+    }
+
+    std::span<const std::uint8_t> body_prefix(stack_buf.data() + kStoreHeaderBytes,
+                                              first_got - kStoreHeaderBytes);
+    std::vector<std::uint8_t> grown;
+    std::expected<SaveMetadata, SaveStoreError> meta;
+    std::expected<std::uint64_t, SaveStoreError> retail_len;
+    std::size_t after_retail_len = 0U;
+    for (;;)
+    {
+        BodyReader rd{.data = body_prefix, .total_size = body_size};
+        meta = ReadMetadata(rd);
+        if (meta)
+        {
+            retail_len = rd.ReadU64();
+            after_retail_len = rd.pos;
+        }
+        if (meta && retail_len)
+        {
+            break;
+        }
+        if (!rd.need_more || body_prefix.size() >= body_size)
+        {
+            return std::nullopt;
+        }
+        const std::uint64_t next_cap = std::min<std::uint64_t>(
+            body_size, std::max<std::uint64_t>(body_prefix.size() * 2U, kInitialMetaBytes * 2U));
+        if (next_cap <= body_prefix.size() ||
+            next_cap > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        {
+            return std::nullopt;
+        }
+        const auto cur_len = body_prefix.size();
+        const auto want_more = static_cast<std::size_t>(next_cap - cur_len);
+        if (grown.empty())
+        {
+            grown.resize(static_cast<std::size_t>(next_cap));
+            std::memcpy(grown.data(), body_prefix.data(), cur_len);
+        }
+        else
+        {
+            grown.resize(static_cast<std::size_t>(next_cap));
+        }
+        const std::size_t got_more = std::fread(grown.data() + cur_len, 1U, want_more, file.get());
+        if (got_more == 0U)
+        {
+            return std::nullopt;
+        }
+        body_prefix = std::span<const std::uint8_t>(grown.data(), cur_len + got_more);
+    }
+
+    if (*retail_len > body_size - after_retail_len)
+    {
+        return std::nullopt;
+    }
+    const std::uint64_t section_count_rel = after_retail_len + *retail_len;
+    const std::uint64_t remaining = body_size - section_count_rel;
+    if (remaining < sizeof(std::uint64_t))
+    {
+        return std::nullopt;
+    }
+    std::uint64_t section_count = 0U;
+    if (section_count_rel <= body_prefix.size() &&
+        sizeof(std::uint64_t) <= body_prefix.size() - section_count_rel)
+    {
+        section_count =
+            core::ReadLe64(body_prefix.data() + static_cast<std::size_t>(section_count_rel));
+    }
+    else
+    {
+        const std::uint64_t abs_off = kStoreHeaderBytes + section_count_rel;
+        if (abs_off > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+            !core::SeekFile(file.get(), static_cast<std::int64_t>(abs_off)))
+        {
+            return std::nullopt;
+        }
+        std::array<std::uint8_t, sizeof(std::uint64_t)> count_buf{};
+        if (std::fread(count_buf.data(), 1U, count_buf.size(), file.get()) != count_buf.size())
+        {
+            return std::nullopt;
+        }
+        section_count = core::ReadLe64(count_buf.data());
+    }
+    if (section_count > (remaining - sizeof(std::uint64_t)) / kMinSectionBytes)
+    {
+        return std::nullopt;
+    }
+    return SaveSlotInfo{
+        .meta = std::move(*meta),
+        .retail_bytes = *retail_len,
+        .section_count = static_cast<std::size_t>(section_count),
+        .backend = SaveBackendKind::ModernContainer,
+    };
+}
+
 std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ModernSaveStore::ListSlots() const
 {
     std::vector<SaveSlotInfo> out;
@@ -769,26 +939,25 @@ std::expected<std::vector<SaveSlotInfo>, SaveStoreError> ModernSaveStore::ListSl
     }
     for (const auto& entry : std::filesystem::directory_iterator(m_root_dir, ec))
     {
-        if (ec || !entry.is_regular_file(ec) || entry.path().extension() != kModernSaveExtension)
+        if (ec)
+        {
+            break;
+        }
+        std::error_code entry_ec;
+        if (!entry.is_regular_file(entry_ec) || entry_ec ||
+            entry.path().extension() != kModernSaveExtension)
         {
             continue;
         }
-        auto bytes = core::ReadFileBytes(entry.path());
-        if (!bytes)
+        const std::uint64_t file_size = entry.file_size(entry_ec);
+        if (entry_ec)
         {
             continue;
         }
-        auto rec = DeserializeModernSave(*bytes);
-        if (!rec)
+        if (auto info = ReadModernSaveSlotInfo(entry.path(), file_size))
         {
-            continue;
+            out.push_back(std::move(*info));
         }
-        out.push_back(SaveSlotInfo{
-            .meta = std::move(rec->meta),
-            .retail_bytes = static_cast<std::uint64_t>(rec->retail_payload.size()),
-            .section_count = rec->sections.size(),
-            .backend = SaveBackendKind::ModernContainer,
-        });
     }
     std::ranges::sort(out, {}, [](const SaveSlotInfo& info) { return info.meta.slot_id; });
     return out;

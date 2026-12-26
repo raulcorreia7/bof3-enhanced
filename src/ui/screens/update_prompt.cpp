@@ -134,28 +134,45 @@ constexpr float kDouble = 2.0F;
 [[nodiscard]] std::size_t FindWrapBreak(const ui::Canvas& c, std::string_view text, float font,
                                         float max_w, const ui::UITheme& theme)
 {
-    std::size_t pos = 0U;
-    std::size_t last_fit = 0U;
-    std::size_t last_space = std::string::npos;
-    while (pos < text.size())
+    if (text.empty() || ui::MeasureUIText(c, text, font, theme).x <= max_w)
     {
-        const std::size_t cp_start = pos;
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        return text.size();
+    }
+    std::vector<std::size_t> boundaries;
+    boundaries.reserve(text.size() + 1U);
+    std::size_t scan = 0U;
+    while (scan < text.size())
+    {
+        const char32_t cp = core::NextUTF8Codepoint(text, scan);
         if (cp == 0U)
         {
             break;
         }
-        if (ui::MeasureUIText(c, text.substr(0U, pos), font, theme).x > max_w)
+        boundaries.push_back(scan);
+    }
+    if (boundaries.empty())
+    {
+        return text.size();
+    }
+    std::size_t lo = 0U;
+    std::size_t hi = boundaries.size();
+    while (lo < hi)
+    {
+        const std::size_t mid = lo + ((hi - lo) / 2U);
+        if (ui::MeasureUIText(c, text.substr(0U, boundaries[mid]), font, theme).x <= max_w)
         {
-            return PickWrapCut(last_space, last_fit, pos);
+            lo = mid + 1U;
         }
-        last_fit = pos;
-        if (cp == U' ')
+        else
         {
-            last_space = cp_start;
+            hi = mid;
         }
     }
-    return text.size();
+    const std::size_t over_pos = lo < boundaries.size() ? boundaries[lo] : text.size();
+    const std::size_t last_fit = lo > 0U ? boundaries[lo - 1U] : 0U;
+    const std::size_t last_space =
+        last_fit > 0U ? text.rfind(' ', last_fit - 1U) : std::string_view::npos;
+    return PickWrapCut(last_space, last_fit, over_pos);
 }
 
 [[nodiscard]] std::vector<std::string> WrapSummaryLines(const ui::Canvas& c, std::string_view text,

@@ -7,18 +7,18 @@
 namespace runtime
 {
 
-inline constexpr int kMinCheatMultiplier = runtime::detail::kMinCheatMultiplier;
-inline constexpr int kMaxCheatMultiplier = runtime::detail::kMaxCheatMultiplier;
-inline constexpr int kMaxFishMultiplier = runtime::detail::kMaxFishMultiplier;
-inline constexpr int kApCostPercentMin = runtime::detail::kApCostPercentMin;
-inline constexpr int kApCostPercentMax = runtime::detail::kApCostPercentMax;
-inline constexpr int kApCostPercentDefault = runtime::detail::kApCostPercentDefault;
-inline constexpr int kApCostPercentStep = runtime::detail::kApCostPercentStep;
-inline constexpr int kLevelingSpeedMinPercent = runtime::detail::kLevelingSpeedMinPercent;
-inline constexpr int kLevelingSpeedMaxPercent = runtime::detail::kLevelingSpeedMaxPercent;
-inline constexpr int kLevelingSpeedStepPercent = runtime::detail::kLevelingSpeedStepPercent;
-inline constexpr int kLevelingSpeedNeutralPercent = runtime::detail::kLevelingSpeedNeutralPercent;
-inline constexpr int kLevelingSpeedDefaultPercent = runtime::detail::kLevelingSpeedDefaultPercent;
+inline constexpr int kMinCheatMultiplier = scaling::kMinCheatMultiplier;
+inline constexpr int kMaxCheatMultiplier = scaling::kMaxCheatMultiplier;
+inline constexpr int kMaxFishMultiplier = scaling::kMaxFishMultiplier;
+inline constexpr int kApCostPercentMin = scaling::kApCostPercentMin;
+inline constexpr int kApCostPercentMax = scaling::kApCostPercentMax;
+inline constexpr int kApCostPercentDefault = scaling::kApCostPercentDefault;
+inline constexpr int kApCostPercentStep = scaling::kApCostPercentStep;
+inline constexpr int kLevelingSpeedMinPercent = scaling::kLevelingSpeedMinPercent;
+inline constexpr int kLevelingSpeedMaxPercent = scaling::kLevelingSpeedMaxPercent;
+inline constexpr int kLevelingSpeedStepPercent = scaling::kLevelingSpeedStepPercent;
+inline constexpr int kLevelingSpeedNeutralPercent = scaling::kLevelingSpeedNeutralPercent;
+inline constexpr int kLevelingSpeedDefaultPercent = scaling::kLevelingSpeedDefaultPercent;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct CheatSettings
@@ -36,13 +36,13 @@ struct CheatSettings
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
-    int learn_rate_percent = runtime::detail::kRatePercentDefault;
-    int steal_rate_percent = runtime::detail::kRatePercentDefault;
-    int escape_rate_percent = runtime::detail::kRatePercentDefault;
+    int learn_rate_percent = scaling::kRatePercentDefault;
+    int steal_rate_percent = scaling::kRatePercentDefault;
+    int escape_rate_percent = scaling::kRatePercentDefault;
     int scaling_curve = 0;
-    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
-    int boss_scaling_mode = runtime::detail::kBossScalingNative;
-    int max_level = runtime::detail::kMaxLevelRetail;
+    int enemy_pack_scaling = scaling::kEnemyPackDefault;
+    int boss_scaling_mode = scaling::kBossScalingNative;
+    int max_level = scaling::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
     int post_battle_recovery = runtime::kPostBattleRecoveryOff;
@@ -57,7 +57,7 @@ struct CheatSettings
     int monster_level_scaling = runtime::kAreaScalingDefault;
     int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;
-    int world_tier = runtime::detail::kWorldTierNeutral;
+    int world_tier = scaling::kWorldTierNeutral;
     int dragon_trial_director = runtime::kDirectorOff;
     int field_step_regen = runtime::kFieldStepRegenDefault;
     int field_step_regen_percent = runtime::kFieldStepRegenDefaultPercent;

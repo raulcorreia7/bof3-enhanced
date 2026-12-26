@@ -309,6 +309,7 @@ struct ManagedNativeTexture
     platform::GpuTextureHandle gpu_tex{};
     bool uploaded = false;
     Backend::TexFilter filter = Backend::TexFilter::Linear;
+    Backend::TexWrap wrap = Backend::TexWrap::Clamp;
 };
 
 struct NativeTextureTable
@@ -652,13 +653,17 @@ struct NativeDrawList
 
     void SetWhiteUv(Vec2 uv)
     {
-        ForEachCmdVertex([](const NativeCmd& c)
-                         { return static_cast<bool>(c.custom_tex) || c.uses_atlas; },
-                         [uv](DrawVertex& v)
-                         {
-                             v.u = uv.x;
-                             v.v = uv.y;
-                         });
+        ForEachCmdVertex(
+            [](const NativeCmd& c)
+            {
+                return static_cast<bool>(c.custom_tex) || c.uses_atlas ||
+                       c.managed_tex != kInvalidTexture;
+            },
+            [uv](DrawVertex& v)
+            {
+                v.u = uv.x;
+                v.v = uv.y;
+            });
         white_uv = uv;
     }
 };
@@ -785,34 +790,31 @@ struct PixelFontAtlas
         rgba[off + kAlphaChannelOffset] = kOpaque;
     }
 
-    PackedPixelGlyph PackUpscaledGlyph(const UpscaledGlyphMask& glyph)
+    template <typename PixelFn>
+    PackedPixelGlyph PackGlyphPixels(int w, int h, int bearing_x, int advance, bool has_ink,
+                                     PixelFn&& is_set)
     {
         PackedPixelGlyph out{
-            .width = glyph.width,
-            .height = glyph.height,
-            .bearing_x = glyph.bearing_x,
-            .advance = glyph.advance,
+            .width = w,
+            .height = h,
+            .bearing_x = bearing_x,
+            .advance = advance,
         };
-        bool any = false;
-        for (int y = 0; y < glyph.height && !any; ++y)
-        {
-            any = glyph.rows[static_cast<std::size_t>(y)] != 0U;
-        }
-        if (!any)
+        if (!has_ink)
         {
             return out;
         }
         int px = 0;
         int py = 0;
-        if (!EnsureSpace(glyph.width, glyph.height, px, py))
+        if (!EnsureSpace(w, h, px, py))
         {
             return out;
         }
-        for (int y = 0; y < glyph.height; ++y)
+        for (int y = 0; y < h; ++y)
         {
-            for (int x = 0; x < glyph.width; ++x)
+            for (int x = 0; x < w; ++x)
             {
-                if (glyph.Pixel(x, y))
+                if (is_set(x, y))
                 {
                     PutPixel(px + x, py + y);
                 }
@@ -822,11 +824,22 @@ struct PixelFontAtlas
         const float inv_h = 1.0F / static_cast<float>(height);
         out.u0 = static_cast<float>(px) * inv_w;
         out.v0 = static_cast<float>(py) * inv_h;
-        out.u1 = static_cast<float>(px + glyph.width) * inv_w;
-        out.v1 = static_cast<float>(py + glyph.height) * inv_h;
+        out.u1 = static_cast<float>(px + w) * inv_w;
+        out.v1 = static_cast<float>(py + h) * inv_h;
         out.visible = true;
         dirty = true;
         return out;
+    }
+
+    PackedPixelGlyph PackUpscaledGlyph(const UpscaledGlyphMask& glyph)
+    {
+        bool any = false;
+        for (int y = 0; y < glyph.height && !any; ++y)
+        {
+            any = glyph.rows[static_cast<std::size_t>(y)] != 0U;
+        }
+        return PackGlyphPixels(glyph.width, glyph.height, glyph.bearing_x, glyph.advance, any,
+                               [&glyph](int x, int y) noexcept { return glyph.Pixel(x, y); });
     }
 
     PackedPixelGlyph PackBitmap(const BitmapGlyph& bitmap)
@@ -836,37 +849,14 @@ struct PixelFontAtlas
             return PackUpscaledGlyph(UpscaleBitmapGlyph2x(bitmap.rows, bitmap.width));
         }
         constexpr int kH = static_cast<int>(BitmapGlyph::kHeight);
-        PackedPixelGlyph out{.width = bitmap.width, .height = kH, .advance = bitmap.width};
-        if (std::ranges::all_of(bitmap.rows, [](std::uint16_t r) { return r == 0U; }))
-        {
-            return out;
-        }
-        int px = 0;
-        int py = 0;
-        if (!EnsureSpace(bitmap.width, kH, px, py))
-        {
-            return out;
-        }
+        const bool any = std::ranges::any_of(bitmap.rows, [](std::uint16_t r) { return r != 0U; });
         const auto w = static_cast<std::size_t>(bitmap.width);
-        for (std::size_t y = 0U; y < bitmap.rows.size(); ++y)
-        {
-            for (std::size_t x = 0U; x < w; ++x)
-            {
-                if ((bitmap.rows[y] & (1U << (w - 1U - x))) != 0U)
-                {
-                    PutPixel(px + static_cast<int>(x), py + static_cast<int>(y));
-                }
-            }
-        }
-        const float inv_w = 1.0F / static_cast<float>(kWidth);
-        const float inv_h = 1.0F / static_cast<float>(height);
-        out.u0 = static_cast<float>(px) * inv_w;
-        out.v0 = static_cast<float>(py) * inv_h;
-        out.u1 = static_cast<float>(px + bitmap.width) * inv_w;
-        out.v1 = static_cast<float>(py + kH) * inv_h;
-        out.visible = true;
-        dirty = true;
-        return out;
+        return PackGlyphPixels(bitmap.width, kH, 0, bitmap.width, any,
+                               [&bitmap, w](int x, int y) noexcept
+                               {
+                                   return (bitmap.rows[static_cast<std::size_t>(y)] &
+                                           (1U << (w - 1U - static_cast<std::size_t>(x)))) != 0U;
+                               });
     }
 
     PackedPixelGlyph PackGameGlyph(const GamePixelGlyph& glyph)
@@ -875,43 +865,15 @@ struct PixelFontAtlas
         {
             return PackUpscaledGlyph(UpscaleGameGlyph2x(glyph));
         }
-        PackedPixelGlyph out{
-            .width = glyph.width,
-            .height = kGamePixelGlyphHeight,
-            .bearing_x = glyph.bearing_x,
-            .advance = glyph.advance,
-        };
-        if (std::ranges::all_of(glyph.rows, [](std::uint8_t r) { return r == 0U; }))
-        {
-            return out;
-        }
-        int px = 0;
-        int py = 0;
-        if (!EnsureSpace(glyph.width, kGamePixelGlyphHeight, px, py))
-        {
-            return out;
-        }
+        const bool any = std::ranges::any_of(glyph.rows, [](std::uint8_t r) { return r != 0U; });
         constexpr std::uint8_t kHighBitMask = 0x80U;
-        for (int y = 0; y < kGamePixelGlyphHeight; ++y)
-        {
-            const std::uint8_t row = glyph.rows[static_cast<std::size_t>(y)];
-            for (int x = 0; x < glyph.width; ++x)
-            {
-                if ((row & (kHighBitMask >> static_cast<unsigned>(x))) != 0U)
-                {
-                    PutPixel(px + x, py + y);
-                }
-            }
-        }
-        const float inv_w = 1.0F / static_cast<float>(kWidth);
-        const float inv_h = 1.0F / static_cast<float>(height);
-        out.u0 = static_cast<float>(px) * inv_w;
-        out.v0 = static_cast<float>(py) * inv_h;
-        out.u1 = static_cast<float>(px + glyph.width) * inv_w;
-        out.v1 = static_cast<float>(py + kGamePixelGlyphHeight) * inv_h;
-        out.visible = true;
-        dirty = true;
-        return out;
+        return PackGlyphPixels(glyph.width, kGamePixelGlyphHeight, glyph.bearing_x, glyph.advance,
+                               any,
+                               [&glyph](int x, int y) noexcept
+                               {
+                                   return (glyph.rows[static_cast<std::size_t>(y)] &
+                                           (kHighBitMask >> static_cast<unsigned>(x))) != 0U;
+                               });
     }
 
     static const BitmapGlyph* FindHexGlyph(const Localization* localization, char32_t cp) noexcept
@@ -1029,6 +991,7 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
             .tex_w = tex_w,
             .tex_h = tex_h,
             .filter = filter,
+            .repeat = managed != nullptr && managed->wrap == Backend::TexWrap::Repeat,
         });
     }
 }
@@ -1149,6 +1112,11 @@ struct Backend::Impl
         m_atlas_tex_w = 0;
         m_atlas_tex_h = 0;
         m_atlas.Reset();
+        for (PixelFontAtlas& pixel_atlas : m_pixel_atlases)
+        {
+            pixel_atlas.tex_handle = kInvalidTexture;
+            pixel_atlas.Reset();
+        }
         m_batcher.Shutdown();
         m_window = {};
         m_gpu_mode = false;
@@ -1518,8 +1486,19 @@ struct Backend::Impl
                 total_h += size;
                 continue;
             }
-            if (const auto* pg = ActivePixelAtlas().LookupOrPack(cp, m_localization))
+            PixelFontAtlas& atlas = ActivePixelAtlas();
+            const std::uint32_t prev_gen = atlas.generation;
+            const int prev_h = atlas.height;
+            if (const auto* pg = atlas.LookupOrPack(cp, m_localization))
             {
+                if (atlas.generation != prev_gen && atlas.height > prev_h &&
+                    atlas.tex_handle != kInvalidTexture)
+                {
+                    const float factor =
+                        static_cast<float>(prev_h) / static_cast<float>(atlas.height);
+                    m_bg.RescaleManagedTexV(atlas.tex_handle, factor);
+                    m_fg.RescaleManagedTexV(atlas.tex_handle, factor);
+                }
                 const float scale = size / static_cast<float>(pg->height);
                 line_w += static_cast<float>(pg->advance) * scale;
             }
@@ -1563,7 +1542,7 @@ struct Backend::Impl
 
     [[nodiscard]] TextureHandle CreateTextureRgba8(int width, int height,
                                                    std::span<const std::uint8_t> rgba,
-                                                   Backend::TexFilter filter)
+                                                   Backend::TexFilter filter, Backend::TexWrap wrap)
     {
         constexpr std::size_t kRgbaBytes = 4U;
         if (width <= 0 || height <= 0)
@@ -1590,6 +1569,7 @@ struct Backend::Impl
         tex.width = width;
         tex.height = height;
         tex.filter = filter;
+        tex.wrap = wrap;
         tex.rgba.assign(rgba.begin(), rgba.begin() + static_cast<std::ptrdiff_t>(expected));
         return m_textures.Allocate(std::move(tex));
     }
@@ -2130,9 +2110,9 @@ DrawFrameData Backend::CaptureDrawData()
 }
 
 TextureHandle Backend::CreateTextureRgba8(int width, int height, std::span<const std::uint8_t> rgba,
-                                          TexFilter filter)
+                                          TexFilter filter, TexWrap wrap)
 {
-    return m_impl->CreateTextureRgba8(width, height, rgba, filter);
+    return m_impl->CreateTextureRgba8(width, height, rgba, filter, wrap);
 }
 
 void Backend::DestroyTexture(TextureHandle handle)

@@ -41,53 +41,145 @@ platform::gfx::WidescreenLayout DetectFull(int w, int h, float base = kWideTestB
                                                  par);
 }
 
-void CheckWidescreenBoundaries()
+void CheckWidescreenLegacyCols()
 {
-    // 4:3 CRT deadzone, 5:4, 16:9, 21:9, 32:9, and portrait boundaries.
-    const float ntsc_near_43 = platform::gfx::ConsoleDisplayAspect(275, 240, false);
-    const auto crt_ntsc = DetectFull(1024, 768, ntsc_near_43);
-    CHECK((crt_ntsc.extra_cols == 0 && !crt_ntsc.IsWidescreen() && !crt_ntsc.CanAutoFill()));
-    CHECK(DetectFull(1280, 1024).extra_cols == 0);
-    const auto fhd = DetectFull(1920, 1080);
-    CHECK((fhd.extra_cols == 53 && fhd.IsWidescreen() && !fhd.IsUltrawide() && fhd.CanAutoFill() &&
-           !fhd.IsClamped()));
-    const auto g9 = DetectFull(5120, 1440);
-    CHECK((g9.extra_cols == 267 && g9.IsUltrawide() && g9.CanAutoFill() && !g9.IsClamped()));
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(1280, 800, kWideTestBaseAspect) == 32);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(1920, 1080, kWideTestBaseAspect) == 53);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(2160, 1080, kWideTestBaseAspect) == 80);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(3440, 1440, kWideTestBaseAspect) == 127);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(3840, 1200, kWideTestBaseAspect) == 224);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(3840, 1080, kWideTestBaseAspect) == 267);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(5120, 1440, kWideTestBaseAspect) == 267);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(3840, 960, kWideTestBaseAspect) == 320);
     const float console_par = platform::gfx::ConsoleDisplayAspect(256, 240, false);
     CHECK(platform::gfx::ResolveWidescreenExtraCols(5120, 1440, console_par) == 307);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(3840, 960, console_par) == 365);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(6000, 1000, kWideTestBaseAspect) ==
+          psx::kMaxWidescreenExtraCols);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(1024, 768, kWideTestBaseAspect) == 0);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(1080, 2400, kWideTestBaseAspect) == 0);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(0, 0, kWideTestBaseAspect) == 0);
+    CHECK(platform::gfx::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+}
 
-    // Cutout safe area and >4.4:1 native clamp with pillarboxed fit.
-    const auto cutout = platform::gfx::DetectWidescreenLayout(
+void CheckWidescreenStandardDevices()
+{
+    // 4:3 CRT NTSC ConsolePar (~1.309) deadzone stays cleanly at 4:3.
+    const float ntsc_near_43 = platform::gfx::ConsoleDisplayAspect(275, 240, false);
+    const auto crt_ntsc = DetectFull(1024, 768, ntsc_near_43);
+    CHECK((crt_ntsc.extra_cols == 0 && !crt_ntsc.IsWidescreen() && !crt_ntsc.CanAutoFill() &&
+           !crt_ntsc.IsPortrait() && !crt_ntsc.IsClamped()));
+    // 5:4 monitor and Samsung Z Fold unfolded square inner panel.
+    const auto ratio_5_4 = DetectFull(1280, 1024);
+    CHECK((ratio_5_4.extra_cols == 0 && !ratio_5_4.IsWidescreen() && !ratio_5_4.CanAutoFill() &&
+           !ratio_5_4.IsPortrait()));
+    const auto zfold = DetectFull(2176, 1812);
+    CHECK((zfold.extra_cols == 0 && !zfold.IsWidescreen() && !zfold.CanAutoFill() &&
+           !zfold.IsPortrait()));
+    // Surface 3:2, Steam Deck 16:10, 1366x768, and 16:9 1080p/4K.
+    const auto surface_3_2 = DetectFull(2256, 1504);
+    CHECK((surface_3_2.extra_cols == 20 && surface_3_2.IsWidescreen() &&
+           !surface_3_2.IsUltrawide() && surface_3_2.CanAutoFill() && !surface_3_2.IsClamped()));
+    const auto deck_16_10 = DetectFull(1280, 800);
+    CHECK((deck_16_10.extra_cols == 32 && deck_16_10.IsWidescreen() && !deck_16_10.IsUltrawide() &&
+           deck_16_10.CanAutoFill() && !deck_16_10.IsClamped()));
+    const auto laptop_1366 = DetectFull(1366, 768);
+    CHECK(
+        (laptop_1366.extra_cols == 53 && laptop_1366.IsWidescreen() && laptop_1366.CanAutoFill()));
+    const auto fhd_16_9 = DetectFull(1920, 1080);
+    const auto uhd_16_9 = DetectFull(3840, 2160);
+    CHECK((fhd_16_9.extra_cols == 53 && fhd_16_9.IsWidescreen() && !fhd_16_9.IsUltrawide() &&
+           fhd_16_9.CanAutoFill() && !fhd_16_9.IsClamped()));
+    CHECK((uhd_16_9.extra_cols == 53 && uhd_16_9.IsWidescreen() && uhd_16_9.CanAutoFill()));
+}
+
+void CheckWidescreenMobileAndUltrawide()
+{
+    // Android 18:9, 19.5:9, and 20:9 displays with camera-cutout safe areas.
+    const auto phone_18_9 = platform::gfx::DetectWidescreenLayout(
+        2160, 1080, platform::gfx::PresentRect{108, 0, 2052, 1080}, kWideTestBaseAspect);
+    CHECK((phone_18_9.extra_cols == 68 && phone_18_9.IsWidescreen() && !phone_18_9.IsUltrawide() &&
+           phone_18_9.CanAutoFill()));
+    const auto phone_19_5_9 = platform::gfx::DetectWidescreenLayout(
+        2340, 1080, platform::gfx::PresentRect{110, 0, 2230, 1080}, kWideTestBaseAspect);
+    CHECK((phone_19_5_9.extra_cols == 88 && phone_19_5_9.IsWidescreen() &&
+           !phone_19_5_9.IsUltrawide() && phone_19_5_9.CanAutoFill()));
+    const auto phone_20_9 = platform::gfx::DetectWidescreenLayout(
         2400, 1080, platform::gfx::PresentRect{120, 0, 2220, 1080}, kWideTestBaseAspect);
-    CHECK((cutout.extra_cols == 87 && cutout.IsWidescreen() && cutout.CanAutoFill()));
-    const auto clamped = DetectFull(6000, 1000);
-    CHECK((clamped.extra_cols == psx::kMaxWidescreenExtraCols && clamped.IsClamped() &&
-           !clamped.CanAutoFill() && clamped.IsUltrawide()));
+    CHECK((phone_20_9.extra_cols == 87 && phone_20_9.IsWidescreen() && !phone_20_9.IsUltrawide() &&
+           phone_20_9.CanAutoFill()));
+    // 21:9 ultrawide, 32:10, and 32:9 Odyssey G9.
+    const auto uw_2560 = DetectFull(2560, 1080);
+    const auto uw_3440 = DetectFull(3440, 1440);
+    const auto uw_3840 = DetectFull(3840, 1600);
+    CHECK((uw_2560.extra_cols == 124 && uw_2560.IsUltrawide() && uw_2560.CanAutoFill()));
+    CHECK((uw_3440.extra_cols == 127 && uw_3440.IsUltrawide() && uw_3440.CanAutoFill()));
+    CHECK((uw_3840.extra_cols == 128 && uw_3840.IsUltrawide() && uw_3840.CanAutoFill()));
+    const auto suw_32_10 = DetectFull(3840, 1200);
+    CHECK((suw_32_10.extra_cols == 224 && suw_32_10.IsUltrawide() && suw_32_10.CanAutoFill()));
+    const auto g9_32_9 = DetectFull(5120, 1440);
+    CHECK((g9_32_9.extra_cols == 267 && g9_32_9.IsUltrawide() && g9_32_9.CanAutoFill() &&
+           !g9_32_9.IsClamped()));
+}
+
+void CheckWidescreenClampAndEdgeCases()
+{
+    // Super-wide beyond 4.4:1 native geometry limit clamps and disables auto-fill stretch.
+    const auto extreme_4_5 = DetectFull(4500, 1000);
+    CHECK((extreme_4_5.extra_cols == psx::kMaxWidescreenExtraCols && extreme_4_5.IsClamped() &&
+           !extreme_4_5.CanAutoFill() && extreme_4_5.IsUltrawide()));
+    const auto extreme_6_1 = DetectFull(6000, 1000);
+    CHECK((extreme_6_1.extra_cols == psx::kMaxWidescreenExtraCols && extreme_6_1.IsClamped() &&
+           !extreme_6_1.CanAutoFill() && extreme_6_1.IsUltrawide()));
+    // Pillarboxed layout preserves exact clamped 4.4:1 aspect with centered bars.
     constexpr platform::gfx::PresentRect kMaxWideSrc{0, 240,
                                                      320 + (2 * psx::kMaxWidescreenExtraCols), 240};
-    const auto clamped_fit =
-        platform::gfx::ComputePresentLayout(platform::gfx::AspectMode::Fit, 6000, 1000, kMaxWideSrc,
-                                            kMaxWideSrc.w, kMaxWideSrc.h, clamped.rendered_aspect);
+    const auto clamped_fit = platform::gfx::ComputePresentLayout(
+        platform::gfx::AspectMode::Fit, 6000, 1000, kMaxWideSrc, kMaxWideSrc.w, kMaxWideSrc.h,
+        extreme_6_1.rendered_aspect);
     CHECK((clamped_fit.dst.x == 800 && clamped_fit.dst.w == 4400 && clamped_fit.dst.h == 1000));
-
-    // Portrait, non-square PAR, and degenerate zero/NaN/Inf fail-closed inputs.
-    const auto portrait = DetectFull(1080, 2400);
-    CHECK((portrait.extra_cols == 0 && portrait.IsPortrait() && !portrait.IsWidescreen()));
-    CHECK(DetectFull(1280, 960, kWideTestBaseAspect, 1.3333334F).extra_cols == 53);
+    // Portrait phones stay cleanly at 4:3 with portrait flag set.
+    const auto portrait_fhd = DetectFull(1080, 1920);
+    const auto portrait_tall = DetectFull(1080, 2400);
+    CHECK((portrait_fhd.extra_cols == 0 && portrait_fhd.IsPortrait() &&
+           !portrait_fhd.IsWidescreen() && !portrait_fhd.CanAutoFill()));
+    CHECK((portrait_tall.extra_cols == 0 && portrait_tall.IsPortrait() &&
+           !portrait_tall.IsWidescreen() && !portrait_tall.CanAutoFill()));
+    // Non-square pixel aspect ratio adjusts effective aspect cleanly.
+    const auto par_wide = DetectFull(1280, 960, kWideTestBaseAspect, 1.3333334F);
+    CHECK((par_wide.extra_cols == 53 && par_wide.IsWidescreen() && par_wide.CanAutoFill()));
+    const auto par_portrait = DetectFull(1000, 1000, kWideTestBaseAspect, 0.5F);
+    CHECK((par_portrait.extra_cols == 0 && par_portrait.IsPortrait() &&
+           !par_portrait.IsWidescreen()));
+    // Degenerate zero, negative, NaN, and infinite inputs fail closed.
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
-    CHECK(DetectFull(0, 1080).extra_cols == 0);
-    CHECK(DetectFull(1920, 0).extra_cols == 0);
-    CHECK(DetectFull(1920, 1080, nan).extra_cols == 0);
-    CHECK(DetectFull(1920, 1080, inf).extra_cols == 0);
+    CHECK((DetectFull(0, 1080).extra_cols == 0 && !DetectFull(0, 1080).CanAutoFill()));
+    CHECK((DetectFull(1920, 0).extra_cols == 0 && !DetectFull(1920, 0).CanAutoFill()));
+    CHECK((DetectFull(1920, 1080, nan).extra_cols == 0 &&
+           !DetectFull(1920, 1080, nan).IsWidescreen()));
+    CHECK((DetectFull(1920, 1080, inf).extra_cols == 0 &&
+           !DetectFull(1920, 1080, inf).IsWidescreen()));
+    CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, nan).extra_cols == 0);
     CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, 0.0F).extra_cols == 0);
-    CHECK(platform::gfx::DetectWidescreenLayout(1920, 1080, platform::gfx::PresentRect{0, 0, 0, 0},
-                                                kWideTestBaseAspect)
-              .extra_cols == 53);
+    CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, -1.0F).extra_cols == 0);
+    const auto bad_safe = platform::gfx::DetectWidescreenLayout(
+        1920, 1080, platform::gfx::PresentRect{0, 0, 0, 0}, kWideTestBaseAspect);
+    CHECK((bad_safe.extra_cols == 53 && bad_safe.CanAutoFill()));
+}
 
-    // Unified layout presets, travel scale, and Integer + Auto Widescreen.
-    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenModeAuto) ==
-          platform::gfx::kWidescreenAutoSentinel);
+void CheckUnifiedWidescreenLayouts()
+{
+    const auto off_layout = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeOff,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
+           off_layout.motion_travel_scale == 1.0F));
     const auto deck = platform::gfx::ResolveWidescreenLayout({
         .mode = platform::gfx::kWidescreenModeAuto,
         .drawable_w = 1280,
@@ -96,9 +188,122 @@ void CheckWidescreenBoundaries()
         .base_aspect = kWideTestBaseAspect,
         .pixel_aspect_ratio = 1.0F,
     });
-    CHECK((deck.extra_cols == 32 && deck.logical_width == 384 &&
-           std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F));
-    CHECK(platform::gfx::WidescreenMotionTravelScale(1280) == 2.0F);
+    CHECK((deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
+           deck.CanAutoFill()));
+    CHECK(std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F);
+    const auto android_cutout = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeAuto,
+        .drawable_w = 2400,
+        .drawable_h = 1080,
+        .safe_area = {120, 0, 2220, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
+           android_cutout.CanAutoFill()));
+}
+
+void CheckUnifiedWidescreenUltrawideAndPortrait()
+{
+    const auto uw_21_9 = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenMode21x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide() &&
+           !uw_21_9.CanAutoFill() && std::abs(uw_21_9.effective_aspect - (16.0F / 9.0F)) < 1e-4F));
+    const auto uw_21_9_native = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenMode21x9,
+        .drawable_w = 2560,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 2560, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((uw_21_9_native.extra_cols == 120 && uw_21_9_native.IsUltrawide() &&
+           uw_21_9_native.CanAutoFill()));
+    const auto suw_32_9 = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenMode32x9,
+        .drawable_w = 5120,
+        .drawable_h = 1440,
+        .safe_area = {0, 0, 5120, 1440},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide() &&
+           suw_32_9.CanAutoFill()));
+    const auto portrait = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeAuto,
+        .drawable_w = 1080,
+        .drawable_h = 2400,
+        .safe_area = {0, 0, 1080, 2400},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK((portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait()));
+    CHECK(platform::gfx::WidescreenMotionTravelScale(320) == 1.0F);
+    CHECK(platform::gfx::WidescreenMotionTravelScale(854) > 2.0F);
+    CHECK(platform::gfx::WidescreenMotionTravelScale(1280) == 4.0F);
+}
+
+void CheckUnifiedWidescreenModule()
+{
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenModeOff) == 0);
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode16x10) ==
+          32);
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode16x9) ==
+          53);
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode21x9) ==
+          120);
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenModeAuto) ==
+          platform::gfx::kWidescreenAutoSentinel);
+    CHECK(platform::gfx::ResolveWidescreenPresetExtraCols(platform::gfx::kWidescreenMode32x9) ==
+          267);
+    const float par_base =
+        platform::gfx::ResolveBaseDisplayAspect(platform::gfx::AspectMode::FitCrt, 256, 240, false);
+    CHECK(std::abs(par_base - platform::gfx::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
+    const float std_base =
+        platform::gfx::ResolveBaseDisplayAspect(platform::gfx::AspectMode::Fit, 256, 240, false);
+    CHECK(std::abs(std_base - platform::gfx::kWidescreenAspectFourThirds) < 1e-5F);
+    CheckUnifiedWidescreenLayouts();
+    CheckUnifiedWidescreenUltrawideAndPortrait();
+}
+} // namespace
+
+void TestWidescreenViewportGeometry()
+{
+    CheckWidescreenLegacyCols();
+    CheckWidescreenStandardDevices();
+    CheckWidescreenMobileAndUltrawide();
+    CheckWidescreenClampAndEdgeCases();
+    CheckUnifiedWidescreenModule();
+    constexpr platform::gfx::PresentRect kWideSource{0, 240, 560, 240};
+    constexpr platform::gfx::PresentRect kCropped{66, 240, 427, 240};
+    const auto crop = platform::gfx::ComputePresentLayout(platform::gfx::AspectMode::ZoomFill, 1280,
+                                                          720, kWideSource, 560, 240, 21.0F / 9.0F);
+    CHECK(crop.src == kCropped);
+    constexpr platform::gfx::PresentRect kSafe{20, 10, 760, 420};
+    constexpr platform::gfx::PresentRect kScaledSafe{40, 20, 1520, 840};
+    CHECK(platform::gfx::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+
+    // Auto internal resolution scaling against visible display dimensions.
+    using AM = platform::gfx::AspectMode;
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1280, 800, 384, 240, AM::Fit, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 8U) == 5U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(2560, 1440, 426, 240, AM::Fit, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(3440, 1440, 574, 240, AM::Fit, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(3840, 2160, 426, 240, AM::Fit, 8U) == 8U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1080, 2400, 320, 240, AM::Fit, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1280, 800, 384, 240, AM::Integer, 8U) == 3U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 480, 240, AM::Integer, 8U) == 4U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(2560, 1440, 426, 240, AM::Integer, 8U) == 6U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 2U) == 2U);
+    CHECK(platform::gfx::ResolveAutoInternalResScale(0, 1080, 320, 240, AM::Fit, 8U) == 1U);
+
+    // Integer + Auto Widescreen expands logical width to exact integer columns with zero pillars.
     const auto int_1080 = platform::gfx::ResolveWidescreenLayout({
         .mode = platform::gfx::kWidescreenModeAuto,
         .drawable_w = 1920,
@@ -109,38 +314,66 @@ void CheckWidescreenBoundaries()
         .integer_scale = true,
     });
     CHECK((int_1080.extra_cols == 80 && int_1080.logical_width == 480 && !int_1080.CanAutoFill()));
-}
-} // namespace
+    const auto int_deck = platform::gfx::ResolveWidescreenLayout({
+        .mode = platform::gfx::kWidescreenModeAuto,
+        .drawable_w = 1280,
+        .drawable_h = 800,
+        .safe_area = {0, 0, 1280, 800},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+        .integer_scale = true,
+    });
+    CHECK((int_deck.extra_cols == 53 && int_deck.logical_width == 426 && !int_deck.CanAutoFill()));
 
-void TestWidescreenViewportGeometry()
-{
-    CheckWidescreenBoundaries();
-    constexpr platform::gfx::PresentRect kWideSource{0, 240, 560, 240};
-    constexpr platform::gfx::PresentRect kCropped{66, 240, 427, 240};
-    const auto crop = platform::gfx::ComputePresentLayout(platform::gfx::AspectMode::ZoomFill, 1280,
-                                                          720, kWideSource, 560, 240, 21.0F / 9.0F);
-    CHECK(crop.src == kCropped);
-    constexpr platform::gfx::PresentRect kSafe{20, 10, 760, 420};
-    constexpr platform::gfx::PresentRect kScaledSafe{40, 20, 1520, 840};
-    CHECK(platform::gfx::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
-
-    using AM = platform::gfx::AspectMode;
-    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 8U) == 5U);
-    CHECK(platform::gfx::ResolveAutoInternalResScale(3840, 2160, 426, 240, AM::Fit, 8U) == 8U);
-    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 480, 240, AM::Integer, 8U) == 4U);
-    CHECK(platform::gfx::ResolveAutoInternalResScale(1920, 1080, 426, 240, AM::Fit, 2U) == 2U);
-    CHECK(platform::gfx::ResolveAutoInternalResScale(0, 1080, 320, 240, AM::Fit, 8U) == 1U);
-
+    // True window-aspect Zoom-Fill (Crop16x9) on 16:10 (Steam Deck) and 21:9 (ultrawide).
     constexpr platform::gfx::PresentRect kFourThreeSrc{0, 0, 320, 240};
     const auto deck_fill = platform::gfx::ComputePresentLayout(
         AM::ZoomFill, 1280, 800, kFourThreeSrc, 320, 240, 4.0F / 3.0F);
     CHECK((deck_fill.dst == platform::gfx::PresentRect{0, 0, 1280, 800} &&
            deck_fill.src == platform::gfx::PresentRect{0, 20, 320, 200}));
+    constexpr platform::gfx::PresentRect kWide16x9Src{0, 0, 426, 240};
+    const auto uw_fill = platform::gfx::ComputePresentLayout(AM::ZoomFill, 3440, 1440, kWide16x9Src,
+                                                             426, 240, 16.0F / 9.0F);
+    CHECK((uw_fill.dst == platform::gfx::PresentRect{0, 0, 3440, 1440} && uw_fill.src.w == 426 &&
+           uw_fill.src.h < 240 && uw_fill.src.y > 0));
+    constexpr platform::gfx::PresentRect kSuw32x9Src{0, 0, 854, 240};
+    const auto uw_crop_x = platform::gfx::ComputePresentLayout(AM::ZoomFill, 3440, 1440,
+                                                               kSuw32x9Src, 854, 240, 32.0F / 9.0F);
+    CHECK((uw_crop_x.dst == platform::gfx::PresentRect{0, 0, 3440, 1440} &&
+           uw_crop_x.src.h == 240 && uw_crop_x.src.w < 854 && uw_crop_x.src.x > 0));
+
+    // EnsureWideTarget clamps scale down instead of dropping back to 4:3 when ultrawide * scale
+    // exceeds EffectiveMaxTextureDim().
+    BeginCanvas(1U);
+    DISPENV wide_disp{};
+    SetDefDispEnv(&wide_disp, 0, 0, 320, 240);
+    PutDispEnv(&wide_disp);
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const unsigned prev_res = gpu.present.internal_res;
+    platform::gfx::KeepWidescreenOverscan(true);
+    platform::gfx::SetWidescreenExtraCols(psx::kMaxWidescreenExtraCols);
+    platform::gfx::MarkWidescreenWorld(VSyncCount());
+    gpu.present.internal_res = 32U;
+    CHECK(platform::gfx::detail::EnsureWideTarget(false));
+    CHECK(gpu.targets.wide_target_w > 0U);
+    CHECK(gpu.targets.wide_target_w <= platform::gfx::detail::EffectiveMaxTextureDim());
+    CHECK(gpu.targets.wide_target_scale >= 1U);
+    // Clamped wide_target_scale must be recognized as up-to-date (no per-frame reallocation
+    // thrash).
+    CHECK(platform::gfx::detail::IsInternalResUpToDate(32U, 32U, gpu.targets.wide_requested_samples,
+                                                       true));
+    gpu.present.internal_res = prev_res;
+    // Under KeepWidescreenOverscan(true), EffectiveDisplayWidth tracks visible cols, not overscan.
+    platform::gfx::SetWidescreenExtraCols(53);
+    CHECK(platform::gfx::detail::EffectiveDisplayWidth() == 426);
+    platform::gfx::SetWidescreenExtraCols(0);
+    CHECK(platform::gfx::detail::EffectiveDisplayWidth() == 320);
+    platform::gfx::KeepWidescreenOverscan(false);
 }
 
 namespace
 {
-void CheckAndroidFormatsAndTier()
+void CheckAndroidFormatsAndVulkanProfiles()
 {
     namespace detail = platform::gfx::detail;
     CHECK(detail::SelectLinearLightFormat(true) == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
@@ -148,9 +381,31 @@ void CheckAndroidFormatsAndTier()
     CHECK(detail::MaxRenderTargetDim(true) == 4096U);
     CHECK(detail::MaxRenderTargetDim(false) == 16384U);
     CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::gfx::GpuFeatureTier::Ultra));
+    CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::gfx::GpuFeatureTier::Standard));
     CHECK(!detail::ShouldWarmDeferredPipelines(false, platform::gfx::GpuFeatureTier::Basic));
     CHECK(detail::ShouldWarmDeferredPipelines(false, platform::gfx::GpuFeatureTier::Standard));
+    CHECK(detail::ShouldWarmDeferredPipelines(false, platform::gfx::GpuFeatureTier::Ultra));
+    const auto desktop = detail::VulkanFallbackProfiles(false);
+    const auto android = detail::VulkanFallbackProfiles(true);
+    CHECK((desktop.size() == 5U && desktop.front().api_major == 1U &&
+           desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
+           desktop.front().use_vulkan_options));
+    CHECK((desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
+           !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options));
+    CHECK((android.size() == 5U && android.front().api_major == 1U &&
+           android.front().api_minor == 1U && android.front().features.anisotropy &&
+           android.front().use_vulkan_options));
+    CHECK((android[1].api_major == 1U && android[1].api_minor == 1U &&
+           !android[1].features.anisotropy && android[1].use_vulkan_options));
+    CHECK((android[3].api_major == 1U && android[3].api_minor == 0U &&
+           !android[3].features.anisotropy && android[3].use_vulkan_options));
+    CHECK((android.back().api_major == 1U && android.back().api_minor == 0U &&
+           !android.back().features.anisotropy && !android.back().use_vulkan_options));
+}
 
+void CheckAndroidTierAndLightSources()
+{
+    namespace detail = platform::gfx::detail;
     platform::gfx::GpuFeatureCapabilities caps{};
     caps.is_constrained_driver = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Basic);
@@ -158,21 +413,41 @@ void CheckAndroidFormatsAndTier()
     caps.is_software = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Standard);
     caps = {};
-    caps.supports_hdr_float = true;
+    caps.supports_hdr_float = false;
     caps.supports_scene_depth_mrt = true;
     caps.supports_compute = true;
+    caps.supports_msaa_4x = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Standard);
+    caps.supports_hdr_float = true;
     caps.supports_msaa_4x = false;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::High);
     caps.supports_msaa_4x = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Ultra);
-
-    FieldEnvironment env{};
-    env.region = SceneCamp;
-    CHECK(detail::HasApplicableSceneLightSources(env));
-    env.region = SceneMap;
-    CHECK(!detail::HasApplicableSceneLightSources(env));
-    env.flags = SceneEnvFlagChrysm;
-    CHECK(detail::HasApplicableSceneLightSources(env));
+    for (const SceneEnvironment region :
+         {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    for (const SceneEnvironment region : {SceneMap, SceneRoad, SceneWater, SceneDesert})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(!detail::HasApplicableSceneLightSources(env));
+        env.flags = SceneEnvFlagChrysm;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    FieldEnvironment plain_field{};
+    plain_field.region = SceneOutdoor;
+    plain_field.area_id = 1U;
+    CHECK(!detail::HasApplicableSceneLightSources(plain_field));
+    for (const std::uint16_t landmark :
+         std::to_array<std::uint16_t>({42U, 48U, 76U, 82U, 138U, 139U, 143U, 145U, 188U, 190U}))
+    {
+        plain_field.area_id = landmark;
+        CHECK(detail::HasApplicableSceneLightSources(plain_field));
+    }
 }
 
 void CheckRadianceAndRenderPassPlan()
@@ -229,7 +504,8 @@ void CheckRadianceAndRenderPassPlan()
 
 void TestAndroidRenderCompat()
 {
-    CheckAndroidFormatsAndTier();
+    CheckAndroidFormatsAndVulkanProfiles();
+    CheckAndroidTierAndLightSources();
     CheckRadianceAndRenderPassPlan();
 }
 
@@ -712,6 +988,35 @@ void TestPausedWidescreenRetainsGeometry()
     platform::gfx::PresentPausedFrame();
     CHECK(CaptureFrameVec(width, height) == native);
     CHECK(VSyncCount() == vblank);
+    platform::gfx::KeepWidescreenOverscan(false);
+}
+
+void TestPausedWidescreenRescalesGeometry()
+{
+    constexpr int kExtra = 54;
+    constexpr int kWideWidth = 320 + (2 * kExtra);
+    BeginCanvas(1U);
+    platform::gfx::KeepWidescreenOverscan(true);
+    platform::gfx::SetWidescreenExtraCols(kExtra);
+    const auto vblank = VSyncCount();
+    platform::gfx::MarkWidescreenWorld(vblank);
+    EmitWidescreenTestScene();
+    for (const int scale : {2, 1})
+    {
+        platform::gfx::SetInternalResolution(static_cast<unsigned>(scale));
+        platform::gfx::PresentPausedFrame();
+        int width = 0;
+        int height = 0;
+        const auto wide = CaptureFrameVec(width, height);
+        const bool resized = !wide.empty() && width == kWideWidth * scale && height == 240 * scale;
+        CHECK(resized);
+        if (resized)
+        {
+            CheckWidescreenFramePixels(wide, width, kExtra, scale);
+        }
+    }
+    CHECK(VSyncCount() == vblank);
+    platform::gfx::SetWidescreenExtraCols(0);
     platform::gfx::KeepWidescreenOverscan(false);
 }
 
@@ -1772,6 +2077,16 @@ void TestExtendedOutputAndPostMethods()
     const auto base = CapturePresentVec(kOutW, kOutH);
     const std::uint64_t bytes_off = platform::gfx::GetVideoStats().vram_used_bytes;
 
+    for (const platform::gfx::OutputFilter of :
+         {platform::gfx::OutputFilter::PixelArtAA, platform::gfx::OutputFilter::Lanczos,
+          platform::gfx::OutputFilter::Cas, platform::gfx::OutputFilter::Fsr1})
+    {
+        platform::gfx::SetOutputFilter(static_cast<int>(of));
+        CHECK(CapturePresentVec(kOutW, kOutH) != base);
+    }
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Nearest));
+    CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
+
     for (const platform::gfx::PostFilter pf :
          {platform::gfx::PostFilter::Smaa, platform::gfx::PostFilter::CrtHeavy,
           platform::gfx::PostFilter::Ntsc, platform::gfx::PostFilter::Lcd,
@@ -1783,6 +2098,11 @@ void TestExtendedOutputAndPostMethods()
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes > bytes_off);
     }
     platform::gfx::SetPostFilter(static_cast<int>(platform::gfx::PostFilter::None));
+    CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
+
+    platform::gfx::SetDitherMode(static_cast<int>(platform::gfx::DitherMode::Deband));
+    (void)CapturePresentVec(kOutW, kOutH);
+    platform::gfx::SetDitherMode(static_cast<int>(platform::gfx::DitherMode::Auto));
     CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes_off);
 
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
@@ -2387,6 +2707,29 @@ void TestMmpxScratchMatchesOwned()
     CHECK(large_dst.front() == kRedStp);
     CHECK(large_dst[large_dst.size() / 2U] == kRedStp);
     CHECK(large_dst.back() == kRedStp);
+}
+
+void TestFaithfulMatchesOff()
+{
+    constexpr int kOutW = 256;
+    constexpr int kOutH = 256;
+    platform::gfx::SetDitherMode(static_cast<int>(platform::gfx::DitherMode::Auto));
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
+    const auto img_off = CapturePresentVec(kOutW, kOutH);
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::SetAntiAliasMode(0);
+    platform::gfx::SetTextureScale(0);
+    platform::gfx::SetTextureScaleAlgo(0);
+    platform::gfx::SetTextureFilter(0);
+    platform::gfx::SetOutputFilter(0);
+    platform::gfx::SetPostFilter(0);
+    platform::gfx::SetDitherMode(0);
+    platform::gfx::SetColor24Bit(false);
+    platform::gfx::SetChromaSmoothing(false);
+    platform::gfx::SetPresentLinearFilter(false);
+    platform::gfx::SetWidescreenExtraCols(0);
+    CHECK(CapturePresentVec(kOutW, kOutH) == img_off);
+    platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
 
 void DrawScrollingPage(int page, int start, bool scrolling, int spacing, int slope, bool backing)
@@ -3037,7 +3380,7 @@ void TestGPUComputeUpscalersMatchCPU()
                default_impl->ComputeKind() != platform::gfx::UpscalerComputeKind::None));
         const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
         platform::gfx::SetTextureScaleAlgo(static_cast<int>(algo));
-        for (const int scale : {2, 4})
+        for (const int scale : {2, 4, 8, 16})
         {
             platform::gfx::SetTextureScale(0);
             platform::gfx::SetTextureScale(scale);
@@ -3224,6 +3567,13 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
     CHECK((all_on.size() == baseline.size() && !all_on.empty()));
     CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 10U);
     CHECK(std::abs(MeanRgbLuma(all_on) - MeanRgbLuma(baseline)) < 35.0);
+    for (const auto aa : {platform::gfx::PostAaMode::Smaa, platform::gfx::PostAaMode::Fxaa})
+    {
+        EnableAllKitchenSinkEffects(false, false, aa);
+        DrawLightScene(true);
+        const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK((frame.size() == baseline.size() && MeanRgbLuma(frame) > 1.0));
+    }
     EnableAllKitchenSinkEffects(true, false, platform::gfx::PostAaMode::Cmaa2);
     DrawLightScene(true);
     const auto flash_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -3238,8 +3588,127 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
     CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == baseline);
 }
 
-void CheckSceneMapExperimentalShadowParity()
+void CheckMicroFxIsolationAndFadeProgression()
 {
+    ResetAllComposabilityEffects();
+    platform::gfx::SetTextureFilter(static_cast<int>(platform::gfx::TextureFilter::PixelArtSmooth));
+    platform::gfx::SetPixelArtSmoothing(2);
+    platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::PixelArtSmooth));
+    const auto snap = platform::gfx::GetVideoConfigSnapshot();
+    CHECK(snap.tex_3d_filter == platform::gfx::TextureFilter::PixelArtSmooth);
+    CHECK(snap.pixel_art_smoothing == 2);
+    CHECK(snap.output_filter == platform::gfx::OutputFilter::PixelArtSmooth);
+
+    // RenderPassPlan enables LightComposite when eye candy is active
+    // even with radiance_cascades == Off.
+    platform::gfx::RenderPassPlanInputs in{};
+    in.can_light_scene = true;
+    in.radiance_mode = platform::gfx::RadianceLightMode::Off;
+    in.has_eye_candy = true;
+    const auto plan = platform::gfx::ResolveRenderPassPlan(in);
+    CHECK(plan.run_composite_lighting);
+
+    // Cubic Hermite transition curve is strictly monotonic on [0, 1] with exact endpoints.
+    constexpr std::array<float, 5> kFadeSteps = {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};
+    float prev = -1.0F;
+    for (const float t : kFadeSteps)
+    {
+        const float eased = t * t * (3.0F - (2.0F * t));
+        CHECK(eased > prev);
+        prev = eased;
+    }
+    CHECK((0.0F * 0.0F * (3.0F - 0.0F)) == 0.0F);
+    CHECK((1.0F * 1.0F * (3.0F - 2.0F)) == 1.0F);
+}
+} // namespace
+
+void SetupModernVisualBattleEnvironment() noexcept
+{
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 18U;
+    g_field_environment.area_id = 1U;
+    g_field_environment.active_actor_x = 120;
+    g_field_environment.active_actor_y = 140;
+    g_field_environment.target_actor_x = 200;
+    g_field_environment.target_actor_y = 132;
+    g_field_environment.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 120,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 4U,
+    };
+}
+
+void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline)
+{
+    g_field_environment.combatant_count = 2U;
+    g_field_environment.combatants[1] = {
+        .screen_x = 200,
+        .screen_y = 132,
+        .status_flags = 0U,
+        .aura_flags = 0U,
+        .form_or_stat_hint = SceneCombatantEnemyFlag,
+    };
+    g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
+    g_field_environment.region = SceneBattle;
+    DrawLightScene(true);
+    const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK((boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0));
+    CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
+    g_field_environment.region = SceneOutdoor;
+    DrawLightScene(true);
+    const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK((field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0));
+    CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
+    g_field_environment.region = SceneBattle;
+    g_field_environment.battle_visual_flags &= ~static_cast<std::uint8_t>(SceneBattleVisBoss);
+    g_field_environment.combatant_count = 1U;
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    const auto style_restored = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(style_restored.size() == baseline.size());
+    CHECK(MeanRgbLuma(style_restored) > 1.0);
+}
+
+void CheckModernVisualExperimentalAndPrisms(const std::vector<std::uint8_t>& baseline)
+{
+    for (int mode = 1; mode <= 3; ++mode)
+    {
+        platform::gfx::LightControls exp_lc{};
+        exp_lc.experimental_pbr_mode = mode;
+        exp_lc.experimental_shadow_mode = mode;
+        exp_lc.experimental_spell_aura_mode = mode;
+        platform::gfx::SetSceneLighting(0, 0, exp_lc);
+        g_field_environment.active_element_mask =
+            static_cast<std::uint16_t>(1U << static_cast<unsigned>(mode - 1));
+        DrawLightScene(true);
+        const auto exp_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK((exp_frame.size() == baseline.size() && MeanRgbLuma(exp_frame) > 1.0));
+        CHECK(CountClippedWhitePixels(exp_frame) < (exp_frame.size() / 3U) / 10U);
+        const auto esnap = platform::gfx::GetVideoConfigSnapshot();
+        CHECK(esnap.experimental_pbr_mode == mode);
+        CHECK(esnap.experimental_shadow_mode == mode);
+        CHECK(esnap.experimental_spell_aura_mode == mode);
+    }
+    platform::gfx::LightControls prism_lc{};
+    prism_lc.experimental_spell_aura_mode = 1;
+    platform::gfx::SetSceneLighting(0, 0, prism_lc);
+    for (const std::uint16_t elem_mask :
+         {std::uint16_t{0U}, std::uint16_t{1U << 0U}, std::uint16_t{1U << 1U},
+          std::uint16_t{1U << 2U}, std::uint16_t{1U << 3U}, std::uint16_t{1U << 4U},
+          std::uint16_t{1U << 5U}})
+    {
+        g_field_environment.active_element_mask = elem_mask;
+        DrawLightScene(true);
+        const auto pf = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK((pf.size() == baseline.size() && MeanRgbLuma(pf) > 1.0));
+        CHECK(CountClippedWhitePixels(pf) < (pf.size() / 3U) / 10U);
+    }
+    g_field_environment.active_element_mask = 0U;
     // Regression: experimental_shadow_mode must stay disabled on SceneMap overworld across both
     // LightAO and LightComposite UBOs so overworld rendering matches mode 0 identically.
     g_field_environment.region = SceneMap;
@@ -3255,7 +3724,47 @@ void CheckSceneMapExperimentalShadowParity()
     g_field_environment.region = SceneBattle;
     ResetAllComposabilityEffects();
 }
-} // namespace
+
+void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& baseline)
+{
+    ResetAllComposabilityEffects();
+    SetupModernVisualBattleEnvironment();
+    platform::gfx::LightControls pbr_only{};
+    pbr_only.pbr_shading = 2;
+    platform::gfx::SetSceneLighting(0, 0, pbr_only);
+    DrawLightScene(true);
+    const auto pbr_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK((pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0));
+    CHECK(CountClippedWhitePixels(pbr_frame) < (pbr_frame.size() / 3U) / 10U);
+    platform::gfx::LightControls modern_lc{};
+    modern_lc.battle_modern_fx = 3;
+    platform::gfx::SetSceneLighting(0, 0, modern_lc);
+    platform::gfx::SetFieldEffects({.status_aura_fx = 3});
+    platform::gfx::TriggerBattleImpactPulse({
+        .screen_x = 200.0F,
+        .screen_y = 132.0F,
+        .intensity = 1.0F,
+        .radius = 48.0F,
+        .duration_sec = 0.4F,
+        .color_rgb = 0xFFE89AU,
+        .shockwave = true,
+    });
+    platform::gfx::SetFlashReduction(false);
+    DrawLightScene(true);
+    const auto wave_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::gfx::SetFlashReduction(true);
+    DrawLightScene(true);
+    const auto wave_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::gfx::ClearBattleImpactPulses();
+    CHECK((wave_on.size() == baseline.size() && wave_muted.size() == baseline.size()));
+    CHECK(CountClippedWhitePixels(wave_on) < (wave_on.size() / 3U) / 10U);
+    CHECK(CountClippedWhitePixels(wave_muted) < (wave_muted.size() / 3U) / 10U);
+    const auto snap = platform::gfx::GetVideoConfigSnapshot();
+    CHECK(snap.battle_modern_fx == 3);
+    CHECK(snap.status_aura_fx == 3);
+    CheckModernVisualYoshikawaAndBoss(baseline);
+    CheckModernVisualExperimentalAndPrisms(baseline);
+}
 
 void TestComposabilityAndMicroFxMatrix()
 {
@@ -3269,7 +3778,8 @@ void TestComposabilityAndMicroFxMatrix()
     const auto baseline = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(!baseline.empty());
 
-    CheckSceneMapExperimentalShadowParity();
+    CheckMicroFxIsolationAndFadeProgression();
+    CheckModernVisualStandaloneAndFlashGate(baseline);
     CheckKitchenSinkAndRestore(baseline);
 
     ResetAllComposabilityEffects();

@@ -10,30 +10,11 @@ namespace balance_sim
 namespace
 {
 
-namespace rd = runtime::detail;
+namespace rd = scaling;
 
-constexpr double kMinDamage = 1.0;
 constexpr double kPercentD = 100.0;
-constexpr double kMinCombatModFloor = 0.25;
-constexpr int kDefaultPlayerSoftCap = 99;
-constexpr int kMagicIntSoftCap = 99;
-constexpr double kMagicIntHalfK = 220.0;
 constexpr int kMinEffectiveStat = 1;
 constexpr int kFormationOffenseSlot = 0;
-
-// Combine orthogonal combat modifiers additively (matching ScalingSystem::ResolveOnce in #214).
-double CombineAdditiveCombatMult(double stat_ratio_mult, double curve_edge_mult,
-                                 double formation_mult, double elemental_mult) noexcept
-{
-    if (stat_ratio_mult == 0.0 || curve_edge_mult == 0.0 || formation_mult == 0.0 ||
-        elemental_mult == 0.0)
-    {
-        return 0.0;
-    }
-    const double raw = 1.0 + (stat_ratio_mult - 1.0) + (curve_edge_mult - 1.0) +
-                       (formation_mult - 1.0) + (elemental_mult - 1.0);
-    return std::max(kMinCombatModFloor, raw);
-}
 
 rd::ScaleCurve ToCurveEnum(int curve) noexcept
 {
@@ -43,6 +24,19 @@ rd::ScaleCurve ToCurveEnum(int curve) noexcept
 int ClampStat(double value, int max_val) noexcept
 {
     return std::clamp(static_cast<int>(std::llround(value)), kMinEffectiveStat, max_val);
+}
+
+rd::CombatStatBlock ToCombatStats(const StatBlock& s, int level) noexcept
+{
+    return rd::CombatStatBlock{
+        .max_hp = s.hp,
+        .max_ap = s.ap,
+        .power = s.pwr,
+        .defense = s.def,
+        .agility = s.agi,
+        .intelligence = s.intel,
+        .level = level,
+    };
 }
 
 std::array<double, 6> InterpolateGrowth(const CharacterSpec& character, int level,
@@ -89,26 +83,19 @@ std::array<double, 6> InterpolateGrowth(const CharacterSpec& character, int leve
     return gains;
 }
 
-double ScaleEnemyComponent(double base_value, double ratio, double exponent, double mult) noexcept
-{
-    return base_value * std::pow(ratio, exponent) * mult;
-}
-
 } // namespace
 
 StatBlock ComputePlayerStats(const CharacterSpec& character, int level, const MasterSpec& master,
                              const FormSpec& form, int curve, [[maybe_unused]] int player_stat_pct,
                              const std::vector<int>& checkpoints, int world_tier)
 {
-    const auto profile = rd::GetScaleCurveProfile(ToCurveEnum(curve));
+    const auto& profile = rd::ActiveScalingConfig().Curve(ToCurveEnum(curve));
     const auto wt = rd::EvalWorldTierProfile(world_tier, level, rd::kMaxLevelUnlocked);
     const double growth_mult =
         static_cast<double>(profile.player_growth_pct + wt.party_growth_bonus_pct) / kPercentD;
     const double levels_gained = static_cast<double>(std::max(0, level - 1));
     const std::array<double, 6> gains = InterpolateGrowth(character, level, checkpoints);
 
-    // Keep raw player stats 100% faithful to retail growth + WorldTier/Curve growth bonus
-    // (player_stat_pct is a combat scaling slider, NOT a raw stat multiplier!).
     const double hp = (static_cast<double>(character.base.hp) + (gains[0] * growth_mult) +
                        (master.hp_delta * levels_gained)) *
                       form.hp_mult;
@@ -144,69 +131,99 @@ ScaledEnemy ComputeScaledEnemy(const EnemySpec& enemy, int target_level, int wor
                                int boss_mode, int curve, int enemy_stat_pct, int max_level)
 {
     const auto tier = static_cast<rd::EnemyEncounterTier>(std::clamp(enemy.tier, 0, 4));
+    const bool is_boss = rd::IsBossEncounterTier(tier);
+    const rd::ScaleCurve c = ToCurveEnum(curve);
     bool skip_level = false;
-    const rd::EnemyEncounterTier resolved =
-        rd::EffectiveEnemyTierForScaling(tier, false, boss_mode, skip_level);
-    const rd::EnemyTierExponents exps = rd::GetEnemyTierExponents(resolved);
-    const rd::WorldTierProfile wt = rd::EvalWorldTierProfile(world_tier, target_level, max_level);
-    const auto profile = rd::GetScaleCurveProfile(ToCurveEnum(curve));
+    (void)rd::EffectiveEnemyTierForScaling(tier, is_boss, boss_mode, skip_level);
+    const int eff_level = skip_level ? enemy.base_level : target_level;
     const double slider = static_cast<double>(std::max(1, enemy_stat_pct)) / kPercentD;
 
-    double ratio = 1.0;
-    if (!skip_level)
+    auto scale_stat = [&](rd::EnemyStatKind kind, int base_val, bool at_sentinel) -> int
     {
-        const double num = rd::EvalEffectiveGrowthLevel(static_cast<double>(target_level));
-        const double den =
-            rd::EvalEffectiveGrowthLevel(static_cast<double>(std::max(1, enemy.base_level)));
-        ratio = num / std::max(1.0, den);
-    }
+        if (at_sentinel || base_val <= 0)
+        {
+            return base_val;
+        }
+        const std::int64_t scaled = rd::ScaleEnemyStat({
+            .value = base_val,
+            .kind = kind,
+            .base_level = enemy.base_level,
+            .effective_level = eff_level,
+            .world_tier = world_tier,
+            .curve = c,
+            .at_sentinel = at_sentinel,
+            .is_boss = is_boss,
+            .tier = tier,
+            .boss_scaling_mode = boss_mode,
+            .party_avg_level = target_level,
+            .max_level = max_level,
+        });
+        if (slider != 1.0)
+        {
+            const std::int64_t cap = rd::EnemyStatCap(kind);
+            return static_cast<int>(rd::SafeScale(scaled, slider, 1, cap));
+        }
+        return static_cast<int>(scaled);
+    };
 
-    const double core_mult = profile.enemy_stat_mult * slider;
-    const double hp_mult = wt.hp_mult * profile.enemy_hp_mult * core_mult;
-    const double def_mult = wt.def_mult * profile.enemy_def_mult * core_mult;
-    const double rew_mult = profile.enemy_reward_mult;
-    const int hp = (enemy.base.hp == rd::kEnemyHpSentinel)
-                       ? rd::kEnemyHpSentinel
-                       : ClampStat(ScaleEnemyComponent(enemy.base.hp, ratio, exps.hp, hp_mult),
-                                   rd::kEnemyHpCap);
-    const int ap = (enemy.base.ap == rd::kEnemyApSentinel)
-                       ? rd::kEnemyApSentinel
-                       : std::clamp(static_cast<int>(std::llround(ScaleEnemyComponent(
-                                        enemy.base.ap, ratio, exps.ap, wt.ap_mult))),
-                                    0, rd::kEnemyApCap);
+    const int hp =
+        scale_stat(rd::EnemyStatKind::Hp, enemy.base.hp, enemy.base.hp >= rd::kEnemyHpSentinel);
+    const int ap =
+        scale_stat(rd::EnemyStatKind::Ap, enemy.base.ap, enemy.base.ap >= rd::kEnemyApSentinel);
+    const int pwr = scale_stat(rd::EnemyStatKind::Power, enemy.base.pwr, false);
+    const int def = scale_stat(rd::EnemyStatKind::Defense, enemy.base.def, false);
+    const int agi = scale_stat(rd::EnemyStatKind::Agility, enemy.base.agi, false);
+    const int intel = scale_stat(rd::EnemyStatKind::Intelligence, enemy.base.intel, false);
+
+    const auto exp = static_cast<int>(rd::ScaleReward({
+        .kind = rd::RewardKind::EnemyExp,
+        .value = enemy.exp,
+        .factor = rd::kPercent,
+        .base_level = enemy.base_level,
+        .effective_level = eff_level,
+        .world_tier = world_tier,
+        .curve = c,
+        .is_boss = is_boss,
+        .tier = tier,
+        .boss_scaling_mode = boss_mode,
+        .party_avg_level = target_level,
+        .max_level = max_level,
+    }));
+    const auto zenny = static_cast<int>(rd::ScaleReward({
+        .kind = rd::RewardKind::EnemyZenny,
+        .value = enemy.zenny,
+        .factor = rd::kPercent,
+        .base_level = enemy.base_level,
+        .effective_level = eff_level,
+        .world_tier = world_tier,
+        .curve = c,
+        .is_boss = is_boss,
+        .tier = tier,
+        .boss_scaling_mode = boss_mode,
+        .party_avg_level = target_level,
+        .max_level = max_level,
+    }));
 
     return ScaledEnemy{
         .tier = enemy.tier,
-        .effective_level = skip_level ? enemy.base_level : target_level,
+        .base_level = enemy.base_level,
+        .effective_level = eff_level,
+        .base_hp = std::max(1, enemy.base.hp),
         .stats =
             StatBlock{
                 .hp = hp,
                 .ap = ap,
-                .pwr = ClampStat(ScaleEnemyComponent(enemy.base.pwr, ratio, exps.power,
-                                                     wt.core_mult * core_mult),
-                                 999),
-                .def = ClampStat(ScaleEnemyComponent(enemy.base.def, ratio, exps.defense, def_mult),
-                                 999),
-                .agi = ClampStat(ScaleEnemyComponent(enemy.base.agi, ratio, exps.agility,
-                                                     wt.agi_mult * core_mult),
-                                 999),
-                .intel = ClampStat(ScaleEnemyComponent(enemy.base.intel, ratio, exps.intelligence,
-                                                       wt.core_mult * core_mult),
-                                   999),
+                .pwr = pwr,
+                .def = def,
+                .agi = agi,
+                .intel = intel,
                 .acc = enemy.base.acc,
                 .eva = enemy.base.eva,
             },
-        .spell = ClampStat(ScaleEnemyComponent(enemy.spell, ratio, exps.ability, wt.ability_mult),
-                           rd::kEnemyHpCap),
-        .breath = ClampStat(ScaleEnemyComponent(enemy.breath, ratio, exps.ability, wt.ability_mult),
-                            rd::kEnemyHpCap),
-        .exp = std::clamp(static_cast<int>(std::llround(ScaleEnemyComponent(
-                              enemy.exp, ratio, rd::kEnemyExpExponent, wt.exp_mult * rew_mult))),
-                          0, rd::kEnemyExpCap),
-        .zenny =
-            std::clamp(static_cast<int>(std::llround(ScaleEnemyComponent(
-                           enemy.zenny, ratio, rd::kEnemyZennyExponent, wt.zenny_mult * rew_mult))),
-                       0, rd::kEnemyZennyCap),
+        .spell = enemy.spell,
+        .breath = enemy.breath,
+        .exp = exp,
+        .zenny = zenny,
         .is_undead = enemy.is_undead,
     };
 }
@@ -216,30 +233,40 @@ int EvalPlayerPhysicalDamage(const StatBlock& attacker, const ScaledEnemy& enemy
                              int world_tier, int stat_scaling_pct)
 {
     const rd::ScaleCurve c = ToCurveEnum(curve);
-    const auto profile = rd::GetScaleCurveProfile(c);
-    const auto wt =
-        rd::EvalWorldTierProfile(world_tier, enemy.effective_level, rd::kMaxLevelUnlocked);
-    const double base_raw = std::max(kMinDamage, static_cast<double>(attacker.pwr) -
-                                                     (static_cast<double>(enemy.stats.def) * 0.5));
-    const double skill_mult = static_cast<double>(std::max(1, skill_pct)) / kPercentD;
+    const std::int64_t retail_base =
+        std::max<std::int64_t>(1, rd::EvalRetailPhysicalDamage(attacker.pwr, enemy.stats.def));
+    const std::int64_t base_val =
+        rd::SafeScale(retail_base, static_cast<double>(std::max(1, skill_pct)) / kPercentD, 1,
+                      rd::kDamageCapUncapped);
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
-    const double bonus_pct = slider > 0
-                                 ? static_cast<double>(rd::EvalBoundedStatBonusPct(
-                                       attacker.pwr, kDefaultPlayerSoftCap, profile.skill_cap_pct,
-                                       rd::kSkillPwrHalfK, slider, true, c))
-                                 : kPercentD;
-    const double opp_pct = slider > 0 ? static_cast<double>(rd::EvalOpposedFactorPct(
-                                            attacker.pwr, enemy.stats.def, slider, c))
-                                      : kPercentD;
-    const double form_pct = static_cast<double>(rd::EvalFormationCurveBonusPct(
-        formation_id, slot, true, rd::FormationBonusKind::Offense, c));
-    const double elem_pct = static_cast<double>(
-        rd::EvalElementalPropertyScalePct(100, true, enemy.is_undead, is_dragon, c));
-    const double combat_mult =
-        CombineAdditiveCombatMult((bonus_pct / kPercentD) * wt.party_offense_mult,
-                                  opp_pct / kPercentD, form_pct / kPercentD, elem_pct / kPercentD);
-    const double dmg = base_raw * skill_mult * combat_mult;
-    return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = base_val,
+        .category = rd::AbilityScaleCategory::PhysicalAttack,
+        .attacker = ToCombatStats(attacker, enemy.effective_level),
+        .defender = ToCombatStats(enemy.stats, enemy.effective_level),
+        .skill_pwr_scaling = slider,
+        .world_tier = world_tier,
+        .is_party = true,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Offense, c)) /
+                             kPercentD;
+    const double elem_mult = static_cast<double>(rd::EvalElementalPropertyScalePct(
+                                 100, true, enemy.is_undead, is_dragon, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    if (elem_mult != 1.0)
+    {
+        plan = plan.WithElemental(elem_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
 }
 
 int EvalPlayerSpellDamage(const StatBlock& caster, const ScaledEnemy& enemy, const SpellSpec& spell,
@@ -247,103 +274,248 @@ int EvalPlayerSpellDamage(const StatBlock& caster, const ScaledEnemy& enemy, con
                           int stat_scaling_pct)
 {
     const rd::ScaleCurve c = ToCurveEnum(curve);
-    const auto profile = rd::GetScaleCurveProfile(c);
-    const auto wt =
-        rd::EvalWorldTierProfile(world_tier, enemy.effective_level, rd::kMaxLevelUnlocked);
+    const std::int64_t retail_base = std::max<std::int64_t>(
+        1, rd::EvalRetailMagicDamage(std::max(1, spell.base_value), caster.intel, enemy.stats.intel,
+                                     rd::kRetailNeutralVarianceIndex, spell.elem_mod_pct));
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
-    const double bonus_pct = slider > 0 ? static_cast<double>(rd::EvalBoundedStatBonusPct(
-                                              caster.intel, kMagicIntSoftCap, profile.magic_cap_pct,
-                                              kMagicIntHalfK, slider, true, c))
-                                        : kPercentD;
-    const double opp_pct = slider > 0 ? static_cast<double>(rd::EvalOpposedFactorPct(
-                                            caster.intel, enemy.stats.intel, slider, c))
-                                      : kPercentD;
-    const double form_pct = static_cast<double>(
-        rd::EvalFormationCurveBonusPct(formation_id, slot, true, rd::FormationBonusKind::Magic, c));
-    const double elem_scale_pct = static_cast<double>(rd::EvalElementalPropertyScalePct(
-        spell.elem_mod_pct, true, enemy.is_undead, spell.is_dragon, c));
-    const double raw = static_cast<double>(std::max(1, spell.base_value));
-    const double combat_mult = CombineAdditiveCombatMult(
-        (bonus_pct / kPercentD) * wt.party_offense_mult, opp_pct / kPercentD, form_pct / kPercentD,
-        elem_scale_pct / kPercentD);
-    const double dmg = raw * (static_cast<double>(spell.elem_mod_pct) / kPercentD) * combat_mult;
-    return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = retail_base,
+        .category = spell.is_dragon ? rd::AbilityScaleCategory::Dragon
+                                    : rd::AbilityScaleCategory::MagicAttack,
+        .attacker = ToCombatStats(caster, enemy.effective_level),
+        .defender = ToCombatStats(enemy.stats, enemy.effective_level),
+        .magic_int_scaling = slider,
+        .world_tier = world_tier,
+        .is_party = true,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Magic, c)) /
+                             kPercentD;
+    const double elem_mult = static_cast<double>(rd::EvalElementalPropertyScalePct(
+                                 spell.elem_mod_pct, true, enemy.is_undead, spell.is_dragon, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    if (elem_mult != 1.0)
+    {
+        plan = plan.WithElemental(elem_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
 }
 
 int EvalEnemyHitDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
-                       int formation_id, int slot, double dmg_taken_mult, int party_edge_pct,
-                       int world_tier, int stat_scaling_pct)
+                       int formation_id, int slot, double dmg_taken_mult,
+                       [[maybe_unused]] int party_edge_pct, int world_tier, int stat_scaling_pct)
 {
     const rd::ScaleCurve c = ToCurveEnum(curve);
-    const auto wt =
-        rd::EvalWorldTierProfile(world_tier, enemy.effective_level, rd::kMaxLevelUnlocked);
-    const double base_raw = std::max(kMinDamage, static_cast<double>(enemy.stats.pwr) -
-                                                     (static_cast<double>(defender.def) * 0.75));
+    const auto tier = static_cast<rd::EnemyEncounterTier>(std::clamp(enemy.tier, 0, 4));
+    const std::int64_t retail_base =
+        std::max<std::int64_t>(1, rd::EvalRetailPhysicalDamage(enemy.stats.pwr, defender.def));
+    const std::int64_t base_val =
+        rd::SafeScale(retail_base, std::max(0.1, dmg_taken_mult), 1, rd::kDamageCapUncapped);
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
-    const double opp_pct =
-        slider > 0 ? static_cast<double>(std::min<std::int64_t>(
-                         100, rd::EvalOpposedFactorPct(enemy.stats.pwr, defender.def, slider, c)))
-                   : kPercentD;
-    const double form_pct = static_cast<double>(rd::EvalFormationCurveBonusPct(
-        formation_id, slot, true, rd::FormationBonusKind::Defense, c));
-    const int clamped_edge = std::clamp(party_edge_pct, 0, rd::kPartyEdgeHardCapPct);
-    const double edge_mult = 1.0 - (static_cast<double>(clamped_edge) / kPercentD);
-    const double combat_mult =
-        CombineAdditiveCombatMult((opp_pct / kPercentD) / std::max(0.1, wt.party_defense_mult),
-                                  edge_mult, form_pct / kPercentD, 1.0);
-    const double dmg = base_raw * dmg_taken_mult * combat_mult;
-    return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = base_val,
+        .category = rd::AbilityScaleCategory::PhysicalAttack,
+        .attacker = ToCombatStats(enemy.stats, enemy.effective_level),
+        .defender = ToCombatStats(defender, enemy.effective_level),
+        .skill_pwr_scaling = slider,
+        .enemy_base_level = enemy.base_level,
+        .enemy_effective_level = enemy.effective_level,
+        .world_tier = world_tier,
+        .is_party = false,
+        .is_boss = rd::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = rd::kBossScalingTiered,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Defense, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
 }
 
 int EvalEnemySpellDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
-                         int formation_id, int slot, double dmg_taken_mult, int party_edge_pct,
-                         int world_tier, int stat_scaling_pct)
+                         int formation_id, int slot, double dmg_taken_mult,
+                         [[maybe_unused]] int party_edge_pct, int world_tier, int stat_scaling_pct)
 {
-    const int raw_ability = std::max(enemy.spell, enemy.breath);
-    if (raw_ability <= 0)
+    if (enemy.spell <= 0)
     {
         return 0;
     }
     const rd::ScaleCurve c = ToCurveEnum(curve);
-    const auto wt =
-        rd::EvalWorldTierProfile(world_tier, enemy.effective_level, rd::kMaxLevelUnlocked);
+    const auto tier = static_cast<rd::EnemyEncounterTier>(std::clamp(enemy.tier, 0, 4));
+    // config.toml stores pre-mitigated expected spell values; convert to retail
+    // Battle_RollActionDamage base power (~0.55x) before applying EvalRetailMagicDamage's (INT +
+    // 100)/100 multiplier.
+    const std::int64_t retail_power =
+        std::max<std::int64_t>(1, std::llround(static_cast<double>(enemy.spell) * 0.55));
+    const std::int64_t retail_base = std::max<std::int64_t>(
+        1, rd::EvalRetailMagicDamage(retail_power, enemy.stats.intel, defender.intel));
+    const std::int64_t base_val =
+        rd::SafeScale(retail_base, std::max(0.1, dmg_taken_mult), 1, rd::kDamageCapUncapped);
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
-    const double opp_pct =
-        slider > 0
-            ? static_cast<double>(std::min<std::int64_t>(
-                  100, rd::EvalOpposedFactorPct(enemy.stats.intel, defender.intel, slider, c)))
-            : kPercentD;
-    const double form_pct = static_cast<double>(rd::EvalFormationCurveBonusPct(
-        formation_id, slot, true, rd::FormationBonusKind::Defense, c));
-    const int clamped_edge = std::clamp(party_edge_pct, 0, rd::kPartyEdgeHardCapPct);
-    const double edge_mult = 1.0 - (static_cast<double>(clamped_edge) / kPercentD);
-    const double combat_mult =
-        CombineAdditiveCombatMult((opp_pct / kPercentD) / std::max(0.1, wt.party_defense_mult),
-                                  edge_mult, form_pct / kPercentD, 1.0);
-    const double base_raw = std::max(kMinDamage, static_cast<double>(raw_ability) -
-                                                     (static_cast<double>(defender.intel) * 0.25));
-    const double dmg = base_raw * dmg_taken_mult * combat_mult;
-    return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = base_val,
+        .category = rd::AbilityScaleCategory::MagicAttack,
+        .attacker = ToCombatStats(enemy.stats, enemy.effective_level),
+        .defender = ToCombatStats(defender, enemy.effective_level),
+        .magic_int_scaling = slider,
+        .enemy_base_level = enemy.base_level,
+        .enemy_effective_level = enemy.effective_level,
+        .world_tier = world_tier,
+        .is_party = false,
+        .is_boss = rd::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = rd::kBossScalingTiered,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Defense, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
+}
+
+int EvalEnemyBreathDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
+                          int formation_id, int slot, double dmg_taken_mult, int world_tier,
+                          int stat_scaling_pct)
+{
+    if (enemy.breath <= 0)
+    {
+        return 0;
+    }
+    const rd::ScaleCurve c = ToCurveEnum(curve);
+    const auto tier = static_cast<rd::EnemyEncounterTier>(std::clamp(enemy.tier, 0, 4));
+    // Retail Battle_RollHPDamage derives breath damage from caster's scaled enemy.hp, reduced by
+    // elemental resistance (~0.55x effective base vs config.toml's unmitigated breath column).
+    const double hp_ratio = static_cast<double>(std::max(1, enemy.stats.hp)) /
+                            static_cast<double>(std::max(1, enemy.base_hp));
+    const std::int64_t base_breath =
+        std::max<std::int64_t>(1, std::llround(static_cast<double>(enemy.breath) * 0.55));
+    const std::int64_t retail_base =
+        rd::SafeScale(base_breath, hp_ratio, 1, rd::kDamageCapUncapped);
+    const std::int64_t base_val =
+        rd::SafeScale(retail_base, std::max(0.1, dmg_taken_mult), 1, rd::kDamageCapUncapped);
+    const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = base_val,
+        .category = rd::AbilityScaleCategory::Breath,
+        .attacker = ToCombatStats(enemy.stats, enemy.effective_level),
+        .defender = ToCombatStats(defender, enemy.effective_level),
+        .magic_int_scaling = slider,
+        .skill_pwr_scaling = slider,
+        .enemy_base_level = enemy.base_level,
+        .enemy_effective_level = enemy.effective_level,
+        .world_tier = world_tier,
+        .is_party = false,
+        .is_boss = rd::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = rd::kBossScalingTiered,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Defense, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
+}
+
+int EvalEnemyDrainDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
+                         int formation_id, int slot, double dmg_taken_mult, int world_tier,
+                         int stat_scaling_pct)
+{
+    if (enemy.spell <= 0)
+    {
+        return 0;
+    }
+    const rd::ScaleCurve c = ToCurveEnum(curve);
+    const auto tier = static_cast<rd::EnemyEncounterTier>(std::clamp(enemy.tier, 0, 4));
+    const std::int64_t base_val =
+        rd::SafeScale(enemy.spell, std::max(0.1, dmg_taken_mult), 1, rd::kDamageCapUncapped);
+    const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildAbilityPlan({
+        .value = base_val,
+        .category = rd::AbilityScaleCategory::DrainHp,
+        .attacker = ToCombatStats(enemy.stats, enemy.effective_level),
+        .defender = ToCombatStats(defender, enemy.effective_level),
+        .primary_axis = rd::AbilityStatAxis::Intelligence,
+        .magic_int_scaling = slider,
+        .skill_pwr_scaling = slider,
+        .enemy_base_level = enemy.base_level,
+        .enemy_effective_level = enemy.effective_level,
+        .world_tier = world_tier,
+        .is_party = false,
+        .is_boss = rd::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = rd::kBossScalingTiered,
+        .curve = c,
+        .party_avg_level = enemy.effective_level,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot, true, rd::FormationBonusKind::Defense, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, rd::kEnemyHpCap));
 }
 
 int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int formation_id, int slot,
                    int world_tier, int stat_scaling_pct)
 {
     const rd::ScaleCurve c = ToCurveEnum(curve);
-    const auto profile = rd::GetScaleCurveProfile(c);
-    const auto wt = rd::EvalWorldTierProfile(world_tier);
     const int slider = (c == rd::ScaleCurve::Off) ? 0 : stat_scaling_pct;
-    const double bonus_pct = slider > 0 ? static_cast<double>(rd::EvalBoundedStatBonusPct(
-                                              healer.intel, kMagicIntSoftCap, profile.heal_cap_pct,
-                                              kMagicIntHalfK, slider, true, c))
-                                        : kPercentD;
-    const double form_pct = static_cast<double>(
-        rd::EvalFormationCurveBonusPct(formation_id, slot == kFormationOffenseSlot ? 2 : slot, true,
-                                       rd::FormationBonusKind::Heal, c));
-    const double combat_mult = CombineAdditiveCombatMult(bonus_pct / kPercentD, wt.party_heal_mult,
-                                                         form_pct / kPercentD, 1.0);
-    const double heal = static_cast<double>(std::max(1, base_heal)) * combat_mult;
-    return std::clamp(static_cast<int>(std::llround(heal)), 1, 9999);
+    rd::ScalingPlan plan = rd::ScalingSystem::BuildHealPlan({
+        .value = std::max(1, base_heal),
+        .caster_int = healer.intel,
+        .target_hp = healer.hp,
+        .target_max_hp = healer.hp,
+        .healing_int_scaling = slider,
+        .world_tier = world_tier,
+        .is_party = true,
+        .curve = c,
+        .party_avg_level = 50,
+        .max_level = rd::kMaxLevelUnlocked,
+    });
+    const double form_mult = static_cast<double>(rd::EvalFormationCurveBonusPct(
+                                 formation_id, slot == kFormationOffenseSlot ? 2 : slot, true,
+                                 rd::FormationBonusKind::Heal, c)) /
+                             kPercentD;
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return static_cast<int>(
+        std::clamp<std::int64_t>(rd::ScalingSystem::ResolveOnce(plan), 1, 9999));
 }
 
 int EvalDragonUptimeTurns(const StatBlock& stats, const FormSpec& form, int curve, int world_tier)
@@ -352,7 +524,7 @@ int EvalDragonUptimeTurns(const StatBlock& stats, const FormSpec& form, int curv
     {
         return 99;
     }
-    const auto profile = rd::GetScaleCurveProfile(ToCurveEnum(curve));
+    const auto& profile = rd::ActiveScalingConfig().Curve(ToCurveEnum(curve));
     const auto wt = rd::EvalWorldTierProfile(world_tier);
     const double ap_mult = profile.dragon_ap_mult * wt.party_ap_cost_mult;
     const double upkeep = std::max(1.0, static_cast<double>(form.upkeep_ap) * ap_mult);

@@ -118,7 +118,7 @@ public:
         return {};
     }
 
-    std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
+    virtual std::optional<std::vector<std::uint8_t>> ReadFile(std::string_view path);
 };
 
 std::unique_ptr<IDiscSource> OpenSectorImage(std::unique_ptr<IDiscSource> source);

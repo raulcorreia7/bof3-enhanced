@@ -2,6 +2,7 @@
 
 #include "../test_util.h"
 #include "base/fs/fs.h"
+#include "base/log/log.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <doctest.h>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -375,6 +377,7 @@ id = "widescreen-hud"
 name = "Widescreen HUD"
 default_enabled = true
 ui_layout = "hud_layout.toml"
+scaling_rules = "scaling.toml"
 brightmaps = "brightmaps.toml"
 mapping = "mapping.toml"
 )";
@@ -392,6 +395,7 @@ mapping = "mapping.toml"
     }
     CHECK(pack->default_enabled);
     CHECK(pack->ui_layout.value_or("") == "hud_layout.toml");
+    CHECK(pack->scaling_rules.value_or("") == "scaling.toml");
     CHECK(pack->brightmaps.value_or("") == "brightmaps.toml");
     CHECK(pack->mapping.value_or("") == "mapping.toml");
 
@@ -500,6 +504,272 @@ default_enabled = true
         CHECK(runtime::ActiveWidescreenHUDLayout() == nullptr);
     }
     fs::remove_all(dir);
+}
+
+TEST_CASE("mod_manifest: LoadOrder indexing, tie-breaking, duplicate IDs, and errors")
+{
+    CHECK(modding::LoadOrder({}).value() == std::vector<std::size_t>{});
+
+    // Reverse dependency chain of 256 mods must resolve to 255, 254, ..., 0.
+    {
+        constexpr std::size_t kCount = 256U;
+        std::vector<std::string> ids;
+        std::vector<modding::Manifest> manifests(kCount);
+        std::vector<modding::Node> nodes;
+        ids.reserve(kCount);
+        nodes.reserve(kCount);
+        for (std::size_t i = 0; i < kCount; ++i)
+        {
+            ids.push_back(std::format("mod-{:04}", i));
+        }
+        for (std::size_t i = 0; i < kCount; ++i)
+        {
+            if (i + 1U < kCount)
+            {
+                manifests[i].dependencies.push_back(
+                    {ids[i + 1U], modding::DependencyKind::Required});
+            }
+            nodes.push_back({ids[i], &manifests[i]});
+        }
+        const auto order = modding::LoadOrder(nodes);
+        CHECK(order.has_value());
+        if (order && order->size() == kCount)
+        {
+            for (std::size_t i = 0; i < kCount; ++i)
+            {
+                CHECK((*order)[i] == kCount - 1U - i);
+            }
+        }
+        else
+        {
+            CHECK(order.has_value());
+            if (order)
+            {
+                CHECK(order->size() == kCount);
+            }
+        }
+    }
+
+    // Deterministic lexicographical tie-breaking with optional and unordered edges.
+    {
+        modding::Manifest m_delta;
+        m_delta.dependencies.push_back({"bravo", modding::DependencyKind::Required});
+        m_delta.dependencies.push_back({"alpha", modding::DependencyKind::Optional});
+        m_delta.dependencies.push_back({"absent-opt", modding::DependencyKind::Optional});
+        modding::Manifest m_alpha;
+        modding::Manifest m_charlie;
+        m_charlie.dependencies.push_back({"delta", modding::DependencyKind::Unordered});
+        modding::Manifest m_bravo;
+        const std::array nodes{
+            modding::Node{"delta", &m_delta},
+            modding::Node{"alpha", &m_alpha},
+            modding::Node{"charlie", &m_charlie},
+            modding::Node{"bravo", &m_bravo},
+        };
+        const auto order = modding::LoadOrder(nodes);
+        CHECK(order.has_value());
+        if (order)
+        {
+            CHECK(*order == std::vector<std::size_t>{1U, 3U, 2U, 0U});
+        }
+    }
+
+    // Duplicate IDs keep first matching index for lookup and smaller index for ties.
+    {
+        modding::Manifest empty;
+        modding::Manifest needs_dup;
+        needs_dup.dependencies.push_back({"dup", modding::DependencyKind::Required});
+        const std::array nodes{
+            modding::Node{"dup", &empty},
+            modding::Node{"dup", &empty},
+            modding::Node{"leaf", &needs_dup},
+        };
+        const auto order = modding::LoadOrder(nodes);
+        CHECK(order.has_value());
+        if (order)
+        {
+            CHECK(*order == std::vector<std::size_t>{0U, 1U, 2U});
+        }
+    }
+
+    // Missing unordered, incompatible, self-dependency, and cycle error messages.
+    {
+        modding::Manifest missing_unordered;
+        missing_unordered.dependencies.push_back({"core", modding::DependencyKind::Unordered});
+        const std::array missing_nodes{modding::Node{"solo", &missing_unordered}};
+        const auto missing_res = modding::LoadOrder(missing_nodes);
+        CHECK_FALSE(missing_res.has_value());
+        if (!missing_res)
+        {
+            CHECK(missing_res.error() == "solo requires core");
+        }
+
+        modding::Manifest empty;
+        modding::Manifest conflict;
+        conflict.dependencies.push_back({"base", modding::DependencyKind::Incompatible});
+        const std::array conflict_nodes{
+            modding::Node{"base", &empty},
+            modding::Node{"clash", &conflict},
+        };
+        const auto conflict_res = modding::LoadOrder(conflict_nodes);
+        CHECK_FALSE(conflict_res.has_value());
+        if (!conflict_res)
+        {
+            CHECK(conflict_res.error() == "clash is incompatible with base");
+        }
+
+        modding::Manifest self_opt;
+        self_opt.dependencies.push_back({"loop", modding::DependencyKind::Optional});
+        const std::array self_nodes{modding::Node{"loop", &self_opt}};
+        const auto self_res = modding::LoadOrder(self_nodes);
+        CHECK_FALSE(self_res.has_value());
+        if (!self_res)
+        {
+            CHECK(self_res.error() == "Mod dependencies form a cycle");
+        }
+
+        modding::Manifest cycle_a;
+        cycle_a.dependencies.push_back({"b", modding::DependencyKind::Required});
+        modding::Manifest cycle_b;
+        cycle_b.dependencies.push_back({"a", modding::DependencyKind::Required});
+        const std::array cycle_nodes{
+            modding::Node{"a", &cycle_a},
+            modding::Node{"b", &cycle_b},
+        };
+        const auto cycle_res = modding::LoadOrder(cycle_nodes);
+        CHECK_FALSE(cycle_res.has_value());
+        if (!cycle_res)
+        {
+            CHECK(cycle_res.error() == "Mod dependencies form a cycle");
+        }
+    }
+}
+
+TEST_CASE("mod_manifest: ModManager Activate reverse chain and single dep warnings")
+{
+    const auto write_script_mod =
+        [](const fs::path& mods_dir, std::string_view id, std::string_view deps_toml)
+    {
+        const fs::path pack_dir = mods_dir / id;
+        fs::create_directories(pack_dir / "scripts");
+        const std::string manifest =
+            std::format("schema = 1\napi = 1\nid = \"{}\"\nname = \"{}\"\n{}\n", id, id, deps_toml);
+        const auto* mbytes = reinterpret_cast<const std::uint8_t*>(manifest.data());
+        CHECK(core::WriteFileAtomic(pack_dir / "mod.toml", {mbytes, manifest.size()}));
+        constexpr std::string_view kScript = "return\n";
+        const auto* sbytes = reinterpret_cast<const std::uint8_t*>(kScript.data());
+        CHECK(
+            core::WriteFileAtomic(pack_dir / "scripts" / "control.luau", {sbytes, kScript.size()}));
+    };
+    const auto current_seq = []() -> std::uint64_t
+    {
+        core::Log::Flush();
+        std::vector<core::LogEntry> ring;
+        core::Log::ReadRing(0U, ring);
+        return ring.empty() ? 0U : ring.back().seq;
+    };
+    const auto collect_mod_warns = [](std::uint64_t since_seq) -> std::vector<std::string>
+    {
+        core::Log::Flush();
+        std::vector<core::LogEntry> ring;
+        core::Log::ReadRing(since_seq, ring);
+        std::vector<std::string> warns;
+        for (const auto& entry : ring)
+        {
+            if (entry.level == core::LogLevel::Warn && entry.category == "mods")
+            {
+                warns.push_back(entry.message);
+            }
+        }
+        return warns;
+    };
+
+    const auto prev_level = core::Log::GetLevel();
+    if (prev_level < core::LogLevel::Warn)
+    {
+        core::Log::SetLevel(core::LogLevel::Warn);
+    }
+
+    // 256-mod reverse chain must activate every mod with zero warning lines.
+    {
+        const auto dir = test_util::MakeTempDir("bof3-activate-rev-256");
+        const auto mods_dir = dir / "mods";
+        Options opts;
+        opts.mods_dir = mods_dir;
+        opts.offscreen = true;
+        for (std::size_t i = 0; i < 256U; ++i)
+        {
+            const std::string id = std::format("mod-{:04}", i);
+            const std::string deps =
+                i + 1U < 256U ? std::format("dependencies = [\"mod-{:04}\"]", i + 1U) : "";
+            write_script_mod(mods_dir, id, deps);
+            opts.mod_ids.push_back(id);
+        }
+        const std::uint64_t seq = current_seq();
+        Settings st;
+        LaunchOverrides ov{st, st};
+        modding::ModManager mgr;
+        CHECK(mgr.Open(opts, dir, dir / "settings", st, ov));
+        CHECK(mgr.Items().size() == 256U);
+        const auto order = mgr.LoadOrder();
+        CHECK(order.size() == 256U);
+        if (order.size() == 256U)
+        {
+            CHECK(order.front() == 255U);
+            CHECK(order.back() == 0U);
+        }
+        CHECK(collect_mod_warns(seq).empty());
+        fs::remove_all(dir);
+    }
+
+    // Valid chain + missing dep + optional 3-cycle + incompatible pair emit one warning each.
+    {
+        const auto dir = test_util::MakeTempDir("bof3-activate-single-warn");
+        const auto mods_dir = dir / "mods";
+        Options opts;
+        opts.mods_dir = mods_dir;
+        opts.offscreen = true;
+        for (std::size_t i = 0; i < 16U; ++i)
+        {
+            const std::string id = std::format("chain-{:02}", i);
+            const std::string deps =
+                i + 1U < 16U ? std::format("dependencies = [\"chain-{:02}\"]", i + 1U) : "";
+            write_script_mod(mods_dir, id, deps);
+            opts.mod_ids.push_back(id);
+        }
+        write_script_mod(mods_dir, "orphan", "dependencies = [\"missing-dep\"]");
+        write_script_mod(mods_dir, "opt-a", "dependencies = [\"? opt-b\"]");
+        write_script_mod(mods_dir, "opt-b", "dependencies = [\"? opt-c\"]");
+        write_script_mod(mods_dir, "opt-c", "dependencies = [\"? opt-a\"]");
+        write_script_mod(mods_dir, "inc-a", "dependencies = [\"! inc-b\"]");
+        write_script_mod(mods_dir, "inc-b", "");
+        for (const std::string_view id : {"orphan", "opt-a", "opt-b", "opt-c", "inc-a", "inc-b"})
+        {
+            opts.mod_ids.emplace_back(id);
+        }
+        const std::uint64_t seq = current_seq();
+        Settings st;
+        LaunchOverrides ov{st, st};
+        modding::ModManager mgr;
+        CHECK_FALSE(mgr.Open(opts, dir, dir / "settings", st, ov));
+        CHECK(mgr.LoadOrder().size() == 19U);
+        const auto warns = collect_mod_warns(seq);
+        auto count_msg = [&warns](std::string_view target)
+        {
+            std::size_t n = 0;
+            for (const auto& w : warns)
+            {
+                n += (w == target) ? 1U : 0U;
+            }
+            return n;
+        };
+        CHECK(count_msg("inc-a is incompatible with inc-b") == 1U);
+        CHECK(count_msg("Mod dependencies form a cycle") == 1U);
+        CHECK(count_msg("orphan requires missing-dep") == 1U);
+        fs::remove_all(dir);
+    }
+
+    core::Log::SetLevel(prev_level);
 }
 #endif
 } // namespace

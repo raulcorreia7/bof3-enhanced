@@ -84,7 +84,6 @@ constexpr int kDevAreaChangeEntry = 16;
 constexpr std::uint32_t kDevFacingRight = 0U;
 constexpr int kDevEncounterBlockBytes = 0x488;
 constexpr int kDevEncounterEnemiesOffset = 0x48;
-constexpr int kDevEncounterAreaCount = 8;
 constexpr int kDevFormationSlots = 8;
 constexpr int kDevPendingDeadlineTicks = 1800;
 constexpr int kDevBattleUpdateStep = 2;
@@ -134,7 +133,6 @@ constexpr int kDevWorldPadX1 = layout::kPadX1;
 constexpr int kDevWorldPadY0 = layout::kPadY0;
 constexpr int kDevWorldPadY1 = layout::kPadY1;
 constexpr u16 kDevWorldTileWall = layout::kTileWall;
-constexpr u16 kDevWorldTileFloor = layout::kTileFloor;
 constexpr u16 kDevWorldTileCorridor = layout::kTileCorridor;
 constexpr u16 kDevWorldTilePad = layout::kTilePad;
 constexpr u16 kDevWorldTileStation = layout::kTileStation;
@@ -250,7 +248,6 @@ struct PendingAction
     int character_id = 0;
     int return_x = 0;
     int return_y = 0;
-    int return_z = 0;
     std::uint8_t return_facing = layout::kFacingEast;
     int saved_last_area_id = -1;
     int saved_last_x = 0;
@@ -514,16 +511,6 @@ void PlacePartyOnSafeCell()
     const s16 height_value = Area_HeightRead(center_x, center_y);
     SetPartyFixedPosition(center_x, center_y,
                           static_cast<s32>(height_value) * (1 << kDevPositionFixedShift));
-}
-
-bool InWorldRoomRect(int x, int y, int x0, int y0, int x1, int y1)
-{
-    return x >= x0 && x < x1 && y >= y0 && y < y1;
-}
-
-bool WorldPadContains(int x, int y)
-{
-    return layout::ReturnPadContains(x, y);
 }
 
 void SetPartyFixedPosition(s32 center_x, s32 center_y, s32 center_z)
@@ -876,7 +863,7 @@ bool WorldRoomCellHasOpenNeighbor(const u8* codes, int x, int y)
         {
             const int nx = x + dx;
             const int ny = y + dy;
-            if (InWorldRoomRect(nx, ny, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight) &&
+            if (layout::InRect(nx, ny, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight) &&
                 codes[(ny * kDevWorldMapWidth) + nx] == (u8)AREA_CELL_OPEN)
             {
                 return true;
@@ -1404,10 +1391,6 @@ bool PrepareWorldRoomMap()
         return false;
     }
     auto* const base = reinterpret_cast<u8*>(&g_AreaMapBundle);
-    if (base == nullptr)
-    {
-        return false;
-    }
     const int cells = kDevWorldMapWidth * kDevWorldMapHeight;
     const std::size_t grid_offset =
         static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes;
@@ -1559,11 +1542,6 @@ void PrepareAreaChange(int area)
     Game_RequestAreaChange((u16)area, target_x, target_y, target_facing);
 }
 
-bool IsDevRoomEntryAuthorized() noexcept
-{
-    return s_runtime.state.IsEntryAuthorized();
-}
-
 void EnterPreparedArea(int area, bool apply_safe_cell)
 {
     if (area != kDevRoomAreaID)
@@ -1575,7 +1553,7 @@ void EnterPreparedArea(int area, bool apply_safe_cell)
         }
         return;
     }
-    if (!IsDevRoomEntryAuthorized())
+    if (!s_runtime.state.IsEntryAuthorized())
     {
         core::Log::Warn("dev", "Refused unarmed Dev Room initialization in area {}", area);
         return;
@@ -1709,7 +1687,6 @@ bool ExitWorldRoom()
     QueuePending(PendingKind::Return, return_area, 0, 0, 0);
     s_runtime.pending.return_x = s_runtime.fsm.ctx.return_field_x;
     s_runtime.pending.return_y = s_runtime.fsm.ctx.return_field_y;
-    s_runtime.pending.return_z = s_runtime.fsm.ctx.return_field_z;
     s_runtime.pending.return_facing = s_runtime.fsm.ctx.return_field_facing;
     s_runtime.pending.saved_last_area_id = s_runtime.fsm.ctx.saved_last_area_id;
     s_runtime.pending.saved_last_x = s_runtime.fsm.ctx.saved_last_x;
@@ -2510,7 +2487,6 @@ bool DevRoomWarpAreaAt(int area, int x, int y)
     QueuePending(PendingKind::Return, area, 0, 0, 0);
     s_runtime.pending.return_x = (x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
     s_runtime.pending.return_y = (y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    s_runtime.pending.return_z = g_Game.members[0].pos.z.fixed;
     return true;
 }
 
@@ -4231,7 +4207,7 @@ void TickWorldRoomReturnPad()
     }
     const int cell_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int cell_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-    const bool on_pad = WorldPadContains(cell_x, cell_y);
+    const bool on_pad = layout::ReturnPadContains(cell_x, cell_y);
     if (!s_runtime.fsm.ctx.return_pad_armed && !on_pad)
     {
         s_runtime.fsm.ctx.return_pad_armed = true;

@@ -683,7 +683,9 @@ std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std:
         MarkInputMode(InputMode::PitchShift, 0U);
     }
     const bool first_filter = (m_pitch_half == 0U);
-    if (first_filter || std::fabs(factor - m_pitch_cached_factor) > kPitchFactorRecalcThreshold)
+    const double recalc_threshold =
+        std::max(kPitchFactorRecalcThreshold, m_pitch_cached_factor * 0.05);
+    if (first_filter || std::fabs(factor - m_pitch_cached_factor) > recalc_threshold)
     {
         BuildPitchFilter(factor);
         if (first_filter)

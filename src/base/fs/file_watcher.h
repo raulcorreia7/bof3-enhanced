@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/os/file_watcher_os.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -52,6 +54,7 @@ private:
     struct InternalEntry
     {
         WatchEntry entry;
+        NativeFileWatch native;
         std::uint64_t pending_since_ms = 0U;
         bool is_directory = false;
         bool forced = false;

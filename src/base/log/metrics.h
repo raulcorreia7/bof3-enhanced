@@ -190,8 +190,7 @@ public:
     }
 
     [[nodiscard]] FrameMetrics LastFrame() const noexcept;
-    [[nodiscard]] FrameSummary ComputeSummary() const noexcept;
-    [[nodiscard]] FrameSummary ComputeSummary(std::size_t max_frames) const noexcept;
+    [[nodiscard]] FrameSummary ComputeSummary(std::size_t max_frames = 0U) const noexcept;
 
     // Frame-thread API. source_timestamp_ns must use the same monotonic clock
     // as NowNs(); pass 0 when the event carries no usable timestamp.
@@ -201,9 +200,8 @@ public:
     [[nodiscard]] bool MarkInteractionSimulated(InteractionToken token) noexcept;
     [[nodiscard]] bool MarkInteractionPresented(InteractionToken token) noexcept;
     [[nodiscard]] InteractionRecord LastInteraction() const noexcept;
-    [[nodiscard]] InteractionSummary ComputeInteractionSummary() const noexcept;
     [[nodiscard]] InteractionSummary
-    ComputeInteractionSummary(std::size_t max_records) const noexcept;
+    ComputeInteractionSummary(std::size_t max_records = 0U) const noexcept;
 
     [[nodiscard]] std::uint32_t LastActiveUs() const noexcept
     {
@@ -215,9 +213,7 @@ private:
     {
         std::atomic<std::uint32_t> seq{0};
         std::atomic<std::uint32_t> index{0};
-        std::atomic<std::uint32_t> wall_us{0};
         std::atomic<std::uint32_t> active_us{0};
-        std::atomic<std::uint32_t> paused_us{0};
         std::atomic<std::uint32_t> blocking_us{0};
         std::array<std::atomic<std::uint32_t>, kSubsystemCount> active{};
         std::array<std::atomic<std::uint32_t>, kSubsystemCount> blocking{};
@@ -270,18 +266,10 @@ private:
 
     Metrics() noexcept;
 
-    [[nodiscard]] static std::uint32_t ToUs(std::uint64_t ns) noexcept;
-    [[nodiscard]] static std::uint32_t FrameDelta(std::uint64_t later,
-                                                  std::uint64_t earlier) noexcept;
     void StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept;
     [[nodiscard]] bool LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noexcept;
     void ResetStoredRecords() noexcept;
     void ResetCounters() noexcept;
-    static void FillFrameDistributions(const PlainRecord* records, std::size_t count,
-                                       FrameSummary& summary) noexcept;
-    static void FillSubsystemDistributions(const PlainRecord* records, std::size_t count,
-                                           std::size_t subsystem, SubsystemSummary& out) noexcept;
-    [[nodiscard]] FrameSummary ComputeSummaryImpl(std::size_t max_frames) const noexcept;
     [[nodiscard]] ActiveInteraction* FindInteraction(InteractionToken token) noexcept;
     void StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
                           std::uint64_t sequence) noexcept;
@@ -290,8 +278,6 @@ private:
                                                  InteractionRecord& out) noexcept;
     [[nodiscard]] bool LoadInteraction(std::uint64_t sequence,
                                        InteractionRecord& out) const noexcept;
-    [[nodiscard]] InteractionSummary
-    ComputeInteractionSummaryImpl(std::size_t max_records) const noexcept;
 
     std::array<StoredRecord, kCapacity> m_records{};
     std::atomic<std::uint64_t> m_total_frames{0};
