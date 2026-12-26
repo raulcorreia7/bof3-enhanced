@@ -30,7 +30,9 @@ void PrintUsage()
         << "  --out <dir>          Output directory (default: build/balance-sim)\n"
         << "  --threads <n>        Worker threads (default: hardware_concurrency)\n"
         << "  --preset <name>      Filter preset rows\n"
-        << "  --domain <name>      all|curves|dragons|spells|masters|party|enemies|sweetspot\n"
+        << "  --domain <name>      "
+           "all|curves|dragons|spells|masters|party|enemies|sweetspot|settings\n"
+        << "  --suite <name>       Alias for --domain\n"
         << "  --format <list>      Comma-separated: json,csv,md\n"
         << "  --compare <a,b>      Include preset comparison section\n"
         << "  --self-test          Run built-in config, invariant, and #214 parity checks\n"
@@ -160,10 +162,10 @@ int RunSelfTests(const std::string& config_path)
         return 1;
     }
     bool ok = RequireCheck(cfg.characters.size() == 7, "7 characters");
-    ok = ok && RequireCheck(cfg.forms.size() == 9, "9 forms");
+    ok = ok && RequireCheck(cfg.forms.size() == 14, "14 forms");
     ok = ok && RequireCheck(cfg.formations.size() == 6, "6 formations");
     ok = ok && RequireCheck(cfg.enemies.size() == 73, "73 enemies");
-    ok = ok && RequireCheck(cfg.spells.size() == 64, "64 spells");
+    ok = ok && RequireCheck(cfg.spells.size() == 89, "89 spells");
     ok = ok && RequireCheck(cfg.presets.size() == 5, "5 presets");
     ok = ok && CheckNonCompoundingInvariants();
     if (!ok)
@@ -274,7 +276,7 @@ bool ParseArgs(int argc, char** argv, balance_sim::CliOptions& opts, std::string
             }
             opts.preset_filter = v;
         }
-        else if (arg == "--domain")
+        else if (arg == "--domain" || arg == "--suite")
         {
             const char* v = next();
             if (v == nullptr)
@@ -374,8 +376,20 @@ int main(int argc, char** argv)
     }
     if (!opts.quiet)
     {
+        const double perms_per_sec =
+            results.elapsed_ms > 0.0
+                ? (static_cast<double>(results.permutations) * 1000.0 / results.elapsed_ms)
+                : 0.0;
+        int setting_violations = 0;
+        for (const auto& sm : results.settings_matrix)
+        {
+            setting_violations += sm.violations + sm.overflows;
+        }
         std::cout << "balance-sim: permutations=" << results.permutations
-                  << " elapsed_ms=" << results.elapsed_ms << " threads=" << results.threads_used
+                  << " elapsed_ms=" << results.elapsed_ms
+                  << " perms_per_sec=" << static_cast<std::uint64_t>(perms_per_sec)
+                  << " threads=" << results.threads_used << " regen_stalls=" << results.regen_stalls
+                  << " violations=" << setting_violations
                   << " guardrails=" << (results.all_guardrails_pass ? "PASS" : "FAIL")
                   << " out=" << opts.out_dir << '\n';
     }

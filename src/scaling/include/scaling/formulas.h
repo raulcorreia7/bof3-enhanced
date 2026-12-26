@@ -11,30 +11,23 @@
 
 namespace scaling
 {
-[[nodiscard]] constexpr double EvalEffectiveGrowthLevel(double lvl) noexcept
+[[nodiscard]] inline double EvalEffectiveGrowthLevel(double lvl) noexcept
 {
     return DefaultScalingConfig().EffectiveGrowthLevel(lvl);
 }
 
-// Five unified, bounded, overflow/NaN-proof scaling primitives.
 [[nodiscard]] std::int64_t SafeScale(std::int64_t value, double factor, std::int64_t min_floor,
                                      std::int64_t max_ceiling) noexcept;
-
 [[nodiscard]] double EvalLevelRatio(int target_level, int base_level, double exponent,
                                     const ScalingConfig* config = nullptr) noexcept;
 
 [[nodiscard]] constexpr double EvalHyperbolicCap(double raw, double max_cap, double half_k) noexcept
 {
-    if (raw <= 0.0 || max_cap <= 0.0 || half_k <= 0.0)
-    {
-        return 0.0;
-    }
-    return max_cap * (raw / (raw + half_k));
+    return (raw <= 0.0 || max_cap <= 0.0 || half_k <= 0.0) ? 0.0 : max_cap * (raw / (raw + half_k));
 }
 
 [[nodiscard]] double EvalHyperbolicBonus(double stat, double max_bonus_pct, double half_k,
                                          std::int32_t slider_pct = kPercent) noexcept;
-
 [[nodiscard]] std::int64_t EvalOpposedRatio(double atk, double def, std::int32_t slider_pct,
                                             std::int64_t min_pct, std::int64_t max_pct) noexcept;
 
@@ -93,25 +86,8 @@ EffectivePartyEdgeForCurve(ScaleCurve curve, std::int32_t setting_pct,
     return (config != nullptr ? *config : ActiveScalingConfig()).Curve(curve).party_edge_pct;
 }
 
-[[nodiscard]] constexpr int AreaPresetOffset(int mode, bool& matched) noexcept
-{
-    for (const ModeValue& entry : kAreaScalingPresets)
-    {
-        if (entry.mode == mode)
-        {
-            matched = true;
-            return entry.value;
-        }
-    }
-    matched = false;
-    return 0;
-}
-
-[[nodiscard]] constexpr int AreaPresetOffset(int mode) noexcept
-{
-    bool matched = false;
-    return AreaPresetOffset(mode, matched);
-}
+[[nodiscard]] int AreaPresetOffset(int mode, bool& matched) noexcept;
+[[nodiscard]] int AreaPresetOffset(int mode) noexcept;
 
 [[nodiscard]] int EvalWorldTierLevelBias(int raw_tier, int party_avg_level = 1) noexcept;
 [[nodiscard]] int EvalDragonTrialTargetLevel(int base_level, int party_avg_level,
@@ -602,6 +578,24 @@ struct SpellCritRequest
 
 [[nodiscard]] std::int32_t EvalSpellCritChancePct(const SpellCritRequest& req) noexcept;
 
+struct PhysicalCritRequest
+{
+    std::int64_t raw_chance = 0;
+    std::int64_t atk_agi = 0;
+    std::int64_t def_agi = 0;
+    std::int32_t crit_agi_scaling = 0;
+    bool is_party = false;
+    bool is_reprisal = false;
+    ScaleCurve curve = ScaleCurve::Off;
+    int world_tier = kWorldTierNeutral;
+    std::int32_t rng_bonus_pct = 0;
+    int party_avg_level = 1;
+    int max_level = kMaxLevelRetail;
+    const ScalingConfig* config = nullptr;
+};
+
+[[nodiscard]] std::int32_t EvalPhysicalCritChancePct(const PhysicalCritRequest& req) noexcept;
+
 [[nodiscard]] std::int64_t
 ApplySpellCritDamage(std::int64_t damage, std::int64_t cap = kDamageCapUncapped,
                      std::int64_t crit_dmg_pct = kSpellCritDamagePercent) noexcept;
@@ -631,6 +625,25 @@ struct RegenScaleRequest
 };
 
 [[nodiscard]] std::int64_t ScaleRegenStep(const RegenScaleRequest& req) noexcept;
+
+struct TurnRegenRequest
+{
+    std::int64_t raw_stat = 0;
+    std::int32_t battle_regen_percent = 0;
+    bool is_party = true;
+    bool is_hp = true;
+    bool healing = true;
+    bool is_boss = false;
+    bool is_peco = false;
+    ScaleCurve curve = ScaleCurve::Off;
+    int world_tier = kWorldTierNeutral;
+    std::int64_t formation_mult_pct = kPercent;
+    const ScalingConfig* config = nullptr;
+};
+
+[[nodiscard]] std::uint64_t EvalTurnRegenRateBp(const TurnRegenRequest& req) noexcept;
+[[nodiscard]] std::int64_t EvalTurnRegenPerRound(std::int64_t max_val,
+                                                 const TurnRegenRequest& req) noexcept;
 
 // 6. Field hazards (floor/trap damage, softened slightly for party).
 struct HazardScaleRequest

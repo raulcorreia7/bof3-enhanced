@@ -37,6 +37,7 @@ its owning code, the source wins and this index should be updated.
 | [pgxp-spike.md](pgxp-spike.md)                                       | Subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`).          | `src/console/gpu/`, `src/platform/video/`                                      |
 | [motion-smoothing-architecture.md](motion-smoothing-architecture.md) | Pre-projection 3D transform, camera SLERP, discontinuity epochs, and high-Hz VRR motion smoothing. | `src/console/gpu/`, `src/game/`, `src/platform/video/`, `src/platform/window/` |
 | [retroachievements.md](retroachievements.md)                         | Optional offline RetroAchievements probe and integration boundaries.                               | `src/features/achievements/`                                                   |
+| [scaling-balance.md](scaling-balance.md)                             | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and 392k-perm simulator data. | `src/scaling/`, `tools/balance_sim/`                                           |
 
 ## Building, testing, and measurement
 

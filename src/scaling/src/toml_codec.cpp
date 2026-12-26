@@ -162,7 +162,15 @@ constexpr auto kCombatBoundsFields = std::make_tuple(
     Field("enemy_exp_exp", &CombatBoundsTuning::enemy_exp_exp, 0.5, 4.0),
     Field("enemy_zenny_exp", &CombatBoundsTuning::enemy_zenny_exp, 0.5, 4.0),
     Field("boss_reward_bonus_pct", &CombatBoundsTuning::boss_reward_bonus_pct, std::int64_t{0},
-          std::int64_t{200}));
+          std::int64_t{200}),
+    Field("enemy_turn_regen_normal_factor", &CombatBoundsTuning::enemy_turn_regen_normal_factor,
+          0.0, 2.0),
+    Field("enemy_turn_regen_boss_factor", &CombatBoundsTuning::enemy_turn_regen_boss_factor, 0.0,
+          2.0),
+    Field("crit_soft_knee_pct", &CombatBoundsTuning::crit_soft_knee_pct, std::int32_t{10},
+          std::int32_t{60}),
+    Field("max_non_guaranteed_crit_pct", &CombatBoundsTuning::max_non_guaranteed_crit_pct,
+          std::int32_t{15}, std::int32_t{75}));
 
 constexpr auto kDirectorModeFields =
     std::make_tuple(Field("max_drift", &DirectorModeTuning::max_drift, 0, kWorldTierMax),

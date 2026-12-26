@@ -58,6 +58,13 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
 
 namespace
 {
+[[nodiscard]] bool SameReleaseVersion(std::string_view a, std::string_view b)
+{
+    const std::string lhs = StripVersionBuildMetadata(a);
+    const std::string rhs = StripVersionBuildMetadata(b);
+    return !lhs.empty() && lhs == rhs;
+}
+
 constexpr std::size_t kMaxPromptSummaryChars = 160U;
 
 [[nodiscard]] std::string MakePromptSummary(std::string_view notes, std::string_view fallback)
@@ -220,7 +227,8 @@ struct SessionUpdater::Impl
         }
         PendingUpdateManifest pending{};
         std::string err;
-        if (!ReadPendingUpdate(data_dir, pending, err) || pending.version != version)
+        if (!ReadPendingUpdate(data_dir, pending, err) ||
+            !SameReleaseVersion(pending.version, version))
         {
             return;
         }
@@ -244,7 +252,8 @@ struct SessionUpdater::Impl
     void PushPrompt(ui::UpdatePromptInfo info, bool ignore_skip = false)
     {
         const std::lock_guard<std::mutex> lock(state_mutex);
-        if (!ignore_skip && !cfg.skip_version.empty() && info.latest_version == cfg.skip_version)
+        if (!ignore_skip && !cfg.skip_version.empty() &&
+            SameReleaseVersion(info.latest_version, cfg.skip_version))
         {
             return;
         }
@@ -482,7 +491,8 @@ struct SessionUpdater::Impl
             SetPhase(UpdateLifecyclePhase::Idle);
             return;
         }
-        if (!ignore_skip && !snap.skip_version.empty() && check.latest_version == snap.skip_version)
+        if (!ignore_skip && !snap.skip_version.empty() &&
+            SameReleaseVersion(check.latest_version, snap.skip_version))
         {
             SetStatus("Update v" + check.latest_version + " skipped");
             SetPhase(UpdateLifecyclePhase::Idle);

@@ -486,3 +486,190 @@ exp_mult = 3.0
     CHECK(ovr.exp_mult == doctest::Approx(3.0));
     CHECK(ovr.level_offset == 3);
 }
+
+TEST_CASE("EvalTurnRegenRateBp and EvalTurnRegenPerRound: party, Peco, enemy anti-sponge, TOML")
+{
+    const ScopedScalingReset guard;
+
+    // Zero battle_regen_percent yields strictly 0 per-round regen.
+    CHECK(sc::EvalTurnRegenPerRound(
+              2000,
+              {.raw_stat = 120, .battle_regen_percent = 0, .is_party = true, .is_hp = true}) == 0);
+
+    // Party healing vs drain, Peco 110% heal / 90% drain bonus, and Refuge formation boost.
+    const sc::TurnRegenRequest party_heal{
+        .raw_stat = 120,
+        .battle_regen_percent = 100,
+        .is_party = true,
+        .is_hp = true,
+        .healing = true,
+        .is_peco = false,
+        .curve = sc::ScaleCurve::Balanced,
+        .world_tier = 2,
+    };
+    sc::TurnRegenRequest peco_heal = party_heal;
+    peco_heal.is_peco = true;
+    sc::TurnRegenRequest refuge_heal = party_heal;
+    refuge_heal.formation_mult_pct = 112;
+    CHECK(sc::EvalTurnRegenRateBp(peco_heal) > sc::EvalTurnRegenRateBp(party_heal));
+    CHECK(sc::EvalTurnRegenRateBp(refuge_heal) > sc::EvalTurnRegenRateBp(party_heal));
+    CHECK(sc::EvalTurnRegenPerRound(1500, party_heal) > 0);
+
+    sc::TurnRegenRequest party_drain = party_heal;
+    party_drain.healing = false;
+    sc::TurnRegenRequest peco_drain = party_drain;
+    peco_drain.is_peco = true;
+    CHECK(sc::EvalTurnRegenRateBp(peco_drain) < sc::EvalTurnRegenRateBp(party_drain));
+    CHECK(sc::EvalTurnRegenPerRound(1500, party_drain) < 0);
+
+    // Enemy anti-sponge: normal enemy < party, boss enemy < normal enemy.
+    const sc::TurnRegenRequest normal_enemy{
+        .raw_stat = 120,
+        .battle_regen_percent = 100,
+        .is_party = false,
+        .is_hp = true,
+        .healing = true,
+        .is_boss = false,
+        .curve = sc::ScaleCurve::Balanced,
+    };
+    sc::TurnRegenRequest boss_enemy = normal_enemy;
+    boss_enemy.is_boss = true;
+    const std::uint64_t party_bp = sc::EvalTurnRegenRateBp(party_heal);
+    const std::uint64_t normal_bp = sc::EvalTurnRegenRateBp(normal_enemy);
+    const std::uint64_t boss_bp = sc::EvalTurnRegenRateBp(boss_enemy);
+    CHECK(normal_bp < party_bp);
+    CHECK(boss_bp < normal_bp);
+    CHECK(sc::EvalTurnRegenPerRound(10000, boss_enemy) <
+          sc::EvalTurnRegenPerRound(10000, normal_enemy));
+
+    // TOML round-trip of enemy_turn_regen_normal_factor and enemy_turn_regen_boss_factor.
+    const std::string_view regen_toml = R"(
+[combat]
+enemy_turn_regen_normal_factor = 0.50
+enemy_turn_regen_boss_factor = 0.12
+)";
+    sc::ParsedScalingBundle parsed{};
+    std::string err;
+    CHECK_MESSAGE(sc::ParseScalingConfigTOML(regen_toml, sc::DefaultScalingConfig(), parsed, &err),
+                  err);
+    CHECK(parsed.config.combat.enemy_turn_regen_normal_factor == doctest::Approx(0.50));
+    CHECK(parsed.config.combat.enemy_turn_regen_boss_factor == doctest::Approx(0.12));
+    sc::TurnRegenRequest boss_custom = boss_enemy;
+    boss_custom.config = &parsed.config;
+    CHECK(sc::EvalTurnRegenRateBp(boss_custom) < boss_bp);
+
+    const std::string dumped = sc::SerializeScalingConfigTOML(parsed.config);
+    sc::ParsedScalingBundle roundtrip{};
+    CHECK_MESSAGE(sc::ParseScalingConfigTOML(dumped, sc::DefaultScalingConfig(), roundtrip, &err),
+                  err);
+    CHECK(roundtrip.config == parsed.config);
+}
+
+TEST_CASE("unified asymptotic physical and INT/spell crit scaling and catch-up")
+{
+    const ScopedScalingReset guard;
+
+    // Guaranteed 100% crit stays strictly 100%.
+    CHECK(sc::EvalPhysicalCritChancePct({.raw_chance = 100, .atk_agi = 50, .is_party = true}) ==
+          100);
+    CHECK(sc::EvalSpellCritChancePct({.base_pct = 100, .caster_int = 50, .is_party = true}) == 100);
+
+    // Extreme AGI/INT/DT non-guaranteed crits stay strictly <= 40% (no "always crit" spam).
+    const std::int32_t extreme_phys = sc::EvalPhysicalCritChancePct({
+        .raw_chance = 25,
+        .atk_agi = 999,
+        .def_agi = 10,
+        .crit_agi_scaling = 300,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Overdrive,
+        .world_tier = 20,
+        .rng_bonus_pct = 3,
+    });
+    const std::int32_t extreme_spell = sc::EvalSpellCritChancePct({
+        .base_pct = 20,
+        .caster_int = 999,
+        .target_int = 10,
+        .caster_phys_crit = 15,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Overdrive,
+        .rng_bonus_pct = 18,
+    });
+    CHECK(extreme_phys <= 40);
+    CHECK(extreme_phys >= 26);
+    CHECK(extreme_spell <= 40);
+    CHECK(extreme_spell >= 26);
+
+    // Monotonic scaling with AGI, INT, and Dragon Tier.
+    const std::int32_t phys_lo = sc::EvalPhysicalCritChancePct({
+        .raw_chance = 8,
+        .atk_agi = 40,
+        .def_agi = 40,
+        .crit_agi_scaling = 100,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Dynamic,
+        .world_tier = 0,
+    });
+    const std::int32_t phys_hi = sc::EvalPhysicalCritChancePct({
+        .raw_chance = 8,
+        .atk_agi = 220,
+        .def_agi = 80,
+        .crit_agi_scaling = 100,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Dynamic,
+        .world_tier = 10,
+    });
+    CHECK(phys_hi > phys_lo);
+
+    const std::int32_t spell_lo = sc::EvalSpellCritChancePct({
+        .base_pct = 5,
+        .caster_int = 40,
+        .target_int = 40,
+        .caster_phys_crit = 5,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Dynamic,
+        .rng_bonus_pct = 0,
+    });
+    const std::int32_t spell_hi = sc::EvalSpellCritChancePct({
+        .base_pct = 5,
+        .caster_int = 220,
+        .target_int = 80,
+        .caster_phys_crit = 8,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Dynamic,
+        .rng_bonus_pct = sc::EvalWorldTierProfile(10).party_crit_bonus_pct,
+    });
+    CHECK(spell_hi > spell_lo);
+
+    // Mid/late-game INT/spell crit catches up within <= 5% of physical crit.
+    CHECK(std::abs(phys_hi - spell_hi) <= 5);
+
+    // TOML round-trip of crit_soft_knee_pct and max_non_guaranteed_crit_pct.
+    const std::string_view crit_toml = R"(
+[combat]
+crit_soft_knee_pct = 18
+max_non_guaranteed_crit_pct = 35
+)";
+    sc::ParsedScalingBundle parsed{};
+    std::string err;
+    CHECK_MESSAGE(sc::ParseScalingConfigTOML(crit_toml, sc::DefaultScalingConfig(), parsed, &err),
+                  err);
+    CHECK(parsed.config.combat.crit_soft_knee_pct == 18);
+    CHECK(parsed.config.combat.max_non_guaranteed_crit_pct == 35);
+    const std::int32_t capped = sc::EvalPhysicalCritChancePct({
+        .raw_chance = 25,
+        .atk_agi = 999,
+        .def_agi = 10,
+        .crit_agi_scaling = 300,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Overdrive,
+        .world_tier = 20,
+        .rng_bonus_pct = 3,
+        .config = &parsed.config,
+    });
+    CHECK(capped <= 35);
+    const std::string dumped_crit = sc::SerializeScalingConfigTOML(parsed.config);
+    sc::ParsedScalingBundle rt_crit{};
+    CHECK_MESSAGE(
+        sc::ParseScalingConfigTOML(dumped_crit, sc::DefaultScalingConfig(), rt_crit, &err), err);
+    CHECK(rt_crit.config == parsed.config);
+}

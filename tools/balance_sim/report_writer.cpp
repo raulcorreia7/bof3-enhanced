@@ -40,8 +40,12 @@ std::string BuildSummaryJson(const SweepResults& r)
       << "  \"one_dmg_walls\": " << r.one_dmg_walls << ",\n"
       << "  \"enemy_walls\": " << r.enemy_walls << ",\n"
       << "  \"dragon_ap_underflows\": " << r.dragon_ap_underflows << ",\n"
+      << "  \"regen_stalls\": " << r.regen_stalls << ",\n"
       << "  \"dt_monotonic_pass\": " << (r.dt_monotonic_pass ? "true" : "false") << ",\n"
       << "  \"low_level_upscale_pass\": " << (r.low_level_upscale_pass ? "true" : "false") << ",\n"
+      << "  \"regen_pacing_pass\": " << (r.regen_pacing_pass ? "true" : "false") << ",\n"
+      << "  \"settings_matrix_pass\": " << (r.settings_matrix_pass ? "true" : "false") << ",\n"
+      << "  \"crit_catchup_pass\": " << (r.crit_catchup_pass ? "true" : "false") << ",\n"
       << "  \"all_guardrails_pass\": " << (r.all_guardrails_pass ? "true" : "false") << ",\n"
       << "  \"sweetspots\": [\n";
     for (std::size_t i = 0; i < r.sweetspots.size(); ++i)
@@ -229,6 +233,64 @@ bool WriteCsvDomains(const std::filesystem::path& dir, const SweepResults& r, st
             return false;
         }
     }
+    if (!r.regen_comparison.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "preset,curve,dt,regen_pct,norm_htk_off,norm_htk_on,mini_htk_off,mini_htk_on,"
+             "boss_htk_off,boss_htk_on,ttd_off,ttd_on,uptime_off,uptime_on,max_boss_regen_ratio,"
+             "stalls,pass\n";
+        for (const auto& rc : r.regen_comparison)
+        {
+            s << rc.preset << ',' << rc.curve_name << ',' << rc.world_tier << ','
+              << rc.battle_regen_pct << ',' << rc.normal_htk_off << ',' << rc.normal_htk_on << ','
+              << rc.miniboss_htk_off << ',' << rc.miniboss_htk_on << ',' << rc.boss_htk_off << ','
+              << rc.boss_htk_on << ',' << rc.ttd_off << ',' << rc.ttd_on << ','
+              << rc.dragon_uptime_off << ',' << rc.dragon_uptime_on << ','
+              << rc.max_boss_regen_ratio << ',' << rc.regen_stalls << ','
+              << (rc.pacing_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "regen_comparison.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.settings_matrix.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "category,setting,samples,violations,overflows,min_val,max_val,monotonic,bounds,"
+             "pass\n";
+        for (const auto& sm : r.settings_matrix)
+        {
+            s << sm.category << ',' << sm.setting << ',' << sm.samples << ',' << sm.violations
+              << ',' << sm.overflows << ',' << sm.min_val << ',' << sm.max_val << ','
+              << (sm.monotonic_ok ? "PASS" : "FAIL") << ',' << (sm.bounds_ok ? "PASS" : "FAIL")
+              << ',' << (sm.pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "settings_matrix.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.crit_catchup.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(1)
+          << "level,world_tier,phys_crit_pct,spell_crit_pct,gap_pct,phys_dpr,spell_dpr,capped,"
+             "catchup\n";
+        for (const auto& cc : r.crit_catchup)
+        {
+            s << cc.level << ',' << cc.world_tier << ',' << cc.phys_crit_pct << ','
+              << cc.spell_crit_pct << ',' << cc.gap_pct << ',' << cc.phys_expected_dpr << ','
+              << cc.spell_expected_dpr << ',' << (cc.capped_ok ? "PASS" : "FAIL") << ','
+              << (cc.catchup_ok ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "crit_catchup.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -236,10 +298,20 @@ std::string BuildMarkdownReport(const SweepResults& r, const std::string& compar
 {
     std::ostringstream s;
     s << std::fixed << std::setprecision(2);
+    const double perms_per_sec =
+        r.elapsed_ms > 0.0 ? (static_cast<double>(r.permutations) * 1000.0 / r.elapsed_ms) : 0.0;
+    int setting_violations = 0;
+    for (const auto& sm : r.settings_matrix)
+    {
+        setting_violations += sm.violations + sm.overflows;
+    }
     s << "# BOF3 Balance Simulation Report\n\n"
       << "- Elapsed: " << r.elapsed_ms << " ms\n"
-      << "- Permutations: " << r.permutations << "\n"
+      << "- Permutations: " << r.permutations << " (" << static_cast<std::uint64_t>(perms_per_sec)
+      << " perms/sec)\n"
       << "- Threads: " << r.threads_used << "\n"
+      << "- Regen Stalls: " << r.regen_stalls << "\n"
+      << "- Setting Violations: " << setting_violations << "\n"
       << "- Guardrails: " << (r.all_guardrails_pass ? "PASS" : "FAIL") << "\n\n";
 
     if (!r.sweetspots.empty())
@@ -304,6 +376,64 @@ std::string BuildMarkdownReport(const SweepResults& r, const std::string& compar
               << u.scaled_int << " | " << u.phys_dmg << " | " << u.magic_dmg << " | "
               << u.breath_dmg << " | " << u.drain_dmg << " | " << u.htk << " | " << u.squishy_ttd
               << " | " << (u.fairness_pass ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.regen_comparison.empty())
+    {
+        s << "## Regen-Off vs Regen-On Pacing\n\n"
+          << "| Preset | DT | Regen% | TTD Off | TTD On | Dragon Uptime Off | Dragon Uptime On | "
+             "Max Boss Regen/DPR | Stalls | Status |\n"
+          << "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+        for (const auto& rc : r.regen_comparison)
+        {
+            s << "| " << rc.preset << " | " << rc.world_tier << " | " << rc.battle_regen_pct
+              << " | " << rc.ttd_off << " | " << rc.ttd_on << " | " << rc.dragon_uptime_off << " | "
+              << rc.dragon_uptime_on << " | " << rc.max_boss_regen_ratio << " | " << rc.regen_stalls
+              << " | " << (rc.pacing_pass ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+
+        s << "## Mob-Tier Pacing (Normal / Mini-Boss / Boss HTK)\n\n"
+          << "| Preset | Normal Off | Normal On | Mini-Boss Off | Mini-Boss On | Boss Off | Boss "
+             "On "
+             "|\n"
+          << "| --- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
+        for (const auto& rc : r.regen_comparison)
+        {
+            s << "| " << rc.preset << " | " << rc.normal_htk_off << " | " << rc.normal_htk_on
+              << " | " << rc.miniboss_htk_off << " | " << rc.miniboss_htk_on << " | "
+              << rc.boss_htk_off << " | " << rc.boss_htk_on << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.crit_catchup.empty())
+    {
+        s << "## Physical vs INT/Spell Crit Scaling & Catch-Up\n\n"
+          << "| Level | DT | Phys Crit% | INT/Spell Crit% | Gap% | Phys Exp DPR | Spell Exp DPR | "
+             "Capped <=40% | Catch-Up |\n"
+          << "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |\n";
+        for (const auto& cc : r.crit_catchup)
+        {
+            s << "| " << cc.level << " | " << cc.world_tier << " | " << cc.phys_crit_pct << " | "
+              << cc.spell_crit_pct << " | " << cc.gap_pct << " | " << cc.phys_expected_dpr << " | "
+              << cc.spell_expected_dpr << " | " << (cc.capped_ok ? "PASS" : "FAIL") << " | "
+              << (cc.catchup_ok ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+    }
+    if (!r.settings_matrix.empty())
+    {
+        s << "## All-Settings Matrix\n\n"
+          << "| Category | Setting | Samples | Violations | Overflows | Min | Max | Monotonic | "
+             "Bounds | Status |\n"
+          << "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |\n";
+        for (const auto& sm : r.settings_matrix)
+        {
+            s << "| " << sm.category << " | " << sm.setting << " | " << sm.samples << " | "
+              << sm.violations << " | " << sm.overflows << " | " << sm.min_val << " | "
+              << sm.max_val << " | " << (sm.monotonic_ok ? "PASS" : "FAIL") << " | "
+              << (sm.bounds_ok ? "PASS" : "FAIL") << " | " << (sm.pass ? "PASS" : "FAIL") << " |\n";
         }
         s << '\n';
     }

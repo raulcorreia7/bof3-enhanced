@@ -1127,16 +1127,36 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
                     bool /*helper*/, std::string* error_out)
 {
     ExecArgv command = MakeExecArgv(executable, args);
-    const pid_t pid = fork();
-    if (pid < 0)
+    int pipe_fds[2] = {-1, -1};
+    if (pipe(pipe_fds) != 0)
     {
         SetProcessError(error_out, std::strerror(errno));
         return false;
     }
+    (void)fcntl(pipe_fds[1], F_SETFD, FD_CLOEXEC);
+    const pid_t pid = fork();
+    if (pid < 0)
+    {
+        SetProcessError(error_out, std::strerror(errno));
+        (void)close(pipe_fds[0]);
+        (void)close(pipe_fds[1]);
+        return false;
+    }
     if (pid == 0)
     {
+        (void)close(pipe_fds[0]);
         execv(executable.c_str(), command.argv.data());
+        const int exec_errno = errno;
+        const ssize_t written = write(pipe_fds[1], &exec_errno, sizeof(exec_errno));
+        (void)written;
         _exit(kExecFailureExitCode);
+    }
+    (void)close(pipe_fds[1]);
+    int exec_errno = 0;
+    if (ReadHelperExecError(pid, pipe_fds[0], exec_errno))
+    {
+        SetProcessError(error_out, std::strerror(exec_errno));
+        return false;
     }
     return true;
 }

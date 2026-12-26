@@ -1,6 +1,7 @@
 #include "../test_util.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_store.h"
+#include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 #include <picosha2.h>
 
@@ -1045,5 +1046,23 @@ TEST_CASE("catalog_transport: low-speed stall fails before legacy 300s cap")
 }
   #endif
 #endif
+
+TEST_CASE(
+    "catalog_transport: URL policy accepts port/IPv6 for user sources and rejects for releases")
+{
+    CHECK(platform::net::IsAllowedUserSourceURL("https://example.org:8443/mods/catalog.toml"));
+    CHECK(platform::net::IsAllowedUserSourceURL("https://[::1]:8443/mods/catalog.toml"));
+    CHECK(platform::net::IsAllowedUserSourceURL("https://[2001:db8::1]/mods/catalog.toml"));
+    CHECK_FALSE(platform::net::IsAllowedUserSourceURL("https://example.org:0/mods/catalog.toml"));
+    CHECK_FALSE(
+        platform::net::IsAllowedUserSourceURL("https://example.org:70000/mods/catalog.toml"));
+    CHECK_FALSE(platform::net::IsAllowedUserSourceURL("https://example.org:abc/mods/catalog.toml"));
+    CHECK_FALSE(platform::net::IsAllowedUserSourceURL("https://[::1]:0/mods/catalog.toml"));
+
+    CHECK_FALSE(platform::net::IsAllowedReleaseURL(
+        "https://github.com:443/raulcorreia7/bof3-enhanced/releases/download/v1.0/a.zip"));
+    CHECK_FALSE(platform::net::IsAllowedReleaseURL(
+        "https://[::1]/raulcorreia7/bof3-enhanced/releases/download/v1.0/a.zip"));
+}
 
 } // namespace

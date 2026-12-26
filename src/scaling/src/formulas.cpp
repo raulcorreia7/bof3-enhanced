@@ -1249,6 +1249,74 @@ std::int64_t ScaleEquipRegen(std::int64_t value, std::int64_t max_hp, std::int32
     return SafeScale(value, factor, 1, kEquipRegenMax);
 }
 
+std::uint64_t EvalTurnRegenRateBp(const TurnRegenRequest& req) noexcept
+{
+    const ScalingConfig& cfg = ResolveConfig(req.config);
+    const std::int64_t eff_stat =
+        EvalEffectiveStat(req.raw_stat, kTurnRegenStatSoftCap, req.curve, &cfg);
+    std::uint64_t rate_bp = (req.is_hp ? kTurnRegenBaseBp : kTurnRegenApBaseBp) +
+                            (static_cast<std::uint64_t>(eff_stat) / kTurnRegenStatDivisor);
+    if (!req.is_party)
+    {
+        if (req.is_hp && req.healing)
+        {
+            const double factor = req.is_boss ? cfg.combat.enemy_turn_regen_boss_factor
+                                              : cfg.combat.enemy_turn_regen_normal_factor;
+            rate_bp = static_cast<std::uint64_t>(
+                std::max<std::int64_t>(0, std::llround(static_cast<double>(rate_bp) * factor)));
+        }
+        return rate_bp;
+    }
+    const std::int64_t edged = req.healing ? ApplyPartyEdge(static_cast<std::int64_t>(rate_bp),
+                                                            true, req.battle_regen_percent)
+                                           : ApplyPartyDrainEdge(static_cast<std::int64_t>(rate_bp),
+                                                                 true, req.battle_regen_percent);
+    rate_bp = static_cast<std::uint64_t>(std::max<std::int64_t>(edged, 0));
+    if (req.healing)
+    {
+        const double rmult =
+            cfg.Curve(req.curve).regen_mult *
+            EvalWorldTierProfile(req.world_tier, 1, kMaxLevelRetail, &cfg).party_heal_mult;
+        if (rmult != 1.0)
+        {
+            rate_bp = static_cast<std::uint64_t>(
+                std::max<std::int64_t>(0, std::llround(static_cast<double>(rate_bp) * rmult)));
+        }
+        if (req.formation_mult_pct != kPercent && req.formation_mult_pct > 0)
+        {
+            rate_bp = static_cast<std::uint64_t>(SafeScale(static_cast<std::int64_t>(rate_bp),
+                                                           EvalPercentMult(req.formation_mult_pct),
+                                                           1, kDamageCapUncapped));
+        }
+    }
+    if (req.is_hp && req.is_peco)
+    {
+        const std::int64_t peco_factor = req.healing ? kPecoRegenPercent : kPecoDrainPercent;
+        rate_bp = static_cast<std::uint64_t>(
+            ApplyPartyFactor(static_cast<std::int64_t>(rate_bp), peco_factor));
+    }
+    return rate_bp;
+}
+
+std::int64_t EvalTurnRegenPerRound(std::int64_t max_val, const TurnRegenRequest& req) noexcept
+{
+    if (max_val <= 0 || req.battle_regen_percent == 0)
+    {
+        return 0;
+    }
+    const std::uint64_t rate_bp = EvalTurnRegenRateBp(req);
+    const double mag = static_cast<double>(std::abs(req.battle_regen_percent));
+    const double raw = (static_cast<double>(max_val) * static_cast<double>(rate_bp) * mag) /
+                       (static_cast<double>(kFixedPointScale) * static_cast<double>(kPercent));
+    if (!std::isfinite(raw) || raw <= 0.0)
+    {
+        return 0;
+    }
+    const std::int64_t amount =
+        std::min<std::int64_t>(std::llround(raw), static_cast<std::int64_t>(kDamageCapUncapped));
+    return req.healing ? amount : -amount;
+}
+
 std::int64_t ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept
 {
     return (req.at_sentinel || req.value <= 0)
@@ -1272,6 +1340,96 @@ std::int64_t ScaleItemEffect(const ItemScaleRequest& req) noexcept
     return req.value == 0 ? 0 : ScalingSystem::ResolveOnce(ScalingSystem::BuildItemPlan(req));
 }
 
+namespace
+{
+[[nodiscard]] std::int32_t CompressNonGuaranteedCritPct(double raw_chance,
+                                                        const ScalingConfig& cfg) noexcept
+{
+    if (!std::isfinite(raw_chance) || raw_chance <= 0.0)
+    {
+        return 0;
+    }
+    const auto cap_i = std::clamp<std::int32_t>(cfg.combat.max_non_guaranteed_crit_pct, 15, 75);
+    const double cap = static_cast<double>(cap_i);
+    const double knee = std::min(
+        static_cast<double>(std::clamp<std::int32_t>(cfg.combat.crit_soft_knee_pct, 10, 60)),
+        cap - 1.0);
+    if (raw_chance <= knee)
+    {
+        return static_cast<std::int32_t>(
+            std::clamp<std::int64_t>(std::llround(raw_chance), 1, cap_i));
+    }
+    const double excess = raw_chance - knee;
+    const double span = cap - knee;
+    const double compressed = knee + EvalHyperbolicCap(excess, span, span * 1.25);
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(std::llround(compressed), 1, cap_i));
+}
+} // namespace
+
+std::int32_t EvalPhysicalCritChancePct(const PhysicalCritRequest& req) noexcept
+{
+    if (req.raw_chance <= 0)
+    {
+        return 0;
+    }
+    if (req.raw_chance >= kPercent)
+    {
+        return kPercent;
+    }
+    const ScalingConfig& cfg = ResolveConfig(req.config);
+    const ScaleCurveProfile& profile = cfg.Curve(req.curve);
+    double chance = static_cast<double>(req.raw_chance);
+    if (req.crit_agi_scaling != 0)
+    {
+        const std::int64_t delta =
+            EvalBoundedStatBonusDelta(req.atk_agi, kCritAgiSoftCap, profile.crit_cap_pct,
+                                      kCritAgiHalfK, req.crit_agi_scaling, req.curve, &cfg);
+        chance = req.crit_agi_scaling > 0 ? (chance + static_cast<double>(delta))
+                                          : (chance - static_cast<double>(delta));
+        if (chance <= 0.0)
+        {
+            return 0;
+        }
+        if (req.is_party && req.crit_agi_scaling > 0)
+        {
+            constexpr std::int32_t kCritPartyEdgeDivisor = 5;
+            constexpr std::int32_t kCritMaxPartyEdgePct = 2;
+            chance += static_cast<double>(
+                std::min(PartyEdgePercent(req.crit_agi_scaling) / kCritPartyEdgeDivisor,
+                         kCritMaxPartyEdgePct));
+        }
+        if (!req.is_reprisal && req.atk_agi > 0 && req.def_agi > 0)
+        {
+            constexpr std::int64_t kCritOpposedDivisor = 5;
+            constexpr std::int64_t kCritOpposedMaxShift = 3;
+            const std::int64_t opposed_pct = EvalOpposedFactorPct(
+                req.atk_agi, req.def_agi, req.crit_agi_scaling, req.curve, &cfg);
+            chance += static_cast<double>(
+                std::clamp<std::int64_t>((opposed_pct - kPercent) / kCritOpposedDivisor,
+                                         -kCritOpposedMaxShift, kCritOpposedMaxShift));
+        }
+    }
+    if (req.is_party)
+    {
+        if (req.is_reprisal)
+        {
+            chance += static_cast<double>(profile.reprisal_bias_pct);
+        }
+        chance += static_cast<double>(req.rng_bonus_pct);
+        if (req.world_tier > kWorldTierNeutral)
+        {
+            chance += static_cast<double>(
+                EvalWorldTierProfile(req.world_tier, req.party_avg_level, req.max_level, &cfg)
+                    .party_crit_bonus_pct);
+        }
+    }
+    else if (req.world_tier > kWorldTierNeutral)
+    {
+        chance += static_cast<double>(cfg.EnemyCritDtBonus(req.world_tier));
+    }
+    return CompressNonGuaranteedCritPct(chance, cfg);
+}
+
 std::int32_t EvalSpellCritChancePct(const SpellCritRequest& req) noexcept
 {
     if (req.base_pct <= 0)
@@ -1286,29 +1444,31 @@ std::int32_t EvalSpellCritChancePct(const SpellCritRequest& req) noexcept
     const ScaleCurveProfile& profile = cfg.Curve(req.curve);
     const std::int64_t eff_int =
         EvalEffectiveStat(req.caster_int, kMagicIntSoftCap, req.curve, &cfg);
+    constexpr double kSpellCritIntMaxBonusPct = 11.0;
+    constexpr double kSpellCritIntHalfK = 175.0;
+    const double int_bonus = EvalHyperbolicCap(static_cast<double>(eff_int),
+                                               kSpellCritIntMaxBonusPct, kSpellCritIntHalfK);
     const std::int64_t phys_share =
         std::max<std::int32_t>(0, req.caster_phys_crit) / kSpellCritPhysicalShareDivisor;
     constexpr std::int64_t kSpellCritOpposedDivisor = 4;
     constexpr std::int64_t kSpellCritOpposedMaxShift = 3;
-    constexpr std::int32_t kSpellCritPartyBonusCap = 3;
     const std::int64_t opposed_pct =
         EvalOpposedFactorPct(req.caster_int, req.target_int, kPercent, req.curve, &cfg);
     const std::int64_t opposed_shift =
         std::clamp<std::int64_t>((opposed_pct - kPercent) / kSpellCritOpposedDivisor,
                                  -kSpellCritOpposedMaxShift, kSpellCritOpposedMaxShift);
-    std::int64_t chance = static_cast<std::int64_t>(req.base_pct) +
-                          (eff_int / kSpellCritIntDivisor) + phys_share + opposed_shift;
+    double chance = static_cast<double>(req.base_pct) + int_bonus +
+                    static_cast<double>(phys_share + opposed_shift);
     if (req.is_party)
     {
-        chance += std::min<std::int32_t>(req.rng_bonus_pct + profile.spell_crit_bonus_pct,
-                                         kSpellCritPartyBonusCap);
+        chance += static_cast<double>(profile.spell_crit_bonus_pct + req.rng_bonus_pct);
     }
     else if (req.rng_bonus_pct > 0)
     {
-        chance += std::min<std::int32_t>(req.rng_bonus_pct, cfg.combat.enemy_spell_crit_dt_cap);
+        chance += static_cast<double>(
+            std::min<std::int32_t>(req.rng_bonus_pct, cfg.combat.enemy_spell_crit_dt_cap));
     }
-    return static_cast<std::int32_t>(
-        std::clamp<std::int64_t>(chance, 1, kSpellCritMaxNonGuaranteedPct));
+    return CompressNonGuaranteedCritPct(chance, cfg);
 }
 
 std::int64_t ScaleHazardDamage(const HazardScaleRequest& req) noexcept

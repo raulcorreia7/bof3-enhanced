@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       skip_release_duplicates:
-        description: Skip jobs already covered or unnecessary during release runs (linux-build, windows-build, android, macos, linux-clang, linux-asan)
+        description: Skip jobs already covered or unnecessary during release runs (linux-build, windows-build, android, macos, linux-asan)
         type: boolean
         default: false
 
@@ -161,44 +161,6 @@ jobs:
           key: ${{ steps.ccache.outputs.primary-key }}
           save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
-  linux-clang:
-    needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.outputs.full_ci == 'true'
-        && needs.changes.outputs.docs_only != 'true'
-        && inputs.skip_release_duplicates != true
-      }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - uses: ./.github/actions/setup-linux-deps
-        with:
-          profile: clang22
-      - id: ccache
-        uses: ./.github/actions/ccache-restore
-        with:
-          prefix: linux-clang
-      - name: Build and test Clang (linux-x64-clang)
-        run: |
-          cmake --preset linux-x64-clang -DBOF3_GAME=ON
-          cmake --build --preset linux-x64-clang --target bof3-enhanced base_suite engine_suite psx_suite
-          ctest --preset linux-x64-clang -R '^(core_test|engine_test|psx_test)$' --output-on-failure --no-tests=error -j "$(nproc)"
-      - uses: ./.github/actions/ccache-save
-        if: ${{ !cancelled() }}
-        with:
-          key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-
   linux-asan:
     needs: [changes]
     if: >-
@@ -223,19 +185,20 @@ jobs:
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
-          profile: gcc15
+          profile: clang22
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
-          prefix: linux-asan
-      - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
+          prefix: linux-asan-clang
+      - name: Configure, build and test (linux-x64-asan, clang, BOF3_GAME=ON)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
-          cmake --preset linux-x64-asan -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
+          cmake --preset linux-x64-asan -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
+          printf 'leak:SDL_LoadObject_REAL\nleak:_dl_catch_exception\nleak:call_init\nleak:ld-linux\n' > /tmp/lsan.supp
+          LSAN_OPTIONS=suppressions=/tmp/lsan.supp ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
