@@ -1151,7 +1151,7 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
             index.OnEnabled(i, [](std::size_t) {});
         }
     }
-    for (const auto [i, explicit_id] : pending)
+    for (const auto& [i, explicit_id] : pending)
     {
         if (!(explicit_id && index.ConflictsWithActive(m_impl->items[i].pack)) && !NeedsConsent(i))
         {
