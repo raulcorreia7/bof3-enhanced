@@ -3,7 +3,7 @@
 #include "game/party/party_lineup_sync.h"
 
 #include "features/mods/script/records.h"
-#include "runtime/scaling_math.h"
+#include "scaling/formulas.h"
 
 #include <cstdlib>
 #include <doctest.h>
@@ -194,7 +194,7 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
 
 TEST_CASE("bof3::ClassifyEnemyEncounterTier maps named BattleEncounterId and EnemyId")
 {
-    namespace sc = runtime::detail;
+    namespace sc = scaling;
     using bof3::ClassifyEnemyEncounterTier;
     using bof3::EnemyTypeByte;
 

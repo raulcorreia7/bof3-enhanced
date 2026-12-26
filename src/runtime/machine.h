@@ -60,6 +60,8 @@ struct VBlankStep
     bool running = false;
 };
 
+inline constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{6U} * 1024U * 1024U;
+
 struct StartSnapshot
 {
     std::vector<std::uint8_t> bytes;
@@ -113,7 +115,8 @@ public:
     PrepareStartSnapshot(std::vector<std::uint8_t> bytes) const;
     [[nodiscard]] bool CanResume(const StartSnapshot& pending) const;
     [[nodiscard]] psx::SnapshotError SnapshotToArena(core::memory::Arena& arena,
-                                                     std::span<const std::uint8_t>& out_view) const;
+                                                     std::span<const std::uint8_t>& out_view,
+                                                     bool skip_crc = false) const;
     [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
 
     void SetRngMode(RngMode mode) noexcept

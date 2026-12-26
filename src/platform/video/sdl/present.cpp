@@ -337,24 +337,74 @@ struct PresentSourceSpec
     AspectMode mode = AspectMode::Fit;
 };
 
-void CropOverscan(PresentSourceSpec& out, int page, int scale) noexcept
+void CropOverscan(PresentSourceSpec& out, int target_logical_w, int page, int scale) noexcept
 {
-    const int margin = (WideLogicalWidth() - out.disp_w) / 2;
-    out.full_src = {margin * scale, page * scale, out.disp_w * scale, out.disp_h * scale};
+    const int clamped_disp_w = std::clamp(out.disp_w, 1, std::max(1, target_logical_w));
+    const int margin = std::max(0, (target_logical_w - clamped_disp_w) / 2);
+    out.disp_w = clamped_disp_w;
+    out.full_src = {margin * scale, page * scale, clamped_disp_w * scale, out.disp_h * scale};
 }
 
-void PopulateWidePresentSource(const GPUContext& gpu, PresentSourceSpec& out) noexcept
+float DesiredExactWideAspect(const GPUContext& gpu, const PresentRect& safe_dst,
+                             float base_aspect) noexcept
 {
-    const auto wscale = static_cast<int>(std::max(1U, gpu.targets.wide_target_scale));
-    out.tex = gpu.targets.wide_target.Get();
-    out.tex_w = gpu.targets.wide_target_w;
-    out.tex_h = gpu.targets.wide_target_h;
+    if (safe_dst.w <= 0 || safe_dst.h <= 0)
+    {
+        return 0.0F;
+    }
+    const float screen_aspect = static_cast<float>(safe_dst.w) / static_cast<float>(safe_dst.h);
+    if (gpu.present.widescreen_auto)
+    {
+        return screen_aspect > base_aspect ? screen_aspect : 0.0F;
+    }
+    if (GetWidescreenExtraCols() > 0 && gpu.present.widescreen_preset_mode)
+    {
+        const float preset_aspect =
+            ResolveWidescreenPresetAspect(*gpu.present.widescreen_preset_mode);
+        if (preset_aspect > 0.0F)
+        {
+            constexpr float kPresetMonitorMatchTolerance = 0.03F;
+            const float rel_diff = std::abs(screen_aspect - preset_aspect) / screen_aspect;
+            return rel_diff <= kPresetMonitorMatchTolerance ? screen_aspect : preset_aspect;
+        }
+    }
+    return 0.0F;
+}
+
+void ApplyWideSourceCrop(const GPUContext& gpu, PresentSourceSpec& out, int target_logical_w,
+                         int page_y, int scale, std::optional<PresentRect> safe_dst) noexcept
+{
+    if (safe_dst.has_value() && out.mode != AspectMode::Integer && gpu.disp_w > 0)
+    {
+        const float desired_aspect = DesiredExactWideAspect(gpu, *safe_dst, out.aspect);
+        if (desired_aspect > 0.0F)
+        {
+            const ExactWideSourceCrop exact =
+                ComputeExactWideSourceCrop(target_logical_w, gpu.disp_w, out.disp_h, page_y, scale,
+                                           out.aspect, desired_aspect);
+            out.full_src = exact.src;
+            out.aspect = exact.rendered_aspect;
+            out.disp_w = std::max(1, (exact.src.w + (scale / 2)) / scale);
+            return;
+        }
+    }
     out.disp_w = EffectiveDisplayWidth();
-    CropOverscan(out, gpu.disp_y, wscale);
+    CropOverscan(out, target_logical_w, page_y, scale);
     if (gpu.disp_w > 0)
     {
         out.aspect *= static_cast<float>(out.disp_w) / static_cast<float>(gpu.disp_w);
     }
+}
+
+void PopulateWidePresentSource(const GPUContext& gpu, PresentSourceSpec& out,
+                               std::optional<PresentRect> safe_dst) noexcept
+{
+    const auto wscale = static_cast<int>(std::max(1U, gpu.targets.wide_target_scale));
+    const int target_logical_w = static_cast<int>(gpu.targets.wide_target_w) / wscale;
+    out.tex = gpu.targets.wide_target.Get();
+    out.tex_w = gpu.targets.wide_target_w;
+    out.tex_h = gpu.targets.wide_target_h;
+    ApplyWideSourceCrop(gpu, out, target_logical_w, gpu.disp_y, wscale, safe_dst);
 }
 
 bool PresentFieldMidpoint(const GPUContext& gpu) noexcept
@@ -363,7 +413,8 @@ bool PresentFieldMidpoint(const GPUContext& gpu) noexcept
     return CanPresentFieldMotion(gpu, alpha);
 }
 
-PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
+PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
+                                       std::optional<PresentRect> safe_dst = std::nullopt) noexcept
 {
     const GPUContext& gpu = ActiveGPU();
     PresentSourceSpec out{};
@@ -388,14 +439,13 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
         out.tex = motion.target.Get();
         out.tex_w = motion.width * motion.scale;
         out.tex_h = kWideBaseHeight * motion.scale;
-        out.disp_w = EffectiveDisplayWidth();
-        out.aspect *= static_cast<float>(out.disp_w) / static_cast<float>(gpu.disp_w);
-        CropOverscan(out, motion.page, static_cast<int>(motion.scale));
+        ApplyWideSourceCrop(gpu, out, static_cast<int>(motion.width), motion.page,
+                            static_cast<int>(motion.scale), safe_dst);
         return out;
     }
     if (!gpu.present.debug_show_vram && WidePresentActive())
     {
-        PopulateWidePresentSource(gpu, out);
+        PopulateWidePresentSource(gpu, out, safe_dst);
         return out;
     }
     const unsigned n = ActiveRenderScale();
@@ -417,27 +467,19 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
 }
 
 AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
-                                    const PresentRect& full_dst) noexcept
+                                    const PresentRect& safe_dst) noexcept
 {
-    if (src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt)
+    if ((src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt) || safe_dst.w <= 0 ||
+        safe_dst.h <= 0 || src.aspect <= 0.0F || !WidePresentActive() ||
+        (!gpu.present.widescreen_auto && GetWidescreenExtraCols() <= 0))
     {
         return src.mode;
     }
-    const float base_aspect =
-        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
-                                 gpu.present.disp_v_lines, gpu.present.display_pal);
-    const WidescreenLayout wide_layout = ResolveWidescreenLayout({
-        .mode = kWidescreenModeAuto,
-        .drawable_w = full_dst.w,
-        .drawable_h = full_dst.h,
-        .safe_area = full_dst,
-        .base_aspect = base_aspect,
-        .pixel_aspect_ratio = 1.0F,
-    });
-    const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
-                           GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
-    // Keep every source pixel when the drawable is wider than the native geometry limit.
-    return auto_fill ? AspectMode::Stretch : src.mode;
+    // Only snap sub-pixel rounding (< 0.2%) to fill; exact aspect comes from real 3D overscan.
+    constexpr float kSubpixelSnapTolerance = 0.002F;
+    const float screen_aspect = static_cast<float>(safe_dst.w) / static_cast<float>(safe_dst.h);
+    const float rel_diff = std::abs(screen_aspect - src.aspect) / screen_aspect;
+    return rel_diff <= kSubpixelSnapTolerance ? AspectMode::Stretch : src.mode;
 }
 
 SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
@@ -474,11 +516,13 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     {
         return;
     }
-    const PresentSourceSpec src = ResolvePresentSource(rgb24);
-    const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
-    const auto mode = ResolvePresentAspectMode(ActiveGPU(), src, full_dst);
-    const PresentLayout layout = ComputePresentLayout(mode, full_dst.w, full_dst.h, src.full_src,
-                                                      src.disp_w, src.disp_h, src.aspect);
+    const PresentRect safe_dst = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
+    const PresentSourceSpec src = ResolvePresentSource(rgb24, safe_dst);
+    const auto mode = ResolvePresentAspectMode(ActiveGPU(), src, safe_dst);
+    PresentLayout layout = ComputePresentLayout(mode, safe_dst.w, safe_dst.h, src.full_src,
+                                                src.disp_w, src.disp_h, src.aspect);
+    layout.dst.x += safe_dst.x;
+    layout.dst.y += safe_dst.y;
     SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
     ActiveGPU().present.last_dst_rect = {layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
     const SDL_Rect dst_rect = ApplyPresentShake(src, src_rect, layout.dst, rgb24 != nullptr);
@@ -608,6 +652,10 @@ void PreparePausedTargets(const RasterSettings& applied)
     const int prev_ws = GetWidescreenExtraCols();
     const bool prev_wide = static_cast<bool>(ActiveGPU().targets.wide_target);
     ApplyPendingWidescreen();
+    if (ActiveGPU().present.display_target_dirty)
+    {
+        ApplyPendingInternalRes();
+    }
     const GPUContext& gpu = ActiveGPU();
     if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
     {
@@ -771,6 +819,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24,
     ActiveGPU().res.swapchain_acquire_warned = false;
     if (swapchain != nullptr && sc_w > 0U && sc_h > 0U)
     {
+        SyncLiveWidescreenForSwapchain(static_cast<int>(sc_w), static_cast<int>(sc_h));
         const SDL_GPUTextureFormat sc_fmt =
             SDL_GetGPUSwapchainTextureFormat(ActiveGPU().res.device.get(), ActiveGPU().res.window);
         if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)

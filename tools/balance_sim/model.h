@@ -1,7 +1,7 @@
 #pragma once
 
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/director.h"
+#include "scaling/formulas.h"
 
 #include <array>
 #include <cstdint>
@@ -156,7 +156,9 @@ struct BalanceConfig
 struct ScaledEnemy
 {
     int tier = 0;
+    int base_level = 1;
     int effective_level = 1;
+    int base_hp = 1;
     StatBlock stats;
     int spell = 0;
     int breath = 0;
@@ -276,6 +278,36 @@ struct SweetSpotRow
     bool fairness_pass = true;
 };
 
+struct LowLevelUpscaleRow
+{
+    std::string enemy_name;
+    int base_level = 1;
+    std::string preset;
+    int world_tier = 0;
+    int party_level = 15;
+    int scaled_hp = 0;
+    int scaled_pwr = 0;
+    int scaled_def = 0;
+    int scaled_int = 0;
+    int phys_dmg = 0;
+    int magic_dmg = 0;
+    int breath_dmg = 0;
+    int drain_dmg = 0;
+    double htk = 0.0;
+    double squishy_ttd = 0.0;
+    bool fairness_pass = true;
+};
+
+struct DragonThreatRow
+{
+    int world_tier = 0;
+    int phys_dmg = 0;
+    int magic_dmg = 0;
+    int breath_dmg = 0;
+    int drain_dmg = 0;
+    bool monotonic_pass = true;
+};
+
 struct SweepResults
 {
     double elapsed_ms = 0.0;
@@ -283,7 +315,10 @@ struct SweepResults
     int threads_used = 1;
     int overflow_count = 0;
     int one_dmg_walls = 0;
+    int enemy_walls = 0;
     int dragon_ap_underflows = 0;
+    bool dt_monotonic_pass = true;
+    bool low_level_upscale_pass = true;
     bool all_guardrails_pass = true;
     std::vector<CurveRow> curves;
     std::vector<DragonTierRow> dragons;
@@ -293,11 +328,14 @@ struct SweepResults
     std::vector<EnemyRosterRow> enemies;
     std::vector<SweetSpotRow> sweetspots;
     std::vector<PhasePresetRow> phases;
+    std::vector<LowLevelUpscaleRow> low_level_upscale;
+    std::vector<DragonThreatRow> dragon_threat;
 };
 
 struct CliOptions
 {
     std::string config_path = "tools/balance_sim/config.toml";
+    std::string scaling_path;
     std::string out_dir = "build/balance-sim";
     std::string preset_filter;
     std::string domain = "all";
@@ -307,6 +345,7 @@ struct CliOptions
     bool quiet = false;
     bool show_help = false;
     bool self_test = false;
+    bool dump_scaling = false;
 };
 
 } // namespace balance_sim

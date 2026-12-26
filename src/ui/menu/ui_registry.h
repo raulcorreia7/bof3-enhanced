@@ -224,10 +224,51 @@ private:
     [[nodiscard]] bool AncestorsVisible(std::string_view parent_id,
                                         const MenuContext& context) const;
 
+    struct SearchCacheKey
+    {
+        std::uint64_t registry_version = 0U;
+        const Localization* localization = nullptr;
+        std::uint64_t localization_revision = 0U;
+        const runtime::Settings* settings = nullptr;
+        const runtime::DynamicChoicesRegistry* choices = nullptr;
+        const OverlayState* overlay = nullptr;
+        runtime::SettingConditionContext conditions{};
+    };
+
+    struct CachedSearchEntry
+    {
+        SearchHit hit{};
+        std::string lower_buf{};
+        std::uint32_t title_len = 0U;
+        std::uint32_t help_off = 0U;
+        std::uint32_t help_len = 0U;
+        std::uint32_t id_off = 0U;
+        std::uint32_t id_len = 0U;
+        std::uint32_t path_off = 0U;
+        std::uint32_t path_len = 0U;
+        std::uint32_t synonyms_off = 0U;
+        std::uint32_t synonyms_len = 0U;
+        std::uint32_t terms_off = 0U;
+        std::uint32_t terms_len = 0U;
+        int base_score = 0;
+    };
+
+    struct SearchCache
+    {
+        SearchCacheKey key{};
+        std::vector<CachedSearchEntry> entries{};
+        std::string last_query{};
+        std::vector<SearchHit> last_hits{};
+        bool valid = false;
+        bool has_last_query = false;
+    };
+
     std::vector<TabSpec> m_tabs;
     std::vector<PageSpec> m_pages;
     std::vector<Contribution> m_contributions;
     std::uint64_t m_next_sequence = 0U;
+    std::uint64_t m_version = 0U;
+    mutable SearchCache m_search_cache{};
 };
 
 } // namespace ui

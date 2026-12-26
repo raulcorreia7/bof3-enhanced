@@ -1,4 +1,5 @@
 #include "base/math/geometry.h"
+#include "base/text/utf8.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/markdown.h"
@@ -7,6 +8,7 @@
 #include "ui/toolkit/ui_document.h"
 #include "ui/toolkit/ui_node.h"
 #include "ui/toolkit/ui_state.h"
+#include "ui/toolkit/widgets.h"
 
 #include <cmath>
 #include <cstddef>
@@ -157,6 +159,70 @@ void TestMarkdownParsingAndCache()
     CHECK((cache.ParseCount() == 1U && cache.LayoutBuildCount() == 2U));
     CHECK(!ui::FindMarkdownMatches(cache.Layout(), "kaiser").empty());
     CHECK(ui::FindMarkdownMatches(cache.Layout(), "nonexistent-xyz").empty());
+    const ui::MarkdownDocument li_code = ui::ParseMarkdown("- ```\n  hello\n  ```\n");
+    bool saw_code_with_text = false;
+    for (const ui::MdBlock& blk : li_code.blocks)
+    {
+        if (blk.kind == ui::MdBlockKind::CodeBlock && blk.span_count > 0U)
+        {
+            saw_code_with_text = true;
+        }
+    }
+    CHECK(saw_code_with_text);
+    gui.backend->EndFrame();
+
+    // DrawDetailCard must pass base_font_px consistently so layout cache never thrashes.
+    ui::DetailCardSpec card_spec{};
+    card_spec.id = "cache.card";
+    card_spec.title = "Codex";
+    card_spec.markdown = kSampleMarkdown;
+    for (const ui::Vec2 sz : {ui::Vec2{1280.0F, 720.0F}, ui::Vec2{2560.0F, 1440.0F}})
+    {
+        ui::MarkdownLayoutCache card_cache;
+        const ui::UIFrame card_frame = ui::MakeFrame(sz, 1.0F, {});
+        for (int i = 0; i < 5; ++i)
+        {
+            gui.backend->BeginFrame(sz);
+            ui::DrawDetailCard(ui::Canvas(gui.backend.get(), card_frame),
+                               {0.0F, 0.0F, 640.0F, 900.0F}, card_spec, theme, nullptr,
+                               &card_cache);
+            gui.backend->EndFrame();
+        }
+        CHECK(card_cache.ParseCount() == 1U);
+        CHECK(card_cache.LayoutBuildCount() == 1U);
+    }
+
+    // FitUIText single-pass UTF-8, multiline, exact-fit, and tiny-width semantics.
+    gui.backend->BeginFrame({kW, kH});
+    const ui::Canvas fit_canvas(gui.backend.get(), ui::MakeFrame({kW, kH}, 1.0F, {}));
+    ui::UITheme pixel_theme = theme;
+    pixel_theme.ui_font = ui::UIFontMode::Pixel;
+    constexpr float kFont = 14.0F;
+    CHECK(ui::FitUIText(fit_canvas, "Short", kFont, 240.0F, pixel_theme).starts_with("Short"));
+    CHECK(ui::FitUIText(fit_canvas, "This definitely overflows", kFont, 4.0F, pixel_theme).empty());
+    std::string long_ascii(4096U, 'A');
+    const std::string fit_ascii = ui::FitUIText(fit_canvas, long_ascii, kFont, 120.0F, pixel_theme);
+    CHECK(fit_ascii.ends_with("..."));
+    CHECK(ui::MeasureUIText(fit_canvas, fit_ascii, kFont, pixel_theme).x <= 120.0F);
+    std::string long_utf8;
+    for (int i = 0; i < 200; ++i)
+    {
+        long_utf8 += "AéñüΩЖ語 ";
+    }
+    const std::string fit_utf8 = ui::FitUIText(fit_canvas, long_utf8, kFont, 120.0F, pixel_theme);
+    CHECK(fit_utf8.ends_with("..."));
+    CHECK(long_utf8.starts_with(fit_utf8.substr(0U, fit_utf8.size() - 3U)));
+    CHECK(ui::MeasureUIText(fit_canvas, fit_utf8, kFont, pixel_theme).x <= 120.0F);
+    std::size_t pos = 0U;
+    while (pos < fit_utf8.size())
+    {
+        CHECK(core::NextUTF8Codepoint(fit_utf8, pos) != core::kReplacementCodepoint);
+    }
+    const std::string fit_multi =
+        ui::FitUIText(fit_canvas, "abc\ndefghijklmnop", kFont, 48.0F, pixel_theme);
+    CHECK(fit_multi.starts_with("abc\n"));
+    CHECK(fit_multi.ends_with("..."));
+    CHECK(ui::MeasureUIText(fit_canvas, fit_multi, kFont, pixel_theme).x <= 48.0F);
     gui.backend->EndFrame();
 }
 

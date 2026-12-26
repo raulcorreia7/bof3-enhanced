@@ -1952,10 +1952,11 @@ void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept
 
 bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept
 {
-    // In live 24-bit color mode the presented targets never snap to 5-bit, so flushing and
-    // snapping vram_1x every 8 overlapping additive particles would only split spell bursts into
-    // dozens of redundant 4x MSAA render passes.
-    return !gpu.present.color_24bit || gpu.res.headless_mode || !gpu.res.window_claim;
+    // In 24-bit color mode (including offscreen runs without a swapchain) the presented targets
+    // never snap to 5-bit, so flushing and snapping vram_1x every 8 overlapping additive particles
+    // would only split spell bursts into dozens of redundant render passes. Keep headless runs
+    // snapped so canonical 5-bit parity tests remain exact.
+    return !gpu.present.color_24bit || gpu.res.headless_mode;
 }
 
 namespace
@@ -2065,7 +2066,7 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
     const bool blend_hazard = blend == PsxBlendMode::Software &&
                               (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
                                (psx::WidescreenHostExtraCols() > 0 &&
-                                OverlapsTileBits(gpu.batch.wide_pending_tiles, wide_box)));
+                                OverlapsWideTileBits(gpu.batch.wide_pending_tiles, wide_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
@@ -2146,7 +2147,7 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     MarkTileBits(gpu.batch.pending_tiles, box);
     if (wide_box.w > 0 && wide_box.h > 0)
     {
-        MarkTileBits(gpu.batch.wide_pending_tiles, wide_box);
+        MarkWideTileBits(gpu.batch.wide_pending_tiles, wide_box);
     }
 }
 

@@ -7,8 +7,8 @@
 #include "platform/input/touch_pad.h"
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
-#include "runtime/scaling_math.h"
 #include "runtime/ui_skin.h"
+#include "scaling/formulas.h"
 #include "ui/screens/views.h"
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
@@ -1819,18 +1819,16 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
     {
         return;
     }
-    constexpr std::array<std::string_view, 10> kRomans = {
-        "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
-    };
-    const int tier = std::clamp(s.dragon_tier, 1, 10);
-    const ui::Color4 tint = (tier >= 10)  ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
-                            : (tier >= 7) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
-                            : (tier >= 4) ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
-                                          : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
-    const runtime::detail::WorldTierProfile wt = runtime::detail::EvalWorldTierProfile(tier);
+    const int tier = std::clamp(s.dragon_tier, 1, scaling::kWorldTierMax);
+    const ui::Color4 tint = (tier >= 20)   ? ui::Color4{0.62F, 0.94F, 1.00F, 1.0F}
+                            : (tier >= 15) ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
+                            : (tier >= 10) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
+                            : (tier >= 5)  ? ui::Color4{0.95F, 0.78F, 0.36F, 1.0F}
+                                           : ui::Color4{0.80F, 0.62F, 0.42F, 1.0F};
+    const scaling::WorldTierProfile wt = scaling::EvalWorldTierProfile(tier);
     const int drop_pct = wt.rate_bonus_pct;
     const int exp_pct = static_cast<int>(std::llround((wt.exp_mult - 1.0) * 100.0));
-    const std::string_view roman = kRomans[static_cast<std::size_t>(tier - 1)];
+    const std::string_view roman = scaling::FormatDragonTierRoman(tier);
     const std::string label =
         (s.dragon_tier_base >= 0 && tier != s.dragon_tier_base)
             ? std::format("DT {} ({:+d})  +{}% EXP  +{}% DROP", roman, tier - s.dragon_tier_base,

@@ -1,13 +1,19 @@
 #include "engine/assets/pack_archive.h"
 
 #include "base/fs/fs.h"
+#include "base/memory/string_map.h"
 #include "base/text/strings.h"
 #include "engine/assets/asset_source.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -15,7 +21,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <zip.h>
@@ -25,6 +30,8 @@ namespace runtime
 {
 namespace
 {
+constexpr std::uint32_t kDirIndex = std::numeric_limits<std::uint32_t>::max();
+
 // The canonical key of a file: relative, '/' separated, ASCII lowercase, no empty, "." or ".."
 // components, and no version suffix. Delegates traversal and character checks to AssetSource.
 std::optional<std::string> Normalize(std::string_view path)
@@ -67,8 +74,9 @@ struct PackArchive::State
     ~State() { zip_discard(archive); }
 
     [[nodiscard]] bool Index(const PackLimits& limits);
-    [[nodiscard]] bool AddFile(zip_uint64_t index, const PackLimits& limits, std::uint64_t& total);
-    [[nodiscard]] bool SortAndCheck();
+    [[nodiscard]] bool AddFile(zip_uint64_t index, const PackLimits& limits, std::uint64_t& total,
+                               core::memory::StringSet& directory_set);
+    [[nodiscard]] bool SortAndCheck(core::memory::StringSet& directory_set);
 
     [[nodiscard]] const File* FindFile(std::string_view path) const
     {
@@ -77,13 +85,16 @@ struct PackArchive::State
     }
 
     [[nodiscard]] std::optional<std::vector<std::byte>> Load(const File& file) const;
+    [[nodiscard]] std::optional<std::vector<std::byte>> ReadAllFile(const File& file,
+                                                                    std::size_t limit) const;
+    [[nodiscard]] std::optional<std::size_t> ReadFile(const File& file, std::uint64_t offset,
+                                                      std::span<std::byte> out) const;
 
-    const File* partial_file = nullptr;
-    std::vector<std::byte> partial;
+    mutable const File* partial_file = nullptr;
+    mutable std::vector<std::byte> partial;
     zip_t* archive;
     std::vector<File> files;
     std::vector<std::string> directories;
-    std::unordered_set<std::string> directory_set;
     mutable std::mutex mutex;
 };
 
@@ -94,18 +105,21 @@ bool PackArchive::State::Index(const PackLimits& limits)
     {
         return false;
     }
+    files.reserve(static_cast<std::size_t>(count));
+    core::memory::StringSet directory_set;
     std::uint64_t total = 0;
     for (zip_uint64_t i = 0; std::cmp_less(i, count); ++i)
     {
-        if (!AddFile(i, limits, total))
+        if (!AddFile(i, limits, total, directory_set))
         {
             return false;
         }
     }
-    return SortAndCheck();
+    return SortAndCheck(directory_set);
 }
 
-bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, std::uint64_t& total)
+bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, std::uint64_t& total,
+                                 core::memory::StringSet& directory_set)
 {
     zip_stat_t status;
     zip_stat_init(&status);
@@ -134,14 +148,14 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
     for (auto slash = path->find('/'); slash != std::string::npos;
          slash = path->find('/', slash + 1))
     {
-        auto dir = path->substr(0, slash);
-        if (directory_set.insert(dir).second)
+        const std::string_view dir(path->data(), slash);
+        if (!directory_set.contains(dir))
         {
-            if (directory_set.size() > kMaxDirectories)
+            if (directory_set.size() >= kMaxDirectories)
             {
                 return false;
             }
-            directories.push_back(std::move(dir));
+            directory_set.emplace(dir);
         }
     }
     files.push_back({.path = std::move(*path), .index = index, .size = status.size});
@@ -149,17 +163,15 @@ bool PackArchive::State::AddFile(zip_uint64_t index, const PackLimits& limits, s
 }
 
 // No two files share a key and no file is also a directory.
-bool PackArchive::State::SortAndCheck()
+bool PackArchive::State::SortAndCheck(core::memory::StringSet& directory_set)
 {
-    directory_set.clear();
+    directories.assign(directory_set.begin(), directory_set.end());
     std::ranges::sort(files, {}, &File::path);
     std::ranges::sort(directories);
-    const auto [first, last] = std::ranges::unique(directories);
-    directories.erase(first, last);
     const auto same = [](const File& a, const File& b) { return a.path == b.path; };
     return std::ranges::adjacent_find(files, same) == files.end() &&
            std::ranges::none_of(files, [&](const File& file)
-                                { return std::ranges::binary_search(directories, file.path); });
+                                { return directory_set.contains(file.path); });
 }
 
 PackArchive::PackArchive(std::unique_ptr<State> state) : m_state(std::move(state)) {}
@@ -249,37 +261,33 @@ std::optional<std::vector<std::byte>> PackArchive::State::Load(const File& file)
     return bytes;
 }
 
-std::optional<std::vector<std::byte>> PackArchive::ReadAll(std::string_view path,
-                                                           std::size_t limit) const
+std::optional<std::vector<std::byte>> PackArchive::State::ReadAllFile(const File& file,
+                                                                      std::size_t limit) const
 {
-    const auto key = Normalize(path);
-    const File* file = key ? m_state->FindFile(*key) : nullptr;
-    if (!file || file->size > limit)
+    if (file.size > limit)
     {
         return std::nullopt;
     }
-    const std::scoped_lock lock(m_state->mutex);
-    return m_state->Load(*file);
+    const std::scoped_lock lock(mutex);
+    return Load(file);
 }
 
-std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_t offset,
-                                             std::span<std::byte> out) const
+std::optional<std::size_t> PackArchive::State::ReadFile(const File& file, std::uint64_t offset,
+                                                        std::span<std::byte> out) const
 {
-    const auto key = Normalize(path);
-    const File* file = key ? m_state->FindFile(*key) : nullptr;
-    if (!file || offset > file->size)
+    if (offset > file.size)
     {
         return std::nullopt;
     }
-    const std::scoped_lock lock(m_state->mutex);
-    const auto count = std::min(out.size(), static_cast<std::size_t>(file->size - offset));
+    const std::scoped_lock lock(mutex);
+    const auto count = std::min(out.size(), static_cast<std::size_t>(file.size - offset));
     const auto pos = static_cast<std::ptrdiff_t>(offset);
-    if (m_state->partial_file == file)
+    if (partial_file == &file)
     {
-        std::copy_n(m_state->partial.begin() + pos, count, out.begin());
+        std::copy_n(partial.begin() + pos, count, out.begin());
         return count;
     }
-    auto bytes = m_state->Load(*file);
+    auto bytes = Load(file);
     if (!bytes)
     {
         return std::nullopt;
@@ -288,22 +296,154 @@ std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_
     constexpr std::size_t kMaxPartialBytes = 1024UZ * 1024;
     if (count < bytes->size() && bytes->size() <= kMaxPartialBytes)
     {
-        m_state->partial_file = file;
-        m_state->partial = std::move(*bytes);
+        partial_file = &file;
+        partial = std::move(*bytes);
     }
     return count;
 }
 
+std::optional<std::vector<std::byte>> PackArchive::ReadAll(std::string_view path,
+                                                           std::size_t limit) const
+{
+    const auto key = Normalize(path);
+    const File* file = key ? m_state->FindFile(*key) : nullptr;
+    return file ? m_state->ReadAllFile(*file, limit) : std::nullopt;
+}
+
+std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_t offset,
+                                             std::span<std::byte> out) const
+{
+    const auto key = Normalize(path);
+    const File* file = key ? m_state->FindFile(*key) : nullptr;
+    return file ? m_state->ReadFile(*file, offset, out) : std::nullopt;
+}
+
+struct PackSet::Index
+{
+    struct Entry
+    {
+        std::uint32_t pack_index = 0U;
+        std::uint32_t file_index = 0U;
+    };
+
+    ankerl::unordered_dense::map<std::string_view, Entry, core::memory::StringHash, std::equal_to<>>
+        map;
+    bool has_file_dir_collision = false;
+    bool overflow = false;
+};
+
+PackSet::PackSet() = default;
+PackSet::~PackSet() = default;
+
+void PackSet::EnsureIndex() const
+{
+    if (m_index_ready.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    const std::scoped_lock lock(m_index_mutex);
+    if (m_index_ready.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+    auto index = std::make_unique<Index>();
+    std::size_t total = 0U;
+    for (const auto& pack : m_packs)
+    {
+        if (pack)
+        {
+            total += pack->m_state->files.size() + pack->m_state->directories.size();
+        }
+    }
+    index->map.reserve(total);
+    for (std::size_t p = 0U; p < m_packs.size(); ++p)
+    {
+        const auto& pack = m_packs[p];
+        if (!pack)
+        {
+            continue;
+        }
+        if (p >= kDirIndex || pack->m_state->files.size() >= kDirIndex)
+        {
+            index->overflow = true;
+            break;
+        }
+        const auto pack_idx = static_cast<std::uint32_t>(p);
+        for (const std::string& dir : pack->m_state->directories)
+        {
+            const Index::Entry entry{.pack_index = pack_idx, .file_index = kDirIndex};
+            if (const auto it = index->map.find(dir); it != index->map.end())
+            {
+                if (it->second.file_index != kDirIndex)
+                {
+                    index->has_file_dir_collision = true;
+                }
+                it->second = entry;
+            }
+            else
+            {
+                index->map.emplace(dir, entry);
+            }
+        }
+        const auto& files = pack->m_state->files;
+        for (std::size_t f = 0U; f < files.size(); ++f)
+        {
+            const Index::Entry entry{.pack_index = pack_idx,
+                                     .file_index = static_cast<std::uint32_t>(f)};
+            if (const auto it = index->map.find(files[f].path); it != index->map.end())
+            {
+                if (it->second.file_index == kDirIndex)
+                {
+                    index->has_file_dir_collision = true;
+                }
+                it->second = entry;
+            }
+            else
+            {
+                index->map.emplace(files[f].path, entry);
+            }
+        }
+    }
+    m_index = std::move(index);
+    m_index_ready.store(true, std::memory_order_release);
+}
+
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
+    const std::scoped_lock lock(m_index_mutex);
+    m_index_ready.store(false, std::memory_order_release);
+    m_index.reset();
     m_packs.emplace_back(std::move(pack));
 }
 
 const PackArchive* PackSet::Resolve(std::string_view path) const
 {
+    if (m_packs.empty())
+    {
+        return nullptr;
+    }
+    const auto key = Normalize(path);
+    if (!key)
+    {
+        return nullptr;
+    }
+    EnsureIndex();
+    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    {
+        const auto it = m_index->map.find(*key);
+        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        {
+            return nullptr;
+        }
+        return m_packs[it->second.pack_index].get();
+    }
     for (const auto& pack : m_packs | std::views::reverse)
     {
-        switch (pack->Find(path))
+        if (!pack)
+        {
+            continue;
+        }
+        switch (pack->Find(*key))
         {
         case PackEntry::File:
             return pack.get();
@@ -317,23 +457,197 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
     return nullptr;
 }
 
+PackEntry PackSet::Find(std::string_view path) const
+{
+    if (m_packs.empty())
+    {
+        return PackEntry::Missing;
+    }
+    const auto key = Normalize(path);
+    if (!key)
+    {
+        return PackEntry::Missing;
+    }
+    EnsureIndex();
+    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    {
+        if (const auto it = m_index->map.find(*key); it != m_index->map.end())
+        {
+            return it->second.file_index == kDirIndex ? PackEntry::Directory : PackEntry::File;
+        }
+        for (auto slash = key->find('/'); slash != std::string::npos;
+             slash = key->find('/', slash + 1))
+        {
+            const auto it = m_index->map.find(std::string_view(*key).substr(0, slash));
+            if (it != m_index->map.end() && it->second.file_index != kDirIndex)
+            {
+                return PackEntry::Hidden;
+            }
+        }
+        return PackEntry::Missing;
+    }
+    for (const auto& pack : m_packs | std::views::reverse)
+    {
+        if (!pack)
+        {
+            continue;
+        }
+        const PackEntry entry = pack->Find(*key);
+        if (entry != PackEntry::Missing)
+        {
+            return entry;
+        }
+    }
+    return PackEntry::Missing;
+}
+
 std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
 {
-    const PackArchive* pack = Resolve(path);
-    return pack ? pack->FileSize(path) : std::nullopt;
+    if (m_packs.empty())
+    {
+        return std::nullopt;
+    }
+    const auto key = Normalize(path);
+    if (!key)
+    {
+        return std::nullopt;
+    }
+    EnsureIndex();
+    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    {
+        const auto it = m_index->map.find(*key);
+        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        {
+            return std::nullopt;
+        }
+        return m_packs[it->second.pack_index]->m_state->files[it->second.file_index].size;
+    }
+    const PackArchive* pack = Resolve(*key);
+    return pack ? pack->FileSize(*key) : std::nullopt;
 }
 
 std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
                                                        std::size_t limit) const
 {
-    const PackArchive* pack = Resolve(path);
-    return pack ? pack->ReadAll(path, limit) : std::nullopt;
+    if (m_packs.empty())
+    {
+        return std::nullopt;
+    }
+    const auto key = Normalize(path);
+    if (!key)
+    {
+        return std::nullopt;
+    }
+    EnsureIndex();
+    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    {
+        const auto it = m_index->map.find(*key);
+        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        {
+            return std::nullopt;
+        }
+        const auto& state = *m_packs[it->second.pack_index]->m_state;
+        return state.ReadAllFile(state.files[it->second.file_index], limit);
+    }
+    const PackArchive* pack = Resolve(*key);
+    return pack ? pack->ReadAll(*key, limit) : std::nullopt;
 }
 
 std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t offset,
                                          std::span<std::byte> out) const
 {
-    const PackArchive* pack = Resolve(path);
-    return pack ? pack->Read(path, offset, out) : std::nullopt;
+    if (m_packs.empty())
+    {
+        return std::nullopt;
+    }
+    const auto key = Normalize(path);
+    if (!key)
+    {
+        return std::nullopt;
+    }
+    EnsureIndex();
+    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    {
+        const auto it = m_index->map.find(*key);
+        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        {
+            return std::nullopt;
+        }
+        const auto& state = *m_packs[it->second.pack_index]->m_state;
+        return state.ReadFile(state.files[it->second.file_index], offset, out);
+    }
+    const PackArchive* pack = Resolve(*key);
+    return pack ? pack->Read(*key, offset, out) : std::nullopt;
+}
+
+std::vector<std::string> PackSet::Enumerate(std::string_view directory) const
+{
+    if (m_packs.empty())
+    {
+        return {};
+    }
+    std::string match_prefix;
+    if (!directory.empty())
+    {
+        const auto key = Normalize(directory);
+        if (!key)
+        {
+            return {};
+        }
+        const PackEntry entry = Find(*key);
+        if (entry == PackEntry::File || entry == PackEntry::Hidden)
+        {
+            return {};
+        }
+        match_prefix = *key + "/";
+    }
+    EnsureIndex();
+    const bool check_shadow = m_index->has_file_dir_collision || m_index->overflow;
+    core::memory::StringSet names;
+    std::string skip_key;
+    for (const auto& pack : m_packs)
+    {
+        if (!pack)
+        {
+            continue;
+        }
+        const auto& files = pack->m_state->files;
+        auto it = match_prefix.empty()
+                      ? files.begin()
+                      : std::ranges::lower_bound(files, match_prefix, {}, &File::path);
+        while (it != files.end())
+        {
+            if (!match_prefix.empty() && !it->path.starts_with(match_prefix))
+            {
+                break;
+            }
+            const std::string_view rest = std::string_view(it->path).substr(match_prefix.size());
+            const std::size_t slash = rest.find('/');
+            const std::string_view child =
+                slash == std::string_view::npos ? rest : rest.substr(0U, slash);
+            if (!names.contains(child))
+            {
+                if (!check_shadow || Find(match_prefix + std::string(child)) != PackEntry::Hidden)
+                {
+                    names.emplace(child);
+                }
+            }
+            if (slash == std::string_view::npos)
+            {
+                ++it;
+            }
+            else
+            {
+                skip_key.assign(match_prefix);
+                skip_key.append(child);
+                skip_key.push_back('0');
+                it =
+                    std::ranges::lower_bound(std::next(it), files.end(), skip_key, {}, &File::path);
+            }
+        }
+    }
+    std::vector<std::string> out(names.begin(), names.end());
+    std::ranges::sort(out);
+    return out;
 }
 } // namespace runtime

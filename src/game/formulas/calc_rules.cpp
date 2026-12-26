@@ -2,9 +2,7 @@
 
 #include "game_canonical.h"
 #include "game_limits.h"
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -23,7 +21,7 @@ constexpr int32_t kLevelSchemaMin = 1;
 constexpr int32_t kLevelSchemaMax = std::numeric_limits<uint8_t>::max(); // Character.level is u8
 constexpr uint32_t kExpCeilingSchemaMin = 1U;
 constexpr uint32_t kExpCeilingSchemaMax =
-    static_cast<uint32_t>(runtime::detail::kSafeRewardCeiling); // stay within hook's s32 API
+    static_cast<uint32_t>(scaling::kSafeRewardCeiling); // stay within hook's s32 API
 constexpr uint32_t kPastTableExpComponentSchemaMax = 1'000'000'000U; // avoids u32 row-cost wrap
 constexpr int32_t kStatCapSchemaMin = 1;
 constexpr int32_t kStatCapSchemaMax = std::numeric_limits<uint16_t>::max(); // stat fields are u16
@@ -74,8 +72,8 @@ constexpr int32_t kBalancedReviveIntPer100 = 20;
 constexpr int32_t kCritAgiSoftCap = 120;
 constexpr int32_t kCritAgiPer100 = 15;
 constexpr int32_t kSpeedAgiPer100 = 25;
-constexpr int32_t kWalkSpeedMinPercent = runtime::detail::kFastRunSpeedMinPercent;
-constexpr int32_t kWalkSpeedMaxPercent = runtime::detail::kFastRunSpeedMaxPercent;
+constexpr int32_t kWalkSpeedMinPercent = scaling::kFastRunSpeedMinPercent;
+constexpr int32_t kWalkSpeedMaxPercent = scaling::kFastRunSpeedMaxPercent;
 
 constexpr int32_t kExtendedMaxLevel = 150;
 constexpr uint32_t kExtendedExpCeiling = 25'000'000U;
@@ -96,9 +94,9 @@ constexpr int32_t kReviveIntPer100 = 25;
 constexpr int32_t kUnboundedMaxLevel = kLevelSchemaMax;
 constexpr uint32_t kUnboundedExpCeiling = kExpCeilingSchemaMax;
 constexpr int32_t kUnboundedPostCapEfficiencyPct = 50;
-constexpr int32_t kUnboundedStatHardCap = runtime::detail::kBattleStatCap;
-constexpr int32_t kUnboundedHpCap = runtime::detail::kEnemyHpCap;
-constexpr int32_t kUnboundedApCap = runtime::detail::kEnemyApCap;
+constexpr int32_t kUnboundedStatHardCap = scaling::kBattleStatCap;
+constexpr int32_t kUnboundedHpCap = scaling::kEnemyHpCap;
+constexpr int32_t kUnboundedApCap = scaling::kEnemyApCap;
 constexpr int32_t kUnboundedPhysicalPwrPer100 = 30;
 constexpr int32_t kUnboundedPhysicalAgiPer100 = 15;
 constexpr int32_t kUnboundedControlIntPer100 = 50;
@@ -575,7 +573,7 @@ void NormalizeLevels(CalcLevelRules* lv)
     }
     lv->past_table_exp_base = std::min(lv->past_table_exp_base, kPastTableExpComponentSchemaMax);
     lv->past_table_exp_step = std::min(lv->past_table_exp_step, kPastTableExpComponentSchemaMax);
-    lv->scaling_curve = ClampI32(lv->scaling_curve, 0, runtime::detail::kMaxScaleCurve);
+    lv->scaling_curve = ClampI32(lv->scaling_curve, 0, scaling::kMaxScaleCurve);
 }
 
 void NormalizeScalingRule(CalcScaleRule* rule)
@@ -686,7 +684,7 @@ bool ValidLevels(const CalcLevelRules& lv)
            InRange(lv.ap_cap, kApCapSchemaMin, kStatCapSchemaMax) && lv.past_table_exp_base >= 1U &&
            lv.past_table_exp_base <= kPastTableExpComponentSchemaMax &&
            lv.past_table_exp_step <= kPastTableExpComponentSchemaMax &&
-           InRange(lv.scaling_curve, 0, runtime::detail::kMaxScaleCurve);
+           InRange(lv.scaling_curve, 0, scaling::kMaxScaleCurve);
 }
 
 bool ValidScaleTerm(const CalcScaleTerm& term)
@@ -763,10 +761,9 @@ int CalcRulesValidate(const CalcRules* rules)
 int32_t CalcScaleEffectiveSource(int32_t raw, const CalcScaleRule* rule)
 {
     const int32_t full = GameCanonicalPercentFull();
-    const int64_t scaled = rule == nullptr
-                               ? std::max<int64_t>(raw, 0)
-                               : runtime::detail::SoftCap(raw, rule->source_soft_cap,
-                                                          rule->post_cap_efficiency_pct, full);
+    const int64_t scaled = rule == nullptr ? std::max<int64_t>(raw, 0)
+                                           : scaling::SoftCap(raw, rule->source_soft_cap,
+                                                              rule->post_cap_efficiency_pct, full);
     return ClampI64ToI32(scaled, 0, INT_MAX);
 }
 

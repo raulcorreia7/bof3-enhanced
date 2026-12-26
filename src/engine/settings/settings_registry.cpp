@@ -1,5 +1,6 @@
 #include "engine/settings/settings_registry.h"
 
+#include "base/text/strings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 
@@ -103,12 +104,11 @@ public:
         const std::size_t eq = assignment.find('=');
         if (eq != std::string_view::npos)
         {
-            std::string_view key = assignment.substr(0U, eq);
-            while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+            const std::string_view key = core::TrimAscii(assignment.substr(0U, eq));
+            if (Find(key) != nullptr)
             {
-                key.remove_suffix(1U);
+                NotifyChanged(key);
             }
-            NotifyChanged(key);
         }
         return true;
     }

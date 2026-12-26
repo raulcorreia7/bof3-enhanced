@@ -1,6 +1,7 @@
 #include "engine/native_mod_loader.h"
 
 #include "base/fs/fs.h"
+#include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "engine/assets/asset_source.h"
@@ -8,7 +9,6 @@
 #include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
-#include <picosha2.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -114,7 +114,7 @@ bool VerifyLibrarySHA256(const std::filesystem::path& library_path,
                                 core::PathUTF8(library_path), read_err);
         return false;
     }
-    if (picosha2::hash256_hex_string(*bytes) != *expected_sha256)
+    if (core::Sha256::Hex(*bytes) != *expected_sha256)
     {
         error_out =
             std::format(R"(native library "{}" SHA-256 mismatch)", core::PathUTF8(library_path));
@@ -419,8 +419,7 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
                                 core::PathUTF8(request.archive_path));
         return std::nullopt;
     }
-    const auto* raw = reinterpret_cast<const unsigned char*>(bytes->data());
-    if (picosha2::hash256_hex_string(raw, raw + bytes->size()) != request.expected_sha256)
+    if (core::Sha256::Hex(*bytes) != request.expected_sha256)
     {
         error_out = std::format(R"(PK4 native binary "{}" SHA-256 mismatch)", normalized);
         return std::nullopt;

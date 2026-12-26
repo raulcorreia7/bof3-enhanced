@@ -507,7 +507,8 @@ public:
     BuildSpectralFallbackMask(int width, int height, std::span<const std::uint32_t> original,
                               std::string_view id)
     {
-        if (!HasSpectralBrightmapRules() || IsSpectralTextureExcluded(id))
+        const auto active_rules = ActiveBrightmapRules();
+        if (active_rules == nullptr || active_rules->rules.empty() || IsSpectralTextureExcluded(id))
         {
             return {};
         }
@@ -517,6 +518,7 @@ public:
             return {};
         }
         constexpr std::size_t kRgbaChannels = 4U;
+        constexpr float kByteMax = 255.0F;
         auto mask = std::make_shared<platform::media::DecodedImage>();
         mask->width = width;
         mask->height = height;
@@ -529,7 +531,13 @@ public:
             const auto g = static_cast<std::uint8_t>((px >> 8U) & 0xFFU);
             const auto b = static_cast<std::uint8_t>((px >> 16U) & 0xFFU);
             const auto a = static_cast<std::uint8_t>((px >> 24U) != 0U ? 255U : 0U);
-            const std::uint8_t em = EvaluateSpectralBrightmap(r, g, b, a);
+            const float gain = EvaluateSpectralBrightmap(*active_rules, r, g, b, a);
+            if (gain <= 0.0F)
+            {
+                continue;
+            }
+            const auto em =
+                static_cast<std::uint8_t>(std::lround(std::clamp(gain, 0.0F, 1.0F) * kByteMax));
             if (em == 0U)
             {
                 continue;

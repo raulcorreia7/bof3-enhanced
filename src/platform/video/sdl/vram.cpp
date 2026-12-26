@@ -284,7 +284,10 @@ bool CreateVRAMAndSampler()
 unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
-    const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
+    const unsigned max_dim =
+        static_cast<unsigned>((psx::WidescreenHostExtraCols() > 0 && CanDropDisplayTargetsForWide())
+                                  ? std::max(kVRAMWidth, WideLogicalWidth())
+                                  : kVRAMWidth);
     const unsigned tex_limit = EffectiveMaxTextureDim();
     while (scale > 1U && max_dim * scale > tex_limit)
     {
@@ -298,9 +301,23 @@ unsigned ResolveTargetInternalRes()
     const GPUContext& gpu = ActiveGPU();
     if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
     {
+        int px_w = gpu.present.win_w;
+        int px_h = gpu.present.win_h;
+        if (!gpu.res.headless_mode && gpu.res.window != nullptr)
+        {
+            int phys_w = 0;
+            int phys_h = 0;
+            if (SDL_GetWindowSizeInPixels(gpu.res.window, &phys_w, &phys_h) && phys_w > 0 &&
+                phys_h > 0)
+            {
+                px_w = phys_w;
+                px_h = phys_h;
+            }
+        }
+        const PresentRect safe = DrawableSafeArea(px_w, px_h);
         const unsigned auto_scale = ResolveAutoInternalResScale(
-            gpu.present.win_w, gpu.present.win_h, EffectiveDisplayWidth(), gpu.disp_h,
-            gpu.present.present_aspect_mode, AutoInternalResCap(SDL_GetSystemRAM()));
+            safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
+            AutoInternalResCap(SDL_GetSystemRAM()));
         return ClampInternalRes(auto_scale);
     }
     return ClampInternalRes(gpu.present.pending_internal_res);
@@ -310,20 +327,6 @@ bool HasRgb24Shadow() noexcept
 {
     return ActiveGPU().targets.rgb24_shadow_valid &&
            ActiveGPU().targets.rgb24_shadow.size() == kVRAMPixels;
-}
-
-void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
-{
-    if (!HasRgb24Shadow())
-    {
-        return;
-    }
-    for (int y = area.y; y < area.y + area.h; ++y)
-    {
-        auto* row = ActiveGPU().targets.rgb24_shadow.data() +
-                    (static_cast<std::size_t>(y) * kVRAMWidth) + area.x;
-        std::fill_n(row, area.w, word);
-    }
 }
 
 void UpdateRgb24ShadowLoad(const psx::VideoRect& rect, const SDL_Rect& area,
@@ -760,29 +763,145 @@ void PackRgbaTo5551Neon(const std::uint8_t* src, std::uint8_t* dst_le16,
 }
 #endif
 
+constexpr bool HasUniformBytes(std::uint16_t word) noexcept
+{
+    return (word & 0xFFU) == (word >> 8U);
+}
+
+void FillU16ScalarLoop(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
+{
+    if (HasUniformBytes(word))
+    {
+        std::memset(dst, static_cast<int>(word & 0xFFU), count * sizeof(std::uint16_t));
+        return;
+    }
+    constexpr std::size_t kWordsPerU64 = 4U;
+    const std::uint64_t wide = static_cast<std::uint64_t>(word) * 0x0001000100010001ULL;
+    std::size_t i = 0U;
+    for (; i + kWordsPerU64 <= count; i += kWordsPerU64)
+    {
+        std::memcpy(dst + i, &wide, sizeof(wide));
+    }
+    for (; i < count; ++i)
+    {
+        dst[i] = word;
+    }
+}
+
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+void FillU16Sse2(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
+{
+    if (HasUniformBytes(word))
+    {
+        std::memset(dst, static_cast<int>(word & 0xFFU), count * sizeof(std::uint16_t));
+        return;
+    }
+    constexpr std::size_t kVecWords = 8U;
+    constexpr std::size_t kUnrollWords = 32U;
+    const __m128i v = _mm_set1_epi16(static_cast<short>(word));
+    std::size_t i = 0U;
+    for (; i + kUnrollWords <= count; i += kUnrollWords)
+    {
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), v);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i + kVecWords), v);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i + (kVecWords * 2U)), v);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i + (kVecWords * 3U)), v);
+    }
+    for (; i + kVecWords <= count; i += kVecWords)
+    {
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), v);
+    }
+    if (i < count)
+    {
+        FillU16ScalarLoop(dst + i, count - i, word);
+    }
+}
+
+__attribute__((target("avx2"))) void FillU16Avx2(std::uint16_t* dst, std::size_t count,
+                                                 std::uint16_t word) noexcept
+{
+    if (HasUniformBytes(word))
+    {
+        std::memset(dst, static_cast<int>(word & 0xFFU), count * sizeof(std::uint16_t));
+        return;
+    }
+    constexpr std::size_t kVecWords = 16U;
+    constexpr std::size_t kUnrollWords = 64U;
+    const __m256i v = _mm256_set1_epi16(static_cast<short>(word));
+    std::size_t i = 0U;
+    for (; i + kUnrollWords <= count; i += kUnrollWords)
+    {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), v);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + kVecWords), v);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + (kVecWords * 2U)), v);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + (kVecWords * 3U)), v);
+    }
+    for (; i + kVecWords <= count; i += kVecWords)
+    {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), v);
+    }
+    if (i < count)
+    {
+        FillU16Sse2(dst + i, count - i, word);
+    }
+}
+#endif
+
+#if defined(__ARM_NEON)
+void FillU16Neon(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
+{
+    if (HasUniformBytes(word))
+    {
+        std::memset(dst, static_cast<int>(word & 0xFFU), count * sizeof(std::uint16_t));
+        return;
+    }
+    constexpr std::size_t kVecWords = 8U;
+    constexpr std::size_t kUnrollWords = 32U;
+    const uint16x8_t v = vdupq_n_u16(word);
+    std::size_t i = 0U;
+    for (; i + kUnrollWords <= count; i += kUnrollWords)
+    {
+        vst1q_u16(dst + i, v);
+        vst1q_u16(dst + i + kVecWords, v);
+        vst1q_u16(dst + i + (kVecWords * 2U), v);
+        vst1q_u16(dst + i + (kVecWords * 3U), v);
+    }
+    for (; i + kVecWords <= count; i += kVecWords)
+    {
+        vst1q_u16(dst + i, v);
+    }
+    if (i < count)
+    {
+        FillU16ScalarLoop(dst + i, count - i, word);
+    }
+}
+#endif
+
 using ExpandFn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
 using PackFn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
+using FillU16Fn = void (*)(std::uint16_t*, std::size_t, std::uint16_t) noexcept;
 
 struct VRAMSimdKernels
 {
     const char* name = "scalar";
     ExpandFn expand = &Expand5551ToRgbaScalarLoop;
     PackFn pack = &PackRgbaTo5551ScalarLoop;
+    FillU16Fn fill_u16 = &FillU16ScalarLoop;
 };
 
 constexpr std::array<VRAMSimdKernels, 4> kVRAMSimdTable = {{
-    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
-    {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2},
-    {"avx2", &Expand5551ToRgbaAvx2, &PackRgbaTo5551Avx2},
+    {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2, &FillU16Sse2},
+    {"avx2", &Expand5551ToRgbaAvx2, &PackRgbaTo5551Avx2, &FillU16Avx2},
 #else
-    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
-    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #endif
 #if defined(__ARM_NEON)
-    {"neon", &Expand5551ToRgbaNeon, &PackRgbaTo5551Neon},
+    {"neon", &Expand5551ToRgbaNeon, &PackRgbaTo5551Neon, &FillU16Neon},
 #else
-    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #endif
 }};
 
@@ -791,6 +910,32 @@ const VRAMSimdKernels& ActiveVRAMSimd() noexcept
     return platform::gfx::ActiveSimdKernel<false>(kVRAMSimdTable);
 }
 
+void FillU16(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
+{
+    ActiveVRAMSimd().fill_u16(dst, count, word);
+}
+
+}
+
+void UpdateRgb24ShadowFill(const SDL_Rect& area, std::uint16_t word)
+{
+    if (!HasRgb24Shadow() || area.w <= 0 || area.h <= 0)
+    {
+        return;
+    }
+    std::uint16_t* base = ActiveGPU().targets.rgb24_shadow.data();
+    const auto width = static_cast<std::size_t>(area.w);
+    const auto height = static_cast<std::size_t>(area.h);
+    if (area.x == 0 && area.w == kVRAMWidth)
+    {
+        FillU16(base + (static_cast<std::size_t>(area.y) * kVRAMWidth), width * height, word);
+        return;
+    }
+    for (int y = area.y; y < area.y + area.h; ++y)
+    {
+        auto* row = base + (static_cast<std::size_t>(y) * kVRAMWidth) + area.x;
+        FillU16(row, width, word);
+    }
 }
 
 void ConvertRgb5551PixelToRgba(std::uint16_t v, std::uint8_t* dst) noexcept
@@ -1384,6 +1529,15 @@ void ReleaseWideTargets()
     ActiveGPU().targets.wide_requested_w = 0U;
     ActiveGPU().targets.wide_requested_h = 0U;
     ActiveGPU().targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
+    PostPass(PostSlot::GameUIPage0).ResetTarget();
+    PostPass(PostSlot::GameUIPage1).ResetTarget();
+    PostPass(PostSlot::TopFadePage0).ResetTarget();
+    PostPass(PostSlot::TopFadePage1).ResetTarget();
+    for (auto& page : ActiveGPU().present.pages)
+    {
+        page.game_ui = OverlayLayerState::Empty;
+        page.top_fade = OverlayLayerState::Empty;
+    }
 }
 
 void ReleaseDisplayTargets()
@@ -1546,11 +1700,18 @@ bool EnsureWideTarget(bool seed_from_vram)
     {
         return false;
     }
-    unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
-    unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
-    unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
-    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
+    const int logical_w = WideLogicalWidth();
+    const int logical_h = kWideBaseHeight;
+    if (logical_w <= 0 || logical_h <= 0)
+    {
+        return false;
+    }
     const unsigned tex_limit = EffectiveMaxTextureDim();
+    unsigned scale = ClampWideTargetScale(TargetRenderScaleFor(ActiveGPU().present.internal_res),
+                                          logical_w, logical_h, tex_limit);
+    unsigned w = static_cast<unsigned>(logical_w) * scale;
+    unsigned h = static_cast<unsigned>(logical_h) * scale;
+    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
     if (w == 0U || h == 0U || w > tex_limit || h > tex_limit)
     {
         return false;
@@ -1675,8 +1836,10 @@ bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
     }
     if (wide_only)
     {
+        const unsigned expected_wide_scale = ClampWideTargetScale(
+            next_render, WideLogicalWidth(), kWideBaseHeight, EffectiveMaxTextureDim());
         const bool wide_ok =
-            !targets.wide_target || (targets.wide_target_scale == next_render &&
+            !targets.wide_target || (targets.wide_target_scale == expected_wide_scale &&
                                      targets.wide_requested_samples == next_samples);
         return wide_ok && !HasDisplayTarget();
     }

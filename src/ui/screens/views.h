@@ -5,7 +5,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
-#include "platform/video/video.h"
+#include "platform/api/video_types.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 

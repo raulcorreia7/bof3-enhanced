@@ -1,3 +1,4 @@
+#include "base/memory/string_map.h"
 #include "features/mods/script/manifest.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <queue>
 #include <span>
 #include <string>
 #include <string_view>
@@ -489,13 +491,14 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 30> kKeys{
-        "schema",       "api_version",     "id",        "name",       "description",
-        "api",          "scripts",         "internals", "version",    "dependencies",
-        "settings",     "capabilities",    "author",    "category",   "min_engine_version",
-        "heap_mb",      "interrupts",      "native",    "theme",      "profile",
-        "localization", "emblem",          "font",      "textures",   "movie",
-        "media",        "default_enabled", "ui_layout", "brightmaps", "mapping"};
+    constexpr std::array<std::string_view, 31> kKeys{
+        "schema",       "api_version",     "id",        "name",          "description",
+        "api",          "scripts",         "internals", "version",       "dependencies",
+        "settings",     "capabilities",    "author",    "category",      "min_engine_version",
+        "heap_mb",      "interrupts",      "native",    "theme",         "profile",
+        "localization", "emblem",          "font",      "textures",      "movie",
+        "media",        "default_enabled", "ui_layout", "scaling_rules", "brightmaps",
+        "mapping"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -568,6 +571,7 @@ bool ReadOptionalPackMeta(const toml::table& root, PackManifest& pack)
         pack.default_enabled = *enabled;
     }
     return OptionalSafePath(root, "ui_layout", pack.ui_layout) &&
+           OptionalSafePath(root, "scaling_rules", pack.scaling_rules) &&
            OptionalSafePath(root, "brightmaps", pack.brightmaps) &&
            OptionalSafePath(root, "mapping", pack.mapping);
 }
@@ -755,6 +759,7 @@ bool PackShape(const toml::table& root)
                          static_cast<std::size_t>(root.contains("localization")) +
                          static_cast<std::size_t>(textures) + static_cast<std::size_t>(movie);
     const auto aux = static_cast<std::size_t>(root.contains("ui_layout")) +
+                     static_cast<std::size_t>(root.contains("scaling_rules")) +
                      static_cast<std::size_t>(root.contains("brightmaps")) +
                      static_cast<std::size_t>(root.contains("mapping")) +
                      static_cast<std::size_t>(root.contains("media"));
@@ -824,49 +829,63 @@ std::optional<std::string> Violation(const Node& mod, const Dependency& dependen
     return std::nullopt;
 }
 
-std::expected<std::vector<std::size_t>, std::string> After(std::span<const Node> mods,
-                                                           const Node& mod)
-{
-    std::vector<std::size_t> after;
-    for (const auto& dependency : mod.manifest->dependencies)
-    {
-        const auto found = std::ranges::find(mods, dependency.id, &Node::id);
-        const bool present = found != mods.end();
-        if (auto violation = Violation(mod, dependency, present))
-        {
-            return std::unexpected(std::move(*violation));
-        }
-        const bool ordered = dependency.kind == DependencyKind::Required ||
-                             dependency.kind == DependencyKind::Optional;
-        if (present && ordered)
-        {
-            after.push_back(static_cast<std::size_t>(found - mods.begin()));
-        }
-    }
-    return after;
-}
+constexpr std::size_t kNoEdge = std::numeric_limits<std::size_t>::max();
 
-std::size_t NextReady(std::span<const Node> mods, std::span<const std::vector<std::size_t>> after,
-                      const std::vector<bool>& placed)
+struct DependencyGraph
 {
-    auto next = mods.size();
-    for (std::size_t i = 0; i < mods.size(); ++i)
+    std::vector<std::size_t> head;
+    std::vector<std::size_t> to;
+    std::vector<std::size_t> next_edge;
+    std::vector<std::size_t> indegree;
+};
+
+std::expected<DependencyGraph, std::string> BuildDependencyGraph(std::span<const Node> mods)
+{
+    const std::size_t count = mods.size();
+    ankerl::unordered_dense::map<std::string_view, std::size_t> index_by_id;
+    index_by_id.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
     {
-        const bool ready =
-            !placed[i] && std::ranges::all_of(after[i], [&](std::size_t d) { return placed[d]; });
-        if (ready && (next == mods.size() || mods[i].id < mods[next].id))
+        // Keep the first matching index if duplicate IDs are supplied.
+        index_by_id.try_emplace(mods[i].id, i);
+    }
+
+    DependencyGraph graph;
+    graph.head.assign(count, kNoEdge);
+    graph.indegree.assign(count, 0U);
+    graph.to.reserve(count);
+    graph.next_edge.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto& mod = mods[i];
+        for (const auto& dependency : mod.manifest->dependencies)
         {
-            next = i;
+            const auto found = index_by_id.find(dependency.id);
+            const bool present = found != index_by_id.end();
+            if (auto violation = Violation(mod, dependency, present))
+            {
+                return std::unexpected(std::move(*violation));
+            }
+            const bool ordered = dependency.kind == DependencyKind::Required ||
+                                 dependency.kind == DependencyKind::Optional;
+            if (present && ordered)
+            {
+                const std::size_t dep = found->second;
+                graph.to.push_back(i);
+                graph.next_edge.push_back(graph.head[dep]);
+                graph.head[dep] = graph.to.size() - 1U;
+                ++graph.indegree[i];
+            }
         }
     }
-    return next;
+    return graph;
 }
 
 bool HasPayloadKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 9> kPayloadKeys{
-        "theme",    "profile",   "localization", "emblem", "font",
-        "textures", "ui_layout", "brightmaps",   "mapping"};
+    constexpr std::array<std::string_view, 10> kPayloadKeys{
+        "theme",    "profile",   "localization",  "emblem",     "font",
+        "textures", "ui_layout", "scaling_rules", "brightmaps", "mapping"};
     return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
 }
 
@@ -1024,27 +1043,48 @@ ParseCatalogManifest(std::string_view text)
 
 std::expected<std::vector<std::size_t>, std::string> LoadOrder(std::span<const Node> mods)
 {
-    std::vector<std::vector<std::size_t>> after;
-    for (const auto& mod : mods)
+    const std::size_t count = mods.size();
+    if (count == 0U)
     {
-        auto edges = After(mods, mod);
-        if (!edges)
-        {
-            return std::unexpected(std::move(edges.error()));
-        }
-        after.push_back(std::move(*edges));
+        return std::vector<std::size_t>{};
     }
-    std::vector<std::size_t> order;
-    std::vector<bool> placed(mods.size());
-    while (order.size() < mods.size())
+    auto graph = BuildDependencyGraph(mods);
+    if (!graph)
     {
-        const auto next = NextReady(mods, after, placed);
-        if (next == mods.size())
+        return std::unexpected(std::move(graph.error()));
+    }
+    std::vector<std::size_t> initial_ready;
+    initial_ready.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (graph->indegree[i] == 0U)
         {
-            return std::unexpected(std::string("Mod dependencies form a cycle"));
+            initial_ready.push_back(i);
         }
-        placed[next] = true;
+    }
+    const auto worse = [mods](std::size_t lhs, std::size_t rhs) noexcept
+    { return mods[lhs].id != mods[rhs].id ? mods[lhs].id > mods[rhs].id : lhs > rhs; };
+    std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(worse)> ready(
+        worse, std::move(initial_ready));
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    while (!ready.empty())
+    {
+        const std::size_t next = ready.top();
+        ready.pop();
         order.push_back(next);
+        for (std::size_t edge = graph->head[next]; edge != kNoEdge; edge = graph->next_edge[edge])
+        {
+            const std::size_t dependent = graph->to[edge];
+            if (--graph->indegree[dependent] == 0U)
+            {
+                ready.push(dependent);
+            }
+        }
+    }
+    if (order.size() < count)
+    {
+        return std::unexpected(std::string("Mod dependencies form a cycle"));
     }
     return order;
 }

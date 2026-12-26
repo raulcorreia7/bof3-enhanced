@@ -40,7 +40,6 @@ namespace platform::input
 namespace
 {
 constexpr float kAxisMax = static_cast<float>(SDL_JOYSTICK_AXIS_MAX);
-constexpr float kDigitalThreshold = 0.5F;
 
 struct SDLFreeDeleter
 {
@@ -129,53 +128,21 @@ void MergePadDeviceState(const psx::PadDeviceState& src, psx::PadDeviceState& ds
 }
 } // namespace
 
-std::uint16_t PollDefaultKeyboard()
-{
-    static const auto s_scancodes = []
-    {
-        std::array<SDL_Scancode, psx::kDefaultPadBindings.size()> out{};
-        for (std::size_t i = 0U; i < psx::kDefaultPadBindings.size(); ++i)
-        {
-            out[i] = SDL_GetScancodeFromName(std::string(psx::kDefaultPadBindings[i].key).c_str());
-        }
-        return out;
-    }();
-    int n = 0;
-    const bool* keys = SDL_GetKeyboardState(&n);
-    std::uint16_t mask = 0U;
-    for (std::size_t i = 0U; keys != nullptr && i < s_scancodes.size(); ++i)
-    {
-        if (const int sc = static_cast<int>(s_scancodes[i]); sc > 0 && sc < n && keys[sc])
-        {
-            mask |= psx::kDefaultPadBindings[i].bit;
-        }
-    }
-    return mask;
-}
-
 void MergeGamepadState(GamepadHandle pad_handle, psx::PadDeviceState& out)
 {
     auto* pad = static_cast<SDL_Gamepad*>(pad_handle.value);
+    psx::PadDeviceState sampled{};
     for (const PadBtnEntry& e : kGamepadTable)
     {
-        out.buttons[static_cast<std::size_t>(e.tok)] |= SDL_GetGamepadButton(pad, e.sdl);
+        sampled.buttons[static_cast<std::size_t>(e.tok)] = SDL_GetGamepadButton(pad, e.sdl);
     }
-    const auto pick = [](float sx, float sy, float& dx, float& dy)
-    {
-        if ((sx * sx) + (sy * sy) > (dx * dx) + (dy * dy))
-        {
-            dx = sx;
-            dy = sy;
-        }
-    };
-    pick(NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX)),
-         NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY)), out.left_x, out.left_y);
-    pick(NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX)),
-         NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)), out.right_x, out.right_y);
-    out.left_trigger = std::max(out.left_trigger,
-                                NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)));
-    out.right_trigger = std::max(out.right_trigger,
-                                 NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)));
+    sampled.left_x = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX));
+    sampled.left_y = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY));
+    sampled.right_x = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX));
+    sampled.right_y = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
+    sampled.left_trigger = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+    sampled.right_trigger = NormAxis(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    MergePadDeviceState(sampled, out);
 }
 
 template <typename Fn> void ForEachGamepadID(Fn&& fn)
@@ -186,24 +153,6 @@ template <typename Fn> void ForEachGamepadID(Fn&& fn)
     {
         fn(ids.get()[i]);
     }
-}
-
-std::uint16_t PadStateToDigital(const psx::PadDeviceState& s) noexcept
-{
-    std::uint16_t mask = 0U;
-    const auto add = [&](bool on, std::uint16_t bit)
-    { mask = static_cast<std::uint16_t>(mask | (on ? bit : 0U)); };
-    for (const PadBtnEntry& e : kGamepadTable)
-    {
-        add(s.buttons[static_cast<std::size_t>(e.tok)], e.bit);
-    }
-    add(s.left_x < -kDigitalThreshold, psx::detail::kLeft);
-    add(s.left_x > kDigitalThreshold, psx::detail::kRight);
-    add(s.left_y < -kDigitalThreshold, psx::detail::kUp);
-    add(s.left_y > kDigitalThreshold, psx::detail::kDown);
-    add(s.left_trigger > kDigitalThreshold, psx::detail::kL2);
-    add(s.right_trigger > kDigitalThreshold, psx::detail::kR2);
-    return mask;
 }
 
 void GamepadPool::Deleter::operator()(void* pad) const noexcept
@@ -554,26 +503,6 @@ int GamepadPool::Sample(psx::PadDeviceState& out) const
 
 namespace
 {
-void HandleHostKeyDown(const SDL_KeyboardEvent& key)
-{
-    if (key.repeat)
-    {
-        return;
-    }
-    const bool alt = (key.mod & SDL_KMOD_ALT) != 0U;
-    if (key.key == SDLK_ESCAPE)
-    {
-        RequestQuit();
-    }
-    else if (key.key == SDLK_F11 || (alt && key.key == SDLK_RETURN))
-    {
-        ToggleFullscreen();
-    }
-}
-} // namespace
-
-namespace
-{
 constexpr std::array<std::string_view, 2> kTouchFirstPlatforms = {"Android", "iOS"};
 
 bool TouchFirstPlatform() noexcept
@@ -807,87 +736,6 @@ void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t windo
     }
 }
 
-DefaultPadHost::DefaultPadHost()
-{
-    (void)m_pads.OpenConnected();
-    m_touch.ConfigureFromHostWindow();
-    if (m_touch.Active())
-    {
-        ShowTouchOverlay();
-    }
-    SetHostEventListener(HostEventPriority::Input, this);
-}
-
-DefaultPadHost::~DefaultPadHost()
-{
-    RemoveHostEventListener(HostEventPriority::Input, this);
-    if (m_overlay)
-    {
-        gfx::SetOverlayHooks(nullptr);
-        m_overlay->OnDestroy();
-    }
-}
-
-namespace
-{
-TouchOverlayFactory s_touch_overlay_factory = nullptr;
-} // namespace
-
-void SetTouchOverlayFactory(TouchOverlayFactory factory) noexcept
-{
-    s_touch_overlay_factory = factory;
-}
-
-void DefaultPadHost::ShowTouchOverlay()
-{
-    if (s_touch_overlay_factory != nullptr)
-    {
-        m_overlay = s_touch_overlay_factory(m_touch.Pad());
-    }
-    gfx::SetOverlayHooks(m_overlay.get());
-}
-
-void DefaultPadHost::OnEvent(const HostEvent& host_event)
-{
-    if (host_event.native == nullptr)
-    {
-        return;
-    }
-    const auto& event = *static_cast<const SDL_Event*>(host_event.native);
-    if (event.type == SDL_EVENT_GAMEPAD_ADDED)
-    {
-        (void)m_pads.Add(static_cast<std::uint32_t>(event.gdevice.which));
-    }
-    else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
-    {
-        (void)m_pads.Remove(static_cast<std::uint32_t>(event.gdevice.which));
-    }
-    else if (event.type == SDL_EVENT_KEY_DOWN)
-    {
-        HandleHostKeyDown(event.key);
-    }
-    m_touch.Events().OnEvent(host_event);
-    if (m_touch.Active() && !m_overlay)
-    {
-        ShowTouchOverlay();
-    }
-}
-
-std::uint16_t DefaultPadHost::PollPort1()
-{
-    if (!IsWindowFocused())
-    {
-        m_touch.Release();
-        return 0U;
-    }
-    psx::PadDeviceState snap{};
-    const int connected = m_pads.Sample(snap);
-    auto mask = static_cast<std::uint16_t>(PollDefaultKeyboard() | PadStateToDigital(snap));
-    m_touch.ConfigureFromHostWindow();
-    m_touch.Pad().SetGamepadConnected(connected > 0);
-    mask = static_cast<std::uint16_t>(mask | PadStateToDigital(m_touch.Pad().State()));
-    m_touch.Pad().Latch();
-    return mask;
-}
+void SetTouchOverlayFactory(TouchOverlayFactory) noexcept {}
 
 } // namespace platform::input

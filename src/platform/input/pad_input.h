@@ -23,10 +23,8 @@ class IOverlayHooks;
 namespace platform::input
 {
 
-[[nodiscard]] std::uint16_t PollDefaultKeyboard();
 void ConfigureGamepadHints();
 void MergeGamepadState(GamepadHandle pad, psx::PadDeviceState& out);
-[[nodiscard]] std::uint16_t PadStateToDigital(const psx::PadDeviceState& state) noexcept;
 
 class GamepadPool final : public IPadInputSource
 {
@@ -156,25 +154,5 @@ private:
 
 using TouchOverlayFactory = std::unique_ptr<gfx::IOverlayHooks> (*)(const TouchPadController&);
 void SetTouchOverlayFactory(TouchOverlayFactory factory) noexcept;
-
-class DefaultPadHost final : public IEventListener
-{
-public:
-    DefaultPadHost();
-    ~DefaultPadHost() override;
-
-    DefaultPadHost(const DefaultPadHost&) = delete;
-    DefaultPadHost& operator=(const DefaultPadHost&) = delete;
-
-    void OnEvent(const HostEvent& event) override;
-    [[nodiscard]] std::uint16_t PollPort1();
-
-private:
-    void ShowTouchOverlay();
-
-    GamepadPool m_pads;
-    TouchInput m_touch{false};
-    std::unique_ptr<gfx::IOverlayHooks> m_overlay;
-};
 
 } // namespace platform::input

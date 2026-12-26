@@ -2,8 +2,7 @@
 #include "calc_detail.h"
 #include "calc_rules.h"
 #include "game_canonical.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -110,9 +109,9 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     {
         return static_cast<uint32_t>(VanillaRow(character_index, row_index).exp);
     }
-    return runtime::detail::EvalPostTableExp(
-        row_index, vanilla_rows, levels->past_table_exp_base, levels->past_table_exp_step,
-        levels->exp_ceiling, static_cast<runtime::detail::ScaleCurve>(levels->scaling_curve));
+    return scaling::EvalPostTableExp(row_index, vanilla_rows, levels->past_table_exp_base,
+                                     levels->past_table_exp_step, levels->exp_ceiling,
+                                     static_cast<scaling::ScaleCurve>(levels->scaling_curve));
 }
 
 void RowGains(int character_index, int row_index, const CalcLevelRules* levels, CalcLevelGains* out)
@@ -219,8 +218,8 @@ int32_t CapStat(const CalcLevelRules* levels, CalcValue stat, int32_t raw_value)
         hard_cap = levels->ap_cap;
     }
     const int32_t full = GameCanonicalPercentFull();
-    const int64_t value = runtime::detail::SoftCap(raw_value, levels->stat_soft_cap,
-                                                   levels->post_cap_efficiency_pct, full);
+    const int64_t value =
+        scaling::SoftCap(raw_value, levels->stat_soft_cap, levels->post_cap_efficiency_pct, full);
     if (value > hard_cap)
     {
         return hard_cap;

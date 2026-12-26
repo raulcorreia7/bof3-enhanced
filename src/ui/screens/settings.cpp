@@ -232,6 +232,7 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
             out.window_frame = base.window_frame;
             out.scrollbar_thumb = base.scrollbar_thumb;
             out.panel_tile = base.panel_tile;
+            out.panel_tile_tex = base.panel_tile_tex;
             out.panel_tiles = base.panel_tiles;
             out.cursor = base.cursor;
             out.cursor_alt = base.cursor_alt;

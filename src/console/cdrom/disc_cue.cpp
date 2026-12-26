@@ -43,7 +43,7 @@ constexpr std::uint32_t kRecordSize = 10;
 constexpr std::uint32_t kRecordNameLength = 32;
 constexpr std::uint32_t kRecordName = 33;
 constexpr std::string_view kFilePrefix = "FILE ";
-constexpr std::size_t kMaxFindCacheEntries = 64U;
+constexpr std::size_t kMaxFindCacheEntries = 4096U;
 constexpr std::size_t kPathScratchBytes = 512U;
 
 using File = core::memory::UniqueFile;

@@ -134,6 +134,7 @@ struct PackManifest
     std::optional<std::string> emblem;
     std::optional<std::string> font;
     std::optional<std::string> ui_layout;
+    std::optional<std::string> scaling_rules;
     std::optional<std::string> brightmaps;
     std::optional<std::string> mapping;
     bool default_enabled = false;

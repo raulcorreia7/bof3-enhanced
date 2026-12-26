@@ -3,7 +3,9 @@
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
+#include "engine/data/data_loaders.h"
 #include "engine/hud_layout.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
@@ -19,6 +21,7 @@
 #include <picosha2.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +29,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -63,6 +67,10 @@ std::pair<std::string_view, std::string_view> AuxiliaryKey(const ModPack& pack) 
     if (!pack.ui_layout.empty())
     {
         return {"ui_layout", pack.ui_layout};
+    }
+    if (!pack.scaling_rules.empty())
+    {
+        return {"scaling_rules", pack.scaling_rules};
     }
     if (!pack.brightmaps.empty())
     {
@@ -112,13 +120,19 @@ std::string SelectionKey(const ModPack& pack)
     std::string source;
     const auto [kind, data] = ResolveSelectionPayload(pack, source);
     std::string combined;
-    combined.reserve(data.size() + 2U + pack.font_hex.size() + pack.ui_layout.size());
+    combined.reserve(data.size() + 3U + pack.font_hex.size() + pack.ui_layout.size() +
+                     pack.scaling_rules.size());
     combined.append(data).push_back('\0');
     combined.append(pack.font_hex);
     if (kind != "ui_layout" && !pack.ui_layout.empty())
     {
         combined.push_back('\0');
         combined.append(pack.ui_layout);
+    }
+    if (kind != "scaling_rules" && !pack.scaling_rules.empty())
+    {
+        combined.push_back('\0');
+        combined.append(pack.scaling_rules);
     }
     std::string digest;
     picosha2::hash256_hex_string(combined, digest);
@@ -168,6 +182,8 @@ bool ValidDisplayPayload(const ModPack& pack)
 {
     return (pack.theme.empty() || ui::ValidateModTheme(pack.theme)) &&
            (pack.ui_layout.empty() || runtime::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
+           (pack.scaling_rules.empty() ||
+            runtime::data::ValidateScalingConfigTOML(pack.scaling_rules)) &&
            (pack.brightmaps.empty() ||
             ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
@@ -185,14 +201,445 @@ std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
     return std::format("{} {}", pack.id, setting.key);
 }
 
+bool HasSlot(const ModPack& pack) noexcept
+{
+    return !pack.theme.empty() || !pack.profile.empty() || !pack.localization.empty() ||
+           !pack.ui_layout.empty() || !pack.brightmaps.empty();
+}
+
 bool SameSlot(const ModPack& lhs, const ModPack& rhs)
 {
     return (!lhs.theme.empty() && !rhs.theme.empty()) ||
            (!lhs.profile.empty() && !rhs.profile.empty()) ||
            (!lhs.localization.empty() && !rhs.localization.empty()) ||
            (!lhs.ui_layout.empty() && !rhs.ui_layout.empty()) ||
+           (!lhs.scaling_rules.empty() && !rhs.scaling_rules.empty()) ||
            (!lhs.brightmaps.empty() && !rhs.brightmaps.empty());
 }
+
+constexpr std::size_t kNoEdge = std::numeric_limits<std::size_t>::max();
+constexpr std::size_t kSlotCount = 5U;
+
+std::array<bool, kSlotCount> PackSlots(const ModPack& pack) noexcept
+{
+    return {!pack.theme.empty(), !pack.profile.empty(), !pack.localization.empty(),
+            !pack.ui_layout.empty(), !pack.brightmaps.empty()};
+}
+
+struct AdjacencyList
+{
+    std::vector<std::size_t> head;
+    std::vector<std::size_t> to;
+    std::vector<std::size_t> next;
+
+    explicit AdjacencyList(std::size_t count) : head(count, kNoEdge) {}
+
+    void Add(std::size_t from, std::size_t dest)
+    {
+        to.push_back(dest);
+        next.push_back(head[from]);
+        head[from] = to.size() - 1U;
+    }
+
+    template <class Fn> void ForEach(std::size_t from, Fn&& fn) const
+    {
+        for (std::size_t edge = head[from]; edge != kNoEdge; edge = next[edge])
+        {
+            fn(to[edge]);
+        }
+    }
+};
+
+class ActivationIndex
+{
+public:
+    explicit ActivationIndex(std::span<const InstalledMod> items)
+        : m_items(items), m_active(items.size(), 0U), m_missing_req(items.size(), 0U),
+          m_incompat_count(items.size(), 0U), m_active_ordered_deps(items.size(), 0U),
+          m_active_ordered_dependents(items.size(), 0U), m_self_cycle(items.size(), 0U),
+          m_self_incompat(items.size(), 0U), m_req_dependents(items.size()),
+          m_ordered_deps(items.size()), m_ordered_dependents(items.size()),
+          m_incompat_peers(items.size()), m_incompat_declarers(items.size()),
+          m_stamps(items.size(), 0U)
+    {
+        const std::size_t count = items.size();
+        m_index_by_id.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            m_index_by_id.try_emplace(items[i].pack.id, i);
+            if (items[i].enabled)
+            {
+                m_active[i] = 1U;
+                AddSlotOccupancy(i);
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (items[i].pack.mod)
+            {
+                IndexDependencies(i, *items[i].pack.mod);
+            }
+        }
+    }
+
+    [[nodiscard]] bool ConflictsWithActive(const ModPack& pack) const noexcept
+    {
+        const auto slots = PackSlots(pack);
+        for (std::size_t s = 0; s < kSlotCount; ++s)
+        {
+            if (slots[s] && !m_slot_items[s].empty())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool IsQuickReady(std::size_t index) const noexcept
+    {
+        return m_missing_req[index] == 0U && m_incompat_count[index] == 0U &&
+               !m_self_cycle[index] && !m_self_incompat[index];
+    }
+
+    [[nodiscard]] bool CanEnable(std::size_t index)
+    {
+        return IsQuickReady(index) && !WouldCreateCycle(index);
+    }
+
+    template <class NotifyFn> bool OnEnabled(std::size_t index, NotifyFn&& notify)
+    {
+        bool disabled_any = false;
+        if (HasSlot(m_items[index].pack))
+        {
+            const auto slots = PackSlots(m_items[index].pack);
+            std::vector<std::size_t> disabled;
+            for (std::size_t s = 0; s < kSlotCount; ++s)
+            {
+                if (!slots[s])
+                {
+                    continue;
+                }
+                for (const std::size_t other : m_slot_items[s])
+                {
+                    if (other != index && m_active[other] && !m_items[other].enabled)
+                    {
+                        disabled.push_back(other);
+                    }
+                }
+            }
+            for (const std::size_t other : disabled)
+            {
+                if (m_active[other])
+                {
+                    disabled_any = true;
+                    SetActive(other, false, notify);
+                }
+            }
+        }
+        SetActive(index, true, notify);
+        return disabled_any;
+    }
+
+    [[nodiscard]] std::optional<std::string> DescribeFailure(std::size_t index)
+    {
+        if (!m_items[index].pack.mod)
+        {
+            return std::nullopt;
+        }
+        if (const auto earlier = FirstActiveDeclarer(index, 0U, index))
+        {
+            return std::format("{} is incompatible with {}", m_items[*earlier].pack.id,
+                               m_items[index].pack.id);
+        }
+        const auto& mod = m_items[index];
+        for (const auto& dep : mod.pack.mod->dependencies)
+        {
+            const auto found = m_index_by_id.find(dep.id);
+            const bool is_self = dep.id == mod.pack.id;
+            const bool present =
+                is_self || (found != m_index_by_id.end() && m_active[found->second]);
+            if (dep.kind == DependencyKind::Incompatible && present)
+            {
+                return std::format("{} is incompatible with {}", mod.pack.id, dep.id);
+            }
+            const bool required =
+                dep.kind == DependencyKind::Required || dep.kind == DependencyKind::Unordered;
+            if (required && !present)
+            {
+                return std::format("{} requires {}", mod.pack.id, dep.id);
+            }
+        }
+        if (const auto later = FirstActiveDeclarer(index, index + 1U, m_items.size()))
+        {
+            return std::format("{} is incompatible with {}", m_items[*later].pack.id,
+                               m_items[index].pack.id);
+        }
+        if (m_self_cycle[index] || WouldCreateCycle(index))
+        {
+            return std::string("Mod dependencies form a cycle");
+        }
+        return std::nullopt;
+    }
+
+private:
+    void IndexDependencies(std::size_t i, const Manifest& manifest)
+    {
+        for (const auto& dep : manifest.dependencies)
+        {
+            const auto found = m_index_by_id.find(dep.id);
+            if (dep.kind == DependencyKind::Required || dep.kind == DependencyKind::Unordered)
+            {
+                if (found == m_index_by_id.end())
+                {
+                    ++m_missing_req[i];
+                    continue;
+                }
+                const std::size_t d = found->second;
+                if (d == i)
+                {
+                    if (dep.kind == DependencyKind::Required)
+                    {
+                        m_self_cycle[i] = 1U;
+                    }
+                    continue;
+                }
+                if (!m_active[d])
+                {
+                    ++m_missing_req[i];
+                }
+                m_req_dependents.Add(d, i);
+                if (dep.kind == DependencyKind::Required)
+                {
+                    AddOrderedEdge(d, i);
+                }
+            }
+            else if (dep.kind == DependencyKind::Optional && found != m_index_by_id.end())
+            {
+                const std::size_t d = found->second;
+                if (d == i)
+                {
+                    m_self_cycle[i] = 1U;
+                }
+                else
+                {
+                    AddOrderedEdge(d, i);
+                }
+            }
+            else if (dep.kind == DependencyKind::Incompatible && found != m_index_by_id.end())
+            {
+                const std::size_t d = found->second;
+                if (d == i)
+                {
+                    m_self_incompat[i] = 1U;
+                    continue;
+                }
+                m_incompat_peers.Add(d, i);
+                m_incompat_peers.Add(i, d);
+                m_incompat_declarers.Add(d, i);
+                if (m_active[d])
+                {
+                    ++m_incompat_count[i];
+                }
+                if (m_active[i])
+                {
+                    ++m_incompat_count[d];
+                }
+            }
+        }
+    }
+
+    void AddOrderedEdge(std::size_t dep, std::size_t mod)
+    {
+        m_ordered_deps.Add(mod, dep);
+        m_ordered_dependents.Add(dep, mod);
+        if (m_active[dep])
+        {
+            ++m_active_ordered_deps[mod];
+        }
+        if (m_active[mod])
+        {
+            ++m_active_ordered_dependents[dep];
+        }
+    }
+
+    void AddSlotOccupancy(std::size_t index)
+    {
+        const auto slots = PackSlots(m_items[index].pack);
+        for (std::size_t s = 0; s < kSlotCount; ++s)
+        {
+            if (slots[s])
+            {
+                m_slot_items[s].push_back(index);
+            }
+        }
+    }
+
+    void RemoveSlotOccupancy(std::size_t index)
+    {
+        const auto slots = PackSlots(m_items[index].pack);
+        for (std::size_t s = 0; s < kSlotCount; ++s)
+        {
+            if (!slots[s])
+            {
+                continue;
+            }
+            auto& holders = m_slot_items[s];
+            std::erase(holders, index);
+        }
+    }
+
+    template <class NotifyFn> void SetActive(std::size_t index, bool enabled, NotifyFn&& notify)
+    {
+        const bool was_enabled = m_active[index] != 0U;
+        if (was_enabled == enabled)
+        {
+            return;
+        }
+        m_active[index] = enabled ? 1U : 0U;
+        if (enabled)
+        {
+            AddSlotOccupancy(index);
+            m_req_dependents.ForEach(index,
+                                     [&](std::size_t dep)
+                                     {
+                                         if (--m_missing_req[dep] == 0U)
+                                         {
+                                             notify(dep);
+                                         }
+                                     });
+            m_incompat_peers.ForEach(index, [&](std::size_t peer) { ++m_incompat_count[peer]; });
+            m_ordered_dependents.ForEach(index,
+                                         [&](std::size_t dep) { ++m_active_ordered_deps[dep]; });
+            m_ordered_deps.ForEach(index,
+                                   [&](std::size_t pre) { ++m_active_ordered_dependents[pre]; });
+            return;
+        }
+        RemoveSlotOccupancy(index);
+        m_req_dependents.ForEach(index, [&](std::size_t dep) { ++m_missing_req[dep]; });
+        m_incompat_peers.ForEach(index,
+                                 [&](std::size_t peer)
+                                 {
+                                     if (--m_incompat_count[peer] == 0U)
+                                     {
+                                         notify(peer);
+                                     }
+                                 });
+        m_ordered_dependents.ForEach(index,
+                                     [&](std::size_t dep)
+                                     {
+                                         --m_active_ordered_deps[dep];
+                                         notify(dep);
+                                     });
+        m_ordered_deps.ForEach(index,
+                               [&](std::size_t pre)
+                               {
+                                   --m_active_ordered_dependents[pre];
+                                   notify(pre);
+                               });
+    }
+
+    [[nodiscard]] std::optional<std::size_t>
+    FirstActiveDeclarer(std::size_t index, std::size_t begin, std::size_t end) const noexcept
+    {
+        std::size_t best = end;
+        m_incompat_declarers.ForEach(index,
+                                     [&](std::size_t declarer)
+                                     {
+                                         if (declarer >= begin && declarer < best &&
+                                             m_active[declarer])
+                                         {
+                                             best = declarer;
+                                         }
+                                     });
+        return best < end ? std::optional{best} : std::nullopt;
+    }
+
+    [[nodiscard]] bool WouldCreateCycle(std::size_t candidate)
+    {
+        if (m_active_ordered_deps[candidate] == 0U || m_active_ordered_dependents[candidate] == 0U)
+        {
+            return false;
+        }
+        if (m_stamp_gen > std::numeric_limits<std::uint32_t>::max() - 2U)
+        {
+            std::ranges::fill(m_stamps, 0U);
+            m_stamp_gen = 0U;
+        }
+        const std::uint32_t pred_mark = ++m_stamp_gen;
+        const std::uint32_t visit_mark = ++m_stamp_gen;
+        m_ordered_deps.ForEach(candidate,
+                               [&](std::size_t dep)
+                               {
+                                   if (m_active[dep])
+                                   {
+                                       m_stamps[dep] = pred_mark;
+                                   }
+                               });
+        m_stack.clear();
+        bool cycle = false;
+        m_ordered_dependents.ForEach(candidate,
+                                     [&](std::size_t succ)
+                                     {
+                                         if (cycle || !m_active[succ])
+                                         {
+                                             return;
+                                         }
+                                         if (m_stamps[succ] == pred_mark)
+                                         {
+                                             cycle = true;
+                                             return;
+                                         }
+                                         if (m_stamps[succ] != visit_mark)
+                                         {
+                                             m_stamps[succ] = visit_mark;
+                                             m_stack.push_back(succ);
+                                         }
+                                     });
+        while (!cycle && !m_stack.empty())
+        {
+            const std::size_t current = m_stack.back();
+            m_stack.pop_back();
+            m_ordered_dependents.ForEach(current,
+                                         [&](std::size_t next)
+                                         {
+                                             if (cycle || !m_active[next])
+                                             {
+                                                 return;
+                                             }
+                                             if (m_stamps[next] == pred_mark)
+                                             {
+                                                 cycle = true;
+                                                 return;
+                                             }
+                                             if (m_stamps[next] != visit_mark)
+                                             {
+                                                 m_stamps[next] = visit_mark;
+                                                 m_stack.push_back(next);
+                                             }
+                                         });
+        }
+        return cycle;
+    }
+
+    std::span<const InstalledMod> m_items;
+    ankerl::unordered_dense::map<std::string_view, std::size_t> m_index_by_id;
+    std::array<std::vector<std::size_t>, kSlotCount> m_slot_items;
+    std::vector<std::uint8_t> m_active;
+    std::vector<std::size_t> m_missing_req;
+    std::vector<std::size_t> m_incompat_count;
+    std::vector<std::size_t> m_active_ordered_deps;
+    std::vector<std::size_t> m_active_ordered_dependents;
+    std::vector<std::uint8_t> m_self_cycle;
+    std::vector<std::uint8_t> m_self_incompat;
+    AdjacencyList m_req_dependents;
+    AdjacencyList m_ordered_deps;
+    AdjacencyList m_ordered_dependents;
+    AdjacencyList m_incompat_peers;
+    AdjacencyList m_incompat_declarers;
+    std::vector<std::uint32_t> m_stamps;
+    std::vector<std::size_t> m_stack;
+    std::uint32_t m_stamp_gen = 0U;
+};
 } // namespace
 
 struct ModManager::Impl
@@ -259,6 +706,11 @@ void ModManager::SetHardcore(bool hardcore) noexcept
         m_impl->allow_native_mods = false;
         m_impl->unrestricted_mods = false;
         UnloadNativeMods();
+        if (std::ranges::any_of(m_impl->items, [](const auto& item)
+                                { return item.enabled && !item.pack.scaling_rules.empty(); }))
+        {
+            (void)runtime::data::ApplyModScalingConfigTOML({});
+        }
     }
 }
 
@@ -328,6 +780,11 @@ ModManager::~ModManager()
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
         (void)runtime::ApplyWidescreenHUDLayout({});
+    }
+    if (std::ranges::any_of(m_impl->items, [](const auto& item)
+                            { return item.enabled && !item.pack.scaling_rules.empty(); }))
+    {
+        (void)runtime::data::ApplyModScalingConfigTOML({});
     }
     if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.brightmaps.empty(); }))
@@ -628,24 +1085,106 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     std::vector<std::size_t> auto_defaults;
     PartitionActivationCandidates(m_impl->items, saved, m_impl->opted_out, options.mod_ids.empty(),
                                   requested, pending, auto_defaults);
-    const auto enable = [&](const auto& entry)
+    ActivationIndex index(m_impl->items);
+    std::vector<std::size_t> pending_slot(m_impl->items.size(), kNoEdge);
+    std::vector<std::size_t> current_wave;
+    current_wave.reserve(pending.size());
+    for (std::size_t p = 0; p < pending.size(); ++p)
     {
-        const auto [i, explicit_id] = entry;
-        return !(explicit_id && ConflictsWithActive(m_impl->items[i].pack)) && !NeedsConsent(i) &&
-               DependenciesAllow(i) && Change(i, settings, overrides);
-    };
-    while (std::erase_if(pending, enable) != 0)
-    {
+        const std::size_t i = pending[p].first;
+        pending_slot[i] = p;
+        if (!NeedsConsent(i) && index.IsQuickReady(i))
+        {
+            current_wave.push_back(p);
+        }
     }
-    std::ranges::for_each(auto_defaults,
-                          [&](std::size_t i)
-                          {
-                              if (!ConflictsWithActive(m_impl->items[i].pack) &&
-                                  DependenciesAllow(i))
-                              {
-                                  (void)Change(i, settings, overrides);
-                              }
-                          });
+    std::vector<std::uint8_t> remaining(pending.size(), 1U);
+    std::vector<std::uint8_t> in_next_wave(pending.size(), 0U);
+    std::vector<std::size_t> next_wave;
+    while (!current_wave.empty())
+    {
+        bool enabled_any = false;
+        next_wave.clear();
+        for (const std::size_t p : current_wave)
+        {
+            if (!remaining[p])
+            {
+                continue;
+            }
+            const auto [i, explicit_id] = pending[p];
+            if ((explicit_id && index.ConflictsWithActive(m_impl->items[i].pack)) ||
+                NeedsConsent(i) || !index.CanEnable(i) || !Change(i, settings, overrides))
+            {
+                continue;
+            }
+            remaining[p] = 0U;
+            enabled_any = true;
+            const bool disabled_any = index.OnEnabled(
+                i,
+                [&](std::size_t affected_item)
+                {
+                    const std::size_t q = pending_slot[affected_item];
+                    if (q != kNoEdge && remaining[q] && !in_next_wave[q] &&
+                        !NeedsConsent(pending[q].first) && index.IsQuickReady(pending[q].first))
+                    {
+                        in_next_wave[q] = 1U;
+                        next_wave.push_back(q);
+                    }
+                });
+            if (disabled_any)
+            {
+                // A SameSlot replacement can break transitive optional cycles or clear explicit
+                // slot conflicts, so re-check remaining quick-ready entries on the next wave.
+                for (std::size_t q = 0; q < pending.size(); ++q)
+                {
+                    if (remaining[q] && !in_next_wave[q] && !NeedsConsent(pending[q].first) &&
+                        index.IsQuickReady(pending[q].first))
+                    {
+                        in_next_wave[q] = 1U;
+                        next_wave.push_back(q);
+                    }
+                }
+            }
+        }
+        if (!enabled_any)
+        {
+            break;
+        }
+        std::ranges::sort(next_wave);
+        for (const std::size_t q : next_wave)
+        {
+            in_next_wave[q] = 0U;
+        }
+        current_wave.swap(next_wave);
+    }
+    std::vector<std::pair<std::size_t, bool>> unresolved;
+    unresolved.reserve(pending.size());
+    for (std::size_t p = 0; p < pending.size(); ++p)
+    {
+        if (remaining[p])
+        {
+            unresolved.push_back(pending[p]);
+        }
+    }
+    pending.swap(unresolved);
+    for (const std::size_t i : auto_defaults)
+    {
+        if (!index.ConflictsWithActive(m_impl->items[i].pack) && index.CanEnable(i) &&
+            Change(i, settings, overrides))
+        {
+            index.OnEnabled(i, [](std::size_t) {});
+        }
+    }
+    for (const auto& [i, explicit_id] : pending)
+    {
+        if (!(explicit_id && index.ConflictsWithActive(m_impl->items[i].pack)) && !NeedsConsent(i))
+        {
+            if (const auto reason = index.DescribeFailure(i))
+            {
+                core::Log::Warn("mods", "{}", *reason);
+            }
+        }
+    }
     if (!ReportUnresolved(pending))
     {
         return false;
@@ -919,6 +1458,11 @@ bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
     {
         return false;
     }
+    if (!pack.scaling_rules.empty() && !runtime::data::ApplyModScalingConfigTOML(
+                                           disabling ? std::string_view{} : pack.scaling_rules))
+    {
+        return false;
+    }
     if (pack.brightmaps.empty())
     {
         return true;
@@ -931,6 +1475,10 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {
     const auto& pack = item.pack;
+    if (!item.enabled && !pack.scaling_rules.empty() && (m_impl->vanilla || m_impl->hardcore))
+    {
+        return false;
+    }
     if ((pack.native && !ApplyNativePlugin(item)) || !ApplyVisualModPayload(pack, item.enabled) ||
         !ApplyLocalizationPayload(m_localization, pack, item.enabled))
     {
@@ -966,21 +1514,31 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     {
         return false;
     }
-    if (!item.enabled)
+    bool cleared_other = false;
+    if (!item.enabled && HasSlot(pack))
     {
         for (auto& other : m_impl->items)
         {
-            if (SameSlot(pack, other.pack))
+            if (other.enabled && SameSlot(pack, other.pack))
             {
                 other.enabled = false;
+                cleared_other = true;
             }
         }
     }
     item.enabled = !item.enabled;
     item.started = false;
     m_impl->start_pending = m_impl->start_pending || !pack.scripts.empty();
-    m_impl->has_scripts = std::ranges::any_of(m_impl->items, [](const auto& mod)
-                                              { return mod.enabled && !mod.pack.scripts.empty(); });
+    if (item.enabled && !cleared_other)
+    {
+        m_impl->has_scripts = m_impl->has_scripts || !pack.scripts.empty();
+    }
+    else
+    {
+        m_impl->has_scripts =
+            std::ranges::any_of(m_impl->items, [](const auto& mod)
+                                { return mod.enabled && !mod.pack.scripts.empty(); });
+    }
     core::Log::Info("mods", "{} {}", pack.id, item.enabled ? "enabled" : "disabled");
     return true;
 }

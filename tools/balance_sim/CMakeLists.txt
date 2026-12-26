@@ -12,7 +12,7 @@ target_include_directories(
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_link_libraries(balance_sim_lib PUBLIC tomlpp scaling_math)
+target_link_libraries(balance_sim_lib PUBLIC tomlpp scaling_toml)
 if(TARGET project_options)
     target_link_libraries(balance_sim_lib PRIVATE project_options)
 endif()

@@ -24,10 +24,12 @@ void RegisterBuiltInUpscalers(const UpscalerModuleHost* host) noexcept
 
 void UnregisterBuiltInUpscalers(const UpscalerModuleHost* host) noexcept
 {
-    (void)host;
+    if (host == nullptr || host->register_impl == nullptr)
+    {
+        return;
+    }
+    host->register_impl(TextureScaleAlgo::Mmpx, nullptr);
 }
-
-void OnUpscalerModuleShutdown() {}
 
 const UpscalerModuleDescriptor kUpscalerDescriptor{
     .magic = kUpscalerModuleMagic,
@@ -37,7 +39,7 @@ const UpscalerModuleDescriptor kUpscalerDescriptor{
     .module_version = ENHANCED_VERSION,
     .register_upscalers = &RegisterBuiltInUpscalers,
     .unregister_upscalers = &UnregisterBuiltInUpscalers,
-    .on_shutdown = &OnUpscalerModuleShutdown,
+    .on_shutdown = nullptr,
 };
 
 } // namespace

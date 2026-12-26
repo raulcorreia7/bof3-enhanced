@@ -471,6 +471,311 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
     std::filesystem::remove_all(work);
 }
 
+TEST_CASE("update_pipeline: streaming tar.gz multi-chunk, limits, and corruption cleanup")
+{
+    const std::filesystem::path work = MakeTempDir("tar_stream");
+    const std::string exe(runtime::ReleaseExecutableName());
+    const auto write_bytes = [&](const std::filesystem::path& path, std::span<const std::byte> data)
+    {
+        CHECK(core::WriteFileAtomic(
+            path, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(data.data()),
+                                                data.size())));
+    };
+
+    // Multi-chunk incompressible payload spanning both input (64 KiB) and output (128 KiB) buffers,
+    // plus an empty file, GNU longname entry, and PAX path entry.
+    std::string large(300UZ * 1024UZ + 137UZ, '\0');
+    std::uint32_t rng = 0x9E3779B9U;
+    for (char& ch : large)
+    {
+        rng ^= rng << 13U;
+        rng ^= rng >> 17U;
+        rng ^= rng << 5U;
+        ch = static_cast<char>(rng & 0xFFU);
+    }
+    std::vector<std::byte> multi_tar;
+    AppendTarEntry(multi_tar, exe, '0', kModeExec, "bin");
+    AppendTarEntry(multi_tar, "empty.txt", '0', kModeFile, {});
+    AppendTarEntry(multi_tar, "assets/large.bin", '0', kModeFile, large);
+    const std::string long_name = "assets/" + std::string(110U, 'l') + ".txt";
+    AppendTarEntry(multi_tar, "././@LongLink", 'L', kModeFile, long_name + '\0');
+    AppendTarEntry(multi_tar, "ignored_short", '0', kModeFile, "long-body");
+    const std::string pax_name = "assets/" + std::string(110U, 'p') + ".txt";
+    const std::string pax_body_tail = " path=" + pax_name + "\n";
+    std::size_t pax_len = pax_body_tail.size() + 3U;
+    std::string pax_record = std::format("{}{}", pax_len, pax_body_tail);
+    if (pax_record.size() != pax_len)
+    {
+        pax_len = pax_record.size();
+        pax_record = std::format("{}{}", pax_len, pax_body_tail);
+    }
+    AppendTarEntry(multi_tar, "PaxHeaders/p", 'x', kModeFile, pax_record);
+    AppendTarEntry(multi_tar, "ignored_pax", '0', kModeFile, "pax-body");
+    multi_tar.resize(multi_tar.size() + (2U * kTarBlock), std::byte{0});
+
+    const std::vector<std::byte> multi_gz = GzipCompress(multi_tar);
+    CHECK(multi_gz.size() > 64UZ * 1024UZ);
+    const auto multi_path = work / "multi.tar.gz";
+    write_bytes(multi_path, multi_gz);
+    const auto multi_out = work / "multi_out";
+    const runtime::UpdateExtractResult multi_res =
+        runtime::ExtractUpdateArchive(multi_path, multi_out);
+    CHECK(multi_res.ok);
+    const auto got_large = core::ReadFileBytes(multi_res.payload_dir / "assets/large.bin");
+    CHECK(got_large.has_value());
+    if (got_large)
+    {
+        CHECK(TextU8(*got_large) == large);
+    }
+    const auto got_empty = core::ReadFileBytes(multi_res.payload_dir / "empty.txt");
+    CHECK(got_empty.has_value());
+    if (got_empty)
+    {
+        CHECK(got_empty->empty());
+    }
+    CHECK(test_util::ReadText(multi_res.payload_dir / long_name) == "long-body");
+    CHECK(test_util::ReadText(multi_res.payload_dir / pax_name) == "pax-body");
+
+    // Truncated mid-stream cleans up partial files and destination directory.
+    const auto trunc_path = work / "trunc.tar.gz";
+    write_bytes(trunc_path, std::span<const std::byte>(multi_gz.data(), multi_gz.size() / 2U));
+    const auto trunc_out = work / "trunc_out";
+    CHECK_FALSE(runtime::ExtractUpdateArchive(trunc_path, trunc_out).ok);
+    CHECK_FALSE(std::filesystem::exists(trunc_out));
+
+    // Trailing garbage after valid gzip stream is rejected.
+    std::vector<std::byte> trailing_gz = multi_gz;
+    trailing_gz.push_back(std::byte{0x42});
+    const auto trailing_path = work / "trailing.tar.gz";
+    write_bytes(trailing_path, trailing_gz);
+    const auto trailing_out = work / "trailing_out";
+    CHECK_FALSE(runtime::ExtractUpdateArchive(trailing_path, trailing_out).ok);
+    CHECK_FALSE(std::filesystem::exists(trailing_out));
+
+    // Trailing non-zero byte after tar end-of-archive zero blocks is rejected.
+    std::vector<std::byte> tar_trailer_junk = multi_tar;
+    CHECK_FALSE(tar_trailer_junk.empty());
+    if (!tar_trailer_junk.empty())
+    {
+        tar_trailer_junk.back() = std::byte{0x01};
+    }
+    const auto tar_trailer_path = work / "tar_trailer.tar.gz";
+    write_bytes(tar_trailer_path, GzipCompress(tar_trailer_junk));
+    const auto tar_trailer_out = work / "tar_trailer_out";
+    CHECK_FALSE(runtime::ExtractUpdateArchive(tar_trailer_path, tar_trailer_out).ok);
+    CHECK_FALSE(std::filesystem::exists(tar_trailer_out));
+
+    // Oversized entry header (513 MiB > kMaxExtractedFileBytes) is rejected immediately.
+    std::vector<std::byte> oversized_tar;
+    AppendTarEntry(oversized_tar, exe, '0', kModeExec, "bin");
+    WriteTarHeader(oversized_tar, "huge.bin", 513ULL * 1024ULL * 1024ULL, '0', kModeFile);
+    oversized_tar.resize(oversized_tar.size() + kTarBlock, std::byte{0});
+    const auto oversized_path = work / "oversized.tar.gz";
+    write_bytes(oversized_path, GzipCompress(oversized_tar));
+    const auto oversized_out = work / "oversized_out";
+    CHECK_FALSE(runtime::ExtractUpdateArchive(oversized_path, oversized_out).ok);
+    CHECK_FALSE(std::filesystem::exists(oversized_out));
+
+    // Oversized metadata extension header (> 64 KiB) is rejected before buffering.
+    std::vector<std::byte> oversized_ext_tar;
+    AppendTarEntry(oversized_ext_tar, exe, '0', kModeExec, "bin");
+    WriteTarHeader(oversized_ext_tar, "././@LongLink", 65ULL * 1024ULL, 'L', kModeFile);
+    const auto oversized_ext_path = work / "oversized_ext.tar.gz";
+    write_bytes(oversized_ext_path, GzipCompress(oversized_ext_tar));
+    const auto oversized_ext_out = work / "oversized_ext_out";
+    CHECK_FALSE(runtime::ExtractUpdateArchive(oversized_ext_path, oversized_ext_out).ok);
+    CHECK_FALSE(std::filesystem::exists(oversized_ext_out));
+
+    // Hardlink entry and corrupt tar header checksum are rejected cleanly.
+    std::vector<std::byte> hardlink_tar;
+    AppendTarEntry(hardlink_tar, exe, '1', kModeExec, "");
+    const auto hardlink_path = work / "hardlink.tar.gz";
+    write_bytes(hardlink_path, GzipCompress(hardlink_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(hardlink_path, work / "hardlink_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "hardlink_out"));
+
+    std::vector<std::byte> corrupt_tar;
+    AppendTarEntry(corrupt_tar, exe, '0', kModeExec, "bin");
+    corrupt_tar[10] ^= std::byte{0x55};
+    const auto corrupt_path = work / "corrupt.tar.gz";
+    write_bytes(corrupt_path, GzipCompress(corrupt_tar));
+    const auto corrupt_res = runtime::ExtractUpdateArchive(corrupt_path, work / "corrupt_out");
+    CHECK_FALSE(corrupt_res.ok);
+    CHECK(corrupt_res.message.find("corrupt tar header") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(work / "corrupt_out"));
+
+    // Exact boundary sizes (511/512/513, 64 KiB +/- 1, 256 KiB), nested dir, and exec bit.
+    constexpr std::array<std::size_t, 7> kBoundarySizes = {
+        511UZ, 512UZ, 513UZ, 65535UZ, 65536UZ, 65537UZ, 262144UZ,
+    };
+    const auto make_pattern = [](std::size_t n, std::uint8_t seed)
+    {
+        std::string out(n, '\0');
+        for (std::size_t i = 0U; i < n; ++i)
+        {
+            out[i] = static_cast<char>((i * 31U + seed) & 0xFFU);
+        }
+        return out;
+    };
+    const auto finalize_tar_header_csum = [](std::vector<std::byte>& tar, std::size_t hdr_off)
+    {
+        auto* h = reinterpret_cast<char*>(tar.data() + hdr_off);
+        std::ranges::fill_n(h + kTarChecksumOffset, kTarChecksumLength, ' ');
+        unsigned sum = 0U;
+        for (std::size_t i = 0U; i < kTarBlock; ++i)
+        {
+            sum += static_cast<unsigned char>(h[i]);
+        }
+        std::ranges::copy(std::format("{:0{}o}", sum, kChecksumFieldWidth), h + kTarChecksumOffset);
+    };
+    std::vector<std::byte> edge_tar;
+    AppendTarEntry(edge_tar, exe, '0', kModeExec, "bin");
+    AppendTarEntry(edge_tar, "nested/sub/", '5', kModeDir, {});
+    AppendTarEntry(edge_tar, "nested/sub/run.sh", '0', kModeExec, "#!/bin/sh\n");
+    AppendTarEntry(edge_tar, "nested/sub/ignored_g", 'g', kModeFile, "comment=v0.9\n");
+    for (std::size_t i = 0U; i < kBoundarySizes.size(); ++i)
+    {
+        AppendTarEntry(edge_tar, std::format("nested/sub/b_{}.bin", kBoundarySizes[i]), '0',
+                       kModeFile, make_pattern(kBoundarySizes[i], static_cast<std::uint8_t>(i)));
+    }
+    // Positive GNU base-256 size (0x80 prefix) for a 3-byte file.
+    const std::size_t b256_off = edge_tar.size();
+    AppendTarEntry(edge_tar, "nested/sub/b256.txt", '0', kModeFile, "abc");
+    std::ranges::fill_n(edge_tar.data() + b256_off + kTarSizeOffset, kOctalSizeWidth + 1U,
+                        std::byte{0});
+    edge_tar[b256_off + kTarSizeOffset] = std::byte{0x80};
+    edge_tar[b256_off + kTarSizeOffset + kOctalSizeWidth] = std::byte{0x03};
+    finalize_tar_header_csum(edge_tar, b256_off);
+    edge_tar.resize(edge_tar.size() + (2U * kTarBlock), std::byte{0});
+
+    const auto edge_gz = GzipCompress(edge_tar);
+    const auto edge_path = work / "edge.tar.gz";
+    write_bytes(edge_path, edge_gz);
+    const auto edge_out = work / "edge_out";
+    const runtime::UpdateExtractResult edge_res =
+        runtime::ExtractUpdateArchive(edge_path, edge_out);
+    CHECK(edge_res.ok);
+    for (std::size_t i = 0U; i < kBoundarySizes.size(); ++i)
+    {
+        const auto name = std::format("nested/sub/b_{}.bin", kBoundarySizes[i]);
+        const auto got = core::ReadFileBytes(edge_res.payload_dir / name);
+        CHECK(got.has_value());
+        if (got)
+        {
+            CHECK(TextU8(*got) == make_pattern(kBoundarySizes[i], static_cast<std::uint8_t>(i)));
+        }
+    }
+    CHECK(test_util::ReadText(edge_res.payload_dir / "nested/sub/b256.txt") == "abc");
+#if !CORE_PLATFORM_WINDOWS
+    const auto sh_perms =
+        std::filesystem::status(edge_res.payload_dir / "nested/sub/run.sh").permissions();
+    CHECK((sh_perms & std::filesystem::perms::owner_exec) != std::filesystem::perms::none);
+#endif
+
+    // Single zero block (truncated POSIX EOF), multi-member gzip, negative base-256,
+    // duplicate/conflicting paths, unsafe paths, special entry types, bad PAX, and oversized 'g'.
+    std::vector<std::byte> one_zero_tar;
+    AppendTarEntry(one_zero_tar, exe, '0', kModeExec, "bin");
+    one_zero_tar.resize(one_zero_tar.size() + kTarBlock, std::byte{0});
+    write_bytes(work / "one_zero.tar.gz", GzipCompress(one_zero_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "one_zero.tar.gz", work / "oz_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "oz_out"));
+
+    std::vector<std::byte> multi_member = multi_gz;
+    multi_member.insert(multi_member.end(), multi_gz.begin(), multi_gz.end());
+    write_bytes(work / "two_members.tar.gz", multi_member);
+    const auto mm_res = runtime::ExtractUpdateArchive(work / "two_members.tar.gz", work / "mm_out");
+    CHECK_FALSE(mm_res.ok);
+    CHECK(mm_res.message.find("multiple gzip members") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(work / "mm_out"));
+
+    std::vector<std::byte> neg_b256;
+    AppendTarEntry(neg_b256, exe, '0', kModeExec, "bin");
+    std::ranges::fill_n(neg_b256.data() + kTarSizeOffset, kOctalSizeWidth + 1U, std::byte{0xFF});
+    finalize_tar_header_csum(neg_b256, 0U);
+    write_bytes(work / "neg_b256.tar.gz", GzipCompress(neg_b256));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "neg_b256.tar.gz", work / "nb_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "nb_out"));
+
+    std::vector<std::byte> dup_file_tar;
+    AppendTarEntry(dup_file_tar, exe, '0', kModeExec, "bin");
+    AppendTarEntry(dup_file_tar, "dup.txt", '0', kModeFile, "one");
+    AppendTarEntry(dup_file_tar, "dup.txt", '0', kModeFile, "two");
+    write_bytes(work / "dup.tar.gz", GzipCompress(dup_file_tar));
+    const auto dup_res = runtime::ExtractUpdateArchive(work / "dup.tar.gz", work / "dup_out");
+    CHECK_FALSE(dup_res.ok);
+    CHECK(dup_res.message.find("duplicate or conflicting path") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(work / "dup_out"));
+
+    std::vector<std::byte> conflict_tar;
+    AppendTarEntry(conflict_tar, "node/", '5', kModeDir, {});
+    AppendTarEntry(conflict_tar, "node", '0', kModeFile, "x");
+    write_bytes(work / "conflict.tar.gz", GzipCompress(conflict_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "conflict.tar.gz", work / "cf_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "cf_out"));
+
+    for (std::string_view bad_name : {"/abs.txt", "dir\\back.txt", "C:/drive.txt"})
+    {
+        std::vector<std::byte> bad_tar;
+        AppendTarEntry(bad_tar, bad_name, '0', kModeFile, "x");
+        const auto p = work / "bad_name.tar.gz";
+        write_bytes(p, GzipCompress(bad_tar));
+        CHECK_FALSE(runtime::ExtractUpdateArchive(p, work / "bn_out").ok);
+        CHECK_FALSE(std::filesystem::exists(work / "bn_out"));
+    }
+
+    std::vector<std::byte> nul_long_tar;
+    AppendTarEntry(nul_long_tar, "././@LongLink", 'L', kModeFile,
+                   std::string_view("safe.txt\0../evil", 16U));
+    AppendTarEntry(nul_long_tar, "ignored", '0', kModeFile, "x");
+    write_bytes(work / "nul_long.tar.gz", GzipCompress(nul_long_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "nul_long.tar.gz", work / "nl_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "nl_out"));
+
+    for (char special_type : {'3', '4', '6'})
+    {
+        std::vector<std::byte> special_tar;
+        AppendTarEntry(special_tar, exe, special_type, kModeFile, "");
+        write_bytes(work / "special.tar.gz", GzipCompress(special_tar));
+        CHECK_FALSE(runtime::ExtractUpdateArchive(work / "special.tar.gz", work / "sp_out").ok);
+        CHECK_FALSE(std::filesystem::exists(work / "sp_out"));
+    }
+
+    std::vector<std::byte> dup_pax_tar;
+    AppendTarEntry(dup_pax_tar, "PaxHeaders/x", 'x', kModeFile, "10 path=a\n10 path=b\n");
+    AppendTarEntry(dup_pax_tar, "ignored", '0', kModeFile, "x");
+    write_bytes(work / "dup_pax.tar.gz", GzipCompress(dup_pax_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "dup_pax.tar.gz", work / "dp_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "dp_out"));
+
+    std::vector<std::byte> tail_pax_tar;
+    AppendTarEntry(tail_pax_tar, "PaxHeaders/x", 'x', kModeFile, "10 path=a\nz");
+    AppendTarEntry(tail_pax_tar, "ignored", '0', kModeFile, "x");
+    write_bytes(work / "tail_pax.tar.gz", GzipCompress(tail_pax_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "tail_pax.tar.gz", work / "tp_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "tp_out"));
+
+    std::vector<std::byte> big_g_tar;
+    AppendTarEntry(big_g_tar, exe, '0', kModeExec, "bin");
+    WriteTarHeader(big_g_tar, "pax_global_header", 65ULL * 1024ULL, 'g', kModeFile);
+    write_bytes(work / "big_g.tar.gz", GzipCompress(big_g_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "big_g.tar.gz", work / "bg_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "bg_out"));
+
+    // Entry count limit (4097 > kMaxArchiveEntries = 4096) rejects and cleans up.
+    std::vector<std::byte> too_many_tar;
+    too_many_tar.reserve(4097UZ * kTarBlock);
+    for (int i = 0; i < 4097; ++i)
+    {
+        AppendTarEntry(too_many_tar, std::format("f_{}", i), '0', kModeFile, {});
+    }
+    write_bytes(work / "too_many.tar.gz", GzipCompress(too_many_tar));
+    CHECK_FALSE(runtime::ExtractUpdateArchive(work / "too_many.tar.gz", work / "tm_out").ok);
+    CHECK_FALSE(std::filesystem::exists(work / "tm_out"));
+
+    std::filesystem::remove_all(work);
+}
+
 TEST_CASE("update_pipeline: zip extraction")
 {
     const std::filesystem::path work = MakeTempDir("zip");
@@ -526,6 +831,46 @@ TEST_CASE("update_pipeline: zip extraction")
     CHECK(nested_out.payload_dir == work / "nested_out" / "bof3-enhanced-0.5.0");
     CHECK(std::filesystem::exists(nested_out.payload_dir / runtime::ReleaseExecutableName()));
     std::filesystem::remove_all(work);
+}
+
+TEST_CASE("update_pipeline: build metadata and release array selection")
+{
+    CHECK(runtime::CompareVersions("1.2.3+build.42", "1.2.3") == 0);
+    CHECK(runtime::CompareVersions("1.2.3-rc.1+abc", "1.2.3-rc.1") == 0);
+    CHECK(runtime::CompareVersions("1.2.3-rc.1+zzz", "1.2.3") < 0);
+
+    runtime::UpdateSourceConfig custom{};
+    custom.allow_custom = true;
+    custom.feed_url = "https://updates.example.test/releases.json";
+    custom.download_base = "https://updates.example.test/download/";
+    custom.channel = "stable";
+
+    const auto fetch_all_draft = [](std::string_view, std::size_t)
+    {
+        return runtime::UpdateFetchResult{
+            .ok = true,
+            .body = Bytes(R"([{"tag_name":"v9.9.9","draft":true,"prerelease":false}])"),
+            .error = {},
+        };
+    };
+    const runtime::UpdateCheck all_draft =
+        runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_all_draft, "0.1.0");
+    CHECK_FALSE(all_draft.ok);
+
+    const auto fetch_mixed = [](std::string_view, std::size_t)
+    {
+        return runtime::UpdateFetchResult{
+            .ok = true,
+            .body = Bytes(
+                R"([{"tag_name":"v2.0.0-beta.1","draft":false,"prerelease":true},)"
+                R"({"tag_name":"v1.5.0","draft":false,"prerelease":false,"assets":[{"name":"other","size":1}]}])"),
+            .error = {},
+        };
+    };
+    const runtime::UpdateCheck stable_pick =
+        runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_mixed, "0.1.0");
+    CHECK(stable_pick.ok);
+    CHECK(stable_pick.tag == "v1.5.0");
 }
 
 TEST_CASE("update_pipeline: stage update")

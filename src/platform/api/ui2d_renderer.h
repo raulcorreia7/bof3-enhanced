@@ -37,6 +37,7 @@ struct UI2dDrawCmd
     float tex_w = 0.0F;
     float tex_h = 0.0F;
     UITexFilter filter = UITexFilter::Linear;
+    bool repeat = false;
 };
 
 struct UI2dSubRect

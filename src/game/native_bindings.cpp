@@ -6,7 +6,7 @@
 #include "base/math/endian.h"
 #include "base/math/hash.h"
 #include "runtime/gameplay.h"
-#include "runtime/scaling_math.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -547,8 +547,10 @@ extern "C"
 
     static bool ValidBattleScreenPos(int16_t x, int16_t y) noexcept
     {
-        constexpr int16_t kMinBattleScreenX = -64;
-        constexpr int16_t kMaxBattleScreenX = 384;
+        constexpr int16_t kMinBattleScreenX =
+            static_cast<int16_t>(-(psx::kMaxWidescreenExtraCols + 64));
+        constexpr int16_t kMaxBattleScreenX =
+            static_cast<int16_t>(320 + psx::kMaxWidescreenExtraCols + 64);
         constexpr int16_t kMaxBattleScreenY = 260;
         return (x != 0 || y != 0) && x > kMinBattleScreenX && x < kMaxBattleScreenX && y > 0 &&
                y < kMaxBattleScreenY;
@@ -1049,16 +1051,20 @@ extern "C"
             (wide_gameplay ? SceneEnvFlagWidescreenScene : SceneEnvFlagStandard4x3Scene));
     }
 
-    static int s_last_widescreen_extra_cols = -1;
+    static int s_last_widescreen_host_extra_cols = -1;
+    static int s_last_widescreen_present_extra_cols = -1;
 
     static void RefreshAreaCameraOnWidescreenChange() noexcept
     {
-        const int extra_cols = psx::WidescreenHostExtraCols();
-        if (extra_cols == s_last_widescreen_extra_cols)
+        const int host_extra_cols = psx::WidescreenHostExtraCols();
+        const int present_extra_cols = psx::WidescreenVisibleExtraCols();
+        if (host_extra_cols == s_last_widescreen_host_extra_cols &&
+            present_extra_cols == s_last_widescreen_present_extra_cols)
         {
             return;
         }
-        s_last_widescreen_extra_cols = extra_cols;
+        s_last_widescreen_host_extra_cols = host_extra_cols;
+        s_last_widescreen_present_extra_cols = present_extra_cols;
         const AreaMapBundle* bundle = AREA_MAP_BUNDLE;
         if (bundle != nullptr && bundle->width != 0U && bundle->height != 0U)
         {
@@ -1896,22 +1902,39 @@ extern "C"
 
     uint8_t BattleCombatantRole(uint64_t name)
     {
-        if (g_GameMode != GAME_MODE_BATTLE || name == 0U || AnyBattleFormEffectPlaying())
+        if (g_GameMode != GAME_MODE_BATTLE || name == 0U)
+        {
+            return 0U;
+        }
+        static uint32_t s_cached_frame = UINT32_MAX;
+        static int s_cached_buffer = -1;
+        static bool s_cached_blocked = false;
+        static uint32_t s_party_begin = 0U;
+        static uint32_t s_party_end = 0U;
+        static uint32_t s_enemy_begin = 0U;
+        static uint32_t s_enemy_end = 0U;
+        if (s_cached_frame != g_FrameCount || s_cached_buffer != g_GfxBufferIndex)
+        {
+            s_cached_frame = g_FrameCount;
+            s_cached_buffer = g_GfxBufferIndex;
+            s_cached_blocked = AnyBattleFormEffectPlaying();
+            s_party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
+            s_party_end =
+                s_party_begin + (sizeof(g_Game.members[0]) * BATTLE_PARTY_CHARACTERS_COUNT);
+            s_enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
+            s_enemy_end =
+                s_enemy_begin + (sizeof(g_BattleEnemyBattlers[0]) * BATTLE_ENEMY_SLOT_COUNT);
+        }
+        if (s_cached_blocked)
         {
             return 0U;
         }
         const auto addr = static_cast<uint32_t>(name >> kFieldOwnerNameShift);
-        const uint32_t party_begin = PSX_GUEST_ADDR(&g_Game.members[0]);
-        const uint32_t party_end =
-            party_begin + (sizeof(g_Game.members[0]) * BATTLE_PARTY_CHARACTERS_COUNT);
-        if (addr >= party_begin && addr < party_end)
+        if (addr >= s_party_begin && addr < s_party_end)
         {
             return 1U;
         }
-        const uint32_t enemy_begin = PSX_GUEST_ADDR(&g_BattleEnemyBattlers[0]);
-        const uint32_t enemy_end =
-            enemy_begin + (sizeof(g_BattleEnemyBattlers[0]) * BATTLE_ENEMY_SLOT_COUNT);
-        if (addr >= enemy_begin && addr < enemy_end)
+        if (addr >= s_enemy_begin && addr < s_enemy_end)
         {
             return 2U;
         }
@@ -2286,15 +2309,15 @@ extern "C"
     {
         int& accum = s_fast_run_accum[static_cast<std::size_t>(
             std::clamp(slot, 0, kFastRunMemberSlots - 1))];
-        return runtime::detail::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
-                                                         static_cast<int>(kFieldSpeedMin),
-                                                         static_cast<int>(kFieldSpeedFastRun));
+        return scaling::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
+                                                 static_cast<int>(kFieldSpeedMin),
+                                                 static_cast<int>(kFieldSpeedFastRun));
     }
 
     static Bof3HookResult OnWalkSpeedHook([[maybe_unused]] const Bof3HookEvent* event,
                                           Bof3HookPayload* payload, [[maybe_unused]] void* userdata)
     {
-        if (!s_fast_run || s_fast_run_speed == runtime::detail::kPercent || payload == nullptr ||
+        if (!s_fast_run || s_fast_run_speed == scaling::kPercent || payload == nullptr ||
             payload->argc < 2U)
         {
             return BOF3_HOOK_CONTINUE;
@@ -2330,6 +2353,10 @@ extern "C"
     void SetFastRun(int enabled)
     {
         const int next = enabled != 0 ? 1 : 0;
+        if (next == s_fast_run && (next == 0 || s_fast_run_hook_handle != 0U))
+        {
+            return;
+        }
         if (next != s_fast_run)
         {
             s_fast_run = next;

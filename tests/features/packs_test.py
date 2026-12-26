@@ -82,6 +82,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         texture_packs(root)
+        write_zip(root / "empty.pk4", {})
         write_zip(
             root / "base.pk4",
             {

@@ -448,10 +448,15 @@ bool SaveSkippedVersion(const std::filesystem::path& file, std::string_view vers
     if (std::filesystem::exists(file, ec))
     {
         const toml::parse_result parsed = toml::parse_file(file.string());
-        if (parsed)
+        if (!parsed)
         {
-            root = parsed.table();
+            if (error_out != nullptr)
+            {
+                *error_out = "existing settings file could not be parsed";
+            }
+            return false;
         }
+        root = parsed.table();
     }
     if (!root["system"].is_table())
     {
@@ -521,6 +526,13 @@ bool IsUpdateOnlyFlag(std::string_view arg) noexcept
            arg.starts_with(kUpdateChannelArgPrefix);
 }
 
+bool IsUpdateBypassGameFlag(std::string_view arg) noexcept
+{
+    return arg == "--version" || arg == "-V" || arg == "--help" || arg == "-h" ||
+           arg == "--help-all" || arg == "--build-info" || arg == "--doctor" ||
+           arg == "--headless" || arg == "--offscreen" || arg == "--load-only";
+}
+
 void ParseGameArgs(const std::vector<std::string>& args, Invocation& out)
 {
     for (std::size_t i = 0U; i < args.size(); ++i)
@@ -547,6 +559,28 @@ void ParseGameArgs(const std::vector<std::string>& args, Invocation& out)
         }
         out.game_args.emplace_back(arg);
     }
+}
+
+bool ShouldBypassUpdateCheck(const Invocation& invocation) noexcept
+{
+    if (invocation.check_update_cli || invocation.download_update_cli ||
+        invocation.update_on_next_launch_cli || invocation.force_update_cli ||
+        invocation.settings.force_update)
+    {
+        return false;
+    }
+    for (const std::string& arg : invocation.game_args)
+    {
+        if (arg == "--")
+        {
+            break;
+        }
+        if (IsUpdateBypassGameFlag(arg))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 Invocation ParseInvocation(int argc, char** argv)

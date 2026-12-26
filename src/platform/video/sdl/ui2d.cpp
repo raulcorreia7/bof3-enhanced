@@ -140,16 +140,18 @@ SDL_GPUGraphicsPipeline* CreateUIPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs,
     return pipe;
 }
 
-SDL_GPUSampler* CreateSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter)
+SDL_GPUSampler*
+CreateSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter,
+              SDL_GPUSamplerAddressMode address_mode = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE)
 {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
     info.mipmap_mode = filter == SDL_GPU_FILTER_NEAREST ? SDL_GPU_SAMPLERMIPMAPMODE_NEAREST
                                                         : SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
-    info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.address_mode_u = address_mode;
+    info.address_mode_v = address_mode;
+    info.address_mode_w = address_mode;
     // Keep 2D UI samplers crisp without anisotropic blur across screen-aligned quads.
     info.enable_anisotropy = false;
     info.max_anisotropy = 1.0F;
@@ -243,6 +245,8 @@ struct UI2dBatcher::Impl
     PipelineHandle pipeline;
     SamplerHandle sampler;
     SamplerHandle nearest_sampler;
+    SamplerHandle repeat_sampler;
+    SamplerHandle nearest_repeat_sampler;
     TextureHandle white_tex;
     bool white_uploaded = false;
     BufferHandle vbuf;
@@ -343,9 +347,14 @@ bool UI2dBatcher::Init(GpuDeviceHandle device_handle, TextureFormat color_format
     m_impl->color_format = m_impl->pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
     m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
+    m_impl->repeat_sampler.Reset(
+        device, CreateSampler(device, SDL_GPU_FILTER_LINEAR, SDL_GPU_SAMPLERADDRESSMODE_REPEAT));
+    m_impl->nearest_repeat_sampler.Reset(
+        device, CreateSampler(device, SDL_GPU_FILTER_NEAREST, SDL_GPU_SAMPLERADDRESSMODE_REPEAT));
     m_impl->white_tex.Reset(device, static_cast<SDL_GPUTexture*>(CreateRgba8Texture(1, 1).value));
     m_impl->white_uploaded = false;
-    if (!m_impl->pipeline || !m_impl->sampler || !m_impl->nearest_sampler || !m_impl->white_tex)
+    if (!m_impl->pipeline || !m_impl->sampler || !m_impl->nearest_sampler ||
+        !m_impl->repeat_sampler || !m_impl->nearest_repeat_sampler || !m_impl->white_tex)
     {
         Shutdown();
         return false;
@@ -592,8 +601,11 @@ void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_h
         }
         SDL_GPUTexture* tex =
             c.texture ? static_cast<SDL_GPUTexture*>(c.texture.value) : m_impl->white_tex.Get();
-        SDL_GPUSampler* samp = c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()
-                                                                : m_impl->sampler.Get();
+        SDL_GPUSampler* samp =
+            c.repeat ? (c.filter == UITexFilter::Nearest ? m_impl->nearest_repeat_sampler.Get()
+                                                         : m_impl->repeat_sampler.Get())
+                     : (c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()
+                                                         : m_impl->sampler.Get());
         frag_state.Apply(cmd, pass, tex, samp, c);
         SDL_DrawGPUIndexedPrimitives(pass, c.elem_count, 1, c.idx_offset,
                                      static_cast<Sint32>(c.vtx_offset), 0);

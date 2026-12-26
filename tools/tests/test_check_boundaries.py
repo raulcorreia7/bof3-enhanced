@@ -26,6 +26,16 @@ class BoundaryStructureTests(unittest.TestCase):
         ):
             self.assertEqual(check_boundaries.layer(path), "core", path)
 
+    def test_scaling_package_layer_and_namespace(self) -> None:
+        self.assertEqual(
+            check_boundaries.layer("src/scaling/include/scaling/formulas.h"), "scaling"
+        )
+        self.assertEqual(check_boundaries.layer("src/scaling/src/formulas.cpp"), "scaling")
+        self.assertEqual(
+            check_boundaries.expected_directory_namespaces("src/scaling/include/scaling/config.h"),
+            ("scaling",),
+        )
+
     def test_longest_prefix_prevents_parent_layer_shadowing(self) -> None:
         layers = [
             ("engine", "src/engine/"),
@@ -104,6 +114,7 @@ class BoundaryStructureTests(unittest.TestCase):
                         "namespace platform::media {}",
                         "namespace psx {}",
                         "namespace runtime {}",
+                        "namespace scaling {}",
                         "namespace ui {}",
                         "namespace modding {}",
                         "namespace bof3 {}",
@@ -269,11 +280,41 @@ class BoundaryStructureTests(unittest.TestCase):
             self.assertIn("src/base/bad.h:1:", joined)
             self.assertIn("src/base/bad.hpp:1:", joined)
 
+    def test_file_size_ratchet_catches_new_oversized_and_allows_shrinking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = {
+                "src/base/ok.h": "int x;\n" * 10,
+                "src/base/new_big.h": "int x;\n" * (check_boundaries.MAX_HEADER_LOC + 1),
+                "src/base/new_big.cpp": "int x;\n" * (check_boundaries.MAX_SOURCE_LOC + 1),
+                "src/base/legacy.cpp": "int x;\n" * 2100,
+                "src/base/legacy_grew.cpp": "int x;\n" * 2105,
+            }
+            for rel, body in cases.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+
+            baseline = {
+                "src/base/legacy.cpp": 2200,
+                "src/base/legacy_grew.cpp": 2100,
+            }
+            errors = check_boundaries.file_size_ratchet_errors(
+                root, sorted(cases.keys()), baseline=baseline
+            )
+            joined = "\n".join(errors)
+            self.assertNotIn("src/base/ok.h", joined)
+            self.assertNotIn("src/base/legacy.cpp", joined)
+            self.assertIn("src/base/new_big.h", joined)
+            self.assertIn("src/base/new_big.cpp", joined)
+            self.assertIn("src/base/legacy_grew.cpp", joined)
+
     def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:
         paths = check_boundaries.current_source_paths(REPO_ROOT)
         self.assertEqual(check_boundaries.namespace_ratchet_errors(REPO_ROOT, paths), [])
         self.assertEqual(check_boundaries.generic_prefix_errors(REPO_ROOT, paths), [])
         self.assertEqual(check_boundaries.header_using_namespace_errors(REPO_ROOT, paths), [])
+        self.assertEqual(check_boundaries.file_size_ratchet_errors(REPO_ROOT, paths), [])
 
 
 if __name__ == "__main__":

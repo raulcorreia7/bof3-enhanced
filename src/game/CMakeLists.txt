@@ -180,6 +180,9 @@ function(add_game_object_library target)
         target_include_directories(${target} PRIVATE ${ARG_INCLUDE_DIRS})
     endif()
     target_link_libraries(${target} PRIVATE psyq_compat)
+    if(NOT ARG_C_ONLY)
+        target_link_libraries(${target} PRIVATE scaling)
+    endif()
     target_compile_options(${target} PRIVATE ${_port_c_args} ${ARG_EXTRA_COMPILE_OPTIONS})
     if(NOT ARG_C_ONLY)
         bof3_reuse_pch(bof3_game_port_pch ${target})
@@ -301,10 +304,10 @@ function(bof3_define_shared_game_module)
         $<TARGET_FILE:bof3_game>
         $<TARGET_FILE:bof3_game_save>
         $<TARGET_FILE:bof3_game_ui_skin>
-        $<TARGET_FILE:scaling_math>
+        $<TARGET_FILE:scaling>
         bof3_code
     )
-    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin scaling_math build_commit)
+    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin scaling build_commit)
     target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
     if(BOF3_SIM)
         target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)

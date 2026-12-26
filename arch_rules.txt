@@ -31,7 +31,8 @@ layer core        = src/base/build_info.cpp src/base/build_info.h src/base/clock
 layer rewind      = src/features/rewind/
 layer psyq        = src/console/psyq/
 layer psx         = src/console/backend.h src/console/bus/ src/console/cdrom/ src/console/gpu/ src/console/kernel/ src/console/memcard.cpp src/console/memcard.h src/console/memcard_leaf.cpp src/console/pad_bits.h src/console/snapshot.cpp src/console/snapshot.h src/console/spu/
-layer machine     = src/api/runtime/ src/runtime/dynamic_module.cpp src/runtime/dynamic_module.h src/runtime/encounter_tier_overrides.cpp src/runtime/game_module_loader.cpp src/runtime/game_module_loader.h src/runtime/machine.cpp src/runtime/machine.h src/runtime/overlay_registry.cpp src/runtime/saves/save_store.cpp src/runtime/saves/save_store.h src/runtime/scaling_math.cpp
+layer machine     = src/api/runtime/ src/runtime/dynamic_module.cpp src/runtime/dynamic_module.h src/runtime/encounter_tier_overrides.cpp src/runtime/game_module_loader.cpp src/runtime/game_module_loader.h src/runtime/machine.cpp src/runtime/machine.h src/runtime/overlay_registry.cpp src/runtime/saves/save_store.cpp src/runtime/saves/save_store.h
+layer scaling     = src/scaling/
 layer sim         = src/runtime/sim_setup.cpp src/runtime/sim_setup.h
 layer game        = src/api/mod/ src/game/
 layer frontend    = src/platform/android/ src/platform/api/ src/platform/audio/ src/platform/input/ src/platform/net/ src/platform/video/ src/platform/window/ src/runtime/diagnostics/digest_log.cpp src/runtime/diagnostics/digest_log.h
@@ -61,6 +62,14 @@ layer app_session = src/app/enhanced/doctor.cpp src/app/enhanced/doctor.h src/ap
 deny path ^src/platform/api/ -> ^SDL3/
 deny path ^(?:src/engine/|src/features/|src/ui/|src/launcher/) -> ^SDL3/
 deny path ^src/features/achievements/ -> ^src/console/bus/
+deny path ^src/engine/settings/video_settings\.h$ -> ^src/platform/video/video\.h$
+deny path ^src/(?!ui/) -> ^src/ui/screens/internal\.h$
+deny path ^src/(?!features/mods/script/) -> ^src/features/mods/script/detail/
+deny path ^src/(?!platform/video/) -> ^src/platform/video/sdl/internal\.h$
+deny path ^src/(?!engine/settings/) -> ^src/engine/settings/settings_detail\.h$
+deny path ^src/(?!game/) -> ^src/game/hooks/hook_internal\.h$
+deny path ^src/ui/screens/views\.h$ -> ^src/platform/video/video\.h$
+deny path ^src/engine/settings/settings_(?:table|display|scene)\.cpp$ -> ^src/platform/video/video\.h$
 deny host_io -> video_sdl
 deny platform_api -> host_io
 deny platform_api -> video_sdl
@@ -106,6 +115,31 @@ deny modding -> engine
 deny modding -> app
 deny modding -> third_party
 deny path ^(?:src/features/mods/script/) -> ^SDL3/
+
+# Standalone leaf scaling package: pure C++23 STL (+ toml++ in scaling_toml), strictly encapsulated.
+deny scaling -> platform
+deny scaling -> core
+deny scaling -> rewind
+deny scaling -> psyq
+deny scaling -> psx
+deny scaling -> machine
+deny scaling -> sim
+deny scaling -> game
+deny scaling -> frontend
+deny scaling -> engine
+deny scaling -> app
+deny scaling -> achievements
+deny scaling -> modding
+deny path ^src/scaling/ -> ^SDL3/
+deny path ^(?!src/scaling/) -> ^src/scaling/src/
+deny platform -> scaling
+deny core -> scaling
+deny psyq -> scaling
+deny psx -> scaling
+deny rewind -> scaling
+deny modding -> scaling
+deny achievements -> scaling
+deny frontend -> scaling
 
 # platform is the OS boundary: no dependencies on any other layer or third_party
 deny platform -> core

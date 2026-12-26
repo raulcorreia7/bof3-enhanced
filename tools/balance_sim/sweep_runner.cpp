@@ -256,8 +256,8 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
             {
                 continue;
             }
-            const int target_level = preset.world_tier > runtime::detail::kWorldTierNeutral
-                                         ? runtime::detail::EvalDragonTrialTargetLevel(
+            const int target_level = preset.world_tier > scaling::kWorldTierNeutral
+                                         ? scaling::EvalDragonTrialTargetLevel(
                                                enemy.base_level, lv, preset.world_tier)
                                          : enemy.base_level;
             const ScaledEnemy scaled =
@@ -281,7 +281,10 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
             const int espell = EvalEnemySpellDamage(scaled, nina_s, preset.curve, form.id, 2,
                                                     form.dmg_taken_mult, preset.party_edge_pct,
                                                     preset.world_tier, preset.player_stat_pct);
-            const int edmg = std::max(ephys, espell);
+            const int ebreath =
+                EvalEnemyBreathDamage(scaled, nina_s, preset.curve, form.id, 2, form.dmg_taken_mult,
+                                      preset.world_tier, preset.player_stat_pct);
+            const int edmg = std::max({ephys, espell, ebreath});
             const double htk =
                 static_cast<double>(scaled.stats.hp) / static_cast<double>(std::max(1, dmg));
             acc.damages.push_back(static_cast<double>(dmg));
@@ -296,15 +299,28 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
                 acc.boss_htk_sum += htk;
                 ++acc.boss_count;
             }
-            if (enemy.tier == 0 && enemy.base_level <= lv + 2)
+            const int max_ttd_enemy_lv = lv < 10 ? lv : (lv + 2);
+            if (enemy.tier == 0 && enemy.base_level <= max_ttd_enemy_lv)
             {
-                acc.ttd_min = std::min(acc.ttd_min, static_cast<double>(nina_s.hp) /
-                                                        static_cast<double>(std::max(1, edmg)));
+                // Nina joins in Wyndia (~Lv 8-10); before Lv 8 Ryu is the frontline member.
+                const StatBlock& squishy = lv < 8 ? ryu_human : nina_s;
+                const int sq_phys = EvalEnemyHitDamage(scaled, squishy, preset.curve, form.id, 2,
+                                                       form.dmg_taken_mult, preset.party_edge_pct,
+                                                       preset.world_tier, preset.player_stat_pct);
+                const int sq_spell = EvalEnemySpellDamage(
+                    scaled, squishy, preset.curve, form.id, 2, form.dmg_taken_mult,
+                    preset.party_edge_pct, preset.world_tier, preset.player_stat_pct);
+                const int sq_breath = EvalEnemyBreathDamage(
+                    scaled, squishy, preset.curve, form.id, 2, form.dmg_taken_mult,
+                    preset.world_tier, preset.player_stat_pct);
+                const int sq_dmg = std::max({sq_phys, sq_spell, sq_breath});
+                acc.ttd_min = std::min(acc.ttd_min, static_cast<double>(squishy.hp) /
+                                                        static_cast<double>(std::max(1, sq_dmg)));
             }
             acc.heal_pct_sum += heal_pct;
             acc.walls += (dmg <= 1 && enemy.base.hp > 50) ? 1 : 0;
             acc.enemy_walls += (edmg <= 1 && enemy.base.pwr > 15) ? 1 : 0;
-            acc.overflows += (scaled.stats.hp > runtime::detail::kEnemyHpSentinel) ? 1 : 0;
+            acc.overflows += (scaled.stats.hp > scaling::kEnemyHpSentinel) ? 1 : 0;
             ++acc.count;
         }
     }
@@ -375,7 +391,7 @@ std::vector<DragonTierRow> RunDragonsDomain(const BalanceConfig& cfg, std::uint6
     {
         double best_score = -1.0;
         DragonTierRow best_row;
-        const auto wt = runtime::detail::EvalWorldTierProfile(tier, 50, 255);
+        const auto wt = scaling::EvalWorldTierProfile(tier, 50, 255);
         for (int c = 0; c < static_cast<int>(cfg.sweep.curves.size()); ++c)
         {
             PresetSpec p;
@@ -451,7 +467,7 @@ std::vector<SpellCurveRow> RunSpellsDomain(const BalanceConfig& cfg, std::uint64
                     continue;
                 }
                 const int target_lv =
-                    runtime::detail::EvalDragonTrialTargetLevel(enemy.base_level, lv, 2);
+                    scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 2);
                 const ScaledEnemy scaled = ComputeScaledEnemy(enemy, target_lv, 2, 2, 1, 100, 255);
                 const int dmg = EvalPlayerSpellDamage(caster, scaled, sp, 1, 4, 2, 2);
                 sum_dmg += dmg;
@@ -562,7 +578,7 @@ std::vector<EnemyRosterRow> RunEnemiesDomain(const BalanceConfig& cfg, std::uint
             .scaled_pwr_lv50 = e50.stats.pwr,
             .scaled_exp_lv50 = e50.exp,
             .scaled_zenny_lv50 = e50.zenny,
-            .hit_cap = (e99.stats.hp == runtime::detail::kEnemyHpCap),
+            .hit_cap = (e99.stats.hp == scaling::kEnemyHpCap),
         });
         permutations += 2;
     }
@@ -680,6 +696,262 @@ std::vector<SweetSpotRow> RunSweetSpotsDomain(const BalanceConfig& cfg,
     return rows;
 }
 
+std::vector<DragonThreatRow> RunDragonThreatDomain(const BalanceConfig& cfg,
+                                                   bool& all_monotonic_pass,
+                                                   std::uint64_t& permutations)
+{
+    std::vector<DragonThreatRow> rows;
+    const CharacterSpec* nina = FindCharacter(cfg, "Nina");
+    const FormSpec& human = FindForm(cfg, "Human");
+    const MasterSpec& none = FindMaster(cfg, "None");
+    const EnemySpec* bench = nullptr;
+    for (const auto& e : cfg.enemies)
+    {
+        if (e.name == "Dragonfly" || e.base_level == 50)
+        {
+            bench = &e;
+            break;
+        }
+    }
+    if (bench == nullptr && !cfg.enemies.empty())
+    {
+        bench = &cfg.enemies.front();
+    }
+    if (bench == nullptr)
+    {
+        return rows;
+    }
+
+    int prev_phys = -1;
+    int prev_magic = -1;
+    int prev_breath = -1;
+    int prev_drain = -1;
+    for (const int tier : cfg.sweep.dragon_trials)
+    {
+        StatBlock nina50 =
+            ComputePlayerStats(*nina, 50, none, human, 2, 125, cfg.sweep.growth_checkpoints, tier);
+        nina50.def = std::min(999, nina50.def + 45);
+        const int target_lv =
+            tier > 0 ? scaling::EvalDragonTrialTargetLevel(bench->base_level, 50, tier)
+                     : bench->base_level;
+        const ScaledEnemy scaled = ComputeScaledEnemy(*bench, target_lv, tier, 2, 2, 100, 255);
+        const int phys = EvalEnemyHitDamage(scaled, nina50, 2, 0, 2, 1.0, 10, tier, 125);
+        const int magic = EvalEnemySpellDamage(scaled, nina50, 2, 0, 2, 1.0, 10, tier, 125);
+        const int breath = EvalEnemyBreathDamage(scaled, nina50, 2, 0, 2, 1.0, tier, 125);
+        const int drain = EvalEnemyDrainDamage(scaled, nina50, 2, 0, 2, 1.0, tier, 125);
+        const bool mono = (prev_phys < 0) || (phys > prev_phys && magic > prev_magic &&
+                                              breath > prev_breath && drain > prev_drain);
+        if (!mono)
+        {
+            all_monotonic_pass = false;
+        }
+        rows.push_back(DragonThreatRow{
+            .world_tier = tier,
+            .phys_dmg = phys,
+            .magic_dmg = magic,
+            .breath_dmg = breath,
+            .drain_dmg = drain,
+            .monotonic_pass = mono,
+        });
+        prev_phys = phys;
+        prev_magic = magic;
+        prev_breath = breath;
+        prev_drain = drain;
+        ++permutations;
+    }
+    return rows;
+}
+
+std::vector<LowLevelUpscaleRow> RunLowLevelUpscaleDomain(const BalanceConfig& cfg,
+                                                         int& out_enemy_walls, int& out_walls,
+                                                         int& out_overflows, bool& all_pass,
+                                                         std::uint64_t& permutations)
+{
+    std::vector<LowLevelUpscaleRow> rows;
+    const std::array<std::string_view, 3> target_names = {"Goblin", "Eye Goo", "Mage Goo"};
+    const std::vector<int> party_levels = {15, 30, 50, 70, 99, 150, 255};
+    const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
+    const CharacterSpec* nina = FindCharacter(cfg, "Nina");
+    const FormSpec& human = FindForm(cfg, "Human");
+
+    for (const auto& enemy : cfg.enemies)
+    {
+        if (std::find(target_names.begin(), target_names.end(), enemy.name) == target_names.end())
+        {
+            continue;
+        }
+        for (const auto& preset : cfg.presets)
+        {
+            const double min_ttd = (preset.name == "Balanced" || preset.name == "Dynamic")
+                                       ? cfg.targets.modern_min_ttd
+                                       : cfg.targets.hardcore_min_ttd;
+            for (const int lv : party_levels)
+            {
+                if (lv > preset.max_level)
+                {
+                    continue;
+                }
+                const MasterSpec& ryu_master = PhaseMasterForLevel(cfg, lv, false);
+                const MasterSpec& nina_master = PhaseMasterForLevel(cfg, lv, true);
+                const SpellSpec* best_spell = BestUnlockedAttackSpell(cfg, lv);
+                StatBlock ryu_s = ComputePlayerStats(
+                    *ryu, lv, ryu_master, human, preset.curve, preset.player_stat_pct,
+                    cfg.sweep.growth_checkpoints, preset.world_tier);
+                StatBlock nina_s = ComputePlayerStats(
+                    *nina, lv, nina_master, human, preset.curve, preset.player_stat_pct,
+                    cfg.sweep.growth_checkpoints, preset.world_tier);
+                const int gear_weapon = std::min(145, 10 + (lv * 2));
+                const int gear_armor = std::min(125, 14 + ((lv * 9) / 5));
+                ryu_s.pwr = std::min(999, ryu_s.pwr + gear_weapon);
+                ryu_s.def = std::min(999, ryu_s.def + gear_armor);
+                nina_s.def = std::min(999, nina_s.def + ((gear_armor * 4) / 5));
+
+                const int eff_dt = preset.world_tier > 0 ? preset.world_tier : 2;
+                const int target_lv =
+                    scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, eff_dt);
+                const ScaledEnemy scaled = ComputeScaledEnemy(
+                    enemy, target_lv, eff_dt, 2, preset.curve, preset.enemy_stat_pct, 255);
+                const int p_phys = EvalPlayerPhysicalDamage(ryu_s, scaled, preset.curve, 0, 0, 120,
+                                                            false, eff_dt, preset.player_stat_pct);
+                const int p_spell =
+                    best_spell != nullptr
+                        ? EvalPlayerSpellDamage(nina_s, scaled, *best_spell, preset.curve, 0, 2,
+                                                eff_dt, preset.player_stat_pct)
+                        : p_phys;
+                const int p_dmg = std::max(p_phys, p_spell);
+                const int e_phys =
+                    EvalEnemyHitDamage(scaled, nina_s, preset.curve, 0, 2, 1.0,
+                                       preset.party_edge_pct, eff_dt, preset.player_stat_pct);
+                const int e_magic =
+                    EvalEnemySpellDamage(scaled, nina_s, preset.curve, 0, 2, 1.0,
+                                         preset.party_edge_pct, eff_dt, preset.player_stat_pct);
+                const int e_breath = EvalEnemyBreathDamage(scaled, nina_s, preset.curve, 0, 2, 1.0,
+                                                           eff_dt, preset.player_stat_pct);
+                const int e_drain = EvalEnemyDrainDamage(scaled, nina_s, preset.curve, 0, 2, 1.0,
+                                                         eff_dt, preset.player_stat_pct);
+                const int e_max = std::max({e_phys, e_magic, e_breath, e_drain});
+                const double htk =
+                    static_cast<double>(scaled.stats.hp) / static_cast<double>(std::max(1, p_dmg));
+                const double ttd =
+                    static_cast<double>(nina_s.hp) / static_cast<double>(std::max(1, e_max));
+                const bool p_wall = (p_dmg <= 1);
+                const bool e_wall = (e_max <= 1);
+                const bool ovf = (scaled.stats.hp > scaling::kEnemyHpSentinel);
+                if (p_wall)
+                {
+                    ++out_walls;
+                }
+                if (e_wall)
+                {
+                    ++out_enemy_walls;
+                }
+                if (ovf)
+                {
+                    ++out_overflows;
+                }
+                const bool row_pass = !p_wall && !e_wall && !ovf && ttd >= min_ttd;
+                if (!row_pass)
+                {
+                    all_pass = false;
+                }
+                rows.push_back(LowLevelUpscaleRow{
+                    .enemy_name = enemy.name,
+                    .base_level = enemy.base_level,
+                    .preset = preset.name,
+                    .world_tier = eff_dt,
+                    .party_level = lv,
+                    .scaled_hp = scaled.stats.hp,
+                    .scaled_pwr = scaled.stats.pwr,
+                    .scaled_def = scaled.stats.def,
+                    .scaled_int = scaled.stats.intel,
+                    .phys_dmg = e_phys,
+                    .magic_dmg = e_magic,
+                    .breath_dmg = e_breath,
+                    .drain_dmg = e_drain,
+                    .htk = htk,
+                    .squishy_ttd = ttd,
+                    .fairness_pass = row_pass,
+                });
+                ++permutations;
+            }
+        }
+        // Also verify mythic DT 20 post-game upscaling (Lv 99 & Lv 255): zero walls & zero
+        // overflows.
+        for (const int lv : {99, 255})
+        {
+            const MasterSpec& ryu_master = PhaseMasterForLevel(cfg, lv, false);
+            const MasterSpec& nina_master = PhaseMasterForLevel(cfg, lv, true);
+            const SpellSpec* best_spell = BestUnlockedAttackSpell(cfg, lv);
+            StatBlock ryu_s = ComputePlayerStats(*ryu, lv, ryu_master, human, 3, 125,
+                                                 cfg.sweep.growth_checkpoints, 20);
+            StatBlock nina_s = ComputePlayerStats(*nina, lv, nina_master, human, 3, 125,
+                                                  cfg.sweep.growth_checkpoints, 20);
+            const int gear_weapon = std::min(145, 10 + (lv * 2));
+            const int gear_armor = std::min(125, 14 + ((lv * 9) / 5));
+            ryu_s.pwr = std::min(999, ryu_s.pwr + gear_weapon);
+            ryu_s.def = std::min(999, ryu_s.def + gear_armor);
+            nina_s.def = std::min(999, nina_s.def + ((gear_armor * 4) / 5));
+            const int target_lv =
+                scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 20);
+            const ScaledEnemy scaled = ComputeScaledEnemy(enemy, target_lv, 20, 2, 3, 100, 255);
+            const int p_phys =
+                EvalPlayerPhysicalDamage(ryu_s, scaled, 3, 0, 0, 120, false, 20, 125);
+            const int p_spell =
+                best_spell != nullptr
+                    ? EvalPlayerSpellDamage(nina_s, scaled, *best_spell, 3, 0, 2, 20, 125)
+                    : p_phys;
+            const int p_dmg = std::max(p_phys, p_spell);
+            const int e_phys = EvalEnemyHitDamage(scaled, nina_s, 3, 0, 2, 1.0, 4, 20, 125);
+            const int e_magic = EvalEnemySpellDamage(scaled, nina_s, 3, 0, 2, 1.0, 4, 20, 125);
+            const int e_breath = EvalEnemyBreathDamage(scaled, nina_s, 3, 0, 2, 1.0, 20, 125);
+            const int e_drain = EvalEnemyDrainDamage(scaled, nina_s, 3, 0, 2, 1.0, 20, 125);
+            const int e_max = std::max({e_phys, e_magic, e_breath, e_drain});
+            const bool p_wall = (p_dmg <= 1);
+            const bool e_wall = (e_max <= 1);
+            const bool ovf = (scaled.stats.hp > scaling::kEnemyHpSentinel);
+            if (p_wall)
+            {
+                ++out_walls;
+            }
+            if (e_wall)
+            {
+                ++out_enemy_walls;
+            }
+            if (ovf)
+            {
+                ++out_overflows;
+            }
+            const bool row_pass = !p_wall && !e_wall && !ovf;
+            if (!row_pass)
+            {
+                all_pass = false;
+            }
+            rows.push_back(LowLevelUpscaleRow{
+                .enemy_name = enemy.name,
+                .base_level = enemy.base_level,
+                .preset = "MythicDT20",
+                .world_tier = 20,
+                .party_level = lv,
+                .scaled_hp = scaled.stats.hp,
+                .scaled_pwr = scaled.stats.pwr,
+                .scaled_def = scaled.stats.def,
+                .scaled_int = scaled.stats.intel,
+                .phys_dmg = e_phys,
+                .magic_dmg = e_magic,
+                .breath_dmg = e_breath,
+                .drain_dmg = e_drain,
+                .htk =
+                    static_cast<double>(scaled.stats.hp) / static_cast<double>(std::max(1, p_dmg)),
+                .squishy_ttd =
+                    static_cast<double>(nina_s.hp) / static_cast<double>(std::max(1, e_max)),
+                .fairness_pass = row_pass,
+            });
+            ++permutations;
+        }
+    }
+    return rows;
+}
+
 } // namespace
 
 SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& options)
@@ -695,6 +967,12 @@ SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& opti
     if (WantsDomain(options.domain, "dragons"))
     {
         results.dragons = RunDragonsDomain(config, results.permutations);
+        results.dragon_threat =
+            RunDragonThreatDomain(config, results.dt_monotonic_pass, results.permutations);
+        if (!results.dt_monotonic_pass)
+        {
+            results.all_guardrails_pass = false;
+        }
     }
     if (WantsDomain(options.domain, "spells"))
     {
@@ -711,6 +989,13 @@ SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& opti
     if (WantsDomain(options.domain, "enemies"))
     {
         results.enemies = RunEnemiesDomain(config, results.permutations);
+        results.low_level_upscale = RunLowLevelUpscaleDomain(
+            config, results.enemy_walls, results.one_dmg_walls, results.overflow_count,
+            results.low_level_upscale_pass, results.permutations);
+        if (!results.low_level_upscale_pass)
+        {
+            results.all_guardrails_pass = false;
+        }
     }
     if (WantsDomain(options.domain, "sweetspot"))
     {

@@ -641,6 +641,7 @@ bool Localization::LoadCatalog(std::string_view data)
         return false;
     }
     EnsureLocal().strings = std::move(strings);
+    EnsureLayers().BumpRevision();
     return true;
 }
 

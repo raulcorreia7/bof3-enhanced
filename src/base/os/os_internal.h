@@ -33,5 +33,22 @@ void MarkExecutable(const std::filesystem::path& path) noexcept;
                                        const std::vector<std::string>& helper_args,
                                        std::string& error_out);
 void CleanupUpdateHelperDir(char** argv) noexcept;
+[[nodiscard]] std::string FindLoadedElfBuildID(const std::filesystem::path& binary_path);
+
+[[nodiscard]] inline std::string FormatHexLowerBytes(std::span<const std::uint8_t> bytes)
+{
+    constexpr unsigned kHexShiftBits = 4U;
+    constexpr unsigned kHexNibbleMask = 0xFU;
+    constexpr std::string_view kLowerHexDigits = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2U);
+    for (const std::uint8_t byte : bytes)
+    {
+        out.push_back(
+            kLowerHexDigits[(static_cast<unsigned>(byte) >> kHexShiftBits) & kHexNibbleMask]);
+        out.push_back(kLowerHexDigits[static_cast<unsigned>(byte) & kHexNibbleMask]);
+    }
+    return out;
+}
 } // namespace detail
 } // namespace core

@@ -65,7 +65,10 @@ def check_functions(code: str, path: Path, errors: list[str]) -> None:
         depth = 0
         start = 0
         for idx, ch in enumerate(raw_params):
-            depth += (ch in "(<{[") - (ch in ")>}]")
+            if ch in "(<{[":
+                depth += 1
+            elif ch in ")>}]" and (ch != ">" or idx == 0 or raw_params[idx - 1] != "-"):
+                depth -= 1
             if depth == 0 and ch == ",":
                 params.append(raw_params[start:idx].strip())
                 start = idx + 1

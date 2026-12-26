@@ -490,7 +490,8 @@ void ApplyDisplayRanges(const DISPENV& env, int video_mode)
         h_start + (env.screen.w != 0 ? (env.screen.w * kScreenHorizScale) : kScreenHorizDefault);
     int v_end = v_start + (env.screen.h != 0 ? env.screen.h : kScreenVertDefault);
     h_start = core::Clamp(h_start, kScreenHorizMin, kScreenHorizMax);
-    h_end = core::Clamp(h_end, h_start + kScreenHorizMinSpan, kScreenHorizMax);
+    h_end = core::Clamp(h_end, std::min(h_start + kScreenHorizMinSpan, kScreenHorizMax),
+                        kScreenHorizMax);
     const int v_max = is_pal ? kScreenVertPalMax : kScreenVertNtscMax;
     v_start = core::Clamp(v_start, kScreenVertNtscBase, v_max);
     v_end = core::Clamp(v_end, v_start + 2, v_max + 2);
@@ -784,11 +785,6 @@ bool HasPendingGPUStores() noexcept
 void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept
 {
     DrawSyncAllowlist().Register(fn);
-}
-
-std::size_t GPUGlobalsSnapshotSize() noexcept
-{
-    return sizeof(GPUGlobalsPod);
 }
 
 bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out)

@@ -557,6 +557,10 @@ bool ApplyPendingStartupUpdate(const Invocation& invocation)
 
 int RunLauncher(const Invocation& invocation)
 {
+    if (ShouldBypassUpdateCheck(invocation))
+    {
+        return LaunchGame(invocation);
+    }
     if (ApplyPendingStartupUpdate(invocation))
     {
         return 0;

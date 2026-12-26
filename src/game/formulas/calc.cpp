@@ -3,7 +3,7 @@
 #include "calc_detail.h"
 #include "calc_rules.h"
 #include "game_canonical.h"
-#include "runtime/scaling_math.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <climits>
@@ -77,12 +77,6 @@ void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t
     const int32_t magnitude = ClampI64ToI32(std::min(total, room), 0, INT_MAX);
     *out_ticks = ClampI64ToI32((int64_t)ticks, 0, INT_MAX);
     *out_delta = draining ? -magnitude : magnitude;
-}
-
-int32_t ChanceWithPity(int32_t base_chance, int32_t ceiling, int32_t misses, int32_t step,
-                       int32_t max_misses)
-{
-    return runtime::detail::EvalPityThreshold(base_chance, ceiling, misses, step, max_misses);
 }
 
 int32_t LearnDenominatorWithPity(int32_t denominator, int32_t attempts, int32_t shift_step,
@@ -306,7 +300,7 @@ int32_t DefaultPityChance(const CalcRules* rules, const CalcChanceInput* input)
             max_misses = rules->chance.drop_pity_max_misses;
         }
     }
-    return ChanceWithPity(input->base, input->ceiling, input->misses, step, max_misses);
+    return scaling::EvalPityThreshold(input->base, input->ceiling, input->misses, step, max_misses);
 }
 
 int32_t DefaultLearnChance(const CalcRules* rules, const CalcChanceInput* input)

@@ -10,6 +10,7 @@
 #include "base/math/endian.h"
 #include "base/math/hash.h"
 #include "base/math/math.h"
+#include "base/math/sha256.h"
 #include "base/memory/arena.h"
 #include "base/memory/cache_pool.h"
 #include "base/memory/memory.h"
@@ -17,6 +18,7 @@
 #include "base/memory/scratch_arena.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
+#include <picosha2.h>
 
 #include <array>
 #include <atomic>
@@ -563,6 +565,76 @@ void TestFastHash()
     }
 }
 
+void TestSha256()
+{
+    CHECK(!u::Sha256::BackendName().empty());
+
+    struct Vector
+    {
+        std::string_view input;
+        std::string_view expected;
+    };
+
+    constexpr std::array<Vector, 4> kVectors = {{
+        {"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+        {"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"},
+        {"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqr"
+         "lmnopqrsmnopqrstnopqrstu",
+         "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"},
+    }};
+    for (const Vector& v : kVectors)
+    {
+        const std::string one_shot = u::Sha256::Hex(v.input);
+        CHECK(one_shot == v.expected);
+        CHECK(one_shot == picosha2::hash256_hex_string(v.input.begin(), v.input.end()));
+
+        u::Sha256 stream;
+        CHECK(stream.Ok());
+        stream.Update(v.input);
+        CHECK(stream.FinalizeHex() == v.expected);
+        CHECK(!stream.Finalize().has_value());
+    }
+
+    const std::string million_a(1000000U, 'a');
+    constexpr std::string_view kMillionExpected =
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+    CHECK(u::Sha256::Hex(million_a) == kMillionExpected);
+    u::Sha256 chunked;
+    constexpr std::size_t kChunk = 16384U;
+    for (std::size_t off = 0U; off < million_a.size(); off += kChunk)
+    {
+        const std::size_t n = std::min(kChunk, million_a.size() - off);
+        chunked.Update(std::string_view(million_a).substr(off, n));
+    }
+    CHECK(chunked.FinalizeHex() == kMillionExpected);
+
+    std::vector<std::uint8_t> buf(65537U);
+    for (std::size_t i = 0U; i < buf.size(); ++i)
+    {
+        buf[i] = static_cast<std::uint8_t>((i * 73U + 19U) & 0xFFU);
+    }
+    for (const std::size_t len :
+         {std::size_t{0U}, std::size_t{1U}, std::size_t{55U}, std::size_t{56U}, std::size_t{63U},
+          std::size_t{64U}, std::size_t{65U}, std::size_t{119U}, std::size_t{120U},
+          std::size_t{128U}, std::size_t{4096U}, std::size_t{65537U}})
+    {
+        const std::span<const std::uint8_t> u8_span(buf.data(), len);
+        const std::span<const std::byte> byte_span(reinterpret_cast<const std::byte*>(buf.data()),
+                                                   len);
+        const std::string ref = picosha2::hash256_hex_string(u8_span.begin(), u8_span.end());
+        CHECK(u::Sha256::Hex(u8_span) == ref);
+        CHECK(u::Sha256::Hex(byte_span) == ref);
+        const auto digest = u::Sha256::Digest(u8_span);
+        CHECK(digest.has_value());
+        if (digest)
+        {
+            CHECK(u::Sha256::FormatHex(*digest) == ref);
+        }
+    }
+}
+
 void CheckMemory()
 {
     std::array<char, 8> dst{};
@@ -708,16 +780,28 @@ u::InteractionRecord CheckInteractionTimedFlow()
     CHECK(metrics.ComputeInteractionSummary().count == 0U);
     CHECK(!metrics.MarkInteractionMapped(0U));
     CHECK(!metrics.MarkInteractionPresented(1U));
+    const auto sleep_at_least_1ms = []
+    {
+        const std::uint64_t start_ns = Metrics::NowNs();
+        while (Metrics::NowNs() - start_ns < 1'000'000ULL)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
     metrics.BeginFrame();
     const std::uint64_t source_ns = Metrics::NowNs() - 5'000'000ULL;
     const u::InteractionToken token = metrics.BeginInteraction(source_ns);
     CHECK(token != 0U);
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionMapped(token));
     CHECK(!metrics.MarkInteractionMapped(token));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionConsumed(token));
     CHECK(!metrics.MarkInteractionConsumed(token));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionSimulated(token));
     CHECK(!metrics.MarkInteractionSimulated(token));
+    sleep_at_least_1ms();
     CHECK(metrics.MarkInteractionPresented(token));
     CHECK(!metrics.MarkInteractionPresented(token));
     CHECK(!metrics.MarkInteractionMapped(token));
@@ -1064,6 +1148,46 @@ void CheckTaskPoolWorkStealingStress()
     CHECK(pool.IsShutdown());
 }
 
+void CheckTaskPoolDrainPendingWaits()
+{
+    u::jobs::TaskPool default_pool;
+    const auto default_stats = default_pool.Stats();
+    CHECK(default_stats.workers >= 1U);
+    CHECK(default_stats.workers <= 8U);
+    default_pool.DrainPending();
+
+    u::jobs::TaskPool pool(2, 64);
+    std::atomic<bool> entered{false};
+    std::atomic<bool> finished{false};
+    CHECK(pool.Submit(
+        [&entered, &finished]
+        {
+            entered.store(true, std::memory_order_release);
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            finished.store(true, std::memory_order_release);
+        }));
+    WaitForTaskPoolEntered(entered);
+    pool.DrainPending();
+    CHECK(finished.load(std::memory_order_acquire));
+    CHECK(pool.Stats().queued == 0U);
+
+    // Stress concurrent DrainPending waiters against bursts of short jobs to catch lost wakeups.
+    u::jobs::TaskPool stress_pool(4, 256);
+    std::atomic<int> total{0};
+    for (int iter = 0; iter < 200; ++iter)
+    {
+        for (int j = 0; j < 4; ++j)
+        {
+            CHECK(stress_pool.Submit([&total] { total.fetch_add(1, std::memory_order_relaxed); }));
+        }
+        std::thread waiter([&stress_pool] { stress_pool.DrainPending(); });
+        stress_pool.DrainPending();
+        waiter.join();
+    }
+    CHECK(total.load(std::memory_order_acquire) == 800);
+    CHECK(stress_pool.Stats().queued == 0U);
+}
+
 void TestTaskPool()
 {
     CheckTaskPoolCompletion();
@@ -1074,6 +1198,7 @@ void TestTaskPool()
     CheckTaskPoolParallelForEdges();
     CheckTaskPoolParallelForNested();
     CheckTaskPoolWorkStealingStress();
+    CheckTaskPoolDrainPendingWaits();
 }
 
 void TestMemory()
@@ -1167,6 +1292,61 @@ void CheckFileWatcherDirectoryFilters(const fs::path& dir)
     CHECK(watcher.Count() == 0U);
 }
 
+void CheckFileWatcherNestedSubdirAndIgnore(const fs::path& dir)
+{
+    const fs::path root = dir / "dynamic";
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    u::FileWatcher watcher;
+    constexpr std::uint32_t kZeroDebounceMs = 0U;
+    const std::uint64_t id = watcher.AddDirectory("dyn", root, {".lua"}, true, kZeroDebounceMs);
+    CHECK(watcher.Poll(10U).empty());
+
+    WriteTextFile(root / "notes.txt", "ignored");
+    CHECK(watcher.Poll(20U).empty());
+
+    const fs::path late_dir = root / "late" / "deep";
+    fs::create_directories(late_dir, ec);
+    WriteTextFile(late_dir / "mod.lua", "return 42");
+    const auto added = watcher.Poll(30U);
+    CHECK((added.size() == 1U && added[0] == id));
+    CHECK(watcher.Poll(40U).empty());
+
+    fs::remove(late_dir / "mod.lua", ec);
+    const auto deleted = watcher.Poll(50U);
+    CHECK((deleted.size() == 1U && deleted[0] == id));
+
+    // Broken symlink must be ignored without throwing or crashing.
+    fs::create_symlink(dir / "does_not_exist.lua", root / "broken.lua", ec);
+    (void)watcher.Poll(60U);
+
+    // Moving a directory containing a matching file into the watch root must attach watches to it.
+    const fs::path external_dir = dir / "external_mod";
+    fs::create_directories(external_dir, ec);
+    WriteTextFile(external_dir / "entry.lua", "return 1");
+    const fs::path moved_dir = root / "moved_in";
+    fs::rename(external_dir, moved_dir, ec);
+    const auto moved_hit = watcher.Poll(70U);
+    CHECK((moved_hit.size() == 1U && moved_hit[0] == id));
+
+    // Editing and renaming a file inside the moved-in directory must still fire.
+    WriteTextFile(moved_dir / "entry.lua", "return 2345");
+    const auto edited_hit = watcher.Poll(80U);
+    CHECK((edited_hit.size() == 1U && edited_hit[0] == id));
+
+    fs::rename(moved_dir / "entry.lua", moved_dir / "renamed.lua", ec);
+    const auto renamed_hit = watcher.Poll(90U);
+    CHECK((renamed_hit.size() == 1U && renamed_hit[0] == id));
+
+    // Repeated add/remove cycles must remain clean.
+    for (int i = 0; i < 16; ++i)
+    {
+        const std::uint64_t tmp_id = watcher.AddDirectory("tmp", root, {".lua"}, true, 0U);
+        CHECK(watcher.Remove(tmp_id));
+    }
+    CHECK(watcher.Count() == 1U);
+}
+
 void TestFileWatcher()
 {
     std::error_code ec;
@@ -1178,6 +1358,7 @@ void TestFileWatcher()
     CheckFileWatcherModifyAndDebounce(dir);
     CheckFileWatcherCreateDeleteAndForce(dir);
     CheckFileWatcherDirectoryFilters(dir);
+    CheckFileWatcherNestedSubdirAndIgnore(dir);
 
     fs::remove_all(dir, ec);
 }
@@ -1404,6 +1585,7 @@ TEST_CASE("core_test")
     core::test::TestCachePool();
     core::test::TestJson();
     core::test::TestFastHash();
+    core::test::TestSha256();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();
     core::test::TestInteractionLatency();

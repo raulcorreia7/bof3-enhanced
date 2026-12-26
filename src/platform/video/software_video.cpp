@@ -10,6 +10,7 @@
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL.h>
 
@@ -126,6 +127,7 @@ constexpr std::int64_t kLineBias = 1024;
 
 constexpr int kRgb24Bytes = 3;
 constexpr unsigned kSwRedShift = 16U;
+constexpr int kTripleBufferFrames = 3;
 
 using Word = std::uint32_t;
 using Pixel = std::uint16_t;
@@ -1448,9 +1450,17 @@ private:
     int DrawRectangle(const Word* packets, int count, int at, const Vertex& origin,
                       const Paint& paint);
     bool Scanout();
-    void DrawTouchFallbackOverlay() const noexcept;
+    bool PresentToWindowSurface();
+    bool FallbackPresentOnSurface(SDL_Surface* surface, int src_w, int src_h,
+                                  const PresentRect& dst);
+    void DrawTouchFallbackOverlay(SDL_Renderer* renderer) const noexcept;
+    [[nodiscard]] bool ShouldDrawTouchFallbackOverlay() const noexcept;
     bool RecoverAndroidPresentFailure(const char* err);
     void ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h) const noexcept;
+    void ScanoutToSurface(SDL_Surface* surface, const PresentRect& clipped, const PresentRect& dst,
+                          int src_w, int src_h, std::uint8_t pack_kind);
+    void UpdateScaleLuts(int src_w, int src_h, int dst_w, int dst_h, int offset_x, int offset_y,
+                         int clipped_w, int clipped_h);
     [[nodiscard]] Word DisplayPixel24(int x, int y) const noexcept;
 
     void Write(int x, int y, Pixel value) noexcept
@@ -1464,6 +1474,8 @@ private:
 
     SDL_Window* m_window = nullptr;
     std::string m_driver_name;
+    bool m_use_window_surface = false;
+    SDL_Surface* m_bound_surface = nullptr;
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> m_renderer{nullptr,
                                                                              SDL_DestroyRenderer};
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> m_texture{nullptr,
@@ -1472,6 +1484,33 @@ private:
     bool m_texture_recreate_attempted = false;
     bool m_renderer_recreate_attempted = false;
     int m_consecutive_present_failures = 0;
+
+    int m_border_dirty_frames = kTripleBufferFrames;
+    int m_last_surface_w = 0;
+    int m_last_surface_h = 0;
+    bool m_last_disp_on = false;
+    bool m_overlay_drawn_last_frame = false;
+    PresentRect m_last_clipped_dst{};
+
+    int m_lut_src_w = 0;
+    int m_lut_dst_w = 0;
+    int m_lut_offset_x = 0;
+    int m_lut_clipped_w = 0;
+    int m_lut_src_h = 0;
+    int m_lut_dst_h = 0;
+    int m_lut_offset_y = 0;
+    int m_lut_clipped_h = 0;
+    std::vector<int> m_x_lut;
+    std::vector<int> m_y_lut;
+    std::vector<Word> m_expanded_row;
+
+    void InvalidateSurfaceState() noexcept
+    {
+        m_texture.reset();
+        m_renderer.reset();
+        m_bound_surface = nullptr;
+        m_border_dirty_frames = kTripleBufferFrames;
+    }
 
     bool RecreateTexture()
     {
@@ -1490,6 +1529,11 @@ private:
         if (m_window == nullptr || m_driver_name.empty())
         {
             return false;
+        }
+        if (m_use_window_surface)
+        {
+            InvalidateSurfaceState();
+            return SDL_GetWindowSurface(m_window) != nullptr;
         }
         m_texture.reset();
         m_renderer.reset(SDL_CreateRenderer(m_window, m_driver_name.c_str()));
@@ -1984,6 +2028,24 @@ bool SoftwareVideo::Open(SDL_Window* window, const char* renderer_driver,
     }
     m_window = window;
     m_driver_name = std::string(driver);
+    if (m_driver_name == "software")
+    {
+        // Keep the software path purely CPU-backed instead of wrapping SDL_GetWindowSurface
+        // in an implicit GL/EGL streaming texture.
+        (void)SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+        if (SDL_Surface* surface = SDL_GetWindowSurface(window); surface != nullptr)
+        {
+            m_use_window_surface = true;
+            m_bound_surface = surface;
+            m_border_dirty_frames = kTripleBufferFrames;
+            if (active_driver_out != nullptr)
+            {
+                *active_driver_out = "software";
+            }
+            return true;
+        }
+    }
+    m_use_window_surface = false;
     m_renderer.reset(SDL_CreateRenderer(window, m_driver_name.c_str()));
     if (!m_renderer)
     {
@@ -2076,15 +2138,35 @@ bool SoftwareVideo::Scanout()
     {
         return true;
     }
-    const auto layout =
-        ComputePresentLayout(AspectMode::FitCrt, width, height, {0, 0, w, h}, w, h,
-                             ConsoleDisplayAspect(m_gpu.disp_horiz, m_vertical, m_pal));
+    PresentRect safe{0, 0, width, height};
+    if (m_window != nullptr)
+    {
+        SDL_Rect win_safe{};
+        int win_w = 0;
+        int win_h = 0;
+        if (SDL_GetWindowSize(m_window, &win_w, &win_h) &&
+            SDL_GetWindowSafeArea(m_window, &win_safe))
+        {
+            safe = MapSafeAreaToDrawable({win_safe.x, win_safe.y, win_safe.w, win_safe.h}, win_w,
+                                         win_h, width, height);
+        }
+    }
+    const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
+    const float display_aspect =
+        ResolveBaseDisplayAspect(aspect_mode, m_gpu.disp_horiz, m_vertical, m_pal);
+    PresentLayout layout =
+        ComputePresentLayout(aspect_mode, safe.w, safe.h, {0, 0, w, h}, w, h, display_aspect);
+    layout.dst.x += safe.x;
+    layout.dst.y += safe.y;
     const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
+    const float disp_w_f = static_cast<float>(std::max(1, w));
+    const float disp_h_f = static_cast<float>(std::max(1, h));
     const auto shake_px_x =
-        static_cast<float>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / 320.0F)));
+        static_cast<float>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
     const auto shake_px_y =
-        static_cast<float>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
-    const SDL_FRect src{0, 0, static_cast<float>(w), static_cast<float>(h)};
+        static_cast<float>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / disp_h_f)));
+    const SDL_FRect src{static_cast<float>(layout.src.x), static_cast<float>(layout.src.y),
+                        static_cast<float>(layout.src.w), static_cast<float>(layout.src.h)};
     const SDL_FRect dst{static_cast<float>(layout.dst.x) + shake_px_x,
                         static_cast<float>(layout.dst.y) + shake_px_y,
                         static_cast<float>(layout.dst.w), static_cast<float>(layout.dst.h)};
@@ -2093,6 +2175,200 @@ bool SoftwareVideo::Scanout()
 
 namespace
 {
+constexpr Word kOpaqueAlphaMask = 0xFF000000U;
+constexpr std::uint8_t kPackUnsupported = 0U;
+constexpr std::uint8_t kPackXrgb8888 = 1U;
+constexpr std::uint8_t kPackXbgr8888 = 2U;
+constexpr std::uint8_t kPackBgrx8888 = 3U;
+constexpr std::uint8_t kPackRgbx8888 = 4U;
+constexpr int kSurfaceBytesPerPixel32 = 4;
+constexpr int kScaleFracShift = 16;
+
+std::uint8_t ClassifySurfaceFormat(SDL_PixelFormat format) noexcept
+{
+    switch (format)
+    {
+    case SDL_PIXELFORMAT_ARGB8888:
+    case SDL_PIXELFORMAT_XRGB8888:
+        return kPackXrgb8888;
+    case SDL_PIXELFORMAT_ABGR8888:
+    case SDL_PIXELFORMAT_XBGR8888:
+        return kPackXbgr8888;
+    case SDL_PIXELFORMAT_BGRA8888:
+    case SDL_PIXELFORMAT_BGRX8888:
+        return kPackBgrx8888;
+    case SDL_PIXELFORMAT_RGBA8888:
+    case SDL_PIXELFORMAT_RGBX8888:
+        return kPackRgbx8888;
+    default:
+        return kPackUnsupported;
+    }
+}
+
+void PackExpandedRow(Word* row, int src_w, std::uint8_t pack_kind) noexcept
+{
+    switch (pack_kind)
+    {
+    case kPackXrgb8888:
+        for (int x = 0; x < src_w; ++x)
+        {
+            row[x] |= kOpaqueAlphaMask;
+        }
+        return;
+    case kPackXbgr8888:
+        for (int x = 0; x < src_w; ++x)
+        {
+            const Word p = row[x];
+            row[x] = kOpaqueAlphaMask | ((p & kByteMask) << kSwRedShift) | (p & 0x0000FF00U) |
+                     ((p >> kSwRedShift) & kByteMask);
+        }
+        return;
+    case kPackBgrx8888:
+        for (int x = 0; x < src_w; ++x)
+        {
+            const Word p = row[x];
+            row[x] = ((p & kByteMask) << kTopByteShift) | ((p & 0x0000FF00U) << kByteBits) |
+                     ((p >> kByteBits) & 0x0000FF00U) | kByteMask;
+        }
+        return;
+    case kPackRgbx8888:
+        for (int x = 0; x < src_w; ++x)
+        {
+            row[x] = (row[x] << kByteBits) | kByteMask;
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+void ExpandScanoutRow24(Word* row, const Pixel* src_row, int dx, int src_w) noexcept
+{
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(src_row) + (dx * 2);
+    for (int x = 0; x < src_w; ++x, bytes += kRgb24Bytes)
+    {
+        row[x] = (static_cast<Word>(bytes[0]) << kSwRedShift) |
+                 (static_cast<Word>(bytes[1]) << kByteBits) | static_cast<Word>(bytes[2]);
+    }
+}
+
+void FillU32(Word* dst, std::size_t count, Word value) noexcept
+{
+    if (value == 0U)
+    {
+        std::memset(dst, 0, count * sizeof(Word));
+        return;
+    }
+    constexpr std::size_t kWordsPerU64 = 2U;
+    const std::uint64_t wide = (static_cast<std::uint64_t>(value) << 32U) | value;
+    std::size_t i = 0U;
+    for (; i + kWordsPerU64 <= count; i += kWordsPerU64)
+    {
+        std::memcpy(dst + i, &wide, sizeof(wide));
+    }
+    if (i < count)
+    {
+        dst[i] = value;
+    }
+}
+
+void ClearSurfaceRectFast(SDL_Surface* surface, const SDL_Rect& rect, Word pixel) noexcept
+{
+    if (rect.w <= 0 || rect.h <= 0)
+    {
+        return;
+    }
+    if (SDL_BYTESPERPIXEL(surface->format) != kSurfaceBytesPerPixel32)
+    {
+        (void)SDL_FillSurfaceRect(surface, &rect, pixel);
+        return;
+    }
+    auto* base = static_cast<std::uint8_t*>(surface->pixels);
+    const auto width = static_cast<std::size_t>(rect.w);
+    if (rect.x == 0 && rect.w == surface->w && surface->pitch == rect.w * kSurfaceBytesPerPixel32)
+    {
+        auto* row =
+            reinterpret_cast<Word*>(base + (static_cast<std::ptrdiff_t>(rect.y) * surface->pitch));
+        FillU32(row, width * static_cast<std::size_t>(rect.h), pixel);
+        return;
+    }
+    for (int y = rect.y; y < rect.y + rect.h; ++y)
+    {
+        auto* row =
+            reinterpret_cast<Word*>(base + (static_cast<std::ptrdiff_t>(y) * surface->pitch)) +
+            rect.x;
+        FillU32(row, width, pixel);
+    }
+}
+
+void ReplicateRowInteger(Word* dst, const Word* expanded, int src_w, int kx) noexcept
+{
+    if (kx == 1)
+    {
+        for (int x = 0; x < src_w; ++x)
+        {
+            dst[x] = expanded[x] | kOpaqueAlphaMask;
+        }
+        return;
+    }
+    if (kx == 2)
+    {
+        for (int x = 0; x < src_w; ++x)
+        {
+            const Word p = expanded[x] | kOpaqueAlphaMask;
+            dst[x * 2] = p;
+            dst[(x * 2) + 1] = p;
+        }
+        return;
+    }
+    if (kx == 3)
+    {
+        for (int x = 0; x < src_w; ++x)
+        {
+            const Word p = expanded[x] | kOpaqueAlphaMask;
+            const int o = x * 3;
+            dst[o] = p;
+            dst[o + 1] = p;
+            dst[o + 2] = p;
+        }
+        return;
+    }
+    if (kx == 4)
+    {
+        for (int x = 0; x < src_w; ++x)
+        {
+            const Word p = expanded[x] | kOpaqueAlphaMask;
+            const int o = x * 4;
+            dst[o] = p;
+            dst[o + 1] = p;
+            dst[o + 2] = p;
+            dst[o + 3] = p;
+        }
+        return;
+    }
+    Word* out = dst;
+    for (int x = 0; x < src_w; ++x)
+    {
+        FillU32(out, static_cast<std::size_t>(kx), expanded[x] | kOpaqueAlphaMask);
+        out += kx;
+    }
+}
+
+void FillScaleLut(std::vector<int>& lut, int src_dim, int dst_dim, int offset, int count)
+{
+    lut.resize(static_cast<std::size_t>(count));
+    // Matches SDL3 SDL_StretchSurface 16.16 nearest-neighbor stepping exactly.
+    const std::int64_t inc = (static_cast<std::int64_t>(src_dim) << kScaleFracShift) / dst_dim;
+    const std::int64_t half_inc = inc >> 1;
+    const int max_src = src_dim - 1;
+    for (int i = 0; i < count; ++i)
+    {
+        const std::int64_t d = static_cast<std::int64_t>(offset + i);
+        const int s = static_cast<int>(((d * inc) + half_inc) >> kScaleFracShift);
+        lut[static_cast<std::size_t>(i)] = std::clamp(s, 0, max_src);
+    }
+}
+
 void DrawTouchFallbackControl(SDL_Renderer* renderer,
                               const platform::input::TouchPadController& pad,
                               platform::input::TouchControl control, float sx, float sy,
@@ -2135,12 +2411,132 @@ void DrawTouchFallbackControl(SDL_Renderer* renderer,
 }
 } // namespace
 
-void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
+void SoftwareVideo::UpdateScaleLuts(int src_w, int src_h, int dst_w, int dst_h, int offset_x,
+                                    int offset_y, int clipped_w, int clipped_h)
+{
+    if (m_lut_src_w != src_w || m_lut_dst_w != dst_w || m_lut_offset_x != offset_x ||
+        m_lut_clipped_w != clipped_w)
+    {
+        FillScaleLut(m_x_lut, src_w, dst_w, offset_x, clipped_w);
+        m_lut_src_w = src_w;
+        m_lut_dst_w = dst_w;
+        m_lut_offset_x = offset_x;
+        m_lut_clipped_w = clipped_w;
+    }
+    if (m_lut_src_h != src_h || m_lut_dst_h != dst_h || m_lut_offset_y != offset_y ||
+        m_lut_clipped_h != clipped_h)
+    {
+        FillScaleLut(m_y_lut, src_h, dst_h, offset_y, clipped_h);
+        m_lut_src_h = src_h;
+        m_lut_dst_h = dst_h;
+        m_lut_offset_y = offset_y;
+        m_lut_clipped_h = clipped_h;
+    }
+}
+
+void SoftwareVideo::ScanoutToSurface(SDL_Surface* surface, const PresentRect& clipped,
+                                     const PresentRect& dst, int src_w, int src_h,
+                                     std::uint8_t pack_kind)
+{
+    const int offset_x = clipped.x - dst.x;
+    const int offset_y = clipped.y - dst.y;
+    const bool integer_x =
+        (dst.w >= src_w) && (dst.w % src_w == 0) && (offset_x == 0) && (clipped.w == dst.w);
+    const int kx = integer_x ? (dst.w / src_w) : 0;
+    const bool fast_xrgb = (pack_kind == kPackXrgb8888);
+
+    UpdateScaleLuts(src_w, src_h, dst.w, dst.h, offset_x, offset_y, clipped.w, clipped.h);
+    if (m_expanded_row.size() < static_cast<std::size_t>(src_w))
+    {
+        m_expanded_row.resize(static_cast<std::size_t>(src_w));
+    }
+
+    auto* dst_bytes = static_cast<std::uint8_t*>(surface->pixels);
+    const auto copy_bytes = static_cast<std::size_t>(clipped.w) * sizeof(Word);
+    const int dx = m_gpu.disp_x & kXMask;
+    const bool wraps = dx + src_w > kWidth;
+    const bool rgb24 = m_gpu.display_rgb24;
+    const bool rgb24_fast = std::endian::native == std::endian::little &&
+                            (dx + (((src_w * kRgb24Bytes) + 1) / 2)) <= kWidth;
+    int prev_sy = -1;
+    const Word* prev_dst_row = nullptr;
+
+    for (int row = 0; row < clipped.h; ++row)
+    {
+        const int sy = m_y_lut[static_cast<std::size_t>(row)];
+        auto* dst_row =
+            reinterpret_cast<Word*>(
+                dst_bytes + (static_cast<std::ptrdiff_t>(clipped.y + row) * surface->pitch)) +
+            clipped.x;
+        if (sy == prev_sy)
+        {
+            std::memcpy(dst_row, prev_dst_row, copy_bytes);
+            continue;
+        }
+        if (rgb24)
+        {
+            if (rgb24_fast)
+            {
+                const Pixel* src_row =
+                    m_vram.data() + (static_cast<std::size_t>((m_gpu.disp_y + sy) & kYMask) *
+                                     psx::kCanonicalVRAMWidth);
+                ExpandScanoutRow24(m_expanded_row.data(), src_row, dx, src_w);
+            }
+            else
+            {
+                for (int x = 0; x < src_w; ++x)
+                {
+                    m_expanded_row[static_cast<std::size_t>(x)] = DisplayPixel24(x, sy);
+                }
+            }
+            if (!fast_xrgb || !integer_x)
+            {
+                PackExpandedRow(m_expanded_row.data(), src_w, pack_kind);
+            }
+        }
+        else
+        {
+            const Pixel* src_row =
+                m_vram.data() +
+                (static_cast<std::size_t>((m_gpu.disp_y + sy) & kYMask) * psx::kCanonicalVRAMWidth);
+            ExpandScanoutRow15(m_expanded_row.data(), src_row, dx, src_w, wraps);
+            if (!fast_xrgb || !integer_x)
+            {
+                PackExpandedRow(m_expanded_row.data(), src_w, pack_kind);
+            }
+        }
+        if (integer_x && fast_xrgb)
+        {
+            ReplicateRowInteger(dst_row, m_expanded_row.data(), src_w, kx);
+        }
+        else
+        {
+            for (int i = 0; i < clipped.w; ++i)
+            {
+                dst_row[i] =
+                    m_expanded_row[static_cast<std::size_t>(m_x_lut[static_cast<std::size_t>(i)])];
+            }
+        }
+        prev_sy = sy;
+        prev_dst_row = dst_row;
+    }
+}
+
+bool SoftwareVideo::ShouldDrawTouchFallbackOverlay() const noexcept
+{
+    constexpr float kMinAlpha = 0.01F;
+    const platform::input::TouchPadController* pad =
+        platform::input::IsTouchFirstPlatform() ? platform::input::ActiveTouchPadForFallback()
+                                                : nullptr;
+    return pad != nullptr && pad->EffectiveOpacity() > kMinAlpha;
+}
+
+void SoftwareVideo::DrawTouchFallbackOverlay(SDL_Renderer* renderer) const noexcept
 {
     constexpr float kMinAlpha = 0.01F;
     constexpr Uint8 kOpaqueAlpha = 255U;
     const platform::input::TouchPadController* pad =
-        (platform::input::IsTouchFirstPlatform() && m_renderer)
+        (platform::input::IsTouchFirstPlatform() && renderer != nullptr)
             ? platform::input::ActiveTouchPadForFallback()
             : nullptr;
     const float opacity = pad != nullptr ? pad->EffectiveOpacity() : 0.0F;
@@ -2150,8 +2546,7 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
     }
     int out_w = 0;
     int out_h = 0;
-    if (!SDL_GetCurrentRenderOutputSize(m_renderer.get(), &out_w, &out_h) || out_w <= 0 ||
-        out_h <= 0)
+    if (!SDL_GetCurrentRenderOutputSize(renderer, &out_w, &out_h) || out_w <= 0 || out_h <= 0)
     {
         return;
     }
@@ -2163,13 +2558,219 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
     }
     const float sx = win_w > 0 ? static_cast<float>(out_w) / static_cast<float>(win_w) : 1.0F;
     const float sy = win_h > 0 ? static_cast<float>(out_h) / static_cast<float>(win_h) : 1.0F;
-    (void)SDL_SetRenderDrawBlendMode(m_renderer.get(), SDL_BLENDMODE_BLEND);
+    (void)SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (std::size_t i = 0U; i < platform::input::kTouchControlCount; ++i)
     {
-        DrawTouchFallbackControl(m_renderer.get(), *pad,
-                                 static_cast<platform::input::TouchControl>(i), sx, sy, opacity);
+        DrawTouchFallbackControl(renderer, *pad, static_cast<platform::input::TouchControl>(i), sx,
+                                 sy, opacity);
     }
-    (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, kOpaqueAlpha);
+    (void)SDL_SetRenderDrawColor(renderer, 0U, 0U, 0U, kOpaqueAlpha);
+}
+
+bool SoftwareVideo::FallbackPresentOnSurface(SDL_Surface* surface, int src_w, int src_h,
+                                             const PresentRect& dst)
+{
+    if (!m_renderer || m_bound_surface != surface)
+    {
+        m_texture.reset();
+        m_renderer.reset(SDL_CreateSoftwareRenderer(surface));
+        m_bound_surface = surface;
+        if (!m_renderer || !RecreateTexture())
+        {
+            return false;
+        }
+    }
+    if (!SDL_RenderClear(m_renderer.get()))
+    {
+        return false;
+    }
+    if (m_gpu.disp_on && src_w > 0 && src_h > 0)
+    {
+        SDL_Rect pixels{0, 0, src_w, src_h};
+        void* buffer = nullptr;
+        int pitch = 0;
+        if (!SDL_LockTexture(m_texture.get(), &pixels, &buffer, &pitch))
+        {
+            return false;
+        }
+        ScanoutRows(static_cast<std::uint8_t*>(buffer), pitch, src_w, src_h);
+        SDL_UnlockTexture(m_texture.get());
+        const SDL_FRect src{0, 0, static_cast<float>(src_w), static_cast<float>(src_h)};
+        const SDL_FRect target{static_cast<float>(dst.x), static_cast<float>(dst.y),
+                               static_cast<float>(dst.w), static_cast<float>(dst.h)};
+        if (!SDL_RenderTexture(m_renderer.get(), m_texture.get(), &src, &target))
+        {
+            return false;
+        }
+    }
+    DrawTouchFallbackOverlay(m_renderer.get());
+    m_border_dirty_frames = kTripleBufferFrames;
+    return SDL_RenderPresent(m_renderer.get()) && SDL_UpdateWindowSurface(m_window);
+}
+
+bool SoftwareVideo::PresentToWindowSurface()
+{
+    SDL_Surface* surface = SDL_GetWindowSurface(m_window);
+    if (surface == nullptr)
+    {
+        return false;
+    }
+    const int width = surface->w;
+    const int height = surface->h;
+    if (width <= 0 || height <= 0)
+    {
+        return true;
+    }
+    if (surface != m_bound_surface || width != m_last_surface_w || height != m_last_surface_h)
+    {
+        if (m_renderer)
+        {
+            m_texture.reset();
+            m_renderer.reset();
+        }
+        m_bound_surface = surface;
+        m_last_surface_w = width;
+        m_last_surface_h = height;
+        m_border_dirty_frames = kTripleBufferFrames;
+    }
+
+    const int src_w = m_gpu.disp_w;
+    const int src_h = m_gpu.disp_h;
+    PresentRect dst{};
+    PresentRect clipped{};
+    const bool has_image = m_gpu.disp_on && src_w > 0 && src_h > 0;
+    if (has_image)
+    {
+        PresentRect safe{0, 0, width, height};
+        if (m_window != nullptr)
+        {
+            SDL_Rect win_safe{};
+            int win_w = 0;
+            int win_h = 0;
+            if (SDL_GetWindowSize(m_window, &win_w, &win_h) &&
+                SDL_GetWindowSafeArea(m_window, &win_safe))
+            {
+                safe = MapSafeAreaToDrawable({win_safe.x, win_safe.y, win_safe.w, win_safe.h},
+                                             win_w, win_h, width, height);
+            }
+        }
+        const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
+        const float display_aspect =
+            ResolveBaseDisplayAspect(aspect_mode, m_gpu.disp_horiz, m_vertical, m_pal);
+        PresentLayout layout = ComputePresentLayout(
+            aspect_mode, safe.w, safe.h, {0, 0, src_w, src_h}, src_w, src_h, display_aspect);
+        layout.dst.x += safe.x;
+        layout.dst.y += safe.y;
+        const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
+        const float disp_w_f = static_cast<float>(std::max(1, src_w));
+        const float disp_h_f = static_cast<float>(std::max(1, src_h));
+        const int shake_px_x =
+            static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
+        const int shake_px_y =
+            static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / disp_h_f)));
+        dst = {layout.dst.x + shake_px_x, layout.dst.y + shake_px_y, layout.dst.w, layout.dst.h};
+        const int x0 = std::max(0, dst.x);
+        const int y0 = std::max(0, dst.y);
+        const int x1 = std::min(width, dst.x + dst.w);
+        const int y1 = std::min(height, dst.y + dst.h);
+        if (x1 > x0 && y1 > y0)
+        {
+            clipped = {x0, y0, x1 - x0, y1 - y0};
+        }
+    }
+
+    const std::uint8_t pack_kind = ClassifySurfaceFormat(surface->format);
+    if (pack_kind == kPackUnsupported)
+    {
+        return FallbackPresentOnSurface(surface, src_w, src_h, dst);
+    }
+
+    const bool overlay_needed = ShouldDrawTouchFallbackOverlay();
+    if (m_last_disp_on != has_image || m_last_clipped_dst != clipped || m_overlay_drawn_last_frame)
+    {
+        m_border_dirty_frames = kTripleBufferFrames;
+        m_last_disp_on = has_image;
+        m_last_clipped_dst = clipped;
+    }
+
+    const bool must_lock = SDL_MUSTLOCK(surface);
+    if (must_lock && !SDL_LockSurface(surface))
+    {
+        return false;
+    }
+
+    const Word black_px = SDL_MapSurfaceRGB(surface, 0U, 0U, 0U);
+    bool borders_cleared = false;
+    if (m_border_dirty_frames > 0)
+    {
+        if (clipped.w <= 0 || clipped.h <= 0)
+        {
+            ClearSurfaceRectFast(surface, {0, 0, width, height}, black_px);
+            borders_cleared = true;
+        }
+        else
+        {
+            const int bottom = clipped.y + clipped.h;
+            const int right = clipped.x + clipped.w;
+            if (clipped.y > 0)
+            {
+                ClearSurfaceRectFast(surface, {0, 0, width, clipped.y}, black_px);
+                borders_cleared = true;
+            }
+            if (bottom < height)
+            {
+                ClearSurfaceRectFast(surface, {0, bottom, width, height - bottom}, black_px);
+                borders_cleared = true;
+            }
+            if (clipped.x > 0)
+            {
+                ClearSurfaceRectFast(surface, {0, clipped.y, clipped.x, clipped.h}, black_px);
+                borders_cleared = true;
+            }
+            if (right < width)
+            {
+                ClearSurfaceRectFast(surface, {right, clipped.y, width - right, clipped.h},
+                                     black_px);
+                borders_cleared = true;
+            }
+        }
+        --m_border_dirty_frames;
+    }
+
+    if (clipped.w > 0 && clipped.h > 0)
+    {
+        ScanoutToSurface(surface, clipped, dst, src_w, src_h, pack_kind);
+    }
+
+    if (must_lock)
+    {
+        SDL_UnlockSurface(surface);
+    }
+
+    if (overlay_needed)
+    {
+        if (!m_renderer || m_bound_surface != surface)
+        {
+            m_texture.reset();
+            m_renderer.reset(SDL_CreateSoftwareRenderer(surface));
+            m_bound_surface = surface;
+        }
+        if (m_renderer)
+        {
+            DrawTouchFallbackOverlay(m_renderer.get());
+            (void)SDL_RenderPresent(m_renderer.get());
+        }
+        m_overlay_drawn_last_frame = true;
+        return SDL_UpdateWindowSurface(m_window);
+    }
+    m_overlay_drawn_last_frame = false;
+
+    if (!borders_cleared && clipped.w > 0 && clipped.h > 0)
+    {
+        const SDL_Rect dirty{clipped.x, clipped.y, clipped.w, clipped.h};
+        return SDL_UpdateWindowSurfaceRects(m_window, &dirty, 1);
+    }
+    return SDL_UpdateWindowSurface(m_window);
 }
 
 bool SoftwareVideo::RecoverAndroidPresentFailure(const char* err)
@@ -2206,15 +2807,23 @@ bool SoftwareVideo::RecoverAndroidPresentFailure(const char* err)
 
 void SoftwareVideo::Present(bool /*flush_pending*/)
 {
-    if (!m_renderer || IsHostInBackground() || !IsHostWindowVisible())
+    if ((!m_use_window_surface && !m_renderer) || IsHostInBackground() || !IsHostWindowVisible())
     {
         return;
     }
-    bool frame_ok = SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout());
-    if (frame_ok)
+    bool frame_ok = false;
+    if (m_use_window_surface)
     {
-        DrawTouchFallbackOverlay();
-        frame_ok = SDL_RenderPresent(m_renderer.get());
+        frame_ok = PresentToWindowSurface();
+    }
+    else
+    {
+        frame_ok = SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout());
+        if (frame_ok)
+        {
+            DrawTouchFallbackOverlay(m_renderer.get());
+            frame_ok = SDL_RenderPresent(m_renderer.get());
+        }
     }
     if (!frame_ok)
     {

@@ -823,22 +823,42 @@ std::string FitPathTail(const ui::Canvas& c, std::string_view text, float size, 
     {
         return prefix;
     }
-    std::size_t start = 0U;
-    while (start < text.size())
+    std::vector<std::size_t> starts;
+    starts.reserve(text.size());
+    for (std::size_t i = 1U; i < text.size(); ++i)
     {
-        ++start;
-        while (start < text.size() && (static_cast<unsigned char>(text[start]) &
-                                       kUTF8ContinuationMask) == kUTF8ContinuationPrefix)
+        if ((static_cast<unsigned char>(text[i]) & kUTF8ContinuationMask) !=
+            kUTF8ContinuationPrefix)
         {
-            ++start;
-        }
-        std::string candidate = prefix + std::string(text.substr(start));
-        if (MeasureUIText(c, candidate, size, ui_theme).x <= max_w)
-        {
-            return candidate;
+            starts.push_back(i);
         }
     }
-    return prefix;
+    starts.push_back(text.size());
+    std::string candidate;
+    candidate.reserve(prefix.size() + text.size());
+    std::size_t lo = 0U;
+    std::size_t hi = starts.size();
+    while (lo < hi)
+    {
+        const std::size_t mid = lo + ((hi - lo) / 2U);
+        candidate = prefix;
+        candidate.append(text.substr(starts[mid]));
+        if (MeasureUIText(c, candidate, size, ui_theme).x <= max_w)
+        {
+            hi = mid;
+        }
+        else
+        {
+            lo = mid + 1U;
+        }
+    }
+    if (lo >= starts.size() || starts[lo] >= text.size())
+    {
+        return prefix;
+    }
+    candidate = prefix;
+    candidate.append(text.substr(starts[lo]));
+    return candidate;
 }
 
 void DrawPickerPathBox(const ui::Canvas& c, const ui::Rect& box, const OverlayState& ov,

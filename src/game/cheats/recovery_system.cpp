@@ -1,6 +1,6 @@
 #include "rewards.h"
 #include "rewards_internal.h"
-#include "runtime/scaling_math.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>

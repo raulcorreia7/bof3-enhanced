@@ -301,8 +301,13 @@ const ProgramImage* OverlayRegistry::FindProgram(std::uint32_t first_word,
 
 const ProgramImage* OverlayRegistry::Named(const char* name) const
 {
+    if (name == nullptr)
+    {
+        return nullptr;
+    }
+    const std::string_view target(name);
     return FindImage([&](const ProgramImage& image)
-                     { return std::string_view(image.name) == name; });
+                     { return image.name != nullptr && std::string_view(image.name) == target; });
 }
 
 void OverlayRegistry::Activate(const ProgramImage& image, bool reset_mutable)
@@ -372,13 +377,26 @@ std::vector<std::uint8_t> OverlayRegistry::SerializeImagesChunk() const
 void OverlayRegistry::SerializeImagesChunk(std::vector<std::uint8_t>& out) const
 {
     out.clear();
-    out.reserve(kImagesHeaderBytes + (m_installed.size() * kImagesRecordBytes));
-    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(m_installed.size()));
+    std::uint32_t registered_count = 0U;
+    for (const ProgramImage* image : m_installed)
+    {
+        if (ImageIndex(*image).has_value())
+        {
+            ++registered_count;
+        }
+    }
+    out.reserve(kImagesHeaderBytes +
+                (static_cast<std::size_t>(registered_count) * kImagesRecordBytes));
+    core::AppendLe<std::uint32_t>(out, registered_count);
     core::AppendLe<std::uint32_t>(out, m_active_exec_image.value_or(kNoExecImage));
     for (const ProgramImage* image : m_installed)
     {
         const auto index = ImageIndex(*image);
-        core::AppendLe<std::uint32_t>(out, index.value_or(kNoExecImage));
+        if (!index.has_value())
+        {
+            continue;
+        }
+        core::AppendLe<std::uint32_t>(out, *index);
         core::AppendLe<std::uint32_t>(out, image->first_word);
     }
 }

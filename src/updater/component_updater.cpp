@@ -571,6 +571,68 @@ bool MatchesSelection(const ComponentEntry& entry, std::string_view target_tripl
     return true;
 }
 
+bool MoveFileReplace(const std::filesystem::path& src, const std::filesystem::path& dst,
+                     std::string& error)
+{
+    std::error_code ec;
+    const auto parent = dst.parent_path();
+    if (!parent.empty())
+    {
+        std::filesystem::create_directories(parent, ec);
+        if (ec)
+        {
+            error = std::format("could not create directory '{}'", parent.string());
+            return false;
+        }
+    }
+    std::filesystem::rename(src, dst, ec);
+    if (!ec)
+    {
+        return true;
+    }
+    if (ec != std::errc::cross_device_link)
+    {
+        // On Windows, rename fails when overwriting an existing file; remove or copy-replace.
+        const std::filesystem::path temp = dst.string() + ".tmp";
+        std::error_code copy_ec;
+        std::filesystem::copy_file(src, temp, std::filesystem::copy_options::overwrite_existing,
+                                   copy_ec);
+        if (copy_ec)
+        {
+            error = std::format("failed replacing '{}'", dst.string());
+            return false;
+        }
+        std::filesystem::rename(temp, dst, copy_ec);
+        if (copy_ec)
+        {
+            std::error_code rm_ec;
+            std::filesystem::remove(dst, rm_ec);
+            std::filesystem::rename(temp, dst, copy_ec);
+        }
+        if (copy_ec)
+        {
+            std::error_code rm_ec;
+            std::filesystem::remove(temp, rm_ec);
+            error = std::format("failed committing '{}'", dst.string());
+            return false;
+        }
+        std::error_code rm_ec;
+        std::filesystem::remove(src, rm_ec);
+        return true;
+    }
+    std::error_code copy_ec;
+    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing,
+                               copy_ec);
+    if (copy_ec)
+    {
+        error = std::format("failed copying '{}' to '{}'", src.string(), dst.string());
+        return false;
+    }
+    std::error_code rm_ec;
+    std::filesystem::remove(src, rm_ec);
+    return true;
+}
+
 bool BackupExistingFile(const std::filesystem::path& dest, const std::filesystem::path& backup_root,
                         std::size_t index, std::vector<ComponentBackupRecord>& backups,
                         std::string& error)
@@ -590,11 +652,8 @@ bool BackupExistingFile(const std::filesystem::path& dest, const std::filesystem
             error = "could not create component backup directory";
             return false;
         }
-        std::filesystem::copy_file(dest, rec.backup_path,
-                                   std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec)
+        if (!MoveFileReplace(dest, rec.backup_path, error))
         {
-            error = std::format("failed backing up '{}'", dest.string());
             return false;
         }
     }
@@ -678,13 +737,7 @@ bool InstallStagedFile(const ComponentStagedFile& file, const ComponentApplyRoot
     {
         return false;
     }
-    const auto bytes = core::ReadFileBytes(file.staged_path);
-    if (!bytes)
-    {
-        result.error = std::format("could not read staged file '{}'", file.staged_path.string());
-        return false;
-    }
-    if (!core::WriteFileAtomic(dest, *bytes, &result.error))
+    if (!MoveFileReplace(file.staged_path, dest, result.error))
     {
         return false;
     }
@@ -769,8 +822,7 @@ bool RestoreBackupRecord(const ComponentBackupRecord& record, std::string& error
     std::error_code ec;
     if (record.existed)
     {
-        const auto bytes = core::ReadFileBytes(record.backup_path);
-        return bytes && core::WriteFileAtomic(record.dest_path, *bytes, &error);
+        return MoveFileReplace(record.backup_path, record.dest_path, error);
     }
     if (std::filesystem::exists(record.dest_path, ec))
     {

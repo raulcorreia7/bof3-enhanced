@@ -194,9 +194,6 @@ struct UpdateApplyResult
                                               bool custom_source);
 
 /// Fetch the latest release tag and compare it with the running build version.
-[[nodiscard]] UpdateCheck CheckForUpdate(std::string_view current_version = {});
-[[nodiscard]] UpdateCheck CheckForUpdateWithSource(const UpdateSourceConfig& source,
-                                                   std::string_view current_version = {});
 [[nodiscard]] UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch,
                                                     std::string_view current_version = {});
 [[nodiscard]] UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
@@ -205,9 +202,6 @@ struct UpdateApplyResult
 
 /// Download the release archive's SHA256SUMS and archive, verify the digest, and stage the
 /// verified archive in `directory`.
-[[nodiscard]] UpdateDownload DownloadUpdate(const UpdateCheck& check,
-                                            const std::filesystem::path& directory,
-                                            bool redownload_if_current = false);
 [[nodiscard]] UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
                                                        const std::filesystem::path& directory,
                                                        bool redownload_if_current,

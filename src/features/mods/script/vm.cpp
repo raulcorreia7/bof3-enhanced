@@ -7,6 +7,7 @@
 #include "sdk_modules.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -27,7 +28,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,18 +37,14 @@ namespace modding
 namespace
 {
 
-struct StringHash
+struct StringHash : ankerl::unordered_dense::hash<std::string_view>
 {
     using is_transparent = void;
-
-    [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-    {
-        return std::hash<std::string_view>{}(sv);
-    }
+    using is_avalanching = void;
 };
 
 template <typename V>
-using StringMap = std::unordered_map<std::string, V, StringHash, std::equal_to<>>;
+using StringMap = ankerl::unordered_dense::map<std::string, V, StringHash, std::equal_to<>>;
 
 constexpr std::array kBaseLibraries{
     luaL_Reg{"", luaopen_base},
@@ -81,15 +77,13 @@ struct FuncRefs
     int pre = LUA_NOREF;
     int replace = LUA_NOREF;
     int post = LUA_NOREF;
+    int owner_handle = 0;
 };
 
 struct SpecCopy
 {
-    std::string api;
     HookKind kind = HookKind::Value;
-    bool cancel = false;
     std::size_t row_size = 0;
-    std::uint32_t row_count = 0;
 };
 
 void CallOpener(lua_State* state, lua_CFunction open, const char* name)
@@ -155,9 +149,7 @@ struct Vm::Impl
         }
         for (const HookSpec& spec : config.specs)
         {
-            m_specs.emplace(std::string(spec.api),
-                            SpecCopy{std::string(spec.api), spec.kind, spec.cancel, spec.row_size,
-                                     spec.row_count});
+            m_specs.emplace(std::string(spec.api), SpecCopy{spec.kind, spec.row_size});
         }
         for (const auto& [key, val] : config.settings)
         {
@@ -543,13 +535,16 @@ struct Vm::Impl
         PushOptionalFunc(state, "replace");
         PushOptionalFunc(state, "post");
         FuncRefs refs{RefFunction(state, -kThirdArgIdx), RefFunction(state, -2),
-                      RefFunction(state, -1)};
+                      RefFunction(state, -1), 0};
         if (refs.pre == LUA_NOREF && refs.replace == LUA_NOREF && refs.post == LUA_NOREF)
         {
             luaL_error(state, "func hook %s needs pre, replace or post", api);
         }
+        const int handle = self.RecordHandle(HookHandleKind::Func, api, -1, refs.replace);
+        refs.owner_handle = handle;
         if (existing != self.m_funcs.end())
         {
+            self.m_handles.erase(existing->second.owner_handle);
             UnrefFuncRefs(state, existing->second);
             existing->second = refs;
         }
@@ -557,7 +552,6 @@ struct Vm::Impl
         {
             self.m_funcs.emplace(api, refs);
         }
-        const int handle = self.RecordHandle(HookHandleKind::Func, api, -1, refs.replace);
         self.NotifyHooksChanged();
         lua_pushinteger(state, handle);
         return 1;
@@ -607,7 +601,8 @@ struct Vm::Impl
             EraseHookRef(state, self.m_script_opcodes, entry.opcode, entry.ref);
             break;
         case HookHandleKind::Func:
-            if (const auto found = self.m_funcs.find(entry.key); found != self.m_funcs.end())
+            if (const auto found = self.m_funcs.find(entry.key);
+                found != self.m_funcs.end() && found->second.owner_handle == handle)
             {
                 UnrefFuncRefs(state, found->second);
                 self.m_funcs.erase(found);
@@ -690,7 +685,7 @@ struct Vm::Impl
             lua_rawseti(state, -2, len + 1);
             lua_pop(state, 1);
         };
-        std::vector<const std::pair<const std::string, SpecCopy>*> sorted_specs;
+        std::vector<const StringMap<SpecCopy>::value_type*> sorted_specs;
         sorted_specs.reserve(self.m_specs.size());
         for (const auto& entry : self.m_specs)
         {
@@ -923,14 +918,8 @@ struct Vm::Impl
         return 1;
     }
 
-    static int LuaDomainRngInt(lua_State* state)
+    static int PushRngIntRange(lua_State* state, int base, int argc, std::uint64_t raw)
     {
-        const int base = RngArgBase(state);
-        const int argc = lua_gettop(state) - base + 1;
-        if (argc <= 0)
-        {
-            luaL_error(state, "rng.int requires an upper bound");
-        }
         const auto first = static_cast<std::int64_t>(Integer(state, base));
         std::int64_t low = 1;
         std::int64_t high = first;
@@ -944,9 +933,19 @@ struct Vm::Impl
             luaL_error(state, "rng range is empty");
         }
         const auto span = static_cast<std::uint64_t>(high - low) + 1U;
-        const std::uint64_t raw = DomainRng(state).Next();
         lua_pushnumber(state, static_cast<double>(low + static_cast<std::int64_t>(raw % span)));
         return 1;
+    }
+
+    static int LuaDomainRngInt(lua_State* state)
+    {
+        const int base = RngArgBase(state);
+        const int argc = lua_gettop(state) - base + 1;
+        if (argc <= 0)
+        {
+            luaL_error(state, "rng.int requires an upper bound");
+        }
+        return PushRngIntRange(state, base, argc, DomainRng(state).Next());
     }
 
     static int LuaDomainRngChance(lua_State* state)
@@ -1005,21 +1004,7 @@ struct Vm::Impl
             lua_pushnumber(state, static_cast<double>(raw & kRngMask31));
             return 1;
         }
-        const auto first = static_cast<std::int64_t>(Integer(state, kMinArgIdx));
-        std::int64_t low = 1;
-        std::int64_t high = first;
-        if (argc >= kSecondArgIdx)
-        {
-            low = first;
-            high = static_cast<std::int64_t>(Integer(state, kSecondArgIdx));
-        }
-        if (low > high)
-        {
-            luaL_error(state, "rng range is empty");
-        }
-        const auto span = static_cast<std::uint64_t>(high - low) + 1U;
-        lua_pushnumber(state, static_cast<double>(low + static_cast<std::int64_t>(raw % span)));
-        return 1;
+        return PushRngIntRange(state, kMinArgIdx, argc, raw);
     }
 
     static LogSeverity ParseLogSeverity(lua_State* state, int index) noexcept
@@ -1433,11 +1418,10 @@ struct Vm::Impl
         return 1;
     }
 
-    static int LuaProtoGet(lua_State* state)
+    static int PushPrototypeEntry(lua_State* state, const char* domain, int key_idx)
     {
         const auto& self = Self(state);
-        const char* domain = Text(state, kMinArgIdx);
-        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
+        const std::string key = PrototypeIDKey(state, key_idx);
         const auto& prototypes = self.ActiveDataStage().prototypes;
         const auto dom_it = prototypes.find(domain);
         if (dom_it == prototypes.end())
@@ -1455,20 +1439,29 @@ struct Vm::Impl
         return 1;
     }
 
-    static int LuaProtoSet(lua_State* state)
+    static int WritePrototypeEntry(lua_State* state, const char* domain, int key_idx, int val_idx)
     {
         auto& self = Self(state);
         self.EnsurePrototypeWritable(state);
-        const char* domain = Text(state, kMinArgIdx);
         if (domain[0] == '\0')
         {
             luaL_error(state, "prototype domain cannot be empty");
         }
-        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
-        luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
+        const std::string key = PrototypeIDKey(state, key_idx);
+        luaL_checktype(state, val_idx, LUA_TTABLE);
         auto& fields = self.ActiveDataStage().prototypes[std::string(domain)][key];
-        MergePrototypeFields(state, kThirdArgIdx, fields, false);
+        MergePrototypeFields(state, val_idx, fields, false);
         return 0;
+    }
+
+    static int LuaProtoGet(lua_State* state)
+    {
+        return PushPrototypeEntry(state, Text(state, kMinArgIdx), kSecondArgIdx);
+    }
+
+    static int LuaProtoSet(lua_State* state)
+    {
+        return WritePrototypeEntry(state, Text(state, kMinArgIdx), kSecondArgIdx, kThirdArgIdx);
     }
 
     static int LuaDataExtend(lua_State* state)
@@ -1524,36 +1517,13 @@ struct Vm::Impl
 
     static int LuaRawDomainIndex(lua_State* state)
     {
-        const auto& self = Self(state);
-        const char* domain = lua_tostring(state, lua_upvalueindex(1));
-        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
-        const auto& prototypes = self.ActiveDataStage().prototypes;
-        const auto dom_it = prototypes.find(domain);
-        if (dom_it == prototypes.end())
-        {
-            lua_pushnil(state);
-            return 1;
-        }
-        const auto entry_it = dom_it->second.find(key);
-        if (entry_it == dom_it->second.end())
-        {
-            lua_pushnil(state);
-            return 1;
-        }
-        PushPrototypeFields(state, entry_it->second);
-        return 1;
+        return PushPrototypeEntry(state, lua_tostring(state, lua_upvalueindex(1)), kSecondArgIdx);
     }
 
     static int LuaRawDomainNewIndex(lua_State* state)
     {
-        auto& self = Self(state);
-        self.EnsurePrototypeWritable(state);
-        const char* domain = lua_tostring(state, lua_upvalueindex(1));
-        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
-        luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
-        auto& fields = self.ActiveDataStage().prototypes[std::string(domain)][key];
-        MergePrototypeFields(state, kThirdArgIdx, fields, false);
-        return 0;
+        return WritePrototypeEntry(state, lua_tostring(state, lua_upvalueindex(1)), kSecondArgIdx,
+                                   kThirdArgIdx);
     }
 
     static int LuaRawRootIndex(lua_State* state)
@@ -2297,30 +2267,7 @@ struct Vm::Impl
         spec.id = id != 0U
                       ? id
                       : static_cast<std::uint32_t>(std::max(0, TableOptInt(state, idx, "id", 0)));
-        lua_rawgetfield(state, idx, "space");
-        if (lua_type(state, -1) == LUA_TSTRING)
-        {
-            std::size_t len = 0;
-            const char* ptr = lua_tolstring(state, -1, &len);
-            const std::string_view s(ptr != nullptr ? ptr : "", len);
-            if (s == "world")
-            {
-                spec.space = 1;
-            }
-            else if (s == "actor")
-            {
-                spec.space = 2;
-            }
-            else
-            {
-                spec.space = 0;
-            }
-        }
-        else if (lua_type(state, -1) == LUA_TNUMBER)
-        {
-            spec.space = static_cast<int>(lua_tonumber(state, -1));
-        }
-        lua_pop(state, 1);
+        spec.space = ParseLightSpaceField(state, idx);
         spec.x = TableOptFloat(state, idx, "x").value_or(0.0F);
         spec.y = TableOptFloat(state, idx, "y").value_or(0.0F);
         spec.radius = TableOptFloat(state, idx, "radius").value_or(kDefaultLightRadius);
@@ -2850,7 +2797,12 @@ struct Vm::Impl
     {
         int space = 0;
         lua_getfield(state, idx, "space");
-        if (lua_isstring(state, -1) != 0)
+        const int type = lua_type(state, -1);
+        if (type == LUA_TNUMBER)
+        {
+            space = std::clamp(lua_tointeger(state, -1), 0, 2);
+        }
+        else if (type == LUA_TSTRING)
         {
             const std::string_view sp = lua_tostring(state, -1);
             if (sp == "world")
@@ -2861,10 +2813,6 @@ struct Vm::Impl
             {
                 space = 2;
             }
-        }
-        else if (lua_isnumber(state, -1) != 0)
-        {
-            space = std::clamp(lua_tointeger(state, -1), 0, 2);
         }
         lua_pop(state, 1);
         return space;
@@ -4730,8 +4678,8 @@ struct Vm::Impl
     int m_failures = 0;
     int m_next_handle = 1;
     int m_next_callback_id = 1;
-    std::unordered_map<int, HookHandle> m_handles;
-    std::unordered_map<int, int> m_callbacks;
+    ankerl::unordered_dense::map<int, HookHandle> m_handles;
+    ankerl::unordered_dense::map<int, int> m_callbacks;
     StringMap<int> m_exports;
     int m_storage_ref = LUA_NOREF;
     int m_settings_ref = LUA_NOREF;
@@ -4746,7 +4694,7 @@ struct Vm::Impl
     StringMap<FuncRefs> m_funcs;
     StringMap<bool> m_toggles;
     StringMap<std::int64_t> m_caps;
-    std::unordered_map<int, std::vector<int>> m_script_opcodes;
+    ankerl::unordered_dense::map<int, std::vector<int>> m_script_opcodes;
     StringMap<std::vector<RowOverride>> m_data_overrides;
     std::vector<std::function<void()>> m_staged;
     lua_State* m_state = nullptr;
@@ -5426,20 +5374,27 @@ std::expected<std::string, std::string> Vm::CallExport(std::string_view name,
             auto& c = *static_cast<RpcCtx*>(lua_touserdata(state, 1));
             lua_getref(state, c.ref);
             int argc = 0;
-            if (!c.args.empty() && DecodeValue(state, c.args) && lua_type(state, -1) == LUA_TTABLE)
+            if (!c.args.empty())
             {
-                const int tbl = lua_gettop(state);
-                const int n = lua_objlen(state, tbl);
-                for (int i = 1; i <= n; ++i)
+                if (!DecodeValue(state, c.args))
                 {
-                    lua_rawgeti(state, tbl, i);
+                    luaL_error(state, "export arguments could not be decoded");
                 }
-                lua_remove(state, tbl);
-                argc = n;
-            }
-            else if (!c.args.empty())
-            {
-                lua_pop(state, 1);
+                if (lua_type(state, -1) == LUA_TTABLE)
+                {
+                    const int tbl = lua_gettop(state);
+                    const int n = lua_objlen(state, tbl);
+                    for (int i = 1; i <= n; ++i)
+                    {
+                        lua_rawgeti(state, tbl, i);
+                    }
+                    lua_remove(state, tbl);
+                    argc = n;
+                }
+                else
+                {
+                    lua_pop(state, 1);
+                }
             }
             lua_call(state, argc, 1);
             if (!EncodeValue(state, -1, c.result, c.max_bytes))
@@ -5496,56 +5451,6 @@ std::size_t Vm::StructuredListenerCount() const noexcept
     return m_impl->m_structured_listener_count;
 }
 
-namespace
-{
-void FlushStagedRange(std::vector<std::function<void()>>& staged, std::size_t begin_idx)
-{
-    const std::size_t end_idx = staged.size();
-    for (std::size_t s = begin_idx; s < end_idx; ++s)
-    {
-        if (auto fn = std::move(staged[s]))
-        {
-            fn();
-        }
-    }
-    staged.resize(begin_idx);
-}
-
-bool InvokeStructuredSlot(lua_State* state, int ref, const StructuredEvent& event,
-                          std::vector<std::function<void()>>& staged, bool& overflow,
-                          IModActions* actions)
-{
-    const int base = lua_gettop(state);
-    lua_getref(state, ref);
-    PushStructuredEventTable(state, event);
-    const std::size_t staged_before = staged.size();
-    const bool overflow_before = overflow;
-    if (lua_pcall(state, 1, 0, 0) != LUA_OK)
-    {
-        const char* err = lua_tostring(state, -1);
-        if (actions != nullptr)
-        {
-            actions->Log(LogSeverity::Error, err != nullptr ? err : "events.on listener error");
-        }
-        staged.resize(staged_before);
-        overflow = overflow_before;
-        lua_settop(state, base);
-        return false;
-    }
-    if (overflow)
-    {
-        staged.resize(staged_before);
-        overflow = overflow_before;
-    }
-    else if (staged.size() > staged_before)
-    {
-        FlushStagedRange(staged, staged_before);
-    }
-    lua_settop(state, base);
-    return true;
-}
-} // namespace
-
 std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
 {
     if (m_impl->IsDisabled() || m_impl->m_structured_listener_count == 0U ||
@@ -5554,20 +5459,67 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
         return 0U;
     }
     ++m_impl->m_events_dispatched_this_frame;
+
+    struct StructuredCall
+    {
+        int ref;
+        const StructuredEvent* event;
+    };
+
     std::size_t invoked = 0U;
     for (std::size_t i = 0U; i < Impl::kMaxStructuredListeners; ++i)
     {
+        if (m_impl->IsDisabled() || m_impl->m_depth >= m_impl->m_limits.max_depth)
+        {
+            break;
+        }
         const auto& slot = m_impl->m_structured_listeners[i];
         if (!slot.active || slot.ref == LUA_NOREF || (slot.kind != "*" && slot.kind != event.kind))
         {
             continue;
         }
-        m_impl->m_interrupts_left = m_impl->m_limits.interrupts;
-        m_impl->m_mem_failed = false;
-        if (InvokeStructuredSlot(m_impl->m_thread, slot.ref, event, m_impl->m_staged,
-                                 m_impl->m_overflow, m_impl->m_actions))
+        ++m_impl->m_depth;
+        auto outer_staged = std::exchange(m_impl->m_staged, {});
+        auto outer_writes = std::exchange(m_impl->m_pending, {});
+        const bool outer_overflow = std::exchange(m_impl->m_overflow, false);
+        const auto outer_interrupts =
+            std::exchange(m_impl->m_interrupts_left, m_impl->m_limits.interrupts);
+        StructuredCall call{slot.ref, &event};
+        auto run = m_impl->Protected(
+            [](lua_State* state)
+            {
+                const auto& c = *static_cast<const StructuredCall*>(lua_touserdata(state, 1));
+                lua_getref(state, c.ref);
+                PushStructuredEventTable(state, *c.event);
+                lua_call(state, 1, 0);
+                return 0;
+            },
+            &call);
+        m_impl->m_interrupts_left = outer_interrupts;
+        if (run && m_impl->m_overflow)
         {
+            run = std::unexpected("action budget exceeded");
+        }
+        auto staged = std::exchange(m_impl->m_staged, std::move(outer_staged));
+        auto writes = std::exchange(m_impl->m_pending, std::move(outer_writes));
+        m_impl->m_overflow = outer_overflow;
+        --m_impl->m_depth;
+        if (run)
+        {
+            m_impl->Commit(writes);
+            for (auto& action : staged)
+            {
+                if (action)
+                {
+                    action();
+                }
+            }
             ++invoked;
+        }
+        else if (m_impl->m_actions != nullptr)
+        {
+            m_impl->m_actions->Log(LogSeverity::Error,
+                                   run.error().empty() ? "events.on listener error" : run.error());
         }
     }
     return invoked;

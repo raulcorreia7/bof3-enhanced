@@ -1,13 +1,14 @@
 #include "features/rewind/rewind.h"
 
 #include "base/memory/arena.h"
-#include "base/memory/scratch_arena.h"
 #include "base/snapshot_codec.h"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -22,8 +23,9 @@ namespace runtime
 namespace
 {
 constexpr std::size_t kMinWorkerScratchBytes = 256UZ * 1024UZ;
-constexpr std::size_t kWorkerScratchOverheadBytes = 64UZ * 1024UZ;
-constexpr std::size_t kWorkerScratchMultiplier = 3U;
+constexpr std::size_t kMaxWorkerScratchBytes = 7UZ * 1024UZ * 1024UZ;
+constexpr std::size_t kMaxFreeStagingBuffers = 1U;
+constexpr std::size_t kWorkerScratchMultiplier = 2U;
 
 struct DeltaFrame
 {
@@ -44,7 +46,7 @@ struct Gop
 struct PendingSnapshot
 {
     std::uint64_t vsync = 0;
-    std::vector<std::uint8_t> raw;
+    RewindBuffer::CaptureBuffer buffer;
 };
 } // namespace
 
@@ -54,9 +56,13 @@ struct RewindBuffer::Impl
     core::Lz4DeltaCodec codec;
     std::deque<Gop> gops;
     std::vector<std::uint8_t> active_keyframe;
-    core::memory::ScratchLease scratch_lease;
     std::size_t frame_count = 0;
     std::size_t stored_bytes = 0;
+    std::atomic<std::size_t> stored_bytes_atomic{0U};
+    std::atomic<std::size_t> active_keyframe_bytes_atomic{0U};
+    std::atomic<std::size_t> staging_bytes_atomic{0U};
+    std::atomic<std::size_t> worker_scratch_bytes_atomic{0U};
+    std::atomic<std::size_t> codec_state_bytes_atomic{0U};
 
     mutable std::mutex stats_mutex;
     RewindStats stats_cache{};
@@ -66,7 +72,8 @@ struct RewindBuffer::Impl
     mutable std::condition_variable space_cv;
     mutable std::condition_variable idle_cv;
     std::deque<PendingSnapshot> pending;
-    std::vector<std::vector<std::uint8_t>> free_staging;
+    std::vector<RewindBuffer::CaptureBuffer> free_staging;
+    std::size_t in_flight_bytes = 0U;
     std::unique_ptr<core::memory::HeapArena> worker_scratch;
     bool worker_running = false;
     bool stop_requested = false;
@@ -104,6 +111,30 @@ struct RewindBuffer::Impl
         worker = std::thread([this] { WorkerLoop(); });
     }
 
+    void UpdateStagingAccountingLocked() noexcept
+    {
+        std::size_t total = in_flight_bytes;
+        for (const PendingSnapshot& item : pending)
+        {
+            total += item.buffer.capacity;
+        }
+        for (const CaptureBuffer& buf : free_staging)
+        {
+            total += buf.capacity;
+        }
+        staging_bytes_atomic.store(total, std::memory_order_relaxed);
+    }
+
+    void RecycleStagingLocked(CaptureBuffer&& buf) noexcept
+    {
+        buf.size = 0U;
+        if (buf.data && free_staging.size() < kMaxFreeStagingBuffers)
+        {
+            free_staging.push_back(std::move(buf));
+        }
+        UpdateStagingAccountingLocked();
+    }
+
     void StopWorker()
     {
         FlushAsync();
@@ -122,8 +153,13 @@ struct RewindBuffer::Impl
         {
             worker.join();
         }
-        free_staging.clear();
+        {
+            const std::scoped_lock lock(async_mutex);
+            free_staging.clear();
+            UpdateStagingAccountingLocked();
+        }
         worker_scratch.reset();
+        worker_scratch_bytes_atomic.store(0U, std::memory_order_relaxed);
     }
 
     void FlushAsync() const
@@ -138,12 +174,16 @@ struct RewindBuffer::Impl
 
     core::memory::Arena& EnsureWorkerScratch(std::size_t raw_bytes)
     {
-        const std::size_t needed =
-            std::max(kMinWorkerScratchBytes,
-                     (raw_bytes * kWorkerScratchMultiplier) + kWorkerScratchOverheadBytes);
-        if (!worker_scratch || worker_scratch->Get().Capacity() < needed)
+        const std::size_t desired = raw_bytes <= (kMaxWorkerScratchBytes / kWorkerScratchMultiplier)
+                                        ? raw_bytes * kWorkerScratchMultiplier
+                                        : kMaxWorkerScratchBytes;
+        const std::size_t target =
+            std::clamp(desired, kMinWorkerScratchBytes, kMaxWorkerScratchBytes);
+        if (!worker_scratch || worker_scratch->Get().Capacity() < target)
         {
-            worker_scratch = std::make_unique<core::memory::HeapArena>(needed);
+            worker_scratch = std::make_unique<core::memory::HeapArena>(target);
+            worker_scratch_bytes_atomic.store(worker_scratch->Get().Capacity(),
+                                              std::memory_order_relaxed);
         }
         worker_scratch->Reset();
         return worker_scratch->Get();
@@ -162,18 +202,18 @@ struct RewindBuffer::Impl
             PendingSnapshot job = std::move(pending.front());
             pending.pop_front();
             in_flight = true;
+            in_flight_bytes = job.buffer.capacity;
+            UpdateStagingAccountingLocked();
             lock.unlock();
             space_cv.notify_one();
 
-            core::memory::Arena& scratch = EnsureWorkerScratch(job.raw.size());
-            (void)PushSync(job.vsync, job.raw, &scratch);
+            core::memory::Arena& scratch = EnsureWorkerScratch(job.buffer.size);
+            (void)PushSync(job.vsync, job.buffer.View(), &scratch);
 
             lock.lock();
-            if (free_staging.size() < RewindBuffer::kMaxPendingAsyncSnapshots)
-            {
-                free_staging.push_back(std::move(job.raw));
-            }
             in_flight = false;
+            in_flight_bytes = 0U;
+            RecycleStagingLocked(std::move(job.buffer));
             if (pending.empty())
             {
                 idle_cv.notify_all();
@@ -183,6 +223,9 @@ struct RewindBuffer::Impl
 
     void RefreshStatsCache() noexcept
     {
+        stored_bytes_atomic.store(stored_bytes, std::memory_order_relaxed);
+        active_keyframe_bytes_atomic.store(active_keyframe.capacity(), std::memory_order_relaxed);
+        codec_state_bytes_atomic.store(codec.StateBytes(), std::memory_order_relaxed);
         RewindStats next{};
         next.frame_count = frame_count;
         next.memory_bytes = stored_bytes;
@@ -208,13 +251,12 @@ struct RewindBuffer::Impl
     }
 
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
-                      core::memory::Arena* arena)
+                      core::memory::Arena& arena)
     {
         Gop gop;
         gop.keyframe_vsync = vsync;
         gop.keyframe_raw_size = raw_bytes.size();
-        const bool compressed = arena != nullptr ? codec.Compress(raw_bytes, gop.keyframe, *arena)
-                                                 : codec.Compress(raw_bytes, gop.keyframe);
+        const bool compressed = codec.Compress(raw_bytes, gop.keyframe, arena);
         if (compressed && gop.keyframe.size() < raw_bytes.size())
         {
             gop.keyframe_compressed = true;
@@ -232,7 +274,7 @@ struct RewindBuffer::Impl
     }
 
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
-                       core::memory::Arena* arena)
+                       core::memory::Arena& arena)
     {
         while (gops.size() > 1U && stored_bytes > config.max_memory_bytes)
         {
@@ -244,7 +286,6 @@ struct RewindBuffer::Impl
         if (stored_bytes > config.max_memory_bytes)
         {
             std::deque<Gop>().swap(gops);
-            std::vector<std::uint8_t>().swap(active_keyframe);
             frame_count = 0;
             stored_bytes = 0;
             PushKeyframe(latest_vsync, latest_bytes, arena);
@@ -258,10 +299,8 @@ struct RewindBuffer::Impl
         {
             return false;
         }
-        if (arena == nullptr)
-        {
-            scratch_lease.Acquire();
-        }
+        core::memory::Arena& scratch =
+            arena != nullptr ? *arena : EnsureWorkerScratch(raw_bytes.size());
         const bool within_gop_budget =
             !gops.empty() && gops.back().total_bytes < (config.max_memory_bytes / 2U);
         const bool can_delta = !gops.empty() && within_gop_budget &&
@@ -271,36 +310,70 @@ struct RewindBuffer::Impl
         if (can_delta)
         {
             std::vector<std::uint8_t> delta;
-            const bool encoded = arena != nullptr
-                                     ? codec.Encode(active_keyframe, raw_bytes, delta, *arena)
-                                     : codec.Encode(active_keyframe, raw_bytes, delta);
-            if (encoded && delta.size() <= raw_bytes.size())
+            if (codec.Encode(active_keyframe, raw_bytes, delta, scratch) &&
+                delta.size() <= raw_bytes.size())
             {
                 const std::size_t delta_bytes = delta.size();
                 gops.back().deltas.push_back(DeltaFrame{.vsync = vsync, .delta = std::move(delta)});
                 gops.back().total_bytes += delta_bytes;
                 stored_bytes += delta_bytes;
                 ++frame_count;
-                EvictToBudget(vsync, raw_bytes, arena);
+                EvictToBudget(vsync, raw_bytes, scratch);
                 RefreshStatsCache();
                 return true;
             }
         }
-        PushKeyframe(vsync, raw_bytes, arena);
-        EvictToBudget(vsync, raw_bytes, arena);
+        PushKeyframe(vsync, raw_bytes, scratch);
+        EvictToBudget(vsync, raw_bytes, scratch);
         RefreshStatsCache();
         return true;
     }
 
-    bool PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, bool wait_for_space)
+    CaptureBuffer AcquireCaptureBuffer(std::size_t min_bytes)
     {
-        if (config.max_memory_bytes == 0U || raw_bytes.size() > config.max_memory_bytes)
+        if (min_bytes == 0U)
         {
+            return {};
+        }
+        {
+            const std::scoped_lock lock(async_mutex);
+            for (std::size_t i = free_staging.size(); i > 0U; --i)
+            {
+                CaptureBuffer& candidate = free_staging[i - 1U];
+                if (candidate.capacity >= min_bytes)
+                {
+                    CaptureBuffer out = std::move(candidate);
+                    free_staging.erase(free_staging.begin() + static_cast<std::ptrdiff_t>(i - 1U));
+                    out.size = 0U;
+                    UpdateStagingAccountingLocked();
+                    return out;
+                }
+            }
+        }
+        return CaptureBuffer{.data = std::make_unique_for_overwrite<std::uint8_t[]>(min_bytes),
+                             .capacity = min_bytes,
+                             .size = 0U};
+    }
+
+    void ReleaseCaptureBuffer(CaptureBuffer&& buffer) noexcept
+    {
+        const std::scoped_lock lock(async_mutex);
+        RecycleStagingLocked(std::move(buffer));
+    }
+
+    bool PushOwnedImpl(std::uint64_t vsync, CaptureBuffer&& buffer, bool wait_for_space)
+    {
+        if (config.max_memory_bytes == 0U || buffer.size > config.max_memory_bytes ||
+            (buffer.size > 0U && (!buffer.data || buffer.size > buffer.capacity)))
+        {
+            ReleaseCaptureBuffer(std::move(buffer));
             return false;
         }
         if (!config.async_compress)
         {
-            return PushSync(vsync, raw_bytes, nullptr);
+            const bool ok = PushSync(vsync, buffer.View(), nullptr);
+            ReleaseCaptureBuffer(std::move(buffer));
+            return ok;
         }
         {
             std::unique_lock lock(async_mutex);
@@ -316,24 +389,40 @@ struct RewindBuffer::Impl
             else if (pending.size() >= RewindBuffer::kMaxPendingAsyncSnapshots && worker_running &&
                      !stop_requested)
             {
+                RecycleStagingLocked(std::move(buffer));
                 return false;
             }
             if (!worker_running || stop_requested)
             {
                 lock.unlock();
-                return PushSync(vsync, raw_bytes, nullptr);
+                const bool ok = PushSync(vsync, buffer.View(), nullptr);
+                ReleaseCaptureBuffer(std::move(buffer));
+                return ok;
             }
-            std::vector<std::uint8_t> staging;
-            if (!free_staging.empty())
-            {
-                staging = std::move(free_staging.back());
-                free_staging.pop_back();
-            }
-            staging.assign(raw_bytes.begin(), raw_bytes.end());
-            pending.push_back(PendingSnapshot{.vsync = vsync, .raw = std::move(staging)});
+            pending.push_back(PendingSnapshot{.vsync = vsync, .buffer = std::move(buffer)});
+            UpdateStagingAccountingLocked();
         }
         async_cv.notify_one();
         return true;
+    }
+
+    bool PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, bool wait_for_space)
+    {
+        if (config.max_memory_bytes == 0U || raw_bytes.size() > config.max_memory_bytes)
+        {
+            return false;
+        }
+        if (!config.async_compress)
+        {
+            return PushSync(vsync, raw_bytes, nullptr);
+        }
+        CaptureBuffer staging = AcquireCaptureBuffer(raw_bytes.size());
+        if (!raw_bytes.empty())
+        {
+            std::memcpy(staging.data.get(), raw_bytes.data(), raw_bytes.size());
+        }
+        staging.size = raw_bytes.size();
+        return PushOwnedImpl(vsync, std::move(staging), wait_for_space);
     }
 
     void Clear()
@@ -341,13 +430,14 @@ struct RewindBuffer::Impl
         FlushAsync();
         {
             const std::scoped_lock lock(async_mutex);
-            std::vector<std::vector<std::uint8_t>>().swap(free_staging);
+            std::vector<CaptureBuffer>().swap(free_staging);
+            UpdateStagingAccountingLocked();
         }
         std::deque<Gop>().swap(gops);
         std::vector<std::uint8_t>().swap(active_keyframe);
         codec.ReleaseState();
-        scratch_lease.Release();
         worker_scratch.reset();
+        worker_scratch_bytes_atomic.store(0U, std::memory_order_relaxed);
         frame_count = 0;
         stored_bytes = 0;
         RefreshStatsCache();
@@ -417,7 +507,8 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
         m_impl->Clear();
         return;
     }
-    m_impl->EvictToBudget(latest_vsync, latest_bytes, nullptr);
+    m_impl->EvictToBudget(latest_vsync, latest_bytes,
+                          m_impl->EnsureWorkerScratch(latest_bytes.size()));
     if (m_impl->stored_bytes > bytes)
     {
         m_impl->Clear();
@@ -433,6 +524,16 @@ std::size_t RewindBuffer::MemoryBudgetBytes() const noexcept
     return m_impl->config.max_memory_bytes;
 }
 
+RewindBuffer::CaptureBuffer RewindBuffer::AcquireCaptureBuffer(std::size_t min_bytes)
+{
+    return m_impl->AcquireCaptureBuffer(min_bytes);
+}
+
+void RewindBuffer::ReleaseCaptureBuffer(CaptureBuffer&& buffer) noexcept
+{
+    m_impl->ReleaseCaptureBuffer(std::move(buffer));
+}
+
 bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
 {
     return m_impl->PushImpl(vsync, raw_bytes, true);
@@ -441,6 +542,11 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
 bool RewindBuffer::TryPush(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
 {
     return m_impl->PushImpl(vsync, raw_bytes, false);
+}
+
+bool RewindBuffer::TryPushOwned(std::uint64_t vsync, CaptureBuffer&& buffer)
+{
+    return m_impl->PushOwnedImpl(vsync, std::move(buffer), false);
 }
 
 bool RewindBuffer::CanRewind() const
@@ -459,6 +565,15 @@ std::size_t RewindBuffer::MemoryBytes() const
 {
     m_impl->FlushAsync();
     return m_impl->stored_bytes;
+}
+
+std::size_t RewindBuffer::AllocatedBytes() const noexcept
+{
+    return m_impl->stored_bytes_atomic.load(std::memory_order_relaxed) +
+           m_impl->active_keyframe_bytes_atomic.load(std::memory_order_relaxed) +
+           m_impl->staging_bytes_atomic.load(std::memory_order_relaxed) +
+           m_impl->worker_scratch_bytes_atomic.load(std::memory_order_relaxed) +
+           m_impl->codec_state_bytes_atomic.load(std::memory_order_relaxed);
 }
 
 std::size_t RewindBuffer::GopCount() const
@@ -484,7 +599,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         m_impl->gops.pop_back();
         if (m_impl->gops.empty())
         {
-            m_impl->active_keyframe.clear();
+            std::vector<std::uint8_t>().swap(m_impl->active_keyframe);
         }
         else
         {

@@ -656,7 +656,7 @@ bool CdDrive::StepSector()
             return false;
         }
     }
-    else if (!rt_stream)
+    else if (!rt_stream && !m_consumed && m_getsector_calls == 0U)
     {
         m_cycle_budget = 0;
         return false;
@@ -853,13 +853,13 @@ int CdDrive::Ready(std::uint8_t* result) const
 
 int CdDrive::GetSector(void* destination, int words)
 {
-    const std::size_t bytes = static_cast<std::size_t>(words) * kWordBytes;
-    if (!m_valid || destination == nullptr)
+    if (!m_valid || destination == nullptr || words <= 0)
     {
         return -1;
     }
+    const std::size_t bytes = static_cast<std::size_t>(words) * kWordBytes;
     const std::size_t offset = m_getsector_calls == 0 ? kHeaderGetSize : psx::kXaUserOffset;
-    if (offset + bytes > m_raw.size())
+    if (bytes > m_raw.size() || offset > m_raw.size() - bytes)
     {
         return -1;
     }
@@ -1254,6 +1254,10 @@ extern "C"
 
     CdlFILE* CdSearchFile(CdlFILE* fp, char* name)
     {
+        if (fp == nullptr || name == nullptr)
+        {
+            return nullptr;
+        }
         psx::IDiscSource* source = psx::AttachedDisc();
         const auto file = source != nullptr ? source->Find(name) : std::nullopt;
         if (!file)
@@ -1265,7 +1269,7 @@ extern "C"
                    psx::ToBcd(frames / psx::kFramesPerSecond % psx::kSecondsPerMinute),
                    psx::ToBcd(frames % psx::kFramesPerSecond), 0};
         fp->size = file->size;
-        const std::string_view src_name = (name != nullptr) ? std::string_view(name) : "";
+        const std::string_view src_name(name);
         const std::size_t copy_len = std::min(src_name.size(), sizeof(fp->name) - 1U);
         std::ranges::copy_n(src_name.data(), static_cast<std::ptrdiff_t>(copy_len), fp->name);
         fp->name[copy_len] = '\0';

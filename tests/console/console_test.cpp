@@ -92,6 +92,11 @@ void TestIndependentCdDrives()
     CHECK(drive_b.Pos().sector == 0x03U);
     CHECK(drive_b.SyncCallback() == &OnTestCdCb);
     CHECK(drive_b.ReadyCallback() == &OnTestCdCb);
+
+    // Negative / zero word counts must be rejected without unsigned wraparound
+    std::array<std::uint32_t, 4> scratch{};
+    CHECK(drive_a.GetSector(scratch.data(), -1) == -1);
+    CHECK(drive_a.GetSector(scratch.data(), 0) == -1);
 }
 
 void TestIndependentMemoryCards()

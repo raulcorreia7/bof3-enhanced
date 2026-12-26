@@ -57,9 +57,6 @@ constexpr std::uint32_t kDmaBlockBytes = 64U;
 static_assert(kSectorSize % kDmaBlockBytes == 0U);
 constexpr std::size_t kVoiceWindowPrefix = 7U;
 constexpr std::size_t kVoiceWindowGaussOffset = kVoiceWindowPrefix - 3U;
-constexpr std::size_t kExpectedVoiceWindowPrefix = 7U;
-constexpr std::size_t kExpectedVoiceWindowGaussOffset = 4U;
-constexpr std::size_t kExpectedVoiceWindowSize = 40U;
 constexpr std::size_t kGaussHistoryPushedMax = 3U;
 constexpr std::size_t kSincTaps = 8U;
 constexpr std::size_t kSincPhases = 256U;
@@ -90,17 +87,11 @@ constexpr float kDcBlockCutoffHz = 12.0F;
 // -1.5 dBFS = 10^(-1.5/20) = 0.84139514F linear threshold.
 constexpr float kLimiterThreshold = 0.84139514F;
 constexpr float kLimiterHeadroom = 1.0F - kLimiterThreshold;
-constexpr float kLimiterThrMin = 0.84F;
-constexpr float kLimiterThrMax = 0.85F;
-static_assert(kVoiceWindowPrefix == kExpectedVoiceWindowPrefix);
-static_assert(kVoiceWindowGaussOffset == kExpectedVoiceWindowGaussOffset);
-static_assert(kVoiceWindowPrefix + kAdpcmBlockSamples <= kExpectedVoiceWindowSize);
 static_assert(static_cast<std::uint8_t>(VoiceInterpolation::Gaussian) == 0U);
 static_assert(static_cast<std::uint8_t>(VoiceInterpolation::CubicHermite) == 1U);
 static_assert(static_cast<std::uint8_t>(VoiceInterpolation::Sinc8) == 2U);
 static_assert(static_cast<std::uint8_t>(MixQuality::Hardware16) == 0U);
 static_assert(static_cast<std::uint8_t>(MixQuality::StudioFloat32) == 1U);
-static_assert(kLimiterThreshold > kLimiterThrMin && kLimiterThreshold < kLimiterThrMax);
 constexpr std::uint32_t kBlockCounterLimit = static_cast<std::uint32_t>(kAdpcmBlockSamples) << 12U;
 constexpr std::size_t kAdpcmDataBytes = 14U;
 constexpr std::size_t kGaussEntries = 256U;
@@ -768,19 +759,6 @@ ReverbFirDot20Avx2(const std::int16_t* samples) noexcept
     return _mm_cvtss_f32(acc);
 }
 
-[[nodiscard]] REVERB_TARGET_AVX2 inline float CubicHermiteDotAvx2(const std::int16_t* samples,
-                                                                  float frac) noexcept
-{
-    const auto w = CubicHermiteWeights(frac);
-    const __m128i s16 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples));
-    const __m128i sign = _mm_srai_epi16(s16, 15);
-    const __m128 sf = _mm_cvtepi32_ps(_mm_unpacklo_epi16(s16, sign));
-    __m128 acc = _mm_mul_ps(sf, _mm_loadu_ps(w.data()));
-    acc = _mm_add_ps(acc, _mm_movehl_ps(acc, acc));
-    acc = _mm_add_ss(acc, _mm_shuffle_ps(acc, acc, 1));
-    return _mm_cvtss_f32(acc);
-}
-
 REVERB_TARGET_SSE2 inline void ApplyStereoWidthSse2(float* stereo, std::size_t frames,
                                                     float width) noexcept
 {
@@ -873,7 +851,7 @@ inline constexpr SpuSimdOps kSse2SimdOps{
 inline constexpr SpuSimdOps kAvx2SimdOps{
     .fir_dot20 = &ReverbFirDot20Avx2,
     .sinc8_dot = &Sinc8DotAvx2,
-    .cubic_hermite_dot = &CubicHermiteDotAvx2,
+    .cubic_hermite_dot = &CubicHermiteDotSse2,
     .stereo_width = &ApplyStereoWidthAvx2,
     .soft_limiter = &ApplySoftLimiterAvx2,
 };
@@ -1048,36 +1026,6 @@ inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
     default:
         return kScalarSimdOps;
     }
-}
-
-[[nodiscard]] inline ReverbFirDot20Fn GetReverbFirKernel(ReverbSimdKernel kernel) noexcept
-{
-    return GetSpuSimdOps(kernel).fir_dot20;
-}
-
-[[nodiscard]] inline std::int32_t ReverbFirDot20(const std::int16_t* samples) noexcept
-{
-    return GetSpuSimdOps(ActiveReverbSimdKernel()).fir_dot20(samples);
-}
-
-[[nodiscard]] inline Sinc8DotFn GetSinc8DotKernel(ReverbSimdKernel kernel) noexcept
-{
-    return GetSpuSimdOps(kernel).sinc8_dot;
-}
-
-[[nodiscard]] inline CubicHermiteDotFn GetCubicHermiteDotKernel(ReverbSimdKernel kernel) noexcept
-{
-    return GetSpuSimdOps(kernel).cubic_hermite_dot;
-}
-
-[[nodiscard]] inline StereoWidthFn GetStereoWidthKernel(ReverbSimdKernel kernel) noexcept
-{
-    return GetSpuSimdOps(kernel).stereo_width;
-}
-
-[[nodiscard]] inline SoftLimiterFn GetSoftLimiterKernel(ReverbSimdKernel kernel) noexcept
-{
-    return GetSpuSimdOps(kernel).soft_limiter;
 }
 
 [[nodiscard]] inline float InterpolateSinc8Ptr(const std::int16_t* h, std::uint32_t counter,
@@ -1354,12 +1302,6 @@ struct SPU::StudioHdReverbState
         apf_pos = {};
     }
 
-    static float FlushDenormal(float value) noexcept
-    {
-        constexpr std::uint32_t kExpMask = 0x7F800000U;
-        return (std::bit_cast<std::uint32_t>(value) & kExpMask) == 0U ? 0.0F : value;
-    }
-
     float StepChannel(std::size_t ch, float input, float feedback, float damp) noexcept
     {
         const auto& comb_lens = (ch == 0U) ? kCombLensL : kCombLensR;
@@ -1374,9 +1316,9 @@ struct SPU::StudioHdReverbState
             const std::size_t len = comb_lens[i];
             std::size_t pos = c_pos[i];
             const float delayed = c_buf[i][pos];
-            const float lp = FlushDenormal((delayed * damp_inv) + (c_lp[i] * damp));
+            const float lp = FlushDenormalF((delayed * damp_inv) + (c_lp[i] * damp));
             c_lp[i] = lp;
-            c_buf[i][pos] = FlushDenormal(input + (lp * feedback));
+            c_buf[i][pos] = FlushDenormalF(input + (lp * feedback));
             c_pos[i] = (++pos >= len) ? 0U : pos;
             acc += delayed;
         }
@@ -1387,7 +1329,7 @@ struct SPU::StudioHdReverbState
             const std::size_t len = apf_lens[i];
             std::size_t pos = a_pos[i];
             const float buf_out = a_buf[i][pos];
-            a_buf[i][pos] = FlushDenormal(acc + (buf_out * kAllpassGain));
+            a_buf[i][pos] = FlushDenormalF(acc + (buf_out * kAllpassGain));
             acc = buf_out - (acc * kAllpassGain);
             a_pos[i] = (++pos >= len) ? 0U : pos;
         }
@@ -1558,7 +1500,6 @@ void SPU::KeyOnVoice(std::size_t voice)
     v.counter = 0U;
     v.pushed = 0U;
     v.ended = false;
-    v.key_off_pending = false;
 
     v.env_level = 0;
     v.env_phase = AdsrPhase::Attack;
@@ -2342,7 +2283,7 @@ std::int32_t SPU::ReverbDownsample(int ch, std::uint32_t centre) const
     const std::uint32_t start = first_slot >> 1U;
     const std::uint32_t center_slot = (centre & kReverbInMask) >> 1U;
     const std::int16_t* samples = &m_reverb.input_half[c_idx][tap_parity][start];
-    const std::int32_t fir_acc = ReverbFirDot20(samples);
+    const std::int32_t fir_acc = GetSpuSimdOps(ActiveReverbSimdKernel()).fir_dot20(samples);
     const std::int64_t acc =
         (static_cast<std::int64_t>(m_reverb.input_half[c_idx][tap_parity ^ 1U][center_slot])
          << kFractionBits) +
@@ -2360,7 +2301,8 @@ std::int32_t SPU::ReverbUpsample(int ch, bool on_output_frame) const
     }
     const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
     const std::int16_t* samples = &m_reverb.output_ring[c_idx][start];
-    return core::Clamp16(ReverbFirDot20(samples) >> kFractionBits);
+    return core::Clamp16(GetSpuSimdOps(ActiveReverbSimdKernel()).fir_dot20(samples) >>
+                         kFractionBits);
 }
 
 std::pair<std::int32_t, std::int32_t> SPU::ReverbTick(std::int32_t in_left, std::int32_t in_right,
@@ -2937,7 +2879,7 @@ void SPU::RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const 
     const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
     if (m_voice_interpolation == VoiceInterpolation::Sinc8)
     {
-        const Sinc8DotFn sinc_fn = GetSinc8DotKernel(kernel);
+        const Sinc8DotFn sinc_fn = GetSpuSimdOps(kernel).sinc8_dot;
         for (int k = 0; k < count; ++k)
         {
             const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
@@ -2949,7 +2891,7 @@ void SPU::RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const 
     }
     else
     {
-        const CubicHermiteDotFn cubic_fn = GetCubicHermiteDotKernel(kernel);
+        const CubicHermiteDotFn cubic_fn = GetSpuSimdOps(kernel).cubic_hermite_dot;
         const std::int16_t* const gwin = win + kVoiceWindowGaussOffset;
         for (int k = 0; k < count; ++k)
         {
@@ -3089,7 +3031,8 @@ void SPU::RenderSimpleVoiceBlockImpl(std::size_t voice, int block, const Ctx& ct
         }
         else
         {
-            EmitSimpleVoiceRunFloat(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, step);
+            EmitSimpleVoiceRunFloat(voice, i, run, ctx, p.fixed_vl_val, p.fixed_vr_val, p.bus_gain,
+                                    step);
         }
         if (!StepSimpleVoiceEnvelope(voice, run, stuck_cycles))
         {
@@ -3212,10 +3155,12 @@ float SPU::SampleVoiceFloat(std::size_t voice, std::size_t idx,
     switch (m_voice_interpolation)
     {
     case VoiceInterpolation::Sinc8:
-        return InterpolateSinc8Ptr(win + idx, counter, GetSinc8DotKernel(ActiveReverbSimdKernel()));
+        return InterpolateSinc8Ptr(win + idx, counter,
+                                   GetSpuSimdOps(ActiveReverbSimdKernel()).sinc8_dot);
     case VoiceInterpolation::CubicHermite:
-        return InterpolateCubicHermitePtr(win + kVoiceWindowGaussOffset + idx, counter,
-                                          GetCubicHermiteDotKernel(ActiveReverbSimdKernel()));
+        return InterpolateCubicHermitePtr(
+            win + kVoiceWindowGaussOffset + idx, counter,
+            GetSpuSimdOps(ActiveReverbSimdKernel()).cubic_hermite_dot);
     case VoiceInterpolation::Gaussian:
     default:
         return static_cast<float>(
@@ -3226,11 +3171,14 @@ float SPU::SampleVoiceFloat(std::size_t voice, std::size_t idx,
 template <VoiceInterpolation Interp, bool ReverbSend>
 void SPU::RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
                                       const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
-                                      std::int32_t vr_cur, std::uint32_t step) noexcept
+                                      std::int32_t vr_cur, int bus_gain,
+                                      std::uint32_t step) noexcept
 {
     SPUVoice& v = m_voices[voice];
     const std::int16_t* const win = m_voice_window[voice].data();
-    const float env_f = static_cast<float>(v.env_level) * kInvInt16F;
+    const float bus_f =
+        (bus_gain == kMixGainUnityQ8) ? 1.0F : (static_cast<float>(bus_gain) * kInvQ8F);
+    const float env_f = static_cast<float>(v.env_level) * kInvInt16F * bus_f;
     const float scale_l = env_f * static_cast<float>(vl_cur) * kInvInt16F * kInvInt16F;
     const float scale_r = env_f * static_cast<float>(vr_cur) * kInvInt16F * kInvInt16F;
     std::uint32_t counter = v.counter;
@@ -3242,11 +3190,11 @@ void SPU::RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
     CubicHermiteDotFn cubic_fn = nullptr;
     if constexpr (Interp == VoiceInterpolation::Sinc8)
     {
-        sinc_fn = GetSinc8DotKernel(ActiveReverbSimdKernel());
+        sinc_fn = GetSpuSimdOps(ActiveReverbSimdKernel()).sinc8_dot;
     }
     else if constexpr (Interp == VoiceInterpolation::CubicHermite)
     {
-        cubic_fn = GetCubicHermiteDotKernel(ActiveReverbSimdKernel());
+        cubic_fn = GetSpuSimdOps(ActiveReverbSimdKernel()).cubic_hermite_dot;
     }
     for (int k = 0; k < count; ++k)
     {
@@ -3282,16 +3230,16 @@ void SPU::RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
 
 void SPU::EmitSimpleVoiceRunFloat(std::size_t voice, int start, int run,
                                   const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
-                                  std::int32_t vr_cur, std::uint32_t step) noexcept
+                                  std::int32_t vr_cur, int bus_gain, std::uint32_t step) noexcept
 {
     SPUVoice& v = m_voices[voice];
-    if (v.env_level == 0 || (vl_cur == 0 && vr_cur == 0))
+    if (v.env_level == 0 || bus_gain == 0 || (vl_cur == 0 && vr_cur == 0))
     {
         v.counter += step * static_cast<std::uint32_t>(run);
         return;
     }
     using ChunkFn = void (SPU::*)(std::size_t, int, int, const VoiceBlockCtxFloat&, std::int32_t,
-                                  std::int32_t, std::uint32_t) noexcept;
+                                  std::int32_t, int, std::uint32_t) noexcept;
     static constexpr std::array<std::array<ChunkFn, 2>, 3> kDispatch = {{
         {{&SPU::RenderSimpleVoiceChunkFloat<VoiceInterpolation::Gaussian, false>,
           &SPU::RenderSimpleVoiceChunkFloat<VoiceInterpolation::Gaussian, true>}},
@@ -3302,7 +3250,7 @@ void SPU::EmitSimpleVoiceRunFloat(std::size_t voice, int start, int run,
     }};
     const auto interp_idx = static_cast<std::size_t>(m_voice_interpolation);
     const std::size_t rev_idx = ctx.reverb_send ? 1U : 0U;
-    (this->*kDispatch[interp_idx][rev_idx])(voice, start, run, ctx, vl_cur, vr_cur, step);
+    (this->*kDispatch[interp_idx][rev_idx])(voice, start, run, ctx, vl_cur, vr_cur, bus_gain, step);
 }
 
 void SPU::RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
@@ -3357,29 +3305,6 @@ bool SPU::RenderVoiceFrameFloat(std::size_t voice, int i, const VoiceBlockCtxFlo
     return v.env_phase != AdsrPhase::Off;
 }
 
-constexpr int kMinVoiceGain16 = -32768;
-constexpr int kMaxVoiceGain16 = 32767;
-
-void SPU::RenderScaledSimpleVoiceBlockFloat(std::size_t voice, int block,
-                                            const VoiceBlockCtxFloat& ctx,
-                                            const VoiceBlockParams& p)
-{
-    if (p.bus_gain == kMixGainUnityQ8)
-    {
-        RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
-        return;
-    }
-    VoiceBlockParams scaled = p;
-    const int vl_scaled = (static_cast<int>(p.fixed_vl_val) * p.bus_gain) / kMixGainUnityQ8;
-    const int vr_scaled = (static_cast<int>(p.fixed_vr_val) * p.bus_gain) / kMixGainUnityQ8;
-    scaled.fixed_vl_val =
-        static_cast<std::int16_t>(std::clamp(vl_scaled, kMinVoiceGain16, kMaxVoiceGain16));
-    scaled.fixed_vr_val =
-        static_cast<std::int16_t>(std::clamp(vr_scaled, kMinVoiceGain16, kMaxVoiceGain16));
-    scaled.bus_gain = kMixGainUnityQ8;
-    RenderSimpleVoiceBlockFloat(voice, block, ctx, scaled);
-}
-
 template <bool SimpleVoice>
 void SPU::RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx)
 {
@@ -3393,7 +3318,7 @@ void SPU::RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlo
     const VoiceBlockParams p = BuildVoiceBlockParams(voice);
     if (SimpleVoice && p.fixed_vl && p.fixed_vr)
     {
-        RenderScaledSimpleVoiceBlockFloat(voice, block, ctx, p);
+        RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
         return;
     }
     for (int i = 0; i < block; ++i)
@@ -3514,8 +3439,9 @@ void SPU::ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept
     const auto frame_count = static_cast<std::size_t>(frames);
     const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
     ApplyDcBlockerScalar(interleaved_stereo, frame_count, m_dc_x_prev, m_dc_y_prev);
-    GetStereoWidthKernel(kernel)(interleaved_stereo, frame_count, m_stereo_width);
-    GetSoftLimiterKernel(kernel)(interleaved_stereo, frame_count * 2U);
+    const SpuSimdOps& simd = GetSpuSimdOps(kernel);
+    simd.stereo_width(interleaved_stereo, frame_count, m_stereo_width);
+    simd.soft_limiter(interleaved_stereo, frame_count * 2U);
 }
 
 struct SPU::MixBlockParams
@@ -4261,13 +4187,13 @@ std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples, ReverbSimdKernel
 {
     if (kernel == ReverbSimdKernel::Auto)
     {
-        return ReverbFirDot20(samples);
+        return GetSpuSimdOps(ActiveReverbSimdKernel()).fir_dot20(samples);
     }
     if (!IsReverbSimdKernelSupported(kernel))
     {
         return ReverbFirDot20Scalar(samples);
     }
-    return GetReverbFirKernel(kernel)(samples);
+    return GetSpuSimdOps(kernel).fir_dot20(samples);
 }
 
 float Sinc8DotForTest(const std::int16_t* samples, const float* weights,
@@ -4279,7 +4205,7 @@ float Sinc8DotForTest(const std::int16_t* samples, const float* weights,
     {
         return Sinc8DotScalar(samples, weights);
     }
-    return GetSinc8DotKernel(resolved)(samples, weights);
+    return GetSpuSimdOps(resolved).sinc8_dot(samples, weights);
 }
 
 float CubicHermiteDotForTest(const std::int16_t* samples, float frac,
@@ -4291,7 +4217,7 @@ float CubicHermiteDotForTest(const std::int16_t* samples, float frac,
     {
         return CubicHermiteDotScalar(samples, frac);
     }
-    return GetCubicHermiteDotKernel(resolved)(samples, frac);
+    return GetSpuSimdOps(resolved).cubic_hermite_dot(samples, frac);
 }
 
 void ApplyStereoWidthFloatForTest(float* interleaved_stereo, std::size_t frames, float width,
@@ -4304,7 +4230,7 @@ void ApplyStereoWidthFloatForTest(float* interleaved_stereo, std::size_t frames,
         ApplyStereoWidthScalar(interleaved_stereo, frames, width);
         return;
     }
-    GetStereoWidthKernel(resolved)(interleaved_stereo, frames, width);
+    GetSpuSimdOps(resolved).stereo_width(interleaved_stereo, frames, width);
 }
 
 void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
@@ -4317,7 +4243,7 @@ void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
         ApplySoftLimiterScalar(samples, count);
         return;
     }
-    GetSoftLimiterKernel(resolved)(samples, count);
+    GetSpuSimdOps(resolved).soft_limiter(samples, count);
 }
 
 void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
