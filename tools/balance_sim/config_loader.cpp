@@ -89,6 +89,13 @@ void LoadTargets(const toml::table& root, TargetBands& targets)
     targets.min_dragon_uptime_turns = ReadInt(*tbl, "min_dragon_uptime_turns", 4);
     targets.target_htk_normal = ReadDouble(*tbl, "target_htk_normal", 3.0);
     targets.target_htk_boss = ReadDouble(*tbl, "target_htk_boss", 14.0);
+    targets.normal_htk_min = ReadDouble(*tbl, "normal_htk_min", 1.5);
+    targets.normal_htk_max = ReadDouble(*tbl, "normal_htk_max", 3.2);
+    targets.miniboss_htk_min = ReadDouble(*tbl, "miniboss_htk_min", 4.5);
+    targets.miniboss_htk_max = ReadDouble(*tbl, "miniboss_htk_max", 9.5);
+    targets.boss_htk_min = ReadDouble(*tbl, "boss_htk_min", 9.0);
+    targets.boss_htk_max = ReadDouble(*tbl, "boss_htk_max", 18.0);
+    targets.max_boss_regen_ratio = ReadDouble(*tbl, "max_boss_regen_ratio", 0.35);
 }
 
 void LoadSweep(const toml::table& root, SweepConfig& sweep)
@@ -153,6 +160,13 @@ void LoadPresets(const toml::table& root, std::vector<PresetSpec>& out)
             .exp_pct = ReadInt(*tbl, "exp_pct", 100),
             .zenny_pct = ReadInt(*tbl, "zenny_pct", 100),
             .rng_mode = ReadInt(*tbl, "rng_mode", 0),
+            .battle_regen_pct = ReadInt(*tbl, "battle_regen_pct", 0),
+            .field_regen_pct = ReadInt(*tbl, "field_regen_pct", 0),
+            .ap_cost_pct = ReadInt(*tbl, "ap_cost_pct", 100),
+            .dragon_ap_pct = ReadInt(*tbl, "dragon_ap_pct", 100),
+            .master_penalty_mode = ReadInt(*tbl, "master_penalty_mode", 0),
+            .spell_crit_pct = ReadInt(*tbl, "spell_crit_pct", 0),
+            .uncapped_damage = ReadBool(*tbl, "uncapped_damage", false),
         });
     }
 }

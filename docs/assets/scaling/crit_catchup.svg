@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="420" viewBox="0 0 980 420">
+<rect width="980" height="420" fill="#0f1419" rx="12"/>
+<rect x="1" y="1" width="978" height="418" fill="none" stroke="#26323e" rx="11"/>
+<text x="24" y="34" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="18" font-weight="700">Physical vs INT/Spell Crit Scaling and Catch-Up</text>
+<text x="24" y="54" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="12">Shared hyperbolic soft knee at 22% and hard non-guaranteed ceiling at 40% (gap &lt;= 5% Lv 15..255)</text>
+<rect x="20.0" y="72.0" width="460.0" height="326.0" fill="#171f27" stroke="#26323e" rx="8"/>
+<text x="34.0" y="94.0" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="13" font-weight="600">Crit Chance % (Shaded 22%..40% Compression Band)</text>
+<rect x="34.0" y="99.0" width="11" height="11" fill="#4cc9f0" rx="2"/>
+<text x="49.0" y="108.0" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11">Physical Crit%</text>
+<rect x="152.4" y="99.0" width="11" height="11" fill="#f77f00" rx="2"/>
+<text x="167.4" y="108.0" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11">INT/Spell Crit%</text>
+<rect x="72.0" y="150.7" width="390.0" height="96.0" fill="#eab308" fill-opacity="0.10"/>
+<line x1="72.0" y1="150.7" x2="462.0" y2="150.7" stroke="#f85149" stroke-dasharray="5,3"/>
+<text x="458.0" y="146.7" text-anchor="end" fill="#f85149" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">40% cap</text>
+<line x1="72.0" y1="364.0" x2="462.0" y2="364.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="368.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">0%</text>
+<line x1="72.0" y1="304.0" x2="462.0" y2="304.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="308.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">11%</text>
+<line x1="72.0" y1="244.0" x2="462.0" y2="244.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="248.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">22%</text>
+<line x1="72.0" y1="184.0" x2="462.0" y2="184.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="188.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">34%</text>
+<line x1="72.0" y1="124.0" x2="462.0" y2="124.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="128.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">45%</text>
+<text x="72.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv15</text>
+<text x="127.7" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv30</text>
+<text x="183.4" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv50</text>
+<text x="239.1" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv70</text>
+<text x="294.9" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv99</text>
+<text x="350.6" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv150</text>
+<text x="406.3" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv200</text>
+<text x="462.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv255</text>
+<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="72.0,300.0 127.7,289.3 183.4,289.3 239.1,278.7 294.9,257.3 350.6,241.3 406.3,230.7 462.0,225.3"/>
+<circle cx="72.0" cy="300.0" r="3.2" fill="#4cc9f0"/>
+<circle cx="127.7" cy="289.3" r="3.2" fill="#4cc9f0"/>
+<circle cx="183.4" cy="289.3" r="3.2" fill="#4cc9f0"/>
+<circle cx="239.1" cy="278.7" r="3.2" fill="#4cc9f0"/>
+<circle cx="294.9" cy="257.3" r="3.2" fill="#4cc9f0"/>
+<circle cx="350.6" cy="241.3" r="3.2" fill="#4cc9f0"/>
+<circle cx="406.3" cy="230.7" r="3.2" fill="#4cc9f0"/>
+<circle cx="462.0" cy="225.3" r="3.2" fill="#4cc9f0"/>
+<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="72.0,300.0 127.7,273.3 183.4,262.7 239.1,252.0 294.9,236.0 350.6,225.3 406.3,220.0 462.0,220.0"/>
+<circle cx="72.0" cy="300.0" r="3.2" fill="#f77f00"/>
+<circle cx="127.7" cy="273.3" r="3.2" fill="#f77f00"/>
+<circle cx="183.4" cy="262.7" r="3.2" fill="#f77f00"/>
+<circle cx="239.1" cy="252.0" r="3.2" fill="#f77f00"/>
+<circle cx="294.9" cy="236.0" r="3.2" fill="#f77f00"/>
+<circle cx="350.6" cy="225.3" r="3.2" fill="#f77f00"/>
+<circle cx="406.3" cy="220.0" r="3.2" fill="#f77f00"/>
+<circle cx="462.0" cy="220.0" r="3.2" fill="#f77f00"/>
+<rect x="500.0" y="72.0" width="460.0" height="326.0" fill="#171f27" stroke="#26323e" rx="8"/>
+<text x="514.0" y="94.0" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="13" font-weight="600">Crit-Weighted Expected DPR (Physical vs Spell)</text>
+<rect x="514.0" y="99.0" width="11" height="11" fill="#4cc9f0" rx="2"/>
+<text x="529.0" y="108.0" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11">Phys DPR</text>
+<rect x="592.8" y="99.0" width="11" height="11" fill="#f77f00" rx="2"/>
+<text x="607.8" y="108.0" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="11">Spell DPR</text>
+<line x1="552.0" y1="364.0" x2="942.0" y2="364.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="368.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">0</text>
+<line x1="552.0" y1="304.0" x2="942.0" y2="304.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="308.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">545</text>
+<line x1="552.0" y1="244.0" x2="942.0" y2="244.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="248.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1089</text>
+<line x1="552.0" y1="184.0" x2="942.0" y2="184.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="188.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1634</text>
+<line x1="552.0" y1="124.0" x2="942.0" y2="124.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="128.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">2179</text>
+<text x="552.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv15</text>
+<text x="607.7" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv30</text>
+<text x="663.4" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv50</text>
+<text x="719.1" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv70</text>
+<text x="774.9" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv99</text>
+<text x="830.6" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv150</text>
+<text x="886.3" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv200</text>
+<text x="942.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv255</text>
+<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="552.0,345.5 607.7,320.6 663.4,301.7 719.1,287.6 774.9,265.9 830.6,227.7 886.3,187.2 942.0,145.8"/>
+<circle cx="552.0" cy="345.5" r="3.2" fill="#4cc9f0"/>
+<circle cx="607.7" cy="320.6" r="3.2" fill="#4cc9f0"/>
+<circle cx="663.4" cy="301.7" r="3.2" fill="#4cc9f0"/>
+<circle cx="719.1" cy="287.6" r="3.2" fill="#4cc9f0"/>
+<circle cx="774.9" cy="265.9" r="3.2" fill="#4cc9f0"/>
+<circle cx="830.6" cy="227.7" r="3.2" fill="#4cc9f0"/>
+<circle cx="886.3" cy="187.2" r="3.2" fill="#4cc9f0"/>
+<circle cx="942.0" cy="145.8" r="3.2" fill="#4cc9f0"/>
+<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="552.0,350.9 607.7,333.2 663.4,311.8 719.1,301.1 774.9,287.6 830.6,261.1 886.3,232.0 942.0,203.2"/>
+<circle cx="552.0" cy="350.9" r="3.2" fill="#f77f00"/>
+<circle cx="607.7" cy="333.2" r="3.2" fill="#f77f00"/>
+<circle cx="663.4" cy="311.8" r="3.2" fill="#f77f00"/>
+<circle cx="719.1" cy="301.1" r="3.2" fill="#f77f00"/>
+<circle cx="774.9" cy="287.6" r="3.2" fill="#f77f00"/>
+<circle cx="830.6" cy="261.1" r="3.2" fill="#f77f00"/>
+<circle cx="886.3" cy="232.0" r="3.2" fill="#f77f00"/>
+<circle cx="942.0" cy="203.2" r="3.2" fill="#f77f00"/>
+</svg>

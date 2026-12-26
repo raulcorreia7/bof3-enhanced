@@ -76,7 +76,8 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
   `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME`.
 
 `linux-checks` runs the Python unit test suite under `tools/tests`, including `test_workflows.py`
-and `test_release_assets.py`.
+and `test_release_assets.py`. `linux-asan` runs on Clang 22, combining Clang compiler checks with
+ASan and UBSan in the consolidated 7-job `check.yml` workflow.
 
 ## Profile images and mounted data
 

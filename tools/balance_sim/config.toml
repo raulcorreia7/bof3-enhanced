@@ -14,6 +14,13 @@ min_heal_pct = 38.0
 min_dragon_uptime_turns = 4
 target_htk_normal = 2.8
 target_htk_boss = 13.0
+normal_htk_min = 1.5
+normal_htk_max = 3.2
+miniboss_htk_min = 4.5
+miniboss_htk_max = 9.5
+boss_htk_min = 9.0
+boss_htk_max = 18.0
+max_boss_regen_ratio = 0.35
 
 [sweep]
 levels = [5, 10, 15, 24, 30, 40, 50, 70, 99, 150, 255]
@@ -41,6 +48,13 @@ pack_mode = 0
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 0
+battle_regen_pct = 0
+field_regen_pct = 0
+ap_cost_pct = 100
+dragon_ap_pct = 100
+master_penalty_mode = 0
+spell_crit_pct = 0
+uncapped_damage = false
 
 [[presets]]
 name = "Balanced"
@@ -56,6 +70,13 @@ pack_mode = 0
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 1
+battle_regen_pct = 100
+field_regen_pct = 50
+ap_cost_pct = 100
+dragon_ap_pct = 100
+master_penalty_mode = 1
+spell_crit_pct = 5
+uncapped_damage = true
 
 [[presets]]
 name = "Dynamic"
@@ -71,6 +92,13 @@ pack_mode = 4
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 1
+battle_regen_pct = 125
+field_regen_pct = 50
+ap_cost_pct = 100
+dragon_ap_pct = 100
+master_penalty_mode = 1
+spell_crit_pct = 5
+uncapped_damage = true
 
 [[presets]]
 name = "Challenge"
@@ -86,6 +114,13 @@ pack_mode = 4
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 3
+battle_regen_pct = 50
+field_regen_pct = 25
+ap_cost_pct = 125
+dragon_ap_pct = 125
+master_penalty_mode = 0
+spell_crit_pct = 5
+uncapped_damage = true
 
 [[presets]]
 name = "Overdrive"
@@ -101,6 +136,13 @@ pack_mode = 4
 exp_pct = 100
 zenny_pct = 100
 rng_mode = 2
+battle_regen_pct = 150
+field_regen_pct = 50
+ap_cost_pct = 75
+dragon_ap_pct = 75
+master_penalty_mode = 2
+spell_crit_pct = 10
+uncapped_damage = true
 
 [[characters]]
 name = "Ryu"
@@ -289,6 +331,56 @@ agi_mult = 1.30
 int_mult = 1.45
 init_ap = 16
 upkeep_ap = 10
+
+[[forms]]
+name = "Weretiger"
+hp_mult = 1.25
+pwr_mult = 1.65
+def_mult = 1.15
+agi_mult = 1.45
+int_mult = 0.85
+init_ap = 10
+upkeep_ap = 5
+
+[[forms]]
+name = "Force"
+hp_mult = 1.28
+pwr_mult = 1.45
+def_mult = 1.30
+agi_mult = 1.10
+int_mult = 1.25
+init_ap = 10
+upkeep_ap = 5
+
+[[forms]]
+name = "Shadow"
+hp_mult = 1.18
+pwr_mult = 1.38
+def_mult = 1.12
+agi_mult = 1.42
+int_mult = 1.32
+init_ap = 10
+upkeep_ap = 5
+
+[[forms]]
+name = "Eldritch"
+hp_mult = 1.20
+pwr_mult = 1.18
+def_mult = 1.22
+agi_mult = 1.18
+int_mult = 1.60
+init_ap = 12
+upkeep_ap = 6
+
+[[forms]]
+name = "Mammoth"
+hp_mult = 1.60
+pwr_mult = 1.42
+def_mult = 1.55
+agi_mult = 0.80
+int_mult = 1.05
+init_ap = 12
+upkeep_ap = 6
 
 [[masters]]
 name = "None"
@@ -1240,6 +1332,331 @@ base_value = -15
 ap_cost = 8
 unlock_level = 1
 element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Focus"
+side = "party"
+category = "buff"
+base_value = 35
+ap_cost = 0
+unlock_level = 6
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Blitz"
+side = "party"
+category = "phys"
+base_value = 145
+ap_cost = 0
+unlock_level = 18
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Jump"
+side = "party"
+category = "phys"
+base_value = 130
+ap_cost = 4
+unlock_level = 12
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Bonebreak"
+side = "party"
+category = "phys"
+base_value = 165
+ap_cost = 6
+unlock_level = 22
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = true
+elem_mod_pct = 100
+
+[[spells]]
+name = "LastResort"
+side = "party"
+category = "buff"
+base_value = 50
+ap_cost = 0
+unlock_level = 28
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Cleave"
+side = "party"
+category = "phys"
+base_value = 155
+ap_cost = 8
+unlock_level = 24
+element = "None"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "TripleBlow"
+side = "party"
+category = "phys"
+base_value = 185
+ap_cost = 10
+unlock_level = 34
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "DragonBreath"
+side = "party"
+category = "breath"
+base_value = 160
+ap_cost = 8
+unlock_level = 20
+element = "Fire"
+is_aoe = true
+is_dragon = true
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "ShadowBreath"
+side = "party"
+category = "breath"
+base_value = 195
+ap_cost = 10
+unlock_level = 32
+element = "Dark"
+is_aoe = true
+is_dragon = true
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "MeteorStrike"
+side = "party"
+category = "dragon"
+base_value = 260
+ap_cost = 16
+unlock_level = 36
+element = "None"
+is_aoe = true
+is_dragon = true
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Sanctuary"
+side = "party"
+category = "utility"
+base_value = 100
+ap_cost = 12
+unlock_level = 26
+element = "Holy"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Barrier"
+side = "party"
+category = "buff"
+base_value = 30
+ap_cost = 8
+unlock_level = 22
+element = "None"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "WarShout"
+side = "party"
+category = "buff"
+base_value = 35
+ap_cost = 10
+unlock_level = 30
+element = "None"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Inspire"
+side = "party"
+category = "buff"
+base_value = 25
+ap_cost = 6
+unlock_level = 16
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Resist"
+side = "party"
+category = "buff"
+base_value = 25
+ap_cost = 6
+unlock_level = 18
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "MindFlay"
+side = "party"
+category = "debuff"
+base_value = -25
+ap_cost = 6
+unlock_level = 20
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Hypnosis"
+side = "party"
+category = "status"
+base_value = 70
+ap_cost = 6
+unlock_level = 14
+element = "Sleep"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Curse"
+side = "party"
+category = "debuff"
+base_value = -20
+ap_cost = 8
+unlock_level = 24
+element = "Dark"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "Kyrie"
+side = "party"
+category = "magic"
+base_value = 180
+ap_cost = 10
+unlock_level = 22
+element = "Holy"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 150
+
+[[spells]]
+name = "Napalm"
+side = "party"
+category = "item_dmg"
+base_value = 140
+ap_cost = 0
+unlock_level = 15
+element = "Fire"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "WisdomFruit"
+side = "party"
+category = "item_ap"
+base_value = 100
+ap_cost = 0
+unlock_level = 20
+element = "None"
+is_aoe = false
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "MoonDrop"
+side = "party"
+category = "item_heal"
+base_value = 250
+ap_cost = 0
+unlock_level = 18
+element = "None"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "EnemyBossSpecial"
+side = "enemy"
+category = "e_magic"
+base_value = 140
+ap_cost = 14
+unlock_level = 20
+element = "None"
+is_aoe = true
+is_dragon = false
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "EnemyDragonBreath"
+side = "enemy"
+category = "e_breath"
+base_value = 165
+ap_cost = 12
+unlock_level = 25
+element = "Fire"
+is_aoe = true
+is_dragon = true
+guaranteed_crit = false
+elem_mod_pct = 100
+
+[[spells]]
+name = "EnemyDrain"
+side = "enemy"
+category = "e_drain"
+base_value = 110
+ap_cost = 10
+unlock_level = 18
+element = "Dark"
 is_aoe = false
 is_dragon = false
 guaranteed_crit = false

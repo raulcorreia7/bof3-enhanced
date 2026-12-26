@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="420" viewBox="0 0 980 420">
+<rect width="980" height="420" fill="#0f1419" rx="12"/>
+<rect x="1" y="1" width="978" height="418" fill="none" stroke="#26323e" rx="11"/>
+<text x="24" y="34" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="18" font-weight="700">Party Members, Masters DPR, and Formation Synergy</text>
+<text x="24" y="54" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="12">All 7 characters across 7 masters (Lv 50 mean DPR) and 6 formations across party trios</text>
+<rect x="20.0" y="72.0" width="460.0" height="326.0" fill="#171f27" stroke="#26323e" rx="8"/>
+<text x="34.0" y="94.0" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="13" font-weight="600">Mean DPR by Master (All 7 Characters, Lv 50)</text>
+<line x1="72.0" y1="364.0" x2="462.0" y2="364.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="368.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">0</text>
+<line x1="72.0" y1="301.0" x2="462.0" y2="301.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="305.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">43</text>
+<line x1="72.0" y1="238.0" x2="462.0" y2="238.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="242.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">86</text>
+<line x1="72.0" y1="175.0" x2="462.0" y2="175.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="179.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">129</text>
+<line x1="72.0" y1="112.0" x2="462.0" y2="112.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="64.0" y="116.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">172</text>
+<rect x="79.2" y="144.9" width="39.2" height="219.1" fill="#4cc9f0" rx="3"/>
+<text x="98.9" y="140.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">150</text>
+<text x="99.9" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Ladon</text>
+<rect x="135.0" y="147.2" width="39.2" height="216.8" fill="#4cc9f0" rx="3"/>
+<text x="154.6" y="143.2" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">148</text>
+<text x="155.6" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Bunyan</text>
+<rect x="190.7" y="228.8" width="39.2" height="135.2" fill="#4cc9f0" rx="3"/>
+<text x="210.3" y="224.8" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">92.6</text>
+<text x="211.3" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Deis</text>
+<rect x="246.4" y="232.7" width="39.2" height="131.3" fill="#4cc9f0" rx="3"/>
+<text x="266.0" y="228.7" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">89.9</text>
+<text x="267.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Fahl</text>
+<rect x="302.1" y="302.0" width="39.2" height="62.0" fill="#4cc9f0" rx="3"/>
+<text x="321.7" y="298.0" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">42.4</text>
+<text x="322.7" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">None</text>
+<rect x="357.8" y="352.1" width="39.2" height="11.9" fill="#4cc9f0" rx="3"/>
+<text x="377.4" y="348.1" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">8.1</text>
+<text x="378.4" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Meryleep</text>
+<rect x="413.5" y="352.7" width="39.2" height="11.3" fill="#4cc9f0" rx="3"/>
+<text x="433.1" y="348.7" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">7.7</text>
+<text x="434.1" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Mygas</text>
+<rect x="500.0" y="72.0" width="460.0" height="326.0" fill="#171f27" stroke="#26323e" rx="8"/>
+<text x="514.0" y="94.0" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="13" font-weight="600">Mean Party Trio Score by Formation (180 Combos)</text>
+<line x1="552.0" y1="364.0" x2="942.0" y2="364.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="368.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">0</text>
+<line x1="552.0" y1="301.0" x2="942.0" y2="301.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="305.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">25</text>
+<line x1="552.0" y1="238.0" x2="942.0" y2="238.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="242.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">50</text>
+<line x1="552.0" y1="175.0" x2="942.0" y2="175.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="179.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">75</text>
+<line x1="552.0" y1="112.0" x2="942.0" y2="112.0" stroke="#26323e" stroke-dasharray="3,3"/>
+<text x="544.0" y="116.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">100</text>
+<rect x="560.5" y="221.9" width="46.1" height="142.1" fill="#3fb950" rx="3"/>
+<text x="583.5" y="217.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.4</text>
+<text x="584.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Normal</text>
+<rect x="625.5" y="221.9" width="46.1" height="142.1" fill="#3fb950" rx="3"/>
+<text x="648.5" y="217.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.4</text>
+<text x="649.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Attack</text>
+<rect x="690.5" y="221.9" width="46.1" height="142.1" fill="#3fb950" rx="3"/>
+<text x="713.5" y="217.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.4</text>
+<text x="714.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Defense</text>
+<rect x="755.5" y="221.9" width="46.1" height="142.1" fill="#3fb950" rx="3"/>
+<text x="778.5" y="217.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.4</text>
+<text x="779.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Chain</text>
+<rect x="820.5" y="221.9" width="46.1" height="142.1" fill="#3fb950" rx="3"/>
+<text x="843.5" y="217.9" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.4</text>
+<text x="844.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Refuge</text>
+<rect x="885.5" y="222.6" width="46.1" height="141.4" fill="#3fb950" rx="3"/>
+<text x="908.5" y="218.6" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9">56.1</text>
+<text x="909.5" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10">Magic</text>
+</svg>

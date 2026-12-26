@@ -8,6 +8,26 @@
 
 namespace scaling
 {
+int AreaPresetOffset(int mode, bool& matched) noexcept
+{
+    for (const ModeValue& entry : kAreaScalingPresets)
+    {
+        if (entry.mode == mode)
+        {
+            matched = true;
+            return entry.value;
+        }
+    }
+    matched = false;
+    return 0;
+}
+
+int AreaPresetOffset(int mode) noexcept
+{
+    bool matched = false;
+    return AreaPresetOffset(mode, matched);
+}
+
 int EvalWorldTierLevelBias(int raw_tier, int party_avg_level) noexcept
 {
     const int tier = std::clamp(raw_tier, kWorldTierMin, kWorldTierMax);

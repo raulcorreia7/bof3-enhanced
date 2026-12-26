@@ -109,6 +109,12 @@ CORE_NOINLINE void TestStringsAndFs()
     CHECK(u::PathUTF8(fs::path("dir/file name.bin")) == "dir/file name.bin");
     CHECK(u::PathUTF8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
           "caf\xC3\xA9/\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.bin");
+#if !defined(__EMSCRIPTEN__)
+    std::string launch_err;
+    CHECK(!core::LaunchProcessDetached(fs::path("/nonexistent/bof3_launch_detached_missing"), {},
+                                       &launch_err));
+    CHECK(!launch_err.empty());
+#endif
 
     std::error_code ec;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();

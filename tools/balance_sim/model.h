@@ -110,6 +110,13 @@ struct PresetSpec
     int exp_pct = 100;
     int zenny_pct = 100;
     int rng_mode = 0;
+    int battle_regen_pct = 0;
+    int field_regen_pct = 0;
+    int ap_cost_pct = 100;
+    int dragon_ap_pct = 100;
+    int master_penalty_mode = 0;
+    int spell_crit_pct = 0;
+    bool uncapped_damage = false;
 };
 
 struct TargetBands
@@ -122,6 +129,13 @@ struct TargetBands
     int min_dragon_uptime_turns = 4;
     double target_htk_normal = 3.0;
     double target_htk_boss = 14.0;
+    double normal_htk_min = 1.5;
+    double normal_htk_max = 3.2;
+    double miniboss_htk_min = 4.5;
+    double miniboss_htk_max = 9.5;
+    double boss_htk_min = 9.0;
+    double boss_htk_max = 18.0;
+    double max_boss_regen_ratio = 0.35;
 };
 
 struct SweepConfig
@@ -308,6 +322,54 @@ struct DragonThreatRow
     bool monotonic_pass = true;
 };
 
+struct RegenComparisonRow
+{
+    std::string preset;
+    std::string curve_name;
+    int world_tier = 0;
+    int battle_regen_pct = 0;
+    double normal_htk_off = 0.0;
+    double normal_htk_on = 0.0;
+    double miniboss_htk_off = 0.0;
+    double miniboss_htk_on = 0.0;
+    double boss_htk_off = 0.0;
+    double boss_htk_on = 0.0;
+    double ttd_off = 0.0;
+    double ttd_on = 0.0;
+    int dragon_uptime_off = 0;
+    int dragon_uptime_on = 0;
+    double max_boss_regen_ratio = 0.0;
+    int regen_stalls = 0;
+    bool pacing_pass = true;
+};
+
+struct SettingSweepRow
+{
+    std::string category;
+    std::string setting;
+    int samples = 0;
+    int violations = 0;
+    int overflows = 0;
+    double min_val = 0.0;
+    double max_val = 0.0;
+    bool monotonic_ok = true;
+    bool bounds_ok = true;
+    bool pass = true;
+};
+
+struct CritCatchUpRow
+{
+    int level = 1;
+    int world_tier = 0;
+    int phys_crit_pct = 0;
+    int spell_crit_pct = 0;
+    int gap_pct = 0;
+    double phys_expected_dpr = 0.0;
+    double spell_expected_dpr = 0.0;
+    bool capped_ok = true;
+    bool catchup_ok = true;
+};
+
 struct SweepResults
 {
     double elapsed_ms = 0.0;
@@ -317,8 +379,12 @@ struct SweepResults
     int one_dmg_walls = 0;
     int enemy_walls = 0;
     int dragon_ap_underflows = 0;
+    int regen_stalls = 0;
     bool dt_monotonic_pass = true;
     bool low_level_upscale_pass = true;
+    bool regen_pacing_pass = true;
+    bool settings_matrix_pass = true;
+    bool crit_catchup_pass = true;
     bool all_guardrails_pass = true;
     std::vector<CurveRow> curves;
     std::vector<DragonTierRow> dragons;
@@ -330,6 +396,9 @@ struct SweepResults
     std::vector<PhasePresetRow> phases;
     std::vector<LowLevelUpscaleRow> low_level_upscale;
     std::vector<DragonThreatRow> dragon_threat;
+    std::vector<RegenComparisonRow> regen_comparison;
+    std::vector<SettingSweepRow> settings_matrix;
+    std::vector<CritCatchUpRow> crit_catchup;
 };
 
 struct CliOptions

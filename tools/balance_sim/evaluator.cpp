@@ -520,21 +520,67 @@ int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int format
 
 int EvalDragonUptimeTurns(const StatBlock& stats, const FormSpec& form, int curve, int world_tier)
 {
+    return EvalDragonUptimeTurnsWithRegen(stats, form, curve, world_tier, 100, 0);
+}
+
+int EvalDragonUptimeTurnsWithRegen(const StatBlock& stats, const FormSpec& form, int curve,
+                                   int world_tier, int dragon_ap_pct, int battle_regen_pct)
+{
     if (form.upkeep_ap <= 0)
     {
         return 99;
     }
     const auto& profile = rd::ActiveScalingConfig().Curve(ToCurveEnum(curve));
     const auto wt = rd::EvalWorldTierProfile(world_tier);
-    const double ap_mult = profile.dragon_ap_mult * wt.party_ap_cost_mult;
-    const double upkeep = std::max(1.0, static_cast<double>(form.upkeep_ap) * ap_mult);
+    const double ap_mult = profile.dragon_ap_mult * wt.party_ap_cost_mult *
+                           (static_cast<double>(std::max(0, dragon_ap_pct)) / kPercentD);
+    const double base_upkeep = static_cast<double>(form.upkeep_ap) * ap_mult;
     const double init_cost = static_cast<double>(form.init_ap) * ap_mult;
     const double remaining = static_cast<double>(stats.ap) - init_cost;
     if (remaining < 0.0)
     {
         return 0;
     }
-    return 1 + static_cast<int>(std::floor(remaining / upkeep));
+    const std::int64_t ap_regen =
+        rd::EvalTurnRegenPerRound(stats.ap, {
+                                                .raw_stat = stats.intel,
+                                                .battle_regen_percent = battle_regen_pct,
+                                                .is_party = true,
+                                                .is_hp = false,
+                                                .healing = battle_regen_pct >= 0,
+                                                .curve = ToCurveEnum(curve),
+                                                .world_tier = world_tier,
+                                            });
+    const double net_upkeep = base_upkeep - static_cast<double>(ap_regen);
+    if (net_upkeep <= 0.0)
+    {
+        return 99;
+    }
+    return std::min(99, 1 + static_cast<int>(std::floor(remaining / net_upkeep)));
+}
+
+double EvalNetRegenHtk(int enemy_hp, int player_dpr, int enemy_regen_per_round)
+{
+    const double hp = static_cast<double>(std::max(1, enemy_hp));
+    const double net_dpr =
+        static_cast<double>(player_dpr) - static_cast<double>(std::max(0, enemy_regen_per_round));
+    if (net_dpr <= 0.0)
+    {
+        return 999.0;
+    }
+    return hp / net_dpr;
+}
+
+double EvalNetRegenTtd(int party_hp, int enemy_dpr, int party_regen_per_round)
+{
+    const double hp = static_cast<double>(std::max(1, party_hp));
+    const double net_dpr =
+        static_cast<double>(enemy_dpr) - static_cast<double>(party_regen_per_round);
+    if (net_dpr <= 0.0)
+    {
+        return 99.0;
+    }
+    return std::min(99.0, hp / net_dpr);
 }
 
 double EvalSweetSpotScore(double mean_htk, double target_htk, double squishy_ttd, double min_ttd,

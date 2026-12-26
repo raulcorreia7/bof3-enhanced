@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -35,6 +34,7 @@ namespace detail
 {
 [[nodiscard]] bool HasForbiddenURLChars(std::string_view text) noexcept;
 [[nodiscard]] bool HasEncodedPathTraversal(std::string_view path) noexcept;
+[[nodiscard]] bool SplitHostAndPort(std::string_view hostport, std::string_view& host_out) noexcept;
 } // namespace detail
 
 namespace
@@ -58,7 +58,6 @@ constexpr std::string_view kTransportHttpsPrefix = "https://";
 constexpr std::string_view kHTTPPrefix = "http://";
 constexpr std::string_view kSftpPrefix = "sftp://";
 constexpr std::string_view kFilePrefix = "file://";
-constexpr unsigned kMaxPort = 65535U;
 
 [[nodiscard]] bool TransportHasForbiddenChars(std::string_view text) noexcept
 {
@@ -70,82 +69,9 @@ constexpr unsigned kMaxPort = 65535U;
     return detail::HasEncodedPathTraversal(path);
 }
 
-[[nodiscard]] bool ValidPort(std::string_view port_text) noexcept
-{
-    if (port_text.empty())
-    {
-        return false;
-    }
-    unsigned port = 0U;
-    const auto [ptr, ec] =
-        std::from_chars(port_text.data(), port_text.data() + port_text.size(), port);
-    return ec == std::errc{} && ptr == port_text.data() + port_text.size() && port >= 1U &&
-           port <= kMaxPort;
-}
-
-[[nodiscard]] bool SplitHostAndPort(std::string_view hostport, std::string_view& host_out) noexcept
-{
-    if (hostport.empty())
-    {
-        return false;
-    }
-    if (hostport.front() == '[')
-    {
-        const std::size_t close = hostport.find(']');
-        if (close == std::string_view::npos || close == 1U)
-        {
-            return false;
-        }
-        host_out = hostport.substr(0U, close + 1U);
-        const std::string_view rest = hostport.substr(close + 1U);
-        if (rest.empty())
-        {
-            return true;
-        }
-        return rest.front() == ':' && ValidPort(rest.substr(1U));
-    }
-    const std::size_t colon = hostport.find(':');
-    if (colon == std::string_view::npos)
-    {
-        host_out = hostport;
-        return true;
-    }
-    if (colon == 0U || hostport.find(':', colon + 1U) != std::string_view::npos)
-    {
-        return false;
-    }
-    host_out = hostport.substr(0U, colon);
-    return ValidPort(hostport.substr(colon + 1U));
-}
-
 [[nodiscard]] bool HasTraversalSegment(std::string_view path) noexcept
 {
     return path.contains("..") || TransportHasEncodedTraversal(path);
-}
-
-[[nodiscard]] bool IsAllowedUserHttpsURL(std::string_view url) noexcept
-{
-    if (!url.starts_with(kTransportHttpsPrefix) || TransportHasForbiddenChars(url))
-    {
-        return false;
-    }
-    const std::string_view rest = url.substr(kTransportHttpsPrefix.size());
-    const std::size_t slash = rest.find('/');
-    if (slash == std::string_view::npos || slash == 0U)
-    {
-        return false;
-    }
-    const std::string_view authority = rest.substr(0U, slash);
-    const std::string_view raw_path = rest.substr(slash);
-    const std::size_t query = raw_path.find('?');
-    const std::string_view path_only = raw_path.substr(0U, query);
-    std::string_view host;
-    if (authority.contains('@') || !SplitHostAndPort(authority, host) || host.empty() ||
-        raw_path.contains('#') || HasTraversalSegment(path_only))
-    {
-        return false;
-    }
-    return path_only.starts_with('/');
 }
 
 [[nodiscard]] std::string PercentEncodePath(std::string_view path)
@@ -471,8 +397,8 @@ bool IsLoopbackHTTPURL(std::string_view uri) noexcept
     const std::size_t query = raw_path.find('?');
     const std::string_view path_only = raw_path.substr(0U, query);
     std::string_view host;
-    if (authority.contains('@') || !SplitHostAndPort(authority, host) || raw_path.contains('#') ||
-        HasTraversalSegment(path_only))
+    if (authority.contains('@') || !detail::SplitHostAndPort(authority, host) ||
+        raw_path.contains('#') || HasTraversalSegment(path_only))
     {
         return false;
     }
@@ -521,7 +447,7 @@ bool IsAllowedSftpURL(std::string_view uri) noexcept
     }
     std::string_view hostport;
     std::string_view host;
-    return StripOptionalSftpUser(authority, hostport) && SplitHostAndPort(hostport, host) &&
+    return StripOptionalSftpUser(authority, hostport) && detail::SplitHostAndPort(hostport, host) &&
            !host.empty();
 }
 
@@ -546,7 +472,7 @@ bool IsAllowedTransferUri(std::string_view uri, TransferPolicy policy) noexcept
     {
         return IsAllowedReleaseURL(uri);
     }
-    return IsAllowedUserHttpsURL(uri) || IsLoopbackHTTPURL(uri) || IsAllowedSftpURL(uri) ||
+    return IsAllowedUserSourceURL(uri) || IsLoopbackHTTPURL(uri) || IsAllowedSftpURL(uri) ||
            IsAllowedFileUri(uri);
 }
 

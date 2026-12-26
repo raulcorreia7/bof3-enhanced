@@ -74,6 +74,32 @@ struct PrerolledSpellCrit
     [[nodiscard]] bool IsCrit() const noexcept { return state == SpellCritPrerollState::Critted; }
 };
 
+struct SpellCritCueLatch
+{
+    int round = -1;
+    int actor = -1;
+    int ability_id = -1;
+    bool voice_fired = false;
+    bool flash_fired = false;
+    bool feedback_fired = false;
+
+    void Reset() noexcept { *this = SpellCritCueLatch{}; }
+
+    void ResetForCast(int r, int a, int id) noexcept
+    {
+        if (round == r && actor == a && ability_id == id)
+        {
+            return;
+        }
+        round = r;
+        actor = a;
+        ability_id = id;
+        voice_fired = false;
+        flash_fired = false;
+        feedback_fired = false;
+    }
+};
+
 struct CombatScalingRuntime
 {
     std::array<uint64_t, COMBATANT_COUNT> hp_regen_acc{};
@@ -84,6 +110,7 @@ struct CombatScalingRuntime
     uint64_t spell_crit_seq = 0U;
     bool last_hit_spell_crit = false;
     PrerolledSpellCrit prerolled_spell_crit{};
+    SpellCritCueLatch spell_crit_cue_latch{};
 
     void ResetBattleRegen() noexcept
     {
@@ -103,6 +130,7 @@ struct CombatScalingRuntime
         spell_crit_seq = 0U;
         last_hit_spell_crit = false;
         prerolled_spell_crit = {};
+        spell_crit_cue_latch.Reset();
     }
 };
 
@@ -397,17 +425,6 @@ static double FormationSynergyMult(int actor, int target, sc::FormationBonusKind
         sc::EvalFormationCurveBonusPct(static_cast<int>(g_SaveData.party.formation), slot, true,
                                        kind, ActiveScaleCurve(), &runtime::HostScalingConfig());
     return static_cast<double>(pct) / static_cast<double>(sc::kPercent);
-}
-
-static int64_t ApplyFormationSynergy(int64_t value, int actor, int target,
-                                     sc::FormationBonusKind kind) noexcept
-{
-    if (value <= 0)
-    {
-        return value;
-    }
-    const double mult = FormationSynergyMult(actor, target, kind);
-    return mult == 1.0 ? value : sc::SafeScale(value, mult, 1, sc::kDamageCapUncapped);
 }
 
 int64_t HandleElementResistanceHook(int64_t value, va_list context)
@@ -888,9 +905,15 @@ static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilitySt
                              : RollSpellCritForPair(actor, target, s_active_action.id, atk, def);
     if (is_crit)
     {
-        s_combat.last_hit_spell_crit = true;
-        if (!s_active_action.spell_crit_visual_triggered)
+        s_combat.spell_crit_cue_latch.ResetForCast(round, actor, s_active_action.id);
+        if (!s_combat.spell_crit_cue_latch.feedback_fired)
         {
+            s_combat.spell_crit_cue_latch.feedback_fired = true;
+            s_combat.last_hit_spell_crit = true;
+        }
+        if (!s_combat.spell_crit_cue_latch.flash_fired)
+        {
+            s_combat.spell_crit_cue_latch.flash_fired = true;
             s_active_action.spell_crit_visual_triggered = true;
             if (s_spell_crit_flash_fn != nullptr)
             {
@@ -1054,90 +1077,6 @@ int64_t HandleHealAmountHook(int64_t value, va_list context)
     return sc::ScalingSystem::ResolveOnce(plan);
 }
 
-static double EvalCritOpposedMult(int slot)
-{
-    const int defender = (s_active_action.actor == slot && IsValidCombatant(s_active_action.target))
-                             ? s_active_action.target
-                             : static_cast<int>(g_Battle.target);
-    const Stats* atk_stats = BattlerStatsFor(slot);
-    const Stats* def_stats =
-        (defender != slot && IsValidCombatant(defender)) ? BattlerStatsFor(defender) : nullptr;
-    if (atk_stats == nullptr || def_stats == nullptr)
-    {
-        return 1.0;
-    }
-    return static_cast<double>(sc::EvalOpposedFactorPct(
-               atk_stats->agility, def_stats->agility, s_options.crit_agi_scaling,
-               ActiveScaleCurve(), &runtime::HostScalingConfig())) /
-           static_cast<double>(sc::kPercent);
-}
-
-static int64_t EvalCritFlatBonus(int slot, int is_reprisal)
-{
-    const sc::ScalingConfig& cfg = runtime::HostScalingConfig();
-    const int world_tier = EffectiveWorldTier();
-    if (!IsPartySlot(slot))
-    {
-        return cfg.EnemyCritDtBonus(world_tier);
-    }
-    int64_t bonus = 0;
-    if (is_reprisal != 0)
-    {
-        bonus += cfg.Curve(ActiveScaleCurve()).reprisal_bias_pct;
-    }
-    if (s_options.rng_mode == kRngModeLucky)
-    {
-        bonus += kCritLuckyBonus;
-    }
-    else if (s_options.rng_mode == kRngModeModern)
-    {
-        bonus += kCritSmoothBonus;
-    }
-    if (world_tier > sc::kWorldTierNeutral)
-    {
-        bonus +=
-            sc::EvalWorldTierProfile(world_tier, PartyAverageLevel(), s_options.max_level, &cfg)
-                .party_crit_bonus_pct;
-    }
-    return bonus;
-}
-
-static bool ApplyAdditiveCritAgi(int slot, int is_reprisal, int64_t& chance)
-{
-    if (const Stats* stats = BattlerStatsFor(slot); stats != nullptr)
-    {
-        const sc::ScalingConfig& cfg = runtime::HostScalingConfig();
-        const sc::ScaleCurve eff_curve = ActiveScaleCurve();
-        const double max_bonus_pct = cfg.Curve(eff_curve).crit_cap_pct;
-        const int64_t delta = sc::EvalBoundedStatBonusDelta(
-            stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
-            s_options.crit_agi_scaling, eff_curve, &cfg);
-        chance = s_options.crit_agi_scaling > 0 ? (chance + delta) : (chance - delta);
-        if (chance <= 0)
-        {
-            return false;
-        }
-        if (IsPartySlot(slot) && s_options.crit_agi_scaling > 0)
-        {
-            constexpr int32_t kCritPartyEdgeDivisor = 5;
-            constexpr int32_t kCritMaxPartyEdgePct = 2;
-            chance +=
-                std::min(sc::PartyEdgePercent(s_options.crit_agi_scaling) / kCritPartyEdgeDivisor,
-                         kCritMaxPartyEdgePct);
-        }
-    }
-    if (is_reprisal == 0)
-    {
-        constexpr int64_t kCritOpposedDivisor = 5;
-        constexpr int64_t kCritOpposedMaxShift = 3;
-        const int64_t opposed_pct =
-            std::llround(EvalCritOpposedMult(slot) * static_cast<double>(sc::kPercent));
-        chance += std::clamp((opposed_pct - sc::kPercent) / kCritOpposedDivisor,
-                             -kCritOpposedMaxShift, kCritOpposedMaxShift);
-    }
-    return true;
-}
-
 int64_t HandleCritChanceHook(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
@@ -1146,13 +1085,29 @@ int64_t HandleCritChanceHook(int64_t value, va_list context)
     {
         return value <= 0 ? 0 : value;
     }
-    int64_t chance = value;
-    if (s_options.crit_agi_scaling != 0 && !ApplyAdditiveCritAgi(slot, is_reprisal, chance))
-    {
-        return 0;
-    }
-    chance += EvalCritFlatBonus(slot, is_reprisal);
-    return std::clamp<int64_t>(chance, 0, sc::kPercent);
+    const int defender = (s_active_action.actor == slot && IsValidCombatant(s_active_action.target))
+                             ? s_active_action.target
+                             : static_cast<int>(g_Battle.target);
+    const Stats* const atk_stats = BattlerStatsFor(slot);
+    const Stats* const def_stats =
+        (defender != slot && IsValidCombatant(defender)) ? BattlerStatsFor(defender) : nullptr;
+    const int32_t rng_bonus = s_options.rng_mode == kRngModeLucky
+                                  ? kCritLuckyBonus
+                                  : (s_options.rng_mode == kRngModeModern ? kCritSmoothBonus : 0);
+    return sc::EvalPhysicalCritChancePct({
+        .raw_chance = value,
+        .atk_agi = atk_stats != nullptr ? static_cast<int64_t>(atk_stats->agility) : 0,
+        .def_agi = def_stats != nullptr ? static_cast<int64_t>(def_stats->agility) : 0,
+        .crit_agi_scaling = s_options.crit_agi_scaling,
+        .is_party = IsPartySlot(slot),
+        .is_reprisal = is_reprisal != 0,
+        .curve = ActiveScaleCurve(),
+        .world_tier = EffectiveWorldTier(),
+        .rng_bonus_pct = rng_bonus,
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
+        .config = &runtime::HostScalingConfig(),
+    });
 }
 
 int64_t HandleTurnSpeedHook(int64_t value, va_list context)
@@ -1240,41 +1195,25 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
                                          const Stats& stats)
 {
     const sc::ScalingConfig& cfg = runtime::HostScalingConfig();
-    const int64_t raw_stat = is_hp ? stats.defense : stats.intelligence;
-    const int64_t eff_stat =
-        sc::EvalEffectiveStat(raw_stat, kTurnRegenStatSoftCap, ActiveScaleCurve(), &cfg);
-    uint64_t rate_bp = (is_hp ? kTurnRegenBaseBp : kTurnRegenApBaseBp) +
-                       (static_cast<uint64_t>(eff_stat) / kTurnRegenStatDivisor);
-    if (!is_party)
-    {
-        return rate_bp;
-    }
-    const int64_t edged = healing ? sc::ApplyPartyEdge(static_cast<int64_t>(rate_bp), true,
-                                                       s_options.battle_regen_percent)
-                                  : sc::ApplyPartyDrainEdge(static_cast<int64_t>(rate_bp), true,
-                                                            s_options.battle_regen_percent);
-    rate_bp = static_cast<uint64_t>(std::max<int64_t>(edged, 0));
-    if (healing)
-    {
-        const double rmult =
-            cfg.Curve(ActiveScaleCurve()).regen_mult *
-            sc::EvalWorldTierProfile(EffectiveWorldTier(), 1, sc::kMaxLevelRetail, &cfg)
-                .party_heal_mult;
-        if (rmult != 1.0)
-        {
-            rate_bp = static_cast<uint64_t>(
-                std::max<int64_t>(0, std::llround(static_cast<double>(rate_bp) * rmult)));
-        }
-        rate_bp = static_cast<uint64_t>(ApplyFormationSynergy(static_cast<int64_t>(rate_bp), slot,
-                                                              slot, sc::FormationBonusKind::Regen));
-    }
-    if (is_hp && g_Game.members[slot].chr.character_id == CHAR_ID_PECO)
-    {
-        const int64_t peco_factor = healing ? kPecoRegenPercent : kPecoDrainPercent;
-        rate_bp =
-            static_cast<uint64_t>(sc::ApplyPartyFactor(static_cast<int64_t>(rate_bp), peco_factor));
-    }
-    return rate_bp;
+    const sc::ScaleCurve curve = ActiveScaleCurve();
+    const int64_t formation_mult_pct =
+        (is_party && healing)
+            ? sc::EvalFormationCurveBonusPct(static_cast<int>(g_SaveData.party.formation), slot,
+                                             true, sc::FormationBonusKind::Regen, curve, &cfg)
+            : sc::kPercent;
+    return sc::EvalTurnRegenRateBp({
+        .raw_stat = is_hp ? stats.defense : stats.intelligence,
+        .battle_regen_percent = s_options.battle_regen_percent,
+        .is_party = is_party,
+        .is_hp = is_hp,
+        .healing = healing,
+        .is_boss = !is_party && sc::IsBossEncounterTier(ClassifyCombatantTier(slot)),
+        .is_peco = is_party && g_Game.members[slot].chr.character_id == CHAR_ID_PECO,
+        .curve = curve,
+        .world_tier = EffectiveWorldTier(),
+        .formation_mult_pct = formation_mult_pct,
+        .config = &cfg,
+    });
 }
 
 static uint64_t ComputeRegenPerRoundFp(uint64_t max_val, uint64_t rate_bp, uint64_t mag) noexcept
@@ -1438,6 +1377,7 @@ void HandleTurnBoundaryEvent(va_list context, bool is_turn_end)
     if (is_turn_end)
     {
         NoteEncounterTurnEnd();
+        s_combat.spell_crit_cue_latch.Reset();
     }
     ClearActiveCombatAction();
 }
@@ -1501,8 +1441,10 @@ void HandleBattleSePlayEvent(va_list context)
         .actor = actor,
         .ability_id = ability_id,
     };
-    if (is_crit && s_spell_crit_voice_fn != nullptr)
+    s_combat.spell_crit_cue_latch.ResetForCast(round, actor, ability_id);
+    if (is_crit && !s_combat.spell_crit_cue_latch.voice_fired && s_spell_crit_voice_fn != nullptr)
     {
+        s_combat.spell_crit_cue_latch.voice_fired = true;
         s_spell_crit_voice_fn(actor);
     }
 }
@@ -1520,14 +1462,22 @@ void HandleAbilityUseEvent(va_list context)
         {
             ClearPrerolledSpellCrit();
         }
-        s_active_action = ActiveCombatAction{
-            .kind = CombatActionKind::Ability,
-            .actor = attacker,
-            .target = target,
-            .id = ability_id,
-            .item_category = 0,
-            .heal_scaled_target_mask = 0U,
-        };
+        if (s_active_action.kind == CombatActionKind::Ability &&
+            s_active_action.actor == attacker && s_active_action.id == ability_id)
+        {
+            s_active_action.target = target;
+        }
+        else
+        {
+            s_active_action = ActiveCombatAction{
+                .kind = CombatActionKind::Ability,
+                .actor = attacker,
+                .target = target,
+                .id = ability_id,
+                .item_category = 0,
+                .heal_scaled_target_mask = 0U,
+            };
+        }
     }
     else
     {

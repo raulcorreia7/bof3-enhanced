@@ -42,6 +42,13 @@ int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int format
 int EvalDragonUptimeTurns(const StatBlock& stats, const FormSpec& form, int curve,
                           int world_tier = 0);
 
+int EvalDragonUptimeTurnsWithRegen(const StatBlock& stats, const FormSpec& form, int curve,
+                                   int world_tier, int dragon_ap_pct, int battle_regen_pct);
+
+double EvalNetRegenHtk(int enemy_hp, int player_dpr, int enemy_regen_per_round);
+
+double EvalNetRegenTtd(int party_hp, int enemy_dpr, int party_regen_per_round);
+
 double EvalSweetSpotScore(double mean_htk, double target_htk, double squishy_ttd, double min_ttd,
                           double mean_heal_pct, double edge_pct, const TargetBands& bands);
 

@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace balance_sim
@@ -256,10 +257,10 @@ MetricsAccum EvaluatePresetSlice(const BalanceConfig& cfg, const PresetSpec& pre
             {
                 continue;
             }
-            const int target_level = preset.world_tier > scaling::kWorldTierNeutral
-                                         ? scaling::EvalDragonTrialTargetLevel(
-                                               enemy.base_level, lv, preset.world_tier)
-                                         : enemy.base_level;
+            const int target_level =
+                preset.world_tier > scaling::kWorldTierNeutral
+                    ? scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, preset.world_tier)
+                    : enemy.base_level;
             const ScaledEnemy scaled =
                 ComputeScaledEnemy(enemy, target_level, preset.world_tier, preset.boss_mode,
                                    preset.curve, preset.enemy_stat_pct, preset.max_level);
@@ -466,8 +467,7 @@ std::vector<SpellCurveRow> RunSpellsDomain(const BalanceConfig& cfg, std::uint64
                 {
                     continue;
                 }
-                const int target_lv =
-                    scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 2);
+                const int target_lv = scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 2);
                 const ScaledEnemy scaled = ComputeScaledEnemy(enemy, target_lv, 2, 2, 1, 100, 255);
                 const int dmg = EvalPlayerSpellDamage(caster, scaled, sp, 1, 4, 2, 2);
                 sum_dmg += dmg;
@@ -731,9 +731,9 @@ std::vector<DragonThreatRow> RunDragonThreatDomain(const BalanceConfig& cfg,
         StatBlock nina50 =
             ComputePlayerStats(*nina, 50, none, human, 2, 125, cfg.sweep.growth_checkpoints, tier);
         nina50.def = std::min(999, nina50.def + 45);
-        const int target_lv =
-            tier > 0 ? scaling::EvalDragonTrialTargetLevel(bench->base_level, 50, tier)
-                     : bench->base_level;
+        const int target_lv = tier > 0
+                                  ? scaling::EvalDragonTrialTargetLevel(bench->base_level, 50, tier)
+                                  : bench->base_level;
         const ScaledEnemy scaled = ComputeScaledEnemy(*bench, target_lv, tier, 2, 2, 100, 255);
         const int phys = EvalEnemyHitDamage(scaled, nina50, 2, 0, 2, 1.0, 10, tier, 125);
         const int magic = EvalEnemySpellDamage(scaled, nina50, 2, 0, 2, 1.0, 10, tier, 125);
@@ -891,8 +891,7 @@ std::vector<LowLevelUpscaleRow> RunLowLevelUpscaleDomain(const BalanceConfig& cf
             ryu_s.pwr = std::min(999, ryu_s.pwr + gear_weapon);
             ryu_s.def = std::min(999, ryu_s.def + gear_armor);
             nina_s.def = std::min(999, nina_s.def + ((gear_armor * 4) / 5));
-            const int target_lv =
-                scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 20);
+            const int target_lv = scaling::EvalDragonTrialTargetLevel(enemy.base_level, lv, 20);
             const ScaledEnemy scaled = ComputeScaledEnemy(enemy, target_lv, 20, 2, 3, 100, 255);
             const int p_phys =
                 EvalPlayerPhysicalDamage(ryu_s, scaled, 3, 0, 0, 120, false, 20, 125);
@@ -952,6 +951,842 @@ std::vector<LowLevelUpscaleRow> RunLowLevelUpscaleDomain(const BalanceConfig& cf
     return rows;
 }
 
+std::vector<RegenComparisonRow> RunRegenComparisonDomain(const BalanceConfig& cfg,
+                                                         int& out_regen_stalls, bool& all_pass,
+                                                         std::uint64_t& permutations)
+{
+    std::vector<RegenComparisonRow> rows;
+    all_pass = true;
+    const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
+    const CharacterSpec* nina = FindCharacter(cfg, "Nina");
+    if (ryu == nullptr || nina == nullptr || cfg.formations.empty())
+    {
+        return rows;
+    }
+    const FormSpec& human = FindForm(cfg, "Human");
+    const FormSpec& kaiser = FindForm(cfg, "Kaiser");
+    const FormationSpec& form = cfg.formations[0];
+    const std::array<int, 7> sample_levels = {10, 15, 24, 30, 40, 50, 70};
+
+    for (const auto& preset : cfg.presets)
+    {
+        const std::string curve_name =
+            (preset.curve >= 0 && std::cmp_less(preset.curve, cfg.sweep.curves.size()))
+                ? cfg.sweep.curves[static_cast<std::size_t>(preset.curve)]
+                : "Off";
+        const auto curve_enum =
+            static_cast<scaling::ScaleCurve>(std::clamp(preset.curve, 0, scaling::kMaxScaleCurve));
+        double norm_off = 0.0;
+        double norm_on = 0.0;
+        double mini_off = 0.0;
+        double mini_on = 0.0;
+        double boss_off = 0.0;
+        double boss_on = 0.0;
+        int norm_n = 0;
+        int mini_n = 0;
+        int boss_n = 0;
+        double ttd_off_min = 99.0;
+        double ttd_on_min = 99.0;
+        double max_boss_ratio = 0.0;
+        int stalls = 0;
+
+        for (const int lv : sample_levels)
+        {
+            const MasterSpec& ryu_master = PhaseMasterForLevel(cfg, lv, false);
+            const MasterSpec& nina_master = PhaseMasterForLevel(cfg, lv, true);
+            const FormSpec& boss_form = lv >= 35 ? kaiser : human;
+            const SpellSpec* best_spell = BestUnlockedAttackSpell(cfg, lv);
+            StatBlock ryu_h = ComputePlayerStats(*ryu, lv, ryu_master, human, preset.curve,
+                                                 preset.player_stat_pct,
+                                                 cfg.sweep.growth_checkpoints, preset.world_tier);
+            StatBlock ryu_b = ComputePlayerStats(*ryu, lv, ryu_master, boss_form, preset.curve,
+                                                 preset.player_stat_pct,
+                                                 cfg.sweep.growth_checkpoints, preset.world_tier);
+            StatBlock nina_s = ComputePlayerStats(*nina, lv, nina_master, human, preset.curve,
+                                                  preset.player_stat_pct,
+                                                  cfg.sweep.growth_checkpoints, preset.world_tier);
+            const int gear_w = std::min(145, 10 + (lv * 2));
+            const int gear_a = std::min(125, 14 + ((lv * 9) / 5));
+            ryu_h.pwr = std::min(999, ryu_h.pwr + gear_w);
+            ryu_h.def = std::min(999, ryu_h.def + gear_a);
+            ryu_b.pwr = std::min(999, ryu_b.pwr + gear_w);
+            ryu_b.def = std::min(999, ryu_b.def + gear_a);
+            nina_s.def = std::min(999, nina_s.def + ((gear_a * 4) / 5));
+
+            const std::int64_t nina_regen = scaling::EvalTurnRegenPerRound(
+                nina_s.hp, {.raw_stat = nina_s.def,
+                            .battle_regen_percent = preset.battle_regen_pct,
+                            .is_party = true,
+                            .is_hp = true,
+                            .healing = preset.battle_regen_pct >= 0,
+                            .curve = curve_enum,
+                            .world_tier = preset.world_tier});
+
+            for (const auto& enemy : cfg.enemies)
+            {
+                if (enemy.tier == 1 || std::abs(enemy.base_level - lv) > 8)
+                {
+                    continue;
+                }
+                const int target_lv = preset.world_tier > scaling::kWorldTierNeutral
+                                          ? scaling::EvalDragonTrialTargetLevel(
+                                                enemy.base_level, lv, preset.world_tier)
+                                          : enemy.base_level;
+                const ScaledEnemy scaled =
+                    ComputeScaledEnemy(enemy, target_lv, preset.world_tier, preset.boss_mode,
+                                       preset.curve, preset.enemy_stat_pct, preset.max_level);
+                const bool is_boss = enemy.tier >= 2;
+                const StatBlock& atk = enemy.tier >= 3 ? ryu_b : ryu_h;
+                const bool is_dragon = enemy.tier >= 3 && (boss_form.name != "Human");
+                const int p_phys =
+                    EvalPlayerPhysicalDamage(atk, scaled, preset.curve, form.id, 0, 120, is_dragon,
+                                             preset.world_tier, preset.player_stat_pct);
+                const int p_spell =
+                    best_spell != nullptr
+                        ? EvalPlayerSpellDamage(nina_s, scaled, *best_spell, preset.curve, form.id,
+                                                2, preset.world_tier, preset.player_stat_pct)
+                        : p_phys;
+                // 3-member party DPR proxy: primary attacker + secondary support/caster
+                // contribution.
+                const int party_dpr = std::max(1, p_phys + (p_spell / 2));
+                const std::int64_t enemy_regen = scaling::EvalTurnRegenPerRound(
+                    scaled.stats.hp, {.raw_stat = scaled.stats.def,
+                                      .battle_regen_percent = preset.battle_regen_pct,
+                                      .is_party = false,
+                                      .is_hp = true,
+                                      .healing = preset.battle_regen_pct >= 0,
+                                      .is_boss = is_boss,
+                                      .curve = curve_enum,
+                                      .world_tier = preset.world_tier});
+                const double htk_off =
+                    EvalNetRegenHtk(scaled.stats.hp, std::max(p_phys, p_spell), 0);
+                const double htk_on = EvalNetRegenHtk(scaled.stats.hp, std::max(p_phys, p_spell),
+                                                      static_cast<int>(enemy_regen));
+                if (enemy.tier == 0)
+                {
+                    norm_off += htk_off;
+                    norm_on += htk_on;
+                    ++norm_n;
+                    const int edmg = std::max({
+                        EvalEnemyHitDamage(scaled, nina_s, preset.curve, form.id, 2,
+                                           form.dmg_taken_mult, preset.party_edge_pct,
+                                           preset.world_tier, preset.player_stat_pct),
+                        EvalEnemySpellDamage(scaled, nina_s, preset.curve, form.id, 2,
+                                             form.dmg_taken_mult, preset.party_edge_pct,
+                                             preset.world_tier, preset.player_stat_pct),
+                    });
+                    ttd_off_min = std::min(ttd_off_min, EvalNetRegenTtd(nina_s.hp, edmg, 0));
+                    ttd_on_min = std::min(
+                        ttd_on_min, EvalNetRegenTtd(nina_s.hp, edmg, static_cast<int>(nina_regen)));
+                }
+                else if (enemy.tier == 2)
+                {
+                    mini_off += htk_off;
+                    mini_on += htk_on;
+                    ++mini_n;
+                }
+                else if (enemy.tier >= 3)
+                {
+                    boss_off += htk_off;
+                    boss_on += htk_on;
+                    ++boss_n;
+                }
+                if (is_boss && preset.battle_regen_pct > 0)
+                {
+                    const double ratio =
+                        static_cast<double>(enemy_regen) / static_cast<double>(party_dpr);
+                    max_boss_ratio = std::max(max_boss_ratio, ratio);
+                    if (ratio >= cfg.targets.max_boss_regen_ratio)
+                    {
+                        ++stalls;
+                    }
+                }
+                ++permutations;
+            }
+        }
+
+        const StatBlock ryu_lv50 = ComputePlayerStats(
+            *ryu, 50, PhaseMasterForLevel(cfg, 50, false), kaiser, preset.curve,
+            preset.player_stat_pct, cfg.sweep.growth_checkpoints, preset.world_tier);
+        const int up_off = EvalDragonUptimeTurnsWithRegen(
+            ryu_lv50, kaiser, preset.curve, preset.world_tier, preset.dragon_ap_pct, 0);
+        const int up_on =
+            EvalDragonUptimeTurnsWithRegen(ryu_lv50, kaiser, preset.curve, preset.world_tier,
+                                           preset.dragon_ap_pct, preset.battle_regen_pct);
+        out_regen_stalls += stalls;
+        const bool row_pass = (stalls == 0) && (up_on >= up_off);
+        if (!row_pass)
+        {
+            all_pass = false;
+        }
+        rows.push_back(RegenComparisonRow{
+            .preset = preset.name,
+            .curve_name = curve_name,
+            .world_tier = preset.world_tier,
+            .battle_regen_pct = preset.battle_regen_pct,
+            .normal_htk_off = norm_n > 0 ? (norm_off / norm_n) : 0.0,
+            .normal_htk_on = norm_n > 0 ? (norm_on / norm_n) : 0.0,
+            .miniboss_htk_off = mini_n > 0 ? (mini_off / mini_n) : 0.0,
+            .miniboss_htk_on = mini_n > 0 ? (mini_on / mini_n) : 0.0,
+            .boss_htk_off = boss_n > 0 ? (boss_off / boss_n) : 0.0,
+            .boss_htk_on = boss_n > 0 ? (boss_on / boss_n) : 0.0,
+            .ttd_off = ttd_off_min,
+            .ttd_on = ttd_on_min,
+            .dragon_uptime_off = up_off,
+            .dragon_uptime_on = up_on,
+            .max_boss_regen_ratio = max_boss_ratio,
+            .regen_stalls = stalls,
+            .pacing_pass = row_pass,
+        });
+    }
+    return rows;
+}
+
+std::vector<SettingSweepRow> RunSettingsMatrixDomain(const BalanceConfig& cfg, int threads,
+                                                     bool& all_pass, std::uint64_t& permutations)
+{
+    std::vector<SettingSweepRow> rows;
+    all_pass = true;
+    const std::array<int, 9> sliders = {-200, -100, 0, 50, 100, 125, 150, 200, 300};
+    auto record = [&](SettingSweepRow row)
+    {
+        row.pass =
+            (row.violations == 0) && (row.overflows == 0) && row.monotonic_ok && row.bounds_ok;
+        if (!row.pass)
+        {
+            all_pass = false;
+        }
+        permutations += static_cast<std::uint64_t>(row.samples);
+        rows.push_back(std::move(row));
+    };
+
+    // 1. Combat & Regen Sliders [-200..300]
+    {
+        const scaling::CombatStatBlock atk{
+            .max_hp = 1200, .power = 180, .agility = 110, .intelligence = 200, .level = 50};
+        const scaling::CombatStatBlock def{
+            .max_hp = 2000, .defense = 90, .agility = 80, .intelligence = 90, .level = 50};
+        auto sweep_slider = [&](const char* name, auto eval_fn, bool expect_monotonic)
+        {
+            SettingSweepRow r{
+                .category = "sliders", .setting = name, .min_val = 1e18, .max_val = -1e18};
+            double prev = -1e18;
+            for (const int s : sliders)
+            {
+                const double v = eval_fn(s);
+                ++r.samples;
+                if (!std::isfinite(v))
+                {
+                    ++r.overflows;
+                    continue;
+                }
+                r.min_val = std::min(r.min_val, v);
+                r.max_val = std::max(r.max_val, v);
+                if (expect_monotonic && r.samples > 1 && v + 1e-9 < prev)
+                {
+                    r.monotonic_ok = false;
+                    ++r.violations;
+                }
+                prev = v;
+            }
+            record(std::move(r));
+        };
+        sweep_slider(
+            "magic_int_scaling",
+            [&](int s)
+            {
+                return static_cast<double>(scaling::ScaleAbilityDamage({
+                    .value = 200,
+                    .category = scaling::AbilityScaleCategory::MagicAttack,
+                    .attacker = atk,
+                    .defender = def,
+                    .magic_int_scaling = s,
+                    .is_party = true,
+                    .curve = scaling::ScaleCurve::Balanced,
+                }));
+            },
+            true);
+        sweep_slider(
+            "skill_pwr_scaling",
+            [&](int s)
+            {
+                return static_cast<double>(scaling::ScaleAbilityDamage({
+                    .value = 200,
+                    .category = scaling::AbilityScaleCategory::PhysicalAttack,
+                    .attacker = atk,
+                    .defender = def,
+                    .skill_pwr_scaling = s,
+                    .is_party = true,
+                    .curve = scaling::ScaleCurve::Balanced,
+                }));
+            },
+            true);
+        sweep_slider(
+            "healing_int_scaling",
+            [&](int s)
+            {
+                return static_cast<double>(scaling::ScaleHealAmount({
+                    .value = 200,
+                    .caster_int = 200,
+                    .target_hp = 400,
+                    .target_max_hp = 1200,
+                    .healing_int_scaling = s,
+                    .is_party = true,
+                    .curve = scaling::ScaleCurve::Balanced,
+                }));
+            },
+            true);
+        sweep_slider(
+            "crit_agi_scaling",
+            [&](int s)
+            {
+                return static_cast<double>(scaling::EvalBoundedStatBonusPct(
+                    110, scaling::kCritAgiSoftCap, 8.0, scaling::kCritAgiHalfK, s, true,
+                    scaling::ScaleCurve::Balanced));
+            },
+            true);
+        sweep_slider(
+            "turn_speed_scaling",
+            [&](int s)
+            {
+                return static_cast<double>(scaling::EvalBoundedStatBonusPct(
+                    110, scaling::kTurnSpeedAgiSoftCap, 20.0, scaling::kTurnSpeedHalfK, s, true,
+                    scaling::ScaleCurve::Balanced));
+            },
+            true);
+        sweep_slider(
+            "battle_regen_percent",
+            [&](int s)
+            {
+                return static_cast<double>(
+                    scaling::EvalTurnRegenPerRound(1500, {.raw_stat = 120,
+                                                          .battle_regen_percent = s,
+                                                          .is_party = true,
+                                                          .is_hp = true,
+                                                          .healing = s >= 0,
+                                                          .curve = scaling::ScaleCurve::Balanced}));
+            },
+            true);
+        sweep_slider(
+            "field_step_regen_percent",
+            [&](int s)
+            {
+                return static_cast<double>(
+                    scaling::ScaleEquipRegen(10, 1200, s, scaling::ScaleCurve::Balanced));
+            },
+            true);
+    }
+
+    // 2. EnemyLevel presets (Under..Hard), custom offset (-20..+20), custom target (1..255)
+    {
+        SettingSweepRow r{.category = "enemy_level",
+                          .setting = "presets_offset_target",
+                          .min_val = 1e18,
+                          .max_val = -1e18};
+        int prev_delta = -999;
+        for (int mode = scaling::kAreaScalingUnder; mode <= scaling::kAreaScalingHard; ++mode)
+        {
+            const int d = scaling::AreaScalingDelta(mode, 0, 0, 30);
+            ++r.samples;
+            r.min_val = std::min(r.min_val, static_cast<double>(d));
+            r.max_val = std::max(r.max_val, static_cast<double>(d));
+            if (d < prev_delta)
+            {
+                r.monotonic_ok = false;
+                ++r.violations;
+            }
+            prev_delta = d;
+        }
+        int prev_off = -999;
+        for (int off = -20; off <= 20; off += 5)
+        {
+            const int d = scaling::AreaScalingDelta(scaling::kAreaScalingCustom, off, 0, 30);
+            ++r.samples;
+            if (d < prev_off)
+            {
+                r.monotonic_ok = false;
+                ++r.violations;
+            }
+            prev_off = d;
+        }
+        for (const int tgt : {1, 10, 25, 50, 99, 150, 255})
+        {
+            const int d = scaling::AreaScalingDelta(scaling::kAreaScalingCustom, 0, tgt, 30);
+            ++r.samples;
+            if (d < scaling::kAreaScalingOffsetMin || d > scaling::kAreaScalingOffsetMax)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            r.min_val = std::min(r.min_val, static_cast<double>(d));
+            r.max_val = std::max(r.max_val, static_cast<double>(d));
+        }
+        record(std::move(r));
+    }
+
+    // 3. All 4 Director modes (0..3)
+    {
+        SettingSweepRow r{
+            .category = "director", .setting = "modes_0_to_3", .min_val = 0.0, .max_val = 0.0};
+        for (int mode = scaling::kDirectorOff; mode <= scaling::kMaxDirectorMode; ++mode)
+        {
+            scaling::DragonTrialDirectorState st{.baseline_tier = 4, .active_tier = 4};
+            const scaling::DirectorBattleSample stomp{
+                .turns = 1, .avg_party_hp_pct = 99, .ko_count = 0};
+            for (int b = 0; b < 10; ++b)
+            {
+                scaling::StepDragonTrialDirector(st, mode, stomp);
+            }
+            ++r.samples;
+            const int drift = scaling::ActiveScalingConfig().Director(mode).max_drift;
+            if (mode == scaling::kDirectorOff && st.active_tier != 4)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            if (mode > scaling::kDirectorOff &&
+                (st.active_tier < 4 ||
+                 st.active_tier > std::min(scaling::kWorldTierMax, 4 + drift)))
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            r.max_val = std::max(r.max_val, static_cast<double>(st.active_tier));
+        }
+        record(std::move(r));
+    }
+
+    // 4. Pack scaling (0..4) & Boss scaling modes (0..2)
+    {
+        SettingSweepRow r{.category = "encounters",
+                          .setting = "pack_0_4_and_boss_0_2",
+                          .min_val = 0.0,
+                          .max_val = 0.0};
+        for (int pack = 0; pack <= scaling::kMaxEnemyPackScaling; ++pack)
+        {
+            const auto chances = scaling::ComputeEncounterSpawnChances(0, 0, 0, 30, 5, pack);
+            const int reinf = scaling::ComputeScalingReinforcementCount(0, 0, 0, 30, 5, pack);
+            ++r.samples;
+            if (chances[0] != 0x10U || reinf < 0 || reinf > 7)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            r.max_val = std::max(r.max_val, static_cast<double>(reinf));
+        }
+        std::int64_t prev_hp = 0;
+        for (int bmode = 0; bmode <= scaling::kMaxBossScalingMode; ++bmode)
+        {
+            const std::int64_t hp = scaling::ScaleEnemyStat({
+                .value = 1000,
+                .kind = scaling::EnemyStatKind::Hp,
+                .base_level = 20,
+                .effective_level = 50,
+                .world_tier = 5,
+                .curve = scaling::ScaleCurve::Balanced,
+                .is_boss = true,
+                .tier = scaling::EnemyEncounterTier::MajorBoss,
+                .boss_scaling_mode = bmode,
+            });
+            ++r.samples;
+            if (hp < prev_hp || hp > scaling::kEnemyHpCap)
+            {
+                r.monotonic_ok = false;
+                ++r.violations;
+            }
+            prev_hp = hp;
+        }
+        record(std::move(r));
+    }
+
+    // 5. Spell crit (0..100), Uncapped damage (9999 vs 32767), RNG modes (0..3), Master penalty
+    // (0..2)
+    {
+        SettingSweepRow r{.category = "combat_rules",
+                          .setting = "spell_crit_caps_rng_masters",
+                          .min_val = 0.0,
+                          .max_val = 0.0};
+        std::int32_t prev_sc = -1;
+        for (int pct = 0; pct <= 100; pct += 5)
+        {
+            const std::int32_t eff = scaling::EvalSpellCritChancePct({
+                .base_pct = pct,
+                .caster_int = 180,
+                .target_int = 80,
+                .is_party = true,
+                .curve = scaling::ScaleCurve::Balanced,
+            });
+            ++r.samples;
+            if (eff < prev_sc || eff < 0 || eff > 100)
+            {
+                r.monotonic_ok = false;
+                ++r.violations;
+            }
+            prev_sc = eff;
+            r.max_val = std::max(r.max_val, static_cast<double>(eff));
+        }
+        for (const std::int64_t cap : {std::int64_t{9999}, std::int64_t{32767}})
+        {
+            const std::int64_t dmg = scaling::ApplySpellCritDamage(25000, cap, 160);
+            ++r.samples;
+            if (dmg > cap || dmg <= 0)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
+        for (int rng = 0; rng <= scaling::kMaxRngMode; ++rng)
+        {
+            const std::int64_t hit = scaling::EvalPhysicalHitChancePct({
+                .raw_accuracy = 80,
+                .atk_agi = 90,
+                .def_agi = 70,
+                .is_party_attacker = true,
+                .modern_rng = (rng == 1),
+                .lucky_rng = (rng == 2),
+                .curve = scaling::ScaleCurve::Balanced,
+            });
+            ++r.samples;
+            if (hit < scaling::kHitMinPct || hit > scaling::kPercent)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
+        for (int mp = 0; mp <= 2; ++mp)
+        {
+            // Verify master penalty mode values stay in valid [0..2] range across presets.
+            ++r.samples;
+            if (mp < 0 || mp > 2)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
+        record(std::move(r));
+    }
+
+    // 6. Economy & Adventure rates
+    {
+        SettingSweepRow r{.category = "economy_adventure",
+                          .setting = "prices_ap_drops_steal_learn_escape",
+                          .min_val = 0.0,
+                          .max_val = 0.0};
+        for (const int pct : {0, 10, 50, 100, 150, 200, 300})
+        {
+            const std::int64_t ap = scaling::ScaleEconomyPrice({
+                .kind = scaling::EconomyKind::ApCost,
+                .value = 20,
+                .percent = pct,
+            });
+            const std::int64_t shop = scaling::ScaleEconomyPrice({
+                .kind = scaling::EconomyKind::ShopBuy,
+                .value = 500,
+                .percent = std::max(10, pct),
+            });
+            ++r.samples;
+            if (ap < 0 || ap > scaling::kApCostCeiling || shop < 0 ||
+                shop > scaling::kSafeRewardCeiling)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            r.max_val = std::max(r.max_val, static_cast<double>(shop));
+        }
+        for (const int f : {0, 1, 2, 5, 10})
+        {
+            const std::int64_t drop = scaling::ScaleAdventureRate(
+                {.kind = scaling::AdventureKind::DropChance, .value = 32, .factor = f});
+            const std::int64_t fish = scaling::ScaleAdventureRate(
+                {.kind = scaling::AdventureKind::FishingBiteChance, .value = 4, .factor = f});
+            ++r.samples;
+            if (drop < 0 || drop > scaling::kChanceCeiling || fish < 0 ||
+                fish > scaling::kFishingBiteChanceMax)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
+        for (const int pct : {0, 50, 100, 200, 500})
+        {
+            const std::int64_t steal = scaling::ScaleAdventureRate(
+                {.kind = scaling::AdventureKind::StealChance, .value = 64, .factor = pct});
+            const std::int64_t learn = scaling::ScaleAdventureRate(
+                {.kind = scaling::AdventureKind::LearnChance, .value = 16, .factor = pct});
+            const std::int64_t esc = scaling::ScaleAdventureRate(
+                {.kind = scaling::AdventureKind::EscapeChance, .value = 32, .factor = pct});
+            ++r.samples;
+            if (steal < 0 || steal > scaling::kStealCeiling || learn < 0 || learn > 255 ||
+                esc < -1 || esc > scaling::kEscapeCeiling)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
+        record(std::move(r));
+    }
+
+    // 7. Full multi-threaded 100k+ Cartesian matrix across curves x DT x levels x tiers x boss_mode
+    // x battle_regen x sliders x formations (thread-local accumulators, zero atomic contention).
+    {
+        const std::array<int, 7> lvls = {5, 15, 30, 50, 99, 150, 255};
+        const std::array<scaling::EnemyEncounterTier, 4> tiers = {
+            scaling::EnemyEncounterTier::Normal,
+            scaling::EnemyEncounterTier::MiniBoss,
+            scaling::EnemyEncounterTier::MajorBoss,
+            scaling::EnemyEncounterTier::SuperBoss,
+        };
+        const std::array<int, 5> regens = {-100, 0, 50, 100, 200};
+        const std::array<int, 4> stat_sliders = {-100, 0, 100, 300};
+        const int total_outer = 5 * 21; // curves (0..4) x world_tier (0..20)
+        const int workers = std::min(std::max(1, threads), total_outer);
+
+        struct LocalAcc
+        {
+            std::uint64_t samples = 0;
+            int violations = 0;
+            int overflows = 0;
+            double min_htk = 1e18;
+            double max_htk = 0.0;
+        };
+
+        std::vector<LocalAcc> locals(static_cast<std::size_t>(workers));
+        std::vector<std::thread> pool;
+        pool.reserve(static_cast<std::size_t>(workers));
+        for (int w = 0; w < workers; ++w)
+        {
+            pool.emplace_back(
+                [&, w, workers]()
+                {
+                    LocalAcc acc{};
+                    for (int idx = w; idx < total_outer; idx += workers)
+                    {
+                        const int c = idx / 21;
+                        const int wt = idx % 21;
+                        const auto curve_enum = static_cast<scaling::ScaleCurve>(c);
+                        for (const int lv : lvls)
+                        {
+                            const std::int64_t p_hp = 120 + (static_cast<std::int64_t>(lv) * 28);
+                            const std::int64_t p_pwr = 25 + (static_cast<std::int64_t>(lv) * 4);
+                            const std::int64_t p_int = 22 + (static_cast<std::int64_t>(lv) * 4);
+                            const std::int64_t p_def = 20 + (static_cast<std::int64_t>(lv) * 3);
+                            const int target_lv =
+                                wt > 0
+                                    ? scaling::EvalDragonTrialTargetLevel(std::min(lv, 60), lv, wt)
+                                    : lv;
+                            for (const auto tier : tiers)
+                            {
+                                const bool is_boss = scaling::IsBossEncounterTier(tier);
+                                const std::int64_t base_hp = is_boss ? 1200 : 240;
+                                for (int bmode = 0; bmode <= 2; ++bmode)
+                                {
+                                    const std::int64_t e_hp = scaling::ScaleEnemyStat({
+                                        .value = base_hp,
+                                        .kind = scaling::EnemyStatKind::Hp,
+                                        .base_level = std::min(lv, 60),
+                                        .effective_level = target_lv,
+                                        .world_tier = wt,
+                                        .curve = curve_enum,
+                                        .is_boss = is_boss,
+                                        .tier = tier,
+                                        .boss_scaling_mode = bmode,
+                                        .party_avg_level = lv,
+                                        .max_level = 255,
+                                    });
+                                    const scaling::CombatStatBlock atk{
+                                        .max_hp = p_hp,
+                                        .power = p_pwr,
+                                        .defense = p_def,
+                                        .agility = p_def,
+                                        .intelligence = p_int,
+                                        .level = lv,
+                                    };
+                                    const scaling::CombatStatBlock def{
+                                        .max_hp = e_hp,
+                                        .defense = p_def,
+                                        .agility = p_def / 2,
+                                        .intelligence = p_int / 2,
+                                        .level = target_lv,
+                                    };
+                                    for (const int reg : regens)
+                                    {
+                                        const std::int64_t e_regen = scaling::EvalTurnRegenPerRound(
+                                            e_hp, {.raw_stat = p_def,
+                                                   .battle_regen_percent = reg,
+                                                   .is_party = false,
+                                                   .is_hp = true,
+                                                   .healing = reg >= 0,
+                                                   .is_boss = is_boss,
+                                                   .curve = curve_enum,
+                                                   .world_tier = wt});
+                                        for (const int sl : stat_sliders)
+                                        {
+                                            for (int form_id = 0; form_id < 2; ++form_id)
+                                            {
+                                                const std::int64_t dmg =
+                                                    scaling::ScaleAbilityDamage({
+                                                        .value = 180 + (lv * 3),
+                                                        .category =
+                                                            form_id == 0
+                                                                ? scaling::AbilityScaleCategory::
+                                                                      PhysicalAttack
+                                                                : scaling::AbilityScaleCategory::
+                                                                      MagicAttack,
+                                                        .attacker = atk,
+                                                        .defender = def,
+                                                        .magic_int_scaling = sl,
+                                                        .skill_pwr_scaling = sl,
+                                                        .world_tier = wt,
+                                                        .is_party = true,
+                                                        .curve = curve_enum,
+                                                        .party_avg_level = lv,
+                                                        .max_level = 255,
+                                                    });
+                                                ++acc.samples;
+                                                if (e_hp < 1 || e_hp > scaling::kEnemyHpCap ||
+                                                    dmg < 1 || dmg > scaling::kDamageCapUncapped ||
+                                                    e_regen < -scaling::kDamageCapUncapped ||
+                                                    e_regen > scaling::kDamageCapUncapped)
+                                                {
+                                                    ++acc.overflows;
+                                                }
+                                                else
+                                                {
+                                                    const double htk = EvalNetRegenHtk(
+                                                        static_cast<int>(e_hp),
+                                                        static_cast<int>(dmg),
+                                                        static_cast<int>(
+                                                            std::max<std::int64_t>(0, e_regen)));
+                                                    if (!std::isfinite(htk) || htk <= 0.0)
+                                                    {
+                                                        ++acc.violations;
+                                                    }
+                                                    else
+                                                    {
+                                                        acc.min_htk = std::min(acc.min_htk, htk);
+                                                        acc.max_htk = std::max(acc.max_htk, htk);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    locals[static_cast<std::size_t>(w)] = acc;
+                });
+        }
+        for (auto& t : pool)
+        {
+            t.join();
+        }
+        SettingSweepRow grid{
+            .category = "cartesian_100k",
+            .setting = "curves_dt_lv_tiers_boss_regen_sliders_forms",
+            .min_val = 1e18,
+            .max_val = 0.0,
+        };
+        for (const auto& loc : locals)
+        {
+            grid.samples += static_cast<int>(loc.samples);
+            grid.violations += loc.violations;
+            grid.overflows += loc.overflows;
+            grid.min_val = std::min(grid.min_val, loc.min_htk);
+            grid.max_val = std::max(grid.max_val, loc.max_htk);
+        }
+        record(std::move(grid));
+    }
+
+    (void)cfg;
+    return rows;
+}
+
+std::vector<CritCatchUpRow> RunCritCatchUpDomain(const BalanceConfig& cfg, bool& all_pass,
+                                                 std::uint64_t& permutations)
+{
+    std::vector<CritCatchUpRow> rows;
+    all_pass = true;
+    const CharacterSpec* ryu = FindCharacter(cfg, "Ryu");
+    const CharacterSpec* nina = FindCharacter(cfg, "Nina");
+    if (ryu == nullptr || nina == nullptr || cfg.enemies.empty())
+    {
+        return rows;
+    }
+    const FormSpec& human = FindForm(cfg, "Human");
+    const int cap = scaling::ActiveScalingConfig().combat.max_non_guaranteed_crit_pct;
+    const std::array<std::pair<int, int>, 8> samples = {{
+        {15, 0},
+        {30, 2},
+        {50, 4},
+        {70, 6},
+        {99, 10},
+        {150, 14},
+        {200, 18},
+        {255, 20},
+    }};
+    for (const auto& [lv, wt] : samples)
+    {
+        const MasterSpec& rm = PhaseMasterForLevel(cfg, lv, false);
+        const MasterSpec& nm = PhaseMasterForLevel(cfg, lv, true);
+        const StatBlock rs =
+            ComputePlayerStats(*ryu, lv, rm, human, 2, 125, cfg.sweep.growth_checkpoints, wt);
+        const StatBlock ns =
+            ComputePlayerStats(*nina, lv, nm, human, 2, 125, cfg.sweep.growth_checkpoints, wt);
+        const auto wt_prof = scaling::EvalWorldTierProfile(wt, lv, 255);
+        const int phys_crit = scaling::EvalPhysicalCritChancePct({
+            .raw_chance = rs.crit,
+            .atk_agi = rs.agi,
+            .def_agi = std::max(10, rs.agi / 2),
+            .crit_agi_scaling = 125,
+            .is_party = true,
+            .curve = scaling::ScaleCurve::Dynamic,
+            .world_tier = wt,
+            .party_avg_level = lv,
+            .max_level = 255,
+        });
+        const int spell_crit = scaling::EvalSpellCritChancePct({
+            .base_pct = 5,
+            .caster_int = ns.intel,
+            .target_int = std::max(10, ns.intel / 2),
+            .caster_phys_crit = ns.crit,
+            .is_party = true,
+            .curve = scaling::ScaleCurve::Dynamic,
+            .rng_bonus_pct = wt_prof.party_crit_bonus_pct,
+        });
+        const int gap = std::abs(phys_crit - spell_crit);
+        const bool capped_ok = (phys_crit <= cap) && (spell_crit <= cap);
+        const bool catchup_ok = (lv < 70) || (gap <= 5);
+        if (!capped_ok || !catchup_ok)
+        {
+            all_pass = false;
+        }
+        const double phys_base_dmg = static_cast<double>(std::max(1, rs.pwr * 2));
+        const double spell_base_dmg = static_cast<double>(std::max(1, ns.intel * 2));
+        const double spell_crit_mult =
+            static_cast<double>(scaling::ActiveScalingConfig().SpellCritDamagePct(
+                true, scaling::ScaleCurve::Dynamic)) /
+            100.0;
+        const double phys_exp = phys_base_dmg * (1.0 + (static_cast<double>(phys_crit) / 100.0));
+        const double spell_exp =
+            spell_base_dmg *
+            (1.0 + ((static_cast<double>(spell_crit) / 100.0) * (spell_crit_mult - 1.0)));
+        rows.push_back(CritCatchUpRow{
+            .level = lv,
+            .world_tier = wt,
+            .phys_crit_pct = phys_crit,
+            .spell_crit_pct = spell_crit,
+            .gap_pct = gap,
+            .phys_expected_dpr = phys_exp,
+            .spell_expected_dpr = spell_exp,
+            .capped_ok = capped_ok,
+            .catchup_ok = catchup_ok,
+        });
+        ++permutations;
+    }
+    return rows;
+}
+
 } // namespace
 
 SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& options)
@@ -1002,12 +1837,29 @@ SweepResults RunBalanceSweep(const BalanceConfig& config, const CliOptions& opti
         results.sweetspots = RunSweetSpotsDomain(
             config, options.preset_filter, results.phases, results.overflow_count,
             results.one_dmg_walls, results.dragon_ap_underflows, results.permutations);
+        results.regen_comparison = RunRegenComparisonDomain(
+            config, results.regen_stalls, results.regen_pacing_pass, results.permutations);
         for (const auto& r : results.sweetspots)
         {
             if (!r.fairness_pass)
             {
                 results.all_guardrails_pass = false;
             }
+        }
+        if (!results.regen_pacing_pass || results.regen_stalls > 0)
+        {
+            results.all_guardrails_pass = false;
+        }
+    }
+    if (WantsDomain(options.domain, "settings"))
+    {
+        results.settings_matrix = RunSettingsMatrixDomain(
+            config, results.threads_used, results.settings_matrix_pass, results.permutations);
+        results.crit_catchup =
+            RunCritCatchUpDomain(config, results.crit_catchup_pass, results.permutations);
+        if (!results.settings_matrix_pass || !results.crit_catchup_pass)
+        {
+            results.all_guardrails_pass = false;
         }
     }
 

@@ -741,10 +741,10 @@ static int TestAllRemainingHooks(void)
     g_BattleEnemyBattlers[0].stats = g_Game.members[0].chr.stats;
     g_BattleEnemyBattlers[0].hp = 100;
     g_BattleEnemyBattlers[0].ap = 50;
-    /* Ryu HP/AP regen, symmetric enemy regen, infinite sentinel, and Peco synergy */
+    /* Ryu HP/AP regen, anti-sponge normal enemy regen (0.65x), infinite sentinel, and Peco */
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -5 && Filter(HOOK_TURN_REGEN_HP, 0, 0) == -6 &&
-          Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3 && Filter(HOOK_TURN_REGEN_HP, 0, 3) == -5 &&
-          Filter(HOOK_TURN_REGEN_HP, 0, 3) == -5 && Filter(HOOK_TURN_REGEN_AP, 0, 3) == -2);
+          Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3 && Filter(HOOK_TURN_REGEN_HP, 0, 3) == -3 &&
+          Filter(HOOK_TURN_REGEN_HP, 0, 3) == -3 && Filter(HOOK_TURN_REGEN_AP, 0, 3) == -2);
     g_BattleEnemyBattlers[1].stats.max_hp = 65535;
     g_BattleEnemyBattlers[1].stats.max_ap = 65535;
     g_BattleEnemyBattlers[1].hp = 100;
@@ -874,8 +874,9 @@ static int TestCombatScaling(void)
     options.turn_speed_scaling = 200;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 20 && Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 18 &&
-          Filter(HOOK_CRIT_CHANCE, 95, 0, 0) == 100 && Filter(HOOK_TURN_SPEED, 100, 0) == 116 &&
-          Filter(HOOK_TURN_SPEED, 100, 3) == 112 && Filter(HOOK_TURN_SPEED, 30000, 0) == INT16_MAX);
+          Filter(HOOK_CRIT_CHANCE, 95, 0, 0) <= 40 && Filter(HOOK_CRIT_CHANCE, 100, 0, 0) == 100 &&
+          Filter(HOOK_TURN_SPEED, 100, 0) == 116 && Filter(HOOK_TURN_SPEED, 100, 3) == 112 &&
+          Filter(HOOK_TURN_SPEED, 30000, 0) == INT16_MAX);
 
     // Negative scaling (-100%) across magic, healing, physical, crit, turn speed, and combat drain
     options.magic_int_scaling = -100;
@@ -939,7 +940,7 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.ap = 10;
     g_BattleEnemyBattlers[0].hp = 10;
     g_BattleEnemyBattlers[0].ap = 10;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -8 && Filter(HOOK_TURN_REGEN_HP, 0, 3) == -7 &&
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -8 && Filter(HOOK_TURN_REGEN_HP, 0, 3) == -4 &&
           Filter(HOOK_TURN_REGEN_AP, 0, 0) == -4 && Filter(HOOK_TURN_REGEN_AP, 0, 3) == -4);
 
     Rewards_SetAbilityCategoryFn(NULL);
@@ -1606,6 +1607,51 @@ static int TestReinforcementPlacementLogic(void)
         s_se_play_calls = 0;
         CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0 && Filter(HOOK_HIT_HP, 200, 3) == 300 &&
               Rewards_ConsumeLastSpellCrit() && s_se_play_calls == 0 && s_crit_flash_calls == 1);
+        Rewards_SetSpellCritVoiceFn(NULL);
+        Rewards_SetSpellCritFlashFn(NULL);
+        Rewards_SetAbilityCategoryFn(NULL);
+        Rewards_ResetRuntime();
+    }
+    // 10. AoE 3-target spell crit: all 3 targets receive full 1.5x crit damage while voice shout,
+    // screen flash, and crit show latch fire strictly once per cast.
+    {
+        RewardOptions opts = {.spell_crit_percent = 100};
+        ResetTestWorld();
+        Rewards_SetAbilityCategoryFn(TestAbilityCategoryMap);
+        Rewards_SetAbilityMagicFn(NULL);
+        Rewards_SetSpellCritVoiceFn(CheatPlaySpellCritVoice);
+        Rewards_SetSpellCritFlashFn(CheatTriggerSpellCritFlash);
+        Rewards_Configure(&opts);
+        g_GameMode = GAME_MODE_BATTLE;
+        g_Battle.party_count = 1;
+        g_Battle.round = 4;
+        g_Battle.active_battler = 0U;
+        g_Battle.action_type = BATTLE_ACTION_ABILITY;
+        g_Battle.action_id = 1;
+        g_Battle.target = 3;
+        g_Game.party_size = 1;
+        g_Game.members[0].script_section.value = 1U;
+        g_Game.members[0].chr.stats.intelligence = 50;
+        for (int e = 0; e < 3; ++e)
+        {
+            g_BattleEnemyBattlers[e].type = 1U;
+            g_BattleEnemyBattlers[e].hp = 500;
+            g_BattleEnemyBattlers[e].stats.intelligence = 50;
+        }
+        s_se_play_calls = s_crit_flash_calls = 0;
+        CHECK(Event(HOOK_SE_PLAY, 0x0405) == 0 && Event(HOOK_SE_PLAY, 0x0405) == 0 &&
+              s_se_play_calls == 1);
+        int crit_shows = 0;
+        for (int tgt = 3; tgt <= 5; ++tgt)
+        {
+            CHECK(Event(HOOK_ABILITY_USE, 0, tgt, 1) == 0);
+            CHECK(Filter(HOOK_HIT_HP, 200, tgt) == 300);
+            if (Rewards_ConsumeLastSpellCrit())
+            {
+                ++crit_shows;
+            }
+        }
+        CHECK(s_se_play_calls == 1 && s_crit_flash_calls == 1 && crit_shows == 1);
         Rewards_SetSpellCritVoiceFn(NULL);
         Rewards_SetSpellCritFlashFn(NULL);
         Rewards_SetAbilityCategoryFn(NULL);

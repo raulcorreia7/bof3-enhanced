@@ -605,10 +605,15 @@ bool WaitForParentExit(unsigned long pid) noexcept
 bool LaunchDetached(const std::filesystem::path& executable, const std::vector<std::string>& args,
                     bool helper, std::string* error_out)
 {
-    const std::wstring wide_exe = WideFromUTF8(executable.string());
+    const auto path_utf8 = [](const std::filesystem::path& path)
+    {
+        const std::u8string u8 = path.u8string();
+        return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+    };
+    const std::wstring wide_exe = executable.wstring();
     if (wide_exe.empty())
     {
-        SetProcessError(error_out, std::format("could not encode \"{}\"", executable.string()));
+        SetProcessError(error_out, "empty executable path");
         return false;
     }
     std::wstring command = QuoteWindowsArg(wide_exe);
@@ -628,7 +633,7 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
                        nullptr, &startup, &process) == 0)
     {
         SetProcessError(error_out,
-                        std::format("could not start \"{}\": error {}", executable.string(),
+                        std::format("could not start \"{}\": error {}", path_utf8(executable),
                                     static_cast<unsigned long>(GetLastError())));
         return false;
     }

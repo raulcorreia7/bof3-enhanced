@@ -443,3 +443,51 @@ Limits and invariants:
   (`HDR_EXTENDED_LINEAR`) or HDR10 PQ (`HDR10_ST2084`) with automatic SDR fallback, keeps isolated
   `GameUI` at paper white, and lets world lights, spells, weather sparks, and companion brightmaps
   (`_e.png`, `_brightmap.png`, `_emissive.png`) bloom into HDR headroom.
+
+## Declarative scaling overrides (`scaling_rules`)
+
+Mods can customize difficulty curves, Dragon Tier progression, director pacing, combat bounds, and
+per-enemy overrides without writing Luau by pointing `mod.toml` at an optional TOML file (packaged
+inside a `.pk4` or loose mod directory):
+
+```toml
+schema = 1
+id = "custom-balance"
+name = "Custom Balance"
+version = "1.0.0"
+scaling_rules = "scaling.toml"
+```
+
+- **Strict validation and layering:** `scaling_rules` is parsed by `scaling::ParseScalingConfigTOML`
+  (`src/scaling/src/toml_codec.cpp`), which rejects unknown sections, misspelled keys, wrong types,
+  and out-of-range values with a clear diagnostic. Overrides compose cleanly in order:
+  `Default -> data/data_scaling.toml -> mod scaling_rules`. Disabling a mod restores the base
+  `data/data_scaling.toml` layer intact. Scaling mods stay blocked in `--vanilla` and Hardcore
+  modes.
+- **Canonical TOML sections:**
+  - `[dragon_tier]`: Dragon Tier `I..XX` scaling bases, boss per-tier multipliers, party progression
+    bases, and post-game log knee (`max_tier`, `hp_base`, `party_offense_base`, etc.).
+  - `[enemy_tiers.<tier>]`: Per-tier stat exponents (`normal`, `scripted_event`, `mini_boss`,
+    `major_boss`, `super_boss`) for `hp`, `ap`, `power`, `defense`, `agility`, `intelligence`, and
+    `ability`.
+  - `[curves.<curve>]`: Curve profiles (`vanilla`, `balanced`, `dynamic`, `challenge`, `overdrive`)
+    controlling caps, multipliers, comeback, regen, AP/Dragon AP cost, and synergy tuning.
+  - `[enemy_reference]`: Reference growth knees (`linear_max_level`, `mid_slope`, `post_slope`) and
+    archetype clamping bounds (`archetype_min`, `archetype_max`).
+  - `[combat]`: Shared combat bounds, reward exponents, asymptotic crit tuning
+    (`crit_soft_knee_pct = 22`, `max_non_guaranteed_crit_pct = 40`), debuff caps, and anti-sponge
+    enemy turn-regen factors (`enemy_turn_regen_normal_factor = 0.65`,
+    `enemy_turn_regen_boss_factor = 0.20`).
+  - `[director.<mode>]`: Dragon Trial Director tuning (`standard`, `aggressive`, `forgiving`,
+    `chaos`).
+  - `[[enemies]]`: Targeted enemy overrides specifying exactly one scope (`all = true`,
+    `family = "dragon" | "demon"`, `id = <0..255>`, or `encounter_id = <0..511>`), optional `tier`,
+    and stat/reward/level multipliers. Overlapping scopes compose deterministically:
+    `global -> family -> enemy_type -> encounter_id`.
+- **Modder workflow (dump, edit, verify offline; see [Scaling and balance](scaling-balance.md) for
+  full simulator tables and graphs):**
+
+```sh
+balance-sim --dump-scaling > scaling.toml
+balance-sim --scaling scaling.toml --suite all
+```

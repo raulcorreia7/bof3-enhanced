@@ -438,6 +438,10 @@ struct CombatBoundsTuning
     double enemy_exp_exp = kEnemyExpExponent;
     double enemy_zenny_exp = kEnemyZennyExponent;
     std::int64_t boss_reward_bonus_pct = kBossRewardBonusPct;
+    double enemy_turn_regen_normal_factor = 0.65;
+    double enemy_turn_regen_boss_factor = 0.20;
+    std::int32_t crit_soft_knee_pct = 22;
+    std::int32_t max_non_guaranteed_crit_pct = 40;
 
     [[nodiscard]] constexpr bool operator==(const CombatBoundsTuning&) const noexcept = default;
 };

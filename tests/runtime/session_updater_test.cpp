@@ -608,3 +608,28 @@ TEST_CASE("session updater ApplyNowAsync progresses live through all monotonic l
     CHECK(updater.LifecyclePhase() == P::ReadyToRestart);
     CHECK(updater.QuitRequested());
 }
+
+TEST_CASE("session updater skip and cancel match versions ignoring build metadata")
+{
+    SessionFixture fx("skip_build_meta");
+    runtime::SessionUpdater updater;
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig();
+    cfg.skip_version = "0.5.0-gdeadbeef";
+    updater.Configure(cfg);
+
+    updater.StartStartupCheck();
+    updater.WaitIdle();
+    CHECK_FALSE(updater.PollPrompt().has_value());
+    CHECK(updater.StatusSummary().find("skipped") != std::string::npos);
+
+    cfg.skip_version.clear();
+    updater.Configure(std::move(cfg));
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
+    CHECK(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
+
+    updater.SkipVersion("0.5.0+abc1234");
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Idle);
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
+}

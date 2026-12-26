@@ -37,6 +37,7 @@ Key contracts and limits:
 - [Hook ABI](docs/hook-abi.md): zero-dependency C11 Inversion-of-Control hook contract (`src/api/hooks/bof3_hook_abi.h`).
 - [Mod API header](src/api/mod/mod_api.h): C-level host and hook interface for the unified modding runtime.
 - [Mod API reference](docs/mod-api.md): Luau scripting API, manifest settings, capabilities, data tables, and SDK additions.
+- [Scaling and balance reference](docs/scaling-balance.md): `src/scaling/` curves, Dragon Tier escalation, crit catch-up, turn regen, and 392k-perm `balance-sim` data.
 - [Luau declarations](sdk/luau/bof3.d.luau): strict type declarations for the public Luau SDK.
 - [PK4 packs](docs/packs.md): selectable pack formats, hybrid script+asset packs, textures, XA audio, and 60fps opening movies.
 - [Pack validator](tools/mods/validate_bundle.py): enforces `.pk4` manifest, entry, and 256 MiB / 1,024-entry limits.
