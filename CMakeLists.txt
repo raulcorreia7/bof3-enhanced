@@ -26,6 +26,7 @@ endif()
 
 # Foundation
 add_subdirectory(src/base)
+add_subdirectory(src/scaling)
 if(BOF3_TRACY)
     find_package(Tracy REQUIRED)
     target_compile_definitions(core PUBLIC CORE_ENABLE_TRACY=1)

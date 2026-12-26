@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/feedback.h"
-#include "runtime/scaling_constants.h"
+#include "scaling/constants.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,32 +10,32 @@
 
 namespace runtime
 {
-inline constexpr int kAreaScalingOff = runtime::detail::kAreaScalingOff;
-inline constexpr int kAreaScalingUnder = runtime::detail::kAreaScalingUnder;
-inline constexpr int kAreaScalingClose = runtime::detail::kAreaScalingClose;
-inline constexpr int kAreaScalingEqual = runtime::detail::kAreaScalingEqual;
-inline constexpr int kAreaScalingOver = runtime::detail::kAreaScalingOver;
-inline constexpr int kAreaScalingHard = runtime::detail::kAreaScalingHard;
-inline constexpr int kAreaScalingCustom = runtime::detail::kAreaScalingCustom;
-inline constexpr int kAreaScalingDefault = runtime::detail::kAreaScalingDefault;
-inline constexpr int kAreaScalingOffsetMin = runtime::detail::kAreaScalingOffsetMin;
-inline constexpr int kAreaScalingOffsetMax = runtime::detail::kAreaScalingOffsetMax;
-inline constexpr int kAreaScalingOffsetDefault = runtime::detail::kAreaScalingOffsetDefault;
-inline constexpr int kAreaScalingTargetMin = runtime::detail::kAreaScalingTargetMin;
-inline constexpr int kAreaScalingTargetMax = runtime::detail::kAreaScalingTargetMax;
+inline constexpr int kAreaScalingOff = scaling::kAreaScalingOff;
+inline constexpr int kAreaScalingUnder = scaling::kAreaScalingUnder;
+inline constexpr int kAreaScalingClose = scaling::kAreaScalingClose;
+inline constexpr int kAreaScalingEqual = scaling::kAreaScalingEqual;
+inline constexpr int kAreaScalingOver = scaling::kAreaScalingOver;
+inline constexpr int kAreaScalingHard = scaling::kAreaScalingHard;
+inline constexpr int kAreaScalingCustom = scaling::kAreaScalingCustom;
+inline constexpr int kAreaScalingDefault = scaling::kAreaScalingDefault;
+inline constexpr int kAreaScalingOffsetMin = scaling::kAreaScalingOffsetMin;
+inline constexpr int kAreaScalingOffsetMax = scaling::kAreaScalingOffsetMax;
+inline constexpr int kAreaScalingOffsetDefault = scaling::kAreaScalingOffsetDefault;
+inline constexpr int kAreaScalingTargetMin = scaling::kAreaScalingTargetMin;
+inline constexpr int kAreaScalingTargetMax = scaling::kAreaScalingTargetMax;
 
-inline constexpr int kFieldStepRegenOff = runtime::detail::kFieldStepRegenOff;
-inline constexpr int kFieldStepRegenLight = runtime::detail::kFieldStepRegenLight;
-inline constexpr int kFieldStepRegenMedium = runtime::detail::kFieldStepRegenMedium;
-inline constexpr int kFieldStepRegenStrong = runtime::detail::kFieldStepRegenStrong;
-inline constexpr int kFieldStepRegenCustom = runtime::detail::kFieldStepRegenCustom;
-inline constexpr int kFieldStepRegenDefault = runtime::detail::kFieldStepRegenDefault;
-inline constexpr int kFieldStepRegenDefaultPercent = runtime::detail::kFieldStepRegenDefaultPercent;
-inline constexpr int kFieldStepRegenPercentMin = runtime::detail::kFieldStepRegenPercentMin;
-inline constexpr int kFieldStepRegenPercentMax = runtime::detail::kFieldStepRegenPercentMax;
+inline constexpr int kFieldStepRegenOff = scaling::kFieldStepRegenOff;
+inline constexpr int kFieldStepRegenLight = scaling::kFieldStepRegenLight;
+inline constexpr int kFieldStepRegenMedium = scaling::kFieldStepRegenMedium;
+inline constexpr int kFieldStepRegenStrong = scaling::kFieldStepRegenStrong;
+inline constexpr int kFieldStepRegenCustom = scaling::kFieldStepRegenCustom;
+inline constexpr int kFieldStepRegenDefault = scaling::kFieldStepRegenDefault;
+inline constexpr int kFieldStepRegenDefaultPercent = scaling::kFieldStepRegenDefaultPercent;
+inline constexpr int kFieldStepRegenPercentMin = scaling::kFieldStepRegenPercentMin;
+inline constexpr int kFieldStepRegenPercentMax = scaling::kFieldStepRegenPercentMax;
 
-inline constexpr int kCombatScalingMinPercent = runtime::detail::kCombatScalingMinPercent;
-inline constexpr int kCombatScalingMaxPercent = runtime::detail::kCombatScalingMaxPercent;
+inline constexpr int kCombatScalingMinPercent = scaling::kCombatScalingMinPercent;
+inline constexpr int kCombatScalingMaxPercent = scaling::kCombatScalingMaxPercent;
 
 inline constexpr int kPostBattleRecoveryOff = 0;
 inline constexpr int kPostBattleRecoveryCleanse = 1;
@@ -122,9 +122,9 @@ inline constexpr int kPartyChangeJoined = 1;
 inline constexpr int kPartyChangeAll = 2;
 inline constexpr int kMaxPartyChangeMode = 2;
 
-inline constexpr int kFastRunSpeedMinPercent = runtime::detail::kFastRunSpeedMinPercent;
-inline constexpr int kFastRunSpeedMaxPercent = runtime::detail::kFastRunSpeedMaxPercent;
-inline constexpr int kFastRunSpeedDefaultPercent = runtime::detail::kFastRunSpeedDefaultPercent;
+inline constexpr int kFastRunSpeedMinPercent = scaling::kFastRunSpeedMinPercent;
+inline constexpr int kFastRunSpeedMaxPercent = scaling::kFastRunSpeedMaxPercent;
+inline constexpr int kFastRunSpeedDefaultPercent = scaling::kFastRunSpeedDefaultPercent;
 
 struct InfoPanel
 {
@@ -137,14 +137,14 @@ struct Notice
     char text[kInfoPanelLineBytes]{};
 };
 
-inline constexpr int kDifficultyModeOff = runtime::detail::kDifficultyModeOff;
-inline constexpr int kDifficultyModeDragonTrial = runtime::detail::kDifficultyModeDragonTrial;
-inline constexpr int kDifficultyModeEnemyLevel = runtime::detail::kDifficultyModeEnemyLevel;
+inline constexpr int kDifficultyModeOff = scaling::kDifficultyModeOff;
+inline constexpr int kDifficultyModeDragonTrial = scaling::kDifficultyModeDragonTrial;
+inline constexpr int kDifficultyModeEnemyLevel = scaling::kDifficultyModeEnemyLevel;
 
-inline constexpr int kDirectorOff = runtime::detail::kDirectorOff;
-inline constexpr int kDirectorGentle = runtime::detail::kDirectorGentle;
-inline constexpr int kDirectorStandard = runtime::detail::kDirectorStandard;
-inline constexpr int kDirectorAggressive = runtime::detail::kDirectorAggressive;
+inline constexpr int kDirectorOff = scaling::kDirectorOff;
+inline constexpr int kDirectorGentle = scaling::kDirectorGentle;
+inline constexpr int kDirectorStandard = scaling::kDirectorStandard;
+inline constexpr int kDirectorAggressive = scaling::kDirectorAggressive;
 
 struct CheatFrame
 {
@@ -168,9 +168,9 @@ struct CheatFrame
     int escape_rate_percent = 100;
     int rng_mode = 0;
     int scaling_curve = 0;
-    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
-    int boss_scaling_mode = runtime::detail::kBossScalingNative;
-    int max_level = runtime::detail::kMaxLevelRetail;
+    int enemy_pack_scaling = scaling::kEnemyPackDefault;
+    int boss_scaling_mode = scaling::kBossScalingNative;
+    int max_level = scaling::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
     int post_battle_recovery = kPostBattleRecoveryOff;
@@ -181,12 +181,12 @@ struct CheatFrame
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int spell_crit_percent = 0;
-    int difficulty_scaling_mode = runtime::detail::kDifficultyModeOff;
+    int difficulty_scaling_mode = scaling::kDifficultyModeOff;
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;
-    int world_tier = runtime::detail::kWorldTierNeutral;
-    int dragon_trial_director = runtime::detail::kDirectorOff;
+    int world_tier = scaling::kWorldTierNeutral;
+    int dragon_trial_director = scaling::kDirectorOff;
     int field_step_regen = kFieldStepRegenDefault;
     int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

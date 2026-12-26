@@ -1,11 +1,10 @@
 #include "api/runtime/gameplay.h"
-#include "api/runtime/scaling_constants.h"
-#include "api/runtime/scaling_math.h"
 #include "base/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -57,13 +56,13 @@ template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
     return static_cast<int>(core::Clamp<std::int64_t>(raw, Min, Max));
 }
 
-constexpr int kCombatScalingMin = runtime::detail::kCombatScalingUIMinPercent;
-constexpr int kCombatScalingMax = runtime::detail::kCombatScalingUIMaxPercent;
-constexpr int kCombatScalingHardMin = runtime::detail::kCombatScalingMinPercent;
-constexpr int kCombatScalingHardMax = runtime::detail::kCombatScalingMaxPercent;
-constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
+constexpr int kCombatScalingMin = scaling::kCombatScalingUIMinPercent;
+constexpr int kCombatScalingMax = scaling::kCombatScalingUIMaxPercent;
+constexpr int kCombatScalingHardMin = scaling::kCombatScalingMinPercent;
+constexpr int kCombatScalingHardMax = scaling::kCombatScalingMaxPercent;
+constexpr int kCombatScalingStep = scaling::kCombatScalingStepPercent;
 
-runtime::detail::DifficultyScalingState ReadDifficultyState(const Settings& s) noexcept
+scaling::DifficultyScalingState ReadDifficultyState(const Settings& s) noexcept
 {
     return {
         .mode = s.cheats.difficulty_scaling_mode,
@@ -75,7 +74,7 @@ runtime::detail::DifficultyScalingState ReadDifficultyState(const Settings& s) n
     };
 }
 
-void WriteDifficultyState(Settings& s, const runtime::detail::DifficultyScalingState& st) noexcept
+void WriteDifficultyState(Settings& s, const scaling::DifficultyScalingState& st) noexcept
 {
     s.cheats.difficulty_scaling_mode = st.mode;
     s.cheats.world_tier = st.world_tier;
@@ -87,28 +86,37 @@ void WriteDifficultyState(Settings& s, const runtime::detail::DifficultyScalingS
 
 void SetDifficultyScalingMode(Settings& s, int v)
 {
-    WriteDifficultyState(s, runtime::detail::TransitionDifficultyMode(ReadDifficultyState(s), v));
+    WriteDifficultyState(s, scaling::TransitionDifficultyMode(ReadDifficultyState(s), v));
 }
 
 void SetWorldTier(Settings& s, int v)
 {
-    WriteDifficultyState(s, runtime::detail::TransitionDragonTrialTier(ReadDifficultyState(s), v));
-    if (s.cheats.world_tier > 0)
+    WriteDifficultyState(s, scaling::TransitionDragonTrialTier(ReadDifficultyState(s), v));
+    if (s.cheats.world_tier > 0 || s.cheats.dragon_trial_director > 0)
     {
-        s.cheats.boss_scaling_mode = runtime::detail::kBossScalingTiered;
-        s.cheats.enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive;
+        s.cheats.boss_scaling_mode = scaling::kBossScalingTiered;
+        s.cheats.enemy_pack_scaling = scaling::kEnemyPackAdaptive;
     }
     else
     {
-        s.cheats.boss_scaling_mode = runtime::detail::kBossScalingNative;
-        s.cheats.enemy_pack_scaling = runtime::detail::kEnemyPackOff;
+        s.cheats.boss_scaling_mode = scaling::kBossScalingNative;
+        s.cheats.enemy_pack_scaling = scaling::kEnemyPackOff;
     }
 }
 
 void SetDragonTrialDirector(Settings& s, int v)
 {
-    WriteDifficultyState(s,
-                         runtime::detail::TransitionDragonTrialDirector(ReadDifficultyState(s), v));
+    WriteDifficultyState(s, scaling::TransitionDragonTrialDirector(ReadDifficultyState(s), v));
+    if (s.cheats.dragon_trial_director > 0 || s.cheats.world_tier > 0)
+    {
+        s.cheats.boss_scaling_mode = scaling::kBossScalingTiered;
+        s.cheats.enemy_pack_scaling = scaling::kEnemyPackAdaptive;
+    }
+    else
+    {
+        s.cheats.boss_scaling_mode = scaling::kBossScalingNative;
+        s.cheats.enemy_pack_scaling = scaling::kEnemyPackOff;
+    }
 }
 
 void SetScalingCurve(Settings& s, int v)
@@ -135,17 +143,17 @@ void SetDebugNoClip(Settings& s, bool v)
 
 void SetMonsterLevelScaling(Settings& s, int v)
 {
-    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelPreset(ReadDifficultyState(s), v));
+    WriteDifficultyState(s, scaling::TransitionEnemyLevelPreset(ReadDifficultyState(s), v));
 }
 
 void SetMonsterLevelOffset(Settings& s, int v)
 {
-    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelOffset(ReadDifficultyState(s), v));
+    WriteDifficultyState(s, scaling::TransitionEnemyLevelOffset(ReadDifficultyState(s), v));
 }
 
 void SetMonsterLevelTarget(Settings& s, int v)
 {
-    WriteDifficultyState(s, runtime::detail::TransitionEnemyLevelTarget(ReadDifficultyState(s), v));
+    WriteDifficultyState(s, scaling::TransitionEnemyLevelTarget(ReadDifficultyState(s), v));
 }
 
 void SetFieldStepRegen(Settings& s, int v)
@@ -153,7 +161,7 @@ void SetFieldStepRegen(Settings& s, int v)
     const int clamped = core::Clamp(v, runtime::kFieldStepRegenOff, runtime::kFieldStepRegenCustom);
     s.cheats.field_step_regen = clamped;
     bool matched = false;
-    const int preset_percent = runtime::detail::FieldRegenPresetPercent(clamped, matched);
+    const int preset_percent = scaling::FieldRegenPresetPercent(clamped, matched);
     if (matched)
     {
         s.cheats.field_step_regen_percent = preset_percent;
@@ -165,7 +173,7 @@ void SetFieldStepRegenPercent(Settings& s, int v)
     const int clamped =
         core::Clamp(v, runtime::kFieldStepRegenPercentMin, runtime::kFieldStepRegenPercentMax);
     s.cheats.field_step_regen_percent = clamped;
-    s.cheats.field_step_regen = runtime::detail::FieldRegenModeForPercent(clamped);
+    s.cheats.field_step_regen = scaling::FieldRegenModeForPercent(clamped);
 }
 
 constexpr std::array<ChoiceOption, 5> kLearnRateChoices = {{
@@ -352,8 +360,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Field walking and running speed (50% to 300%)",
         .default_int = runtime::kFastRunSpeedDefaultPercent,
-        .int_min = runtime::detail::kFastRunSpeedUIMinPercent,
-        .int_max = runtime::detail::kFastRunSpeedUIMaxPercent,
+        .int_min = scaling::kFastRunSpeedUIMinPercent,
+        .int_max = scaling::kFastRunSpeedUIMaxPercent,
         .int_step = 5,
         .has_hard_int_bounds = true,
         .hard_int_min = runtime::kFastRunSpeedMinPercent,
@@ -449,8 +457,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Global EXP multiplier for all rewards (0% to 500%, default 150%; 0% = "
                 "none, 100% is retail)",
         .default_int = kLevelingSpeedDefaultPercent,
-        .int_min = runtime::detail::kLevelingSpeedUIMinPercent,
-        .int_max = runtime::detail::kLevelingSpeedUIMaxPercent,
+        .int_min = scaling::kLevelingSpeedUIMinPercent,
+        .int_max = scaling::kLevelingSpeedUIMaxPercent,
         .int_step = kLevelingSpeedStepPercent,
         .has_hard_int_bounds = true,
         .hard_int_min = kLevelingSpeedMinPercent,
@@ -472,8 +480,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Battle zenny reward multiplier (0 to 10x; 0 = none)",
         .default_int = 1,
-        .int_min = runtime::detail::kCheatMultiplierUIMin,
-        .int_max = runtime::detail::kCheatMultiplierUIMax,
+        .int_min = scaling::kCheatMultiplierUIMin,
+        .int_max = scaling::kCheatMultiplierUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = kMinCheatMultiplier,
@@ -495,8 +503,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Battle item drop rate multiplier (0 to 10x; 0 = none)",
         .default_int = 1,
-        .int_min = runtime::detail::kCheatMultiplierUIMin,
-        .int_max = runtime::detail::kCheatMultiplierUIMax,
+        .int_min = scaling::kCheatMultiplierUIMin,
+        .int_max = scaling::kCheatMultiplierUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = kMinCheatMultiplier,
@@ -518,8 +526,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Multiplier applied to received item quantities (0 to 10x; 0 = none)",
         .default_int = 1,
-        .int_min = runtime::detail::kCheatMultiplierUIMin,
-        .int_max = runtime::detail::kCheatMultiplierUIMax,
+        .int_min = scaling::kCheatMultiplierUIMin,
+        .int_max = scaling::kCheatMultiplierUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = kMinCheatMultiplier,
@@ -542,8 +550,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Multiplier applied to caught fish quantities (0 to 10x; 0 = none, 99 "
                 "stack)",
         .default_int = 1,
-        .int_min = runtime::detail::kFishMultiplierUIMin,
-        .int_max = runtime::detail::kFishMultiplierUIMax,
+        .int_min = scaling::kFishMultiplierUIMin,
+        .int_max = scaling::kFishMultiplierUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = kMinCheatMultiplier,
@@ -612,17 +620,17 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Random battle frequency in percent of retail (0% to 400%, default 100%; "
                 "<=0% off)",
         .default_int = 100,
-        .int_min = runtime::detail::kEncounterRateUIMinPercent,
-        .int_max = runtime::detail::kEncounterRateUIMaxPercent,
-        .int_step = runtime::detail::kEncounterRateStepPercent,
+        .int_min = scaling::kEncounterRateUIMinPercent,
+        .int_max = scaling::kEncounterRateUIMaxPercent,
+        .int_step = scaling::kEncounterRateStepPercent,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kEncounterRateMinPercent,
-        .hard_int_max = runtime::detail::kEncounterRateMaxPercent,
+        .hard_int_min = scaling::kEncounterRateMinPercent,
+        .hard_int_max = scaling::kEncounterRateMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kEncounterRateMinPercent,
-                                            runtime::detail::kEncounterRateMaxPercent>,
+        .normalize_int = &ClampInt64Setting<scaling::kEncounterRateMinPercent,
+                                            scaling::kEncounterRateMaxPercent>,
     },
     {
         .id = "cheats.uncapped_damage",
@@ -669,7 +677,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Add extra enemy reinforcements in normal random encounters only (never affects "
                 "bosses or scripted fights; Adaptive follows Dragon Trial tier)",
-        .default_int = runtime::detail::kEnemyPackDefault,
+        .default_int = scaling::kEnemyPackDefault,
         .choices = kEnemyPackScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::enemy_pack_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::enemy_pack_scaling>,
@@ -686,7 +694,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Control boss level scaling independently (Native/Off, Level Matched to regular "
                 "curve, or Tiered Bosses)",
-        .default_int = runtime::detail::kBossScalingNative,
+        .default_int = scaling::kBossScalingNative,
         .choices = kBossScalingModeChoices,
         .get_int = &GetCheatInt<&CheatSettings::boss_scaling_mode>,
         .set_int = &SetCheatValue<&CheatSettings::boss_scaling_mode>,
@@ -704,17 +712,16 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .config_as_int = true,
         .help = "Maximum reachable party level (99 retail, up to 255 unlocked with extended "
                 "growth and caps)",
-        .default_int = runtime::detail::kMaxLevelRetail,
-        .int_min = runtime::detail::kMaxLevelRetail,
-        .int_max = runtime::detail::kMaxLevelUnlocked,
+        .default_int = scaling::kMaxLevelRetail,
+        .int_min = scaling::kMaxLevelRetail,
+        .int_max = scaling::kMaxLevelUnlocked,
         .int_step = 1,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kMaxLevelRetail,
-        .hard_int_max = runtime::detail::kMaxLevelUnlocked,
+        .hard_int_min = scaling::kMaxLevelRetail,
+        .hard_int_max = scaling::kMaxLevelUnlocked,
         .get_int = &GetCheatInt<&CheatSettings::max_level>,
         .set_int = &SetCheatValue<&CheatSettings::max_level>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kMaxLevelRetail,
-                                            runtime::detail::kMaxLevelUnlocked>,
+        .normalize_int = &ClampInt64Setting<scaling::kMaxLevelRetail, scaling::kMaxLevelUnlocked>,
     },
     {
         .id = "cheats.magic_int_scaling",
@@ -802,17 +809,17 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Share of battle EXP that benched party members earn (0% to 200%)",
         .default_int = 0,
-        .int_min = runtime::detail::kBenchExpUIMinPercent,
-        .int_max = runtime::detail::kBenchExpUIMaxPercent,
-        .int_step = runtime::detail::kBenchExpStepPercent,
+        .int_min = scaling::kBenchExpUIMinPercent,
+        .int_max = scaling::kBenchExpUIMaxPercent,
+        .int_step = scaling::kBenchExpStepPercent,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kBenchExpMinPercent,
-        .hard_int_max = runtime::detail::kBenchExpMaxPercent,
+        .hard_int_min = scaling::kBenchExpMinPercent,
+        .hard_int_max = scaling::kBenchExpMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::bench_exp_percent>,
         .set_int = &SetCheatValue<&CheatSettings::bench_exp_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kBenchExpMinPercent,
-                                            runtime::detail::kBenchExpMaxPercent>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kBenchExpMinPercent, scaling::kBenchExpMaxPercent>,
     },
     {
         .id = "cheats.level_lock",
@@ -861,18 +868,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .config_as_int = true,
         .help = "Fine multiplier for Examine skill learn odds (0% blocks learning, 100% default, "
                 "up to 500%)",
-        .default_int = runtime::detail::kRatePercentDefault,
-        .int_min = runtime::detail::kRatePercentMin,
-        .int_max = runtime::detail::kLearnRatePercentUIMax,
-        .int_step = runtime::detail::kRatePercentStep,
+        .default_int = scaling::kRatePercentDefault,
+        .int_min = scaling::kRatePercentMin,
+        .int_max = scaling::kLearnRatePercentUIMax,
+        .int_step = scaling::kRatePercentStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kRatePercentMin,
-        .hard_int_max = runtime::detail::kLearnRatePercentMax,
+        .hard_int_min = scaling::kRatePercentMin,
+        .hard_int_max = scaling::kLearnRatePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::learn_rate_percent>,
         .set_int = &SetCheatValue<&CheatSettings::learn_rate_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kRatePercentMin,
-                                            runtime::detail::kLearnRatePercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kRatePercentMin, scaling::kLearnRatePercentMax>,
     },
     {
         .id = "cheats.steal_rate_mode",
@@ -903,18 +910,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .config_as_int = true,
         .help = "Fine multiplier for Steal and Pilfer odds (0% blocks, 100% default, up to "
                 "500%)",
-        .default_int = runtime::detail::kRatePercentDefault,
-        .int_min = runtime::detail::kRatePercentMin,
-        .int_max = runtime::detail::kStealRatePercentUIMax,
-        .int_step = runtime::detail::kRatePercentStep,
+        .default_int = scaling::kRatePercentDefault,
+        .int_min = scaling::kRatePercentMin,
+        .int_max = scaling::kStealRatePercentUIMax,
+        .int_step = scaling::kRatePercentStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kRatePercentMin,
-        .hard_int_max = runtime::detail::kStealRatePercentMax,
+        .hard_int_min = scaling::kRatePercentMin,
+        .hard_int_max = scaling::kStealRatePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::steal_rate_percent>,
         .set_int = &SetCheatValue<&CheatSettings::steal_rate_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kRatePercentMin,
-                                            runtime::detail::kStealRatePercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kRatePercentMin, scaling::kStealRatePercentMax>,
     },
     {
         .id = "cheats.escape_rate_mode",
@@ -944,18 +951,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .config_as_int = true,
         .help = "Fine multiplier for flee odds (0% blocks escaping, 100% default, up to 500%)",
-        .default_int = runtime::detail::kRatePercentDefault,
-        .int_min = runtime::detail::kRatePercentMin,
-        .int_max = runtime::detail::kEscapeRatePercentUIMax,
-        .int_step = runtime::detail::kRatePercentStep,
+        .default_int = scaling::kRatePercentDefault,
+        .int_min = scaling::kRatePercentMin,
+        .int_max = scaling::kEscapeRatePercentUIMax,
+        .int_step = scaling::kRatePercentStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kRatePercentMin,
-        .hard_int_max = runtime::detail::kEscapeRatePercentMax,
+        .hard_int_min = scaling::kRatePercentMin,
+        .hard_int_max = scaling::kEscapeRatePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::escape_rate_percent>,
         .set_int = &SetCheatValue<&CheatSettings::escape_rate_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kRatePercentMin,
-                                            runtime::detail::kEscapeRatePercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kRatePercentMin, scaling::kEscapeRatePercentMax>,
     },
     {
         .id = "cheats.master_penalty_mode",
@@ -1139,17 +1146,17 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Base chance for offensive spells, dragon forms, breath, and INT drains to crit "
                 "for 1.5x damage (0% off, 100% guaranteed)",
         .default_int = 0,
-        .int_min = runtime::detail::kSpellCritPercentMin,
-        .int_max = runtime::detail::kSpellCritUIMax,
-        .int_step = runtime::detail::kSpellCritStep,
+        .int_min = scaling::kSpellCritPercentMin,
+        .int_max = scaling::kSpellCritUIMax,
+        .int_step = scaling::kSpellCritStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kSpellCritPercentMin,
-        .hard_int_max = runtime::detail::kSpellCritPercentMax,
+        .hard_int_min = scaling::kSpellCritPercentMin,
+        .hard_int_max = scaling::kSpellCritPercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::spell_crit_percent>,
         .set_int = &SetCheatValue<&CheatSettings::spell_crit_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kSpellCritPercentMin,
-                                            runtime::detail::kSpellCritPercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kSpellCritPercentMin, scaling::kSpellCritPercentMax>,
     },
     {
         .id = "cheats.difficulty_scaling_mode",
@@ -1198,8 +1205,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Relative enemy level offset from party average (-50 to +50; editing switches "
                 "preset to custom when scaling is active)",
         .default_int = runtime::kAreaScalingOffsetDefault,
-        .int_min = runtime::detail::kAreaScalingOffsetUIMin,
-        .int_max = runtime::detail::kAreaScalingOffsetUIMax,
+        .int_min = scaling::kAreaScalingOffsetUIMin,
+        .int_max = scaling::kAreaScalingOffsetUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = runtime::kAreaScalingOffsetMin,
@@ -1222,8 +1229,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Fixed enemy target level (0 = use offset, 1-255 = force exact level; switches "
                 "preset to custom when scaling is active)",
         .default_int = 0,
-        .int_min = runtime::detail::kAreaScalingTargetUIMin,
-        .int_max = runtime::detail::kAreaScalingTargetUIMax,
+        .int_min = scaling::kAreaScalingTargetUIMin,
+        .int_max = scaling::kAreaScalingTargetUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
         .hard_int_min = runtime::kAreaScalingTargetMin,
@@ -1243,19 +1250,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Tier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Diablo-style difficulty tier (0 Off, 1 to 10 Dragon Tier I through X). "
+        .help = "Diablo-style difficulty tier (0 Off, 1 to 20 Dragon Tier I through XX). "
                 "Scales enemy levels, HP, power, packs, EXP, Zenny, and drop rate together.",
-        .default_int = runtime::detail::kWorldTierNeutral,
-        .int_min = runtime::detail::kWorldTierMin,
-        .int_max = runtime::detail::kWorldTierMax,
+        .default_int = scaling::kWorldTierNeutral,
+        .int_min = scaling::kWorldTierMin,
+        .int_max = scaling::kWorldTierMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kWorldTierMin,
-        .hard_int_max = runtime::detail::kWorldTierMax,
+        .hard_int_min = scaling::kWorldTierMin,
+        .hard_int_max = scaling::kWorldTierMax,
         .get_int = &GetCheatInt<&CheatSettings::world_tier>,
         .set_int = &SetWorldTier,
-        .normalize_int =
-            &ClampInt64Setting<runtime::detail::kWorldTierMin, runtime::detail::kWorldTierMax>,
+        .normalize_int = &ClampInt64Setting<scaling::kWorldTierMin, scaling::kWorldTierMax>,
     },
     {
         .id = "cheats.dragon_trial_director",
@@ -1304,8 +1310,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Exact HP and AP regen/drain rate while walking (-200% drain to +300% "
                 "regen; non-lethal HP floor 1, AP floor 0)",
         .default_int = runtime::kFieldStepRegenDefaultPercent,
-        .int_min = runtime::detail::kFieldStepRegenPercentUIMin,
-        .int_max = runtime::detail::kFieldStepRegenPercentUIMax,
+        .int_min = scaling::kFieldStepRegenPercentUIMin,
+        .int_max = scaling::kFieldStepRegenPercentUIMax,
         .int_step = 5,
         .has_hard_int_bounds = true,
         .hard_int_min = runtime::kFieldStepRegenPercentMin,
@@ -1329,8 +1335,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Ability AP cost in percent of retail (0% to 300%, default 100%; 0% "
                 "free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
-        .int_min = runtime::detail::kApCostPercentUIMin,
-        .int_max = runtime::detail::kApCostPercentUIMax,
+        .int_min = scaling::kApCostPercentUIMin,
+        .int_max = scaling::kApCostPercentUIMax,
         .int_step = kApCostPercentStep,
         .has_hard_int_bounds = true,
         .hard_int_min = kApCostPercentMin,
@@ -1353,8 +1359,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Dragon transformation AP cost in percent of retail (0% to 300%, default "
                 "100%; <=0% free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
-        .int_min = runtime::detail::kApCostPercentUIMin,
-        .int_max = runtime::detail::kApCostPercentUIMax,
+        .int_min = scaling::kApCostPercentUIMin,
+        .int_max = scaling::kApCostPercentUIMax,
         .int_step = kApCostPercentStep,
         .has_hard_int_bounds = true,
         .hard_int_min = kApCostPercentMin,
@@ -1376,17 +1382,17 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Shop buying price multiplier (10% to 300%, default 100%)",
         .default_int = 100,
-        .int_min = runtime::detail::kShopPricePercentUIMin,
-        .int_max = runtime::detail::kShopPricePercentUIMax,
-        .int_step = runtime::detail::kShopPricePercentStep,
+        .int_min = scaling::kShopPricePercentUIMin,
+        .int_max = scaling::kShopPricePercentUIMax,
+        .int_step = scaling::kShopPricePercentStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kShopPricePercentMin,
-        .hard_int_max = runtime::detail::kShopPricePercentMax,
+        .hard_int_min = scaling::kShopPricePercentMin,
+        .hard_int_max = scaling::kShopPricePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_buy_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_buy_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kShopPricePercentMin,
-                                            runtime::detail::kShopPricePercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kShopPricePercentMin, scaling::kShopPricePercentMax>,
     },
     {
         .id = "cheats.shop_sell_percent",
@@ -1400,17 +1406,17 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Shop selling price multiplier (10% to 300%, default 100%)",
         .default_int = 100,
-        .int_min = runtime::detail::kShopPricePercentUIMin,
-        .int_max = runtime::detail::kShopPricePercentUIMax,
-        .int_step = runtime::detail::kShopPricePercentStep,
+        .int_min = scaling::kShopPricePercentUIMin,
+        .int_max = scaling::kShopPricePercentUIMax,
+        .int_step = scaling::kShopPricePercentStep,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kShopPricePercentMin,
-        .hard_int_max = runtime::detail::kShopPricePercentMax,
+        .hard_int_min = scaling::kShopPricePercentMin,
+        .hard_int_max = scaling::kShopPricePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_sell_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_sell_percent>,
-        .normalize_int = &ClampInt64Setting<runtime::detail::kShopPricePercentMin,
-                                            runtime::detail::kShopPricePercentMax>,
+        .normalize_int =
+            &ClampInt64Setting<scaling::kShopPricePercentMin, scaling::kShopPricePercentMax>,
     },
     {
         .id = "qol.fairy_speed",
@@ -1424,17 +1430,16 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Fairy Village progression ticks per battle (1-10x; 1x is retail)",
         .default_int = 1,
-        .int_min = runtime::detail::kFairySpeedMin,
-        .int_max = runtime::detail::kFairySpeedUIMax,
+        .int_min = scaling::kFairySpeedMin,
+        .int_max = scaling::kFairySpeedUIMax,
         .int_step = 1,
         .has_hard_int_bounds = true,
-        .hard_int_min = runtime::detail::kFairySpeedMin,
-        .hard_int_max = runtime::detail::kFairySpeedMax,
+        .hard_int_min = scaling::kFairySpeedMin,
+        .hard_int_max = scaling::kFairySpeedMax,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::fairy_speed>,
         .set_int = &SetCheatValue<&CheatSettings::fairy_speed>,
-        .normalize_int =
-            &ClampInt64Setting<runtime::detail::kFairySpeedMin, runtime::detail::kFairySpeedMax>,
+        .normalize_int = &ClampInt64Setting<scaling::kFairySpeedMin, scaling::kFairySpeedMax>,
     },
     {
         .id = "cheats.fishing_tension_mode",

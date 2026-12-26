@@ -63,7 +63,7 @@ public:
 
     void SetRngMode(int mode) noexcept
     {
-        m_rng_mode = (mode >= 0 && mode <= runtime::detail::kMaxRngMode) ? mode : 0;
+        m_rng_mode = (mode >= 0 && mode <= scaling::kMaxRngMode) ? mode : 0;
     }
 
     [[nodiscard]] int RngMode() const noexcept { return m_rng_mode; }

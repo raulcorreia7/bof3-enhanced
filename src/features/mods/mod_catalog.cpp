@@ -454,6 +454,7 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
                          ModPack& mod)
 {
     if (!ReadOptionalArchiveDoc(pack, manifest.ui_layout, mod.ui_layout) ||
+        !ReadOptionalArchiveDoc(pack, manifest.scaling_rules, mod.scaling_rules) ||
         !ReadOptionalArchiveDoc(pack, manifest.brightmaps, mod.brightmaps) ||
         !ReadOptionalArchiveDoc(pack, manifest.mapping, mod.mapping))
     {
@@ -471,8 +472,9 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
 
 bool HasAuxiliaryPayload(const ModPack& mod) noexcept
 {
-    return !mod.ui_layout.empty() || !mod.brightmaps.empty() || !mod.mapping.empty() ||
-           !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() || mod.session_media;
+    return !mod.ui_layout.empty() || !mod.scaling_rules.empty() || !mod.brightmaps.empty() ||
+           !mod.mapping.empty() || !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() ||
+           mod.session_media;
 }
 
 bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
@@ -829,6 +831,7 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
         ReadFirstLooseFont(path, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
                                   "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
     if (!ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) ||
+        !ReadLooseAsset(path, manifest.scaling_rules, mod.scaling_rules) ||
         !ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) ||
         !ReadLooseAsset(path, manifest.mapping, mod.mapping))
     {
@@ -845,7 +848,8 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
 
 bool HasDevelopmentAuxAssets(const modding::PackManifest& entry) noexcept
 {
-    return entry.movie || entry.media || entry.ui_layout || entry.brightmaps || entry.mapping;
+    return entry.movie || entry.media || entry.ui_layout || entry.scaling_rules ||
+           entry.brightmaps || entry.mapping;
 }
 
 std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)

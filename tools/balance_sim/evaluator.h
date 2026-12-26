@@ -28,6 +28,14 @@ int EvalEnemySpellDamage(const ScaledEnemy& enemy, const StatBlock& defender, in
                          int formation_id, int slot, double dmg_taken_mult, int party_edge_pct,
                          int world_tier = 0, int stat_scaling_pct = 125);
 
+int EvalEnemyBreathDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
+                          int formation_id, int slot, double dmg_taken_mult, int world_tier = 0,
+                          int stat_scaling_pct = 125);
+
+int EvalEnemyDrainDamage(const ScaledEnemy& enemy, const StatBlock& defender, int curve,
+                         int formation_id, int slot, double dmg_taken_mult, int world_tier = 0,
+                         int stat_scaling_pct = 125);
+
 int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int formation_id, int slot,
                    int world_tier = 0, int stat_scaling_pct = 125);
 

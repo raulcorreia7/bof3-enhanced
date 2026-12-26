@@ -16,7 +16,7 @@ extern "C" uint16_t NativeActiveBattleMagicAbilityID(void);
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"
-#include "runtime/scaling_math.h"
+#include "scaling/constants.h"
 #include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
 #include <algorithm>
@@ -111,7 +111,7 @@ uint8_t BossFlag()
         }
         const auto tier =
             bof3::ClassifyEnemyEncounterTier(encounter, enemy.enemy_id.byte.type, has_boss_hook);
-        if (runtime::detail::IsBossEncounterTier(tier))
+        if (scaling::IsBossEncounterTier(tier))
         {
             return static_cast<uint8_t>(FB_FLAG_BOSS);
         }

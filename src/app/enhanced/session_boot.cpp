@@ -2389,6 +2389,7 @@ void ConfigurePreHostRuntime(Session& app)
 {
     const std::filesystem::path install_dir = ExecutableDir();
     (void)runtime::data::LoadEncounterTierOverrides(install_dir);
+    (void)runtime::data::LoadScalingConfigOverrides(install_dir);
     (void)runtime::data::LoadMechanicCatalogOverrides(install_dir);
     platform::gfx::RegisterPostFilters();
     platform::gfx::RegisterTextureUpscaler();

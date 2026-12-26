@@ -6,7 +6,7 @@
 #include "base/math/endian.h"
 #include "base/math/hash.h"
 #include "runtime/gameplay.h"
-#include "runtime/scaling_math.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -2286,15 +2286,15 @@ extern "C"
     {
         int& accum = s_fast_run_accum[static_cast<std::size_t>(
             std::clamp(slot, 0, kFastRunMemberSlots - 1))];
-        return runtime::detail::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
-                                                         static_cast<int>(kFieldSpeedMin),
-                                                         static_cast<int>(kFieldSpeedFastRun));
+        return scaling::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
+                                                 static_cast<int>(kFieldSpeedMin),
+                                                 static_cast<int>(kFieldSpeedFastRun));
     }
 
     static Bof3HookResult OnWalkSpeedHook([[maybe_unused]] const Bof3HookEvent* event,
                                           Bof3HookPayload* payload, [[maybe_unused]] void* userdata)
     {
-        if (!s_fast_run || s_fast_run_speed == runtime::detail::kPercent || payload == nullptr ||
+        if (!s_fast_run || s_fast_run_speed == scaling::kPercent || payload == nullptr ||
             payload->argc < 2U)
         {
             return BOF3_HOOK_CONTINUE;

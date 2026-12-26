@@ -1,9 +1,6 @@
 #include "engine/settings/settings_table.h"
 
 #include "api/runtime/gameplay.h"
-#include "api/runtime/scaling_constants.h"
-#include "api/runtime/scaling_math.h"
-#include "api/runtime/scaling_system.h"
 #include "engine/feature_flags.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
@@ -11,6 +8,7 @@
 #include "engine/settings/settings_meta.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -165,9 +163,9 @@ constexpr int kPresetPercentApChallenge = 125;
 constexpr int kPresetPercentScalingOverdrive = 150;
 constexpr int kPresetFastRunSpeedModern = 125;
 constexpr int kPresetVibrationModern = 75;
-constexpr int kPresetSpellCritBalanced = runtime::detail::kSpellCritDefaultModern;
+constexpr int kPresetSpellCritBalanced = scaling::kSpellCritDefaultModern;
 constexpr int kPresetSpellCritDynamic = 10;
-constexpr int kPresetSpellCritChallenge = runtime::detail::kSpellCritDefaultModern;
+constexpr int kPresetSpellCritChallenge = scaling::kSpellCritDefaultModern;
 constexpr int kPresetSpellCritOverdrive = 15;
 constexpr int kPresetWorldTierDynamic = 2;
 constexpr int kPresetWorldTierChallenge = 5;
@@ -210,12 +208,12 @@ struct GameplayPresetSpec
     bool master_learn_all = false;
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
-    int leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    int leveling_speed = scaling::kLevelingSpeedNeutralPercent;
     int difficulty_scaling_mode = runtime::kDifficultyModeOff;
     int monster_level_scaling = runtime::kAreaScalingOff;
     int monster_level_offset = 0;
     int monster_level_target = 0;
-    int world_tier = runtime::detail::kWorldTierNeutral;
+    int world_tier = scaling::kWorldTierNeutral;
     int dragon_trial_director = runtime::kDirectorOff;
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
@@ -224,9 +222,9 @@ struct GameplayPresetSpec
     int steal_rate_percent = kPresetPercentDefault;
     int escape_rate_percent = kPresetPercentDefault;
     int scaling_curve = 0;
-    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
-    int boss_scaling_mode = runtime::detail::kBossScalingNative;
-    int max_level = runtime::detail::kMaxLevelRetail;
+    int enemy_pack_scaling = scaling::kEnemyPackDefault;
+    int boss_scaling_mode = scaling::kBossScalingNative;
+    int max_level = scaling::kMaxLevelRetail;
     int magic_int_scaling = kPresetPercentOff;
     int battle_regen_percent = kPresetPercentOff;
     int healing_int_scaling = kPresetPercentOff;
@@ -270,8 +268,8 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
         .scaling_curve = 1,
-        .boss_scaling_mode = runtime::detail::kBossScalingNative,
-        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = scaling::kBossScalingNative,
+        .max_level = scaling::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingBalanced,
         .battle_regen_percent = kPresetPercentScalingBalanced,
         .healing_int_scaling = kPresetPercentScalingBalanced,
@@ -312,9 +310,9 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
         .scaling_curve = 2,
-        .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
-        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
-        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .enemy_pack_scaling = scaling::kEnemyPackAdaptive,
+        .boss_scaling_mode = scaling::kBossScalingTiered,
+        .max_level = scaling::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingModern,
         .battle_regen_percent = kPresetPercentScalingModern,
         .healing_int_scaling = kPresetPercentScalingModern,
@@ -336,21 +334,20 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .always_run = true,
         .always_sort = true,
         .bench_exp_percent = kPresetBenchExpModern,
-        .field_step_regen =
-            runtime::detail::FieldRegenModeForPercent(kPresetFieldRegenChallengePercent),
+        .field_step_regen = scaling::FieldRegenModeForPercent(kPresetFieldRegenChallengePercent),
         .field_step_regen_percent = kPresetFieldRegenChallengePercent,
         .ap_cost_percent = kPresetPercentApChallenge,
         .dragon_ap_percent = kPresetPercentApChallenge,
-        .leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent,
+        .leveling_speed = scaling::kLevelingSpeedNeutralPercent,
         .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
         .monster_level_scaling = runtime::kAreaScalingOff,
         .monster_level_offset = 0,
         .world_tier = kPresetWorldTierChallenge,
         .dragon_trial_director = runtime::kDirectorAggressive,
         .scaling_curve = 3,
-        .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
-        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
-        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .enemy_pack_scaling = scaling::kEnemyPackAdaptive,
+        .boss_scaling_mode = scaling::kBossScalingTiered,
+        .max_level = scaling::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingModern,
         .battle_regen_percent = kPresetPercentRegenChallenge,
         .healing_int_scaling = kPresetPercentScalingModern,
@@ -393,9 +390,9 @@ constexpr std::array<GameplayPresetSpec, 5> kGameplayPresets = {{
         .steal_rate_mode = 2,
         .escape_rate_mode = 3,
         .scaling_curve = 4,
-        .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
-        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
-        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .enemy_pack_scaling = scaling::kEnemyPackAdaptive,
+        .boss_scaling_mode = scaling::kBossScalingTiered,
+        .max_level = scaling::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingOverdrive,
         .battle_regen_percent = kPresetPercentScalingOverdrive,
         .healing_int_scaling = kPresetPercentScalingOverdrive,
@@ -1245,13 +1242,13 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.hdr_mode = static_cast<int>(platform::gfx::HdrMode::Off);
     settings.tonemap_mode = static_cast<int>(platform::gfx::TonemapMode::None);
     settings.linear_filter = false;
-    settings.cheats.leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    settings.cheats.leveling_speed = scaling::kLevelingSpeedNeutralPercent;
     settings.cheats.monster_level_scaling = runtime::kAreaScalingOff;
     settings.cheats.monster_level_offset = 0;
     settings.cheats.monster_level_target = 0;
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
-    settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    settings.cheats.world_tier = scaling::kWorldTierNeutral;
     settings.cheats.dragon_trial_director = runtime::kDirectorOff;
     settings.cheats.party_change_anywhere = runtime::kPartyChangeOff;
     settings.debug_noclip = false;

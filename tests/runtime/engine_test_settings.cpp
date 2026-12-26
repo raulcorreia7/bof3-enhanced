@@ -16,7 +16,7 @@
 #include "platform/video/video.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
-#include "runtime/scaling_constants.h"
+#include "scaling/constants.h"
 #include "ui/screens/overlay.h"
 
 #include <array>
@@ -269,7 +269,7 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     }
     if (spec.id == "cheats.leveling_speed")
     {
-        return runtime::detail::kLevelingSpeedNeutralPercent;
+        return scaling::kLevelingSpeedNeutralPercent;
     }
     return spec.default_int;
 }

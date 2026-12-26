@@ -4,6 +4,7 @@
 #include "base/log/log.h"
 #include "base/math/hash.h"
 #include "base/os/os.h"
+#include "engine/data/data_loaders.h"
 #include "engine/hud_layout.h"
 #include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
@@ -64,6 +65,10 @@ std::pair<std::string_view, std::string_view> AuxiliaryKey(const ModPack& pack) 
     {
         return {"ui_layout", pack.ui_layout};
     }
+    if (!pack.scaling_rules.empty())
+    {
+        return {"scaling_rules", pack.scaling_rules};
+    }
     if (!pack.brightmaps.empty())
     {
         return {"brightmaps", pack.brightmaps};
@@ -112,13 +117,19 @@ std::string SelectionKey(const ModPack& pack)
     std::string source;
     const auto [kind, data] = ResolveSelectionPayload(pack, source);
     std::string combined;
-    combined.reserve(data.size() + 2U + pack.font_hex.size() + pack.ui_layout.size());
+    combined.reserve(data.size() + 3U + pack.font_hex.size() + pack.ui_layout.size() +
+                     pack.scaling_rules.size());
     combined.append(data).push_back('\0');
     combined.append(pack.font_hex);
     if (kind != "ui_layout" && !pack.ui_layout.empty())
     {
         combined.push_back('\0');
         combined.append(pack.ui_layout);
+    }
+    if (kind != "scaling_rules" && !pack.scaling_rules.empty())
+    {
+        combined.push_back('\0');
+        combined.append(pack.scaling_rules);
     }
     std::string digest;
     picosha2::hash256_hex_string(combined, digest);
@@ -168,6 +179,8 @@ bool ValidDisplayPayload(const ModPack& pack)
 {
     return (pack.theme.empty() || ui::ValidateModTheme(pack.theme)) &&
            (pack.ui_layout.empty() || runtime::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
+           (pack.scaling_rules.empty() ||
+            runtime::data::ValidateScalingConfigTOML(pack.scaling_rules)) &&
            (pack.brightmaps.empty() ||
             ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
@@ -191,6 +204,7 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
            (!lhs.profile.empty() && !rhs.profile.empty()) ||
            (!lhs.localization.empty() && !rhs.localization.empty()) ||
            (!lhs.ui_layout.empty() && !rhs.ui_layout.empty()) ||
+           (!lhs.scaling_rules.empty() && !rhs.scaling_rules.empty()) ||
            (!lhs.brightmaps.empty() && !rhs.brightmaps.empty());
 }
 } // namespace
@@ -259,6 +273,11 @@ void ModManager::SetHardcore(bool hardcore) noexcept
         m_impl->allow_native_mods = false;
         m_impl->unrestricted_mods = false;
         UnloadNativeMods();
+        if (std::ranges::any_of(m_impl->items, [](const auto& item)
+                                { return item.enabled && !item.pack.scaling_rules.empty(); }))
+        {
+            (void)runtime::data::ApplyModScalingConfigTOML({});
+        }
     }
 }
 
@@ -328,6 +347,11 @@ ModManager::~ModManager()
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
         (void)runtime::ApplyWidescreenHUDLayout({});
+    }
+    if (std::ranges::any_of(m_impl->items, [](const auto& item)
+                            { return item.enabled && !item.pack.scaling_rules.empty(); }))
+    {
+        (void)runtime::data::ApplyModScalingConfigTOML({});
     }
     if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.brightmaps.empty(); }))
@@ -919,6 +943,11 @@ bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
     {
         return false;
     }
+    if (!pack.scaling_rules.empty() && !runtime::data::ApplyModScalingConfigTOML(
+                                           disabling ? std::string_view{} : pack.scaling_rules))
+    {
+        return false;
+    }
     if (pack.brightmaps.empty())
     {
         return true;
@@ -931,6 +960,10 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {
     const auto& pack = item.pack;
+    if (!item.enabled && !pack.scaling_rules.empty() && (m_impl->vanilla || m_impl->hardcore))
+    {
+        return false;
+    }
     if ((pack.native && !ApplyNativePlugin(item)) || !ApplyVisualModPayload(pack, item.enabled) ||
         !ApplyLocalizationPayload(m_localization, pack, item.enabled))
     {

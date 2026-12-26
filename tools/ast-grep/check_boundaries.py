@@ -142,7 +142,9 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
     return missing
 
 
-CANONICAL_NAMESPACES = frozenset({"core", "platform", "psx", "runtime", "ui", "modding", "bof3"})
+CANONICAL_NAMESPACES = frozenset(
+    {"core", "platform", "psx", "runtime", "scaling", "ui", "modding", "bof3"}
+)
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
 CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
     "core": frozenset({"cache", "json", "memory", "jobs"}),
@@ -154,6 +156,7 @@ GENERIC_LAYER_DIRS = (
     "src/base/",
     "src/platform/",
     "src/runtime/",
+    "src/scaling/",
     "src/engine/",
     "src/ui/",
     "src/features/",
@@ -421,6 +424,7 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/platform/window/host.cpp", ("platform", "platform::gfx")),
     ("src/platform/", ("platform",)),
     ("src/runtime/", ("runtime",)),
+    ("src/scaling/", ("scaling",)),
     ("src/ui/", ("ui",)),
     ("src/updater/", ("runtime",)),
 )

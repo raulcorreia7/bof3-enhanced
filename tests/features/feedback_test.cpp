@@ -1088,11 +1088,11 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
     CHECK(runtime::data::LoadMechanicCatalogOverrides(tmp_root));
     CHECK(runtime::HasEncounterTierOverrides());
 
-    runtime::detail::EnemyEncounterTier tier{};
+    scaling::EnemyEncounterTier tier{};
     CHECK(runtime::LookupEncounterIdTierOverride(42, tier));
-    CHECK(tier == runtime::detail::EnemyEncounterTier::SuperBoss);
+    CHECK(tier == scaling::EnemyEncounterTier::SuperBoss);
     CHECK(runtime::LookupEnemyTypeTierOverride(17U, tier));
-    CHECK(tier == runtime::detail::EnemyEncounterTier::MiniBoss);
+    CHECK(tier == scaling::EnemyEncounterTier::MiniBoss);
     CHECK_FALSE(runtime::LookupEncounterIdTierOverride(99, tier));
 
     CHECK(runtime::LookupAbilityVisualProfile(91U).start_rgb == 0x112233U);

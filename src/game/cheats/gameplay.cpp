@@ -15,9 +15,7 @@
 #include "game/qol/qol_system.h"
 #include "game/runtime_lifecycle.h"
 
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "scaling/constants.h"
 
 #include <algorithm>
 #include <array>
@@ -163,14 +161,14 @@ RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
 
 void ApplyManagedCaps(const runtime::CheatFrame& frame)
 {
-    const bool unlocked_levels = frame.max_level > runtime::detail::kMaxLevelRetail;
+    const bool unlocked_levels = frame.max_level > scaling::kMaxLevelRetail;
     const bool lift_battle_caps = frame.uncapped_damage || unlocked_levels ||
                                   frame.monster_level_scaling > runtime::kAreaScalingOff;
-    s_managed_caps[kCapDamage].Apply(frame.uncapped_damage, runtime::detail::kDamageCapUncapped);
-    s_managed_caps[kCapStat].Apply(lift_battle_caps, runtime::detail::kBattleStatCap);
-    s_managed_caps[kCapEnemyLevel].Apply(lift_battle_caps, runtime::detail::kEnemyLevelCap);
-    s_managed_caps[kCapHp].Apply(unlocked_levels, runtime::detail::kEnemyHpCap);
-    s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
+    s_managed_caps[kCapDamage].Apply(frame.uncapped_damage, scaling::kDamageCapUncapped);
+    s_managed_caps[kCapStat].Apply(lift_battle_caps, scaling::kBattleStatCap);
+    s_managed_caps[kCapEnemyLevel].Apply(lift_battle_caps, scaling::kEnemyLevelCap);
+    s_managed_caps[kCapHp].Apply(unlocked_levels, scaling::kEnemyHpCap);
+    s_managed_caps[kCapAp].Apply(unlocked_levels, scaling::kEnemyApCap);
 }
 
 void ResetGameplaySubsystems() noexcept
@@ -252,8 +250,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
     HookSystem::BindSlot(HookSlot::Gameplay, &Rewards_FilterValue, &Rewards_OnEvent);
-    const bool hook_level_up =
-        frame.level_lock != 0U || frame.max_level > runtime::detail::kMaxLevelRetail;
+    const bool hook_level_up = frame.level_lock != 0U || frame.max_level > scaling::kMaxLevelRetail;
     HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(),
                          hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
     PartyEditorDropRegrantedAbilities();

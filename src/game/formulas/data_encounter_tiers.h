@@ -4,7 +4,7 @@
 
 #include "battle/records.h"
 #include "runtime/encounter_tier_overrides.h"
-#include "runtime/scaling_math.h"
+#include "scaling/constants.h"
 
 #include <algorithm>
 #include <array>
@@ -21,74 +21,74 @@ namespace bof3
 struct EncounterTierEntry
 {
     BattleEncounterId encounter;
-    runtime::detail::EnemyEncounterTier tier;
+    scaling::EnemyEncounterTier tier;
 };
 
 inline constexpr std::array<EncounterTierEntry, 52> kEncounterTierEntries = {{
-    {BATTLE_ENC_GARY_MOGU, runtime::detail::EnemyEncounterTier::ScriptedEvent},
-    {BATTLE_ENC_NUE_MOUNT_GLAUS, runtime::detail::EnemyEncounterTier::ScriptedEvent},
-    {BATTLE_ENC_NUE_CAVE, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_MINER_ENGINEER, runtime::detail::EnemyEncounterTier::Normal},
-    {BATTLE_ENC_ENGINEER_FOREMAN, runtime::detail::EnemyEncounterTier::Normal},
-    {BATTLE_ENC_MINER_FOREMAN, runtime::detail::EnemyEncounterTier::Normal},
-    {BATTLE_ENC_WORKER_OPERATOR, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_TORAST, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_KASSEN, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_GALTEL, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_DOKSEN, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_AMALGAM, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_BALIO_SUNDER_CAPTURE, runtime::detail::EnemyEncounterTier::ScriptedEvent},
-    {BATTLE_ENC_ROCKY, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_POOCH, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_BALIO_SUNDER_RESCUE, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_MUTANT, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_CONTEST_CLAW, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_CONTEST_CAWER, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_CONTEST_PATRIO, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_CONTEST_EMITAI, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_CONTEST_GARR, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_BULLY, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_STALLION, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_BEYD_TRAINING_1, runtime::detail::EnemyEncounterTier::ScriptedEvent},
-    {BATTLE_ENC_BEYD_TRAINING_2, runtime::detail::EnemyEncounterTier::ScriptedEvent},
-    {BATTLE_ENC_BEYD_ZIG_DUEL, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_GAZER, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_DOLPHIN, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_GISSHAN, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_GARR_ANGEL_TOWER, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_DRAGON_ZOMBIE, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_WERETIGER, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_MIKBA, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_GAIST, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_ANGLER, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_ELDER, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_AMMONITE, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_SAMPLE_1, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_2, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_3, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_4, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_5, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_6, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_7, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_8, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_9, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SAMPLE_10, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_MANMO, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_CHIMERA, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_ARWAN, runtime::detail::EnemyEncounterTier::MajorBoss},
-    {BATTLE_ENC_DRAGON_LORD, runtime::detail::EnemyEncounterTier::SuperBoss},
+    {BATTLE_ENC_GARY_MOGU, scaling::EnemyEncounterTier::ScriptedEvent},
+    {BATTLE_ENC_NUE_MOUNT_GLAUS, scaling::EnemyEncounterTier::ScriptedEvent},
+    {BATTLE_ENC_NUE_CAVE, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_MINER_ENGINEER, scaling::EnemyEncounterTier::Normal},
+    {BATTLE_ENC_ENGINEER_FOREMAN, scaling::EnemyEncounterTier::Normal},
+    {BATTLE_ENC_MINER_FOREMAN, scaling::EnemyEncounterTier::Normal},
+    {BATTLE_ENC_WORKER_OPERATOR, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_TORAST, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_KASSEN, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_GALTEL, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_DOKSEN, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_AMALGAM, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_BALIO_SUNDER_CAPTURE, scaling::EnemyEncounterTier::ScriptedEvent},
+    {BATTLE_ENC_ROCKY, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_POOCH, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_BALIO_SUNDER_RESCUE, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_MUTANT, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_CONTEST_CLAW, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_CONTEST_CAWER, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_CONTEST_PATRIO, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_CONTEST_EMITAI, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_CONTEST_GARR, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_BULLY, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_STALLION, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_BEYD_TRAINING_1, scaling::EnemyEncounterTier::ScriptedEvent},
+    {BATTLE_ENC_BEYD_TRAINING_2, scaling::EnemyEncounterTier::ScriptedEvent},
+    {BATTLE_ENC_BEYD_ZIG_DUEL, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_GAZER, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_DOLPHIN, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_GISSHAN, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_GARR_ANGEL_TOWER, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_DRAGON_ZOMBIE, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_WERETIGER, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_MIKBA, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_GAIST, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_ANGLER, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_ELDER, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_AMMONITE, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_SAMPLE_1, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_2, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_3, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_4, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_5, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_6, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_7, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_8, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_9, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SAMPLE_10, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_MANMO, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_CHIMERA, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_ARWAN, scaling::EnemyEncounterTier::MajorBoss},
+    {BATTLE_ENC_DRAGON_LORD, scaling::EnemyEncounterTier::SuperBoss},
 }};
 
 inline constexpr std::array<EncounterTierEntry, 3> kLateEncounterTierEntries = {{
-    {BATTLE_ENC_HUGE_SLUG, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_SHROOM, runtime::detail::EnemyEncounterTier::MiniBoss},
-    {BATTLE_ENC_MYRIA, runtime::detail::EnemyEncounterTier::SuperBoss},
+    {BATTLE_ENC_HUGE_SLUG, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_SHROOM, scaling::EnemyEncounterTier::MiniBoss},
+    {BATTLE_ENC_MYRIA, scaling::EnemyEncounterTier::SuperBoss},
 }};
 
 [[nodiscard]] consteval auto BuildEncounterTierTable() noexcept
 {
-    std::array<runtime::detail::EnemyEncounterTier, BATTLE_ENC_COUNT> table{};
-    table.fill(runtime::detail::EnemyEncounterTier::Normal);
+    std::array<scaling::EnemyEncounterTier, BATTLE_ENC_COUNT> table{};
+    table.fill(scaling::EnemyEncounterTier::Normal);
     for (const auto& entry : kEncounterTierEntries)
     {
         table[static_cast<std::size_t>(entry.encounter)] = entry.tier;
@@ -138,12 +138,12 @@ template <std::size_t N>
                                { return EnemyTypeByte(id) == enemy_type; });
 }
 
-[[nodiscard]] constexpr runtime::detail::EnemyEncounterTier
+[[nodiscard]] constexpr scaling::EnemyEncounterTier
 ResolveEnemyEncounterTier(int encounter_id) noexcept
 {
     if !consteval
     {
-        runtime::detail::EnemyEncounterTier overridden{};
+        scaling::EnemyEncounterTier overridden{};
         if (runtime::LookupEncounterIdTierOverride(encounter_id, overridden))
         {
             return overridden;
@@ -151,22 +151,22 @@ ResolveEnemyEncounterTier(int encounter_id) noexcept
     }
     if (encounter_id <= BATTLE_ENC_RANDOM)
     {
-        return runtime::detail::EnemyEncounterTier::Normal;
+        return scaling::EnemyEncounterTier::Normal;
     }
     const auto idx = static_cast<std::size_t>(encounter_id);
     if (idx < kEncounterTierTable.size())
     {
         return kEncounterTierTable[idx];
     }
-    return runtime::detail::EnemyEncounterTier::MajorBoss;
+    return scaling::EnemyEncounterTier::MajorBoss;
 }
 
-[[nodiscard]] constexpr runtime::detail::EnemyEncounterTier
+[[nodiscard]] constexpr scaling::EnemyEncounterTier
 ClassifyEnemyTypeOverride(std::uint8_t enemy_type, bool& matched) noexcept
 {
     if !consteval
     {
-        runtime::detail::EnemyEncounterTier overridden{};
+        scaling::EnemyEncounterTier overridden{};
         if (runtime::LookupEnemyTypeTierOverride(enemy_type, overridden))
         {
             matched = true;
@@ -176,43 +176,43 @@ ClassifyEnemyTypeOverride(std::uint8_t enemy_type, bool& matched) noexcept
     matched = true;
     if (ContainsEnemyId(kScriptedEnemyIds, enemy_type))
     {
-        return runtime::detail::EnemyEncounterTier::ScriptedEvent;
+        return scaling::EnemyEncounterTier::ScriptedEvent;
     }
     if (ContainsEnemyId(kSuperBossEnemyIds, enemy_type))
     {
-        return runtime::detail::EnemyEncounterTier::SuperBoss;
+        return scaling::EnemyEncounterTier::SuperBoss;
     }
     if (ContainsEnemyId(kMajorBossEnemyIds, enemy_type))
     {
-        return runtime::detail::EnemyEncounterTier::MajorBoss;
+        return scaling::EnemyEncounterTier::MajorBoss;
     }
     if (enemy_type == EnemyTypeByte(ENEMY_ID_MAGE_GOO))
     {
-        return runtime::detail::EnemyEncounterTier::Normal;
+        return scaling::EnemyEncounterTier::Normal;
     }
     if (ContainsEnemyId(kMiniBossEnemyIds, enemy_type) ||
         (enemy_type >= EnemyTypeByte(ENEMY_ID_SAMPLE_1) &&
          enemy_type <= EnemyTypeByte(ENEMY_ID_SAMPLE_12)))
     {
-        return runtime::detail::EnemyEncounterTier::MiniBoss;
+        return scaling::EnemyEncounterTier::MiniBoss;
     }
     matched = false;
-    return runtime::detail::EnemyEncounterTier::Normal;
+    return scaling::EnemyEncounterTier::Normal;
 }
 
-[[nodiscard]] constexpr runtime::detail::EnemyEncounterTier
+[[nodiscard]] constexpr scaling::EnemyEncounterTier
 ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_boss_hook) noexcept
 {
     // Explicit ScriptedEvent encounters take precedence over enemy_type overrides.
-    if (encounter_id != BATTLE_ENC_RANDOM && ResolveEnemyEncounterTier(encounter_id) ==
-                                                 runtime::detail::EnemyEncounterTier::ScriptedEvent)
+    if (encounter_id != BATTLE_ENC_RANDOM &&
+        ResolveEnemyEncounterTier(encounter_id) == scaling::EnemyEncounterTier::ScriptedEvent)
     {
-        return runtime::detail::EnemyEncounterTier::ScriptedEvent;
+        return scaling::EnemyEncounterTier::ScriptedEvent;
     }
     bool type_matched = false;
-    const runtime::detail::EnemyEncounterTier type_tier =
+    const scaling::EnemyEncounterTier type_tier =
         ClassifyEnemyTypeOverride(enemy_type, type_matched);
-    if (type_matched && type_tier != runtime::detail::EnemyEncounterTier::Normal)
+    if (type_matched && type_tier != scaling::EnemyEncounterTier::Normal)
     {
         return type_tier;
     }
@@ -224,7 +224,7 @@ ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_b
     {
         return type_tier;
     }
-    return has_boss_hook ? runtime::detail::EnemyEncounterTier::MajorBoss
-                         : runtime::detail::EnemyEncounterTier::Normal;
+    return has_boss_hook ? scaling::EnemyEncounterTier::MajorBoss
+                         : scaling::EnemyEncounterTier::Normal;
 }
 } // namespace bof3

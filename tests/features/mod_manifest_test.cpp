@@ -375,6 +375,7 @@ id = "widescreen-hud"
 name = "Widescreen HUD"
 default_enabled = true
 ui_layout = "hud_layout.toml"
+scaling_rules = "scaling.toml"
 brightmaps = "brightmaps.toml"
 mapping = "mapping.toml"
 )";
@@ -392,6 +393,7 @@ mapping = "mapping.toml"
     }
     CHECK(pack->default_enabled);
     CHECK(pack->ui_layout.value_or("") == "hud_layout.toml");
+    CHECK(pack->scaling_rules.value_or("") == "scaling.toml");
     CHECK(pack->brightmaps.value_or("") == "brightmaps.toml");
     CHECK(pack->mapping.value_or("") == "mapping.toml");
 

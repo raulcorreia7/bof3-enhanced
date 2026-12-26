@@ -3,9 +3,8 @@
 
 #include "rewards.h"
 #include "rewards_internal.h"
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
-#include "runtime/scaling_system.h"
+#include "runtime/encounter_tier_overrides.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -366,7 +365,7 @@ static int64_t EvalLearnModeDenom(int64_t denom, int attempts, bool& advance_att
 
 static int64_t ApplyMechanicsRateMult(int64_t value, int64_t ceiling) noexcept
 {
-    const double mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const double mult = runtime::HostScalingConfig().Curve(ActiveScaleCurve()).mechanics_rate_mult;
     if (value <= 0 || mult == 1.0)
     {
         return value;
@@ -376,7 +375,9 @@ static int64_t ApplyMechanicsRateMult(int64_t value, int64_t ceiling) noexcept
 
 static int64_t EffectiveLootRateBonusPct() noexcept
 {
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
+    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier(), 1, sc::kMaxLevelRetail,
+                                                       &runtime::HostScalingConfig())
+                                  .rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
     return std::max<int64_t>(diff_bonus, wt_rate_bonus);
@@ -406,7 +407,8 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
         .factor = s_options.learn_rate_percent,
     });
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const double mech_mult =
+        runtime::HostScalingConfig().Curve(ActiveScaleCurve()).mechanics_rate_mult;
     if (filtered > 1 && (total_bonus > 0 || mech_mult != 1.0))
     {
         const double combined_pct = static_cast<double>(sc::kPercent + total_bonus) * mech_mult;
@@ -487,7 +489,8 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         break;
     }
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const double mech_mult =
+        runtime::HostScalingConfig().Curve(ActiveScaleCurve()).mechanics_rate_mult;
     const sc::ScalingPlan plan =
         sc::ScalingPlan{
             .base_value = result,
@@ -591,7 +594,8 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
         scaled = ApplyDropRollSmoothing(scaled, enemy_type);
     }
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const double mech_mult =
+        runtime::HostScalingConfig().Curve(ActiveScaleCurve()).mechanics_rate_mult;
     const sc::ScalingPlan plan =
         sc::ScalingPlan{
             .base_value = scaled,
@@ -640,7 +644,8 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
     const sc::ScaleCurve curve = ActiveScaleCurve();
     if (curve != sc::ScaleCurve::Off || EffectiveWorldTier() > sc::kWorldTierNeutral)
     {
-        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, EffectiveWorldTier());
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, EffectiveWorldTier(),
+                                              &runtime::HostScalingConfig());
     }
     return adjusted;
 }
@@ -844,23 +849,29 @@ int64_t HandleSkillInkFreeHook(int64_t value, va_list context)
 int64_t HandleApCostHook(int64_t value, va_list context)
 {
     (void)context;
-    const double wt_ap = sc::EvalWorldTierProfile(EffectiveWorldTier()).party_ap_cost_mult;
+    const sc::ScalingConfig& cfg = runtime::HostScalingConfig();
+    const double wt_ap =
+        sc::EvalWorldTierProfile(EffectiveWorldTier(), 1, sc::kMaxLevelRetail, &cfg)
+            .party_ap_cost_mult;
     return sc::ScaleEconomyPrice({
         .kind = sc::EconomyKind::ApCost,
         .value = value,
         .percent = s_options.ap_cost_percent,
-        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).ap_cost_mult * wt_ap,
+        .curve_mult = cfg.Curve(ActiveScaleCurve()).ap_cost_mult * wt_ap,
     });
 }
 
 int64_t HandleDragonApCostHook(int64_t value, va_list context)
 {
-    const double wt_ap = sc::EvalWorldTierProfile(EffectiveWorldTier()).party_ap_cost_mult;
+    const sc::ScalingConfig& cfg = runtime::HostScalingConfig();
+    const double wt_ap =
+        sc::EvalWorldTierProfile(EffectiveWorldTier(), 1, sc::kMaxLevelRetail, &cfg)
+            .party_ap_cost_mult;
     const int64_t upkeep = sc::ScaleEconomyPrice({
         .kind = sc::EconomyKind::DragonApCost,
         .value = value,
         .percent = s_options.dragon_ap_percent,
-        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult * wt_ap,
+        .curve_mult = cfg.Curve(ActiveScaleCurve()).dragon_ap_mult * wt_ap,
     });
     if (g_GameMode != GAME_MODE_BATTLE || s_options.battle_regen_percent == 0)
     {
@@ -895,6 +906,7 @@ int64_t HandleEquipRegenHook(int64_t value, va_list context)
         .percent = field_regen_pct,
         .curve = ActiveScaleCurve(),
         .world_tier = EffectiveWorldTier(),
+        .config = &runtime::HostScalingConfig(),
     });
 }
 

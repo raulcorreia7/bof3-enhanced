@@ -26,6 +26,16 @@ class BoundaryStructureTests(unittest.TestCase):
         ):
             self.assertEqual(check_boundaries.layer(path), "core", path)
 
+    def test_scaling_package_layer_and_namespace(self) -> None:
+        self.assertEqual(
+            check_boundaries.layer("src/scaling/include/scaling/formulas.h"), "scaling"
+        )
+        self.assertEqual(check_boundaries.layer("src/scaling/src/formulas.cpp"), "scaling")
+        self.assertEqual(
+            check_boundaries.expected_directory_namespaces("src/scaling/include/scaling/config.h"),
+            ("scaling",),
+        )
+
     def test_longest_prefix_prevents_parent_layer_shadowing(self) -> None:
         layers = [
             ("engine", "src/engine/"),
@@ -104,6 +114,7 @@ class BoundaryStructureTests(unittest.TestCase):
                         "namespace platform::media {}",
                         "namespace psx {}",
                         "namespace runtime {}",
+                        "namespace scaling {}",
                         "namespace ui {}",
                         "namespace modding {}",
                         "namespace bof3 {}",

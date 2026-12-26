@@ -489,13 +489,14 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 30> kKeys{
-        "schema",       "api_version",     "id",        "name",       "description",
-        "api",          "scripts",         "internals", "version",    "dependencies",
-        "settings",     "capabilities",    "author",    "category",   "min_engine_version",
-        "heap_mb",      "interrupts",      "native",    "theme",      "profile",
-        "localization", "emblem",          "font",      "textures",   "movie",
-        "media",        "default_enabled", "ui_layout", "brightmaps", "mapping"};
+    constexpr std::array<std::string_view, 31> kKeys{
+        "schema",       "api_version",     "id",        "name",          "description",
+        "api",          "scripts",         "internals", "version",       "dependencies",
+        "settings",     "capabilities",    "author",    "category",      "min_engine_version",
+        "heap_mb",      "interrupts",      "native",    "theme",         "profile",
+        "localization", "emblem",          "font",      "textures",      "movie",
+        "media",        "default_enabled", "ui_layout", "scaling_rules", "brightmaps",
+        "mapping"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -568,6 +569,7 @@ bool ReadOptionalPackMeta(const toml::table& root, PackManifest& pack)
         pack.default_enabled = *enabled;
     }
     return OptionalSafePath(root, "ui_layout", pack.ui_layout) &&
+           OptionalSafePath(root, "scaling_rules", pack.scaling_rules) &&
            OptionalSafePath(root, "brightmaps", pack.brightmaps) &&
            OptionalSafePath(root, "mapping", pack.mapping);
 }
@@ -755,6 +757,7 @@ bool PackShape(const toml::table& root)
                          static_cast<std::size_t>(root.contains("localization")) +
                          static_cast<std::size_t>(textures) + static_cast<std::size_t>(movie);
     const auto aux = static_cast<std::size_t>(root.contains("ui_layout")) +
+                     static_cast<std::size_t>(root.contains("scaling_rules")) +
                      static_cast<std::size_t>(root.contains("brightmaps")) +
                      static_cast<std::size_t>(root.contains("mapping")) +
                      static_cast<std::size_t>(root.contains("media"));
@@ -864,9 +867,9 @@ std::size_t NextReady(std::span<const Node> mods, std::span<const std::vector<st
 
 bool HasPayloadKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 9> kPayloadKeys{
-        "theme",    "profile",   "localization", "emblem", "font",
-        "textures", "ui_layout", "brightmaps",   "mapping"};
+    constexpr std::array<std::string_view, 10> kPayloadKeys{
+        "theme",    "profile",   "localization",  "emblem",     "font",
+        "textures", "ui_layout", "scaling_rules", "brightmaps", "mapping"};
     return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
 }
 

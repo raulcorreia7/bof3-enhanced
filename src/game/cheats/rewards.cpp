@@ -3,8 +3,9 @@
 #include "../qol/party_swap.h"
 #include "../runtime_lifecycle.h"
 #include "rewards_internal.h"
-#include "runtime/scaling_constants.h"
-#include "runtime/scaling_math.h"
+#include "runtime/encounter_tier_overrides.h"
+#include "scaling/director.h"
+#include "scaling/formulas.h"
 
 #include <algorithm>
 #include <array>
@@ -456,7 +457,7 @@ static void HandleBattleEndEvent(va_list context)
         (result == kBattleVictory || result == kBattleDefeat || result == kBattleEndToArea))
     {
         sc::StepDragonTrialDirector(s_director_state, s_options.dragon_trial_director,
-                                    BuildDirectorSample(result));
+                                    BuildDirectorSample(result), &runtime::HostScalingConfig());
     }
     HandleBattleEndRecovery(result);
     DispatchAutoSort(-1, -1, 0);
