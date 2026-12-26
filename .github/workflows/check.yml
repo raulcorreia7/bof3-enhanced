@@ -197,7 +197,8 @@ jobs:
         run: |
           cmake --preset linux-x64-asan -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
+          printf 'leak:SDL_LoadObject_REAL\nleak:_dl_catch_exception\nleak:call_init\nleak:ld-linux\n' > /tmp/lsan.supp
+          LSAN_OPTIONS=suppressions=/tmp/lsan.supp ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:

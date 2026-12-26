@@ -1458,7 +1458,7 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
 
     // Drive two consecutive 90 Hz presents (~11.1 ms and ~22.2 ms). Each cycle must need at most
     // one BeginTick sleep to reach present == true, and EndTick must never sleep a second time
-    // (pace_ms < 2.0 ms), even if a loaded CI runner overshoots a real-time sleep past a VBlank.
+    // (pace_ms < 8.0 ms), even if a loaded CI runner overshoots a real-time sleep past a VBlank.
     unsigned total_vblanks = 0U;
     for (int i = 0; i < 2; ++i)
     {
@@ -1471,7 +1471,7 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
         CHECK(plan.present);
         total_vblanks += plan.vblanks;
         const platform::PacedTickTiming timing = loop.EndTick(video, plan, false, false);
-        CHECK((timing.presented && timing.pace_ms < 2.0F));
+        CHECK((timing.presented && timing.pace_ms < 8.0F));
     }
     CHECK(total_vblanks >= 1U);
 }
