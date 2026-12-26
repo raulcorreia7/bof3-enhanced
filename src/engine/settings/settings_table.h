@@ -150,7 +150,6 @@ struct SettingSpec
 
 [[nodiscard]] std::string_view SettingConfigSection(const SettingSpec& spec) noexcept;
 [[nodiscard]] std::string_view SettingConfigKey(const SettingSpec& spec) noexcept;
-[[nodiscard]] std::span<const std::string_view> SettingConfigSectionOrder() noexcept;
 
 enum class LookPreset : std::uint8_t
 {

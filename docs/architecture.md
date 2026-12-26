@@ -74,10 +74,20 @@ flowchart TD
 ### Key architectural contracts
 
 - **`platform_api` (`src/platform/api/`)**: pure zero-SDL3 `INTERFACE` target defining opaque
-  handles, engine-owned `HostEvent`, `IHostVideo`, `IUi2dRenderer`, `IWindowHost`,
-  `ILauncherWindow`, `IHostOs`, and backend factories (`CreateVideoBackend`, `CreateAudioBackend`,
-  `CreateInputBackend`, `CreateWindowHost`, `CreateLauncherWindow`). Upper layers (`src/engine/`,
-  `src/features/`, `src/ui/`, `src/launcher/`) have zero `<SDL3/*>` includes.
+  handles, shared video enums/POD types (`video_types.h`), engine-owned `HostEvent`, `IHostVideo`,
+  `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`, and backend factories
+  (`CreateVideoBackend`, `CreateAudioBackend`, `CreateInputBackend`, `CreateWindowHost`,
+  `CreateLauncherWindow`). Upper layers (`src/engine/`, `src/features/`, `src/ui/`, `src/launcher/`)
+  have zero `<SDL3/*>` includes, and `src/engine/settings/video_settings.h` plus
+  `src/ui/screens/views.h` depend only on `platform/api/video_types.h` rather than concrete
+  `platform/video/video.h`.
+- **Deep-module private-header locks & shift-left size ratchet**: `arch_rules.txt` permanently
+  forbids cross-module includes of private internal headers (`src/ui/screens/internal.h`,
+  `src/features/mods/script/detail/*`, `src/platform/video/sdl/internal.h`,
+  `src/engine/settings/settings_detail.h`, `src/game/hooks/hook_internal.h`). In addition,
+  `tools/ast-grep/check_boundaries.py` enforces a shrink-only LOC budget (`<= 800` LOC for headers,
+  `<= 2,000` LOC for source TUs, with existing oversized files ratcheted in `FILE_SIZE_BASELINE`) on
+  every `make check-boundaries` run.
 - **Domain settings + `ISettingsRegistry` (`src/engine/settings/`)**: `options.h` composes seven
   focused domain headers (`cli_options.h`, `video_settings.h`, `audio_settings.h`,
   `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat

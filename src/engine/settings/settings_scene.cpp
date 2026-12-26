@@ -2,7 +2,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "platform/video/video.h"
+#include "platform/api/video_types.h"
 
 #include <array>
 #include <cstddef>

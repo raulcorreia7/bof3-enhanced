@@ -9,8 +9,8 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
+#include "platform/api/video_types.h"
 #include "platform/video/hdr_color.h"
-#include "platform/video/video.h"
 
 #include <algorithm>
 #include <array>
@@ -440,6 +440,7 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.aspect", "display.resolution"},
     {"video.widescreen", "display.resolution"},
     {"video.tex_3d_filter", "display.rendering", "texture_filter"},
+    {"video.pixel_art_smoothing", "display.rendering"},
     {"video.aa_mode", "display.rendering", "aa"},
     {"video.texture_scale", "display.rendering"},
     {"video.texture_policy", "display.rendering"},
@@ -576,44 +577,6 @@ ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
     return {section, key};
 }
 
-constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
-    "display",
-    "display.window",
-    "display.resolution",
-    "display.rendering",
-    "display.filters",
-    "display.color",
-    "display.hud",
-    "display.accessibility",
-    "display.atmosphere",
-    "audio.volume",
-    "audio.output",
-    "audio.behavior",
-    "gameplay.speed",
-    "gameplay.qol",
-    "gameplay.fixes",
-    "gameplay.recovery",
-    "cheats.rewards",
-    "cheats.battle",
-    "cheats.scaling",
-    "cheats.skills",
-    "cheats.exploration",
-    "cheats.minigames",
-    "cheats.level_lock",
-    "controls.options",
-    "controls.prompts",
-    "controls.radial",
-    "controls.touch",
-    "mods",
-    "achievements",
-    "system.updates",
-    "system.content",
-    "system.log",
-    "system.developer",
-    "saves",
-    "disc",
-});
-
 std::vector<SettingSpec> BuildCombinedSettingsTable()
 {
     const std::array<std::span<const SettingSpec>, 6> groups = {
@@ -648,8 +611,14 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
     for (SettingSpec& spec : combined)
     {
         const auto [config_section, config_key] = ConfigLocation(spec.id, spec.section, spec.key);
-        spec.config_section = config_section;
-        spec.config_key = config_key;
+        if (spec.config_section.empty())
+        {
+            spec.config_section = config_section;
+        }
+        if (spec.config_key.empty())
+        {
+            spec.config_key = config_key;
+        }
     }
     ApplySettingMetadata(combined);
     return combined;
@@ -699,11 +668,6 @@ std::string_view SettingConfigSection(const SettingSpec& spec) noexcept
 std::string_view SettingConfigKey(const SettingSpec& spec) noexcept
 {
     return spec.config_key.empty() ? spec.key : spec.config_key;
-}
-
-std::span<const std::string_view> SettingConfigSectionOrder() noexcept
-{
-    return kCanonicalConfigSections;
 }
 
 namespace

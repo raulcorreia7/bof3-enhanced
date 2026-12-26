@@ -348,6 +348,7 @@ struct LayoutResult
     std::vector<const UINode*> scratch_nodes;
     std::vector<core::Vec2> scratch_sizes;
     std::string scratch_text;
+    float base_font_px = 0.0F;
 
     void Clear() noexcept
     {
@@ -355,10 +356,10 @@ struct LayoutResult
         scratch_nodes.clear();
         scratch_sizes.clear();
         scratch_text.clear();
+        base_font_px = 0.0F;
     }
 
     [[nodiscard]] const LayoutBox* FindByID(std::string_view id) const noexcept;
-    [[nodiscard]] const LayoutBox* FindForNode(const UINode* node) const noexcept;
 };
 
 struct LayoutContext

@@ -77,8 +77,6 @@ public:
     [[nodiscard]] BytesPtr Get(std::string_view key);
     BytesPtr Put(std::string key, std::vector<std::uint8_t> bytes);
 
-    [[nodiscard]] BytesPtr GetOrLoad(std::string_view key, const LoaderFn& loader);
-
     [[nodiscard]] BytesPtr DecompressLz77Cached(std::string_view key,
                                                 std::span<const std::uint8_t> compressed,
                                                 const Lz77DecompressFn& decompressor);
@@ -88,8 +86,6 @@ public:
 
     bool PrefetchAsset(std::string_view vfs_path, std::shared_ptr<const AssetSource> vfs,
                        DiskWorker& worker, std::size_t max_bytes = 0U);
-    bool PrefetchAsset(std::string_view vfs_path, std::shared_ptr<const AssetSource> vfs,
-                       core::jobs::TaskPool& pool, std::size_t max_bytes = 0U);
 
     void Clear();
 
@@ -106,7 +102,8 @@ private:
 
     bool PrefetchWith(std::string key, LoaderFn loader,
                       const std::function<bool(std::function<void()>)>& enqueue);
-    void CompletePrefetch(const std::string& key, std::optional<std::vector<std::uint8_t>> loaded);
+    void CompletePrefetch(const std::string& key, std::uint64_t expected_generation,
+                          std::optional<std::vector<std::uint8_t>> loaded);
 
     BoundedLruCache<std::vector<std::uint8_t>, ByteSize> m_cache;
 };

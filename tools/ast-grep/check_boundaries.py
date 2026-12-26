@@ -555,6 +555,61 @@ def header_using_namespace_errors(
     return errors
 
 
+MAX_HEADER_LOC = 800
+MAX_SOURCE_LOC = 2000
+SIZE_RATCHET_SKIP = {"src/platform/video/shaders/psx_spv.c"}
+FILE_SIZE_BASELINE: dict[str, int] = {
+    "src/api/runtime/scaling_math.h": 2593,
+    "src/app/enhanced/session_boot.cpp": 2615,
+    "src/console/psyq/libgpu.h": 821,
+    "src/console/spu/spu.cpp": 4354,
+    "src/features/mods/script/vm.cpp": 5545,
+    "src/game/dev/dev_room.cpp": 4455,
+    "src/game/dev/dev_room_layout.h": 1714,
+    "src/game/native_bindings.cpp": 2442,
+    "src/platform/android/disc_import.cpp": 2199,
+    "src/platform/video/render_overrides.cpp": 2192,
+    "src/platform/video/sdl/device.cpp": 3571,
+    "src/platform/video/sdl/draw.cpp": 2861,
+    "src/platform/video/sdl/filters.cpp": 2540,
+    "src/platform/video/sdl/internal.h": 2227,
+    "src/platform/video/sdl/motion.cpp": 2092,
+    "src/platform/video/sdl/vram.cpp": 3063,
+    "src/platform/video/software_video.cpp": 2254,
+    "src/platform/window/host.cpp": 2373,
+    "src/ui/screens/dev_room.cpp": 3898,
+    "src/ui/screens/menu.cpp": 2789,
+    "src/ui/screens/overlay.cpp": 2255,
+    "src/ui/screens/settings_pages.cpp": 2288,
+    "src/ui/toolkit/backend.cpp": 2194,
+    "src/updater/content.cpp": 2527,
+}
+
+
+def file_size_ratchet_errors(
+    root: Path = ROOT,
+    paths: list[str] | None = None,
+    baseline: dict[str, int] | None = None,
+    raw_cache: dict[str, str] | None = None,
+) -> list[str]:
+    source_paths = current_source_paths(root) if paths is None else paths
+    allowed = FILE_SIZE_BASELINE if baseline is None else baseline
+    errors: list[str] = []
+    for rel in source_paths:
+        if rel in SIZE_RATCHET_SKIP:
+            continue
+        suffix = Path(rel).suffix
+        if suffix not in SOURCE_SUFFIXES:
+            continue
+        budget = MAX_HEADER_LOC if suffix in HEADER_SUFFIXES else MAX_SOURCE_LOC
+        limit = allowed.get(rel, budget)
+        loc = _raw_source(root, rel, raw_cache).count("\n")
+        if loc > limit:
+            kind = "header" if suffix in HEADER_SUFFIXES else "source TU"
+            errors.append(f"{rel}: {kind} exceeds shrink-only LOC budget ({loc} > {limit})")
+    return errors
+
+
 def structure_errors(root: Path = ROOT) -> list[str]:
     paths = current_source_paths(root)
     raw_cache: dict[str, str] = {}
@@ -576,6 +631,7 @@ def structure_errors(root: Path = ROOT) -> list[str]:
     errors.extend(
         header_using_namespace_errors(root, paths, cleaned_cache=cleaned_cache, raw_cache=raw_cache)
     )
+    errors.extend(file_size_ratchet_errors(root, paths, raw_cache=raw_cache))
     return errors
 
 

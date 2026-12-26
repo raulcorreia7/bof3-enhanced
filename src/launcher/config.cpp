@@ -448,10 +448,15 @@ bool SaveSkippedVersion(const std::filesystem::path& file, std::string_view vers
     if (std::filesystem::exists(file, ec))
     {
         const toml::parse_result parsed = toml::parse_file(file.string());
-        if (parsed)
+        if (!parsed)
         {
-            root = parsed.table();
+            if (error_out != nullptr)
+            {
+                *error_out = "existing settings file could not be parsed";
+            }
+            return false;
         }
+        root = parsed.table();
     }
     if (!root["system"].is_table())
     {

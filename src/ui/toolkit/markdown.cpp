@@ -279,6 +279,7 @@ void EnterParagraph(ParseContext& ctx)
 
 void EnterCodeBlock(ParseContext& ctx, const MD_BLOCK_CODE_DETAIL* code)
 {
+    ctx.pending_li_block = false;
     MdBlock blk{};
     blk.kind = MdBlockKind::CodeBlock;
     blk.depth = static_cast<std::uint8_t>(ctx.quote_depth);
@@ -371,6 +372,7 @@ void DispatchEnterBlock(ParseContext& ctx, MD_BLOCKTYPE type, void* detail)
     {
     case MD_BLOCK_H:
     {
+        ctx.pending_li_block = false;
         const auto* h = static_cast<const MD_BLOCK_H_DETAIL*>(detail);
         const unsigned lvl = h != nullptr ? core::Clamp(h->level, 1U, kMaxHeadingLevel) : 1U;
         ctx.StartBlock({.kind = MdBlockKind::Heading,
@@ -1607,6 +1609,8 @@ std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout, std::string_v
     return matches;
 }
 
+namespace
+{
 void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float draw_y,
                       const MarkdownLayout& layout, const MdLayoutLine& line,
                       const ui::UITheme& theme, const UITextureBank* textures,
@@ -1627,6 +1631,7 @@ void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float dr
         }
     }
 }
+} // namespace
 
 void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
                   const MarkdownLayout& layout, const ui::UITheme& theme,

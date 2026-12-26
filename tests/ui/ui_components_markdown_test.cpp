@@ -157,6 +157,16 @@ void TestMarkdownParsingAndCache()
     CHECK((cache.ParseCount() == 1U && cache.LayoutBuildCount() == 2U));
     CHECK(!ui::FindMarkdownMatches(cache.Layout(), "kaiser").empty());
     CHECK(ui::FindMarkdownMatches(cache.Layout(), "nonexistent-xyz").empty());
+    const ui::MarkdownDocument li_code = ui::ParseMarkdown("- ```\n  hello\n  ```\n");
+    bool saw_code_with_text = false;
+    for (const ui::MdBlock& blk : li_code.blocks)
+    {
+        if (blk.kind == ui::MdBlockKind::CodeBlock && blk.span_count > 0U)
+        {
+            saw_code_with_text = true;
+        }
+    }
+    CHECK(saw_code_with_text);
     gui.backend->EndFrame();
 }
 

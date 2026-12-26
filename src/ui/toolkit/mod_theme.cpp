@@ -289,6 +289,23 @@ bool ParseOptionalTextures(const toml::table& root, ui::UITheme& out)
     return true;
 }
 
+bool ParseModernPaletteFields(const toml::table& palette, ui::UITheme& out)
+{
+    if (palette["style"].value<std::string_view>() != "modern" || !ParseEmblem(palette, out))
+    {
+        return false;
+    }
+    for (const auto& field : kFields)
+    {
+        if (!ParseRgbField(palette, field.key, out.*field.color))
+        {
+            return false;
+        }
+    }
+    out.accent_tint = {out.accent.r, out.accent.g, out.accent.b, out.accent_tint.a};
+    return true;
+}
+
 bool ParseLegacyPalette(const toml::table& root, ui::UITheme& out)
 {
     if (root.size() != 1U)
@@ -297,25 +314,11 @@ bool ParseLegacyPalette(const toml::table& root, ui::UITheme& out)
     }
     const auto* palette = root["ui"].as_table();
     if (palette == nullptr ||
-        palette->size() !=
-            kFields.size() + 1U + static_cast<unsigned>(palette->contains("emblem")) ||
-        (*palette)["style"].value<std::string_view>() != "modern")
+        palette->size() != kFields.size() + 1U + static_cast<unsigned>(palette->contains("emblem")))
     {
         return false;
     }
-    if (!ParseEmblem(*palette, out))
-    {
-        return false;
-    }
-    for (const auto& field : kFields)
-    {
-        if (!ParseRgbField(*palette, field.key, out.*field.color))
-        {
-            return false;
-        }
-    }
-    out.accent_tint = {out.accent.r, out.accent.g, out.accent.b, out.accent_tint.a};
-    return true;
+    return ParseModernPaletteFields(*palette, out);
 }
 
 bool HasAllowedSchema1Keys(const toml::table& root) noexcept
@@ -336,19 +339,10 @@ bool ParseSchema1Theme(const toml::table& root, ui::UITheme& out)
         return false;
     }
     const auto* palette = root["ui"].as_table();
-    if (palette == nullptr || (*palette)["style"].value<std::string_view>() != "modern" ||
-        !ParseEmblem(*palette, out))
+    if (palette == nullptr || !ParseModernPaletteFields(*palette, out))
     {
         return false;
     }
-    for (const auto& field : kFields)
-    {
-        if (!ParseRgbField(*palette, field.key, out.*field.color))
-        {
-            return false;
-        }
-    }
-    out.accent_tint = {out.accent.r, out.accent.g, out.accent.b, out.accent_tint.a};
     out.surface_top = out.card;
     out.surface_bottom = out.rail;
     out.quote_rail = {out.accent.r, out.accent.g, out.accent.b, out.quote_rail.a};
@@ -393,12 +387,6 @@ bool ApplyModTheme(std::string_view toml)
     const std::scoped_lock lock(s_theme_mutex);
     s_mod_theme.swap(next);
     return true;
-}
-
-std::shared_ptr<const ui::UITheme> ActiveModThemeCopy()
-{
-    const std::scoped_lock lock(s_theme_mutex);
-    return s_mod_theme;
 }
 
 namespace
@@ -448,6 +436,7 @@ bool RegisterThemeSprites(ui::Backend* backend, ui::UITextureBank& bank,
 
 std::shared_ptr<const UITheme> ActiveModTheme()
 {
-    return ActiveModThemeCopy();
+    const std::scoped_lock lock(s_theme_mutex);
+    return s_mod_theme;
 }
 } // namespace ui

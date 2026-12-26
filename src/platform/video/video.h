@@ -39,131 +39,6 @@ public:
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source);
 
-inline constexpr int kVsyncAuto = 0;
-inline constexpr int kVsyncOff = 1;
-inline constexpr int kVsyncOn = 2;
-inline constexpr int kVsyncLimitless = 3;
-
-enum class VsyncMode : int
-{
-    Auto = kVsyncAuto,
-    Off = kVsyncOff,
-    On = kVsyncOn,
-    Limitless = kVsyncLimitless,
-};
-
-enum class AspectMode : int
-{
-    Fit = 0,
-    FitCrt = 1,
-    Integer = 2,
-    ZoomFill = 3,
-    Stretch = 4,
-};
-
-enum class TextureFilter : int
-{
-    Nearest = 0,
-    Bilinear = 1,
-    SharpBilinear = 2,
-    PixelArtAA = 3,
-    PixelArtSmooth = 4,
-};
-
-enum class TextureScale : int
-{
-    Off = 0,
-    Scale2x = 2,
-    Scale4x = 4,
-    Scale8x = 8,
-    Scale16x = 16,
-};
-
-enum class TextureScaleAlgo : int
-{
-    Mmpx = 1,
-};
-
-enum class AntiAliasMode : int
-{
-    Off = 0,
-    Msaa2x = 1,
-    Msaa4x = 2,
-    Ssaa2x = 3,
-};
-
-enum class DitherMode : int
-{
-    Auto = 0,
-    Off = 1,
-    On = 2,
-    Deband = 3,
-};
-
-enum class OutputFilter : int
-{
-    SharpBilinear = 0,
-    Nearest = 1,
-    Bilinear = 2,
-    Bicubic = 3,
-    PixelArtAA = 4,
-    Lanczos = 5,
-    Cas = 6,
-    Fsr1 = 7,
-    PixelArtSmooth = 8,
-};
-
-enum class PostAaMode : int
-{
-    None = 0,
-    Fxaa = 1,
-    Smaa = 2,
-    Cmaa2 = 3,
-};
-
-enum class DisplayEffect : int
-{
-    None = 0,
-    Crt = 1,
-    CrtHeavy = 2,
-    Ntsc = 3,
-    Lcd = 4,
-    NtscCrt = 5,
-    NtscCrtHeavy = 6,
-    SelectiveGlow = 7,
-    CoolShadows = 8,
-};
-
-enum class TexturePolicy : int
-{
-    All = 0,
-    PolysOnly = 1,
-    SpritesOnly = 2,
-    Smart = 3,
-};
-
-enum class MotionInterpolationMode : int
-{
-    Off = 0,
-    Standard = 1,
-    Smooth = 2,
-    Fluid = 3,
-};
-
-enum class PostFilter : int
-{
-    None = 0,
-    Fxaa = 1,
-    Crt = 2,
-    FxaaCrt = 3,
-    Smaa = 4,
-    CrtHeavy = 5,
-    Ntsc = 6,
-    Lcd = 7,
-    SmaaCrt = 8,
-    SmaaCrtHeavy = 9,
-};
-
 struct PresentRect
 {
     int x = 0;
@@ -396,22 +271,7 @@ void ClearBattleImpactPulses() noexcept;
 void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept;
 [[nodiscard]] int ActiveVisualViewportWidth() noexcept;
 
-enum class BattleOcclusionMode : std::uint8_t
-{
-    Off = 0,
-    Silhouette = 1,
-    Translucent = 2,
-};
-
 void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept;
-enum class LayerIsolationDebugMode : std::uint8_t
-{
-    Composite = 0,
-    WorldOnly = 1,
-    GameUIOnly = 2,
-    TopFadeOnly = 3,
-    Disabled = 4,
-};
 
 void SetLayerIsolationDebugMode(LayerIsolationDebugMode mode) noexcept;
 [[nodiscard]] LayerIsolationDebugMode GetLayerIsolationDebugMode() noexcept;
@@ -700,12 +560,6 @@ void SetDebugShowVRAM(bool show);
 [[nodiscard]] VideoStats GetVideoStats();
 [[nodiscard]] FrameVideoStats GetFrameVideoStats() noexcept;
 [[nodiscard]] bool IsDriverVsyncActive() noexcept;
-
-struct GPUBusy
-{
-    float percent = 0.0F;
-    bool whole_device = false;
-};
 
 [[nodiscard]] std::optional<GPUBusy> SampleGPUBusy();
 void ResetGPUForSoftReset();

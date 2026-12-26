@@ -660,8 +660,14 @@ bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
     if (env == nullptr || activity == nullptr)
     {
+        if (env != nullptr && activity != nullptr)
+        {
+            env->DeleteLocalRef(activity);
+        }
         return false;
     }
+    const auto free_activity =
+        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
     jobject vibrator = AcquireAndroidVibrator(env, activity);
     if (vibrator == nullptr)
     {
@@ -697,6 +703,8 @@ void StopHostVibration() noexcept
     {
         return;
     }
+    const auto free_activity =
+        core::memory::MakeScopeExit([env, activity]() noexcept { env->DeleteLocalRef(activity); });
     jobject vibrator = AcquireAndroidVibrator(env, activity);
     if (vibrator == nullptr)
     {
@@ -839,11 +847,6 @@ IHostVideo& HostVideo() noexcept
 bool UsesSdlRendererFallback() noexcept
 {
     return s_host.software != nullptr;
-}
-
-bool IsCpuSoftwareRenderer() noexcept
-{
-    return s_host.active_renderer == ActiveRendererBackend::Software;
 }
 
 namespace gfx
@@ -1179,11 +1182,6 @@ void AppendPriorVulkanError(std::string&& prior_vulkan_error)
             std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
     }
 }
-
-RendererFallbackPlan ResolvePlatformFallbackPlan(RendererMode mode) noexcept
-{
-    return ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
-}
 } // namespace
 
 static bool InitRenderer()
@@ -1200,7 +1198,8 @@ static bool InitRenderer()
         return false;
     }
     const RendererMode mode = *resolved;
-    const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
+    const RendererFallbackPlan plan =
+        ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
     if (plan.count == 0U)
     {
         if constexpr (kIsWasm)
@@ -1633,10 +1632,11 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
     {
         return false;
     }
-    std::fprintf(out.get(), "P6\n%d %d\n255\n", w, h);
-    std::fwrite(rgb.get(), static_cast<std::size_t>(kRgbBpp),
-                static_cast<std::size_t>(w) * static_cast<std::size_t>(h), out.get());
-    return true;
+    const std::size_t pixel_count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    const int header_written = std::fprintf(out.get(), "P6\n%d %d\n255\n", w, h);
+    const std::size_t pixels_written =
+        std::fwrite(rgb.get(), static_cast<std::size_t>(kRgbBpp), pixel_count, out.get());
+    return header_written > 0 && pixels_written == pixel_count && std::ferror(out.get()) == 0;
 }
 
 namespace
@@ -2368,17 +2368,6 @@ extern "C"
     bool InitPlatform(void)
     {
         return platform::InitHostPlatform();
-    }
-
-    void ResetPlatform(void)
-    {
-        platform::gfx::detail::ResetGPUState();
-        platform::ShutdownHostPlatform();
-    }
-
-    void PsxBackend_SetTitle(const char* str)
-    {
-        platform::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

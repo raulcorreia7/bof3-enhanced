@@ -153,7 +153,8 @@ void CheckFind(const runtime::OverlayRegistry& registry,
     CHECK(registry.Find(kWindow, 0) == nullptr);
     CHECK(registry.Find(kWindow, kAssetWord) == nullptr);
     CHECK(registry.Find(kWindow + kFunctionSize, kFirstWordA) == nullptr);
-    CHECK((registry.Named("b") == &images[1] && registry.Named("c") == nullptr));
+    CHECK((registry.Named("b") == &images[1] && registry.Named("c") == nullptr &&
+           registry.Named(nullptr) == nullptr));
 }
 
 void CheckFirstImage(runtime::OverlayRegistry& registry, const runtime::ProgramImage& image)

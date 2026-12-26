@@ -60,6 +60,11 @@ public:
     [[nodiscard]] static std::string NormalizeCardName(int port, std::string_view name);
     [[nodiscard]] const std::string& CardName(int port) const noexcept;
 
+    [[nodiscard]] bool HasExplicitPath(int port) const noexcept
+    {
+        return !m_card_paths[static_cast<std::size_t>(port == 0 ? 0 : 1)].empty();
+    }
+
     [[nodiscard]] bool Active() const noexcept
     {
         return !m_save_dir.empty() || !m_card_paths[0].empty() || !m_card_paths[1].empty();

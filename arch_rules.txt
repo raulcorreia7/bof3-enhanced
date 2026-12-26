@@ -61,6 +61,14 @@ layer app_session = src/app/enhanced/doctor.cpp src/app/enhanced/doctor.h src/ap
 deny path ^src/platform/api/ -> ^SDL3/
 deny path ^(?:src/engine/|src/features/|src/ui/|src/launcher/) -> ^SDL3/
 deny path ^src/features/achievements/ -> ^src/console/bus/
+deny path ^src/engine/settings/video_settings\.h$ -> ^src/platform/video/video\.h$
+deny path ^src/(?!ui/) -> ^src/ui/screens/internal\.h$
+deny path ^src/(?!features/mods/script/) -> ^src/features/mods/script/detail/
+deny path ^src/(?!platform/video/) -> ^src/platform/video/sdl/internal\.h$
+deny path ^src/(?!engine/settings/) -> ^src/engine/settings/settings_detail\.h$
+deny path ^src/(?!game/) -> ^src/game/hooks/hook_internal\.h$
+deny path ^src/ui/screens/views\.h$ -> ^src/platform/video/video\.h$
+deny path ^src/engine/settings/settings_(?:table|display|scene)\.cpp$ -> ^src/platform/video/video\.h$
 deny host_io -> video_sdl
 deny platform_api -> host_io
 deny platform_api -> video_sdl

@@ -1612,19 +1612,32 @@ bool AddStagedFile(const StageFileTarget& target, const std::string& relative,
 bool StageLooseEntry(const ContentEntry& entry, const std::vector<StageJob>& jobs,
                      std::size_t& job_index, const StageFileTarget& target, std::string& error)
 {
-    for (const auto& file : entry.files)
+    if (entry.type == ContentType::Files)
     {
-        const StageJob& job = jobs[job_index++];
-        const std::string output = JoinRelative(entry.target, file.path);
-        if (!SafeRelativePath(output) || IsProtectedContentPath(output) ||
-            !AddStagedFile(target, output, job.download_path, job.size, job.sha256))
+        for (const auto& file : entry.files)
+        {
+            if (job_index >= jobs.size())
+            {
+                error = std::format("cannot stage content entry {}", entry.id);
+                return false;
+            }
+            const StageJob& job = jobs[job_index++];
+            const std::string output = JoinRelative(entry.target, file.path);
+            if (!SafeRelativePath(output) || IsProtectedContentPath(output) ||
+                !AddStagedFile(target, output, job.download_path, job.size, job.sha256))
+            {
+                error = std::format("cannot stage content entry {}", entry.id);
+                return false;
+            }
+        }
+    }
+    else
+    {
+        if (job_index >= jobs.size())
         {
             error = std::format("cannot stage content entry {}", entry.id);
             return false;
         }
-    }
-    if (entry.type != ContentType::Files)
-    {
         const StageJob& job = jobs[job_index++];
         if (!SafeRelativePath(entry.target) || IsProtectedContentPath(entry.target) ||
             !AddStagedFile(target, entry.target, job.download_path, job.size, job.sha256))
@@ -1903,7 +1916,8 @@ bool ReplaceWithRestoreFile(const std::filesystem::path& temp, const std::filesy
         std::filesystem::rename(destination, old, ec);
         if (ec)
         {
-            std::filesystem::remove(temp, ec);
+            std::error_code cleanup_ec;
+            std::filesystem::remove(temp, cleanup_ec);
             error = std::format("cannot replace content file {}: {}", destination.string(),
                                 ec.message());
             return false;
@@ -1917,7 +1931,7 @@ bool ReplaceWithRestoreFile(const std::filesystem::path& temp, const std::filesy
         {
             std::filesystem::rename(old, destination, restore_ec);
         }
-        std::filesystem::remove(temp, ec);
+        std::filesystem::remove(temp, restore_ec);
         error =
             std::format("cannot restore content file {}: {}", destination.string(), ec.message());
         return false;
@@ -1990,7 +2004,8 @@ bool MoveOldFileAside(const std::filesystem::path& destination,
         std::filesystem::rename(destination, old_temp, ec);
         if (ec)
         {
-            std::filesystem::remove(new_temp, ec);
+            std::error_code cleanup_ec;
+            std::filesystem::remove(new_temp, cleanup_ec);
             error = std::format("cannot back up content file {}: {}", destination.string(),
                                 ec.message());
             return false;
@@ -1999,7 +2014,8 @@ bool MoveOldFileAside(const std::filesystem::path& destination,
     }
     if (ec != std::errc::no_such_file_or_directory)
     {
-        std::filesystem::remove(new_temp, ec);
+        std::error_code cleanup_ec;
+        std::filesystem::remove(new_temp, cleanup_ec);
         error = std::format("cannot inspect content destination {}: {}", destination.string(),
                             ec.message());
         return false;
@@ -2094,7 +2110,14 @@ bool RemoveOldFile(const std::filesystem::path& root, std::string_view relative,
         return false;
     }
     std::error_code missing_ec;
-    if (root.empty() || !std::filesystem::is_directory(root, missing_ec))
+    if (!std::filesystem::is_directory(root, missing_ec))
+    {
+        return true;
+    }
+    const std::filesystem::path candidate = root / std::filesystem::path(relative);
+    std::error_code probe_ec;
+    (void)std::filesystem::symlink_status(candidate, probe_ec);
+    if (probe_ec == std::errc::no_such_file_or_directory)
     {
         return true;
     }
@@ -2156,7 +2179,6 @@ struct ContentTransaction::Impl
     bool state_existed = false;
     std::vector<std::uint8_t> old_state;
     bool active = false;
-    bool finalized = false;
 };
 
 ContentTransaction::ContentTransaction() : m_impl(std::make_unique<Impl>()) {}
@@ -2459,8 +2481,6 @@ bool ContentTransaction::Apply(const ContentStaged& staged,
         (void)Rollback(rollback_error);
         return false;
     }
-    m_impl->active = true;
-    m_impl->finalized = false;
     return true;
 }
 
@@ -2498,7 +2518,6 @@ void ContentTransaction::Finalize() noexcept
     m_impl->ops.clear();
     m_impl->active = false;
     m_impl->old_state.clear();
-    m_impl->finalized = true;
     if (!m_impl->backup_dir.empty())
     {
         core::RemoveDirectoryQuietly(m_impl->backup_dir);

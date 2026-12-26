@@ -191,6 +191,10 @@ template <typename ModelT> auto& ActiveRows(ModelT& model, const MenuState& st)
     {
         return model.sub_rows;
     }
+    if (model.tab_count <= 0)
+    {
+        return model.sub_rows;
+    }
     const int tab = ActiveTabIndex(model, st);
     return model[static_cast<std::size_t>(tab)].rows;
 }
@@ -915,6 +919,11 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
 
 Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, runtime::SkinSfxID* sfx_out)
 {
+    if (!row.enabled)
+    {
+        st.ClearEdit();
+        return Result::None;
+    }
     if (row.IsEditableValue())
     {
         return ClickEditableValueRow(row, b, st, pos, sfx_out);
@@ -1663,6 +1672,10 @@ MenuFocus DescribeFocus(const Model& model, const MenuState& st)
     }
     if (st.in_tabs && !model.in_subpage)
     {
+        if (model.tab_count <= 0)
+        {
+            return {};
+        }
         const int tab_index = ActiveTabIndex(model, st);
         return {model[static_cast<std::size_t>(tab_index)].help, "Open"};
     }
@@ -1848,7 +1861,7 @@ void DrawTabs(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     }
     const bool is_sub = model.in_subpage;
     const int active_tab = ActiveTabIndex(model, st);
-    if (is_sub)
+    if (is_sub && model.tab_count > 0)
     {
         title = model[static_cast<std::size_t>(active_tab)].name;
     }

@@ -79,12 +79,6 @@ void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t
     *out_delta = draining ? -magnitude : magnitude;
 }
 
-int32_t ChanceWithPity(int32_t base_chance, int32_t ceiling, int32_t misses, int32_t step,
-                       int32_t max_misses)
-{
-    return runtime::detail::EvalPityThreshold(base_chance, ceiling, misses, step, max_misses);
-}
-
 int32_t LearnDenominatorWithPity(int32_t denominator, int32_t attempts, int32_t shift_step,
                                  int32_t max_shift)
 {
@@ -306,7 +300,8 @@ int32_t DefaultPityChance(const CalcRules* rules, const CalcChanceInput* input)
             max_misses = rules->chance.drop_pity_max_misses;
         }
     }
-    return ChanceWithPity(input->base, input->ceiling, input->misses, step, max_misses);
+    return runtime::detail::EvalPityThreshold(input->base, input->ceiling, input->misses, step,
+                                              max_misses);
 }
 
 int32_t DefaultLearnChance(const CalcRules* rules, const CalcChanceInput* input)

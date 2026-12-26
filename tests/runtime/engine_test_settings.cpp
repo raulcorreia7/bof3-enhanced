@@ -1607,12 +1607,33 @@ void CheckCliOverridesAndConfigPath()
     const std::uint64_t sub =
         registry.Subscribe("audio.", [&notified](std::string_view) { ++notified; });
     std::string reg_err;
-    CHECK(registry.Apply(session, "audio.volume=0.5", &reg_err));
+    CHECK(registry.Apply(session, " audio.volume=0.5", &reg_err));
     CHECK(notified == 1);
     CHECK(std::abs(session.volume - kHalfVolume) < 0.01F);
     registry.Unsubscribe(sub);
     registry.NotifyChanged("audio.volume");
     CHECK(notified == 1);
+
+    const SettingSpec* smooth = FindSetting("video.pixel_art_smoothing");
+    CHECK(smooth != nullptr);
+    if (smooth != nullptr)
+    {
+        CHECK(SettingConfigSection(*smooth) == "display.rendering");
+    }
+    const SettingSpec* fb_preset = FindSetting("feedback.preset");
+    CHECK(fb_preset != nullptr);
+    if (fb_preset != nullptr)
+    {
+        CHECK(SettingConfigSection(*fb_preset) == "controls.options");
+        CHECK(SettingConfigKey(*fb_preset) == "feedback_preset");
+    }
+    const SettingSpec* opening = FindSetting("display.opening_movie");
+    CHECK(opening != nullptr);
+    if (opening != nullptr)
+    {
+        CHECK(SettingConfigSection(*opening) == "display.resolution");
+        CHECK(SettingConfigKey(*opening) == "opening_movie");
+    }
 }
 
 } // namespace runtime::test

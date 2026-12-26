@@ -951,13 +951,11 @@ bool AssignChoiceIntValue(const SettingSpec& spec, std::int64_t num, std::string
 bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
                        std::string* error_out)
 {
-    std::int64_t num = 0;
-    const auto [ptr, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), num);
-    if (ec == std::errc{} && ptr == trimmed.data() + trimmed.size())
+    if (const auto num = ParseStrictInt64(trimmed))
     {
-        return AssignChoiceIntValue(spec, num, trimmed, settings, error_out);
+        return AssignChoiceIntValue(spec, *num, trimmed, settings, error_out);
     }
-    const int value = MatchChoiceString(core::LowerAscii(core::TrimAscii(trimmed)), spec);
+    const int value = MatchChoiceString(core::LowerAscii(trimmed), spec);
     if (value >= 0)
     {
         spec.set_int(settings, value);
@@ -1005,16 +1003,14 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
     }
     if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
     {
-        std::int64_t num = 0;
-        const auto [ptr, ec] =
-            std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), num);
-        if (ec != std::errc{} || ptr != trimmed.data() + trimmed.size())
+        const auto num = ParseStrictInt64(trimmed);
+        if (!num)
         {
             return SetAssignmentError(
                 error_out,
                 std::format(R"(expected integer for "{}" (got "{}"))", spec.id, trimmed));
         }
-        spec.set_int(settings, NormalizedIntValue(num, spec));
+        spec.set_int(settings, NormalizedIntValue(*num, spec));
         return true;
     }
     return AssignFloatValue(spec, trimmed, settings, error_out);
@@ -1207,7 +1203,7 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
     if ((spec->type == SettingType::String || spec->type == SettingType::Path) &&
         spec->set_string != nullptr)
     {
-        spec->set_string(settings, std::string(raw_val));
+        spec->set_string(settings, raw_val);
         return true;
     }
     if (spec->type == SettingType::StringList && spec->set_string_list != nullptr)
@@ -1422,7 +1418,8 @@ std::vector<std::string> ListCustomPresets(const std::filesystem::path& presets_
     }
     for (const auto& entry : std::filesystem::directory_iterator(presets_dir, ec))
     {
-        if (ec || !entry.is_regular_file())
+        std::error_code file_ec;
+        if (ec || !entry.is_regular_file(file_ec) || file_ec)
         {
             continue;
         }

@@ -20,10 +20,8 @@ MAX_VALUE_BYTES = 8192
 MAX_TABLE_DEPTH = 8
 DOMAIN_ROOTS = ("game", "master", "area")
 KEY_RE = re.compile(r"^[a-z0-9._-]+$")
-MARKER_RE = re.compile(r"\{[^{}]*\}")
 HEX_LINE_RE = re.compile(r"^([0-9A-Fa-f]{4,6}):([0-9A-Fa-f]{32}|[0-9A-Fa-f]{64})$")
 MASTER_NAME_RE = re.compile(r'"([^"]+)"')
-AREA_NAME_RE = re.compile(r'"([^"]+)"')
 SETTING_SPEC_RE = re.compile(
     r'\.id\s*=\s*"([a-z0-9._-]+)".*?\.label\s*=\s*"((?:[^"\\]|\\.)*)".*?\.help\s*=\s*"((?:[^"\\]|\\.)*)"',
     re.DOTALL,
@@ -188,14 +186,13 @@ def is_trailing_end_only(original: str) -> bool:
     return True
 
 
-def validate_hex_font(path: Path) -> tuple[set[int], list[str]]:
-    raw = path.read_bytes()
-    if len(raw) > MAX_FONT_BYTES:
-        return set(), [f"{path}: exceeds {MAX_FONT_BYTES} bytes"]
+def validate_hex_font_bytes(raw: bytes, label: str = "font") -> tuple[set[int], list[str]]:
+    if not raw or len(raw) > MAX_FONT_BYTES:
+        return set(), [f"{label}: exceeds valid bounds (1..{MAX_FONT_BYTES} bytes)"]
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        return set(), [f"{path}: {exc}"]
+        return set(), [f"{label}: {exc}"]
     glyphs: set[int] = set()
     errors: list[str] = []
     for lineno, raw_line in enumerate(text.splitlines(), 1):
@@ -204,17 +201,21 @@ def validate_hex_font(path: Path) -> tuple[set[int], list[str]]:
             continue
         match = HEX_LINE_RE.match(line)
         if not match:
-            errors.append(f"{path}:{lineno}: invalid Unifont HEX entry")
+            errors.append(f"{label}:{lineno}: invalid Unifont HEX entry")
             continue
         cp = int(match.group(1), 16)
         if not _is_unicode_scalar(cp):
-            errors.append(f"{path}:{lineno}: invalid Unicode scalar U+{cp:04X}")
+            errors.append(f"{label}:{lineno}: invalid Unicode scalar U+{cp:04X}")
             continue
         if cp in glyphs:
-            errors.append(f"{path}:{lineno}: duplicate glyph U+{cp:04X}")
+            errors.append(f"{label}:{lineno}: duplicate glyph U+{cp:04X}")
             continue
         glyphs.add(cp)
     return glyphs, errors
+
+
+def validate_hex_font(path: Path) -> tuple[set[int], list[str]]:
+    return validate_hex_font_bytes(path.read_bytes(), str(path))
 
 
 def _needs_external_glyph(cp: int) -> bool:

@@ -238,11 +238,33 @@ def _read_report(path: Path) -> dict[str, Any]:
         return {}
 
 
+_ORIG_SUBPROCESS_RUN = subprocess.run
+
+
+def _rusage_max_rss_mb(maxrss: float) -> float:
+    divisor = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
+    return maxrss / divisor
+
+
 def _child_usage() -> tuple[float, float, float]:
     if resource is None:
         return 0.0, 0.0, 0.0
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return usage.ru_utime, usage.ru_stime, float(usage.ru_maxrss)
+    return usage.ru_utime, usage.ru_stime, _rusage_max_rss_mb(float(usage.ru_maxrss))
+
+
+def _run_subprocess(
+    cmd: list[str], log: Any, env: dict[str, str]
+) -> tuple[int, float, float, float]:
+    if subprocess.run is _ORIG_SUBPROCESS_RUN and hasattr(os, "wait4"):
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+        _, status, rusage = os.wait4(proc.pid, 0)
+        rc = os.waitstatus_to_exitcode(status)
+        return rc, rusage.ru_utime, rusage.ru_stime, _rusage_max_rss_mb(float(rusage.ru_maxrss))
+    before_user, before_sys, _ = _child_usage()
+    completed = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+    after_user, after_sys, max_rss_mb = _child_usage()
+    return completed.returncode, after_user - before_user, after_sys - before_sys, max_rss_mb
 
 
 def flatten_route(scenario: Scenario, out_dir: Path) -> Path | None:
@@ -388,14 +410,10 @@ def _run_one(
     env = os.environ.copy()
     # The stream is a diagnostics/perf-baseline hook, not a player setting.
     env["CORE_FRAMETIME_LOG"] = str(trace_path.resolve())
-    before_user, before_sys, _ = _child_usage()
     started = time.monotonic()
     with log_path.open("wb") as log:
-        completed = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+        exit_code, user_s, sys_s, max_rss_mb = _run_subprocess(cmd, log, env)
     wall_s = time.monotonic() - started
-    after_user, after_sys, max_rss_kb = _child_usage()
-    user_s = after_user - before_user
-    sys_s = after_sys - before_sys
     cpu_s = user_s + sys_s
     result: dict[str, Any] = {
         "schema": SCHEMA,
@@ -403,13 +421,13 @@ def _run_one(
         "run": rep,
         "description": scenario.description,
         "command": cmd,
-        "exit_code": completed.returncode,
+        "exit_code": exit_code,
         "wall_s": round(wall_s, 3),
         "user_s": round(user_s, 3),
         "sys_s": round(sys_s, 3),
         "cpu_s": round(cpu_s, 3),
         "cpu_percent": round(cpu_s / wall_s * 100.0 if wall_s > 0.0 else 0.0, 1),
-        "max_rss_mb": round(max_rss_kb / 1024.0, 1),
+        "max_rss_mb": round(max_rss_mb, 1),
         "report_path": str(report_path),
         "trace_path": str(trace_path),
         "log_path": str(log_path),
@@ -666,10 +684,6 @@ def compare_results(
     return "\n".join(lines)
 
 
-def load_summary(path: Path) -> list[dict[str, Any]]:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def detect_build_type(binary: Path) -> str | None:
     try:
         completed = subprocess.run(
@@ -796,7 +810,8 @@ def main(argv: list[str] | None = None) -> int:
     print(summarize(results))
     print(f"\nWrote {summary_path}")
     if args.baseline is not None:
-        comparison = compare_results(load_summary(args.baseline), results, args.fail_regression)
+        baseline = json.loads(args.baseline.read_text(encoding="utf-8"))
+        comparison = compare_results(baseline, results, args.fail_regression)
         print("\n" + comparison)
         if args.fail_regression is not None and "FAILED" in comparison:
             return 1

@@ -42,7 +42,6 @@ public:
 
     void StartCheck();
     void StartUpdate();
-    void StartForceUpdate();
     void ApplyOnNextLaunch();
     void SkipVersion();
     void Retry();
@@ -55,6 +54,7 @@ public:
 
 private:
     struct Shared;
+    void StartUpdateWithMode(bool defer_apply);
     void SpawnCheck();
     void SpawnUpdate(runtime::UpdateCheck check, bool self_update,
                      runtime::ContentPlan content_plan,

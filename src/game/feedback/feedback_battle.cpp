@@ -176,12 +176,16 @@ bool IsUltimateVisualAbility(int ability_id)
     return std::ranges::find(table, ability_id) != table.end();
 }
 
+uint32_t AbilityElementMask(const volatile Ability& ab) noexcept
+{
+    return static_cast<uint32_t>(ab.element) |
+           ((ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0 ? static_cast<uint32_t>(ELEM_DEATH)
+                                                            : 0U);
+}
+
 uint8_t ResolveAbilityFlavor(int ability_id, const volatile Ability& ab)
 {
-    const uint32_t elem_mask =
-        static_cast<uint32_t>(ab.element) |
-        ((ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0 ? static_cast<uint32_t>(ELEM_DEATH) : 0U);
-    if (const uint8_t elem_flavor = FlavorFromElementMask(elem_mask);
+    if (const uint8_t elem_flavor = FlavorFromElementMask(AbilityElementMask(ab));
         elem_flavor != FB_FLAVOR_DEFAULT)
     {
         return elem_flavor;
@@ -278,10 +282,7 @@ void FillAbilityMetadata(int ability_id, Bof3FeedbackEvent& ev)
     }
     const volatile Ability& ab = g_Abilities[ability_id];
     ev.spell_id = static_cast<uint16_t>(ability_id);
-    uint32_t elem_mask =
-        static_cast<uint32_t>(ab.element) |
-        ((ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0 ? static_cast<uint32_t>(ELEM_DEATH) : 0U);
-    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
+    ev.element_mask = static_cast<uint16_t>(AbilityElementMask(ab) & kElementMask16);
     ev.ability_category = ResolveAbilityCategory(ability_id, ab);
     ev.power = ab.power;
     const uint8_t type_low = ab.type & 0x03U;
@@ -579,10 +580,7 @@ uint32_t ActiveActionElementMask(uint32_t fallback_mask)
     }
     if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
     {
-        const volatile Ability& ab = g_Abilities[ab_id];
-        return static_cast<uint32_t>(ab.element) |
-               ((ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0 ? static_cast<uint32_t>(ELEM_DEATH)
-                                                                : 0U);
+        return AbilityElementMask(g_Abilities[ab_id]);
     }
     return 0U;
 }
@@ -611,6 +609,25 @@ struct HitFeedback
     bool is_crit = false;
 };
 
+void PushHitWithAbilityMetadata(Bof3FeedbackEvent& ev, uint32_t resolved_mask, float ratio)
+{
+    ev.element_mask = static_cast<uint16_t>(resolved_mask & kElementMask16);
+    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
+    ev.damage_ratio = ratio;
+    const int hit_ab = CurrentRetailAbilityId();
+    if (hit_ab >= 0)
+    {
+        FillAbilityMetadata(hit_ab, ev);
+    }
+    Bof3FeedbackPushRich(&ev);
+    if (hit_ab >= 0)
+    {
+        Bof3FeedbackEvent impact = ev;
+        impact.cue = FB_CUE_SPELL_IMPACT;
+        Bof3FeedbackPushRich(&impact);
+    }
+}
+
 void EmitPartyHitFeedback(const HitFeedback& hit)
 {
     const int old_hp = g_Game.members[hit.target].chr.hp;
@@ -638,21 +655,7 @@ void EmitPartyHitFeedback(const HitFeedback& hit)
         std::clamp(kIncomingMinIntensity + (kDamageSqrtSpan * std::sqrt(ratio)),
                    kIncomingMinIntensity, 1.0F),
         style);
-    ev.element_mask = static_cast<uint16_t>(resolved_mask & kElementMask16);
-    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
-    ev.damage_ratio = ratio;
-    const int party_hit_ab = CurrentRetailAbilityId();
-    if (party_hit_ab >= 0)
-    {
-        FillAbilityMetadata(party_hit_ab, ev);
-    }
-    Bof3FeedbackPushRich(&ev);
-    if (party_hit_ab >= 0)
-    {
-        Bof3FeedbackEvent impact = ev;
-        impact.cue = FB_CUE_SPELL_IMPACT;
-        Bof3FeedbackPushRich(&impact);
-    }
+    PushHitWithAbilityMetadata(ev, resolved_mask, ratio);
     PushPartyOutcomeAfterHit(hit.target, old_hp, max_hp, hit.damage);
 }
 
@@ -704,21 +707,7 @@ void EmitEnemyHitFeedback(const HitFeedback& hit)
     Bof3FeedbackEvent ev = MakeCombatEvent(
         hit.is_crit ? FB_CUE_OUTGOING_CRIT : FB_CUE_OUTGOING_HIT, hit.target, hit.target, origin,
         std::clamp(intensity, kOutgoingMinIntensity, 1.0F), style);
-    ev.element_mask = static_cast<uint16_t>(resolved_mask & kElementMask16);
-    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
-    ev.damage_ratio = ratio;
-    const int other_hit_ab = CurrentRetailAbilityId();
-    if (other_hit_ab >= 0)
-    {
-        FillAbilityMetadata(other_hit_ab, ev);
-    }
-    Bof3FeedbackPushRich(&ev);
-    if (other_hit_ab >= 0)
-    {
-        Bof3FeedbackEvent impact = ev;
-        impact.cue = FB_CUE_SPELL_IMPACT;
-        Bof3FeedbackPushRich(&impact);
-    }
+    PushHitWithAbilityMetadata(ev, resolved_mask, ratio);
 }
 
 int64_t ResolveHurtReactionDamage(int target, int64_t value)
@@ -1203,7 +1192,6 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         HandleEnemiesReady(context);
         break;
     case HOOK_BATTLE_START:
-        Bof3FeedbackBattleReset();
         PushSideAnchoredCue(FB_CUE_BATTLE_START, FB_CAT_COMBAT, 1.0F, BossFlag(), false);
         if (g_Battle.boss_flags != 0)
         {

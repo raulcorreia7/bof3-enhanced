@@ -3038,9 +3038,26 @@ void LoadIndexedCatalog(int (*count_fn)(), bool (*get_fn)(int, T&), std::vector<
 
 void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc)
 {
+    const Localization* saved_localization = st.localization;
     st = DevRoomState{};
+    st.localization = saved_localization;
     LoadIndexedCatalog(svc.area_count, svc.area, st.areas);
     LoadIndexedCatalog(svc.scripted_count, svc.scripted, st.encounters, 1);
+    LoadIndexedCatalog(svc.enemy_count, svc.enemy, st.enemies);
+    LoadIndexedCatalog(svc.flag_count, svc.flag, st.flags);
+    LoadIndexedCatalog(svc.asset_count, svc.asset, st.assets);
+    if (svc.actor_count != nullptr && svc.actor != nullptr)
+    {
+        const int count = svc.actor_count();
+        for (int i = 0; i < count; ++i)
+        {
+            runtime::DevRoomActor actor{};
+            if (svc.actor(i, actor) && !actor.party && actor.in_use)
+            {
+                st.actors.push_back(actor);
+            }
+        }
+    }
     if (svc.item_count != nullptr && svc.item != nullptr)
     {
         for (int category = 0; category < 5; ++category)
@@ -3557,7 +3574,7 @@ void DrawDevRoomMode(OverlayState& ov)
     {
         constexpr int kWheelStep = 3;
         ui::DevRoomScroll(ov.dev_room, ov.cfg.host.game->dev_room,
-                          wheel > 0.0F ? kWheelStep : -kWheelStep);
+                          wheel > 0.0F ? -kWheelStep : kWheelStep);
     }
     if (ui::UpdateDevRoom(ov.dev_room, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
     {

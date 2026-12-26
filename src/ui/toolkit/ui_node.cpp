@@ -296,7 +296,7 @@ private:
             const float w = st.width >= 0.0F ? st.width : inner_w;
             const float h =
                 st.aspect_ratio > core::kEpsilon<float> ? (w / st.aspect_ratio) : kDefaultImageH;
-            return {w, h};
+            return {w + px_pad_x, h + px_pad_y};
         }
         case NodeKind::Markdown:
             return MeasureMarkdown(node, inner_w, font);
@@ -746,7 +746,7 @@ private:
 
 std::string_view ResolveChromeSprite(const UINode& node, const ui::UITheme& theme)
 {
-    if (!node.sprite_name.empty())
+    if (node.kind != NodeKind::Banner && !node.sprite_name.empty())
     {
         return node.sprite_name;
     }
@@ -758,9 +758,14 @@ std::string_view ResolveChromeSprite(const UINode& node, const ui::UITheme& them
     {
         return theme.sprite_overrides->panel;
     }
-    if (node.kind == NodeKind::Card || node.kind == NodeKind::Banner)
+    if (node.kind == NodeKind::Card)
     {
         return theme.sprite_overrides->card;
+    }
+    if (node.kind == NodeKind::Banner)
+    {
+        return theme.sprite_overrides->banner.empty() ? theme.sprite_overrides->card
+                                                      : theme.sprite_overrides->banner;
     }
     if (node.kind == NodeKind::Button)
     {
@@ -819,14 +824,13 @@ void DrawVectorSurface(const ui::Canvas& canvas, const core::Rect& r, const UINo
 }
 
 void DrawSurfaceChrome(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                       const ui::UITheme& theme, const UITextureBank* textures,
+                       float alpha, const ui::UITheme& theme, const UITextureBank* textures,
                        bool use_window_frame)
 {
     if (r.Empty())
     {
         return;
     }
-    const float alpha = node.disabled ? kDisabledAlpha : 1.0F;
     if (node.elevated)
     {
         const core::Rect sh{r.x0 + kShadowOffsetX, r.y0 + kShadowOffsetY, r.x1 + kShadowOffsetX,
@@ -857,7 +861,7 @@ void DrawCardNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& n
                   float alpha, const ui::UITheme& theme, const UITextureBank* textures,
                   const UIDataStore* store)
 {
-    DrawSurfaceChrome(canvas, r, node, theme, textures, false);
+    DrawSurfaceChrome(canvas, r, node, alpha, theme, textures, false);
     const core::Rect inner = Deflate(r, node.style.padding);
     float y = inner.y0;
     std::string scratch;
@@ -884,7 +888,7 @@ void DrawBannerNode(const ui::Canvas& canvas, const core::Rect& r, const UINode&
                     float base_px, float alpha, const ui::UITheme& theme,
                     const UITextureBank* textures, const UIDataStore* store)
 {
-    DrawSurfaceChrome(canvas, r, node, theme, textures, false);
+    DrawSurfaceChrome(canvas, r, node, alpha, theme, textures, false);
     const core::Rect inner = Deflate(r, node.style.padding);
     float text_x = inner.x0;
     if (textures != nullptr && !node.sprite_name.empty())
@@ -953,7 +957,7 @@ void DrawButtonNode(const ui::Canvas& canvas, const core::Rect& r, const UINode&
                     float base_px, float alpha, const ui::UITheme& theme,
                     const UITextureBank* textures, const UIDataStore* store)
 {
-    DrawSurfaceChrome(canvas, r, node, theme, textures, false);
+    DrawSurfaceChrome(canvas, r, node, alpha, theme, textures, false);
     std::string scratch;
     const std::string_view label = ResolveTextView(node.text, store, scratch);
     const core::Vec2 lsz = ui::MeasureUIText(canvas, label, base_px, theme, true);
@@ -1104,9 +1108,9 @@ void DrawLeafVisual(const ui::Canvas& canvas, const LayoutBox& box, float base_p
     }
 }
 
-void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, const ui::UITheme& theme,
-                    const UITextureBank* textures, const UIDataStore* store,
-                    MarkdownLayoutCache* md_cache)
+void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, float layout_base_font_px,
+                    const ui::UITheme& theme, const UITextureBank* textures,
+                    const UIDataStore* store, MarkdownLayoutCache* md_cache)
 {
     const UINode& node = *box.node;
     if (box.rect.Empty())
@@ -1120,12 +1124,13 @@ void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, const ui::UI
                                      : ui::ProbeKind::Region;
         canvas.Note(pk, node.id, box.rect);
     }
-    const float base_px =
-        node.font_px > 0.0F ? node.font_px : kDefaultBaseFont * canvas.Frame().scale;
+    const float fallback_base_px =
+        layout_base_font_px > 0.0F ? layout_base_font_px : kDefaultBaseFont * canvas.Frame().scale;
+    const float base_px = node.font_px > 0.0F ? node.font_px : fallback_base_px;
     const float alpha = box.enabled ? 1.0F : kDisabledAlpha;
     if (node.kind == NodeKind::Panel)
     {
-        DrawSurfaceChrome(canvas, box.rect, node, theme, textures, true);
+        DrawSurfaceChrome(canvas, box.rect, node, alpha, theme, textures, true);
     }
     else if (node.kind == NodeKind::Card)
     {
@@ -1306,27 +1311,12 @@ const LayoutBox* LayoutResult::FindByID(std::string_view id) const noexcept
     return nullptr;
 }
 
-const LayoutBox* LayoutResult::FindForNode(const UINode* node) const noexcept
-{
-    if (node == nullptr)
-    {
-        return nullptr;
-    }
-    for (const LayoutBox& box : boxes)
-    {
-        if (box.node == node)
-        {
-            return &box;
-        }
-    }
-    return nullptr;
-}
-
 void ComputeLayout(const UINode& root, const core::Rect& bounds, const LayoutContext& ctx,
                    LayoutResult& out)
 {
     LayoutSolver solver(ctx, out);
     solver.Solve(root, bounds);
+    out.base_font_px = ctx.base_font_px;
 }
 
 LayoutResult ComputeLayout(const UINode& root, const core::Rect& bounds, const LayoutContext& ctx)
@@ -1348,15 +1338,14 @@ void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResu
             continue;
         }
         const bool needs_clip =
-            box.depth > 0 && box.node->kind != NodeKind::ScrollView &&
-            box.node->kind != NodeKind::Panel && box.node->kind != NodeKind::Card &&
+            box.depth > 0 &&
             (box.clip_rect.x0 > 0.0F || box.clip_rect.y0 > 0.0F ||
              box.clip_rect.x1 < canvas.Frame().size.x || box.clip_rect.y1 < canvas.Frame().size.y);
         if (needs_clip)
         {
             canvas.PushClipRect(box.clip_rect, true);
         }
-        DrawNodeVisual(canvas, box, theme, textures, store, md_cache);
+        DrawNodeVisual(canvas, box, layout.base_font_px, theme, textures, store, md_cache);
         if (needs_clip)
         {
             canvas.PopClipRect();

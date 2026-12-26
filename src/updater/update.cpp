@@ -65,6 +65,11 @@ struct ParsedVersion
 [[nodiscard]] std::optional<ParsedVersion> ParseVersion(std::string_view text)
 {
     text = StripTagPrefix(text);
+    const std::size_t plus = text.find('+');
+    if (plus != std::string_view::npos)
+    {
+        text = text.substr(0U, plus);
+    }
     ParsedVersion out{};
     const std::size_t dash = text.find('-');
     std::string_view core = text.substr(0U, dash);
@@ -235,7 +240,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
 {
     if (root.IsObject())
     {
-        return &root;
+        return JSONBoolField(root, "draft") ? nullptr : &root;
     }
     const auto* arr = root.AsArray();
     if (arr == nullptr)
@@ -246,6 +251,10 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
     for (const core::json::Value& obj : *arr)
     {
         if (!obj.IsObject() || JSONBoolField(obj, "draft"))
+        {
+            continue;
+        }
+        if (channel == "stable" && JSONBoolField(obj, "prerelease"))
         {
             continue;
         }
@@ -658,20 +667,9 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
     return out;
 }
 
-UpdateCheck CheckForUpdateWithSource(const UpdateSourceConfig& source,
-                                     std::string_view current_version)
-{
-    return CheckForUpdateWithSourceAndFetcher(source, {}, current_version);
-}
-
 UpdateCheck CheckForUpdateWithFetcher(const UpdateFetchFn& fetch, std::string_view current_version)
 {
     return CheckForUpdateWithSourceAndFetcher(UpdateSourceConfig{}, fetch, current_version);
-}
-
-UpdateCheck CheckForUpdate(std::string_view current_version)
-{
-    return CheckForUpdateWithSource(UpdateSourceConfig{}, current_version);
 }
 
 bool IsValidUpdateChannel(std::string_view channel) noexcept
@@ -692,11 +690,6 @@ UpdateDownload UpdateFailure(std::string message)
 std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
                                                  const UpdateFetchFn& fetch, std::string& error)
 {
-    if (!IsAllowedUpdateURL(check.checksum_url, check.custom_source))
-    {
-        error = "checksum URL is outside the HTTPS allowlist";
-        return std::nullopt;
-    }
     const UpdateFetchResult sums = fetch(check.checksum_url, kMaxChecksumBytes);
     if (!sums.ok)
     {
@@ -717,11 +710,6 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
 std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
                                               std::string& error)
 {
-    if (!IsAllowedUpdateURL(check.asset_url, check.custom_source))
-    {
-        error = "archive URL is outside the HTTPS allowlist";
-        return std::nullopt;
-    }
     UpdateFetchResult archive = fetch(check.asset_url, kMaxUpdateArchiveBytes);
     if (!archive.ok)
     {
@@ -794,10 +782,9 @@ std::optional<std::string> DownloadRequestError(const UpdateCheck& check,
     return std::nullopt;
 }
 
-std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& check,
-                                                           const UpdateFetchFn& fetch,
-                                                           const UpdateProgressFn& progress,
-                                                           std::string& error)
+std::optional<std::vector<std::byte>>
+FetchVerifiedArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
+                     const UpdateProgressFn& progress, std::string& digest_out, std::string& error)
 {
     if (progress)
     {
@@ -817,11 +804,13 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
     {
         progress(UpdatePhase::Verifying);
     }
-    if (core::LowerAscii(SHA256Hex(archive->body)) != *expected_sha)
+    std::string digest = SHA256Hex(archive->body);
+    if (digest != *expected_sha)
     {
         error = "downloaded archive failed SHA-256 verification";
         return std::nullopt;
     }
+    digest_out = std::move(digest);
     return std::move(archive->body);
 }
 
@@ -837,13 +826,13 @@ UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesyste
     {
         return UpdateFailure(*request_error);
     }
+    std::string digest;
     std::string error;
-    auto body = FetchVerifiedArchive(check, fetch, progress, error);
+    auto body = FetchVerifiedArchive(check, fetch, progress, digest, error);
     if (!body)
     {
         return UpdateFailure(std::move(error));
     }
-    const std::string digest = core::LowerAscii(SHA256Hex(*body));
     auto target = StageArchive(check, *body, directory, error);
     if (!target)
     {
@@ -851,7 +840,7 @@ UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesyste
     }
     return {.ok = true,
             .path = std::move(*target),
-            .archive_sha256 = digest,
+            .archive_sha256 = std::move(digest),
             .message = std::format("Downloaded {}", check.asset_name)};
 }
 } // namespace
@@ -861,13 +850,6 @@ UpdateDownload DownloadUpdateWithFetcher(const UpdateCheck& check,
                                          bool redownload_if_current, const UpdateFetchFn& fetch)
 {
     return DownloadUpdateImpl(check, directory, redownload_if_current, fetch, {});
-}
-
-UpdateDownload DownloadUpdate(const UpdateCheck& check, const std::filesystem::path& directory,
-                              bool redownload_if_current)
-{
-    return DownloadUpdateWithFetcher(check, directory, redownload_if_current,
-                                     MakeUpdateFetcher(check.custom_source));
 }
 
 namespace
@@ -890,14 +872,6 @@ UpdateStaged StageFailure(const UpdateCheck& check, const UpdateProgressFn& prog
                         .payload_dir = {},
                         .archive_sha256 = {},
                         .message = std::move(message)};
-}
-
-void ReportUpdatePhase(const UpdateProgressFn& progress, UpdatePhase phase)
-{
-    if (progress)
-    {
-        progress(phase);
-    }
 }
 
 [[nodiscard]] std::optional<std::filesystem::path>
@@ -958,14 +932,20 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
     {
         return StageFailure(check, progress, download.message, *staged_dir);
     }
-    ReportUpdatePhase(progress, UpdatePhase::Extracting);
+    if (progress)
+    {
+        progress(UpdatePhase::Extracting);
+    }
     const std::filesystem::path extract_dir = *staged_dir / "extracted";
     const UpdateExtractResult extracted = ExtractUpdateArchive(download.path, extract_dir);
     if (!extracted.ok)
     {
         return StageFailure(check, progress, extracted.message, *staged_dir);
     }
-    ReportUpdatePhase(progress, UpdatePhase::Ready);
+    if (progress)
+    {
+        progress(UpdatePhase::Ready);
+    }
     return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir,
                                download.archive_sha256);
 }

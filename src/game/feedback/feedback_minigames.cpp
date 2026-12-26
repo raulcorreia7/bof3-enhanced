@@ -35,10 +35,10 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
     {
         switch (va_arg(context, int))
         {
-        case 1:
+        case 0:
             PushMinigameLeaderCue(FB_CUE_FISHING_TENSION_TIGHT, 1.0F, FB_SURFACE_WATER);
             break;
-        case 0:
+        case 1:
             PushMinigameLeaderCue(FB_CUE_FISHING_TENSION_SLACK, 1.0F, FB_SURFACE_WATER);
             break;
         default:

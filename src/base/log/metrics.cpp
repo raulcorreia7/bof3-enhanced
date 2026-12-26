@@ -192,16 +192,6 @@ std::uint64_t Metrics::NowNs() noexcept
                                           .count());
 }
 
-std::uint32_t Metrics::ToUs(std::uint64_t ns) noexcept
-{
-    return ToUsValue(ns);
-}
-
-std::uint32_t Metrics::FrameDelta(std::uint64_t later, std::uint64_t earlier) noexcept
-{
-    return ClampUs(ElapsedNs(later, earlier));
-}
-
 void Metrics::BeginFrame() noexcept
 {
     if (m_frame_started)
@@ -238,22 +228,22 @@ void Metrics::EndFrame() noexcept
 
     PlainRecord record{};
     record.index = static_cast<std::uint32_t>(frame_number);
-    record.active_us = ToUs(active_ns);
+    record.active_us = ToUsValue(active_ns);
     std::uint64_t blocking_total_ns = 0;
     for (std::size_t i = 0; i < kSubsystemCount; ++i)
     {
-        record.active[i] = ToUs(m_active_ns[i]);
-        record.blocking[i] = ToUs(m_blocking_ns[i]);
+        record.active[i] = ToUsValue(m_active_ns[i]);
+        record.blocking[i] = ToUsValue(m_blocking_ns[i]);
         blocking_total_ns += m_blocking_ns[i];
         const std::uint64_t async = m_async_pending_ns[i].exchange(0, std::memory_order_acq_rel);
-        record.async[i] = ToUs(async);
+        record.async[i] = ToUsValue(async);
         m_total_active_ns[i].fetch_add(m_active_ns[i], std::memory_order_relaxed);
         m_total_blocking_ns[i].fetch_add(m_blocking_ns[i], std::memory_order_relaxed);
         m_total_async_ns[i].fetch_add(async, std::memory_order_relaxed);
         m_total_ops[i].fetch_add(m_ops[i], std::memory_order_relaxed);
         m_total_bytes[i].fetch_add(m_bytes[i], std::memory_order_relaxed);
     }
-    record.blocking_us = ToUs(blocking_total_ns);
+    record.blocking_us = ToUsValue(blocking_total_ns);
     StoreRecord(record, frame_number);
     m_frame_number.store(frame_number + 1U, std::memory_order_relaxed);
     m_total_frames.fetch_add(1U, std::memory_order_release);
@@ -273,9 +263,7 @@ void Metrics::ResetStoredRecords() noexcept
     {
         record.seq.store(0U, std::memory_order_relaxed);
         record.index.store(0U, std::memory_order_relaxed);
-        record.wall_us.store(0U, std::memory_order_relaxed);
         record.active_us.store(0U, std::memory_order_relaxed);
-        record.paused_us.store(0U, std::memory_order_relaxed);
         record.blocking_us.store(0U, std::memory_order_relaxed);
         for (std::size_t i = 0; i < kSubsystemCount; ++i)
         {
@@ -460,7 +448,7 @@ void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* l
         {
             const char* what = label != nullptr ? label : "wait";
             Log::Warn("metrics", "hot-path block subsystem={} label={} us={}",
-                      SubsystemName(subsystem), what, ToUs(ns));
+                      SubsystemName(subsystem), what, ToUsValue(ns));
         }
     }
 }
@@ -649,7 +637,8 @@ void Metrics::StoreInteraction(const ActiveInteraction& interaction, std::uint64
     StoredInteraction& slot =
         m_interaction_records[static_cast<std::size_t>(sequence % kInteractionCapacity)];
     const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
-    slot.seq.store(seq + 1U, std::memory_order_release);
+    slot.seq.store(seq + 1U, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     slot.index.store(sequence, std::memory_order_relaxed);
     slot.id.store(interaction.id, std::memory_order_relaxed);
     slot.source_ns.store(interaction.source_ns, std::memory_order_relaxed);
@@ -699,7 +688,8 @@ bool Metrics::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t se
         record.consumed_frame = slot.consumed_frame.load(std::memory_order_relaxed);
         record.simulated_frame = slot.simulated_frame.load(std::memory_order_relaxed);
         record.presented_frame = slot.presented_frame.load(std::memory_order_relaxed);
-        const std::uint32_t seq2 = slot.seq.load(std::memory_order_acquire);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = slot.seq.load(std::memory_order_relaxed);
         if (seq1 == seq2)
         {
             out = record;
@@ -738,11 +728,6 @@ InteractionRecord Metrics::LastInteraction() const noexcept
     return out;
 }
 
-InteractionSummary Metrics::ComputeInteractionSummary() const noexcept
-{
-    return ComputeInteractionSummaryImpl(0U);
-}
-
 template <typename Record, typename Loader>
 std::vector<Record> CollectRecentRecords(std::uint64_t total, std::size_t capacity,
                                          std::size_t max_records, Loader&& load)
@@ -768,11 +753,6 @@ std::vector<Record> CollectRecentRecords(std::uint64_t total, std::size_t capaci
 
 InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
 {
-    return ComputeInteractionSummaryImpl(max_records);
-}
-
-InteractionSummary Metrics::ComputeInteractionSummaryImpl(std::size_t max_records) const noexcept
-{
     InteractionSummary summary{};
     const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
     summary.total_interactions = total;
@@ -793,11 +773,10 @@ void Metrics::StoreRecord(const PlainRecord& record, std::uint64_t frame_number)
 {
     StoredRecord& slot = m_records[static_cast<std::size_t>(frame_number % kCapacity)];
     const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
-    slot.seq.store(seq + 1U, std::memory_order_release);
+    slot.seq.store(seq + 1U, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     slot.index.store(record.index, std::memory_order_relaxed);
-    slot.wall_us.store(record.active_us, std::memory_order_relaxed);
     slot.active_us.store(record.active_us, std::memory_order_relaxed);
-    slot.paused_us.store(0U, std::memory_order_relaxed);
     slot.blocking_us.store(record.blocking_us, std::memory_order_relaxed);
     for (std::size_t i = 0; i < kSubsystemCount; ++i)
     {
@@ -837,7 +816,8 @@ bool Metrics::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noe
             record.blocking[i] = slot.blocking[i].load(std::memory_order_relaxed);
             record.async[i] = slot.async[i].load(std::memory_order_relaxed);
         }
-        const std::uint32_t seq2 = slot.seq.load(std::memory_order_acquire);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const std::uint32_t seq2 = slot.seq.load(std::memory_order_relaxed);
         if (seq1 == seq2)
         {
             out = record;
@@ -870,22 +850,21 @@ FrameMetrics Metrics::LastFrame() const noexcept
     return out;
 }
 
-FrameSummary Metrics::ComputeSummary() const noexcept
-{
-    return ComputeSummaryImpl(0U);
-}
-
 FrameSummary Metrics::ComputeSummary(std::size_t max_frames) const noexcept
 {
-    return ComputeSummaryImpl(max_frames);
-}
-
-void Metrics::FillFrameDistributions(const PlainRecord* records, std::size_t count,
-                                     FrameSummary& summary) noexcept
-{
+    FrameSummary summary{};
+    summary.budget_us = BudgetUs();
+    const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
+    summary.total_frames = total;
+    summary.over_budget_frames = m_over_budget_frames.load(std::memory_order_relaxed);
+    const auto records = CollectRecentRecords<PlainRecord>(
+        total, kCapacity, max_frames,
+        [this](std::uint64_t frame, PlainRecord& out) { return LoadRecord(frame, out); });
+    const std::size_t count = records.size();
+    summary.count = static_cast<std::uint32_t>(count);
     if (count == 0U)
     {
-        return;
+        return summary;
     }
     std::vector<std::uint32_t> active(count);
     std::vector<std::uint32_t> blocking(count);
@@ -906,56 +885,24 @@ void Metrics::FillFrameDistributions(const PlainRecord* records, std::size_t cou
     summary.max_us = active.back();
     summary.blocking_p99_us = Percentile(blocking.data(), count, kPercentileP99);
     summary.blocking_max_us = blocking.back();
-}
 
-void Metrics::FillSubsystemDistributions(const PlainRecord* records, std::size_t count,
-                                         std::size_t subsystem, SubsystemSummary& out) noexcept
-{
-    if (count == 0U)
-    {
-        return;
-    }
-    std::vector<std::uint32_t> active;
-    std::vector<std::uint32_t> blocking;
-    active.reserve(count);
-    blocking.reserve(count);
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        active.push_back(records[i].active[subsystem]);
-        blocking.push_back(records[i].blocking[subsystem]);
-    }
-    std::ranges::sort(active);
-    std::ranges::sort(blocking);
-    out.active_p50_us = Percentile(active.data(), count, kPercentileP50);
-    out.active_p95_us = Percentile(active.data(), count, kPercentileP95);
-    out.active_p99_us = Percentile(active.data(), count, kPercentileP99);
-    out.active_p999_us = Percentile(active.data(), count, kPercentileP999);
-    out.active_max_us = active.back();
-    out.blocking_p99_us = Percentile(blocking.data(), count, kPercentileP99);
-    out.blocking_max_us = blocking.back();
-}
-
-FrameSummary Metrics::ComputeSummaryImpl(std::size_t max_frames) const noexcept
-{
-    FrameSummary summary{};
-    summary.budget_us = BudgetUs();
-    const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
-    summary.total_frames = total;
-    summary.over_budget_frames = m_over_budget_frames.load(std::memory_order_relaxed);
-    const auto records = CollectRecentRecords<PlainRecord>(
-        total, kCapacity, max_frames,
-        [this](std::uint64_t frame, PlainRecord& out) { return LoadRecord(frame, out); });
-    const std::size_t count = records.size();
-    summary.count = static_cast<std::uint32_t>(count);
-    if (count == 0U)
-    {
-        return summary;
-    }
-    FillFrameDistributions(records.data(), count, summary);
     for (std::size_t subsystem = 0; subsystem < kSubsystemCount; ++subsystem)
     {
         SubsystemSummary& out = summary.subsystems[subsystem];
-        FillSubsystemDistributions(records.data(), count, subsystem, out);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            active[i] = records[i].active[subsystem];
+            blocking[i] = records[i].blocking[subsystem];
+        }
+        std::ranges::sort(active);
+        std::ranges::sort(blocking);
+        out.active_p50_us = Percentile(active.data(), count, kPercentileP50);
+        out.active_p95_us = Percentile(active.data(), count, kPercentileP95);
+        out.active_p99_us = Percentile(active.data(), count, kPercentileP99);
+        out.active_p999_us = Percentile(active.data(), count, kPercentileP999);
+        out.active_max_us = active.back();
+        out.blocking_p99_us = Percentile(blocking.data(), count, kPercentileP99);
+        out.blocking_max_us = blocking.back();
         out.blocking_total_us =
             m_total_blocking_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
         out.active_total_us =

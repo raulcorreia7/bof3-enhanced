@@ -123,6 +123,7 @@ struct UpdateSession::Shared
     SessionSnapshot snapshot;
     bool check_busy = false;
     bool update_busy = false;
+    bool last_defer_apply = false;
     runtime::ContentPlan content_plan;
     runtime::ResolvedContentSource content_source;
 
@@ -802,7 +803,7 @@ void UpdateSession::SpawnCheck()
         .detach();
 }
 
-void UpdateSession::StartUpdate()
+void UpdateSession::StartUpdateWithMode(bool defer_apply)
 {
     runtime::UpdateCheck check;
     runtime::ContentPlan plan;
@@ -830,79 +831,24 @@ void UpdateSession::StartUpdate()
             return;
         }
         m_shared->update_busy = true;
+        m_shared->last_defer_apply = defer_apply;
         m_shared->snapshot.error.clear();
         m_shared->snapshot.technical_detail.clear();
         m_shared->snapshot.progress = kDownloadProgress;
         m_shared->snapshot.indeterminate = false;
     }
-    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source), false,
-                force_update);
+    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source),
+                defer_apply, force_update);
 }
 
-void UpdateSession::StartForceUpdate()
+void UpdateSession::StartUpdate()
 {
-    runtime::UpdateCheck check;
-    runtime::ContentPlan plan;
-    runtime::ResolvedContentSource content_source;
-    {
-        const std::scoped_lock lock(m_shared->mutex);
-        if (m_shared->update_busy || !m_shared->snapshot.check.ok)
-        {
-            return;
-        }
-        check = m_shared->snapshot.check;
-        plan = m_shared->content_plan;
-        content_source = m_shared->content_source;
-        m_shared->snapshot.self_update_available = true;
-        m_shared->snapshot.forced = true;
-        if (!EnterPhase(m_shared->snapshot.phase, Phase::Downloading))
-        {
-            return;
-        }
-        m_shared->update_busy = true;
-        m_shared->snapshot.error.clear();
-        m_shared->snapshot.technical_detail.clear();
-        m_shared->snapshot.progress = kDownloadProgress;
-        m_shared->snapshot.indeterminate = false;
-    }
-    SpawnUpdate(std::move(check), true, std::move(plan), std::move(content_source), false, true);
+    StartUpdateWithMode(false);
 }
 
 void UpdateSession::ApplyOnNextLaunch()
 {
-    runtime::UpdateCheck check;
-    runtime::ContentPlan plan;
-    runtime::ResolvedContentSource content_source;
-    bool self_update = false;
-    bool force_update = false;
-    {
-        const std::scoped_lock lock(m_shared->mutex);
-        if (m_shared->update_busy)
-        {
-            return;
-        }
-        if (!m_shared->snapshot.self_update_available &&
-            !m_shared->snapshot.content_update_available)
-        {
-            return;
-        }
-        check = m_shared->snapshot.check;
-        self_update = m_shared->snapshot.self_update_available;
-        force_update = m_shared->snapshot.forced || m_invocation.settings.force_update;
-        plan = m_shared->content_plan;
-        content_source = m_shared->content_source;
-        if (!EnterPhase(m_shared->snapshot.phase, Phase::Downloading))
-        {
-            return;
-        }
-        m_shared->update_busy = true;
-        m_shared->snapshot.error.clear();
-        m_shared->snapshot.technical_detail.clear();
-        m_shared->snapshot.progress = kDownloadProgress;
-        m_shared->snapshot.indeterminate = false;
-    }
-    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source), true,
-                force_update);
+    StartUpdateWithMode(true);
 }
 
 void UpdateSession::SkipVersion()
@@ -956,11 +902,15 @@ void UpdateSession::Retry()
     SessionSnapshot snapshot;
     runtime::ContentPlan plan;
     runtime::ResolvedContentSource content_source;
+    bool defer_apply = false;
+    bool force_update = false;
     {
         const std::scoped_lock lock(m_shared->mutex);
         snapshot = m_shared->snapshot;
         plan = m_shared->content_plan;
         content_source = m_shared->content_source;
+        defer_apply = m_shared->last_defer_apply;
+        force_update = snapshot.forced || m_invocation.settings.force_update;
         if (snapshot.phase != Phase::Failed)
         {
             return;
@@ -984,7 +934,7 @@ void UpdateSession::Retry()
     if (snapshot.self_update_available || snapshot.content_update_available)
     {
         SpawnUpdate(snapshot.check, snapshot.self_update_available, std::move(plan),
-                    std::move(content_source));
+                    std::move(content_source), defer_apply, force_update);
         return;
     }
     StartCheck();

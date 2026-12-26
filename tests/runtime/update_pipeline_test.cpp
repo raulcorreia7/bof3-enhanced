@@ -528,6 +528,46 @@ TEST_CASE("update_pipeline: zip extraction")
     std::filesystem::remove_all(work);
 }
 
+TEST_CASE("update_pipeline: build metadata and release array selection")
+{
+    CHECK(runtime::CompareVersions("1.2.3+build.42", "1.2.3") == 0);
+    CHECK(runtime::CompareVersions("1.2.3-rc.1+abc", "1.2.3-rc.1") == 0);
+    CHECK(runtime::CompareVersions("1.2.3-rc.1+zzz", "1.2.3") < 0);
+
+    runtime::UpdateSourceConfig custom{};
+    custom.allow_custom = true;
+    custom.feed_url = "https://updates.example.test/releases.json";
+    custom.download_base = "https://updates.example.test/download/";
+    custom.channel = "stable";
+
+    const auto fetch_all_draft = [](std::string_view, std::size_t)
+    {
+        return runtime::UpdateFetchResult{
+            .ok = true,
+            .body = Bytes(R"([{"tag_name":"v9.9.9","draft":true,"prerelease":false}])"),
+            .error = {},
+        };
+    };
+    const runtime::UpdateCheck all_draft =
+        runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_all_draft, "0.1.0");
+    CHECK_FALSE(all_draft.ok);
+
+    const auto fetch_mixed = [](std::string_view, std::size_t)
+    {
+        return runtime::UpdateFetchResult{
+            .ok = true,
+            .body = Bytes(
+                R"([{"tag_name":"v2.0.0-beta.1","draft":false,"prerelease":true},)"
+                R"({"tag_name":"v1.5.0","draft":false,"prerelease":false,"assets":[{"name":"other","size":1}]}])"),
+            .error = {},
+        };
+    };
+    const runtime::UpdateCheck stable_pick =
+        runtime::CheckForUpdateWithSourceAndFetcher(custom, fetch_mixed, "0.1.0");
+    CHECK(stable_pick.ok);
+    CHECK(stable_pick.tag == "v1.5.0");
+}
+
 TEST_CASE("update_pipeline: stage update")
 {
     const FixtureArchive fixture = MakeReleaseFixture();

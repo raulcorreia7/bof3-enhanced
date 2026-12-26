@@ -245,7 +245,6 @@ void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
 void ResetGPUGlobals() noexcept;
 [[nodiscard]] bool HasPendingGPUStores() noexcept;
 void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept;
-[[nodiscard]] std::size_t GPUGlobalsSnapshotSize() noexcept;
 [[nodiscard]] bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out);
 [[nodiscard]] bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 [[nodiscard]] bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
