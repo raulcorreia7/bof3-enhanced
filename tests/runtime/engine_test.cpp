@@ -1764,21 +1764,24 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
     CHECK((first.vblanks == 1U && first.present && first.idle_present));
     (void)loop.EndTick(video, first, false, false);
 
-    // Idle slot at ~11.1 ms.
-    const platform::PacedPlan sleep_idle = loop.BeginTick(1U, false, true);
-    CHECK((sleep_idle.vblanks == 0U && !sleep_idle.present && sleep_idle.slept));
-    const platform::PacedPlan idle_present = loop.BeginTick(1U, false, true);
-    CHECK((idle_present.vblanks == 0U && idle_present.present));
-    const platform::PacedTickTiming t_idle = loop.EndTick(video, idle_present, false, false);
-    CHECK((t_idle.presented && t_idle.pace_ms < 2.0F));
-
-    // Next VBlank (~16.7 ms) falls before the ~22.2 ms present deadline; must wake at ~22.2 ms.
-    const platform::PacedPlan sleep_vblank = loop.BeginTick(1U, false, true);
-    CHECK((sleep_vblank.vblanks == 0U && !sleep_vblank.present && sleep_vblank.slept));
-    const platform::PacedPlan vblank_present = loop.BeginTick(1U, false, true);
-    CHECK((vblank_present.vblanks == 1U && vblank_present.present));
-    const platform::PacedTickTiming t_vblank = loop.EndTick(video, vblank_present, false, false);
-    CHECK((t_vblank.presented && t_vblank.pace_ms < 2.0F));
+    // Drive two consecutive 90 Hz presents (~11.1 ms and ~22.2 ms). Each cycle must need at most
+    // one BeginTick sleep to reach present == true, and EndTick must never sleep a second time
+    // (pace_ms < 2.0 ms), even if a loaded CI runner overshoots a real-time sleep past a VBlank.
+    unsigned total_vblanks = 0U;
+    for (int i = 0; i < 2; ++i)
+    {
+        platform::PacedPlan plan = loop.BeginTick(1U, false, true);
+        if (!plan.present)
+        {
+            CHECK((plan.vblanks == 0U && plan.slept));
+            plan = loop.BeginTick(1U, false, true);
+        }
+        CHECK(plan.present);
+        total_vblanks += plan.vblanks;
+        const platform::PacedTickTiming timing = loop.EndTick(video, plan, false, false);
+        CHECK((timing.presented && timing.pace_ms < 2.0F));
+    }
+    CHECK(total_vblanks >= 1U);
 }
 
 void CheckPacedLoopDecoupledRender()

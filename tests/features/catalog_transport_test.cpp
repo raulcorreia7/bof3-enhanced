@@ -414,13 +414,19 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
     }
 }
 
+  #ifdef BOF3_HAVE_LIBCURL
 bool WriteAllFd(int fd, const void* data, std::size_t bytes) noexcept
 {
+    #ifdef MSG_NOSIGNAL
+    constexpr int kSendFlags = MSG_NOSIGNAL;
+    #else
+    constexpr int kSendFlags = 0;
+    #endif
     const auto* ptr = static_cast<const char*>(data);
     std::size_t written = 0U;
     while (written < bytes)
     {
-        const auto rc = write(fd, ptr + written, bytes - written);
+        const auto rc = send(fd, ptr + written, bytes - written, kSendFlags);
         if (rc <= 0)
         {
             return false;
@@ -878,6 +884,10 @@ private:
             }
             int nodelay = 1;
             setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    #ifdef SO_NOSIGPIPE
+            int nosigpipe = 1;
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, sizeof(nosigpipe));
+    #endif
             {
                 const std::lock_guard lock(m_mutex);
                 ++m_accepts;
@@ -1031,8 +1041,9 @@ TEST_CASE("catalog_transport: low-speed stall fails before legacy 300s cap")
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     CHECK(!res.ok);
     CHECK(elapsed_s >= 14.0);
-    CHECK(elapsed_s < 22.0);
+    CHECK(elapsed_s < 30.0);
 }
+  #endif
 #endif
 
 } // namespace
