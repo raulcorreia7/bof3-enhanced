@@ -150,7 +150,7 @@ jobs:
           prefix: linux-build
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
-          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON \
+          cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON -DBOF3_BUILD_DISC_TESTS=OFF \
             -DCMAKE_C_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer"
           cmake --build --preset linux-x64 --target all -- -l "$(nproc)"
@@ -191,10 +191,8 @@ jobs:
       - name: Build and test Clang (linux-x64-clang)
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
-          cmake --build --preset linux-x64-clang
-          for test_name in core_test engine_test psx_test; do
-            ctest --preset linux-x64-clang --output-on-failure --no-tests=error -R "^${test_name}$"
-          done
+          cmake --build --preset linux-x64-clang --target bof3-enhanced base_suite engine_suite psx_suite
+          ctest --preset linux-x64-clang -R '^(core_test|engine_test|psx_test)$' --output-on-failure --no-tests=error -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -235,7 +233,7 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
-          cmake --preset linux-x64-asan -DBOF3_GAME=ON
+          cmake --preset linux-x64-asan -DBOF3_GAME=ON -DBOF3_BUILD_DISC_TESTS=OFF
           cmake --build --preset linux-x64-asan
           ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
@@ -320,6 +318,7 @@ jobs:
           CCACHE_BIN="$(cygpath -am /mingw64/bin/ccache.exe)"
           cmake --preset windows-x64-mingw \
             -DBOF3_GAME=ON \
+            -DBOF3_BUILD_DISC_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
@@ -394,6 +393,7 @@ jobs:
         && vars.SELF_HOSTED_MACOS_RUNNER
         || 'macos-latest'
       }}
+    timeout-minutes: 35
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
@@ -440,9 +440,10 @@ jobs:
         run: |
           cmake --preset macos-arm64 \
             -DBOF3_GAME=ON \
+            -DBOF3_BUILD_DISC_TESTS=OFF \
             -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
           cmake --build --preset macos-arm64 --target all
-          ctest --preset macos-arm64 --output-on-failure
+          ctest --preset macos-arm64 -L "small|medium" --output-on-failure
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
         with:

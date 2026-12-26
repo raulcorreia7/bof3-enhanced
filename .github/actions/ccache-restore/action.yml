@@ -41,9 +41,9 @@ runs:
         echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
         echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
         echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-        echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-        echo "CCACHE_MAXSIZE=$MAX_SIZE" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
         if [ "${{ runner.environment }}" = "self-hosted" ]; then
+          echo "CCACHE_MAXSIZE=16G" >> "$GITHUB_ENV"
           if [ -d /cache/ccache ]; then
             echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
           elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
@@ -55,6 +55,7 @@ runs:
             echo "BOF3_DECOMP_NATIVE_CACHE=/cache/native-emit" >> "$GITHUB_ENV"
           fi
         else
+          echo "CCACHE_MAXSIZE=$MAX_SIZE" >> "$GITHUB_ENV"
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/$CACHE_PATH" >> "$GITHUB_ENV"
         fi
     - name: Restore ccache archive (GitHub-hosted fallback)

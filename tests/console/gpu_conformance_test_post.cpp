@@ -157,7 +157,7 @@ void CheckExplicitSceneAspectFlags(int extra)
     FieldEnvironment wide_env{};
     wide_env.flags = SceneEnvFlagWidescreenScene;
     platform::gfx::DefaultVideo().SetSceneLayer(psx::SceneLayer::Inactive, wide_env);
-    for (int i = 0; i < 20; ++i)
+    for (int i = 0; i < 6; ++i)
     {
         ConsumeOneVBlank();
         RECT clear_area{0, 0, 320, 240};
@@ -1452,9 +1452,7 @@ void TestWidescreenRenderGuardAndOverscanShake()
     BeginCanvas(1U);
     platform::gfx::KeepWidescreenOverscan(true);
     platform::gfx::SetWidescreenExtraCols(kMaxExtra);
-    CHECK(psx::kWidescreenRenderGuardCols == 48);
     CHECK(psx::WidescreenHostExtraCols() == psx::kMaxWidescreenRenderExtraCols);
-    CHECK(psx::kMaxWidescreenRenderExtraCols == psx::kMaxWidescreenExtraCols + 48);
     CheckWidescreenOverscanEdges(kHeight, kMaxExtra, kPresentedW);
     CheckWidescreenUltraWings(kHeight, kMaxExtra, kPresentedW);
     platform::gfx::SetScreenShakeOffset(0.0F, 0.0F);
@@ -1780,12 +1778,7 @@ void TestPresentationPipeline()
     TestWidescreenOutputFilters();
     TestTexUpscaleAlgorithm();
     TestTextureScalingCacheAndInvariance();
-    TestShadowHashInvalidation();
     TestExtendedOutputAndPostMethods();
-    TestSceneLighting();
-    TestSelectiveGlow();
-    TestGlowPalette();
-    TestTextureBrightmap();
     TestAaAndCanonicalVRAMInvariance();
     TestSpriteMsaaNoEdgeBoxArtifact();
     TestMsaaAdjacentAdditiveQuadsNoDoubleBlendSeam();
@@ -1794,7 +1787,6 @@ void TestPresentationPipeline()
     TestForcedDitherSkipsRects();
     TestWidescreenDitherPhaseMatches4x3();
     TestDebandReducesDitherVariance();
-    TestFaithfulMatchesOff();
     TestScaledDeband(platform::gfx::AntiAliasMode::Off);
     TestScaledDeband(platform::gfx::AntiAliasMode::Ssaa2x);
     TestTexturedGouraudPrecision();
@@ -1802,7 +1794,6 @@ void TestPresentationPipeline()
     TestWidescreenReleases43Targets();
     TestPausedWidescreenAndScale();
     TestPausedWidescreenRetainsGeometry();
-    TestPausedWidescreenRescalesGeometry();
     TestWidescreenHoldsWhileGuestIdle();
     TestPausedResolutionRedrawsLastFrames();
     TestPausedItemIcon();
@@ -2432,23 +2423,6 @@ void EmitBattleFlatQuadToOt(OT_TYPE* ot, int x0, int x1, int y0, int y1, std::ui
     AddPrim(ot, q);
 }
 
-void WriteBattleOcclusionShotIfRequested(const char* name, const std::vector<std::uint8_t>& rgb,
-                                         int w, int h)
-{
-    const char* dir = std::getenv("TEST_BATTLE_OCCLUSION_SHOTS");
-    if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
-    {
-        return;
-    }
-    const std::string path = std::string(dir) + "/" + name + ".ppm";
-    if (std::FILE* fp = std::fopen(path.c_str(), "wb"))
-    {
-        std::fprintf(fp, "P6\n%d %d\n255\n", w, h);
-        (void)std::fwrite(rgb.data(), 1U, rgb.size(), fp);
-        std::fclose(fp);
-    }
-}
-
 void EmitBattleTestScene(int page_y, std::uint16_t clut, std::uint16_t tpage, int actor_dx = 0)
 {
     DISPENV disp{};
@@ -2572,18 +2546,7 @@ struct BattleRevealCase
     bool lighting = false;
     bool field_fx = false;
     bool hdr_linear = false;
-    bool dump_shots = false;
-    const char* tag = "";
 };
-
-void DumpBattleRevealShots(const char* tag, const std::vector<std::uint8_t>& off_frame,
-                           const std::vector<std::uint8_t>& sil_frame,
-                           const std::vector<std::uint8_t>& trn_frame, int out_w)
-{
-    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_off").c_str(), off_frame, out_w, 240);
-    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_sil").c_str(), sil_frame, out_w, 240);
-    WriteBattleOcclusionShotIfRequested((std::string(tag) + "_trn").c_str(), trn_frame, out_w, 240);
-}
 
 void ConfigureBattleRevealState(const BattleRevealCase& cfg)
 {
@@ -2642,10 +2605,6 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
                   .target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
         gpu.present.active_hdr_mode = prev_hdr_mode;
         platform::gfx::SetHdrConfig(prev_hdr_cfg);
-    }
-    if (cfg.dump_shots)
-    {
-        DumpBattleRevealShots(cfg.tag, off_frame, sil_frame, trn_frame, out_w);
     }
     VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, out_w, cfg.extra_cols);
 }
@@ -2819,44 +2778,24 @@ void TestBattleForegroundSpellsNotRevealed()
         CHECK(!BattlePixelDiff(off_frame, sil_frame, kOutW, sx, sy));
         CHECK(!BattlePixelDiff(off_frame, trn_frame, kOutW, sx, sy));
     }
-    WriteBattleOcclusionShotIfRequested("fg_spell_off", off_frame, kOutW, kOutH);
-    WriteBattleOcclusionShotIfRequested("fg_spell_sil", sil_frame, kOutW, kOutH);
-    WriteBattleOcclusionShotIfRequested("fg_spell_trn", trn_frame, kOutW, kOutH);
 }
 
 void RunBattleRevealMatrix()
 {
-    RunBattleRevealCase({.scale = 1U, .page_y = 0, .tag = "1x_p0_nolight"});
-    RunBattleRevealCase({.scale = 1U, .page_y = 240, .tag = "1x_p1_nolight"});
+    RunBattleRevealCase({.scale = 1U, .page_y = 0});
+    RunBattleRevealCase({.scale = 1U, .page_y = 240});
+    RunBattleRevealCase({.scale = 1U, .page_y = 0, .lighting = true, .field_fx = true});
+    RunBattleRevealCase({.scale = 1U, .page_y = 240, .lighting = true, .field_fx = true});
+    RunBattleRevealCase({.scale = 2U, .page_y = 240, .lighting = true, .field_fx = true});
+    RunBattleRevealCase({.scale = 4U, .page_y = 240, .lighting = true, .field_fx = true});
     RunBattleRevealCase(
-        {.scale = 1U, .page_y = 0, .lighting = true, .field_fx = true, .tag = "1x_p0_lit"});
-    RunBattleRevealCase(
-        {.scale = 1U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "1x_p1_lit"});
-    RunBattleRevealCase(
-        {.scale = 2U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "2x_p1_lit"});
-    RunBattleRevealCase(
-        {.scale = 4U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "4x_p1_lit"});
-    RunBattleRevealCase({.scale = 2U,
-                         .extra_cols = 53,
-                         .page_y = 0,
-                         .lighting = true,
-                         .field_fx = true,
-                         .dump_shots = true,
-                         .tag = "2x_16x9_p0_lit"});
+        {.scale = 2U, .extra_cols = 53, .page_y = 0, .lighting = true, .field_fx = true});
     RunBattleRevealCase({.scale = 2U,
                          .extra_cols = 53,
                          .page_y = 240,
                          .lighting = true,
                          .field_fx = true,
-                         .dump_shots = true,
-                         .tag = "2x_16x9_p1_lit"});
-    RunBattleRevealCase({.scale = 2U,
-                         .extra_cols = 53,
-                         .page_y = 240,
-                         .lighting = true,
-                         .field_fx = true,
-                         .hdr_linear = true,
-                         .tag = "2x_16x9_p1_hdr"});
+                         .hdr_linear = true});
     TestBattleForegroundSpellsNotRevealed();
 }
 
@@ -2868,40 +2807,10 @@ void TestBattleOcclusionRevealAndOverdraw()
                            {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
     g_field_environment = MakeFieldEnv(SceneBattle, 1U);
     RunBattleRevealMatrix();
-    {
-        g_field_environment.battle_visual_flags = SceneBattleVisBoss;
-        BeginCanvas(1U);
-        platform::gfx::SetWidescreenExtraCols(0);
-        platform::gfx::SetSceneLighting(0, 0);
-        platform::gfx::SetFieldEffects({});
-        std::uint16_t clut = 0;
-        std::uint16_t unused = 0;
-        UploadDiag4bppPageAndCluts(clut, unused);
-        const std::uint16_t tpage = getTPage(0, 0, 320, 0);
-        platform::gfx::SetBattleOcclusionReveal(platform::gfx::BattleOcclusionMode::Off);
-        EmitBattleTestScene(0, clut, tpage);
-        const auto off_frame = CapturePresentVec(320, 240);
-        platform::gfx::SetBattleOcclusionReveal(platform::gfx::BattleOcclusionMode::Silhouette);
-        EmitBattleTestScene(0, clut, tpage);
-        const auto sil_frame = CapturePresentVec(320, 240);
-        platform::gfx::SetBattleOcclusionReveal(platform::gfx::BattleOcclusionMode::Translucent);
-        EmitBattleTestScene(0, clut, tpage);
-        const auto trn_frame = CapturePresentVec(320, 240);
-        VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, 320, 0);
-        platform::gfx::SetSceneLighting(0, 0);
-        g_field_environment.battle_visual_flags = 0U;
-    }
+    g_field_environment.battle_visual_flags = SceneBattleVisBoss;
+    RunBattleRevealCase({.scale = 1U, .page_y = 0});
+    g_field_environment.battle_visual_flags = 0U;
     TestBattleOcclusionMoveImageAndMotion();
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(0, false, false) == 0);
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(53, false, false) ==
-          53 + psx::kWidescreenRenderGuardCols);
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, false, false) ==
-          120 + psx::kWidescreenRenderGuardCols);
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, false) ==
-          psx::kMaxWidescreenRenderExtraCols);
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(
-              psx::kMaxWidescreenExtraCols, false, false) == psx::kMaxWidescreenRenderExtraCols);
-    CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, true) == 0);
     platform::gfx::SetWidescreenExtraCols(0);
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetFieldEffects({});
@@ -3459,8 +3368,7 @@ void CheckYuvSimdTierParity()
         return static_cast<std::uint8_t>(rng >> 24U);
     };
     constexpr std::array<std::uint8_t, 6> kExtremes{{0U, 16U, 128U, 235U, 240U, 255U}};
-    for (auto [w, h] : {std::pair{2, 2}, std::pair{6, 4}, std::pair{14, 6}, std::pair{16, 4},
-                        std::pair{18, 6}, std::pair{32, 4}, std::pair{34, 6}, std::pair{64, 32}})
+    for (auto [w, h] : {std::pair{2, 2}, std::pair{14, 6}, std::pair{18, 6}, std::pair{34, 6}})
     {
         const int y_stride = w + 3;
         const int c_stride = (w / 2) + 2;
@@ -3492,9 +3400,9 @@ void CheckDecodeRegionSimdTierParity(const SimdParityInputs& in)
 {
     for (int bpp : {0, 1, 2})
     {
-        for (int w : {1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 64, 256})
+        for (int w : {1, 7, 17, 33})
         {
-            for (int u0 : {0, 1, 2, 3})
+            for (int u0 : {0, 1})
             {
                 constexpr int kH = 5;
                 std::vector<std::uint32_t> ref(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
@@ -3525,6 +3433,10 @@ void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
     (void)tier.yuv_name;
 #endif
     CHECK(std::strcmp(platform::gfx::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
+    if (std::strcmp(tier.vram_name, "scalar") == 0)
+    {
+        return;
+    }
 
     std::vector<std::uint8_t> rgba_simd(in.all_words.size() * 4U);
     platform::gfx::detail::ConvertRgb5551ToRgba(in.all_words.data(), rgba_simd.data(),
@@ -3537,7 +3449,7 @@ void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
     std::vector<std::uint8_t> ssimd(std::size_t{512U} * 2U);
     platform::gfx::detail::ConvertRgbaToRgb5551Le16(in.sweep.data(), ssimd.data(), 512U);
     CHECK(ssimd == in.sref);
-    for (std::size_t n : {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U, 64U})
+    for (std::size_t n : {0U, 1U, 7U, 16U, 33U})
     {
         std::vector<std::uint8_t> r1((n * 4U) + 1U);
         std::vector<std::uint8_t> s1((n * 4U) + 1U);

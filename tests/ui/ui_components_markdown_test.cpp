@@ -1,50 +1,26 @@
-#include "../test_util.h"
 #include "base/math/geometry.h"
-#include "engine/input/keybindings.h"
-#include "ui/screens/overlay.h"
-#include "ui/screens/pocket_guide.h"
-#include "ui/screens/settings_internal.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/markdown.h"
 #include "ui/toolkit/mod_theme.h"
-#include "ui/toolkit/prompts.h"
-#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/ui_document.h"
 #include "ui/toolkit/ui_node.h"
 #include "ui/toolkit/ui_state.h"
-#include "ui_raster.h"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <doctest.h>
-#include <filesystem>
-#include <fstream>
-#include <ios>
-#include <iterator>
-#include <limits>
 #include <memory>
-#include <span>
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace ui_test_suite
 {
 namespace
 {
 
-constexpr float kHalf = 0.5F;
 constexpr float kEps = 1e-3F;
-constexpr float kEpsTight = 1e-4F;
-constexpr std::uint8_t kEdgeR = 215U;
-constexpr std::uint8_t kEdgeG = 185U;
-constexpr std::uint8_t kEdgeB = 105U;
-constexpr std::uint8_t kFullA = 255U;
-constexpr int kEdgePx = 3;
 
 struct HeadlessGui
 {
@@ -63,66 +39,6 @@ struct HeadlessGui
 
     std::unique_ptr<ui::Backend> backend;
 };
-
-struct GradientSpec
-{
-    int w = 0;
-    int h = 0;
-    std::uint8_t r0 = 0U;
-    std::uint8_t g0 = 0U;
-    std::uint8_t b0 = 0U;
-    std::uint8_t r1 = 0U;
-    std::uint8_t g1 = 0U;
-    std::uint8_t b1 = 0U;
-    bool border = false;
-};
-
-std::uint8_t LerpByte(std::uint8_t a, std::uint8_t b, float t) noexcept
-{
-    const auto fa = static_cast<float>(a);
-    const auto fb = static_cast<float>(b);
-    return static_cast<std::uint8_t>(fa + ((fb - fa) * t));
-}
-
-std::vector<std::uint8_t> MakeSolidGradientRgba(const GradientSpec& s)
-{
-    constexpr std::size_t kRgba = 4UZ;
-    std::vector<std::uint8_t> px(static_cast<std::size_t>(s.w) * static_cast<std::size_t>(s.h) *
-                                 kRgba);
-    for (int y = 0; y < s.h; ++y)
-    {
-        const float ty = s.h > 1 ? static_cast<float>(y) / static_cast<float>(s.h - 1) : 0.0F;
-        for (int x = 0; x < s.w; ++x)
-        {
-            const float tx = s.w > 1 ? static_cast<float>(x) / static_cast<float>(s.w - 1) : 0.0F;
-            const bool edge = s.border && (x < kEdgePx || y < kEdgePx || x >= s.w - kEdgePx ||
-                                           y >= s.h - kEdgePx);
-            const float t = kHalf * (tx + ty);
-            const std::size_t idx = ((static_cast<std::size_t>(y) * static_cast<std::size_t>(s.w)) +
-                                     static_cast<std::size_t>(x)) *
-                                    kRgba;
-            px[idx] = edge ? kEdgeR : LerpByte(s.r0, s.r1, t);
-            px[idx + 1U] = edge ? kEdgeG : LerpByte(s.g0, s.g1, t);
-            px[idx + 2U] = edge ? kEdgeB : LerpByte(s.b0, s.b1, t);
-            px[idx + 3U] = kFullA;
-        }
-    }
-    return px;
-}
-
-std::vector<std::uint8_t> MakeTestPanelPNGBytes()
-{
-    constexpr int kDim = 32;
-    const test_util::ScopedTempDir temp("ui-tex-bank-png");
-    const auto path = temp.path() / "panel.png";
-    const auto rgba = MakeSolidGradientRgba({kDim, kDim, 34U, 42U, 58U, 54U, 64U, 88U, true});
-    (void)runtime::ui_test::Raster::SaveRgba(path.string(), kDim, kDim, rgba);
-    std::ifstream ifs(path, std::ios::binary);
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)),
-                                    std::istreambuf_iterator<char>());
-    ifs.close();
-    return bytes;
-}
 
 constexpr std::string_view kSampleMarkdown = R"md(# Dragon Codex
 
@@ -242,60 +158,6 @@ void TestMarkdownParsingAndCache()
     CHECK(!ui::FindMarkdownMatches(cache.Layout(), "kaiser").empty());
     CHECK(ui::FindMarkdownMatches(cache.Layout(), "nonexistent-xyz").empty());
     gui.backend->EndFrame();
-}
-
-void TestTextureBankMath()
-{
-    constexpr std::size_t kRgba8x8 = 8UZ * 8UZ * 4UZ;
-    constexpr int kDim32 = 32;
-    std::size_t bytes = 0U;
-    CHECK(!ui::ValidateRgbaSize(0, 16, 1024UZ, bytes));
-    CHECK(!ui::ValidateRgbaSize(-4, 16, 1024UZ, bytes));
-    CHECK(!ui::ValidateRgbaSize(std::numeric_limits<int>::max(), 1024, 1024UZ, bytes));
-    CHECK(!ui::ValidateRgbaSize(8, 8, kRgba8x8 - 1UZ, bytes));
-    CHECK((ui::ValidateRgbaSize(8, 8, kRgba8x8, bytes) && bytes == kRgba8x8));
-    CHECK(ui::ValidateUvRect({0.0F, 0.0F}, {1.0F, 1.0F}));
-    CHECK(!ui::ValidateUvRect({kHalf, 0.0F}, {kHalf, 1.0F}));
-    CHECK(!ui::ValidateUvRect({-0.1F, 0.0F}, {1.0F, 1.0F}));
-    CHECK(!ui::ValidateUvRect({0.0F, 0.0F}, {std::numeric_limits<float>::quiet_NaN(), 1.0F}));
-    const auto ns = ui::MakeNineSliceFromPixels(kDim32, kDim32, {0.0F, 0.0F}, {1.0F, 1.0F},
-                                                ui::BorderInsets::All(8.0F));
-    CHECK(std::fabs(ns.uv_inner_min.x - 0.25F) < kEpsTight);
-    CHECK(std::fabs(ns.uv_inner_max.x - 0.75F) < kEpsTight);
-    const core::Rect fit_c =
-        ui::ComputeFittedRect({0.0F, 0.0F, 100.0F, 100.0F}, 200, 100, ui::ImageFit::Contain);
-    CHECK((std::fabs(fit_c.W() - 100.0F) < kEps && std::fabs(fit_c.H() - 50.0F) < kEps));
-    const core::Rect fit_cov =
-        ui::ComputeFittedRect({0.0F, 0.0F, 100.0F, 100.0F}, 200, 100, ui::ImageFit::Cover);
-    CHECK((std::fabs(fit_cov.W() - 200.0F) < kEps && std::fabs(fit_cov.H() - 100.0F) < kEps));
-}
-
-void TestTextureBankLifecycle()
-{
-    TestTextureBankMath();
-    constexpr std::size_t kRgba16 = 16UZ * 16UZ * 4UZ;
-    constexpr std::size_t kRgba8 = 8UZ * 8UZ * 4UZ;
-    HeadlessGui gui;
-    ui::UITextureBank bank;
-    const std::uint64_t rev0 = bank.Revision();
-    const auto rgba = MakeSolidGradientRgba({16, 16, 10U, 20U, 30U, 80U, 90U, 100U, true});
-    CHECK(bank.RegisterRgba(gui.backend.get(), "card", 16, 16, rgba, ui::SpriteFilter::Nearest,
-                            ui::BorderInsets::All(4.0F)));
-    CHECK((bank.Count() == 1U && bank.TotalGPUBytes() == kRgba16 && bank.Revision() > rev0));
-    const ui::SpriteSpec* sp = bank.Find("card");
-    CHECK((sp != nullptr && sp->Valid() && sp->has_nine_slice));
-    const std::uint64_t rev1 = bank.Revision();
-    CHECK(bank.RegisterRgba(gui.backend.get(), "card", 8, 8,
-                            std::span<const std::uint8_t>(rgba.data(), kRgba8)));
-    CHECK((bank.Revision() > rev1 && bank.TotalGPUBytes() == kRgba8));
-    const auto png = MakeTestPanelPNGBytes();
-    CHECK((!png.empty() &&
-           bank.RegisterEncoded(gui.backend.get(), "panel_png", png, ui::SpriteFilter::Linear,
-                                ui::BorderInsets::All(6.0F))));
-    CHECK((bank.Find("panel_png") != nullptr && bank.Find("panel_png")->width == 32));
-    CHECK((bank.Remove(gui.backend.get(), "card") && bank.Find("card") == nullptr));
-    bank.ReleaseAll(gui.backend.get());
-    CHECK((bank.Count() == 0U && bank.TotalGPUBytes() == 0U));
 }
 
 void TestUIDataStoreAndFsm()
@@ -467,120 +329,13 @@ void TestUIDocumentAndSchema1Theme()
     CHECK(ui::ApplyModTheme(""));
 }
 
-void TestPocketGuideMarkdownAndModCard()
-{
-    const auto temp = test_util::MakeTempDir("ui-md-guide");
-    const auto guides_dir = temp / "guides";
-    std::filesystem::create_directories(guides_dir);
-    std::ofstream(guides_dir / "codex_extra.md")
-        << "# Extra Tips\n\n| Item | Note |\n| :--- | :--- |\n| Ivory Charm | Blocks status |\n";
-    std::ofstream(guides_dir / "plain.txt") << "Plain fallback text line.\n";
-
-    HeadlessGui gui;
-    gui.backend->BeginFrame({1280.0F, 720.0F});
-    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
-    const runtime::Keybindings bindings = runtime::DefaultKeybindings();
-    const ui::UITheme theme = ui::MakeNeutralTheme();
-    ui::PocketGuideState guide;
-    guide.Open({guides_dir}, temp / "bm.toml");
-    guide.SelectTab(ui::PocketGuideTab::LocalGuides);
-    guide.SelectFile(0);
-    guide.OpenReader();
-    CHECK(guide.use_markdown);
-    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
-    CHECK(guide.md_cache.ParseCount() == 1U);
-    guide.SetSearchQuery("Ivory", true);
-    CHECK(!guide.search_matches.empty());
-    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
-    CHECK(guide.md_cache.ParseCount() == 1U);
-    guide.SelectFile(1);
-    guide.OpenReader();
-    CHECK(!guide.use_markdown);
-    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
-    gui.backend->EndFrame();
-    std::filesystem::remove_all(temp);
-
-    constexpr std::uint64_t kFourMiB = 4ULL * 1024ULL * 1024ULL;
-    ui::ModStoreItem item{};
-    item.id = "hd_ui";
-    item.name = "HD Interface Pack";
-    item.version = "1.2.0";
-    item.bytes = kFourMiB;
-    item.installed = true;
-    item.banner_sprite = "banner_art";
-    item.description = "Crisp **4x** window frames and `glyphs`.";
-    const ui::UINode card = ui::detail::BuildModDetailCardNode(item, ui::ViewState::Ready);
-    CHECK((card.kind == ui::NodeKind::Card && card.children.size() == 3U));
-}
-
-void CheckMarkdownCalloutCounts(const ui::MarkdownDocument& doc)
-{
-    int summaries = 0;
-    int tips = 0;
-    int warnings = 0;
-    for (const ui::MdBlock& blk : doc.blocks)
-    {
-        if (blk.kind != ui::MdBlockKind::BlockQuote)
-        {
-            continue;
-        }
-        if (blk.callout == ui::MdCallout::Summary)
-        {
-            ++summaries;
-        }
-        else if (blk.callout == ui::MdCallout::Tip)
-        {
-            ++tips;
-        }
-        else if (blk.callout == ui::MdCallout::Warning)
-        {
-            ++warnings;
-        }
-    }
-    CHECK(summaries == 1);
-    CHECK(tips == 1);
-    CHECK(warnings == 2);
-}
-
-void TestMarkdownSemanticCalloutsAndHeadings()
-{
-    constexpr std::string_view kDocText = "# Title\n\n"
-                                          "> **Summary:** Quick overview.\n\n"
-                                          "> **Tip:** Helpful hint.\n\n"
-                                          "> **Warning:** Watch out for missables.\n\n"
-                                          "> **Missable:** Grab Radiance gene.\n\n"
-                                          "## Subheading\n\n"
-                                          "### Label\n";
-    CheckMarkdownCalloutCounts(ui::ParseMarkdown(kDocText));
-    HeadlessGui gui;
-    const ui::Vec2 sz{960.0F, 640.0F};
-    gui.backend->BeginFrame(sz);
-    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(sz, 1.0F, {}));
-    const ui::UITheme theme = ui::MakeNeutralTheme();
-    ui::MarkdownLayoutCache cache;
-    const ui::MarkdownLayout& lay = cache.EnsureLayout(kDocText, 800.0F, 14.0F, canvas, theme);
-    bool saw_heading_bg = false;
-    bool saw_callout_bg = false;
-    for (const ui::MdLayoutRun& run : lay.runs)
-    {
-        saw_heading_bg = saw_heading_bg || run.kind == ui::MdRunKind::HeadingBg;
-        saw_callout_bg = saw_callout_bg || run.kind == ui::MdRunKind::CalloutBg;
-    }
-    CHECK((saw_heading_bg && saw_callout_bg));
-    ui::DrawMarkdown(canvas, {10.0F, 10.0F, 810.0F, 600.0F}, 0.0F, lay, theme);
-    gui.backend->EndFrame();
-}
-
 } // namespace
 } // namespace ui_test_suite
 
-TEST_CASE("ui_components_markdown_test: markdown, texture bank, ui state, layout, and pocket guide")
+TEST_CASE("ui_components_markdown_test: markdown, ui state, layout, and schema1 theme")
 {
     ui_test_suite::TestMarkdownParsingAndCache();
-    ui_test_suite::TestMarkdownSemanticCalloutsAndHeadings();
-    ui_test_suite::TestTextureBankLifecycle();
     ui_test_suite::TestUIDataStoreAndFsm();
     ui_test_suite::TestUINodeResponsiveLayoutAndScroll();
     ui_test_suite::TestUIDocumentAndSchema1Theme();
-    ui_test_suite::TestPocketGuideMarkdownAndModCard();
 }

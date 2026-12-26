@@ -114,7 +114,7 @@ if(BOF3_CCACHE AND NOT DEFINED CMAKE_C_COMPILER_LAUNCHER AND NOT DEFINED CMAKE_C
                 string(REPLACE "," ";" _slop_list "$ENV{CCACHE_SLOPPINESS}")
                 list(FILTER _slop_list EXCLUDE REGEX "^$")
                 set(_slop_orig "${_slop_list}")
-                foreach(_item IN ITEMS time_macros include_file_ctime include_file_mtime)
+                foreach(_item IN ITEMS pch_defines time_macros include_file_ctime include_file_mtime)
                     if(NOT _item IN_LIST _slop_list)
                         list(APPEND _slop_list "${_item}")
                     endif()

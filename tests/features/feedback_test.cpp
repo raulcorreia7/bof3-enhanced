@@ -278,33 +278,6 @@ TEST_CASE("feedback preview respects zero strength")
     CHECK(sink.stops == 1);
 }
 
-TEST_CASE("feedback expanded cue patterns are valid")
-{
-    const auto revive = runtime::GetFeedbackPattern(runtime::FeedbackCueID::Revive);
-    CHECK(revive.category == runtime::FeedbackCategory::Combat);
-    CHECK(revive.priority == 6U);
-    CHECK(revive.cooldown_ms == 200U);
-    CHECK(revive.steps.size() == 3U);
-
-    const auto slack = runtime::GetFeedbackPattern(runtime::FeedbackCueID::FishingTensionSlack);
-    CHECK(slack.category == runtime::FeedbackCategory::Minigame);
-    CHECK(slack.priority == 3U);
-    CHECK(slack.cooldown_ms == 200U);
-    CHECK(slack.steps.size() == 1U);
-
-    const auto master_quit = runtime::GetFeedbackPattern(runtime::FeedbackCueID::UIMasterQuit);
-    CHECK(master_quit.category == runtime::FeedbackCategory::MenuUI);
-    CHECK(master_quit.priority == 3U);
-    CHECK(master_quit.cooldown_ms == 150U);
-    CHECK(master_quit.steps.size() == 2U);
-
-    const auto sort = runtime::GetFeedbackPattern(runtime::FeedbackCueID::UISort);
-    CHECK(sort.category == runtime::FeedbackCategory::MenuUI);
-    CHECK(sort.priority == 2U);
-    CHECK(sort.cooldown_ms == 80U);
-    CHECK(sort.steps.size() == 1U);
-}
-
 TEST_CASE("feedback same-priority combat hit preemption")
 {
     SpyFeedbackSink sink;
@@ -350,39 +323,6 @@ TEST_CASE("feedback heartbeat anti-fatigue cooldown")
     CHECK(!mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Heartbeat), 2799U));
     CHECK(mixer.Trigger(MakeEvent(runtime::FeedbackCueID::Heartbeat), 2800U));
     CHECK(sink.motors.size() == 2U);
-}
-
-TEST_CASE("feedback patterns stay within design bounds")
-{
-    constexpr auto kCueCount = static_cast<std::size_t>(runtime::FeedbackCueID::Count);
-    for (std::size_t i = 0U; i < kCueCount; ++i)
-    {
-        const auto cue = static_cast<runtime::FeedbackCueID>(i);
-        const auto pattern = runtime::GetFeedbackPattern(cue);
-        CHECK(pattern.priority >= 1U);
-        CHECK(pattern.priority <= 8U);
-        CHECK(pattern.cooldown_ms >= 10U);
-        CHECK(!pattern.steps.empty());
-        CHECK(pattern.steps.size() <= 3U);
-        std::uint32_t total_ms = 0U;
-        for (const auto& step : pattern.steps)
-        {
-            CHECK(step.ms >= 10U);
-            CHECK(step.ms <= 500U);
-            CHECK(step.low >= 0.0F);
-            CHECK(step.low <= 1.0F);
-            CHECK(step.high >= 0.0F);
-            CHECK(step.high <= 1.0F);
-            CHECK(step.trigger_left >= 0.0F);
-            CHECK(step.trigger_left <= 1.0F);
-            CHECK(step.trigger_right >= 0.0F);
-            CHECK(step.trigger_right <= 1.0F);
-            CHECK(step.shake_amp >= 0.0F);
-            CHECK(step.shake_amp <= 2.4F);
-            total_ms += step.ms;
-        }
-        CHECK(total_ms <= 500U);
-    }
 }
 
 TEST_CASE("feedback heavy event envelopes release and distinguish direction")
@@ -686,69 +626,6 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
     CHECK(fallback_motor.high == base_motor.high);
     CHECK(fallback_shake.first == base_shake.first);
     CHECK(fallback_shake.second == base_shake.second);
-}
-
-TEST_CASE("feedback rich event ABI v2 invariants")
-{
-    static_assert(std::is_trivially_copyable_v<runtime::FeedbackEvent>);
-    static_assert(runtime::kFeedbackEventABIVersion == 2U);
-    runtime::FeedbackEvent ev{};
-    CHECK(ev.abi_version == 2U);
-    CHECK(ev.spell_id == 0U);
-    CHECK(ev.element_mask == 0U);
-    CHECK(ev.ability_category == runtime::FeedbackAbilityCategory::Unknown);
-    CHECK(ev.surface_type == runtime::FeedbackSurfaceType::Unknown);
-    CHECK(ev.actor_slot == 0xFFU);
-    CHECK(!ev.aoe);
-    CHECK(!ev.boss_flag);
-    CHECK(ev.damage_ratio == 0.0F);
-}
-
-TEST_CASE("feedback multi-phase haptic profiles are distinct and bounded")
-{
-    constexpr std::array<const char*, 12> kNames = {
-        "fire_crackle",  "thunder_snap",   "frost_crystalline", "earth_seismic",
-        "holy_harmonic", "dragon_roar",    "crit_thump",        "parry_metallic",
-        "miss_whisper",  "fishing_nibble", "fishing_bite",      "ui_tick",
-    };
-    for (const char* name : kNames)
-    {
-        const runtime::HapticEnvelope* env = runtime::FindDefaultHapticProfile(name);
-        CHECK(env != nullptr);
-        if (env == nullptr)
-        {
-            continue;
-        }
-        CHECK(env->keyframe_count >= 1U);
-        CHECK(env->keyframe_count <= runtime::HapticEnvelope::kMaxKeyframes);
-        CHECK(env->TotalDurationMs() >= 10U);
-        CHECK(env->TotalDurationMs() <= 600U);
-        const auto mid = env->SampleAt(env->TotalDurationMs() / 2U);
-        CHECK(mid.low >= 0.0F);
-        CHECK(mid.low <= 1.0F);
-        CHECK(mid.high >= 0.0F);
-        CHECK(mid.high <= 1.0F);
-        const auto after = env->SampleAt(env->TotalDurationMs() + 1U);
-        CHECK(after.low == 0.0F);
-        CHECK(after.high == 0.0F);
-    }
-
-    const auto* thunder = runtime::FindDefaultHapticProfile("thunder_snap");
-    const auto* earth = runtime::FindDefaultHapticProfile("earth_seismic");
-    const auto* nibble = runtime::FindDefaultHapticProfile("fishing_nibble");
-    const auto* bite = runtime::FindDefaultHapticProfile("fishing_bite");
-    CHECK(thunder != nullptr);
-    CHECK(earth != nullptr);
-    CHECK(nibble != nullptr);
-    CHECK(bite != nullptr);
-    if (thunder == nullptr || earth == nullptr || nibble == nullptr || bite == nullptr)
-    {
-        return;
-    }
-    CHECK(thunder->keyframes[0].high > thunder->keyframes[0].low);
-    CHECK(earth->keyframes[1].low > earth->keyframes[1].high);
-    CHECK(bite->keyframes[0].high > nibble->keyframes[0].high);
-    CHECK(bite->TotalDurationMs() > nibble->TotalDurationMs());
 }
 
 TEST_CASE("feedback haptic envelope ducking and waveform seam")

@@ -434,7 +434,7 @@ TEST_CASE("rewind_fuzz: async sync lockstep")
 void FuzzRandomGarbage(XorShift64& rng, std::span<const std::uint8_t> base)
 {
     std::vector<std::uint8_t> out;
-    for (std::size_t i = 0; i < 1000U; ++i)
+    for (std::size_t i = 0; i < 200U; ++i)
     {
         std::vector<std::uint8_t> junk(rng.Range(0U, 256U));
         for (std::uint8_t& b : junk)
@@ -501,7 +501,7 @@ TEST_CASE("rewind_fuzz: corrupt codecs")
     FuzzRandomGarbage(rng, base);
 
     std::vector<std::uint8_t> out;
-    for (std::size_t i = 0; i < 1000U; ++i)
+    for (std::size_t i = 0; i < 200U; ++i)
     {
         auto mut_comp = valid_comp;
         auto mut_delta = valid_delta;

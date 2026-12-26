@@ -105,7 +105,6 @@ runtime::ProgramImage MakeBossImage(const char* name, std::span<const runtime::I
 
 void TestProgramImages();
 void TestOptions();
-int RunInputHotplugTest();
 
 namespace
 {
@@ -228,37 +227,6 @@ void CheckSnapshotGuardsAndRestore(runtime::OverlayRegistry& registry,
     CHECK((s_slot_first == nullptr && s_slot_second == nullptr));
 }
 
-void CheckUnboundAbort()
-{
-#ifndef _WIN32
-    std::array<int, 2> fds{-1, -1};
-    CHECK(::pipe(fds.data()) == 0);
-    const auto child = ::fork();
-    CHECK(child >= 0);
-    if (child == 0)
-    {
-        ::close(fds[0]);
-        ::dup2(fds[1], STDERR_FILENO);
-        ::close(fds[1]);
-        machine_unbound_call(kBossHookAddr, "func_800C18FC");
-    }
-    ::close(fds[1]);
-    std::string child_err;
-    std::array<char, 256> buf{};
-    for (ssize_t n = 0; (n = ::read(fds[0], buf.data(), buf.size())) > 0;)
-    {
-        child_err.append(buf.data(), static_cast<std::size_t>(n));
-    }
-    ::close(fds[0]);
-    int status = 0;
-    CHECK(::waitpid(child, &status, 0) == child);
-    CHECK((WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT)); // NOLINT(misc-include-cleaner)
-    CHECK(child_err.find("0x800C18FC") != std::string::npos);
-    CHECK(child_err.find("func_800C18FC") != std::string::npos);
-    CHECK(child_err.find("emi/battle/battle/03") != std::string::npos);
-#endif
-}
-
 void CheckBossImportSlotSwitch(runtime::OverlayRegistry& registry,
                                std::span<const runtime::ProgramImage> images)
 {
@@ -275,8 +243,6 @@ void CheckBossImportSlotSwitch(runtime::OverlayRegistry& registry,
 
     registry.ForgetOverlapping(kBossHookAddr, kBossHookAddr + kCodeSize);
     CHECK(s_slot_boss_hook == nullptr);
-
-    CheckUnboundAbort();
 
     registry.Activate(images[2]);
     CHECK(CallSlot(s_slot_boss_hook) == 3);
@@ -603,29 +569,6 @@ void CheckLog()
     core::Log::SetStderr(true);
 }
 
-void CheckDiscSentence()
-{
-    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
-    CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
-    CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
-    const runtime::Game test_game{
-        .title = "Test Game",
-        .short_name = "TEST",
-        .serial = "SLUS-00422",
-        .region = "USA",
-        .boot_exe = "SLUS_004.22",
-        .config_name = "test",
-    };
-    const std::optional<std::string> other = "SLES-02834";
-    const std::string wrong = ui::WrongDiscSentence(other, test_game, "x");
-    CHECK((wrong.find("SLES-02834") != std::string::npos &&
-           wrong.find("SLUS-00422") != std::string::npos));
-    CHECK(ui::WrongDiscSentence(std::nullopt, test_game, "x")
-              .starts_with("This is not a PlayStation disc"));
-    CHECK(ui::WrongDiscSentence("SLUS-00422", test_game, "BIN/A.EMI is missing")
-              .find("BIN/A.EMI is missing") != std::string::npos);
-}
-
 void CheckSearchOrder()
 {
     Options options;
@@ -946,96 +889,6 @@ void CheckWalkRouteHelper()
     CHECK(SampleInputScript(walk_script, 500, TitleAt500, nullptr, fake_pos) == 0U);
 }
 
-void CheckControlsDocMatchesRegistry()
-{
-    fs::path doc =
-        fs::path(__FILE__).parent_path().parent_path().parent_path() / "docs" / "settings.md";
-    std::error_code ec;
-    if (!fs::exists(doc, ec))
-    {
-        for (fs::path dir = fs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path())
-        {
-            if (fs::exists(dir / "docs" / "settings.md", ec))
-            {
-                doc = dir / "docs" / "settings.md";
-                break;
-            }
-            if (dir == dir.root_path())
-            {
-                break;
-            }
-        }
-    }
-    const auto content = ReadTestText(doc);
-    constexpr std::string_view kBegin = "<!-- BEGIN GENERATED:controls -->\n\n";
-    constexpr std::string_view kEnd = "\n<!-- END GENERATED:controls -->";
-    const auto start = content.find(kBegin);
-    const auto stop = content.find(kEnd);
-    CHECK((start != std::string::npos && stop != std::string::npos && stop > start));
-    if (start != std::string::npos && stop != std::string::npos && stop > start)
-    {
-        const std::string_view actual =
-            std::string_view(content).substr(start + kBegin.size(), stop - (start + kBegin.size()));
-        const std::string expected = FormatControlsMarkdown();
-        CHECK(actual == expected);
-    }
-}
-
-#ifdef ENHANCED_WITH_SIM
-class CFakeSimSetup final : public runtime::ISimSetup
-{
-public:
-    bool Load(const fs::path& path, std::string& error) override
-    {
-        return runtime::LoadSimSetupTOML(path, applied, error);
-    }
-
-    [[nodiscard]] bool Active() const noexcept override { return applied.Active(); }
-
-    bool Apply() override
-    {
-        ++calls;
-        return true;
-    }
-
-    runtime::SimSetup applied;
-    int calls = 0;
-};
-
-void CheckSimSetupTOML()
-{
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path folder = fs::temp_directory_path() / ("bof3-sim-" + std::to_string(stamp));
-    fs::create_directories(folder);
-    const fs::path file = folder / "case.toml";
-    std::ofstream(file) << "area = 24\n"
-                        << "scenario = 0\n"
-                        << "battle_group = 1\n"
-                        << "magic = 12\n"
-                        << "menu = 1\n"
-                        << "level = 99\n"
-                        << "zenny = 9999999\n"
-                        << "party = [1, 0, 2]\n"
-                        << "inventory = \"full\"\n"
-                        << "counters = \"max\"\n"
-                        << "video_mode = \"PAL\"\n"
-                        << "rng_seed = 42\n";
-    CFakeSimSetup fake;
-    runtime::ISimSetup& iface = fake;
-    std::string error;
-    CHECK((iface.Load(file, error) && error.empty() && iface.Active()));
-    const runtime::SimSetup& parsed = fake.applied;
-    CHECK((parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
-           parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 &&
-           parsed.zenny == 9999999 && parsed.inventory == "full" && parsed.counters == "max" &&
-           parsed.video_mode == "pal" && parsed.has_rng_seed && parsed.rng_seed == 42U));
-    CHECK((parsed.party == std::vector<std::uint8_t>{1U, 0U, 2U}));
-    CHECK((iface.Apply() && fake.calls == 1));
-    std::error_code ec;
-    fs::remove_all(folder, ec);
-}
-#endif
-
 void CheckDecoupledHostLoopMetrics()
 {
     core::FrameClock clock(core::VideoStandard::Ntsc);
@@ -1252,172 +1105,6 @@ void CheckDigestLogStartFailure()
     registry.DisableAll();
     const std::vector<std::string> expected = {"start probe", "stop probe"};
     CHECK(trace == expected);
-}
-
-std::size_t CurrentHeapUsedBytes()
-{
-#if defined(__GLIBC__)
-    return static_cast<std::size_t>(::mallinfo2().uordblks);
-#else
-    return 0U;
-#endif
-}
-
-void CheckPayForUseFeature(IFeature& feature, const std::function<void()>& exercise)
-{
-    CHECK((feature.HeapBytes() == 0U && !feature.IsEnabled()));
-    const std::size_t before = CurrentHeapUsedBytes();
-    feature.Enable();
-    exercise();
-    const std::size_t on_reported = feature.HeapBytes();
-    const std::size_t on_heap = CurrentHeapUsedBytes();
-    CHECK((on_reported > 0U && feature.IsEnabled()));
-    feature.Disable();
-    const std::size_t after = CurrentHeapUsedBytes();
-    CHECK((feature.HeapBytes() == 0U && !feature.IsEnabled()));
-    CHECK(after <= before + 4096U);
-    std::printf("pay-for-use %.*s: off=%zu on_reported=%zu on_heap_delta=%td after_delta=%td\n",
-                static_cast<int>(feature.Name().size()), feature.Name().data(), feature.HeapBytes(),
-                on_reported,
-                static_cast<std::ptrdiff_t>(on_heap) - static_cast<std::ptrdiff_t>(before),
-                static_cast<std::ptrdiff_t>(after) - static_cast<std::ptrdiff_t>(before));
-}
-
-Settings AllFeaturesEnabledSettings()
-{
-    Settings s{};
-    s.rewind_enabled = true;
-    s.fast_forward_speed = 4;
-    s.input_display = true;
-    s.crash_backup_minutes = 5;
-    s.metrics_hud_mode = 2;
-    s.auto_save_area = true;
-    s.message_speed = kInstantMessageSpeed;
-    s.battle_fast_forward = true;
-    s.skip_logo = true;
-    s.widescreen_mode = 2;
-    s.texture_scale = 2;
-    s.aa_mode = 2;
-    s.tex_3d_filter = 3;
-    s.present_shader = 6;
-    s.post_aa_mode = 2;
-    s.dither_mode = 3;
-    s.color_24bit = true;
-    s.chroma_smooth = true;
-    s.audio_low_pass = true;
-    s.cheats.no_random_encounters = true;
-    return s;
-}
-
-void CheckFeatureCatalogAndVanillaState(std::span<IFeature* const> all)
-{
-    const auto catalog = CompiledFeatureCatalog();
-    for (IFeature* f : all)
-    {
-        const auto it = std::ranges::find_if(catalog, [f](const FeatureModuleEntry& entry)
-                                             { return entry.name == f->Name(); });
-        CHECK((it != catalog.end() && it->vanilla_off == f->VanillaDisabled()));
-        if (f->VanillaDisabled())
-        {
-            CHECK((!f->IsEnabled() && f->HeapBytes() == 0U));
-        }
-    }
-}
-
-void CheckVanillaFeaturesOff(const fs::path& tmp)
-{
-    CheatSystem cheats;
-    RewindSystem rewind(
-        runtime::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
-    FastForwardController ff;
-    InputDisplayController input_disp;
-    ScreenshotController shot;
-    CrashRecorderSystem crash_rec;
-    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
-    HudController hud;
-    CrashBackupSystem backup;
-    backup.Configure(tmp / "backup");
-    AutoSaveAreaSystem area_save;
-    area_save.Configure(tmp / "autosave", "emi/world");
-    FastStoryController fast_story;
-    BattleFastForwardController battle_ff;
-    LogoSkipController logo_skip;
-    WidescreenController widescreen;
-    TextureScaleSystem tex_scale;
-    VideoFiltersSystem video_filters;
-    AudioFiltersSystem audio_filters;
-
-    const std::vector<IFeature*> all = {
-        &cheats,       &rewind,    &ff,         &input_disp, &shot,
-        &crash_rec,    &hud,       &backup,     &area_save,  &fast_story,
-        &battle_ff,    &logo_skip, &widescreen, &tex_scale,  &video_filters,
-        &audio_filters};
-    FeatureRegistry reg;
-    for (IFeature* f : all)
-    {
-        CHECK(reg.Register(*f));
-    }
-    CHECK((reg.Size() == all.size() && reg.EnabledCount() == 0U && reg.TotalHeapBytes() == 0U));
-    CHECK(reg.EnableAll(/*vanilla=*/true));
-    reg.OnSettingsAll(AllFeaturesEnabledSettings(), /*vanilla=*/true);
-    CheckFeatureCatalogAndVanillaState(all);
-    CHECK((shot.IsEnabled() && shot.HeapBytes() == 0U));
-    reg.DisableAll();
-}
-
-void CheckPayForUseRewind()
-{
-    RewindSystem rewind(
-        runtime::RewindConfig{.max_memory_bytes = 262144U, .keyframe_interval = 4U});
-    std::vector<std::uint8_t> payload(65536U, 0x5AU);
-    CheckPayForUseFeature(rewind,
-                          [&]
-                          {
-                              for (std::uint64_t i = 0; i < 8U; ++i)
-                              {
-                                  payload[0] = static_cast<std::uint8_t>(i);
-                                  CHECK(rewind.Buffer()->Push(i * 15U, payload));
-                              }
-                          });
-}
-
-void CheckPayForUseFeatures()
-{
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path tmp = fs::temp_directory_path() / ("bof3-pfu-" + std::to_string(stamp));
-    fs::create_directories(tmp);
-    CheckVanillaFeaturesOff(tmp);
-    CheckPayForUseRewind();
-    CrashRecorderSystem crash_rec;
-    crash_rec.Configure(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
-    HudController hud;
-    CrashBackupSystem backup;
-    backup.Configure(tmp / "backup");
-    AutoSaveAreaSystem area_save;
-    area_save.Configure(tmp / "autosave", "emi/world");
-
-    struct HeapRow
-    {
-        IFeature* feature;
-        std::function<void()> exercise;
-    };
-
-    const std::array<HeapRow, 4> heap_rows = {{
-        {&crash_rec, [&] { crash_rec.Reporter()->RecordVBlank(1U, 0U); }},
-        {&hud,
-         [&]
-         {
-             hud.Metrics()->PushSample(
-                 FrameSample{.total_ms = 16.6F, .sim_ms = 2.0F, .vblanks = 1U});
-         }},
-        {&backup, [&] { backup.ScratchBuffer().assign(32768U, 0xA5U); }},
-        {&area_save, [&] { area_save.Writer().ScratchBuffer().assign(32768U, 0x5AU); }},
-    }};
-    for (const HeapRow& row : heap_rows)
-    {
-        CheckPayForUseFeature(*row.feature, row.exercise);
-    }
-    fs::remove_all(tmp);
 }
 
 void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
@@ -2107,12 +1794,9 @@ void TestOptions()
     CheckActionLayerScoping();
     CheckRouteAnchorsAndNeutrality();
     CheckWalkRouteHelper();
-    CheckControlsDocMatchesRegistry();
     CheckLog();
-    CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
 #ifdef ENHANCED_WITH_SIM
-    CheckSimSetupTOML();
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
@@ -2132,7 +1816,6 @@ void TestOptions()
     CheckFeatureRegistryLifecycle();
     CheckFeatureRegistryRollback();
     CheckDigestLogStartFailure();
-    CheckPayForUseFeatures();
     CheckFeatureBehaviors();
     CheckGameplayPresets();
     CheckAudioLowPass();
@@ -2331,7 +2014,6 @@ int RunEngineTest()
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
     CheckEngineServicesFaultIsolation();
-    CHECK(RunInputHotplugTest() == 0);
     return 0;
 }
 

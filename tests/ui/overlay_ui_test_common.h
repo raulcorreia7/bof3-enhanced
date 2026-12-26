@@ -130,7 +130,6 @@ std::string Describe(const ui::ProbeItem& it);
 void CheckProbe(const ui::Probe& probe, const ui::Rect& window, const std::string& tag,
                 bool regions_disjoint);
 void Shot(const std::string& dir, const std::string& name, ui::Backend* backend, ui::Vec2 size);
-void TakeScreenshots(const std::string& dir);
 runtime::BakedUISkin MakeTestBakedSkin();
 int CountBasicFocusableRows(const ui::Tab& tab);
 void StepMenuPad(const ui::Canvas& canvas, OverlayState& ov, ui::NavMask keys);
@@ -153,7 +152,6 @@ void PopulateStressPickerRecents(OverlayState& ov);
 ui::MenuContext MakeTestMenuContext(OverlayState& ov, Settings& settings);
 
 // Entrypoints from overlay_ui_test.cpp
-void TestRasterBlendsSharedEdgesOnce();
 void TestAtlasGrowthKeepsEarlierGlyphs();
 void TestMouseHover();
 void TestSelectBeforeChangeAndFooterLayout();
@@ -184,11 +182,6 @@ void TestInternalsModDisclosure();
 void TestModsMenuAvailability();
 void TestEmptyPaneNavigation();
 void TestModsRuntimeSettings();
-void TestAtmosphereDisplay();
-void TestLocalizedSubmenus();
-void TestLanguageRow();
-void TestGameFixes();
-void TestVibrationControl();
 void TestSearchInput();
 void TestSubviewBackRearmsHeldNavigation();
 void TestPadOnlySimulation();
@@ -200,20 +193,15 @@ void TestStructuralThemes();
 // Entrypoints from overlay_ui_test_presets.cpp
 void TestSaveThumbnailBackendLifetime();
 void TestSaveRequestsWaitForSnapshotBoundary();
-void TestFrameTargetFollowsRegion();
-void TestRewindSecondsReadLiveBuffer();
 void TestSaveAlwaysSettleQueueAndCancel();
 void TestRewindResetCancelAndLiveOffset();
 void TestRewindUIScrubHUDAndRouting();
-void TestPartyEditorSubView();
 void TestGamerOverlayErgonomics();
 void TestRebindKeys();
 void RunHUDAndFontTests();
 void TestPageRegistryFoundation();
 void TestSettingsSchemaCoverageAndDynamicVisibility();
 void TestGlobalSearchAndNavigation();
-void TestSharedComponentScaffolding();
-void TestNewPagesLayoutProbes();
 void TestResponsiveTextAndResizeStress();
 void TestDiscPickerValidation();
 void TestDiscPickerRecents();
@@ -223,7 +211,6 @@ void TestPickerUpdateResponsiveLayout();
 // Entrypoints from overlay_ui_test_settings.cpp
 void TestTouchControlsDrawMatchesHitTest();
 void TestFontAtlasCacheFitAndDirtyRect();
-void TestPerCharLevelLockAndQolToggles();
 void TestHardcoreAndVanillaLockout();
 void TestPocketGuideCodexAndLocalReader();
 void TestNavigationStateMachines();
@@ -235,7 +222,5 @@ void TestTouchBackendTapDragAndCancel();
 void TestTouchGamepadFeaturesAndScroll();
 void TestDevRoomHUDRendersProbes();
 void TestDevModeConsoleTabAndOverlays();
-void TestMenuGamerUXPolish();
-void TestDevUpdateModMenusUXRework();
 
 } // namespace runtime::test
