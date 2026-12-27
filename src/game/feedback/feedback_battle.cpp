@@ -83,6 +83,14 @@ struct EarlyCastKey
     }
 };
 
+struct PendingAbilityHit
+{
+    int caster = -1;
+    int target = -1;
+    int ability_id = -1;
+    bool status_checked = false;
+};
+
 struct BattleFeedbackState
 {
     bool preemptive_emitted = false;
@@ -91,6 +99,7 @@ struct BattleFeedbackState
     int last_level_val = -1;
     int super_combo_hits = 0;
     EarlyCastKey early_cast{};
+    PendingAbilityHit pending_ability{};
 };
 
 BattleFeedbackState s_state{};
@@ -163,11 +172,11 @@ bool IsBreathOrBeamAbility(int ability_id)
            kNamedBreathOrBeamAbilities.end();
 }
 
-constexpr std::array<int, 16> kUltimateVisualAbilities = {
-    ABILITY_METEOR_STRIKE, ABILITY_METEOR_STRIKE_2, ABILITY_RAGNAROK,  ABILITY_RAGNAROK_SKILL,
-    ABILITY_INFERNO,       ABILITY_INFERNO_SKILL,   ABILITY_BLIZZARD,  ABILITY_BLIZZARD_SKILL,
-    ABILITY_MYOLLNIR,      ABILITY_MYOLLNIR_SKILL,  ABILITY_QUAKE,     ABILITY_QUAKE_SKILL,
-    ABILITY_TSUNAMI,       ABILITY_HOLOCAUST,       ABILITY_LAVABURST, ABILITY_CORONA,
+constexpr std::array<int, 15> kUltimateVisualAbilities = {
+    ABILITY_METEOR_STRIKE, ABILITY_METEOR_STRIKE_2, ABILITY_RAGNAROK, ABILITY_RAGNAROK_SKILL,
+    ABILITY_INFERNO,       ABILITY_INFERNO_SKILL,   ABILITY_BLIZZARD, ABILITY_BLIZZARD_SKILL,
+    ABILITY_MYOLLNIR,      ABILITY_MYOLLNIR_SKILL,  ABILITY_QUAKE,    ABILITY_QUAKE_SKILL,
+    ABILITY_TSUNAMI,       ABILITY_HOLOCAUST,       ABILITY_CORONA,
 };
 
 bool IsUltimateVisualAbility(int ability_id)
@@ -480,18 +489,18 @@ Bof3FeedbackEvent MakeCombatEvent(uint16_t cue, int actor_slot, int target_slot,
 
 int CurrentRetailAbilityId() noexcept
 {
-    // A physical strike plays its own effect while the previous spell can still be resident.
+    // Only ability actions and bmagic-backed items own the resident battle magic slot.
     const auto action = g_Battle.action_type;
-    if (action == BATTLE_ACTION_ATTACK)
-    {
-        return -1;
-    }
     if (action == BATTLE_ACTION_ABILITY && g_Battle.action_id < ABILITY_COUNT)
     {
         return g_Battle.action_id;
     }
-    const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
-    return (bm_ab > 0U && bm_ab < ABILITY_COUNT) ? static_cast<int>(bm_ab) : -1;
+    if (action == BATTLE_ACTION_ITEM && (g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) != 0U)
+    {
+        const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
+        return (bm_ab > 0U && bm_ab < ABILITY_COUNT) ? static_cast<int>(bm_ab) : -1;
+    }
+    return -1;
 }
 
 void PushPartyHealEvent(int target, int old_hp)
@@ -696,6 +705,10 @@ void EmitEnemyHitFeedback(const HitFeedback& hit)
     {
         Bof3FeedbackEvent heal =
             MakeCombatEvent(FB_CUE_HEAL, hit.target, hit.target, origin, kEnemyHealIntensity);
+        if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
+        {
+            FillAbilityMetadata(ab_id, heal);
+        }
         Bof3FeedbackPushRich(&heal);
         return;
     }
@@ -810,6 +823,21 @@ void HandleDamageHook(int64_t value, va_list context)
     EmitEnemyHitFeedback(hit);
 }
 
+bool IsTargetImmune(int target) noexcept
+{
+    if (target >= 0 && target < kPartyMemberCount)
+    {
+        return (g_Game.members[target].u.turn.damage_flags.value & BATTLER_DAMAGE_IMMUNE) != 0;
+    }
+    if (target >= kPartyMemberCount && target < kMaxBattlerSlots)
+    {
+        return (ENEMY_COMBATANT(target).turn.damage_flags.value & BATTLER_DAMAGE_IMMUNE) != 0;
+    }
+    return false;
+}
+
+void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue);
+
 void HandleHitHp(int64_t value, va_list context)
 {
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id == ABILITY_SUPER_COMBO)
@@ -817,8 +845,24 @@ void HandleHitHp(int64_t value, va_list context)
         s_state.super_combo_hits = 0;
     }
     const int target = va_arg(context, int);
+    const PendingAbilityHit pending = s_state.pending_ability;
+    s_state.pending_ability = {};
     if (value == 0)
     {
+        if (pending.ability_id > 0 && pending.ability_id < ABILITY_COUNT &&
+            pending.target == target && !pending.status_checked && !IsTargetImmune(target))
+        {
+            const volatile Ability& ab = g_Abilities[pending.ability_id];
+            const uint8_t type_low = ab.type & kAbilityTypeMask;
+            const bool emits_zero_hp_receiver =
+                (type_low == ABILITY_TYPE_ASSIST) || (type_low == ABILITY_TYPE_HEAL) ||
+                (type_low == ABILITY_TYPE_SKILL && (ab.ability_flags & ABILITY_PHYSICAL) == 0U);
+            if (emits_zero_hp_receiver)
+            {
+                PushAbilityCastFeedback(pending.caster, target, pending.ability_id,
+                                        FB_CUE_SPELL_IMPACT);
+            }
+        }
         return;
     }
     const bool is_crit =
@@ -840,7 +884,7 @@ void HandleHitHp(int64_t value, va_list context)
 void HandleTurnRegen(int hook_id, int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
-    if (slot < 0 || slot >= kPartyMemberCount)
+    if (slot < 0 || slot >= kMaxBattlerSlots)
     {
         return;
     }
@@ -891,26 +935,6 @@ void EmitBossRoar()
     PushSideAnchoredCue(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0F, 0U, true);
 }
 
-uint8_t ResolveSlotOrNone(int slot) noexcept
-{
-    return (slot >= 0 && slot < kMaxBattlerSlots) ? static_cast<uint8_t>(slot) : kNoActorSlot;
-}
-
-void EmitAssistReceiverCue(const Bof3FeedbackEvent& ev, uint16_t cue, int ability_id, int caster,
-                           int resolved_target)
-{
-    const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
-                           (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
-    if (cue != FB_CUE_SPELL_CAST || !is_assist || resolved_target == caster)
-    {
-        return;
-    }
-    Bof3FeedbackEvent recv = ev;
-    recv.cue = FB_CUE_SPELL_IMPACT;
-    recv.actor_slot = ResolveSlotOrNone(resolved_target);
-    Bof3FeedbackPushRich(&recv);
-}
-
 void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue)
 {
     float cast_intensity = 1.0F;
@@ -923,7 +947,6 @@ void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cu
                         caster, cast_intensity, style);
     FillAbilityMetadata(ability_id, ev);
     Bof3FeedbackPushRich(&ev);
-    EmitAssistReceiverCue(ev, cue, ability_id, caster, resolved_target);
 }
 
 void HandleAbilityUse(va_list context)
@@ -935,29 +958,20 @@ void HandleAbilityUse(va_list context)
     {
         return;
     }
+    const int resolved_target =
+        (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
+    s_state.pending_ability = {
+        .caster = caster,
+        .target = resolved_target,
+        .ability_id = ability_id,
+        .status_checked = false,
+    };
     const bool already_emitted_early =
         s_state.early_cast.Matches(static_cast<int>(g_Battle.round), caster, ability_id);
-    const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
-                           (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
-    const bool is_elemental_or_special =
-        ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_Abilities[ability_id].element != 0U || IsBreathOrBeamAbility(ability_id) ||
-         IsUltimateVisualAbility(ability_id));
-    if (ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 && !is_assist &&
-        !is_elemental_or_special)
+    if (!already_emitted_early)
     {
-        return;
+        PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_CAST);
     }
-    if (already_emitted_early)
-    {
-        if (is_assist)
-        {
-            PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_IMPACT);
-        }
-        return;
-    }
-    PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_CAST);
 }
 
 void HandleEscapeResult(va_list context)
@@ -992,6 +1006,7 @@ void HandleBattleEnd(va_list context)
 
 void HandleStatusHit(int64_t value, va_list context)
 {
+    s_state.pending_ability.status_checked = true;
     if (value != 0)
     {
         return;
@@ -1138,15 +1153,6 @@ void Bof3FeedbackBattlePollEarlyCast(void)
     }
     const int round = static_cast<int>(g_Battle.round);
     if (s_state.early_cast.Matches(round, caster, ability_id))
-    {
-        return;
-    }
-    const uint8_t type_low = g_Abilities[ability_id].type & kAbilityTypeMask;
-    const bool is_elemental_or_special = g_Abilities[ability_id].element != 0U ||
-                                         IsBreathOrBeamAbility(ability_id) ||
-                                         IsUltimateVisualAbility(ability_id);
-    if ((g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 &&
-        type_low != ABILITY_TYPE_ASSIST && !is_elemental_or_special)
     {
         return;
     }

@@ -74,7 +74,7 @@ void PushFieldSurfaceCue(uint16_t cue, float intensity)
     ev.category = FB_CAT_FIELD;
     ev.intensity = intensity;
     ev.actor_slot = 0U;
-    ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
+    ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_GameArea.area_id));
     Bof3FeedbackFillLeaderCoords(ev);
     Bof3FeedbackPushRich(&ev);
 }
@@ -91,7 +91,7 @@ void HandleFieldStep()
 
 void HandleDesertWater()
 {
-    if (g_SaveData.area_id != kDesertAreaID)
+    if (g_GameArea.area_id != kDesertAreaID)
     {
         return;
     }
@@ -142,7 +142,7 @@ void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
             ev.style = style;
             ev.intensity = intensity;
             ev.actor_slot = 0U;
-            ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
+            ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_GameArea.area_id));
             ev.damage_ratio = ratio;
             Bof3FeedbackFillLeaderCoords(ev);
             Bof3FeedbackPushRich(&ev);
@@ -183,7 +183,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         break;
     case HOOK_AREA_ENTER:
     case HOOK_WORLD_MAP_ENTER:
-        if (g_SaveData.area_id != kDesertAreaID)
+        if (g_GameArea.area_id != kDesertAreaID)
         {
             s_desert_water_low_sent = 0;
         }

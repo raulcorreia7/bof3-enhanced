@@ -529,15 +529,22 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
                             const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
-                            bool cycle_target)
+                            bool cycle_target, SDL_GPUTexture* extra_target_tex)
 {
-    SDL_GPUColorTargetInfo color_target{};
-    color_target.texture = target_tex;
-    color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
-    color_target.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
-    color_target.store_op = SDL_GPU_STOREOP_STORE;
-    color_target.cycle = cycle_target && !clear_target;
-    const ScopedRenderPass pass(cmd, &color_target, 1);
+    std::array<SDL_GPUColorTargetInfo, 2> color_targets{};
+    color_targets[0].texture = target_tex;
+    color_targets[0].clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
+    color_targets[0].load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
+    color_targets[0].store_op = SDL_GPU_STOREOP_STORE;
+    color_targets[0].cycle = cycle_target && !clear_target;
+    Uint32 target_count = 1U;
+    if (extra_target_tex != nullptr)
+    {
+        color_targets[1] = color_targets[0];
+        color_targets[1].texture = extra_target_tex;
+        target_count = 2U;
+    }
+    const ScopedRenderPass pass(cmd, color_targets.data(), target_count);
     if (!pass)
     {
         return;
@@ -1304,7 +1311,7 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         }
         BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
     }
-    else if (has_running_multipass && EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
+    else if (has_running_multipass)
     {
         PrepareFractionalMotionForPresent(cmd);
         const bool midpoint = PresentFieldMidpoint(gpu);
@@ -1314,16 +1321,9 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         const bool has_live_anim =
             HasActiveWeatherParticles(field.area_id) || ActiveRenderLightImpulseCount() > 0U ||
             QueryPeakBattleImpactPulse(impact_pulse) || gpu.present.flash_damp_alpha > 0.0F ||
-            gpu.present.frame_flash_peak > 0.0F || gpu.present.BattleRevealActiveFor(field.region);
+            gpu.present.frame_flash_peak > 0.0F;
         auto& t = gpu.targets;
-        const bool cache_hit =
-            !has_live_anim && t.running_cache_gen == t.scene_content_gen &&
-            t.running_cache_upload_clock == t.upload_cache_clock &&
-            t.running_cache_disp_x == gpu.disp_x && t.running_cache_disp_y == gpu.disp_y &&
-            t.running_cache_disp_w == gpu.disp_w && t.running_cache_disp_h == gpu.disp_h &&
-            t.running_cache_midpoint == midpoint &&
-            (!gpu.LightingEnabled() || t.running_cache_field_frame == field.frame);
-        if (has_live_anim)
+        if (has_live_anim || !EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
         {
             t.running_cache_gen = 0U;
             ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());
@@ -1331,6 +1331,13 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
         }
         else
         {
+            const bool cache_hit =
+                t.running_cache_gen == t.scene_content_gen &&
+                t.running_cache_upload_clock == t.upload_cache_clock &&
+                t.running_cache_disp_x == gpu.disp_x && t.running_cache_disp_y == gpu.disp_y &&
+                t.running_cache_disp_w == gpu.disp_w && t.running_cache_disp_h == gpu.disp_h &&
+                t.running_cache_midpoint == midpoint &&
+                (!gpu.LightingEnabled() || t.running_cache_field_frame == field.frame);
             if (!cache_hit)
             {
                 ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());

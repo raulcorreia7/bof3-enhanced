@@ -179,8 +179,8 @@ constexpr Style kFrostStyle{MF::FrostSpell,
 constexpr Style kThunderStyle{MF::ThunderSpell,
                               LC::ElementalGlow,
                               1U,
+                              PK::LightningBolt,
                               PK::ArcaneSpark,
-                              PK::ShimmerGlint,
                               kThunderStart,
                               kThunderEnd,
                               0.05F,
@@ -202,7 +202,7 @@ constexpr Style kWindStyle{
 constexpr Style kScorchStyle{MF::EarthSpell,
                              LC::ElementalGlow,
                              1U,
-                             PK::DesertSand,
+                             PK::RockDebris,
                              PK::FlameCinder,
                              kScorchStart,
                              kScorchEnd,
@@ -220,8 +220,8 @@ constexpr Style kScorchStyle{MF::EarthSpell,
 constexpr Style kHolyStyle{MF::HolyDivine,
                            LC::ElementalGlow,
                            1U,
+                           PK::SacredSigil,
                            PK::HolyMote,
-                           PK::ShimmerGlint,
                            kHolyStart,
                            kHolyEnd,
                            -0.28F,
@@ -238,8 +238,8 @@ constexpr Style kHolyStyle{MF::HolyDivine,
 constexpr Style kPsionicStyle{MF::ShadowCurse,
                               LC::SubtleGlint,
                               1U,
+                              PK::VoidWisp,
                               PK::ChrysmSparkle,
-                              PK::ArcaneSpark,
                               kPsionicStart,
                               kPsionicEnd,
                               -0.16F,
@@ -291,18 +291,18 @@ constexpr Style kDragonBreathStyle{MF::DragonBreath,
                                    AR::OriginToTarget};
 constexpr Style kMonsterBreathStyle{MF::MonsterBreath,
                                     LC::NonLuminous,
-                                    1U,
-                                    PK::AuraMote,
+                                    2U,
+                                    PK::VenomBubble,
                                     PK::AuraMote,
                                     0xFFFFFFU,
                                     0xFFFFFFU,
                                     -0.10F,
                                     3.4F,
-                                    0.34F,
+                                    0.38F,
                                     0.0F,
-                                    0.26F,
+                                    0.28F,
                                     0.0F,
-                                    0.62F,
+                                    0.78F,
                                     LP::Custom,
                                     true,
                                     false,
@@ -365,14 +365,15 @@ constexpr Style kBuffStyle{MF::BuffOffense,
                            false,
                            false,
                            AR::TargetBurst};
-constexpr Style kDebuffStyle{
-    MF::DebuffStat, LC::NonLuminous, 1U,         PK::AuraMote, PK::DesertSand, 0xFFFFFFU,
-    0xFFFFFFU,      0.34F,           3.4F,       0.18F,        0.0F,           0.24F,
-    0.0F,           0.62F,           LP::Custom, false,        false,          AR::TargetBurst};
+constexpr Style kDebuffStyle{MF::DebuffStat, LC::SubtleGlint, 1U,         PK::StatusSpiral,
+                             PK::AuraMote,   0xFFFFFFU,       0xFFFFFFU,  0.34F,
+                             3.4F,           0.18F,           0.0F,       0.24F,
+                             0.0F,           0.72F,           LP::Custom, false,
+                             false,          AR::TargetBurst};
 constexpr Style kDrainStyle{MF::DrainLife,
                             LC::SubtleGlint,
                             1U,
-                            PK::AuraMote,
+                            PK::VoidWisp,
                             PK::ShimmerGlint,
                             kDrainLifeStart,
                             kDrainLifeEnd,
@@ -390,17 +391,17 @@ constexpr Style kDrainStyle{MF::DrainLife,
 constexpr Style kAilmentStyle{MF::AilmentInflict,
                               LC::NonLuminous,
                               1U,
-                              PK::AuraMote,
+                              PK::StatusSpiral,
                               PK::AuraMote,
                               0xFFFFFFU,
                               0xFFFFFFU,
                               -0.08F,
                               3.6F,
-                              0.20F,
+                              0.22F,
                               0.0F,
-                              0.24F,
+                              0.26F,
                               0.0F,
-                              0.60F,
+                              0.72F,
                               LP::Custom,
                               false,
                               false,
@@ -438,15 +439,15 @@ constexpr AbilityVisualProfile MakePlaceholder(std::uint16_t id) noexcept
 constexpr AbilityVisualProfile MakePhys(std::uint16_t id, MF fam, std::uint8_t tier,
                                         std::uint32_t c0, std::uint32_t c1,
                                         float speed = kDefaultPhysicalSpeed,
-                                        float grav = kDefaultPhysicalGravity,
-                                        PK p = PK::ShimmerGlint, PK s = PK::StarGlimmer) noexcept
+                                        float grav = kDefaultPhysicalGravity, PK p = PK::SlashArc,
+                                        PK s = PK::ShimmerGlint) noexcept
 {
     Style st = kPhysicalStyle;
     st.family = fam;
     st.tier = tier;
     st.luminance = tier >= kGlintTier ? LC::SubtleGlint : LC::NonLuminous;
-    st.primary = p;
-    st.secondary = s;
+    st.primary = (fam == MF::HeavySlam && p == PK::SlashArc) ? PK::ImpactRing : p;
+    st.secondary = (fam == MF::HeavySlam && s == PK::ShimmerGlint) ? PK::RockDebris : s;
     st.start_rgb = c0;
     st.end_rgb = c1;
     st.speed = speed;
@@ -572,10 +573,12 @@ constexpr AbilityVisualProfile DragonBreath(std::uint16_t id, LC lum, std::uint8
 
 constexpr AbilityVisualProfile MonsterBreath(std::uint16_t id, PK p, std::uint32_t c0,
                                              std::uint32_t c1,
-                                             float grav = kDefaultMonsterBreathGravity) noexcept
+                                             float grav = kDefaultMonsterBreathGravity,
+                                             PK s = PK::AuraMote) noexcept
 {
     Style st = kMonsterBreathStyle;
     st.primary = p;
+    st.secondary = s;
     st.start_rgb = c0;
     st.end_rgb = c1;
     st.gravity = grav;
@@ -613,7 +616,8 @@ constexpr AbilityVisualProfile Buff(std::uint16_t id, MF fam, std::uint8_t tier,
     st.end_rgb = c1;
     if (fam == MF::WardBarrier)
     {
-        st.primary = PK::LightBeam;
+        st.primary = PK::ShieldHex;
+        st.secondary = PK::LightBeam;
         st.luminance = LC::ElementalGlow;
         st.preset = LP::Holy;
     }
@@ -625,7 +629,8 @@ constexpr AbilityVisualProfile Buff(std::uint16_t id, MF fam, std::uint8_t tier,
     }
     else if (fam == MF::BuffDefense)
     {
-        st.primary = PK::LightBeam;
+        st.primary = PK::ShieldHex;
+        st.secondary = PK::LightBeam;
         st.preset = LP::Earth;
     }
     else if (fam == MF::BuffOffense)
@@ -733,32 +738,31 @@ constexpr auto kFieldSkillEntries = std::to_array<AbilityVisualProfile>({
                  -0.26F, LP::Fire),
     DragonBreath(47, LC::ElementalGlow, 1U, PK::FrostShard, PK::ShimmerGlint, 0xD8F4FFU, 0x389CF0U,
                  0.56F, LP::Frost),
-    MonsterBreath(48, PK::AuraMote, 0xC4B4E8U, 0x6C5C9EU, -0.14F),
+    MonsterBreath(48, PK::SoundWave, 0xC4B4E8U, 0x6C5C9EU, -0.14F, PK::ImpactRing),
     Frost(49, 1U, true),
     Ailment(50, PK::LeafPetal, 0xD8C668U, 0x8A9848U),
-    MonsterBreath(51, PK::AuraMote, 0x98C054U, 0x4E682EU, 0.08F),
-    Ailment(52, PK::AuraMote, 0xEEDFA8U, 0xA8925EU),
+    MonsterBreath(51, PK::VenomBubble, 0x98C054U, 0x4E682EU, 0.08F, PK::AuraMote),
+    Ailment(52, PK::StatusSpiral, 0xEEDFA8U, 0xA8925EU),
     Fire(53, 2U, true, false),
-    Ailment(54, PK::AuraMote, 0xC49AB8U, 0x70486CU),
-    MakeElem(55, MF::DarkFlame, LC::ElementalGlow, 2U, PK::FlameCinder, PK::Ember, 0xC86BFFU,
+    Ailment(54, PK::StatusSpiral, 0xC49AB8U, 0x70486CU),
+    MakeElem(55, MF::DarkFlame, LC::ElementalGlow, 2U, PK::FlameCinder, PK::VoidWisp, 0xC86BFFU,
              0xE02848U, -0.30F, 3.4F, 0.38F, 0.30F, LP::Fire, false, false, 0.88F, AR::TargetBurst),
     Summon(56, 0xFF8C74U, 0x7A2044U, PK::FlameCinder, PK::ChrysmSparkle, LP::Fire, -0.26F),
-    MakeElem(57, MF::ShadowCurse, LC::SubtleGlint, 2U, PK::ChrysmSparkle, PK::AuraMote, 0xD8C4E0U,
+    MakeElem(57, MF::ShadowCurse, LC::SubtleGlint, 2U, PK::VoidWisp, PK::ChrysmSparkle, 0xD8C4E0U,
              0x5E4074U, -0.18F, 3.4F, 0.34F, 0.28F, LP::Custom, false, false, 0.76F,
              AR::TargetBurst),
-    MakeElem(58, MF::DispelSanctuary, LC::SubtleGlint, 2U, PK::StarGlimmer, PK::LightBeam,
+    MakeElem(58, MF::DispelSanctuary, LC::SubtleGlint, 2U, PK::SacredSigil, PK::LightBeam,
              0xF4F8FFU, 0xA8C8E8U, -0.22F, 3.4F, 0.26F, 0.30F, LP::Holy, false, false, 0.76F,
              AR::AreaSweep),
     Wind(59, 2U),
     Trick(60),
     Trick(61),
     Buff(62, MF::BuffSpeed, 2U, 0xA4FFD2U, 0x4CC8A8U),
-    Ailment(63, PK::ChrysmSparkle, 0x9E84B8U, 0x382848U),
-    MakeElem(64, MF::WeretigerTransform, LC::ElementalGlow, 2U, PK::Ember, PK::ShimmerGlint,
-             0xFFC05AU, 0xC83A20U, -0.26F, 3.4F, 0.42F, 0.34F, LP::Fire, false, true, 0.86F,
-             AR::SelfOrigin),
+    Ailment(63, PK::StatusSpiral, 0x9E84B8U, 0x382848U),
+    MakeElem(64, MF::WeretigerTransform, LC::ElementalGlow, 2U, PK::ClawRend, PK::Ember, 0xFFC05AU,
+             0xC83A20U, -0.26F, 3.4F, 0.42F, 0.34F, LP::Fire, false, true, 0.86F, AR::SelfOrigin),
     Trick(65),
-    MakeElem(66, MF::WaterTidal, LC::SubtleGlint, 3U, PK::FrostShard, PK::RainSplash, 0xA8EAFFU,
+    MakeElem(66, MF::WaterTidal, LC::SubtleGlint, 3U, PK::WaterDroplet, PK::RainSplash, 0xA8EAFFU,
              0x2A78C8U, 0.52F, 3.2F, 0.44F, 0.36F, LP::Frost, false, false, 0.76F, AR::AreaSweep),
     Frost(67, 1U, false),
     Trick(68),
@@ -777,7 +781,7 @@ constexpr auto kCoreSpellEntries = std::to_array<AbilityVisualProfile>({
     Revive(77, 3U),
     Drain(78, true),
     Drain(79, false),
-    MonsterBreath(81, PK::AuraMote, 0x9AA852U, 0x4E5A28U, 0.14F),
+    MonsterBreath(81, PK::VenomBubble, 0x9AA852U, 0x4E5A28U, 0.14F, PK::AuraMote),
     Buff(82, MF::BuffDefense, 1U, 0xE6D088U, 0xA08242U),
     Buff(83, MF::WardBarrier, 1U, 0xA8E2FFU, 0x5C98E8U),
     Buff(84, MF::BuffSpeed, 1U, 0xA6FFD4U, 0x4CC89EU),
@@ -793,24 +797,24 @@ constexpr auto kCoreSpellEntries = std::to_array<AbilityVisualProfile>({
     Frost(94, 1U),
     Frost(95, 2U),
     WithAnchor(Frost(96, 3U), AR::FallingBarrage),
-    MakeElem(97, MF::ThunderSpell, LC::ElementalGlow, 1U, PK::ArcaneSpark, PK::ShimmerGlint,
+    MakeElem(97, MF::ThunderSpell, LC::ElementalGlow, 1U, PK::LightningBolt, PK::ArcaneSpark,
              kThunderStart, kThunderEnd, 0.05F, 5.4F, 0.58F, 0.16F, LP::Thunder, false, false,
              0.92F, AR::TargetBurst),
-    MakeElem(98, MF::ThunderSpell, LC::ElementalGlow, 2U, PK::ArcaneSpark, PK::ShimmerGlint,
+    MakeElem(98, MF::ThunderSpell, LC::ElementalGlow, 2U, PK::LightningBolt, PK::ArcaneSpark,
              kThunderStart, kThunderEnd, 0.10F, 5.0F, 0.62F, 0.20F, LP::Thunder, false, false,
              0.92F, AR::FallingBarrage),
-    MakeElem(99, MF::SummonUltimate, LC::RadiantUltimate, 3U, PK::ArcaneSpark, PK::LightBeam,
+    MakeElem(99, MF::SummonUltimate, LC::RadiantUltimate, 3U, PK::LightningBolt, PK::LightBeam,
              0xFFF2A0U, 0x4880FFU, 0.12F, 4.2F, 0.54F, 0.34F, LP::Thunder, false, true, 0.92F,
              AR::FallingBarrage),
     Wind(100, 1U),
     Wind(101, 2U),
-    MakeElem(102, MF::EarthSpell, LC::SubtleGlint, 2U, PK::DesertSand, PK::AuraMote, kEarthStart,
+    MakeElem(102, MF::EarthSpell, LC::SubtleGlint, 2U, PK::RockDebris, PK::DesertSand, kEarthStart,
              kEarthEnd, 0.85F, 3.4F, 0.42F, 0.32F, LP::Earth, false, true, 0.72F, AR::RisingColumn),
     ScorchWind(103, 2U),
     ScorchWind(104, 3U),
-    Summon(105, 0xFFF8D8U, 0x98F0C4U, PK::HolyMote, PK::LightBeam, LP::Holy, -0.32F),
-    MakeElem(106, MF::ShadowCurse, LC::NonLuminous, 2U, PK::ChrysmSparkle, PK::AuraMote, 0x9882B2U,
-             0x322244U, 0.32F, 3.4F, 0.26F, 0.30F, LP::Custom, false, false, 0.68F,
+    Summon(105, 0xFFF8D8U, 0x98F0C4U, PK::SacredSigil, PK::LightBeam, LP::Holy, -0.32F),
+    MakeElem(106, MF::ShadowCurse, LC::SubtleGlint, 2U, PK::VoidWisp, PK::ChrysmSparkle, 0x9882B2U,
+             0x322244U, 0.32F, 3.4F, 0.26F, 0.30F, LP::Custom, false, false, 0.74F,
              AR::TargetBurst),
     Ailment(107, PK::AuraMote, 0xB8B0E8U, 0x5E5898U),
     Ailment(108, PK::ChrysmSparkle, 0xE6A2D4U, 0x8A4E94U),
@@ -839,13 +843,14 @@ constexpr auto kDragonBossEntries = std::to_array<AbilityVisualProfile>({
                  0x4A88FFU, 0.05F, LP::Thunder),
     DragonBreath(125, LC::RadiantUltimate, 3U, PK::HolyMote, PK::ShimmerGlint, 0xFFF8D0U, 0x8CF2B8U,
                  -0.28F, LP::Holy, true),
-    MonsterBreath(126, PK::AuraMote, 0x7E6EA8U, 0x2E2448U, -0.06F),
-    MakePhys(128, MF::PhysicalStrike, 1U, 0xF0D8B2U, 0xB0804CU),
+    MonsterBreath(126, PK::VoidWisp, 0x7E6EA8U, 0x2E2448U, -0.06F, PK::ChrysmSparkle),
+    MakePhys(128, MF::PhysicalStrike, 1U, 0xF0D8B2U, 0xB0804CU, kDefaultPhysicalSpeed,
+             kDefaultPhysicalGravity, PK::ClawRend, PK::ShimmerGlint),
     Summon(129, 0xFFB060U, 0x9C1C2CU, PK::FlameCinder, PK::Ember, LP::Fire, -0.30F),
-    Ailment(130, PK::AuraMote, 0x94C04CU, 0x4E6826U),
-    DragonBreath(131, LC::RadiantUltimate, 3U, PK::FlameCinder, PK::HolyMote, 0xFFF6C0U, 0xE85828U,
-                 -0.24F, LP::Dragon, true),
-    MonsterBreath(132, PK::AuraMote, 0x8A7898U, 0x36243CU, 0.04F),
+    Ailment(130, PK::VenomBubble, 0x94C04CU, 0x4E6826U),
+    DragonBreath(131, LC::RadiantUltimate, 3U, PK::FlameCinder, PK::SacredSigil, 0xFFF6C0U,
+                 0xE85828U, -0.24F, LP::Dragon, true),
+    MonsterBreath(132, PK::SoundWave, 0x8A7898U, 0x36243CU, 0.04F, PK::ImpactRing),
     Fire(133, 1U, true),
     Frost(134, 1U, true),
     Thunder(135, 1U, true),
@@ -1184,6 +1189,18 @@ constexpr auto kParticleNames = std::to_array<std::pair<std::string_view, PK>>({
     {"shimmer_glint", PK::ShimmerGlint},
     {"light_beam", PK::LightBeam},
     {"star_glimmer", PK::StarGlimmer},
+    {"slash_arc", PK::SlashArc},
+    {"impact_ring", PK::ImpactRing},
+    {"claw_rend", PK::ClawRend},
+    {"lightning_bolt", PK::LightningBolt},
+    {"venom_bubble", PK::VenomBubble},
+    {"void_wisp", PK::VoidWisp},
+    {"rock_debris", PK::RockDebris},
+    {"water_droplet", PK::WaterDroplet},
+    {"sacred_sigil", PK::SacredSigil},
+    {"status_spiral", PK::StatusSpiral},
+    {"sound_wave", PK::SoundWave},
+    {"shield_hex", PK::ShieldHex},
 });
 
 constexpr auto kImpulseNames = std::to_array<std::pair<std::string_view, LP>>({

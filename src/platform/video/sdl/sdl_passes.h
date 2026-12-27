@@ -23,6 +23,9 @@ struct DisplayPageState
     bool scene_depth = false;
     bool scene_depth_midpoint = false;
     float projection_focal = 0.0F;
+    float projection_cx = 0.0F;
+    float projection_cy = 0.0F;
+    bool projection_valid = false;
     OverlayLayerState game_ui = OverlayLayerState::Empty;
     OverlayLayerState top_fade = OverlayLayerState::Empty;
     std::optional<std::uint64_t> light_tick;
@@ -55,6 +58,9 @@ struct DisplayPageState
     void ClearAuxAttachments() noexcept
     {
         projection_focal = 0.0F;
+        projection_cx = 0.0F;
+        projection_cy = 0.0F;
+        projection_valid = false;
         material_normal = battle_reveal = battle_reveal_midpoint = scene_depth =
             scene_depth_midpoint = false;
         ClearOverlayLayers();
@@ -78,6 +84,9 @@ struct DisplayPageState
         battle_reveal = src.battle_reveal;
         scene_depth = src.scene_depth;
         projection_focal = src.projection_focal;
+        projection_cx = src.projection_cx;
+        projection_cy = src.projection_cy;
+        projection_valid = src.projection_valid;
         battle_reveal_midpoint = scene_depth_midpoint = false;
         light_tick = tick;
         ClearOverlayLayers();

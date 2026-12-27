@@ -453,7 +453,7 @@ constexpr std::uint32_t kBossRoarWaveRgb = 0xFFB870U;
 
 // Wave limits and ability profile burst tuning.
 constexpr float kDefaultWaveSec = 0.28F;
-constexpr float kWaveMaxIntensity = 1.25F;
+constexpr float kWaveMaxIntensity = 0.50F;
 constexpr float kDrainCone = 0.52F;
 constexpr float kDirectionalCone = 0.85F;
 constexpr float kHitCone = 1.15F;
@@ -502,8 +502,8 @@ constexpr float kCascadeBeamSizeAoe = 1.08F;
 constexpr float kCascadeBeamSize = 0.92F;
 constexpr float kCascadeGlimmerSize = 0.82F;
 constexpr float kCascadeEmissive = 0.82F;
-constexpr float kProfileWaveCrit = 0.85F;
-constexpr float kProfileWave = 0.72F;
+constexpr float kProfileWaveCrit = 0.52F;
+constexpr float kProfileWave = 0.42F;
 constexpr float kProfileWaveRadiusHigh = 62.0F;
 constexpr float kProfileWaveRadiusLow = 46.0F;
 
@@ -848,6 +848,7 @@ void AttachProfileSecondary(platform::gfx::VisualMotifDesc& motif, const Ability
         .cone_half_angle_rad = cone,
         .gravity = prof.gravity * kSecondaryGravityMul,
         .drag = prof.drag * kSecondaryDragMul,
+        .animated_lifetime = true,
     };
 }
 
@@ -867,13 +868,13 @@ void AttachProfileCascadeAndWave(platform::gfx::VisualMotifDesc& motif,
         motif.glimmer_size = kCascadeGlimmerSize;
         motif.cascade_emissive = kCascadeEmissive;
     }
-    if (battle_modern_fx_level > 0 && (prof.impact_wave || crit_boost))
+    if (battle_modern_fx_level > 0 && prof.impact_wave)
     {
         AttachWave(motif, target,
                    PickF(crit_boost, kProfileWaveCrit, kProfileWave) *
                        LevelScale(battle_modern_fx_level),
                    PickF(prof.tier >= kHighTier, kProfileWaveRadiusHigh, kProfileWaveRadiusLow),
-                   prof.start_rgb, prof.impact_wave || crit_boost);
+                   prof.start_rgb, true);
     }
 }
 
@@ -917,6 +918,7 @@ platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& pr
         .drag = prof.drag,
         .velocity_aligned = ctx.aligned,
         .world_anchored = false,
+        .animated_lifetime = true,
     };
 }
 
@@ -990,7 +992,7 @@ void AttachBasicHitExtras(platform::gfx::VisualMotifDesc& motif, const NormPos& 
     if (battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, extras.wave_intensity * LevelScale(battle_modern_fx_level),
-                   extras.wave_radius, c0, crit);
+                   extras.wave_radius, c0, false);
     }
 }
 
@@ -1009,6 +1011,7 @@ void HandleBasicHitBurst(const FeedbackEvent& ev, const NormPos& target, int lev
         ScaledCount(PickF(crit, kBasicCritCount, kBasicHitCount), scale, combo_mul));
     platform::gfx::ParticleEmitParams emit = MakeEmit(target, tune, count);
     emit.speed = tune.speed * combo_mul;
+    emit.animated_lifetime = true;
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachBasicHitExtras(motif, target, tune.color_rgb, tune.end_color_rgb, level, crit, combo,
                          battle_modern_fx_level);
@@ -1022,6 +1025,7 @@ void HandleParryBurst(const FeedbackEvent& ev, const NormPos& target, int level,
         kParryMinCount, static_cast<std::size_t>(kParryCountPerLevel * std::max(1, level)));
     platform::gfx::ParticleEmitParams emit = MakeEmit(target, kParryBurst, count);
     emit.dir_angle_rad = ev.actor_slot < kParryLeftSlotLimit ? kParryDirLeft : kParryDirRight;
+    emit.animated_lifetime = true;
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kParryImpulse);
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
@@ -1461,6 +1465,7 @@ platform::gfx::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityV
         .drag = kAnticipationDrag,
         .velocity_aligned = false,
         .world_anchored = true,
+        .animated_lifetime = true,
     };
 }
 
@@ -1535,6 +1540,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
         .drag = kAfterglowDrag,
         .velocity_aligned = false,
         .world_anchored = true,
+        .animated_lifetime = true,
     };
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
@@ -1665,7 +1671,9 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
             DispatchProfileBurst(prof, target, origin, has_origin, plevel, crit_or_heavy, false,
                                  battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
                                  exp_spell_aura_mode);
-            EmitSpellAfterglow(prof, target, gates);
+            const NormPos afterglow_anchor =
+                (has_origin && prof.anchor_role == SpellAnchorRole::SelfOrigin) ? origin : target;
+            EmitSpellAfterglow(prof, afterglow_anchor, gates);
         }
         return true;
     case FeedbackCueID::Heal:

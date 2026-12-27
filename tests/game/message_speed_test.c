@@ -2477,6 +2477,30 @@ static int TestDragonApUpkeepNoUnderflowAndRevert(void)
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(2U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
     CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 5);
+    // Scaled upkeep (50% decrement, 200%/300% increment) and mid-battle regen sign flip.
+    opts.battle_regen_percent = 0;
+    opts.dragon_ap_percent = 50;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(10U, 8, &pending, &count) == 6 && pending == 1 && count == 1);
+    opts.dragon_ap_percent = 200;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(15U, 8, &pending, &count) == 15 &&
+          g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
+    opts.dragon_ap_percent = 300;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(200U, 100, &pending, &count) == 200 &&
+          g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
+    opts.dragon_ap_percent = 100;
+    opts.battle_regen_percent = 100;
+    Rewards_Configure(&opts);
+    g_Battle.round = 40;
+    g_Game.members[0].chr.ap = 50;
+    g_Game.members[0].u.turn.action_flags.value = BATTLER_ACTION_DRAGON_FORM;
+    const int64_t pos_cost = Filter(HOOK_DRAGON_AP_COST, 8, 0, 1);
+    opts.battle_regen_percent = -100;
+    Rewards_Configure(&opts);
+    const int64_t neg_cost = Filter(HOOK_DRAGON_AP_COST, 8, 0, 1);
+    CHECK(pos_cost < 8 && neg_cost > 8);
     CHECK(TestDragonFusionSlotSwapAndFullApRegen(CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT) == 0);
     CHECK(TestDragonFusionSlotSwapAndFullApRegen(CHAR_ID_RYU_YOUNG, CHAR_ID_NINA_YOUNG) == 0);
     CHECK(CheckDragonRegenAndWipeGuards(&opts) == 0);

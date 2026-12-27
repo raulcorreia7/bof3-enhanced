@@ -727,12 +727,31 @@ void TestDecompSafetySeams()
     static_assert(DECOMP_AREA_GRID_ACTOR_CAPACITY >= 128U);
     static_assert(DECOMP_PANEL_SORT_ITEM_CAPACITY >= 256U);
     static_assert(DECOMP_AREA_DRAW_ACTOR_CAPACITY >= 64U);
+    // Scene_SetupParty returns 0 on success (do not skip) and 1 on failure (recover).
     u8 script_state = 1U;
     Hook_ApplySceneSetupRecovery(0, &script_state, 7U);
-    CHECK(script_state == 7U);
+    CHECK(script_state == 1U);
     script_state = 1U;
     Hook_ApplySceneSetupRecovery(1, &script_state, 7U);
-    CHECK(script_state == 1U);
+    CHECK(script_state == 7U);
+
+    // Wyndia Castle case 22 recovery: never fire during active cutscene, recover on stuck entry.
+    CHECK(Hook_ShouldRecoverWyndiaCase22(0, 1U, 0U, 2U) == 0);
+    CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 1U, 2U) == 0);
+    CHECK(Hook_ShouldRecoverWyndiaCase22(1, 0U, 0U, 2U) == 1);
+    CHECK(Hook_ShouldRecoverWyndiaCase22(0, 1U, 0U, 1U) == 1);
+    CHECK(Hook_IsSoloLeaderArea(0x01U, 10U, 1, 90U, 91U) == 1);
+    CHECK(Hook_IsSoloLeaderArea(0x00U, 90U, 1, 90U, 91U) == 1);
+    CHECK(Hook_IsSoloLeaderArea(0x00U, 91U, 1, 90U, 91U) == 1);
+    CHECK(Hook_IsSoloLeaderArea(0x40U, 10U, 0, 90U, 91U) == 1);
+    CHECK(Hook_IsSoloLeaderArea(0x40U, 10U, 1, 90U, 91U) == 0);
+    CHECK(Hook_IsSoloLeaderArea(0x00U, 10U, 1, 90U, 91U) == 0);
+    u8 member_mode = 2U;
+    Hook_ReleaseScriptedPartyMember(&member_mode);
+    CHECK(member_mode == 1U);
+    member_mode = 0U;
+    Hook_ReleaseScriptedPartyMember(&member_mode);
+    CHECK(member_mode == 0U);
     constexpr u8 kBlankCharId = 255U;
     u8 flags = 1U;
     u8 mode = 2U;

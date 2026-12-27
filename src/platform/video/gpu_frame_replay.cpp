@@ -119,9 +119,7 @@ void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uin
         const std::size_t old_size = segment.words.size();
         stored.words = {static_cast<std::uint32_t>(old_size),
                         static_cast<std::uint32_t>(words.size())};
-        segment.words.resize(old_size + words.size());
-        std::memcpy(segment.words.data() + old_size, words.data(),
-                    words.size() * sizeof(std::uint32_t));
+        segment.words.insert(segment.words.end(), words.begin(), words.end());
     }
     segment.records.push_back(stored);
 }
@@ -129,6 +127,35 @@ void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uin
 void FrameReplayLog::Record(const ReplayCommand& command, std::span<const std::uint32_t> words)
 {
     std::visit([this, words](const auto& c) { Record(ReplayRecord::From(c), words); }, command);
+}
+
+void FrameReplayLog::RecordLoadImage(const psx::VideoRect& rect,
+                                     std::span<const std::uint16_t> pixels)
+{
+    if (!m_recording_active || pixels.empty()) [[unlikely]]
+    {
+        return;
+    }
+    Segment& segment = m_current;
+    if (segment.overflowed) [[unlikely]]
+    {
+        return;
+    }
+    const std::size_t word_count = (pixels.size() + 1U) / 2U;
+    if (segment.records.size() >= kMaxSegmentCommands ||
+        segment.words.size() + word_count > kMaxSegmentWords) [[unlikely]]
+    {
+        segment.Reset(segment.starts_at_display_frame);
+        segment.overflowed = true;
+        return;
+    }
+    ReplayRecord stored = ReplayRecord::From(LoadCommand{rect});
+    const std::size_t old_size = segment.words.size();
+    stored.words = {static_cast<std::uint32_t>(old_size), static_cast<std::uint32_t>(word_count)};
+    segment.words.resize(old_size + word_count);
+    segment.words.back() = 0U;
+    std::memcpy(segment.words.data() + old_size, pixels.data(), pixels.size_bytes());
+    segment.records.push_back(stored);
 }
 
 bool FrameReplayLog::CanReplay() const noexcept

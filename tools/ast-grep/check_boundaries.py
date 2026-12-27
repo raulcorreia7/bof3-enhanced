@@ -609,7 +609,6 @@ FILE_SIZE_BASELINE: dict[str, int] = {
     "src/platform/video/render_overrides.cpp": 2192,
     "src/platform/video/sdl/device.cpp": 3646,
     "src/platform/video/sdl/draw.cpp": 2862,
-    "src/platform/video/sdl/filters.cpp": 2543,
     "src/platform/video/sdl/motion.cpp": 2092,
     "src/platform/video/sdl/vram.cpp": 3226,
     "src/platform/video/software_video.cpp": 2863,

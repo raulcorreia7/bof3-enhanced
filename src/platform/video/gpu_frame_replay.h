@@ -268,6 +268,7 @@ public:
     void BeginDisplayFrame();
     void Record(const ReplayRecord& record, std::span<const std::uint32_t> words = {});
     void Record(const ReplayCommand& command, std::span<const std::uint32_t> words = {});
+    void RecordLoadImage(const psx::VideoRect& rect, std::span<const std::uint16_t> pixels);
 
     template <typename Cmd>
         requires(!std::is_same_v<std::remove_cvref_t<Cmd>, ReplayRecord> &&

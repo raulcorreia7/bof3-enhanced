@@ -359,6 +359,13 @@ void ApplyProjection(const GPUPacketWord* packets,
                      const std::array<const void*, kQuadVertices>& xy_addrs,
                      std::span<GPUVertex> vertices)
 {
+    auto& gpu = ActiveGPU();
+    const bool precise = psx::PrecisionEnabled();
+    const bool depth_only = !precise && (gpu.LightingEnabled() || gpu.present.PostNeedsDepth());
+    if (!precise && !depth_only && gpu.motion_state.motion_interpolation_mode == 0)
+    {
+        return;
+    }
     std::array<PreciseVertex, kQuadVertices> fallback_points{};
     const PreciseVertex* points = psx::FindProjection(packets);
     if (!points &&
@@ -392,22 +399,30 @@ void ApplyProjection(const GPUPacketWord* packets,
             return;
         }
     }
-    auto& gpu = ActiveGPU();
     if (gpu.present.scene_layer == psx::SceneLayer::World && points[0].focal > 0.0F &&
-        std::isfinite(points[0].focal))
+        std::isfinite(points[0].focal) && std::isfinite(points[0].cx) &&
+        std::isfinite(points[0].cy))
     {
         auto& page = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
-        if (page.projection_focal == 0.0F)
+        if (!page.projection_valid)
         {
             page.projection_focal = points[0].focal;
+            page.projection_cx = points[0].cx;
+            page.projection_cy = points[0].cy;
+            page.projection_valid = true;
         }
     }
     auto& motion = gpu.motion_state.motion;
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
-        if (psx::PrecisionEnabled())
+        if (precise)
         {
             vertices[i].projected = {points[i].x, points[i].y, points[i].depth};
+        }
+        else if (depth_only)
+        {
+            vertices[i].projected = {static_cast<float>(vertices[i].x),
+                                     static_cast<float>(vertices[i].y), points[i].depth};
         }
         StorePendingPreProj(motion, i, points[i]);
     }
@@ -674,8 +689,7 @@ void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int
     (void)SDL_GetRectIntersection(&raw, &ActiveGPU().batch.scissor, &seg_box);
     const SDL_Rect seg_wide_box = ClipLineBoxToWide(raw);
     const PsxBlendMode blend = ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, 0U, seg_box);
-    FlushForHazard(false, blend, ActiveGPU().cur_tpage, 0, seg_box, seg_wide_box, kQuadVertices,
-                   kQuadIndices);
+    FlushForHazard(false, blend, seg_box, seg_wide_box, kQuadVertices, kQuadIndices);
     if (IsHwBlendMode(blend))
     {
         RecordHwBlendDepth(seg_box, seg_wide_box);

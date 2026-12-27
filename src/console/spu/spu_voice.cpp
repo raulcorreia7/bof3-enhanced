@@ -851,6 +851,36 @@ inline void AccumSimpleVoiceSample(std::int32_t* dl, std::int32_t* dr, std::int3
 
 #ifdef REVERB_ARCH_X86
 template <bool ReverbSend>
+REVERB_TARGET_SSE2 inline void
+Accum4VoiceSamplesSse2(std::int32_t* dl, std::int32_t* dr, std::int32_t* rl, std::int32_t* rr,
+                       int k, __m128i raw4_i16, __m128i v_env, __m128i v_vl, __m128i v_vr) noexcept
+{
+    const __m128i ep_lo = _mm_mullo_epi16(raw4_i16, v_env);
+    const __m128i ep_hi = _mm_mulhi_epi16(raw4_i16, v_env);
+    const __m128i s32 = _mm_srai_epi32(_mm_unpacklo_epi16(ep_lo, ep_hi), kFractionBits);
+    const __m128i s16 = _mm_packs_epi32(s32, _mm_setzero_si128());
+    const __m128i vl32 = _mm_srai_epi32(
+        _mm_unpacklo_epi16(_mm_mullo_epi16(s16, v_vl), _mm_mulhi_epi16(s16, v_vl)), kFractionBits);
+    const __m128i vr32 = _mm_srai_epi32(
+        _mm_unpacklo_epi16(_mm_mullo_epi16(s16, v_vr), _mm_mulhi_epi16(s16, v_vr)), kFractionBits);
+    _mm_storeu_si128(
+        reinterpret_cast<__m128i*>(dl + k),
+        _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dl + k)), vl32));
+    _mm_storeu_si128(
+        reinterpret_cast<__m128i*>(dr + k),
+        _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dr + k)), vr32));
+    if constexpr (ReverbSend)
+    {
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i*>(rl + k),
+            _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rl + k)), vl32));
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i*>(rr + k),
+            _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rr + k)), vr32));
+    }
+}
+
+template <bool ReverbSend>
 REVERB_TARGET_SSE2 void RenderSimpleVoiceGaussSse2(const std::int16_t* gwin, std::uint32_t& counter,
                                                    std::uint32_t step, int count, std::int32_t env,
                                                    std::int32_t vl_cur, std::int32_t vr_cur,
@@ -858,6 +888,9 @@ REVERB_TARGET_SSE2 void RenderSimpleVoiceGaussSse2(const std::int16_t* gwin, std
                                                    std::int32_t* rl, std::int32_t* rr) noexcept
 {
     const __m128i ones = _mm_set1_epi16(1);
+    const __m128i v_env = _mm_set1_epi16(static_cast<std::int16_t>(env));
+    const __m128i v_vl = _mm_set1_epi16(static_cast<std::int16_t>(vl_cur));
+    const __m128i v_vr = _mm_set1_epi16(static_cast<std::int16_t>(vr_cur));
     int k = 0;
     for (; k + 4 <= count; k += 4)
     {
@@ -897,13 +930,8 @@ REVERB_TARGET_SSE2 void RenderSimpleVoiceGaussSse2(const std::int16_t* gwin, std
         const __m128i odd = _mm_castps_si128(
             _mm_shuffle_ps(_mm_castsi128_ps(m01), _mm_castsi128_ps(m23), _MM_SHUFFLE(3, 1, 3, 1)));
         const __m128i acc = _mm_add_epi32(even, odd);
-        alignas(16) std::int16_t raw8[8];
-        _mm_store_si128(reinterpret_cast<__m128i*>(raw8),
-                        _mm_packs_epi32(acc, _mm_setzero_si128()));
-        for (int j = 0; j < 4; ++j)
-        {
-            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k + j, raw8[j], env, vl_cur, vr_cur);
-        }
+        Accum4VoiceSamplesSse2<ReverbSend>(
+            dl, dr, rl, rr, k, _mm_packs_epi32(acc, _mm_setzero_si128()), v_env, v_vl, v_vr);
     }
     for (; k < count; ++k)
     {
@@ -922,6 +950,9 @@ REVERB_TARGET_AVX2 void RenderSimpleVoiceGaussAvx2(const std::int16_t* gwin, std
                                                    std::int32_t* rl, std::int32_t* rr) noexcept
 {
     const __m256i ones = _mm256_set1_epi16(1);
+    const __m128i v_env = _mm_set1_epi16(static_cast<std::int16_t>(env));
+    const __m128i v_vl = _mm_set1_epi16(static_cast<std::int16_t>(vl_cur));
+    const __m128i v_vr = _mm_set1_epi16(static_cast<std::int16_t>(vr_cur));
     int k = 0;
     for (; k + 4 <= count; k += 4)
     {
@@ -958,13 +989,8 @@ REVERB_TARGET_AVX2 void RenderSimpleVoiceGaussAvx2(const std::int16_t* gwin, std
         const __m128i lo = _mm256_castsi256_si128(sum32);
         const __m128i hi = _mm256_extracti128_si256(sum32, 1);
         const __m128i acc4 = _mm_unpacklo_epi64(lo, hi);
-        alignas(16) std::int16_t raw8[8];
-        _mm_store_si128(reinterpret_cast<__m128i*>(raw8),
-                        _mm_packs_epi32(acc4, _mm_setzero_si128()));
-        for (int j = 0; j < 4; ++j)
-        {
-            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k + j, raw8[j], env, vl_cur, vr_cur);
-        }
+        Accum4VoiceSamplesSse2<ReverbSend>(
+            dl, dr, rl, rr, k, _mm_packs_epi32(acc4, _mm_setzero_si128()), v_env, v_vl, v_vr);
     }
     for (; k < count; ++k)
     {

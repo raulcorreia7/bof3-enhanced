@@ -54,12 +54,14 @@
   #include <sys/mman.h>
   #include <sys/stat.h>
   #include <sys/types.h>
+  #include <time.h> // NOLINT(modernize-deprecated-headers)
   #include <unistd.h>
 #else
   #include <fcntl.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
   #include <sys/stat.h>
+  #include <time.h> // NOLINT(modernize-deprecated-headers)
   #include <unistd.h>
 #endif
 
@@ -1281,6 +1283,69 @@ void ConfigureCurrentThreadForBackground() noexcept
 #elif defined(__APPLE__)
     (void)pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
+}
+
+void SleepPreciseNs(std::int64_t sleep_ns) noexcept
+{
+    if (sleep_ns <= 0)
+    {
+        return;
+    }
+    using Clock = std::chrono::steady_clock;
+    constexpr std::int64_t kNsPerSec = 1'000'000'000;
+    constexpr std::int64_t kMinMarginNs = 100'000;
+    constexpr std::int64_t kMaxMarginNs = 2'000'000;
+#if CORE_PLATFORM_LINUX
+    constexpr std::int64_t kInitMarginNs = 250'000;
+#else
+    constexpr std::int64_t kInitMarginNs = 500'000;
+#endif
+    thread_local std::int64_t margin_ns = kInitMarginNs;
+    const auto start = Clock::now();
+    const auto deadline = start + std::chrono::nanoseconds(sleep_ns);
+    if (sleep_ns > margin_ns)
+    {
+        const std::int64_t coarse_ns = sleep_ns - margin_ns;
+        const auto target_wake = start + std::chrono::nanoseconds(coarse_ns);
+#if CORE_PLATFORM_LINUX
+        timespec ts{};
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        {
+            const std::int64_t abs_ns =
+                static_cast<std::int64_t>(ts.tv_sec) * kNsPerSec + ts.tv_nsec + coarse_ns;
+            ts.tv_sec = static_cast<time_t>(abs_ns / kNsPerSec);
+            ts.tv_nsec = static_cast<long>(abs_ns % kNsPerSec);
+            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) == EINTR)
+            {
+            }
+        }
+#else
+        timespec req{
+            .tv_sec = static_cast<time_t>(coarse_ns / kNsPerSec),
+            .tv_nsec = static_cast<long>(coarse_ns % kNsPerSec),
+        };
+        timespec rem{};
+        while (nanosleep(&req, &rem) == -1 && errno == EINTR)
+        {
+            req = rem;
+        }
+#endif
+        const std::int64_t overshoot =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - target_wake)
+                .count();
+        const std::int64_t sample = std::clamp(overshoot + 50'000, kMinMarginNs, kMaxMarginNs);
+        margin_ns = (margin_ns * 7 + sample) / 8;
+    }
+    while (Clock::now() < deadline)
+    {
+#if defined(__x86_64__) || defined(__i386__)
+        __builtin_ia32_pause();
+#elif defined(__aarch64__)
+        __asm__ volatile("yield" ::: "memory");
+#else
+        std::this_thread::yield();
+#endif
+    }
 }
 
 } // namespace core

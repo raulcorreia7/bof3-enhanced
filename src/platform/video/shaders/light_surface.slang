@@ -16,3 +16,12 @@ float3 colorAt(float2 p, float2 maskToSrc)
 {
     return scene.Load(int3(int2(srcRect.xy + p * maskToSrc), 0)).rgb;
 }
+
+float evalWaterMask(float3 c)
+{
+    float cyanExcess = min(c.g, c.b) - c.r;
+    float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float luma = luma709(c);
+    return smoothstep(0.055, 0.135, cyanExcess) * smoothstep(0.18, 0.30, c.b) *
+           smoothstep(0.07, 0.16, chroma) * smoothstep(0.06, 0.14, luma);
+}

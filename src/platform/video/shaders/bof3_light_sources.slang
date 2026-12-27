@@ -87,9 +87,20 @@ public bool isTransparentOverlay(PsxVertOut v, uint page)
     return page == 0x3bu && v.clut == 0x78cbu && all(v.uvBounds == int4(0, 160, 79, 239));
 }
 
+// Pure white is meaningful only on a known wick. Metal, pale stone, smoke and
+// interface glyphs can have exactly the same RGB elsewhere in the atlas.
+float3 wickLight(float3 color, float warm, float3 amber, float flicker)
+{
+    float white = smoothstep(0.82, 0.98, min(color.r, min(color.g, color.b)));
+    float3 tint = lerp(amber, float3(1.0, 0.84, 0.55), white);
+    return tint * (max(warm, white) * flicker);
+}
+
 public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool additive,
                               inout float3 color)
 {
+    bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
+    float3 pigment = color;
     bool steam =
         pageKey == 0x3bu && v.clut == 0x78cau && all(v.uvBounds == int4(224, 48, 255, 79));
     if (additive && (fragUbo.texScaleRect.y == 0 || steam))
@@ -107,7 +118,8 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float time = float(fragUbo.fragCtrl.w);
         float flame = 0.90 + 0.048 * sin(time * 0.193) + 0.030 * sin(time * 0.431 + 1.1) +
                       0.018 * sin(time * 0.719 + 2.4) + 0.010 * sin(time * 1.13 + 0.5);
-        color = float3(1.0, 0.54, 0.14) * wick * flame;
+        float3 amber = float3(1.0, 0.54, 0.14);
+        color = details ? wickLight(pigment, wick, amber, flame) : amber * wick * flame;
     }
     if (tag > 252.5 && tag < 253.5)
     {
@@ -117,7 +129,9 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float time = float(fragUbo.fragCtrl.w);
         float flicker = 0.91 + 0.044 * sin(time * 0.211) + 0.028 * sin(time * 0.487 + 0.9) +
                         0.016 * sin(time * 0.823 + 2.1);
-        color = float3(1.0, 0.50, 0.11) * wick * (v.clut == 0x78c7u ? flicker : 0.86);
+        float3 amber = float3(1.0, 0.50, 0.11);
+        float level = v.clut == 0x78c7u ? flicker : 0.86;
+        color = details ? wickLight(pigment, wick, amber, level) : amber * wick * level;
     }
     // Spectral brightmap extraction for textured campfires, braziers, torches, hearths,
     // volcanic magma/lava, chrysm crystals/teleporters/consoles, save diaries,
@@ -126,6 +140,10 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
     bool battleArena = fragUbo.texScaleRect.y != 0 && (fragUbo.fragCtrl.z & 8u) != 0u;
     if (!additive && (fragUbo.texScaleRect.y == 0 || battleArena) && v.textureMode != 0u)
     {
+        // Bright cloth and hair are receivers. Enemy cores come from an explicit
+        // lamp, a pack mask, or an active spell rather than a costume colour.
+        if (details && tag > 191.5 && tag < 251.5)
+            return;
         float peak = max(color.r, max(color.g, color.b));
         float minC = min(color.r, min(color.g, color.b));
         float chroma = peak - minC;
@@ -149,33 +167,49 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, inout bool 
         float springCore = smoothstep(0.60, 0.88, color.g) *
                            smoothstep(0.18, 0.42, color.g - color.r) *
                            smoothstep(0.22, 0.48, chroma);
+        // Painted sources feed the ordinary scene threshold (0.62, or 0.72 in
+        // battle). Promote only small, saturated cells on elevated geometry.
+        int2 size = v.uvBounds.zw - v.uvBounds.xy;
+        bool fixture = details && tag > 253.5 && tag < 254.5 && all(size <= 64);
+        if (fixture && color.r > 0.84 && color.g > 0.69 && color.b > 0.24 &&
+            color.b < 0.63 && color.r > color.g && chroma > 0.32)
+        {
+            // Lit panes and doorways have a steady straw-coloured centre.
+            additive = true;
+            color = float3(1.0, 0.79, 0.44) * (0.71 + 0.14 * smoothstep(0.84, 0.99, color.r));
+            return;
+        }
         if (warmCore > warmThr)
         {
             float flicker = 0.90 + 0.046 * sin(time * 0.193) + 0.028 * sin(time * 0.431 + 1.3) +
                             0.016 * sin(time * 0.787 + 0.7);
             additive = true;
-            color = float3(1.0, 0.48, 0.12) * (warmCore * 0.58 * flicker * arenaGain);
+            float gain = fixture ? 0.94 : 0.58 * arenaGain;
+            color = float3(1.0, 0.48, 0.12) * (warmCore * gain * flicker);
         }
         else if (magmaCore > magmaThr)
         {
             float molten = 0.88 + 0.065 * sin(time * 0.107) + 0.035 * sin(time * 0.241 + 1.9) +
                            0.020 * sin(time * 0.389 + 0.4);
             additive = true;
-            color = float3(1.0, 0.30, 0.06) * (magmaCore * 0.54 * molten * arenaGain);
+            float gain = fixture ? 0.91 : 0.54 * arenaGain;
+            color = float3(1.0, 0.30, 0.06) * (magmaCore * gain * molten);
         }
         else if (coolCore > coolThr)
         {
             float shimmer = 0.94 + 0.034 * sin(time * 0.157) + 0.018 * sin(time * 0.347 + 2.0) +
                             0.010 * sin(time * 0.613 + 0.8);
             additive = true;
-            color = float3(0.45, 0.82, 1.0) * (coolCore * 0.46 * shimmer * arenaGain);
+            float gain = fixture ? 0.87 : 0.46 * arenaGain;
+            color = float3(0.45, 0.82, 1.0) * (coolCore * gain * shimmer);
         }
         else if (springCore > springThr)
         {
             float breathe = 0.92 + 0.044 * sin(time * 0.131) + 0.024 * sin(time * 0.293 + 1.6) +
                             0.012 * sin(time * 0.521 + 0.3);
             additive = true;
-            color = float3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe * arenaGain);
+            float gain = fixture ? 0.88 : 0.40 * arenaGain;
+            color = float3(0.42, 0.96, 0.68) * (springCore * gain * breathe);
         }
         else if (!battleArena && (fragUbo.fragCtrl.z & 4u) != 0u && chroma > 0.20 && peak > 0.48)
         {

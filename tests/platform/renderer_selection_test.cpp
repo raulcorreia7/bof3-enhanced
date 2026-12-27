@@ -2,8 +2,10 @@
 
 #include "base/memory/raii.h"
 #include "base/os/cpu.h"
+#include "base/os/os.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/sdl/internal.h"
+#include "platform/video/sdl/scene_lights.h"
 #include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
 #include "platform/video/widescreen.h"
@@ -970,6 +972,129 @@ TEST_CASE("rgb24_transition: entry zeros shadow and exit disables wide during rg
     gpu.disp_h = prev_h;
     gpu.disp_on = prev_on;
     psx::SetWidescreenHostExtraCols(prev_extra);
+}
+
+TEST_CASE("video: FrameReplayLog::RecordLoadImage safely copies odd pixel counts")
+{
+    using namespace platform::gfx::detail;
+    FrameReplayLog log;
+    log.BeginDisplayFrame();
+    const std::array<std::uint16_t, 3> odd_px{0x1234U, 0x5678U, 0x9ABCU};
+    const psx::VideoRect rect{10, 20, 3, 1};
+    log.RecordLoadImage(rect, odd_px);
+    log.RecordLoadImage({0, 0, 0, 0}, {});
+    log.BeginDisplayFrame();
+    CHECK(log.CanReplay());
+    int load_count = 0;
+    log.ForEachReplayCommand(
+        [&](const ReplayRecord& rec, std::span<const std::uint32_t> words)
+        {
+            if (rec.kind == ReplayCommandKind::Load)
+            {
+                ++load_count;
+                CHECK(rec.data.load.rect.w == 3);
+                CHECK(rec.data.load.rect.h == 1);
+                CHECK(words.size() == 2U);
+                if (words.size() == 2U)
+                {
+                    CHECK((words[0] & 0xFFFFU) == 0x1234U);
+                    CHECK((words[0] >> 16U) == 0x5678U);
+                    CHECK((words[1] & 0xFFFFU) == 0x9ABCU);
+                    CHECK((words[1] >> 16U) == 0U);
+                }
+            }
+        });
+    CHECK(load_count == 1);
+}
+
+TEST_CASE("video: handheld APU suppresses redundant MSAA when post-AA is active")
+{
+    GpuFeatureCapabilities deck_caps{};
+    deck_caps.tier = GpuFeatureTier::Standard;
+    deck_caps.is_handheld_apu = true;
+
+    RequestedRenderFeatures both{};
+    both.aa_mode = AntiAliasMode::Msaa2x;
+    both.post_aa_mode = PostAaMode::Cmaa2;
+    const EffectiveRenderFeatures eff_both = ResolveEffectiveRenderFeatures(both, deck_caps);
+    CHECK(eff_both.aa_mode == AntiAliasMode::Off);
+    CHECK(eff_both.post_aa_mode == PostAaMode::Cmaa2);
+
+    RequestedRenderFeatures msaa_only{};
+    msaa_only.aa_mode = AntiAliasMode::Msaa2x;
+    msaa_only.post_aa_mode = PostAaMode::None;
+    const EffectiveRenderFeatures eff_msaa = ResolveEffectiveRenderFeatures(msaa_only, deck_caps);
+    CHECK(eff_msaa.aa_mode == AntiAliasMode::Msaa2x);
+
+    GpuFeatureCapabilities igpu_caps{};
+    igpu_caps.tier = GpuFeatureTier::Standard;
+    igpu_caps.is_low_power_igpu = true;
+    CHECK(ResolveEffectiveRenderFeatures(both, igpu_caps).aa_mode == AntiAliasMode::Off);
+    CHECK(IsLowPowerIgpuAdapter("AMD Ryzen 9 9950X3D (RADV RAPHAEL_MENDOCINO)", "radv"));
+    CHECK(IsLowPowerIgpuAdapter("Intel(R) UHD Graphics 620", "anv"));
+    CHECK(!IsLowPowerIgpuAdapter("NVIDIA GeForce RTX 5090", "NVIDIA"));
+    CHECK(!IsLowPowerIgpuAdapter("AMD Radeon RX 7900 XTX", "radv"));
+    CHECK(platform::gfx::detail::AutoInternalResCap(16384, true, false) == 2U);
+    CHECK(platform::gfx::detail::AutoInternalResCap(16384, false, true) == 1U);
+}
+
+TEST_CASE("video: HeadlessVideo guards null/empty transfers and preserves top-to-bottom MoveImage")
+{
+    const auto v = psx::MakeHeadlessVideo();
+    CHECK(v != nullptr);
+    if (!v)
+    {
+        return;
+    }
+    v->LoadImage({0, 0, 4, 2}, nullptr);
+    v->LoadImage({0, 0, 0, 2}, nullptr);
+    v->StoreImage({0, 0, 4, 2}, nullptr);
+    std::array<std::uint32_t, 2> row0{0x22221111U, 0x44443333U};
+    std::array<std::uint32_t, 2> row1{0x66665555U, 0x88887777U};
+    v->LoadImage({0, 0, 4, 1}, row0.data());
+    v->LoadImage({0, 1, 4, 1}, row1.data());
+    // Overlapping downward MoveImage (y=0 -> y=1, h=2) copies row-by-row top-to-bottom (PS1 GPU).
+    v->MoveImage({0, 0, 4, 2}, 0, 1);
+    std::array<std::uint32_t, 4> out{};
+    v->StoreImage({0, 1, 4, 2}, out.data());
+    CHECK((out[0] == 0x22221111U && out[1] == 0x44443333U));
+    CHECK((out[2] == 0x22221111U && out[3] == 0x44443333U));
+    core::SleepPreciseNs(0);
+    core::SleepPreciseNs(-100);
+}
+
+TEST_CASE("video: atmosphere lighting profile and fog adapt coherently to solar arc and weather")
+{
+    using namespace platform::gfx::detail;
+    const auto base = ResolveAtmosphereLightingProfile(-1.0F, 0, 0, SceneOutdoor, false);
+    CHECK(base.key_elevation == doctest::Approx(0.78F));
+    CHECK(base.key_angular_radius == doctest::Approx(0.075F));
+    CHECK(base.shadow_strength_mult == doctest::Approx(1.0F));
+    CHECK(base.wetness == doctest::Approx(0.0F));
+
+    const auto dawn = ResolveAtmosphereLightingProfile(0.02F, 1, 0, SceneOutdoor, false);
+    const auto noon = ResolveAtmosphereLightingProfile(0.25F, 2, 0, SceneOutdoor, false);
+    CHECK(dawn.key_elevation < noon.key_elevation);
+
+    const auto overcast = ResolveAtmosphereLightingProfile(0.25F, 9, 0, SceneOutdoor, false);
+    const auto storm = ResolveAtmosphereLightingProfile(0.25F, 2, 5, SceneOutdoor, false);
+    CHECK(overcast.key_angular_radius > noon.key_angular_radius);
+    CHECK(overcast.shadow_strength_mult < 1.0F);
+    CHECK(storm.shadow_softness_mult > 1.0F);
+    CHECK(storm.wetness > 0.8F);
+
+    // Indoor regions never get wet from global outdoor rain.
+    const auto indoor_rain = ResolveAtmosphereLightingProfile(-1.0F, 0, 2, SceneMine, false);
+    CHECK(indoor_rain.wetness == doctest::Approx(0.0F));
+
+    const RenderAtmosphereOverride no_atmo{};
+    const auto fog_off = ResolveAtmosphereFog(0.75F, 4, 5, SceneOutdoor, 0, no_atmo);
+    CHECK(fog_off.density == doctest::Approx(0.0F));
+    const auto fog_night = ResolveAtmosphereFog(0.75F, 4, 0, SceneOutdoor, 1, no_atmo);
+    const auto fog_sand = ResolveAtmosphereFog(0.25F, 2, 7, SceneDesert, 1, no_atmo);
+    CHECK(fog_night.color_rgb != 0xA8B8CCU);
+    CHECK(fog_sand.color_rgb != fog_night.color_rgb);
+    CHECK(fog_sand.density > fog_night.density);
 }
 
 } // namespace

@@ -95,6 +95,7 @@ struct RenderDynamicLight
     LightSpace space = LightSpace::Screen;
     float x = 0.0F;
     float y = 0.0F;
+    float view_z = 0.0F;
     float radius = 32.0F;
     float intensity = 1.0F;
     std::uint32_t color_rgb = 0xFFFFFFU;

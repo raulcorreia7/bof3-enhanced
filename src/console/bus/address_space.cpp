@@ -221,6 +221,14 @@ bool IsValidGuestAddress(std::uint32_t address) noexcept
 
 std::uint8_t* HostPointer(std::uint32_t address) noexcept
 {
+    if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
+    {
+        return arena_ptr;
+    }
+    if (InRam(address))
+    {
+        return s_guest_ram.data() + (address - kRamBase);
+    }
     if (address - kResidentWindowBase < s_resident_next_offset)
     {
         const auto* region = FindResident(address);
@@ -229,14 +237,6 @@ std::uint8_t* HostPointer(std::uint32_t address) noexcept
     if (address - (kMainStaticBase - kStaticWindowHalf) < kStaticCombinedSpan)
     {
         return UnpackStaticAddress(address);
-    }
-    if (std::uint8_t* arena_ptr = ActiveArenas()->Resolve(address); arena_ptr != nullptr)
-    {
-        return arena_ptr;
-    }
-    if (InRam(address))
-    {
-        return s_guest_ram.data() + (address - kRamBase);
     }
     return nullptr;
 }

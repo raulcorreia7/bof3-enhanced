@@ -27,7 +27,11 @@ float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, flo
     if (dist < 1e-3)
         return incident;
 
-    int steps = max(1, int(ceil(dist)));
+    // At level L the atlas has 4 * 2^L directional tiles and probe pitch
+    // spacing * 2^L. Only the four-pixel tiers thin out long intervals. The
+    // nearest two intervals still resolve one logical pixel per step.
+    bool coarseFar = grid.z >= 16.0 && grid.z >= grid.w && params.w < 1.0;
+    int steps = max(1, int(ceil(dist * (coarseFar ? 0.75 : 1.0))));
     float invSteps = 1.0 / float(steps);
     float dt = dist * invSteps;
     float2 stepUV = (delta * invSteps) * invFieldSize;
@@ -45,7 +49,10 @@ float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, flo
             return sum + transmission * s.rgb;
         if (s.a > 1e-4)
         {
-            float transSample = dt >= 0.999 ? (1.0 - s.a) : pow(1.0 - s.a, dt);
+            // A long step covers up to 4/3 texels. Conservatively integrate
+            // partial coverage to keep thin opaque walls from transmitting.
+            float transSample = dt > 1.0 ? max(1.0 - s.a * dt, 0.0)
+                                         : (dt >= 0.999 ? 1.0 - s.a : pow(1.0 - s.a, dt));
             float alpha = 1.0 - transSample;
             sum += transmission * s.rgb * (alpha / s.a);
             transmission *= transSample * attenStep;
@@ -97,8 +104,7 @@ float3 mergeRay(float2 probe, int direction, float angleJitter, float invCount,
 
     float2 next = clamp(probe / farStride - 0.5, float2(0.0, 0.0), farSize - 1.0);
 
-    bool refine = params.w >= 1.0 || (params.w > 0.0 && grid.z <= 8.0);
-    if (!refine && !isC0)
+    if (params.w < 1.0 && !isC0)
     {
         // Only empty far intervals can share one visibility ray. A lit corner can sit behind
         // a wall even when the path to the interpolated endpoint is clear.
@@ -147,6 +153,7 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
     float3 farLights[4];
     float2 endBases[4];
     float weights[4];
+    float farPeak = 0.0;
     for (int i = 0; i < 4; ++i)
     {
         float2 corner = float2(float(i & 1), float(i >> 1));
@@ -160,7 +167,17 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
         }
         float2 q = min(baseQ + corner, farSize - 1.0);
         farLights[i] = sampleFarCorner(farSize, q, direction, true);
+        farPeak = max(farPeak, max3(farLights[i]));
         endBases[i] = (q + 0.5) * farStride;
+    }
+    // Include both adjacent angular tiles in the emptiness test. C0 can still contain
+    // a small emitter, so one near ray carries the weight of the angular pair.
+    if (farPeak == 0.0 && params.w < 1.0)
+    {
+        float angle = (float(direction) + 0.5) * invCount;
+        float2 axis = float2(cos(angle), sin(angle));
+        float2 endPos = (next + 0.5) * farStride + axis * params.y;
+        return 2.0 * march(probe + axis * params.x, endPos, 0.0, invFieldSize, decayRate);
     }
     float3 total = float3(0.0, 0.0, 0.0);
     static const float kJitters[2] = { -0.25, 0.25 };

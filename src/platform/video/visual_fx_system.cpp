@@ -28,7 +28,7 @@ constexpr float kUpAngle = -std::numbers::pi_v<float> * kHalf;
 constexpr float kIntensitySubtle = 0.72F;
 constexpr float kIntensityBalanced = 1.0F;
 constexpr float kIntensityStrong = 1.28F;
-constexpr float kMaxCustomImpulsePeak = 0.36F;
+constexpr float kMaxCustomImpulsePeak = 0.24F;
 constexpr float kMaxPresetImpulseScale = 1.35F;
 constexpr std::uint16_t kStatusPoisonedBit = 1U << 7U;
 
@@ -45,7 +45,7 @@ constexpr std::uint32_t kRgbMask = 0xFFFFFFU;
 constexpr float kMinPulseIntensity = 0.001F;
 constexpr float kMinPulseDurationSec = 0.01F;
 constexpr float kPulseProgressDivisorFloor = 0.001F;
-constexpr float kPulseIntensityMax = 1.25F;
+constexpr float kPulseIntensityMax = 0.55F;
 constexpr float kPulseRadiusMin = 12.0F;
 constexpr float kPulseRadiusMax = 160.0F;
 constexpr float kPulseDurationMinSec = 0.05F;

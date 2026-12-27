@@ -159,7 +159,7 @@ float4 shadeField(FragmentInput input)
             float floorZ = groundDepth(sampleViewDepth(at - dx), sampleViewDepth(at),
                                        sampleViewDepth(at + dx));
             float relativeZ = floorZ > 0.0 ? depth / floorZ - 1.0 : 0.0;
-            float optical = max(relativeZ - 0.025, 0.0) * fogParams.a * (1.45 + 0.55 * heightBias);
+            float optical = max(relativeZ - 0.025, 0.0) * fogParams.a * (0.95 + 0.55 * heightBias);
             fogAmt = (1.0 - exp2(-optical * kLog2E)) * (1.0 - smoothstep(0.01, 0.22, max3(tag.rgb)));
         }
         else if (depth > 0.0 && styleParams.w > 0.0)

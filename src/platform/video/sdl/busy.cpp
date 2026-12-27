@@ -341,4 +341,76 @@ std::optional<GPUBusy> SampleGPUBusy()
     return state.cached;
 }
 
+namespace detail
+{
+
+GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps, bool headless) noexcept
+{
+    if (caps.is_constrained_driver)
+    {
+        return GpuFeatureTier::Basic;
+    }
+    if (headless || caps.is_software || caps.is_handheld_apu || caps.is_low_power_igpu)
+    {
+        return GpuFeatureTier::Standard;
+    }
+    if (caps.supports_scene_depth_mrt && caps.supports_hdr_float && caps.supports_compute)
+    {
+        return caps.supports_msaa_4x ? GpuFeatureTier::Ultra : GpuFeatureTier::High;
+    }
+    return GpuFeatureTier::Standard;
+}
+
+SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept
+{
+    return supports_hdr_float ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+                              : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
+SDL_GPUTextureFormat LinearLightFormat() noexcept
+{
+    const auto cached = ActiveGPU().res.linear_light_format;
+    return cached != SDL_GPU_TEXTUREFORMAT_INVALID
+               ? cached
+               : SelectLinearLightFormat(ActiveGPU().present.feature_caps.supports_hdr_float);
+}
+
+SDL_GPUTextureFormat CascadeFormat() noexcept
+{
+    const auto& caps = ActiveGPU().present.feature_caps;
+    const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
+    if ((caps.is_handheld_apu || caps.is_low_power_igpu) && caps.supports_r11g11b10_float &&
+        light_fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+    {
+        return SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
+    }
+    return light_fmt;
+}
+
+std::uint32_t DioramaFragFlagBits() noexcept
+{
+    const auto& present = ActiveGPU().present;
+    if (!present.light_controls.diorama_details)
+    {
+        return 0U;
+    }
+    constexpr std::uint32_t kDioramaDetailsFlagBit = 1U << 20U;
+    constexpr std::uint32_t kLowPowerTerrainFlagBit = 1U << 21U;
+    const auto& caps = present.feature_caps;
+    const bool low_power = caps.is_handheld_apu || caps.is_low_power_igpu;
+    return kDioramaDetailsFlagBit | (low_power ? kLowPowerTerrainFlagBit : 0U);
+}
+
+SDL_GPUTextureFormat LightAoFormat() noexcept
+{
+    const auto& p = ActiveGPU().present;
+    // Keep the target stable as individual emitters enter and leave view.
+    const bool shafts = p.light_controls.diorama_details && !p.flash_reduction &&
+                        p.light_controls.experimental_shadow_mode >= 2 &&
+                        (p.radiance_cascades != 0 || p.render_overrides_scene);
+    return shafts ? LinearLightFormat() : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
+} // namespace detail
+
 } // namespace platform::gfx

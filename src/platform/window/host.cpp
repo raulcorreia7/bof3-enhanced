@@ -1658,10 +1658,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    // Vendored SDL_DelayNS uses nanosleep() on Unix (accurate to ~15 us on Linux with
-    // PR_SET_TIMERSLACK=1) and high-resolution waitable timers on Windows, without a busy-spin
-    // tail. Avoid SDL_DelayPrecise(), which wakes in 1 ms chunks.
-    SDL_DelayNS(static_cast<std::uint64_t>(sleep_ns));
+    core::SleepPreciseNs(sleep_ns);
 }
 
 bool IsHighHzInterpolationEnabled() noexcept

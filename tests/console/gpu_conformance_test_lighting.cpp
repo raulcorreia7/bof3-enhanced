@@ -3120,6 +3120,61 @@ void TestDiagonalFieldMotion()
     platform::gfx::SetInternalResolution(1U);
 }
 
+void CheckScrollingSemiTransRibbonNoTear()
+{
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 16, 0)));
+    platform::gfx::SetMotionInterpolation(true);
+    const auto add_tpage = GetTPage(2, 1, kTexPageX, kTexPageY);
+    auto draw_frame = [&](int page, int bg_start, bool scrolling, int scroll_step)
+    {
+        DrawScrollingPage(page, bg_start, scrolling, 24, 0, false);
+        for (int i = 0; i < 6; ++i)
+        {
+            const auto x0 = static_cast<std::int16_t>(20 + (i * 16));
+            const auto x1 = static_cast<std::int16_t>(x0 + 16);
+            const auto v0 = static_cast<std::uint8_t>((i * 8) - (scroll_step * 16));
+            const auto v1 = static_cast<std::uint8_t>(v0 + 8);
+            auto* p = AllocPrim<POLY_GT4>();
+            SetPolyGT4(p);
+            SetSemiTrans(p, 1);
+            p->tpage = add_tpage;
+            p->clut = 0U;
+            p->r0 = p->r1 = p->r2 = p->r3 = 128U;
+            p->g0 = p->g1 = p->g2 = p->g3 = 128U;
+            p->b0 = p->b1 = p->b2 = p->b3 = 128U;
+            p->x0 = p->x2 = x0;
+            p->x1 = p->x3 = x1;
+            p->y0 = p->y1 = 100;
+            p->y2 = p->y3 = 116;
+            p->u0 = p->u2 = 0U;
+            p->u1 = p->u3 = 16U;
+            p->v0 = p->v1 = v0;
+            p->v2 = p->v3 = v1;
+            SubmitPrim(p);
+        }
+    };
+    draw_frame(0, 10, false, 0);
+    draw_frame(240, 14, true, 1);
+    ConsumeOneVBlank();
+    int w = 0;
+    int h = 0;
+    (void)CaptureFrameVec(w, h);
+    ConsumeOneVBlank();
+    const auto midpoint = CaptureFrameVec(w, h);
+    CHECK((w == 320 && h == 240));
+    if (!midpoint.empty() && w == 320 && h == 240)
+    {
+        CHECK(midpoint[GridIdx(12, 12, w) * 3U] == 255U);
+        for (int x = 24; x <= 108; x += 4)
+        {
+            CHECK(midpoint[GridIdx(x, 108, w) * 3U] > 180U);
+        }
+    }
+    platform::gfx::SetMotionInterpolation(false);
+}
+
 void TestRepeatedTerrainMotion()
 {
     BeginCanvas(1U);
@@ -3146,6 +3201,7 @@ void TestRepeatedTerrainMotion()
         }
     }
     platform::gfx::SetMotionInterpolation(false);
+    CheckScrollingSemiTransRibbonNoTear();
 }
 
 std::uint64_t s_first_surface_name = 0;

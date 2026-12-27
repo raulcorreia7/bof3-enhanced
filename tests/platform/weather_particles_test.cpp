@@ -36,11 +36,13 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     }
     CHECK(!FindWeatherPreset("nonexistent_weather").has_value());
 
-    constexpr std::array<std::string_view, 16> kKinds = {
-        "rain",         "rain_splash",   "snow",           "firefly",
-        "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
-        "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
-        "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
+    constexpr std::array<std::string_view, kParticleKindCount> kKinds = {
+        "rain",          "rain_splash",    "snow",        "firefly",       "ember",
+        "desert_sand",   "chrysm_sparkle", "leaf_petal",  "flame_cinder",  "frost_shard",
+        "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
+        "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
+        "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
+        "status_spiral", "sound_wave",     "shield_hex",
     };
     for (const std::string_view name : kKinds)
     {
@@ -603,6 +605,140 @@ TEST_CASE("visual fx system palettes, coordinate mapping, and motif choreographe
     ClearBattleImpactPulses();
     ClearParticles();
     ClearRenderLightImpulses();
+    ClearWeatherModOverrides();
+}
+
+TEST_CASE("weather_particles: animated_lifetime fractional kind encoding preserves integer round")
+{
+    ClearWeatherModOverrides();
+    SetWeatherVanillaDisabled(false);
+    SeedWeatherParticles(777U);
+
+    // Unflagged particle stays exact integer kind and keeps raw logical pixel size.
+    CHECK(EmitParticles({.kind = ParticleKind::FlameCinder,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .animated_lifetime = false}) == 1U);
+    StepWeatherParticles(0.05F);
+    std::array<WeatherParticleVertex, 16> verts{};
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(verts[0].kind == doctest::Approx(static_cast<float>(ParticleKind::FlameCinder)));
+    const float unflagged_w_1x = verts[1].x - verts[0].x;
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 640.0F, 480.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK((verts[1].x - verts[0].x) == doctest::Approx(unflagged_w_1x));
+
+    // Flagged regular and velocity-aligned rotated quads encode 0.125 + 0.25 * (life/max_life)
+    // and scale with max(1, view_h / 240) with readable ClawRend/SlashArc height.
+    ClearParticles();
+    CHECK(EmitParticles({.kind = ParticleKind::SlashArc,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 0.45F,
+                         .life_sec = 0.4F,
+                         .velocity_aligned = false,
+                         .animated_lifetime = true}) == 1U);
+    CHECK(EmitParticles({.kind = ParticleKind::ClawRend,
+                         .layer = ParticleLayer::EffectFront,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.4F,
+                         .size = 0.45F,
+                         .life_sec = 0.4F,
+                         .dir_angle_rad = 0.0F,
+                         .cone_half_angle_rad = 0.0F,
+                         .velocity_aligned = true,
+                         .animated_lifetime = true}) == 1U);
+
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          2U * kVerticesPerWeatherParticle);
+    const float frac_early = 0.125F + (0.25F * (0.05F / 0.4F));
+    CHECK(verts[0].kind ==
+          doctest::Approx(static_cast<float>(ParticleKind::SlashArc) + frac_early));
+    CHECK(verts[kVerticesPerWeatherParticle].kind ==
+          doctest::Approx(static_cast<float>(ParticleKind::ClawRend) + frac_early));
+    const float slash_h_1x = std::abs(verts[2].y - verts[0].y);
+    const float claw_h_1x =
+        std::abs(verts[kVerticesPerWeatherParticle + 2].y - verts[kVerticesPerWeatherParticle].y);
+    CHECK(slash_h_1x >= 6.0F);
+    CHECK(claw_h_1x >= 6.0F);
+
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 640.0F, 480.0F) ==
+          2U * kVerticesPerWeatherParticle);
+    CHECK(std::abs(verts[2].y - verts[0].y) == doctest::Approx(slash_h_1x * 2.0F));
+    CHECK(std::abs(verts[kVerticesPerWeatherParticle + 2].y -
+                   verts[kVerticesPerWeatherParticle].y) == doctest::Approx(claw_h_1x * 2.0F));
+
+    StepWeatherParticles(0.1F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          2U * kVerticesPerWeatherParticle);
+    const float expected_frac = 0.125F + (0.25F * (0.15F / 0.4F));
+    CHECK(verts[0].kind ==
+          doctest::Approx(static_cast<float>(ParticleKind::SlashArc) + expected_frac));
+    CHECK(verts[kVerticesPerWeatherParticle].kind ==
+          doctest::Approx(static_cast<float>(ParticleKind::ClawRend) + expected_frac));
+    CHECK(static_cast<int>(verts[0].kind + 0.5F) == static_cast<int>(ParticleKind::SlashArc));
+    CHECK(static_cast<int>(verts[kVerticesPerWeatherParticle].kind + 0.5F) ==
+          static_cast<int>(ParticleKind::ClawRend));
+
+    // Oklab color-shift round-trip preserves neutral mid-gray and warm gold/orange palettes.
+    ClearParticles();
+    CHECK(EmitParticles({.kind = ParticleKind::Ember,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .color_rgb = 0x808080U,
+                         .end_color_rgb = 0x909090U}) == 1U);
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(std::abs(verts[0].b - verts[0].r) < 0.02F);
+    CHECK(std::abs(verts[0].b - verts[0].g) < 0.02F);
+
+    ClearParticles();
+    CHECK(EmitParticles({.kind = ParticleKind::FlameCinder,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .color_rgb = 0xFFD87CU,
+                         .end_color_rgb = 0xE83C18U}) == 1U);
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(verts[0].r > verts[0].g);
+    CHECK(verts[0].g > verts[0].b);
+    CHECK(verts[0].b < 0.60F);
+
+    ClearParticles();
     ClearWeatherModOverrides();
 }
 

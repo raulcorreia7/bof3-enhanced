@@ -523,6 +523,7 @@ void SPU::StudioHdReverbState::Reset() noexcept
     comb_pos = {};
     apf_buf = {};
     apf_pos = {};
+    quiet_samples = 0U;
 }
 
 namespace
@@ -560,11 +561,41 @@ StepStudioHdCombsSse2(std::array<std::array<float, MaxCombLen>, 4U>& c_buf,
     const __m128 shuf = _mm_add_ps(v_del, _mm_movehl_ps(v_del, v_del));
     return _mm_cvtss_f32(_mm_add_ss(shuf, _mm_shuffle_ps(shuf, shuf, 1)));
 }
+#elif defined(__ARM_NEON)
+template <std::size_t MaxCombLen>
+inline float StepStudioHdCombsNeon(std::array<std::array<float, MaxCombLen>, 4U>& c_buf,
+                                   std::array<float, 4U>& c_lp, std::array<std::size_t, 4U>& c_pos,
+                                   const std::array<std::size_t, 4U>& comb_lens, float input,
+                                   float feedback, float damp) noexcept
+{
+    alignas(16) const float del4[4] = {c_buf[0][c_pos[0]], c_buf[1][c_pos[1]], c_buf[2][c_pos[2]],
+                                       c_buf[3][c_pos[3]]};
+    const float32x4_t v_del = vld1q_f32(del4);
+    const float32x4_t v_lp_prev = vld1q_f32(c_lp.data());
+    const float32x4_t v_lp = vmlaq_n_f32(vmulq_n_f32(v_del, 1.0F - damp), v_lp_prev, damp);
+    const float32x4_t v_thr = vdupq_n_f32(1e-20F);
+    const float32x4_t v_lp_flushed =
+        vbslq_f32(vcgeq_f32(vabsq_f32(v_lp), v_thr), v_lp, vdupq_n_f32(0.0F));
+    vst1q_f32(c_lp.data(), v_lp_flushed);
+    const float32x4_t v_next = vmlaq_n_f32(vdupq_n_f32(input), v_lp_flushed, feedback);
+    const float32x4_t v_next_flushed =
+        vbslq_f32(vcgeq_f32(vabsq_f32(v_next), v_thr), v_next, vdupq_n_f32(0.0F));
+    alignas(16) float next4[4];
+    vst1q_f32(next4, v_next_flushed);
+    for (std::size_t i = 0U; i < c_buf.size(); ++i)
+    {
+        std::size_t pos = c_pos[i];
+        c_buf[i][pos] = next4[i];
+        c_pos[i] = (++pos >= comb_lens[i]) ? 0U : pos;
+    }
+    const float32x2_t sum2 = vadd_f32(vget_low_f32(v_del), vget_high_f32(v_del));
+    return vget_lane_f32(vpadd_f32(sum2, sum2), 0);
+}
 #endif
 } // namespace
 
-float SPU::StudioHdReverbState::StepChannel(std::size_t ch, float input, float feedback,
-                                            float damp) noexcept
+float SPU::StudioHdReverbState::StepChannel(std::size_t ch, float input, float feedback, float damp,
+                                            ReverbSimdKernel kernel) noexcept
 {
     const auto& comb_lens = (ch == 0U) ? kCombLensL : kCombLensR;
     const auto& apf_lens = (ch == 0U) ? kApfLensL : kApfLensR;
@@ -573,12 +604,19 @@ float SPU::StudioHdReverbState::StepChannel(std::size_t ch, float input, float f
     auto& c_pos = comb_pos[ch];
     float acc = 0.0F;
 #ifdef REVERB_ARCH_X86
-    const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
     if (kernel == ReverbSimdKernel::Avx2 || kernel == ReverbSimdKernel::Sse2)
     {
         acc = StepStudioHdCombsSse2(c_buf, c_lp, c_pos, comb_lens, input, feedback, damp);
     }
     else
+#elif defined(__ARM_NEON)
+    if (kernel == ReverbSimdKernel::Neon)
+    {
+        acc = StepStudioHdCombsNeon(c_buf, c_lp, c_pos, comb_lens, input, feedback, damp);
+    }
+    else
+#else
+    (void)kernel;
 #endif
     {
         const float damp_inv = 1.0F - damp;
@@ -1320,14 +1358,36 @@ void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in
                                 : 0.0F;
     const float scale = StudioHdReverbState::kOutputScale * StudioHdReverbState::kInt16Scale;
     StudioHdReverbState& st = *m_studio_hd;
+    constexpr std::uint32_t kStudioHdQuietWindow = 4096U;
+    const bool input_silent =
+        (in_gain_l == 0.0F || IsBufferAllZeroS16(in_l, static_cast<std::size_t>(block))) &&
+        (in_gain_r == 0.0F || IsBufferAllZeroS16(in_r, static_cast<std::size_t>(block)));
+    if (input_silent && st.quiet_samples >= kStudioHdQuietWindow)
+    {
+        std::fill_n(out_l, static_cast<std::size_t>(block), 0);
+        std::fill_n(out_r, static_cast<std::size_t>(block), 0);
+        AdvanceDormantReverb(block, rp);
+        return;
+    }
+    float peak_out = 0.0F;
     for (int i = 0; i < block; ++i)
     {
         const float mono_l = static_cast<float>(in_l[i]) * in_gain_l;
         const float mono_r = static_cast<float>(in_r[i]) * in_gain_r;
-        const float wet_l = st.StepChannel(0U, mono_l, feedback, damp);
-        const float wet_r = st.StepChannel(1U, mono_r, feedback, damp);
+        const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
+        const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
+        peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
         out_l[i] = core::Clamp16(static_cast<std::int32_t>(wet_l * scale));
         out_r[i] = core::Clamp16(static_cast<std::int32_t>(wet_r * scale));
+    }
+    if (input_silent && peak_out < 1e-7F)
+    {
+        st.quiet_samples =
+            std::min(kStudioHdQuietWindow, st.quiet_samples + static_cast<std::uint32_t>(block));
+    }
+    else
+    {
+        st.quiet_samples = 0U;
     }
     AdvanceDormantReverb(block, rp);
 }
@@ -1363,12 +1423,45 @@ void SPU::ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float
                                    StudioHdReverbState::kInputScale)
                                 : 0.0F;
     StudioHdReverbState& st = *m_studio_hd;
+    constexpr std::uint32_t kStudioHdQuietWindow = 4096U;
+    bool input_silent = true;
+    if (in_gain_l != 0.0F || in_gain_r != 0.0F)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            if (std::fabs(in_l[i] * in_gain_l) > 1e-7F || std::fabs(in_r[i] * in_gain_r) > 1e-7F)
+            {
+                input_silent = false;
+                break;
+            }
+        }
+    }
+    if (input_silent && st.quiet_samples >= kStudioHdQuietWindow)
+    {
+        std::fill_n(out_l, static_cast<std::size_t>(block), 0.0F);
+        std::fill_n(out_r, static_cast<std::size_t>(block), 0.0F);
+        AdvanceDormantReverb(block, rp);
+        return;
+    }
+    float peak_out = 0.0F;
     for (int i = 0; i < block; ++i)
     {
         const float mono_l = in_l[i] * in_gain_l;
         const float mono_r = in_r[i] * in_gain_r;
-        out_l[i] = st.StepChannel(0U, mono_l, feedback, damp) * StudioHdReverbState::kOutputScale;
-        out_r[i] = st.StepChannel(1U, mono_r, feedback, damp) * StudioHdReverbState::kOutputScale;
+        const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
+        const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
+        peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
+        out_l[i] = wet_l * StudioHdReverbState::kOutputScale;
+        out_r[i] = wet_r * StudioHdReverbState::kOutputScale;
+    }
+    if (input_silent && peak_out < 1e-7F)
+    {
+        st.quiet_samples =
+            std::min(kStudioHdQuietWindow, st.quiet_samples + static_cast<std::uint32_t>(block));
+    }
+    else
+    {
+        st.quiet_samples = 0U;
     }
     AdvanceDormantReverb(block, rp);
 }

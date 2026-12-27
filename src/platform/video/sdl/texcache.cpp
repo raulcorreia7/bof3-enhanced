@@ -736,17 +736,38 @@ GPUTextureHandle BuildGPUComputeUpscaledTexture(UpscalerComputeKind kind,
     }
     const auto up_w = static_cast<unsigned>(src_w * scale);
     const auto up_h = static_cast<unsigned>(src_h * scale);
-    GPUTextureHandle out = CreateRgbaTexture(
-        up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
-    if (!out || !UploadPixelsToTexture(AcquireCmd(), src_tex, static_cast<unsigned>(src_w),
-                                       static_cast<unsigned>(src_h), src_px))
+    constexpr SDL_GPUTextureUsageFlags kComputeOutUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    SDL_GPUTexture* compute_out = EnsureComputeScratchTex(
+        gpu.tex_cache.tex_scale_compute_out, gpu.tex_cache.tex_scale_compute_out_w,
+        gpu.tex_cache.tex_scale_compute_out_h, up_w, up_h, kComputeOutUsage);
+    // Keep cached upscaled textures SAMPLER-only so AMD RADV retains DCC compression.
+    GPUTextureHandle out = CreateRgbaTexture(up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (compute_out == nullptr || !out ||
+        !UploadPixelsToTexture(AcquireCmd(), src_tex, static_cast<unsigned>(src_w),
+                               static_cast<unsigned>(src_h), src_px))
     {
         return {};
     }
     FlushTextureUploadBatch();
     const bool ok = kind == UpscalerComputeKind::Mmpx &&
-                    DispatchMmpxComputeChain(pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
-    return ok ? std::move(out) : GPUTextureHandle{};
+                    DispatchMmpxComputeChain(pipe, src_tex, compute_out, src_w, src_h, scale, twin);
+    if (!ok)
+    {
+        return {};
+    }
+    if (SDL_GPUCommandBuffer* cmd = AcquireCmd(); cmd != nullptr)
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return {};
+        }
+        const SDL_GPUTextureLocation copy_src{compute_out, 0U, 0U, 0U, 0U, 0U};
+        const SDL_GPUTextureLocation copy_dst{out.Get(), 0U, 0U, 0U, 0U, 0U};
+        SDL_CopyGPUTextureToTexture(copy.Get(), &copy_src, &copy_dst, up_w, up_h, 1U, false);
+    }
+    return out;
 }
 
 TexWindowParams BuildTexWindowParams(const SampledPageSpec& spec, const GPUVertex& v,
@@ -874,14 +895,19 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
 {
     // Amortize cold-cache upscaling across frames in live windowed play so area transitions do
     // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
-    // Allow a higher ceiling when replacement packs are installed so authored assets load quickly.
-    constexpr unsigned kMaxPackMissesPerFrame = 8U;
-    constexpr unsigned kMaxComputeScaleMissesPerFrame = 8U;
-    constexpr unsigned kMaxScaleMissesPerFrame = 4U;
-    const unsigned max_misses =
-        (gpu.textures != nullptr || gpu.present.feature_caps.supports_compute)
-            ? std::max(kMaxPackMissesPerFrame, kMaxComputeScaleMissesPerFrame)
-            : kMaxScaleMissesPerFrame;
+    // Allow a higher ceiling on high-tier GPUs; throttle on handheld/low-power iGPUs to avoid
+    // hitches.
+    const auto& caps = gpu.present.feature_caps;
+    unsigned max_misses = 4U;
+    if (caps.is_handheld_apu || caps.is_low_power_igpu || caps.tier == GpuFeatureTier::Standard ||
+        caps.tier == GpuFeatureTier::Basic)
+    {
+        max_misses = 2U;
+    }
+    else if (gpu.textures != nullptr || caps.supports_compute)
+    {
+        max_misses = caps.tier == GpuFeatureTier::Ultra ? 8U : 4U;
+    }
     if (!gpu.res.headless_mode && gpu.res.window_claim &&
         gpu.tex_cache.tex_scale_frame_misses >= max_misses)
     {
@@ -1317,6 +1343,9 @@ void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
         gpu.tex_cache.tex_scale_compute_mid_w[i] = 0U;
         gpu.tex_cache.tex_scale_compute_mid_h[i] = 0U;
     }
+    gpu.tex_cache.tex_scale_compute_out.Reset();
+    gpu.tex_cache.tex_scale_compute_out_w = 0U;
+    gpu.tex_cache.tex_scale_compute_out_h = 0U;
     gpu.tex_cache.tex_scale_transfer.Reset();
     gpu.tex_cache.tex_scale_transfer_bytes = 0U;
     gpu.tex_cache.tex_scale_transfer_used = 0U;

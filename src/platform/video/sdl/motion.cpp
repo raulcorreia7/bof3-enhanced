@@ -1874,8 +1874,16 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     {
         return;
     }
+    const bool opaque = verts->a == kOpaqueAlpha;
+    const bool has_identity = motion.sources.front() != 0U || motion.owner.name != 0U;
     const bool world_poly_3d =
         (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
+    if (!opaque && !has_identity && !world_poly_3d)
+    {
+        // Anonymous 2D semi-transparent quads (e.g. scrolling-UV additive spell ribbons) can share
+        // texcoords across adjacent segments and cross-match upstream quads in FindPreviousSurface.
+        return;
+    }
     if (textured || IsOpaqueFlatPolygon(verts) || world_poly_3d || motion.sources.front() != 0)
     {
         TrackFieldSurface(motion, {verts, count});

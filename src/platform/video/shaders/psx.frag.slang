@@ -43,7 +43,7 @@ UpClampBounds makeUpClampBounds(PsxVertOut v, int2 refUp, int scale)
 }
 
 float4 fetchUpscaledClamped(PsxVertOut v, int2 clamped, int scale, int shift, int2 maxTex,
-                            bool brightmap, out float3 emissive)
+                            bool brightmap, out float3 emissive, bool lookupKey = true)
 {
     int2 coarse = clamped >> shift;
     int2 sub = clamped & (scale - 1);
@@ -57,7 +57,7 @@ float4 fetchUpscaledClamped(PsxVertOut v, int2 clamped, int scale, int shift, in
             emissive = color.rgb * maskIntensity(color.a);
         color.a = color.a >= 0.5 ? 1.0 : 0.0;
     }
-    else if (brightmap)
+    else if (lookupKey && brightmap)
     {
         int2 original = fragUbo.texScaleRect.xy + (pos >> shift);
         uint word = rgb5551ToU16(fetchResolvedTexel(v, original));
@@ -193,7 +193,9 @@ float3 applySmartCas(float3 e, float4 b, float4 d, float4 f, float4 h)
                  float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
 }
 
-bool sampleVramBilinear(PsxVertOut v, float2 uv, int2 refCoord, bool isSemiTrans,
+// Smart Terrain is restricted to opaque polygons. Preserve fractional coverage
+// and STP for cutouts, without evaluating the translucent layer selector.
+bool sampleVramBilinear(PsxVertOut v, float2 uv, int2 refCoord,
                         out float4 outColor, out float outCov)
 {
     int2 baseUV = int2(floor(uv));
@@ -210,40 +212,24 @@ bool sampleVramBilinear(PsxVertOut v, float2 uv, int2 refCoord, bool isSemiTrans
         outColor = float4(0.0, 0.0, 0.0, 0.0);
         return false;
     }
-    float stp;
-    if (isSemiTrans)
-    {
-        bool wantStp = pickWantStp(c00, c10, c01, c11, w);
-        w = maskedBilinearWeights(c00, c10, c01, c11, f, true, wantStp);
-        outCov = dot(w, float4(1.0, 1.0, 1.0, 1.0));
-        if (outCov <= 1e-4)
-        {
-            outColor = float4(0.0, 0.0, 0.0, 0.0);
-            return false;
-        }
-        stp = wantStp ? 1.0 : 0.0;
-    }
-    else
-    {
-        outCov = totalOpaqueW;
-        stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
-    }
+    outCov = totalOpaqueW;
+    float stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
     float3 rgb = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / outCov;
     outColor = float4(rgb, stp);
     return true;
 }
 
 bool sampleUpscaledBilinear(PsxVertOut v, float2 upUv, UpClampBounds ub, int upScale, int upShift,
-                            bool brightmap, bool isSemiTrans, out float4 outColor,
+                            bool brightmap, bool lookupKey, out float4 outColor,
                             out float3 outEmissive, out float outCov)
 {
     int2 baseUp = int2(floor(upUv));
     float2 f = clamp(upUv - float2(baseUp), float2(0.0, 0.0), float2(1.0, 1.0));
     float3 e00, e10, e01, e11;
-    float4 c00 = fetchUpscaledClamped(v, clamp(baseUp, ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e00);
-    float4 c10 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e10);
-    float4 c01 = fetchUpscaledClamped(v, clamp(baseUp + int2(0, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e01);
-    float4 c11 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e11);
+    float4 c00 = fetchUpscaledClamped(v, clamp(baseUp, ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e00, lookupKey);
+    float4 c10 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e10, lookupKey);
+    float4 c01 = fetchUpscaledClamped(v, clamp(baseUp + int2(0, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e01, lookupKey);
+    float4 c11 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e11, lookupKey);
     float4 w = maskedBilinearWeights(c00, c10, c01, c11, f, false, false);
     float totalOpaqueW = dot(w, float4(1.0, 1.0, 1.0, 1.0));
     if (totalOpaqueW <= 1e-4)
@@ -253,32 +239,16 @@ bool sampleUpscaledBilinear(PsxVertOut v, float2 upUv, UpClampBounds ub, int upS
         outEmissive = float3(0.0, 0.0, 0.0);
         return false;
     }
-    float stp;
-    if (isSemiTrans)
-    {
-        bool wantStp = pickWantStp(c00, c10, c01, c11, w);
-        w = maskedBilinearWeights(c00, c10, c01, c11, f, true, wantStp);
-        outCov = dot(w, float4(1.0, 1.0, 1.0, 1.0));
-        if (outCov <= 1e-4)
-        {
-            outColor = float4(0.0, 0.0, 0.0, 0.0);
-            outEmissive = float3(0.0, 0.0, 0.0);
-            return false;
-        }
-        stp = wantStp ? 1.0 : 0.0;
-    }
-    else
-    {
-        outCov = totalOpaqueW;
-        stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
-    }
+    outCov = totalOpaqueW;
+    float stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
     float3 rgb = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / outCov;
     outColor = float4(rgb, stp);
     outEmissive = brightmap ? ((e00 * w.x + e10 * w.y + e01 * w.z + e11 * w.w) / outCov) : float3(0.0, 0.0, 0.0);
     return true;
 }
 
-void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, out float2 major, out int taps)
+void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, bool bounded,
+                      out float2 major, out int taps)
 {
     float len2X = dot(dx, dx);
     float len2Y = dot(dy, dy);
@@ -286,13 +256,30 @@ void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, out float2 major
     major = xMajor ? dx : dy;
     float majorLen = sqrt(xMajor ? len2X : len2Y);
     float minorLen = sqrt(xMajor ? len2Y : len2X);
-    if (majorLen > maxFootprint)
+    // The original footprint belongs to the Vanilla scene even with Smart Terrain on.
+    if (!bounded)
     {
-        major *= maxFootprint / majorLen;
-        majorLen = maxFootprint;
+        if (majorLen > maxFootprint)
+        {
+            major *= maxFootprint / majorLen;
+            majorLen = maxFootprint;
+        }
+        float ratio = majorLen > 0.25 ? clamp(majorLen / max(minorLen, 0.25), 1.0, 8.0) : 1.0;
+        taps = clamp(int(ceil(ratio)), 1, 8);
+        return;
     }
-    float ratio = majorLen > 0.25 ? clamp(majorLen / max(minorLen, 0.25), 1.0, 8.0) : 1.0;
-    taps = clamp(int(ceil(ratio)), 1, 8);
+    // One bilinear footprint covers magnification. Constrain the span along
+    // with the tap count so a handheld cap cannot leave holes between samples.
+    bool lowPower = (fragUbo.fragCtrl.z & (1u << 21u)) != 0u;
+    float maxTaps = lowPower ? 4.0 : 8.0;
+    float width = max(minorLen, 1.0);
+    float span = min(maxFootprint, maxTaps * width);
+    if (majorLen > span)
+    {
+        major *= span / majorLen;
+        majorLen = span;
+    }
+    taps = int(ceil(clamp(majorLen / width, 1.0, maxTaps)));
 }
 
 static const float kCornerInvScale = 0.3333333;
@@ -509,6 +496,7 @@ float4 main(
         bool isSpriteQuad = (v.tpage & 0x0400u) != 0u;
         bool isFontPage = (v.tpage & 0x1fu) == 0x0fu;
         bool isSmart = texPolicy == 3u;
+        bool boundedAniso = (fragUbo.fragCtrl.z & (1u << 20u)) != 0u;
         bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay && !isSemiTrans;
         bool isSmartSprite = isSmart && !isSmartTerrain;
         uint effectiveFilter = isSmartSprite ? 3u : texFilter;
@@ -543,56 +531,45 @@ float4 main(
                 : (v.rawUV + float2(0.5 / rscale + 1.0 / 512.0, 0.5 / rscale + 1.0 / 512.0));
             int2 nearestUp = int2(floor(upCenterUV * upScaleF));
             bool panel = (v.tpage & 0x1fu) == 0x1eu && v.clut == 0x7e81u;
-            bool brightmap = (fragUbo.fragCtrl.z & 65536u) != 0u
+            bool packedMask = (fragUbo.fragCtrl.z & 65536u) != 0u;
+            bool brightmap = packedMask
                 ? ((fragUbo.fragCtrl.z & 131072u) != 0u && !isFontPage && !panel)
                 : fragUbo.brightmapKeys.x >= 0;
-            bool centerEmission = brightmap && !isSmartTerrain && (!useTexFilter || usePixelSmooth);
+            // A palette key belongs to one native texel, as in LightMask. Only an
+            // authored per-subtexel mask needs to travel through the anisotropic taps.
+            bool centerEmission = brightmap && (isSmartTerrain ? boundedAniso && !packedMask
+                                                                : (!useTexFilter || usePixelSmooth));
             texColor = fetchUpscaledTexelAt(v, nearestUp, upScale, upShift, centerEmission, emissive);
             int2 minUp = v.uvBounds.xy * upScale;
             int2 maxUp = (v.uvBounds.zw + int2(1, 1)) * upScale - int2(1, 1);
             int2 refUp = clamp(nearestUp, minUp, maxUp);
             if (isSmartTerrain)
             {
+                bool filterEmission = brightmap && (packedMask || !boundedAniso);
                 UpClampBounds ub = makeUpClampBounds(v, refUp, upScale);
                 float2 upUv = upCenterUV * upScaleF - float2(0.5, 0.5);
                 float2 major;
                 int taps;
-                computeAnisoAxis(uvDx * upScaleF, uvDy * upScaleF, 8.0 * upScaleF, major, taps);
+                computeAnisoAxis(uvDx * upScaleF, uvDy * upScaleF, 8.0 * upScaleF,
+                                 boundedAniso, major, taps);
                 float3 accum = float3(0.0, 0.0, 0.0);
                 float3 emAccum = float3(0.0, 0.0, 0.0);
                 float stpAccum = 0.0;
                 float covSum = 0.0;
-                if (taps == 1)
+                float invTaps = 1.0 / float(taps);
+                for (int i = 0; i < taps; ++i)
                 {
+                    float tFrac = (float(i) + 0.5) * invTaps - 0.5;
                     float4 tapCol;
                     float3 tapEm;
                     float tapCov;
-                    if (sampleUpscaledBilinear(v, upUv, ub, upScale, upShift,
-                                               brightmap, isSemiTrans, tapCol, tapEm, tapCov))
+                    if (sampleUpscaledBilinear(v, upUv + major * tFrac, ub, upScale, upShift,
+                                               filterEmission, !boundedAniso, tapCol, tapEm, tapCov))
                     {
-                        accum = tapCol.rgb * tapCov;
-                        emAccum = tapEm * tapCov;
-                        stpAccum = tapCol.a * tapCov;
-                        covSum = tapCov;
-                    }
-                }
-                else
-                {
-                    float invTaps = 1.0 / float(taps);
-                    for (int i = 0; i < taps; ++i)
-                    {
-                        float tFrac = (float(i) + 0.5) * invTaps - 0.5;
-                        float4 tapCol;
-                        float3 tapEm;
-                        float tapCov;
-                        if (sampleUpscaledBilinear(v, upUv + major * tFrac, ub, upScale, upShift,
-                                                   brightmap, isSemiTrans, tapCol, tapEm, tapCov))
-                        {
-                            accum += tapCol.rgb * tapCov;
-                            emAccum += tapEm * tapCov;
-                            stpAccum += tapCol.a * tapCov;
-                            covSum += tapCov;
-                        }
+                        accum += tapCol.rgb * tapCov;
+                        emAccum += tapEm * tapCov;
+                        stpAccum += tapCol.a * tapCov;
+                        covSum += tapCov;
                     }
                 }
                 if (covSum < 0.5 * float(taps))
@@ -609,10 +586,10 @@ float4 main(
                 float4 f = fetchUpscaledClamped(v, clamp(refUp + int2(1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
                 float4 h = fetchUpscaledClamped(v, clamp(refUp + int2(0, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
                 texColor = float4(applySmartCas(filtered, b, d, f, h), outAlpha);
-                if (brightmap)
-                {
+                if (filterEmission)
                     emissive = emAccum / covSum;
-                }
+                else if (centerEmission)
+                    emissive = min(emissive, texColor.rgb);
             }
             else if (usePixelSmooth)
             {
@@ -677,35 +654,21 @@ float4 main(
                 float2 filterUV = stableUV - float2(0.5 + 1.0 / 4096.0, 0.5 + 1.0 / 4096.0);
                 float2 major;
                 int taps;
-                computeAnisoAxis(uvDx, uvDy, 8.0, major, taps);
+                computeAnisoAxis(uvDx, uvDy, 8.0, boundedAniso, major, taps);
                 float3 accum = float3(0.0, 0.0, 0.0);
                 float stpAccum = 0.0;
                 float covSum = 0.0;
-                if (taps == 1)
+                float invTaps = 1.0 / float(taps);
+                for (int i = 0; i < taps; ++i)
                 {
+                    float tFrac = (float(i) + 0.5) * invTaps - 0.5;
                     float4 tapCol;
                     float tapCov;
-                    if (sampleVramBilinear(v, filterUV, refCoord, isSemiTrans, tapCol, tapCov))
+                    if (sampleVramBilinear(v, filterUV + major * tFrac, refCoord, tapCol, tapCov))
                     {
-                        accum = tapCol.rgb * tapCov;
-                        stpAccum = tapCol.a * tapCov;
-                        covSum = tapCov;
-                    }
-                }
-                else
-                {
-                    float invTaps = 1.0 / float(taps);
-                    for (int i = 0; i < taps; ++i)
-                    {
-                        float tFrac = (float(i) + 0.5) * invTaps - 0.5;
-                        float4 tapCol;
-                        float tapCov;
-                        if (sampleVramBilinear(v, filterUV + major * tFrac, refCoord, isSemiTrans, tapCol, tapCov))
-                        {
-                            accum += tapCol.rgb * tapCov;
-                            stpAccum += tapCol.a * tapCov;
-                            covSum += tapCov;
-                        }
+                        accum += tapCol.rgb * tapCov;
+                        stpAccum += tapCol.a * tapCov;
+                        covSum += tapCov;
                     }
                 }
                 if (covSum < 0.5 * float(taps))

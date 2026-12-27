@@ -1076,9 +1076,34 @@ public:
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncEffectiveVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
-        psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
+        const bool needs_depth_tracking =
+            motion_mode > 0 ||
+            (!app.options.vanilla &&
+             (app.settings.radiance_cascades > 0 || app.settings.soft_shadows > 0 ||
+              app.settings.ambient_occlusion > 0 || app.settings.depth_fog > 0 ||
+              app.settings.depth_of_field > 0 || app.settings.diorama_details));
+        psx::SetPrecision(app.settings.precise_geometry, needs_depth_tracking);
         platform::gfx::SetMotionInterpolationMode(motion_mode);
-        m_loop.SetFrameLimit(app.settings.frame_limit);
+        int effective_frame_limit = app.settings.frame_limit;
+        if (!m_pacing.uncapped_sim)
+        {
+            const auto gpu_caps = platform::gfx::QueryGpuFeatureCapabilities();
+            const bool cap_handheld = platform::gfx::IsGamescopeOrHandheldSession();
+            const bool cap_low_power =
+                gpu_caps.is_low_power_igpu || gpu_caps.tier == platform::gfx::GpuFeatureTier::Basic;
+            if (cap_handheld || cap_low_power)
+            {
+                const int display_hz =
+                    static_cast<int>(std::lround(platform::gfx::DisplayRefreshHz()));
+                const int ceiling = cap_handheld ? display_hz : std::min(display_hz, 60);
+                if (ceiling >= 30 && (effective_frame_limit == core::kFrameLimitUnlimited ||
+                                      effective_frame_limit > ceiling))
+                {
+                    effective_frame_limit = ceiling;
+                }
+            }
+        }
+        m_loop.SetFrameLimit(effective_frame_limit);
         m_loop.SetDecoupledRender(!app.options.vanilla && app.settings.decoupled_render);
         m_plan = m_loop.BeginTick(m_pacing.speed, m_pacing.uncapped_sim, true);
         m_plan.input_done = input_done;

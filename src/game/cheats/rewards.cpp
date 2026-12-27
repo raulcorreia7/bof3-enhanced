@@ -232,8 +232,15 @@ static void HandleRewardsStateRestored() noexcept
 {
     bof3::ActiveExtendedState().ClearPendingSpawns();
     ResetRecoveryRuntime();
+    ResetEconomyLootRuntime();
+    ResetCombatScalingRuntime();
+    ResetEncounterSpawnRuntime();
     bof3::ResetPartySwapState();
     ClearActiveCombatAction();
+    s_battle_difficulty_pct = sc::kPercent;
+    s_casino_payout_scaled = false;
+    s_last_battle_exp = 0;
+    s_current_exp_slot = -1;
     ResyncEnemyLevelsAfterRestore();
 }
 
@@ -250,7 +257,14 @@ extern "C" void Rewards_Configure(const RewardOptions* options)
     {
         return;
     }
+    const int32_t prev_dragon_ap = s_options.dragon_ap_percent;
+    const int32_t prev_battle_regen = s_options.battle_regen_percent;
     s_options = NormalizeOptions(options);
+    if (s_options.dragon_ap_percent != prev_dragon_ap ||
+        s_options.battle_regen_percent != prev_battle_regen)
+    {
+        ResetDragonApTurnCache();
+    }
     SyncDirectorOptions();
     if (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
         EffectiveWorldTier() == sc::kWorldTierNeutral)

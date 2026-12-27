@@ -13,7 +13,7 @@ cbuffer ParticleUbo
 {
     float2 viewSize;
     float linearTarget;
-    float pad;
+    float animateEffects;
 };
 
 struct VertexOutput
@@ -35,7 +35,9 @@ VertexOutput main(VertexInput input)
     output.vColor = input.color;
     if (linearTarget > 0.5)
         output.vColor.rgb = sceneLinear(input.color.rgb);
-    output.vKind = input.meta.x;
+    // Only profiled effects carry age in the fractional part of the kind.
+    // Rounding retains the original static glyph for reduced motion and flashes.
+    output.vKind = animateEffects > 0.5 ? input.meta.x : floor(input.meta.x + 0.5);
     output.vEmissive = input.meta.y;
     return output;
 }

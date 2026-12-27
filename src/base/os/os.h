@@ -337,4 +337,7 @@ void ConfigureCurrentThreadForPacing() noexcept;
 /// Configure the current thread for low-power background work (timer coalescing / E-core QoS).
 void ConfigureCurrentThreadForBackground() noexcept;
 
+/// Adaptive coarse-sleep + short spin-tail for sub-100us frame pacing without constant busy-wait.
+void SleepPreciseNs(std::int64_t sleep_ns) noexcept;
+
 }

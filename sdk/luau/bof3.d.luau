@@ -910,6 +910,18 @@ export type ParticleKindName =
     | "shimmer_glint"
     | "light_beam"
     | "star_glimmer"
+    | "slash_arc"
+    | "impact_ring"
+    | "claw_rend"
+    | "lightning_bolt"
+    | "venom_bubble"
+    | "void_wisp"
+    | "rock_debris"
+    | "water_droplet"
+    | "sacred_sigil"
+    | "status_spiral"
+    | "sound_wave"
+    | "shield_hex"
 
 export type WeatherSpec = {
     preset: string?,

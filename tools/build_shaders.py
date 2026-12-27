@@ -40,6 +40,7 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("light_scene.frag.slang", "kLightSceneSpv", ()),
     ("light_cascade.frag.slang", "kLightCascadeSpv", ()),
     ("light_ao.frag.slang", "kLightAoSpv", ()),
+    ("light_ao.frag.slang", "kLightAoSingleSpv", ("-DLIGHT_AO_VIS_MRT=0",)),
     ("light_composite.frag.slang", "kLightCompositeSpv", ()),
     ("psx.frag.slang", "kPsxMsaaBlendFragSpv", ("-DPSX_MSAA_DST=1",)),
     ("psx.frag.slang", "kPsxLayerFragSpv", ("-DPSX_LAYER_PASS=1",)),

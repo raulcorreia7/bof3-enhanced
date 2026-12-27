@@ -117,6 +117,9 @@ constexpr float kColorEps = 1.0e-4F;
 constexpr std::uint8_t kParticleFlagVelocityAligned = 1U << 0U;
 constexpr std::uint8_t kParticleFlagWorldAnchored = 1U << 1U;
 constexpr std::uint8_t kParticleFlagOklabShift = 1U << 2U;
+constexpr std::uint8_t kParticleFlagAnimatedLifetime = 1U << 3U;
+constexpr float kAnimatedKindFracBase = 0.125F;
+constexpr float kAnimatedKindFracSpan = 0.25F;
 
 // Ambient spawn parameter ranges per weather family.
 struct Range
@@ -419,7 +422,7 @@ constexpr Mat3 kOklabToLmsCbrt{
 constexpr Mat3 kLmsToLinear{
     {4.0767416621F, -3.3077115913F, 0.2309699292F},
     {-1.2684380046F, 2.6097574011F, -0.3413193965F},
-    {-0.0041960863F, 0.7034186147F, 1.7076147010F},
+    {-0.0041960863F, -0.7034186147F, 1.7076147010F},
 };
 
 inline LabFloat SrgbToOklab(RgbFloat srgb) noexcept
@@ -920,9 +923,19 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
         }
         const float cx = pool.pos_x[i] * view_w;
         const float cy = pool.pos_y[i] * view_h;
-        const float hw = pool.size_x[i] * kHalf;
-        const float hh = pool.size_y[i] * kHalf;
+        const bool animated = (pool.flags[i] & kParticleFlagAnimatedLifetime) != 0U;
+        const float size_scale = animated ? std::max(1.0F, view_h / kBaseViewHeight) : 1.0F;
+        const float hw = pool.size_x[i] * kHalf * size_scale;
+        const float hh = pool.size_y[i] * kHalf * size_scale;
         const RgbFloat rgb = SampleParticleColor(pool, i);
+        float encoded_kind = static_cast<float>(pool.kind[i]);
+        if (animated)
+        {
+            const float age = pool.max_life[i] > 0.0F
+                                  ? std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F)
+                                  : 0.0F;
+            encoded_kind += kAnimatedKindFracBase + (kAnimatedKindFracSpan * age);
+        }
         if ((pool.flags[i] & kParticleFlagVelocityAligned) != 0U)
         {
             const float svx = pool.vel_x[i] * view_w;
@@ -932,13 +945,12 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
             {
                 const float inv_len = 1.0F / std::sqrt(len_sq);
                 EmitRotatedQuad(out, written, cx, cy, hw, hh, svx * inv_len, svy * inv_len, rgb.r,
-                                rgb.g, rgb.b, alpha, static_cast<float>(pool.kind[i]),
-                                pool.emissive[i]);
+                                rgb.g, rgb.b, alpha, encoded_kind, pool.emissive[i]);
                 continue;
             }
         }
-        EmitQuad(out, written, cx, cy, hw, hh, rgb.r, rgb.g, rgb.b, alpha,
-                 static_cast<float>(pool.kind[i]), pool.emissive[i]);
+        EmitQuad(out, written, cx, cy, hw, hh, rgb.r, rgb.g, rgb.b, alpha, encoded_kind,
+                 pool.emissive[i]);
     }
 }
 
@@ -975,7 +987,7 @@ constexpr std::array<PresetAlias, 18U> kPresetAliases = {{
     {"leaves", WeatherPreset::Leaves},
 }};
 
-constexpr std::array<KindAlias, 28U> kKindAliases = {{
+constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"rain", ParticleKind::Rain},
     {"splash", ParticleKind::RainSplash},
     {"rain_splash", ParticleKind::RainSplash},
@@ -1004,7 +1016,19 @@ constexpr std::array<KindAlias, 28U> kKindAliases = {{
     {"star_glimmer", ParticleKind::StarGlimmer},
     {"glimmer", ParticleKind::StarGlimmer},
     {"twinkle", ParticleKind::StarGlimmer},
-}};
+    {"slash_arc", ParticleKind::SlashArc},
+    {"impact_ring", ParticleKind::ImpactRing},
+    {"claw_rend", ParticleKind::ClawRend},
+    {"lightning_bolt", ParticleKind::LightningBolt},
+    {"venom_bubble", ParticleKind::VenomBubble},
+    {"void_wisp", ParticleKind::VoidWisp},
+    {"rock_debris", ParticleKind::RockDebris},
+    {"water_droplet", ParticleKind::WaterDroplet},
+    {"sacred_sigil", ParticleKind::SacredSigil},
+    {"status_spiral", ParticleKind::StatusSpiral},
+    {"sound_wave", ParticleKind::SoundWave},
+    {"shield_hex", ParticleKind::ShieldHex},
+});
 } // namespace
 
 std::optional<WeatherPreset> FindWeatherPreset(std::string_view name) noexcept
@@ -1069,10 +1093,12 @@ std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept
 
 // Indexed by the contiguous ParticleKind enumerator values.
 constexpr std::array<std::string_view, kParticleKindCount> kParticleKindNames = {
-    "rain",         "rain_splash",   "snow",           "firefly",
-    "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
-    "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
-    "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
+    "rain",          "rain_splash",    "snow",        "firefly",       "ember",
+    "desert_sand",   "chrysm_sparkle", "leaf_petal",  "flame_cinder",  "frost_shard",
+    "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
+    "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
+    "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
+    "status_spiral", "sound_wave",     "shield_hex",
 };
 
 std::string_view ParticleKindName(ParticleKind kind) noexcept
@@ -1409,6 +1435,26 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
         motion.sx = base_size * kEmitStarScale;
         motion.sy = motion.sx;
     }
+    else if (params.kind == ParticleKind::ImpactRing || params.kind == ParticleKind::SacredSigil ||
+             params.kind == ParticleKind::SoundWave || params.kind == ParticleKind::ShieldHex)
+    {
+        motion.sx = base_size * 1.45F;
+        motion.sy = motion.sx;
+    }
+    else if (params.kind == ParticleKind::SlashArc || params.kind == ParticleKind::ClawRend ||
+             params.kind == ParticleKind::LightningBolt)
+    {
+        if (params.velocity_aligned)
+        {
+            motion.sx = std::max(base_size * kVelocityStretchX, 9.0F);
+            motion.sy = std::max(base_size * 1.15F, 6.0F);
+        }
+        else
+        {
+            motion.sx = base_size * 1.65F;
+            motion.sy = std::max(base_size * 0.72F, 6.0F);
+        }
+    }
     return motion;
 }
 
@@ -1422,6 +1468,10 @@ std::uint8_t EmitFlags(const ParticleEmitParams& params) noexcept
     if (params.world_anchored)
     {
         flags |= kParticleFlagWorldAnchored;
+    }
+    if (params.animated_lifetime)
+    {
+        flags |= kParticleFlagAnimatedLifetime;
     }
     return flags;
 }

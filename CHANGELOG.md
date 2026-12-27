@@ -6,8 +6,49 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Wave 2 3D Shadows, Multi-Light Visibility & Battle FX**
+  - Integrated 1 directional key light + up to 3 independently shadowed 3D local lights (`LightVis`
+    MRT with single-output `kLightAoSingleSpv` fallback), pose-following character cast shadows with
+    Dauna battle floor depth fix, PCSS cast and actor contact shadows, 6-combatant party/enemy
+    presence, 12 new battle `ParticleKind` SDF shapes (28 total) with 25 animated procedural combat
+    motifs, locked impact poses, bounded luminous prism and element tinting, scale-aware combat
+    sizing and lifetime animation encoding, rotated tangent normal maps, and independent ORM/normal
+    synthesis across all 45 SPIR-V 1.3 shaders.
+  - Organized Day/Night Cycle, Weather, and Color Grade choices chronologically and by category
+    while preserving all saved TOML/CLI IDs, and coupled solar-arc elevation, weather/overcast
+    shadow penumbra diffusion, outdoor-gated wetness, and time-of-day/weather fog palettes in
+    `scene_lights.cpp`.
+- **Frametime Pacing, Low-Power GPU & Compiler Optimizations**
+  - Added cross-platform adaptive coarse-sleep + spin-tail frame pacing (`core::SleepPreciseNs`)
+    across Linux (`clock_nanosleep`), macOS (`nanosleep`), and Windows (high-resolution waitable
+    timers + thread priority / EcoQoS control).
+  - Added low-power iGPU adapter detection (`is_low_power_igpu`), `R11G11B10_UFLOAT` Radiance
+    Cascade targets and 4-tap terrain anisotropic cap on handheld/low-power GPUs, zero-drift
+    temporal `LightingGatherCache`, Bloom pyramid PSO collapse (5 fewer Vulkan PSOs), active-setting
+    post pipeline warmup, HDR swapchain warmup ordering, SPU SIMD voice/reverb optimizations, and
+    expanded platform Release compiler/linker tuning (`linux-x64-v3-release`, `macos-arm64-release`,
+    Android `-O3`/ThinLTO cache, MSVC `/Gw /Gy /OPT:REF,ICF`).
+
 ### Fixed
 
+- **Dragon AP Loss, Wyndia Soft-Lock & Runtime Safety**
+  - Hardened Dragon AP upkeep across positive regen (increment), negative regen (decrement),
+    `dragon_ap_percent` scaling, and losing the form (`FormReverted` vs `Reverted` phase separation,
+    `SyncBattleRegenSign` + `Rewards_Configure` cache invalidation, and `Hook_StepDragonAP` `s16`
+    overflow clamp + saturating AP subtraction in `bof3-decomp#4100`).
+  - Fixed inverted `Hook_ApplySceneSetupRecovery` polarity, added Wyndia Castle case 22 stuck-entry
+    recovery and scripted-walk release, and guarded field party rebuilds against solo-leader areas
+    (`bof3-decomp#4100` + `party_lineup_sync.cpp`).
+  - Fixed inverted `BATTLE_STATE_EFFECT_PLAYING` polarity in `PopulateBattleEnvironment`, stale
+    battle item ability fallback in `feedback_battle.cpp`, stale `g_SaveData.area_id` reads in
+    `feedback_field.cpp`, missing `StateRestored`/`GameLoaded` resets, null/empty VRAM transfer
+    guards + PS1 top-to-bottom `MoveImage` overlap, redundant `WaitGPUIdle()`/`FlushBuffer()`
+    stalls, torn seams and missing strips on scrolling-UV semi-transparent battle spells under
+    widescreen motion interpolation, Oklab particle inverse-matrix blue-channel sign corruption,
+    `SelfOrigin` spell afterglow anchoring, and `kFrameLimitFollowVsync` preservation on Gamescope
+    handheld sessions.
 - **Steam Deck & Handheld APU GPU Usage Fix**
   - Detected Steam Deck / SteamOS (`SteamDeck` / `SteamOS`) and handheld APUs (Van Gogh, Sephiroth,
     Phoenix, Hawk Point, Rembrandt, Z1 Extreme) in `ProbeHostHardware` and
