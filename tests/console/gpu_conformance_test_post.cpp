@@ -255,6 +255,33 @@ void TestFractionalMotionModes()
 void TestInternalResNoOpDoesNotRebuild()
 {
     BeginCanvas(2U);
+    // A cold target can relocate an earlier pass on headless Vulkan. The frame must
+    // follow the new command buffer across allocation, but stay batched on a hit.
+    namespace gpu = platform::gfx::detail;
+    gpu::PostPassResource source{};
+    gpu::PostPassResource target{};
+    auto* tex = gpu::EnsurePostTarget(source, 8U, 8U);
+    CHECK(tex != nullptr);
+    if (tex == nullptr)
+    {
+        return;
+    }
+    gpu::FillTargetRect(tex, 8U, 8U, {0, 0, 8, 8}, 48U, 96U, 144U);
+    const auto frame = gpu::AcquireCmd();
+    SDL_GPUCommandBuffer* before = frame;
+    CHECK(before != nullptr);
+    auto* other = gpu::EnsurePostTarget(target, 4U, 4U);
+    CHECK(other != nullptr);
+    SDL_GPUCommandBuffer* after = frame;
+    CHECK((after != before) == !gpu::ActiveGPU().res.window_claim);
+    CHECK(after == gpu::ActiveGPU().res.cmd);
+    CHECK(gpu::EnsurePostTarget(target, 4U, 4U) == other);
+    CHECK(after == gpu::ActiveGPU().res.cmd);
+    std::array<std::uint8_t, 4> pixel{};
+    CHECK(gpu::DownloadTextureRegion(tex, 2, 2, 1, 1, pixel.data()));
+    CHECK(pixel[0] == 48U);
+    CHECK(pixel[1] == 96U);
+    CHECK(pixel[2] == 144U);
     int rebuilds = 0;
     platform::gfx::SetGPURebuildCallback(
         +[](void* user) noexcept { ++(*static_cast<int*>(user)); }, &rebuilds);
@@ -1519,7 +1546,9 @@ void TestFieldMotionBlackFrameGuards()
         const std::size_t saved_vcount = gpu.batch.vertex_count;
         gpu.batch.vertex_count = 4U;
         motion.batch_deltas.assign(2U, {});
-        platform::gfx::detail::DrawFieldMidpoint(nullptr, false, false);
+        SDL_GPUCommandBuffer* missing = nullptr;
+        platform::gfx::detail::DrawFieldMidpoint(platform::gfx::detail::FrameCommands{missing},
+                                                 false, false);
         gpu.batch.vertex_count = saved_vcount;
         motion.batch_deltas.clear();
         CHECK(!motion.fractional.valid);
@@ -1553,7 +1582,9 @@ void TestFieldMotionBlackFrameGuards()
         ConsumeOneVBlank();
         float alpha = 0.0F;
         CHECK(platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
-        platform::gfx::detail::PrepareFractionalMotionForPresent(nullptr);
+        SDL_GPUCommandBuffer* missing = nullptr;
+        platform::gfx::detail::PrepareFractionalMotionForPresent(
+            platform::gfx::detail::FrameCommands{missing});
         CHECK(!motion.fractional.valid);
         CHECK(!motion.rendering);
         CHECK(motion.rendered_alpha < 0.0F);
@@ -1584,7 +1615,7 @@ void TestFieldMotionBlackFrameGuards()
         ConsumeOneVBlank();
         float alpha = 0.0F;
         CHECK(platform::gfx::detail::CanPresentFieldMotion(gpu, alpha));
-        auto* cmd = platform::gfx::detail::AcquireCmd();
+        const auto cmd = platform::gfx::detail::AcquireCmd();
         CHECK(cmd != nullptr);
         if (cmd != nullptr)
         {

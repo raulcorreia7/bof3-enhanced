@@ -19,6 +19,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace platform::gfx
 {
@@ -59,8 +60,8 @@ SceneColor WorldColor(SDL_GPUTextureFormat format) noexcept
                : SceneColor::GameRgb;
 }
 
-bool RunSinglePostPass(SDL_GPUCommandBuffer* cmd, PostSlot slot_id, ShaderBlob blob,
-                       PassSource& src, int out_w, int out_h, float param0 = 0.0F,
+bool RunSinglePostPass(FrameCommands cmd, PostSlot slot_id, ShaderBlob blob, PassSource& src,
+                       int out_w, int out_h, float param0 = 0.0F,
                        SDL_GPUTextureFormat fmt = kPostFmt, const AaCoverage* coverage = nullptr)
 {
     if (out_w <= 0 || out_h <= 0 || blob.spv == nullptr)
@@ -98,7 +99,7 @@ bool RunSinglePostPass(SDL_GPUCommandBuffer* cmd, PostSlot slot_id, ShaderBlob b
     return true;
 }
 
-SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, std::size_t page,
+SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
                                      bool& has_depth);
 
 std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu, bool midpoint,
@@ -116,7 +117,7 @@ std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu, bool midp
 
 constexpr Uint32 kAaBlendSamplers = 3U;
 
-void DrawAaBlend(SDL_GPUCommandBuffer* cmd, PassSource& src, const AaCoverage& coverage,
+void DrawAaBlend(FrameCommands cmd, PassSource& src, const AaCoverage& coverage,
                  SDL_GPUTextureSamplerBinding weights, SDL_GPUGraphicsPipeline* pipe,
                  SDL_GPUTexture* target, const SDL_Rect& dst, bool cycle)
 {
@@ -131,7 +132,7 @@ void DrawAaBlend(SDL_GPUCommandBuffer* cmd, PassSource& src, const AaCoverage& c
     src = {target, dst, static_cast<unsigned>(dst.w), static_cast<unsigned>(dst.h), src.color};
 }
 
-void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out_h, bool midpoint,
+void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool midpoint,
                  std::size_t page, const AaCoverage& coverage)
 {
     const auto w = static_cast<unsigned>(out_w);
@@ -175,7 +176,7 @@ void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out_
                 blend_tex, dst, false);
 }
 
-void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out_h,
+void RunCmaa2Pass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
                   const AaCoverage& coverage)
 {
     const auto w = static_cast<unsigned>(out_w);
@@ -251,7 +252,7 @@ bool PrepareBloomMips(std::array<BloomMip, kBloomMipCount>& mips, unsigned full_
     return true;
 }
 
-void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int mip_w, int mip_h, int intensity,
+void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int intensity,
                   float bloom_damp = 1.0F)
 {
     constexpr float kBloomThreshold = 0.85F;
@@ -324,7 +325,7 @@ std::array<float, 2> GroundFocusAnchor(const FieldEnvironment& field,
     return {anchored ? fx : 0.5F, anchored ? fy : 0.54F};
 }
 
-void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int out_w, int out_h, bool midpoint,
+void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool midpoint,
                 std::size_t page, int intensity)
 {
     constexpr float kFocusBand = 0.10F;
@@ -426,7 +427,7 @@ bool IsExactFullTarget(const PassSource& src, const SDL_Rect& dst, unsigned dw,
            src.tex_w == dw && src.tex_h == dh;
 }
 
-bool TryRunFsr1Pass(SDL_GPUCommandBuffer* cmd, const PassSource& src, SDL_GPUTexture* target_tex,
+bool TryRunFsr1Pass(FrameCommands cmd, const PassSource& src, SDL_GPUTexture* target_tex,
                     SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, bool clear_target)
 {
     const auto dw = static_cast<unsigned>(dst_rect.w);
@@ -476,7 +477,7 @@ bool NeedsDisplayEncoder(const PassSource& cur) noexcept
            (cur.color != SceneColor::DisplayRgb && present.hdr.tonemap != TonemapMode::None);
 }
 
-bool RunFsr1ScreenPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
+bool RunFsr1ScreenPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target_tex,
                        SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
                        int& output_filter)
 {
@@ -500,9 +501,9 @@ bool RunFsr1ScreenPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTextur
     return TryRunFsr1Pass(cmd, cur, target_tex, target_fmt, dst_rect, true);
 }
 
-bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
-                        SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
-                        const SDL_Rect& dst_rect, int output_filter, bool clear_target)
+bool RunOutputScalePass(FrameCommands cmd, const PassSource& src, SDL_GPUTexture* target_tex,
+                        SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
+                        int output_filter, bool clear_target)
 {
     if (output_filter == static_cast<int>(OutputFilter::Fsr1) &&
         TryRunFsr1Pass(cmd, src, target_tex, target_fmt, dst_rect, clear_target))
@@ -662,7 +663,7 @@ LinearRgb Rgb24ToLinear(std::uint32_t rgb) noexcept
 
 constexpr std::size_t kFallbackPixelBytes = 4U;
 
-SDL_GPUTexture* EnsureFallbackTex(SDL_GPUCommandBuffer* cmd, GPUTextureHandle& slot,
+SDL_GPUTexture* EnsureFallbackTex(FrameCommands cmd, GPUTextureHandle& slot,
                                   const std::array<std::uint8_t, kFallbackPixelBytes>& pixel)
 {
     if (slot)
@@ -674,44 +675,40 @@ SDL_GPUTexture* EnsureFallbackTex(SDL_GPUCommandBuffer* cmd, GPUTextureHandle& s
     {
         return nullptr;
     }
-    const SDL_GPUTextureCreateInfo info{
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
-        .width = 1U,
-        .height = 1U,
-        .layer_count_or_depth = 1U,
-        .num_levels = 1U,
-        .sample_count = SDL_GPU_SAMPLECOUNT_1,
-        .props = 0U,
-    };
-    slot.Reset(dev, SDL_CreateGPUTexture(dev, &info));
-    if (!slot)
-    {
-        return nullptr;
-    }
-    const SDL_GPUTransferBufferCreateInfo tinfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4U, 0U};
+    const SDL_GPUTransferBufferCreateInfo tinfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                                kFallbackPixelBytes, 0U};
     GPUTransferBufferHandle xfer(dev, SDL_CreateGPUTransferBuffer(dev, &tinfo));
     if (!xfer)
     {
-        return slot.Get();
+        return nullptr;
     }
     void* mapped = SDL_MapGPUTransferBuffer(dev, xfer.Get(), false);
-    if (mapped != nullptr)
+    if (!mapped)
     {
-        std::memcpy(mapped, pixel.data(), pixel.size());
-        SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        if (const ScopedCopyPass copy{cmd}; copy)
-        {
-            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-            const SDL_GPUTextureRegion dst{slot.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
-        }
+        return nullptr;
     }
+    std::memcpy(mapped, pixel.data(), pixel.size());
+    SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
+    GPUTextureHandle texture{
+        dev, CreateFrameTexture2D(dev, 1U, 1U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                  SDL_GPU_SAMPLECOUNT_1, SDL_GPU_TEXTUREUSAGE_SAMPLER)};
+    if (!texture)
+    {
+        return nullptr;
+    }
+    const ScopedCopyPass copy{cmd};
+    if (!copy)
+    {
+        return nullptr;
+    }
+    const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
+    const SDL_GPUTextureRegion dst{texture.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+    SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+    slot = std::move(texture);
     return slot.Get();
 }
 
-SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
+SDL_GPUTexture* EnsureNormalFallbackTex(FrameCommands cmd)
 {
     constexpr std::array<std::uint8_t, 4> kNeutral{128U, 128U, 217U, 0U};
     return EnsureFallbackTex(cmd, ActiveGPU().targets.normal_fallback_tex, kNeutral);
@@ -911,8 +908,8 @@ PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int 
                       .pad = view.refine_flag};
 }
 
-SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
-                              SDL_GPUTexture* scene, SDL_GPUTextureFormat light_fmt)
+SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUTexture* scene,
+                              SDL_GPUTextureFormat light_fmt)
 {
     constexpr int kBaseRays = 8;
     constexpr unsigned kMaxCascadeAtlasWidth = 4096U;
@@ -953,8 +950,8 @@ SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
     return farther;
 }
 
-SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
-                               SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* depth)
+SDL_GPUTexture* GatherLighting(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* depth)
 {
     if (view.ubo.preset == 0.0F)
     {
@@ -995,13 +992,13 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
            static_cast<int>(mask.target_w) == WideLogicalWidth();
 }
 
-SDL_GPUTexture* EnsureDepthFallbackTex(SDL_GPUCommandBuffer* cmd)
+SDL_GPUTexture* EnsureDepthFallbackTex(FrameCommands cmd)
 {
     constexpr std::array<std::uint8_t, 4> kZero{0U, 0U, 0U, 0U};
     return EnsureFallbackTex(cmd, ActiveGPU().targets.depth_fallback_tex, kZero);
 }
 
-SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, std::size_t page,
+SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
                                      bool& has_depth)
 {
     const auto& gpu = ActiveGPU();
@@ -1078,8 +1075,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     return mod_ubo;
 }
 
-SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
-                               SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* light,
+SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
                                SDL_GPUTexture* depth_tex, bool has_depth,
                                const FieldEnvironment& field, float sun_phase, float fade,
                                const RenderAtmosphereOverride& atmo)
@@ -1428,8 +1425,8 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     return ubo;
 }
 
-SDL_GPUTexture* ResolveMaterialNormalTex(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
-                                         bool midpoint, std::size_t page, bool& has_mat_buf)
+SDL_GPUTexture* ResolveMaterialNormalTex(FrameCommands cmd, const GPUContext& gpu, bool midpoint,
+                                         std::size_t page, bool& has_mat_buf)
 {
     const PostSlot mat_slot =
         midpoint ? PostSlot::MaterialNormalMidpoint : PostSlot::MaterialNormal;
@@ -1439,7 +1436,7 @@ SDL_GPUTexture* ResolveMaterialNormalTex(SDL_GPUCommandBuffer* cmd, const GPUCon
     return mat_tex != nullptr ? mat_tex : EnsureNormalFallbackTex(cmd);
 }
 
-void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
+void CompositeLighting(FrameCommands cmd, PassSource& src, const LightView& view,
                        SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
                        std::size_t page, float sun_phase, float fade,
                        const RenderAtmosphereOverride& atmo)
@@ -1620,10 +1617,9 @@ FieldEffectFlags ResolveFieldEffectFlags(const FieldEnvironment& field, const Fi
     return out;
 }
 
-void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
-                     SDL_GPUTexture* mask, bool midpoint, std::size_t page,
-                     const FieldEnvironment& field, float sun_phase,
-                     const RenderAtmosphereOverride& atmo)
+void RunFieldEffects(FrameCommands cmd, PassSource& src, PresentUbo ubo, SDL_GPUTexture* mask,
+                     bool midpoint, std::size_t page, const FieldEnvironment& field,
+                     float sun_phase, const RenderAtmosphereOverride& atmo)
 {
     const auto& gpu = ActiveGPU();
     const FieldEffects eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
@@ -1680,7 +1676,7 @@ float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region) noexcept
     return gpu.present.scene_fade.Step(region, CurrentVideoTick(), prev_out, cur_out);
 }
 
-void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
+void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightView& view,
                               SDL_GPUTexture* mask, bool midpoint, std::size_t page,
                               BattleOcclusionMode mode)
 {
@@ -1796,7 +1792,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
     }
 }
 
-bool PrepareWeatherTarget(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, const PassSource& src,
+bool PrepareWeatherTarget(FrameCommands cmd, GPUContext& gpu, const PassSource& src,
                           SDL_GPUTextureFormat post_fmt, PassSource& target)
 {
     target = src;
@@ -1827,7 +1823,7 @@ bool PrepareWeatherTarget(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, const Pass
     return true;
 }
 
-bool UploadWeatherVertices(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, std::size_t vcount)
+bool UploadWeatherVertices(FrameCommands cmd, GPUContext& gpu, std::size_t vcount)
 {
     const auto vbytes = static_cast<Uint32>(vcount * sizeof(WeatherParticleVertex));
     void* mapped =
@@ -1848,8 +1844,8 @@ bool UploadWeatherVertices(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, std::size
     return true;
 }
 
-void DrawWeatherParticles(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
-                          const PassSource& target, float view_w, float view_h, Uint32 quad_count)
+void DrawWeatherParticles(FrameCommands cmd, const GPUContext& gpu, const PassSource& target,
+                          float view_w, float view_h, Uint32 quad_count)
 {
     SDL_GPUColorTargetInfo color{};
     color.texture = target.tex;
@@ -1880,7 +1876,7 @@ void DrawWeatherParticles(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
                                  1U, 0U, 0, 0U);
 }
 
-void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::uint16_t area_id)
+void RunWeatherParticlesPass(FrameCommands cmd, PassSource& src, std::uint16_t area_id)
 {
     if (IsWeatherVanillaDisabled() || ActiveGPU().present.light_controls.reduced_motion ||
         !HasActiveWeatherParticles(area_id) || src.tex == nullptr || src.rect.w <= 0 ||
@@ -1927,7 +1923,7 @@ EffectiveRenderFeatures ResolveActiveRenderFeatures(const GPUContext& gpu,
         gpu.present.feature_caps);
 }
 
-void RunPendingBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& cur)
+void RunPendingBattleOcclusionReveal(FrameCommands cmd, PassSource& cur)
 {
     auto& gpu = ActiveGPU();
     const PendingBattleReveal reveal = gpu.present.pending_battle_reveal;
@@ -2008,11 +2004,10 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
-void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
-                                const RenderPassPlan& plan, const LightView& view,
-                                SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
-                                std::size_t page, float sun_phase, float fade,
-                                const RenderAtmosphereOverride& atmo)
+void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const RenderPassPlan& plan,
+                                const LightView& view, SDL_GPUTexture* mask,
+                                const FieldEnvironment& field, bool midpoint, std::size_t page,
+                                float sun_phase, float fade, const RenderAtmosphereOverride& atmo)
 {
     // Stages 1 to 3: Lighting -> Field Effects -> Weather/Spell Particles.
     if (plan.run_composite_lighting)
@@ -2029,8 +2024,7 @@ void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
     }
 }
 
-void RunWeatherOnlyFallback(SDL_GPUCommandBuffer* cmd, PassSource& src, GPUContext& gpu,
-                            std::size_t page)
+void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu, std::size_t page)
 {
     gpu.present.scene_fade.Reset();
     if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
@@ -2052,7 +2046,7 @@ void NotifySustainedAura(GPUContext& gpu, const FieldEnvironment& field)
     }
 }
 
-void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
+void RunSceneLighting(FrameCommands cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
     gpu.present.pending_battle_reveal = {};
@@ -2107,8 +2101,8 @@ AaCoverage ResolveAaCoverage(bool midpoint, std::size_t page)
     return {slot.target.Get(), BuildDepthRectUbo(gpu, midpoint, page)};
 }
 
-void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
-                   PostAaMode post_aa, bool midpoint, std::size_t page, const AaCoverage& coverage)
+void RunPostAaPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h, PostAaMode post_aa,
+                   bool midpoint, std::size_t page, const AaCoverage& coverage)
 {
     if (ActiveGPU().present.TerrainAa() && !coverage.mask)
     {
@@ -2149,7 +2143,7 @@ PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsig
     return ubo;
 }
 
-void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
+void RunWorldStylisticEffectPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h,
                                  DisplayEffect effect)
 {
     if (!IsWorldStylisticDisplayEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
@@ -2188,7 +2182,7 @@ float ComputeBloomDamp(const RenderPassPlan& plan) noexcept
                                                                        : 1.0F;
 }
 
-void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL_Rect& dst_rect,
+void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& dst_rect,
                            const RenderPassPlan& plan, bool midpoint, std::size_t page)
 {
     const GPUContext& g = ActiveGPU();
@@ -2237,7 +2231,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     RunPostAaPass(cmd, cur, post_w, post_h, plan.post_aa_mode, midpoint, page, coverage);
 }
 
-bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
+bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target_tex,
                           SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
                           int& output_filter, DisplayEffect effect)
 {
@@ -2308,7 +2302,7 @@ bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTex
     return true;
 }
 
-bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
+bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target_tex,
                       SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, PostAaMode post_aa,
                       DisplayEffect disp_effect, int& output_filter, const SDL_Rect& orig_src_rect,
                       int page_y, bool midpoint)

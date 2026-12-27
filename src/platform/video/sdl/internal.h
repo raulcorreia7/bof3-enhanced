@@ -12,6 +12,15 @@ namespace detail
 {
 GPUContext& ActiveGPU();
 
+[[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept
+{
+#ifdef __ANDROID__
+    return MaxRenderTargetDim(true);
+#else
+    return MaxRenderTargetDim(false, ActiveGPU().res.swiftshader);
+#endif
+}
+
 struct LightViewQuery
 {
     const FieldEnvironment& field;
@@ -307,7 +316,7 @@ inline void InvalidatePausedSceneCache() noexcept
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
 void ResolvePresentedMsaaTarget(SDL_GPUCommandBuffer* cmd, bool midpoint, bool wide);
 
-SDL_GPUCommandBuffer* AcquireCmd();
+FrameCommands AcquireCmd();
 void SubmitCmd();
 void SubmitCmdAndWait();
 void WaitGPUIdle();
@@ -323,7 +332,8 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 [[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LightAoFormat() noexcept;
-[[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept;
+[[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps,
+                                             bool headless = false) noexcept;
 [[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
 
 [[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
@@ -343,9 +353,9 @@ void ReleaseMsaaPipelines();
 [[nodiscard]] unsigned TargetRenderScaleFor(unsigned logical_res) noexcept;
 [[nodiscard]] unsigned SampleCountMultiplier(SDL_GPUSampleCount samples) noexcept;
 SDL_GPUTexture*
-CreateMsaaTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFormat format,
-                    SDL_GPUSampleCount samples,
-                    SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h, SDL_GPUTextureFormat format,
+                     SDL_GPUSampleCount samples,
+                     SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
 void ConfigureVSync(double target_fps);
 [[nodiscard]] double DetectDisplayRefreshHz();
 void NotifyGPURebuild() noexcept;
@@ -400,8 +410,7 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
 void SetDrawBucketNow(psx::DrawBucket bucket);
 bool EnsureLayerPipelines();
 bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height,
-                          SDL_GPUCommandBuffer* cmd);
+bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, FrameCommands cmd);
 void SetViewportClipNow(bool enabled);
 [[nodiscard]] bool IsWidescreenScene() noexcept;
 [[nodiscard]] PresentRect DrawableSafeArea(int width, int height) noexcept;
@@ -502,11 +511,6 @@ std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect);
 void EnsurePresentTexture(unsigned w, unsigned h);
-SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
-                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
-                                  std::uint32_t uniform_buffers);
-SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
-                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 SDL_GPUTexture* PrepareRgb24();
 bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame);
 void UnpackRgb24ShadowToRgba(std::uint8_t* dst);
@@ -548,9 +552,9 @@ constexpr int CappedPostDim(int src_dim, int dst_dim, bool pending_ssaa = false)
     return pending_ssaa ? dst_dim + std::min(dst_dim, src_dim - dst_dim) : dst_dim;
 }
 
-void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
-                           const SDL_Rect& orig_src_rect, const SDL_Rect& dst_rect, int page_y);
-void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page);
+void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
+                           const SDL_Rect& dst_rect, int page_y);
+void FlattenLayerPagesToWideTarget(FrameCommands cmd, std::size_t page);
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept;
 PresentUbo BuildPresentPassUbo(const PassSource& cur, const SDL_Rect& dst_rect,
@@ -614,12 +618,12 @@ void PlanSingleDstCopy(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target, SDL_GP
                        bool& msaa_needs_resolve, SDL_GPUTexture*& out_src,
                        SDL_GPUTexture*& out_dst);
 void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
-void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
+void DispatchMaterialNormal(FrameCommands cmd, PostSlot slot, Uint32 offset, float units);
 
 void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured);
-void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled);
+void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled);
 [[nodiscard]] bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept;
-void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd);
+void PrepareFractionalMotionForPresent(FrameCommands cmd);
 
 int PushPolygon(const GPUPacketWord* packets, int max_len, std::uint8_t code);
 int PushLine(const GPUPacketWord* packets, int max_len, std::uint8_t code);

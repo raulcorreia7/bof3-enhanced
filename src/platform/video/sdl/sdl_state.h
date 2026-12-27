@@ -320,10 +320,24 @@ using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int pag
                              int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
                              int reg_h, std::span<std::uint32_t> dst);
 using ResolveUpscalerFn = const ITextureUpscaler* (*)(TextureScaleAlgo algo) noexcept;
-using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
-                              SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
-                              const SDL_Rect& dst_rect, PostAaMode post_aa,
-                              DisplayEffect disp_effect, int& output_filter,
+
+// A frame can span several submissions when SDL Vulkan relocates textures.
+// Retain the live command slot across allocations. Only pass a raw buffer to
+// operations that finish recording before the next allocation.
+class FrameCommands
+{
+public:
+    explicit FrameCommands(SDL_GPUCommandBuffer*& current) noexcept : m_current(current) {}
+
+    [[nodiscard]] operator SDL_GPUCommandBuffer*() const noexcept { return m_current; }
+
+private:
+    SDL_GPUCommandBuffer* const& m_current;
+};
+
+using PostFilterFn = bool (*)(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target_tex,
+                              SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
+                              PostAaMode post_aa, DisplayEffect disp_effect, int& output_filter,
                               const SDL_Rect& orig_src_rect, int page_y, bool midpoint);
 }
 
@@ -349,6 +363,7 @@ struct GPUDeviceResources
     std::atomic<SurfaceLifecycleState> surface_lifecycle{SurfaceLifecycleState::Active};
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
+    bool swiftshader = false;
     DeviceInitState init_state = DeviceInitState::Uninitialized;
 
     [[nodiscard]] bool IsReady() const noexcept { return init_state == DeviceInitState::Ready; }

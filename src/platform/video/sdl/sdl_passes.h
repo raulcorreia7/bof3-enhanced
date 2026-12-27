@@ -428,10 +428,10 @@ struct GPUContext : psx::GPURegisters
     platform::gfx::IOverlayHooks* overlay_hooks = nullptr;
     platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
-    void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
-    void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
+    void (*scene_filter_fn)(detail::FrameCommands, platform::gfx::detail::PassSource&) = nullptr;
+    void (*layer_composite_fn)(detail::FrameCommands, platform::gfx::detail::PassSource&,
                                const SDL_Rect&, const SDL_Rect&, int) = nullptr;
-    void (*flatten_layer_pages_fn)(SDL_GPUCommandBuffer*, std::size_t) = nullptr;
+    void (*flatten_layer_pages_fn)(detail::FrameCommands, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;

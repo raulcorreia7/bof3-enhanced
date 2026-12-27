@@ -1,11 +1,13 @@
 import psx_texel;
 
 #ifdef PSX_MSAA_DST
-[[vk::binding(1, 2)]] Sampler2DMS<float4> texDst;
+// SDL binds the read-only multisample image after both combined samplers.
+[[vk::binding(1, 2)]] Sampler2D texUpscaled;
+[[vk::binding(2, 2)]] Texture2DMS<float4> texDst;
 #else
 [[vk::binding(1, 2)]] Sampler2D texDst;
-#endif
 [[vk::binding(2, 2)]] Sampler2D texUpscaled;
+#endif
 
 static const int kDitherMatrix[4][4] = {
     { -4,  0, -3,  1 },

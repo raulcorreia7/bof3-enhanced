@@ -7,6 +7,7 @@
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/quad_geometry.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/shaders/psx_spv.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
