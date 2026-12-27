@@ -1879,20 +1879,24 @@ void CheckFriendlyCliFlagsAndHelp()
     CHECK(s2.vsync_mode == platform::gfx::kVsyncOff);
     CHECK(s2.internal_res == 0U);
 
-    // VictoryInputGuard requires a fresh mapped Confirm press per stage and ignores stray buttons.
+    // VictoryInputGuard & TurboConfirm follow multi-bit and remapped Confirm masks, ignoring stray
+    // buttons.
     {
         constexpr std::uint16_t kCross = 0x4000U;
         constexpr std::uint16_t kCircle = 0x2000U;
+        constexpr std::uint16_t kL2 = 0x0100U;
+        constexpr std::uint16_t kR2 = 0x0200U;
         constexpr std::uint16_t kUp = 0x0010U;
+        constexpr std::uint16_t kRetailConfirm = kCross | kL2 | kR2;
         VictoryInputGuard guard{};
         // Entering EXP wait (0, 2) while Confirm is still held from battle must mask until release.
-        CHECK(guard.Apply(kCross, true, 0, 2, kCross) == 0U);
-        CHECK(guard.Apply(kCross, true, 0, 2, kCross) == 0U);
+        CHECK(guard.Apply(kCross, true, 0, 2, kRetailConfirm) == 0U);
+        CHECK(guard.Apply(kL2, true, 0, 2, kRetailConfirm) == 0U);
         // Releasing Confirm rearms; stray D-pad hold on static wait panel is still masked.
-        CHECK(guard.Apply(kUp, true, 0, 2, kCross) == 0U);
-        CHECK(guard.Apply(kUp, true, 0, 2, kCross) == 0U);
-        // Fresh Confirm press advances EXP panel.
-        CHECK(guard.Apply(kCross, true, 0, 2, kCross) == kCross);
+        CHECK(guard.Apply(kUp, true, 0, 2, kRetailConfirm) == 0U);
+        CHECK(guard.Apply(kUp, true, 0, 2, kRetailConfirm) == 0U);
+        // Any button in the multi-bit Confirm action mask advances EXP panel.
+        CHECK(guard.Apply(kR2, true, 0, 2, kRetailConfirm) == kR2);
         // Transitioning into Zenny/Loot wait (2, 1) with Confirm remapped to Circle:
         // unmapped Cross is ignored, while a fresh Circle press advances.
         CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == 0U);
@@ -1900,6 +1904,19 @@ void CheckFriendlyCliFlagsAndHelp()
         CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == kCircle);
         // Outside victory, inputs pass straight through unmodified.
         CHECK(guard.Apply(kUp | kCross, false, 0, 0, kCircle) == (kUp | kCross));
+
+        TurboConfirm turbo{};
+        for (std::int64_t f = 1; f <= 20; ++f)
+        {
+            const std::uint16_t out = turbo.Apply(kCircle | kUp, true, f, kCircle);
+            CHECK((out & kUp) == kUp);
+        }
+        // Unmapped Cross must not be pulsed when Confirm is remapped to Circle.
+        turbo.Reset();
+        for (std::int64_t f = 1; f <= 20; ++f)
+        {
+            CHECK(turbo.Apply(kCross, true, f, kCircle) == kCross);
+        }
     }
 
     const Options uncapped =

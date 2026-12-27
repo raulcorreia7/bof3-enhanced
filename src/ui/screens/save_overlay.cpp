@@ -779,6 +779,20 @@ void StepPendingCardSave(OverlayState& ov)
     StepQueuedCardSave(ov, readiness, can_snap);
 }
 
+std::uint16_t ResolveCardSaveCancelMask(const OverlayState& ov) noexcept
+{
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->gameplay.read_action_mask != nullptr)
+    {
+        if (const std::uint16_t mask =
+                ov.cfg.host.game->gameplay.read_action_mask(runtime::GameInputAction::Cancel);
+            mask != 0U)
+        {
+            return mask;
+        }
+    }
+    return psx::detail::kTriangle;
+}
+
 bool ApplyCardSavePad(OverlayState& ov, std::uint16_t& pad_port1) noexcept
 {
     if (ov.card_save.phase != CardSavePhase::Settling)
@@ -788,8 +802,9 @@ bool ApplyCardSavePad(OverlayState& ov, std::uint16_t& pad_port1) noexcept
     if (ov.card_save.close_field_menu)
     {
         const std::uint32_t tick = ov.card_save.cancel_pulse++;
-        pad_port1 =
-            (tick % kCardSaveCancelPeriod) < kCardSaveCancelHold ? psx::detail::kCircle : 0U;
+        pad_port1 = (tick % kCardSaveCancelPeriod) < kCardSaveCancelHold
+                        ? ResolveCardSaveCancelMask(ov)
+                        : 0U;
     }
     else
     {

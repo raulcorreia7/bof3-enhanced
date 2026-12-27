@@ -688,16 +688,17 @@ bool IsVictoryResultsActive(const Session& app, int* ui_step_out = nullptr,
     return active;
 }
 
-std::uint16_t ResolveConfirmActionMask(const Session& app) noexcept
+std::uint16_t ResolveGameActionMask(const Session& app, runtime::GameInputAction action,
+                                    std::uint16_t fallback) noexcept
 {
-    if (app.game != nullptr && app.game->gameplay.read_confirm_mask != nullptr)
+    if (app.game != nullptr && app.game->gameplay.read_action_mask != nullptr)
     {
-        if (const std::uint16_t mask = app.game->gameplay.read_confirm_mask(); mask != 0U)
+        if (const std::uint16_t mask = app.game->gameplay.read_action_mask(action); mask != 0U)
         {
             return mask;
         }
     }
-    return psx::detail::kCross;
+    return fallback;
 }
 
 unsigned FastForwardSpeed(const Session& app)
@@ -1350,7 +1351,8 @@ private:
         int victory_mode = 0;
         const bool in_victory = live_input && !m_app.options.vanilla &&
                                 IsVictoryResultsActive(m_app, &victory_step, &victory_mode);
-        const std::uint16_t confirm_mask = ResolveConfirmActionMask(m_app);
+        const std::uint16_t confirm_mask =
+            ResolveGameActionMask(m_app, runtime::GameInputAction::Confirm, psx::detail::kCross);
         step_pads.port1 = m_victory_guard.Apply(step_pads.port1, in_victory, victory_step,
                                                 victory_mode, confirm_mask);
         step_pads.port1 =

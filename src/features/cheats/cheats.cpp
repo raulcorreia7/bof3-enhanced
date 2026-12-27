@@ -38,9 +38,9 @@ int ClampCheatMultiplier(int value) noexcept
 }
 
 std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
-                                  std::uint16_t confirm_bit) noexcept
+                                  std::uint16_t confirm_mask) noexcept
 {
-    if (!enabled || (port1 & confirm_bit) == 0U)
+    if (!enabled || (port1 & confirm_mask) == 0U)
     {
         Reset();
         return port1;
@@ -59,15 +59,15 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
     }
     if (((held_frames - kTurboConfirmDelayFrames) & 1U) != 0U)
     {
-        return static_cast<std::uint16_t>(port1 & static_cast<std::uint16_t>(~confirm_bit));
+        return static_cast<std::uint16_t>(port1 & static_cast<std::uint16_t>(~confirm_mask));
     }
     return port1;
 }
 
 std::uint16_t VictoryInputGuard::Apply(std::uint16_t raw_port1, bool in_victory, int ui_step,
-                                       int ui_mode, std::uint16_t confirm_bit) noexcept
+                                       int ui_mode, std::uint16_t confirm_mask) noexcept
 {
-    if (!in_victory || confirm_bit == 0U)
+    if (!in_victory || confirm_mask == 0U)
     {
         Reset();
         return raw_port1;
@@ -92,10 +92,10 @@ std::uint16_t VictoryInputGuard::Apply(std::uint16_t raw_port1, bool in_victory,
         (ui_step == kExpStep && ui_mode == kExpWaitMode) ||
         (ui_step == kRewardsStep && (ui_mode == kRewardsPreMode || ui_mode == kRewardsWaitMode));
     const std::uint16_t filtered =
-        is_static_wait ? static_cast<std::uint16_t>(raw_port1 & confirm_bit) : raw_port1;
+        is_static_wait ? static_cast<std::uint16_t>(raw_port1 & confirm_mask) : raw_port1;
     if (require_release)
     {
-        if ((raw_port1 & confirm_bit) == 0U && (!is_static_wait ? raw_port1 == 0U : true))
+        if ((raw_port1 & confirm_mask) == 0U && (!is_static_wait ? raw_port1 == 0U : true))
         {
             require_release = false;
         }

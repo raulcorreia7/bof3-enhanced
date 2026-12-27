@@ -196,7 +196,11 @@ void UnpackRgb24RowNeon(const std::uint8_t* src, std::uint8_t* dst, std::size_t 
     for (; p + 8U <= pixels; p += 8U)
     {
         const uint8x8x3_t rgb = vld3_u8(src + (p * 3U));
-        const uint8x8x4_t rgba = {{{rgb.val[0], rgb.val[1], rgb.val[2], alpha}}};
+        uint8x8x4_t rgba{};
+        rgba.val[0] = rgb.val[0];
+        rgba.val[1] = rgb.val[1];
+        rgba.val[2] = rgb.val[2];
+        rgba.val[3] = alpha;
         vst4_u8(dst + (p * 4U), rgba);
     }
     if (p < pixels)

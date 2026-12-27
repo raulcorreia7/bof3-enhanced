@@ -36,7 +36,7 @@ extern "C"
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
     int CheatReadVictoryStage(int* ui_step, int* ui_mode);
-    std::uint16_t CheatReadConfirmMask(void);
+    std::uint16_t CheatReadInputActionMask(int action);
     void CheatPlaySpellCritVoice(int actor);
     void CheatTriggerSpellCritFlash(int actor);
     // NOLINTBEGIN(readability-identifier-naming)
@@ -425,10 +425,33 @@ bool ReadVictoryStage(int& ui_step, int& ui_mode)
     return CheatReadVictoryStage(&ui_step, &ui_mode) != 0;
 }
 
-std::uint16_t ReadConfirmMask()
+std::uint16_t DefaultActionMask(runtime::GameInputAction action) noexcept
 {
-    const std::uint16_t mask = psx::detail::FromPsyqMask(CheatReadConfirmMask());
-    return mask != 0U ? mask : psx::detail::kCross;
+    switch (action)
+    {
+    case runtime::GameInputAction::Interact:
+    case runtime::GameInputAction::Confirm:
+        return psx::detail::kCross;
+    case runtime::GameInputAction::Run:
+        return psx::detail::kCircle;
+    case runtime::GameInputAction::Menu:
+        return psx::detail::kSquare;
+    case runtime::GameInputAction::View:
+        return psx::detail::kR1;
+    case runtime::GameInputAction::Change:
+        return psx::detail::kL1;
+    case runtime::GameInputAction::Action:
+    case runtime::GameInputAction::Cancel:
+        return psx::detail::kTriangle;
+    }
+    return 0U;
+}
+
+std::uint16_t ReadActionMask(runtime::GameInputAction action)
+{
+    const std::uint16_t mask =
+        psx::detail::FromPsyqMask(CheatReadInputActionMask(static_cast<int>(action)));
+    return mask != 0U ? mask : DefaultActionMask(action);
 }
 
 } // namespace
@@ -467,7 +490,7 @@ runtime::Gameplay GameplayServices() noexcept
         .reset_feedback = &ResetFeedback,
         .read_effective_dragon_tier = &ReadEffectiveDragonTier,
         .read_victory_stage = &ReadVictoryStage,
-        .read_confirm_mask = &ReadConfirmMask,
+        .read_action_mask = &ReadActionMask,
     };
 }
 

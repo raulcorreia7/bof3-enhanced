@@ -1,9 +1,14 @@
+#include "console/pad_bits.h"
+
 #include "base/math/geometry.h"
+#include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "platform/api/events.h"
+#include "platform/api/host_os.h"
 #include "runtime/dev_room.h"
 #include "runtime/game.h"
+#include "runtime/gameplay.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/dev_room_internal.h"
 #include "ui/screens/internal.h"
@@ -759,39 +764,182 @@ constexpr Color4 kNpcNameplateBg{0.10F, 0.23F, 0.54F, 0.98F};
 constexpr Color4 kNpcNameGold{0.98F, 0.86F, 0.46F, 1.0F};
 constexpr Color4 kNpcChoiceActiveBg{0.28F, 0.48F, 0.86F, 0.42F};
 
-[[nodiscard]] bool IsNpcConfirmEvent(const platform::HostEvent& event) noexcept
+[[nodiscard]] std::uint16_t ResolveGameActionMask(const OverlayState& ov,
+                                                  runtime::GameInputAction action,
+                                                  std::uint16_t fallback) noexcept
 {
-    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
+    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->gameplay.read_action_mask != nullptr)
     {
-        return event.key.key == platform::KeyCode::Return ||
-               event.key.key == platform::KeyCode::Space || event.key.key == platform::KeyCode::Z;
+        if (const std::uint16_t mask = ov.cfg.host.game->gameplay.read_action_mask(action);
+            mask != 0U)
+        {
+            return mask;
+        }
     }
-    return event.type == platform::HostEventType::GamepadButtonDown &&
-           event.gamepad.button == platform::GamepadButton::South;
+    return fallback;
 }
 
-[[nodiscard]] bool IsNpcCancelEvent(const platform::HostEvent& event) noexcept
+[[nodiscard]] constexpr psx::PadToken
+GamepadButtonToPadToken(platform::GamepadButton button) noexcept
 {
-    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
+    switch (button)
     {
-        return event.key.key == platform::KeyCode::Escape ||
-               event.key.key == platform::KeyCode::X ||
-               event.key.key == platform::KeyCode::Backspace;
+    case platform::GamepadButton::South:
+        return psx::PadToken::South;
+    case platform::GamepadButton::East:
+        return psx::PadToken::East;
+    case platform::GamepadButton::West:
+        return psx::PadToken::West;
+    case platform::GamepadButton::North:
+        return psx::PadToken::North;
+    case platform::GamepadButton::Back:
+        return psx::PadToken::Back;
+    case platform::GamepadButton::Guide:
+        return psx::PadToken::Guide;
+    case platform::GamepadButton::Start:
+        return psx::PadToken::Start;
+    case platform::GamepadButton::LeftStick:
+        return psx::PadToken::LeftStick;
+    case platform::GamepadButton::RightStick:
+        return psx::PadToken::RightStick;
+    case platform::GamepadButton::LeftShoulder:
+        return psx::PadToken::LeftShoulder;
+    case platform::GamepadButton::RightShoulder:
+        return psx::PadToken::RightShoulder;
+    case platform::GamepadButton::DpadUp:
+        return psx::PadToken::DpadUp;
+    case platform::GamepadButton::DpadDown:
+        return psx::PadToken::DpadDown;
+    case platform::GamepadButton::DpadLeft:
+        return psx::PadToken::DpadLeft;
+    case platform::GamepadButton::DpadRight:
+        return psx::PadToken::DpadRight;
+    case platform::GamepadButton::Other:
+        break;
     }
-    return event.type == platform::HostEventType::GamepadButtonDown &&
-           event.gamepad.button == platform::GamepadButton::East;
+    return psx::PadToken::None;
 }
 
-[[nodiscard]] int NpcVerticalStep(const platform::HostEvent& event) noexcept
+[[nodiscard]] bool EventMatchesWirePadMask(const OverlayState& ov, const platform::HostEvent& event,
+                                           std::uint16_t wire_mask) noexcept
 {
+    const std::uint16_t pad_bits = psx::detail::ToPsyqMask(wire_mask);
+    if (pad_bits == 0U)
+    {
+        return false;
+    }
     if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
     {
-        const auto k = event.key.key;
-        if (k == platform::KeyCode::Up || k == platform::KeyCode::W)
+        if (platform::HasKeyMod(event.key.mod, platform::KeyMod::Ctrl) ||
+            platform::HasKeyMod(event.key.mod, platform::KeyMod::Alt) ||
+            platform::HasKeyMod(event.key.mod, platform::KeyMod::Gui) ||
+            event.key.raw_scancode == 0U)
+        {
+            return false;
+        }
+        const int pressed_sc = static_cast<int>(event.key.raw_scancode);
+        for (std::size_t i = 0U; i < runtime::kPadButtonCount; ++i)
+        {
+            if ((pad_bits & static_cast<std::uint16_t>(1U << i)) == 0U)
+            {
+                continue;
+            }
+            for (const std::string& spec : ov.bindings.keys[i])
+            {
+                if (spec.find('+') != std::string::npos)
+                {
+                    continue;
+                }
+                const int bound_sc = platform::HostOs().ResolveKeyScancode(spec);
+                if (bound_sc > 0 && bound_sc == pressed_sc)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    if (event.type == platform::HostEventType::GamepadButtonDown)
+    {
+        const psx::PadToken token = GamepadButtonToPadToken(event.gamepad.button);
+        if (token == psx::PadToken::None)
+        {
+            return false;
+        }
+        for (std::size_t i = 0U; i < runtime::kPadButtonCount; ++i)
+        {
+            if ((pad_bits & static_cast<std::uint16_t>(1U << i)) == 0U)
+            {
+                continue;
+            }
+            for (const std::string& spec : ov.bindings.pad[i])
+            {
+                runtime::PadChord chord;
+                if (runtime::ParsePadChord(spec, chord) && chord.tokens.size() == 1U &&
+                    chord.tokens[0] == token)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool IsNpcInteractEvent(const OverlayState& ov,
+                                      const platform::HostEvent& event) noexcept
+{
+    const std::uint16_t mask =
+        ResolveGameActionMask(ov, runtime::GameInputAction::Interact, psx::detail::kCross);
+    return EventMatchesWirePadMask(ov, event, mask);
+}
+
+[[nodiscard]] bool IsNpcConfirmEvent(const OverlayState& ov,
+                                     const platform::HostEvent& event) noexcept
+{
+    const std::uint16_t mask =
+        ResolveGameActionMask(ov, runtime::GameInputAction::Confirm, psx::detail::kCross);
+    if (EventMatchesWirePadMask(ov, event, mask))
+    {
+        return true;
+    }
+    return event.type == platform::HostEventType::KeyDown && !event.key.repeat &&
+           (event.key.key == platform::KeyCode::Return ||
+            event.key.key == platform::KeyCode::KpEnter ||
+            event.key.key == platform::KeyCode::Space);
+}
+
+[[nodiscard]] bool IsNpcCancelEvent(const OverlayState& ov,
+                                    const platform::HostEvent& event) noexcept
+{
+    const std::uint16_t mask =
+        ResolveGameActionMask(ov, runtime::GameInputAction::Cancel, psx::detail::kTriangle);
+    if (EventMatchesWirePadMask(ov, event, mask))
+    {
+        return true;
+    }
+    return event.type == platform::HostEventType::KeyDown && !event.key.repeat &&
+           (event.key.key == platform::KeyCode::Escape ||
+            event.key.key == platform::KeyCode::Backspace);
+}
+
+[[nodiscard]] int NpcVerticalStep(const OverlayState& ov, const platform::HostEvent& event) noexcept
+{
+    if (EventMatchesWirePadMask(ov, event, psx::detail::kUp))
+    {
+        return -1;
+    }
+    if (EventMatchesWirePadMask(ov, event, psx::detail::kDown))
+    {
+        return 1;
+    }
+    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
+    {
+        if (event.key.key == platform::KeyCode::Up)
         {
             return -1;
         }
-        if (k == platform::KeyCode::Down || k == platform::KeyCode::S)
+        if (event.key.key == platform::KeyCode::Down)
         {
             return 1;
         }
@@ -808,6 +956,64 @@ constexpr Color4 kNpcChoiceActiveBg{0.28F, 0.48F, 0.86F, 0.42F};
         }
     }
     return 0;
+}
+
+[[nodiscard]] std::size_t PrimaryPadButtonIndex(std::uint16_t pad_bits) noexcept
+{
+    constexpr std::uint16_t kTriggerMask =
+        static_cast<std::uint16_t>((1U << static_cast<unsigned>(runtime::PadButton::L2)) |
+                                   (1U << static_cast<unsigned>(runtime::PadButton::R2)));
+    const std::uint16_t preferred =
+        static_cast<std::uint16_t>(pad_bits & static_cast<std::uint16_t>(~kTriggerMask));
+    const std::uint16_t search = preferred != 0U ? preferred : pad_bits;
+    for (std::size_t i = 0U; i < runtime::kPadButtonCount; ++i)
+    {
+        if ((search & static_cast<std::uint16_t>(1U << i)) != 0U)
+        {
+            return i;
+        }
+    }
+    return runtime::kPadButtonCount;
+}
+
+[[nodiscard]] std::string_view PadTokenLabelForDevice(ui::Device device,
+                                                      psx::PadToken token) noexcept
+{
+    switch (token)
+    {
+    case psx::PadToken::South:
+        return device == ui::Device::PlayStation ? "Cross"
+                                                 : (device == ui::Device::Switch ? "B" : "A");
+    case psx::PadToken::East:
+        return device == ui::Device::PlayStation ? "Circle"
+                                                 : (device == ui::Device::Switch ? "A" : "B");
+    case psx::PadToken::West:
+        return device == ui::Device::PlayStation ? "Square"
+                                                 : (device == ui::Device::Switch ? "Y" : "X");
+    case psx::PadToken::North:
+        return device == ui::Device::PlayStation ? "Triangle"
+                                                 : (device == ui::Device::Switch ? "X" : "Y");
+    case psx::PadToken::LeftShoulder:
+        return device == ui::Device::PlayStation ? "L1"
+                                                 : (device == ui::Device::Switch ? "L" : "LB");
+    case psx::PadToken::RightShoulder:
+        return device == ui::Device::PlayStation ? "R1"
+                                                 : (device == ui::Device::Switch ? "R" : "RB");
+    case psx::PadToken::LeftTrigger:
+        return device == ui::Device::PlayStation ? "L2"
+                                                 : (device == ui::Device::Switch ? "ZL" : "LT");
+    case psx::PadToken::RightTrigger:
+        return device == ui::Device::PlayStation ? "R2"
+                                                 : (device == ui::Device::Switch ? "ZR" : "RT");
+    case psx::PadToken::Start:
+        return device == ui::Device::PlayStation ? "Start"
+                                                 : (device == ui::Device::Switch ? "+" : "Menu");
+    case psx::PadToken::Back:
+        return device == ui::Device::PlayStation ? "Select"
+                                                 : (device == ui::Device::Switch ? "-" : "View");
+    default:
+        return {};
+    }
 }
 
 [[nodiscard]] bool NpcActionClosesDialog(runtime::DevRoomNpcAction action) noexcept
@@ -908,6 +1114,36 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
 }
 } // namespace
 
+std::string_view ResolveDevRoomInteractLabel(const OverlayState& ov) noexcept
+{
+    const std::uint16_t wire_mask =
+        ResolveGameActionMask(ov, runtime::GameInputAction::Interact, psx::detail::kCross);
+    const std::size_t idx = PrimaryPadButtonIndex(psx::detail::ToPsyqMask(wire_mask));
+    if (idx >= runtime::kPadButtonCount)
+    {
+        return "Interact";
+    }
+    const ui::Device device = ActiveDevice(ov);
+    if (device == ui::Device::Keyboard)
+    {
+        return !ov.bindings.keys[idx].empty() ? std::string_view(ov.bindings.keys[idx].front())
+                                              : std::string_view("Interact");
+    }
+    if (!ov.bindings.pad[idx].empty())
+    {
+        runtime::PadChord chord;
+        if (runtime::ParsePadChord(ov.bindings.pad[idx].front(), chord) && !chord.tokens.empty())
+        {
+            if (const std::string_view label = PadTokenLabelForDevice(device, chord.tokens.front());
+                !label.empty())
+            {
+                return label;
+            }
+        }
+    }
+    return "Interact";
+}
+
 bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     if (ov.mode != OverlayMode::Hidden || ov.cfg.host.game == nullptr ||
@@ -921,7 +1157,7 @@ bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& ev
     if (!st.open)
     {
         runtime::DevRoomNpcDialog dlg{};
-        if (!IsNpcConfirmEvent(event) || svc.nearby_npc_dialog == nullptr ||
+        if (!IsNpcInteractEvent(ov, event) || svc.nearby_npc_dialog == nullptr ||
             !svc.nearby_npc_dialog(dlg) || !dlg.active)
         {
             return false;
@@ -932,17 +1168,17 @@ bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& ev
         st.dialog = dlg;
         return true;
     }
-    if (IsNpcCancelEvent(event))
+    if (IsNpcCancelEvent(ov, event))
     {
         st.open = false;
         return true;
     }
-    if (const int step = NpcVerticalStep(event); step != 0 && st.dialog.choice_count > 0)
+    if (const int step = NpcVerticalStep(ov, event); step != 0 && st.dialog.choice_count > 0)
     {
         st.cursor = (st.cursor + step + st.dialog.choice_count) % st.dialog.choice_count;
         return true;
     }
-    if (IsNpcConfirmEvent(event))
+    if (IsNpcConfirmEvent(ov, event))
     {
         InvokeActiveNpcChoice(ov, svc);
         return true;

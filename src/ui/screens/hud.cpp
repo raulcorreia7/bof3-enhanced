@@ -1681,22 +1681,21 @@ void DrawDevRoomMinimap(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
 
 template <std::size_t N>
 std::string_view FormatNearbyPrompt(std::array<char, N>& buf,
-                                    const runtime::DevRoomHUDSnapshot& snap) noexcept
+                                    const runtime::DevRoomHUDSnapshot& snap,
+                                    std::string_view key) noexcept
 {
     if (snap.has_nearby_npc && snap.nearby_npc_name[0] != '\0')
     {
         return snap.nearby_npc_role[0] != '\0'
-                   ? FormatInto(buf, "[Confirm] Talk to {}: {}", snap.nearby_npc_name,
+                   ? FormatInto(buf, "[{}] Talk to {}: {}", key, snap.nearby_npc_name,
                                 snap.nearby_npc_role)
-                   : FormatInto(buf, "[Confirm] Talk to {}", snap.nearby_npc_name);
+                   : FormatInto(buf, "[{}] Talk to {}", key, snap.nearby_npc_name);
     }
-    if (snap.nearby_label[0] == '\0')
-    {
-        return {};
-    }
-    return snap.nearby_detail[0] != '\0'
-               ? FormatInto(buf, "{}  -  {}", snap.nearby_label, snap.nearby_detail)
-               : std::string_view(snap.nearby_label);
+    return snap.nearby_label[0] == '\0'
+               ? std::string_view{}
+               : (snap.nearby_detail[0] != '\0'
+                      ? FormatInto(buf, "{}  -  {}", snap.nearby_label, snap.nearby_detail)
+                      : std::string_view(snap.nearby_label));
 }
 
 void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,
@@ -1713,7 +1712,9 @@ void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& pl
     const std::string_view title =
         FormatInto(title_buf, "[{}] {}   ({}, {})", DevRoomPhaseBadge(snap.phase), label,
                    snap.player_x, snap.player_y);
-    const std::string_view prompt = FormatNearbyPrompt(prompt_buf, snap);
+    const std::string_view prompt = FormatNearbyPrompt(
+        prompt_buf, snap,
+        s.dev_room_interact_label.empty() ? "Interact" : s.dev_room_interact_label);
     const bool has_prompt = !prompt.empty();
     const float title_w = ui::MeasureUIText(c, title, f, ui_theme, true).x;
     const float prompt_w =

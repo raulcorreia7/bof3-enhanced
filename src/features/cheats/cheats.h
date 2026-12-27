@@ -23,7 +23,7 @@ struct TurboConfirm
     }
 
     [[nodiscard]] std::uint16_t Apply(std::uint16_t port1, bool enabled, std::int64_t frame,
-                                      std::uint16_t confirm_bit) noexcept;
+                                      std::uint16_t confirm_mask) noexcept;
 };
 
 struct VictoryInputGuard
@@ -40,7 +40,7 @@ struct VictoryInputGuard
     }
 
     [[nodiscard]] std::uint16_t Apply(std::uint16_t raw_port1, bool in_victory, int ui_step,
-                                      int ui_mode, std::uint16_t confirm_bit) noexcept;
+                                      int ui_mode, std::uint16_t confirm_mask) noexcept;
 };
 
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;

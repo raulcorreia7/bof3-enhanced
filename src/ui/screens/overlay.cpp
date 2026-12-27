@@ -889,6 +889,7 @@ HUDScene BuildHUDScene(OverlayState& ov, const OverlayFramePlan& plan, const Set
             plan.has_card_save ? std::string_view(ov.card_save.status_label) : std::string_view{},
         .touch_pad = plan.touch_pad,
         .dev_room_hud = plan.has_dev_room_hud ? &plan.dev_room_hud : nullptr,
+        .dev_room_interact_label = ui::detail::ResolveDevRoomInteractLabel(ov),
         .dragon_tier = plan.dragon_tier,
         .dragon_tier_base = st != nullptr ? st->cheats.world_tier : -1,
         .dragon_tier_pulse = std::clamp(ov.dragon_tier_pulse_sec / 1.6F, 0.0F, 1.0F),

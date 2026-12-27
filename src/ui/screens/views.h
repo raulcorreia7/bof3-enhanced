@@ -165,6 +165,7 @@ struct HUDScene
     std::string_view card_save_status;
     const platform::input::TouchPadController* touch_pad = nullptr;
     const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
+    std::string_view dev_room_interact_label;
     int dragon_tier = 0;
     int dragon_tier_base = -1;
     float dragon_tier_pulse = 0.0F;

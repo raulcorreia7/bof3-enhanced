@@ -447,6 +447,7 @@ void DrawConsoleMode(OverlayState& ov);
 void OpenDevRoom(OverlayState& ov, int room = -1, int tab = -1);
 void DrawDevRoomMode(OverlayState& ov);
 [[nodiscard]] bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event);
+[[nodiscard]] std::string_view ResolveDevRoomInteractLabel(const OverlayState& ov) noexcept;
 void DrawDevRoomNpcDialog(OverlayState& ov, const UIFrame& frame, const UITheme& ui_theme);
 void OpenPocketGuide(OverlayState& ov);
 void DrawPocketGuideMode(OverlayState& ov);

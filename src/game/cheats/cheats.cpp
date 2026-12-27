@@ -10,6 +10,7 @@
 #include "victory.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <game/character.h>
@@ -44,7 +45,7 @@ extern "C"
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(s32* x, s32* y);
     int CheatReadVictoryStage(int* ui_step, int* ui_mode);
-    std::uint16_t CheatReadConfirmMask(void);
+    std::uint16_t CheatReadInputActionMask(int action);
 }
 
 enum : std::uint16_t
@@ -317,9 +318,17 @@ int CheatReadVictoryStage(int* ui_step, int* ui_mode)
     return 1;
 }
 
-std::uint16_t CheatReadConfirmMask(void)
+std::uint16_t CheatReadInputActionMask(int action)
 {
-    return g_InputMasks[INPUT_SLOT_CONFIRM];
+    static constexpr std::array<int, 8> kActionSlots = {
+        INPUT_SLOT_SPEAK,  INPUT_SLOT_MOVE,   INPUT_SLOT_MENU,    INPUT_SLOT_VIEW,
+        INPUT_SLOT_CHANGE, INPUT_SLOT_ACTION, INPUT_SLOT_CONFIRM, INPUT_SLOT_CANCEL,
+    };
+    if (action < 0 || static_cast<std::size_t>(action) >= kActionSlots.size())
+    {
+        return 0U;
+    }
+    return g_InputMasks[kActionSlots[static_cast<std::size_t>(action)]];
 }
 
 int ReadPartyPosition(s32* x, s32* y)
