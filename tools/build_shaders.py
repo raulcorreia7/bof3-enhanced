@@ -93,12 +93,11 @@ def format_xxd_bytes(data: bytes, bytes_per_line: int = BYTES_PER_LINE) -> str:
 def compile_one(
     slangc: str,
     spirv_val: str | None,
-    spirv_opt: str | None,
     source: Path,
     extra_flags: tuple[str, ...],
     output: Path,
 ) -> bytes:
-    """Compile one Slang source to Vulkan 1.1 SPIR-V 1.3, validate, and optionally optimize."""
+    """Compile one Slang source to Vulkan 1.1 SPIR-V 1.3 and validate."""
     stage_ext = source.name.removesuffix(".slang").rsplit(".", 1)[-1]
     stage = STAGE_MAP.get(stage_ext)
     if stage is None:
@@ -139,22 +138,6 @@ def compile_one(
         if val_res.returncode != 0:
             detail = (val_res.stdout + val_res.stderr).strip()
             raise RuntimeError(f"spirv-val failed for {source.name}:\n{detail}")
-    if spirv_opt is not None:
-        optimized = output.with_suffix(".opt.spv")
-        opt_cmd = [
-            spirv_opt,
-            "--target-env=vulkan1.1",
-            "-Os",
-            "--strip-debug",
-            str(output),
-            "-o",
-            str(optimized),
-        ]
-        opt_res = subprocess.run(opt_cmd, cwd=ROOT, capture_output=True, text=True, check=False)
-        if opt_res.returncode != 0:
-            detail = (result.stdout + result.stderr + opt_res.stdout + opt_res.stderr).strip()
-            raise RuntimeError(f"spirv-opt failed for {source.name}:\n{detail}")
-        optimized.replace(output)
     return output.read_bytes()
 
 
@@ -162,12 +145,9 @@ def compile_table(
     shader_dir: Path,
     entries: tuple[tuple[str, str, tuple[str, ...]], ...],
     slangc: str,
-    *,
-    optimize: bool,
 ) -> dict[str, bytes]:
     """Compile every shader entry in parallel and return ``symbol -> SPIR-V bytes``."""
     spirv_val = shutil.which("spirv-val")
-    spirv_opt = shutil.which("spirv-opt") if optimize else None
     with tempfile.TemporaryDirectory(prefix="bof3-shaders-") as temp:
         temp_dir = Path(temp)
         workers = min(len(entries), os.cpu_count() or 1)
@@ -177,7 +157,6 @@ def compile_table(
                     compile_one,
                     slangc,
                     spirv_val,
-                    spirv_opt,
                     shader_dir / shader,
                     extra_flags,
                     temp_dir / f"{symbol}.spv",
@@ -275,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
 
     header_out = args.output if args.output is not None else DEFAULT_ENHANCED_OUT
     try:
-        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc, optimize=True)
+        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc)
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1

@@ -480,8 +480,13 @@ Bof3FeedbackEvent MakeCombatEvent(uint16_t cue, int actor_slot, int target_slot,
 
 int CurrentRetailAbilityId() noexcept
 {
-    if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id >= 0 &&
-        g_Battle.action_id < ABILITY_COUNT)
+    // A physical strike plays its own effect while the previous spell can still be resident.
+    const auto action = g_Battle.action_type;
+    if (action == BATTLE_ACTION_ATTACK)
+    {
+        return -1;
+    }
+    if (action == BATTLE_ACTION_ABILITY && g_Battle.action_id < ABILITY_COUNT)
     {
         return g_Battle.action_id;
     }

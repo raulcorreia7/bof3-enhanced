@@ -949,9 +949,10 @@ extern "C"
         environment->frame = g_FrameCount;
         environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
-        const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
-                                           ? NativeActiveBattleMagicModuleID()
-                                           : 0U;
+        // Plain hits also set EFFECT_PLAYING but do not own the last resident spell.
+        const bool spell_fx = g_Battle.action_type != BATTLE_ACTION_ATTACK &&
+                              (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U;
+        const uint32_t active_bmagic = spell_fx ? NativeActiveBattleMagicModuleID() : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
         environment->active_actor_x = g_Battle.active_screen_x;
         environment->active_actor_y = g_Battle.active_screen_y;

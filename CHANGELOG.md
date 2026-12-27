@@ -84,7 +84,8 @@ All user-visible changes to the port. The format follows
   - Kept HDR supersampling in floating point, preserved display encoding when FSR1 falls back,
     preserved menu whites under scene tone curves across SDR/scRGB/PQ, eliminated colored stripes
     from CRT/LCD/NTSC filters on small displays, kept scenery edges stable when menus open, and
-    fixed sporadic widescreen battle capture shifts and stale material cache reuse on pack switch.
+    fixed sporadic widescreen battle capture shifts, stale material cache reuse on pack switch, and
+    plain physical attacks firing stale resident spell lighting or `SpellImpact` feedback cues.
 - **Victory Screen Confirmation & Battle-Entry Hardening**
   - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
     action input (respecting in-game and host button remapping) instead of skipping through on held
