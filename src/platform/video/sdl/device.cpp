@@ -61,10 +61,10 @@ struct SpvShaderDesc
 
 GPUShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 {
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    SDL_GPUShader* shader = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage,
-                                               desc.samplers, desc.uniform_buffers);
-    return shader != nullptr ? GPUShaderHandle{dev, shader} : GPUShaderHandle{};
+    auto* dev = ActiveGPU().res.device.get();
+    auto* s = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage, desc.samplers,
+                                 desc.uniform_buffers);
+    return s != nullptr ? GPUShaderHandle{dev, s} : GPUShaderHandle{};
 }
 
 SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
@@ -75,21 +75,15 @@ SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
         return state;
     }
     state.enable_blend = true;
-    if (mode == PsxBlendMode::HwMix50)
-    {
-        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
-        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
-        state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    }
-    else
-    {
-        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        state.dst_color_blendfactor = (mode == PsxBlendMode::HwAddTex)
-                                          ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
-                                          : SDL_GPU_BLENDFACTOR_ONE;
-        state.color_blend_op =
-            (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
-    }
+    const bool mix50 = mode == PsxBlendMode::HwMix50;
+    state.src_color_blendfactor =
+        mix50 ? SDL_GPU_BLENDFACTOR_CONSTANT_COLOR : SDL_GPU_BLENDFACTOR_ONE;
+    state.dst_color_blendfactor =
+        mix50 ? SDL_GPU_BLENDFACTOR_CONSTANT_COLOR
+              : (mode == PsxBlendMode::HwAddTex ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
+                                                : SDL_GPU_BLENDFACTOR_ONE);
+    state.color_blend_op =
+        (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
     state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
@@ -190,14 +184,6 @@ CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     }};
     return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
                                   sizeof(ClearVertex), kAttribs);
-}
-
-GPUPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                        SDL_GPUTextureFormat format,
-                                        SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1)
-{
-    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
-                                  sample_count);
 }
 
 constexpr std::size_t kCoreShaderCount = 4U;
@@ -608,10 +594,26 @@ bool ClaimWindowSurface()
     return true;
 }
 
+} // namespace
+
+std::atomic<int> s_gpu_debug_override{-1};
+
+namespace
+{
+bool ResolveGpuDebugMode() noexcept
+{
+    const int cli = s_gpu_debug_override.load(std::memory_order_relaxed);
+    if (cli >= 0)
+    {
+        return cli != 0;
+    }
+    const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
+    return debug_env != nullptr && debug_env[0] == '1';
+}
+
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
-    const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
+    const bool debug_mode = ResolveGpuDebugMode();
     VulkanDeviceProfile negotiated{};
     ActiveGPU().res.device.reset(platform::gfx::CreateVulkanGpuDevice(debug_mode, &negotiated));
     if (!ActiveGPU().res.device)
@@ -627,6 +629,9 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     caps.vulkan_api_minor = negotiated.api_minor;
     caps.device_features = negotiated.features;
     ActiveGPU().present.feature_caps = caps;
+    ActiveGPU().present.render_overrides_any = HasAnyRenderOverrides();
+    ActiveGPU().res.linear_light_format = detail::SelectLinearLightFormat(caps.supports_hdr_float);
+    ActiveGPU().res.clear_vbuf_rgb = std::numeric_limits<std::uint32_t>::max();
     const SamplerAnisotropyState linear_aniso =
         ResolveSamplerAnisotropy(true, caps.device_features.anisotropy);
     core::Log::Info(
@@ -774,7 +779,9 @@ EnsureCachedFullscreenPipeline(GPUPipelineHandle& pipe, SDL_GPUTextureFormat& ca
                          SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GPUShaderHandle fs =
         CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
-    pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GPUPipelineHandle{};
+    pipe = (vs && fs) ? CreateGraphicsPipeline(vs.Get(), fs.Get(), format,
+                                               SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {})
+                      : GPUPipelineHandle{};
     cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     if (cached_spv != nullptr)
     {
@@ -1083,9 +1090,9 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
         ActiveGPU().res.psx_msaa_blend_pipe =
             CreatePsxPipeline(shaders.psx_vs.Get(), psx_msaa_blend_fs.Get(), samples);
     }
-    ActiveGPU().res.msaa_seed_pipe =
-        CreatePresentPipeline(shaders.seed_vs.Get(), shaders.seed_fs.Get(),
-                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples);
+    ActiveGPU().res.msaa_seed_pipe = CreateGraphicsPipeline(
+        shaders.seed_vs.Get(), shaders.seed_fs.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {}, samples);
     ActiveGPU().res.msaa_pipe_samples =
         (pipes_ok && ActiveGPU().res.msaa_seed_pipe) ? samples : SDL_GPU_SAMPLECOUNT_1;
     return pipes_ok && ActiveGPU().res.msaa_seed_pipe;
@@ -1110,13 +1117,10 @@ SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept
 
 SDL_GPUTextureFormat LinearLightFormat() noexcept
 {
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    constexpr SDL_GPUTextureFormat kHdrFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
-    const bool supports_hdr =
-        dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
-                                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
-                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    return SelectLinearLightFormat(supports_hdr);
+    const auto cached = ActiveGPU().res.linear_light_format;
+    return cached != SDL_GPU_TEXTUREFORMAT_INVALID
+               ? cached
+               : SelectLinearLightFormat(ActiveGPU().present.feature_caps.supports_hdr_float);
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
@@ -1312,9 +1316,6 @@ void ReserveHotBuffers(GPUContext& gpu)
     gpu.batch.batch_runs.reserve(kInitialBatchRuns);
     gpu.batch.batch_tex_runs.reserve(kInitialTexRuns);
     gpu.batch.battle_actor_runs.reserve(kInitialBattleActorRuns);
-    gpu.batch.saved_runs.reserve(kInitialBatchRuns);
-    gpu.batch.saved_tex_runs.reserve(kInitialTexRuns);
-    gpu.batch.saved_battle_actor_runs.reserve(kInitialBattleActorRuns);
     gpu.tex_cache.upload_batch.uploads.reserve(kInitialUploadBatch);
     gpu.tex_cache.tex_scale_cache.reserve(kInitialTexScaleBuckets);
 }
@@ -1360,7 +1361,7 @@ void ShutdownGPUDevice()
 {
     ResetGPUBusy();
     ActiveGPU().textures.reset();
-    ActiveGPU().movie.reset();
+    ActiveGPU().movie.Reset();
     if (ActiveGPU().overlay_hooks != nullptr)
     {
         ActiveGPU().overlay_hooks->OnDestroy();
@@ -1399,9 +1400,9 @@ void GPUNotifyWindowResized(int width, int height)
     gpu.present.win_h = height;
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
 }
 
@@ -1416,9 +1417,9 @@ void GPUNotifyDisplayChanged()
     GPUContext& gpu = ActiveGPU();
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
     if (gpu.res.IsReady())
     {
@@ -2248,52 +2249,48 @@ namespace
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
-    if (gpu.present.widescreen_auto)
+    const auto& ws = gpu.present.widescreen;
+    if (ws.IsAuto())
     {
         if (gpu.res.headless_mode || win_w <= 0 || win_h <= 0)
         {
             return 0;
         }
         const PresentRect safe = DrawableSafeArea(win_w, win_h);
-        const WidescreenLayout layout = ResolveWidescreenLayout({
-            .mode = kWidescreenModeAuto,
-            .drawable_w = win_w,
-            .drawable_h = win_h,
-            .safe_area = safe,
-            .base_aspect = base_aspect,
-            .pixel_aspect_ratio = 1.0F,
-            .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
-            .base_height = std::max(1, gpu.disp_h),
-        });
-        return layout.extra_cols;
+        return ResolveWidescreenLayout(
+                   {
+                       .mode = kWidescreenModeAuto,
+                       .drawable_w = win_w,
+                       .drawable_h = win_h,
+                       .safe_area = safe,
+                       .base_aspect = base_aspect,
+                       .pixel_aspect_ratio = 1.0F,
+                       .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
+                       .base_height = std::max(1, gpu.disp_h),
+                   })
+            .extra_cols;
     }
-    if (gpu.present.widescreen_preset_mode)
+    if (ws.IsPreset())
     {
-        return ResolveWidescreenPresetExtraCols(*gpu.present.widescreen_preset_mode, base_aspect);
+        return ResolveWidescreenPresetExtraCols(ws.preset_or_cols, base_aspect);
     }
-    return std::nullopt;
+    if (ws.kind == GPUPresentConfig::WidescreenModeKind::ManualCols)
+    {
+        return ws.preset_or_cols;
+    }
+    return 0;
 }
 } // namespace
 
 void ApplyPendingWidescreen()
 {
     GPUContext& gpu = ActiveGPU();
-    if (!gpu.present.pending_widescreen_extra_cols && !gpu.present.widescreen_auto &&
-        !gpu.present.widescreen_preset_mode)
+    if (!gpu.present.widescreen.dirty)
     {
         return;
     }
-    const auto pending_cols =
-        std::exchange(gpu.present.pending_widescreen_extra_cols, std::nullopt);
-    if (!gpu.present.widescreen_auto && !gpu.present.widescreen_preset_mode)
-    {
-        if (pending_cols)
-        {
-            SetWidescreenExtraCols(*pending_cols);
-        }
-        return;
-    }
-    if (gpu.present.widescreen_auto && !gpu.res.headless_mode && gpu.res.window != nullptr)
+    gpu.present.widescreen.dirty = false;
+    if (gpu.present.widescreen.IsAuto() && !gpu.res.headless_mode && gpu.res.window != nullptr)
     {
         int px_w = 0;
         int px_h = 0;
@@ -2318,13 +2315,16 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
         gpu.present.win_w = sc_w;
         gpu.present.win_h = sc_h;
         gpu.present.display_target_dirty = true;
+        if (gpu.present.widescreen.IsDynamic())
+        {
+            gpu.present.widescreen.dirty = true;
+        }
     }
-    std::optional<int> desired = ComputeDesiredWidescreenExtraCols(gpu, sc_w, sc_h);
-    if (!desired && gpu.present.pending_widescreen_extra_cols &&
-        *gpu.present.pending_widescreen_extra_cols >= 0)
+    if (!gpu.present.widescreen.dirty && !gpu.present.widescreen.IsDynamic())
     {
-        desired = *gpu.present.pending_widescreen_extra_cols;
+        return;
     }
+    const auto desired = ComputeDesiredWidescreenExtraCols(gpu, sc_w, sc_h);
     if (!desired)
     {
         return;
@@ -2335,7 +2335,7 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
     if (next_render_extra == psx::WidescreenHostExtraCols() &&
         clamped_desired != gpu.present.present_widescreen_extra_cols)
     {
-        gpu.present.pending_widescreen_extra_cols.reset();
+        gpu.present.widescreen.dirty = false;
         SetWidescreenExtraCols(clamped_desired);
     }
 }
@@ -2399,9 +2399,9 @@ void SetAspectMode(int mode)
     gpu.present.present_aspect_mode = next;
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
 }
 
@@ -2434,33 +2434,26 @@ int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcep
 void SetWidescreenMode(int extra_cols, bool automatic)
 {
     GPUContext& gpu = ActiveGPU();
-    gpu.present.widescreen_auto = automatic;
-    gpu.present.widescreen_preset_mode.reset();
-    gpu.present.pending_widescreen_extra_cols = extra_cols;
+    using Kind = GPUPresentConfig::WidescreenModeKind;
+    gpu.present.widescreen = {
+        .kind = automatic ? Kind::Auto : (extra_cols > 0 ? Kind::ManualCols : Kind::Off),
+        .preset_or_cols = automatic ? 0 : extra_cols,
+        .dirty = true,
+    };
     InvalidatePausedSceneCache();
 }
 
 void SetWidescreenPresetMode(int mode)
 {
     GPUContext& gpu = ActiveGPU();
-    if (mode == kWidescreenModeAuto)
-    {
-        gpu.present.widescreen_auto = true;
-        gpu.present.widescreen_preset_mode = kWidescreenModeAuto;
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
-    }
-    else if (mode == kWidescreenModeOff)
-    {
-        gpu.present.widescreen_auto = false;
-        gpu.present.widescreen_preset_mode.reset();
-        gpu.present.pending_widescreen_extra_cols = 0;
-    }
-    else
-    {
-        gpu.present.widescreen_auto = false;
-        gpu.present.widescreen_preset_mode = mode;
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
-    }
+    using Kind = GPUPresentConfig::WidescreenModeKind;
+    gpu.present.widescreen = {
+        .kind = mode == kWidescreenModeAuto
+                    ? Kind::Auto
+                    : (mode == kWidescreenModeOff ? Kind::Off : Kind::Preset),
+        .preset_or_cols = (mode == kWidescreenModeAuto || mode == kWidescreenModeOff) ? 0 : mode,
+        .dirty = true,
+    };
     InvalidatePausedSceneCache();
 }
 
@@ -2853,9 +2846,12 @@ void SetTextureModPacks(std::span<const std::filesystem::path> packs)
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source)
 {
-    ActiveGPU().movie = std::move(source);
-    ActiveGPU().movie_start.reset();
-    ActiveGPU().movie_tick.reset();
+    ActiveGPU().movie.Arm(std::move(source));
+}
+
+void SetGpuDebugEnabled(bool enabled) noexcept
+{
+    detail::s_gpu_debug_override.store(enabled ? 1 : 0, std::memory_order_relaxed);
 }
 
 void SetTextureScale(int scale)
@@ -3161,32 +3157,11 @@ void SetDebugShowVRAM(bool show)
 
 namespace
 {
-OutputFilter SafeOutputFilter(int raw) noexcept
+template <typename EnumT>
+constexpr EnumT SafeEnum(int raw, EnumT lo, EnumT hi, EnumT fallback) noexcept
 {
-    return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
-                   raw <= static_cast<int>(OutputFilter::PixelArtSmooth)
-               ? static_cast<OutputFilter>(raw)
-               : OutputFilter::Nearest;
-}
-
-TextureFilter SafeTextureFilter(int raw) noexcept
-{
-    return raw >= static_cast<int>(TextureFilter::Nearest) &&
-                   raw <= static_cast<int>(TextureFilter::PixelArtSmooth)
-               ? static_cast<TextureFilter>(raw)
-               : TextureFilter::Nearest;
-}
-
-DitherMode SafeDitherMode(int raw) noexcept
-{
-    return raw >= static_cast<int>(DitherMode::Auto) && raw <= static_cast<int>(DitherMode::Deband)
-               ? static_cast<DitherMode>(raw)
-               : DitherMode::Auto;
-}
-
-TextureScaleAlgo SafeTextureScaleAlgo([[maybe_unused]] int raw) noexcept
-{
-    return TextureScaleAlgo::Mmpx;
+    return (raw >= static_cast<int>(lo) && raw <= static_cast<int>(hi)) ? static_cast<EnumT>(raw)
+                                                                        : fallback;
 }
 
 VsyncMode ResolveSnapshotVsyncMode(int pending) noexcept
@@ -3213,7 +3188,8 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
     return VideoConfigSnapshot{
         .internal_res = g.present.pending_internal_res,
         .aspect_mode = g.present.present_aspect_mode,
-        .output_filter = SafeOutputFilter(g.present.present_shader),
+        .output_filter = SafeEnum(g.present.present_shader, OutputFilter::SharpBilinear,
+                                  OutputFilter::PixelArtSmooth, OutputFilter::Nearest),
         .post_filter = g.present.post_filter,
         .post_aa_mode = g.present.post_aa_mode,
         .display_effect = g.present.display_effect,
@@ -3230,13 +3206,15 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .weather = g.present.field_effects.weather,
         .color_grade = g.present.field_effects.color_grade,
         .scene_detail = g.present.field_effects.scene_detail,
-        .tex_3d_filter = SafeTextureFilter(g.present.tex_3d_filter),
+        .tex_3d_filter = SafeEnum(g.present.tex_3d_filter, TextureFilter::Nearest,
+                                  TextureFilter::PixelArtSmooth, TextureFilter::Nearest),
         .texture_policy = g.present.texture_policy,
-        .dither_mode = SafeDitherMode(g.present.dither_setting),
+        .dither_mode = SafeEnum(g.present.dither_setting, DitherMode::Auto, DitherMode::Deband,
+                                DitherMode::Auto),
         .color_24bit = g.present.color_24bit,
         .chroma_smooth = g.present.chroma_smooth,
         .aa_mode = g.present.aa_mode,
-        .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
+        .tex_scale_algo = TextureScaleAlgo::Mmpx,
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
         .pbr_shading = g.present.light_controls.pbr_shading,
@@ -3381,34 +3359,27 @@ void ClearTargetsForSoftReset()
 
 void ResetGPUForSoftReset()
 {
-    ActiveGPU().motion_state.frame_replay.Clear();
+    auto& gpu = ActiveGPU();
+    const bool prev_rgb24 = gpu.display_rgb24;
+    gpu.motion_state.frame_replay.Clear();
     Draw_Reset();
-    ActiveGPU().present.scene_aspect.Reset();
-    ActiveGPU().present.guest_draw_tick = 0;
+    gpu.present.scene_aspect.Reset();
+    gpu.present.guest_draw_tick = 0;
+    gpu.movie.Reset();
     ClearUploadCache();
     ReleaseTexScaleCache();
-    ActiveGPU().disp_on = false;
-    ActiveGPU().display_rgb24 = false;
-    ActiveGPU().targets.rgb24_dirty = true;
-    if (ActiveGPU().present.texture_scale > 0 &&
-        ActiveGPU().targets.rgb24_shadow.size() == kVRAMPixels)
-    {
-        std::fill(ActiveGPU().targets.rgb24_shadow.begin(), ActiveGPU().targets.rgb24_shadow.end(),
-                  static_cast<std::uint16_t>(0U));
-        ActiveGPU().targets.rgb24_shadow_valid = true;
-        MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
-    }
-    else
-    {
-        ReleaseRgb24Shadow();
-    }
-    ActiveGPU().draw_offset_x = 0;
-    ActiveGPU().draw_offset_y = 0;
-    ActiveGPU().area_start_x = 0;
-    ActiveGPU().area_start_y = 0;
-    ActiveGPU().area_end_x = kVRAMWidth - 1;
-    ActiveGPU().area_end_y = kVRAMHeight - 1;
-    ActiveGPU().batch.scissor = {0, 0, kVRAMWidth, kVRAMHeight};
+    gpu.disp_on = false;
+    gpu.display_rgb24 = false;
+    gpu.targets.rgb24_dirty = true;
+    TransitionDisplayColorMode(gpu, prev_rgb24);
+    SyncVramShadowNeed(gpu);
+    gpu.draw_offset_x = 0;
+    gpu.draw_offset_y = 0;
+    gpu.area_start_x = 0;
+    gpu.area_start_y = 0;
+    gpu.area_end_x = kVRAMWidth - 1;
+    gpu.area_end_y = kVRAMHeight - 1;
+    gpu.batch.scissor = {0, 0, kVRAMWidth, kVRAMHeight};
     ClearTargetsForSoftReset();
 }
 

@@ -96,6 +96,7 @@ struct SessionUpdater::Impl
     core::StateMachine<UpdateLifecyclePhase, CanTransitionUpdateLifecycle> phase{
         UpdateLifecyclePhase::Idle};
     std::optional<ui::UpdatePromptInfo> pending_prompt;
+    std::atomic<bool> has_pending_prompt{false};
     std::uint64_t next_prompt_id = 1U;
     std::atomic<bool>& quit_requested;
 
@@ -262,6 +263,7 @@ struct SessionUpdater::Impl
             info.prompt_id = next_prompt_id++;
         }
         pending_prompt = std::move(info);
+        has_pending_prompt.store(true, std::memory_order_release);
     }
 
     [[nodiscard]] static bool TryLoadValidPending(const SessionUpdaterConfig& snap,
@@ -681,6 +683,7 @@ void SessionUpdater::SkipVersion(std::string_view version)
         if (m_impl->pending_prompt && m_impl->pending_prompt->latest_version == version)
         {
             m_impl->pending_prompt.reset();
+            m_impl->has_pending_prompt.store(false, std::memory_order_release);
         }
         m_impl->status = "Skipped update v" + std::string(version);
         persist_cb = m_impl->cfg.on_skip_version;
@@ -708,9 +711,14 @@ std::string SessionUpdater::StatusSummary() const
 
 std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
 {
+    if (!m_impl->has_pending_prompt.load(std::memory_order_acquire))
+    {
+        return std::nullopt;
+    }
     const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
     std::optional<ui::UpdatePromptInfo> out = std::move(m_impl->pending_prompt);
     m_impl->pending_prompt.reset();
+    m_impl->has_pending_prompt.store(false, std::memory_order_release);
     return out;
 }
 

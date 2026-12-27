@@ -1076,24 +1076,81 @@ void PartitionActivationCandidates(const auto& items, const std::set<std::string
     }
 }
 
-bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
+namespace
 {
-    auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
-    const auto saved = ReadSelection(m_impl->selection);
-    m_impl->opted_out = ParseOptedOutIDs(saved);
-    std::vector<std::pair<std::size_t, bool>> pending;
-    std::vector<std::size_t> auto_defaults;
-    PartitionActivationCandidates(m_impl->items, saved, m_impl->opted_out, options.mod_ids.empty(),
-                                  requested, pending, auto_defaults);
-    ActivationIndex index(m_impl->items);
-    std::vector<std::size_t> pending_slot(m_impl->items.size(), kNoEdge);
+template <typename NeedsConsentFn>
+void EnqueueReadySlot(std::size_t q, std::span<const std::pair<std::size_t, bool>> pending,
+                      const ActivationIndex& index, std::span<const std::uint8_t> remaining,
+                      std::vector<std::uint8_t>& in_next_wave, std::vector<std::size_t>& next_wave,
+                      NeedsConsentFn&& needs_consent)
+{
+    if (q != kNoEdge && remaining[q] && !in_next_wave[q] && !needs_consent(pending[q].first) &&
+        index.IsQuickReady(pending[q].first))
+    {
+        in_next_wave[q] = 1U;
+        next_wave.push_back(q);
+    }
+}
+
+template <typename NeedsConsentFn, typename EnableFn>
+bool StepActivationWave(const std::vector<InstalledMod>& items, ActivationIndex& index,
+                        std::span<const std::pair<std::size_t, bool>> pending,
+                        std::span<const std::size_t> pending_slot,
+                        std::span<const std::size_t> current_wave,
+                        std::vector<std::uint8_t>& remaining,
+                        std::vector<std::uint8_t>& in_next_wave,
+                        std::vector<std::size_t>& next_wave, NeedsConsentFn&& needs_consent,
+                        EnableFn&& enable_item)
+{
+    bool enabled_any = false;
+    next_wave.clear();
+    for (const std::size_t p : current_wave)
+    {
+        if (!remaining[p])
+        {
+            continue;
+        }
+        const auto [i, explicit_id] = pending[p];
+        if ((explicit_id && index.ConflictsWithActive(items[i].pack)) || needs_consent(i) ||
+            !index.CanEnable(i) || !enable_item(i))
+        {
+            continue;
+        }
+        remaining[p] = 0U;
+        enabled_any = true;
+        const bool disabled_any =
+            index.OnEnabled(i,
+                            [&](std::size_t affected_item)
+                            {
+                                EnqueueReadySlot(pending_slot[affected_item], pending, index,
+                                                 remaining, in_next_wave, next_wave, needs_consent);
+                            });
+        if (disabled_any)
+        {
+            for (std::size_t q = 0; q < pending.size(); ++q)
+            {
+                EnqueueReadySlot(q, pending, index, remaining, in_next_wave, next_wave,
+                                 needs_consent);
+            }
+        }
+    }
+    return enabled_any;
+}
+
+template <typename NeedsConsentFn, typename EnableFn>
+std::vector<std::pair<std::size_t, bool>>
+RunActivationWaves(const std::vector<InstalledMod>& items, ActivationIndex& index,
+                   std::span<const std::pair<std::size_t, bool>> pending,
+                   NeedsConsentFn&& needs_consent, EnableFn&& enable_item)
+{
+    std::vector<std::size_t> pending_slot(items.size(), kNoEdge);
     std::vector<std::size_t> current_wave;
     current_wave.reserve(pending.size());
     for (std::size_t p = 0; p < pending.size(); ++p)
     {
         const std::size_t i = pending[p].first;
         pending_slot[i] = p;
-        if (!NeedsConsent(i) && index.IsQuickReady(i))
+        if (!needs_consent(i) && index.IsQuickReady(i))
         {
             current_wave.push_back(p);
         }
@@ -1101,55 +1158,10 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     std::vector<std::uint8_t> remaining(pending.size(), 1U);
     std::vector<std::uint8_t> in_next_wave(pending.size(), 0U);
     std::vector<std::size_t> next_wave;
-    while (!current_wave.empty())
+    while (!current_wave.empty() &&
+           StepActivationWave(items, index, pending, pending_slot, current_wave, remaining,
+                              in_next_wave, next_wave, needs_consent, enable_item))
     {
-        bool enabled_any = false;
-        next_wave.clear();
-        for (const std::size_t p : current_wave)
-        {
-            if (!remaining[p])
-            {
-                continue;
-            }
-            const auto [i, explicit_id] = pending[p];
-            if ((explicit_id && index.ConflictsWithActive(m_impl->items[i].pack)) ||
-                NeedsConsent(i) || !index.CanEnable(i) || !Change(i, settings, overrides))
-            {
-                continue;
-            }
-            remaining[p] = 0U;
-            enabled_any = true;
-            const bool disabled_any = index.OnEnabled(
-                i,
-                [&](std::size_t affected_item)
-                {
-                    const std::size_t q = pending_slot[affected_item];
-                    if (q != kNoEdge && remaining[q] && !in_next_wave[q] &&
-                        !NeedsConsent(pending[q].first) && index.IsQuickReady(pending[q].first))
-                    {
-                        in_next_wave[q] = 1U;
-                        next_wave.push_back(q);
-                    }
-                });
-            if (disabled_any)
-            {
-                // A SameSlot replacement can break transitive optional cycles or clear explicit
-                // slot conflicts, so re-check remaining quick-ready entries on the next wave.
-                for (std::size_t q = 0; q < pending.size(); ++q)
-                {
-                    if (remaining[q] && !in_next_wave[q] && !NeedsConsent(pending[q].first) &&
-                        index.IsQuickReady(pending[q].first))
-                    {
-                        in_next_wave[q] = 1U;
-                        next_wave.push_back(q);
-                    }
-                }
-            }
-        }
-        if (!enabled_any)
-        {
-            break;
-        }
         std::ranges::sort(next_wave);
         for (const std::size_t q : next_wave)
         {
@@ -1166,18 +1178,30 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
             unresolved.push_back(pending[p]);
         }
     }
-    pending.swap(unresolved);
+    return unresolved;
+}
+
+template <typename EnableFn>
+void ActivateAutoDefaultMods(const std::vector<InstalledMod>& items, ActivationIndex& index,
+                             std::span<const std::size_t> auto_defaults, EnableFn&& enable_item)
+{
     for (const std::size_t i : auto_defaults)
     {
-        if (!index.ConflictsWithActive(m_impl->items[i].pack) && index.CanEnable(i) &&
-            Change(i, settings, overrides))
+        if (!index.ConflictsWithActive(items[i].pack) && index.CanEnable(i) && enable_item(i))
         {
             index.OnEnabled(i, [](std::size_t) {});
         }
     }
-    for (const auto& [i, explicit_id] : pending)
+}
+
+template <typename NeedsConsentFn>
+void LogUnresolvedFailureReasons(const std::vector<InstalledMod>& items, ActivationIndex& index,
+                                 std::span<const std::pair<std::size_t, bool>> unresolved,
+                                 NeedsConsentFn&& needs_consent)
+{
+    for (const auto& [i, explicit_id] : unresolved)
     {
-        if (!(explicit_id && index.ConflictsWithActive(m_impl->items[i].pack)) && !NeedsConsent(i))
+        if (!(explicit_id && index.ConflictsWithActive(items[i].pack)) && !needs_consent(i))
         {
             if (const auto reason = index.DescribeFailure(i))
             {
@@ -1185,7 +1209,28 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
             }
         }
     }
-    if (!ReportUnresolved(pending))
+}
+} // namespace
+
+bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
+{
+    auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
+    const auto saved = ReadSelection(m_impl->selection);
+    m_impl->opted_out = ParseOptedOutIDs(saved);
+    std::vector<std::pair<std::size_t, bool>> pending;
+    std::vector<std::size_t> auto_defaults;
+    PartitionActivationCandidates(m_impl->items, saved, m_impl->opted_out, options.mod_ids.empty(),
+                                  requested, pending, auto_defaults);
+    ActivationIndex index(m_impl->items);
+    const auto needs_consent = [this](std::size_t i) { return NeedsConsent(i); };
+    const auto enable_item = [this, &settings, &overrides](std::size_t i)
+    { return Change(i, settings, overrides); };
+
+    const auto unresolved =
+        RunActivationWaves(m_impl->items, index, pending, needs_consent, enable_item);
+    ActivateAutoDefaultMods(m_impl->items, index, auto_defaults, enable_item);
+    LogUnresolvedFailureReasons(m_impl->items, index, unresolved, needs_consent);
+    if (!ReportUnresolved(unresolved))
     {
         return false;
     }

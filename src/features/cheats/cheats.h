@@ -26,6 +26,23 @@ struct TurboConfirm
                                       std::uint16_t confirm_bit) noexcept;
 };
 
+struct VictoryInputGuard
+{
+    bool active = false;
+    bool require_release = false;
+    int last_stage = -1;
+
+    void Reset() noexcept
+    {
+        active = false;
+        require_release = false;
+        last_stage = -1;
+    }
+
+    [[nodiscard]] std::uint16_t Apply(std::uint16_t raw_port1, bool in_victory, int ui_step,
+                                      int ui_mode, std::uint16_t confirm_bit) noexcept;
+};
+
 [[nodiscard]] int ClampCheatMultiplier(int value) noexcept;
 
 class CheatSystem final : public IFeature

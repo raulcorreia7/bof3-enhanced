@@ -11,30 +11,26 @@
 [Wiki](https://github.com/raulcorreia7/bof3-wiki) ·
 [Status](https://github.com/raulcorreia7/bof3-status)
 
-A native port of *Breath of Fire III* (`SLUS-00422`) with widescreen, modern visuals,
-quality-of-life options, and mod pack support.
+A native C++23 port of *Breath of Fire III* (`SLUS-00422`) with true widescreen/ultrawide, 60-240+
+fps motion smoothing, PGXP geometry precision, quality-of-life options, and `.pk4` mod pack support.
 
 Fan project, not affiliated with Capcom; no game data is included.
 
-[Gamers](#gamers) · [Modders](#modders) · [Developers](#developers) · [Requirements](#requirements)
-· [Docs](#docs)
+[Quick start](#quick-start) · [CLI flags](#common-cli-flags) · [Gamers](#gamers) ·
+[Modders](#modders) · [Developers](#developers) · [Docs](#docs)
 
 ## Video
 
 [![Breath of Fire 3 - Enhanced video thumbnail](docs/assets/youtube-enhanced.jpg)](https://www.youtube.com/watch?v=ez_YCtzMjKQ)
 
-Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ) on YouTube: a
-native PC port of *Breath of Fire III* built from the matching PlayStation decompilation, with
-widescreen, filters, a settings overlay, and data packs. (Thumbnail from the YouTube video,
-retrieved 2026-12-19.)
+Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ) on YouTube
+(thumbnail retrieved 2026-12-19).
 
 ## Quick start
 
-1. Download the Enhanced archive or APK for your platform (`linux-x64`, `windows-x64`,
-   `macos-arm64`, or Android `arm64-v8a`) from the
-   [latest release](https://github.com/raulcorreia7/bof3-enhanced/releases/latest) (a Web build is
-   also published on release, and desktop/Android releases bundle `languages.pk4`), or install and
-   update in one line:
+1. Download the archive or APK (`linux-x64`, `windows-x64`, `macos-arm64`, Android `arm64-v8a`, or
+   Web) from the [latest release](https://github.com/raulcorreia7/bof3-enhanced/releases/latest)
+   (desktop/Android releases bundle `languages.pk4`), or install in one line:
 
    ```sh
    # Linux x64, macOS arm64
@@ -46,65 +42,86 @@ retrieved 2026-12-19.)
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract the archive and point the launcher at your own USA PlayStation disc (`SLUS-00422`): drop,
-   browse for, or pass your `.cue`, `.bin`, `.iso`, or extracted disc folder containing `SYSTEM.CNF`
-   and `SLUS_004.22`. The launcher remembers the path in `bof3.toml`.
+1. Extract and run `bof3-launcher` (`bof3-launcher.exe` on Windows) for automatic updates with safe
+   rollback, then point the first-run setup at your USA PlayStation disc (`SLUS-00422`: `.cue`,
+   `.bin`, `.iso`, or extracted folder containing `SYSTEM.CNF` and `SLUS_004.22`).
 
-1. Double-click `bof3-launcher` (`bof3-launcher.exe` on Windows) to launch and check for updates
-   with safe rollback on failure, or run the binary directly:
+1. Or launch `bof3-enhanced` directly with friendly CLI flags:
 
    ```sh
-   bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
+   bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" --preset modern_hd --widescreen auto --fps 120 --fullscreen
    ```
 
 If a launch crashes before presenting a frame, a stale `boot.lock` sentinel triggers safe defaults
 automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recovery explicitly.
+
+## Common CLI flags
+
+Every common option works directly from the command line without environment variables:
+
+| Flag                | What it does                                                                    |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `--disc PATH`       | Open a `.cue`, `.bin`, `.iso`, or extracted USA disc folder                     |
+| `--save-dir DIR`    | Store memory cards (`card1.mcr`, `card2.mcr`) and screenshots in `DIR`          |
+| `--preset NAME`     | Pick a look preset (`vanilla`, `enhanced`, `smooth`, `steam_deck`, `modern_hd`) |
+| `--difficulty NAME` | Pick a gameplay preset (`off`, `balanced`, `dynamic`, `challenge`, `overdrive`) |
+| `--dragon-tier N`   | Set Dragon Trial tier (`-5` to `16`, `0` = Standard)                            |
+| `--widescreen MODE` | Set widescreen viewport (`auto`, `16_10`, `16_9`, `21_9`, `32_9`, `off`)        |
+| `--fps MODE`        | Set frame limit (`vsync`, `adaptive`, `30`-`240`, `unlimited`)                  |
+| `--vsync MODE`      | Set VSync (`auto`, `on`, `off`)                                                 |
+| `--scale N`         | Set internal 3D render scale (`0`/auto or `1`-`8`)                              |
+| `--mute`            | Silence audio output for this run                                               |
+| `--renderer MODE`   | Choose backend (`auto`, `vulkan`, `software`; plus `opengles` on Android)       |
+| `--fullscreen`      | Start in borderless fullscreen (`--windowed` for a window)                      |
+| `--vanilla`         | Play with faithful PS1 console defaults and all mods/enhancements disabled      |
+
+Run `bof3-enhanced --help-all` for developer and diagnostic flags (`--shader-dir`, `--update-dir`,
+`--replay-config-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`).
 
 ## Modern defaults
 
 Enhanced ships ready to play with tuned **Modern** defaults (use `--vanilla` or the **Vanilla**
 preset for original presentation and rules):
 
-- **Display and pacing**: borderless fullscreen, automatic window resolution, Follow VSync frame
-  limit with Auto VSync (harmonic VSync lock on 60/90/120/150/180/240 Hz displays), decoupled
+- **Display and pacing:** borderless fullscreen, automatic window resolution, Follow VSync frame
+  limit with Auto VSync (Harmonic VSync Lock on 60/90/120/150/180/240 Hz displays), decoupled
   renderer enabled, pause when unfocused.
-- **Rendering**: Auto render resolution (matches display cleanly: 4x on 800p, 5x on 1080p, 6x on
-  1440p, 8x on 4K), 4x texture scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and
-  Smooth high-refresh motion smoothing.
-- **Safety and QoL**: rewind and save states disabled by default; Modern progression rates default
-  to XP 125%, Zeny 2×, drops 3×, items 2×, bench XP 25%, and fish 3×.
+- **Rendering:** Auto render resolution (4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K), 4x texture
+  scaling, CMAA2 post-AA, MSAA 2x, translucent battle occlusion, and Smooth high-refresh motion
+  smoothing.
+- **Safety and QoL:** rewind and save states disabled by default; Modern progression defaults to XP
+  125%, Zeny 2x, drops 3x, items 2x, bench XP 25%, and fish 3x.
 
 ## Gamers
 
-| If you want to…                                                     | Read                                      |
-| ------------------------------------------------------------------- | ----------------------------------------- |
-| Start playing, install mods, or solve startup problems              | [Player guide](docs/play.md)              |
-| Configure the update source, channel or custom release feed         | [Updates and mods](docs/updates.md)       |
-| Find the default controls, change the picture, or locate your saves | [Settings and controls](docs/settings.md) |
-| Verify a download's checksum, provenance and SBOM                   | [Verifying downloads](docs/verifying.md)  |
-| Check for game updates, rollback or install mods                    | [Updates and mods](docs/updates.md)       |
-| See what changed between releases                                   | [Changelog](CHANGELOG.md)                 |
+| If you want to...                                              | Read                                      |
+| -------------------------------------------------------------- | ----------------------------------------- |
+| Start playing, install mods, or solve startup problems         | [Player guide](docs/play.md)              |
+| Find controls, CLI flags, display options, saves, or TOML keys | [Settings and controls](docs/settings.md) |
+| Configure updates, rollback, or install mods                   | [Updates and mods](docs/updates.md)       |
+| Verify a download's checksum, provenance, and SBOM             | [Verifying downloads](docs/verifying.md)  |
+| See what changed between releases                              | [Changelog](CHANGELOG.md)                 |
 
 ## Modders
 
-| If you want to…                         | Read                                 |
+| If you want to...                       | Read                                 |
 | --------------------------------------- | ------------------------------------ |
-| Make a PK4 theme or profile pack        | [PK4 packs](docs/packs.md)           |
+| Make a PK4 theme, asset, or script pack | [PK4 packs](docs/packs.md)           |
 | Build a locale catalog and supply fonts | [Localization](docs/localization.md) |
 
 Optional content is distributed through [mod releases](https://github.com/raulcorreia7/bof3-mods).
 
 ## Developers
 
-| If you want to…                                                            | Read                                                                                                                          |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Build from source and run the test suites                                  | [Building](docs/building.md) and [testing](docs/testing.md)                                                                   |
-| Find engine interfaces, understand the port, or inspect a run              | [Architecture](docs/architecture.md), [hook ABI](docs/hook-abi.md), [mod API](docs/mod-api.md) and [observe](docs/observe.md) |
-| Check the design decisions behind quality-of-life features or achievements | [Quality-of-life design](docs/qol.md) and [RetroAchievements probe](docs/retroachievements.md)                                |
-| Measure frame pacing, CPU and memory locally                               | [Benchmarking](docs/benchmarking.md)                                                                                          |
-| Deploy, debug, profile and benchmark on a remote Linux machine (Deck)      | [Remote deployment](docs/deploy.md)                                                                                           |
-| Prepare and verify release artifacts                                       | [Releasing](docs/releasing.md)                                                                                                |
-| Understand runner selection, profiles and cross-compile limits             | [CI runners](docs/ci.md)                                                                                                      |
+| If you want to...                                                    | Read                                                                                               |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Build from source and run tests, captures, or graphics checks        | [Building](docs/building.md) and [Testing](docs/testing.md)                                        |
+| Find engine interfaces, hook ABI, or mod API                         | [Architecture](docs/architecture.md), [Hook ABI](docs/hook-abi.md), and [Mod API](docs/mod-api.md) |
+| Understand PGXP, widescreen, 60-240fps smoothing, and RGB24 video    | [Rendering](docs/rendering.md)                                                                     |
+| Inspect overlay tabs, boundaries, and navigation                     | [Overlay](docs/overlay.md)                                                                         |
+| Replay routes, crash bundles, and VBlank timing traces               | [Routes and timing](docs/routes.md)                                                                |
+| Measure frame pacing, CPU, and memory locally or on a remote machine | [Benchmarking](docs/benchmarking.md) and [Remote deployment](docs/deploy.md)                       |
+| Prepare release artifacts or check CI runner policy                  | [Releasing](docs/releasing.md) and [CI runners](docs/ci.md)                                        |
 
 Start from a clean clone:
 
@@ -112,61 +129,38 @@ Start from a clean clone:
 make setup                                              # fetch the pinned submodules
 make build                                              # build the dev preset binaries
 make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
-make test                                               # run the 7 consolidated domain suites + standalone tests
-make check                                              # full gate: format, build, lint and tests
+make test                                               # run the consolidated domain suites + standalone tests
+make check                                              # full gate: format, build, lint, and tests
 ```
 
-Key build and architecture details:
-
-- **10-layer Wave 5 DAG**: see [Architecture](docs/architecture.md) for `platform_api`, domain
-  settings headers, `ISettingsRegistry`, `menu_contracts.h`, and `EngineServices`.
-- **Native emit cache**: generated decomp C files cache directly through `BOF3_DECOMP_NATIVE_CACHE`
-  (default `build/.cache/native-emit`).
-- **Target CPU tuning**: pass `CPU_ARCH` (`portable`, `x86-64-v2`, `x86-64-v3`, `steamdeck`, or
-  `native`), or use the `linux-x64-steamdeck` and `linux-x64-native` release presets.
-- **Test layout**: desktop unit tests are consolidated into 7 domain suites (12 total executables).
-- **Balance simulator**: opt in with `-DBALANCE_SIM=ON` to build the standalone C++23 `balance-sim`
-  tool (`balance-sim --self-test`).
-
-Embedded Classic desktop targets and legacy build flags have been removed; build Classic from
+Embedded Classic desktop targets have been removed; build Classic from
 [bof3-classic](https://github.com/raulcorreia7/bof3-classic).
 
 ## Requirements
 
-To play, you need your USA disc and a release for `linux-x64`, `windows-x64`, `macos-arm64`, or
-Android `arm64-v8a` (plus the Web build published on release). The [player guide](docs/play.md)
-covers startup problems.
+To play, you need your USA disc (`SLUS-00422`) and a release for `linux-x64`, `windows-x64`,
+`macos-arm64`, Android `arm64-v8a`, or Web. See the [player guide](docs/play.md) for
+troubleshooting.
 
-To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang or MinGW-w64), Python with
-PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host. PR checks
-run on Ubuntu 26.04 with GCC 15 and Android SDK 36 (`ndk;30.0.16248370`), while portable `linux-x64`
-release archives keep the Ubuntu 24.04 glibc 2.39 baseline for SteamOS and Steam Deck.
-[Building](docs/building.md#requirements) lists every package and option.
+To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang, or MinGW-w64), Python with
+PyYAML, and on Linux the SDL3 development headers. Run `make doctor` to check your host.
+[Building](docs/building.md#requirements) lists every package and preset.
 
 ## Docs
 
-The tables above route each reader. These pages cover the rest of the port:
+See [docs/README.md](docs/README.md) for the full documentation index, including:
 
-- [Profiles and feature modules](docs/tiers.md): what separates Classic from Enhanced?
-- [Virtual disc files](docs/virtual-disc.md): how do EMI archives reach the native modules?
-- [Overlay boundaries](docs/overlay-components.md): where does a menu row or widget live?
-- [Porting and parity](docs/porting.md): how do I bring up a new host or chase a parity bug?
-- [Routes](docs/routes.md) and [timing](docs/timing.md): how do I replay and measure a session?
-- [Classic in this tree](docs/classic.md): how do the Classic targets here relate to the Classic
-  source?
-- [PGXP spike](docs/pgxp-spike.md): subpixel geometry and perspective-correct texturing
-  (`video.precise_geometry`).
+- [Classic and edition contract](docs/classic.md): Classic vs Enhanced, feature modules, and
+  `--vanilla`.
+- [Virtual disc files](docs/virtual-disc.md): how EMI archives reach native modules.
+- [Porting and parity](docs/porting.md): bringing up a new host and lockstep divergence workflows.
+- [Quality-of-life design](docs/qol.md) and [RetroAchievements](docs/retroachievements.md).
 
 ## Branches
 
-This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
-Classic desktop product builds from that source tree; embedded Classic desktop targets have been
-removed from this repository. Release workflows attach `linux-x64`, `windows-x64`, `macos-arm64`
-archives, the Android `arm64-v8a` APK, and the Web build, with `languages.pk4` bundled on desktop
-and Android. Keep the two development histories separate, bring reviewed Classic fixes into a topic
-branch here, and publish tested artifacts to
-[releases](https://github.com/raulcorreia7/bof3-enhanced/releases/latest) and the
-[downloads repository](https://github.com/raulcorreia7/bof3-downloads).
+This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream.
+Release workflows attach `linux-x64`, `windows-x64`, `macos-arm64` archives, the Android `arm64-v8a`
+APK, and the Web build, with `languages.pk4` bundled on desktop and Android.
 
 ## Provenance
 

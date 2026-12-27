@@ -81,7 +81,7 @@ constexpr unsigned kByteBits = 8U;
 constexpr unsigned kHalfShift = 16U;
 constexpr unsigned kTopByteShift = 24U;
 constexpr std::uint32_t kByteMask = 0xFFU;
-
+constexpr std::uint32_t kGreenByteMask = 0x0000FF00U;
 constexpr int kDitherMask = 3;
 constexpr int kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
 
@@ -2219,7 +2219,7 @@ void PackExpandedRow(Word* row, int src_w, std::uint8_t pack_kind) noexcept
         for (int x = 0; x < src_w; ++x)
         {
             const Word p = row[x];
-            row[x] = kOpaqueAlphaMask | ((p & kByteMask) << kSwRedShift) | (p & 0x0000FF00U) |
+            row[x] = kOpaqueAlphaMask | ((p & kByteMask) << kSwRedShift) | (p & kGreenByteMask) |
                      ((p >> kSwRedShift) & kByteMask);
         }
         return;
@@ -2227,8 +2227,8 @@ void PackExpandedRow(Word* row, int src_w, std::uint8_t pack_kind) noexcept
         for (int x = 0; x < src_w; ++x)
         {
             const Word p = row[x];
-            row[x] = ((p & kByteMask) << kTopByteShift) | ((p & 0x0000FF00U) << kByteBits) |
-                     ((p >> kByteBits) & 0x0000FF00U) | kByteMask;
+            row[x] = ((p & kByteMask) << kTopByteShift) | ((p & kGreenByteMask) << kByteBits) |
+                     ((p >> kByteBits) & kGreenByteMask) | kByteMask;
         }
         return;
     case kPackRgbx8888:
@@ -2712,26 +2712,19 @@ bool SoftwareVideo::PresentToWindowSurface()
         {
             const int bottom = clipped.y + clipped.h;
             const int right = clipped.x + clipped.w;
-            if (clipped.y > 0)
+            const std::array<PresentRect, 4> borders{{
+                {0, 0, width, clipped.y},
+                {0, bottom, width, height - bottom},
+                {0, clipped.y, clipped.x, clipped.h},
+                {right, clipped.y, width - right, clipped.h},
+            }};
+            for (const PresentRect& r : borders)
             {
-                ClearSurfaceRectFast(surface, {0, 0, width, clipped.y}, black_px);
-                borders_cleared = true;
-            }
-            if (bottom < height)
-            {
-                ClearSurfaceRectFast(surface, {0, bottom, width, height - bottom}, black_px);
-                borders_cleared = true;
-            }
-            if (clipped.x > 0)
-            {
-                ClearSurfaceRectFast(surface, {0, clipped.y, clipped.x, clipped.h}, black_px);
-                borders_cleared = true;
-            }
-            if (right < width)
-            {
-                ClearSurfaceRectFast(surface, {right, clipped.y, width - right, clipped.h},
-                                     black_px);
-                borders_cleared = true;
+                if (r.w > 0 && r.h > 0)
+                {
+                    ClearSurfaceRectFast(surface, SDL_Rect{r.x, r.y, r.w, r.h}, black_px);
+                    borders_cleared = true;
+                }
             }
         }
         --m_border_dirty_frames;
@@ -2811,19 +2804,13 @@ void SoftwareVideo::Present(bool /*flush_pending*/)
     {
         return;
     }
-    bool frame_ok = false;
-    if (m_use_window_surface)
+    bool frame_ok = m_use_window_surface
+                        ? PresentToWindowSurface()
+                        : (SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout()));
+    if (!m_use_window_surface && frame_ok)
     {
-        frame_ok = PresentToWindowSurface();
-    }
-    else
-    {
-        frame_ok = SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout());
-        if (frame_ok)
-        {
-            DrawTouchFallbackOverlay(m_renderer.get());
-            frame_ok = SDL_RenderPresent(m_renderer.get());
-        }
+        DrawTouchFallbackOverlay(m_renderer.get());
+        frame_ok = SDL_RenderPresent(m_renderer.get());
     }
     if (!frame_ok)
     {
@@ -2848,11 +2835,7 @@ std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* 
                                                 std::string* active_driver_out)
 {
     auto video = std::make_unique<SoftwareVideo>();
-    if (!video->Open(window, renderer_driver, active_driver_out))
-    {
-        return nullptr;
-    }
-    return video;
+    return video->Open(window, renderer_driver, active_driver_out) ? std::move(video) : nullptr;
 }
 
 std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window)

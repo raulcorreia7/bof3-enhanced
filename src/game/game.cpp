@@ -61,6 +61,7 @@ extern "C"
                              bool* out_valid);
     std::uint16_t ObservedArea(void);
     int NativeIsLoadingTransition(void);
+    int NativeReadScenePhase(void);
     int NativeHasResumeSites(void);
     std::int32_t ResumeGameLoop(void);
     int OpenCardSaveNative(void);
@@ -231,6 +232,7 @@ runtime::SceneState ReadSceneState()
         .scenario_id = world.scenario_id,
         .has_position = world.has_position != 0,
         .has_battle = world.has_battle != 0,
+        .phase = static_cast<runtime::ScenePhase>(NativeReadScenePhase()),
     };
 }
 

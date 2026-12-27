@@ -60,9 +60,10 @@ stability”: steady-state frames should stay within 110% of the target interval
 computed for the visible-display scenario (`pacing-visible`); offscreen, uncapped, headless and
 fast-forward scenarios leave it blank because they do not present on the display cadence.
 
-The CSV is opt-in through `CORE_FRAMETIME_LOG=FILE`; see [Observing runs](observe.md). If the stream
-is unavailable (for example, an older binary), the runner falls back to the report's wall-time
-percentiles and clearly marks the source in the run record.
+The CSV is opt-in through `--frametime-log FILE` (or `CORE_FRAMETIME_LOG=FILE`); see
+[Observing runs](testing.md#observing-runs-and-tracing). If the stream is unavailable (for example,
+an older binary), the runner falls back to the report's wall-time percentiles and clearly marks the
+source in the run record.
 
 ## Comparing against a baseline
 

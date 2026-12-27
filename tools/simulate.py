@@ -678,7 +678,8 @@ def _run_golden_log_case(case: SimCase, binary: Path, disc: Path, case_dir: Path
     for line in raw.splitlines():
         s = re.sub(r"^[0-9:.]{12}  ", "", line)
         s = re.sub(r"disc image .*?\.(?:cue|iso|chd|bin)", "disc image PATH", s)
-        s = re.sub(r"driver [a-z0-9_]+", "driver NAME", s)
+        s = re.sub(r"GPU driver=\S+.*$", "GPU driver=NAME", s)
+        s = re.sub(r"Active renderer backend: .*$", "Active renderer backend: NAME", s)
         s = re.sub(r"[0-9]+(\.[0-9]+)?", "N", s)
         norm_lines.append(s)
     golden = REPO_ROOT / str(case.expect.get("golden_log", "tests/golden/start.log"))

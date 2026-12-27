@@ -2,9 +2,9 @@
 
 #include "../test_util.h"
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_flags.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
@@ -1105,7 +1105,7 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(ui::detail::FindOverlayCommand("return_to_title") != nullptr);
     CHECK(ui::detail::FindOverlayCommand("prompt_reset")->radial_assignable);
     CHECK(ui::detail::FindOverlayCommand("prompt_title")->radial_assignable);
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(HasRowLabel(model[kTabPlay], "Quick Save"));
         CHECK(HasRowLabel(model[kTabPlay], "Quick Load"));
@@ -1113,7 +1113,7 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     CHECK(HasRowLabel(model[kTabPlay], "Soft Reset"));
     CHECK(HasRowLabel(model[kTabPlay], "Return to Title"));
     CHECK(!HasRowLabel(model[kTabPlay], "Reset All Settings"));
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(HasRowLabel(model[kTabGameplay], "Saves & Recovery"));
     }
@@ -1517,7 +1517,7 @@ void TestRadialSettingsAndBounds()
                                   { return c.config_name == "setting:qol.message_speed"; }));
         const bool has_save = std::ranges::any_of(choices, [](const DynamicChoice& c)
                                                   { return c.config_name == "save"; });
-        CHECK(has_save == runtime::kSaveStatesEnabled);
+        CHECK(has_save == core::kSaveStatesEnabled);
     }
     ov.active_backend = gui.backend.get();
     ov.last_input_gamepad = true;
@@ -1783,7 +1783,7 @@ void CheckExtraStructuralSurfaces(ui::Backend* backend, OverlayState& ov,
                                   const ui::UITheme& ui_theme)
 {
     const std::array<std::string_view, 4> subs = {
-        runtime::kSaveStatesEnabled ? "play.save_states" : "play",
+        core::kSaveStatesEnabled ? "play.save_states" : "play",
         "gameplay.cheats",
         "play.memory_cards",
         "controls.radial",

@@ -1,11 +1,9 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -94,12 +92,10 @@ public:
     [[nodiscard]] std::vector<std::string> Enumerate(std::string_view directory = {}) const;
 
 private:
-    struct Index;
+    struct IndexState;
     void EnsureIndex() const;
 
     std::vector<std::shared_ptr<const PackArchive>> m_packs;
-    mutable std::mutex m_index_mutex;
-    mutable std::unique_ptr<Index> m_index;
-    mutable std::atomic<bool> m_index_ready{false};
+    mutable std::unique_ptr<IndexState> m_index_state;
 };
 } // namespace runtime

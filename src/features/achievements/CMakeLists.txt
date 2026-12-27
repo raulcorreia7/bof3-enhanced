@@ -9,8 +9,10 @@ bof3_add_library(
     achievements
     SOURCES probe.cpp
     HEADERS client.h probe.h
-    PRIVATE_LIBS psx core
+    PUBLIC_LIBS core
+    PRIVATE_LIBS psx
 )
+set_target_properties(achievements PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 
 if(NOT BOF3_RETROACHIEVEMENTS)
     bof3_reuse_pch(stl_pch achievements)

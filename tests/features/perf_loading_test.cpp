@@ -2,11 +2,11 @@
 #include "console/psyq/libcd.h"
 
 #include "../test_util.h"
+#include "base/feature_flags.h"
 #include "base/jobs/task_pool.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/perf_loading.h"
-#include "engine/feature_flags.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/settings/options.h"
@@ -79,7 +79,7 @@ void CheckRewindFeaturePolicy(runtime::Settings settings)
     settings.rewind_enabled = true;
     settings.async_rewind = true;
     rewind_feature.OnSettings(settings);
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(rewind_feature.Buffer() != nullptr);
         CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
@@ -102,7 +102,7 @@ TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
     settings.loading_turbo = true;
     CHECK(runtime::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
     CHECK(enhanced.async_texture_decode);
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(enhanced.async_rewind);
     }
@@ -112,7 +112,7 @@ TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
     CHECK(!vanilla_settings.loading_turbo);
     CHECK(!vanilla_settings.asset_cache);
     CHECK(!vanilla_settings.async_texture_decode);
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(!vanilla_settings.async_rewind);
     }

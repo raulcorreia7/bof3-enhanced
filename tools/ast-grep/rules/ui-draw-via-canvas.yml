@@ -8,11 +8,8 @@ files:
   - "src/engine/localization.cpp"
   - "src/engine/localization.h"
 ignores:
-  - "src/ui/toolkit/canvas.h"
   - "src/ui/toolkit/canvas.cpp"
-  - "src/ui/toolkit/backend.h"
   - "src/ui/toolkit/backend.cpp"
-  - "src/ui/screens/overlay.h"
 rule:
   kind: call_expression
   has:

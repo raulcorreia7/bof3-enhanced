@@ -354,14 +354,17 @@ ParseNamedSubtables(const toml::table& parent,
                                     std::string(sub_name) + "'");
             return false;
         }
+        std::string sec_label;
+        sec_label.reserve(parent_name.size() + 1U + sub_name.size());
+        sec_label.append(parent_name);
+        sec_label.push_back('.');
+        sec_label.append(sub_name);
         const auto* sub_tbl = node.as_table();
         if (sub_tbl == nullptr)
         {
-            SetError(error_out,
-                     std::string(parent_name) + "." + std::string(sub_name) + ": expected table");
+            SetError(error_out, sec_label + ": expected table");
             return false;
         }
-        const std::string sec_label = std::string(parent_name) + "." + std::string(sub_name);
         if (!ParseTableFields(*sub_tbl, targets[*found_idx], specs, sec_label, error_out))
         {
             return false;
@@ -534,6 +537,81 @@ void WriteSection(std::ostringstream& os, std::string_view header, const Struct&
     os << '\n';
 }
 
+template <typename Struct, typename Tuple>
+bool ParseTableSection(const toml::node& node, Struct& dst, const Tuple& specs, const char* name,
+                       std::string* error_out)
+{
+    const auto* tbl = node.as_table();
+    if (tbl == nullptr)
+    {
+        SetError(error_out, std::string(name) + ": expected table");
+        return false;
+    }
+    return ParseTableFields(*tbl, dst, specs, name, error_out);
+}
+
+template <std::size_t N, typename Struct, typename Tuple>
+bool ParseNamedSection(const toml::node& node,
+                       const std::array<std::pair<std::string_view, std::size_t>, N>& names,
+                       std::array<Struct, N>& dst, const Tuple& specs, const char* name,
+                       std::string* error_out)
+{
+    const auto* tbl = node.as_table();
+    if (tbl == nullptr)
+    {
+        SetError(error_out, std::string(name) + ": expected table");
+        return false;
+    }
+    return ParseNamedSubtables(*tbl, names, dst, specs, name, error_out);
+}
+
+bool ParseTopLevelSection(std::string_view section, const toml::node& node,
+                          ParsedScalingBundle& parsed, std::string* error_out)
+{
+    if (section == "dragon_tier")
+    {
+        return ParseTableSection(node, parsed.config.dragon_tier, kDragonTierFields, "dragon_tier",
+                                 error_out);
+    }
+    if (section == "curves")
+    {
+        return ParseNamedSection(node, kCurveNames, parsed.config.curves, kScaleCurveFields,
+                                 "curves", error_out);
+    }
+    if (section == "enemy_tiers")
+    {
+        return ParseNamedSection(node, kTierNames, parsed.config.enemy_tiers, kEnemyTierFields,
+                                 "enemy_tiers", error_out);
+    }
+    if (section == "enemy_reference")
+    {
+        return ParseTableSection(node, parsed.config.enemy_reference, kEnemyReferenceFields,
+                                 "enemy_reference", error_out);
+    }
+    if (section == "combat")
+    {
+        return ParseTableSection(node, parsed.config.combat, kCombatBoundsFields, "combat",
+                                 error_out);
+    }
+    if (section == "director")
+    {
+        return ParseNamedSection(node, kDirectorNames, parsed.config.director, kDirectorModeFields,
+                                 "director", error_out);
+    }
+    if (section == "enemies")
+    {
+        const auto* arr = node.as_array();
+        if (arr == nullptr)
+        {
+            SetError(error_out, "enemies: expected array of tables");
+            return false;
+        }
+        return ParseEnemyRules(*arr, parsed.enemy_rules, error_out);
+    }
+    SetError(error_out, "unknown top-level section '" + std::string(section) + "'");
+    return false;
+}
+
 } // namespace
 
 bool ParseScalingConfigTOML(std::string_view toml_text, const ScalingConfig& base_config,
@@ -546,114 +624,13 @@ bool ParseScalingConfigTOML(std::string_view toml_text, const ScalingConfig& bas
                  std::string("TOML parse error: ") + std::string(result.error().description()));
         return false;
     }
-    const toml::table& root = result.table();
 
     ParsedScalingBundle parsed{};
     parsed.config = base_config;
-
-    for (const auto& [k, node] : root)
+    for (const auto& [k, node] : result.table())
     {
-        const std::string_view section = k.str();
-        if (section == "dragon_tier")
+        if (!ParseTopLevelSection(k.str(), node, parsed, error_out))
         {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "dragon_tier: expected table");
-                return false;
-            }
-            if (!ParseTableFields(*tbl, parsed.config.dragon_tier, kDragonTierFields, "dragon_tier",
-                                  error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "curves")
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "curves: expected table");
-                return false;
-            }
-            if (!ParseNamedSubtables(*tbl, kCurveNames, parsed.config.curves, kScaleCurveFields,
-                                     "curves", error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "enemy_tiers")
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "enemy_tiers: expected table");
-                return false;
-            }
-            if (!ParseNamedSubtables(*tbl, kTierNames, parsed.config.enemy_tiers, kEnemyTierFields,
-                                     "enemy_tiers", error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "enemy_reference")
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "enemy_reference: expected table");
-                return false;
-            }
-            if (!ParseTableFields(*tbl, parsed.config.enemy_reference, kEnemyReferenceFields,
-                                  "enemy_reference", error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "combat")
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "combat: expected table");
-                return false;
-            }
-            if (!ParseTableFields(*tbl, parsed.config.combat, kCombatBoundsFields, "combat",
-                                  error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "director")
-        {
-            const auto* tbl = node.as_table();
-            if (tbl == nullptr)
-            {
-                SetError(error_out, "director: expected table");
-                return false;
-            }
-            if (!ParseNamedSubtables(*tbl, kDirectorNames, parsed.config.director,
-                                     kDirectorModeFields, "director", error_out))
-            {
-                return false;
-            }
-        }
-        else if (section == "enemies")
-        {
-            const auto* arr = node.as_array();
-            if (arr == nullptr)
-            {
-                SetError(error_out, "enemies: expected array of tables");
-                return false;
-            }
-            if (!ParseEnemyRules(*arr, parsed.enemy_rules, error_out))
-            {
-                return false;
-            }
-        }
-        else
-        {
-            SetError(error_out, "unknown top-level section '" + std::string(section) + "'");
             return false;
         }
     }

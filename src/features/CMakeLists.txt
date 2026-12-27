@@ -10,6 +10,12 @@ bof3_add_library(
     HEADERS
         cheats/cheats.h
         feature_registry.h
+        mods/catalog_provider.h
+        mods/mod_catalog.h
+        mods/mod_manager.h
+        mods/mod_profile.h
+        mods/mod_store.h
+        mods/script_session.h
         registry.h
     PUBLIC_LIBS engine_core settings machine psx core rewind
     PRIVATE_LIBS tomlpp
@@ -35,7 +41,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
                 mods/mod_store.cpp
                 mods/languages.cpp
         )
-        target_link_libraries(features PRIVATE libzip::zip SDL3::SDL3)
+        target_link_libraries(features PRIVATE libzip::zip)
     endif()
     target_include_directories(features SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 endif()

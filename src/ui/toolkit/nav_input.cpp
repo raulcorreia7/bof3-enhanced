@@ -2,7 +2,7 @@
 
 #include "console/pad_bits.h"
 
-#include "engine/input/actions.h"
+#include "platform/api/host_os.h"
 
 #include <algorithm>
 #include <array>
@@ -28,8 +28,8 @@ const std::array<NavKeyCodes, kNavKeyCount>& ResolvedNavKeys()
         std::array<NavKeyCodes, kNavKeyCount> out{};
         for (std::size_t i = 0; i < kNavKeyCount; ++i)
         {
-            out[i].key = runtime::ResolveKeyName(kNavBindings[i].key);
-            out[i].alt = runtime::ResolveKeyName(kNavBindings[i].alt);
+            out[i].key = platform::HostOs().ResolveKeyScancode(kNavBindings[i].key);
+            out[i].alt = platform::HostOs().ResolveKeyScancode(kNavBindings[i].alt);
         }
         return out;
     }();

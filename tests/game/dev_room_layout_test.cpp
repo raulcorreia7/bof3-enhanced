@@ -62,13 +62,13 @@ TEST_CASE("dev room hall loop connects every room and station to the hub")
     const auto visited = FloodFillFromHub();
     CHECK(visited[CellIndex(layout::kHubX, layout::kHubY)]);
 
-    for (const layout::RoomRect& room : layout::kRooms)
+    for (const layout::RoomRect& room : layout::Rooms())
     {
         const int cx = (room.x0 + room.x1) / 2;
         const int cy = (room.y0 + room.y1) / 2;
         CHECK(visited[CellIndex(cx, cy)]);
     }
-    for (const layout::RoomRect& room : layout::kOuterSouthCorridors)
+    for (const layout::RoomRect& room : layout::OuterSouthCorridors())
     {
         const int cx = (room.x0 + room.x1) / 2;
         const int cy = (room.y0 + room.y1) / 2;
@@ -79,9 +79,9 @@ TEST_CASE("dev room hall loop connects every room and station to the hub")
 TEST_CASE("dev room station pads are walkable, disjoint, and clear of return pad")
 {
     const auto visited = FloodFillFromHub();
-    for (std::size_t i = 0; i < layout::kBuiltInStations.size(); ++i)
+    for (std::size_t i = 0; i < layout::BuiltInStations().size(); ++i)
     {
-        const auto& a = layout::kBuiltInStations[i];
+        const auto& a = layout::BuiltInStations()[i];
         CHECK(a.id != nullptr);
         CHECK(a.label != nullptr);
         CHECK(a.room >= 0);
@@ -101,9 +101,9 @@ TEST_CASE("dev room station pads are walkable, disjoint, and clear of return pad
         }
         CHECK(!layout::StationPadContains(a, a.x + layout::kStationPadHalfExtent + 1, a.y));
 
-        for (std::size_t j = i + 1U; j < layout::kBuiltInStations.size(); ++j)
+        for (std::size_t j = i + 1U; j < layout::BuiltInStations().size(); ++j)
         {
-            const auto& b = layout::kBuiltInStations[j];
+            const auto& b = layout::BuiltInStations()[j];
             CHECK(!layout::StationPadContains(b, a.x, a.y));
         }
     }
@@ -125,8 +125,8 @@ TEST_CASE("dev room hub return pad lies strictly inside the walkable hub")
 TEST_CASE("dev room modder pedestal slots are inside modder wing and disjoint")
 {
     const auto visited = FloodFillFromHub();
-    const auto& mod_wing = layout::kBuiltInStations[8];
-    for (std::size_t i = 0; i < layout::kModderPedestalSlots.size(); ++i)
+    const auto& mod_wing = layout::BuiltInStations()[8];
+    for (std::size_t i = 0; i < layout::ModderPedestalSlots().size(); ++i)
     {
         const layout::GridPoint pt = layout::ResolveModderSlot(static_cast<int>(i));
         const layout::RoomRect* room = layout::RoomAt(pt.x, pt.y);
@@ -138,15 +138,15 @@ TEST_CASE("dev room modder pedestal slots are inside modder wing and disjoint")
         CHECK(visited[CellIndex(pt.x, pt.y)]);
         CHECK(!layout::StationPadContains(mod_wing, pt.x, pt.y));
         CHECK(!layout::ReturnPadContains(pt.x, pt.y));
-        for (std::size_t j = i + 1U; j < layout::kModderPedestalSlots.size(); ++j)
+        for (std::size_t j = i + 1U; j < layout::ModderPedestalSlots().size(); ++j)
         {
-            const layout::GridPoint other = layout::kModderPedestalSlots[j];
+            const layout::GridPoint other = layout::ModderPedestalSlots()[j];
             CHECK((pt.x != other.x || pt.y != other.y));
         }
     }
-    CHECK(layout::ResolveModderSlot(-3).x == layout::kModderPedestalSlots[0].x);
-    CHECK(layout::ResolveModderSlot(static_cast<int>(layout::kModderPedestalSlots.size())).x ==
-          layout::kModderPedestalSlots[0].x);
+    CHECK(layout::ResolveModderSlot(-3).x == layout::ModderPedestalSlots()[0].x);
+    CHECK(layout::ResolveModderSlot(static_cast<int>(layout::ModderPedestalSlots().size())).x ==
+          layout::ModderPedestalSlots()[0].x);
 }
 
 TEST_CASE("dev room wings have distinct tile indices and station proximity helper")
@@ -154,7 +154,7 @@ TEST_CASE("dev room wings have distinct tile indices and station proximity helpe
     std::array<bool, 16> seen_tiles{};
     for (int i = 0; i < 9; ++i)
     {
-        const auto& room = layout::kRooms[static_cast<std::size_t>(i)];
+        const auto& room = layout::Rooms()[static_cast<std::size_t>(i)];
         CHECK(room.wing_index == i);
         CHECK(room.name != nullptr);
         CHECK(room.minimap_rgba != 0U);
@@ -288,11 +288,11 @@ TEST_CASE("dev room fsm full lifecycle, sub-room return, and battle preview auto
 TEST_CASE("dev room content catalog has complete room graph and symmetric doorways")
 {
     const auto visited = FloodFillFromHub();
-    std::array<bool, layout::kBuiltInWingCount> seen_wings{};
+    std::array<bool, layout::kBuiltInContentRoomCount> seen_wings{};
     std::array<bool, 16> seen_ids{};
     int retail_preview_count = 0;
 
-    for (const layout::RoomSpec& spec : layout::kContentRooms)
+    for (const layout::RoomSpec& spec : layout::ContentRooms())
     {
         CHECK(spec.id > layout::kGrandHallID);
         CHECK(spec.id < layout::kCustomRoomIDBase);
@@ -305,8 +305,11 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
         CHECK(spec.accent_rgba != 0U);
         CHECK(spec.home_wing >= 0);
         CHECK(spec.home_wing < layout::kBuiltInWingCount);
-        CHECK(!seen_wings[static_cast<std::size_t>(spec.home_wing)]);
-        seen_wings[static_cast<std::size_t>(spec.home_wing)] = true;
+        if (spec.id != layout::kRoomEnemyMenagerie)
+        {
+            CHECK(!seen_wings[static_cast<std::size_t>(spec.home_wing)]);
+            seen_wings[static_cast<std::size_t>(spec.home_wing)] = true;
+        }
         CHECK(layout::FindRoomSpec(spec.id) == &spec);
         if (spec.is_retail_preview)
         {
@@ -321,7 +324,10 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
             continue;
         }
         CHECK(dw->home_wing == spec.home_wing);
-        CHECK(layout::FindDoorwayForWing(spec.home_wing) == dw);
+        if (spec.id != layout::kRoomEnemyMenagerie)
+        {
+            CHECK(layout::FindDoorwayForWing(spec.home_wing) == dw);
+        }
         CHECK(layout::FindDoorwayAt(dw->pos.x, dw->pos.y) == dw);
         CHECK(visited[CellIndex(dw->pos.x, dw->pos.y)]);
         CHECK(visited[CellIndex(dw->return_pos.x, dw->return_pos.y)]);
@@ -330,11 +336,11 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
         CHECK(layout::FindDoorwayAt(dw->return_pos.x, dw->return_pos.y) == nullptr);
 
         // Doorway must stay strictly clear of every built-in station pad and modder pedestal.
-        for (const layout::StationSpec& st : layout::kBuiltInStations)
+        for (const layout::StationSpec& st : layout::BuiltInStations())
         {
             CHECK(!layout::StationPadContains(st, dw->pos.x, dw->pos.y));
         }
-        for (const layout::GridPoint& slot : layout::kModderPedestalSlots)
+        for (const layout::GridPoint& slot : layout::ModderPedestalSlots())
         {
             CHECK(!(slot == dw->pos));
         }
@@ -375,13 +381,13 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
     CHECK(layout::IsValidCustomRoomID(layout::kCustomRoomIDBase));
     CHECK(layout::IsValidCustomRoomID(250));
 
-    for (std::size_t i = 0; i < layout::kSubRoomCustomSlots.size(); ++i)
+    for (std::size_t i = 0; i < layout::SubRoomCustomSlots().size(); ++i)
     {
         const layout::GridPoint pt = layout::ResolveSubRoomModderSlot(static_cast<int>(i));
         CHECK(layout::SubRoomContains(pt.x, pt.y));
         CHECK(!layout::SubRoomReturnDoorwayContains(pt.x, pt.y));
         CHECK(!(pt == layout::GridPoint{layout::kSubRoomSpawnX, layout::kSubRoomSpawnY}));
-        for (const layout::RoomSpec& spec : layout::kContentRooms)
+        for (const layout::RoomSpec& spec : layout::ContentRooms())
         {
             for (int s = 0; s < spec.station_count; ++s)
             {
@@ -390,9 +396,9 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
             }
         }
     }
-    CHECK(layout::ResolveSubRoomModderSlot(-7) == layout::kSubRoomCustomSlots[0]);
-    CHECK(layout::ResolveSubRoomModderSlot(static_cast<int>(layout::kSubRoomCustomSlots.size())) ==
-          layout::kSubRoomCustomSlots[0]);
+    CHECK(layout::ResolveSubRoomModderSlot(-7) == layout::SubRoomCustomSlots()[0]);
+    CHECK(layout::ResolveSubRoomModderSlot(static_cast<int>(layout::SubRoomCustomSlots().size())) ==
+          layout::SubRoomCustomSlots()[0]);
     CHECK(std::string_view(layout::PhaseName(Phase::GrandHall)) == "Grand Hall");
     CHECK(std::string_view(layout::PhaseName(Phase::SubRoom)) == "SubRoom");
     CHECK(std::string_view(layout::PhaseName(Phase::BattlePreview)) == "Battle Preview");
@@ -402,13 +408,13 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
 TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of pads")
 {
     const auto visited = FloodFillFromHub();
-    CHECK(layout::kSanctuaryNpcs.size() == 16U);
+    CHECK(layout::SanctuaryNpcs().size() == 24U);
     CHECK(layout::FindNpcSpec(-1) == nullptr);
-    CHECK(layout::FindNpcSpec(static_cast<int>(layout::kSanctuaryNpcs.size())) == nullptr);
+    CHECK(layout::FindNpcSpec(static_cast<int>(layout::SanctuaryNpcs().size())) == nullptr);
 
-    for (std::size_t i = 0; i < layout::kSanctuaryNpcs.size(); ++i)
+    for (std::size_t i = 0; i < layout::SanctuaryNpcs().size(); ++i)
     {
-        const layout::DevRoomNpcSpec& npc = layout::kSanctuaryNpcs[i];
+        const layout::DevRoomNpcSpec& npc = layout::SanctuaryNpcs()[i];
         CHECK(layout::FindNpcSpec(static_cast<int>(i)) == &npc);
         CHECK(npc.id != nullptr);
         CHECK(npc.name != nullptr);
@@ -430,7 +436,7 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
             CHECK(visited[CellIndex(npc.x, npc.y)]);
             CHECK(!layout::ReturnPadContains(npc.x, npc.y));
             CHECK(layout::FindDoorwayAt(npc.x, npc.y) == nullptr);
-            for (const layout::StationSpec& st : layout::kBuiltInStations)
+            for (const layout::StationSpec& st : layout::BuiltInStations())
             {
                 CHECK(!layout::StationPadContains(st, npc.x, npc.y));
             }
@@ -450,15 +456,15 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
                         spec->stations[static_cast<std::size_t>(s)], npc.x, npc.y));
                 }
             }
-            for (const layout::GridPoint& slot : layout::kSubRoomCustomSlots)
+            for (const layout::GridPoint& slot : layout::SubRoomCustomSlots())
             {
                 CHECK(!(slot == layout::GridPoint{npc.x, npc.y}));
             }
         }
 
-        for (std::size_t j = i + 1U; j < layout::kSanctuaryNpcs.size(); ++j)
+        for (std::size_t j = i + 1U; j < layout::SanctuaryNpcs().size(); ++j)
         {
-            const layout::DevRoomNpcSpec& other = layout::kSanctuaryNpcs[j];
+            const layout::DevRoomNpcSpec& other = layout::SanctuaryNpcs()[j];
             if (other.room_id == npc.room_id)
             {
                 CHECK((npc.x != other.x || npc.y != other.y));
@@ -472,7 +478,7 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
                                 36 + layout::kNpcInteractRadius) == 0);
     CHECK(layout::FindNearbyNpc(layout::kGrandHallID, 45 + layout::kNpcInteractRadius + 1, 36) ==
           -1);
-    CHECK(layout::FindNearbyNpc(layout::kRoomSpellVfxLab, 45, 36) == -1);
+    CHECK(layout::FindNearbyNpc(layout::kRoomSpellVfxLab, 31, 25) == -1);
 }
 
 TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, and traps")
@@ -699,4 +705,155 @@ TEST_CASE("dev room RollbackPending restores phase and blockers after return tim
     CHECK(sm.fsm.phase == Phase::Inactive);
     CHECK(sm.pending_kind == layout::PendingActionKind::None);
     CHECK_FALSE(sm.IsEntryAuthorized());
+}
+
+TEST_CASE("dev room enemy menagerie room and all 10 doorways are valid and non-overlapping")
+{
+    const auto visited = FloodFillFromHub();
+    const auto doorways = layout::GrandHallDoorways();
+    const auto rooms = layout::ContentRooms();
+    CHECK(doorways.size() == static_cast<std::size_t>(layout::kBuiltInContentRoomCount));
+    CHECK(rooms.size() == static_cast<std::size_t>(layout::kBuiltInContentRoomCount));
+
+    const layout::RoomSpec* menagerie = layout::FindRoomSpec(layout::kRoomEnemyMenagerie);
+    CHECK(menagerie != nullptr);
+    const layout::DoorwaySpec* menagerie_door =
+        layout::FindDoorwayForRoom(layout::kRoomEnemyMenagerie);
+    CHECK(menagerie_door != nullptr);
+    if (menagerie_door != nullptr)
+    {
+        CHECK(visited[CellIndex(menagerie_door->pos.x, menagerie_door->pos.y)]);
+        CHECK(visited[CellIndex(menagerie_door->return_pos.x, menagerie_door->return_pos.y)]);
+    }
+
+    for (std::size_t i = 0; i < doorways.size(); ++i)
+    {
+        CHECK(visited[CellIndex(doorways[i].pos.x, doorways[i].pos.y)]);
+        CHECK(!layout::ReturnPadContains(doorways[i].pos.x, doorways[i].pos.y));
+        for (std::size_t j = i + 1U; j < doorways.size(); ++j)
+        {
+            CHECK(
+                (doorways[i].pos.x != doorways[j].pos.x || doorways[i].pos.y != doorways[j].pos.y));
+        }
+    }
+}
+
+TEST_CASE("dev room sanctuary npcs are walkable, non-overlapping, and launch in-place fights")
+{
+    const auto visited = FloodFillFromHub();
+    const auto npcs = layout::SanctuaryNpcs();
+    CHECK(npcs.size() >= 24U);
+
+    int boss_choices = 0;
+    int formation_choices = 0;
+    int menagerie_npcs = 0;
+    for (std::size_t i = 0; i < npcs.size(); ++i)
+    {
+        const auto& npc = npcs[i];
+        CHECK(npc.id != nullptr);
+        CHECK(npc.name != nullptr);
+        CHECK(npc.choice_count > 0);
+        CHECK(npc.choice_count <= runtime::kDevRoomMaxNpcChoices);
+        if (npc.room_id == layout::kGrandHallID)
+        {
+            CHECK(visited[CellIndex(npc.x, npc.y)]);
+            CHECK(!layout::ReturnPadContains(npc.x, npc.y));
+        }
+        else
+        {
+            CHECK(layout::FindRoomSpec(npc.room_id) != nullptr);
+            CHECK(layout::SubRoomContains(npc.x, npc.y));
+            CHECK(!layout::SubRoomReturnDoorwayContains(npc.x, npc.y));
+            if (npc.room_id == layout::kRoomEnemyMenagerie)
+            {
+                ++menagerie_npcs;
+            }
+        }
+        for (std::size_t j = i + 1U; j < npcs.size(); ++j)
+        {
+            if (npc.room_id == npcs[j].room_id)
+            {
+                CHECK((npc.x != npcs[j].x || npc.y != npcs[j].y));
+            }
+        }
+        for (int c = 0; c < npc.choice_count; ++c)
+        {
+            const auto& choice = npc.choices[static_cast<std::size_t>(c)];
+            CHECK(choice.label != nullptr);
+            if (choice.action == runtime::DevRoomNpcAction::FightBoss)
+            {
+                CHECK((choice.param >= 1 && choice.param <= 55));
+                ++boss_choices;
+            }
+            if (choice.action == runtime::DevRoomNpcAction::FightAreaFormation)
+            {
+                CHECK(layout::DecodeFormationArea(choice.param) >= 0);
+                CHECK(layout::DecodeFormationArea(choice.param) < 200);
+                CHECK(layout::DecodeFormationIndex(choice.param) >= 0);
+                CHECK(layout::DecodeFormationIndex(choice.param) < 8);
+                ++formation_choices;
+            }
+        }
+    }
+    CHECK(menagerie_npcs == 4);
+    CHECK(boss_choices >= 20);
+    CHECK(formation_choices >= 16);
+}
+
+TEST_CASE("dev room safe entry gate blocks title, credits, scripts, transitions, and dev area")
+{
+    layout::DevRoomEntryGateInputs safe{};
+    safe.is_game_update_main = true;
+    safe.is_field_mode = true;
+    safe.scenario_id = 3;
+    safe.area_id = 37;
+    CHECK(layout::CanSafelyEnterDevRoomFromField(safe));
+
+    auto bad = safe;
+    bad.is_game_update_main = false;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.is_field_mode = false;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.scenario_id = layout::kScenarioTitleID;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.scenario_id = layout::kScenarioEndingID;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.area_id = layout::kAreaTitleIntroID;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.area_id = layout::kAreaEndGameSaveID;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.area_id = layout::kAreaID;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.blocking_game_flags = 1U;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.blocking_walk_flags = 1U;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.area_scroll_mode = 1U;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.scene_event_mode = 1;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
+
+    bad = safe;
+    bad.area_request_id = 12;
+    CHECK_FALSE(layout::CanSafelyEnterDevRoomFromField(bad));
 }

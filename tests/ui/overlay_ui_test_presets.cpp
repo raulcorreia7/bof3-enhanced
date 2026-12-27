@@ -4,9 +4,9 @@
 #include "console/psyq/libetc.h"
 
 #include "../test_util.h"
+#include "base/feature_flags.h"
 #include "base/memory/raii.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
@@ -361,7 +361,7 @@ void TestRewindResetCancelAndLiveOffset()
 
 void CheckRewindMenuEntries(OverlayState& ov)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -404,7 +404,7 @@ void CheckRewindMenuEntries(OverlayState& ov)
 void CheckRewindBarRouting(OverlayState& ov, runtime::RewindBuffer& buffer,
                            std::span<const std::uint8_t> snap)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -660,13 +660,13 @@ void TestGamerOverlayErgonomics()
     ov.active_backend = gui.backend.get();
     ov.menu_alpha = 1.0F;
 
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CheckSaveGridErgonomics(canvas, ov);
     }
     CheckBindingsErgonomics(canvas, ov);
 
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         constexpr int kPlayTabIndex = kTabPlay;
         settings.rewind_enabled = false;
@@ -837,7 +837,7 @@ ui::MenuContext MakeTestMenuContext(OverlayState& ov, Settings& settings)
     ctx.conditions.vanilla = ov.cfg.host.vanilla;
     ctx.conditions.assists_locked = ui::detail::AssistsLocked(ov);
     ctx.conditions.developer = settings.developer_mode;
-    ctx.conditions.save_states = runtime::kSaveStatesEnabled;
+    ctx.conditions.save_states = core::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = ui::detail::CanManageMods(ov);
     ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
                                (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);

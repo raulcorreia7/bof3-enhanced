@@ -1449,9 +1449,9 @@ void TestPresentAspectModes()
     }
     // Verify Auto Widescreen never overrides explicit Integer or ZoomFill into Stretch.
     auto& gpu = platform::gfx::detail::ActiveGPU();
-    const bool prev_auto = gpu.present.widescreen_auto;
+    const auto prev_ws = gpu.present.widescreen;
     const int prev_cols = gpu.present.present_widescreen_extra_cols;
-    gpu.present.widescreen_auto = true;
+    gpu.present.widescreen.kind = platform::gfx::GPUPresentConfig::WidescreenModeKind::Auto;
     CheckPresentBorderCase(
         {640, 360, platform::gfx::AspectMode::Integer, 160, 60, 320, 240, false});
     CheckPresentBorderCase({1280, 720, platform::gfx::AspectMode::ZoomFill, 0, 0, 1280, 720, true});
@@ -1467,7 +1467,7 @@ void TestPresentAspectModes()
         CHECK(!PixelMatches(deck_rgb, 1280, 640, 799, 0U, 248U, 0U));
         std::free(deck_rgb);
     }
-    gpu.present.widescreen_auto = prev_auto;
+    gpu.present.widescreen = prev_ws;
     gpu.present.present_widescreen_extra_cols = prev_cols;
     platform::gfx::SetAspectMode(0);
     platform::gfx::SetPresentShader(0);

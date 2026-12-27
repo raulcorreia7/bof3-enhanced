@@ -1,25 +1,53 @@
-# Overlay information architecture
+# Overlay architecture and boundaries
 
 The in-game overlay uses six top-level tabs and a maximum depth of two levels so every setting is
 reachable within one tab switch and at most one submenu drill-down. All TOML configuration keys
-(`video.*`, `cheats.*`, `qol.*`, `audio.*`, `gameplay.*`, `updates.*`) remain unchanged and
-backward-compatible; only the menu grouping (`src/engine/settings/settings_meta.cpp`) and page
-registry (`src/ui/screens/settings_pages.cpp`) organize them for players.
+(`video.*`, `cheats.*`, `qol.*`, `audio.*`, `gameplay.*`, `updates.*`) remain backward-compatible;
+only the menu grouping (`src/engine/settings/settings_meta.cpp`) and page registry
+(`src/ui/screens/settings_pages.cpp`) organize them for players.
 
-## Design principles
+## Component boundaries
 
-- **GDC UX Summit and console settings norms**: six scannable L1/R1 tabs keep top-level navigation
-  predictable on both controllers and desktop pointers.
-- **Progressive disclosure (NN/g)**: each root tab puts the 80/20 everyday settings upfront and
-  moves specialized tuning, custom update URLs, and atmosphere overrides behind child pages or
-  collapsible expanders.
-- **Game Accessibility Guidelines**: `Accessibility` is the first entry under `System`, aggregating
-  presets, flash reduction, and direct links to HUD, audio, and control comfort options.
-- **Steam Deck Verified readability**: eliminating three-level `Cheats -> Subpage` nesting and
-  single-item orphan pages cuts button presses and keeps rows short and readable on handheld
-  screens.
+Start in `src/ui/screens/settings.cpp` to change a menu row or its action. Settings pages and tabs
+come from the registry in `src/ui/menu/ui_registry.*` and the page providers in
+`src/ui/screens/settings_pages.cpp`; `menu.cpp` lays out, updates, and draws the menu model.
+Reusable widgets in `src/ui/toolkit/components.*` use `Canvas`, which sends drawing commands to
+`IDrawBackend`. SDL events and GPU resources belong in the adapter. UI navigation input lives in
+`src/ui/toolkit/nav_input.*`: `NavSampler` separates digital buttons/keys from the filtered left
+stick, `NavInput` owns repeat timing, and `MenuInteractionOf` names the active menu interaction
+state used by navigation dispatch.
 
-## Six-tab navigation tree
+```mermaid
+flowchart TD
+    host["SDL host"] --> bridge["Overlay bridge and controller"]
+    bridge --> settings["Menu model and action callbacks"]
+    settings --> menu["Menu navigation and drawing"]
+    menu --> widgets["Widgets and Canvas"]
+    widgets --> backend["IDrawBackend"]
+    sdl["SDL GPU backend"] -. implements .-> backend
+```
+
+Save thumbnails use backend-owned texture handles. Refresh dirty resources before drawing and
+release their handles before destroying the backend. The SDL backend can capture UI offscreen. Menu
+tests can pass a layout probe to `Canvas` to inspect bounds and labels.
+
+Page builders emit rows with stable IDs into the registry model at the frame boundary. Feature pages
+opt out of generic settings persistence only through page metadata. Keep game actions in controller
+callbacks and input translation at the boundary. Give reusable widgets the values and handles needed
+to draw. The include restrictions in [`arch_rules.txt`](../arch_rules.txt) describe the boundary.
+
+## Information architecture
+
+- **Console settings norms**: six scannable L1/R1 tabs keep top-level navigation predictable on both
+  controllers and desktop pointers.
+- **Progressive disclosure**: each root tab puts everyday settings upfront and moves specialized
+  tuning, custom update URLs, and atmosphere overrides behind child pages or collapsible expanders.
+- **Accessibility first**: `Accessibility` is the first entry under `System`, aggregating presets,
+  flash reduction, and direct links to HUD, audio, and control comfort options.
+- **Handheld readability**: eliminating three-level nesting and single-item orphan pages cuts button
+  presses and keeps rows short and readable on Steam Deck and handheld screens.
+
+### Six-tab navigation tree
 
 | Tab        | Level 1 (root controls)                                                                                                          | Level 2 (child pages, max depth 2)                                                                                                             |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,7 +58,7 @@ registry (`src/ui/screens/settings_pages.cpp`) organize them for players.
 | `Controls` | Button Prompt Style, Vibration strengths and toggles, Screen Shake, Turbo Confirm, Reset Controls                                | `Controller`, `Keyboard`, `Sticks & Triggers`, `Quick Wheel`, `Touch Controls`                                                                 |
 | `System`   | Links grouped by Accessibility, Content, and System                                                                              | `Accessibility Presets` (first), `Mods`, `Mod Store`, `Language & Packs`, `Guides`, `RetroAchievements`, `Updates`, `Diagnostics`, `Developer` |
 
-## Section resets and progressive disclosure
+### Section resets and progressive disclosure
 
 - **Atmosphere & Lighting** (`display.atmosphere`): `Lighting & Shadows`, `Time & Weather`, and
   `Color & Surfaces` are collapsible sections, each with its own scoped reset button plus a page

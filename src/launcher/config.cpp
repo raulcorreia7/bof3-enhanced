@@ -5,6 +5,7 @@
 #include "base/text/strings.h"
 #include "engine/settings/options.h"
 #include "platform/api/host_os.h"
+#include "platform/window/update_process.h"
 #include "updater/content.h"
 #include "updater/update.h"
 
@@ -37,6 +38,7 @@ constexpr std::string_view kSetArgPrefix = "--set=";
 constexpr std::string_view kConfigArgPrefix = "--config=";
 constexpr std::string_view kOutArgPrefix = "--out=";
 constexpr std::string_view kUpdateChannelArgPrefix = "--update-channel=";
+constexpr std::string_view kUpdateDirArgPrefix = "--update-dir=";
 
 std::optional<std::string> StringValue(const toml::node* node)
 {
@@ -515,6 +517,29 @@ void ParseUpdateFlags(const std::vector<std::string>& args, Invocation& out)
         else if (arg == "--update-channel" && i + 1U < args.size())
         {
             ApplyChannelOverride(args[++i], out);
+        }
+        else if (arg.starts_with(kUpdateDirArgPrefix))
+        {
+            const std::string_view dir = core::TrimAscii(arg.substr(kUpdateDirArgPrefix.size()));
+            if (dir.empty())
+            {
+                out.cli_error = "--update-dir requires a directory path";
+            }
+            else
+            {
+                platform::SetUpdateDirOverride(std::filesystem::path(dir));
+            }
+        }
+        else if (arg == "--update-dir")
+        {
+            if (i + 1U < args.size() && !core::TrimAscii(args[i + 1U]).empty())
+            {
+                platform::SetUpdateDirOverride(std::filesystem::path(core::TrimAscii(args[++i])));
+            }
+            else
+            {
+                out.cli_error = "--update-dir requires a directory path";
+            }
         }
     }
 }

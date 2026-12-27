@@ -5,9 +5,9 @@
 #if defined(ENGINE_HAS_SDL)
   #include "console/gpu/scene.h"
 
+  #include "engine/feedback/mechanic_catalog.h"
   #include "engine/feedback/visual_feedback.h"
   #include "engine/settings/options.h"
-  #include "engine/visuals/mechanic_catalog.h"
   #include "features/registry.h"
   #include "platform/video/render_overrides.h"
   #include "platform/video/video.h"

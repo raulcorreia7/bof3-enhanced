@@ -1,8 +1,8 @@
 #include "app/enhanced/session.h"
 
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "engine/data/data_loaders.h"
-#include "engine/feature_flags.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -159,7 +159,7 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
 
 void CheckAreaAutoSaveAndBackup()
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }

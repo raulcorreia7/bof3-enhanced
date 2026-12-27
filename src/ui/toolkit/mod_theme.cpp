@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -25,6 +26,7 @@ namespace
 {
 std::mutex s_theme_mutex;
 std::shared_ptr<const ui::UITheme> s_mod_theme;
+std::atomic<bool> s_has_mod_theme{false};
 
 struct PaletteField
 {
@@ -386,6 +388,7 @@ bool ApplyModTheme(std::string_view toml)
     }
     const std::scoped_lock lock(s_theme_mutex);
     s_mod_theme.swap(next);
+    s_has_mod_theme.store(s_mod_theme != nullptr, std::memory_order_release);
     return true;
 }
 
@@ -436,6 +439,10 @@ bool RegisterThemeSprites(ui::Backend* backend, ui::UITextureBank& bank,
 
 std::shared_ptr<const UITheme> ActiveModTheme()
 {
+    if (!s_has_mod_theme.load(std::memory_order_acquire))
+    {
+        return {};
+    }
     const std::scoped_lock lock(s_theme_mutex);
     return s_mod_theme;
 }

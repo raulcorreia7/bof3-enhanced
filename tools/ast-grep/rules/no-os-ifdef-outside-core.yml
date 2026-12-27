@@ -12,32 +12,8 @@ files:
   - "src/runtime/**"
   - "src/ui/**"
 ignores:
-  - "src/console/psyq/**"
-  # Existing platform-boundary shims (host timer slack, ASan ucontext, PsyZ C ABI, SDL gamepad hints, localtime):
-  - "src/platform/window/host.cpp"
+  # Existing platform-boundary shim (ASan ucontext):
   - "src/console/kernel/kernel.cpp"
-  - "src/console/memcard.cpp"
-  - "src/engine/input/actions.cpp"
-  - "src/ui/screens/overlay.cpp"
-  - "src/engine/saves/saves.cpp"
-  - "src/game/port.h"
-  - "src/app/enhanced/main.cpp"
-  - "src/features/achievements/client.cpp"
-  - "src/features/achievements/client.h"
-  - "src/features/achievements/probe.cpp"
-  - "src/features/achievements/probe.h"
-  - "src/features/mods/script/**"
-  - "src/features/rewind/rewind.cpp"
-  - "src/features/rewind/rewind.h"
-  - "src/runtime/diagnostics/digest_log.cpp"
-  - "src/runtime/diagnostics/digest_log.h"
-  - "src/runtime/game_module_loader.cpp"
-  - "src/runtime/game_module_loader.h"
-  - "src/runtime/machine.cpp"
-  - "src/runtime/machine.h"
-  - "src/runtime/overlay_registry.cpp"
-  - "src/runtime/sim_setup.cpp"
-  - "src/runtime/sim_setup.h"
 rule:
   any:
     - kind: preproc_ifdef

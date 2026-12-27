@@ -6,6 +6,63 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- **Friendly Gamer CLI Flags**
+  - Added ergonomic top-level flags (`--disc`, `--save-dir`, `--widescreen`, `--preset`,
+    `--difficulty`, `--dragon-tier`, `--fps`, `--vsync`, `--scale`, `--mute`, `--fullscreen`,
+    `--windowed`, `--shader-dir`, `--update-dir`, `--replay-config-dir`, `--trace-file`,
+    `--frametime-log`, `--gpu-debug`) that take precedence over legacy environment variables.
+- **Diegetic Walk-In Dev Room & Enemy Menagerie**
+  - Added Room 10 (`Enemy Menagerie`) with 24 visible characters across Grand Hall, Story Boss
+    Coliseum, Endgame & Superboss Sanctum, Enemy Menagerie, Barracks & Armory, and utility rooms.
+  - Added direct in-arena boss and area-formation combat launch (`LaunchInArenaEncounter`,
+    `LaunchInArenaFormation`) with zero warping, blocking-area entry guards
+    (`CanSafelyEnterDevRoomFromField`), and Area 190 encounter suppression.
+- **Virtual-Memory Arenas & Scratch Allocator**
+  - Added `core::memory::VirtualArena` (reserve/commit VM-backed linear arena) and 2-slot
+    `ScopedScratch` in `src/base/memory/` with cross-platform POSIX/Win32/WASM virtual-memory
+    backing.
+
+### Changed
+
+- **Physical-Leading Combat Scaling & Dragon Tier 0-20**
+  - Extended both-sides Dragon Tier scaling up to `DT 20` with physical-leading damage balance,
+    dynamic seeded enemy pack counts (`RollDynamicReinforcementCount`), and single-shout AoE spell
+    crit deduplication.
+  - Verified 392,810 combat permutations in `balance-sim` with 0 invariant violations and 0 stalls,
+    and regenerated all 6 Python balance curve charts in `docs/assets/scaling/`.
+- **Shift-Left Architecture, Monolith Dismantles & Zero-Alloc Hotpaths**
+  - Dismantled 6 monolith source/header files (`src/console/spu/spu.cpp`,
+    `src/platform/video/sdl/internal.h`, `src/ui/screens/dev_room.cpp`, `src/ui/screens/menu.cpp`,
+    `src/app/enhanced/session_boot.cpp`, `src/updater/content.cpp`) and deleted duplicate headers
+    (`src/engine/feature_flags.h`, `src/platform/video/simd_dispatch.h`), shrinking
+    `FILE_SIZE_BASELINE` from 20 to 14 with 0 `ripwire` architecture violations.
+  - Eliminated per-frame HUD heap allocations (`src/ui/screens/hud.cpp`) using fixed stack
+    formatting buffers and skipped per-batch render-override mutex lookups when no overrides are
+    loaded (`src/platform/video/sdl/draw.cpp`).
+  - Consolidated documentation into focused guides (`docs/rendering.md`, `docs/overlay.md`,
+    `docs/testing.md`, `docs/scaling-balance.md`, `docs/dev-room.md`).
+
+### Fixed
+
+- **Victory Screen Confirmation & Battle-Entry Hardening**
+  - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit X-button
+    confirmation instead of skipping through on held input.
+  - Hardened battle-entry and reinforcement spawns against stale pending spawns, unready/null area
+    maps, null encounter tables, and invalid enemy IDs across both regular gameplay and Dev Room
+    arena launches.
+- **Fast CD Loading, GPU VRAM Sync & Dynamic Widescreen**
+  - Fixed `--fast-cd-load` EMI ring-buffer overflows during multi-VBlank stalls by gating fast
+    bursts on `PendingVBlanks() <= 1` and restoring `CdlModeRT` timing guards for real-time XA/STR
+    streams (`src/console/cdrom/cd.cpp`).
+  - Added `FlushBuffer()` synchronization before `ClearImage` and `MoveImage`
+    (`src/console/gpu/gpu.cpp`), cleared stale VRAM frames across RGB24 movie transitions
+    (`src/console/cdrom/movie.cpp`), and marked dynamic widescreen dirty on display
+    horizontal/vertical range and PAL/NTSC mode changes (`src/platform/video/sdl/draw.cpp`).
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
@@ -1272,7 +1329,7 @@ All user-visible changes to the port. The format follows
   (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
 - `--internal-res N` for the internal resolution.
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
-  hang watchdog ([docs/observe.md](docs/observe.md)).
+  hang watchdog ([docs/testing.md](docs/testing.md)).
 - `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
   for listening to a run without a window.
 - The logo movie plays: picture, sound and timing equal the PS1's; Start skips it.
@@ -1388,6 +1445,7 @@ All user-visible changes to the port. The format follows
 [0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.10.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...v0.10.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1410,4 +1468,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...HEAD

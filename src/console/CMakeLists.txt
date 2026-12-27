@@ -24,6 +24,8 @@ set(_psx_sources
     memcard_leaf.cpp
     snapshot.cpp
     spu/spu.cpp
+    spu/spu_reverb.cpp
+    spu/spu_voice.cpp
     gpu/video.cpp
 )
 

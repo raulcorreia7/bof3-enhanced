@@ -33,7 +33,9 @@ class CdDrive
 {
 public:
     static constexpr std::size_t kResultBytes = 8U;
-    static constexpr std::size_t kFastLoadSectorsPerFrame = 24U;
+    // Retail EMI streaming uses a 23-slot ring (indices 1..0x17); exceeding 22 sectors
+    // per VBlank overwrites unconsumed slots in CD_OnReady and triggers retry storms.
+    static constexpr std::size_t kFastLoadSectorsPerFrame = 22U;
 
     using CallbackFn = void (*)(unsigned char intr, unsigned char* result);
 

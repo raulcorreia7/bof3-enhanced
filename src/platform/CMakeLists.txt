@@ -15,6 +15,7 @@ target_sources(
             api/window_host.h
 )
 target_include_directories(platform_api INTERFACE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(platform_api PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 
 if(NOT ENHANCED_HAS_SDL OR NOT BOF3_ENHANCED)
     return()
@@ -41,14 +42,11 @@ bof3_add_library(
         window/frame_pacer.h
         window/host.h
         window/host_events.h
-        input/input_sdl.h
         input/null_input.h
-        input/pad_input.h
         input/touch_pad.h
         window/shared_library.h
         window/update_process.h
         video/ui2d_sdl3.h
-        video/sdl/vulkan_device.h
     PUBLIC_LIBS core platform_api
     PRIVATE_LIBS psx_backend_headers SDL3::SDL3
 )
@@ -61,6 +59,9 @@ if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
             net/http_client.cpp
             net/http_client_os.cpp
             net/transport.cpp
+        HEADERS
+            net/http_client.h
+            net/transport.h
         PUBLIC_LIBS core
         PRIVATE_LIBS SDL3::SDL3
     )
@@ -142,12 +143,15 @@ bof3_add_library(
         video/software_video.cpp
         video/widescreen.cpp
     HEADERS
+        input/input_sdl.h
+        input/pad_input.h
+        video/gpu_frame_replay.h
         video/hdr_color.h
+        video/mpeg1.h
         video/null_video.h
         video/quad_geometry.h
         video/render_overrides.h
         video/shader_hot_reload.h
-        video/simd_dispatch.h
         video/texture_source.h
         video/touch_overlay.h
         video/video.h
@@ -183,7 +187,7 @@ bof3_add_library(
 bof3_add_library(
     tex_upscale
     SOURCES video/tex_upscale.cpp video/upscaler_module_entry.cpp
-    HEADERS video/upscaler_module_abi.h
+    HEADERS video/tex_upscale.h video/upscaler_module_abi.h
     PUBLIC_LIBS video_sdl
 )
 bof3_reuse_pch(stl_pch post_filters tex_upscale)
@@ -206,7 +210,7 @@ if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
         android_disc
         PIC
         SOURCES android/disc_import.cpp
-        HEADERS android/disc_import_abi.h android/disc_import_internal.h
+        HEADERS android/disc_import_abi.h
         PRIVATE_LIBS core libzip::zip ZLIB::ZLIB
         SYSTEM_PRIVATE_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sha1"
     )

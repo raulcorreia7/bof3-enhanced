@@ -3,6 +3,7 @@
 #include "console/spu/audio.h"
 
 #include "engine/diagnostics/metrics.h"
+#include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "platform/api/video_types.h"
@@ -169,6 +170,7 @@ struct HUDScene
     float dragon_tier_pulse = 0.0F;
 };
 
+[[nodiscard]] runtime::ResolvedHUDLayout ResolveActiveHUDLayout(float aspect) noexcept;
 [[nodiscard]] Rect
 ComputeTouchSafePlayRect(const Rect& safe, const platform::input::TouchPadController& pad) noexcept;
 void DrawHUDScene(const Canvas& c, const HUDScene& scene);

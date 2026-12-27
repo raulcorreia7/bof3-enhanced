@@ -2,12 +2,43 @@
 
 #include "console/bus/address_space.h"
 
+#include "base/math/math.h"
+
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 
 namespace psx
 {
+namespace
+{
+std::atomic<int> s_widescreen_host_extra_cols{0};
+std::atomic<int> s_widescreen_visible_extra_cols{0};
+} // namespace
+
+void SetWidescreenHostExtraCols(int extra_cols) noexcept
+{
+    s_widescreen_host_extra_cols.store(core::Clamp(extra_cols, 0, kMaxWidescreenRenderExtraCols),
+                                       std::memory_order_relaxed);
+}
+
+int WidescreenHostExtraCols() noexcept
+{
+    return s_widescreen_host_extra_cols.load(std::memory_order_relaxed);
+}
+
+void SetWidescreenVisibleExtraCols(int extra_cols) noexcept
+{
+    s_widescreen_visible_extra_cols.store(core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols),
+                                          std::memory_order_relaxed);
+}
+
+int WidescreenVisibleExtraCols() noexcept
+{
+    return s_widescreen_visible_extra_cols.load(std::memory_order_relaxed);
+}
+
 void GPURegisters::SetDisplayMode(const VideoDisplayMode& mode) noexcept
 {
     constexpr std::array kWidths{kDefaultWidth, kRetailViewportWidth, 512, 640};

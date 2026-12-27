@@ -63,7 +63,7 @@ the pinned public `bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `
 
 Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
 headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
-[Overlay boundaries](overlay-components.md) for UI boundaries.
+[Overlay](overlay.md) for UI boundaries.
 
 Release builds use `linux-x64-release`, `windows-x64-mingw` and `macos-arm64` on native runners with
 `CMAKE_BUILD_TYPE=Release`. Each `bof3-<edition>-<version>-<os>-<arch>` archive includes the

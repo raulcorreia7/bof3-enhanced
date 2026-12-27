@@ -74,7 +74,7 @@ struct RewindBuffer::Impl
     std::deque<PendingSnapshot> pending;
     std::vector<RewindBuffer::CaptureBuffer> free_staging;
     std::size_t in_flight_bytes = 0U;
-    std::unique_ptr<core::memory::HeapArena> worker_scratch;
+    core::memory::VirtualArena worker_scratch;
     bool worker_running = false;
     bool stop_requested = false;
     bool in_flight = false;
@@ -158,7 +158,7 @@ struct RewindBuffer::Impl
             free_staging.clear();
             UpdateStagingAccountingLocked();
         }
-        worker_scratch.reset();
+        worker_scratch = core::memory::VirtualArena{};
         worker_scratch_bytes_atomic.store(0U, std::memory_order_relaxed);
     }
 
@@ -179,14 +179,13 @@ struct RewindBuffer::Impl
                                         : kMaxWorkerScratchBytes;
         const std::size_t target =
             std::clamp(desired, kMinWorkerScratchBytes, kMaxWorkerScratchBytes);
-        if (!worker_scratch || worker_scratch->Get().Capacity() < target)
+        if (worker_scratch.Capacity() < target)
         {
-            worker_scratch = std::make_unique<core::memory::HeapArena>(target);
-            worker_scratch_bytes_atomic.store(worker_scratch->Get().Capacity(),
-                                              std::memory_order_relaxed);
+            worker_scratch = core::memory::VirtualArena(kMaxWorkerScratchBytes);
         }
-        worker_scratch->Reset();
-        return worker_scratch->Get();
+        worker_scratch.Reset();
+        worker_scratch_bytes_atomic.store(worker_scratch.Committed(), std::memory_order_relaxed);
+        return worker_scratch.Get();
     }
 
     void WorkerLoop()
@@ -436,7 +435,7 @@ struct RewindBuffer::Impl
         std::deque<Gop>().swap(gops);
         std::vector<std::uint8_t>().swap(active_keyframe);
         codec.ReleaseState();
-        worker_scratch.reset();
+        worker_scratch = core::memory::VirtualArena{};
         worker_scratch_bytes_atomic.store(0U, std::memory_order_relaxed);
         frame_count = 0;
         stored_bytes = 0;

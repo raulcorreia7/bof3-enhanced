@@ -30,24 +30,24 @@
 <text x="350.6" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv150</text>
 <text x="406.3" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv200</text>
 <text x="462.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv255</text>
-<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="72.0,300.0 127.7,289.3 183.4,289.3 239.1,278.7 294.9,257.3 350.6,241.3 406.3,230.7 462.0,225.3"/>
+<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="72.0,300.0 127.7,284.0 183.4,289.3 239.1,278.7 294.9,257.3 350.6,241.3 406.3,230.7 462.0,220.0"/>
 <circle cx="72.0" cy="300.0" r="3.2" fill="#4cc9f0"/>
-<circle cx="127.7" cy="289.3" r="3.2" fill="#4cc9f0"/>
+<circle cx="127.7" cy="284.0" r="3.2" fill="#4cc9f0"/>
 <circle cx="183.4" cy="289.3" r="3.2" fill="#4cc9f0"/>
 <circle cx="239.1" cy="278.7" r="3.2" fill="#4cc9f0"/>
 <circle cx="294.9" cy="257.3" r="3.2" fill="#4cc9f0"/>
 <circle cx="350.6" cy="241.3" r="3.2" fill="#4cc9f0"/>
 <circle cx="406.3" cy="230.7" r="3.2" fill="#4cc9f0"/>
-<circle cx="462.0" cy="225.3" r="3.2" fill="#4cc9f0"/>
-<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="72.0,300.0 127.7,273.3 183.4,262.7 239.1,252.0 294.9,236.0 350.6,225.3 406.3,220.0 462.0,220.0"/>
-<circle cx="72.0" cy="300.0" r="3.2" fill="#f77f00"/>
-<circle cx="127.7" cy="273.3" r="3.2" fill="#f77f00"/>
-<circle cx="183.4" cy="262.7" r="3.2" fill="#f77f00"/>
-<circle cx="239.1" cy="252.0" r="3.2" fill="#f77f00"/>
-<circle cx="294.9" cy="236.0" r="3.2" fill="#f77f00"/>
-<circle cx="350.6" cy="225.3" r="3.2" fill="#f77f00"/>
-<circle cx="406.3" cy="220.0" r="3.2" fill="#f77f00"/>
-<circle cx="462.0" cy="220.0" r="3.2" fill="#f77f00"/>
+<circle cx="462.0" cy="220.0" r="3.2" fill="#4cc9f0"/>
+<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="72.0,310.7 127.7,289.3 183.4,278.7 239.1,262.7 294.9,246.7 350.6,236.0 406.3,230.7 462.0,225.3"/>
+<circle cx="72.0" cy="310.7" r="3.2" fill="#f77f00"/>
+<circle cx="127.7" cy="289.3" r="3.2" fill="#f77f00"/>
+<circle cx="183.4" cy="278.7" r="3.2" fill="#f77f00"/>
+<circle cx="239.1" cy="262.7" r="3.2" fill="#f77f00"/>
+<circle cx="294.9" cy="246.7" r="3.2" fill="#f77f00"/>
+<circle cx="350.6" cy="236.0" r="3.2" fill="#f77f00"/>
+<circle cx="406.3" cy="230.7" r="3.2" fill="#f77f00"/>
+<circle cx="462.0" cy="225.3" r="3.2" fill="#f77f00"/>
 <rect x="500.0" y="72.0" width="460.0" height="326.0" fill="#171f27" stroke="#26323e" rx="8"/>
 <text x="514.0" y="94.0" fill="#e6edf3" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="13" font-weight="600">Crit-Weighted Expected DPR (Physical vs Spell)</text>
 <rect x="514.0" y="99.0" width="11" height="11" fill="#4cc9f0" rx="2"/>
@@ -57,13 +57,13 @@
 <line x1="552.0" y1="364.0" x2="942.0" y2="364.0" stroke="#26323e" stroke-dasharray="3,3"/>
 <text x="544.0" y="368.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">0</text>
 <line x1="552.0" y1="304.0" x2="942.0" y2="304.0" stroke="#26323e" stroke-dasharray="3,3"/>
-<text x="544.0" y="308.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">545</text>
+<text x="544.0" y="308.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">549</text>
 <line x1="552.0" y1="244.0" x2="942.0" y2="244.0" stroke="#26323e" stroke-dasharray="3,3"/>
-<text x="544.0" y="248.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1089</text>
+<text x="544.0" y="248.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1098</text>
 <line x1="552.0" y1="184.0" x2="942.0" y2="184.0" stroke="#26323e" stroke-dasharray="3,3"/>
-<text x="544.0" y="188.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1634</text>
+<text x="544.0" y="188.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">1647</text>
 <line x1="552.0" y1="124.0" x2="942.0" y2="124.0" stroke="#26323e" stroke-dasharray="3,3"/>
-<text x="544.0" y="128.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">2179</text>
+<text x="544.0" y="128.0" text-anchor="end" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">2196</text>
 <text x="552.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv15</text>
 <text x="607.7" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv30</text>
 <text x="663.4" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv50</text>
@@ -72,22 +72,22 @@
 <text x="830.6" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv150</text>
 <text x="886.3" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv200</text>
 <text x="942.0" y="380.0" text-anchor="middle" fill="#9aa7b4" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10">Lv255</text>
-<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="552.0,345.5 607.7,320.6 663.4,301.7 719.1,287.6 774.9,265.9 830.6,227.7 886.3,187.2 942.0,145.8"/>
-<circle cx="552.0" cy="345.5" r="3.2" fill="#4cc9f0"/>
-<circle cx="607.7" cy="320.6" r="3.2" fill="#4cc9f0"/>
-<circle cx="663.4" cy="301.7" r="3.2" fill="#4cc9f0"/>
-<circle cx="719.1" cy="287.6" r="3.2" fill="#4cc9f0"/>
-<circle cx="774.9" cy="265.9" r="3.2" fill="#4cc9f0"/>
-<circle cx="830.6" cy="227.7" r="3.2" fill="#4cc9f0"/>
-<circle cx="886.3" cy="187.2" r="3.2" fill="#4cc9f0"/>
+<polyline fill="none" stroke="#4cc9f0" stroke-width="2.4" points="552.0,345.6 607.7,320.5 663.4,302.2 719.1,288.2 774.9,266.7 830.6,228.8 886.3,188.6 942.0,145.8"/>
+<circle cx="552.0" cy="345.6" r="3.2" fill="#4cc9f0"/>
+<circle cx="607.7" cy="320.5" r="3.2" fill="#4cc9f0"/>
+<circle cx="663.4" cy="302.2" r="3.2" fill="#4cc9f0"/>
+<circle cx="719.1" cy="288.2" r="3.2" fill="#4cc9f0"/>
+<circle cx="774.9" cy="266.7" r="3.2" fill="#4cc9f0"/>
+<circle cx="830.6" cy="228.8" r="3.2" fill="#4cc9f0"/>
+<circle cx="886.3" cy="188.6" r="3.2" fill="#4cc9f0"/>
 <circle cx="942.0" cy="145.8" r="3.2" fill="#4cc9f0"/>
-<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="552.0,350.9 607.7,333.2 663.4,311.8 719.1,301.1 774.9,287.6 830.6,261.1 886.3,232.0 942.0,203.2"/>
-<circle cx="552.0" cy="350.9" r="3.2" fill="#f77f00"/>
-<circle cx="607.7" cy="333.2" r="3.2" fill="#f77f00"/>
-<circle cx="663.4" cy="311.8" r="3.2" fill="#f77f00"/>
-<circle cx="719.1" cy="301.1" r="3.2" fill="#f77f00"/>
-<circle cx="774.9" cy="287.6" r="3.2" fill="#f77f00"/>
-<circle cx="830.6" cy="261.1" r="3.2" fill="#f77f00"/>
-<circle cx="886.3" cy="232.0" r="3.2" fill="#f77f00"/>
-<circle cx="942.0" cy="203.2" r="3.2" fill="#f77f00"/>
+<polyline fill="none" stroke="#f77f00" stroke-width="2.4" points="552.0,351.4 607.7,334.8 663.4,314.7 719.1,304.4 774.9,291.9 830.6,267.3 886.3,240.1 942.0,212.4"/>
+<circle cx="552.0" cy="351.4" r="3.2" fill="#f77f00"/>
+<circle cx="607.7" cy="334.8" r="3.2" fill="#f77f00"/>
+<circle cx="663.4" cy="314.7" r="3.2" fill="#f77f00"/>
+<circle cx="719.1" cy="304.4" r="3.2" fill="#f77f00"/>
+<circle cx="774.9" cy="291.9" r="3.2" fill="#f77f00"/>
+<circle cx="830.6" cy="267.3" r="3.2" fill="#f77f00"/>
+<circle cx="886.3" cy="240.1" r="3.2" fill="#f77f00"/>
+<circle cx="942.0" cy="212.4" r="3.2" fill="#f77f00"/>
 </svg>

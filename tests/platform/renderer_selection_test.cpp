@@ -804,15 +804,13 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
 
     // GPUNotifyWindowResized and GPUNotifyDisplayChanged mark dirty and queue re-resolution.
     gpu.present.display_target_dirty = false;
-    gpu.present.pending_widescreen_extra_cols.reset();
+    gpu.present.widescreen.dirty = false;
     platform::gfx::detail::GPUNotifyWindowResized(2560, 1080);
-    CHECK((gpu.present.display_target_dirty &&
-           gpu.present.pending_widescreen_extra_cols.has_value()));
+    CHECK((gpu.present.display_target_dirty && gpu.present.widescreen.dirty));
     gpu.present.display_target_dirty = false;
-    gpu.present.pending_widescreen_extra_cols.reset();
+    gpu.present.widescreen.dirty = false;
     platform::gfx::detail::GPUNotifyDisplayChanged();
-    CHECK((gpu.present.display_target_dirty &&
-           gpu.present.pending_widescreen_extra_cols.has_value()));
+    CHECK((gpu.present.display_target_dirty && gpu.present.widescreen.dirty));
 
     // SyncLiveWidescreenForSwapchain adapts on the same frame when render_extra is unchanged.
     gpu.res.headless_mode = false;
@@ -928,6 +926,57 @@ TEST_CASE("software_video: Scanout honors AspectMode and scales shake by actual 
     SetAspectMode(static_cast<int>(prev_mode));
     ShutdownPlatform();
     SetPreferredRenderer(prev_pref);
+}
+
+TEST_CASE("rgb24_transition: entry zeros shadow and exit disables wide during rgb24")
+{
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const bool prev_rgb24 = gpu.display_rgb24;
+    const int prev_x = gpu.disp_x;
+    const int prev_y = gpu.disp_y;
+    const int prev_w = gpu.disp_w;
+    const int prev_h = gpu.disp_h;
+    const bool prev_on = gpu.disp_on;
+    const int prev_extra = psx::WidescreenHostExtraCols();
+
+    gpu.disp_x = 0;
+    gpu.disp_y = 0;
+    gpu.disp_w = 320;
+    gpu.disp_h = 240;
+    gpu.disp_on = true;
+    psx::SetWidescreenHostExtraCols(64);
+
+    // Non-RGB24 allows wide display; RGB24 forbids it.
+    gpu.display_rgb24 = false;
+    CHECK(platform::gfx::detail::CanUseWideDisplay(gpu));
+    CHECK(platform::gfx::detail::CanDropDisplayTargetsForWide());
+
+    // Pre-fill shadow with non-zero stale 15-bit pixels before RGB24 entry.
+    gpu.targets.rgb24_shadow.assign(platform::gfx::detail::kVRAMPixels, 0x7FFFU);
+    gpu.targets.rgb24_shadow_valid = true;
+
+    gpu.display_rgb24 = true;
+    platform::gfx::detail::TransitionDisplayColorMode(gpu, false);
+    CHECK(!platform::gfx::detail::CanUseWideDisplay(gpu));
+    CHECK(!platform::gfx::detail::CanDropDisplayTargetsForWide());
+    CHECK(gpu.targets.rgb24_shadow_valid);
+    CHECK(gpu.targets.rgb24_shadow[0] == 0U);
+    CHECK(gpu.targets.rgb24_dirty);
+    CHECK(platform::gfx::detail::ResolvePresentTargetKind(gpu, true) ==
+          platform::gfx::PresentTargetKind::Rgb24Native);
+
+    // Exit RGB24 returns to normal target selection and syncs shadow need.
+    gpu.display_rgb24 = false;
+    platform::gfx::detail::TransitionDisplayColorMode(gpu, true);
+    CHECK(platform::gfx::detail::CanUseWideDisplay(gpu));
+
+    gpu.display_rgb24 = prev_rgb24;
+    gpu.disp_x = prev_x;
+    gpu.disp_y = prev_y;
+    gpu.disp_w = prev_w;
+    gpu.disp_h = prev_h;
+    gpu.disp_on = prev_on;
+    psx::SetWidescreenHostExtraCols(prev_extra);
 }
 
 } // namespace

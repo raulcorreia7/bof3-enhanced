@@ -540,12 +540,13 @@ void TestFastCdBurstCapAndBackpressure()
     DeliverCdSectors();
     CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
 
-    // Fast CD load keeps delivering kFastLoadSectorsPerFrame even during multi-VBlank waits.
+    // Fast CD load pauses bursting while PendingVBlanks() > 1 so un-drained EMI rings cannot
+    // overflow during multi-VBlank stalls, then resumes full bursts once PendingVBlanks() <= 1.
     ActiveConsole()->events.SetPendingVBlanks(2);
     s_fast_ready_calls = 0U;
     s_fast_consume_limit = 100U;
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
+    CHECK(s_fast_ready_calls < CdDrive::kFastLoadSectorsPerFrame);
     ConsumeOneVBlank();
     s_fast_ready_calls = 0U;
     DeliverCdSectors();

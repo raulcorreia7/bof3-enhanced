@@ -174,7 +174,7 @@ class WorkflowValidationTest(unittest.TestCase):
                         )
 
         for path in sorted((REPO_ROOT / "tools").rglob("*.py")):
-            if path.resolve() == Path(__file__).resolve() or path.name == "test_analyze.py":
+            if path.resolve() == Path(__file__).resolve():
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             self.assertIsNone(pillow_re.search(text), f"{path}: forbidden PIL/Pillow reference")

@@ -154,6 +154,7 @@ jobs:
             -DCMAKE_C_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer"
           cmake --build --preset linux-x64 --target all -- -l "$(nproc)"
+          cmake --build --preset linux-x64 --target all_verify_interface_header_sets -- -l "$(nproc)"
           ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)" --test-load "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}

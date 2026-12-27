@@ -2,8 +2,6 @@
 
 #include "console/gpu/scene.h"
 
-#include "platform/video/video.h"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -216,6 +214,8 @@ ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
 [[nodiscard]] std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out,
                                                      std::size_t capacity) noexcept;
 [[nodiscard]] std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules();
+[[nodiscard]] std::size_t FillEffectiveVRAMLightRules(RenderVRAMLightRule* out,
+                                                      std::size_t capacity) noexcept;
 
 void SetRenderImpulsesEnabled(bool enabled) noexcept;
 [[nodiscard]] bool AreRenderImpulsesEnabled() noexcept;

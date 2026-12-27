@@ -2166,12 +2166,14 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
         return;
     }
     FieldEnvironment field = gpu.present.pages[page].environment;
-    const RenderAtmosphereOverride atmo = ResolveAtmosphereForArea(field.area_id);
+    const RenderAtmosphereOverride atmo = gpu.present.render_overrides_any
+                                              ? ResolveAtmosphereForArea(field.area_id)
+                                              : RenderAtmosphereOverride{};
     field.region = atmo.region.value_or(field.region);
     StepWeatherForCurrentTick(gpu, field);
     NotifySustainedAura(gpu, field);
     const float fade = UpdateSceneFade(gpu, field.region);
-    const bool has_dyn_lights = HasDynamicRenderLights();
+    const bool has_dyn_lights = gpu.present.render_overrides_any && HasDynamicRenderLights();
     const RadianceLightMode rad_mode = gpu.present.LightMode();
     const bool sources = rad_mode == RadianceLightMode::AllLighting ||
                          gpu.present.pages[page].light_sources || has_dyn_lights;
@@ -2182,10 +2184,9 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     const float user_sun = DayPhaseNorm(field, gpu.present.field_effects);
     const float sun_phase =
         (atmo.builtin_only && user_sun >= 0.0F) ? user_sun : atmo.day_phase.value_or(user_sun);
-    auto* mask = slot.target.Get();
-    ExecuteSceneLightingPasses(cmd, src, plan, view, mask, field, midpoint, page, sun_phase, fade,
-                               atmo);
-    QueuePendingBattleReveal(gpu, plan, view, mask, midpoint, page);
+    ExecuteSceneLightingPasses(cmd, src, plan, view, slot.target.Get(), field, midpoint, page,
+                               sun_phase, fade, atmo);
+    QueuePendingBattleReveal(gpu, plan, view, slot.target.Get(), midpoint, page);
 }
 
 void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
@@ -2204,11 +2205,6 @@ void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int p
     {
         RunCmaa2Pass(cmd, cur, post_w, post_h);
     }
-}
-
-bool IsWorldStylisticEffect(DisplayEffect effect) noexcept
-{
-    return IsWorldStylisticDisplayEffect(effect);
 }
 
 PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsigned dh,
@@ -2232,7 +2228,7 @@ PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsig
 void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
                                  DisplayEffect effect)
 {
-    if (!IsWorldStylisticEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
+    if (!IsWorldStylisticDisplayEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
     {
         return;
     }
@@ -2318,7 +2314,7 @@ bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTex
                           SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
                           int& output_filter, DisplayEffect effect)
 {
-    if (IsWorldStylisticEffect(effect))
+    if (IsWorldStylisticDisplayEffect(effect))
     {
         return false;
     }
@@ -2468,7 +2464,7 @@ void WarmPostFilterPipelines()
         if (blob.spv != nullptr)
         {
             const SDL_GPUTextureFormat fmt =
-                IsWorldStylisticEffect(effect) ? ScenePostFmt() : screen;
+                IsWorldStylisticDisplayEffect(effect) ? ScenePostFmt() : screen;
             (void)EnsurePostPipeline(PostPass(DisplayEffectSlot(effect)), blob.spv, blob.len, fmt,
                                      kOneSampler);
         }

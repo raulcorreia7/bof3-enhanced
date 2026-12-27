@@ -6,13 +6,13 @@ its owning code, the source wins and this index should be updated.
 
 ## Getting started and playing
 
-| Document                     | Purpose                                                                                                    | Owner subsystem                                                  |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [play.md](play.md)           | First-run setup, updates, pack installation, saves, and troubleshooting (packaged as archive `README.md`). | `src/launcher/`, `src/app/enhanced/`                             |
-| [settings.md](settings.md)   | Controls, display and lighting options, saves, CLI flags, log paths, and TOML reference.                   | `src/engine/settings/`                                           |
-| [updates.md](updates.md)     | Launcher auto-updates, CLI update tools, rollback, and mod catalog downloads.                              | `src/updater/`, `src/launcher/`, `src/features/mods/mod_store.h` |
-| [verifying.md](verifying.md) | SHA-256 checksums, Sigstore build-provenance attestations, and SPDX SBOM verification.                     | `.github/workflows/release.yml`, `tools/check_release_assets.py` |
-| [qol.md](qol.md)             | Quality-of-life feature design choices and their impact on faithful play.                                  | `src/game/qol/`, `src/engine/settings/`                          |
+| Document                     | Purpose                                                                                                   | Owner subsystem                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [play.md](play.md)           | First-run setup, CLI flags, updates, pack installation, saves, and troubleshooting (archive `README.md`). | `src/launcher/`, `src/app/enhanced/`                             |
+| [settings.md](settings.md)   | CLI flags, controls, display and lighting options, saves, log paths, and TOML reference.                  | `src/engine/settings/`                                           |
+| [updates.md](updates.md)     | Launcher auto-updates, CLI update tools, rollback, and mod catalog downloads.                             | `src/updater/`, `src/launcher/`, `src/features/mods/mod_store.h` |
+| [verifying.md](verifying.md) | SHA-256 checksums, Sigstore build-provenance attestations, and SPDX SBOM verification.                    | `.github/workflows/release.yml`, `tools/check_release_assets.py` |
+| [qol.md](qol.md)             | Quality-of-life feature design choices and their impact on faithful play.                                 | `src/game/qol/`, `src/engine/settings/`                          |
 
 ## Modding and localization
 
@@ -20,39 +20,33 @@ its owning code, the source wins and this index should be updated.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | [packs.md](packs.md)               | Selectable `.pk4` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/features/mods/`, `tools/mods/validate_bundle.py`             |
 | [mod-api.md](mod-api.md)           | Luau scripting API, manifest settings, capabilities, data tables, hooks, and SDK modules.         | `src/features/mods/script/`, `src/api/mod/mod_api.h`, `sdk/luau/` |
-| [localization.md](localization.md) | Overlay menu languages, disc text export, catalog format, packaging, and bitmap glyphs.           | `src/features/mods/languages.cpp`, `src/game/text/`               |
+| [localization.md](localization.md) | Overlay menu languages, disc text export, `l10n_tool.py import`, catalog schema, and fonts.       | `src/features/mods/languages.cpp`, `src/game/text/`               |
 
 ## Architecture and APIs
 
-| Document                                                             | Purpose                                                                                            | Owner subsystem                                                                |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [architecture.md](architecture.md)                                   | Layer graph, public surface, directory layout, caching, and five runtime journeys.                 | `src/`, `arch_rules.txt`                                                       |
-| [coding-style.md](coding-style.md)                                   | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.           | `src/`, `.clang-format`                                                        |
-| [hook-abi.md](hook-abi.md)                                           | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                              | `src/api/hooks/bof3_hook_abi.h`                                                |
-| [tiers.md](tiers.md)                                                 | Edition contract between Classic and Enhanced, feature modules, and `--vanilla` parity.            | `CMakeLists.txt`, `src/features/`                                              |
-| [classic.md](classic.md)                                             | Classic contract, host policies, link graph, and `bof3-classic-headless` runner.                   | `src/app/classic/`, `src/platform/classic/`                                    |
-| [overlay-components.md](overlay-components.md)                       | Where settings menu rows, pages, and overlay widgets live.                                         | `src/ui/screens/settings.cpp`, `src/ui/toolkit/`                               |
-| [overlay-architecture.md](overlay-architecture.md)                   | Six-tab, max-2-level overlay information architecture and UX rationale.                            | `src/engine/settings/settings_meta.cpp`, `src/ui/screens/settings_pages.cpp`   |
-| [virtual-disc.md](virtual-disc.md)                                   | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                     | `src/console/cdrom/`                                                           |
-| [pgxp-spike.md](pgxp-spike.md)                                       | Subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`).          | `src/console/gpu/`, `src/platform/video/`                                      |
-| [motion-smoothing-architecture.md](motion-smoothing-architecture.md) | Pre-projection 3D transform, camera SLERP, discontinuity epochs, and high-Hz VRR motion smoothing. | `src/console/gpu/`, `src/game/`, `src/platform/video/`, `src/platform/window/` |
-| [retroachievements.md](retroachievements.md)                         | Optional offline RetroAchievements probe and integration boundaries.                               | `src/features/achievements/`                                                   |
-| [scaling-balance.md](scaling-balance.md)                             | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and 392k-perm simulator data. | `src/scaling/`, `tools/balance_sim/`                                           |
+| Document                                     | Purpose                                                                                                 | Owner subsystem                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [architecture.md](architecture.md)           | Layer graph, `VirtualArena`/`ScopedScratch`, `simd_dispatch.h`, `ScenePhase`, layout, and journeys.     | `src/`, `arch_rules.txt`                                                       |
+| [coding-style.md](coding-style.md)           | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.                | `src/`, `.clang-format`                                                        |
+| [hook-abi.md](hook-abi.md)                   | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                                   | `src/api/hooks/bof3_hook_abi.h`                                                |
+| [classic.md](classic.md)                     | Classic vs Enhanced edition contract, feature modules, `--vanilla` parity, and `bof3-classic-headless`. | `CMakeLists.txt`, `src/features/`, `src/app/headless.cpp`                      |
+| [overlay.md](overlay.md)                     | Six-tab overlay information architecture, component boundaries, `Canvas`/`IDrawBackend`, navigation.    | `src/ui/screens/settings*.cpp`, `src/ui/toolkit/`                              |
+| [rendering.md](rendering.md)                 | PGXP subpixel precision, widescreen/ultrawide, 60-240+ fps motion smoothing, and RGB24 transitions.     | `src/console/gpu/`, `src/game/`, `src/platform/video/`, `src/platform/window/` |
+| [virtual-disc.md](virtual-disc.md)           | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                          | `src/console/cdrom/`                                                           |
+| [retroachievements.md](retroachievements.md) | Optional offline RetroAchievements probe and integration boundaries.                                    | `src/features/achievements/`                                                   |
+| [scaling-balance.md](scaling-balance.md)     | Scaling curves, Dragon Tier monotonicity, crit catch-up, turn regen, and 392k-perm simulator data.      | `src/scaling/`, `tools/balance_sim/`                                           |
 
 ## Building, testing, and measurement
 
-| Document                                         | Purpose                                                                                | Owner subsystem                                               |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [building.md](building.md)                       | Requirements, CMake presets, quick builds, Android cross-build, and check commands.    | `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `android/` |
-| [porting.md](porting.md)                         | Adding a platform preset and running lockstep parity/divergence workflows.             | `src/platform/`, `tools/reference/`                           |
-| [testing.md](testing.md)                         | Test layer selection, unit-test framework, gameplay checks, and checkpoint replay.     | `tests/`, `tools/checkpoints.py`                              |
-| [ui-graphics-testing.md](ui-graphics-testing.md) | Graphics permutation matrix, visual FX checks, and overlay UI verification steps.      | `src/platform/video/`, `src/ui/`, `tests/console/`            |
-| [routes.md](routes.md)                           | Scripted simulation route syntax, crash bundle replay, and retail test cases.          | `tests/routes/`, `tools/route.py`, `tools/simulate.py`        |
-| [observe.md](observe.md)                         | Headless capture outputs (`report.json` schema 1), runtime tracing, and profiling.     | `tools/simulate.py`, `src/engine/diagnostics/`                |
-| [timing.md](timing.md)                           | Interpreting seven-column VBlank digest logs and display cadence runs.                 | `tools/reference/`, `src/engine/diagnostics/`                 |
-| [benchmarking.md](benchmarking.md)               | Local gameplay benchmarks, scenarios, metrics, and baseline comparison.                | `tools/bench.py`                                              |
-| [dev-room.md](dev-room.md)                       | Developer-mode debugging workbench, world room layout, and registration API.           | `src/api/runtime/dev_room.h`, `src/ui/screens/dev_room.h`     |
-| [developer-mode.md](developer-mode.md)           | `--dev-mode`, hotkeys, hot reload, console commands, Profiler HUD, and Inspector tabs. | `src/engine/dev/`, `src/ui/screens/{console,dev_hud}.*`       |
+| Document                               | Purpose                                                                                            | Owner subsystem                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [building.md](building.md)             | Requirements, CMake presets, quick builds, Android cross-build, and check commands.                | `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `android/` |
+| [porting.md](porting.md)               | Adding a platform preset and running lockstep parity/divergence workflows.                         | `src/platform/`, `tools/reference/`                           |
+| [testing.md](testing.md)               | Test layers, doctest, checkpoints, headless `report.json`/tracing, and UI/graphics testing matrix. | `tests/`, `tools/checkpoints.py`, `src/engine/diagnostics/`   |
+| [routes.md](routes.md)                 | Scripted simulation route syntax, crash bundle replay, retail cases, and VBlank digest timing.     | `tests/routes/`, `tools/route.py`, `tools/simulate.py`        |
+| [benchmarking.md](benchmarking.md)     | Local gameplay benchmarks, scenarios, metrics, and baseline comparison.                            | `tools/bench.py`                                              |
+| [dev-room.md](dev-room.md)             | Developer-mode debugging workbench, world room layout, and registration API.                       | `src/api/runtime/dev_room.h`, `src/ui/screens/dev_room.h`     |
+| [developer-mode.md](developer-mode.md) | `--dev-mode`, hotkeys, hot reload, console commands, Profiler HUD, and Inspector tabs.             | `src/engine/dev/`, `src/ui/screens/{console,dev_hud}.*`       |
 
 ## Releases, CI, and deployment
 

@@ -2,7 +2,7 @@
 
 #include "base/fs/fs.h"
 #if defined(ENGINE_HAS_SDL)
-  #include "engine/visuals/mechanic_catalog.h"
+  #include "engine/feedback/mechanic_catalog.h"
 #endif
 #include "runtime/encounter_tier_overrides.h"
 #include "scaling/toml_codec.h"

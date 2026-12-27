@@ -289,12 +289,17 @@ Vec2 MeasureUIText(const Canvas& c, std::string_view text, float size, const ui:
     return LayoutGameText(c, GameFontScale(c, size), text, theme, bold);
 }
 
-std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
-                      const ui::UITheme& theme, bool bold)
+std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::string_view text,
+                               float size, float max_w, const ui::UITheme& theme, bool bold)
 {
     if (!theme.HasGameFont())
     {
-        return c.Fit(text, size, max_w, bold);
+        if (c.Measure(text, size, bold).x <= max_w)
+        {
+            return text;
+        }
+        scratch = c.Fit(text, size, max_w, bold);
+        return scratch;
     }
     constexpr float kSlack = 0.5F;
     constexpr std::string_view kEllipsis = "...";
@@ -341,17 +346,29 @@ std::string FitUIText(const Canvas& c, std::string_view text, float size, float 
     }
     if (std::max(prev_max_w, line_w) <= max_w + kSlack)
     {
-        return std::string(text);
+        return text;
     }
     if (ellipsis_w > max_w)
     {
         return {};
     }
+    scratch.clear();
+    scratch.reserve(best_prefix + kEllipsis.size());
+    scratch.append(text.substr(0U, best_prefix));
+    scratch.append(kEllipsis);
+    return scratch;
+}
+
+std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
+                      const ui::UITheme& theme, bool bold)
+{
     std::string out;
-    out.reserve(best_prefix + kEllipsis.size());
-    out.append(text.substr(0U, best_prefix));
-    out.append(kEllipsis);
-    return out;
+    const std::string_view fitted = FitUITextInto(out, c, text, size, max_w, theme, bold);
+    if (fitted.data() == out.data())
+    {
+        return out;
+    }
+    return std::string(fitted);
 }
 
 void DrawUIText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,

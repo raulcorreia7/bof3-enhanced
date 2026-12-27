@@ -43,6 +43,7 @@ extern "C"
 
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(s32* x, s32* y);
+    int CheatReadVictoryStage(int* ui_step, int* ui_mode);
 }
 
 enum : std::uint16_t
@@ -296,6 +297,23 @@ void ApplyMessageSpeed(int multiplier)
     {
         FinishInstantMessage();
     }
+}
+
+int CheatReadVictoryStage(int* ui_step, int* ui_mode)
+{
+    if (g_Battle.phase.mode != BATTLE_MODE_RESULT || !BATTLE_IS_VICTORY())
+    {
+        return 0;
+    }
+    if (ui_step != nullptr)
+    {
+        *ui_step = static_cast<int>(g_Battle.ui_step);
+    }
+    if (ui_mode != nullptr)
+    {
+        *ui_mode = static_cast<int>(g_Battle.ui_mode);
+    }
+    return 1;
 }
 
 int ReadPartyPosition(s32* x, s32* y)

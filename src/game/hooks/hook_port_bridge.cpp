@@ -41,10 +41,20 @@ using bof3::detail::OverlayReplacement;
 void ExecuteBattleSpawn(const HookRegistry& hooks, bof3::ExtendedState& ext,
                         const bof3::EnemySpawnRequest& req, std::uint32_t current) noexcept
 {
+    constexpr std::uint32_t kInvalidEnemyId = 0xFFFFU;
+    if (req.enemy_id >= kInvalidEnemyId)
+    {
+        core::Log::Warn("hooks", "Skipped invalid battle spawn enemy_id={}", req.enemy_id);
+        return;
+    }
     std::uint32_t slot = current;
     if (req.slot >= 0 && std::cmp_less(req.slot, hooks.battle_spawn.max_slots))
     {
         slot = static_cast<std::uint32_t>(req.slot);
+    }
+    if (slot >= hooks.battle_spawn.max_slots)
+    {
+        return;
     }
     if (req.has_scale)
     {
@@ -263,6 +273,7 @@ extern "C"
         else if (id == HOOK_BATTLE_END)
         {
             bof3::HookSystem::ClearBattleSpawn();
+            bof3::ActiveExtendedState().ClearPendingSpawns();
         }
         std::va_list context;
         va_start(context, id);

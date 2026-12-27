@@ -64,6 +64,46 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
     return port1;
 }
 
+std::uint16_t VictoryInputGuard::Apply(std::uint16_t raw_port1, bool in_victory, int ui_step,
+                                       int ui_mode, std::uint16_t confirm_bit) noexcept
+{
+    if (!in_victory)
+    {
+        Reset();
+        return raw_port1;
+    }
+    constexpr int kStageShift = 8;
+    constexpr int kExpStep = 0;
+    constexpr int kExpWaitMode = 2;
+    constexpr int kRewardsStep = 2;
+    constexpr int kRewardsPreMode = 0;
+    constexpr int kRewardsWaitMode = 1;
+    const int stage = (ui_step << kStageShift) | (ui_mode & kMaxLevelLockMask);
+    if (!active || stage != last_stage)
+    {
+        active = true;
+        last_stage = stage;
+        require_release = true;
+    }
+    // Retail battle_victory.c checks g_PadStates[0].held != 0 (any button), which under
+    // fast-cd-load causes a single tap or held direction/shoulder to blow past EXP and loot.
+    // On static wait panels, restrict input to confirm_bit (X) and require a fresh press.
+    const bool is_static_wait =
+        (ui_step == kExpStep && ui_mode == kExpWaitMode) ||
+        (ui_step == kRewardsStep && (ui_mode == kRewardsPreMode || ui_mode == kRewardsWaitMode));
+    const std::uint16_t filtered =
+        is_static_wait ? static_cast<std::uint16_t>(raw_port1 & confirm_bit) : raw_port1;
+    if (require_release)
+    {
+        if ((raw_port1 & confirm_bit) == 0U && (!is_static_wait ? raw_port1 == 0U : true))
+        {
+            require_release = false;
+        }
+        return 0U;
+    }
+    return filtered;
+}
+
 namespace
 {
 void FillCheatFrameEconomy(runtime::CheatFrame& out, const CheatSettings& s, bool hardcore_locked,

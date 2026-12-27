@@ -31,11 +31,23 @@ struct BattleHealth
     std::uint32_t maximum = 0;
 };
 
+enum class ScenePhase : std::uint8_t
+{
+    BootOrFrontend = 0,
+    AttractDemo,
+    Credits,
+    Loading,
+    InGameMenu,
+    DevRoom,
+    Gameplay,
+};
+
 struct SceneState
 {
     std::int32_t scenario_id = 0;
     bool has_position = false;
     bool has_battle = false;
+    ScenePhase phase = ScenePhase::BootOrFrontend;
 };
 
 inline constexpr int kTitleSettingsArtW = 128;

@@ -1,13 +1,12 @@
 #include "engine/settings/settings_table.h"
 
 #include "api/runtime/gameplay.h"
-#include "engine/feature_flags.h"
+#include "base/feature_flags.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
 #include "platform/api/video_types.h"
-#include "platform/video/hdr_color.h"
 #include "scaling/formulas.h"
 
 #include <algorithm>
@@ -592,7 +591,7 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
     {
         combined.insert(combined.end(), group.begin(), group.end());
     }
-    if constexpr (!kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         std::erase_if(combined,
                       [](const SettingSpec& spec)

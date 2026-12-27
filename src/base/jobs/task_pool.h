@@ -6,9 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <thread>
 #include <utility>
-#include <vector>
 
 namespace core::jobs
 {
@@ -144,7 +142,7 @@ public:
         }
         const std::size_t step = grain == 0U ? 1U : grain;
         const std::size_t chunks = (count + step - 1U) / step;
-        if (chunks <= 1U || m_workers.empty() || IsShutdown())
+        if (chunks <= 1U || !HasWorkers() || IsShutdown())
         {
             RunParallelRange(fn, 0U, count);
             return;
@@ -169,83 +167,13 @@ public:
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] bool IsShutdown() const noexcept
-    {
-        return m_state.load(std::memory_order_acquire) != PoolState::Running;
-    }
+    [[nodiscard]] bool HasWorkers() const noexcept;
+    [[nodiscard]] bool IsShutdown() const noexcept;
 
     [[nodiscard]] TaskPoolStats Stats() const noexcept;
 
 private:
-    enum class PoolState : std::uint8_t
-    {
-        Running = 0,
-        ShuttingDown = 1,
-        Stopped = 2,
-    };
-
-    struct JobNode
-    {
-        Task task{};
-        TaskCounter* raw_counter = nullptr;
-        std::shared_ptr<TaskCounter> owned_counter;
-    };
-
-    struct Cell
-    {
-        std::atomic<std::size_t> sequence{0};
-        JobNode* job = nullptr;
-    };
-
-    class BoundedQueue
-    {
-    public:
-        explicit BoundedQueue(std::size_t requested_capacity);
-        [[nodiscard]] bool Enqueue(JobNode* job) noexcept;
-        [[nodiscard]] bool Dequeue(JobNode*& out) noexcept;
-
-        [[nodiscard]] std::size_t Capacity() const noexcept { return m_mask + 1U; }
-
-    private:
-        std::unique_ptr<Cell[]> m_cells;
-        std::size_t m_mask = 0;
-        alignas(kCacheLineBytes) std::atomic<std::size_t> m_enqueue_pos{0};
-        alignas(kCacheLineBytes) std::atomic<std::size_t> m_dequeue_pos{0};
-    };
-
-    class WorkStealingDeque
-    {
-    public:
-        explicit WorkStealingDeque(std::size_t initial_capacity);
-        ~WorkStealingDeque();
-
-        WorkStealingDeque(const WorkStealingDeque&) = delete;
-        WorkStealingDeque& operator=(const WorkStealingDeque&) = delete;
-
-        void Push(JobNode* job) noexcept;
-        [[nodiscard]] JobNode* Pop() noexcept;
-        [[nodiscard]] JobNode* Steal() noexcept;
-
-    private:
-        struct RingBuffer
-        {
-            std::size_t capacity = 0U;
-            std::size_t mask = 0U;
-            std::unique_ptr<std::atomic<JobNode*>[]> slots;
-
-            explicit RingBuffer(std::size_t cap);
-            void Store(std::int64_t index, JobNode* job) const noexcept;
-            [[nodiscard]] JobNode* Load(std::int64_t index) const noexcept;
-        };
-
-        [[nodiscard]] RingBuffer* Grow(RingBuffer* old_buf, std::int64_t top,
-                                       std::int64_t bottom) noexcept;
-
-        alignas(kCacheLineBytes) std::atomic<std::int64_t> m_top{0};
-        alignas(kCacheLineBytes) std::atomic<std::int64_t> m_bottom{0};
-        alignas(kCacheLineBytes) std::atomic<RingBuffer*> m_buffer{nullptr};
-        std::vector<std::unique_ptr<RingBuffer>> m_retired;
-    };
+    struct Impl;
 
     template <typename Fn> static void RunParallelRange(Fn& fn, std::size_t begin, std::size_t end)
     {
@@ -262,33 +190,7 @@ private:
         }
     }
 
-    [[nodiscard]] JobNode* AcquireJobNode() noexcept;
-    void ReleaseJobNode(JobNode* job) noexcept;
-    [[nodiscard]] bool SubmitNode(JobNode* job, TaskPriority priority) noexcept;
-    [[nodiscard]] std::size_t CurrentWorkerIndex() const noexcept;
-    [[nodiscard]] JobNode* TrySteal(std::size_t thief_index) noexcept;
-    [[nodiscard]] JobNode* TryPopForWorker(std::size_t worker_index) noexcept;
-    [[nodiscard]] bool TryRunOne(std::size_t worker_index) noexcept;
-    void ExecuteJob(JobNode* job) noexcept;
-    void NotifyWorker() noexcept;
-    void WorkerLoop(std::size_t worker_index);
-    void Drain();
-
-    std::unique_ptr<JobNode[]> m_job_slots;
-    BoundedQueue m_free_jobs;
-    BoundedQueue m_high;
-    BoundedQueue m_normal;
-    std::vector<std::unique_ptr<WorkStealingDeque>> m_deques;
-    alignas(kCacheLineBytes) std::atomic<PoolState> m_state{PoolState::Running};
-    alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_wake{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_sleeping_workers{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_submitted{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_completed{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_dropped{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_queued{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint64_t> m_stolen{0};
-    alignas(kCacheLineBytes) std::atomic<std::uint32_t> m_active_submits{0};
-    std::vector<std::thread> m_workers;
+    std::unique_ptr<Impl> m_impl;
 };
 
 // Engine-wide lazy work-stealing pool bounded to clamp(hw - 1, 1, 8) workers.

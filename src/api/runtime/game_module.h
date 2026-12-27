@@ -1,7 +1,5 @@
 #pragma once
 
-#include "console/cdrom/disc.h"
-
 #include "runtime/game.h"
 
 #include <cstddef>
@@ -16,6 +14,7 @@
 // UI skin, text exporter) share layout and heap ownership.
 namespace psx
 {
+class IDiscSource;
 struct FieldCameraSnapshot;
 }
 

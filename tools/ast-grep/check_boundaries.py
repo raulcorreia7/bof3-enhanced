@@ -67,11 +67,51 @@ def second_mod_api() -> list[str]:
     return found
 
 
+FINE_LAYERS = frozenset(
+    {
+        "platform_api",
+        "host_io",
+        "video_sdl",
+        "settings",
+        "engine_core",
+        "ui_toolkit",
+        "features",
+        "ui_screens",
+        "app_session",
+    }
+)
+
+
+def path_layers(path: str, layers: list[tuple[str, str]] = LAYERS) -> tuple[str, ...]:
+    best_coarse = ""
+    best_coarse_len = -1
+    best_fine = ""
+    best_fine_len = -1
+    for name, prefix in layers:
+        if not path.startswith(prefix):
+            continue
+        if name in FINE_LAYERS:
+            if len(prefix) > best_fine_len:
+                best_fine = name
+                best_fine_len = len(prefix)
+        elif len(prefix) > best_coarse_len:
+            best_coarse = name
+            best_coarse_len = len(prefix)
+    result: list[str] = []
+    if best_coarse:
+        result.append(best_coarse)
+    if best_fine:
+        result.append(best_fine)
+    return tuple(result)
+
+
 def layer(path: str, layers: list[tuple[str, str]] = LAYERS) -> str:
     best_name = ""
     best_len = -1
     for name, prefix in layers:
-        if path.startswith(prefix) and len(prefix) > best_len:
+        if path.startswith(prefix) and (
+            len(prefix) > best_len or (len(prefix) == best_len and name in FINE_LAYERS)
+        ):
             best_name = name
             best_len = len(prefix)
     return best_name
@@ -563,30 +603,20 @@ MAX_HEADER_LOC = 800
 MAX_SOURCE_LOC = 2000
 SIZE_RATCHET_SKIP = {"src/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
-    "src/api/runtime/scaling_math.h": 2593,
-    "src/app/enhanced/session_boot.cpp": 2646,
     "src/console/psyq/libgpu.h": 821,
-    "src/console/spu/spu.cpp": 4354,
-    "src/features/mods/script/vm.cpp": 5545,
-    "src/game/dev/dev_room.cpp": 4455,
-    "src/game/dev/dev_room_layout.h": 1714,
     "src/game/native_bindings.cpp": 2469,
     "src/platform/android/disc_import.cpp": 2199,
     "src/platform/video/render_overrides.cpp": 2192,
-    "src/platform/video/sdl/device.cpp": 3670,
+    "src/platform/video/sdl/device.cpp": 3646,
     "src/platform/video/sdl/draw.cpp": 2862,
     "src/platform/video/sdl/filters.cpp": 2543,
-    "src/platform/video/sdl/internal.h": 2304,
     "src/platform/video/sdl/motion.cpp": 2092,
     "src/platform/video/sdl/vram.cpp": 3226,
     "src/platform/video/software_video.cpp": 2863,
-    "src/platform/window/host.cpp": 2373,
-    "src/ui/screens/dev_room.cpp": 3898,
-    "src/ui/screens/menu.cpp": 3076,
-    "src/ui/screens/overlay.cpp": 2255,
+    "src/platform/window/host.cpp": 2367,
+    "src/ui/screens/overlay.cpp": 2208,
     "src/ui/screens/settings_pages.cpp": 2288,
     "src/ui/toolkit/backend.cpp": 2196,
-    "src/updater/content.cpp": 2546,
 }
 
 
@@ -599,6 +629,17 @@ def file_size_ratchet_errors(
     source_paths = current_source_paths(root) if paths is None else paths
     allowed = FILE_SIZE_BASELINE if baseline is None else baseline
     errors: list[str] = []
+    for rel in sorted(allowed):
+        if not (root / rel).is_file():
+            errors.append(f"{rel}: stale FILE_SIZE_BASELINE entry (file does not exist)")
+            continue
+        suffix = Path(rel).suffix
+        budget = MAX_HEADER_LOC if suffix in HEADER_SUFFIXES else MAX_SOURCE_LOC
+        loc = _raw_source(root, rel, raw_cache).count("\n")
+        if loc <= budget:
+            errors.append(
+                f"{rel}: stale FILE_SIZE_BASELINE entry ({loc} <= {budget}, remove from baseline)"
+            )
     for rel in source_paths:
         if rel in SIZE_RATCHET_SKIP:
             continue
@@ -640,9 +681,13 @@ def structure_errors(root: Path = ROOT) -> list[str]:
 
 
 def forbidden(source: str, name: str) -> bool:
-    owner = layer(source)
+    owners = path_layers(source)
     if not name.startswith(('"', "<")):
-        return (owner, name) in DENIED
+        if any(
+            ns == name or ns.startswith(f"{name}::") for ns in expected_directory_namespaces(source)
+        ):
+            return False
+        return any((owner, name) in DENIED for owner in owners)
 
     header = re.sub(r"^(\.\.?/)*(src/)?", "", name[1:-1])
     # Decomp headers share Port directory names such as game/ and engine/.
@@ -652,9 +697,9 @@ def forbidden(source: str, name: str) -> bool:
         and not Path("src", header).exists()
         and header != "game/disc_catalog.h"
     ):
-        return owner != "game"
+        return "game" not in owners
     if header.startswith("sys/"):
-        return owner not in ("platform", "psyq")
+        return not any(owner in ("platform", "psyq") for owner in owners)
     target = (
         header
         if header.startswith("third_party/")
@@ -662,9 +707,10 @@ def forbidden(source: str, name: str) -> bool:
             (p for p in ("src/" + header, "src/api/" + header) if Path(p).exists()), "src/" + header
         )
     )
-    return (owner, layer(target)) in DENIED or any(
-        re.search(left, source) and re.search(right, target) for left, right in PATHS
-    )
+    targets = path_layers(target)
+    return any(
+        (src_layer, dst_layer) in DENIED for src_layer in owners for dst_layer in targets
+    ) or any(re.search(left, source) and re.search(right, target) for left, right in PATHS)
 
 
 def current() -> list[str]:

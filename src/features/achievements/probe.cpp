@@ -124,6 +124,7 @@ public:
             if (!m_post)
             {
                 m_completed.push_back({std::move(complete), {}});
+                m_has_completed.store(true, std::memory_order_release);
                 m_pending.fetch_add(1U, std::memory_order_relaxed);
                 return;
             }
@@ -145,10 +146,15 @@ public:
 
     void Drain()
     {
-        std::deque<CompletedJob> ready;
+        if (!m_has_completed.load(std::memory_order_acquire))
+        {
+            return;
+        }
+        std::vector<CompletedJob> ready;
         {
             std::scoped_lock lock(m_mutex);
             ready.swap(m_completed);
+            m_has_completed.store(false, std::memory_order_release);
         }
         for (auto& item : ready)
         {
@@ -175,6 +181,7 @@ public:
             m_worker_started = false;
             m_queue.clear();
             m_completed.clear();
+            m_has_completed.store(false, std::memory_order_release);
             m_pending.store(0U, std::memory_order_relaxed);
         }
         m_cv.notify_all();
@@ -212,6 +219,7 @@ private:
                 if (!m_stopping)
                 {
                     m_completed.push_back({std::move(job.complete), std::move(response)});
+                    m_has_completed.store(true, std::memory_order_release);
                 }
             }
         }
@@ -220,11 +228,12 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_cv;
     std::deque<AsyncJob> m_queue;
-    std::deque<CompletedJob> m_completed;
+    std::vector<CompletedJob> m_completed;
     SyncHTTPPost m_post;
     std::thread m_worker;
     bool m_worker_started = false;
     bool m_stopping = false;
+    std::atomic<bool> m_has_completed{false};
     std::atomic<std::size_t> m_pending{0U};
 };
 

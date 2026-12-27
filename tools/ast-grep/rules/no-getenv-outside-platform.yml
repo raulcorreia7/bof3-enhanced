@@ -14,24 +14,7 @@ files:
   - "src/runtime/**"
   - "src/ui/**"
 ignores:
-  - "src/console/psyq/**"
-  - "src/app/enhanced/main.cpp"
   - "src/base/os/os.cpp"
-  - "src/base/os/os.h"
-  - "src/base/os/os_internal.h"
-  - "src/base/os/os_posix.cpp"
-  - "src/base/os/os_win32.cpp"
-  - "src/base/os/os_symbolize.cpp"
-  # Base metrics/trace seam reads env directly; platform seam cleanup is tracked separately.
-  - "src/base/log/metrics.*"
-  - "src/base/log/trace.h"
-  - "src/features/achievements/client.cpp"
-  - "src/features/achievements/client.h"
-  - "src/features/achievements/probe.cpp"
-  - "src/features/achievements/probe.h"
-  - "src/features/mods/script/**"
-  - "src/runtime/sim_setup.cpp"
-  - "src/runtime/sim_setup.h"
 rule:
   kind: call_expression
   has:

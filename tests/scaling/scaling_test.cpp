@@ -5,7 +5,9 @@
 #include "scaling/plan.h"
 #include "scaling/toml_codec.h"
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 #include <limits>
@@ -672,4 +674,133 @@ max_non_guaranteed_crit_pct = 35
     CHECK_MESSAGE(
         sc::ParseScalingConfigTOML(dumped_crit, sc::DefaultScalingConfig(), rt_crit, &err), err);
     CHECK(rt_crit.config == parsed.config);
+}
+
+TEST_CASE("INT vs Physical rebalance caps, half-k, and spell crit multipliers")
+{
+    const ScopedScalingReset guard;
+    static_assert(sc::kSkillPwrHalfK == 190.0);
+    static_assert(sc::kMagicIntHalfK == 250.0);
+
+    constexpr std::array<double, 5> kExpectedSkillCaps = {28.0, 36.0, 48.0, 52.0, 78.0};
+    constexpr std::array<double, 5> kExpectedMagicCaps = {26.0, 23.0, 30.0, 32.0, 50.0};
+    constexpr std::array<std::int64_t, 5> kExpectedSpellCritDmg = {150, 145, 150, 155, 165};
+
+    for (std::size_t i = 0U; i < sc::kScaleCurveProfiles.size(); ++i)
+    {
+        const auto& prof = sc::kScaleCurveProfiles[i];
+        CHECK(prof.skill_cap_pct == doctest::Approx(kExpectedSkillCaps[i]));
+        CHECK(prof.magic_cap_pct == doctest::Approx(kExpectedMagicCaps[i]));
+        CHECK(prof.skill_cap_pct > prof.magic_cap_pct);
+        CHECK(prof.spell_crit_dmg_pct == kExpectedSpellCritDmg[i]);
+    }
+
+    // Physical fighters (high PWR/AGI, modest INT) are strongly incentivized to use physical
+    // attacks/skills over magic across all modern curves.
+    const sc::CombatStatBlock fighter{.max_hp = 1400,
+                                      .power = 260,
+                                      .defense = 140,
+                                      .agility = 120,
+                                      .intelligence = 120,
+                                      .level = 55};
+    const sc::CombatStatBlock target{.max_hp = 2000,
+                                     .power = 100,
+                                     .defense = 110,
+                                     .agility = 80,
+                                     .intelligence = 110,
+                                     .level = 55};
+    for (const auto curve : {sc::ScaleCurve::Balanced, sc::ScaleCurve::Dynamic,
+                             sc::ScaleCurve::Challenge, sc::ScaleCurve::Overdrive})
+    {
+        const std::int64_t phys_dmg = sc::ScaleAbilityDamage({
+            .value = 1000,
+            .category = sc::AbilityScaleCategory::PhysicalAttack,
+            .attacker = fighter,
+            .defender = target,
+            .skill_pwr_scaling = 100,
+            .is_party = true,
+            .curve = curve,
+        });
+        const std::int64_t magic_dmg = sc::ScaleAbilityDamage({
+            .value = 1000,
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = fighter,
+            .defender = target,
+            .magic_int_scaling = 100,
+            .is_party = true,
+            .curve = curve,
+        });
+        CHECK(phys_dmg > magic_dmg + 120);
+    }
+}
+
+TEST_CASE("dynamic randomized enemy pack chances and reinforcements per Dragon Tier")
+{
+    const ScopedScalingReset guard;
+
+    // Adaptive spawn chances grow monotonically from DT 0 to DT 20 without ever saturating slots
+    // 3..7 to 16/16.
+    auto prev = sc::ComputeEncounterSpawnChances(0, 0, 0, 30, 0, sc::kEnemyPackAdaptive);
+    CHECK(prev == sc::kRetailEncounterSpawnChances);
+    for (int wt = 1; wt <= sc::kWorldTierMax; ++wt)
+    {
+        const auto cur = sc::ComputeEncounterSpawnChances(0, 0, 0, 30, wt, sc::kEnemyPackAdaptive);
+        CHECK(cur[0] == 16U);
+        CHECK(cur[1] == 16U);
+        CHECK(cur[2] == 16U);
+        for (std::size_t slot = 3U; slot < sc::kEncounterSlotCount; ++slot)
+        {
+            CHECK(cur[slot] >= prev[slot]);
+            CHECK(cur[slot] < 16U);
+        }
+        prev = cur;
+    }
+
+    // Off and Adaptive+DT0 always roll 0 reinforcements.
+    for (std::uint64_t seed = 0U; seed < 16U; ++seed)
+    {
+        CHECK(sc::RollDynamicReinforcementCount(0, 0, 0, 30, 20, sc::kEnemyPackOff, seed) == 0);
+        CHECK(sc::RollDynamicReinforcementCount(0, 0, 0, 30, 0, sc::kEnemyPackAdaptive, seed) == 0);
+    }
+
+    // Deterministic for identical seed, varied across seeds (never always maxed), and higher mean
+    // at DT 20 than DT 1.
+    int sum_dt1 = 0;
+    int sum_dt20 = 0;
+    for (const int wt : {5, 10, 15, 20})
+    {
+        std::array<int, 4> counts{};
+        for (std::uint64_t seed = 0U; seed < 100U; ++seed)
+        {
+            const int r1 =
+                sc::RollDynamicReinforcementCount(0, 0, 0, 30, wt, sc::kEnemyPackAdaptive, seed);
+            const int r2 =
+                sc::RollDynamicReinforcementCount(0, 0, 0, 30, wt, sc::kEnemyPackAdaptive, seed);
+            CHECK(r1 == r2);
+            CHECK(r1 >= 0);
+            CHECK(r1 <= 3);
+            if (r1 >= 0 && r1 <= 3)
+            {
+                ++counts[static_cast<std::size_t>(r1)];
+            }
+            if (wt == 20)
+            {
+                sum_dt20 += r1;
+            }
+        }
+        int distinct = 0;
+        for (int c : counts)
+        {
+            if (c > 0)
+            {
+                ++distinct;
+            }
+        }
+        CHECK(distinct >= 3);
+    }
+    for (std::uint64_t seed = 0U; seed < 100U; ++seed)
+    {
+        sum_dt1 += sc::RollDynamicReinforcementCount(0, 0, 0, 30, 1, sc::kEnemyPackAdaptive, seed);
+    }
+    CHECK(sum_dt20 > sum_dt1);
 }

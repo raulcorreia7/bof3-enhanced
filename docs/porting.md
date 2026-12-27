@@ -22,8 +22,9 @@ configuration:
 
 ## Lockstep parity and divergence workflow
 
-Look for the first divergence in a reproducible route. [Observing runs](observe.md) explains the
-artifacts. [Timing](timing.md) explains which events the digests can measure.
+Look for the first divergence in a reproducible route.
+[Observing runs](testing.md#observing-runs-and-tracing) explains the artifacts.
+[VBlank timing](routes.md#vblank-timing-and-cadence) explains which events the digests can measure.
 
 1. **Capture and compare digests.** Run `tools/reference/lockstep.py` across the scenario corpus
    (`boot`, `logo`, `title`, `attract`). `--mode self` runs
@@ -37,7 +38,7 @@ artifacts. [Timing](timing.md) explains which events the digests can measure.
    `BOF3_REFERENCE=0` turns it off.
 1. **Reproduce with soak or input scripts.** `make soak DISC=GAME.cue` runs seeded random input
    headless and writes reports under `build/linux-x64/observe/soak` for the default preset
-   ([observe.md](observe.md)).
+   ([Observing runs](testing.md#observing-runs-and-tracing)).
 1. **Fix in the right layer.**
    - A decomp portability defect (`TARGET_PSX` or `BOF3_PORT` seam): submit a PR upstream in
      [Decomp](https://github.com/raulcorreia7/bof3-decomp).

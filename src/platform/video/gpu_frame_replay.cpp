@@ -4,7 +4,10 @@
 
 #include "platform/video/sdl/internal.h"
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,31 +15,51 @@
 
 namespace platform::gfx::detail
 {
+namespace
+{
+
+std::atomic<bool> s_fast_forward_skip{false};
+
+[[nodiscard]] bool ShouldSkipReplayRecording() noexcept
+{
+    return s_fast_forward_skip.load(std::memory_order_relaxed);
+}
+
+} // namespace
+
+void SetFrameReplayFastForwardSkip(bool skip) noexcept
+{
+    s_fast_forward_skip.store(skip, std::memory_order_relaxed);
+}
+
+void FrameReplayLog::Segment::EnsureReserved()
+{
+    if (records.capacity() < kInitialSegmentCommands)
+    {
+        records.reserve(kInitialSegmentCommands);
+    }
+    if (words.capacity() < kInitialSegmentWords)
+    {
+        words.reserve(kInitialSegmentWords);
+    }
+}
 
 void FrameReplayLog::Segment::Reset(bool at_display_frame) noexcept
 {
-    commands.clear();
+    records.clear();
     words.clear();
     starts_at_display_frame = at_display_frame;
     overflowed = false;
 }
 
 std::span<const std::uint32_t>
-FrameReplayLog::Segment::WordsOf(const ReplayCommand& command) const noexcept
+FrameReplayLog::Segment::WordsOf(const ReplayRecord& record) const noexcept
 {
-    return std::visit(
-        [this](const auto& c) -> std::span<const std::uint32_t>
-        {
-            if constexpr (requires { c.words; })
-            {
-                return std::span(words).subspan(c.words.offset, c.words.count);
-            }
-            else
-            {
-                return {};
-            }
-        },
-        command);
+    if (record.words.count == 0U)
+    {
+        return {};
+    }
+    return std::span(words).subspan(record.words.offset, record.words.count);
 }
 
 void FrameReplayLog::Clear() noexcept
@@ -49,46 +72,63 @@ void FrameReplayLog::Clear() noexcept
 void FrameReplayLog::BeginDisplayFrame()
 {
     std::swap(m_previous, m_current);
+    const bool skip = ShouldSkipReplayRecording();
+    m_recording_active = !skip;
+    if (skip)
+    {
+        m_current.Reset(false);
+        return;
+    }
     m_current.Reset(true);
-    for (const std::optional<ReplayCommand>& state : m_draw_state)
+    m_current.EnsureReserved();
+    for (const std::optional<ReplayRecord>& state : m_draw_state)
     {
         if (state)
         {
-            m_current.commands.push_back(*state);
+            m_current.records.push_back(*state);
         }
     }
 }
 
-void FrameReplayLog::Record(ReplayCommand command, std::span<const std::uint32_t> words)
+void FrameReplayLog::Record(const ReplayRecord& record, std::span<const std::uint32_t> words)
 {
-    if (command.index() < kDrawStateCommandCount)
+    const auto kind_idx = static_cast<std::size_t>(record.kind);
+    if (kind_idx < kDrawStateCommandCount)
     {
-        m_draw_state[command.index()] = command;
+        m_draw_state[kind_idx] = record;
     }
-    Segment& segment = m_current;
-    if (segment.overflowed)
+    if (!m_recording_active) [[unlikely]]
     {
         return;
     }
-    if (segment.commands.size() >= kMaxSegmentCommands ||
-        segment.words.size() + words.size() > kMaxSegmentWords)
+    Segment& segment = m_current;
+    if (segment.overflowed) [[unlikely]]
+    {
+        return;
+    }
+    if (segment.records.size() >= kMaxSegmentCommands ||
+        segment.words.size() + words.size() > kMaxSegmentWords) [[unlikely]]
     {
         segment.Reset(segment.starts_at_display_frame);
         segment.overflowed = true;
         return;
     }
-    std::visit(
-        [&segment, words](auto& c)
-        {
-            if constexpr (requires { c.words; })
-            {
-                c.words = {static_cast<std::uint32_t>(segment.words.size()),
-                           static_cast<std::uint32_t>(words.size())};
-            }
-        },
-        command);
-    segment.words.insert(segment.words.end(), words.begin(), words.end());
-    segment.commands.push_back(command);
+    ReplayRecord stored = record;
+    if (!words.empty())
+    {
+        const std::size_t old_size = segment.words.size();
+        stored.words = {static_cast<std::uint32_t>(old_size),
+                        static_cast<std::uint32_t>(words.size())};
+        segment.words.resize(old_size + words.size());
+        std::memcpy(segment.words.data() + old_size, words.data(),
+                    words.size() * sizeof(std::uint32_t));
+    }
+    segment.records.push_back(stored);
+}
+
+void FrameReplayLog::Record(const ReplayCommand& command, std::span<const std::uint32_t> words)
+{
+    std::visit([this, words](const auto& c) { Record(ReplayRecord::From(c), words); }, command);
 }
 
 bool FrameReplayLog::CanReplay() const noexcept
@@ -99,54 +139,63 @@ bool FrameReplayLog::CanReplay() const noexcept
 namespace
 {
 
-struct ReplayVisitor
+void ReplayRecordNow(const ReplayRecord& record, std::span<const std::uint32_t> words)
 {
-    std::span<const std::uint32_t> words;
-
-    void operator()(const TexpageCommand& c) const { Draw_SetTexpageMode(&c.mode); }
-
-    void operator()(const TextureWindowCommand& c) const
+    switch (record.kind)
     {
-        Draw_SetTextureWindow(c.mask_x, c.mask_y, c.off_x, c.off_y);
-    }
-
-    void operator()(const AreaStartCommand& c) const { Draw_SetAreaStart(c.x, c.y); }
-
-    void operator()(const AreaEndCommand& c) const { Draw_SetAreaEnd(c.x, c.y); }
-
-    void operator()(const OffsetCommand& c) const { Draw_SetOffset(c.x, c.y); }
-
-    void operator()(const MaskCommand& c) const { Draw_SetMask(c.set_mask, c.check_mask); }
-
-    void operator()(const ViewportClipCommand& c) const { SetViewportClipNow(c.enabled); }
-
-    void operator()(const SceneLayerCommand& c) const { SetSceneLayerNow(c.layer, c.environment); }
-
-    void operator()(const DrawBucketCommand& c) const { SetDrawBucketNow(c.bucket); }
-
-    void operator()(const ClearCommand& c) const { Draw_ClearImage(&c.rect, c.r, c.g, c.b); }
-
-    void operator()(const LoadCommand& c) const { Draw_LoadImage(&c.rect, words.data()); }
-
-    void operator()(const MoveCommand& c) const { Draw_MoveImage(&c.rect, c.dst_x, c.dst_y); }
-
-    void operator()(const PrimCommand& c) const
+    case ReplayCommandKind::Texpage:
+        Draw_SetTexpageMode(&record.data.texpage.mode);
+        break;
+    case ReplayCommandKind::TextureWindow:
+        Draw_SetTextureWindow(record.data.texture_window.mask_x, record.data.texture_window.mask_y,
+                              record.data.texture_window.off_x, record.data.texture_window.off_y);
+        break;
+    case ReplayCommandKind::AreaStart:
+        Draw_SetAreaStart(record.data.area_start.x, record.data.area_start.y);
+        break;
+    case ReplayCommandKind::AreaEnd:
+        Draw_SetAreaEnd(record.data.area_end.x, record.data.area_end.y);
+        break;
+    case ReplayCommandKind::Offset:
+        Draw_SetOffset(record.data.offset.x, record.data.offset.y);
+        break;
+    case ReplayCommandKind::Mask:
+        Draw_SetMask(record.data.mask.set_mask, record.data.mask.check_mask);
+        break;
+    case ReplayCommandKind::ViewportClip:
+        SetViewportClipNow(record.data.viewport_clip.enabled);
+        break;
+    case ReplayCommandKind::SceneLayer:
+        SetSceneLayerNow(record.data.scene_layer.layer, record.data.scene_layer.environment);
+        break;
+    case ReplayCommandKind::DrawBucket:
+        SetDrawBucketNow(record.data.draw_bucket.bucket);
+        break;
+    case ReplayCommandKind::Clear:
+        Draw_ClearImage(&record.data.clear.rect, record.data.clear.r, record.data.clear.g,
+                        record.data.clear.b);
+        break;
+    case ReplayCommandKind::Load:
+        Draw_LoadImage(&record.data.load.rect, words.data());
+        break;
+    case ReplayCommandKind::Move:
+        Draw_MoveImage(&record.data.move.rect, record.data.move.dst_x, record.data.move.dst_y);
+        break;
+    case ReplayCommandKind::Prim:
     {
+        const PrimCommand& c = record.data.prim;
         ActiveGPU().motion_state.motion.owner = {.anchor_y = c.anchor_y,
                                                  .anchored = c.anchored,
                                                  .raised = c.raised,
                                                  .battle_role = c.battle_role,
                                                  .offset = c.offset};
         (void)Draw_PushPrim(words.data(), static_cast<int>(words.size()), c.item_key);
+        break;
     }
-};
-
-void ReplayCommandNow(const ReplayCommand& command, std::span<const std::uint32_t> words)
-{
-    std::visit(ReplayVisitor{words}, command);
+    }
 }
 
-}
+} // namespace
 
 RasterSettings CurrentRasterSettings() noexcept
 {
@@ -185,8 +234,8 @@ void ReplayRecordedFrames()
     gpu.motion_state.replay_dirty = false;
     gpu.motion_state.motion.tracking = false;
     gpu.motion_state.motion.rendering = false;
-    gpu.motion_state.frame_replay.ForEachReplayCommand(ReplayCommandNow);
+    gpu.motion_state.frame_replay.ForEachReplayCommand(ReplayRecordNow);
     Draw_FlushBuffer();
 }
 
-}
+} // namespace platform::gfx::detail

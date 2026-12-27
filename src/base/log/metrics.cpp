@@ -162,104 +162,105 @@ void FillInteractionDerived(InteractionRecord& record) noexcept
     return text[0] == '1' || text[0] == 't' || text[0] == 'T' || text[0] == 'y' || text[0] == 'Y';
 }
 
-} // namespace
-
-const char* SubsystemName(Subsystem subsystem) noexcept
+struct StoredRecord
 {
-    const auto index = static_cast<std::size_t>(subsystem);
-    return index < kSubsystemCount ? kSubsystemNames[index] : "unknown";
-}
+    std::atomic<std::uint32_t> seq{0};
+    std::atomic<std::uint32_t> index{0};
+    std::atomic<std::uint32_t> active_us{0};
+    std::atomic<std::uint32_t> blocking_us{0};
+    std::array<std::atomic<std::uint32_t>, kSubsystemCount> active{};
+    std::array<std::atomic<std::uint32_t>, kSubsystemCount> blocking{};
+    std::array<std::atomic<std::uint32_t>, kSubsystemCount> async{};
+};
 
-Metrics::Metrics() noexcept
+struct PlainRecord
 {
-    m_budget_us.store(ClampUs(ReadEnvU64("CORE_FRAME_BUDGET_US", kDefaultBudgetUs)),
-                      std::memory_order_relaxed);
-    m_guard_enabled.store(EnvFlagOn("CORE_HOTPATH_GUARD"), std::memory_order_relaxed);
-    m_guard_threshold_ns =
-        ReadEnvU64("CORE_HOTPATH_GUARD_US", Metrics::kDefaultGuardThresholdUs) * kNsPerUs;
-}
+    std::uint32_t index = 0;
+    std::uint32_t active_us = 0;
+    std::uint32_t blocking_us = 0;
+    std::array<std::uint32_t, kSubsystemCount> active{};
+    std::array<std::uint32_t, kSubsystemCount> blocking{};
+    std::array<std::uint32_t, kSubsystemCount> async{};
+};
 
-Metrics& Metrics::Instance() noexcept
+struct ActiveInteraction
 {
-    static Metrics s_instance;
-    return s_instance;
-}
+    bool active = false;
+    InteractionToken token = 0;
+    std::uint32_t id = 0;
+    std::uint64_t source_ns = 0;
+    std::uint64_t observed_ns = 0;
+    std::uint64_t mapped_ns = 0;
+    std::uint64_t consumed_ns = 0;
+    std::uint64_t simulated_ns = 0;
+    std::uint64_t start_frame = 0;
+    std::uint64_t mapped_frame = 0;
+    std::uint64_t consumed_frame = 0;
+    std::uint64_t simulated_frame = 0;
+};
 
-std::uint64_t Metrics::NowNs() noexcept
+struct StoredInteraction
 {
-    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                          std::chrono::steady_clock::now().time_since_epoch())
-                                          .count());
-}
+    std::atomic<std::uint32_t> seq{0};
+    std::atomic<std::uint64_t> index{0};
+    std::atomic<std::uint32_t> id{0};
+    std::atomic<std::uint64_t> source_ns{0};
+    std::atomic<std::uint64_t> observed_ns{0};
+    std::atomic<std::uint64_t> mapped_ns{0};
+    std::atomic<std::uint64_t> consumed_ns{0};
+    std::atomic<std::uint64_t> simulated_ns{0};
+    std::atomic<std::uint64_t> presented_ns{0};
+    std::atomic<std::uint64_t> start_frame{0};
+    std::atomic<std::uint64_t> mapped_frame{0};
+    std::atomic<std::uint64_t> consumed_frame{0};
+    std::atomic<std::uint64_t> simulated_frame{0};
+    std::atomic<std::uint64_t> presented_frame{0};
+};
 
-void Metrics::BeginFrame() noexcept
+struct MetricsState
 {
-    if (m_frame_started)
-    {
-        return;
-    }
-    s_is_frame_thread = true;
-    m_frame_started = true;
-    m_frame_start_ns = NowNs();
-    m_paused_ns = 0;
-    m_pause_start_ns = 0;
-    m_pause_depth = 0;
-    m_active_ns.fill(0);
-    m_blocking_ns.fill(0);
-    m_ops.fill(0);
-    m_bytes.fill(0);
-}
+    std::array<StoredRecord, Metrics::kCapacity> records{};
+    std::atomic<std::uint64_t> total_frames{0};
+    std::atomic<std::uint64_t> over_budget_frames{0};
+    std::atomic<std::uint64_t> frame_number{0};
+    std::atomic<std::uint32_t> budget_us{Metrics::kDefaultBudgetUs};
+    std::atomic<bool> guard_enabled{false};
+    std::atomic<std::uint32_t> last_active_us{0};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> last_guard_warn_ns{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> total_active_ns{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> total_blocking_ns{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> async_pending_ns{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> total_async_ns{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> total_ops{};
+    std::array<std::atomic<std::uint64_t>, kSubsystemCount> total_bytes{};
 
-void Metrics::EndFrame() noexcept
+    // Frame-thread state. Only the thread that called BeginFrame touches these.
+    std::array<std::uint64_t, kSubsystemCount> active_ns{};
+    std::array<std::uint64_t, kSubsystemCount> blocking_ns{};
+    std::array<std::uint64_t, kSubsystemCount> ops{};
+    std::array<std::uint64_t, kSubsystemCount> bytes{};
+    std::uint64_t frame_start_ns = 0;
+    std::uint64_t paused_ns = 0;
+    std::uint64_t pause_start_ns = 0;
+    std::uint32_t pause_depth = 0;
+    bool frame_started = false;
+    std::uint64_t guard_threshold_ns = Metrics::kDefaultGuardThresholdNs;
+
+    // Interaction tickets are opened and advanced on the frame thread; only
+    // completed records enter the seqlock ring read by report/HUD callers.
+    std::array<ActiveInteraction, Metrics::kInteractionSlots> interactions{};
+    std::array<StoredInteraction, Metrics::kInteractionCapacity> interaction_records{};
+    std::atomic<std::uint64_t> interaction_total{0};
+    std::atomic<std::uint64_t> interaction_dropped{0};
+    std::uint64_t interaction_generation = 0;
+    std::uint32_t next_interaction_id = 0;
+};
+
+MetricsState s_state;
+
+void ResetStoredRecords() noexcept
 {
-    if (!m_frame_started)
-    {
-        return;
-    }
-    const std::uint64_t now = NowNs();
-    if (m_pause_depth > 0U)
-    {
-        m_paused_ns += now > m_pause_start_ns ? now - m_pause_start_ns : 0U;
-        m_pause_start_ns = now;
-    }
-    const std::uint64_t wall_ns = now > m_frame_start_ns ? now - m_frame_start_ns : 0U;
-    const std::uint64_t active_ns = wall_ns > m_paused_ns ? wall_ns - m_paused_ns : 0U;
-    const std::uint64_t frame_number = m_frame_number.load(std::memory_order_relaxed);
-
-    PlainRecord record{};
-    record.index = static_cast<std::uint32_t>(frame_number);
-    record.active_us = ToUsValue(active_ns);
-    std::uint64_t blocking_total_ns = 0;
-    for (std::size_t i = 0; i < kSubsystemCount; ++i)
-    {
-        record.active[i] = ToUsValue(m_active_ns[i]);
-        record.blocking[i] = ToUsValue(m_blocking_ns[i]);
-        blocking_total_ns += m_blocking_ns[i];
-        const std::uint64_t async = m_async_pending_ns[i].exchange(0, std::memory_order_acq_rel);
-        record.async[i] = ToUsValue(async);
-        m_total_active_ns[i].fetch_add(m_active_ns[i], std::memory_order_relaxed);
-        m_total_blocking_ns[i].fetch_add(m_blocking_ns[i], std::memory_order_relaxed);
-        m_total_async_ns[i].fetch_add(async, std::memory_order_relaxed);
-        m_total_ops[i].fetch_add(m_ops[i], std::memory_order_relaxed);
-        m_total_bytes[i].fetch_add(m_bytes[i], std::memory_order_relaxed);
-    }
-    record.blocking_us = ToUsValue(blocking_total_ns);
-    StoreRecord(record, frame_number);
-    m_frame_number.store(frame_number + 1U, std::memory_order_relaxed);
-    m_total_frames.fetch_add(1U, std::memory_order_release);
-    if (record.active_us > BudgetUs())
-    {
-        m_over_budget_frames.fetch_add(1U, std::memory_order_relaxed);
-    }
-    m_last_active_us.store(record.active_us, std::memory_order_relaxed);
-    m_frame_started = false;
-    m_pause_depth = 0;
-    s_is_frame_thread = false;
-}
-
-void Metrics::ResetStoredRecords() noexcept
-{
-    for (auto& record : m_records)
+    for (auto& record : s_state.records)
     {
         record.seq.store(0U, std::memory_order_relaxed);
         record.index.store(0U, std::memory_order_relaxed);
@@ -272,265 +273,40 @@ void Metrics::ResetStoredRecords() noexcept
             record.async[i].store(0U, std::memory_order_relaxed);
         }
     }
-    for (auto& record : m_interaction_records)
+    for (auto& record : s_state.interaction_records)
     {
         record.seq.store(0U, std::memory_order_relaxed);
         record.index.store(0ULL, std::memory_order_relaxed);
     }
-    m_interactions = {};
+    s_state.interactions = {};
 }
 
-void Metrics::ResetCounters() noexcept
+void ResetCounters() noexcept
 {
-    m_interaction_total.store(0ULL, std::memory_order_relaxed);
-    m_interaction_dropped.store(0ULL, std::memory_order_relaxed);
-    m_interaction_generation = 0ULL;
-    m_next_interaction_id = 0U;
-    m_total_frames.store(0ULL, std::memory_order_relaxed);
-    m_over_budget_frames.store(0ULL, std::memory_order_relaxed);
-    m_frame_number.store(0ULL, std::memory_order_relaxed);
-    m_last_active_us.store(0U, std::memory_order_relaxed);
-    for (auto& warn : m_last_guard_warn_ns)
+    s_state.interaction_total.store(0ULL, std::memory_order_relaxed);
+    s_state.interaction_dropped.store(0ULL, std::memory_order_relaxed);
+    s_state.interaction_generation = 0ULL;
+    s_state.next_interaction_id = 0U;
+    s_state.total_frames.store(0ULL, std::memory_order_relaxed);
+    s_state.over_budget_frames.store(0ULL, std::memory_order_relaxed);
+    s_state.frame_number.store(0ULL, std::memory_order_relaxed);
+    s_state.last_active_us.store(0U, std::memory_order_relaxed);
+    for (auto& warn : s_state.last_guard_warn_ns)
     {
         warn.store(0ULL, std::memory_order_relaxed);
     }
     for (std::size_t i = 0; i < kSubsystemCount; ++i)
     {
-        m_total_active_ns[i].store(0ULL, std::memory_order_relaxed);
-        m_total_blocking_ns[i].store(0ULL, std::memory_order_relaxed);
-        m_async_pending_ns[i].store(0ULL, std::memory_order_relaxed);
-        m_total_async_ns[i].store(0ULL, std::memory_order_relaxed);
-        m_total_ops[i].store(0ULL, std::memory_order_relaxed);
-        m_total_bytes[i].store(0ULL, std::memory_order_relaxed);
+        s_state.total_active_ns[i].store(0ULL, std::memory_order_relaxed);
+        s_state.total_blocking_ns[i].store(0ULL, std::memory_order_relaxed);
+        s_state.async_pending_ns[i].store(0ULL, std::memory_order_relaxed);
+        s_state.total_async_ns[i].store(0ULL, std::memory_order_relaxed);
+        s_state.total_ops[i].store(0ULL, std::memory_order_relaxed);
+        s_state.total_bytes[i].store(0ULL, std::memory_order_relaxed);
     }
 }
 
-void Metrics::Reset() noexcept
-{
-    ResetStoredRecords();
-    ResetCounters();
-    m_active_ns.fill(0ULL);
-    m_blocking_ns.fill(0ULL);
-    m_ops.fill(0ULL);
-    m_bytes.fill(0ULL);
-    m_frame_start_ns = 0ULL;
-    m_paused_ns = 0ULL;
-    m_pause_start_ns = 0ULL;
-    m_pause_depth = 0U;
-    m_frame_started = false;
-}
-
-void Metrics::Pause() noexcept
-{
-    if (!m_frame_started)
-    {
-        return;
-    }
-    if (m_pause_depth == 0U)
-    {
-        m_pause_start_ns = NowNs();
-    }
-    ++m_pause_depth;
-}
-
-void Metrics::Resume() noexcept
-{
-    if (!m_frame_started || m_pause_depth == 0U)
-    {
-        return;
-    }
-    --m_pause_depth;
-    if (m_pause_depth == 0U)
-    {
-        const std::uint64_t now = NowNs();
-        if (now > m_pause_start_ns)
-        {
-            m_paused_ns += now - m_pause_start_ns;
-        }
-    }
-}
-
-bool Metrics::IsFrameThread() const noexcept
-{
-    return s_is_frame_thread && m_frame_started;
-}
-
-std::uint64_t Metrics::CurrentFrameActiveNs() const noexcept
-{
-    if (!s_is_frame_thread || !m_frame_started)
-    {
-        return 0U;
-    }
-    const std::uint64_t now = NowNs();
-    const std::uint64_t wall = now > m_frame_start_ns ? now - m_frame_start_ns : 0U;
-    std::uint64_t paused = m_paused_ns;
-    if (m_pause_depth > 0U && now > m_pause_start_ns)
-    {
-        paused += now - m_pause_start_ns;
-    }
-    return wall > paused ? wall - paused : 0U;
-}
-
-std::uint64_t Metrics::CurrentPausedNs() const noexcept
-{
-    if (!s_is_frame_thread || !m_frame_started)
-    {
-        return 0U;
-    }
-    std::uint64_t paused = m_paused_ns;
-    if (m_pause_depth > 0U)
-    {
-        const std::uint64_t now = NowNs();
-        if (now > m_pause_start_ns)
-        {
-            paused += now - m_pause_start_ns;
-        }
-    }
-    return paused;
-}
-
-std::uint64_t Metrics::RemainingBudgetNs() const noexcept
-{
-    const std::uint64_t budget_ns = static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
-    const std::uint64_t active_ns = CurrentFrameActiveNs();
-    return active_ns < budget_ns ? budget_ns - active_ns : 0U;
-}
-
-bool Metrics::OverBudget() const noexcept
-{
-    return IsFrameThread() &&
-           CurrentFrameActiveNs() > static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
-}
-
-void Metrics::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
-{
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (index >= kSubsystemCount)
-    {
-        return;
-    }
-    if (s_is_frame_thread)
-    {
-        if (m_frame_started)
-        {
-            m_active_ns[index] += ns;
-        }
-        return;
-    }
-    m_async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
-}
-
-void Metrics::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
-{
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (index >= kSubsystemCount)
-    {
-        return;
-    }
-    m_async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
-}
-
-void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* label) noexcept
-{
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (!s_is_frame_thread || !m_frame_started || index >= kSubsystemCount)
-    {
-        return;
-    }
-    m_blocking_ns[index] += ns;
-    if (HotPathGuard() && ns >= m_guard_threshold_ns)
-    {
-        const std::uint64_t now = NowNs();
-        constexpr std::uint64_t kWarnIntervalNs = 1'000'000'000ULL;
-        std::uint64_t last = m_last_guard_warn_ns[index].load(std::memory_order_relaxed);
-        if (now - last >= kWarnIntervalNs && m_last_guard_warn_ns[index].compare_exchange_strong(
-                                                 last, now, std::memory_order_relaxed))
-        {
-            const char* what = label != nullptr ? label : "wait";
-            Log::Warn("metrics", "hot-path block subsystem={} label={} us={}",
-                      SubsystemName(subsystem), what, ToUsValue(ns));
-        }
-    }
-}
-
-void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
-{
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (index >= kSubsystemCount)
-    {
-        return;
-    }
-    m_total_ops[index].fetch_add(count, std::memory_order_relaxed);
-    if (s_is_frame_thread && m_frame_started)
-    {
-        m_ops[index] += count;
-    }
-}
-
-void Metrics::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
-{
-    const auto index = static_cast<std::size_t>(subsystem);
-    if (index >= kSubsystemCount)
-    {
-        return;
-    }
-    m_total_bytes[index].fetch_add(count, std::memory_order_relaxed);
-    if (s_is_frame_thread && m_frame_started)
-    {
-        m_bytes[index] += count;
-    }
-}
-
-InteractionToken Metrics::BeginInteraction(std::uint64_t source_timestamp_ns) noexcept
-{
-    const std::uint64_t now = NowNs();
-    std::uint64_t source = source_timestamp_ns;
-    if (source == 0U || source > now)
-    {
-        source = now;
-    }
-    std::size_t slot_index = kInteractionSlots;
-    for (std::size_t i = 0; i < kInteractionSlots; ++i)
-    {
-        if (!m_interactions[i].active)
-        {
-            slot_index = i;
-            break;
-        }
-    }
-    if (slot_index == kInteractionSlots)
-    {
-        slot_index = 0;
-        std::uint64_t oldest = std::numeric_limits<std::uint64_t>::max();
-        for (std::size_t i = 0; i < kInteractionSlots; ++i)
-        {
-            if (m_interactions[i].observed_ns < oldest)
-            {
-                oldest = m_interactions[i].observed_ns;
-                slot_index = i;
-            }
-        }
-        m_interaction_dropped.fetch_add(1U, std::memory_order_relaxed);
-    }
-    ++m_interaction_generation;
-    const std::uint64_t token =
-        (m_interaction_generation << kSlotBits) | (static_cast<std::uint64_t>(slot_index) + 1ULL);
-    ActiveInteraction& slot = m_interactions[slot_index];
-    slot = {};
-    slot.active = true;
-    slot.token = token;
-    slot.id = ++m_next_interaction_id;
-    if (slot.id == 0U)
-    {
-        slot.id = ++m_next_interaction_id;
-    }
-    slot.source_ns = source;
-    slot.observed_ns = now;
-    slot.start_frame = m_frame_number.load(std::memory_order_relaxed);
-    return slot.token;
-}
-
-Metrics::ActiveInteraction* Metrics::FindInteraction(InteractionToken token) noexcept
+ActiveInteraction* FindInteraction(InteractionToken token) noexcept
 {
     const std::uint64_t encoded = token & kSlotMask;
     if (token == 0U || encoded == 0U)
@@ -538,104 +314,19 @@ Metrics::ActiveInteraction* Metrics::FindInteraction(InteractionToken token) noe
         return nullptr;
     }
     const auto slot_index = static_cast<std::size_t>(encoded - 1ULL);
-    if (slot_index >= kInteractionSlots)
+    if (slot_index >= Metrics::kInteractionSlots)
     {
         return nullptr;
     }
-    ActiveInteraction& slot = m_interactions[slot_index];
+    ActiveInteraction& slot = s_state.interactions[slot_index];
     return slot.active && slot.token == token ? &slot : nullptr;
 }
 
-bool Metrics::MarkInteractionMapped(InteractionToken token) noexcept
+void StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
+                      std::uint64_t sequence) noexcept
 {
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->mapped_ns != 0U)
-    {
-        return false;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->observed_ns);
-    slot->mapped_ns = now;
-    slot->mapped_frame = m_frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionConsumed(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->consumed_ns != 0U)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->mapped_ns);
-    slot->consumed_ns = now;
-    slot->consumed_frame = m_frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionSimulated(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->simulated_ns != 0U)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    if (slot->consumed_ns == 0U)
-    {
-        slot->consumed_ns = slot->mapped_ns;
-        slot->consumed_frame = slot->mapped_frame;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->consumed_ns);
-    slot->simulated_ns = now;
-    slot->simulated_frame = m_frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionPresented(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    if (slot->consumed_ns == 0U)
-    {
-        slot->consumed_ns = slot->mapped_ns;
-        slot->consumed_frame = slot->mapped_frame;
-    }
-    if (slot->simulated_ns == 0U)
-    {
-        slot->simulated_ns = slot->consumed_ns;
-        slot->simulated_frame = slot->consumed_frame;
-    }
-    const std::uint64_t presented_ns = std::max(NowNs(), slot->simulated_ns);
-    const std::uint64_t sequence = m_interaction_total.load(std::memory_order_relaxed);
-    StoreInteraction(*slot, presented_ns, sequence);
-    slot->active = false;
-    slot->token = 0;
-    m_interaction_total.store(sequence + 1ULL, std::memory_order_release);
-    return true;
-}
-
-void Metrics::StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
-                               std::uint64_t sequence) noexcept
-{
-    StoredInteraction& slot =
-        m_interaction_records[static_cast<std::size_t>(sequence % kInteractionCapacity)];
+    StoredInteraction& slot = s_state.interaction_records[static_cast<std::size_t>(
+        sequence % Metrics::kInteractionCapacity)];
     const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
     slot.seq.store(seq + 1U, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
@@ -651,13 +342,13 @@ void Metrics::StoreInteraction(const ActiveInteraction& interaction, std::uint64
     slot.mapped_frame.store(interaction.mapped_frame, std::memory_order_relaxed);
     slot.consumed_frame.store(interaction.consumed_frame, std::memory_order_relaxed);
     slot.simulated_frame.store(interaction.simulated_frame, std::memory_order_relaxed);
-    slot.presented_frame.store(m_frame_number.load(std::memory_order_relaxed),
+    slot.presented_frame.store(s_state.frame_number.load(std::memory_order_relaxed),
                                std::memory_order_relaxed);
     slot.seq.store(seq + 2U, std::memory_order_release);
 }
 
-bool Metrics::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t sequence,
-                                 InteractionRecord& out) noexcept
+bool ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t sequence,
+                        InteractionRecord& out) noexcept
 {
     for (int attempt = 0; attempt < kMaxSeqlockAttempts; ++attempt)
     {
@@ -699,10 +390,10 @@ bool Metrics::ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t se
     return false;
 }
 
-bool Metrics::LoadInteraction(std::uint64_t sequence, InteractionRecord& out) const noexcept
+bool LoadInteraction(std::uint64_t sequence, InteractionRecord& out) noexcept
 {
-    const StoredInteraction& slot =
-        m_interaction_records[static_cast<std::size_t>(sequence % kInteractionCapacity)];
+    const StoredInteraction& slot = s_state.interaction_records[static_cast<std::size_t>(
+        sequence % Metrics::kInteractionCapacity)];
     InteractionRecord record{};
     if (!ReadInteractionRaw(slot, sequence, record))
     {
@@ -713,65 +404,10 @@ bool Metrics::LoadInteraction(std::uint64_t sequence, InteractionRecord& out) co
     return true;
 }
 
-InteractionRecord Metrics::LastInteraction() const noexcept
+void StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept
 {
-    InteractionRecord out{};
-    const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
-    if (total == 0U)
-    {
-        return out;
-    }
-    if (!LoadInteraction(total - 1ULL, out))
-    {
-        return InteractionRecord{};
-    }
-    return out;
-}
-
-template <typename Record, typename Loader>
-std::vector<Record> CollectRecentRecords(std::uint64_t total, std::size_t capacity,
-                                         std::size_t max_records, Loader&& load)
-{
-    std::size_t wanted = total > capacity ? capacity : static_cast<std::size_t>(total);
-    if (max_records > 0U && wanted > max_records)
-    {
-        wanted = max_records;
-    }
-    std::vector<Record> records;
-    records.reserve(wanted);
-    const std::uint64_t first = total > wanted ? total - wanted : 0U;
-    for (std::uint64_t seq = first; seq < total; ++seq)
-    {
-        Record record{};
-        if (load(seq, record))
-        {
-            records.push_back(record);
-        }
-    }
-    return records;
-}
-
-InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
-{
-    InteractionSummary summary{};
-    const std::uint64_t total = m_interaction_total.load(std::memory_order_acquire);
-    summary.total_interactions = total;
-    summary.dropped = m_interaction_dropped.load(std::memory_order_relaxed);
-    const auto records = CollectRecentRecords<InteractionRecord>(
-        total, kInteractionCapacity, max_records,
-        [this](std::uint64_t seq, InteractionRecord& out) { return LoadInteraction(seq, out); });
-    summary.count = static_cast<std::uint32_t>(records.size());
-    if (records.empty())
-    {
-        return summary;
-    }
-    FillInteractionDistributions(records, summary);
-    return summary;
-}
-
-void Metrics::StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept
-{
-    StoredRecord& slot = m_records[static_cast<std::size_t>(frame_number % kCapacity)];
+    StoredRecord& slot =
+        s_state.records[static_cast<std::size_t>(frame_number % Metrics::kCapacity)];
     const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
     slot.seq.store(seq + 1U, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
@@ -787,9 +423,10 @@ void Metrics::StoreRecord(const PlainRecord& record, std::uint64_t frame_number)
     slot.seq.store(seq + 2U, std::memory_order_release);
 }
 
-bool Metrics::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noexcept
+bool LoadRecord(std::uint64_t frame_number, PlainRecord& out) noexcept
 {
-    const StoredRecord& slot = m_records[static_cast<std::size_t>(frame_number % kCapacity)];
+    const StoredRecord& slot =
+        s_state.records[static_cast<std::size_t>(frame_number % Metrics::kCapacity)];
     for (int attempt = 0; attempt < kMaxSeqlockAttempts; ++attempt)
     {
         const std::uint32_t seq1 = slot.seq.load(std::memory_order_acquire);
@@ -827,10 +464,503 @@ bool Metrics::LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noe
     return false;
 }
 
+template <typename Record, typename Loader>
+std::vector<Record> CollectRecentRecords(std::uint64_t total, std::size_t capacity,
+                                         std::size_t max_records, Loader&& load)
+{
+    std::size_t wanted = total > capacity ? capacity : static_cast<std::size_t>(total);
+    if (max_records > 0U && wanted > max_records)
+    {
+        wanted = max_records;
+    }
+    std::vector<Record> records;
+    records.reserve(wanted);
+    const std::uint64_t first = total > wanted ? total - wanted : 0U;
+    for (std::uint64_t seq = first; seq < total; ++seq)
+    {
+        Record record{};
+        if (load(seq, record))
+        {
+            records.push_back(record);
+        }
+    }
+    return records;
+}
+
+} // namespace
+
+const char* SubsystemName(Subsystem subsystem) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    return index < kSubsystemCount ? kSubsystemNames[index] : "unknown";
+}
+
+Metrics::Metrics() noexcept
+{
+    s_state.budget_us.store(ClampUs(ReadEnvU64("CORE_FRAME_BUDGET_US", kDefaultBudgetUs)),
+                            std::memory_order_relaxed);
+    s_state.guard_enabled.store(EnvFlagOn("CORE_HOTPATH_GUARD"), std::memory_order_relaxed);
+    s_state.guard_threshold_ns =
+        ReadEnvU64("CORE_HOTPATH_GUARD_US", Metrics::kDefaultGuardThresholdUs) * kNsPerUs;
+}
+
+Metrics& Metrics::Instance() noexcept
+{
+    static Metrics s_instance;
+    return s_instance;
+}
+
+std::uint64_t Metrics::NowNs() noexcept
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
+
+void Metrics::BeginFrame() noexcept
+{
+    if (s_state.frame_started)
+    {
+        return;
+    }
+    s_is_frame_thread = true;
+    s_state.frame_started = true;
+    s_state.frame_start_ns = NowNs();
+    s_state.paused_ns = 0;
+    s_state.pause_start_ns = 0;
+    s_state.pause_depth = 0;
+    s_state.active_ns.fill(0);
+    s_state.blocking_ns.fill(0);
+    s_state.ops.fill(0);
+    s_state.bytes.fill(0);
+}
+
+void Metrics::EndFrame() noexcept
+{
+    if (!s_state.frame_started)
+    {
+        return;
+    }
+    const std::uint64_t now = NowNs();
+    if (s_state.pause_depth > 0U)
+    {
+        s_state.paused_ns += now > s_state.pause_start_ns ? now - s_state.pause_start_ns : 0U;
+        s_state.pause_start_ns = now;
+    }
+    const std::uint64_t wall_ns = now > s_state.frame_start_ns ? now - s_state.frame_start_ns : 0U;
+    const std::uint64_t active_ns = wall_ns > s_state.paused_ns ? wall_ns - s_state.paused_ns : 0U;
+    const std::uint64_t frame_number = s_state.frame_number.load(std::memory_order_relaxed);
+
+    PlainRecord record{};
+    record.index = static_cast<std::uint32_t>(frame_number);
+    record.active_us = ToUsValue(active_ns);
+    std::uint64_t blocking_total_ns = 0;
+    for (std::size_t i = 0; i < kSubsystemCount; ++i)
+    {
+        record.active[i] = ToUsValue(s_state.active_ns[i]);
+        record.blocking[i] = ToUsValue(s_state.blocking_ns[i]);
+        blocking_total_ns += s_state.blocking_ns[i];
+        const std::uint64_t async =
+            s_state.async_pending_ns[i].exchange(0, std::memory_order_acq_rel);
+        record.async[i] = ToUsValue(async);
+        s_state.total_active_ns[i].fetch_add(s_state.active_ns[i], std::memory_order_relaxed);
+        s_state.total_blocking_ns[i].fetch_add(s_state.blocking_ns[i], std::memory_order_relaxed);
+        s_state.total_async_ns[i].fetch_add(async, std::memory_order_relaxed);
+        s_state.total_ops[i].fetch_add(s_state.ops[i], std::memory_order_relaxed);
+        s_state.total_bytes[i].fetch_add(s_state.bytes[i], std::memory_order_relaxed);
+    }
+    record.blocking_us = ToUsValue(blocking_total_ns);
+    StoreRecord(record, frame_number);
+    s_state.frame_number.store(frame_number + 1U, std::memory_order_relaxed);
+    s_state.total_frames.fetch_add(1U, std::memory_order_release);
+    if (record.active_us > BudgetUs())
+    {
+        s_state.over_budget_frames.fetch_add(1U, std::memory_order_relaxed);
+    }
+    s_state.last_active_us.store(record.active_us, std::memory_order_relaxed);
+    s_state.frame_started = false;
+    s_state.pause_depth = 0;
+    s_is_frame_thread = false;
+}
+
+void Metrics::Reset() noexcept
+{
+    ResetStoredRecords();
+    ResetCounters();
+    s_state.active_ns.fill(0ULL);
+    s_state.blocking_ns.fill(0ULL);
+    s_state.ops.fill(0ULL);
+    s_state.bytes.fill(0ULL);
+    s_state.frame_start_ns = 0ULL;
+    s_state.paused_ns = 0ULL;
+    s_state.pause_start_ns = 0ULL;
+    s_state.pause_depth = 0U;
+    s_state.frame_started = false;
+}
+
+void Metrics::Pause() noexcept
+{
+    if (!s_state.frame_started)
+    {
+        return;
+    }
+    if (s_state.pause_depth == 0U)
+    {
+        s_state.pause_start_ns = NowNs();
+    }
+    ++s_state.pause_depth;
+}
+
+void Metrics::Resume() noexcept
+{
+    if (!s_state.frame_started || s_state.pause_depth == 0U)
+    {
+        return;
+    }
+    --s_state.pause_depth;
+    if (s_state.pause_depth == 0U)
+    {
+        const std::uint64_t now = NowNs();
+        if (now > s_state.pause_start_ns)
+        {
+            s_state.paused_ns += now - s_state.pause_start_ns;
+        }
+    }
+}
+
+bool Metrics::IsPaused() const noexcept
+{
+    return s_state.pause_depth > 0U;
+}
+
+bool Metrics::IsFrameThread() const noexcept
+{
+    return s_is_frame_thread && s_state.frame_started;
+}
+
+std::uint64_t Metrics::CurrentFrameActiveNs() const noexcept
+{
+    if (!s_is_frame_thread || !s_state.frame_started)
+    {
+        return 0U;
+    }
+    const std::uint64_t now = NowNs();
+    const std::uint64_t wall = now > s_state.frame_start_ns ? now - s_state.frame_start_ns : 0U;
+    std::uint64_t paused = s_state.paused_ns;
+    if (s_state.pause_depth > 0U && now > s_state.pause_start_ns)
+    {
+        paused += now - s_state.pause_start_ns;
+    }
+    return wall > paused ? wall - paused : 0U;
+}
+
+std::uint64_t Metrics::CurrentPausedNs() const noexcept
+{
+    if (!s_is_frame_thread || !s_state.frame_started)
+    {
+        return 0U;
+    }
+    std::uint64_t paused = s_state.paused_ns;
+    if (s_state.pause_depth > 0U)
+    {
+        const std::uint64_t now = NowNs();
+        if (now > s_state.pause_start_ns)
+        {
+            paused += now - s_state.pause_start_ns;
+        }
+    }
+    return paused;
+}
+
+std::uint64_t Metrics::RemainingBudgetNs() const noexcept
+{
+    const std::uint64_t budget_ns = static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
+    const std::uint64_t active_ns = CurrentFrameActiveNs();
+    return active_ns < budget_ns ? budget_ns - active_ns : 0U;
+}
+
+bool Metrics::OverBudget() const noexcept
+{
+    return IsFrameThread() &&
+           CurrentFrameActiveNs() > static_cast<std::uint64_t>(BudgetUs()) * kNsPerUs;
+}
+
+void Metrics::AddActiveNs(Subsystem subsystem, std::uint64_t ns) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    if (index >= kSubsystemCount)
+    {
+        return;
+    }
+    if (s_is_frame_thread)
+    {
+        if (s_state.frame_started)
+        {
+            s_state.active_ns[index] += ns;
+        }
+        return;
+    }
+    s_state.async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
+}
+
+void Metrics::AddAsyncNs(Subsystem subsystem, std::uint64_t ns) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    if (index >= kSubsystemCount)
+    {
+        return;
+    }
+    s_state.async_pending_ns[index].fetch_add(ns, std::memory_order_relaxed);
+}
+
+void Metrics::AddBlockingNs(Subsystem subsystem, std::uint64_t ns, const char* label) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    if (!s_is_frame_thread || !s_state.frame_started || index >= kSubsystemCount)
+    {
+        return;
+    }
+    s_state.blocking_ns[index] += ns;
+    if (HotPathGuard() && ns >= s_state.guard_threshold_ns)
+    {
+        const std::uint64_t now = NowNs();
+        constexpr std::uint64_t kWarnIntervalNs = 1'000'000'000ULL;
+        std::uint64_t last = s_state.last_guard_warn_ns[index].load(std::memory_order_relaxed);
+        if (now - last >= kWarnIntervalNs &&
+            s_state.last_guard_warn_ns[index].compare_exchange_strong(last, now,
+                                                                      std::memory_order_relaxed))
+        {
+            const char* what = label != nullptr ? label : "wait";
+            Log::Warn("metrics", "hot-path block subsystem={} label={} us={}",
+                      SubsystemName(subsystem), what, ToUsValue(ns));
+        }
+    }
+}
+
+void Metrics::AddOps(Subsystem subsystem, std::uint64_t count) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    if (index >= kSubsystemCount)
+    {
+        return;
+    }
+    s_state.total_ops[index].fetch_add(count, std::memory_order_relaxed);
+    if (s_is_frame_thread && s_state.frame_started)
+    {
+        s_state.ops[index] += count;
+    }
+}
+
+void Metrics::AddBytes(Subsystem subsystem, std::uint64_t count) noexcept
+{
+    const auto index = static_cast<std::size_t>(subsystem);
+    if (index >= kSubsystemCount)
+    {
+        return;
+    }
+    s_state.total_bytes[index].fetch_add(count, std::memory_order_relaxed);
+    if (s_is_frame_thread && s_state.frame_started)
+    {
+        s_state.bytes[index] += count;
+    }
+}
+
+void Metrics::SetBudgetUs(std::uint32_t budget_us) noexcept
+{
+    s_state.budget_us.store(budget_us, std::memory_order_relaxed);
+}
+
+std::uint32_t Metrics::BudgetUs() const noexcept
+{
+    return s_state.budget_us.load(std::memory_order_relaxed);
+}
+
+void Metrics::SetHotPathGuard(bool enabled) noexcept
+{
+    s_state.guard_enabled.store(enabled, std::memory_order_relaxed);
+}
+
+bool Metrics::HotPathGuard() const noexcept
+{
+    return s_state.guard_enabled.load(std::memory_order_relaxed);
+}
+
+std::uint32_t Metrics::LastActiveUs() const noexcept
+{
+    return s_state.last_active_us.load(std::memory_order_relaxed);
+}
+
+InteractionToken Metrics::BeginInteraction(std::uint64_t source_timestamp_ns) noexcept
+{
+    const std::uint64_t now = NowNs();
+    std::uint64_t source = source_timestamp_ns;
+    if (source == 0U || source > now)
+    {
+        source = now;
+    }
+    std::size_t slot_index = kInteractionSlots;
+    for (std::size_t i = 0; i < kInteractionSlots; ++i)
+    {
+        if (!s_state.interactions[i].active)
+        {
+            slot_index = i;
+            break;
+        }
+    }
+    if (slot_index == kInteractionSlots)
+    {
+        slot_index = 0;
+        std::uint64_t oldest = std::numeric_limits<std::uint64_t>::max();
+        for (std::size_t i = 0; i < kInteractionSlots; ++i)
+        {
+            if (s_state.interactions[i].observed_ns < oldest)
+            {
+                oldest = s_state.interactions[i].observed_ns;
+                slot_index = i;
+            }
+        }
+        s_state.interaction_dropped.fetch_add(1U, std::memory_order_relaxed);
+    }
+    ++s_state.interaction_generation;
+    const std::uint64_t token = (s_state.interaction_generation << kSlotBits) |
+                                (static_cast<std::uint64_t>(slot_index) + 1ULL);
+    ActiveInteraction& slot = s_state.interactions[slot_index];
+    slot = {};
+    slot.active = true;
+    slot.token = token;
+    slot.id = ++s_state.next_interaction_id;
+    if (slot.id == 0U)
+    {
+        slot.id = ++s_state.next_interaction_id;
+    }
+    slot.source_ns = source;
+    slot.observed_ns = now;
+    slot.start_frame = s_state.frame_number.load(std::memory_order_relaxed);
+    return slot.token;
+}
+
+bool Metrics::MarkInteractionMapped(InteractionToken token) noexcept
+{
+    ActiveInteraction* slot = FindInteraction(token);
+    if (slot == nullptr || slot->mapped_ns != 0U)
+    {
+        return false;
+    }
+    const std::uint64_t now = std::max(NowNs(), slot->observed_ns);
+    slot->mapped_ns = now;
+    slot->mapped_frame = s_state.frame_number.load(std::memory_order_relaxed);
+    return true;
+}
+
+bool Metrics::MarkInteractionConsumed(InteractionToken token) noexcept
+{
+    ActiveInteraction* slot = FindInteraction(token);
+    if (slot == nullptr || slot->consumed_ns != 0U)
+    {
+        return false;
+    }
+    if (slot->mapped_ns == 0U)
+    {
+        slot->mapped_ns = slot->observed_ns;
+        slot->mapped_frame = slot->start_frame;
+    }
+    const std::uint64_t now = std::max(NowNs(), slot->mapped_ns);
+    slot->consumed_ns = now;
+    slot->consumed_frame = s_state.frame_number.load(std::memory_order_relaxed);
+    return true;
+}
+
+bool Metrics::MarkInteractionSimulated(InteractionToken token) noexcept
+{
+    ActiveInteraction* slot = FindInteraction(token);
+    if (slot == nullptr || slot->simulated_ns != 0U)
+    {
+        return false;
+    }
+    if (slot->mapped_ns == 0U)
+    {
+        slot->mapped_ns = slot->observed_ns;
+        slot->mapped_frame = slot->start_frame;
+    }
+    if (slot->consumed_ns == 0U)
+    {
+        slot->consumed_ns = slot->mapped_ns;
+        slot->consumed_frame = slot->mapped_frame;
+    }
+    const std::uint64_t now = std::max(NowNs(), slot->consumed_ns);
+    slot->simulated_ns = now;
+    slot->simulated_frame = s_state.frame_number.load(std::memory_order_relaxed);
+    return true;
+}
+
+bool Metrics::MarkInteractionPresented(InteractionToken token) noexcept
+{
+    ActiveInteraction* slot = FindInteraction(token);
+    if (slot == nullptr)
+    {
+        return false;
+    }
+    if (slot->mapped_ns == 0U)
+    {
+        slot->mapped_ns = slot->observed_ns;
+        slot->mapped_frame = slot->start_frame;
+    }
+    if (slot->consumed_ns == 0U)
+    {
+        slot->consumed_ns = slot->mapped_ns;
+        slot->consumed_frame = slot->mapped_frame;
+    }
+    if (slot->simulated_ns == 0U)
+    {
+        slot->simulated_ns = slot->consumed_ns;
+        slot->simulated_frame = slot->consumed_frame;
+    }
+    const std::uint64_t presented_ns = std::max(NowNs(), slot->simulated_ns);
+    const std::uint64_t sequence = s_state.interaction_total.load(std::memory_order_relaxed);
+    StoreInteraction(*slot, presented_ns, sequence);
+    slot->active = false;
+    slot->token = 0;
+    s_state.interaction_total.store(sequence + 1ULL, std::memory_order_release);
+    return true;
+}
+
+InteractionRecord Metrics::LastInteraction() const noexcept
+{
+    InteractionRecord out{};
+    const std::uint64_t total = s_state.interaction_total.load(std::memory_order_acquire);
+    if (total == 0U)
+    {
+        return out;
+    }
+    if (!LoadInteraction(total - 1ULL, out))
+    {
+        return InteractionRecord{};
+    }
+    return out;
+}
+
+InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
+{
+    InteractionSummary summary{};
+    const std::uint64_t total = s_state.interaction_total.load(std::memory_order_acquire);
+    summary.total_interactions = total;
+    summary.dropped = s_state.interaction_dropped.load(std::memory_order_relaxed);
+    const auto records = CollectRecentRecords<InteractionRecord>(
+        total, kInteractionCapacity, max_records,
+        [](std::uint64_t seq, InteractionRecord& out) { return LoadInteraction(seq, out); });
+    summary.count = static_cast<std::uint32_t>(records.size());
+    if (records.empty())
+    {
+        return summary;
+    }
+    FillInteractionDistributions(records, summary);
+    return summary;
+}
+
 FrameMetrics Metrics::LastFrame() const noexcept
 {
     FrameMetrics out{};
-    const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
+    const std::uint64_t total = s_state.total_frames.load(std::memory_order_acquire);
     if (total == 0U)
     {
         return out;
@@ -854,12 +984,12 @@ FrameSummary Metrics::ComputeSummary(std::size_t max_frames) const noexcept
 {
     FrameSummary summary{};
     summary.budget_us = BudgetUs();
-    const std::uint64_t total = m_total_frames.load(std::memory_order_acquire);
+    const std::uint64_t total = s_state.total_frames.load(std::memory_order_acquire);
     summary.total_frames = total;
-    summary.over_budget_frames = m_over_budget_frames.load(std::memory_order_relaxed);
-    const auto records = CollectRecentRecords<PlainRecord>(
-        total, kCapacity, max_frames,
-        [this](std::uint64_t frame, PlainRecord& out) { return LoadRecord(frame, out); });
+    summary.over_budget_frames = s_state.over_budget_frames.load(std::memory_order_relaxed);
+    const auto records = CollectRecentRecords<PlainRecord>(total, kCapacity, max_frames,
+                                                           [](std::uint64_t frame, PlainRecord& out)
+                                                           { return LoadRecord(frame, out); });
     const std::size_t count = records.size();
     summary.count = static_cast<std::uint32_t>(count);
     if (count == 0U)
@@ -904,12 +1034,13 @@ FrameSummary Metrics::ComputeSummary(std::size_t max_frames) const noexcept
         out.blocking_p99_us = Percentile(blocking.data(), count, kPercentileP99);
         out.blocking_max_us = blocking.back();
         out.blocking_total_us =
-            m_total_blocking_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
+            s_state.total_blocking_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
         out.active_total_us =
-            m_total_active_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
-        out.async_total_us = m_total_async_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
-        out.ops = m_total_ops[subsystem].load(std::memory_order_relaxed);
-        out.bytes = m_total_bytes[subsystem].load(std::memory_order_relaxed);
+            s_state.total_active_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
+        out.async_total_us =
+            s_state.total_async_ns[subsystem].load(std::memory_order_relaxed) / kNsPerUs;
+        out.ops = s_state.total_ops[subsystem].load(std::memory_order_relaxed);
+        out.bytes = s_state.total_bytes[subsystem].load(std::memory_order_relaxed);
     }
     return summary;
 }

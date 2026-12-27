@@ -124,11 +124,6 @@ constexpr std::uint32_t kFillRectWords = 3U;
 constexpr std::uint32_t kVRAMCopyWords = 4U;
 constexpr std::size_t kVRAMCopySizeWord = 3U;
 
-std::uint32_t RectPixels(int w, int h) noexcept
-{
-    return static_cast<std::uint32_t>(std::max(0, w) * std::max(0, h));
-}
-
 struct PendingStoreRange
 {
     const std::uint8_t* ptr = nullptr;
@@ -151,11 +146,6 @@ psx::OrderingTableWorldEndFn s_world_end = nullptr;
 psx::OrderingTableBucketsFn s_ot_buckets = nullptr;
 psx::PrimitiveOwnerFn s_primitive_owner = nullptr;
 psx::SceneOwnerHooks s_owner_hooks{};
-
-psx::VideoRect ToVideoRect(const RECT& r) noexcept
-{
-    return psx::VideoRect{.x = r.x, .y = r.y, .w = r.w, .h = r.h};
-}
 
 std::array<PendingStoreRange, kMaxPendingStoreTracking> s_pending_stores{};
 std::size_t s_pending_store_count = 0U;
@@ -416,7 +406,8 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGPUCycles(RectPixels(rect.w, rect.h) / 2U);
+        psx::NoteGPUCycles(
+            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) / 2U);
         video.ClearImage(rect, static_cast<std::uint8_t>(op & kGpuByteMask),
                          static_cast<std::uint8_t>((op >> kColorGreenShift) & kGpuByteMask),
                          static_cast<std::uint8_t>((op >> kColorBlueShift) & kGpuByteMask));
@@ -429,7 +420,8 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[kVRAMCopySizeWord] & kHalfMask),
             static_cast<std::int16_t>((words[kVRAMCopySizeWord] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGPUCycles(RectPixels(rect.w, rect.h) * 2U);
+        psx::NoteGPUCycles(
+            static_cast<std::uint32_t>(std::max<int>(0, rect.w) * std::max<int>(0, rect.h)) * 2U);
         video.MoveImage(rect, static_cast<unsigned int>(words[2] & kHalfMask),
                         static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
         return kVRAMCopyWords;
@@ -536,19 +528,6 @@ psx::VideoDisplayMode BuildDisplayMode(const DISPENV& env, int video_mode) noexc
     return mode;
 }
 
-const void* BeginScene(psx::IVideo* video, const void* root)
-{
-    if (!video)
-    {
-        return nullptr;
-    }
-    FieldEnvironment environment{};
-    const void* world_end = s_world_end ? s_world_end(root, &environment) : nullptr;
-    video->SetSceneLayer(world_end ? psx::SceneLayer::World : psx::SceneLayer::Inactive,
-                         environment);
-    return world_end;
-}
-
 void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
                              const psx::OrderingTableBuckets& buckets, psx::DrawBucket& current)
 {
@@ -621,7 +600,14 @@ void FinishOrderingTable(psx::IVideo* video, const void* world_end, psx::DrawBuc
 
 void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
 {
-    const void* world_end = BeginScene(video, root);
+    const void* world_end = nullptr;
+    if (video != nullptr)
+    {
+        FieldEnvironment environment{};
+        world_end = s_world_end ? s_world_end(root, &environment) : nullptr;
+        video->SetSceneLayer(world_end ? psx::SceneLayer::World : psx::SceneLayer::Inactive,
+                             environment);
+    }
     psx::OrderingTableBuckets buckets{};
     if (video != nullptr && s_ot_buckets != nullptr)
     {
@@ -914,10 +900,11 @@ extern "C"
         clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVRAMHeight - 1));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            video->FlushBuffer();
             psx::NoteGPUCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
                                                           std::max<int>(0, clamped.h)) /
                                2U);
-            video->ClearImage(ToVideoRect(clamped), r, g, b);
+            video->ClearImage({clamped.x, clamped.y, clamped.w, clamped.h}, r, g, b);
         }
         return 0;
     }
@@ -942,7 +929,7 @@ extern "C"
             }
             psx::NoteGPUCycles(
                 static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
-            video->LoadImage(ToVideoRect(*rect), p);
+            video->LoadImage({rect->x, rect->y, rect->w, rect->h}, p);
         }
         return 0;
     }
@@ -962,7 +949,7 @@ extern "C"
             }
             psx::NoteGPUCycles(
                 static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
-            video->StoreImage(ToVideoRect(*rect), p);
+            video->StoreImage({rect->x, rect->y, rect->w, rect->h}, p);
             s_pending_stores[s_pending_store_count++] = {reinterpret_cast<const std::uint8_t*>(p),
                                                          TransferBytes(*rect)};
             if (!s_gpu_busy)
@@ -981,8 +968,9 @@ extern "C"
         }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
+            video->FlushBuffer();
             psx::NoteGPUCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
-            video->MoveImage(ToVideoRect(*rect), static_cast<unsigned int>(x),
+            video->MoveImage({rect->x, rect->y, rect->w, rect->h}, static_cast<unsigned int>(x),
                              static_cast<unsigned int>(y));
         }
         return 0;

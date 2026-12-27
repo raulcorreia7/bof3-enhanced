@@ -26,41 +26,10 @@ inline constexpr int kWidescreenRenderGuardCols = 48;
 inline constexpr int kMaxWidescreenRenderExtraCols =
     kMaxWidescreenExtraCols + kWidescreenRenderGuardCols;
 
-namespace detail
-{
-inline int& WidescreenHostExtraColsSlot() noexcept
-{
-    static int s_extra_cols = 0;
-    return s_extra_cols;
-}
-
-inline int& WidescreenVisibleExtraColsSlot() noexcept
-{
-    static int s_visible_extra_cols = 0;
-    return s_visible_extra_cols;
-}
-} // namespace detail
-
-inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
-{
-    detail::WidescreenHostExtraColsSlot() =
-        core::Clamp(extra_cols, 0, kMaxWidescreenRenderExtraCols);
-}
-
-[[nodiscard]] inline int WidescreenHostExtraCols() noexcept
-{
-    return detail::WidescreenHostExtraColsSlot();
-}
-
-inline void SetWidescreenVisibleExtraCols(int extra_cols) noexcept
-{
-    detail::WidescreenVisibleExtraColsSlot() = core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols);
-}
-
-[[nodiscard]] inline int WidescreenVisibleExtraCols() noexcept
-{
-    return detail::WidescreenVisibleExtraColsSlot();
-}
+void SetWidescreenHostExtraCols(int extra_cols) noexcept;
+[[nodiscard]] int WidescreenHostExtraCols() noexcept;
+void SetWidescreenVisibleExtraCols(int extra_cols) noexcept;
+[[nodiscard]] int WidescreenVisibleExtraCols() noexcept;
 
 struct FrameInfo
 {

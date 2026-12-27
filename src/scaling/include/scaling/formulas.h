@@ -88,7 +88,6 @@ EffectivePartyEdgeForCurve(ScaleCurve curve, std::int32_t setting_pct,
 
 [[nodiscard]] int AreaPresetOffset(int mode, bool& matched) noexcept;
 [[nodiscard]] int AreaPresetOffset(int mode) noexcept;
-
 [[nodiscard]] int EvalWorldTierLevelBias(int raw_tier, int party_avg_level = 1) noexcept;
 [[nodiscard]] int EvalDragonTrialTargetLevel(int base_level, int party_avg_level,
                                              int world_tier) noexcept;
@@ -141,6 +140,10 @@ ComputeEncounterSpawnChances(int scaling_mode, int level_offset, int level_targe
                                                    int level_target, int party_avg_level,
                                                    int world_tier = kWorldTierNeutral,
                                                    int enemy_pack_scaling = kEnemyPackOff) noexcept;
+[[nodiscard]] int RollDynamicReinforcementCount(int scaling_mode, int level_offset,
+                                                int level_target, int party_avg_level,
+                                                int world_tier, int enemy_pack_scaling,
+                                                std::uint64_t battle_seed) noexcept;
 [[nodiscard]] int FieldRegenPresetPercent(int mode, bool& matched) noexcept;
 
 [[nodiscard]] constexpr int FieldRegenModeForPercent(int percent) noexcept

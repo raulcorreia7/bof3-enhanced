@@ -1,5 +1,6 @@
 #include "rewards.h"
 
+#include "../extended_state.h"
 #include "../qol/party_swap.h"
 #include "../runtime_lifecycle.h"
 #include "rewards_internal.h"
@@ -229,6 +230,7 @@ static void ResyncEnemyLevelsAfterRestore() noexcept
 
 static void HandleRewardsStateRestored() noexcept
 {
+    bof3::ActiveExtendedState().ClearPendingSpawns();
     ResetRecoveryRuntime();
     bof3::ResetPartySwapState();
     ClearActiveCombatAction();
@@ -436,6 +438,7 @@ extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 static void HandleBattleStartEvent(va_list context)
 {
     (void)context;
+    bof3::ActiveExtendedState().ClearPendingSpawns();
     ResetStealState();
     ResetCombatBattleRegen();
     ResetEncounterBattleState();
@@ -463,6 +466,7 @@ static void HandleBattleEndEvent(va_list context)
     DispatchAutoSort(-1, -1, 0);
     ResetStealState();
     ResetEncounterBattleEndState();
+    bof3::ActiveExtendedState().ClearPendingSpawns();
     s_battle_difficulty_pct = sc::kPercent;
     s_casino_payout_scaled = false;
     s_last_battle_exp = 0;

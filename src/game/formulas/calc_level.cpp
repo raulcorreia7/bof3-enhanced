@@ -2,6 +2,7 @@
 #include "calc_detail.h"
 #include "calc_rules.h"
 #include "game_canonical.h"
+#include "runtime/encounter_tier_overrides.h"
 #include "scaling/formulas.h"
 
 #include <algorithm>
@@ -111,7 +112,8 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     }
     return scaling::EvalPostTableExp(row_index, vanilla_rows, levels->past_table_exp_base,
                                      levels->past_table_exp_step, levels->exp_ceiling,
-                                     static_cast<scaling::ScaleCurve>(levels->scaling_curve));
+                                     static_cast<scaling::ScaleCurve>(levels->scaling_curve),
+                                     &runtime::HostScalingConfig());
 }
 
 void RowGains(int character_index, int row_index, const CalcLevelRules* levels, CalcLevelGains* out)

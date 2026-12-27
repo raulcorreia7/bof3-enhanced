@@ -5,9 +5,9 @@
 #include "base/math/endian.h"
 #include "base/math/hash.h"
 #include "base/math/math.h"
+#include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
 #include "internal.h"
-#include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
@@ -364,46 +364,6 @@ void UpdateRgb24ShadowMove(const SDL_Rect& src_r, int dst_x, int dst_y)
         std::memmove(ActiveGPU().targets.rgb24_shadow.data() + (dy * kVRAMWidth) + dst_x,
                      ActiveGPU().targets.rgb24_shadow.data() + (sy * kVRAMWidth) + src_r.x,
                      row_bytes);
-    }
-}
-
-void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
-{
-    const auto width_u = static_cast<std::size_t>(ActiveGPU().disp_w);
-    const auto height_u = static_cast<std::size_t>(ActiveGPU().disp_h);
-    std::memset(dst, 0, width_u * height_u * kRgbaBytesPerPixel);
-    if (ActiveGPU().disp_x < 0 || ActiveGPU().disp_x >= kVRAMWidth ||
-        ActiveGPU().disp_y >= kVRAMHeight || ActiveGPU().disp_y <= -ActiveGPU().disp_h)
-    {
-        return;
-    }
-    const int words = std::min(((ActiveGPU().disp_w * kRgb24BytesPerPixel) + 1) / 2,
-                               kVRAMWidth - ActiveGPU().disp_x);
-    const int first = ActiveGPU().disp_y < 0 ? -ActiveGPU().disp_y : 0;
-    const int last = std::min(ActiveGPU().disp_h, kVRAMHeight - ActiveGPU().disp_y);
-    const std::size_t row_bytes =
-        std::min(static_cast<std::size_t>(words) * 2U, width_u * kRgb24BytesPerPixel);
-    const auto le16_byte = [](const std::uint16_t* words_ptr, std::size_t byte_idx) noexcept
-    {
-        const std::uint16_t w = words_ptr[byte_idx >> 1U];
-        return static_cast<std::uint8_t>((byte_idx & 1U) == 0U ? (w & kByteMask)
-                                                               : (w >> kByteShift));
-    };
-    for (int row = first; row < last; ++row)
-    {
-        const auto* src_words = ActiveGPU().targets.rgb24_shadow.data() +
-                                (static_cast<std::size_t>(ActiveGPU().disp_y + row) * kVRAMWidth) +
-                                ActiveGPU().disp_x;
-        auto* out_row = dst + (static_cast<std::size_t>(row) * width_u * kRgbaBytesPerPixel);
-        const std::size_t pixels = row_bytes / kRgb24BytesPerPixel;
-        for (std::size_t p = 0; p < pixels; ++p)
-        {
-            const std::size_t base = p * kRgb24BytesPerPixel;
-            out_row[(p * kRgbaBytesPerPixel) + 0U] = le16_byte(src_words, base + 0U);
-            out_row[(p * kRgbaBytesPerPixel) + 1U] = le16_byte(src_words, base + 1U);
-            out_row[(p * kRgbaBytesPerPixel) + 2U] = le16_byte(src_words, base + 2U);
-            out_row[(p * kRgbaBytesPerPixel) + kAlphaChannel] = kOpaqueAlpha;
-        }
     }
 }
 
@@ -765,14 +725,14 @@ void PackRgbaTo5551Neon(const std::uint8_t* src, std::uint8_t* dst_le16,
 
 constexpr bool HasUniformBytes(std::uint16_t word) noexcept
 {
-    return (word & 0xFFU) == (word >> 8U);
+    return (word & kByteMask) == (word >> 8U);
 }
 
 void FillU16ScalarLoop(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
 {
     if (HasUniformBytes(word))
     {
-        std::memset(dst, static_cast<int>(word & 0xFFU), count * sizeof(std::uint16_t));
+        std::memset(dst, static_cast<int>(word & kByteMask), count * sizeof(std::uint16_t));
         return;
     }
     constexpr std::size_t kWordsPerU64 = 4U;
@@ -889,12 +849,16 @@ struct VRAMSimdKernels
     FillU16Fn fill_u16 = &FillU16ScalarLoop;
 };
 
-constexpr std::array<VRAMSimdKernels, 4> kVRAMSimdTable = {{
+constexpr std::array<VRAMSimdKernels, core::kSimdIsaCount> kVRAMSimdTable = {{
     {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2, &FillU16Sse2},
+    {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2, &FillU16Sse2},
+    {"avx2", &Expand5551ToRgbaAvx2, &PackRgbaTo5551Avx2, &FillU16Avx2},
     {"avx2", &Expand5551ToRgbaAvx2, &PackRgbaTo5551Avx2, &FillU16Avx2},
 #else
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
     {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
     {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop, &FillU16ScalarLoop},
 #endif
@@ -907,7 +871,7 @@ constexpr std::array<VRAMSimdKernels, 4> kVRAMSimdTable = {{
 
 const VRAMSimdKernels& ActiveVRAMSimd() noexcept
 {
-    return platform::gfx::ActiveSimdKernel<false>(kVRAMSimdTable);
+    return core::ActiveSimdKernel(kVRAMSimdTable);
 }
 
 void FillU16(std::uint16_t* dst, std::size_t count, std::uint16_t word) noexcept
@@ -1626,10 +1590,18 @@ void SyncVRAMDisplayBuffersToWide()
     ActiveGPU().targets.wide_msaa_needs_resolve = false;
 }
 
+bool CanUseWideDisplay(const GPUContext& gpu) noexcept
+{
+    return psx::WidescreenHostExtraCols() > 0 && IsWidescreenScene() && !gpu.display_rgb24 &&
+           !gpu.present.debug_show_vram && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
+           gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
+}
+
 bool CanDropDisplayTargetsForWide() noexcept
 {
-    return IsWidescreenScene() && !ActiveGPU().present.debug_show_vram && ActiveGPU().disp_x == 0 &&
-           ActiveGPU().disp_w == kWideBaseWidth;
+    const auto& gpu = ActiveGPU();
+    return IsWidescreenScene() && !gpu.display_rgb24 && !gpu.present.debug_show_vram &&
+           gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth;
 }
 
 bool HasWideOrDisplayTargets() noexcept
@@ -1695,8 +1667,8 @@ bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
 
 bool EnsureWideTarget(bool seed_from_vram)
 {
-    if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || !ActiveGPU().res.device ||
-        !ActiveGPU().res.IsReady())
+    if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || ActiveGPU().display_rgb24 ||
+        !ActiveGPU().res.device || !ActiveGPU().res.IsReady())
     {
         return false;
     }
@@ -1991,9 +1963,20 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
         (void)clear_pass;
         return;
     }
-    if (!UploadClearQuadVertices(cmd, area, r, g, b))
+    const std::uint32_t rgb = (static_cast<std::uint32_t>(r) << 16U) |
+                              (static_cast<std::uint32_t>(g) << 8U) | static_cast<std::uint32_t>(b);
+    auto& res = ActiveGPU().res;
+    const bool cached = res.clear_vbuf_rgb == rgb && res.clear_vbuf_area.x == area.x &&
+                        res.clear_vbuf_area.y == area.y && res.clear_vbuf_area.w == area.w &&
+                        res.clear_vbuf_area.h == area.h;
+    if (!cached)
     {
-        return;
+        if (!UploadClearQuadVertices(cmd, area, r, g, b))
+        {
+            return;
+        }
+        res.clear_vbuf_area = area;
+        res.clear_vbuf_rgb = rgb;
     }
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target;
@@ -2132,19 +2115,19 @@ void EnsurePresentTexture(unsigned w, unsigned h)
 
 static SDL_GPUTexture* PrepareMovie(GPUContext& gpu)
 {
-    if (!gpu.movie_start)
+    if (gpu.movie.phase != MoviePhase::Playing || !gpu.movie.source)
     {
         return nullptr;
     }
-    const auto tick = CurrentVideoTick() - *gpu.movie_start;
-    if (gpu.movie_tick == tick && gpu.targets.rgb24_tex)
+    const auto tick = CurrentVideoTick() - gpu.movie.start_tick;
+    if (gpu.movie.last_tick == tick && gpu.targets.rgb24_tex)
     {
         return gpu.targets.rgb24_tex.Get();
     }
-    const auto frame = gpu.movie->Frame(tick);
+    const auto frame = gpu.movie.source->Frame(tick);
     if (frame.pixels.empty())
     {
-        gpu.movie.reset();
+        gpu.movie.Reset();
         core::Log::Error("disc", "Movie replacement failed at field {}, using native video", tick);
         return nullptr;
     }
@@ -2154,20 +2137,20 @@ static SDL_GPUTexture* PrepareMovie(GPUContext& gpu)
     {
         return nullptr;
     }
-    gpu.movie_tick = tick;
+    gpu.movie.last_tick = tick;
     return gpu.targets.rgb24_tex.Get();
 }
 
 SDL_GPUTexture* PrepareRgb24()
 {
     auto& gpu = ActiveGPU();
-    if (gpu.movie)
+    if (gpu.movie.source)
     {
         if (auto* tex = PrepareMovie(gpu))
         {
             return tex;
         }
-        gpu.movie_tick.reset();
+        gpu.movie.last_tick.reset();
     }
     const auto w = static_cast<unsigned>(std::max(1, ActiveGPU().disp_w));
     const auto h = static_cast<unsigned>(std::max(1, ActiveGPU().disp_h));
@@ -2244,49 +2227,6 @@ bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std:
         SDL_UnmapGPUTransferBuffer(dev, buf);
     }
     return mapped != nullptr;
-}
-
-static void FinishOpening(GPUContext& gpu)
-{
-    if (gpu.movie_start)
-    {
-        if (gpu.movie)
-        {
-            core::Log::Info("disc", "Opening repeated {} fields", gpu.movie->Repeats());
-        }
-        gpu.movie.reset();
-        gpu.movie_tick.reset();
-        gpu.movie_start.reset();
-    }
-}
-
-void HandleRgb24ModeTransition(bool prev_rgb24)
-{
-    if (!prev_rgb24 && ActiveGPU().display_rgb24)
-    {
-        (void)EnsureRgb24Shadow();
-    }
-    else if (prev_rgb24 && !ActiveGPU().display_rgb24)
-    {
-        FinishOpening(ActiveGPU());
-        if (ActiveGPU().present.texture_scale <= 0)
-        {
-            ReleaseRgb24Shadow();
-        }
-        if (HasDisplayTarget() && ActiveGPU().targets.vram_1x)
-        {
-            const SDL_Rect full{0, 0, kVRAMWidth, kVRAMHeight};
-            const SDL_Rect scaled_full = ScaleRect(full, ActiveRenderScale());
-            BlitTexture(ActiveGPU().targets.vram_1x.Get(), full,
-                        ActiveGPU().targets.display_nx.Get(), scaled_full, false);
-            ActiveGPU().targets.msaa_dirty_rect = scaled_full;
-            ActiveGPU().targets.msaa_needs_resolve = false;
-        }
-        if (ActiveGPU().targets.wide_target)
-        {
-            SyncVRAMDisplayBuffersToWide();
-        }
-    }
 }
 
 void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTexture* dst_tex,
@@ -2559,9 +2499,15 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
     {
         return false;
     }
+    const bool prev_rgb24 = ActiveGPU().display_rgb24;
     const bool want_shadow = RestoreShadowForSnapshot(vram_in, registers->display_rgb24);
     RebuildClutStpMaskFromVram(vram_in);
     ApplyGPURegisters(*registers);
+    ActiveGPU().movie.Reset();
+    if (prev_rgb24 != ActiveGPU().display_rgb24 && !ActiveGPU().display_rgb24)
+    {
+        SyncVramShadowNeed(ActiveGPU());
+    }
     ResetRestoredSceneState(ActiveGPU());
     MarkVRAMDirty(full);
     if (want_shadow)

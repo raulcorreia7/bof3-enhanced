@@ -4,12 +4,12 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
         SOURCES
             doctor.cpp
             game_main.cpp
+            session_bindings.cpp
             session_boot.cpp
             session_loop.cpp
             session_updater.cpp
         HEADERS game_main.h
         PUBLIC_LIBS features engine_core ui_toolkit settings achievements
-        PRIVATE_LIBS SDL3::SDL3 tomlpp
     )
     if(ENHANCED_HOT_RELOAD_MODULES)
         target_link_libraries(app_session PUBLIC $<COMPILE_ONLY:ui_screens>)
@@ -94,8 +94,8 @@ if(NOT BOF3_ANDROID_APP AND TARGET updater)
     )
     target_link_libraries(
         launcher_core
-        PUBLIC updater ui_toolkit settings host_io core tomlpp
-        PRIVATE SDL3::SDL3 project_warnings
+        PUBLIC updater ui_toolkit settings host_io core
+        PRIVATE tomlpp project_warnings
     )
     add_executable(
         bof3-launcher
@@ -112,7 +112,6 @@ if(NOT BOF3_ANDROID_APP AND TARGET updater)
             settings
             ui_toolkit
             updater
-            SDL3::SDL3
             project_warnings
     )
 endif()

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -330,6 +331,8 @@ struct ParticleSOA
 struct WeatherState
 {
     std::mutex mutex;
+    std::atomic<std::size_t> active_count{0U};
+    std::atomic<bool> vanilla_disabled_atomic{false};
     bool vanilla_disabled = false;
     bool has_global_override = false;
     float logical_view_w = kBaseViewWidth;
@@ -1171,17 +1174,17 @@ void SetWeatherVanillaDisabled(bool disabled) noexcept
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
     st.vanilla_disabled = disabled;
+    st.vanilla_disabled_atomic.store(disabled, std::memory_order_release);
     if (disabled)
     {
         st.pool.Reset();
+        st.active_count.store(0U, std::memory_order_release);
     }
 }
 
 bool IsWeatherVanillaDisabled() noexcept
 {
-    auto& st = State();
-    const WeatherLockGuard lock(st.mutex);
-    return st.vanilla_disabled;
+    return State().vanilla_disabled_atomic.load(std::memory_order_acquire);
 }
 
 void SetWeatherOverride(const WeatherConfig& config) noexcept
@@ -1239,6 +1242,7 @@ void ClearWeatherModOverrides() noexcept
         slot.reset();
     }
     st.pool.Reset();
+    st.active_count.store(0U, std::memory_order_release);
 }
 
 WeatherConfig GetEffectiveWeather(std::uint16_t area_id) noexcept
@@ -1258,20 +1262,34 @@ void SeedWeatherParticles(std::uint32_t seed) noexcept
 void ClearParticles() noexcept
 {
     auto& st = State();
+    if (st.active_count.load(std::memory_order_acquire) == 0U)
+    {
+        return;
+    }
     const WeatherLockGuard lock(st.mutex);
     st.pool.Reset();
+    st.active_count.store(0U, std::memory_order_release);
 }
 
 std::size_t ActiveParticleCount() noexcept
 {
-    auto& st = State();
-    const WeatherLockGuard lock(st.mutex);
-    return st.vanilla_disabled ? 0U : st.pool.count;
+    const auto& st = State();
+    return st.vanilla_disabled_atomic.load(std::memory_order_acquire)
+               ? 0U
+               : st.active_count.load(std::memory_order_acquire);
 }
 
 bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
 {
     auto& st = State();
+    if (st.vanilla_disabled_atomic.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+    if (st.active_count.load(std::memory_order_acquire) > 0U)
+    {
+        return true;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled)
     {
@@ -1367,6 +1385,10 @@ bool IsColorShift(const RgbFloat& color, const RgbFloat& end_color, bool has_end
 std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
 {
     auto& st = State();
+    if (params.count == 0U || st.vanilla_disabled_atomic.load(std::memory_order_acquire))
+    {
+        return 0U;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || params.count == 0U)
     {
@@ -1398,6 +1420,7 @@ std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
                       color.r, color.g, color.b, alpha_val, params.emissive, params.gravity,
                       damping, flags, shift_end.r, shift_end.g, shift_end.b);
     }
+    st.active_count.store(st.pool.count, std::memory_order_release);
     return to_emit;
 }
 
@@ -1405,6 +1428,10 @@ void StepWeatherParticles(float dt_sec, std::uint16_t area_id, float cam_dx_norm
                           float cam_dy_norm) noexcept
 {
     auto& st = State();
+    if (dt_sec <= 0.0F || st.vanilla_disabled_atomic.load(std::memory_order_acquire))
+    {
+        return;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || dt_sec <= 0.0F)
     {
@@ -1422,6 +1449,7 @@ void StepWeatherParticles(float dt_sec, std::uint16_t area_id, float cam_dx_norm
         }
         ++i;
     }
+    st.active_count.store(st.pool.count, std::memory_order_release);
 }
 
 std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacity, float view_w,
@@ -1433,6 +1461,11 @@ std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacit
         return 0U;
     }
     auto& st = State();
+    if (st.vanilla_disabled_atomic.load(std::memory_order_acquire) ||
+        st.active_count.load(std::memory_order_acquire) == 0U)
+    {
+        return 0U;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || st.pool.count == 0U)
     {
@@ -1489,6 +1522,11 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
         return 0U;
     }
     auto& st = State();
+    if (st.vanilla_disabled_atomic.load(std::memory_order_acquire) ||
+        st.active_count.load(std::memory_order_acquire) == 0U)
+    {
+        return 0U;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || st.pool.count == 0U)
     {
@@ -1534,6 +1572,11 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
 bool HasActiveParticleLights() noexcept
 {
     auto& st = State();
+    if (st.vanilla_disabled_atomic.load(std::memory_order_acquire) ||
+        st.active_count.load(std::memory_order_acquire) == 0U)
+    {
+        return false;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled)
     {

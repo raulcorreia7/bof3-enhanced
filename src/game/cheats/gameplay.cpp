@@ -34,6 +34,7 @@ extern "C"
     void CheatSetNoEncounters(int enabled);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
+    int CheatReadVictoryStage(int* ui_step, int* ui_mode);
     void CheatPlaySpellCritVoice(int actor);
     void CheatTriggerSpellCritFlash(int actor);
     // NOLINTBEGIN(readability-identifier-naming)
@@ -45,6 +46,7 @@ extern "C"
     void SetFastRun(int enabled);
     void SetFastRunSpeed(int percent);
     void CheatsReset(void);
+    int NativeReadScenePhase(void);
 }
 
 namespace bof3
@@ -405,6 +407,22 @@ bool SwapPartySlot(int slot, int char_id)
     return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
+int ReadEffectiveDragonTier()
+{
+    const auto phase = static_cast<runtime::ScenePhase>(NativeReadScenePhase());
+    if (phase != runtime::ScenePhase::Gameplay && phase != runtime::ScenePhase::InGameMenu &&
+        phase != runtime::ScenePhase::DevRoom)
+    {
+        return 0;
+    }
+    return Rewards_GetEffectiveWorldTier();
+}
+
+bool ReadVictoryStage(int& ui_step, int& ui_mode)
+{
+    return CheatReadVictoryStage(&ui_step, &ui_mode) != 0;
+}
+
 } // namespace
 
 runtime::Gameplay GameplayServices() noexcept
@@ -439,7 +457,8 @@ runtime::Gameplay GameplayServices() noexcept
         .set_feedback_enabled = &SetFeedbackEnabled,
         .poll_feedback = &PollFeedback,
         .reset_feedback = &ResetFeedback,
-        .read_effective_dragon_tier = &Rewards_GetEffectiveWorldTier,
+        .read_effective_dragon_tier = &ReadEffectiveDragonTier,
+        .read_victory_stage = &ReadVictoryStage,
     };
 }
 

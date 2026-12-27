@@ -147,11 +147,11 @@ def measure(
                 counts["discontinuities"] += corners.setdefault(q.sources[i], state) != state
         if q.paired and previous:
             for i, (new, actual) in enumerate(zip(q.position, q.midpoint, strict=True)):
-                if q.sources:
-                    old = prior.get(q.sources[i], new)
-                elif prev:
-                    old = prev.position[i]
-                else:
+                # Commit d2e2327b reprojects newly entering unmatched 3D corners to cam.interp
+                # to prevent edge cracks and stutter; only check 2D midpoint agreement when
+                # the corner existed in `previous`.
+                old = prior.get(q.sources[i]) if q.sources else (prev.position[i] if prev else None)
+                if old is None:
                     continue
                 expected = midpoint(old, new, scale)
                 # Pre-projection 3D + SE(3) camera SLERP midpoints differ slightly from

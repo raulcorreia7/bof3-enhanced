@@ -29,6 +29,8 @@ constexpr std::string_view kUntilImage = "image:";
 constexpr int kDecimalBase = 10;
 constexpr int kMaxSaveSlot = 15;
 constexpr int kMaxShotDimension = 4096;
+constexpr int kMaxDragonTier = 20;
+constexpr int kFrameLimitFps165 = 165;
 
 template <typename T>
 bool ParseStrictInt(std::string_view text, T min_val, T max_val, T& out) noexcept
@@ -173,6 +175,169 @@ void ApplyRendererOption(Options& o, std::span<const char* const> a)
                                           : "--renderer expects auto, vulkan, or software";
 }
 
+void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
+{
+    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    std::string_view canonical;
+    if (mode == "off" || mode == "auto")
+    {
+        canonical = mode;
+    }
+    else if (mode == "16:9" || mode == "16_9")
+    {
+        canonical = "16_9";
+    }
+    else if (mode == "16:10" || mode == "16_10")
+    {
+        canonical = "16_10";
+    }
+    else if (mode == "21:9" || mode == "21_9")
+    {
+        canonical = "21_9";
+    }
+    else if (mode == "32:9" || mode == "32_9")
+    {
+        canonical = "32_9";
+    }
+    else
+    {
+        o.parse_error = "--widescreen expects off, auto, 16:9, 16:10, 21:9, or 32:9";
+        return;
+    }
+    o.set_overrides.push_back(std::format("video.widescreen={}", canonical));
+}
+
+void ApplyPresetOption(Options& o, std::span<const char* const> a)
+{
+    const std::string preset = core::LowerAscii(core::TrimAscii(a[0]));
+    std::string_view canonical;
+    if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
+    {
+        canonical = preset;
+    }
+    else if (preset == "steam-deck" || preset == "steam_deck")
+    {
+        canonical = "steam_deck";
+    }
+    else if (preset == "modern-hd" || preset == "modern_hd")
+    {
+        canonical = "modern_hd";
+    }
+    else
+    {
+        o.parse_error = "--preset expects vanilla, enhanced, smooth, steam-deck, or modern-hd";
+        return;
+    }
+    o.set_overrides.push_back(std::format("video.look_preset={}", canonical));
+}
+
+void ApplyDifficultyOption(Options& o, std::span<const char* const> a)
+{
+    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    if (mode != "off" && mode != "balanced" && mode != "dynamic" && mode != "challenge" &&
+        mode != "overdrive")
+    {
+        o.parse_error = "--difficulty expects off, balanced, dynamic, challenge, or overdrive";
+        return;
+    }
+    o.set_overrides.push_back(std::format("gameplay.mode_preset={}", mode));
+}
+
+void ApplyDragonTierOption(Options& o, std::span<const char* const> a)
+{
+    int tier = 0;
+    ParseOptionInt(o, "--dragon-tier", a[0], 0, kMaxDragonTier, tier);
+    if (!o.parse_error.empty())
+    {
+        return;
+    }
+    o.set_overrides.push_back(std::format("cheats.dragon_trial={}", tier));
+}
+
+void ApplyFpsOption(Options& o, std::span<const char* const> a)
+{
+    const std::string val = core::LowerAscii(core::TrimAscii(a[0]));
+    if (val == "uncapped")
+    {
+        o.frame_limit_override = core::kFrameLimitUnlimited;
+        o.set_overrides.emplace_back("video.frame_limit=unlimited");
+        return;
+    }
+    if (val == "30" || val == "60" || val == "90" || val == "120" || val == "144" || val == "240")
+    {
+        int fps = 0;
+        (void)ParseStrictInt(val, core::kMinExplicitFrameLimitFps, core::kMaxExplicitFrameLimitFps,
+                             fps);
+        o.frame_limit_override = fps;
+        o.set_overrides.push_back(std::format("video.frame_limit={}", val));
+        return;
+    }
+    if (val == "165")
+    {
+        o.frame_limit_override = kFrameLimitFps165;
+        return;
+    }
+    o.parse_error = "--fps expects 30, 60, 90, 120, 144, 165, 240, or uncapped";
+}
+
+void ApplyVsyncOption(Options& o, std::span<const char* const> a)
+{
+    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    std::string_view canonical;
+    if (mode == "off" || mode == "mailbox")
+    {
+        canonical = "off";
+    }
+    else if (mode == "on")
+    {
+        canonical = "on";
+    }
+    else if (mode == "adaptive")
+    {
+        canonical = "auto";
+    }
+    else
+    {
+        o.parse_error = "--vsync expects off, on, adaptive, or mailbox";
+        return;
+    }
+    o.set_overrides.push_back(std::format("video.vsync={}", canonical));
+}
+
+void ApplyScaleOption(Options& o, std::span<const char* const> a)
+{
+    const std::string val = core::LowerAscii(core::TrimAscii(a[0]));
+    unsigned res = 0U;
+    if (val == "auto")
+    {
+        res = 0U;
+    }
+    else if (val == "1x")
+    {
+        res = 1U;
+    }
+    else if (val == "2x")
+    {
+        res = 2U;
+    }
+    else if (val == "3x")
+    {
+        res = 3U;
+    }
+    else if (val == "4x")
+    {
+        res = 4U;
+    }
+    else
+    {
+        o.parse_error = "--scale expects 1x, 2x, 3x, 4x, or auto";
+        return;
+    }
+    o.internal_res = res;
+    o.internal_res_given = true;
+    o.set_overrides.push_back(std::format("video.internal_res={}", res));
+}
+
 constexpr OptionSpec kOptionSpecs[] = {
     {"", "", "[DISC]", "Play",
      "Open a .cue, .bin, .iso, extracted disc or BIN folder (default: search)", 0, nullptr},
@@ -254,6 +419,29 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--config", "", "--config FILE", "Settings",
      "Read this settings file (default: <name>.toml in your user folder)", 1,
      SetPath<&Options::config>},
+    {"--save-dir", "", "--save-dir DIR", "Settings",
+     "Store memory cards in DIR (wins over BOF3_SAVE_DIR; works with --vanilla)", 1,
+     SetPath<&Options::save_dir>},
+    {"--widescreen", "", "--widescreen off|auto|16:9|16:10|21:9|32:9", "Settings",
+     "Select widescreen viewport mode for this run", 1, ApplyWidescreenOption},
+    {"--preset", "", "--preset vanilla|enhanced|smooth|steam-deck|modern-hd", "Settings",
+     "Select visual look preset for this run", 1, ApplyPresetOption},
+    {"--difficulty", "", "--difficulty off|balanced|dynamic|challenge|overdrive", "Settings",
+     "Select gameplay difficulty preset for this run", 1, ApplyDifficultyOption},
+    {"--dragon-tier", "", "--dragon-tier 0..20", "Settings",
+     "Set Dragon Trial difficulty tier (0 off, 1..20)", 1, ApplyDragonTierOption},
+    {"--fps", "", "--fps 30|60|90|120|144|165|240|uncapped", "Settings",
+     "Set frame rate limit for this run", 1, ApplyFpsOption},
+    {"--vsync", "", "--vsync off|on|adaptive|mailbox", "Settings",
+     "Set vertical sync mode for this run", 1, ApplyVsyncOption},
+    {"--scale", "", "--scale 1x|2x|3x|4x|auto", "Settings",
+     "Set internal 3D render scale for this run", 1, ApplyScaleOption},
+    {"--mute", "", "--mute", "Settings", "Mute game audio output for this run", 0,
+     [](Options& o, std::span<const char* const>)
+     {
+         o.mute_audio = true;
+         o.set_overrides.emplace_back("audio.mute_output=true");
+     }},
     {"--set", "", "--set KEY=VALUE", "Settings",
      "Override any setting key for this run (e.g. --set video.aspect=zoom_fill)", 1,
      ApplySettingOverride},
@@ -271,8 +459,8 @@ constexpr OptionSpec kOptionSpecs[] = {
      1, SetPath<&Options::log_file>},
     {"--vanilla", "", "--vanilla", "Settings",
      "Play the console as it was: ignore the settings file, cheats, fast-forward, rewind, the "
-     "intro fade and suspend states, and keep memory cards in memory unless BOF3_SAVE_DIR names a "
-     "folder. Switches after it still apply",
+     "intro fade and suspend states, and keep memory cards in memory unless --save-dir or "
+     "BOF3_SAVE_DIR names a folder. Switches after it still apply",
      0, SetFlag<&Options::vanilla>},
     {"--safe-mode", "", "--safe-mode", "Settings",
      "Start with conservative renderer and post-FX defaults without modifying the saved config", 0,
@@ -439,6 +627,23 @@ constexpr OptionSpec kOptionSpecs[] = {
      "List game functions with no native code, then exit", 0, SetFlag<&Options::list_missing>},
     {"--load-only", "", "--load-only", "Developer", "Stop after loading the executable", 0,
      SetFlag<&Options::load_only>},
+    {"--shader-dir", "", "--shader-dir DIR", "Developer",
+     "Load shader overrides from DIR (wins over BOF3_SHADER_DIR)", 1,
+     SetPath<&Options::shader_dir>},
+    {"--update-dir", "", "--update-dir DIR", "Developer",
+     "Override update staging/temp directory (wins over BOF3_UPDATE_DIR)", 1,
+     SetPath<&Options::update_dir>},
+    {"--replay-config-dir", "", "--replay-config-dir DIR", "Developer",
+     "Override headless replay settings directory (wins over BOF3_REPLAY_CONFIG_DIR)", 1,
+     SetPath<&Options::replay_config_dir>},
+    {"--trace-file", "", "--trace-file PATH", "Developer",
+     "Write monotonic TSV trace events to PATH (wins over CORE_TRACE)", 1,
+     SetPath<&Options::trace_file>},
+    {"--frametime-log", "", "--frametime-log PATH", "Developer",
+     "Write per-frame timing CSV to PATH (wins over CORE_FRAMETIME_LOG)", 1,
+     SetPath<&Options::frametime_log>},
+    {"--gpu-debug", "", "--gpu-debug", "Developer", "Enable GPU API validation and debug layers", 0,
+     SetFlag<&Options::gpu_debug>},
 };
 
 const OptionSpec* FindOption(std::string_view arg)

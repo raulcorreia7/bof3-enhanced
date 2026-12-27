@@ -10,7 +10,7 @@ mod's `scaling_rules` file (see [Mod API](mod-api.md#declarative-scaling-overrid
 
 Latest full sweep (`balance-sim --suite all`):
 
-- **Permutations:** 392,204 across 32 threads in **54.68 ms** (7.17M perms/sec)
+- **Permutations:** 392,810 across 32 threads in **58.26 ms** (6.74M perms/sec)
 - **Catalog:** 5 presets/curves, Dragon Tiers `0..20`, 7 party members (`Ryu`, `Nina`, `Garr`,
   `Teepo`, `Rei`, `Momo`, `Peco`), 7 masters, 6 formations, 14 forms (including `Weretiger`,
   `Force`, `Shadow`, `Eldritch`, `Mammoth`), 89 spells/skills, and 73 enemies
@@ -20,15 +20,19 @@ Latest full sweep (`balance-sim --suite all`):
 
 Each preset maps directly to live `CheatSettings` defaults (`battle_regen_percent`,
 `field_step_regen_percent`, `ap_cost_percent`, `dragon_ap_percent`, `master_penalty_mode`, and curve
-profile):
+profile). Physical skills and basic attacks carry a clear single-target scaling lead
+(`kSkillPwrHalfK = 190` vs `kMagicIntHalfK = 250`, widened `skill_cap_pct` vs `magic_cap_pct`, and
+`200%` physical crits vs `145%..165%` spell crits) so physical fighters are incentivized to swing
+and use physical skills rather than cast AoE magic, while dedicated casters excel on multi-enemy
+packs, weaknesses, buffs, and heals:
 
-| Preset    | Curve     |  DT | Norm HTK | Boss HTK | Squishy TTD |  Heal% |  Edge% | Score | Dragon Uptime | Status |
-| --------- | --------- | --: | -------: | -------: | ----------: | -----: | -----: | ----: | ------------: | ------ |
-| Off       | Off       |   0 |     2.05 |    13.68 |        4.00 | 105.04 |   0.00 | 78.78 |            17 | PASS   |
-| Balanced  | Balanced  |   0 |     1.75 |    10.95 |        3.50 | 118.38 |  16.82 | 90.83 |            18 | PASS   |
-| Dynamic   | Dynamic   |   2 |     1.88 |    11.05 |        3.25 | 125.12 |  19.14 | 88.56 |            21 | PASS   |
-| Challenge | Challenge |   5 |     2.95 |    17.25 |        2.26 | 130.63 | -24.02 | 70.08 |            20 | PASS   |
-| Overdrive | Overdrive |   4 |     2.12 |    12.03 |        2.57 | 138.90 |   7.14 | 86.86 |            25 | PASS   |
+| Preset    | Curve     |  DT | Mean HTK | Squishy TTD |  Heal% |  Edge% | Score | Dragon Uptime | Status |
+| --------- | --------- | --: | -------: | ----------: | -----: | -----: | ----: | ------------: | ------ |
+| Off       | Off       |   0 |     7.41 |        4.00 | 105.04 |   0.00 | 78.78 |            17 | PASS   |
+| Balanced  | Balanced  |   0 |     6.26 |        3.77 | 118.38 |  18.27 | 88.64 |            18 | PASS   |
+| Dynamic   | Dynamic   |   2 |     6.64 |        3.25 | 125.12 |  11.53 | 91.27 |            21 | PASS   |
+| Challenge | Challenge |   5 |     9.21 |        2.26 | 130.63 | -19.59 | 72.55 |            20 | PASS   |
+| Overdrive | Overdrive |   4 |     6.65 |        2.57 | 138.90 |  11.37 | 90.68 |            25 | PASS   |
 
 ![Preset sweet-spot scores, TTD, and dragon uptime](assets/scaling/preset_curves_and_scores.svg)
 
@@ -37,10 +41,10 @@ profile):
 | Preset    | Normal Off | Normal On | Mini-Boss Off | Mini-Boss On | Boss Off | Boss On |
 | --------- | ---------: | --------: | ------------: | -----------: | -------: | ------: |
 | Off       |       2.27 |      2.27 |          8.07 |         8.07 |    16.98 |   16.98 |
-| Balanced  |       2.01 |      2.08 |          7.29 |         7.58 |    15.72 |   18.14 |
-| Dynamic   |       1.93 |      2.00 |          6.61 |         6.89 |    13.58 |   15.68 |
-| Challenge |       3.08 |      3.16 |         10.57 |        10.85 |    21.29 |   23.07 |
-| Overdrive |       2.20 |      2.33 |          7.53 |         7.99 |    15.11 |   18.50 |
+| Balanced  |       1.94 |      2.01 |          7.27 |         7.56 |    15.89 |   18.40 |
+| Dynamic   |       1.99 |      2.07 |          7.12 |         7.45 |    14.60 |   17.12 |
+| Challenge |       2.85 |      2.92 |         10.12 |        10.38 |    19.83 |   21.40 |
+| Overdrive |       2.07 |      2.17 |          7.38 |         7.80 |    14.32 |   17.47 |
 
 ![Mob-tier pacing and boss anti-sponge regen guardrail](assets/scaling/regen_and_pacing.svg)
 
@@ -54,10 +58,25 @@ every preset strictly below the `0.35` boss regen-to-DPR stall threshold:
 | Preset    |  DT | Regen% | TTD Off | TTD On | Dragon Uptime Off | Dragon Uptime On | Max Boss Regen/DPR | Stalls | Status |
 | --------- | --: | -----: | ------: | -----: | ----------------: | ---------------: | -----------------: | -----: | ------ |
 | Off       |   0 |      0 |    2.67 |   2.67 |                 3 |                3 |               0.00 |      0 | PASS   |
-| Balanced  |   0 |    100 |    2.72 |   2.88 |                 3 |                3 |               0.27 |      0 | PASS   |
-| Dynamic   |   2 |    125 |    2.74 |   3.06 |                 5 |                7 |               0.26 |      0 | PASS   |
-| Challenge |   5 |     50 |    2.26 |   2.36 |                 4 |                4 |               0.16 |      0 | PASS   |
-| Overdrive |   4 |    150 |    2.45 |   2.84 |                10 |               28 |               0.34 |      0 | PASS   |
+| Balanced  |   0 |    100 |    2.72 |   2.88 |                 3 |                3 |               0.26 |      0 | PASS   |
+| Dynamic   |   2 |    125 |    2.48 |   2.74 |                 5 |                7 |               0.27 |      0 | PASS   |
+| Challenge |   5 |     50 |    2.26 |   2.36 |                 4 |                4 |               0.14 |      0 | PASS   |
+| Overdrive |   4 |    150 |    2.35 |   2.70 |                10 |               28 |               0.31 |      0 | PASS   |
+
+## Dynamic Enemy Pack Scaling per Dragon Tier
+
+In `Adaptive` pack mode (`kEnemyPackAdaptive`), encounter slot spawn weights taper smoothly from
+retail `{16, 16, 16, 10, 8, 6, 4, 2}/16` toward non-saturated ceilings
+`{16, 16, 16, 14, 13, 11, 9, 7}/16` at DT 20 so high-tier random encounters never lock all 8 slots
+to 100%. Reinforcements roll deterministically per battle via
+`scaling::RollDynamicReinforcementCount` across Dragon Tier bands:
+
+| Dragon Tier Band | +0 Reinforcements | +1 Reinforcement | +2 Reinforcements | +3 Reinforcements |
+| ---------------- | ----------------: | ---------------: | ----------------: | ----------------: |
+| DT 1..4          |               55% |              35% |               10% |                0% |
+| DT 5..9          |               30% |              45% |               20% |                5% |
+| DT 10..14        |               20% |              35% |               30% |               15% |
+| DT 15..20        |               15% |              25% |               35% |               25% |
 
 ## Physical vs INT/Spell Crit Scaling and Catch-Up
 
@@ -69,14 +88,14 @@ through Lv 255:
 
 | Level |  DT | Phys Crit% | INT/Spell Crit% | Gap% | Phys Exp DPR | Spell Exp DPR | Capped \<=40% | Catch-Up |
 | ----: | --: | ---------: | --------------: | ---: | -----------: | ------------: | ------------- | -------- |
-|    15 |   0 |         12 |              12 |    0 |       168.00 |        119.24 | PASS          | PASS     |
-|    30 |   2 |         14 |              17 |    3 |       394.44 |        279.75 | PASS          | PASS     |
-|    50 |   4 |         14 |              19 |    5 |       565.44 |        473.59 | PASS          | PASS     |
-|    70 |   6 |         16 |              21 |    5 |       693.68 |        571.21 | PASS          | PASS     |
-|    99 |  10 |         20 |              24 |    4 |       890.40 |        693.79 | PASS          | PASS     |
-|   150 |  14 |         23 |              26 |    3 |      1237.38 |        933.78 | PASS          | PASS     |
-|   200 |  18 |         25 |              27 |    2 |      1605.00 |       1198.51 | PASS          | PASS     |
-|   255 |  20 |         26 |              27 |    1 |      1980.72 |       1460.09 | PASS          | PASS     |
+|    15 |   0 |         12 |              10 |    2 |       168.00 |        115.50 | PASS          | PASS     |
+|    30 |   2 |         15 |              14 |    1 |       397.90 |        267.50 | PASS          | PASS     |
+|    50 |   4 |         14 |              16 |    2 |       565.40 |        451.40 | PASS          | PASS     |
+|    70 |   6 |         16 |              19 |    3 |       693.70 |        545.30 | PASS          | PASS     |
+|    99 |  10 |         20 |              22 |    2 |       890.40 |        659.30 | PASS          | PASS     |
+|   150 |  14 |         23 |              24 |    1 |      1237.40 |        884.80 | PASS          | PASS     |
+|   200 |  18 |         25 |              25 |    0 |      1605.00 |       1134.00 | PASS          | PASS     |
+|   255 |  20 |         27 |              26 |    1 |      1996.40 |       1387.60 | PASS          | PASS     |
 
 ![Physical vs INT/Spell crit scaling and catch-up](assets/scaling/crit_catchup.svg)
 
@@ -170,19 +189,19 @@ across every preset and phase (`180` party/formation combinations in `party.csv`
 
 | Category          | Setting                                     | Samples | Violations | Overflows |    Min |     Max | Monotonic | Bounds | Status |
 | ----------------- | ------------------------------------------- | ------: | ---------: | --------: | -----: | ------: | --------- | ------ | ------ |
-| sliders           | magic_int_scaling                           |       9 |          0 |         0 | 122.00 |  294.00 | PASS      | PASS   | PASS   |
-| sliders           | skill_pwr_scaling                           |       9 |          0 |         0 | 128.00 |  288.00 | PASS      | PASS   | PASS   |
+| sliders           | magic_int_scaling                           |       9 |          0 |         0 | 138.00 |  278.00 | PASS      | PASS   | PASS   |
+| sliders           | skill_pwr_scaling                           |       9 |          0 |         0 | 108.00 |  308.00 | PASS      | PASS   | PASS   |
 | sliders           | healing_int_scaling                         |       9 |          0 |         0 | 146.00 |  274.00 | PASS      | PASS   | PASS   |
-| sliders           | crit_agi_scaling                            |       9 |          0 |         0 |  97.00 |  109.00 | PASS      | PASS   | PASS   |
+| sliders           | crit_agi_scaling                            |       9 |          0 |         0 |  96.00 |  110.00 | PASS      | PASS   | PASS   |
 | sliders           | turn_speed_scaling                          |       9 |          0 |         0 |  91.00 |  115.00 | PASS      | PASS   | PASS   |
 | sliders           | battle_regen_percent                        |       9 |          0 |         0 | -78.00 |  136.00 | PASS      | PASS   | PASS   |
 | sliders           | field_step_regen_percent                    |       9 |          0 |         0 |  16.00 |   66.00 | PASS      | PASS   | PASS   |
 | enemy_level       | presets_offset_target                       |      21 |          0 |         0 | -29.00 |   50.00 | PASS      | PASS   | PASS   |
 | director          | modes_0_to_3                                |       4 |          0 |         0 |   0.00 |    7.00 | PASS      | PASS   | PASS   |
-| encounters        | pack_0_4_and_boss_0_2                       |       8 |          0 |         0 |   0.00 |    3.00 | PASS      | PASS   | PASS   |
+| encounters        | pack_0_4_and_boss_0_2                       |     614 |          0 |         0 |   0.00 |    3.00 | PASS      | PASS   | PASS   |
 | combat_rules      | spell_crit_caps_rng_masters                 |      30 |          0 |         0 |   0.00 |  100.00 | PASS      | PASS   | PASS   |
 | economy_adventure | prices_ap_drops_steal_learn_escape          |      17 |          0 |         0 |   0.00 | 1500.00 | PASS      | PASS   | PASS   |
-| cartesian_100k    | curves_dt_lv_tiers_boss_regen_sliders_forms |  352800 |          0 |         0 |   0.37 |  381.01 | PASS      | PASS   | PASS   |
+| cartesian_100k    | curves_dt_lv_tiers_boss_regen_sliders_forms |  352800 |          0 |         0 |   0.34 |  327.67 | PASS      | PASS   | PASS   |
 
 ## Running the Simulator
 

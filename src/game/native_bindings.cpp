@@ -5,6 +5,7 @@
 
 #include "base/math/endian.h"
 #include "base/math/hash.h"
+#include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "scaling/formulas.h"
 
@@ -66,6 +67,7 @@ extern "C"
 #include <platform/mem.h>
 #include <platform/native/mem.h>
 #include <platform/native/types.h>
+#include <scenario/flags.h>
 #include <scenario/state.h>
 
     uint32_t NativeActiveBattleMagicModuleID(void);
@@ -2386,84 +2388,76 @@ extern "C"
         }
     }
 
-    enum class GameLoadPhase : std::uint8_t
-    {
-        GameplayOrBattle = 0,
-        VisualTransition,
-        PureBlockingLoad,
-    };
-
     static bool IsBlockingEmiDataLoad() noexcept
     {
         return EMI_IsReady() == 0 && g_EmiStreamMode == 1U &&
                g_SndXA.emi_service_state == SND_XA_STATE_IDLE;
     }
 
-    static GameLoadPhase ResolveBattleLoadPhase(unsigned substate) noexcept
+    int NativeIsLoadingTransition(void)
     {
-        // Only archive load (3) and battle return (7) while camera is idle and an EMI data load
-        // is blocking (never WalkIn (2), Setup (4), or active XA audio) are pure blocking loads;
-        // turns (0, 1), active battle (5), and victory (6) must always run at 1x.
-        constexpr unsigned kBattleSubstateLoadArchive = 3U;
-        constexpr unsigned kBattleSubstateReturn = 7U;
-        const bool is_load_substate =
-            substate == kBattleSubstateLoadArchive || substate == kBattleSubstateReturn;
-        if (!is_load_substate || g_AreaCameraMoving != 0 || !IsBlockingEmiDataLoad())
+        if (WINDOW_EFFECT_BUSY() || !IsBlockingEmiDataLoad())
         {
-            return GameLoadPhase::GameplayOrBattle;
-        }
-        return GameLoadPhase::PureBlockingLoad;
-    }
-
-    static GameLoadPhase ResolveSubmenuLoadPhase(unsigned substate) noexcept
-    {
-        constexpr unsigned kSubmenuSubstateLoad = 0U;
-        constexpr unsigned kSubmenuSubstateReturn = 2U;
-        const bool is_load_substate =
-            substate == kSubmenuSubstateLoad || substate == kSubmenuSubstateReturn;
-        if (!is_load_substate || !IsBlockingEmiDataLoad())
-        {
-            return GameLoadPhase::GameplayOrBattle;
-        }
-        return GameLoadPhase::PureBlockingLoad;
-    }
-
-    static GameLoadPhase ResolveGameLoadPhase() noexcept
-    {
-        if (WINDOW_EFFECT_BUSY())
-        {
-            return GameLoadPhase::VisualTransition;
+            return 0;
         }
         if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
         {
-            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
-                                           : GameLoadPhase::GameplayOrBattle;
+            return 1;
         }
         if (g_SysThreads[0].entry != Game_UpdateMain)
         {
-            return GameLoadPhase::GameplayOrBattle;
+            return 0;
+        }
+        const auto substate = static_cast<unsigned>(g_GameEntrySubstate);
+        switch (g_GameMode)
+        {
+        case GAME_MODE_NEW_GAME:
+        case GAME_MODE_AREA_LOAD:
+            return 1;
+        case GAME_MODE_MENU:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            return (substate == 0U || substate == 2U) ? 1 : 0;
+        case GAME_MODE_BATTLE:
+            // Archive load (3) and battle return (7) while camera is idle are pure blocking loads.
+            return ((substate == 3U || substate == 7U) && g_AreaCameraMoving == 0) ? 1 : 0;
+        default:
+            return 0;
+        }
+    }
+
+    int NativeReadScenePhase(void)
+    {
+        constexpr u16 kDevRoomAreaID = 190U;
+        if (g_SysThreads[0].entry != Game_UpdateMain)
+        {
+            return static_cast<int>(runtime::ScenePhase::BootOrFrontend);
+        }
+        if (g_ScenarioState.scenario_id == SCENARIO_TITLE)
+        {
+            return static_cast<int>(runtime::ScenePhase::AttractDemo);
+        }
+        if (g_ScenarioState.scenario_id == SCENARIO_ENDING)
+        {
+            return static_cast<int>(runtime::ScenePhase::Credits);
         }
         switch (g_GameMode)
         {
         case GAME_MODE_NEW_GAME:
         case GAME_MODE_AREA_LOAD:
-            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
-                                           : GameLoadPhase::GameplayOrBattle;
+            return static_cast<int>(runtime::ScenePhase::Loading);
         case GAME_MODE_MENU:
-        case GAME_MODE_SHOP:
         case GAME_MODE_ABILITY_MENU:
         case GAME_MODE_SHISU:
-            return ResolveSubmenuLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
-        case GAME_MODE_BATTLE:
-            return ResolveBattleLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_SHOP:
+            return static_cast<int>(runtime::ScenePhase::InGameMenu);
         case GAME_MODE_FIELD:
+            return static_cast<int>(g_GameArea.area_id == kDevRoomAreaID
+                                        ? runtime::ScenePhase::DevRoom
+                                        : runtime::ScenePhase::Gameplay);
         default:
-            return GameLoadPhase::GameplayOrBattle;
+            return static_cast<int>(runtime::ScenePhase::Gameplay);
         }
-    }
-
-    int NativeIsLoadingTransition(void)
-    {
-        return ResolveGameLoadPhase() == GameLoadPhase::PureBlockingLoad ? 1 : 0;
     }
 } // extern "C"

@@ -16,7 +16,6 @@ bof3_add_library(
         settings/settings_table.cpp
         settings/settings_updates.cpp
     HEADERS
-        feature_flags.h
         input/keybindings.h
         settings/audio_settings.h
         settings/cheat_settings.h
@@ -27,16 +26,16 @@ bof3_add_library(
         settings/options.h
         settings/paths.h
         settings/setting_text.h
-        settings/settings_detail.h
         settings/settings_meta.h
         settings/settings_registry.h
         settings/settings_table.h
         settings/ui_settings.h
         settings/video_settings.h
-    PUBLIC_LIBS core build_info scaling
+    PUBLIC_LIBS core build_info scaling platform_api
     PRIVATE_LIBS tomlpp
     PUBLIC_INCLUDES "${PROJECT_SOURCE_DIR}/src/api"
 )
+set_target_properties(settings PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
 if(ENHANCED_HAS_SDL)
     target_compile_definitions(settings PUBLIC ENGINE_HAS_SDL=1)
 endif()
@@ -126,13 +125,13 @@ if(ENHANCED_HAS_SDL)
         input/actions.cpp
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
-        visuals/data_mechanic_catalog.cpp
+        feedback/data_mechanic_catalog.cpp
         mod_manifest.cpp
     )
     list(
         APPEND _engine_core_headers
         feedback/visual_feedback.h
-        visuals/mechanic_catalog.h
+        feedback/mechanic_catalog.h
     )
     # localization.cpp is compiled in ui_toolkit when SDL is enabled so the
     # launcher can use UI toolkit without linking psx/engine_core.
@@ -183,7 +182,7 @@ if(ENHANCED_HAS_SDL)
     target_link_libraries(
         engine_core
         PUBLIC video_sdl host_io digest_log
-        PRIVATE SDL3::SDL3 stb post_filters tex_upscale
+        PRIVATE stb post_filters tex_upscale
     )
     target_compile_definitions(engine_core PUBLIC ENGINE_HAS_SDL=1)
 endif()

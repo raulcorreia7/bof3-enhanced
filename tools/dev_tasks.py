@@ -732,7 +732,6 @@ def build_parser() -> argparse.ArgumentParser:
     lint = sub.add_parser(
         "lint", help="Run boundaries, Luau, shader check, ast-grep, ruff, and ripwire."
     )
-    lint.add_argument("--build", default="")
     lint.add_argument("--boundary-base", default="")
     lint.add_argument("--jobs", type=int, default=_default_jobs())
     lint.set_defaults(func=cmd_lint)

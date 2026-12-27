@@ -3,12 +3,14 @@
 #include "base/memory/arena.h"
 
 #include <cstddef>
+#include <span>
 #include <utility>
 
 namespace core::memory
 {
 
-inline constexpr std::size_t kSharedScratchArenaBytes = std::size_t{12U} * 1024U * 1024U;
+inline constexpr std::size_t kSharedScratchArenaBytes = std::size_t{16U} * 1024U * 1024U;
+inline constexpr std::size_t kScratchRetainBytes = std::size_t{256U} * 1024U;
 
 class ScratchLease
 {
@@ -56,20 +58,22 @@ private:
 class ScopedScratch
 {
 public:
-    ScopedScratch() noexcept : m_lease(true), m_scope(SharedScratchArena()) {}
+    explicit ScopedScratch(const Arena* conflict = nullptr) noexcept;
+    explicit ScopedScratch(std::span<const Arena* const> conflicts) noexcept;
 
-    ~ScopedScratch() noexcept = default;
+    ~ScopedScratch() noexcept;
 
     ScopedScratch(const ScopedScratch&) = delete;
     ScopedScratch& operator=(const ScopedScratch&) = delete;
     ScopedScratch(ScopedScratch&&) = delete;
     ScopedScratch& operator=(ScopedScratch&&) = delete;
 
-    [[nodiscard]] Arena& Get() const noexcept { return SharedScratchArena(); }
+    [[nodiscard]] Arena& Get() const noexcept { return *m_arena; }
 
 private:
-    ScratchLease m_lease;
-    ArenaScope m_scope;
+    std::size_t m_slot = 0U;
+    Arena* m_arena = nullptr;
+    ArenaMark m_mark{};
 };
 
 } // namespace core::memory

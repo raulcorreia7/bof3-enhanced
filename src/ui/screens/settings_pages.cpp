@@ -1,8 +1,8 @@
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/log/log.h"
 #include "base/log/log_core.h"
 #include "base/math/math.h"
-#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
@@ -424,7 +424,7 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
 
 void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         if (!ov.cfg.host.open_card_save)
         {
@@ -632,7 +632,7 @@ void AppendGameplayOptionsGroup(ui::PageBuilder& builder, ui::MenuContext& conte
 {
     builder.Group("Gameplay Options", "group:gameplay_options");
     LinkWithModifiedSummary(builder, context, "gameplay.pacing");
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         if (HasVisibleSettingsForGroup("gameplay.recovery", context))
         {
@@ -1436,13 +1436,13 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     game_status.help =
         "Shows whether translated in-game tables ([game.*], [master], [area]) are active. "
         "Place override tables under localization/ or import regional story dialogue with "
-        "tools/import_localization.py.";
+        "tools/l10n_tool.py import.";
     builder.Add(std::move(game_status));
     ui::Row packs = ui::Header("Language Packs");
     packs.id = "languages.packs";
     packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable. "
                  "Modular override tables load from localization/ and story dialogue can be "
-                 "imported from regional discs via tools/import_localization.py.";
+                 "imported from regional discs via tools/l10n_tool.py import.";
     builder.Add(std::move(packs));
     builder.EndGroup();
 }
@@ -1735,7 +1735,7 @@ void RegisterPlayPages(ui::PageRegistry& registry)
         .layout = ui::PageLayoutKind::Grid,
         .order = kMenuOrderFirst,
         .visible = [](const ui::MenuContext& context)
-        { return runtime::kSaveStatesEnabled && !context.conditions.assists_locked; },
+        { return core::kSaveStatesEnabled && !context.conditions.assists_locked; },
         .build = BuildSaveStatesPage,
     });
     registry.AddPage(ui::PageSpec{
@@ -1805,7 +1805,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                    "Automatic saves, suspend and rewind history.", kMenuOrderSecond, true,
                    [](const ui::MenuContext& context)
                    {
-                       return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
+                       return core::kSaveStatesEnabled && !context.conditions.assists_locked &&
                               HasVisibleSettingsForGroup("gameplay.recovery", context);
                    }));
     RegisterGameplayBalancePages(registry);
@@ -2188,7 +2188,7 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.assists_locked = AssistsLocked(ov);
     context.conditions.developer =
         ov.cfg.host.settings != nullptr && ov.cfg.host.settings->developer_mode;
-    context.conditions.save_states = runtime::kSaveStatesEnabled;
+    context.conditions.save_states = core::kSaveStatesEnabled;
     context.conditions.mods_manageable = CanManageMods(ov);
     context.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
                                    (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);

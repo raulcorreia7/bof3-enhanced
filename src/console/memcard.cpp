@@ -1166,8 +1166,13 @@ bool MemoryCards::RestoreSnapshot(std::span<const std::uint8_t> data)
     return true;
 }
 
-std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless)
+std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless,
+                                     const std::filesystem::path& cli_override)
 {
+    if (!cli_override.empty())
+    {
+        return cli_override;
+    }
     if (const char* env_dir = core::GetEnv("BOF3_SAVE_DIR");
         env_dir != nullptr && env_dir[0] != '\0')
     {

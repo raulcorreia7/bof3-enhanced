@@ -1,9 +1,9 @@
 #pragma once
 
+#include "base/memory/arena.h"
 #include "runtime/text_output.h"
 
 #include <cstdint>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,10 +22,12 @@ public:
     bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override;
     void Render();
 
+    [[nodiscard]] bool HasRuns() const noexcept { return !m_runs.empty(); }
+
 private:
     struct Run
     {
-        std::string text;
+        std::string_view text;
         int x;
         int y;
         int width;
@@ -33,8 +35,11 @@ private:
         int palette = 0;
     };
 
+    static constexpr std::size_t kTextArenaReserveBytes = 256UZ * 1024UZ;
+
     OverlayState& m_owner;
     std::int64_t m_frame = -1;
+    core::memory::VirtualArena m_text_arena{kTextArenaReserveBytes};
     std::vector<Run> m_runs;
 };
 } // namespace ui

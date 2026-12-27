@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -145,6 +144,11 @@ public:
     static constexpr std::size_t kInteractionSlots = 64U;
     static constexpr std::size_t kInteractionCapacity = 256U;
 
+    Metrics(const Metrics&) = delete;
+    Metrics& operator=(const Metrics&) = delete;
+    Metrics(Metrics&&) = delete;
+    Metrics& operator=(Metrics&&) = delete;
+
     static Metrics& Instance() noexcept;
     [[nodiscard]] static std::uint64_t NowNs() noexcept;
 
@@ -155,7 +159,7 @@ public:
     void Pause() noexcept;
     void Resume() noexcept;
 
-    [[nodiscard]] bool IsPaused() const noexcept { return m_pause_depth > 0U; }
+    [[nodiscard]] bool IsPaused() const noexcept;
 
     [[nodiscard]] bool IsFrameThread() const noexcept;
     [[nodiscard]] std::uint64_t CurrentFrameActiveNs() const noexcept;
@@ -169,25 +173,11 @@ public:
     void AddOps(Subsystem subsystem, std::uint64_t count) noexcept;
     void AddBytes(Subsystem subsystem, std::uint64_t count) noexcept;
 
-    void SetBudgetUs(std::uint32_t budget_us) noexcept
-    {
-        m_budget_us.store(budget_us, std::memory_order_relaxed);
-    }
+    void SetBudgetUs(std::uint32_t budget_us) noexcept;
+    [[nodiscard]] std::uint32_t BudgetUs() const noexcept;
 
-    [[nodiscard]] std::uint32_t BudgetUs() const noexcept
-    {
-        return m_budget_us.load(std::memory_order_relaxed);
-    }
-
-    void SetHotPathGuard(bool enabled) noexcept
-    {
-        m_guard_enabled.store(enabled, std::memory_order_relaxed);
-    }
-
-    [[nodiscard]] bool HotPathGuard() const noexcept
-    {
-        return m_guard_enabled.load(std::memory_order_relaxed);
-    }
+    void SetHotPathGuard(bool enabled) noexcept;
+    [[nodiscard]] bool HotPathGuard() const noexcept;
 
     [[nodiscard]] FrameMetrics LastFrame() const noexcept;
     [[nodiscard]] FrameSummary ComputeSummary(std::size_t max_frames = 0U) const noexcept;
@@ -203,117 +193,10 @@ public:
     [[nodiscard]] InteractionSummary
     ComputeInteractionSummary(std::size_t max_records = 0U) const noexcept;
 
-    [[nodiscard]] std::uint32_t LastActiveUs() const noexcept
-    {
-        return m_last_active_us.load(std::memory_order_relaxed);
-    }
+    [[nodiscard]] std::uint32_t LastActiveUs() const noexcept;
 
 private:
-    struct StoredRecord
-    {
-        std::atomic<std::uint32_t> seq{0};
-        std::atomic<std::uint32_t> index{0};
-        std::atomic<std::uint32_t> active_us{0};
-        std::atomic<std::uint32_t> blocking_us{0};
-        std::array<std::atomic<std::uint32_t>, kSubsystemCount> active{};
-        std::array<std::atomic<std::uint32_t>, kSubsystemCount> blocking{};
-        std::array<std::atomic<std::uint32_t>, kSubsystemCount> async{};
-    };
-
-    struct PlainRecord
-    {
-        std::uint32_t index = 0;
-        std::uint32_t active_us = 0;
-        std::uint32_t blocking_us = 0;
-        std::array<std::uint32_t, kSubsystemCount> active{};
-        std::array<std::uint32_t, kSubsystemCount> blocking{};
-        std::array<std::uint32_t, kSubsystemCount> async{};
-    };
-
-    struct ActiveInteraction
-    {
-        bool active = false;
-        InteractionToken token = 0;
-        std::uint32_t id = 0;
-        std::uint64_t source_ns = 0;
-        std::uint64_t observed_ns = 0;
-        std::uint64_t mapped_ns = 0;
-        std::uint64_t consumed_ns = 0;
-        std::uint64_t simulated_ns = 0;
-        std::uint64_t start_frame = 0;
-        std::uint64_t mapped_frame = 0;
-        std::uint64_t consumed_frame = 0;
-        std::uint64_t simulated_frame = 0;
-    };
-
-    struct StoredInteraction
-    {
-        std::atomic<std::uint32_t> seq{0};
-        std::atomic<std::uint64_t> index{0};
-        std::atomic<std::uint32_t> id{0};
-        std::atomic<std::uint64_t> source_ns{0};
-        std::atomic<std::uint64_t> observed_ns{0};
-        std::atomic<std::uint64_t> mapped_ns{0};
-        std::atomic<std::uint64_t> consumed_ns{0};
-        std::atomic<std::uint64_t> simulated_ns{0};
-        std::atomic<std::uint64_t> presented_ns{0};
-        std::atomic<std::uint64_t> start_frame{0};
-        std::atomic<std::uint64_t> mapped_frame{0};
-        std::atomic<std::uint64_t> consumed_frame{0};
-        std::atomic<std::uint64_t> simulated_frame{0};
-        std::atomic<std::uint64_t> presented_frame{0};
-    };
-
     Metrics() noexcept;
-
-    void StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept;
-    [[nodiscard]] bool LoadRecord(std::uint64_t frame_number, PlainRecord& out) const noexcept;
-    void ResetStoredRecords() noexcept;
-    void ResetCounters() noexcept;
-    [[nodiscard]] ActiveInteraction* FindInteraction(InteractionToken token) noexcept;
-    void StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
-                          std::uint64_t sequence) noexcept;
-    [[nodiscard]] static bool ReadInteractionRaw(const StoredInteraction& slot,
-                                                 std::uint64_t sequence,
-                                                 InteractionRecord& out) noexcept;
-    [[nodiscard]] bool LoadInteraction(std::uint64_t sequence,
-                                       InteractionRecord& out) const noexcept;
-
-    std::array<StoredRecord, kCapacity> m_records{};
-    std::atomic<std::uint64_t> m_total_frames{0};
-    std::atomic<std::uint64_t> m_over_budget_frames{0};
-    std::atomic<std::uint64_t> m_frame_number{0};
-    std::atomic<std::uint32_t> m_budget_us{kDefaultBudgetUs};
-    std::atomic<bool> m_guard_enabled{false};
-    std::atomic<std::uint32_t> m_last_active_us{0};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_last_guard_warn_ns{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_total_active_ns{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_total_blocking_ns{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_async_pending_ns{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_total_async_ns{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_total_ops{};
-    std::array<std::atomic<std::uint64_t>, kSubsystemCount> m_total_bytes{};
-
-    // Frame-thread state. Only the thread that called BeginFrame touches these.
-    std::array<std::uint64_t, kSubsystemCount> m_active_ns{};
-    std::array<std::uint64_t, kSubsystemCount> m_blocking_ns{};
-    std::array<std::uint64_t, kSubsystemCount> m_ops{};
-    std::array<std::uint64_t, kSubsystemCount> m_bytes{};
-    std::uint64_t m_frame_start_ns = 0;
-    std::uint64_t m_paused_ns = 0;
-    std::uint64_t m_pause_start_ns = 0;
-    std::uint32_t m_pause_depth = 0;
-    bool m_frame_started = false;
-    std::uint64_t m_guard_threshold_ns = kDefaultGuardThresholdNs;
-
-    // Interaction tickets are opened and advanced on the frame thread; only
-    // completed records enter the seqlock ring read by report/HUD callers.
-    std::array<ActiveInteraction, kInteractionSlots> m_interactions{};
-    std::array<StoredInteraction, kInteractionCapacity> m_interaction_records{};
-    std::atomic<std::uint64_t> m_interaction_total{0};
-    std::atomic<std::uint64_t> m_interaction_dropped{0};
-    std::uint64_t m_interaction_generation = 0;
-    std::uint32_t m_next_interaction_id = 0;
 };
 
 class ScopedTimer

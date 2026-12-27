@@ -1,7 +1,5 @@
 #pragma once
 
-#include "console/spu/audio.h"
-
 #include "api/runtime/gameplay.h"
 
 #include <array>
@@ -26,11 +24,9 @@ inline constexpr int kMaxRewindMemoryUIMb = 256;
 inline constexpr int kMinCrashBackupMinutes = 0;
 inline constexpr int kMaxCrashBackupMinutes = 1440;
 inline constexpr int kMaxCrashBackupUIMinutes = 60;
-inline constexpr int kFastForwardAudioTimeStretch =
-    static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
-inline constexpr int kFastForwardAudioPitchShift =
-    static_cast<int>(psx::FastForwardAudioMode::PitchShift);
-inline constexpr int kFastForwardAudioMute = static_cast<int>(psx::FastForwardAudioMode::Mute);
+inline constexpr int kFastForwardAudioTimeStretch = 0;
+inline constexpr int kFastForwardAudioPitchShift = 1;
+inline constexpr int kFastForwardAudioMute = 2;
 inline constexpr std::size_t kRadialSlotCount = 6UZ;
 inline constexpr std::array<int, runtime::kMaxSortLists> kDefaultSortOrders = []() constexpr
 {

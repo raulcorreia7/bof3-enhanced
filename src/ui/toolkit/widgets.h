@@ -18,6 +18,9 @@ namespace ui
                                  const ui::UITheme& theme, bool bold = false);
 [[nodiscard]] std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
                                     const ui::UITheme& theme, bool bold = false);
+[[nodiscard]] std::string_view FitUITextInto(std::string& scratch, const Canvas& c,
+                                             std::string_view text, float size, float max_w,
+                                             const ui::UITheme& theme, bool bold = false);
 void DrawUIText(const Canvas& c, Vec2 pos, float size, Color4 col, float alpha,
                 std::string_view text, const ui::UITheme& theme, bool bold = false,
                 bool lifted = false);

@@ -1,11 +1,17 @@
+#include "console/cdrom/cd.h"
+#include "console/gpu/precision.h"
+#include "console/spu/audio.h"
+
+#include "base/feature_flags.h"
+#include "base/log/trace.h"
 #include "base/math/math.h"
-#include "engine/feature_flags.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
 #include "features/cheats/cheats.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_os.h"
+#include "platform/audio/audio_out.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/feedback.h"
@@ -413,7 +419,7 @@ ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
     ctx.conditions.vanilla = ov.cfg.host.vanilla;
     ctx.conditions.assists_locked = AssistsLocked(ov);
     ctx.conditions.developer = st.developer_mode;
-    ctx.conditions.save_states = runtime::kSaveStatesEnabled;
+    ctx.conditions.save_states = core::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = CanManageMods(ov);
     ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
                                (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
@@ -600,7 +606,7 @@ ui::Device ActiveDevice(const OverlayState& ov)
                : ov.pad_device;
 }
 
-ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, platform::WindowHandle window)
+ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, const OverlayState& ov)
 {
     ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
     const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
@@ -610,11 +616,14 @@ ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, platform::WindowHandl
     }
     float sx = dpi > 0.0F ? dpi : 1.0F;
     float sy = sx;
-    if (window && disp.x > 0.0F && disp.y > 0.0F)
+    if (ov.window && disp.x > 0.0F && disp.y > 0.0F)
     {
-        int px_w = 0;
-        int px_h = 0;
-        platform::HostOs().WindowSizeInPixels(window, px_w, px_h);
+        int px_w = ov.cached_window_px_w;
+        int px_h = ov.cached_window_px_h;
+        if (px_w <= 0 || px_h <= 0)
+        {
+            platform::HostOs().WindowSizeInPixels(ov.window, px_w, px_h);
+        }
         if (px_w > 0 && px_h > 0)
         {
             sx = static_cast<float>(px_w) / disp.x;
@@ -637,12 +646,15 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
-    const float dpi = ov.window ? platform::HostOs().WindowDisplayScale(ov.window) : 1.0F;
+    const float dpi =
+        ov.window ? (ov.cached_window_dpi > 0.0F ? ov.cached_window_dpi
+                                                 : platform::HostOs().WindowDisplayScale(ov.window))
+                  : 1.0F;
     const int scale_pct = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->ui_scale_percent
                                                           : runtime::kDefaultUIScalePercent;
     const float ui_scale =
         static_cast<float>(scale_pct) / static_cast<float>(runtime::kDefaultUIScalePercent);
-    return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window),
+    return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov),
                          WindowSafeArea(disp, platform::WindowSafeFraction()), ui_scale);
 }
 
@@ -911,4 +923,127 @@ void DrawMainMenuShell(OverlayState& ov)
              ov.localization.Text("title.settings", "Settings"), ActiveTheme(ov));
 }
 
+namespace
+{
+std::vector<DynamicChoice> RadialSlotChoices()
+{
+    std::vector<DynamicChoice> out;
+    for (const OverlayCommandInfo& info : OverlayCommandCatalog())
+    {
+        if (info.radial_assignable)
+        {
+            out.push_back({std::string(info.name), std::string(info.label)});
+        }
+    }
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (!IsRadialSetting(spec))
+        {
+            continue;
+        }
+        const bool dup_cmd = std::ranges::any_of(out, [&spec](const DynamicChoice& c)
+                                                 { return c.label == spec.label; });
+        if (!dup_cmd)
+        {
+            out.push_back(
+                {std::string("setting:") + std::string(spec.id), std::string(spec.label)});
+        }
+    }
+    return out;
 }
+
+void ApplyRuntimeVideoSettings(const Settings& settings)
+{
+    platform::gfx::SetInternalResolution(settings.internal_res);
+    platform::gfx::SetPresentLinearFilter(settings.linear_filter);
+    platform::gfx::SetOutputFilter(settings.present_shader);
+    platform::gfx::SetPostAaMode(settings.post_aa_mode);
+    platform::gfx::SetDisplayEffect(settings.display_effect);
+    platform::gfx::SetPostEffects({
+        .bloom = settings.bloom,
+        .depth_of_field = settings.depth_of_field,
+        .cas_sharpness = settings.cas_sharpness,
+    });
+    psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation > 0);
+    platform::gfx::SetMotionInterpolationMode(settings.motion_interpolation);
+    platform::gfx::SetGlowColors(settings.glow_colors);
+    platform::gfx::SetTextureFilter(settings.tex_3d_filter);
+    platform::gfx::SetBattleOcclusionReveal(
+        static_cast<platform::gfx::BattleOcclusionMode>(settings.battle_occlusion_reveal));
+    platform::gfx::SetTexturePolicy(settings.texture_policy);
+    platform::gfx::SetDitherMode(settings.dither_mode);
+    platform::gfx::SetColor24Bit(settings.color_24bit);
+    platform::gfx::SetAspectMode(settings.aspect_mode);
+    platform::gfx::SetTextureScale(settings.texture_scale);
+    platform::SetFullscreen(settings.fullscreen);
+    platform::gfx::SetFlashReduction(settings.flash_reduction);
+    platform::gfx::SetVsyncMode(settings.vsync_mode);
+    platform::gfx::SetDebugShowVRAM(settings.debug_vram);
+}
+
+void TraceRuntimeSettings(const Settings& settings)
+{
+    if (!core::Trace::Get().Enabled())
+    {
+        return;
+    }
+    core::Trace::Get().Event(
+        "settings",
+        "volume={:.2f} music={:.2f} sfx={:.2f} latency_mode={} muted={} low_pass={} character={} "
+        "vsync={} motion={} fast_cd={} ff_audio={}",
+        static_cast<double>(settings.volume), static_cast<double>(settings.music_volume),
+        static_cast<double>(settings.sfx_volume), settings.audio_latency_mode, settings.muted,
+        settings.audio_low_pass, settings.audio_character, settings.vsync_mode,
+        settings.motion_interpolation, settings.fast_cd_load, settings.fast_forward_audio);
+}
+} // namespace
+
+void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
+{
+    registry.Register("audio.device",
+                      []()
+                      {
+                          std::vector<DynamicChoice> out{{"", "Default"}};
+                          for (std::string& name : platform::audio::AudioOut::PlaybackDevices())
+                          {
+                              out.push_back({name, name});
+                          }
+                          return out;
+                      });
+    constexpr std::array<std::string_view, 6> kRadialIds = {
+        "radial.slot_1", "radial.slot_2", "radial.slot_3",
+        "radial.slot_4", "radial.slot_5", "radial.slot_6",
+    };
+    for (const std::string_view id : kRadialIds)
+    {
+        registry.Register(id, &RadialSlotChoices);
+    }
+}
+
+} // namespace ui::detail
+
+namespace ui
+{
+void ApplyRuntimeSettings(const runtime::Settings& settings, platform::audio::IAudioOutput* audio)
+{
+    constexpr int kAudioLatencyLowMs = 32;
+    constexpr int kAudioLatencyBalancedMs = 40;
+    constexpr int kAudioLatencySafeMs = 60;
+    constexpr std::array<int, 3> kLatencyTargetsMs = {kAudioLatencyLowMs, kAudioLatencyBalancedMs,
+                                                      kAudioLatencySafeMs};
+    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
+    detail::ApplyRuntimeVideoSettings(settings);
+    psx::SetFastCdLoad(settings.fast_cd_load || settings.loading_turbo);
+    psx::SetAudioMusicVolume(settings.music_volume);
+    psx::SetAudioSfxVolume(settings.sfx_volume);
+    if (audio != nullptr)
+    {
+        audio->SetVolume(settings.volume);
+        audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
+        audio->SetFastForwardAudio(settings.fast_forward_audio);
+        audio->SetMuted(settings.muted);
+        audio->SetOutputMuted(settings.mute_output);
+    }
+    detail::TraceRuntimeSettings(settings);
+}
+} // namespace ui

@@ -1,5 +1,5 @@
 #include "base/fs/fs.h"
-#include "engine/visuals/mechanic_catalog.h"
+#include "engine/feedback/mechanic_catalog.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"

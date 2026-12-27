@@ -318,35 +318,44 @@ std::optional<std::size_t> PackArchive::Read(std::string_view path, std::uint64_
     return file ? m_state->ReadFile(*file, offset, out) : std::nullopt;
 }
 
-struct PackSet::Index
+struct PackSet::IndexState
 {
-    struct Entry
+    struct Index
     {
-        std::uint32_t pack_index = 0U;
-        std::uint32_t file_index = 0U;
+        struct Entry
+        {
+            std::uint32_t pack_index = 0U;
+            std::uint32_t file_index = 0U;
+        };
+
+        ankerl::unordered_dense::map<std::string_view, Entry, core::memory::StringHash,
+                                     std::equal_to<>>
+            map;
+        bool has_file_dir_collision = false;
+        bool overflow = false;
     };
 
-    ankerl::unordered_dense::map<std::string_view, Entry, core::memory::StringHash, std::equal_to<>>
-        map;
-    bool has_file_dir_collision = false;
-    bool overflow = false;
+    std::mutex mutex;
+    std::unique_ptr<Index> index;
+    std::atomic<bool> ready{false};
 };
 
-PackSet::PackSet() = default;
+PackSet::PackSet() : m_index_state(std::make_unique<IndexState>()) {}
+
 PackSet::~PackSet() = default;
 
 void PackSet::EnsureIndex() const
 {
-    if (m_index_ready.load(std::memory_order_acquire))
+    if (m_index_state->ready.load(std::memory_order_acquire))
     {
         return;
     }
-    const std::scoped_lock lock(m_index_mutex);
-    if (m_index_ready.load(std::memory_order_relaxed))
+    const std::scoped_lock lock(m_index_state->mutex);
+    if (m_index_state->ready.load(std::memory_order_relaxed))
     {
         return;
     }
-    auto index = std::make_unique<Index>();
+    auto index = std::make_unique<IndexState::Index>();
     std::size_t total = 0U;
     for (const auto& pack : m_packs)
     {
@@ -371,7 +380,7 @@ void PackSet::EnsureIndex() const
         const auto pack_idx = static_cast<std::uint32_t>(p);
         for (const std::string& dir : pack->m_state->directories)
         {
-            const Index::Entry entry{.pack_index = pack_idx, .file_index = kDirIndex};
+            const IndexState::Index::Entry entry{.pack_index = pack_idx, .file_index = kDirIndex};
             if (const auto it = index->map.find(dir); it != index->map.end())
             {
                 if (it->second.file_index != kDirIndex)
@@ -388,8 +397,8 @@ void PackSet::EnsureIndex() const
         const auto& files = pack->m_state->files;
         for (std::size_t f = 0U; f < files.size(); ++f)
         {
-            const Index::Entry entry{.pack_index = pack_idx,
-                                     .file_index = static_cast<std::uint32_t>(f)};
+            const IndexState::Index::Entry entry{.pack_index = pack_idx,
+                                                 .file_index = static_cast<std::uint32_t>(f)};
             if (const auto it = index->map.find(files[f].path); it != index->map.end())
             {
                 if (it->second.file_index == kDirIndex)
@@ -404,15 +413,15 @@ void PackSet::EnsureIndex() const
             }
         }
     }
-    m_index = std::move(index);
-    m_index_ready.store(true, std::memory_order_release);
+    m_index_state->index = std::move(index);
+    m_index_state->ready.store(true, std::memory_order_release);
 }
 
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
-    const std::scoped_lock lock(m_index_mutex);
-    m_index_ready.store(false, std::memory_order_release);
-    m_index.reset();
+    const std::scoped_lock lock(m_index_state->mutex);
+    m_index_state->ready.store(false, std::memory_order_release);
+    m_index_state->index.reset();
     m_packs.emplace_back(std::move(pack));
 }
 
@@ -428,10 +437,11 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
         return nullptr;
     }
     EnsureIndex();
-    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    const auto& index = *m_index_state->index;
+    if (!index.has_file_dir_collision && !index.overflow)
     {
-        const auto it = m_index->map.find(*key);
-        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        const auto it = index.map.find(*key);
+        if (it == index.map.end() || it->second.file_index == kDirIndex)
         {
             return nullptr;
         }
@@ -469,17 +479,18 @@ PackEntry PackSet::Find(std::string_view path) const
         return PackEntry::Missing;
     }
     EnsureIndex();
-    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    const auto& index = *m_index_state->index;
+    if (!index.has_file_dir_collision && !index.overflow)
     {
-        if (const auto it = m_index->map.find(*key); it != m_index->map.end())
+        if (const auto it = index.map.find(*key); it != index.map.end())
         {
             return it->second.file_index == kDirIndex ? PackEntry::Directory : PackEntry::File;
         }
         for (auto slash = key->find('/'); slash != std::string::npos;
              slash = key->find('/', slash + 1))
         {
-            const auto it = m_index->map.find(std::string_view(*key).substr(0, slash));
-            if (it != m_index->map.end() && it->second.file_index != kDirIndex)
+            const auto it = index.map.find(std::string_view(*key).substr(0, slash));
+            if (it != index.map.end() && it->second.file_index != kDirIndex)
             {
                 return PackEntry::Hidden;
             }
@@ -513,10 +524,11 @@ std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
         return std::nullopt;
     }
     EnsureIndex();
-    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    const auto& index = *m_index_state->index;
+    if (!index.has_file_dir_collision && !index.overflow)
     {
-        const auto it = m_index->map.find(*key);
-        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        const auto it = index.map.find(*key);
+        if (it == index.map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
@@ -539,10 +551,11 @@ std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
         return std::nullopt;
     }
     EnsureIndex();
-    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    const auto& index = *m_index_state->index;
+    if (!index.has_file_dir_collision && !index.overflow)
     {
-        const auto it = m_index->map.find(*key);
-        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        const auto it = index.map.find(*key);
+        if (it == index.map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
@@ -566,10 +579,11 @@ std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t of
         return std::nullopt;
     }
     EnsureIndex();
-    if (!m_index->has_file_dir_collision && !m_index->overflow)
+    const auto& index = *m_index_state->index;
+    if (!index.has_file_dir_collision && !index.overflow)
     {
-        const auto it = m_index->map.find(*key);
-        if (it == m_index->map.end() || it->second.file_index == kDirIndex)
+        const auto it = index.map.find(*key);
+        if (it == index.map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
@@ -602,7 +616,8 @@ std::vector<std::string> PackSet::Enumerate(std::string_view directory) const
         match_prefix = *key + "/";
     }
     EnsureIndex();
-    const bool check_shadow = m_index->has_file_dir_collision || m_index->overflow;
+    const auto& index = *m_index_state->index;
+    const bool check_shadow = index.has_file_dir_collision || index.overflow;
     core::memory::StringSet names;
     std::string skip_key;
     for (const auto& pack : m_packs)

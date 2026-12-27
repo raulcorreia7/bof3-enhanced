@@ -1,6 +1,5 @@
 bof3_add_library(
     build_info
-    NO_WARNINGS
     SOURCES build_info.cpp
     HEADERS build_info.h
     PRIVATE_INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -42,6 +41,7 @@ bof3_add_library(
     HOT
     SOURCES
         clock.cpp
+        event_bus.cpp
         fs/file_watcher.cpp
         fs/fs.cpp
         jobs/task_pool.cpp
@@ -49,7 +49,9 @@ bof3_add_library(
         log/log.cpp
         log/metrics.cpp
         log/sys_stats.cpp
+        log/trace.cpp
         math/sha256.cpp
+        memory/arena.cpp
         memory/memory.cpp
         memory/scratch_arena.cpp
         text/strings.cpp

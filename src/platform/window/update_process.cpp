@@ -67,13 +67,29 @@ bool IsUpdateTempEntry(std::string_view name) noexcept
     return name.starts_with("bof3-update-");
 }
 
+std::filesystem::path s_update_dir_override;
+
 } // namespace
+
+void SetUpdateDirOverride(std::filesystem::path dir)
+{
+    s_update_dir_override = core::NormalizeDirectoryPath(std::move(dir));
+}
+
+const std::filesystem::path& UpdateDirOverride() noexcept
+{
+    return s_update_dir_override;
+}
 
 std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesystem::path& data_dir)
 {
     std::vector<std::filesystem::path> roots;
-    if (const char* override_dir = core::GetEnv("BOF3_UPDATE_DIR");
-        override_dir != nullptr && override_dir[0] != '\0')
+    if (!s_update_dir_override.empty())
+    {
+        AddCandidate(roots, s_update_dir_override);
+    }
+    else if (const char* override_dir = core::GetEnv("BOF3_UPDATE_DIR");
+             override_dir != nullptr && override_dir[0] != '\0')
     {
         AddCandidate(roots, override_dir);
     }

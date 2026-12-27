@@ -89,6 +89,7 @@ Step2 s_EncounterSpawnOffsets[ENCOUNTER_SPAWN_OFFSET_COUNT] = {
     {-3, 1},  {-3, 0},  {-3, -1}, {-3, -2}, {0, 0},
 };
 static Enemy s_test_enemies[16];
+static AreaMapBundle s_test_area_map_bundle;
 static s32 s_test_area_check_reach_ok = 1;
 static s32 s_test_area_can_walk_ok = 1;
 static bool s_test_area_on_screen_ok = true;
@@ -96,7 +97,10 @@ u32 g_FrameCount;
 
 void* psx_host_ptr(uint32_t address)
 {
-    (void)address;
+    if (address == PSX_ARENA_MAP_BUNDLE)
+    {
+        return &s_test_area_map_bundle;
+    }
     return s_test_enemies;
 }
 
@@ -148,6 +152,8 @@ bool Area_IsFootprintOnScreen(s32 x, s32 y, s32 reach, s32 height)
 }
 
 s16 g_EncounterSteps;
+AreaMap g_AreaMap;
+static u8 s_test_area_cell_codes[16];
 GameState g_Game;
 GameAreaState g_GameArea;
 SaveData g_SaveData;
@@ -312,6 +318,9 @@ static void ResetTestWorld(void)
     memset(&g_Game, 0, sizeof(g_Game));
     memset(&g_Battle, 0, sizeof(g_Battle));
     memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    g_AreaMap.cell_codes = s_test_area_cell_codes;
+    g_AreaMapBundle.width = 16;
+    g_AreaMapBundle.height = 16;
     Rewards_ResetRuntime();
 }
 
@@ -623,7 +632,7 @@ static int TestPerCharLevelLockAndQolHooks(void)
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     const int64_t party_magic_eq = Filter(HOOK_HIT_HP, 1000, 3);
-    CHECK(party_magic_eq == 1200);
+    CHECK(party_magic_eq == 1160);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0 && Filter(HOOK_HIT_HP, 1000, 3) == 1000);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0 && Filter(HOOK_HIT_HP, 1000, 0) == 1000);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 && Filter(HOOK_HIT_HP, -500, 3) == -500);
@@ -847,8 +856,8 @@ static int TestCombatScaling(void)
     Rewards_Configure(&options);
     g_Game.members[0].chr.stats.max_hp = 1200;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0 && Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 200 &&
-          Filter(HOOK_HIT_HP, 200, 3) == 234 && Event(HOOK_TURN_END, 0) == 0 &&
-          Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 234 && Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200 &&
+          Filter(HOOK_HIT_HP, 200, 3) == 236 && Event(HOOK_TURN_END, 0) == 0 &&
+          Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 236 && Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200 &&
           Event(HOOK_ABILITY_USE, 0, 3, 55) == 0 && Filter(HOOK_HIT_HP, 200, 3) > 200 &&
           Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 && Filter(HOOK_HIT_HP, 200, 3) == 200 &&
           Event(HOOK_ABILITY_USE, 3, 0, 7) == 0 && Filter(HOOK_HIT_HP, 200, 0) == 200 &&
@@ -887,14 +896,14 @@ static int TestCombatScaling(void)
     options.battle_regen_percent = -100;
     Rewards_Configure(&options);
     SetSymmetricStats(150, 100, 60, 200);
-    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 && Filter(HOOK_HIT_HP, 200, 3) == 168 &&
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 && Filter(HOOK_HIT_HP, 200, 3) == 176 &&
           Event(HOOK_ABILITY_USE, 3, 0, 42) == 0 && Filter(HOOK_HIT_HP, 200, 0) == 200);
     SetSymmetricStats(150, 0, 60, 110);
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0 && Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 178 &&
           Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -178 && Event(HOOK_ABILITY_USE, 3, 0, 10) == 0 &&
           Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 200 && Filter(HOOK_HIT_HP, -200, 0) == -200 &&
           Event(HOOK_TURN_END, 3) == 0);
-    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 174 && Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
+    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 172 && Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
     SetSymmetricStats(150, 100, 120, 100);
     CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 23 && Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 23 &&
           Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 8 && Filter(HOOK_TURN_SPEED, 100, 0) == 93 &&
@@ -1155,8 +1164,8 @@ static int TestReworkedRatesRngAndCurves(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 23) == 255);
 
-    // Revamped & Surge curves boost mid-late INT scaling and low-HP comeback
-    g_Game.members[0].chr.stats.intelligence = 200;
+    // Dynamic curve boosts mid-late INT scaling over Classic; Balanced/Dynamic boost low-HP comeback
+    g_Game.members[0].chr.stats.intelligence = 400;
     g_Game.members[0].chr.stats.max_hp = 1000;
     g_Game.members[0].chr.hp = 1000;
     options.learn_rate_percent = options.escape_rate_percent = options.steal_rate_percent = 100;
@@ -1165,13 +1174,13 @@ static int TestReworkedRatesRngAndCurves(void)
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     const int64_t classic_dmg = Filter(HOOK_HIT_HP, 1000, 3);
-    options.scaling_curve = 1;
+    options.scaling_curve = 2;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    const int64_t revamped_dmg = Filter(HOOK_HIT_HP, 1000, 3);
+    const int64_t dynamic_dmg = Filter(HOOK_HIT_HP, 1000, 3);
     g_Game.members[0].chr.hp = 100;
-    CHECK(revamped_dmg > classic_dmg && Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 &&
-          Filter(HOOK_HIT_HP, 1000, 3) > revamped_dmg);
+    CHECK(dynamic_dmg > classic_dmg && Event(HOOK_ABILITY_USE, 0, 3, 42) == 0 &&
+          Filter(HOOK_HIT_HP, 1000, 3) > dynamic_dmg);
 
     // Unlocked max_level dispatches extended level-up callback via HOOK_FUNC_CHAR_APPLY_LEVEL_UPS
     s_ext_lvl_calls = 0;
@@ -1242,7 +1251,8 @@ static int TestEncounterPackScaling(void)
     CHECK(s_EncounterSpawnChances[0] == 0x10);
     CHECK(s_EncounterSpawnChances[3] > kRetail[3]);
 
-    // Balanced (2) pack scaling boosts slots 3..7 and queues 2 reinforcements once per battle.
+    // Balanced (2) pack scaling boosts slots 3..7 and dynamically rolls 0..2 reinforcements
+    // once per random battle.
     options.monster_level_scaling = 6;
     options.monster_level_offset = 10;
     options.monster_level_target = 0;
@@ -1258,26 +1268,86 @@ static int TestEncounterPackScaling(void)
     g_BattleEnemyBattlers[0].type = 2;
     g_BattleEnemyBattlers[0].pos.x.fixed = 1000;
     g_BattleEnemyBattlers[0].pos.y.fixed = 2000;
-    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 2 &&
-          s_spawn_queue_enemy[0] == 2 && s_spawn_queue_enemy[1] == 2 &&
-          (s_spawn_queue_x[0] != 1000 || s_spawn_queue_y[0] != 2000) &&
-          Event(HOOK_ENEMY_SPAWN, 1) == 0 && s_spawn_queue_count == 2 &&
-          Event(HOOK_BATTLE_END, 1) == 0);
-    // Cap at BATTLE_ENEMY_SLOT_COUNT = 8.
+    {
+        int min_added = 99;
+        int max_added = -1;
+        int any_spawned = 0;
+        for (int trial = 0; trial < 16; ++trial)
+        {
+            s_spawn_queue_count = 0;
+            g_FrameCount = (uint32_t)(100 + trial * 37);
+            CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+            const int added = s_spawn_queue_count;
+            CHECK(added >= 0 && added <= 2);
+            for (int q = 0; q < added; ++q)
+            {
+                CHECK(s_spawn_queue_enemy[q] == 2);
+                CHECK(s_spawn_queue_x[q] != 1000 || s_spawn_queue_y[q] != 2000);
+            }
+            // Second spawn in the same battle never queues additional reinforcements.
+            CHECK(Event(HOOK_ENEMY_SPAWN, 1) == 0 && s_spawn_queue_count == added);
+            CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+            if (added < min_added)
+            {
+                min_added = added;
+            }
+            if (added > max_added)
+            {
+                max_added = added;
+            }
+            if (added > 0)
+            {
+                any_spawned = 1;
+            }
+        }
+        CHECK(any_spawned == 1 && max_added > min_added);
+    }
+    // Cap at BATTLE_ENEMY_SLOT_COUNT = 8 (with 7 active, at most 1 reinforcement fits).
+    options.enemy_pack_scaling = 3;
+    options.world_tier = 20;
+    Rewards_Configure(&options);
     for (int i = 0; i < 7; ++i)
     {
         g_EncounterEnemies[i].active = 1;
     }
-    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 3 &&
-          Event(HOOK_BATTLE_END, 1) == 0);
-    // Scripted/boss battles and full-area blocked checks never queue reinforcements.
-    g_Battle.encounter = 1;
-    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 3 &&
-          Event(HOOK_BATTLE_END, 1) == 0);
-    s_test_area_check_reach_ok = 0;
-    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 3 &&
-          Event(HOOK_BATTLE_END, 1) == 0);
-    s_test_area_check_reach_ok = 1;
+    {
+        int capped_max = 0;
+        for (int trial = 0; trial < 8; ++trial)
+        {
+            s_spawn_queue_count = 0;
+            g_FrameCount = (uint32_t)(500 + trial * 19);
+            CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+            const int added = s_spawn_queue_count;
+            CHECK(added >= 0 && added <= 1);
+            if (added > capped_max)
+            {
+                capped_max = added;
+            }
+            CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+        }
+        CHECK(capped_max == 1);
+    }
+    // Scripted/boss battles, blocked reach, null map, and OOB enemy IDs never queue reinforcements.
+    {
+        s_spawn_queue_count = 0;
+        g_Battle.encounter = 1;
+        CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 0 &&
+              Event(HOOK_BATTLE_END, 1) == 0);
+        g_Battle.encounter = BATTLE_ENC_RANDOM;
+        s_test_area_check_reach_ok = 0;
+        CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 0 &&
+              Event(HOOK_BATTLE_END, 1) == 0);
+        s_test_area_check_reach_ok = 1;
+        uint8_t* saved_cells = g_AreaMap.cell_codes;
+        g_AreaMap.cell_codes = NULL;
+        CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 0 &&
+              Event(HOOK_BATTLE_END, 1) == 0);
+        g_AreaMap.cell_codes = saved_cells;
+        g_BattleEnemyBattlers[0].type = ENCOUNTER_ENEMY_COUNT;
+        CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0 && s_spawn_queue_count == 0 &&
+              Event(HOOK_BATTLE_END, 1) == 0);
+        g_BattleEnemyBattlers[0].type = 2;
+    }
 
     Rewards_ResetRuntime();
     Rewards_SetQueueEnemySpawnFn(NULL);

@@ -251,6 +251,7 @@ std::array<std::uint8_t, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) n
     constexpr int kMaxDeltaMag = 16;
     constexpr int kBoostSlotStart = 3;
     constexpr std::uint8_t kFullChance = 0x10U;
+    constexpr int kMaxSpawnChance = kFullChance;
     std::array<std::uint8_t, kEncounterSlotCount> chances = kRetailEncounterSpawnChances;
     chances[0] = kFullChance;
     if (delta < 0)
@@ -259,8 +260,8 @@ std::array<std::uint8_t, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) n
         for (std::size_t i = 1U; i < chances.size(); ++i)
         {
             const int base = static_cast<int>(kRetailEncounterSpawnChances[i]);
-            chances[i] =
-                static_cast<std::uint8_t>(std::clamp(base - (mag * kShrinkStep[i]), 0, 0x10));
+            chances[i] = static_cast<std::uint8_t>(
+                std::clamp(base - (mag * kShrinkStep[i]), 0, kMaxSpawnChance));
         }
         return chances;
     }
@@ -268,10 +269,29 @@ std::array<std::uint8_t, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) n
     for (std::size_t i = kBoostSlotStart; i < chances.size(); ++i)
     {
         const int base = static_cast<int>(kRetailEncounterSpawnChances[i]);
-        chances[i] = static_cast<std::uint8_t>(std::clamp(base + (boost * 2), 0, 0x10));
+        chances[i] = static_cast<std::uint8_t>(std::clamp(base + (boost * 2), 0, kMaxSpawnChance));
     }
     return chances;
 }
+
+namespace
+{
+constexpr std::uint64_t kPackMixWeyl = 0x9E3779B97F4A7C15ULL;
+constexpr std::uint64_t kPackMixMul1 = 0xBF58476D1CE4E5B9ULL;
+constexpr std::uint64_t kPackMixMul2 = 0x94D049BB133111EBULL;
+constexpr unsigned kPackMixShift1 = 30U;
+constexpr unsigned kPackMixShift2 = 27U;
+constexpr unsigned kPackMixShift3 = 31U;
+
+[[nodiscard]] int RollPackPercent(std::uint64_t seed) noexcept
+{
+    std::uint64_t z = seed + kPackMixWeyl;
+    z = (z ^ (z >> kPackMixShift1)) * kPackMixMul1;
+    z = (z ^ (z >> kPackMixShift2)) * kPackMixMul2;
+    z ^= (z >> kPackMixShift3);
+    return static_cast<int>(z % static_cast<std::uint64_t>(kPercent));
+}
+} // namespace
 
 std::array<std::uint8_t, kEncounterSlotCount>
 ComputeEncounterSpawnChances(int /*scaling_mode*/, int /*level_offset*/, int /*level_target*/,
@@ -283,9 +303,31 @@ ComputeEncounterSpawnChances(int /*scaling_mode*/, int /*level_offset*/, int /*l
     {
         return kRetailEncounterSpawnChances;
     }
-    const int delta =
-        (pack == kEnemyPackAdaptive) ? std::clamp(world_tier, kWorldTierMin, kWorldTierMax) : pack;
-    return delta == 0 ? kRetailEncounterSpawnChances : ApplySpawnChanceDelta(delta);
+    if (pack == kEnemyPackAdaptive)
+    {
+        const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+        if (wt == kWorldTierNeutral)
+        {
+            return kRetailEncounterSpawnChances;
+        }
+        // Taper slots 3..7 smoothly across DT 1..20 with per-slot ceilings strictly < 16
+        // so high-tier encounters vary dynamically instead of always maxing all 8 slots.
+        constexpr std::array<std::uint8_t, kEncounterSlotCount> kAdaptiveSlotCeiling = {
+            0x10U, 0x10U, 0x10U, 14U, 13U, 11U, 9U, 7U,
+        };
+        constexpr std::size_t kAdaptiveSlotStart = 3U;
+        std::array<std::uint8_t, kEncounterSlotCount> chances = kRetailEncounterSpawnChances;
+        for (std::size_t i = kAdaptiveSlotStart; i < chances.size(); ++i)
+        {
+            const int base = static_cast<int>(kRetailEncounterSpawnChances[i]);
+            const int ceil_v = static_cast<int>(kAdaptiveSlotCeiling[i]);
+            const int span = ceil_v - base;
+            const int scaled = base + (((span * wt) + (kWorldTierMax / 2)) / kWorldTierMax);
+            chances[i] = static_cast<std::uint8_t>(std::clamp(scaled, base, ceil_v));
+        }
+        return chances;
+    }
+    return ApplySpawnChanceDelta(pack);
 }
 
 int ComputeScalingReinforcementCount(int /*scaling_mode*/, int /*level_offset*/,
@@ -304,6 +346,48 @@ int ComputeScalingReinforcementCount(int /*scaling_mode*/, int /*level_offset*/,
         return wt > 0 ? std::min(kEnemyPackSwarm, wt / kWorldTierPosPackDivisor) : 0;
     }
     return std::min(pack, kMaxReinforcementCount);
+}
+
+int RollDynamicReinforcementCount(int /*scaling_mode*/, int /*level_offset*/, int /*level_target*/,
+                                  int /*party_avg_level*/, int world_tier, int enemy_pack_scaling,
+                                  std::uint64_t battle_seed) noexcept
+{
+    const int pack = std::clamp(enemy_pack_scaling, kEnemyPackOff, kMaxEnemyPackScaling);
+    if (pack == kEnemyPackOff)
+    {
+        return 0;
+    }
+    const int roll = RollPackPercent(battle_seed);
+    if (pack == kEnemyPackAdaptive)
+    {
+        const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+        if (wt <= kWorldTierNeutral)
+        {
+            return 0;
+        }
+        if (wt <= 4)
+        {
+            return roll < 55 ? 0 : (roll < 90 ? 1 : 2);
+        }
+        if (wt <= 9)
+        {
+            return roll < 30 ? 0 : (roll < 75 ? 1 : (roll < 95 ? 2 : 3));
+        }
+        if (wt <= 14)
+        {
+            return roll < 20 ? 0 : (roll < 55 ? 1 : (roll < 85 ? 2 : 3));
+        }
+        return roll < 15 ? 0 : (roll < 40 ? 1 : (roll < 75 ? 2 : 3));
+    }
+    if (pack == kEnemyPackSubtle)
+    {
+        return roll < 40 ? 0 : 1;
+    }
+    if (pack == kEnemyPackBalanced)
+    {
+        return roll < 20 ? 0 : (roll < 65 ? 1 : 2);
+    }
+    return roll < 15 ? 1 : (roll < 55 ? 2 : 3);
 }
 
 int FieldRegenPresetPercent(int mode, bool& matched) noexcept

@@ -43,6 +43,7 @@ namespace bof3
 
 static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
+static uint64_t s_pack_roll_seq = 0U;
 static int s_battle_turns = 0;
 static bool s_battle_is_boss = false;
 static bool s_battle_is_scripted = false;
@@ -654,27 +655,45 @@ Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
     return result;
 }
 
+static bool HasValidAreaMap() noexcept
+{
+    return g_AreaMap.cell_codes != nullptr && g_AreaMapBundle.width > 0 &&
+           g_AreaMapBundle.height > 0;
+}
+
 static bool RetailCheckReach(void* /*user*/, int32_t x, int32_t y, uint8_t reach)
 {
+    if (!HasValidAreaMap())
+    {
+        return false;
+    }
     return (Area_CheckReach(x, y, static_cast<s32>(reach)) & kByteMask) != 0;
 }
 
 static bool RetailCanWalkBetween(void* /*user*/, int16_t from_x, int16_t from_y, int16_t to_x,
                                  int16_t to_y)
 {
+    if (!HasValidAreaMap())
+    {
+        return false;
+    }
     return (Area_CanWalkBetween(from_x, from_y, to_x, to_y) & kByteMask) != 0;
 }
 
 static bool RetailIsFootprintOnScreen(void* /*user*/, int32_t x, int32_t y, uint8_t reach,
                                       uint8_t height)
 {
+    if (!HasValidAreaMap())
+    {
+        return false;
+    }
     return Area_IsFootprintOnScreen(x, y, static_cast<s32>(reach), static_cast<s32>(height));
 }
 
 static bool RetailProjectScreen(void* /*user*/, int32_t x, int32_t y, int16_t* out_sx,
                                 int16_t* out_sy)
 {
-    if (out_sx == nullptr || out_sy == nullptr)
+    if (out_sx == nullptr || out_sy == nullptr || !HasValidAreaMap())
     {
         return false;
     }
@@ -814,8 +833,8 @@ static void TryAppendAreaCandidate(uint8_t eid, uint16_t tmpl_type, int tmpl_lvl
                                    std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out,
                                    size_t& count) noexcept
 {
-    if (eid == GAME_NONE || eid == tmpl_type || count >= out.size() ||
-        CandidateListContains(out, count, eid))
+    if (eid == GAME_NONE || eid >= ENCOUNTER_ENEMY_COUNT || eid == tmpl_type ||
+        count >= out.size() || CandidateListContains(out, count, eid))
     {
         return;
     }
@@ -838,7 +857,7 @@ static size_t
 CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
                       std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out) noexcept
 {
-    if (tmpl_type >= ENCOUNTER_ENEMY_COUNT)
+    if (enemy_records == nullptr || tmpl_type >= ENCOUNTER_ENEMY_COUNT)
     {
         return 0U;
     }
@@ -848,6 +867,10 @@ CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
     const int tmpl_lvl = static_cast<int>(tmpl_rec.level);
     const int max_lvl_diff = std::max(kCompanionMinLevelBand, tmpl_lvl / 2);
     const EncounterFormation* const formations = ENCOUNTER_FORMATIONS;
+    if (formations == nullptr)
+    {
+        return count;
+    }
     const uint32_t formation_count = HOOK_TABLE_COUNT(formations, 8U);
     for (uint32_t fi = 0U; fi < formation_count; ++fi)
     {
@@ -877,12 +900,20 @@ static ReinforcementPlacementCallbacks RetailPlacementCallbacks() noexcept
 
 static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue)
 {
+    if (!HasValidAreaMap())
+    {
+        return;
+    }
     const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
     if (tmpl.type == GAME_NONE || tmpl.type >= ENCOUNTER_ENEMY_COUNT)
     {
         return;
     }
     const Enemy* const enemy_records = ENCOUNTER_ENEMIES;
+    if (enemy_records == nullptr)
+    {
+        return;
+    }
     std::array<ReinforcementFootprint, kMaxPlacementObstacles> obstacles{};
     uint8_t large_existing = 0U;
     const size_t obstacle_count =
@@ -916,9 +947,15 @@ static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue
         .large_existing_count = large_existing,
     };
     const ReinforcementPlacementResult placed = Rewards_PlanReinforcementSpawns(&input);
-    s_queued_reinforcements_count = placed.placed_count;
-    for (int32_t i = 0; i < placed.placed_count; ++i)
+    const int32_t count =
+        std::clamp<int32_t>(placed.placed_count, 0, static_cast<int32_t>(BATTLE_ENEMY_SLOT_COUNT));
+    s_queued_reinforcements_count = count;
+    for (int32_t i = 0; i < count; ++i)
     {
+        if (placed.enemy_types[i] >= ENCOUNTER_ENEMY_COUNT)
+        {
+            continue;
+        }
         s_queue_enemy_spawn_fn(placed.enemy_types[i], placed.positions[i].x, placed.positions[i].y);
     }
 }
@@ -941,10 +978,20 @@ static void MaybeQueueScalingReinforcements(int slot)
         return;
     }
     s_reinforcements_queued_for_battle = true;
-    const int extra = sc::ComputeScalingReinforcementCount(
+    constexpr unsigned kPackSeedAreaShift = 40U;
+    constexpr unsigned kPackSeedStepShift = 24U;
+    constexpr unsigned kPackSeedFrameShift = 8U;
+    constexpr unsigned kPackSeedSlotShift = 56U;
+    const uint64_t battle_seed =
+        (static_cast<uint64_t>(g_GameAreaId) << kPackSeedAreaShift) ^
+        (static_cast<uint64_t>(g_EncounterSteps) << kPackSeedStepShift) ^
+        (static_cast<uint64_t>(g_FrameCount) << kPackSeedFrameShift) ^
+        (static_cast<uint64_t>(static_cast<uint32_t>(slot)) << kPackSeedSlotShift) ^
+        static_cast<uint64_t>(g_Battle.enemy_count) ^ (++s_pack_roll_seq);
+    const int extra = sc::RollDynamicReinforcementCount(
         s_options.monster_level_scaling, s_options.monster_level_offset,
         s_options.monster_level_target, PartyAverageLevel(), EffectiveWorldTier(),
-        s_options.enemy_pack_scaling);
+        s_options.enemy_pack_scaling, battle_seed);
     if (extra <= 0)
     {
         return;

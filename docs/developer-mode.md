@@ -7,7 +7,7 @@ for the full settings reference).
 
 For the in-world 3x3 Dev Room workbench and its station extension API, see
 [dev-room.md](dev-room.md). For headless capture and `report.json` profiling, see
-[observe.md](observe.md).
+[Observing runs](testing.md#observing-runs-and-tracing).
 
 ## Hotkeys
 

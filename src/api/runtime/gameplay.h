@@ -226,6 +226,7 @@ struct Gameplay
     bool (*poll_feedback)(FeedbackEvent& out) = nullptr;
     void (*reset_feedback)() = nullptr;
     int (*read_effective_dragon_tier)() = nullptr;
+    bool (*read_victory_stage)(int& ui_step, int& ui_mode) = nullptr;
 };
 
 } // namespace runtime

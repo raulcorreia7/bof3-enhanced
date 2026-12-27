@@ -248,7 +248,7 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_Rect pushed_rect{0, 0, 0, 0};
     bool pushed_hw = false;
     bool pushed_authored = false;
-    for (const BatchTexRun& run : ActiveGPU().batch.batch_tex_runs)
+    for (const BatchTexRun& run : ActiveGPU().batch.ActiveTexRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
         BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
@@ -286,7 +286,7 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
     SDL_GPUTexture* bound_dst = nullptr;
     bool pushed_hw = false;
     bool has_pushed = false;
-    for (const BatchDrawRun& run : ActiveGPU().batch.batch_runs)
+    for (const BatchDrawRun& run : ActiveGPU().batch.ActiveRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
         BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
@@ -346,23 +346,22 @@ static_assert(sizeof(LightMaskModUbo) == kLightMaskModUboBytes);
 LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vram_rules)
 {
     LightMaskModUbo mod{};
-    if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
+    const bool has_overrides = ActiveGPU().present.render_overrides_any;
+    if (has_overrides)
     {
-        float r = 1.0F;
-        float g = 1.0F;
-        float b = 1.0F;
-        if (rule->color_tint.has_value())
+        if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
         {
-            const std::uint32_t c = *rule->color_tint;
-            r = static_cast<float>((c >> kHalfWordShift) & kByteMask) / kColorByteMax;
-            g = static_cast<float>((c >> kByteShift) & kByteMask) / kColorByteMax;
-            b = static_cast<float>(c & kByteMask) / kColorByteMax;
+            const std::uint32_t c = rule->color_tint.value_or(0xFFFFFFU);
+            mod.spell_mod = {static_cast<float>((c >> kHalfWordShift) & kByteMask) / kColorByteMax,
+                             static_cast<float>((c >> kByteShift) & kByteMask) / kColorByteMax,
+                             static_cast<float>(c & kByteMask) / kColorByteMax, rule->gain};
+            mod.rule_header[kRuleHeaderSpellMod] = 1;
         }
-        mod.spell_mod = {r, g, b, rule->gain};
-        mod.rule_header[kRuleHeaderSpellMod] = 1;
     }
-    const auto rules = GetEffectiveVRAMLightRules();
-    const int count = static_cast<int>(std::min(rules.size(), kMaxVRAMLightRules));
+    std::array<RenderVRAMLightRule, kMaxVRAMLightRules> rules{};
+    const int count =
+        has_overrides ? static_cast<int>(FillEffectiveVRAMLightRules(rules.data(), rules.size()))
+                      : 0;
     const bool active_luminous = IsBattleRegion(field.region) && field.active_bmagic_id != 0U &&
                                  (field.flags & SceneEnvFlagNoEffectLight) == 0U &&
                                  (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
@@ -373,22 +372,18 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
     has_vram_rules = count > 0;
     for (int i = 0; i < count; ++i)
     {
-        const auto& r = rules[static_cast<std::size_t>(i)];
         const auto idx = static_cast<std::size_t>(i);
+        const auto& r = rules[idx];
         mod.rule_match[idx] = {
-            static_cast<std::int32_t>(r.page),
-            r.clut,
+            static_cast<std::int32_t>(r.page), r.clut,
             static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u0) |
                                       (static_cast<std::uint32_t>(r.v0) << kHalfWordShift)),
             static_cast<std::int32_t>(static_cast<std::uint32_t>(r.u1) |
-                                      (static_cast<std::uint32_t>(r.v1) << kHalfWordShift)),
-        };
+                                      (static_cast<std::uint32_t>(r.v1) << kHalfWordShift))};
         mod.rule_emit[idx] = {
             static_cast<float>((r.color_rgb >> kHalfWordShift) & kByteMask) / kColorByteMax,
             static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kColorByteMax,
-            static_cast<float>(r.color_rgb & kByteMask) / kColorByteMax,
-            r.gain,
-        };
+            static_cast<float>(r.color_rgb & kByteMask) / kColorByteMax, r.gain};
         mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
                                0.0F};
     }
@@ -453,7 +448,7 @@ Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* 
 {
     auto& gpu = ActiveGPU();
     Uint32 first = 0;
-    for (const auto& run : gpu.batch.batch_tex_runs)
+    for (const auto& run : gpu.batch.ActiveTexRuns())
     {
         if (run.authored_brightmap)
         {
@@ -558,7 +553,7 @@ void EmitUpscaledLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     int pushed_scale = -1;
     SDL_Rect pushed_rect{0, 0, 0, 0};
     bool pushed_authored = false;
-    for (const BatchTexRun& run : gpu.batch.batch_tex_runs)
+    for (const BatchTexRun& run : gpu.batch.ActiveTexRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
         if (pipe != bound_pipe)
@@ -590,7 +585,7 @@ void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
 {
     const auto& gpu = ActiveGPU();
     auto* vram = gpu.targets.vram_sample.Get();
-    if (spec.use_upscaled && !gpu.batch.batch_tex_runs.empty())
+    if (spec.use_upscaled && !gpu.batch.ActiveTexRuns().empty())
     {
         EmitUpscaledLayerRuns(pass, cmd, spec, vram);
         return;
@@ -598,7 +593,7 @@ void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Bat
     SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
     BindFragmentTextures(pass, vram, nullptr);
     PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0}, false, false, spec.offset_x_extra, false);
-    for (const BatchDrawRun& run : gpu.batch.batch_runs)
+    for (const BatchDrawRun& run : gpu.batch.ActiveRuns())
     {
         SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
         if (pipe != bound_pipe)
@@ -618,7 +613,7 @@ void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
     const FragUbo base{.flags = world ? 1U : 0U};
     Uint32 first = 0U;
-    for (const auto& run : gpu.batch.batch_tex_runs)
+    for (const auto& run : gpu.batch.ActiveTexRuns())
     {
         if (run.normal_tex != nullptr || run.orm_tex != nullptr)
         {
@@ -642,8 +637,9 @@ void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), 1U);
     const FragUbo base{.flags = 1U};
     SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
-    std::uint8_t pushed_role = 0xFFU;
-    for (const auto& run : gpu.batch.battle_actor_runs)
+    constexpr std::uint8_t kNoPushedRole = 0xFFU;
+    std::uint8_t pushed_role = kNoPushedRole;
+    for (const auto& run : gpu.batch.ActiveActorRuns())
     {
         if (run.role != pushed_role)
         {
@@ -670,7 +666,6 @@ void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_
     constexpr unsigned kClutYShift = 6U;
     constexpr int kClut4Colors = 16;
     constexpr int kClut8Colors = 256;
-
     const int bpp = std::min(static_cast<int>((tpage >> kBppShift) & kTwoBitMask), 2);
     page_out = {static_cast<int>(tpage & kPageXMask) * kPageUnitW,
                 static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
@@ -1224,13 +1219,12 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
     const auto& gpu = ActiveGPU();
     const auto page_idx =
         static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
-    bool suppress_effect =
-        (gpu.present.pages[page_idx].environment.flags & SceneEnvFlagNoEffectLight) != 0U;
-    if (const auto rule =
-            ResolveRenderSpellRule(gpu.present.pages[page_idx].environment.active_bmagic_id);
-        rule && rule->suppress.has_value())
+    const auto& env = gpu.present.pages[page_idx].environment;
+    bool suppress_effect = (env.flags & SceneEnvFlagNoEffectLight) != 0U;
+    if (gpu.present.render_overrides_any)
     {
-        suppress_effect = *rule->suppress;
+        const auto rule = ResolveRenderSpellRule(env.active_bmagic_id);
+        suppress_effect = (rule && rule->suppress) ? *rule->suppress : suppress_effect;
     }
     if (suppress_effect && IsBattleEffectLightPage(vertices.front().tpage))
     {
@@ -1771,7 +1765,7 @@ void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     {
         EmitLayerRuns(pass, cmd, spec);
     }
-    else if (spec.use_upscaled && !ActiveGPU().batch.batch_tex_runs.empty())
+    else if (spec.use_upscaled && !ActiveGPU().batch.ActiveTexRuns().empty())
     {
         EmitUpscaledBatchRuns(pass, cmd, spec, use_msaa, use_msaa_blend);
     }
@@ -2311,7 +2305,7 @@ void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 off
         return;
     }
     const bool batch_has_maps =
-        std::ranges::any_of(gpu.batch.batch_tex_runs, [](const BatchTexRun& r)
+        std::ranges::any_of(gpu.batch.ActiveTexRuns(), [](const BatchTexRun& r)
                             { return r.normal_tex != nullptr || r.orm_tex != nullptr; });
     const auto page =
         static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
@@ -2357,7 +2351,7 @@ void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset
 {
     auto& gpu = ActiveGPU();
     auto* pipe = PostPass(PostSlot::BattleActor).pipe.Get();
-    if (!pipe || !gpu.present.BattleRevealEnabled() || gpu.batch.battle_actor_runs.empty() ||
+    if (!pipe || !gpu.present.BattleRevealEnabled() || gpu.batch.ActiveActorRuns().empty() ||
         !IsMainDisplayScissor(gpu.batch.scissor))
     {
         return;
@@ -2474,28 +2468,36 @@ extern "C"
 
     void Draw_DisplayArea(unsigned int x, unsigned int y)
     {
-        ActiveGPU().motion_state.motion.tracking = false;
-        ActiveGPU().motion_state.motion.rendering = false;
-        ActiveGPU().motion_state.replay_world_layer = false;
-        ActiveGPU().present.pending_world_env.reset();
-        if (std::cmp_not_equal(ActiveGPU().disp_x, x) || std::cmp_not_equal(ActiveGPU().disp_y, y))
+        auto& gpu = ActiveGPU();
+        gpu.motion_state.motion.tracking = false;
+        gpu.motion_state.motion.rendering = false;
+        gpu.motion_state.replay_world_layer = false;
+        gpu.present.pending_world_env.reset();
+        if (std::cmp_not_equal(gpu.disp_x, x) || std::cmp_not_equal(gpu.disp_y, y))
         {
-            auto& gpu = ActiveGPU();
-            if (gpu.movie && gpu.display_rgb24 && gpu.disp_on && !gpu.movie_start)
+            if (gpu.display_rgb24 && gpu.disp_on)
             {
-                gpu.movie_start = platform::CurrentVideoTick();
+                gpu.movie.StartIfArmed(platform::CurrentVideoTick());
             }
-            ActiveGPU().disp_x = static_cast<int>(x);
-            ActiveGPU().disp_y = static_cast<int>(y);
-            ActiveGPU().targets.rgb24_dirty = true;
+            gpu.disp_x = static_cast<int>(x);
+            gpu.disp_y = static_cast<int>(y);
+            gpu.targets.rgb24_dirty = true;
             psx::InvalidateTransientProjections();
             ApplyDisplayPendingChanges();
         }
     }
 
+    void MarkDynamicWidescreenIf(bool changed) noexcept
+    {
+        auto& ws = ActiveGPU().present.widescreen;
+        ws.dirty = ws.dirty || (changed && ws.IsDynamic());
+    }
+
     void Draw_DisplayHorizontalRange(unsigned int start, unsigned int end)
     {
+        const int prev = ActiveGPU().disp_horiz;
         ActiveGPU().SetHorizontalRange(start, end);
+        MarkDynamicWidescreenIf(ActiveGPU().disp_horiz != prev);
         ApplyDisplayPendingChanges();
     }
 
@@ -2503,26 +2505,27 @@ extern "C"
     {
         if (end > start)
         {
-            ActiveGPU().present.disp_v_lines = static_cast<int>(end - start);
+            const int lines = static_cast<int>(end - start);
+            MarkDynamicWidescreenIf(lines != ActiveGPU().present.disp_v_lines);
+            ActiveGPU().present.disp_v_lines = lines;
         }
     }
 
     void Draw_SetDisplayMode(const psx::VideoDisplayMode* mode)
     {
-        const bool prev_rgb24 = ActiveGPU().display_rgb24;
-        const int prev_w = ActiveGPU().disp_w;
-        const int prev_h = ActiveGPU().disp_h;
-        ActiveGPU().SetDisplayMode(*mode);
-        ActiveGPU().present.display_pal = mode->pal != 0;
-        if (prev_rgb24 != ActiveGPU().display_rgb24 || prev_w != ActiveGPU().disp_w ||
-            prev_h != ActiveGPU().disp_h)
-        {
-            ActiveGPU().targets.rgb24_dirty = true;
-        }
-        HandleRgb24ModeTransition(prev_rgb24);
+        auto& gpu = ActiveGPU();
+        const bool prev_rgb24 = gpu.display_rgb24;
+        const bool prev_pal = gpu.present.display_pal;
+        const int prev_w = gpu.disp_w;
+        const int prev_h = gpu.disp_h;
+        gpu.SetDisplayMode(*mode);
+        gpu.present.display_pal = mode->pal != 0;
+        gpu.targets.rgb24_dirty = gpu.targets.rgb24_dirty || prev_rgb24 != gpu.display_rgb24 ||
+                                  prev_w != gpu.disp_w || prev_h != gpu.disp_h;
+        MarkDynamicWidescreenIf(prev_h != gpu.disp_h || prev_pal != gpu.present.display_pal);
+        TransitionDisplayColorMode(gpu, prev_rgb24);
         ApplyDisplayPendingChanges();
-        const double fps = mode->pal != 0 ? kPalFps : kNtscFps;
-        if (fps != ActiveGPU().present.target_fps)
+        if (const double fps = mode->pal != 0 ? kPalFps : kNtscFps; fps != gpu.present.target_fps)
         {
             UpdateTargetFramerate(fps);
         }
@@ -2533,10 +2536,9 @@ extern "C"
         ActiveGPU().SetTexpageMode(*p);
     }
 
-    void Draw_SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
-                               unsigned int off_y)
+    void Draw_SetTextureWindow(unsigned int mx, unsigned int my, unsigned int ox, unsigned int oy)
     {
-        ActiveGPU().SetTextureWindow(mask_x, mask_y, off_x, off_y);
+        ActiveGPU().SetTextureWindow(mx, my, ox, oy);
     }
 
     void Draw_SetAreaStart(int x, int y)
@@ -2555,63 +2557,60 @@ extern "C"
 
     void Draw_SetOffset(int x, int y)
     {
-        const int next_x = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
-        const int next_y = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
-        if (next_x != ActiveGPU().draw_offset_x || next_y != ActiveGPU().draw_offset_y)
+        auto& gpu = ActiveGPU();
+        const int nx = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
+        const int ny = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
+        if (nx != gpu.draw_offset_x || ny != gpu.draw_offset_y)
         {
             Draw_FlushBuffer();
-            ActiveGPU().draw_offset_x = next_x;
-            ActiveGPU().draw_offset_y = next_y;
+            gpu.draw_offset_x = nx;
+            gpu.draw_offset_y = ny;
         }
     }
 
-    int Draw_SetHorizontalGrid(unsigned int source_width, unsigned int target_width)
+    int Draw_SetHorizontalGrid(unsigned int src_w, unsigned int dst_w)
     {
-        if (source_width == 0 || target_width == 0)
+        if (src_w == 0 || dst_w == 0)
         {
             return -1;
         }
-        if (ActiveGPU().present.grid_src_w != source_width ||
-            ActiveGPU().present.grid_dst_w != target_width)
+        auto& p = ActiveGPU().present;
+        if (p.grid_src_w != src_w || p.grid_dst_w != dst_w)
         {
             Draw_FlushBuffer();
-            ActiveGPU().present.grid_src_w = source_width;
-            ActiveGPU().present.grid_dst_w = target_width;
+            p.grid_src_w = src_w;
+            p.grid_dst_w = dst_w;
         }
         return 0;
     }
 
     void Draw_SetMask(int set_mask, int check_mask)
     {
-        const bool next_set = set_mask != 0;
-        const bool next_check = check_mask != 0;
-        if (next_set != ActiveGPU().set_mask || next_check != ActiveGPU().check_mask)
+        auto& gpu = ActiveGPU();
+        if ((set_mask != 0) != gpu.set_mask || (check_mask != 0) != gpu.check_mask)
         {
             Draw_FlushBuffer();
-            ActiveGPU().set_mask = next_set;
-            ActiveGPU().check_mask = next_check;
+            gpu.set_mask = set_mask != 0;
+            gpu.check_mask = check_mask != 0;
         }
     }
 
     void Draw_ResetBuffer(void)
     {
-        platform::gfx::GPUContext& gpu = ActiveGPU();
+        auto& gpu = ActiveGPU();
         gpu.motion_state.motion.vertices.clear();
         gpu.motion_state.motion.batch_deltas.clear();
-        gpu.batch.batch_runs.clear();
-        gpu.batch.batch_tex_runs.clear();
-        gpu.batch.battle_actor_runs.clear();
-        gpu.batch.vertex_count = 0;
-        gpu.batch.index_count = 0;
-        gpu.batch.batch_has_texture = false;
-        gpu.batch.batch_has_semitrans = false;
-        gpu.batch.batch_has_textured_sub = false;
-        gpu.batch.batch_needs_dst = false;
-        gpu.batch.pending_box = {0, 0, 0, 0};
-        gpu.batch.wide_pending_box = {0, 0, 0, 0};
-        gpu.batch.batch_sample_tiles.fill(0ULL);
-        gpu.batch.pending_tiles.fill(0ULL);
-        gpu.batch.wide_pending_tiles.fill(0ULL);
+        auto& b = gpu.batch;
+        b.batch_runs.clear();
+        b.batch_tex_runs.clear();
+        b.battle_actor_runs.clear();
+        b.vertex_count = b.index_count = 0;
+        b.batch_has_texture = b.batch_has_semitrans = b.batch_has_textured_sub = b.batch_needs_dst =
+            false;
+        b.pending_box = b.wide_pending_box = {0, 0, 0, 0};
+        b.batch_sample_tiles.fill(0ULL);
+        b.pending_tiles.fill(0ULL);
+        b.wide_pending_tiles.fill(0ULL);
     }
 
     int Draw_PushPrim(const GPUPacketWord* packets, int max_len, std::uint16_t item_key)
@@ -2629,15 +2628,10 @@ extern "C"
         {
             return PushPolygon(packets, max_len, code);
         }
-        if ((code & kPrimTypeMask) == kPrimLineFlag)
-        {
-            return PushLine(packets, max_len, code);
-        }
-        if ((code & kPrimTypeMask) == kPrimTileFlag)
-        {
-            return PushTile(packets, max_len, code, item_key);
-        }
-        return 1;
+        const auto type = code & kPrimTypeMask;
+        return type == kPrimLineFlag   ? PushLine(packets, max_len, code)
+               : type == kPrimTileFlag ? PushTile(packets, max_len, code, item_key)
+                                       : 1;
     }
 
     void DispatchScaledFlushTarget(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled)
@@ -2739,8 +2733,26 @@ extern "C"
         layer_state = platform::gfx::OverlayLayerState::Drawn;
     }
 
+    enum class LayerDispatchAction : std::uint8_t
+    {
+        Normal = 0,
+        Isolate = 1,
+        FlattenAndBypass = 2
+    };
+
+    LayerDispatchAction ResolveLayerDispatchAction(const platform::gfx::GPUContext& gpu,
+                                                   bool draw_wide) noexcept
+    {
+        const bool isolate = draw_wide &&
+                             gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
+                             IsIsolatedOverlayBucket(gpu.present.draw_bucket);
+        return !isolate ? LayerDispatchAction::Normal
+                        : (gpu.batch.batch_has_textured_sub ? LayerDispatchAction::FlattenAndBypass
+                                                            : LayerDispatchAction::Isolate);
+    }
+
     bool DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
-                              bool draw_upscaled)
+                              bool draw_upscaled, LayerDispatchAction layer_action)
     {
         platform::gfx::GPUContext& gpu = ActiveGPU();
         DrawBatchToTarget(cmd, {.target = gpu.targets.vram_1x.Get(),
@@ -2756,10 +2768,7 @@ extern "C"
                                 .canonical = true,
                                 .needs_dst = needs_dst});
         DispatchScaledFlushTarget(cmd, needs_dst, draw_upscaled);
-        const bool isolate_layer =
-            draw_wide && gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
-            IsIsolatedOverlayBucket(gpu.present.draw_bucket) && !gpu.batch.batch_has_textured_sub;
-        if (isolate_layer)
+        if (layer_action == LayerDispatchAction::Isolate)
         {
             DispatchLayerFlushTarget(cmd, draw_upscaled);
             return true;
@@ -2776,27 +2785,23 @@ extern "C"
 
     bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
     {
-        const bool has_hi_target = (HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide;
         return ActiveGPU().present.texture_scale > 1 && ActiveGPU().batch.batch_has_texture &&
-               has_hi_target;
+               ((HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide);
     }
 
     SDL_GPUCommandBuffer* AcquireFlushCommand(bool draw_upscaled)
     {
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
-        if (cmd == nullptr || !draw_upscaled)
+        if (cmd != nullptr && draw_upscaled)
         {
-            return cmd;
+            PrepareBatchTexScaleRuns(cmd);
         }
-        // A texture miss uploads to scratch or a new cache entry. Keep these passes and
-        // their consuming draws in one submission so the upload rings remain in scope.
-        PrepareBatchTexScaleRuns(cmd);
         return cmd;
     }
 
     void RecordFlushStats()
     {
-        platform::gfx::GPUContext& gpu = ActiveGPU();
+        auto& gpu = ActiveGPU();
         ++gpu.present.frame_batches;
         gpu.present.frame_triangles +=
             static_cast<std::uint32_t>(gpu.batch.index_count / kTriIndices);
@@ -2805,18 +2810,6 @@ extern "C"
         InvalidateClutStpMask(dirty_box);
         MarkVRAMDirty(dirty_box);
         Draw_ResetBuffer();
-    }
-
-    void MaybeFlattenLayerPagesForBypass(SDL_GPUCommandBuffer* cmd, bool draw_wide)
-    {
-        auto& gpu = ActiveGPU();
-        const bool bypass = draw_wide && gpu.batch.batch_has_textured_sub &&
-                            gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
-                            IsIsolatedOverlayBucket(gpu.present.draw_bucket);
-        if (bypass && gpu.flatten_layer_pages_fn != nullptr)
-        {
-            gpu.flatten_layer_pages_fn(cmd, DisplayPageIndex(gpu.batch.scissor.y));
-        }
     }
 
     void Draw_FlushBuffer(void)
@@ -2846,12 +2839,18 @@ extern "C"
         {
             return;
         }
-        MaybeFlattenLayerPagesForBypass(cmd, draw_wide);
+        const auto layer_action = ResolveLayerDispatchAction(ActiveGPU(), draw_wide);
+        if (layer_action == LayerDispatchAction::FlattenAndBypass &&
+            ActiveGPU().flatten_layer_pages_fn != nullptr)
+        {
+            ActiveGPU().flatten_layer_pages_fn(cmd, DisplayPageIndex(ActiveGPU().batch.scissor.y));
+        }
         if (!UploadBatchGeometry(cmd, needs_dst, draw_wide))
         {
             return;
         }
-        const bool isolated = DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
+        const bool isolated =
+            DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled, layer_action);
         if (!isolated && ActiveGPU().motion_state.motion.rendering)
         {
             DrawFieldMidpoint(cmd, needs_dst, draw_upscaled);

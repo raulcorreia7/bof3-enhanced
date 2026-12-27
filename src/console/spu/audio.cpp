@@ -199,6 +199,10 @@ int FramesForOneVBlank()
 namespace psx
 {
 
+static_assert(static_cast<int>(FastForwardAudioMode::TimeStretch) == 0);
+static_assert(static_cast<int>(FastForwardAudioMode::PitchShift) == 1);
+static_assert(static_cast<int>(FastForwardAudioMode::Mute) == 2);
+
 void InitSPU()
 {
     DrainSPUWorker();

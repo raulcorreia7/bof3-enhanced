@@ -220,6 +220,7 @@ std::atomic<int> s_visual_viewport_w{kMinViewportWidth};
 
 std::mutex s_impact_pulses_mutex;
 std::array<ActiveBattleImpactPulse, kImpactPulseSlotCount> s_impact_pulses{};
+std::atomic<std::size_t> s_active_impact_pulse_count{0U};
 
 const char* LightImpulsePresetName(LightImpulsePreset preset) noexcept
 {
@@ -461,6 +462,10 @@ void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept
     {
         target = evict;
     }
+    else
+    {
+        s_active_impact_pulse_count.fetch_add(1U, std::memory_order_release);
+    }
     s_impact_pulses[target] = {
         .screen_x = pulse.screen_x,
         .screen_y = pulse.screen_y,
@@ -476,13 +481,23 @@ void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept
 
 void ClearBattleImpactPulses() noexcept
 {
+    if (s_active_impact_pulse_count.load(std::memory_order_acquire) == 0U)
+    {
+        return;
+    }
     const ImpactLockGuard lock(s_impact_pulses_mutex);
     s_impact_pulses = {};
+    s_active_impact_pulse_count.store(0U, std::memory_order_release);
 }
 
 void StepBattleImpactPulses(float dt_sec) noexcept
 {
+    if (s_active_impact_pulse_count.load(std::memory_order_acquire) == 0U)
+    {
+        return;
+    }
     const ImpactLockGuard lock(s_impact_pulses_mutex);
+    std::size_t active = 0U;
     for (auto& pulse : s_impact_pulses)
     {
         if (!pulse.active)
@@ -494,11 +509,20 @@ void StepBattleImpactPulses(float dt_sec) noexcept
         {
             pulse = {};
         }
+        else
+        {
+            ++active;
+        }
     }
+    s_active_impact_pulse_count.store(active, std::memory_order_release);
 }
 
 bool QueryPeakBattleImpactPulse(ActiveBattleImpactPulse& out) noexcept
 {
+    if (s_active_impact_pulse_count.load(std::memory_order_acquire) == 0U)
+    {
+        return false;
+    }
     const ImpactLockGuard lock(s_impact_pulses_mutex);
     bool found = false;
     for (const auto& pulse : s_impact_pulses)

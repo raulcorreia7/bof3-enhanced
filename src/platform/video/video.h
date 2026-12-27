@@ -5,7 +5,6 @@
 
 #include "platform/api/host_video.h"
 #include "platform/api/video_types.h"
-#include "platform/video/hdr_color.h"
 
 #include <array>
 #include <cstddef>
@@ -38,6 +37,7 @@ public:
 };
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source);
+void SetGpuDebugEnabled(bool enabled) noexcept;
 
 struct PresentRect
 {

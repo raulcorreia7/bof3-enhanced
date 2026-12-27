@@ -1,5 +1,5 @@
+#include "base/feature_flags.h"
 #include "base/math/math.h"
-#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
@@ -105,7 +105,6 @@ void ToggleFastForward(OverlayState& ov)
     ov.fast_forward_toggled = !ov.fast_forward_active;
     ov.fast_forward_active = ov.fast_forward_toggled;
     SyncEffectiveAudio(ov);
-    SyncEffectiveVsync(ov);
     PushToast(ov,
               ov.fast_forward_active && ov.cfg.host.settings != nullptr
                   ? FormatFastForwardLabel(ov.cfg.host.settings->fast_forward_speed)
@@ -401,7 +400,7 @@ constexpr bool SaveStateCommand(OverlayCommand cmd) noexcept
 
 bool CommandAvailable(OverlayCommand cmd) noexcept
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         if (SaveStateCommand(cmd))
         {
@@ -1290,7 +1289,7 @@ bool IsRadialSetting(const SettingSpec& spec) noexcept
 
 std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept
 {
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         return kCommandInfos;
     }
@@ -1390,7 +1389,6 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
         return;
     }
     SyncEffectiveAudio(ov);
-    SyncEffectiveVsync(ov);
     if (toggle_mode && ff_trig)
     {
         PushToast(ov,

@@ -5,6 +5,7 @@
 #include "base/log/profile.h"
 #include "base/math/bits.h"
 #include "base/math/math.h"
+#include "base/math/simd_dispatch.h"
 #include "base/memory/raii.h"
 #include "internal.h"
 #include "platform/api/handles.h"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,24 +30,221 @@
 #include <utility>
 #include <vector>
 
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE2__)
+  #include <immintrin.h>
+#elif defined(__ARM_NEON)
+  #include <arm_neon.h>
+#endif
+
 namespace platform::gfx
 {
+void MoviePlaybackState::Arm(std::unique_ptr<IMovieSource> next) noexcept
+{
+    source = std::move(next);
+    phase = source ? MoviePhase::Armed : MoviePhase::Idle;
+    start_tick = 0U;
+    last_tick.reset();
+}
+
+void MoviePlaybackState::StartIfArmed(std::uint64_t now_tick) noexcept
+{
+    if (source && phase == MoviePhase::Armed)
+    {
+        start_tick = now_tick;
+        last_tick.reset();
+        phase = MoviePhase::Playing;
+    }
+}
+
+void MoviePlaybackState::Reset() noexcept
+{
+    source.reset();
+    phase = MoviePhase::Idle;
+    start_tick = 0U;
+    last_tick.reset();
+}
+
+bool GPUPresentConfig::SceneAspectState::OnSceneLayer(std::uint8_t env_flags, psx::SceneLayer layer,
+                                                      bool display_rgb24,
+                                                      std::uint64_t vblank_tick) noexcept
+{
+    if ((env_flags & SceneEnvFlagWidescreenScene) != 0U)
+    {
+        mode = SceneAspectMode::ExplicitWide;
+        return false;
+    }
+    if ((env_flags & SceneEnvFlagStandard4x3Scene) != 0U)
+    {
+        const bool was_wide = mode == SceneAspectMode::ExplicitWide;
+        mode = SceneAspectMode::Explicit4x3;
+        return was_wide;
+    }
+    if (layer == psx::SceneLayer::World && !display_rgb24)
+    {
+        OnWorldLease(vblank_tick);
+    }
+    return false;
+}
+
 namespace detail
 {
+void RegionIndex::Insert(std::size_t index, const SDL_Rect& rect) noexcept
+{
+    if (rect.w <= 0 || rect.h <= 0)
+    {
+        return;
+    }
+    const int x0 = std::clamp(rect.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int x1 = std::clamp((rect.x + rect.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int y0 = std::clamp(rect.y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    const int y1 = std::clamp((rect.y + rect.h - 1) / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    const std::size_t word = index >> 6U;
+    const std::uint64_t bit = 1ULL << (index & 63U);
+    for (int cy = y0; cy <= y1; ++cy)
+    {
+        const std::size_t row =
+            static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols);
+        for (int cx = x0; cx <= x1; ++cx)
+        {
+            cells[row + static_cast<std::size_t>(cx)][word] |= bit;
+        }
+    }
+}
+
+void RegionIndex::Remove(std::size_t index, const SDL_Rect& rect) noexcept
+{
+    if (rect.w <= 0 || rect.h <= 0)
+    {
+        return;
+    }
+    const int x0 = std::clamp(rect.x / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int x1 = std::clamp((rect.x + rect.w - 1) / kRegionGridCellSize, 0, kRegionGridCols - 1);
+    const int y0 = std::clamp(rect.y / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    const int y1 = std::clamp((rect.y + rect.h - 1) / kRegionGridCellSize, 0, kRegionGridRows - 1);
+    const std::size_t word = index >> 6U;
+    const std::uint64_t clear_mask = ~(1ULL << (index & 63U));
+    for (int cy = y0; cy <= y1; ++cy)
+    {
+        const std::size_t row =
+            static_cast<std::size_t>(cy) * static_cast<std::size_t>(kRegionGridCols);
+        for (int cx = x0; cx <= x1; ++cx)
+        {
+            cells[row + static_cast<std::size_t>(cx)][word] &= clear_mask;
+        }
+    }
+}
+
 namespace
 {
+void UnpackRgb24RowScalar(const std::uint8_t* src, std::uint8_t* dst, std::size_t pixels) noexcept
+{
+    for (std::size_t p = 0U; p < pixels; ++p)
+    {
+        dst[(p * 4U) + 0U] = src[(p * 3U) + 0U];
+        dst[(p * 4U) + 1U] = src[(p * 3U) + 1U];
+        dst[(p * 4U) + 2U] = src[(p * 3U) + 2U];
+        dst[(p * 4U) + 3U] = kOpaqueAlpha;
+    }
+}
+
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+__attribute__((target("ssse3"))) void
+UnpackRgb24RowSsse3(const std::uint8_t* src, std::uint8_t* dst, std::size_t pixels) noexcept
+{
+    const __m128i shuf = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
+    const __m128i alpha = _mm_set1_epi32(static_cast<int>(0xFF000000U));
+    std::size_t p = 0U;
+    for (; p + 5U <= pixels; p += 4U)
+    {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + (p * 3U)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (p * 4U)),
+                         _mm_or_si128(_mm_shuffle_epi8(v, shuf), alpha));
+    }
+    if (p < pixels)
+    {
+        UnpackRgb24RowScalar(src + (p * 3U), dst + (p * 4U), pixels - p);
+    }
+}
+
+__attribute__((target("avx2"))) void UnpackRgb24RowAvx2(const std::uint8_t* src, std::uint8_t* dst,
+                                                        std::size_t pixels) noexcept
+{
+    const __m256i shuf = _mm256_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1, 0,
+                                          1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
+    const __m256i alpha = _mm256_set1_epi32(static_cast<int>(0xFF000000U));
+    std::size_t p = 0U;
+    for (; p + 10U <= pixels; p += 8U)
+    {
+        const __m128i lo = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + (p * 3U)));
+        const __m128i hi = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + (p * 3U) + 12U));
+        const __m256i v = _mm256_set_m128i(hi, lo);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + (p * 4U)),
+                            _mm256_or_si256(_mm256_shuffle_epi8(v, shuf), alpha));
+    }
+    if (p < pixels)
+    {
+        UnpackRgb24RowSsse3(src + (p * 3U), dst + (p * 4U), pixels - p);
+    }
+}
+#endif
+
+#if defined(__ARM_NEON)
+void UnpackRgb24RowNeon(const std::uint8_t* src, std::uint8_t* dst, std::size_t pixels) noexcept
+{
+    const uint8x8_t alpha = vdup_n_u8(kOpaqueAlpha);
+    std::size_t p = 0U;
+    for (; p + 8U <= pixels; p += 8U)
+    {
+        const uint8x8x3_t rgb = vld3_u8(src + (p * 3U));
+        const uint8x8x4_t rgba = {{{rgb.val[0], rgb.val[1], rgb.val[2], alpha}}};
+        vst4_u8(dst + (p * 4U), rgba);
+    }
+    if (p < pixels)
+    {
+        UnpackRgb24RowScalar(src + (p * 3U), dst + (p * 4U), pixels - p);
+    }
+}
+#endif
+
+using UnpackRgb24Fn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
+
+constexpr std::array<UnpackRgb24Fn, core::kSimdIsaCount> kRgb24UnpackTable = {{
+    &UnpackRgb24RowScalar,
+    &UnpackRgb24RowScalar,
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    &UnpackRgb24RowSsse3,
+    &UnpackRgb24RowAvx2,
+    &UnpackRgb24RowAvx2,
+#else
+    &UnpackRgb24RowScalar,
+    &UnpackRgb24RowScalar,
+    &UnpackRgb24RowScalar,
+#endif
+#if defined(__ARM_NEON)
+    &UnpackRgb24RowNeon,
+#else
+    &UnpackRgb24RowScalar,
+#endif
+}};
+
+void FinishOpening(GPUContext& gpu)
+{
+    if (gpu.movie.phase == MoviePhase::Playing)
+    {
+        if (gpu.movie.source)
+        {
+            core::Log::Info("disc", "Opening repeated {} fields", gpu.movie.source->Repeats());
+        }
+        gpu.movie.Reset();
+        gpu.movie.phase = MoviePhase::Finished;
+    }
+}
+
 enum class PresentMode : std::uint8_t
 {
     Running,
     Paused,
 };
-
-bool DisplaySupportsWidescreen(const GPUContext& gpu) noexcept
-{
-    return psx::WidescreenHostExtraCols() > 0 && IsWidescreenScene() && !gpu.display_rgb24 &&
-           !gpu.present.debug_show_vram && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
-           gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
-}
 
 PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
 {
@@ -157,7 +356,112 @@ unsigned char* AllocRgb24Region(int x, int y, int w, int h)
 bool WidePresentActive() noexcept
 {
     const GPUContext& gpu = ActiveGPU();
-    return gpu.targets.wide_target && DisplaySupportsWidescreen(gpu);
+    return gpu.targets.wide_target && CanUseWideDisplay(gpu);
+}
+
+void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
+{
+    const auto width_u = static_cast<std::size_t>(ActiveGPU().disp_w);
+    const auto height_u = static_cast<std::size_t>(ActiveGPU().disp_h);
+    std::memset(dst, 0, width_u * height_u * kRgbaBytesPerPixel);
+    if (ActiveGPU().disp_x < 0 || ActiveGPU().disp_x >= kVRAMWidth ||
+        ActiveGPU().disp_y >= kVRAMHeight || ActiveGPU().disp_y <= -ActiveGPU().disp_h)
+    {
+        return;
+    }
+    const int words = std::min(((ActiveGPU().disp_w * kRgb24BytesPerPixel) + 1) / 2,
+                               kVRAMWidth - ActiveGPU().disp_x);
+    const int first = ActiveGPU().disp_y < 0 ? -ActiveGPU().disp_y : 0;
+    const int last = std::min(ActiveGPU().disp_h, kVRAMHeight - ActiveGPU().disp_y);
+    const std::size_t row_bytes =
+        std::min(static_cast<std::size_t>(words) * 2U, width_u * kRgb24BytesPerPixel);
+    const std::size_t pixels = row_bytes / kRgb24BytesPerPixel;
+    const auto unpack_row = core::ActiveSimdKernel(kRgb24UnpackTable);
+    for (int row = first; row < last; ++row)
+    {
+        const auto* src_words = ActiveGPU().targets.rgb24_shadow.data() +
+                                (static_cast<std::size_t>(ActiveGPU().disp_y + row) * kVRAMWidth) +
+                                ActiveGPU().disp_x;
+        auto* out_row = dst + (static_cast<std::size_t>(row) * width_u * kRgbaBytesPerPixel);
+        if constexpr (std::endian::native == std::endian::little)
+        {
+            unpack_row(reinterpret_cast<const std::uint8_t*>(src_words), out_row, pixels);
+        }
+        else
+        {
+            for (std::size_t p = 0; p < pixels; ++p)
+            {
+                const std::size_t base = p * kRgb24BytesPerPixel;
+                for (std::size_t c = 0; c < 3U; ++c)
+                {
+                    const std::uint16_t w = src_words[(base + c) >> 1U];
+                    out_row[(p * 4U) + c] = static_cast<std::uint8_t>(
+                        ((base + c) & 1U) == 0U ? (w & kByteMask) : (w >> kByteShift));
+                }
+                out_row[(p * 4U) + kAlphaChannel] = kOpaqueAlpha;
+            }
+        }
+    }
+}
+
+void SyncVramShadowNeed(GPUContext& gpu)
+{
+    if (gpu.display_rgb24 || gpu.present.texture_scale > 0)
+    {
+        (void)EnsureRgb24Shadow();
+    }
+    else
+    {
+        ReleaseRgb24Shadow();
+    }
+}
+
+void TransitionDisplayColorMode(GPUContext& gpu, bool prev_rgb24)
+{
+    if (!prev_rgb24 && gpu.display_rgb24)
+    {
+        gpu.targets.rgb24_shadow.assign(kVRAMPixels, 0U);
+        gpu.targets.rgb24_shadow_valid = true;
+        MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
+        gpu.targets.rgb24_tex.Reset();
+        gpu.targets.rgb24_tex_w = 0U;
+        gpu.targets.rgb24_tex_h = 0U;
+        gpu.targets.rgb24_dirty = true;
+        if (gpu.movie.source && gpu.disp_on)
+        {
+            gpu.movie.StartIfArmed(CurrentVideoTick());
+        }
+    }
+    else if (prev_rgb24 && !gpu.display_rgb24)
+    {
+        FinishOpening(gpu);
+        SyncVramShadowNeed(gpu);
+        constexpr SDL_Rect kDisplayRegion{0, 0, 512, kWideBaseHeight};
+        if (gpu.res.IsDeviceReady() && gpu.targets.vram_1x)
+        {
+            FillTargetRect(gpu.targets.vram_1x.Get(), kVRAMWidth, kVRAMHeight, kDisplayRegion, 0, 0,
+                           0);
+            MarkVRAMDirty(kDisplayRegion);
+            if (HasDisplayTarget())
+            {
+                const unsigned rs = ActiveRenderScale();
+                const SDL_Rect full{0, 0, kVRAMWidth, kVRAMHeight};
+                const SDL_Rect scaled_full = ScaleRect(full, rs);
+                BlitTexture(gpu.targets.vram_1x.Get(), full, gpu.targets.display_nx.Get(),
+                            scaled_full, false);
+                gpu.targets.msaa_dirty_rect = scaled_full;
+                gpu.targets.msaa_needs_resolve = false;
+            }
+            if (gpu.targets.wide_target)
+            {
+                const SDL_Rect wide_full{0, 0, static_cast<int>(gpu.targets.wide_target_w),
+                                         static_cast<int>(gpu.targets.wide_target_h)};
+                FillTargetRect(gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                               gpu.targets.wide_target_h, wide_full, 0, 0, 0);
+                SyncVRAMDisplayBuffersToWide();
+            }
+        }
+    }
 }
 
 int EffectiveDisplayWidth() noexcept
@@ -353,14 +657,14 @@ float DesiredExactWideAspect(const GPUContext& gpu, const PresentRect& safe_dst,
         return 0.0F;
     }
     const float screen_aspect = static_cast<float>(safe_dst.w) / static_cast<float>(safe_dst.h);
-    if (gpu.present.widescreen_auto)
+    if (gpu.present.widescreen.IsAuto())
     {
         return screen_aspect > base_aspect ? screen_aspect : 0.0F;
     }
-    if (GetWidescreenExtraCols() > 0 && gpu.present.widescreen_preset_mode)
+    if (GetWidescreenExtraCols() > 0 && gpu.present.widescreen.IsPreset())
     {
         const float preset_aspect =
-            ResolveWidescreenPresetAspect(*gpu.present.widescreen_preset_mode);
+            ResolveWidescreenPresetAspect(gpu.present.widescreen.preset_or_cols);
         if (preset_aspect > 0.0F)
         {
             constexpr float kPresetMonitorMatchTolerance = 0.03F;
@@ -412,6 +716,36 @@ bool PresentFieldMidpoint(const GPUContext& gpu) noexcept
     float alpha = 0.0F;
     return CanPresentFieldMotion(gpu, alpha);
 }
+} // namespace
+
+PresentTargetKind ResolvePresentTargetKind(const GPUContext& gpu, bool has_rgb24) noexcept
+{
+    if (!gpu.disp_on)
+    {
+        return PresentTargetKind::Blank;
+    }
+    if (gpu.present.debug_show_vram)
+    {
+        return PresentTargetKind::DebugVram;
+    }
+    if (has_rgb24)
+    {
+        return gpu.movie.phase == MoviePhase::Playing ? PresentTargetKind::Rgb24Movie
+                                                      : PresentTargetKind::Rgb24Native;
+    }
+    if (PresentFieldMidpoint(gpu))
+    {
+        return PresentTargetKind::FieldMidpoint;
+    }
+    if (WidePresentActive())
+    {
+        return PresentTargetKind::WideTarget;
+    }
+    return HasDisplayTarget() ? PresentTargetKind::DisplayScaled : PresentTargetKind::Vram1x;
+}
+
+namespace
+{
 
 PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
                                        std::optional<PresentRect> safe_dst = std::nullopt) noexcept
@@ -425,15 +759,17 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
                                             gpu.present.display_pal)
                      : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
     out.mode = gpu.present.present_aspect_mode;
-    if (rgb24 != nullptr)
+    const PresentTargetKind kind = ResolvePresentTargetKind(gpu, rgb24 != nullptr);
+    switch (kind)
     {
+    case PresentTargetKind::Rgb24Movie:
+    case PresentTargetKind::Rgb24Native:
         out.tex = rgb24;
         out.tex_w = gpu.targets.rgb24_tex_w;
         out.tex_h = gpu.targets.rgb24_tex_h;
         out.full_src = {0, 0, static_cast<int>(out.tex_w), static_cast<int>(out.tex_h)};
         return out;
-    }
-    if (PresentFieldMidpoint(gpu))
+    case PresentTargetKind::FieldMidpoint:
     {
         const auto& motion = gpu.motion_state.motion;
         out.tex = motion.target.Get();
@@ -443,17 +779,24 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24,
                             static_cast<int>(motion.scale), safe_dst);
         return out;
     }
-    if (!gpu.present.debug_show_vram && WidePresentActive())
-    {
+    case PresentTargetKind::WideTarget:
         PopulateWidePresentSource(gpu, out, safe_dst);
         return out;
+    case PresentTargetKind::DebugVram:
+    case PresentTargetKind::DisplayScaled:
+    case PresentTargetKind::Vram1x:
+    case PresentTargetKind::Blank:
+        break;
     }
     const unsigned n = ActiveRenderScale();
     const auto scale = static_cast<int>(n);
-    out.tex = HasDisplayTarget() ? gpu.targets.display_nx.Get() : gpu.targets.vram_1x.Get();
+    out.tex = (kind == PresentTargetKind::DisplayScaled ||
+               (kind == PresentTargetKind::DebugVram && HasDisplayTarget()))
+                  ? gpu.targets.display_nx.Get()
+                  : gpu.targets.vram_1x.Get();
     out.tex_w = static_cast<unsigned>(kVRAMWidth) * n;
     out.tex_h = static_cast<unsigned>(kVRAMHeight) * n;
-    if (gpu.present.debug_show_vram)
+    if (kind == PresentTargetKind::DebugVram)
     {
         out.full_src = {0, 0, kVRAMWidth * scale, kVRAMHeight * scale};
         out.disp_w = kVRAMWidth;
@@ -471,7 +814,7 @@ AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSp
 {
     if ((src.mode != AspectMode::Fit && src.mode != AspectMode::FitCrt) || safe_dst.w <= 0 ||
         safe_dst.h <= 0 || src.aspect <= 0.0F || !WidePresentActive() ||
-        (!gpu.present.widescreen_auto && GetWidescreenExtraCols() <= 0))
+        (!gpu.present.widescreen.IsAuto() && GetWidescreenExtraCols() <= 0))
     {
         return src.mode;
     }
@@ -657,7 +1000,7 @@ void PreparePausedTargets(const RasterSettings& applied)
         ApplyPendingInternalRes();
     }
     const GPUContext& gpu = ActiveGPU();
-    if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
+    if (gpu.disp_on && !gpu.targets.wide_target && CanUseWideDisplay(gpu))
     {
         (void)EnsureWideTarget();
     }
@@ -930,6 +1273,7 @@ void PresentDisplay(bool flush_pending)
 
 void PresentPausedFrame()
 {
+    const Uint64 frame_start_ns = SDL_GetTicksNS();
     PresentWithTiming(false, PresentMode::Paused);
     if (!HasVisibleSwapchain())
     {
@@ -940,9 +1284,15 @@ void PresentPausedFrame()
     if (!ActiveGPU().present.use_driver_vsync)
     {
         const double hz = DisplayRefreshHz();
-        SDL_DelayNS(hz > 0.0 ? static_cast<Uint64>(
-                                   std::llround(static_cast<double>(SDL_NS_PER_SECOND) / hz))
-                             : kPausedFallbackNs);
+        const Uint64 budget_ns =
+            hz > 0.0
+                ? static_cast<Uint64>(std::llround(static_cast<double>(SDL_NS_PER_SECOND) / hz))
+                : kPausedFallbackNs;
+        const Uint64 elapsed_ns = SDL_GetTicksNS() - frame_start_ns;
+        if (elapsed_ns < budget_ns)
+        {
+            SDL_DelayNS(budget_ns - elapsed_ns);
+        }
     }
 }
 
@@ -1202,7 +1552,7 @@ extern "C"
         if (ActiveGPU().display_rgb24)
         {
             auto& gpu = ActiveGPU();
-            if (gpu.movie && PrepareRgb24() != nullptr && gpu.movie_tick)
+            if (gpu.movie.source && PrepareRgb24() != nullptr && gpu.movie.last_tick)
             {
                 *w = static_cast<int>(gpu.targets.rgb24_tex_w);
                 *h = static_cast<int>(gpu.targets.rgb24_tex_h);
