@@ -145,6 +145,64 @@ input route deadline (`input route timed out`), `3` missing native body, `4` mem
 
 Use this verification matrix whenever touching shaders, rendering, pacing, or overlay UI.
 
+### Graphics preview
+
+Run `make preview` from a configured desktop checkout. It builds the optional probe and opens a
+browser. Combat effects need Vulkan. Add your own US disc to replay game scenes.
+
+```sh
+make preview DISC="/path/to/game.cue"
+```
+
+For a laptop on your trusted LAN or Tailscale network, use the same command with a listening
+address.
+
+```sh
+make preview DISC="/path/to/game.cue" PREVIEW_HOST=0.0.0.0 PREVIEW_PORT=8766
+```
+
+Open the full printed link for the server's reachable address. By default the server listens on
+`127.0.0.1` and picks a free port. To limit sharing to one interface, replace `0.0.0.0` with that
+interface's IPv4 address. Links for shared sessions include a temporary access key. Anyone with the
+link can run captures and enable the packs you supplied. Keep the link private. Use a trusted
+network for HTTP and avoid forwarding the port to the internet. **Ctrl+C** stops the server and
+expires the key.
+
+![Fixed and animated particle shapes at the same time](assets/graphics-preview.webp)
+
+- **Scenes** compares two runs at the same game time. Pick a study, adjust either side and choose
+  **Render both**. Drag the divider or use **Difference** for a fourfold view of changed RGB values.
+  Shift-click to center a detail and zoom. **12 frames** samples every other VBlank through the
+  chosen frame at up to 1080p. A late battle can take a few minutes to simulate.
+- **Settings** reads defaults, choices, ranges and presets from the current engine. Copy A to B to
+  isolate a change. **Differences only** shows the resulting values before mods and hardware limits.
+  Local comparison fields, including file paths and account details, stay in the browser. **Vanilla
+  launch** skips mods and individual overrides.
+- **Combat & FX** renders the particle pass on black. Compare casts, impacts, equipment uses,
+  strikes, transformations and continuing auras. **Pin as A** holds the left action. Isolated shapes
+  are enlarged. **Inspect** brightens the display only. Item examples use representative successful
+  outcomes. Some cues produce no particles. The recorded routes skip live feedback polling.
+- **Anchors** compares the previous horizontal limits with the engine's current placement at six
+  widths. **Files** compares two local screenshots without uploading them. **Timings** includes
+  recorded GPU samples and accepts two `summary.json` files from `tools/bench.py`.
+- **Mods** accepts trusted local PK4 files and unpacked packs. Choose a pack and its options on
+  either side, then render. Each run gets a temporary settings and save directory. Packs requiring
+  game internals stay disabled. Reload the server after changing a manifest.
+
+Pass optional inputs using `PREVIEW_ARGS`. **Versions** uses the earlier game binary for A. Each
+build needs its matching game module. Repeat `--preset-file` for additional
+[presets](settings.md#gameplay-and-presets).
+
+```sh
+make preview DISC=game.cue PREVIEW_ARGS="--before /path/to/old/bof3-enhanced --mods-dir ./mods --preset-file ./presets/evening.toml"
+```
+
+For an existing build, run `python3 tools/preview.py --binary build/linux-dev/bin/bof3-enhanced`
+after building the `bof3-preview` target beside it. Use `--help` for `--bind`, `--port` and other
+options. The browser shows SDR captures. Check HDR output, audio, haptics, input and live frame
+pacing in the game. Use a fixed viewport when comparing earlier builds that default to 4:3 in
+headless Auto mode.
+
 ### Core permutation matrix
 
 | Axis                    | Values to test                  | Key checks                                                              |

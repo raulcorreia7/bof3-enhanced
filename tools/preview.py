@@ -1,0 +1,783 @@
+#!/usr/bin/env python3
+"""Compare settings, trusted mods, recorded frames and the native battle particle pass locally."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import functools
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import tomllib
+import webbrowser
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import route
+from mods import validate_bundle
+from simulate import build_isolated_env
+
+ROOT = Path(__file__).resolve().parents[1]
+DECOMP = ROOT / "third_party/bof3-decomp"
+ROUTES = {
+    "mine": ("dauna-exterior", 10994, "Dauna · timber and lamps"),
+    "title": ("new-game", 1910, "Title · start prompt"),
+    "names": ("new-game", 3370, "New game · name entry"),
+    "breath": ("dauna-exterior", 7505, "Dauna · breath trail"),
+    "crystal": ("dauna-exterior", 7128, "Dauna · crystal"),
+    "bridge": ("dauna-exterior", 14693, "Dauna · stairs"),
+    "dialogue": ("render-motion", 54300, "Yraall · dialogue"),
+    "recovery": ("render-motion", 36840, "Cedar Woods · dream"),
+    "menu": ("render-motion", 56460, "Party · equipment"),
+    "shop": ("render-motion", 58900, "McNeil · shop"),
+    "path": ("render-motion", 57611, "Yraall · party shadows"),
+    "town": ("render-motion", 59471, "Yraall · camera turn"),
+    "battle": ("yraall-party-shop-battle", 61356, "Yraall · enemy attack"),
+}
+SIZES = (
+    "960x540",
+    "960x720",
+    "1280x800",
+    "1280x720",
+    "1260x540",
+    "1600x500",
+    "1600x450",
+    "1600x400",
+    "1920x1080",
+    "1920x1200",
+    "2560x1440",
+    "3440x1440",
+    "3840x2160",
+)
+# File locations, free text, online services and mod privileges never become replay arguments.
+LOCAL_ONLY = ("mods.", "updates.", "content.", "achievements.", "saves.", "disc.", "log.")
+ELEMENTS = ("FIRE", "FROST", "ELECTRIC", "EARTH", "WIND", "HOLY", "PSIONIC", "STATUS", "DEATH")
+# Successful outcomes which bypass the regular item callback table.
+STAT_GRANTS = {
+    ("Item", 20): "Might",
+    ("Weapon", 11): "Protect",
+    ("Weapon", 23): "Might",
+    ("Weapon", 54): "Shield",
+    ("Armor", 17): "Speed",
+}
+
+
+def source(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def records(data: str, kind: str):
+    """Names and action inputs stay with the developer's local game tables."""
+    for slot, raw in enumerate(
+        re.findall(rf"^    {kind.upper()}\((.*?)\)(?:,\n|\}};)", data, re.M | re.S)
+    ):
+        name, *fields = re.split(r",\s*", raw)
+        tokens = {"T_SP": " ", "T_APOS": "'", "T_DOT": ".", "T_DASH": "-"}
+        name = "".join(tokens.get(s, s.strip('"')) for s in name.split())
+        yield slot, name, fields
+
+
+def mask(text: str) -> int:
+    return sum(1 << ELEMENTS.index(s) for s in re.findall("ELEM_([A-Z]+)", text))
+
+
+def sample(name, group, kind, slot, power=0, element=0, area=False, detail=""):
+    return {
+        "name": name,
+        "group": group,
+        "detail": detail,
+        "event": [kind, slot, power, element, int(area)],
+    }
+
+
+def abilities(data):
+    for slot, name, fields in records(data, "Ability"):
+        aim, _, category, cost, power, elements = fields[:6]
+        if "ABILITY_ELEMENT_DEATH" in fields[6]:
+            elements += " | ELEM_DEATH"
+        group = category.removeprefix("ABILITY_TYPE_").rstrip(")").title()
+        aim = aim.removeprefix("ABILITY_TARGET_")
+        area = aim.startswith(("ALL_", "EVERYONE", "ENEMIES_SELECT")) and group not in (
+            "Assist",
+            "Heal",
+        )
+        detail = f"{slot:03} · {cost} AP · {aim.split('_UNK')[0].replace('_', ' ').lower()}"
+        if name in ("", "Noting"):
+            group = "Unused"
+        yield sample(
+            name or "Empty", group, "impact", slot, int(power), mask(elements), area, detail
+        )
+
+
+def item_event(handler):
+    """Representative successful receivers for the item studies, without simulating a roll."""
+    if handler.startswith("Cast"):
+        return "impact", handler[4:]
+    if handler.startswith("Revive"):
+        return "revive", "Raise Dead"
+    if handler.startswith("Heal") and handler.endswith("AP"):
+        return "ap", None
+    if handler in {"HealFullHP", "Heal240HP", "FullRestore", "UseMandrake"}:
+        return "heal", "Restore"
+    if handler.startswith("Heal"):
+        return "heal", "Heal"
+    if handler in {"ItemCurePoison", "CureBlindness", "CurePetrification", "CureAilments"}:
+        return "impact", "Purify"
+    return {
+        "DrainAP": ("impact", "Leech Power"),
+        "UseAngler": ("impact", "Quake"),
+        "InflictInkBlindness": ("status", "Blind"),
+        "StopTurns": ("impact", "Slow"),
+        "DoubleRewards": ("impact", "Charm"),
+        "CureStatusChance": ("heal", "Purify"),
+    }[handler]
+
+
+def equipment(data, actions):
+    table = source(DECOMP / "src/overlays/battle/battle/15/battle_item_effects.c")
+    callbacks = table.split("g_BattleItemEffects[BATTLE_ITEM_EFFECT_COUNT]")[-1].split("};")[0]
+    handlers = re.findall(r"\bBattle_(\w+)", callbacks)
+    # Learned variants can share a name with an earlier regular ability.
+    by_name = {a["name"].casefold(): a["event"] for a in reversed(actions)}
+    for category in ("Item", "Weapon", "Armor"):
+        raw = table.split(f"g_Battle{category}EffectIds[")[1].split("};")[0]
+        effects = [int(x, 16) for x in re.findall(r"0x[\dA-Fa-f]+", raw)]
+        for slot, name, fields in records(data, category):
+            if category == "Weapon":
+                element = mask(fields[3])
+                detail = fields[3].removeprefix("ELEM_").title() if element else "Plain"
+                yield sample(name, "Strike", "weapon", slot, element=element, detail=detail)
+            granted = STAT_GRANTS.get((category, slot))
+            if not granted and not effects[slot]:
+                continue
+            kind, ability = ("impact", granted) if granted else item_event(handlers[effects[slot]])
+            event = by_name[ability.casefold()][1:] if ability else (0, 0, 0, 0)
+            yield sample(
+                name, "Use", kind, *event, detail=f"{category} · {ability or 'Restore AP'}"
+            )
+
+
+def samples(catalog):
+    data = DECOMP / "src/engine/game/00/data.c"
+    if data.is_file():
+        text = source(data)
+        actions = list(abilities(text))
+        profiles = catalog["profiles"]
+        if len(actions) != len(profiles) or any(
+            (action["group"] == "Unused") != p["unused"]
+            for action, p in zip(actions, profiles, strict=True)
+        ):
+            raise ValueError(
+                "The ability table no longer matches the probe. Check the submodule and rebuild."
+            )
+        yield from actions
+        yield from equipment(text, actions)
+        names = source(DECOMP / "include/game/gene.h").split("GENE_EMPTY")[0]
+        for name, slot in re.findall(r"\bGENE_([A-Z]+)\s*=\s*(\d+)", names):
+            yield sample(name.title(), "Gene", "gene", int(slot))
+    forms = [
+        "Default",
+        "Flame Dragon",
+        "Warrior",
+        "Mammoth",
+        "True Kaiser",
+        "Trygon",
+        "Wildfire",
+        "Failure Kaiser",
+        "Berserk Kaiser",
+        "Whelp",
+        "Hybrid",
+        "Tiamat",
+        "Myrmidon",
+        "Mammoth variant",
+        "Pygmy",
+        *(f"Party fusion {i + 1}" for i in range(10)),
+        "Weretiger",
+    ]
+    for i, name in enumerate(forms):
+        yield sample(name, "Form", "form", i, detail=f"Form {i}")
+    header = source(ROOT / "src/api/runtime/feedback.h")
+    cues = header.split("enum class FeedbackCueID")[1].split("{")[1].split("Count,")[0]
+    for slot, key in enumerate(re.findall(r"^\s*(\w+)\s*(?:= 0)?,", cues, re.M)):
+        if key not in {"SpellCast", "SpellImpact"}:
+            yield sample(re.sub(r"(?<=[a-z])([A-Z])", r" \1", key), "Cue", "cue", slot)
+    for i, shape in enumerate(catalog["shapes"]):
+        yield sample(shape.replace("_", " ").title(), "Shape", "shape", i)
+    for i, name in enumerate(catalog["auras"]):
+        yield sample(name, "Aura", "aura", i, detail="Sustained status")
+
+
+def pack_manifest(path):
+    if path.is_symlink():
+        return None
+    if path.is_file() and path.suffix.lower() == ".pk4":
+        validate_bundle.validate(path)
+        with zipfile.ZipFile(path) as archive:
+            return tomllib.loads(archive.read("mod.toml").decode())
+    manifest = path / "mod.toml"
+    if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 65536:
+        return tomllib.loads(source(manifest))
+    return None
+
+
+def mod_control(spec):
+    key, label = spec["key"], spec.get("label", spec["key"])
+    if not re.fullmatch(r"[a-zA-Z0-9._-]+", key):
+        raise ValueError("Invalid mod setting key")
+    field = {"id": key, "label": label, "help": spec.get("help", "")}
+    for condition in ("enabled_when", "visible_when"):
+        if rule := spec.get(condition):
+            field[condition] = {
+                k: str(int(v)) if isinstance(v, bool) else str(v) for k, v in rule.items()
+            }
+    kind = spec["type"]
+    if kind in {"bool", "toggle"}:
+        return {
+            **field,
+            "choices": [["0", "Off"], ["1", "On"]],
+            "default": str(int(spec["default"])),
+        }
+    if kind in {"int", "slider"}:
+        return {
+            **field,
+            "range": [spec["min"], spec["max"], spec.get("step", 1)],
+            "default": str(spec["default"]),
+        }
+    if kind in {"choice", "enum"}:
+        values = spec.get("choices") or spec["options"]
+        labels = spec.get("labels") or values
+        choices = list(zip(values, labels, strict=True))
+        return {**field, "choices": choices, "default": spec["default"]}
+    return None
+
+
+def packs(directory):
+    if not directory:
+        return
+    seen = set()
+    for path in sorted(directory.iterdir()):
+        try:
+            mod = pack_manifest(path)
+            if not mod:
+                continue
+            key = mod["id"]
+            if not re.fullmatch("[a-z0-9]+(-[a-z0-9]+)*", key) or key in seen:
+                raise ValueError("Invalid or duplicate mod ID")
+            seen.add(key)
+            fields = [v for s in mod.get("settings", []) if (v := mod_control(s))]
+            yield {
+                "id": key,
+                "name": mod["name"],
+                "description": mod.get("description", ""),
+                "version": mod.get("version", ""),
+                "category": mod.get("category", "Mod"),
+                "fields": fields,
+                "internals": bool(mod.get("internals")),
+                "slots": [
+                    slot
+                    for slot in (
+                        "profile",
+                        "theme",
+                        "ui_layout",
+                        "brightmaps",
+                        "scaling_rules",
+                        "localization",
+                    )
+                    if mod.get(slot)
+                ],
+            }
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            OSError,
+            zipfile.BadZipFile,
+        ) as exc:
+            print(f"Skipping {path.name}: {exc}", file=sys.stderr)
+
+
+def checked(spec, value):
+    if not isinstance(value, str) or len(value) > 128 or any(c in value for c in "\r\n\0"):
+        raise ValueError("Invalid value")
+    if any(value == key for key, _ in spec.get("choices", [])):
+        return value
+    if "range" in spec and re.fullmatch(r"-?\d+(\.\d+)?", value):
+        low, high, step = spec["range"]
+        if low <= float(value) <= high and (not isinstance(step, int) or "." not in value):
+            return value
+    raise ValueError(f"Value outside {spec['label']}")
+
+
+def preset_overrides(table, settings, prefix=""):
+    """Read canonical sections or dotted setting IDs, excluding private and host-specific fields."""
+    for key, value in table.items():
+        path = prefix + key
+        if isinstance(value, dict):
+            yield from preset_overrides(value, settings, path + ".")
+        elif path in settings:
+            spec = settings[path]
+            if spec["replay"]:
+                text = str(value).lower() if isinstance(value, bool) else str(value)
+                yield spec["id"], checked(spec, text)
+        elif path not in {"name", "description", "schema", "schema_version"}:
+            raise ValueError(f"Unknown preset field {path}")
+
+
+def presets(paths, settings):
+    canonical = {s["section"] + "." + s["key"]: s for s in settings.values()}
+    for path in paths:
+        doc = tomllib.loads(source(path))
+        schema = [doc[k] for k in ("schema", "schema_version") if k in doc]
+        if not schema or any(type(v) is not int or v != 1 for v in schema):
+            raise ValueError(f"{path.name} requires schema = 1")
+        entries = doc.get("presets", {path.stem: doc.get("settings", doc)})
+        if not isinstance(entries, dict):
+            raise ValueError(f"Expected a presets table in {path.name}")
+        for name, table in entries.items():
+            if not isinstance(table, dict):
+                raise ValueError(f"Expected a preset table for {name}")
+            fields = dict(preset_overrides(table, settings | canonical))
+            if fields:
+                yield {"label": name, "values": fields}
+
+
+def selection(mods, choices):
+    if not isinstance(choices, dict):
+        raise ValueError("Expected a mod selection")
+    lines = []
+    active = set()
+    for mod, values in choices.items():
+        spec = mods.get(mod)
+        if not spec or spec["internals"] or not isinstance(values, dict):
+            raise ValueError("Choose a trusted pack without game internals")
+        if active.intersection(spec["slots"]):
+            raise ValueError("Choose one pack per exclusive slot on each side")
+        active.update(spec["slots"])
+        for field in spec["fields"]:
+            if (key := field["id"]) in values:
+                lines.append(f"{mod} {key} {checked(field, values[key])}\n")
+    content = "".join(lines)
+    if len(content.encode()) > 16384:
+        raise ValueError("The mod settings exceed the engine's 16 KiB limit")
+    return tuple(choices), content
+
+
+def run(command, work):
+    env = build_isolated_env(work, watch=False)
+    env.update(BOF3_SAVE_DIR=str(work / "saves"), XDG_CACHE_HOME=str(work / "cache"))
+    # Later party routes simulate over 60,000 VBlanks. Slow adapters need a longer replay budget.
+    result = subprocess.run(
+        command, cwd=work, env=env, capture_output=True, timeout=900 if "--shot" in command else 90
+    )
+    log = work / "log.txt"
+    messages = (
+        log.read_text(encoding="utf-8", errors="replace")
+        if log.exists()
+        else result.stderr.decode(errors="replace")
+    )
+    if (
+        result.returncode
+        or b"Validation Error:" in result.stderr
+        or "Validation Error:" in messages
+    ):
+        print(messages[-1500:], file=sys.stderr)
+        raise ValueError(
+            "Capture failed. Check the terminal, the selected settings and GPU support."
+        )
+    adapter = re.search(r"GPU adapter=(.+?) driver=", messages)
+    return result.stdout, adapter[1] if adapter else "Offscreen"
+
+
+def image(path):
+    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def large_output(size):
+    w, h = map(int, size.split("x"))
+    return w * h > 1920 * 1080
+
+
+def clip_ticks(tick):
+    """The last twelve samples cover 22 VBlanks and end on the selected still."""
+    return range(tick - 22, tick + 1, 2)
+
+
+def scene_args(work, name, tick, size, mode, values, clip=False):
+    route_name = ROUTES[name][0]
+    script = route.load(route.ROUTES_DIR / f"{route_name}.txt")
+    (work / "route.txt").write_text(script.flat, encoding="utf-8")
+    # Six is the largest tick gap the particle clock accepts. Warm up before the measured image.
+    frames = range(tick - 90, tick + 1, 6)
+    if clip:
+        frames = sorted(set(frames).union(clip_ticks(tick)))
+    warmup = ",".join(map(str, frames))
+    args = [
+        "--input",
+        "route.txt",
+        "--headless",
+        "--mute-audio",
+        "--unthrottled",
+        "--renderer",
+        "vulkan",
+        "--frames",
+        str(tick + 1),
+        "--shot",
+        warmup,
+        "--shot-present",
+        size,
+        "--out",
+        str(work),
+        "--replay-config-dir",
+        str(work / "config"),
+        "--save-dir",
+        str(work / "saves"),
+    ]
+    args.extend(route.REQUIRES[flag] for flag in script.requires)
+    if mode:
+        args.append("--vanilla")
+    else:
+        for text in values:
+            args.extend(["--set", text])
+    return args
+
+
+class Preview:
+    """Only paths selected at launch are available to the two preview panes."""
+
+    def __init__(self, args):
+        self.args = args
+        self.lock = threading.Lock()
+        self.resolve = functools.lru_cache(maxsize=128)(self.resolve)
+        self.still = functools.lru_cache(maxsize=10)(self.scene)
+        self.film = functools.lru_cache(maxsize=48)(self.film)
+        with tempfile.TemporaryDirectory() as temp:
+            self.data = json.loads(run([args.probe], Path(temp))[0])
+        self.data.update(
+            scenes=ROUTES,
+            sizes=SIZES,
+            disc=bool(args.disc),
+            before=bool(args.before),
+            mods=list(packs(args.mods_dir)),
+            effects=list(samples(self.data)),
+        )
+        self.options = {s["id"]: s for s in self.data["settings"]}
+        for key, s in self.options.items():
+            s["replay"] = bool(s["choices"] or "range" in s) and not key.startswith(LOCAL_ONLY)
+        self.mods = {p["id"]: p for p in self.data["mods"]}
+        self.data["presets"] = list(presets(args.preset_file, self.options))
+
+    def request(self, req):
+        kind = req["kind"]
+        if kind == "effect":
+            pos = req["index"]
+            style = req.get("style", 0)
+            if (
+                type(pos) is not int
+                or not 0 <= pos < len(self.data["effects"])
+                or type(req["density"]) is not int
+                or not 0 <= req["density"] <= 3
+                or type(style) is not int
+                or not 0 <= style <= 3
+                or not isinstance(req["motion"], bool)
+            ):
+                raise ValueError("Unknown effect or level")
+            study = self.data["effects"][pos]
+            event = study["event"].copy()
+            if study["group"] == "Unused":
+                raise ValueError("Empty action slot")
+            if req.get("cast") and event[0] == "impact" and study["group"] != "Use":
+                event[0] = "cast"
+            if req.get("sustain") and event[0] == "form":
+                event[0] = "crest"
+            if req.get("plain") and event[0] == "weapon":
+                event[3] = 0
+            if event[0] == "weapon":
+                event[1] = 0  # Regular hits are keyed by element, not item number.
+            return self.film(*event, req["density"], int(req["motion"]), style)
+        vanilla = req.get("vanilla") is True
+        values = tuple(
+            f"{k}={checked(self.options[k], v)}"
+            for k, v in req["values"].items()
+            if self.options[k]["replay"] and not vanilla
+        )
+        if kind == "values":
+            return self.resolve(vanilla, values)
+        if kind != "scene" or not self.args.disc:
+            raise ValueError("A local disc is required")
+        mods, lines = selection(self.mods, req.get("mods", {}))
+        if vanilla and mods:
+            raise ValueError("Vanilla skips all mods")
+        binary = self.args.before if req.get("before") else self.args.binary
+        name = req["scene"]
+        size = req["size"]
+        if type(req["offset"]) is not int:
+            raise ValueError("Choose a whole number of frames")
+        tick = ROUTES[name][1] + req["offset"]
+        if not binary or size not in SIZES or abs(tick - ROUTES[name][1]) > 240:
+            raise ValueError("Unknown build, size or frame")
+        clip = req.get("clip") is True
+        if clip and large_output(size):
+            raise ValueError("Choose 1080p or smaller for a sequence.")
+        with self.lock:
+            # Packs can be edited in place. Only cache unmodified single-frame replays.
+            capture = self.scene if clip or mods else self.still
+            return capture(binary, name, tick, size, vanilla, values, mods, lines, clip)
+
+    def resolve(self, vanilla, values):
+        with tempfile.TemporaryDirectory() as temp:
+            args = ["--vanilla"] if vanilla else list(values)
+            return json.loads(run([self.args.probe, *args], Path(temp))[0])["values"]
+
+    def film(self, *args):
+        with self.lock, tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            cmd = [self.args.probe, "--effect", "strip.png", *map(str, args)]
+            result, adapter = run(cmd, out)
+            return dict(json.loads(result), image=image(out / "strip.png"), adapter=adapter)
+
+    def scene(self, binary, name, tick, size, mode, values, mods, lines, clip=False):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            config = work / "config"
+            config.mkdir()
+            (work / "saves").mkdir()
+            (config / "mods.settings").write_text(lines, encoding="utf-8")
+            cmd = [
+                binary,
+                "--disc",
+                self.args.disc,
+                *scene_args(work, name, tick, size, mode, values, clip),
+            ]
+            settings = self.resolve(mode, values)
+            if not mode:
+                # The headless runner defaults to 1x unless the explicit resolution flag is present.
+                cmd.extend(["--internal-res", settings["video.internal_res"]])
+            if mods:
+                cmd.extend(["--mods-dir", self.args.mods_dir])
+                for mod in mods:
+                    cmd.extend(["--mod", mod])
+            _, adapter = run(cmd, work)
+            log = (work / "log.txt").read_text(encoding="utf-8", errors="replace")
+            scales = re.findall(r"internal resolution set to (\d+)x", log)
+            report = json.loads(source(work / "report.json"))
+            if report["status"] != 0 or report["reason"] != "frames reached":
+                raise ValueError("Replay ended early")
+            return {
+                "image": image(work / f"shot-{tick}.png"),
+                "tick": tick,
+                "adapter": adapter,
+                "scale": int(scales[-1]) if scales else None,
+                "viewport": settings["video.widescreen"],
+                "area": report["images"][-1]["image"] if report["images"] else "",
+                "frames": len(clip_ticks(tick)) if clip else 1,
+                "cols": 1,
+                "step": 2,
+                "lead": [image(work / f"shot-{f}.png") for f in clip_ticks(tick) if f != tick]
+                if clip
+                else [],
+            }
+
+
+def addresses(bind):
+    """Advertise numeric destinations, including a local Tailscale interface when present."""
+    if bind != "0.0.0.0":
+        return [bind]
+    hosts = {"127.0.0.1"}
+    if ip := shutil.which("ip"):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            interfaces = subprocess.check_output(
+                [ip, "-j", "-4", "address", "show", "up"], timeout=2
+            )
+            for device in json.loads(interfaces):
+                if not device["ifname"].startswith(("docker", "br-", "veth")):
+                    hosts.update(
+                        a["local"] for a in device.get("addr_info", []) if a["scope"] == "global"
+                    )
+    if len(hosts) == 1:
+        with contextlib.suppress(OSError):
+            hosts.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    if tailscale := shutil.which("tailscale"):
+        with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+            ips = subprocess.check_output(
+                [tailscale, "ip", "-4"], stderr=subprocess.DEVNULL, timeout=2
+            )
+            hosts.update(str(ipaddress.IPv4Address(addr)) for addr in ips.decode().split())
+    return sorted(hosts, key=lambda addr: (addr != "127.0.0.1", addr))
+
+
+def authority(ip, port):
+    return ip if port == 80 else f"{ip}:{port}"
+
+
+def handler(preview, token, shared):
+    assets = {
+        "/": (
+            "text/html",
+            source(Path(__file__).with_suffix(".html")).replace(
+                "$PREVIEW_TOKEN", "" if shared else token
+            ),
+        ),
+        "/preview.js": ("text/javascript", source(Path(__file__).with_suffix(".js"))),
+        "/catalog": ("application/json", json.dumps(preview.data, allow_nan=False)),
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 30
+
+        def valid_host(self):
+            ip, port = self.connection.getsockname()
+            return self.headers.get("Host") == authority(ip, port)
+
+        def authorized(self):
+            key = self.headers.get("X-Preview", "")
+            return key.isascii() and secrets.compare_digest(key, token)
+
+        def reply(self, status, body, mime="application/json"):
+            data = body.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            )
+            self.end_headers()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(data)
+
+        def do_GET(self):  # noqa: N802
+            if not self.valid_host() or self.path not in assets:
+                self.send_error(404)
+                return
+            if self.path == "/catalog" and not self.authorized():
+                self.reply(
+                    403, json.dumps({"error": "Use the full preview link printed by the server."})
+                )
+                return
+            mime, body = assets[self.path]
+            self.reply(200, body, mime)
+
+        def do_POST(self):  # noqa: N802
+            if (
+                self.path != "/preview"
+                or not self.valid_host()
+                or self.headers.get("Origin") != "http://" + self.headers["Host"]
+                or not self.authorized()
+                or self.headers.get("Content-Type") != "application/json"
+            ):
+                self.send_error(403)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 65536:
+                    raise ValueError("Invalid request size")
+                result = preview.request(json.loads(self.rfile.read(size)))
+                self.reply(200, json.dumps(result, allow_nan=False))
+            except (TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
+                self.reply(400, json.dumps({"error": "Invalid preview selection"}))
+            except ValueError as exc:
+                self.reply(400, json.dumps({"error": str(exc)}))
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                print(exc, file=sys.stderr)
+                self.reply(
+                    500, json.dumps({"error": "Capture unavailable. See the terminal for details."})
+                )
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    suffix = ".exe" if os.name == "nt" else ""
+    parser.add_argument(
+        "--binary", type=Path, default=ROOT / "build/linux-x64/bin" / ("bof3-enhanced" + suffix)
+    )
+    parser.add_argument(
+        "--probe", type=Path, help="bof3-preview executable, by default beside the game"
+    )
+    parser.add_argument("--before", type=Path, help="Optional earlier game executable")
+    parser.add_argument(
+        "--preset-file",
+        type=Path,
+        action="append",
+        default=[],
+        help="Standalone or inline schema 1 TOML presets for both panes. Repeat for more files.",
+    )
+    parser.add_argument("--disc", type=Path, help="User-owned disc for scene replays")
+    parser.add_argument("--mods-dir", type=Path, help="Trusted local packs for opt-in comparisons")
+    parser.add_argument(
+        "--bind",
+        default=os.environ.get("PREVIEW_HOST", "127.0.0.1"),
+        help="IPv4 address (PREVIEW_HOST). Use 0.0.0.0 only on trusted networks.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=os.environ.get("PREVIEW_PORT", "0"),
+        help="Port (PREVIEW_PORT). Zero picks a free port.",
+    )
+    parser.add_argument(
+        "--open", action="store_true", help="Open the dashboard in the default browser"
+    )
+    args = parser.parse_args()
+    args.probe = args.probe or args.binary.with_name("bof3-preview" + suffix)
+    for name in ("probe", "binary", "before", "disc", "mods_dir"):
+        path = getattr(args, name)
+        if path:
+            if (not path.exists() and (name != "binary" or args.disc)) or (
+                name == "mods_dir" and not path.is_dir()
+            ):
+                parser.error(
+                    f"Cannot use {path}. Check the path and build the preview and game targets first."
+                )
+            setattr(args, name, path.resolve())
+    if not 0 <= args.port <= 65535:
+        parser.error("Invalid port")
+    try:
+        address = ipaddress.IPv4Address(args.bind)
+        preview = Preview(args)
+    except (OSError, ValueError, KeyError, IndexError) as exc:
+        parser.error(str(exc))
+    shared = not address.is_loopback
+    token = secrets.token_urlsafe(24)
+    try:
+        server = ThreadingHTTPServer((str(address), args.port), handler(preview, token, shared))
+    except OSError as exc:
+        parser.error(str(exc))
+    with server:
+        urls = []
+        suffix = "#key=" + token if shared else ""
+        for ip in addresses(str(address)):
+            url = "http://" + authority(ip, server.server_port) + "/" + suffix
+            urls.append(url)
+            print(f"Graphics preview at {url}", flush=True)
+        if shared:
+            print(
+                "Keep these HTTP links private. Anyone with a link can run captures until you stop the server.",
+                flush=True,
+            )
+        print("Press Ctrl+C to stop.", flush=True)
+        if args.open:
+            webbrowser.open(urls[0])
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
