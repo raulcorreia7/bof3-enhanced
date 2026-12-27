@@ -988,6 +988,7 @@ void AttachBasicHitExtras(platform::gfx::VisualMotifDesc& motif, const NormPos& 
     motif.glimmer_count = static_cast<std::size_t>(std::min(kBasicGlimmerCap, 1 + level));
     motif.glimmer_size = extras.glimmer_size;
     motif.cascade_emissive = kBasicExtrasCascadeEmissive;
+    motif.cascade_animated_lifetime = true;
     ImpulseTuning impulse = extras.impulse;
     impulse.rgb = c0;
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, impulse);
@@ -1103,6 +1104,10 @@ void HandleDragonShiftBurst(const FeedbackEvent& ev, const NormPos& target, int 
     emit.end_color_rgb = form.end_rgb;
     emit.gravity = form.gravity;
     emit.animated_lifetime = true;
+    if (form.emissive <= 0.0F)
+    {
+        emit.emissive = 0.0F;
+    }
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     if (shifting)
     {
@@ -1606,6 +1611,8 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
         motif.cascade_pigment = kHealStatusCascade.pigment;
         motif.glimmer_count = kHealStatusGlimmers;
         motif.cascade_emissive = kHealStatusCascade.emissive;
+        motif.primary.animated_lifetime = true;
+        motif.cascade_animated_lifetime = true;
         (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return;
     }

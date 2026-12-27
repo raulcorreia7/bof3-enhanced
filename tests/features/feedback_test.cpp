@@ -1389,6 +1389,45 @@ TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiam
         CHECK(verts[i].emissive == doctest::Approx(0.0F));
     }
 
+    // Tiamat ID 11 DragonShift keeps emissive == 0 across primary + cascade while keeping impulse.
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent tiamat_shift{};
+    tiamat_shift.cue = runtime::FeedbackCueID::DragonShift;
+    tiamat_shift.form_genes = 11U;
+    tiamat_shift.screen_x = 160;
+    tiamat_shift.screen_y = 130;
+    runtime::DispatchVisualFeedbackEvent(tiamat_shift, 2, 0, 2);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() >= 1U);
+    platform::gfx::StepWeatherParticles(0.05F);
+    const std::size_t shift_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(shift_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < shift_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        CHECK(verts[i].emissive == doctest::Approx(0.0F));
+    }
+
+    // AP restore item (Heal with status_mask == 2) animates both primary and glimmer lifetimes.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent ap_item{};
+    ap_item.cue = runtime::FeedbackCueID::Heal;
+    ap_item.status_mask = 2U;
+    ap_item.intensity = 0.85F;
+    ap_item.screen_x = 140;
+    ap_item.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(ap_item, 2, 0, 0);
+    platform::gfx::StepWeatherParticles(0.05F);
+    const std::size_t ap_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(ap_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < ap_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        const float frac = verts[i].kind - std::floor(verts[i].kind);
+        CHECK(frac >= 0.124F);
+        CHECK(frac <= 0.376F);
+    }
+
     // Ultrawide 32:9 exact in-view coordinates (no 34.16px inward clamp) and offscreen culling.
     platform::gfx::ClearParticles();
     platform::gfx::SetActiveVisualViewportWidth(854);
