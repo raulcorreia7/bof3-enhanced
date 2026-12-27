@@ -183,6 +183,9 @@ bof3_add_library(
     PUBLIC_LIBS video_sdl
     PRIVATE_LIBS psx_backend_headers psx_spv SDL3::SDL3
 )
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(post_filters PRIVATE -Wno-maybe-uninitialized)
+endif()
 
 bof3_add_library(
     tex_upscale

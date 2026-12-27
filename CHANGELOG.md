@@ -6,6 +6,17 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-27
+
+### Fixed
+
+- **Cross-Platform Release Build Fixes (macOS, Android, Windows)**
+  - Moved internal C++ `MoveImage` helpers in `src/platform/video/sdl/vram.cpp` out of the
+    `extern "C"` block to resolve Clang `-Werror,-Wreturn-type-c-linkage` on macOS arm64 and Android
+    arm64-v8a release builds.
+  - Suppressed GCC 14 `std::optional` `-Wmaybe-uninitialized` false positives in `post_filters`
+    (`src/platform/CMakeLists.txt`) for MinGW Windows `-O3` cross-compilation.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added
@@ -1494,6 +1505,7 @@ All user-visible changes to the port. The format follows
 [0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
 [0.10.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...v0.10.0
+[0.10.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...v0.10.1
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1516,4 +1528,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...HEAD

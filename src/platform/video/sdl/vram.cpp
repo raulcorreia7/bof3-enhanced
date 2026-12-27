@@ -2899,281 +2899,285 @@ extern "C"
         ActiveGPU().res.readback_used = 0;
         return 0;
     }
+} // extern "C"
 
-    void MirrorMoveImageWideCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
-                                 bool overlaps)
+namespace
+{
+void MirrorMoveImageWideCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
+                             bool overlaps)
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
+    const SDL_Rect wide_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
+                                       : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
+    const int wide_dx = full_w ? 0 : (dx + extra);
+    CopyMoveImageTarget(copy, ActiveGPU().targets.wide_target.Get(),
+                        ActiveGPU().targets.wide_dst.Get(), wide_src_r, wide_dx, dy, overlaps,
+                        static_cast<int>(ActiveGPU().targets.wide_target_scale));
+    if (ActiveGPU().targets.wide_msaa_target)
     {
-        const int extra = psx::WidescreenHostExtraCols();
-        const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
-        const SDL_Rect wide_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
-                                           : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
-        const int wide_dx = full_w ? 0 : (dx + extra);
-        CopyMoveImageTarget(copy, ActiveGPU().targets.wide_target.Get(),
-                            ActiveGPU().targets.wide_dst.Get(), wide_src_r, wide_dx, dy, overlaps,
-                            static_cast<int>(ActiveGPU().targets.wide_target_scale));
-        if (ActiveGPU().targets.wide_msaa_target)
-        {
-            const SDL_Rect wide_dst_r{wide_dx, dy, wide_src_r.w, wide_src_r.h};
-            MarkMsaaDirtyRect(ActiveGPU().targets.wide_msaa_dirty_rect,
-                              ScaleRect(wide_dst_r, ActiveGPU().targets.wide_target_scale));
-        }
+        const SDL_Rect wide_dst_r{wide_dx, dy, wide_src_r.w, wide_src_r.h};
+        MarkMsaaDirtyRect(ActiveGPU().targets.wide_msaa_dirty_rect,
+                          ScaleRect(wide_dst_r, ActiveGPU().targets.wide_target_scale));
     }
+}
 
-    bool EnsureLightMaskDst(unsigned width)
+bool EnsureLightMaskDst(unsigned width)
+{
+    auto& gpu = ActiveGPU();
+    if (width == 0U || !gpu.res.device)
     {
-        auto& gpu = ActiveGPU();
-        if (width == 0U || !gpu.res.device)
-        {
-            return false;
-        }
-        if (!gpu.targets.light_mask_dst || gpu.targets.light_mask_dst_w != width)
-        {
-            gpu.targets.light_mask_dst =
-                CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-            gpu.targets.light_mask_dst_w = gpu.targets.light_mask_dst ? width : 0U;
-        }
-        return static_cast<bool>(gpu.targets.light_mask_dst);
+        return false;
     }
-
-    SDL_GPUTexture* EnsureMaterialNormalDst(unsigned width)
+    if (!gpu.targets.light_mask_dst || gpu.targets.light_mask_dst_w != width)
     {
-        auto& gpu = ActiveGPU();
-        if (width == 0U || !gpu.res.device)
-        {
-            return nullptr;
-        }
-        if (!gpu.targets.material_normal_dst || gpu.targets.material_normal_dst_w != width)
-        {
-            gpu.targets.material_normal_dst =
-                CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-            gpu.targets.material_normal_dst_w = gpu.targets.material_normal_dst ? width : 0U;
-        }
-        return gpu.targets.material_normal_dst.Get();
+        gpu.targets.light_mask_dst =
+            CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        gpu.targets.light_mask_dst_w = gpu.targets.light_mask_dst ? width : 0U;
     }
+    return static_cast<bool>(gpu.targets.light_mask_dst);
+}
 
-    SDL_GPUTexture* EnsureBattleActorDst(unsigned width)
+SDL_GPUTexture* EnsureMaterialNormalDst(unsigned width)
+{
+    auto& gpu = ActiveGPU();
+    if (width == 0U || !gpu.res.device)
     {
-        auto& gpu = ActiveGPU();
-        if (width == 0U || !gpu.res.device)
-        {
-            return nullptr;
-        }
-        if (!gpu.targets.battle_actor_dst || gpu.targets.battle_actor_dst_w != width)
-        {
-            gpu.targets.battle_actor_dst =
-                CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-            gpu.targets.battle_actor_dst_w = gpu.targets.battle_actor_dst ? width : 0U;
-        }
-        return gpu.targets.battle_actor_dst.Get();
+        return nullptr;
     }
-
-    bool CanMirrorMoveImageLightMask(const platform::gfx::GPUContext& gpu, const SDL_Rect& src_r,
-                                     const SDL_Rect& dst_r, int src_page, int dst_page,
-                                     int page_height)
+    if (!gpu.targets.material_normal_dst || gpu.targets.material_normal_dst_w != width)
     {
-        if (src_page < 0 || src_page > 1 || dst_page < 0 || dst_page > 1)
-        {
-            return false;
-        }
-        const auto sp = static_cast<std::size_t>(src_page);
-        const bool active = gpu.LightingEnabled() || gpu.present.BattleRevealActiveFor(
-                                                         gpu.present.pages[sp].environment.region);
-        const auto& mask = PostPass(PostSlot::LightMask);
-        if (!active || gpu.display_rgb24 || !mask.target ||
-            !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
-            !IsMainDisplayScissor(dst_r))
-        {
-            return false;
-        }
-        return (src_r.y + src_r.h) <= ((src_page + 1) * page_height) &&
-               (dst_r.y + src_r.h) <= ((dst_page + 1) * page_height) &&
-               gpu.present.pages[sp].light && EnsureLightMaskDst(mask.target_w);
+        gpu.targets.material_normal_dst =
+            CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        gpu.targets.material_normal_dst_w = gpu.targets.material_normal_dst ? width : 0U;
     }
+    return gpu.targets.material_normal_dst.Get();
+}
 
-    struct MoveImageTargets
+SDL_GPUTexture* EnsureBattleActorDst(unsigned width)
+{
+    auto& gpu = ActiveGPU();
+    if (width == 0U || !gpu.res.device)
     {
-        bool scaled = false;
-        bool wide = false;
-        bool mask = false;
-        SDL_GPUTexture* normal = nullptr;
-        SDL_GPUTexture* actor = nullptr;
-        SDL_GPUTexture* depth = nullptr;
-    };
+        return nullptr;
+    }
+    if (!gpu.targets.battle_actor_dst || gpu.targets.battle_actor_dst_w != width)
+    {
+        gpu.targets.battle_actor_dst =
+            CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        gpu.targets.battle_actor_dst_w = gpu.targets.battle_actor_dst ? width : 0U;
+    }
+    return gpu.targets.battle_actor_dst.Get();
+}
 
-    // No target allocation is legal while the page copy pass is open. An overlapping
-    // MoveImage also needs a scratch target for each participating attachment.
-    MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& dst)
+bool CanMirrorMoveImageLightMask(const platform::gfx::GPUContext& gpu, const SDL_Rect& src_r,
+                                 const SDL_Rect& dst_r, int src_page, int dst_page, int page_height)
+{
+    if (src_page < 0 || src_page > 1 || dst_page < 0 || dst_page > 1)
     {
-        constexpr int kPageHeight = kWideBaseHeight / 2;
-        const auto& gpu = ActiveGPU();
-        MoveImageTargets targets;
-        targets.scaled = HasDisplayTarget() && EnsureDstNx();
-        targets.wide = psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 &&
-                       gpu.targets.wide_target && IsMainDisplayScissor(src) &&
-                       IsMainDisplayScissor(dst) && EnsureWideDst();
-        const int src_page = src.y / kPageHeight;
-        targets.mask =
-            CanMirrorMoveImageLightMask(gpu, src, dst, src_page, dst.y / kPageHeight, kPageHeight);
-        if (!targets.mask)
-        {
-            return targets;
-        }
-        const auto& page = gpu.present.pages[static_cast<std::size_t>(src_page)];
-        const auto prepare = [](bool enabled, PostSlot slot, auto ensure) -> SDL_GPUTexture*
-        {
-            const auto& pass = PostPass(slot);
-            return enabled && pass.target && std::cmp_equal(pass.target_w, WideLogicalWidth())
-                       ? ensure(pass.target_w)
-                       : nullptr;
-        };
-        targets.normal =
-            prepare(page.material_normal, PostSlot::MaterialNormal, EnsureMaterialNormalDst);
-        targets.actor = prepare(page.battle_reveal, PostSlot::BattleActor, EnsureBattleActorDst);
-        targets.depth = prepare(gpu.targets.scene_depth_mrt_supported && page.scene_depth,
-                                PostSlot::SceneDepth, EnsureSceneDepthDst);
+        return false;
+    }
+    const auto sp = static_cast<std::size_t>(src_page);
+    const bool active = gpu.LightingEnabled() ||
+                        gpu.present.BattleRevealActiveFor(gpu.present.pages[sp].environment.region);
+    const auto& mask = PostPass(PostSlot::LightMask);
+    if (!active || gpu.display_rgb24 || !mask.target ||
+        !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
+        !IsMainDisplayScissor(dst_r))
+    {
+        return false;
+    }
+    return (src_r.y + src_r.h) <= ((src_page + 1) * page_height) &&
+           (dst_r.y + src_r.h) <= ((dst_page + 1) * page_height) && gpu.present.pages[sp].light &&
+           EnsureLightMaskDst(mask.target_w);
+}
+
+struct MoveImageTargets
+{
+    bool scaled = false;
+    bool wide = false;
+    bool mask = false;
+    SDL_GPUTexture* normal = nullptr;
+    SDL_GPUTexture* actor = nullptr;
+    SDL_GPUTexture* depth = nullptr;
+};
+
+// No target allocation is legal while the page copy pass is open. An overlapping
+// MoveImage also needs a scratch target for each participating attachment.
+MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& dst)
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const auto& gpu = ActiveGPU();
+    MoveImageTargets targets;
+    targets.scaled = HasDisplayTarget() && EnsureDstNx();
+    targets.wide = psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 &&
+                   gpu.targets.wide_target && IsMainDisplayScissor(src) &&
+                   IsMainDisplayScissor(dst) && EnsureWideDst();
+    const int src_page = src.y / kPageHeight;
+    targets.mask =
+        CanMirrorMoveImageLightMask(gpu, src, dst, src_page, dst.y / kPageHeight, kPageHeight);
+    if (!targets.mask)
+    {
         return targets;
     }
-
-    void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
+    const auto& page = gpu.present.pages[static_cast<std::size_t>(src_page)];
+    const auto prepare = [](bool enabled, PostSlot slot, auto ensure) -> SDL_GPUTexture*
     {
-        gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
+        const auto& pass = PostPass(slot);
+        return enabled && pass.target && std::cmp_equal(pass.target_w, WideLogicalWidth())
+                   ? ensure(pass.target_w)
+                   : nullptr;
+    };
+    targets.normal =
+        prepare(page.material_normal, PostSlot::MaterialNormal, EnsureMaterialNormalDst);
+    targets.actor = prepare(page.battle_reveal, PostSlot::BattleActor, EnsureBattleActorDst);
+    targets.depth = prepare(gpu.targets.scene_depth_mrt_supported && page.scene_depth,
+                            PostSlot::SceneDepth, EnsureSceneDepthDst);
+    return targets;
+}
+
+void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
+{
+    gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
+}
+
+void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets& targets,
+                                  const SDL_Rect& src_r, int dx, int dy, bool overlaps)
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    auto& gpu = ActiveGPU();
+    const int src_page = src_r.y / kPageHeight;
+    const int dst_page = dy / kPageHeight;
+    const int extra = psx::WidescreenHostExtraCols();
+    const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
+    const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
+                                       : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
+    const int mask_dx = full_w ? 0 : (dx + extra);
+    CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
+                        gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
+    const auto sp = static_cast<std::size_t>(src_page);
+    const auto mirror = [&](PostSlot slot, SDL_GPUTexture* dst)
+    {
+        if (dst)
+        {
+            CopyMoveImageTarget(copy, PostPass(slot).target.Get(), dst, mask_src_r, mask_dx, dy,
+                                overlaps, 1);
+        }
+    };
+    mirror(PostSlot::MaterialNormal, targets.normal);
+    mirror(PostSlot::BattleActor, targets.actor);
+    mirror(PostSlot::SceneDepth, targets.depth);
+    if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
+        dy == dst_page * kPageHeight)
+    {
+        CopyLightPageMetadata(gpu, sp, static_cast<std::size_t>(dst_page));
     }
+}
 
-    void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets& targets,
-                                      const SDL_Rect& src_r, int dx, int dy, bool overlaps)
+void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
+{
+    if (psx::WidescreenHostExtraCols() <= 0 || ActiveGPU().display_rgb24 ||
+        !ActiveGPU().targets.wide_target || IsMainDisplayScissor(src_r) ||
+        !IsMainDisplayScissor(dst_r))
     {
-        constexpr int kPageHeight = kWideBaseHeight / 2;
-        auto& gpu = ActiveGPU();
-        const int src_page = src_r.y / kPageHeight;
-        const int dst_page = dy / kPageHeight;
-        const int extra = psx::WidescreenHostExtraCols();
-        const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
-        const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
-                                           : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
-        const int mask_dx = full_w ? 0 : (dx + extra);
-        CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
-                            gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
-        const auto sp = static_cast<std::size_t>(src_page);
-        const auto mirror = [&](PostSlot slot, SDL_GPUTexture* dst)
-        {
-            if (dst)
-            {
-                CopyMoveImageTarget(copy, PostPass(slot).target.Get(), dst, mask_src_r, mask_dx, dy,
-                                    overlaps, 1);
-            }
-        };
-        mirror(PostSlot::MaterialNormal, targets.normal);
-        mirror(PostSlot::BattleActor, targets.actor);
-        mirror(PostSlot::SceneDepth, targets.depth);
-        if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
-            dy == dst_page * kPageHeight)
-        {
-            CopyLightPageMetadata(gpu, sp, static_cast<std::size_t>(dst_page));
-        }
+        return;
     }
-
-    void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
+    const SDL_Rect wide_dst_r{dst_r.x + psx::WidescreenHostExtraCols(), dst_r.y, dst_r.w, dst_r.h};
+    const SDL_Rect scaled_dst = ScaleRect(wide_dst_r, ActiveGPU().targets.wide_target_scale);
+    BlitTexture(ActiveGPU().targets.vram_1x.Get(), dst_r, ActiveGPU().targets.wide_target.Get(),
+                scaled_dst, false);
+    if (ActiveGPU().targets.wide_msaa_target)
     {
-        if (psx::WidescreenHostExtraCols() <= 0 || ActiveGPU().display_rgb24 ||
-            !ActiveGPU().targets.wide_target || IsMainDisplayScissor(src_r) ||
-            !IsMainDisplayScissor(dst_r))
-        {
-            return;
-        }
-        const SDL_Rect wide_dst_r{dst_r.x + psx::WidescreenHostExtraCols(), dst_r.y, dst_r.w,
-                                  dst_r.h};
-        const SDL_Rect scaled_dst = ScaleRect(wide_dst_r, ActiveGPU().targets.wide_target_scale);
-        BlitTexture(ActiveGPU().targets.vram_1x.Get(), dst_r, ActiveGPU().targets.wide_target.Get(),
-                    scaled_dst, false);
-        if (ActiveGPU().targets.wide_msaa_target)
-        {
-            MarkMsaaDirtyRect(ActiveGPU().targets.wide_msaa_dirty_rect, scaled_dst);
-        }
+        MarkMsaaDirtyRect(ActiveGPU().targets.wide_msaa_dirty_rect, scaled_dst);
     }
+}
 
-    void SaturateHwBlendDepthIfMoved(const SDL_Rect& src_r, const SDL_Rect& dst_r) noexcept
+void SaturateHwBlendDepthIfMoved(const SDL_Rect& src_r, const SDL_Rect& dst_r) noexcept
+{
+    const int sx0 = src_r.x >> kHwDepthTileShift;
+    const int sx1 = (src_r.x + src_r.w - 1) >> kHwDepthTileShift;
+    const int sy0 = src_r.y >> kHwDepthTileShift;
+    const int sy1 = (src_r.y + src_r.h - 1) >> kHwDepthTileShift;
+    std::uint8_t max_depth = 0U;
+    const auto& depth = ActiveGPU().batch.hw_blend_depth;
+    for (int ty = sy0; ty <= sy1; ++ty)
     {
-        const int sx0 = src_r.x >> kHwDepthTileShift;
-        const int sx1 = (src_r.x + src_r.w - 1) >> kHwDepthTileShift;
-        const int sy0 = src_r.y >> kHwDepthTileShift;
-        const int sy1 = (src_r.y + src_r.h - 1) >> kHwDepthTileShift;
-        std::uint8_t max_depth = 0U;
-        const auto& depth = ActiveGPU().batch.hw_blend_depth;
-        for (int ty = sy0; ty <= sy1; ++ty)
+        const std::size_t row = static_cast<std::size_t>(ty) * kHwDepthTileCols;
+        for (int tx = sx0; tx <= sx1; ++tx)
         {
-            const std::size_t row = static_cast<std::size_t>(ty) * kHwDepthTileCols;
-            for (int tx = sx0; tx <= sx1; ++tx)
-            {
-                max_depth = std::max(max_depth, depth[row + static_cast<std::size_t>(tx)]);
-            }
-        }
-        if (max_depth == 0U)
-        {
-            return;
-        }
-        const int dx0 = dst_r.x >> kHwDepthTileShift;
-        const int dx1 = (dst_r.x + dst_r.w - 1) >> kHwDepthTileShift;
-        const int dy0 = dst_r.y >> kHwDepthTileShift;
-        const int dy1 = (dst_r.y + dst_r.h - 1) >> kHwDepthTileShift;
-        for (int ty = dy0; ty <= dy1; ++ty)
-        {
-            const std::size_t row = static_cast<std::size_t>(ty) * kHwDepthTileCols;
-            for (int tx = dx0; tx <= dx1; ++tx)
-            {
-                auto& cell = ActiveGPU().batch.hw_blend_depth[row + static_cast<std::size_t>(tx)];
-                cell = std::max(cell, max_depth);
-            }
+            max_depth = std::max(max_depth, depth[row + static_cast<std::size_t>(tx)]);
         }
     }
-
-    void FinishMoveImageMetadata(const SDL_Rect& src_r, const SDL_Rect& dst_r)
+    if (max_depth == 0U)
     {
-        MirrorMoveImageWideFromOffscreen(src_r, dst_r);
-        SaturateHwBlendDepthIfMoved(src_r, dst_r);
-        UpdateRgb24ShadowMove(src_r, dst_r.x, dst_r.y);
-        if (AreShadowTilesValid(src_r))
-        {
-            MarkShadowTilesValid(dst_r);
-        }
-        else
-        {
-            MarkShadowTilesInvalid(dst_r);
-        }
-        MarkVRAMDirty(dst_r);
+        return;
     }
-
-    bool ExecuteMoveImagePass(FrameCommands cmd, const SDL_Rect& src_r, int dx, int dy)
+    const int dx0 = dst_r.x >> kHwDepthTileShift;
+    const int dx1 = (dst_r.x + dst_r.w - 1) >> kHwDepthTileShift;
+    const int dy0 = dst_r.y >> kHwDepthTileShift;
+    const int dy1 = (dst_r.y + dst_r.h - 1) >> kHwDepthTileShift;
+    for (int ty = dy0; ty <= dy1; ++ty)
     {
-        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
-        const auto targets = PrepareMoveImageTargets(src_r, dst_r);
-        const ScopedCopyPass copy(cmd);
-        if (!copy)
+        const std::size_t row = static_cast<std::size_t>(ty) * kHwDepthTileCols;
+        for (int tx = dx0; tx <= dx1; ++tx)
         {
-            return false;
+            auto& cell = ActiveGPU().batch.hw_blend_depth[row + static_cast<std::size_t>(tx)];
+            cell = std::max(cell, max_depth);
         }
-        const bool overlaps = RectsIntersect(src_r, dst_r);
-        CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.vram_1x.Get(),
-                            ActiveGPU().targets.vram_sample.Get(), src_r, dx, dy, overlaps, 1);
-        if (targets.scaled)
-        {
-            const unsigned rs = ActiveRenderScale();
-            CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.display_nx.Get(),
-                                ActiveGPU().targets.dst_nx.Get(), src_r, dx, dy, overlaps,
-                                static_cast<int>(rs));
-            MarkMsaaDirtyRect(ActiveGPU().targets.msaa_dirty_rect,
-                              ActiveGPU().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
-        }
-        if (targets.wide)
-        {
-            MirrorMoveImageWideCopy(copy.Get(), src_r, dx, dy, overlaps);
-        }
-        if (targets.mask)
-        {
-            MirrorMoveImageLightMaskCopy(copy.Get(), targets, src_r, dx, dy, overlaps);
-        }
-        return true;
     }
+}
 
+void FinishMoveImageMetadata(const SDL_Rect& src_r, const SDL_Rect& dst_r)
+{
+    MirrorMoveImageWideFromOffscreen(src_r, dst_r);
+    SaturateHwBlendDepthIfMoved(src_r, dst_r);
+    UpdateRgb24ShadowMove(src_r, dst_r.x, dst_r.y);
+    if (AreShadowTilesValid(src_r))
+    {
+        MarkShadowTilesValid(dst_r);
+    }
+    else
+    {
+        MarkShadowTilesInvalid(dst_r);
+    }
+    MarkVRAMDirty(dst_r);
+}
+
+bool ExecuteMoveImagePass(FrameCommands cmd, const SDL_Rect& src_r, int dx, int dy)
+{
+    const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
+    const auto targets = PrepareMoveImageTargets(src_r, dst_r);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
+    const bool overlaps = RectsIntersect(src_r, dst_r);
+    CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.vram_1x.Get(),
+                        ActiveGPU().targets.vram_sample.Get(), src_r, dx, dy, overlaps, 1);
+    if (targets.scaled)
+    {
+        const unsigned rs = ActiveRenderScale();
+        CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.display_nx.Get(),
+                            ActiveGPU().targets.dst_nx.Get(), src_r, dx, dy, overlaps,
+                            static_cast<int>(rs));
+        MarkMsaaDirtyRect(ActiveGPU().targets.msaa_dirty_rect,
+                          ActiveGPU().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
+    }
+    if (targets.wide)
+    {
+        MirrorMoveImageWideCopy(copy.Get(), src_r, dx, dy, overlaps);
+    }
+    if (targets.mask)
+    {
+        MirrorMoveImageLightMaskCopy(copy.Get(), targets, src_r, dx, dy, overlaps);
+    }
+    return true;
+}
+} // namespace
+
+extern "C"
+{
     void Draw_MoveImage(const psx::VideoRect* rect, unsigned int x, unsigned int y)
     {
         if (rect == nullptr || (std::cmp_equal(rect->x, x) && std::cmp_equal(rect->y, y)))
