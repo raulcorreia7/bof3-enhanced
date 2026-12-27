@@ -10,9 +10,11 @@ All user-visible changes to the port. The format follows
 
 - **Wave 2 3D Shadows, Multi-Light Visibility & Battle FX**
   - Integrated 1 directional key light + up to 3 independently shadowed 3D local lights (`LightVis`
-    MRT with single-output `kLightAoSingleSpv` fallback), PCSS cast and actor contact shadows,
-    6-combatant party/enemy presence, 12 new battle `ParticleKind` SDF shapes (28 total), rotated
-    tangent normal maps, and independent ORM/normal synthesis across all 45 SPIR-V 1.3 shaders.
+    MRT with single-output `kLightAoSingleSpv` fallback), pose-following character cast shadows with
+    Dauna battle floor depth fix, PCSS cast and actor contact shadows, 6-combatant party/enemy
+    presence, 12 new battle `ParticleKind` SDF shapes (28 total) with scale-aware combat sizing and
+    lifetime animation encoding, rotated tangent normal maps, and independent ORM/normal synthesis
+    across all 45 SPIR-V 1.3 shaders.
   - Organized Day/Night Cycle, Weather, and Color Grade choices chronologically and by category
     while preserving all saved TOML/CLI IDs, and coupled solar-arc elevation, weather/overcast
     shadow penumbra diffusion, outdoor-gated wetness, and time-of-day/weather fog palettes in
@@ -41,8 +43,8 @@ All user-visible changes to the port. The format follows
   - Fixed inverted `BATTLE_STATE_EFFECT_PLAYING` polarity in `PopulateBattleEnvironment`, stale
     battle item ability fallback in `feedback_battle.cpp`, stale `g_SaveData.area_id` reads in
     `feedback_field.cpp`, missing `StateRestored`/`GameLoaded` resets, null/empty VRAM transfer
-    guards + PS1 top-to-bottom `MoveImage` overlap, redundant `WaitGPUIdle()`/`FlushBuffer()` stalls,
-    and `kFrameLimitFollowVsync` preservation on Gamescope handheld sessions.
+    guards + PS1 top-to-bottom `MoveImage` overlap, redundant `WaitGPUIdle()`/`FlushBuffer()`
+    stalls, and `kFrameLimitFollowVsync` preservation on Gamescope handheld sessions.
 - **Steam Deck & Handheld APU GPU Usage Fix**
   - Detected Steam Deck / SteamOS (`SteamDeck` / `SteamOS`) and handheld APUs (Van Gogh, Sephiroth,
     Phoenix, Hawk Point, Rembrandt, Z1 Extreme) in `ProbeHostHardware` and

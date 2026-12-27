@@ -106,11 +106,9 @@ LightAoOut main(FragmentInput input)
     if (!wantGroundShadow && !wantVolumetrics && !wantVisibility)
         return result;
     float centerDepth = shadowMapParams.y > 0.5 ? sampleViewDepth(p) : 0.0;
-#if LIGHT_AO_VIS_MRT
-    if (wantVisibility)
-        result.lightVis = traceLightVisibility(p, centerDepth, material.a, budget, cast, fade);
-#endif
     float shadow = 0.0;
+    bool projectedActors = false;
+    float silhouette = 0.0;
     if (wantGroundShadow)
     {
         float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
@@ -126,11 +124,25 @@ LightAoOut main(FragmentInput input)
         if (cast > 0.0 && darkGate > 0.0)
         {
             float strength, shadowLen;
-            float2 dir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen);
+            float2 spriteCast;
+            float2 dir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen, spriteCast);
             if (params.y > 0.0)
-                shadow = max(contact(p, flags, dir, strength, shadowLen, budget), gtao * 1.15);
+            {
+                // A horizontal key still needs the ordinary depth ray. A
+                // downward key casts the pose once on the receiving floor.
+                projectedActors = shadowParams.w > 0.5 && all(maskRect.zw >= 2.0) &&
+                                  (viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
+                shadow = max(contact(p, flags, dir, strength, shadowLen, budget, projectedActors),
+                             gtao * 1.15);
+                if (projectedActors)
+                {
+                    silhouette = projectedSprite(p, spriteCast, centerDepth, budget);
+                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
+                }
+            }
             if (umbra && !(wantVisibility && centerDepth > 0.0))
-                shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget));
+                shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
+                                                        projectedActors));
             shadow = min(shadow * cast * darkGate, 0.65);
         }
         if (wantAo)
@@ -142,6 +154,11 @@ LightAoOut main(FragmentInput input)
         shadow = min(shadow, 0.65) * fade;
     }
 
+#if LIGHT_AO_VIS_MRT
+    if (wantVisibility)
+        result.lightVis = traceLightVisibility(p, centerDepth, material.a, budget, cast, fade,
+                                               projectedActors, silhouette);
+#endif
     float3 shaftLight = float3(0.0, 0.0, 0.0);
     if (wantVolumetrics)
         shaftLight =

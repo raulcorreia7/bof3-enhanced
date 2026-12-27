@@ -848,6 +848,7 @@ void AttachProfileSecondary(platform::gfx::VisualMotifDesc& motif, const Ability
         .cone_half_angle_rad = cone,
         .gravity = prof.gravity * kSecondaryGravityMul,
         .drag = prof.drag * kSecondaryDragMul,
+        .animated_lifetime = true,
     };
 }
 
@@ -917,6 +918,7 @@ platform::gfx::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& pr
         .drag = prof.drag,
         .velocity_aligned = ctx.aligned,
         .world_anchored = false,
+        .animated_lifetime = true,
     };
 }
 
@@ -1009,6 +1011,7 @@ void HandleBasicHitBurst(const FeedbackEvent& ev, const NormPos& target, int lev
         ScaledCount(PickF(crit, kBasicCritCount, kBasicHitCount), scale, combo_mul));
     platform::gfx::ParticleEmitParams emit = MakeEmit(target, tune, count);
     emit.speed = tune.speed * combo_mul;
+    emit.animated_lifetime = true;
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachBasicHitExtras(motif, target, tune.color_rgb, tune.end_color_rgb, level, crit, combo,
                          battle_modern_fx_level);
@@ -1022,6 +1025,7 @@ void HandleParryBurst(const FeedbackEvent& ev, const NormPos& target, int level,
         kParryMinCount, static_cast<std::size_t>(kParryCountPerLevel * std::max(1, level)));
     platform::gfx::ParticleEmitParams emit = MakeEmit(target, kParryBurst, count);
     emit.dir_angle_rad = ev.actor_slot < kParryLeftSlotLimit ? kParryDirLeft : kParryDirRight;
+    emit.animated_lifetime = true;
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kParryImpulse);
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
@@ -1461,6 +1465,7 @@ platform::gfx::ParticleEmitParams BuildSpellAnticipationParticles(const AbilityV
         .drag = kAnticipationDrag,
         .velocity_aligned = false,
         .world_anchored = true,
+        .animated_lifetime = true,
     };
 }
 
@@ -1535,6 +1540,7 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
         .drag = kAfterglowDrag,
         .velocity_aligned = false,
         .world_anchored = true,
+        .animated_lifetime = true,
     };
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }

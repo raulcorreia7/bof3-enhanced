@@ -1309,7 +1309,10 @@ void DrawWeatherParticles(FrameCommands cmd, const GPUContext& gpu, const PassSo
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     const SDL_GPUBufferBinding ib{gpu.res.weather_ibuf.Get(), 0U};
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    const WeatherParticleUbo ubo{view_w, view_h, static_cast<float>(target.Linear()), 0.0F};
+    const bool anim_fx = gpu.present.light_controls.diorama_details &&
+                         !gpu.present.flash_reduction && !gpu.present.light_controls.reduced_motion;
+    const WeatherParticleUbo ubo{view_w, view_h, static_cast<float>(target.Linear()),
+                                 anim_fx ? 1.0F : 0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, quad_count * static_cast<Uint32>(kIndicesPerWeatherParticle),
                                  1U, 0U, 0, 0U);

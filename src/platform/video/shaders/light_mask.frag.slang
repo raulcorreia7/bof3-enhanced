@@ -53,7 +53,8 @@ float authoredCoverage(float tag, float coverage)
 {
     if (coverage >= 0.9)
         return (coverage > 0.98 ? 254.0 : 241.0) / 255.0;
-    float height = round(tag) - 192.0;
+    float height = (fragUbo.fragCtrl.z & 16u) != 0u ? floor(coverage * 128.0 - 32.0)
+                                                   : round(tag) - 192.0;
     return (height < 38.0 ? 26.0 + height : 184.0 + (height - 38.0)) / 255.0;
 }
 
@@ -118,11 +119,17 @@ LightMaskOut main(PsxVertOut v)
     bool allLighting = (fragUbo.fragCtrl.z & 4u) != 0u;
     bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
     float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
+    // Both mask encodings must agree on the foot row. Hardware UNORM8
+    // rounding at a half step can differ from the shader's own rounding.
+    if (details && coverage < 0.9)
+        coverage = round(coverage * 255.0) / 255.0;
     bool isOpaqueEffect = int(round(tag)) == 252;
     bool battle = fragUbo.texScaleRect.y != 0;
-    // Actors and spell cells can share a page. An anchored sprite keeps its
-    // height even when the current spell is disabled by a material rule.
-    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) && (!details || coverage >= 0.9);
+    // The Dauna plank floor shares a spell atlas page. A projected, opaque
+    // arena surface keeps its depth. Authored effect draws still take priority.
+    bool arenaSurface = !semi && !isOpaqueEffect && v.vInvViewDepth > 0.0;
+    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) &&
+                          (!details || (coverage >= 0.9 && !arenaSurface));
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))
         discard;
     if (tag > 252.5 && tag < 254.5)

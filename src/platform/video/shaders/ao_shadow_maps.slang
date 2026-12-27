@@ -57,7 +57,7 @@ float energy(float2 p, float2 radMax, float2 invRadSize)
 }
 
 float2 shadowDirection(float2 p, int flags, float2 radMax, float2 invRadSize, out float strength,
-                       out float shadowLen)
+                       out float shadowLen, out float2 spriteCast)
 {
     bool longShadow = (flags & 1) != 0;
     float yaw = extra.y;
@@ -87,6 +87,10 @@ float2 shadowDirection(float2 p, int flags, float2 radMax, float2 invRadSize, ou
     float sy = sin(yaw);
     float2 dir = float2(worldDir.x * cy - worldDir.y * sy,
                         (worldDir.x * sy + worldDir.y * cy) * 0.64);
+    // Keep a single projection over the whole pose. Per-pixel GI gradients
+    // can bend a sword or split a head into separate shadows. The short
+    // forward tilt keeps a side-lit billboard legible on the isometric floor.
+    spriteCast = float2(dir.x * 0.60, 0.54 * abs(dir.x) + dir.y * 0.87) * shadowLen;
     strength = 0.0;
     if (params.x > 0.0)
     {
@@ -112,12 +116,124 @@ float2 shadowDirection(float2 p, int flags, float2 radMax, float2 invRadSize, ou
     return dir;
 }
 
-float contact(float2 p, int flags, float2 baseDir, float strength, float shadowLen, int budget)
+float casterFoot(float2 q, float tag)
+{
+    // Snap only the foot row. A half-texel of R8 height error becomes a
+    // whole missing row when the ground projection is foreshortened.
+    return floor(q.y) + floor(actorHeight(tag)) + 1.0;
+}
+
+float casterCoverage(float2 q, float foot)
+{
+    if (!inLightView(q))
+        return 0.0;
+    float tag = surface(q).a;
+    if (tag < 0.1 || tag >= 0.9)
+        return 0.0;
+    return 1.0 - smoothstep(1.0, 3.0, abs(casterFoot(q, tag) - foot));
+}
+
+// Offset-free alpha gather is core Vulkan. The Slang GatherAlpha overload
+// also requests the optional extended gather capability.
+float4 gatherHeights(float2 uv)
+{
+    const int channel = 3;
+    return spirv_asm { result:$$float4 = OpImageGather $mask $uv $channel; };
+}
+
+// Reciprocal depth is affine on a projected floor. A midpoint separates a
+// steep ramp from a disconnected ledge without assuming a fixed camera pitch.
+float floorContinuity(float2 p, float receiverZ, float2 support)
+{
+    if (receiverZ <= 0.0 || !inLightView(support))
+        return 1.0;
+    float footZ = sampleViewDepth(support);
+    if (footZ <= 0.0 || abs(footZ - receiverZ) < 0.02 * receiverZ)
+        return 1.0;
+    float midZ = sampleViewDepth(0.5 * (p + support));
+    if (midZ <= 0.0)
+        return 0.0;
+    float error = abs(midZ * (footZ + receiverZ) - 2.0 * footZ * receiverZ);
+    return 1.0 - smoothstep(0.020, 0.045, error / (footZ * receiverZ));
+}
+
+// A sprite texel at q, h rows above its feet, projects to
+// q + (cast.x, 1 + cast.y) * h. Find the caster row on that line, then
+// invert the shear to sample the opaque pose, including holes between limbs.
+float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
+{
+    // At grazing angles a billboard collapses to a line. Keep only the
+    // toe kernel there instead of abruptly falling back to a solid extrusion.
+    if (abs(cast.y) < 0.012)
+        return 0.0;
+    float2 axis = float2(cast.x, 1.0 + cast.y);
+    int steps = budget > 0 ? min(budget, 12) : 10;
+    float stride = 60.0 / float(steps);
+    float best = abs(cast.y) * stride + 1.0;
+    float foot = -1.0;
+    float2 invMask = 1.0 / float2(texSize2D(mask));
+    // Two small footprints per interval retain thin horizontal weapons
+    // without extending the ray budget or jittering the contour each frame.
+    for (int i = 0; i < steps; ++i)
+    {
+        float h0 = (float(i) + 0.25) * stride;
+        float2 q0 = p - axis * h0;
+        if (!inLightView(q0))
+            break;
+        [unroll]
+        for (int j = 0; j < 2; ++j)
+        {
+            float h = h0 + float(j) * (0.5 * stride);
+            float2 q = p - axis * h;
+            float2 corner = clamp(floor(q + 0.5), 1.0, maskRect.zw - 1.0);
+            float4 tags = gatherHeights((maskRect.xy + corner) * invMask);
+            if (all(tags >= 0.9))
+                continue;
+            float4 hits = select(tags < 0.9, tags, 0.0);
+            float lower = max(hits.x, hits.y);
+            float tag = lower >= 0.1 ? lower : max(hits.z, hits.w);
+            float row = casterFoot(corner, tag) - (lower >= 0.1 ? 0.0 : 1.0);
+            float error = abs(p.y - cast.y * h - row);
+            if (tag >= 0.1 && error < best && inLightView(q))
+            {
+                foot = row;
+                best = error;
+            }
+        }
+        if (best <= abs(cast.y) * stride * 0.25)
+            break;
+    }
+    if (foot < 0.0)
+        return 0.0;
+    float height = (p.y - foot) / cast.y;
+    if (height < 0.0 || height > 60.0)
+        return 0.0;
+    float2 q = p - axis * height;
+    float visibility = floorContinuity(p, receiverZ, float2(floor(q.x) + 0.5, foot + 1.5));
+    if (visibility <= 0.0)
+        return 0.0;
+    // The penumbra grows away from the boot. Sample in receiver space so
+    // thin shoulders, weapons and tails survive the vertical compression.
+    float softness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
+    float radius = min(0.24 + height * (0.012 * softness), 1.35);
+    float2 across = float2(radius, 0.0);
+    float2 along = axis * (radius * 0.68 / abs(cast.y));
+    float cover = casterCoverage(q, foot) * 0.36;
+    cover += 0.16 * (casterCoverage(q + along, foot) + casterCoverage(q - along, foot) +
+                     casterCoverage(q + across, foot) + casterCoverage(q - across, foot));
+    float falloff = 1.0 - 0.24 * smoothstep(3.0, 55.0, height);
+    return cover * visibility * falloff * smoothstep(0.012, 0.10, abs(cast.y));
+}
+
+float contact(float2 p, int flags, float2 baseDir, float strength, float shadowLen, int budget,
+              bool projectedActors)
 {
     bool longShadow = (flags & 1) != 0;
     float shadowSoftness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
-    float ign = interleavedGradientNoise(p);
-    int rays = longShadow ? 3 : 2;
+    // The projection carries the soft outline. A fixed toe kernel follows
+    // integer sprite motion without a screen-locked noise pattern.
+    float ign = projectedActors ? 0.5 : interleavedGradientNoise(p);
+    int rays = (longShadow ? 3 : 2) - int(projectedActors);
     int taps = longShadow ? 22 : 12;
     int steps = budget > 0 ? min(taps, budget) : taps;
     float stride = float(taps) / float(steps);
@@ -159,9 +275,12 @@ float contact(float2 p, int flags, float2 baseDir, float strength, float shadowL
             else if (tag <= 0.9)
             {
                 float height = actorHeight(tag);
+                if (projectedActors)
+                    height = floor(height) + 0.5;
                 float bandLo = 0.55 + 1.0 * fracH;
                 float bandHi = 2.4 + 2.4 * fracH;
-                rayCov += (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff;
+                float core = projectedActors ? 1.0 - smoothstep(3.0, 9.0, h) : 1.0;
+                rayCov += (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff * core;
             }
         }
         coverage += rayCov;
@@ -219,7 +338,8 @@ float occlusion(float2 p, float3 base, float2 maskToSrc)
     return min(shade, 0.18) * darkGate * max(modParams.x, 0.0);
 }
 
-float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shadowLen, int budget)
+float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shadowLen, int budget,
+                         bool projectedActors)
 {
     float2 dirStep = -baseDir * rsqrt(max(dot(baseDir, baseDir), 1e-8));
     bool hasDepth = shadowMapParams.y > 0.5 && centerDepth > 0.0;
@@ -242,7 +362,8 @@ float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shad
             if (tag < 0.1)
                 break;
             bool hit = (tag > 0.9 && tag < 0.98) ||
-                       (tag <= 0.9 && actorHeight(tag) <= dist * 1.7 + 3.0);
+                       (tag <= 0.9 && !projectedActors &&
+                        actorHeight(tag) <= dist * 1.7 + 3.0);
             if (!hit && hasDepth)
             {
                 float dS = sampleViewDepth(q);
@@ -309,7 +430,8 @@ struct LightRay
     float emitterDistance;
 };
 
-float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRay ray, int budget)
+float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRay ray, int budget,
+                    bool projectedActors)
 {
     if (ray.lengthPx < 1.0)
         return 0.0;
@@ -337,6 +459,8 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
         float tag = surface(q).a;
         if (tag < 0.1)
             break;
+        if (tag < 0.9 && projectedActors)
+            continue;
         // Once the ray leaves this silhouette, another actor at the same
         // screen Y can still occlude it.
         if (tag >= 0.9)
@@ -363,7 +487,8 @@ float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRa
     return 0.0;
 }
 
-float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast, float fade)
+float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast, float fade,
+                            bool projectedActors, float silhouette)
 {
     float receiverFoot = -1000.0;
     if (tag < 0.9)
@@ -391,8 +516,9 @@ float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast
         ray.invZSlope = -keyDirRadius.z / (speed * z);
         ray.spread = max(keyDirRadius.w, 0.0) * viewParams.z / speed;
         ray.emitterDistance = 0.0;
-        blocked.x = traceLightRay(p, z, receiverFoot, slope, ray, budget);
+        blocked.x = traceLightRay(p, z, receiverFoot, slope, ray, budget, projectedActors);
     }
+    blocked.x = max(blocked.x, silhouette);
     int count = clamp(int(traceParams.x + 0.5), 0, 3);
     for (int i = 0; i < count; ++i)
     {
@@ -412,7 +538,7 @@ float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast
         ray.invZSlope = (1.0 / light.z - 1.0 / z) / dist;
         ray.spread = max(localParams[i].y, 0.0);
         ray.emitterDistance = dist;
-        blocked[i + 1] = traceLightRay(p, z, receiverFoot, slope, ray, budget);
+        blocked[i + 1] = traceLightRay(p, z, receiverFoot, slope, ray, budget, false);
     }
     return 1.0 - saturate(blocked * cast) * fade;
 }

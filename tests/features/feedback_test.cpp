@@ -1187,4 +1187,69 @@ TEST_CASE("data_loaders load TOML overrides and fall back cleanly on missing or 
 
     std::filesystem::remove_all(tmp_root, ec);
 }
+
+TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts stay integer")
+{
+    platform::gfx::ClearWeatherModOverrides();
+    platform::gfx::SetWeatherVanillaDisabled(false);
+
+    auto check_all_frac = [](bool expect_animated)
+    {
+        platform::gfx::StepWeatherParticles(0.05F);
+        std::array<platform::gfx::WeatherParticleVertex, 256> verts{};
+        const std::size_t n =
+            platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+        CHECK(n >= platform::gfx::kVerticesPerWeatherParticle);
+        for (std::size_t i = 0U; i < n; i += platform::gfx::kVerticesPerWeatherParticle)
+        {
+            const float frac = verts[i].kind - std::floor(verts[i].kind);
+            if (expect_animated)
+            {
+                CHECK(frac >= 0.124F);
+                CHECK(frac <= 0.376F);
+            }
+            else
+            {
+                CHECK(frac == doctest::Approx(0.0F));
+            }
+        }
+    };
+
+    runtime::FeedbackEvent hit{};
+    hit.cue = runtime::FeedbackCueID::OutgoingHit;
+    hit.screen_x = 160;
+    hit.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(hit, 2, 0, 0);
+    check_all_frac(true);
+
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent parry{};
+    parry.cue = runtime::FeedbackCueID::ParryBlock;
+    parry.screen_x = 160;
+    parry.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(parry, 2, 0, 0);
+    check_all_frac(true);
+
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent spell{};
+    spell.cue = runtime::FeedbackCueID::SpellImpact;
+    spell.spell_id = 91U;
+    spell.screen_x = 180;
+    spell.screen_y = 120;
+    spell.origin_x = 100;
+    spell.origin_y = 120;
+    runtime::DispatchVisualFeedbackEvent(spell, 2, 0, 0);
+    check_all_frac(true);
+
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent chest{};
+    chest.cue = runtime::FeedbackCueID::ChestOpen;
+    chest.screen_x = 160;
+    chest.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(chest, 2, 0, 0);
+    check_all_frac(false);
+
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearWeatherModOverrides();
+}
 #endif

@@ -117,6 +117,9 @@ constexpr float kColorEps = 1.0e-4F;
 constexpr std::uint8_t kParticleFlagVelocityAligned = 1U << 0U;
 constexpr std::uint8_t kParticleFlagWorldAnchored = 1U << 1U;
 constexpr std::uint8_t kParticleFlagOklabShift = 1U << 2U;
+constexpr std::uint8_t kParticleFlagAnimatedLifetime = 1U << 3U;
+constexpr float kAnimatedKindFracBase = 0.125F;
+constexpr float kAnimatedKindFracSpan = 0.25F;
 
 // Ambient spawn parameter ranges per weather family.
 struct Range
@@ -920,9 +923,19 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
         }
         const float cx = pool.pos_x[i] * view_w;
         const float cy = pool.pos_y[i] * view_h;
-        const float hw = pool.size_x[i] * kHalf;
-        const float hh = pool.size_y[i] * kHalf;
+        const bool animated = (pool.flags[i] & kParticleFlagAnimatedLifetime) != 0U;
+        const float size_scale = animated ? std::max(1.0F, view_h / kBaseViewHeight) : 1.0F;
+        const float hw = pool.size_x[i] * kHalf * size_scale;
+        const float hh = pool.size_y[i] * kHalf * size_scale;
         const RgbFloat rgb = SampleParticleColor(pool, i);
+        float encoded_kind = static_cast<float>(pool.kind[i]);
+        if (animated)
+        {
+            const float age = pool.max_life[i] > 0.0F
+                                  ? std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F)
+                                  : 0.0F;
+            encoded_kind += kAnimatedKindFracBase + (kAnimatedKindFracSpan * age);
+        }
         if ((pool.flags[i] & kParticleFlagVelocityAligned) != 0U)
         {
             const float svx = pool.vel_x[i] * view_w;
@@ -932,13 +945,12 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
             {
                 const float inv_len = 1.0F / std::sqrt(len_sq);
                 EmitRotatedQuad(out, written, cx, cy, hw, hh, svx * inv_len, svy * inv_len, rgb.r,
-                                rgb.g, rgb.b, alpha, static_cast<float>(pool.kind[i]),
-                                pool.emissive[i]);
+                                rgb.g, rgb.b, alpha, encoded_kind, pool.emissive[i]);
                 continue;
             }
         }
-        EmitQuad(out, written, cx, cy, hw, hh, rgb.r, rgb.g, rgb.b, alpha,
-                 static_cast<float>(pool.kind[i]), pool.emissive[i]);
+        EmitQuad(out, written, cx, cy, hw, hh, rgb.r, rgb.g, rgb.b, alpha, encoded_kind,
+                 pool.emissive[i]);
     }
 }
 
@@ -1423,19 +1435,25 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
         motion.sx = base_size * kEmitStarScale;
         motion.sy = motion.sx;
     }
-    else if ((params.kind == ParticleKind::ImpactRing || params.kind == ParticleKind::SacredSigil ||
-              params.kind == ParticleKind::SoundWave || params.kind == ParticleKind::ShieldHex) &&
-             !params.velocity_aligned)
+    else if (params.kind == ParticleKind::ImpactRing || params.kind == ParticleKind::SacredSigil ||
+             params.kind == ParticleKind::SoundWave || params.kind == ParticleKind::ShieldHex)
     {
         motion.sx = base_size * 1.45F;
         motion.sy = motion.sx;
     }
-    else if ((params.kind == ParticleKind::SlashArc || params.kind == ParticleKind::ClawRend ||
-              params.kind == ParticleKind::LightningBolt) &&
-             !params.velocity_aligned)
+    else if (params.kind == ParticleKind::SlashArc || params.kind == ParticleKind::ClawRend ||
+             params.kind == ParticleKind::LightningBolt)
     {
-        motion.sx = base_size * 1.65F;
-        motion.sy = base_size * 0.72F;
+        if (params.velocity_aligned)
+        {
+            motion.sx = std::max(base_size * kVelocityStretchX, 9.0F);
+            motion.sy = std::max(base_size * 1.15F, 6.0F);
+        }
+        else
+        {
+            motion.sx = base_size * 1.65F;
+            motion.sy = std::max(base_size * 0.72F, 6.0F);
+        }
     }
     return motion;
 }
@@ -1450,6 +1468,10 @@ std::uint8_t EmitFlags(const ParticleEmitParams& params) noexcept
     if (params.world_anchored)
     {
         flags |= kParticleFlagWorldAnchored;
+    }
+    if (params.animated_lifetime)
+    {
+        flags |= kParticleFlagAnimatedLifetime;
     }
     return flags;
 }

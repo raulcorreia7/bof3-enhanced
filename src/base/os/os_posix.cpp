@@ -54,12 +54,14 @@
   #include <sys/mman.h>
   #include <sys/stat.h>
   #include <sys/types.h>
+  #include <time.h> // NOLINT(modernize-deprecated-headers)
   #include <unistd.h>
 #else
   #include <fcntl.h>
   #include <stdio.h> // NOLINT(modernize-deprecated-headers)
   #include <sys/mman.h>
   #include <sys/stat.h>
+  #include <time.h> // NOLINT(modernize-deprecated-headers)
   #include <unistd.h>
 #endif
 

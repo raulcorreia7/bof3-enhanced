@@ -627,7 +627,8 @@ void FlushPersistentSavesPlatform() {}
 void ConfigureCurrentThreadForPacing() noexcept
 {
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-#ifdef THREAD_POWER_THROTTLING_EXECUTION_SPEED
+#if defined(THREAD_POWER_THROTTLING_EXECUTION_SPEED) && defined(_WIN32_WINNT) &&                   \
+    (_WIN32_WINNT >= 0x0602)
     THREAD_POWER_THROTTLING_STATE throttling{};
     throttling.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
     throttling.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
