@@ -33,6 +33,24 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- **Combat Feedback Polish, Zero-Alloc Light Selection, Ultrawide Anchoring & Cascade Throughput**
+  - Added battle `HOOK_ITEM_USE`, `HOOK_ABILITY_EFFECT`, `HOOK_HIT_AP`, and `HOOK_HIT_CHANCE` kind-4
+    feedback routing in `feedback_battle.cpp` via exact retail `g_BattleCategoryEffectIds` effect
+    IDs (covering pure AP items, Mind Shield AP drain, fresh-`STATUS_BLIND` gated `0x7D` Ink
+    Blindness, semantic proxies for `0x52` Angler / `0x5F` Ivory Dice / `0x76` Mandrake, the 5
+    stat-buff item overlays, zero-HP ability AP/status receivers for RottenBreath / Depress /
+    Temptation, and action-ID priority for abilities), wired elemental weapon regular hits via
+    `ResolveElementalSignature` under `diorama_details`, enabled `animated_lifetime` on
+    Dragon/KO/Defeat/Status/Victory/Preemptive/LevelUp combat motifs, replaced wall-clock AoE
+    throttling with deterministic per-battle action serials, and gated Tiamat continuous aura ribbon
+    emissive + form/gene shift pulse hues.
+  - Replaced `std::stable_partition` in `scene_lights.cpp` with zero-allocation ascending loops and
+    cleared `LocalLightTracker` across disabled-lighting and zero-light gaps, and unified ultrawide
+    21:9/32:9 guest feedback bounds with exact in-view `MapScreenToVisualCoord` centers and
+    offscreen culling.
+  - Grouped 4-tap independent field fetches and simplified standalone C0 merging in
+    `light_cascade.frag.slang` for 8.1-22.3% lower Radiance Cascades pass latency on low-power RADV
+    GPUs with bit-exact output.
 - **Dragon AP Loss, Wyndia Soft-Lock & Runtime Safety**
   - Hardened Dragon AP upkeep across positive regen (increment), negative regen (decrement),
     `dragon_ap_percent` scaling, and losing the form (`FormReverted` vs `Reverted` phase separation,

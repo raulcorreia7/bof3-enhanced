@@ -161,6 +161,10 @@ extern "C"
     };
 
 #define FB_COORD_UNSET ((int16_t)-32768)
+#define FB_MAX_WIDESCREEN_EXTRA_COLS 368
+#define FB_VALID_MIN_SCREEN_X ((int16_t)-(FB_MAX_WIDESCREEN_EXTRA_COLS + 64))
+#define FB_VALID_MAX_SCREEN_X ((int16_t)(320 + FB_MAX_WIDESCREEN_EXTRA_COLS + 64))
+#define FB_VALID_MAX_SCREEN_Y ((int16_t)260)
 
     typedef struct Bof3FeedbackEvent
     {

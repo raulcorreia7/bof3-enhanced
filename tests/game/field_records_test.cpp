@@ -1,14 +1,20 @@
+#include "game/feedback/feedback_queue.h"
 #include "game/formulas/data_encounter_tiers.h"
 #include "game/mods/mod_records.h"
 #include "game/party/party_lineup_sync.h"
 
 #include "features/mods/script/records.h"
+#include "hooks/mods.h"
 #include "scaling/formulas.h"
 
+#include <cstdarg>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <doctest.h>
 #include <span>
 #include <string_view>
+#include <vector>
 
 extern "C"
 {
@@ -16,6 +22,7 @@ extern "C"
 #include <area/map.h>
 #include <battle/records.h>
 #include <common/util.h>
+#include <game/ability.h>
 #include <game/character.h>
 #include <game/enemy.h>
 #include <game/game.h>
@@ -245,5 +252,299 @@ TEST_CASE("bof3::ClassifyEnemyEncounterTier maps named BattleEncounterId and Ene
           sc::EnemyEncounterTier::MiniBoss);
     CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_SHROOM), false) ==
           sc::EnemyEncounterTier::MiniBoss);
+}
+
+void DispatchBattleEventForTest(int hook_id, ...)
+{
+    std::va_list args;
+    va_start(args, hook_id);
+    Bof3FeedbackBattleEvent(hook_id, args);
+    va_end(args);
+}
+
+void DispatchBattleValueForTest(int hook_id, std::int64_t value, ...)
+{
+    std::va_list args;
+    va_start(args, value);
+    Bof3FeedbackBattleValue(hook_id, value, args);
+    va_end(args);
+}
+
+std::vector<Bof3FeedbackEvent> DrainFeedbackForTest()
+{
+    std::vector<Bof3FeedbackEvent> out;
+    Bof3FeedbackEvent ev{};
+    while (Bof3FeedbackPoll(&ev) != 0)
+    {
+        out.push_back(ev);
+    }
+    return out;
+}
+
+TEST_CASE("battle item feedback routes handle 0x7D ink blindness, proxies, and AP items")
+{
+    const auto saved_mode = g_GameMode;
+    const auto saved_battle = g_Battle;
+    const auto saved_member0 = g_Game.members[0];
+    const auto saved_enemy0 = g_BattleEnemyBattlers[0];
+
+    g_Battle = {};
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle.round = 1U;
+    g_Battle.active_battler = 0U;
+    g_Battle.action_type = BATTLE_ACTION_ITEM;
+    g_Game.members[0] = {};
+    g_Game.members[0].chr.hp = 50;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_BattleEnemyBattlers[0] = {};
+    g_BattleEnemyBattlers[0].hp = 300;
+    g_BattleEnemyBattlers[0].stats.max_hp = 300;
+
+    Bof3FeedbackSetEnabled(1U);
+    Bof3FeedbackReset();
+    Bof3FeedbackBattleReset();
+
+    // 0x7D Ink Blindness (MartianSquid/Octopus): fresh STATUS_BLIND emits StatusInflict(Blind).
+    g_Battle.target = 3U;
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 63);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x7D, BATTLE_ACTION_ITEM, 63);
+    g_Battle.pending_status = STATUS_BLIND;
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    DispatchBattleValueForTest(HOOK_HIT_AP, 0, 3);
+    auto events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_STATUS_INFLICT);
+        CHECK(events[0].spell_id == ABILITY_BLIND);
+        CHECK(events[0].status_mask == STATUS_BLIND);
+    }
+
+    // 0x7D miss (no fresh STATUS_BLIND): emits nothing.
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 72);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x7D, BATTLE_ACTION_ITEM, 72);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    DispatchBattleValueForTest(HOOK_HIT_AP, 0, 3);
+    CHECK(DrainFeedbackForTest().empty());
+
+    // 0x7D already blind: emits nothing even if pending_status has STATUS_BLIND.
+    g_BattleEnemyBattlers[0].status = STATUS_BLIND;
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 63);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x7D, BATTLE_ACTION_ITEM, 63);
+    g_Battle.pending_status = STATUS_BLIND;
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().empty());
+    g_BattleEnemyBattlers[0].status = 0U;
+
+    // 0x7D immune target: emits nothing.
+    g_BattleEnemyBattlers[0].turn.damage_flags.value = BATTLER_DAMAGE_IMMUNE;
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 63);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x7D, BATTLE_ACTION_ITEM, 63);
+    g_Battle.pending_status = STATUS_BLIND;
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().empty());
+    g_BattleEnemyBattlers[0].turn.damage_flags.value = 0U;
+    g_Battle.pending_status = 0U;
+
+    // 0x52 Angler (half-Quake): routes to ABILITY_QUAKE.
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 82);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x52, BATTLE_ACTION_ITEM, 82);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 45, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 2U);
+    if (events.size() == 2U)
+    {
+        CHECK(events[1].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[1].spell_id == ABILITY_QUAKE);
+    }
+
+    // 0x5F Ivory Dice (double rewards): zero-HP impact routes to ABILITY_CHARM.
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 0, 95);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x5F, BATTLE_ACTION_ITEM, 95);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[0].spell_id == ABILITY_CHARM);
+    }
+
+    // 0x76 Mandrake (full HP + fatigue): zero HP emits nothing; negative HP routes to Restore.
+    g_Battle.target = 0U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 0, 0, 118);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x76, BATTLE_ACTION_ITEM, 118);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 0);
+    CHECK(DrainFeedbackForTest().empty());
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 0, 0, 118);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x76, BATTLE_ACTION_ITEM, 118);
+    DispatchBattleValueForTest(HOOK_HIT_HP, -150, 0);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_HEAL);
+        CHECK(events[0].spell_id == ABILITY_RESTORE);
+    }
+
+    // 0x14 pure AP restore item: HP(0) is quiet, AP(-20) emits AP-restore heal cue.
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 0, 0, 7);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x14, BATTLE_ACTION_ITEM, 7);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 0);
+    CHECK(DrainFeedbackForTest().empty());
+    DispatchBattleValueForTest(HOOK_HIT_AP, -20, 0);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_HEAL);
+        CHECK(events[0].status_mask == 2U);
+    }
+
+    // 0x17 Mind Shield AP drain: HP(0) is quiet, AP(+20) emits Leech Power impact.
+    g_Battle.target = 3U;
+    DispatchBattleEventForTest(HOOK_ITEM_USE, 0, 3, 2, 64);
+    DispatchBattleEventForTest(HOOK_ABILITY_EFFECT, 0x17, BATTLE_ACTION_ITEM, 64);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().empty());
+    DispatchBattleValueForTest(HOOK_HIT_AP, 20, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 1U);
+    if (!events.empty())
+    {
+        CHECK(events[0].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[0].spell_id == ABILITY_LEECH_POWER);
+    }
+
+    // Zero-HP attack ability receivers: RottenBreath 81, Depress 109, Temptation 225, plus
+    // non-duplication on non-attack Depress skill 211.
+    const std::uint8_t saved_type81 = g_Abilities[81].type;
+    const std::uint8_t saved_type109 = g_Abilities[109].type;
+    const std::uint8_t saved_type211 = g_Abilities[211].type;
+    const std::uint8_t saved_type225 = g_Abilities[225].type;
+    g_Abilities[81].type = ABILITY_TYPE_ATTACK;
+    g_Abilities[109].type = ABILITY_TYPE_ATTACK;
+    g_Abilities[211].type = ABILITY_TYPE_ASSIST;
+    g_Abilities[225].type = ABILITY_TYPE_ATTACK;
+    BattleTurn turn{};
+    g_Battle.target_record = &turn;
+    g_Battle.action_type = BATTLE_ACTION_ABILITY;
+    g_Battle.target = 3U;
+
+    // RottenBreath 81: fresh pending_status=128 emits impact; unchanged status emits cast only.
+    g_Battle.action_id = 81U;
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 81);
+    g_Battle.pending_status = 128U;
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 2U);
+    if (events.size() == 2U)
+    {
+        CHECK(events[1].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[1].spell_id == 81U);
+    }
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 81);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().size() == 1U);
+
+    // Depress 109: non-zero ap_change emits impact; zero ap_change emits cast only.
+    g_Battle.action_id = 109U;
+    turn.ap_change = 38;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 109);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 2U);
+    if (events.size() == 2U)
+    {
+        CHECK(events[1].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[1].spell_id == 109U);
+    }
+    turn.ap_change = 0;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 109);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().size() == 1U);
+
+    // Temptation 225: fresh pending_status=32 emits impact; unchanged status emits cast only.
+    g_Battle.action_id = 225U;
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 225);
+    g_Battle.pending_status = 32U;
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    events = DrainFeedbackForTest();
+    CHECK(events.size() == 2U);
+    if (events.size() == 2U)
+    {
+        CHECK(events[1].cue == FB_CUE_SPELL_IMPACT);
+        CHECK(events[1].spell_id == 225U);
+    }
+    g_Battle.pending_status = 0U;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 225);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().size() == 1U);
+
+    // Non-attack Depress skill 211 with ap_change=38 still emits exactly one impact.
+    g_Battle.action_id = 211U;
+    turn.ap_change = 38;
+    DispatchBattleEventForTest(HOOK_ABILITY_USE, 0, 3, 211);
+    DispatchBattleValueForTest(HOOK_HIT_HP, 0, 3);
+    CHECK(DrainFeedbackForTest().size() == 2U);
+    turn.ap_change = 0;
+
+    // 5 overlay stat-buff items via HOOK_HIT_CHANCE kind 4 (Battle_AddStatClamped).
+    BattleAction action{};
+    g_Battle.action = &action;
+    g_Battle.action_type = BATTLE_ACTION_ITEM;
+    g_Battle.target = 0U;
+
+    struct OverlayBuffCase
+    {
+        std::uint16_t packed_item;
+        std::uint16_t ability_id;
+    };
+
+    constexpr OverlayBuffCase kOverlayBuffs[] = {
+        {0x0014U, ABILITY_MIGHT},  {0x010BU, ABILITY_PROTECT}, {0x0117U, ABILITY_MIGHT},
+        {0x0136U, ABILITY_SHIELD}, {0x0211U, ABILITY_SPEED},
+    };
+    for (const auto& tc : kOverlayBuffs)
+    {
+        action.ability_id = tc.packed_item;
+        g_Battle.action_id = tc.ability_id;
+        DispatchBattleValueForTest(HOOK_HIT_CHANCE, 12, 0, 0, 4);
+        events = DrainFeedbackForTest();
+        CHECK(events.size() == 1U);
+        if (!events.empty())
+        {
+            CHECK(events[0].cue == FB_CUE_SPELL_IMPACT);
+            CHECK(events[0].spell_id == tc.ability_id);
+        }
+    }
+    // Reject non-positive delta, non-4 kind, and mismatched packed/ability pairs.
+    action.ability_id = 0x0014U;
+    g_Battle.action_id = ABILITY_MIGHT;
+    DispatchBattleValueForTest(HOOK_HIT_CHANCE, 0, 0, 0, 4);
+    DispatchBattleValueForTest(HOOK_HIT_CHANCE, 12, 0, 0, 3);
+    g_Battle.action_id = ABILITY_PROTECT;
+    DispatchBattleValueForTest(HOOK_HIT_CHANCE, 12, 0, 0, 4);
+    CHECK(DrainFeedbackForTest().empty());
+
+    g_Abilities[81].type = saved_type81;
+    g_Abilities[109].type = saved_type109;
+    g_Abilities[211].type = saved_type211;
+    g_Abilities[225].type = saved_type225;
+
+    Bof3FeedbackReset();
+    Bof3FeedbackBattleReset();
+    Bof3FeedbackSetEnabled(0U);
+    g_GameMode = saved_mode;
+    g_Battle = saved_battle;
+    g_Game.members[0] = saved_member0;
+    g_BattleEnemyBattlers[0] = saved_enemy0;
 }
 } // namespace

@@ -10,7 +10,6 @@
 #include "runtime/feedback.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -793,28 +792,31 @@ void ResolveBurstAnchorAndDirection(const AbilityVisualProfile& prof, const Norm
 
 struct AoeDedupeState
 {
+    bool has_last = false;
     std::uint16_t spell_id = 0U;
-    std::chrono::steady_clock::time_point last_emit{};
+    std::uint8_t action_serial = 0U;
 };
 
 AoeDedupeState s_aoe_dedupe{};
 
-[[nodiscard]] bool ShouldAttachAoeUnifiedFx(std::uint16_t spell_id, bool retail_aoe) noexcept
+void ResetAoeDedupe() noexcept
 {
-    if (!retail_aoe || spell_id == 0U)
+    s_aoe_dedupe = {};
+}
+
+[[nodiscard]] bool ShouldAttachAoeUnifiedFx(std::uint16_t spell_id, bool retail_aoe,
+                                            std::uint8_t action_serial) noexcept
+{
+    if (!retail_aoe || spell_id == 0U || action_serial == 0U)
     {
         return true;
     }
-    constexpr auto kDedupeWindow = std::chrono::milliseconds(120);
-    const auto now = std::chrono::steady_clock::now();
-    if (s_aoe_dedupe.spell_id == spell_id &&
-        s_aoe_dedupe.last_emit.time_since_epoch().count() != 0 &&
-        (now - s_aoe_dedupe.last_emit) < kDedupeWindow)
+    if (s_aoe_dedupe.has_last && s_aoe_dedupe.spell_id == spell_id &&
+        s_aoe_dedupe.action_serial == action_serial)
     {
         return false;
     }
-    s_aoe_dedupe.spell_id = spell_id;
-    s_aoe_dedupe.last_emit = now;
+    s_aoe_dedupe = {.has_last = true, .spell_id = spell_id, .action_serial = action_serial};
     return true;
 }
 
@@ -926,7 +928,7 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
                           const NormPos& origin, bool has_origin, int level, bool crit_boost,
                           bool is_hit, int battle_modern_fx_level, const Gates& gates,
                           std::uint8_t retail_power = 0U, bool retail_aoe = false,
-                          int exp_spell_aura_mode = 0) noexcept
+                          int exp_spell_aura_mode = 0, std::uint8_t action_serial = 0U) noexcept
 {
     if (prof.family == MechanicFamily::Placeholder)
     {
@@ -958,7 +960,7 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     }
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(anchor, primary_emit);
     AttachProfileSecondary(motif, prof, anchor, count, emissive, dir, cone);
-    if (ShouldAttachAoeUnifiedFx(prof.ability_id, retail_aoe))
+    if (ShouldAttachAoeUnifiedFx(prof.ability_id, retail_aoe, action_serial))
     {
         AttachPresetImpulse(motif, prof.luminance, prof.impulse_preset,
                             scale * retail_power_mul *
@@ -986,6 +988,7 @@ void AttachBasicHitExtras(platform::gfx::VisualMotifDesc& motif, const NormPos& 
     motif.glimmer_count = static_cast<std::size_t>(std::min(kBasicGlimmerCap, 1 + level));
     motif.glimmer_size = extras.glimmer_size;
     motif.cascade_emissive = kBasicExtrasCascadeEmissive;
+    motif.cascade_animated_lifetime = true;
     ImpulseTuning impulse = extras.impulse;
     impulse.rgb = c0;
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, impulse);
@@ -1012,9 +1015,33 @@ void HandleBasicHitBurst(const FeedbackEvent& ev, const NormPos& target, int lev
     platform::gfx::ParticleEmitParams emit = MakeEmit(target, tune, count);
     emit.speed = tune.speed * combo_mul;
     emit.animated_lifetime = true;
+    std::uint32_t c0 = tune.color_rgb;
+    std::uint32_t c1 = tune.end_color_rgb;
+    const bool use_elem = ev.spell_id == 0U && ev.element_mask != 0U && level > 0 &&
+                          platform::gfx::ResolveActiveVisualFxPolicy().diorama_details;
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
-    AttachBasicHitExtras(motif, target, tune.color_rgb, tune.end_color_rgb, level, crit, combo,
-                         battle_modern_fx_level);
+    if (use_elem)
+    {
+        const auto sig = platform::gfx::ResolveElementalSignature(ev.element_mask);
+        c0 = sig.pigment.start_rgb;
+        c1 = sig.pigment.end_rgb;
+        motif.primary.end_color_rgb = c1;
+        if (count >= 2U)
+        {
+            const std::size_t accent_count = std::max<std::size_t>(1U, count / 3U);
+            motif.primary.count = count - accent_count;
+            motif.emit_secondary = true;
+            motif.secondary = emit;
+            motif.secondary.kind = sig.primary_kind;
+            motif.secondary.layer = platform::gfx::ParticleLayer::EffectFront;
+            motif.secondary.count = accent_count;
+            motif.secondary.color_rgb = c0;
+            motif.secondary.end_color_rgb = c1;
+            motif.secondary.emissive = std::max(emit.emissive, sig.emissive * 0.75F);
+            motif.secondary.velocity_aligned = false;
+        }
+    }
+    AttachBasicHitExtras(motif, target, c0, c1, level, crit, combo, battle_modern_fx_level);
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
 
@@ -1033,15 +1060,21 @@ void HandleParryBurst(const FeedbackEvent& ev, const NormPos& target, int level,
 
 void AttachDragonShiftCascade(platform::gfx::VisualMotifDesc& motif, const NormPos& target,
                               int level, int battle_modern_fx_level, std::uint32_t c0,
-                              std::uint32_t end_rgb) noexcept
+                              std::uint32_t end_rgb, float form_emissive) noexcept
 {
+    const bool luminous = form_emissive > 0.0F;
     motif.cascade_pigment = {c0, end_rgb};
     motif.beam_count = static_cast<std::size_t>(std::min(kDragonBeamCap, 2 + level));
     motif.beam_alpha = kDragonBeamAlpha;
     motif.beam_size = kDragonBeamSize;
-    motif.cascade_emissive = kDragonCascadeEmissive;
-    AttachPresetImpulse(motif, LuminanceClass::RadiantUltimate,
-                        platform::gfx::LightImpulsePreset::Dragon, LevelScale(level));
+    motif.cascade_emissive = luminous ? kDragonCascadeEmissive : 0.0F;
+    motif.cascade_animated_lifetime = true;
+    const ImpulseTuning shift_impulse =
+        luminous ? ImpulseTuning{c0, 64.0F, std::min(0.24F, 0.22F * LevelScale(level)), 0.34F}
+                 : ImpulseTuning{c0, 44.0F, 0.10F, 0.24F};
+    AttachCustomImpulse(motif,
+                        luminous ? LuminanceClass::RadiantUltimate : LuminanceClass::SubtleGlint,
+                        shift_impulse);
     if (battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, kDragonWaveIntensity * LevelScale(battle_modern_fx_level),
@@ -1070,10 +1103,16 @@ void HandleDragonShiftBurst(const FeedbackEvent& ev, const NormPos& target, int 
     emit.color_rgb = c0;
     emit.end_color_rgb = form.end_rgb;
     emit.gravity = form.gravity;
+    emit.animated_lifetime = true;
+    if (form.emissive <= 0.0F)
+    {
+        emit.emissive = 0.0F;
+    }
     platform::gfx::VisualMotifDesc motif = platform::gfx::MakeBurstMotif(target, emit);
     if (shifting)
     {
-        AttachDragonShiftCascade(motif, target, level, battle_modern_fx_level, c0, form.end_rgb);
+        AttachDragonShiftCascade(motif, target, level, battle_modern_fx_level, c0, form.end_rgb,
+                                 form.emissive);
     }
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
@@ -1113,7 +1152,8 @@ void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, const Nor
     if (ev.spell_id != 0U)
     {
         DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, has_origin,
-                             level, false, false, 0, gates);
+                             level, false, false, 0, gates, ev.power, ev.aoe != 0U, 0,
+                             ev.combo_step);
         return;
     }
     const auto& prof = LookupSustainedStatusProfile(ResolveStatusKind(ev.status_mask));
@@ -1136,6 +1176,7 @@ void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, const Nor
                                           .alpha_scale = prof.alpha_scale,
                                           .gravity = prof.gravity,
                                           .drag = kStatusBurstDrag,
+                                          .animated_lifetime = true,
                                       }),
         gates);
 }
@@ -1553,7 +1594,7 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
     {
         DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, has_origin,
                              plevel, false, false, battle_modern_fx_level, gates, ev.power,
-                             ev.aoe != 0U, exp_spell_aura_mode);
+                             ev.aoe != 0U, exp_spell_aura_mode, ev.combo_step);
         return;
     }
     constexpr float kPassiveRegenMaxIntensity = 0.65F;
@@ -1570,6 +1611,8 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
         motif.cascade_pigment = kHealStatusCascade.pigment;
         motif.glimmer_count = kHealStatusGlimmers;
         motif.cascade_emissive = kHealStatusCascade.emissive;
+        motif.primary.animated_lifetime = true;
+        motif.cascade_animated_lifetime = true;
         (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return;
     }
@@ -1600,6 +1643,7 @@ void DispatchEnemyDefeatCue(const FeedbackEvent& ev, const NormPos& target, int 
     const auto count = std::min<std::size_t>(kMaxBurstCount, ScaledCount(kDefeatCountMul, scale));
     platform::gfx::VisualMotifDesc motif =
         MakeBurst(target, ev.boss_flag ? kBossDefeatBurst : kDefeatBurst, count);
+    motif.primary.animated_lifetime = true;
     if (ev.boss_flag && battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, kBossDefeatWaveIntensity * LevelScale(battle_modern_fx_level),
@@ -1657,6 +1701,7 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         HandleParryBurst(ev, target, plevel, gates);
         return true;
     case FeedbackCueID::SpellCast:
+        ResetAoeDedupe();
         if (ev.spell_id != 0U && has_origin)
         {
             EmitSpellAnticipation(LookupAbilityVisualProfile(ev.spell_id), origin, plevel, ev.power,
@@ -1670,7 +1715,7 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
             const bool crit_or_heavy = ev.aoe || ((ev.style & runtime::kFeedbackFlagSevere) != 0U);
             DispatchProfileBurst(prof, target, origin, has_origin, plevel, crit_or_heavy, false,
                                  battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
-                                 exp_spell_aura_mode);
+                                 exp_spell_aura_mode, ev.combo_step);
             const NormPos afterglow_anchor =
                 (has_origin && prof.anchor_role == SpellAnchorRole::SelfOrigin) ? origin : target;
             EmitSpellAfterglow(prof, afterglow_anchor, gates);
@@ -1697,6 +1742,7 @@ void DispatchLevelUpCue(const NormPos& target, int plevel, const Gates& gates) n
     platform::gfx::VisualMotifDesc motif = MakePillar(
         target, pillar,
         static_cast<std::size_t>(std::min(kLevelUpStarCap, kLevelUpStarBase + (plevel * 2))));
+    motif.cascade_animated_lifetime = true;
     AttachCustomImpulse(motif, LuminanceClass::SubtleGlint, kLevelUpImpulse);
     (void)platform::gfx::DispatchVisualMotif(motif, gates);
 }
@@ -1725,17 +1771,33 @@ bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const No
         DispatchLevelUpCue(target, plevel, gates);
         return true;
     case FeedbackCueID::Preemptive:
-        DispatchPillar(target, kPreemptivePillar, LevelPlus(plevel, kOutcomeStarBonus), gates);
+    {
+        ResetAoeDedupe();
+        platform::gfx::VisualMotifDesc motif =
+            MakePillar(target, kPreemptivePillar, LevelPlus(plevel, kOutcomeStarBonus));
+        motif.cascade_animated_lifetime = true;
+        (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return true;
+    }
     case FeedbackCueID::Victory:
-        DispatchPillar(target, kVictoryPillar, LevelPlus(plevel, kOutcomeStarBonus), gates);
+    {
+        ResetAoeDedupe();
+        platform::gfx::VisualMotifDesc motif =
+            MakePillar(target, kVictoryPillar, LevelPlus(plevel, kOutcomeStarBonus));
+        motif.cascade_animated_lifetime = true;
+        (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return true;
+    }
     case FeedbackCueID::Heartbeat:
         DispatchHeartbeatCue(ev, target, plevel, gates);
         return true;
     case FeedbackCueID::PartyKO:
-        DispatchBurst(target, kPartyKoBurst, kPartyKoBurstCount, gates);
+    {
+        platform::gfx::VisualMotifDesc motif = MakeBurst(target, kPartyKoBurst, kPartyKoBurstCount);
+        motif.primary.animated_lifetime = true;
+        (void)platform::gfx::DispatchVisualMotif(motif, gates);
         return true;
+    }
     case FeedbackCueID::EnemyDefeat:
         DispatchEnemyDefeatCue(ev, target, plevel, battle_modern_fx_level, gates);
         return true;
@@ -1799,10 +1861,12 @@ void EmitDragonFormAura(const BattleCombatantVisual& c, const NormPos& pos, std:
                          kDragonMoteAlpha * alpha_mul, form.emissive);
     if (exp_ribbons)
     {
+        const float ribbon_emissive =
+            form.emissive > 0.0F ? std::max(kDragonRibbonEmissiveFloor, form.emissive) : 0.0F;
         PillarTuning ribbon{{form.start_rgb, form.end_rgb},
                             1U,
                             kDragonRibbonAlpha * alpha_mul,
-                            std::max(kDragonRibbonEmissiveFloor, form.emissive),
+                            ribbon_emissive,
                             false};
         DispatchPillar(pos, ribbon, 1U, aura_gates);
     }

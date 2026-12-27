@@ -201,6 +201,7 @@ ResolveAtmosphereFog(float sun_phase, int clock_mode, int weather_mode, SceneEnv
 BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth) noexcept;
 [[nodiscard]] bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field,
                                         bool include_particles, bool has_depth);
+void ResetLocalLightTracker() noexcept;
 [[nodiscard]] LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                                bool has_depth, float sun_phase,
                                                const RenderAtmosphereOverride& atmo,

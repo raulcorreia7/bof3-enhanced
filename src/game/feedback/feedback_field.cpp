@@ -41,9 +41,9 @@ uint8_t InferSurfaceType(unsigned area_id)
 
 void Bof3FeedbackFillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
 {
-    constexpr int16_t kValidMinScreenX = -64;
-    constexpr int16_t kValidMaxScreenX = 384;
-    constexpr int16_t kValidMaxScreenY = 260;
+    constexpr int16_t kValidMinScreenX = FB_VALID_MIN_SCREEN_X;
+    constexpr int16_t kValidMaxScreenX = FB_VALID_MAX_SCREEN_X;
+    constexpr int16_t kValidMaxScreenY = FB_VALID_MAX_SCREEN_Y;
     constexpr int16_t kLeaderAnchorOffsetY = 10;
     const int16_t lx = g_Game.members[0].screen_x.signed_value;
     const int16_t ly = g_Game.members[0].screen_y.signed_value;

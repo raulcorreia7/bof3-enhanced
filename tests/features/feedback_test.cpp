@@ -1090,6 +1090,7 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     aoe_hit.cue = runtime::FeedbackCueID::SpellImpact;
     aoe_hit.spell_id = 93U; // Inferno
     aoe_hit.aoe = true;
+    aoe_hit.combo_step = 1U;
     aoe_hit.origin_x = 80;
     aoe_hit.origin_y = 120;
     aoe_hit.screen_x = 200;
@@ -1270,6 +1271,182 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     }
 
     platform::gfx::ClearParticles();
+    platform::gfx::ClearWeatherModOverrides();
+}
+
+TEST_CASE("feedback PR 262: elemental weapons, animated motifs, AoE serial, Tiamat, ultrawide")
+{
+    platform::gfx::ClearWeatherModOverrides();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SetRenderImpulsesEnabled(true);
+    platform::gfx::SetWeatherVanillaDisabled(false);
+    platform::gfx::SetActiveVisualViewportWidth(320);
+
+    // Elemental weapon regular hit (Fire) preserves total particle count & single impulse.
+    platform::gfx::SyncVisualFxLightControls({.diorama_details = false});
+    runtime::FeedbackEvent elem_hit{};
+    elem_hit.cue = runtime::FeedbackCueID::OutgoingHit;
+    elem_hit.element_mask = 1U << 0U; // Fire
+    elem_hit.screen_x = 160;
+    elem_hit.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(elem_hit, 2, 0, 0);
+    const std::size_t neutral_count = platform::gfx::ActiveParticleCount();
+    const std::size_t neutral_impulses = platform::gfx::ActiveRenderLightImpulseCount();
+
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    platform::gfx::SyncVisualFxLightControls({.diorama_details = true});
+    runtime::DispatchVisualFeedbackEvent(elem_hit, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == neutral_count);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == neutral_impulses);
+    platform::gfx::StepWeatherParticles(0.05F);
+    std::array<platform::gfx::WeatherParticleVertex, 256> verts{};
+    const std::size_t elem_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    bool saw_flame_accent = false;
+    for (std::size_t i = 0U; i < elem_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        if (static_cast<int>(verts[i].kind + 0.5F) ==
+            static_cast<int>(platform::gfx::ParticleKind::FlameCinder))
+        {
+            saw_flame_accent = true;
+        }
+    }
+    CHECK(saw_flame_accent);
+
+    // Remaining combat motifs emit animated_lifetime fractional kinds.
+    for (const auto cue :
+         {runtime::FeedbackCueID::DragonShift, runtime::FeedbackCueID::DragonRevert,
+          runtime::FeedbackCueID::PartyKO, runtime::FeedbackCueID::EnemyDefeat,
+          runtime::FeedbackCueID::StatusInflict, runtime::FeedbackCueID::Victory,
+          runtime::FeedbackCueID::Preemptive, runtime::FeedbackCueID::LevelUp})
+    {
+        platform::gfx::ClearParticles();
+        runtime::FeedbackEvent ev{};
+        ev.cue = cue;
+        ev.screen_x = 160;
+        ev.screen_y = 120;
+        ev.form_genes = 4U; // True Kaiser
+        runtime::DispatchVisualFeedbackEvent(ev, 2, 0, 0);
+        platform::gfx::StepWeatherParticles(0.05F);
+        const std::size_t n =
+            platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+        CHECK(n >= platform::gfx::kVerticesPerWeatherParticle);
+        for (std::size_t i = 0U; i < n; i += platform::gfx::kVerticesPerWeatherParticle)
+        {
+            const float frac = verts[i].kind - std::floor(verts[i].kind);
+            CHECK(frac >= 0.124F);
+            CHECK(frac <= 0.376F);
+        }
+    }
+
+    // Deterministic AoE serial dedupe: same serial deduplicates, new serial fires again.
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent aoe{};
+    aoe.cue = runtime::FeedbackCueID::SpellImpact;
+    aoe.spell_id = 93U;
+    aoe.aoe = true;
+    aoe.combo_step = 1U;
+    aoe.origin_x = 80;
+    aoe.origin_y = 120;
+    aoe.screen_x = 200;
+    aoe.screen_y = 110;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+    aoe.screen_x = 220;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 1U);
+    aoe.combo_step = 2U;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 2U);
+    // Unserialized (0) scripted/legacy AoE events must never suppress unrelated later events.
+    platform::gfx::ClearRenderLightImpulses();
+    aoe.combo_step = 0U;
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    runtime::DispatchVisualFeedbackEvent(aoe, 2, 0, 0);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 2U);
+
+    // Tiamat ID 11 continuous dragon aura ribbons stay NonLuminous (emissive == 0).
+    platform::gfx::ClearParticles();
+    FieldEnvironment tiamat_env{};
+    tiamat_env.region = SceneBattle;
+    tiamat_env.combatant_count = 1U;
+    tiamat_env.combatants[0] = {
+        .screen_x = 160,
+        .screen_y = 130,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 11U,
+    };
+    runtime::EmitSustainedBattleAuras(tiamat_env, 2, 0U, 2);
+    platform::gfx::StepWeatherParticles(0.05F);
+    const std::size_t tiamat_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(tiamat_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < tiamat_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        CHECK(verts[i].emissive == doctest::Approx(0.0F));
+    }
+
+    // Tiamat ID 11 DragonShift keeps emissive == 0 across primary + cascade while keeping impulse.
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
+    runtime::FeedbackEvent tiamat_shift{};
+    tiamat_shift.cue = runtime::FeedbackCueID::DragonShift;
+    tiamat_shift.form_genes = 11U;
+    tiamat_shift.screen_x = 160;
+    tiamat_shift.screen_y = 130;
+    runtime::DispatchVisualFeedbackEvent(tiamat_shift, 2, 0, 2);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() >= 1U);
+    platform::gfx::StepWeatherParticles(0.05F);
+    const std::size_t shift_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(shift_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < shift_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        CHECK(verts[i].emissive == doctest::Approx(0.0F));
+    }
+
+    // AP restore item (Heal with status_mask == 2) animates both primary and glimmer lifetimes.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent ap_item{};
+    ap_item.cue = runtime::FeedbackCueID::Heal;
+    ap_item.status_mask = 2U;
+    ap_item.intensity = 0.85F;
+    ap_item.screen_x = 140;
+    ap_item.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(ap_item, 2, 0, 0);
+    platform::gfx::StepWeatherParticles(0.05F);
+    const std::size_t ap_n =
+        platform::gfx::FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(ap_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < ap_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        const float frac = verts[i].kind - std::floor(verts[i].kind);
+        CHECK(frac >= 0.124F);
+        CHECK(frac <= 0.376F);
+    }
+
+    // Ultrawide 32:9 exact in-view coordinates (no 34.16px inward clamp) and offscreen culling.
+    platform::gfx::ClearParticles();
+    platform::gfx::SetActiveVisualViewportWidth(854);
+    const auto edge = platform::gfx::MapScreenToVisualCoord(-267.0F, 120.0F);
+    CHECK(edge.in_view);
+    CHECK(edge.norm_x == doctest::Approx(0.0F).epsilon(0.002F));
+    const auto off = platform::gfx::MapScreenToVisualCoord(-500.0F, 120.0F);
+    CHECK_FALSE(off.in_view);
+    runtime::FeedbackEvent off_hit{};
+    off_hit.cue = runtime::FeedbackCueID::OutgoingHit;
+    off_hit.screen_x = -500;
+    off_hit.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(off_hit, 2, 0, 0);
+    CHECK(platform::gfx::ActiveParticleCount() == 0U);
+
+    platform::gfx::SetActiveVisualViewportWidth(320);
+    platform::gfx::SyncVisualFxLightControls({});
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
     platform::gfx::ClearWeatherModOverrides();
 }
 #endif
