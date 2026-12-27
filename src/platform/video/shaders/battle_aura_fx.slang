@@ -16,6 +16,11 @@ float evalBattleImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
                      ? exp(-crest * crest) * (1.0 - prog)
                      : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
                            sin(dist * 0.45 - prog * 9.0);
+    // Diorama uses the crest for the impact. Keep the underlying pose and its
+    // shadow registered to the same pixel, including thin weapon silhouettes.
+    float strength = max(wave, 0.0) * battleImpactColor.w * min(modernParams.z, 1.25);
+    if (modernParams.y > 0.5)
+        return strength;
     float2 dir = dist > 0.5 ? (dv / dist) : float2(0.0, 0.0);
     float2 disp1x = dir * clamp(wave * 0.18 * min(modernParams.z, 1.0), -0.25, 0.25);
     if (dot(disp1x, disp1x) > 0.01 && surface(p + disp1x).a >= 0.1)
@@ -25,7 +30,7 @@ float evalBattleImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
                         invSceneSize;
         baseSrgb = scene.SampleLevel(dispUv, 0.0).rgb;
     }
-    return max(wave, 0.0) * battleImpactColor.w * min(modernParams.z, 1.25);
+    return strength;
 }
 
 // A footprint match is independent of status. A nearby character's beam must
@@ -149,10 +154,13 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                   float3(1.0, 0.84, 0.56) * min(ring * 0.024 * bmLvl, 0.026) * lumaGate;
     }
-    bool emSpell = any(material.rgb > float3(0.04, 0.04, 0.04));
-    if (directLightPos.w > 0.5 && !actor && !emSpell)
+    // A lantern, crystal or authored brightmap can emit without being a spell.
+    bool emitter = max3(material.rgb) > 0.04;
+    bool casting = directLightPos.w > 0.5 && !muted;
+    bool transient = int(material.a * 255.0 + 0.5) == 253;
+    if (casting && !actor && !emitter)
         litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
-    if (!muted && emSpell)
+    if (!muted && emitter && (modernParams.y < 0.5 || (casting && transient)))
     {
         float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
@@ -177,7 +185,7 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
                   battleImpactColor.rgb * min(impactCrest * 0.015, 0.018) * bmInk;
     }
-    if (depthWetParams.y > 0.5 && ground && !emSpell && lumaGate > 0.0)
+    if (depthWetParams.y > 0.5 && ground && !emitter && lumaGate > 0.0)
     {
         // View Z is in camera units. Keep the action plane and the black matte free of haze.
         float2 anchor = battleFocusPos.z > -500.0 ? battleFocusPos.zw : battleFocusPos.xy;
@@ -193,15 +201,49 @@ float3 evalModernBattleArenaFx(float2 p, float3 litLin, float4 material, bool gr
     return litLin;
 }
 
+// The prism samples only the luminous ribbon. Restrict its filtering footprint
+// to the selected mask texel so a nearby eye or dark outline cannot bleed in.
+bool spellPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2 uv)
+{
+    float4 tap = surface(pos);
+    bool details = modernParams.y > 0.5;
+    uv = 0.0;
+    if (details)
+    {
+        if (int(tap.a * 255.0 + 0.5) != 253 || max3(tap.rgb) <= 0.04)
+            return false;
+        float2 inset = 0.5 / max(maskToSrc, 1.0);
+        pos = floor(pos) + clamp(frac(pos), inset, 1.0 - inset);
+    }
+    else if (tap.a < 0.10)
+        return false;
+    uv = clamp(srcRect.xy + pos * maskToSrc, srcRect.xy + 0.5,
+               srcRect.xy + srcRect.zw - 0.5) * invSceneSize;
+    return true;
+}
+
+float3 shadeSpellPrism(float3 baseSrgb, float3 litLin, float3 refracted, bool hdrActive)
+{
+    static const float kRefractionMix = 0.12;
+    if (modernParams.y > 0.5)
+    {
+        // Only the painted color bends. Keep accumulated light, including HDR
+        // energy above reference white, and leave the darkest inks intact.
+        float3 base = sceneLinear(baseSrgb);
+        float3 change = (sceneLinear(refracted) - base) * kRefractionMix;
+        float3 limit = min(0.045, base * 0.25);
+        return max(0.0, litLin + clamp(change, -limit, limit));
+    }
+    float3 sampleLin = hdrActive ? pow(max(refracted, 0.0), 2.2) : srgbToLinear(refracted);
+    return lerp(litLin, sampleLin, kRefractionMix);
+}
+
 float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 material,
                                int retailElem, float t, float2 maskToSrc, float2 invSceneSize,
                                bool hdrActive)
 {
     static const float kMinDispSq = 0.01;
-    static const float kMinSurfaceAlpha = 0.10;
-    static const float kRefractionMix = 0.12;
     static const float kFrostPrismOffsetX = 0.40;
-    static const float kFrostPrismMix = 0.12;
     static const float kCoronaBase = 0.75;
     static const float kCoronaAmp = 0.25;
     static const float kCoronaSpeed = 2.9;
@@ -211,35 +253,24 @@ float3 evalElementalSpellPrism(float2 p, float3 baseSrgb, float3 litLin, float4 
     static const float kHighlightCap = 0.95;
 
     float2 disp = yoshikawaSpellPrismOffset(retailElem, p, t);
-    if (dot(disp, disp) > kMinDispSq && surface(p + disp).a >= kMinSurfaceAlpha)
-    {
-        float2 duv = clamp(srcRect.xy + (p + disp) * maskToSrc, srcRect.xy + float2(0.5, 0.5),
-                           srcRect.xy + srcRect.zw - float2(0.5, 0.5)) *
-                     invSceneSize;
-        float3 dCol = scene.SampleLevel(duv, 0.0).rgb;
-        float3 dLin = hdrActive ? pow(max(dCol, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2))
-                                : srgbToLinear(dCol);
-        return lerp(litLin, dLin, kRefractionMix);
-    }
+    float2 uv;
+    if (dot(disp, disp) > kMinDispSq && spellPrismTap(p + disp, maskToSrc, invSceneSize, uv))
+        return shadeSpellPrism(baseSrgb, litLin, scene.SampleLevel(uv, 0.0).rgb, hdrActive);
     if (retailElem == kSpellElemFrost)
     {
         float2 off = float2(kFrostPrismOffsetX, 0.0);
-        if (surface(p + off).a >= kMinSurfaceAlpha && surface(p - off).a >= kMinSurfaceAlpha)
-        {
-            float2 uvR = clamp(srcRect.xy + (p + off) * maskToSrc, srcRect.xy + float2(0.5, 0.5),
-                               srcRect.xy + srcRect.zw - float2(0.5, 0.5)) *
-                         invSceneSize;
-            float2 uvB = clamp(srcRect.xy + (p - off) * maskToSrc, srcRect.xy + float2(0.5, 0.5),
-                               srcRect.xy + srcRect.zw - float2(0.5, 0.5)) *
-                         invSceneSize;
-            float3 prism = float3(scene.SampleLevel(uvR, 0.0).r, baseSrgb.g,
-                                  scene.SampleLevel(uvB, 0.0).b);
-            float3 pLin = hdrActive ? pow(max(prism, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2))
-                                    : srgbToLinear(prism);
-            return lerp(litLin, pLin, kFrostPrismMix);
-        }
-        return litLin;
+        float2 uvB;
+        if (!spellPrismTap(p + off, maskToSrc, invSceneSize, uv) ||
+            !spellPrismTap(p - off, maskToSrc, invSceneSize, uvB))
+            return litLin;
+        float3 prism = float3(scene.SampleLevel(uv, 0.0).r, baseSrgb.g,
+                              scene.SampleLevel(uvB, 0.0).b);
+        return shadeSpellPrism(baseSrgb, litLin, prism, hdrActive);
     }
+    // A travelling prism passes through zero at each reversal. Switching to
+    // a corona there would add an unrelated pulse twice per wave.
+    if (modernParams.y > 0.5 && retailElem != 0 && retailElem != kSpellElemHoly)
+        return litLin;
     float corona =
         kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
     float gain = (retailElem == kSpellElemHoly) ? kHolyCoronaGain : kCoronaGain;

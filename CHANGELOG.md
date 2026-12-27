@@ -12,9 +12,10 @@ All user-visible changes to the port. The format follows
   - Integrated 1 directional key light + up to 3 independently shadowed 3D local lights (`LightVis`
     MRT with single-output `kLightAoSingleSpv` fallback), pose-following character cast shadows with
     Dauna battle floor depth fix, PCSS cast and actor contact shadows, 6-combatant party/enemy
-    presence, 12 new battle `ParticleKind` SDF shapes (28 total) with scale-aware combat sizing and
-    lifetime animation encoding, rotated tangent normal maps, and independent ORM/normal synthesis
-    across all 45 SPIR-V 1.3 shaders.
+    presence, 12 new battle `ParticleKind` SDF shapes (28 total) with 25 animated procedural combat
+    motifs, locked impact poses, bounded luminous prism and element tinting, scale-aware combat
+    sizing and lifetime animation encoding, rotated tangent normal maps, and independent ORM/normal
+    synthesis across all 45 SPIR-V 1.3 shaders.
   - Organized Day/Night Cycle, Weather, and Color Grade choices chronologically and by category
     while preserving all saved TOML/CLI IDs, and coupled solar-arc elevation, weather/overcast
     shadow penumbra diffusion, outdoor-gated wetness, and time-of-day/weather fog palettes in

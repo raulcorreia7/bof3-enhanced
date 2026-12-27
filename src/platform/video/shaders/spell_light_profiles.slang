@@ -70,7 +70,10 @@ public float3 tintSpellCore(float3 color, int elementHint)
     float peak = max(color.r, max(color.g, color.b));
     float spread = peak - min(color.r, min(color.g, color.b));
     float weight = smoothstep(0.66, 0.96, peak) * (1.0 - smoothstep(0.04, 0.22, spread));
-    return color * lerp(float3(1.0, 1.0, 1.0), spellElementTint(elementHint), 0.56 * weight);
+    // Neutral atlas and polygon profiles can already carry the element hue.
+    // Aim at one common tint instead of multiplying the emission a second time.
+    float3 core = peak * lerp(float3(1.0, 1.0, 1.0), spellElementTint(elementHint), 0.56);
+    return lerp(color, min(color, core), weight);
 }
 
 public bool flatBattleFlash(uint tpage, uint dither)
