@@ -10,6 +10,15 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- **Optional Diorama Preset, Diorama Details & Visual Accessibility**
+  - Added the optional **Diorama** scene preset combining local lighting with party and battle
+    target focus, plus separate shaded and sunlit terrain tinting for material packs.
+  - Added **Diorama Details** (FP16 linear lighting, haze, and bloom; scene tone curve before HUD
+    composition; terrain-only FXAA/SMAA/CMAA2 and sprite-aware SSAA; grounded foot shade and warm
+    floor bounce; distant depth haze; lamp beams and dust; per-texel VRAM emitter panes; and ORM
+    red-channel ambient occlusion).
+  - Added **Reduced Motion** (disabling added shake, flicker, particles, and impact ripples) and
+    independent controls for spell sparks and combat hit effects.
 - **Friendly Gamer CLI Flags**
   - Added ergonomic top-level flags (`--disc`, `--save-dir`, `--widescreen`, `--preset`,
     `--difficulty`, `--dragon-tier`, `--fps`, `--vsync`, `--scale`, `--mute`, `--fullscreen`,
@@ -28,10 +37,19 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
-- **Physical-Leading Combat Scaling & Dragon Tier 0-20**
+- **Khronos Slang 2026 Shader Pipeline & Vulkan 1.1+ / SPIR-V 1.3**
+  - Migrated all 57 shader sources from GLSL to Khronos Slang (`v2026.24.2`, `-std 2026`) targeting
+    production-stable SPIR-V 1.3 (`vulkan1.1`) across build, CI, and live shader hot-reload, with
+    Vulkan 1.1+ device negotiation and clean software-renderer fallback on older drivers.
+- **Bit-Exact SPU SIMD Micro-Kernels**
+  - Added runtime-dispatched 0-LSB SSE2 and AVX2 Gaussian voice mix-add kernels
+    (`src/console/spu/spu_voice.cpp`) and 4-wide SSE2 Studio HD comb filtering
+    (`src/console/spu/spu_reverb.cpp`).
+- **Physical-Leading Combat Scaling, Dragon Tier 0-20 & Linear-JRPG Glossary**
   - Extended both-sides Dragon Tier scaling up to `DT 20` with physical-leading damage balance,
-    dynamic seeded enemy pack counts (`RollDynamicReinforcementCount`), and single-shout AoE spell
-    crit deduplication.
+    dynamic seeded enemy pack counts (`RollDynamicReinforcementCount`), single-shout AoE spell crit
+    deduplication, linear-JRPG progression documentation, and a plain-language Scaling Glossary
+    across docs and the in-game Pocket Guide.
   - Verified 392,810 combat permutations in `balance-sim` with 0 invariant violations and 0 stalls,
     and regenerated all 6 Python balance curve charts in `docs/assets/scaling/`.
 - **Shift-Left Architecture, Monolith Dismantles & Zero-Alloc Hotpaths**
@@ -44,10 +62,29 @@ All user-visible changes to the port. The format follows
     formatting buffers and skipped per-batch render-override mutex lookups when no overrides are
     loaded (`src/platform/video/sdl/draw.cpp`).
   - Consolidated documentation into focused guides (`docs/rendering.md`, `docs/overlay.md`,
-    `docs/testing.md`, `docs/scaling-balance.md`, `docs/dev-room.md`).
+    `docs/testing.md`, `docs/scaling-balance.md`, `docs/dev-room.md`) with plain player-facing copy.
 
 ### Fixed
 
+- **Wyndia Castle Save-Load Soft-Lock, World Map Widescreen & Slowdown Input**
+  - Expanded native GPU primitive ring 7.1x (`0x9000` -> `0x40000` per page), expanded native actor
+    and panel capacities (`AREA_GRID_ACTOR_CAPACITY` `40 -> 128`, `PANEL_SORT_ITEM_CAPACITY`
+    `100 -> 256`, `AREA_DRAW_ACTOR_CAPACITY` `30 -> 64`), and depth-sorted extended widescreen cell
+    records per slice so World Map fishing spots and dense town props remain visible.
+  - Hardened party rebuild, Wyndia Castle basement script recovery, message/scenario load resets,
+    and widescreen UI panel dispatch (`bof3-decomp` #4097 and #4098) to prevent dialog soft-locks
+    after loading saves.
+  - Preserved retail walk/slowdown speed when Fast Run is active and resolved fast-forward
+    hold/toggle override races.
+- **HD-2D Depth, Lighting, HDR, Display Filters & Widescreen Capture Fixes**
+  - Restored scene depth for focus blur, fog, surface normals, and occlusion (including focus blur
+    with lighting off) and preserved isolated interface layers when changing effects.
+  - Corrected Earth and Wind spell lighting, suppression rules, particle light spill, shadow
+    strength, and game-tick weather pacing across presentation rates.
+  - Kept HDR supersampling in floating point, preserved display encoding when FSR1 falls back,
+    preserved menu whites under scene tone curves across SDR/scRGB/PQ, eliminated colored stripes
+    from CRT/LCD/NTSC filters on small displays, kept scenery edges stable when menus open, and
+    fixed sporadic widescreen battle capture shifts and stale material cache reuse on pack switch.
 - **Victory Screen Confirmation & Battle-Entry Hardening**
   - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
     action input (respecting in-game and host button remapping) instead of skipping through on held

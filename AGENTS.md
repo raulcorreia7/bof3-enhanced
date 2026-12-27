@@ -26,7 +26,7 @@
 - For battle behind-occluder reveal (`display.battle_occlusion_reveal`), super-ultrawide (32:9 /
   32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw
   guardband (`kWidescreenRenderGuardCols`, `Port_RingInset`), start at
-  [src/platform/video/shaders/battle_reveal.frag.glsl](src/platform/video/shaders/battle_reveal.frag.glsl),
+  [src/platform/video/shaders/battle_reveal.frag.slang](src/platform/video/shaders/battle_reveal.frag.slang),
   [src/console/gpu/video.h](src/console/gpu/video.h), and
   [src/game/hooks/hook_camera.cpp](src/game/hooks/hook_camera.cpp).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <lua.h>
 #include <lualib.h>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>

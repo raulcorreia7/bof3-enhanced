@@ -78,9 +78,9 @@ if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     endif()
 endif()
 
-find_program(ENHANCED_GLSLANG_VALIDATOR glslangValidator)
-if(ENHANCED_GLSLANG_VALIDATOR)
-    file(GLOB ENHANCED_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
+find_program(ENHANCED_SLANGC slangc)
+if(ENHANCED_SLANGC)
+    file(GLOB ENHANCED_SHADER_SLANG_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.slang")
     set(ENHANCED_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
     set(ENHANCED_GENERATED_SPV_HEADER "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
     set(ENHANCED_GENERATED_SPV_SOURCE "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.c")
@@ -90,11 +90,11 @@ if(ENHANCED_GLSLANG_VALIDATOR)
                "${ENHANCED_GENERATED_SPV_STAMP}"
         COMMAND
             "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build_shaders.py"
-            --glslang "${ENHANCED_GLSLANG_VALIDATOR}"
+            --slangc "${ENHANCED_SLANGC}"
             --out "${ENHANCED_GENERATED_SPV_HEADER}"
             --stamp "${ENHANCED_GENERATED_SPV_STAMP}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.py" ${ENHANCED_SHADER_GLSL_SOURCES}
-        COMMENT "Compiling GLSL shaders to SPIR-V data"
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.py" ${ENHANCED_SHADER_SLANG_SOURCES}
+        COMMENT "Compiling Slang shaders to SPIR-V data"
         VERBATIM
     )
     add_library(psx_spv STATIC "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}")

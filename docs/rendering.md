@@ -1,9 +1,8 @@
 # Rendering: PGXP, widescreen, motion smoothing, and RGB24 video
 
-Breath of Fire III Enhanced keeps PS1 simulation, ordering tables, canonical VRAM, and save states
-bit-exact while upgrading host presentation through four presentation-only pipelines: subpixel
-geometry precision (PGXP), true widescreen/ultrawide extension, 60 to 240+ Hz pre-projection motion
-smoothing, and clean RGB24 video transitions.
+Enhanced keeps subpixel projection, widescreen extension, scene lighting, focus blur, high-refresh
+motion smoothing and RGB24 video processing on the presentation side. The PS1 simulation still uses
+the original ordering tables and canonical VRAM.
 
 See [Architecture](architecture.md) for renderer boundaries, [Settings](settings.md) for `[display]`
 options, [Routes](routes.md#vblank-timing-and-cadence) for VBlank cadence measurement, and
@@ -17,7 +16,7 @@ The PS1 GTE (`RTPS` / `RTPT`) projects 3D vertices into integer 16-bit screen co
 `POLY_GT3/4`). Above `1x` internal resolution, that causes vertex snapping on the `320x240` grid and
 affine texture warping on oblique surfaces.
 
-Non-Vanilla look presets enable `video.precise_geometry`; the base default config leaves it off, and
+Non-Vanilla look presets enable `video.precise_geometry`, including the default Modern HD look.
 `--vanilla` disables it.
 
 - **Sideband capture:** The native GTE wrapper tracks projected position, floating-point depth, and
@@ -39,6 +38,54 @@ Non-Vanilla look presets enable `video.precise_geometry`; the base default confi
 
 Run `ctest --preset linux-x64 -R geometry_route_test -V` with `BOF3_DISC` set to replay six scenes
 at 1x and 4x with smoothing on and off and check shared edges.
+
+## Scene depth and lighting
+
+The [Diorama scene preset](settings.md#atmosphere-and-lighting) combines the following effects.
+
+- **Depth.** The mask pass interpolates reciprocal camera depth across tracked world triangles and
+  stores positive camera Z in a second color attachment. Zero means no tracked receiver. Flat
+  sprites and the HUD cannot supply a focus plane. Each display page keeps its own projection focal
+  length. Interpolated frames sample the corresponding intermediate page. This attachment never
+  changes draw order or the PS1 depth registers.
+- **Focus.** Depth of field requests depth even with lighting off. It samples the ground below the
+  leader or battle target and probes eight logical pixels to either side. An unavailable anchor
+  falls back near screen center. The blur rejects untracked pixels and taps across depth jumps
+  greater than six percent. Unsupported devices and pages without valid depth skip the pass.
+- **Light.** Radiance cascades sample visible emission and opacity. Medium uses a four-pixel base
+  spacing and five levels. High halves the spacing and adds a level to preserve reach. Ultra refines
+  more distant visibility. A bright source behind a thin wall can still leak if the wall covers no
+  samples. Screen-space lighting cannot see geometry or sources outside its inputs.
+- **Emitters.** Projection and viewport culling precede the sixteen-light selection. Up to eight
+  particle lights can use free slots when lighting is enabled. Explicit spell suppression also
+  applies with All Lighting enabled. Flash Reduction limits spell emphasis and disables shafts.
+  [Material packs](packs.md#scene-lighting) can supply shade and key colors.
+- **Motion.** Weather advances once per guest video tick at 50 or 60 Hz. Repeat presentations do not
+  advance it. The renderer catches up at most six ticks and takes one step after a longer gap. The
+  resulting particles are presentation effects and are excluded from machine digests.
+
+### Diorama Details
+
+The Diorama scene enables these refinements. Other scenes leave them off unless selected manually.
+
+- **Light and depth.** The floor near the feet supplies a small amount of reflected color. Contact
+  shadows fade above the soles. Depth fog compares camera depth with the ground near the focus
+  point. Only more distant terrain receives haze. Light beams use visible light, blockers and depth
+  where available. Dust follows game time and camera movement. Entries in a
+  [material pack](packs.md#companion-pbr-maps-and-render-overrides) can define individual emitters.
+- **Edges.** FXAA, SMAA and CMAA2 use the scene mask to exclude sprites and their immediate
+  neighbors from the final blend. The 2x supersampling resolve keeps the center sample of protected
+  pixels. The mask follows the current display page or interpolated frame. HUD and fade layers join
+  the image after world effects.
+- **Brightness.** On capable devices, lighting, fog and bloom share linear, 16-bit floating-point
+  color. The renderer applies tone mapping to the scene before compositing the game interface.
+  Opaque menu white stays at the selected paper white. Scaling and screen effects precede the final
+  SDR, scRGB or HDR10 encoding. A display effect such as CRT can still change the whole picture.
+  Without floating-point targets the renderer uses the standard color range.
+- **Scaling.** Sharp Bilinear first enlarges by a whole number. Pixel Art AA blends across edges
+  according to the final pixel size. FSR1 skips its enlargement stage for a native-size page, even
+  inside a larger texture. At small sizes, LCD subpixels and TV scan lines fade separately. Combined
+  NTSC and CRT modes apply scan lines once.
 
 ## Widescreen and ultrawide rendering
 
@@ -170,11 +217,11 @@ Run the unit and GPU conformance suites without game data:
 
 ```sh
 SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset linux-x64 --output-on-failure \
-  -R "game_test|hook_order_test|engine_test|gpu_conformance_test"
+  -R "game_test|hook_order_test|engine_test|gpu_conformance_(core|lighting|post)_test"
 ```
 
 Set `TEST_GPU_MOTION_SHOTS=/path/to/dir` to capture offscreen Vulkan motion comparison PNGs from
-`gpu_conformance_test`.
+`gpu_conformance_post_test`.
 
 Known limitations:
 

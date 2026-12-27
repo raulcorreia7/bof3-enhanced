@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -175,7 +176,11 @@ constexpr auto kCombatBoundsFields = std::make_tuple(
 constexpr auto kDirectorModeFields =
     std::make_tuple(Field("max_drift", &DirectorModeTuning::max_drift, 0, kWorldTierMax),
                     Field("escalate_tension", &DirectorModeTuning::escalate_tension, 10, 500),
-                    Field("stomp_threshold", &DirectorModeTuning::stomp_threshold, 1, 20));
+                    Field("stomp_threshold", &DirectorModeTuning::stomp_threshold, 1, 20),
+                    Field("boss_clean_delta", &DirectorModeTuning::boss_clean_delta, 0, 200),
+                    Field("chain_step_battles", &DirectorModeTuning::chain_step_battles, 0, 30),
+                    Field("chain_tension_bonus", &DirectorModeTuning::chain_tension_bonus, 0, 100),
+                    Field("rest_relax_steps", &DirectorModeTuning::rest_relax_steps, 0, 5));
 
 constexpr auto kEnemyOverrideFields = std::make_tuple(
     Field("hp_mult", &EnemyScalingOverride::hp_mult, 0.05, 50.0),
@@ -354,11 +359,7 @@ ParseNamedSubtables(const toml::table& parent,
                                     std::string(sub_name) + "'");
             return false;
         }
-        std::string sec_label;
-        sec_label.reserve(parent_name.size() + 1U + sub_name.size());
-        sec_label.append(parent_name);
-        sec_label.push_back('.');
-        sec_label.append(sub_name);
+        const std::string sec_label = std::format("{}.{}", parent_name, sub_name);
         const auto* sub_tbl = node.as_table();
         if (sub_tbl == nullptr)
         {

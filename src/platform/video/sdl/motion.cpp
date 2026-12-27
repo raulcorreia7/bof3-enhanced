@@ -481,7 +481,7 @@ int CameraTranslationTravelBoost(const CameraPairContext& cam) noexcept
     return std::min(screen_travel - kNormalWalkThresholdPx, kMaxTranslationBoostPx);
 }
 
-CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
+const CameraPairContext& GetCachedMidpointCamera(const FieldMotion& motion) noexcept
 {
     struct Cache
     {
@@ -1619,17 +1619,15 @@ void ClearFractionalTargets(FieldMotion& motion)
     motion.msaa_dirty_rect = motion.msaa_target ? clear_rect : SDL_Rect{0, 0, 0, 0};
     motion.msaa_needs_resolve = false;
     gpu.present.pages[page_idx].battle_reveal_midpoint = false;
+    gpu.present.pages[page_idx].scene_depth_midpoint = false;
     if (!frac.has_light_mask)
     {
         return;
     }
     const SDL_Rect page_clear{0, motion.page, static_cast<int>(motion.width), kPageHeight};
     ClearPostPage(PostSlot::LightMidpoint, motion.width, page_clear);
-    if (gpu.targets.scene_depth_mrt_supported)
-    {
+    gpu.present.pages[page_idx].scene_depth_midpoint =
         ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, motion.width, page_clear);
-        gpu.present.pages[page_idx].scene_depth_midpoint = true;
-    }
     if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
     {
         constexpr std::uint8_t kFlatNormalByte = 128U;

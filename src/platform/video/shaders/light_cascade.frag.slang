@@ -1,0 +1,217 @@
+import color_space;
+
+struct FragmentInput
+{
+    [[vk::location(0)]] float2 vUv : LOCATION0;
+    float4 fragCoord : SV_Position;
+};
+
+[[vk::binding(0, 2)]] Sampler2D field;
+[[vk::binding(1, 2)]] Sampler2D farther;
+
+[[vk::binding(0, 3)]]
+cbuffer CascadeUbo
+{
+    float4 grid;
+    float4 extent;
+    float4 params;
+};
+
+static const int kBaseRays = 8;
+
+// Step-length-invariant Beer-Lambert raymarch so cascade transitions never ring or double-count.
+float3 march(float2 start, float2 end, float3 incident, float2 invFieldSize, float decayRate)
+{
+    float2 delta = end - start;
+    float dist = length(delta);
+    if (dist < 1e-3)
+        return incident;
+
+    int steps = max(1, int(ceil(dist)));
+    float invSteps = 1.0 / float(steps);
+    float dt = dist * invSteps;
+    float2 stepUV = (delta * invSteps) * invFieldSize;
+    float2 uv = start * invFieldSize + stepUV * 0.5;
+    float attenStep = exp2(-decayRate * kLog2E * dt);
+    float transmission = 1.0;
+    float3 sum = float3(0.0, 0.0, 0.0);
+
+    for (int i = 0; i < steps; ++i, uv += stepUV)
+    {
+        if (any(uv < float2(0.0, 0.0)) || any(uv >= float2(1.0, 1.0)))
+            return sum;
+        float4 s = field.SampleLevel(uv, 0.0);
+        if (s.a >= 0.995)
+            return sum + transmission * s.rgb;
+        if (s.a > 1e-4)
+        {
+            float transSample = dt >= 0.999 ? (1.0 - s.a) : pow(1.0 - s.a, dt);
+            float alpha = 1.0 - transSample;
+            sum += transmission * s.rgb * (alpha / s.a);
+            transmission *= transSample * attenStep;
+        }
+        else
+        {
+            // Transparent space carries distributed source radiance.
+            sum += transmission * s.rgb * dt;
+            transmission *= attenStep;
+        }
+        if (transmission < 0.004)
+            return sum;
+    }
+    return sum + transmission * incident;
+}
+
+float3 sampleFarBilinear(float2 size, float2 next, int direction, float2 invFarSize)
+{
+    float tileX = size.x * float(direction);
+    float2 farUv = float2(clamp(tileX + next.x + 0.5, tileX + 0.5, tileX + size.x - 0.5),
+                          next.y + 0.5) *
+                   invFarSize;
+    return farther.SampleLevel(farUv, 0.0).rgb;
+}
+
+// C0 uses eight directions. Other levels index their own tile directly.
+float3 sampleFarCorner(float2 size, float2 q, int dir, bool smoothC0)
+{
+    float3 center = farther.Load(int3(int(size.x * float(dir) + q.x), int(q.y), 0)).rgb;
+    if (!smoothC0)
+        return center;
+    int prevDir = (dir + kBaseRays - 1) & (kBaseRays - 1);
+    int nextDir = (dir + 1) & (kBaseRays - 1);
+    float3 prevC = farther.Load(int3(int(size.x * float(prevDir) + q.x), int(q.y), 0)).rgb;
+    float3 nextC = farther.Load(int3(int(size.x * float(nextDir) + q.x), int(q.y), 0)).rgb;
+    return center * 0.64 + (prevC + nextC) * 0.18;
+}
+
+float3 mergeRay(float2 probe, int direction, float angleJitter, float invCount,
+                float2 invFieldSize, float2 invFarSize, float decayRate, bool isC0,
+                float2 farSize, float farStride)
+{
+    float angle = (float(direction) + 0.5 + angleJitter) * invCount;
+    float2 axis = float2(cos(angle), sin(angle));
+    float2 start = probe + axis * params.x;
+    float2 offset = axis * params.y;
+    if (params.z == 0.0)
+        return march(start, probe + offset, float3(0.0, 0.0, 0.0), invFieldSize, decayRate);
+
+    float2 next = clamp(probe / farStride - 0.5, float2(0.0, 0.0), farSize - 1.0);
+
+    bool refine = params.w >= 1.0 || (params.w > 0.0 && grid.z <= 8.0);
+    if (!refine && !isC0)
+    {
+        // Align march endpoint with the bilinearly interpolated far probe and clamp inside tile.
+        float2 farPos = (next + 0.5) * farStride;
+        float2 endPos = farPos + offset;
+        float3 farLight = sampleFarBilinear(farSize, next, direction, invFarSize);
+        return march(start, endPos, farLight, invFieldSize, decayRate);
+    }
+
+    // Bilinear fix: march from near interval start to each of the 4 far-probe interval starts.
+    // Also applied at C0 in low quality for smooth, ringing-free reconstruction.
+    float2 baseQ = floor(next);
+    float2 fracQ = next - baseQ;
+    float3 sum = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 corner = float2(float(i & 1), float(i >> 1));
+        float2 weight = lerp(1.0 - fracQ, fracQ, corner);
+        float w = weight.x * weight.y;
+        if (w <= 0.0)
+            continue;
+        float2 q = min(baseQ + corner, farSize - 1.0);
+        float3 farLight = sampleFarCorner(farSize, q, direction, isC0);
+        float2 endPos = (q + 0.5) * farStride + offset;
+        sum += w * march(start, endPos, farLight, invFieldSize, decayRate);
+    }
+    return sum;
+}
+
+// Cache the 4 far-probe corners once per C0 direction and march both angular sub-rays against them.
+float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldSize,
+                   float2 invFarSize, float decayRate, float2 farSize, float farStride)
+{
+    if (params.z == 0.0)
+    {
+        return mergeRay(probe, direction, -0.25, invCount, invFieldSize, invFarSize, decayRate,
+                        true, farSize, farStride) +
+               mergeRay(probe, direction, 0.25, invCount, invFieldSize, invFarSize, decayRate,
+                        true, farSize, farStride);
+    }
+    float2 next = clamp(probe / farStride - 0.5, float2(0.0, 0.0), farSize - 1.0);
+    float2 baseQ = floor(next);
+    float2 fracQ = next - baseQ;
+    float3 farLights[4];
+    float2 endBases[4];
+    float weights[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 corner = float2(float(i & 1), float(i >> 1));
+        float2 weight = lerp(1.0 - fracQ, fracQ, corner);
+        weights[i] = weight.x * weight.y;
+        if (weights[i] <= 0.0)
+        {
+            farLights[i] = float3(0.0, 0.0, 0.0);
+            endBases[i] = float2(0.0, 0.0);
+            continue;
+        }
+        float2 q = min(baseQ + corner, farSize - 1.0);
+        farLights[i] = sampleFarCorner(farSize, q, direction, true);
+        endBases[i] = (q + 0.5) * farStride;
+    }
+    float3 total = float3(0.0, 0.0, 0.0);
+    static const float kJitters[2] = { -0.25, 0.25 };
+    for (int s = 0; s < 2; ++s)
+    {
+        float angle = (float(direction) + 0.5 + kJitters[s]) * invCount;
+        float2 axis = float2(cos(angle), sin(angle));
+        float2 start = probe + axis * params.x;
+        float2 offset = axis * params.y;
+        float3 sum = float3(0.0, 0.0, 0.0);
+        for (int i = 0; i < 4; ++i)
+        {
+            if (weights[i] <= 0.0)
+                continue;
+            float2 endPos = endBases[i] + offset;
+            sum += weights[i] * march(start, endPos, farLights[i], invFieldSize, decayRate);
+        }
+        total += sum;
+    }
+    return total;
+}
+
+[shader("fragment")]
+float4 main(FragmentInput input) : SV_Target0
+{
+    int tile = int(input.fragCoord.x / grid.x);
+    float2 probe =
+        (floor(float2(glslMod(input.fragCoord.x, grid.x), input.fragCoord.y)) + 0.5) * grid.z;
+    bool isC0 = grid.w == 1.0;
+    int rays = isC0 ? kBaseRays : 2;
+    int totalDirs = int(grid.w) * rays;
+    float invCount = kTwoPi / float(totalDirs);
+    float2 invFieldSize = 1.0 / float2(texSize2D(field));
+    float2 invFarSize = 1.0 / float2(texSize2D(farther));
+    float2 farSize = ceil(grid.xy * 0.5);
+    float farStride = grid.z * 2.0;
+    // Quality changes probe spacing, never absorption per logical pixel.
+    static const float decayRate = 0.020;
+
+    float3 sum = float3(0.0, 0.0, 0.0);
+    if (isC0)
+    {
+        // Two angular sub-samples per C1 cone remove discrete 8-ray penumbra striping at C0.
+        for (int i = 0; i < rays; ++i)
+        {
+            sum += mergeC0Pair(probe, i, invCount, invFieldSize, invFarSize, decayRate, farSize,
+                               farStride);
+        }
+        return float4(sum / float(rays * 2), 1.0);
+    }
+    for (int i = 0; i < rays; ++i)
+    {
+        sum += mergeRay(probe, tile * rays + i, 0.0, invCount, invFieldSize, invFarSize,
+                        decayRate, false, farSize, farStride);
+    }
+    return float4(sum / float(rays), 1.0);
+}

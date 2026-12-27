@@ -296,12 +296,24 @@ class ITextureUpscaler;
 
 namespace detail
 {
+// Storage precision and signal encoding are independent. The classic path also
+// uses FP16 targets for over-white game RGB on HDR displays.
+enum class SceneColor : std::uint8_t
+{
+    GameRgb,
+    Linear,
+    DisplayRgb,
+};
+
 struct PassSource
 {
     SDL_GPUTexture* tex = nullptr;
     SDL_Rect rect{0, 0, 0, 0};
     unsigned tex_w = 0;
     unsigned tex_h = 0;
+    SceneColor color = SceneColor::GameRgb;
+
+    [[nodiscard]] bool Linear() const noexcept { return color == SceneColor::Linear; }
 };
 
 using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
@@ -312,7 +324,7 @@ using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
                               DisplayEffect disp_effect, int& output_filter,
-                              const SDL_Rect& orig_src_rect, int page_y);
+                              const SDL_Rect& orig_src_rect, int page_y, bool midpoint);
 }
 
 enum class SurfaceLifecycleState : std::uint8_t

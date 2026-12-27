@@ -333,6 +333,8 @@ struct WeatherState
     std::mutex mutex;
     std::atomic<std::size_t> active_count{0U};
     std::atomic<bool> vanilla_disabled_atomic{false};
+    std::atomic<bool> has_weather_config{false};
+    std::atomic<float> logical_view_w_atomic{kBaseViewWidth};
     bool vanilla_disabled = false;
     bool has_global_override = false;
     float logical_view_w = kBaseViewWidth;
@@ -1187,12 +1189,47 @@ bool IsWeatherVanillaDisabled() noexcept
     return State().vanilla_disabled_atomic.load(std::memory_order_acquire);
 }
 
+bool IsWeatherConfigActive(const WeatherConfig& cfg) noexcept
+{
+    return cfg.enabled && cfg.intensity > 0.0F && cfg.preset != WeatherPreset::Clear;
+}
+
+void RefreshHasWeatherConfigLocked(WeatherState& st) noexcept
+{
+    bool active = (st.has_global_override && IsWeatherConfigActive(st.global_override)) ||
+                  IsWeatherConfigActive(st.pack_table.global);
+    if (!active)
+    {
+        for (const auto& ov : st.area_overrides)
+        {
+            if (ov.has_value() && IsWeatherConfigActive(*ov))
+            {
+                active = true;
+                break;
+            }
+        }
+    }
+    if (!active)
+    {
+        for (const auto& ov : st.pack_table.area_overrides)
+        {
+            if (ov.has_value() && IsWeatherConfigActive(*ov))
+            {
+                active = true;
+                break;
+            }
+        }
+    }
+    st.has_weather_config.store(active, std::memory_order_release);
+}
+
 void SetWeatherOverride(const WeatherConfig& config) noexcept
 {
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
     st.has_global_override = true;
     st.global_override = config;
+    RefreshHasWeatherConfigLocked(st);
 }
 
 void ClearWeatherOverride() noexcept
@@ -1201,6 +1238,7 @@ void ClearWeatherOverride() noexcept
     const WeatherLockGuard lock(st.mutex);
     st.has_global_override = false;
     st.global_override = {};
+    RefreshHasWeatherConfigLocked(st);
 }
 
 void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) noexcept
@@ -1210,6 +1248,7 @@ void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) 
     if (area_id < st.area_overrides.size())
     {
         st.area_overrides[area_id] = config;
+        RefreshHasWeatherConfigLocked(st);
     }
 }
 
@@ -1220,6 +1259,7 @@ void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept
     if (area_id < st.area_overrides.size())
     {
         st.area_overrides[area_id].reset();
+        RefreshHasWeatherConfigLocked(st);
     }
 }
 
@@ -1228,6 +1268,7 @@ void SetPackWeatherTable(const WeatherPresetTable& table) noexcept
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
     st.pack_table = table;
+    RefreshHasWeatherConfigLocked(st);
 }
 
 void ClearWeatherModOverrides() noexcept
@@ -1243,6 +1284,7 @@ void ClearWeatherModOverrides() noexcept
     }
     st.pool.Reset();
     st.active_count.store(0U, std::memory_order_release);
+    st.has_weather_config.store(false, std::memory_order_release);
 }
 
 WeatherConfig GetEffectiveWeather(std::uint16_t area_id) noexcept
@@ -1290,6 +1332,10 @@ bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
     {
         return true;
     }
+    if (!st.has_weather_config.load(std::memory_order_acquire))
+    {
+        return false;
+    }
     const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled)
     {
@@ -1306,8 +1352,14 @@ bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
 void SetWeatherLogicalViewWidth(float width) noexcept
 {
     auto& st = State();
+    const float clamped = std::max(kBaseViewWidth, width);
+    if (st.logical_view_w_atomic.load(std::memory_order_relaxed) == clamped)
+    {
+        return;
+    }
     const WeatherLockGuard lock(st.mutex);
-    st.logical_view_w = std::max(kBaseViewWidth, width);
+    st.logical_view_w = clamped;
+    st.logical_view_w_atomic.store(clamped, std::memory_order_relaxed);
 }
 
 namespace

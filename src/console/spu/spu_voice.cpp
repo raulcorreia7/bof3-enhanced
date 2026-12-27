@@ -8,6 +8,10 @@
 #include <cstring>
 #include <numbers>
 
+#ifdef REVERB_ARCH_X86
+  #include <immintrin.h>
+#endif
+
 namespace psx
 {
 using namespace detail;
@@ -844,6 +848,133 @@ inline void AccumSimpleVoiceSample(std::int32_t* dl, std::int32_t* dr, std::int3
         rr[k] += vr;
     }
 }
+
+#ifdef REVERB_ARCH_X86
+template <bool ReverbSend>
+REVERB_TARGET_SSE2 void RenderSimpleVoiceGaussSse2(const std::int16_t* gwin, std::uint32_t& counter,
+                                                   std::uint32_t step, int count, std::int32_t env,
+                                                   std::int32_t vl_cur, std::int32_t vr_cur,
+                                                   std::int32_t* dl, std::int32_t* dr,
+                                                   std::int32_t* rl, std::int32_t* rr) noexcept
+{
+    const __m128i ones = _mm_set1_epi16(1);
+    int k = 0;
+    for (; k + 4 <= count; k += 4)
+    {
+        const std::uint32_t c0 = counter;
+        const std::uint32_t c1 = c0 + step;
+        const std::uint32_t c2 = c1 + step;
+        const std::uint32_t c3 = c2 + step;
+        counter = c3 + step;
+
+        const __m128i s01 = _mm_unpacklo_epi64(
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c0 >> kPitchShift))),
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c1 >> kPitchShift))));
+        const __m128i g01 =
+            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c0 >> kGaussIndexShift) & kGaussIndexMask].data())),
+                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c1 >> kGaussIndexShift) & kGaussIndexMask].data())));
+        const __m128i p01 = _mm_or_si128(_mm_slli_epi16(_mm_mulhi_epi16(g01, s01), 1),
+                                         _mm_srli_epi16(_mm_mullo_epi16(g01, s01), 15));
+
+        const __m128i s23 = _mm_unpacklo_epi64(
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c2 >> kPitchShift))),
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c3 >> kPitchShift))));
+        const __m128i g23 =
+            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c2 >> kGaussIndexShift) & kGaussIndexMask].data())),
+                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c3 >> kGaussIndexShift) & kGaussIndexMask].data())));
+        const __m128i p23 = _mm_or_si128(_mm_slli_epi16(_mm_mulhi_epi16(g23, s23), 1),
+                                         _mm_srli_epi16(_mm_mullo_epi16(g23, s23), 15));
+
+        // Sum each 4-tap group in exact 32-bit integers without 16-bit overflow.
+        const __m128i m01 = _mm_madd_epi16(p01, ones);
+        const __m128i m23 = _mm_madd_epi16(p23, ones);
+        const __m128i even = _mm_castps_si128(
+            _mm_shuffle_ps(_mm_castsi128_ps(m01), _mm_castsi128_ps(m23), _MM_SHUFFLE(2, 0, 2, 0)));
+        const __m128i odd = _mm_castps_si128(
+            _mm_shuffle_ps(_mm_castsi128_ps(m01), _mm_castsi128_ps(m23), _MM_SHUFFLE(3, 1, 3, 1)));
+        const __m128i acc = _mm_add_epi32(even, odd);
+        alignas(16) std::int16_t raw8[8];
+        _mm_store_si128(reinterpret_cast<__m128i*>(raw8),
+                        _mm_packs_epi32(acc, _mm_setzero_si128()));
+        for (int j = 0; j < 4; ++j)
+        {
+            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k + j, raw8[j], env, vl_cur, vr_cur);
+        }
+    }
+    for (; k < count; ++k)
+    {
+        const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
+        AccumSimpleVoiceSample<ReverbSend>(
+            dl, dr, rl, rr, k, InterpolateGaussPtr(gwin + idx, counter), env, vl_cur, vr_cur);
+        counter += step;
+    }
+}
+
+template <bool ReverbSend>
+REVERB_TARGET_AVX2 void RenderSimpleVoiceGaussAvx2(const std::int16_t* gwin, std::uint32_t& counter,
+                                                   std::uint32_t step, int count, std::int32_t env,
+                                                   std::int32_t vl_cur, std::int32_t vr_cur,
+                                                   std::int32_t* dl, std::int32_t* dr,
+                                                   std::int32_t* rl, std::int32_t* rr) noexcept
+{
+    const __m256i ones = _mm256_set1_epi16(1);
+    int k = 0;
+    for (; k + 4 <= count; k += 4)
+    {
+        const std::uint32_t c0 = counter;
+        const std::uint32_t c1 = c0 + step;
+        const std::uint32_t c2 = c1 + step;
+        const std::uint32_t c3 = c2 + step;
+        counter = c3 + step;
+
+        const __m128i s01 = _mm_unpacklo_epi64(
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c0 >> kPitchShift))),
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c1 >> kPitchShift))));
+        const __m128i s23 = _mm_unpacklo_epi64(
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c2 >> kPitchShift))),
+            _mm_loadl_epi64(reinterpret_cast<const __m128i*>(gwin + (c3 >> kPitchShift))));
+        const __m256i s = _mm256_inserti128_si256(_mm256_castsi128_si256(s01), s23, 1);
+
+        const __m128i g01 =
+            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c0 >> kGaussIndexShift) & kGaussIndexMask].data())),
+                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c1 >> kGaussIndexShift) & kGaussIndexMask].data())));
+        const __m128i g23 =
+            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c2 >> kGaussIndexShift) & kGaussIndexMask].data())),
+                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
+                                   kGauss[(c3 >> kGaussIndexShift) & kGaussIndexMask].data())));
+        const __m256i g = _mm256_inserti128_si256(_mm256_castsi128_si256(g01), g23, 1);
+
+        const __m256i p = _mm256_or_si256(_mm256_slli_epi16(_mm256_mulhi_epi16(g, s), 1),
+                                          _mm256_srli_epi16(_mm256_mullo_epi16(g, s), 15));
+        const __m256i pairs = _mm256_madd_epi16(p, ones);
+        const __m256i sum32 = _mm256_hadd_epi32(pairs, pairs);
+        const __m128i lo = _mm256_castsi256_si128(sum32);
+        const __m128i hi = _mm256_extracti128_si256(sum32, 1);
+        const __m128i acc4 = _mm_unpacklo_epi64(lo, hi);
+        alignas(16) std::int16_t raw8[8];
+        _mm_store_si128(reinterpret_cast<__m128i*>(raw8),
+                        _mm_packs_epi32(acc4, _mm_setzero_si128()));
+        for (int j = 0; j < 4; ++j)
+        {
+            AccumSimpleVoiceSample<ReverbSend>(dl, dr, rl, rr, k + j, raw8[j], env, vl_cur, vr_cur);
+        }
+    }
+    for (; k < count; ++k)
+    {
+        const auto idx = static_cast<std::size_t>(counter >> kPitchShift);
+        AccumSimpleVoiceSample<ReverbSend>(
+            dl, dr, rl, rr, k, InterpolateGaussPtr(gwin + idx, counter), env, vl_cur, vr_cur);
+        counter += step;
+    }
+}
+#endif
 } // namespace
 
 template <bool ReverbSend>
@@ -861,6 +992,23 @@ void SPU::RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const 
     if (m_voice_interpolation == VoiceInterpolation::Gaussian) [[likely]]
     {
         const std::int16_t* const gwin = win + kVoiceWindowGaussOffset;
+#ifdef REVERB_ARCH_X86
+        const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
+        if (kernel == ReverbSimdKernel::Avx2)
+        {
+            RenderSimpleVoiceGaussAvx2<ReverbSend>(gwin, counter, step, count, env, vl_cur, vr_cur,
+                                                   dl, dr, rl, rr);
+            v.counter = counter;
+            return;
+        }
+        if (kernel == ReverbSimdKernel::Sse2)
+        {
+            RenderSimpleVoiceGaussSse2<ReverbSend>(gwin, counter, step, count, env, vl_cur, vr_cur,
+                                                   dl, dr, rl, rr);
+            v.counter = counter;
+            return;
+        }
+#endif
         for (int k = 0; k < count; ++k)
         {
             const auto idx = static_cast<std::size_t>(counter >> kPitchShift);

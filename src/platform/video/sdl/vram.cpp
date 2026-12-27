@@ -1939,14 +1939,14 @@ bool UploadClearQuadVertices(SDL_GPUCommandBuffer* cmd, const SDL_Rect& area, st
     return true;
 }
 
-void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+bool FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                             const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
                             SDL_GPUGraphicsPipeline* pipe_override)
 {
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr || area.w <= 0 || area.h <= 0)
     {
-        return;
+        return false;
     }
     if (pipe_override == nullptr && area.x == 0 && area.y == 0 &&
         area.w == static_cast<int>(target_w) && area.h == static_cast<int>(target_h))
@@ -1960,8 +1960,7 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
         clear_target.load_op = SDL_GPU_LOADOP_CLEAR;
         clear_target.store_op = SDL_GPU_STOREOP_STORE;
         const ScopedRenderPass clear_pass(cmd, &clear_target, 1);
-        (void)clear_pass;
-        return;
+        return static_cast<bool>(clear_pass);
     }
     const std::uint32_t rgb = (static_cast<std::uint32_t>(r) << 16U) |
                               (static_cast<std::uint32_t>(g) << 8U) | static_cast<std::uint32_t>(b);
@@ -1973,7 +1972,7 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
     {
         if (!UploadClearQuadVertices(cmd, area, r, g, b))
         {
-            return;
+            return false;
         }
         res.clear_vbuf_area = area;
         res.clear_vbuf_rgb = rgb;
@@ -1985,7 +1984,7 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
     const ScopedRenderPass pass(cmd, &color_target, 1);
     if (!pass)
     {
-        return;
+        return false;
     }
     SDL_BindGPUGraphicsPipeline(
         pass.Get(), pipe_override != nullptr ? pipe_override : ActiveGPU().res.clear_pipe.Get());
@@ -1994,6 +1993,7 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
     const SDL_GPUBufferBinding vb{ActiveGPU().res.clear_vbuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
     SDL_DrawGPUPrimitives(pass.Get(), kClearQuadVertices, 1, 0, 0);
+    return true;
 }
 
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
@@ -2178,9 +2178,15 @@ SDL_GPUTexture* PrepareRgb24()
     return ActiveGPU().targets.rgb24_tex.Get();
 }
 
-bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out)
+bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out,
+                           unsigned bytes_per_pixel)
 {
-    const auto bytes = static_cast<Uint32>(w) * static_cast<Uint32>(h) * kRgbaBytesPerPixel;
+    const auto total = static_cast<Uint64>(w) * static_cast<Uint64>(h) * bytes_per_pixel;
+    if (total == 0U || total > SDL_MAX_UINT32)
+    {
+        return false;
+    }
+    const auto bytes = static_cast<Uint32>(total);
     Draw_ExequeSync();
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr)

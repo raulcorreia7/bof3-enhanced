@@ -181,6 +181,17 @@ void CheckAreaAutoSaveAndBackup()
     ov.Activate(imgs[1]);
     battle_ff.OnImagesChanged(ov);
     CHECK((battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed));
+    battle_ff.TogglePauseForBattle();
+    CHECK((battle_ff.IsInBattle() && battle_ff.IsPausedForBattle() && !battle_ff.IsBattleActive() &&
+           battle_ff.ActiveSteps() == 0U));
+    battle_ff.TogglePauseForBattle();
+    CHECK((battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed));
+    battle_ff.TogglePauseForBattle();
+    CHECK(battle_ff.IsPausedForBattle());
+    ov.ForgetAll();
+    ov.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(ov);
+    CHECK((!battle_ff.IsInBattle() && !battle_ff.IsPausedForBattle()));
 
     const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
     fs::remove_all(tmp);

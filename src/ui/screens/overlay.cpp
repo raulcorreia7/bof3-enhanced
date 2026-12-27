@@ -1901,6 +1901,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.previous_message_speed = 1;
     ov.fast_forward_toggled = false;
     ov.fast_forward_active = false;
+    ov.fast_forward_suppress_hold = false;
     ov.bindings =
         config.host.input != nullptr ? config.host.input->CurrentBindings() : DefaultKeybindings();
     ov.metrics.tracker = LiveMetricsTracker(ov);
@@ -2200,6 +2201,7 @@ void OverlayController::RestoreHotReloadState(const UIHotReloadSnapshot& state) 
     const bool ff_active = state.ff_uncapped || state.ff_steps > 1U;
     m_state->fast_forward_toggled = ff_active;
     m_state->fast_forward_active = ff_active;
+    m_state->fast_forward_suppress_hold = false;
 }
 
 } // namespace ui

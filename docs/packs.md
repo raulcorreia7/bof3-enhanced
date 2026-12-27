@@ -192,6 +192,17 @@ with the CLUT-independent raw VRAM hash key `tex-<width>x<height>-<raw_hash>`. P
 [`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and clear
 independently.
 
+With **Diorama Details** and local lighting enabled, the red channel of an ORM map controls how much
+indirect light a surface receives. Paint open areas white and recesses darker. Missing maps and
+white pixels preserve the usual response. For pixels with authored occlusion the renderer packs
+occlusion, roughness and metallic values into the existing material buffer at about five bits per
+channel. White occlusion keeps the original precision.
+
+With **Diorama Details** on, a `[[vram_rules]]` rectangle selects individual visible texture pixels.
+Use the smallest matching rectangle for a lantern pane or crystal vein. An entire door or wall can
+glow if the rectangle covers the whole tile. With the option off, the original draw-level matching
+remains in use.
+
 Limitations: canonical 1x VRAM stays unmodified, `--vanilla` disables all texture and render
 overrides, and normal/ORM G-buffer passes allocate only when at least one draw binds authored
 companion maps.
@@ -212,6 +223,24 @@ glyphs per catalog.
 
 Optional self-describing pack metadata fields are accepted on all packs: `version`, `author`,
 `category`, and `min_engine_version`.
+
+### Scene lighting
+
+In `media/materials/render.toml`, use `ambient_color` for shaded terrain and `key_color` for sunlit
+surfaces. Both take RGB integers. Bright tagged emitters, sprites and the HUD keep their own colors.
+An omitted channel uses white. The following example uses a cool shade and warm key. Choose an area
+ID from your scene, or use `[atmosphere]` for pack-wide defaults.
+
+```toml
+[area.7]
+ambient_color = 0x8293BB
+key_color = 0xFFE2AC
+shaft_strength = 0.45
+```
+
+These colors filter the painted surface according to its brightness. They cannot place a lamp or
+cast a shadow. Use an emitter or brightmap for a local light. `shaft_strength` scales enabled
+shafts. Flash Reduction disables them.
 
 ## Distribute a pack
 

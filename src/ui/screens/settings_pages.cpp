@@ -1206,9 +1206,7 @@ void BuildAccessibilityPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Presets", "group:presets");
     AppendAccessibilityPresetRows(builder, context);
     builder.EndGroup();
-    builder.Group("Visual & Motion", "group:accessibility_visual");
-    (void)builder.Setting("video.flash_reduction");
-    builder.EndGroup();
+    AppendSchemaSettings(builder, context, "system.accessibility");
     builder.Group("Related Settings", "group:related");
     LinkIfVisible(builder, context, "display.hud");
     LinkIfVisible(builder, context, "audio");

@@ -884,6 +884,20 @@ void TestHeldFastForward()
     left = false;
     CHECK(poll() == 8U);
     CHECK(poll(Act(InputAction::FastForward)) == 1U);
+
+    // Hold mode: cancelling radial-toggled FF via FastForward must not immediately re-enable FF
+    // while the key remains held, and must resume normal hold behavior after release.
+    CHECK(poll(0U) == 1U);
+    settings.fast_forward_toggle = true;
+    CHECK(poll(Act(InputAction::FastForward)) == 8U);
+    CHECK(poll(0U) == 8U);
+    settings.fast_forward_toggle = false;
+    CHECK(controller.FastForwardSteps() == 8U);
+    CHECK(poll(Act(InputAction::FastForward)) == 1U);
+    CHECK(poll(Act(InputAction::FastForward)) == 1U);
+    CHECK(poll(0U) == 1U);
+    CHECK(poll(Act(InputAction::FastForward)) == 8U);
+    CHECK(poll(0U) == 1U);
     controller.Close();
 
     config.host.vanilla = true;

@@ -316,15 +316,38 @@ TEST_CASE("DragonApTurnState and DragonTrialDirectorState FSMs")
     sc::DragonApTurnState ap_state{};
     const auto res_net = ap_state.ResolveUpkeep(1, 50, 10, -14);
     CHECK(res_net.upkeep_cost == 0);
+    // Same-round idempotency preserves upkeep_cost and deferred_regen.
+    const auto res_idemp = ap_state.ResolveUpkeep(1, 50, 10, -2);
+    CHECK(res_idemp.upkeep_cost == 0);
     const auto regen = ap_state.ConsumeRegenHook(1, false, 0);
     CHECK(regen.handled);
     CHECK(regen.value == -4);
 
-    const auto res_revert = ap_state.ResolveUpkeep(2, 5, 10, 0);
-    CHECK(res_revert.upkeep_cost == 10);
-    ap_state.OnReverted(2);
+    // Revert is never masked by positive regen.
+    const auto res_revert = ap_state.ResolveUpkeep(2, 4, 5, -10);
+    CHECK(res_revert.upkeep_cost == 5);
+    CHECK(res_revert.clear_regen_acc);
     const auto after_revert = ap_state.ConsumeRegenHook(2, false, 0);
+    CHECK(after_revert.handled);
     CHECK(after_revert.clear_regen_acc);
+    CHECK(after_revert.value == 0);
+
+    // Negative regen (drain) clamps to post-upkeep AP and never forces premature revert.
+    const auto res_drain = ap_state.ResolveUpkeep(3, 10, 8, 5);
+    CHECK(res_drain.upkeep_cost == 10);
+    CHECK(!res_drain.clear_regen_acc);
+    const auto after_drain = ap_state.ConsumeRegenHook(3, false, 0);
+    CHECK(after_drain.handled);
+    CHECK(!after_drain.clear_regen_acc);
+    CHECK(after_drain.value == 0);
+
+    // Free dragon upkeep (0) with negative drain never reverts at low or zero AP.
+    const auto res_free_drain = ap_state.ResolveUpkeep(4, 2, 0, 5);
+    CHECK(res_free_drain.upkeep_cost == 2);
+    CHECK(!res_free_drain.clear_regen_acc);
+    const auto res_free_zero = ap_state.ResolveUpkeep(5, 0, 0, 5);
+    CHECK(res_free_zero.upkeep_cost == 0);
+    CHECK(!res_free_zero.clear_regen_acc);
 
     sc::DragonTrialDirectorState dir{};
     dir.baseline_tier = 2;
@@ -343,6 +366,52 @@ TEST_CASE("DragonApTurnState and DragonTrialDirectorState FSMs")
         sc::StepDragonTrialDirector(dir, sc::kDirectorStandard, wipe);
     }
     CHECK(dir.active_tier < peak_tier);
+
+    // Linear-JRPG mechanics: clean story-boss milestone escalates, Camp/Inn rest relaxes elevated
+    // tier toward baseline (never below), wipe bypasses cooldown immediately, AP attrition eases
+    // pressure, dungeon chain increments until rest, and chapter change decays drift.
+    sc::DragonTrialDirectorState jrpg{};
+    jrpg.baseline_tier = 2;
+    jrpg.active_tier = 2;
+    const sc::DirectorBattleSample boss_clean{
+        .turns = 8, .avg_party_hp_pct = 80, .avg_party_ap_pct = 60, .ko_count = 0, .is_boss = true};
+    sc::StepDragonTrialDirector(jrpg, sc::kDirectorStandard, boss_clean);
+    CHECK(jrpg.dungeon_chain == 1);
+    CHECK(jrpg.tension >= 45);
+    sc::StepDragonTrialDirector(jrpg, sc::kDirectorStandard, stomp);
+    CHECK(jrpg.active_tier == 3);
+    CHECK(jrpg.cooldown_battles == sc::kDirectorCooldownBattles);
+
+    // Wipe bypasses cooldown immediately so a boss wall never stalls behind cooldown.
+    sc::StepDragonTrialDirector(jrpg, sc::kDirectorStandard, wipe);
+    CHECK(jrpg.active_tier == 2);
+    CHECK(jrpg.dungeon_chain == 0);
+
+    // Camp/Inn rest relaxes elevated active_tier by rest_relax_steps toward baseline, clamped at
+    // baseline.
+    jrpg.active_tier = 4;
+    jrpg.dungeon_chain = 5;
+    jrpg.tension = 30;
+    sc::OnDirectorPartyRest(jrpg, sc::kDirectorStandard);
+    CHECK(jrpg.active_tier == 3);
+    CHECK(jrpg.dungeon_chain == 0);
+    CHECK(jrpg.tension == 0);
+    jrpg.active_tier = 2;
+    sc::OnDirectorPartyRest(jrpg, sc::kDirectorStandard);
+    CHECK(jrpg.active_tier == 2);
+
+    // Low-AP + mid-HP corridor attrition yields negative strain delta.
+    const sc::DirectorBattleSample ap_drain{
+        .turns = 6, .avg_party_hp_pct = 55, .avg_party_ap_pct = 15, .ko_count = 0};
+    CHECK(sc::EvalDirectorBattleDelta(ap_drain) < 0);
+
+    // Chapter change clears streaks/tension and pulls drift 1 step toward baseline.
+    jrpg.active_tier = 5;
+    jrpg.tension = 40;
+    sc::OnDirectorChapterChange(jrpg, sc::kDirectorStandard);
+    CHECK(jrpg.active_tier == 4);
+    CHECK(jrpg.tension == 0);
+    CHECK(jrpg.phase == sc::DirectorPhase::Calibrating);
 }
 
 TEST_CASE("scaling_toml codec: lossless round-trip, strict validation, and zero bypasses")

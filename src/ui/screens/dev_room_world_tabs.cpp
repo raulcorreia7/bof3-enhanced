@@ -685,8 +685,7 @@ void SelectDiagnosticWorldRoom(DevRoomState& st, const runtime::DevRoom& svc,
     {
         const runtime::DevRoomPhase phase = svc.phase();
         const int room_id = svc.active_room_id != nullptr ? svc.active_room_id() : 0;
-        st.details.push_back(
-            std::format("FSM phase: {}  (room {})", DevRoomPhaseText(phase), room_id));
+        st.details.push_back(std::format("State: {}  (room {})", DevRoomPhaseText(phase), room_id));
     }
     if (svc.room_count != nullptr)
     {

@@ -510,7 +510,6 @@ static void StepFieldRegenMember(unsigned slot, uint64_t mag, bool healing)
 
 void ApplyFieldStepRegen()
 {
-    SyncAlwaysRunLatch(s_options.always_run != 0U);
     const int32_t effective_pct = sc::EffectiveFieldRegenPercent(
         s_options.field_step_regen, s_options.field_step_regen_percent);
     if (effective_pct == 0)

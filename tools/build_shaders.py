@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Compile Enhanced or Classic GLSL shaders to C++ SPIR-V tables.
+"""Compile Enhanced Slang shaders to C/C++ SPIR-V tables.
 
 Usage:
-  build_shaders.py [--target enhanced|classic] [--glslang PATH]
-                   [--out PATH] [--stamp PATH] [--check]
+  build_shaders.py [--slangc PATH] [--out PATH] [--stamp PATH] [--check]
 """
 
 from __future__ import annotations
@@ -19,65 +18,61 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENHANCED_SHADER_DIR = ROOT / "src" / "platform" / "video" / "shaders"
-CLASSIC_SHADER_DIR = ROOT / "src" / "platform" / "classic" / "video" / "shaders"
 DEFAULT_ENHANCED_OUT = ENHANCED_SHADER_DIR / "psx_spv.h"
 BYTES_PER_LINE = 32
 
-# (glsl filename, C++ symbol name, extra glslang flags)
-ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("psx.vert.glsl", "kPsxVertSpv", ()),
-    ("psx.frag.glsl", "kPsxFragSpv", ()),
-    ("light_mask.frag.glsl", "kLightMaskSpv", ()),
-    ("light_mask.frag.glsl", "kLightMaskNoDepthSpv", ("-DLIGHT_MASK_DEPTH_MRT=0",)),
-    ("battle_actor.frag.glsl", "kBattleActorSpv", ()),
-    ("battle_reveal.frag.glsl", "kBattleRevealSpv", ()),
-    ("material_normal.frag.glsl", "kMaterialNormalSpv", ()),
-    ("field_effects.frag.glsl", "kFieldEffectsSpv", ()),
-    ("light_scene.frag.glsl", "kLightSceneSpv", ()),
-    ("light_cascade.frag.glsl", "kLightCascadeSpv", ()),
-    ("light_ao.frag.glsl", "kLightAoSpv", ()),
-    ("light_composite.frag.glsl", "kLightCompositeSpv", ()),
-    ("psx.frag.glsl", "kPsxMsaaBlendFragSpv", ("-DPSX_MSAA_DST=1",)),
-    ("psx.frag.glsl", "kPsxLayerFragSpv", ("-DPSX_LAYER_PASS=1",)),
-    ("layer_composite.frag.glsl", "kLayerCompositeFragSpv", ()),
-    ("weather_particle.vert.glsl", "kWeatherParticleVertSpv", ()),
-    ("weather_particle.frag.glsl", "kWeatherParticleFragSpv", ()),
-    ("clear.vert.glsl", "kClearVertSpv", ()),
-    ("clear.frag.glsl", "kClearFragSpv", ()),
-    ("present.vert.glsl", "kPresentVertSpv", ()),
-    ("present.frag.glsl", "kPresentFragSpv", ()),
-    ("post_fxaa.frag.glsl", "kPostFxaaFragSpv", ()),
-    ("post_crt.frag.glsl", "kPostCrtFragSpv", ()),
-    ("post_crt_heavy.frag.glsl", "kPostCrtHeavyFragSpv", ()),
-    ("post_ntsc.frag.glsl", "kPostNtscFragSpv", ()),
-    ("post_lcd.frag.glsl", "kPostLcdFragSpv", ()),
-    ("post_selective_glow.frag.glsl", "kPostSelectiveGlowFragSpv", ()),
-    ("post_cool_shadows.frag.glsl", "kPostCoolShadowsFragSpv", ()),
-    ("post_deband.frag.glsl", "kPostDebandFragSpv", ()),
-    ("post_chroma.frag.glsl", "kPostChromaFragSpv", ()),
-    ("post_downsample.frag.glsl", "kPostDownsampleFragSpv", ()),
-    ("post_fsr_easu.frag.glsl", "kPostFsrEasuFragSpv", ()),
-    ("post_fsr_rcas.frag.glsl", "kPostFsrRcasFragSpv", ()),
-    ("post_smaa_edge.frag.glsl", "kPostSmaaEdgeFragSpv", ()),
-    ("post_smaa_weight.frag.glsl", "kPostSmaaWeightFragSpv", ()),
-    ("post_smaa_blend.frag.glsl", "kPostSmaaBlendFragSpv", ()),
-    ("post_cmaa2_edge.frag.glsl", "kPostCmaa2EdgeFragSpv", ()),
-    ("post_cmaa2_blend.frag.glsl", "kPostCmaa2BlendFragSpv", ()),
-    ("post_bloom_down.frag.glsl", "kPostBloomDownFragSpv", ()),
-    ("post_bloom_up.frag.glsl", "kPostBloomUpFragSpv", ()),
-    ("post_dof.frag.glsl", "kPostDofFragSpv", ()),
-    ("ui2d.vert.glsl", "kUI2dVertSpv", ()),
-    ("ui2d.frag.glsl", "kUI2dFragSpv", ()),
-    ("upscale_mmpx.comp.glsl", "kUpscaleMmpxCompSpv", ()),
-)
+STAGE_MAP = {
+    "vert": "vertex",
+    "frag": "fragment",
+    "comp": "compute",
+}
 
-CLASSIC_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("psx.vert.glsl", "kPsxVertSpv", ()),
-    ("psx.frag.glsl", "kPsxFragSpv", ()),
-    ("clear.vert.glsl", "kClearVertSpv", ()),
-    ("clear.frag.glsl", "kClearFragSpv", ()),
-    ("present.vert.glsl", "kPresentVertSpv", ()),
-    ("present.frag.glsl", "kPresentFragSpv", ()),
+# (slang filename, C++ symbol name, extra slangc flags)
+ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("psx.vert.slang", "kPsxVertSpv", ()),
+    ("psx.frag.slang", "kPsxFragSpv", ()),
+    ("light_mask.frag.slang", "kLightMaskSpv", ()),
+    ("light_mask.frag.slang", "kLightMaskNoDepthSpv", ("-DLIGHT_MASK_DEPTH_MRT=0",)),
+    ("battle_actor.frag.slang", "kBattleActorSpv", ()),
+    ("battle_reveal.frag.slang", "kBattleRevealSpv", ()),
+    ("material_normal.frag.slang", "kMaterialNormalSpv", ()),
+    ("field_effects.frag.slang", "kFieldEffectsSpv", ()),
+    ("light_scene.frag.slang", "kLightSceneSpv", ()),
+    ("light_cascade.frag.slang", "kLightCascadeSpv", ()),
+    ("light_ao.frag.slang", "kLightAoSpv", ()),
+    ("light_composite.frag.slang", "kLightCompositeSpv", ()),
+    ("psx.frag.slang", "kPsxMsaaBlendFragSpv", ("-DPSX_MSAA_DST=1",)),
+    ("psx.frag.slang", "kPsxLayerFragSpv", ("-DPSX_LAYER_PASS=1",)),
+    ("layer_composite.frag.slang", "kLayerCompositeFragSpv", ()),
+    ("weather_particle.vert.slang", "kWeatherParticleVertSpv", ()),
+    ("weather_particle.frag.slang", "kWeatherParticleFragSpv", ()),
+    ("clear.vert.slang", "kClearVertSpv", ()),
+    ("clear.frag.slang", "kClearFragSpv", ()),
+    ("present.vert.slang", "kPresentVertSpv", ()),
+    ("present.frag.slang", "kPresentFragSpv", ()),
+    ("post_fxaa.frag.slang", "kPostFxaaFragSpv", ()),
+    ("post_crt.frag.slang", "kPostCrtFragSpv", ()),
+    ("post_crt_heavy.frag.slang", "kPostCrtHeavyFragSpv", ()),
+    ("post_ntsc.frag.slang", "kPostNtscFragSpv", ()),
+    ("post_lcd.frag.slang", "kPostLcdFragSpv", ()),
+    ("post_selective_glow.frag.slang", "kPostSelectiveGlowFragSpv", ()),
+    ("post_cool_shadows.frag.slang", "kPostCoolShadowsFragSpv", ()),
+    ("post_deband.frag.slang", "kPostDebandFragSpv", ()),
+    ("post_chroma.frag.slang", "kPostChromaFragSpv", ()),
+    ("post_downsample.frag.slang", "kPostDownsampleFragSpv", ()),
+    ("post_fsr_easu.frag.slang", "kPostFsrEasuFragSpv", ()),
+    ("post_fsr_rcas.frag.slang", "kPostFsrRcasFragSpv", ()),
+    ("post_smaa_edge.frag.slang", "kPostSmaaEdgeFragSpv", ()),
+    ("post_smaa_weight.frag.slang", "kPostSmaaWeightFragSpv", ()),
+    ("post_smaa_blend.frag.slang", "kPostSmaaBlendFragSpv", ()),
+    ("post_cmaa2_edge.frag.slang", "kPostCmaa2EdgeFragSpv", ()),
+    ("post_cmaa2_blend.frag.slang", "kPostCmaa2BlendFragSpv", ()),
+    ("post_bloom_down.frag.slang", "kPostBloomDownFragSpv", ()),
+    ("post_bloom_up.frag.slang", "kPostBloomUpFragSpv", ()),
+    ("post_dof.frag.slang", "kPostDofFragSpv", ()),
+    ("ui2d.vert.slang", "kUI2dVertSpv", ()),
+    ("ui2d.frag.slang", "kUI2dFragSpv", ()),
+    ("upscale_mmpx.comp.slang", "kUpscaleMmpxCompSpv", ()),
 )
 
 
@@ -96,25 +91,59 @@ def format_xxd_bytes(data: bytes, bytes_per_line: int = BYTES_PER_LINE) -> str:
 
 
 def compile_one(
-    glslang: str,
+    slangc: str,
+    spirv_val: str | None,
     spirv_opt: str | None,
     source: Path,
     extra_flags: tuple[str, ...],
     output: Path,
 ) -> bytes:
-    """Compile one GLSL source to SPIR-V bytes and optionally run ``spirv-opt``."""
-    stage = source.name.removesuffix(".glsl").rsplit(".", 1)[-1]
-    cmd = [glslang, "-V", "--target-env", "vulkan1.0", "-S", stage, *extra_flags]
-    cmd.extend([str(source), "-o", str(output)])
+    """Compile one Slang source to Vulkan 1.1 SPIR-V 1.3, validate, and optionally optimize."""
+    stage_ext = source.name.removesuffix(".slang").rsplit(".", 1)[-1]
+    stage = STAGE_MAP.get(stage_ext)
+    if stage is None:
+        raise RuntimeError(f"cannot infer shader stage from {source.name}")
+    cmd = [
+        slangc,
+        "-std",
+        "2026",
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_3",
+        "-emit-spirv-directly",
+        "-fvk-use-entrypoint-name",
+        "-entry",
+        "main",
+        "-stage",
+        stage,
+        "-I",
+        str(source.parent),
+        *extra_flags,
+        str(source),
+        "-o",
+        str(output),
+    ]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         detail = (result.stdout + result.stderr).strip()
-        raise RuntimeError(f"glslangValidator failed for {source.name}:\n{detail}")
+        raise RuntimeError(f"slangc failed for {source.name}:\n{detail}")
+    if spirv_val is not None:
+        val_res = subprocess.run(
+            [spirv_val, "--target-env", "vulkan1.1", str(output)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if val_res.returncode != 0:
+            detail = (val_res.stdout + val_res.stderr).strip()
+            raise RuntimeError(f"spirv-val failed for {source.name}:\n{detail}")
     if spirv_opt is not None:
         optimized = output.with_suffix(".opt.spv")
         opt_cmd = [
             spirv_opt,
-            "--target-env=vulkan1.0",
+            "--target-env=vulkan1.1",
             "-Os",
             "--strip-debug",
             str(output),
@@ -132,11 +161,12 @@ def compile_one(
 def compile_table(
     shader_dir: Path,
     entries: tuple[tuple[str, str, tuple[str, ...]], ...],
-    glslang: str,
+    slangc: str,
     *,
     optimize: bool,
 ) -> dict[str, bytes]:
     """Compile every shader entry in parallel and return ``symbol -> SPIR-V bytes``."""
+    spirv_val = shutil.which("spirv-val")
     spirv_opt = shutil.which("spirv-opt") if optimize else None
     with tempfile.TemporaryDirectory(prefix="bof3-shaders-") as temp:
         temp_dir = Path(temp)
@@ -145,7 +175,8 @@ def compile_table(
             futures = {
                 symbol: pool.submit(
                     compile_one,
-                    glslang,
+                    slangc,
+                    spirv_val,
                     spirv_opt,
                     shader_dir / shader,
                     extra_flags,
@@ -193,24 +224,6 @@ def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
     return "\n".join(header_lines) + "\n", "\n".join(source_lines) + "\n"
 
 
-def render_classic(compiled: dict[str, bytes]) -> str:
-    """Render Classic inline constexpr ``psx_spv.h`` contents."""
-    lines = [
-        "// clang-format off",
-        "#pragma once",
-        "#include <cstddef>",
-        "#include <cstdint>",
-        "namespace platform::gfx {",
-    ]
-    for _, symbol, _ in CLASSIC_SHADERS:
-        data = compiled[symbol]
-        encoded = ",".join(f"0x{byte:02x}" for byte in data) + ","
-        lines.append(f"inline constexpr std::uint8_t {symbol}[] = {{{encoded}}};")
-        lines.append(f"inline constexpr std::size_t {symbol}Len = sizeof({symbol});")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
 def write_if_changed(path: Path, text: str) -> None:
     """Atomically write UTF-8 text only when file contents differ."""
     data = text.encode("utf-8")
@@ -237,15 +250,15 @@ def sibling_c_path(header_path: Path) -> Path:
     return Path(f"{header_path}.c")
 
 
-def check_outputs(expected: list[tuple[Path, str]], target: str) -> int:
+def check_outputs(expected: list[tuple[Path, str]]) -> int:
     """Compare generated text against disk and return 1 if any output is stale."""
     stale = False
     for path, content in expected:
         current = path.read_bytes() if path.is_file() else b""
         if current != content.encode("utf-8"):
             print(
-                f"error: {path} is stale; run 'python3 tools/build_shaders.py --target {target}' "
-                "to regenerate from .glsl sources",
+                f"error: {path} is stale; run 'python3 tools/build_shaders.py' "
+                "to regenerate from .slang sources",
                 file=sys.stderr,
             )
             stale = True
@@ -254,35 +267,24 @@ def check_outputs(expected: list[tuple[Path, str]], target: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("enhanced", "classic"), default="enhanced")
-    parser.add_argument("--glslang", default="glslangValidator")
+    parser.add_argument("--slangc", default=os.environ.get("SLANGC", "slangc"))
     parser.add_argument("--out", "--output", dest="output", type=Path, default=None)
     parser.add_argument("--stamp", type=Path, default=None)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.target == "classic":
-        if args.output is None:
-            parser.error("--out/--output is required for --target classic")
-        shader_dir, entries, optimize = CLASSIC_SHADER_DIR, CLASSIC_SHADERS, False
-    else:
-        shader_dir, entries, optimize = ENHANCED_SHADER_DIR, ENHANCED_SHADERS, True
-
     header_out = args.output if args.output is not None else DEFAULT_ENHANCED_OUT
     try:
-        compiled = compile_table(shader_dir, entries, args.glslang, optimize=optimize)
+        compiled = compile_table(ENHANCED_SHADER_DIR, ENHANCED_SHADERS, args.slangc, optimize=True)
     except (OSError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1
 
-    if args.target == "classic":
-        outputs = [(header_out, render_classic(compiled))]
-    else:
-        header_text, source_text = render_enhanced(compiled)
-        outputs = [(header_out, header_text), (sibling_c_path(header_out), source_text)]
+    header_text, source_text = render_enhanced(compiled)
+    outputs = [(header_out, header_text), (sibling_c_path(header_out), source_text)]
 
     if args.check:
-        return check_outputs(outputs, args.target)
+        return check_outputs(outputs)
 
     for path, content in outputs:
         write_if_changed(path, content)

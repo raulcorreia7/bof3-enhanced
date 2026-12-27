@@ -350,15 +350,43 @@ struct DirectorModeTuning
     int max_drift = 0;
     int escalate_tension = 120;
     int stomp_threshold = kDirectorStompStreakGentle;
+    int boss_clean_delta = 45;
+    int chain_step_battles = 4;
+    int chain_tension_bonus = 10;
+    int rest_relax_steps = 1;
 
     [[nodiscard]] constexpr bool operator==(const DirectorModeTuning&) const noexcept = default;
 };
 
 inline constexpr std::array<DirectorModeTuning, 4> kDirectorModeTuning = {{
-    {.max_drift = 0, .escalate_tension = 120, .stomp_threshold = 4},
-    {.max_drift = 4, .escalate_tension = 90, .stomp_threshold = 4},
-    {.max_drift = 8, .escalate_tension = 60, .stomp_threshold = 3},
-    {.max_drift = 20, .escalate_tension = 40, .stomp_threshold = 2},
+    {.max_drift = 0,
+     .escalate_tension = 120,
+     .stomp_threshold = 4,
+     .boss_clean_delta = 45,
+     .chain_step_battles = 4,
+     .chain_tension_bonus = 10,
+     .rest_relax_steps = 1},
+    {.max_drift = 4,
+     .escalate_tension = 90,
+     .stomp_threshold = 4,
+     .boss_clean_delta = 40,
+     .chain_step_battles = 5,
+     .chain_tension_bonus = 8,
+     .rest_relax_steps = 1},
+    {.max_drift = 8,
+     .escalate_tension = 60,
+     .stomp_threshold = 3,
+     .boss_clean_delta = 45,
+     .chain_step_battles = 4,
+     .chain_tension_bonus = 10,
+     .rest_relax_steps = 1},
+    {.max_drift = 20,
+     .escalate_tension = 40,
+     .stomp_threshold = 2,
+     .boss_clean_delta = 55,
+     .chain_step_battles = 3,
+     .chain_tension_bonus = 15,
+     .rest_relax_steps = 1},
 }};
 
 [[nodiscard]] constexpr DirectorModeTuning GetDirectorModeTuning(int mode) noexcept

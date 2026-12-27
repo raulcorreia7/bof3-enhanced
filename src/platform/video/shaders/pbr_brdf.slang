@@ -1,0 +1,87 @@
+module pbr_brdf;
+
+import color_space;
+
+// Pure PBR BRDF, surface material classification, and micro-relief helpers.
+// Zero uniform dependencies.
+
+// Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
+public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
+{
+    // Emit SPIR-V 1.0 OpDPdx/OpDPdy directly (Slang's built-in ddx/ddy bumps output to SPIR-V 1.4).
+    float3 dNdx = spirv_asm { result:$$float3 = OpDPdx $N; };
+    float3 dNdy = spirv_asm { result:$$float3 = OpDPdy $N; };
+    float variance = dot(dNdx, dNdx) + dot(dNdy, dNdy) + extraVar;
+    float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
+    float proj = a2 / max(1.0 - a2, 1e-4);
+    float filtered = proj + min(2.0 * variance, 0.25);
+    return clamp(filtered / (filtered + 1.0), 0.036, 1.0);
+}
+
+// Cook-Torrance GGX BRDF with Tokuyoshi-Kaplanyan variance filtering (prevents pixel fireflies).
+public float3 evalGGXSpecular(float3 N, float3 L, float3 V, float alpha2, float3 F0)
+{
+    float ndl = max(dot(N, L), 0.0);
+    float ndv = max(dot(N, V), 1e-3);
+    if (ndl <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+    float3 H = safeNormalize(L + V, float3(0.0, 0.0, 1.0));
+    float ndh = max(dot(N, H), 0.0);
+    float vdh = max(dot(V, H), 0.0);
+    float denom = ndh * ndh * (alpha2 - 1.0) + 1.0;
+    float D = alpha2 / max(3.14159265 * denom * denom, 1e-4);
+    float gl = ndl + sqrt(alpha2 + (1.0 - alpha2) * ndl * ndl);
+    float gv = ndv + sqrt(alpha2 + (1.0 - alpha2) * ndv * ndv);
+    float Vis = 1.0 / max(gl * gv, 1e-4);
+    float3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
+    return F * (D * Vis * ndl);
+}
+
+public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
+                                   bool isWaterField, out float outRough, out float outMetal)
+{
+    float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+    bool waterLike = isWaterField || (ground && baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
+    if (waterLike)
+    {
+        outRough = 0.20;
+        outMetal = 0.0;
+    }
+    else if (maxBase > 0.62 && chroma > 0.22)
+    {
+        // Chrysm, gems, and crystal accents.
+        outRough = 0.22;
+        outMetal = 0.18;
+    }
+    else if (!ground && chroma < 0.12 && maxBase > 0.42)
+    {
+        // Metallic armor, blades, and mechanisms.
+        outRough = 0.34;
+        outMetal = 0.62;
+    }
+    else if (actor || (baseSrgb.g > baseSrgb.r + 0.08 && baseSrgb.g > baseSrgb.b))
+    {
+        // Foliage, cloth, and skin.
+        outRough = 0.78;
+        outMetal = 0.0;
+    }
+    else
+    {
+        outRough = 0.66;
+        outMetal = 0.0;
+    }
+}
+
+public float evalMicroReliefFactor(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax,
+                                   float strength, float2 sunDir)
+{
+    float lR = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 0), srcMin, srcMax), 0)).rgb);
+    float lL = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 0), srcMin, srcMax), 0)).rgb);
+    float lD = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 1), srcMin, srcMax), 0)).rgb);
+    float lU = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -1), srcMin, srcMax), 0)).rgb);
+    float2 gMicro = float2(lR - lL, lD - lU);
+    float edgeAtten = 1.0 / (1.0 + length(gMicro) * 3.0);
+    float3 nMicro = normalize(float3(-gMicro * (3.2 * strength * edgeAtten), 1.0));
+    float3 lDir = normalize(float3(sunDir, 0.85));
+    return clamp(dot(nMicro, lDir) - lDir.z, -0.22, 0.22);
+}

@@ -52,7 +52,7 @@ Watch [Breath of Fire 3 - Enhanced](https://www.youtube.com/watch?v=ez_YCtzMjKQ)
    bof3-enhanced --disc "/path/to/Breath of Fire III (USA).cue" --preset modern_hd --widescreen auto --fps 120 --fullscreen
    ```
 
-If a launch crashes before presenting a frame, a stale `boot.lock` sentinel triggers safe defaults
+If a launch crashes before presenting a frame, a leftover `boot.lock` file triggers safe defaults
 automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recovery explicitly.
 
 ## Common CLI flags
@@ -65,7 +65,7 @@ Every common option works directly from the command line without environment var
 | `--save-dir DIR`    | Store memory cards (`card1.mcr`, `card2.mcr`) and screenshots in `DIR`          |
 | `--preset NAME`     | Pick a look preset (`vanilla`, `enhanced`, `smooth`, `steam_deck`, `modern_hd`) |
 | `--difficulty NAME` | Pick a gameplay preset (`off`, `balanced`, `dynamic`, `challenge`, `overdrive`) |
-| `--dragon-tier N`   | Set Dragon Trial tier (`-5` to `16`, `0` = Standard)                            |
+| `--dragon-tier N`   | Set Dragon Trial tier (`0` to `20`, `0` = Off)                                  |
 | `--widescreen MODE` | Set widescreen viewport (`auto`, `16_10`, `16_9`, `21_9`, `32_9`, `off`)        |
 | `--fps MODE`        | Set frame limit (`vsync`, `adaptive`, `30`-`240`, `unlimited`)                  |
 | `--vsync MODE`      | Set VSync (`auto`, `on`, `off`)                                                 |

@@ -184,7 +184,7 @@ Use this verification matrix whenever touching shaders, rendering, pacing, or ov
 cmake --build --preset linux-x64 --parallel --target platform_suite ui_suite engine_suite
 ctest --preset linux-x64 -R "gpu_conformance_test|gpu_cpu_conformance_test|platform_test|overlay_ui_test|ui_components_markdown_test|engine_host_test" --output-on-failure
 
-# Validate shader compilation and staleness after any GLSL change
+# Validate shader compilation and staleness after any Slang change
 python3 tools/build_shaders.py --check
 ```
 

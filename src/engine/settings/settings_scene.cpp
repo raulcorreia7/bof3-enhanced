@@ -4,11 +4,11 @@
 #include "engine/settings/settings_table.h"
 #include "platform/api/video_types.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <utility>
 
 namespace runtime::detail
 {
@@ -26,11 +26,12 @@ int NormalizeUIScalePercent(std::int64_t raw)
     return static_cast<int>(core::Clamp<std::int64_t>(raw, kMinUIScalePercent, kMaxUIScalePercent));
 }
 
-constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 6> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2},
     {"hd2d_plus", "2D HD+", 3},
+    {"diorama", "Diorama", 5},
     {"custom", "Custom", 4},
 }};
 
@@ -38,21 +39,21 @@ constexpr std::array<ChoiceOption, 4> kExpPbrChoices = {{
     {"off", "Standard", 0},
     {"anisotropic_cel", "Stylized Metals & Cloth", 1},
     {"chrysm_iridescence", "Iridescent Crystal Sheen", 2},
-    {"hybrid_plus", "Hybrid Plus", 3},
+    {"hybrid_plus", "Metal, Cloth and Crystal", 3},
 }};
 
 constexpr std::array<ChoiceOption, 4> kExpShadowChoices = {{
-    {"off", "Standard (2.5D PCSS)", 0},
-    {"raymarch_umbra", "Multi-Cone Sky-Tinted Raymarch", 1},
-    {"emitter_volumetrics", "Retail Emitter Mie Volumetrics", 2},
-    {"hybrid_plus", "Hybrid Remaster++", 3},
+    {"off", "Standard", 0},
+    {"raymarch_umbra", "Deep Shadows", 1},
+    {"emitter_volumetrics", "Light Beams", 2},
+    {"hybrid_plus", "Deep Shadows and Beams", 3},
 }};
 
 constexpr std::array<ChoiceOption, 4> kExpSpellAuraChoices = {{
-    {"off", "Standard (Subtle HD-2D)", 0},
-    {"elemental_prism", "Elemental Spell Prism & Heat-Haze", 1},
-    {"halo_ribbons", "Character Ground Halos & Beams++", 2},
-    {"hybrid_plus", "Hybrid Remaster++", 3},
+    {"off", "Standard", 0},
+    {"elemental_prism", "Spell Glow and Heat Haze", 1},
+    {"halo_ribbons", "Character Halos", 2},
+    {"hybrid_plus", "Spell Glow and Halos", 3},
 }};
 
 constexpr std::array<ChoiceOption, 11> kClockChoices = {{
@@ -141,6 +142,7 @@ struct ScenePreset
     int depth_of_field = 0;
     int bloom = 0;
     bool radiance_all_lighting = false;
+    bool diorama_details = false;
     int contact_shadows = 0;
     int pbr_micro_relief = 0;
     int spell_impact_fx = 0;
@@ -154,7 +156,8 @@ struct ScenePreset
     int experimental_spell_aura_mode = 0;
 };
 
-constexpr std::array<ScenePreset, 4> kScenePresets = {{
+// The final choice denotes individual settings. Its ID stays stable as presets are added.
+constexpr std::array<ScenePreset, kSceneChoices.size() - 1U> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {.quality = 0, .intensity = 65, .reach = 80, .strength = 80},
     // 1: Crisp HD, restrained in-world light sources with grounded contact shadows and AO.
@@ -205,10 +208,35 @@ constexpr std::array<ScenePreset, 4> kScenePresets = {{
      .experimental_pbr_mode = 3,
      .experimental_shadow_mode = 1,
      .experimental_spell_aura_mode = 3},
+    // Keep landmarks readable on foot. Stronger focus blur remains a separate choice.
+    {.quality = 3,
+     .intensity = 80,
+     .reach = 100,
+     .strength = 75,
+     .grade = 5,
+     .ambient_particles = 1,
+     .ambient_occlusion = 2,
+     .rim_lighting = 1,
+     .water_effects = 1,
+     .scene_detail = 1,
+     .depth_fog = 1,
+     .depth_of_field = 1,
+     .bloom = 1,
+     .diorama_details = true,
+     .contact_shadows = 2,
+     .spell_impact_fx = 2,
+     .spell_particles = 2,
+     .pbr_shading = 1,
+     .combat_particles = 2,
+     .status_aura_fx = 1,
+     .battle_modern_fx = 1,
+     .experimental_shadow_mode = 2,
+     .experimental_spell_aura_mode = 1},
 }};
 
 void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
 {
+    s.diorama_details = p.diorama_details;
     s.radiance_all_lighting = p.radiance_all_lighting;
     s.contact_shadows = p.contact_shadows;
     s.pbr_micro_relief = p.pbr_micro_relief;
@@ -225,11 +253,13 @@ void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
 
 void SetScenePreset(Settings& s, int value)
 {
-    if (value < 0 || !std::cmp_less(value, kScenePresets.size()))
+    constexpr auto choices = std::span{kSceneChoices}.first<kScenePresets.size()>();
+    const auto it = std::ranges::find(choices, value, &ChoiceOption::value);
+    if (it == choices.end())
     {
         return;
     }
-    const auto& p = kScenePresets[static_cast<std::size_t>(value)];
+    const auto& p = kScenePresets[static_cast<std::size_t>(it - choices.begin())];
     s.radiance_cascades = p.quality;
     s.soft_shadows = p.quality;
     if (p.quality != 0)
@@ -277,22 +307,21 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
                          s.scene_detail == p.scene_detail && s.depth_fog == p.depth_fog &&
                          s.surface_sheen == p.surface_sheen &&
                          s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
-    return same_levels && same_eye_candy && same_fx && s.radiance_cascades == p.quality &&
-           s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
-           s.color_grade == p.grade;
+    return s.diorama_details == p.diorama_details && same_levels && same_eye_candy && same_fx &&
+           s.radiance_cascades == p.quality && s.soft_shadows == p.quality &&
+           s.day_night_cycle == p.clock && s.weather == p.weather && s.color_grade == p.grade;
 }
 
 int GetScenePreset(const Settings& s)
 {
-    constexpr auto kCustom = static_cast<int>(kScenePresets.size());
     for (std::size_t i = 0; i < kScenePresets.size(); ++i)
     {
         if (MatchesScenePreset(s, kScenePresets[i], i != 0U))
         {
-            return static_cast<int>(i);
+            return kSceneChoices[i].value;
         }
     }
-    return kCustom;
+    return kSceneChoices.back().value;
 }
 
 constexpr std::array<ChoiceOption, 5> kQualityChoices = {{
@@ -362,12 +391,27 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Clean lighting and shadow preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or Custom). "
-                "None of these presets alter colors or ambience. Vanilla turns all effects off.",
+        .help = "Choose lighting, atmosphere and battle effects together. Diorama focuses on the "
+                "party and adds a filmic grade. Presets reset weather and time overrides.",
         .default_int = 0,
         .choices = kSceneChoices,
         .get_int = &GetScenePreset,
         .set_int = &SetScenePreset,
+    },
+    {
+        .id = "video.diorama_details",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "diorama_details",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Diorama Details",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Smooth scenery while keeping sprite outlines sharp. Pick up light from the "
+                "ground, keep menus bright and fit screen filters to your display.",
+        .get_bool = &GetBoolField<&Settings::diorama_details>,
+        .set_bool = &SetBoolField<&Settings::diorama_details>,
     },
     {
         .id = "video.day_night_cycle",
@@ -478,8 +522,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Depth of Field",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Soften distant backgrounds with a gentle camera focus blur "
-                "(off, subtle, balanced, strong).",
+        .help = "Soften scenery away from the party or battle target. Requires tracked depth "
+                "from Precise Geometry. Sprites and menus stay sharp.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::depth_of_field>,
@@ -492,7 +536,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "bloom",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "HDR Bloom",
+        .label = "Bloom",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Add a soft glow around bright lights and spells "
@@ -527,11 +571,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "radiance_all_lighting",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Radiance All Lighting (Spells & FX)",
+        .label = "All Spell Lights",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Feed all luminous battle and field spells, sparks, beams, and FX into "
-                "Radiance Cascades across every scene.",
+        .help = "Let every bright spell, spark and beam light nearby surfaces when Radiance "
+                "Cascades is on.",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::radiance_all_lighting>,
         .set_bool = &SetBoolField<&Settings::radiance_all_lighting>,
@@ -543,7 +587,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "contact_shadows",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Sprite Ground Contact Shadows",
+        .label = "Contact Shadows",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Soft dark contact shadows under character and enemy feet "
@@ -560,7 +604,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "pbr_micro_relief",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Procedural Surface Micro-Relief",
+        .label = "Raised Surface Detail",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Add subtle surface texture depth to stone, wood, foliage, and terrain "
@@ -577,11 +621,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "spell_impact_fx",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Spell & Crit Energy Shimmer",
+        .label = "Spell and Critical Hit Glow",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Soft glow around spells, breath attacks, and crits; muted when Flash Reduction "
-                "is on (off, subtle, balanced, strong).",
+        .help = "Add a glow to spells, breath attacks and critical hits. Flash Reduction "
+                "turns the glow off.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_impact_fx>,
@@ -594,11 +638,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "spell_particles",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Elemental Spell Particles",
+        .label = "Spell Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Adds floating embers, frost shards, sparks, and holy motes to spells; muted when "
-                "Flash Reduction is on.",
+        .help = "Add embers, shards and sparks to spells as they start and land. Flash Reduction "
+                "and Reduced Motion turn these particles off.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_particles>,
@@ -768,7 +812,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "pbr_shading",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "PBR Microfacet & Normals",
+        .label = "Material Shading",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Add richer surface shading with soft highlights and shadows while keeping the "
@@ -785,11 +829,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "combat_particles",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Combat & Ability Particles",
+        .label = "Combat Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add directional sparks, spell bursts, parry flashes, heals, and dragon shifts "
-                "(off, subtle, balanced, strong).",
+        .help = "Add sparks to hits and parries, and accents to heals and dragon shifts. "
+                "Choose Spell Particles for spell casts and impacts.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::combat_particles>,
@@ -819,11 +863,10 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "battle_modern_fx",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Modernized Battle Presentation",
+        .label = "Battle Highlights",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Battle arena light sources, active-turn ground pool, spell contrast focus, "
-                "and subtle impact waves (off, subtle, balanced, strong).",
+        .help = "Light the active fighter, bring out spells and add a small ripple on impact.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::battle_modern_fx>,
@@ -836,7 +879,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "experimental_pbr_mode",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Experimental PBR Path",
+        .label = "Material Style",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Try alternate metallic and crystal sheen on armor, weapons, and minerals.",
@@ -852,10 +895,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "experimental_shadow_mode",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Experimental Shadow Path",
+        .label = "Shadows and Beams",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Try alternate soft shadows and light beams around bright objects.",
+        .help = "Try deeper shadows, light beams or both. Ambient Particles adds drifting dust "
+                "to beams in Diorama.",
         .default_int = 0,
         .choices = kExpShadowChoices,
         .get_int = &GetIntField<&Settings::experimental_shadow_mode>,
@@ -868,7 +912,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .key = "experimental_spell_aura_mode",
         .menu_page = SettingPage::Display,
         .menu_tier = SettingTier::Advanced,
-        .label = "Experimental Spell & Aura Path",
+        .label = "Spell and Aura Style",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Try alternate prismatic light beams and dragon-crest halos during spells.",
@@ -887,8 +931,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Display Effect",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, "
-                "ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)",
+        .help = "Try a classic screen effect over the whole picture. Selective Glow and Cool "
+                "Shadows affect only the scenery and characters.",
         .menu_help = "Apply a screen effect, such as CRT, to the final image.",
         .default_int = 0,
         .choices = kDisplayEffectChoices,
@@ -1076,6 +1120,21 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::flash_reduction>,
         .set_bool = &SetBoolField<&Settings::flash_reduction>,
+    },
+    {
+        .id = "video.reduced_motion",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "reduced_motion",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Reduced Motion",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Stop added shake, particles, lamp flicker and impact distortion. Keep the "
+                "original battle animations and your motion smoothing setting.",
+        .get_bool = &GetBoolField<&Settings::reduced_motion>,
+        .set_bool = &SetBoolField<&Settings::reduced_motion>,
     },
     {
         .id = "video.hud_opacity",

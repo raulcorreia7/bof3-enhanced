@@ -497,7 +497,7 @@ void RegisterHotReloadWatches(Session& app)
     {
         platform::gfx::SetShaderOverrideDirectory(shader_dir);
         (void)app.hot_reload.WatchDirectory(ReloadCategory::Shaders, "shaders", shader_dir,
-                                            {".spv", ".glsl"}, false, kFastDebounceMs);
+                                            {".spv", ".slang"}, false, kFastDebounceMs);
     }
     if (!app.data_dir.empty())
     {
@@ -1018,11 +1018,15 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .experimental_pbr_mode = state.experimental_pbr_mode,
             .experimental_shadow_mode = state.experimental_shadow_mode,
             .experimental_spell_aura_mode = state.experimental_spell_aura_mode,
+            .diorama_details = state.diorama_details,
+            .reduced_motion = state.reduced_motion,
+            .impact_motion = state.impact_motion,
         });
 }
 
 void ApplyVideoFilters(const VideoFilterState& state)
 {
+    platform::gfx::SetFlashReduction(state.flash_reduction);
     platform::gfx::SetTextureFilter(state.texture_filter);
     platform::gfx::SetPixelArtSmoothing(state.pixel_art_smoothing);
     platform::gfx::SetTexturePolicy(state.texture_policy);

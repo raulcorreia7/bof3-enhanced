@@ -525,26 +525,74 @@ void SPU::StudioHdReverbState::Reset() noexcept
     apf_pos = {};
 }
 
+namespace
+{
+#ifdef REVERB_ARCH_X86
+template <std::size_t MaxCombLen>
+REVERB_TARGET_SSE2 inline float
+StepStudioHdCombsSse2(std::array<std::array<float, MaxCombLen>, 4U>& c_buf,
+                      std::array<float, 4U>& c_lp, std::array<std::size_t, 4U>& c_pos,
+                      const std::array<std::size_t, 4U>& comb_lens, float input, float feedback,
+                      float damp) noexcept
+{
+    const __m128 v_del =
+        _mm_set_ps(c_buf[3][c_pos[3]], c_buf[2][c_pos[2]], c_buf[1][c_pos[1]], c_buf[0][c_pos[0]]);
+    const __m128 v_lp_prev = _mm_loadu_ps(c_lp.data());
+    const __m128 v_lp = _mm_add_ps(_mm_mul_ps(v_del, _mm_set1_ps(1.0F - damp)),
+                                   _mm_mul_ps(v_lp_prev, _mm_set1_ps(damp)));
+    const __m128 v_denorm_thr = _mm_set1_ps(1e-20F);
+    const __m128 v_sign_mask = _mm_set1_ps(-0.0F);
+    const __m128 v_lp_flushed =
+        _mm_andnot_ps(_mm_cmplt_ps(_mm_andnot_ps(v_sign_mask, v_lp), v_denorm_thr), v_lp);
+    _mm_storeu_ps(c_lp.data(), v_lp_flushed);
+    const __m128 v_next =
+        _mm_add_ps(_mm_set1_ps(input), _mm_mul_ps(v_lp_flushed, _mm_set1_ps(feedback)));
+    const __m128 v_next_flushed =
+        _mm_andnot_ps(_mm_cmplt_ps(_mm_andnot_ps(v_sign_mask, v_next), v_denorm_thr), v_next);
+    alignas(16) float next4[4];
+    _mm_store_ps(next4, v_next_flushed);
+    for (std::size_t i = 0U; i < c_buf.size(); ++i)
+    {
+        std::size_t pos = c_pos[i];
+        c_buf[i][pos] = next4[i];
+        c_pos[i] = (++pos >= comb_lens[i]) ? 0U : pos;
+    }
+    const __m128 shuf = _mm_add_ps(v_del, _mm_movehl_ps(v_del, v_del));
+    return _mm_cvtss_f32(_mm_add_ss(shuf, _mm_shuffle_ps(shuf, shuf, 1)));
+}
+#endif
+} // namespace
+
 float SPU::StudioHdReverbState::StepChannel(std::size_t ch, float input, float feedback,
                                             float damp) noexcept
 {
     const auto& comb_lens = (ch == 0U) ? kCombLensL : kCombLensR;
     const auto& apf_lens = (ch == 0U) ? kApfLensL : kApfLensR;
-    const float damp_inv = 1.0F - damp;
     auto& c_buf = comb_buf[ch];
     auto& c_lp = comb_lp[ch];
     auto& c_pos = comb_pos[ch];
     float acc = 0.0F;
-    for (std::size_t i = 0U; i < kCombCount; ++i)
+#ifdef REVERB_ARCH_X86
+    const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
+    if (kernel == ReverbSimdKernel::Avx2 || kernel == ReverbSimdKernel::Sse2)
     {
-        const std::size_t len = comb_lens[i];
-        std::size_t pos = c_pos[i];
-        const float delayed = c_buf[i][pos];
-        const float lp = FlushDenormalF((delayed * damp_inv) + (c_lp[i] * damp));
-        c_lp[i] = lp;
-        c_buf[i][pos] = FlushDenormalF(input + (lp * feedback));
-        c_pos[i] = (++pos >= len) ? 0U : pos;
-        acc += delayed;
+        acc = StepStudioHdCombsSse2(c_buf, c_lp, c_pos, comb_lens, input, feedback, damp);
+    }
+    else
+#endif
+    {
+        const float damp_inv = 1.0F - damp;
+        for (std::size_t i = 0U; i < kCombCount; ++i)
+        {
+            const std::size_t len = comb_lens[i];
+            std::size_t pos = c_pos[i];
+            const float delayed = c_buf[i][pos];
+            const float lp = FlushDenormalF((delayed * damp_inv) + (c_lp[i] * damp));
+            c_lp[i] = lp;
+            c_buf[i][pos] = FlushDenormalF(input + (lp * feedback));
+            c_pos[i] = (++pos >= len) ? 0U : pos;
+            acc += delayed;
+        }
     }
     auto& a_buf = apf_buf[ch];
     auto& a_pos = apf_pos[ch];

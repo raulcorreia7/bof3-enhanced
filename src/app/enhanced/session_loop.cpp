@@ -1049,7 +1049,28 @@ public:
         const auto input_done = std::chrono::steady_clock::now();
         if (!SessionAssistsLocked(app))
         {
-            app.overlay.PollFastForward(m_router);
+            const runtime::ActionMask ff_bit =
+                runtime::ActionBit(runtime::InputAction::FastForward);
+            if (!app.battle_ff.IsInBattle() || (m_router.shell_active & ff_bit) == 0U)
+            {
+                m_battle_ff_suppress_hold = false;
+            }
+            if (app.battle_ff.IsInBattle() && !app.overlay.IsPaused() &&
+                (m_router.shell_triggers & ff_bit) != 0U)
+            {
+                app.battle_ff.TogglePauseForBattle();
+                if (app.battle_ff.IsPausedForBattle())
+                {
+                    m_battle_ff_suppress_hold = true;
+                }
+            }
+            runtime::RouterOutput ff_router = m_router;
+            if (m_battle_ff_suppress_hold)
+            {
+                ff_router.shell_active &= ~ff_bit;
+                ff_router.shell_triggers &= ~ff_bit;
+            }
+            app.overlay.PollFastForward(ff_router);
         }
         const bool trace_loading = UpdateLoadingTurbo(app);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
@@ -1217,6 +1238,7 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
     core::InteractionToken m_pending_interaction = 0U;
+    bool m_battle_ff_suppress_hold = false;
 };
 
 class HeadlessHost final : public IHost

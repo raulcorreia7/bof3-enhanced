@@ -511,7 +511,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Custom Mod Catalog URLs",
         .apply_mode = ApplyMode::Restart,
         .vanilla_off = true,
-        .help = "Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog",
+        .help = "Extra HTTPS mod catalog URLs in addition to the official catalog",
         .get_string_list = &GetStringListField<&Settings::mod_catalog_urls>,
         .set_string_list = &SetStringListField<&Settings::mod_catalog_urls>,
     },

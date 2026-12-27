@@ -576,6 +576,14 @@ void ApplyAtmosphereIntField(RenderAtmosphereOverride& a, std::string_view key,
     {
         a.fog_color = MaskRgb(static_cast<std::uint32_t>(iv->get()));
     }
+    else if (key == "ambient_color")
+    {
+        a.ambient_color = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+    }
+    else if (key == "key_color")
+    {
+        a.key_color = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+    }
     else if (key == "weather")
     {
         a.weather = static_cast<int>(iv->get());
@@ -1150,6 +1158,10 @@ void ClearRenderAreaAtmosphere(std::uint16_t area_id)
 
 RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept
 {
+    if (!s_atomic_has_any.load(std::memory_order_acquire))
+    {
+        return {};
+    }
     std::lock_guard lock(s_overrides_mutex);
     RenderAtmosphereOverride out = s_pack_overrides.global_atmosphere;
     out.MergeFrom(s_script_overrides.global_atmosphere);
@@ -1175,6 +1187,10 @@ void ClearBuiltinAreaAtmosphere()
 
 RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept
 {
+    if (!s_atomic_has_any.load(std::memory_order_acquire))
+    {
+        return {};
+    }
     std::lock_guard lock(s_overrides_mutex);
     RenderAtmosphereOverride out{};
     if (const auto it = s_builtin_area_atmosphere.find(area_id);
@@ -1554,33 +1570,6 @@ bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
     };
 }
 
-void PushBrightestDynamicLight(RenderDynamicLight* out, std::size_t capacity, std::size_t& count,
-                               const RenderDynamicLight& light) noexcept
-{
-    if (!light.enabled || light.intensity <= kMinActiveIntensity)
-    {
-        return;
-    }
-    if (count < capacity)
-    {
-        out[count++] = light;
-        return;
-    }
-    // Keep the brightest lights when the GPU UBO slot cap is reached.
-    std::size_t weakest = 0U;
-    for (std::size_t i = 1U; i < count; ++i)
-    {
-        if (out[i].intensity < out[weakest].intensity)
-        {
-            weakest = i;
-        }
-    }
-    if (light.intensity > out[weakest].intensity)
-    {
-        out[weakest] = light;
-    }
-}
-
 void ForEachActiveImpulseLight(auto&& fn) noexcept
 {
     if (!s_impulses_enabled || s_active_impulse_count == 0U)
@@ -1601,36 +1590,19 @@ void ForEachActiveImpulseLight(auto&& fn) noexcept
     }
 }
 
-void AppendActiveDynamicLights(std::vector<RenderDynamicLight>& out,
-                               const std::vector<RenderDynamicLight>& list)
+void ForEachActiveLightLocked(auto&& fn)
 {
-    for (const auto& light : list)
+    for (const auto* overrides : {&s_pack_overrides, &s_script_overrides})
     {
-        if (light.enabled && light.intensity > kMinActiveIntensity)
+        for (const auto& light : overrides->dynamic_lights)
         {
-            out.push_back(light);
+            if (light.enabled && light.intensity > kMinActiveIntensity)
+            {
+                fn(light);
+            }
         }
     }
-}
-
-std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacity) noexcept
-{
-    if (out == nullptr || capacity == 0U)
-    {
-        return 0U;
-    }
-    std::size_t count = 0U;
-    for (const auto& light : s_pack_overrides.dynamic_lights)
-    {
-        PushBrightestDynamicLight(out, capacity, count, light);
-    }
-    for (const auto& light : s_script_overrides.dynamic_lights)
-    {
-        PushBrightestDynamicLight(out, capacity, count, light);
-    }
-    ForEachActiveImpulseLight([&](const RenderDynamicLight& light) noexcept
-                              { PushBrightestDynamicLight(out, capacity, count, light); });
-    return count;
+    ForEachActiveImpulseLight(fn);
 }
 
 constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
@@ -1822,29 +1794,69 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
 
 std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
 {
+    if (!s_atomic_has_dynamic_lights.load(std::memory_order_acquire) &&
+        (!s_atomic_impulses_enabled.load(std::memory_order_acquire) ||
+         s_atomic_active_impulses.load(std::memory_order_acquire) == 0U))
+    {
+        return {};
+    }
     std::lock_guard lock(s_overrides_mutex);
     std::vector<RenderDynamicLight> out;
     out.reserve(s_pack_overrides.dynamic_lights.size() + s_script_overrides.dynamic_lights.size() +
                 (s_impulses_enabled ? s_active_impulse_count : 0U));
-    AppendActiveDynamicLights(out, s_pack_overrides.dynamic_lights);
-    AppendActiveDynamicLights(out, s_script_overrides.dynamic_lights);
-    ForEachActiveImpulseLight([&](const RenderDynamicLight& light) { out.push_back(light); });
+    ForEachActiveLightLocked([&](const RenderDynamicLight& light) { out.push_back(light); });
     return out;
 }
 
 std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capacity) noexcept
 {
+    return detail::FillViewLights(out, capacity, nullptr);
+}
+
+std::size_t detail::FillViewLights(RenderDynamicLight* out, std::size_t capacity,
+                                   const LightViewQuery* query) noexcept
+{
+    if (!out || capacity == 0U)
+    {
+        return 0U;
+    }
     std::size_t count = 0U;
     if (s_atomic_has_dynamic_lights.load(std::memory_order_acquire) ||
         (s_atomic_impulses_enabled.load(std::memory_order_acquire) &&
          s_atomic_active_impulses.load(std::memory_order_acquire) > 0U))
     {
         std::lock_guard lock(s_overrides_mutex);
-        count = FillDynamicLightsLocked(out, capacity);
+        ForEachActiveLightLocked(
+            [&](RenderDynamicLight light)
+            {
+                if (query && !query->Project(light))
+                {
+                    return;
+                }
+                if (count < capacity)
+                {
+                    out[count++] = light;
+                    return;
+                }
+                const auto weakest = std::ranges::min_element(std::span{out, count}, {},
+                                                              &RenderDynamicLight::intensity);
+                if (light.intensity > weakest->intensity)
+                {
+                    *weakest = light;
+                }
+            });
     }
-    if (out != nullptr && count < capacity)
+    // Authored and event lights take priority. Motes use spare slots only.
+    if (count < capacity && (!query || query->include_particles))
     {
-        count += FillParticleLights(out + count, capacity - count);
+        const auto end = count + FillParticleLights(out + count, capacity - count);
+        for (auto i = count; i < end; ++i)
+        {
+            if (!query || query->Project(out[i]))
+            {
+                out[count++] = out[i];
+            }
+        }
     }
     return count;
 }

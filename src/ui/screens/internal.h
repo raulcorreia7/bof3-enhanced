@@ -264,6 +264,7 @@ struct OverlayState
     bool focus_paused = false;
     bool fast_forward_toggled = false;
     bool fast_forward_active = false;
+    bool fast_forward_suppress_hold = false;
     int cached_window_px_w = 0;
     int cached_window_px_h = 0;
     float cached_window_dpi = 1.0F;

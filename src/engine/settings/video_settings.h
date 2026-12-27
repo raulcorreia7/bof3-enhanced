@@ -68,6 +68,8 @@ struct VideoSettings
     int cas_sharpness = 0;
     int radiance_cascades = 0;
     bool radiance_all_lighting = false;
+    bool diorama_details = false;
+    bool reduced_motion = false;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
     int light_reach = kDefaultLightReach;

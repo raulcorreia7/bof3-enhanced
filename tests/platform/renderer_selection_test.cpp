@@ -122,33 +122,21 @@ TEST_CASE("renderer_selection: ResolveRendererFallbackPlan covers mobile and des
     }
 }
 
-TEST_CASE(
-    "gpu_profiles: Android Vulkan fallback includes 1.1 no-aniso, 1.0 no-aniso, and no options")
+TEST_CASE("gpu_profiles: Android Vulkan fallback requires Vulkan 1.1+ for SPIR-V 1.3")
 {
     const auto profiles = platform::gfx::detail::VulkanFallbackProfiles(true);
+    CHECK(!profiles.empty());
     bool has_11_no_aniso = false;
-    bool has_10_no_aniso = false;
-    bool has_no_options = false;
     for (const auto& p : profiles)
     {
-        if (p.api_major == 1U && p.api_minor == 1U && !p.features.anisotropy &&
-            p.use_vulkan_options)
+        CHECK((p.api_major > 1U || (p.api_major == 1U && p.api_minor >= 1U)));
+        CHECK(p.use_vulkan_options);
+        if (p.api_major == 1U && p.api_minor == 1U && !p.features.anisotropy)
         {
             has_11_no_aniso = true;
         }
-        if (p.api_major == 1U && p.api_minor == 0U && !p.features.anisotropy &&
-            p.use_vulkan_options)
-        {
-            has_10_no_aniso = true;
-        }
-        if (!p.use_vulkan_options)
-        {
-            has_no_options = true;
-        }
     }
     CHECK(has_11_no_aniso);
-    CHECK(has_10_no_aniso);
-    CHECK(has_no_options);
 }
 
 TEST_CASE("gpu_lifecycle: SurfaceLifecycleState atomic transitions Active -> Backgrounded -> "

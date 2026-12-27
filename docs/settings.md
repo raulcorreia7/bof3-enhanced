@@ -90,17 +90,17 @@ Custom `schema = 1` presets can also live in `presets/<name>.toml` or inline und
 
 - **Leveling Speed (`cheats.rewards.leveling_speed`):** Defaults to `150%` (`0%` = none, `100%` =
   retail). Independent of mode presets; only `--vanilla` and Hardcore lock it to `100%`.
-- **Dragon Trial (`--dragon-tier` / `cheats.scaling.dragon_trial`):** Primary difficulty knob (`-5`
-  Whelp V through `0` Standard/bit-exact identity up to `+16` Kaiser XVI), with optional AI Director
-  (`off`, `gentle`, `standard`, `aggressive`).
+- **Dragon Trial (`--dragon-tier` / `cheats.scaling.dragon_trial`):** Primary difficulty dial (`0`
+  Off through `20` Dragon Tier XX), with optional Director (`off`, `gentle`, `standard`,
+  `aggressive`).
 - **Area Monster Level Scaling (`cheats.scaling.monster_level_scaling`):** Defaults to `off`. Bands
   (`under` `P-2`, `close` `P-1`, `equal` `P`, `over` `P+2`, `hard` `P+4`, or `custom` offset/target)
   scale bidirectionally (`1..255`), capping HP/AP at `32767` while preserving `65535` infinite
-  sentinels.
+  values.
 - **Pack and Boss scaling:** Configure `cheats.enemy_pack_scaling` (`off`..`adaptive`) and
   `cheats.boss_scaling_mode` (`native`, `level_matched`, `tiered`) independently.
-- **Full math and simulator data:** See [scaling-balance.md](scaling-balance.md) for the five
-  scaling curves, 9 typed entrypoints, Dragon Tier exponents, and `balance-sim` tables.
+- **Full scaling guide and simulator data:** See [scaling-balance.md](scaling-balance.md) for the
+  five scaling curves, Dragon Tier progression, glossary, and simulator tables.
 - **Random Rolls (`cheats.battle.rng`):** `original` (retail PS1 LCG, forced under `--vanilla` and
   Hardcore), `modern` (xoshiro256++ with bad-luck protection), `lucky` (faster pity + player edge),
   or `raw_modern` (unbiased xoshiro256++).
@@ -170,14 +170,14 @@ Keyboard and SDL gamepads drive pad 0 with hot-plug support. Rebind in **Control
 
 Select **Display -> Look Preset** (`--preset` or `[display] look_preset`):
 
-| Preset         | TOML value   | Rendering                                                                                                                                                              |
-| -------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vanilla**    | `vanilla`    | Original 1x rendering, console pixel aspect ratio, nearest sampling, PS1 color, and scene effects off.                                                                 |
-| **Enhanced**   | `enhanced`   | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, FXAA, 24-bit color, FMV chroma smoothing, and Smart texture policy.                              |
-| **Smooth**     | `smooth`     | 4x rendering, 2x MMPX textures with Sharp Bilinear sampling, Lanczos output, SMAA, debanding, 24-bit color, and FMV chroma smoothing.                                  |
-| **Steam Deck** | `steam_deck` | 2x rendering, 2x MMPX textures, Pixel Art AA output, FXAA, 24-bit color, FMV chroma smoothing, and Smart texture policy.                                               |
-| **Modern HD**  | `modern_hd`  | 4x rendering, 2x MMPX textures with Pixel Art AA sampling and output, FXAA, debanding, 24-bit color, FMV chroma smoothing, Smart texture policy, and motion smoothing. |
-| **Custom**     | `custom`     | Manual settings that do not match a preset.                                                                                                                            |
+| Preset         | TOML value   | Rendering                                                                                                                                                |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vanilla**    | `vanilla`    | Original 1x rendering, console pixel aspect ratio, nearest sampling, PS1 color, and scene effects off.                                                   |
+| **Enhanced**   | `enhanced`   | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smart texture policy.    |
+| **Smooth**     | `smooth`     | Automatic resolution, 4x MSAA, 4x MMPX textures with Sharp Bilinear sampling, Lanczos output, SMAA, debanding, 24-bit color, and FMV chroma smoothing.   |
+| **Steam Deck** | `steam_deck` | Automatic resolution, 2x MSAA, 2x MMPX textures, Pixel Art AA output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smart texture policy.    |
+| **Modern HD**  | `modern_hd`  | Automatic resolution, 2x MSAA, 4x MMPX textures with Pixel Art AA sampling and output, CMAA2, debanding, 24-bit color, FMV chroma smoothing, and Smooth. |
+| **Custom**     | `custom`     | Manual settings that do not match a preset.                                                                                                              |
 
 Key display controls:
 
@@ -199,15 +199,38 @@ Key display controls:
 
 ## Atmosphere and lighting
 
-Open **Display -> Atmosphere & Lighting** on Vulkan (skipped under software rendering and
-`--vanilla`). Presets include **Vanilla**, **Crisp HD**, **2D HD**, **2D HD+**, and experimental
-presets, with collapsible sections for **Lighting & Shadows**, **Time & Weather** (Dawn/Noon/Dusk/
-Night or 5/20-minute outdoor cycles, weather, mist, clouds), and **Color & Surfaces** (color grades,
-scene detail, water effects, walking particles).
+On Vulkan, open **Display -> Atmosphere & Lighting**. Choose the Look first, then the Scene.
+Applying a Look can reset scene controls. **Vanilla** turns scene effects off. **Crisp HD** adds
+light and contact shadows. **2D HD** adds water, bloom and spell effects. **2D HD+** enables more
+light sources and stronger material effects.
+
+**Diorama** uses High local lighting, Medium ambient occlusion, Subtle bloom and the Filmic Neutral
+grade. Subtle depth of field keeps the area around the party or battle target in focus. Enable
+**Precise Geometry** for distance fog and focus blur. Scenery stays sharp where the game supplies no
+depth. For a clear view of the entire map, set **Depth of Field** to Off.
+
+**Diorama Details** is on in Diorama. You can also enable it under the advanced scene controls with
+a non-Vanilla Look. Other scene presets turn it off. Manual changes may show **Custom**. Choose your
+scene before changing time or weather.
+
+- Use **Contact Shadows** to ground the party. With **Radiance Cascades** on, nearby light can
+  reflect onto the feet of a character. Choose **Light Beams** under **Shadows and Beams** to catch
+  dust from **Ambient Particles** in that light.
+- Edge smoothing leaves sprite outlines alone. **Sharp Bilinear** keeps larger blocks of color.
+  **Pixel Art AA** softens uneven pixel edges as the picture grows. TV and LCD patterns fade at
+  small sizes to avoid color stripes. Scene brightness adjustments leave menus readable.
+- **Spell Particles** controls casts and impacts. **Combat Particles** controls hits separately.
+  Under **Accessibility**, **Reduced Motion** stops added shake, particles, flicker and impact
+  ripples. It leaves motion smoothing and the original animations alone. **Flash Reduction** softens
+  white flashes and turns off extra spell sparks and light beams.
 
 ```sh
-bof3-enhanced --set video.scene_preset=hd2d_plus --set video.day_night_cycle=slow
+bof3-enhanced --preset modern_hd --set video.scene_preset=diorama
+bof3-enhanced --set video.scene_preset=diorama --set video.day_night_cycle=dusk --set video.weather=rain
 ```
+
+See [scene depth and lighting](rendering.md#scene-depth-and-lighting) for limitations. Software
+rendering and `--vanilla` skip these effects.
 
 To restrict **Selective Glow** to custom colors (1 to 4 `0xRRGGBB` entries):
 
@@ -240,92 +263,102 @@ glow_colors = [0xC073FF, 0xFFE593]
 
 ## TOML reference
 
-These are the default settings and supported keys. Copy only the sections and values you want to
-change.
+Keep the schema line at the top of a new file. When editing an existing file, copy only the keys you
+want to change into their matching sections. Explicit values can override a preset.
 
 <!-- BEGIN GENERATED:settings -->
 
 ```toml
+schema_version = 1
+
 [display]
-look_preset = "vanilla"  # Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)
-vsync = "off"  # Vertical sync (auto, off, or on). Auto matches the display refresh; On forces driver vsync.
-frame_limit = "vsync"  # Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change game speed; driver VSync or the display can still limit frames.
-decoupled_render = false  # Render and present frames at the frame limit or display refresh rate independently of Motion Smoothing (keeps PS1 simulation speed unchanged)
-battle_occlusion_reveal = "silhouette"  # Reveal battle combatants behind foreground pillars, trees, or walls (off, silhouette, or translucent).
-opening_movie = "auto"  # Choose the opening movie tier when an optional 60fps pack is installed via Browse Mods; falls back to the disc movie otherwise
+look_preset = "modern_hd"  # vanilla, enhanced, smooth, steam_deck, modern_hd. Manual changes may show Custom.
+vsync = "auto"  # auto, off, on
+frame_limit = "vsync"  # vsync, adaptive, 30, 60, 90, 120, 144, 240, unlimited
+decoupled_render = true  # Draw frames at your frame limit or monitor refresh rate for smoother motion while keeping original game speed
+battle_occlusion_reveal = "translucent"  # off, silhouette, translucent
 
 [display.window]
 width = 0  # Saved window width in pixels
 height = 0  # Saved window height in pixels
-fullscreen = false  # Borderless fullscreen window
+fullscreen = true  # Borderless fullscreen window
 
 [display.resolution]
-internal_res = 1  # Internal 3D render scale (1x-8x or 0/Auto: 4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K)
-aspect = "fit"  # Screen scaling: fit, fit_crt (CRT 4:3), integer, zoom_fill (Fill Zoom), or stretch
-widescreen = "auto"  # Viewport width: renders extra horizontal world geometry (off, auto, 16_10, 16_9, 21_9, 32_9)
+internal_res = 0  # 0, 1, 2, 3, 4, 5, 6, 7, 8
+aspect = "fit"  # fit, fit_crt, integer, zoom_fill, stretch
+widescreen = "auto"  # off, auto, 16_10, 16_9, 21_9, 32_9
+opening_movie = "auto"  # auto, native, 720, 1080, 1440
 
 [display.rendering]
-texture_filter = "nearest"  # Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, sharp_bilinear, or pixel_art_aa)
-texture_scale = "off"  # Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)
-aa = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
-texture_policy = "all"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
-precise_geometry = false  # Keep fractional vertex positions and perspective-correct textures above 1x.
-motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
+texture_filter = "pixel_art_aa"  # nearest, bilinear, sharp_bilinear, pixel_art_aa, pixel_art_smooth
+pixel_art_smoothing = "balanced"  # off, subtle, balanced, strong
+texture_scale = "4x"  # off, 2x, 4x, 8x, 16x
+aa = "msaa_2x"  # off, msaa_2x, msaa_4x, ssaa_2x
+texture_policy = "smart"  # all, polys_only, sprites_only, smart
+precise_geometry = true  # Stops 3D walls and floors from wobbling or warping at higher resolutions
+motion_interpolation = "smooth"  # off, standard, smooth, fluid
 
 [display.filters]
-output_filter = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
-post_aa = "off"  # Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the display effect
-display_effect = "off"  # Display-side effect after scaling (off, crt, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, selective_glow, or cool_shadows)
+output_filter = "pixel_art_aa"  # sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, fsr1, pixel_art_smooth
+post_aa = "cmaa2"  # off, fxaa, smaa, cmaa2
+cas_sharpness = 0  # Sharpening strength when Output Filter is set to Sharpen (0 uses the default)
+display_effect = "off"  # off, crt, selective_glow, crt_heavy, ntsc, lcd, ntsc_crt, ntsc_crt_heavy, cool_shadows
 
 [display.color]
-dither = "auto"  # PS1 15-bit dithering mode (auto, off, on, or deband)
-color_24bit = false  # 24-bit color output instead of 15-bit PS1 RGB555
-chroma_smooth = false  # Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail
-hdr = "off"  # Negotiate scRGB or HDR10 PQ swapchain output with automatic SDR fallback.
-hdr_peak_nits = 1000  # Target display peak luminance in nits (200 to 4000).
-hdr_paper_white_nits = 200  # Reference white luminance for isolated GameUI and SDR surfaces (80 to 500).
-tonemap = "none"  # Tone mapping curve applied before swapchain encoding (none, reinhard, aces, agx).
+dither = "deband"  # auto, off, on, deband
+color_24bit = true  # Use fuller 24-bit color instead of classic 15-bit PS1 color for smoother gradients
+chroma_smooth = true  # Reduce blocky color artifacts in pre-rendered movie cutscenes while keeping them sharp
+hdr = "off"  # off, auto, on
+hdr_peak_nits = 1000  # Brightest highlight level for your HDR display in nits (200 to 4000)
+hdr_paper_white_nits = 200  # Brightness level for menus and normal white areas in HDR (80 to 500)
+tonemap = "none"  # none, reinhard, aces, agx, khronos_pbr_neutral
 
 [display.hud]
-metrics_hud = "off"  # Performance HUD layout (off, simple, or detailed)
+metrics_hud = "off"  # off, simple, detailed
 hud_opacity = 45  # HUD background opacity percent
-hud_corner = "top_left"  # Corner for the performance HUD
+hud_corner = "top_left"  # top_left, top_right, bottom_left, bottom_right
 input_display = false  # On-screen controller input overlay
-info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
-ui_font = "game"  # Font used for Enhanced menus and localized text (game matches the disc skin with BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern uses Inter or a custom TTF/OTF override, game_hq uses 2x smoothed BOF3 glyphs)
+info_panel = false  # Enemy HP, steal and drop in battle, encounter steps and desert water on the field
+ui_font = "game"  # game, pixel, modern, game_hq
+ui_scale = 100  # Make overlay menus, text, and HUD elements larger or smaller
 
 [display.accessibility]
 flash_reduction = false  # Soften full-screen white flashes
+reduced_motion = false  # Stop added shake, particles, lamp flicker and impact distortion. Keep the original battle animations and your motion smoothing setting
 
 [display.atmosphere]
-scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, Modernized HD-2D & Battle as modern_hd2d, Experimental Remaster++ as experimental_remaster, or Custom). Vanilla switches every effect off.
-day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
-weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
-color_grade = "off"  # Change the world palette while preserving the original interface.
-mist = false  # Add thin bands of moving mist outdoors.
-scene_detail = false  # Bring out fine texture on terrain and architecture.
-radiance_cascades = "off"  # Local lighting from field and battle effects on Vulkan (off, low, high)
-soft_shadows = "off"  # Soft shadows from actors, walls and models on Vulkan (off, low, high)
+scene_preset = "vanilla"  # vanilla, crisp_hd, hd2d, hd2d_plus, diorama. Manual changes may show Custom.
+diorama_details = false  # Smooth scenery while keeping sprite outlines sharp. Pick up light from the ground, keep menus bright and fit screen filters to your display
+day_night_cycle = "off"  # off, dawn, day, dusk, night, fast, slow, golden, blue_hour, overcast, blood_moon
+weather = "off"  # off, fireflies, rain, snow, leaves, storm, embers, sandstorm, chrysm_motes
+color_grade = "off"  # off, gold, cool, rich, pastel, filmic_neutral, vibrant_jrpg, twilight_noir, sepia_memory
+depth_fog = "off"  # off, subtle, balanced, strong
+scene_detail = "off"  # off, subtle, balanced, strong
+surface_sheen = "off"  # off, subtle, balanced, strong
+depth_of_field = "off"  # off, subtle, balanced, strong
+bloom = "off"  # off, subtle, balanced, strong
+radiance_cascades = "off"  # off, low, medium, high, ultra
+radiance_all_lighting = false  # Let every bright spell, spark and beam light nearby surfaces when Radiance Cascades is on
+contact_shadows = "off"  # off, subtle, balanced, strong
+pbr_micro_relief = "off"  # off, subtle, balanced, strong
+spell_impact_fx = "off"  # off, subtle, balanced, strong
+spell_particles = "off"  # off, subtle, balanced, strong
+soft_shadows = "off"  # off, low, medium, high, ultra
 light_intensity = 65  # Brightness of colored light and shafts
 light_reach = 80  # Distance traveled by light from fires and spells
 shadow_strength = 80  # Darkness of projected sprite shadows
-ambient_occlusion = false  # Shade creases and ground near sprites using screen-space coverage
-rim_lighting = false  # Catch light on exposed edges of nearby sprites
-light_shafts = false  # Draw short rays through gaps around bright light sources
-ambient_particles = false  # Add drifting dust, leaves and sparks in selected areas
-environment_light = false  # Animate cloud shadows and dappled light outdoors
-area_atmospheres = false  # Apply built-in per-area lighting, weather, and fog presets (mod overrides still apply)
-water_effects = false  # Add ripples, reflections and caustics in fishing areas
-footstep_particles = false  # Kick up leaves or dust while walking in selected areas
-pbr_shading = "off"  # Cook-Torrance GGX PBR shading with warm gouache key, cool wash shadows, sepia-ink preservation, and multi-scale normals (off, subtle, balanced, strong)
-shadow_maps = "off"  # 2.5D depth and point-light contact-hardening shadow maps (off, subtle, balanced, strong)
-combat_particles = "off"  # Reactive particle bursts for all attacks, spells, Dragon shifts, buffs, level-ups, and field cues (off, subtle, balanced, strong)
-status_aura_fx = "off"  # Subtle sustained auras, shimmers, and light beams around buffed, afflicted, Dragon, or Weretiger combatants (off, subtle, balanced, strong)
-battle_modern_fx = "off"  # Active turn pools, target focus rings, spell contrast focus, shockwaves, and reactive glimmers in battle (off, subtle, balanced, strong)
-experimental_pbr_mode = "off"  # Alternative experimental PBR path with BoF3 Chrysm mineral interference and Yoshikawa gouache cel-metals (off, anisotropic_cel, chrysm_iridescence, hybrid_plus)
-experimental_shadow_mode = "off"  # Alternative experimental cerulean sky-wash shadow and emitter volumetric path (off, raymarch_umbra, emitter_volumetrics, hybrid_plus)
-experimental_spell_aura_mode = "off"  # Alternative experimental spell prism and 8-fold Dragon crest halo path with archetype-aware beams (off, elemental_prism, halo_ribbons, hybrid_plus)
-yoshikawa_style = "off"  # Apply Tatsuya Yoshikawa sepia-ink preservation, warm gouache midtone richness, cool cerulean watercolor shadow wash, and painted spell harmony where applicable (off, subtle, balanced, strong)
+ambient_occlusion = "off"  # off, low, medium, high, ultra
+rim_lighting = "off"  # off, subtle, balanced, strong
+ambient_particles = "off"  # off, subtle, balanced, strong
+area_atmospheres = false  # Built-in per-area atmosphere presets are disabled, mod overrides still apply
+water_effects = "off"  # off, subtle, balanced, strong
+pbr_shading = "off"  # off, subtle, balanced, strong
+combat_particles = "off"  # off, subtle, balanced, strong
+status_aura_fx = "off"  # off, subtle, balanced, strong
+battle_modern_fx = "off"  # off, subtle, balanced, strong
+experimental_pbr_mode = "off"  # off, anisotropic_cel, chrysm_iridescence, hybrid_plus
+experimental_shadow_mode = "off"  # off, raymarch_umbra, emitter_volumetrics, hybrid_plus
+experimental_spell_aura_mode = "off"  # off, elemental_prism, halo_ribbons, hybrid_plus
 
 [audio.volume]
 volume = 1.0  # Master output volume
@@ -334,7 +367,7 @@ sfx_volume = 1.0  # Sound effects volume
 muted = false  # Silence all audio output
 
 [audio.output]
-latency = "balanced"  # Audio output latency target (clamped to a safe minimum for the device)
+latency = "balanced"  # Audio output latency target (kept above a safe minimum for your device)
 low_pass = false  # Gentle analog-style low-pass filter on audio output
 character = "off"  # Warm softens treble, Clear brings out detail (off, warm, or clear)
 voice_interpolation = "gaussian"  # SPU voice resampling filter (gaussian, cubic_hermite, or sinc8)
@@ -360,7 +393,7 @@ async_texture_decode = true  # Decode mod replacement textures off-thread into a
 [gameplay.qol]
 master_alert = false  # Show a notice when a party member can learn a skill from their master
 fast_run = false  # Run faster on the field and world map using the configured Fast Run speed
-fast_run_speed = 150  # Field walking and running speed (10%-1000%, default 150%; exact harmonic cadence)
+fast_run_speed = 150  # Field running speed (10%-1000%, default 150%; keeps walking speed untouched)
 desert_compass = false  # Show live compass heading, Oasis direction, and route hint in the Desert of Death
 fairy_speed = 1  # Fairy Village progression ticks per battle (0-1000x; 0 = off, 1x is retail)
 mode_preset = "off"  # Curated gameplay preset (off, balanced, dynamic, challenge, overdrive, or custom)
@@ -384,7 +417,7 @@ item_multiplier = 1  # Multiplier applied to received item quantities (-1000 to 
 bench_exp_percent = 0  # Share of battle EXP that benched party members earn (-10000% to +10000%)
 
 [cheats.battle]
-uncapped_damage = false  # Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level (999 -> 9999) limits via HOOK_CAP
+uncapped_damage = false  # Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level (999 -> 9999) limits
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed, smart pity outside boss battles)
 escape_rate_percent = 100  # Fine multiplier for flee odds (0% blocks escaping, 100% default, up to 1000%)
 post_battle_recovery = "off"  # After a fight (all party members): cleanse, revive, revive + cleanse, or full restore
@@ -395,14 +428,14 @@ rng = "original"  # Original (PS1), Modern (Fair), Lucky (Generous), or Modern (
 
 [cheats.scaling]
 scaling_curve = "off"  # Progression curve for combat and level scaling (5 curves: off, balanced, dynamic, challenge, overdrive)
-dragon_trial = 0  # Diablo-style Dragon Tier (0 = off, 1-10 = Dragon Tier I through X)
-dragon_trial_director = "off"  # AI Director mode adapting Dragon Tier around your baseline (off, gentle, standard, aggressive)
+dragon_trial = 0  # Challenge and reward tier (0 = off, 1-20 = Dragon Tier I through XX)
+dragon_trial_director = "off"  # Adaptive Director around your baseline (off, gentle, standard, aggressive)
 max_level = 99  # Maximum reachable party level (99 retail, up to 255 unlocked with extended growth and caps)
 magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with Intelligence (-5000% to +5000%, 0% off; party +10% edge)
-healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)
-skill_pwr_scaling = 0  # Scale physical attacks, skills and breath for party and enemies with soft-capped Power+Agility/2 (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)
-crit_agi_scaling = 0  # Adjust critical and reprisal chance with soft-capped Agility for party and enemies (-5000% to +5000%, 0% off; clamped 0-100%, party +10% edge)
-turn_speed_scaling = 0  # Scale turn-order priority for party and enemies with soft-capped Agility (-5000% to +5000%, 0% off; s16 max 32767, party +10% edge)
+healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with Intelligence (-5000% to +5000%, 0% off; party +10% edge)
+skill_pwr_scaling = 0  # Scale physical attacks, skills, and breath for party and enemies with Power and Agility (-5000% to +5000%, 0% off; party +10% edge)
+crit_agi_scaling = 0  # Adjust critical and reprisal chance with Agility for party and enemies (-5000% to +5000%, 0% off; capped 0-100%, party +10% edge)
+turn_speed_scaling = 0  # Scale turn-order priority for party and enemies with Agility (-5000% to +5000%, 0% off; max 32767, party +10% edge)
 monster_level_scaling = "off"  # Scale area enemies up or down to a party-level band or custom offset/target (off, under -2, close -1, equal, over +2, hard +4, custom); off by default in all presets so Dragon Trial is the primary difficulty knob
 monster_level_offset = -1  # Relative enemy level offset from party average (-9999 to +9999; editing switches preset to custom when scaling is active)
 monster_level_target = 0  # Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches preset to custom when scaling is active)
@@ -462,7 +495,7 @@ touch_haptics = true  # Short tactile pulse when pressing on-screen virtual cont
 
 [mods]
 allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load
-catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
+catalog_urls = []  # Extra HTTPS mod catalog URLs in addition to the official catalog
 
 [achievements]
 enabled = false  # Enable RetroAchievements integration using a saved local token

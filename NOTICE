@@ -2096,14 +2096,14 @@ AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS (clean-room GLSL shaders in src/platf
 Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.
 Original FidelityFX SDK published under the MIT License.
 
-SMAA (Subpixel Morphological Anti-Aliasing) (clean-room GLSL shaders in src/platform/video/shaders/post_smaa_*.frag.glsl) [MIT]
--------------------------------------------------------------------------------------------------------------------------------
+SMAA (Subpixel Morphological Anti-Aliasing) (clean-room Slang shaders in src/platform/video/shaders/post_smaa_*.frag.slang) [MIT]
+---------------------------------------------------------------------------------------------------------------------------------
 Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,
 'SMAA: Enhanced Subpixel Morphological Antialiasing' (Eurographics 2012).
 Original reference implementation published under the MIT License.
 
-CRT-Lottes Beam & Shadow-Mask Formulation (clean-room GLSL shader in src/platform/video/shaders/post_crt_heavy.frag.glsl) [Public Domain]
------------------------------------------------------------------------------------------------------------------------------------------
+CRT-Lottes Beam & Shadow-Mask Formulation (clean-room Slang shader in src/platform/video/shaders/post_crt_heavy.frag.slang) [Public Domain]
+-------------------------------------------------------------------------------------------------------------------------------------------
 Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask shader formulation.
 
 BOF3 Player software rasterizer (C++ adaptation in src/platform/video/software_video.cpp) [MIT]

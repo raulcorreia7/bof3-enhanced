@@ -16,7 +16,6 @@
 #include <cstring>
 #include <iterator>
 #include <span>
-#include <unordered_map>
 #include <utility>
 
 namespace platform::gfx::detail

@@ -11,11 +11,13 @@
 #include "platform/api/handles.h"
 #include "platform/api/host_video.h"
 #include "platform/video/hdr_color.h"
+#include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_surface.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -543,6 +545,220 @@ void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe
                                cycle_target);
 }
 
+SDL_GPUTextureFormat ScenePostFmt() noexcept
+{
+    const auto& present = ActiveGPU().present;
+    const bool linear_scene =
+        present.light_controls.diorama_details &&
+        (present.SceneEffectsEnabled() || present.field_effects.Enabled() ||
+         present.post_effects.bloom != 0 || present.post_effects.depth_of_field != 0);
+    return ((present.HdrActive() || linear_scene) && present.feature_caps.supports_hdr_float)
+               ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+               : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
+namespace
+{
+constexpr std::size_t kLayerCompositeUboBytes = 64U;
+constexpr std::size_t kVec4Count = 4U;
+
+struct LayerCompositeUbo
+{
+    std::array<float, kVec4Count> src_rect{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> layer_uv_rect{0.0F, 0.0F, 1.0F, 1.0F};
+    std::array<float, 2> tex_size{1.0F, 1.0F};
+    std::array<float, 2> flags{0.0F, 0.0F};
+    std::array<float, kVec4Count> mode_info{0.0F, 0.0F, 0.0F, 0.0F};
+};
+
+static_assert(sizeof(LayerCompositeUbo) == kLayerCompositeUboBytes);
+
+std::array<float, kVec4Count> ComputeLayerUvRect(const GPUContext& gpu,
+                                                 const PostPassResource& ui_res,
+                                                 const PostPassResource& top_res, bool has_ui,
+                                                 bool has_top, const SDL_Rect& orig_src_rect,
+                                                 std::size_t page)
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const unsigned scale =
+        WidePresentActive() ? std::max(1U, gpu.targets.wide_target_scale) : ActiveRenderScale();
+    unsigned ref_w = gpu.targets.wide_target_w;
+    unsigned ref_h = static_cast<unsigned>(kPageHeight) * scale;
+    if (has_ui)
+    {
+        ref_w = ui_res.target_w;
+        ref_h = ui_res.target_h;
+    }
+    else if (has_top)
+    {
+        ref_w = top_res.target_w;
+        ref_h = top_res.target_h;
+    }
+    const float lw = static_cast<float>(std::max(1U, ref_w));
+    const float lh = static_cast<float>(std::max(1U, ref_h));
+    const auto page_off_y =
+        static_cast<float>(static_cast<int>(page) * kPageHeight * static_cast<int>(scale));
+    return {
+        static_cast<float>(orig_src_rect.x) / lw,
+        (static_cast<float>(orig_src_rect.y) - page_off_y) / lh,
+        static_cast<float>(orig_src_rect.w) / lw,
+        static_cast<float>(orig_src_rect.h) / lh,
+    };
+}
+
+bool ShouldSkipLayerComposite(const GPUContext& gpu, const PassSource& cur,
+                              LayerIsolationDebugMode mode) noexcept
+{
+    return mode == LayerIsolationDebugMode::Disabled || gpu.display_rgb24 ||
+           gpu.present.debug_show_vram || cur.tex == nullptr || cur.rect.w <= 0 || cur.rect.h <= 0;
+}
+
+void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                              SDL_GPUTexture* ui_tex, SDL_GPUTexture* top_tex, std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const unsigned scale = std::max(1U, gpu.targets.wide_target_scale);
+    const SDL_Rect page_rect{0, static_cast<int>(page) * kPageHeight * static_cast<int>(scale),
+                             static_cast<int>(gpu.targets.wide_target_w),
+                             kPageHeight * static_cast<int>(scale)};
+    ResolveMsaaTargetIfNeeded(cmd, gpu.targets.wide_msaa_target.Get(),
+                              gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                              gpu.targets.wide_target_h, gpu.targets.wide_msaa_dirty_rect,
+                              gpu.targets.wide_msaa_needs_resolve);
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return;
+        }
+        CopyTextureRegion(copy.Get(), gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(),
+                          page_rect);
+    }
+    const LayerCompositeUbo ubo{
+        .src_rect = {static_cast<float>(page_rect.x), static_cast<float>(page_rect.y),
+                     static_cast<float>(page_rect.w), static_cast<float>(page_rect.h)},
+        .layer_uv_rect = {0.0F, 0.0F, 1.0F, 1.0F},
+        .tex_size = {static_cast<float>(std::max(1U, gpu.targets.wide_target_w)),
+                     static_cast<float>(std::max(1U, gpu.targets.wide_target_h))},
+        .flags = {static_cast<float>(ui_tex != nullptr), static_cast<float>(top_tex != nullptr)},
+    };
+    const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
+        {gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+        {ui_tex != nullptr ? ui_tex : gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+        {top_tex != nullptr ? top_tex : gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+    }};
+    DrawFullscreenPassUbo(cmd, pipe, gpu.targets.wide_target.Get(), false, page_rect, bindings,
+                          &ubo, static_cast<Uint32>(sizeof(ubo)));
+    MarkMsaaDirtyRect(gpu.targets.wide_msaa_dirty_rect, page_rect);
+}
+
+} // namespace
+
+void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
+                           const SDL_Rect& orig_src_rect, const SDL_Rect& dst_rect, int page_y)
+{
+    auto& gpu = ActiveGPU();
+    const LayerIsolationDebugMode mode = gpu.present.layer_isolation_debug;
+    if (ShouldSkipLayerComposite(gpu, cur, mode))
+    {
+        return;
+    }
+    const std::size_t page = DisplayPageIndex(page_y);
+    const auto& ui_res = PostPass(page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1);
+    const auto& top_res = PostPass(page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
+    const bool has_ui = gpu.present.pages[page].HasGameUI() && ui_res.target;
+    const bool has_top = gpu.present.pages[page].HasTopFade() && top_res.target;
+    const auto& present = gpu.present;
+    const auto tone =
+        present.light_controls.diorama_details && mode == LayerIsolationDebugMode::Composite
+            ? present.hdr.tonemap
+            : TonemapMode::None;
+    // Keep the same color space at world edges when a menu opens. At native
+    // size a single sample can defer the curve to the display encoder.
+    const bool display_effect = present.display_effect != DisplayEffect::None &&
+                                !IsWorldStylisticDisplayEffect(present.display_effect);
+    const auto filter = static_cast<OutputFilter>(present.present_shader);
+    const bool resample = cur.rect.w != dst_rect.w || cur.rect.h != dst_rect.h;
+    const bool mixes_pixels = filter == OutputFilter::Fsr1 || filter == OutputFilter::Cas ||
+                              filter == OutputFilter::PixelArtSmooth ||
+                              (resample && filter != OutputFilter::Nearest);
+    const bool needs_rgb =
+        (cur.Linear() || tone != TonemapMode::None) && (display_effect || mixes_pixels);
+    if (mode == LayerIsolationDebugMode::Composite && !has_ui && !has_top && !needs_rgb)
+    {
+        return;
+    }
+    const int out_w = CappedPostDim(cur.rect.w, dst_rect.w);
+    const int out_h = CappedPostDim(cur.rect.h, dst_rect.h);
+    const auto dst_w = static_cast<unsigned>(out_w);
+    const auto dst_h = static_cast<unsigned>(out_h);
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    auto& comp_slot = PostPass(PostSlot::LayerComposite);
+    SDL_GPUTexture* out_tex = EnsurePostTarget(comp_slot, dst_w, dst_h, post_fmt);
+    constexpr Uint32 kLayerCompositeSamplers = 3U;
+    SDL_GPUGraphicsPipeline* pipe =
+        EnsurePostPipeline(comp_slot, kLayerCompositeFragSpv, kLayerCompositeFragSpvLen, post_fmt,
+                           kLayerCompositeSamplers);
+    if (out_tex == nullptr || pipe == nullptr)
+    {
+        return;
+    }
+    constexpr unsigned kLinearInput = 2U;
+    const unsigned color_flags =
+        static_cast<unsigned>(present.HdrActive()) | (cur.Linear() ? kLinearInput : 0U);
+    const LayerCompositeUbo ubo{
+        .src_rect = {static_cast<float>(cur.rect.x), static_cast<float>(cur.rect.y),
+                     static_cast<float>(cur.rect.w), static_cast<float>(cur.rect.h)},
+        .layer_uv_rect =
+            ComputeLayerUvRect(gpu, ui_res, top_res, has_ui, has_top, orig_src_rect, page),
+        .tex_size = {static_cast<float>(std::max(1U, cur.tex_w)),
+                     static_cast<float>(std::max(1U, cur.tex_h))},
+        .flags = {static_cast<float>(has_ui), static_cast<float>(has_top)},
+        .mode_info = {static_cast<float>(mode), static_cast<float>(tone),
+                      static_cast<float>(color_flags),
+                      HdrHeadroom(present.hdr, present.active_hdr_mode)},
+    };
+    const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
+        {cur.tex, gpu.res.linear_sampler.Get()},
+        {has_ui ? ui_res.target.Get() : cur.tex, gpu.res.sampler.Get()},
+        {has_top ? top_res.target.Get() : cur.tex, gpu.res.sampler.Get()},
+    }};
+    const SDL_Rect out_rect{0, 0, out_w, out_h};
+    DrawFullscreenPassUbo(cmd, pipe, out_tex, false, out_rect, bindings, &ubo,
+                          static_cast<Uint32>(sizeof(ubo)), true);
+    cur = {out_tex, out_rect, dst_w, dst_h,
+           present.light_controls.diorama_details ? SceneColor::DisplayRgb : SceneColor::GameRgb};
+}
+
+void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    if (gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite ||
+        !gpu.targets.wide_target)
+    {
+        return;
+    }
+    const auto& ui_res = PostPass(page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1);
+    const auto& top_res = PostPass(page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
+    SDL_GPUTexture* ui_tex = gpu.present.pages[page].HasGameUI() ? ui_res.target.Get() : nullptr;
+    SDL_GPUTexture* top_tex = gpu.present.pages[page].HasTopFade() ? top_res.target.Get() : nullptr;
+    if ((ui_tex == nullptr && top_tex == nullptr) || !EnsureWideDst())
+    {
+        return;
+    }
+    constexpr Uint32 kLayerCompositeSamplers = 3U;
+    SDL_GPUGraphicsPipeline* pipe = EnsurePostPipeline(
+        PostPass(PostSlot::LayerCompositeWide), kLayerCompositeFragSpv, kLayerCompositeFragSpvLen,
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, kLayerCompositeSamplers);
+    if (pipe == nullptr)
+    {
+        return;
+    }
+    EmitWideLayerFlattenPass(cmd, pipe, ui_tex, top_tex, page);
+    gpu.present.pages[page].ClearOverlayLayers();
+}
+
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept
 {
@@ -562,20 +778,53 @@ PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned
     };
 }
 
-namespace
-{
 PresentUbo BuildPresentPassUbo(const PassSource& cur, const SDL_Rect& dst_rect,
                                int output_filter) noexcept
 {
     PresentUbo pubo =
         MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect, static_cast<float>(output_filter));
-    const int cas = ActiveGPU().present.post_effects.cas_sharpness;
-    if (output_filter == static_cast<int>(OutputFilter::Cas) && cas > 0)
+    pubo.pad = static_cast<float>(ActiveGPU().present.light_controls.diorama_details);
+    if (cur.Linear())
     {
+        pubo.pad = 3.0F; // Linear scene directly to the display encoder.
+    }
+    if (output_filter == static_cast<int>(OutputFilter::Cas))
+    {
+        const int cas = ActiveGPU().present.post_effects.cas_sharpness;
         constexpr float kPercentScale = 100.0F;
-        pubo.disp_h = static_cast<float>(cas) / kPercentScale;
+        pubo.disp_h = cas > 0 ? static_cast<float>(cas) / kPercentScale : 0.0F;
     }
     return pubo;
+}
+
+namespace
+{
+
+void DrawDisplayOutput(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
+                       SDL_GPUTextureFormat target_fmt, const PassSource& cur,
+                       const SDL_Rect& dst_rect, int output_filter, HdrSwapchainMode swapchain)
+{
+    SDL_GPUGraphicsPipeline* pipe = EnsurePresentPipeline(target_fmt);
+    if (pipe == nullptr)
+    {
+        BlitTexture(cur.tex, cur.rect, target_tex, dst_rect, true,
+                    ActiveGPU().present.present_linear);
+        return;
+    }
+    const PresentUbo pubo = BuildPresentPassUbo(cur, dst_rect, output_filter);
+    const auto& hdr = ActiveGPU().present.hdr;
+    const PresentHdrUbo hdr_ubo{
+        .swapchain_mode = static_cast<float>(swapchain),
+        .tonemap_mode = static_cast<float>(cur.color == SceneColor::DisplayRgb ? TonemapMode::None
+                                                                               : hdr.tonemap),
+        .paper_white_nits = ClampHdrPaperWhiteNits(hdr.paper_white_nits),
+        .peak_nits = ClampHdrPeakNits(hdr.peak_nits),
+    };
+    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+        {{cur.tex, ActiveGPU().res.linear_sampler.Get()}}};
+    DrawFullscreenPassUbos(cmd, pipe, target_tex, true, dst_rect, bindings, &pubo,
+                           static_cast<Uint32>(sizeof(pubo)), &hdr_ubo,
+                           static_cast<Uint32>(sizeof(hdr_ubo)));
 }
 
 void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
@@ -606,31 +855,13 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     }
     if (!dbg_vram && ActiveGPU().post_filter_fn != nullptr &&
         ActiveGPU().post_filter_fn(cmd, cur, target_tex, target_fmt, dst_rect, post_aa, disp_effect,
-                                   output_filter, src_rect, page_y))
+                                   output_filter, src_rect, page_y, midpoint))
     {
         return;
     }
 
-    SDL_GPUGraphicsPipeline* pipe = EnsurePresentPipeline(target_fmt);
-    if (pipe == nullptr)
-    {
-        BlitTexture(cur.tex, cur.rect, target_tex, dst_rect, true,
-                    ActiveGPU().present.present_linear);
-        return;
-    }
-    const PresentUbo pubo = BuildPresentPassUbo(cur, dst_rect, output_filter);
-    const auto& hdr = ActiveGPU().present.hdr;
-    const PresentHdrUbo hdr_ubo{
-        .swapchain_mode = static_cast<float>(ActiveGPU().present.active_hdr_mode),
-        .tonemap_mode = static_cast<float>(hdr.tonemap),
-        .paper_white_nits = ClampHdrPaperWhiteNits(hdr.paper_white_nits),
-        .peak_nits = ClampHdrPeakNits(hdr.peak_nits),
-    };
-    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
-        {{cur.tex, ActiveGPU().res.linear_sampler.Get()}}};
-    DrawFullscreenPassUbos(cmd, pipe, target_tex, true, dst_rect, bindings, &pubo,
-                           static_cast<Uint32>(sizeof(pubo)), &hdr_ubo,
-                           static_cast<Uint32>(sizeof(hdr_ubo)));
+    DrawDisplayOutput(cmd, target_tex, target_fmt, cur, dst_rect, output_filter,
+                      ActiveGPU().present.active_hdr_mode);
 }
 
 struct PresentSourceSpec
@@ -1047,38 +1278,46 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
 }
 
 unsigned char* AllocRgb888Region(SDL_GPUTexture* tex, int x, int y, int w, int h,
-                                 bool swap_rb = false)
+                                 SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                 HdrSwapchainMode encoding = HdrSwapchainMode::Sdr)
 {
     if (!ActiveGPU().res.device || tex == nullptr || w <= 0 || h <= 0)
     {
         return nullptr;
     }
-    const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    core::memory::UniqueMalloc<unsigned char> out =
-        core::memory::MakeUniqueMalloc<unsigned char>(pixels * kRgb24BytesPerPixel);
-    std::vector<std::uint8_t> rgba(pixels * kRgbaBytesPerPixel);
-    if (!out || !DownloadTextureRegion(tex, x, y, w, h, rgba.data()))
+    const auto pixel_format = SDL_GetPixelFormatFromGPUTextureFormat(format);
+    const auto stride = static_cast<unsigned>(SDL_BYTESPERPIXEL(pixel_format));
+    const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    if (stride == 0U || pixels > SDL_MAX_UINT32 / stride)
     {
         return nullptr;
     }
-    const std::size_t r_idx = swap_rb ? 2U : 0U;
-    const std::size_t b_idx = swap_rb ? 0U : 2U;
-    unsigned char* dst = out.get();
-    for (std::size_t i = 0; i < pixels; ++i)
+    auto out = core::memory::MakeUniqueMalloc<unsigned char>(pixels * kRgb24BytesPerPixel);
+    std::vector<std::uint8_t> rgba(pixels * stride);
+    if (!out || !DownloadTextureRegion(tex, x, y, w, h, rgba.data(), stride))
     {
-        const std::size_t src_off = i * kRgbaBytesPerPixel;
-        const std::size_t dst_off = i * kRgb24BytesPerPixel;
-        dst[dst_off] = rgba[src_off + r_idx];
-        dst[dst_off + 1U] = rgba[src_off + 1U];
-        dst[dst_off + 2U] = rgba[src_off + b_idx];
+        return nullptr;
     }
-    return out.release();
-}
-
-bool IsBgraFormat(SDL_GPUTextureFormat format) noexcept
-{
-    return format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
-           format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+    // Composite captures already contain display RGB. Swapchain captures can carry scRGB or PQ.
+    SDL_Colorspace space = SDL_COLORSPACE_SRGB;
+    SDL_PropertiesID props = 0U;
+    if (encoding != HdrSwapchainMode::Sdr)
+    {
+        const bool pq = encoding == HdrSwapchainMode::Hdr10Pq;
+        space = pq ? SDL_COLORSPACE_HDR10 : SDL_COLORSPACE_SRGB_LINEAR;
+        const float paper = ClampHdrPaperWhiteNits(ActiveGPU().present.hdr.paper_white_nits);
+        props = SDL_CreateProperties();
+        SDL_SetFloatProperty(props, SDL_PROP_SURFACE_SDR_WHITE_POINT_FLOAT,
+                             pq ? paper : paper / kScRgbRefNits);
+    }
+    const bool ok = SDL_ConvertPixelsAndColorspace(
+        w, h, pixel_format, space, props, rgba.data(), w * static_cast<int>(stride),
+        SDL_PIXELFORMAT_RGB24, SDL_COLORSPACE_SRGB, 0U, out.get(), w * kRgb24BytesPerPixel);
+    if (props != 0U)
+    {
+        SDL_DestroyProperties(props);
+    }
+    return ok ? out.release() : nullptr;
 }
 
 SDL_GPUTexture* EnsureCompositeTexture(unsigned w, unsigned h, SDL_GPUTextureFormat format)
@@ -1404,15 +1643,29 @@ unsigned char* AllocCapturedFrame(int& width, int& height)
 
 namespace
 {
-unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureFormat fmt, bool bgra)
+void FlushCaptureSource()
 {
+    Draw_FlushBuffer();
+    if (!ActiveGPU().res.window_claim)
+    {
+        // Without a swapchain, SDL Vulkan can relocate live textures when a new
+        // capture or post target is created. Queue pending scene writes before
+        // those allocation submits. No host wait is needed for queue ordering.
+        SubmitCmd();
+    }
+}
+
+unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureFormat fmt,
+                                      HdrSwapchainMode encoding)
+{
+    FlushCaptureSource();
     SDL_GPUTexture* target =
         EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), fmt);
     if (target == nullptr)
     {
         return nullptr;
     }
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets(true);
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(false);
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr)
     {
@@ -1421,7 +1674,7 @@ unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureForma
     PresentToSwapchain(cmd, target, fmt, static_cast<Uint32>(width), static_cast<Uint32>(height),
                        rgb24);
     SubmitCmdAndWait();
-    return AllocRgb888Region(target, 0, 0, width, height, bgra);
+    return AllocRgb888Region(target, 0, 0, width, height, fmt, encoding);
 }
 
 bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
@@ -1446,7 +1699,7 @@ bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
 
 unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& height)
 {
-    Draw_FlushBuffer();
+    FlushCaptureSource();
     auto* cmd = AcquireCmd();
     if (cmd == nullptr)
     {
@@ -1477,7 +1730,15 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
                     : DisplayEffect::None;
             (void)gpu.post_filter_fn(cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
                                      gpu.present.post_aa_mode, headless_effect, nearest_filter,
-                                     orig_src, page_y);
+                                     orig_src, page_y, midpoint);
+            // Without isolated overlays a linear scene reaches the output shader directly.
+            if (src.Linear())
+            {
+                DrawDisplayOutput(cmd, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, src, dst,
+                                  nearest_filter, HdrSwapchainMode::Sdr);
+                src = {comp_tex, dst, static_cast<unsigned>(dst.w), static_cast<unsigned>(dst.h),
+                       SceneColor::DisplayRgb};
+            }
         }
     }
     else if (gpu.layer_composite_fn != nullptr)
@@ -1486,7 +1747,11 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     }
     width = src.rect.w;
     height = src.rect.h;
-    return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height);
+    const auto it = std::ranges::find_if(gpu.res.post_passes, [tex = src.tex](const auto& slot)
+                                         { return slot.target.Get() == tex; });
+    const auto format =
+        it == gpu.res.post_passes.end() ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : it->target_format;
+    return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height, format);
 }
 } // namespace
 
@@ -1508,7 +1773,7 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     {
         return AllocCapturedFrame(width, height);
     }
-    if (unsigned char* out = CapturePresentedTarget(cap_w, cap_h, fmt, IsBgraFormat(fmt)))
+    if (unsigned char* out = CapturePresentedTarget(cap_w, cap_h, fmt, gpu.present.active_hdr_mode))
     {
         width = cap_w;
         height = cap_h;
@@ -1523,7 +1788,8 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
     {
         return nullptr;
     }
-    return CapturePresentedTarget(width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, false);
+    return CapturePresentedTarget(width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                  HdrSwapchainMode::Sdr);
 }
 
 } // namespace platform::gfx

@@ -891,6 +891,55 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     spell.screen_y = 120;
     spell.origin_x = 100;
     spell.origin_y = 120;
+    // The guest event route must honor spell density independently of physical hit feedback.
+    static runtime::FeedbackEvent pending{};
+    static bool queued = false;
+    feat.Bind(
+        &sink, [](std::uint32_t mask) { s_last_mask = mask; },
+        [](runtime::FeedbackEvent& out)
+        {
+            out = pending;
+            const bool available = queued;
+            queued = false;
+            return available;
+        },
+        nullptr);
+    auto particles_for = [&](runtime::FeedbackCueID cue)
+    {
+        platform::gfx::ClearParticles();
+        platform::gfx::ClearRenderLightImpulses();
+        pending = spell;
+        pending.cue = cue;
+        if (cue == runtime::FeedbackCueID::OutgoingCrit)
+        {
+            pending.spell_id = 0U;
+        }
+        queued = true;
+        feat.OnSettings(settings);
+        feat.OnVBlank({});
+        return platform::gfx::ActiveParticleCount();
+    };
+    settings.battle_modern_fx = 0;
+    settings.combat_particles = 0;
+    settings.spell_particles = 2;
+    CHECK(particles_for(runtime::FeedbackCueID::SpellCast) > 0U);
+    CHECK((s_last_mask & runtime::kFeedbackMaskCombat) != 0U);
+    CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) > 0U);
+    CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) == 0U);
+    settings.spell_particles = 0;
+    settings.combat_particles = 2;
+    CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) > 0U);
+    CHECK(particles_for(runtime::FeedbackCueID::SpellImpact) == 0U);
+    settings.reduced_motion = true;
+    CHECK(particles_for(runtime::FeedbackCueID::OutgoingCrit) == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    settings.reduced_motion = false;
+    settings.spell_particles = 2;
+    settings.flash_reduction = true;
+    CHECK(particles_for(runtime::FeedbackCueID::SpellCast) == 0U);
+    CHECK(platform::gfx::ActiveRenderLightImpulseCount() == 0U);
+    platform::gfx::ClearParticles();
+    platform::gfx::ClearRenderLightImpulses();
     runtime::DispatchVisualFeedbackEvent(spell, 2, 2);
     CHECK(platform::gfx::ActiveParticleCount() > 0U);
     CHECK(platform::gfx::ActiveRenderLightImpulseCount() > 0U);

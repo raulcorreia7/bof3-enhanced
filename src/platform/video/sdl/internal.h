@@ -6,10 +6,25 @@
 
 namespace platform::gfx
 {
+struct RenderDynamicLight;
 
 namespace detail
 {
 GPUContext& ActiveGPU();
+
+struct LightViewQuery
+{
+    const FieldEnvironment& field;
+    const PresentUbo& view;
+    int wide_margin;
+    bool include_particles;
+    bool animate;
+
+    [[nodiscard]] bool Project(RenderDynamicLight& light) const noexcept;
+};
+
+[[nodiscard]] std::size_t FillViewLights(RenderDynamicLight* out, std::size_t capacity,
+                                         const LightViewQuery* query) noexcept;
 
 struct DrmClientBusy
 {
@@ -294,6 +309,7 @@ void SubmitCmdAndWait();
 void WaitGPUIdle();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
+inline constexpr std::uint32_t kLightSceneSamplers = 3U;
 SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
                                             std::size_t spv_len, SDL_GPUTextureFormat format,
                                             std::uint32_t samplers = 1U, std::uint32_t ubos = 1U);
@@ -302,6 +318,7 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 [[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
+[[nodiscard]] SDL_GPUTextureFormat LightAoFormat() noexcept;
 [[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept;
 [[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
 
@@ -371,7 +388,7 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
     return 0;
 }
 
-void ClearLightPages() noexcept;
+void ClearLightPages(bool preserve_overlays = false) noexcept;
 void PrepareLightPipeline(PostPassResource& slot);
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
 void ActivateWorldLightPage(FieldEnvironment environment);
@@ -466,10 +483,10 @@ struct RasterSettings
 void ReplayRecordedFrames();
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                     const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b);
-void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+bool FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                             const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
                             SDL_GPUGraphicsPipeline* pipe_override);
-void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
+[[nodiscard]] bool ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
 SDL_GPUTexture* EnsureSceneDepthDst(unsigned width);
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
                  bool clear, bool linear = false);
@@ -491,7 +508,8 @@ bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame);
 void UnpackRgb24ShadowToRgba(std::uint8_t* dst);
 void SyncVramShadowNeed(GPUContext& gpu);
 void TransitionDisplayColorMode(GPUContext& gpu, bool prev_rgb24);
-bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out);
+bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std::uint8_t* out,
+                           unsigned bytes_per_pixel = kRgbaBytesPerPixel);
 
 unsigned char* AllocRgb24Region(int x, int y, int w, int h);
 void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
@@ -514,8 +532,25 @@ void DrawFullscreenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe
                         SDL_GPUTexture* target_tex, bool clear_target,
                         const SDL_Rect& viewport_rect, SDL_GPUTexture* src_tex,
                         const PresentUbo& ubo, bool cycle_target = false);
+SDL_GPUTextureFormat ScenePostFmt() noexcept;
+
+constexpr int CappedPostDim(int src_dim, int dst_dim, bool pending_ssaa = false) noexcept
+{
+    // A later 2x resolve still needs two source samples per destination pixel.
+    if (dst_dim <= 0 || src_dim <= dst_dim)
+    {
+        return src_dim;
+    }
+    return pending_ssaa ? dst_dim + std::min(dst_dim, src_dim - dst_dim) : dst_dim;
+}
+
+void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
+                           const SDL_Rect& orig_src_rect, const SDL_Rect& dst_rect, int page_y);
+void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page);
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept;
+PresentUbo BuildPresentPassUbo(const PassSource& cur, const SDL_Rect& dst_rect,
+                               int output_filter) noexcept;
 
 struct BatchTargetSpec
 {

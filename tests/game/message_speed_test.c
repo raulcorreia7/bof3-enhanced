@@ -784,7 +784,16 @@ static int TestAllRemainingHooks(void)
     Rewards_Configure(&options);
     g_Battle.round = 4;
     g_Game.members[0].chr.ap = 6;
-    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) > 6 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 6 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Battle.round = 5;
+    g_Game.members[0].chr.ap = 20;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 8 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    options.dragon_ap_percent = 0;
+    Rewards_Configure(&options);
+    g_Battle.round = 6;
+    g_Game.members[0].chr.ap = 2;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 5, 0) == 2 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    options.dragon_ap_percent = 100;
     g_Game.members[0].u.turn.action_flags.value = 0;
     g_GameMode = GAME_MODE_FIELD;
     options.dragon_ap_percent = 25;
@@ -2295,15 +2304,90 @@ static int RunDragonApStep(u16 start_ap, int32_t raw_cost, int* out_pending, int
 {
     PartyMember* m = &g_Game.members[0];
     memset(m, 0, sizeof(*m));
+    m->chr.character_id = CHAR_ID_RYU_ADULT;
     m->chr.ap = start_ap;
     m->chr.hp = 100;
     m->chr.stats.max_hp = 200;
     m->chr.stats.max_ap = 100;
+    m->u.turn.action_flags.value = BATTLER_ACTION_DRAGON_FORM;
+    g_Battle.round++;
     *out_pending = 0;
     *out_count = 0;
     HOOK_STEP_DRAGON_AP(m->chr.ap, Filter(HOOK_DRAGON_AP_COST, raw_cost, 0, 1), *m,
                         (*out_pending = 1), *out_count, (void)0);
     return (int)m->chr.ap;
+}
+
+static int TestDragonFusionSlotSwapAndFullApRegen(u8 ryu_char_id, u8 nina_char_id)
+{
+    RewardOptions opts = DefaultOptions();
+    opts.battle_regen_percent = 100;
+    opts.dragon_ap_percent = 100;
+    opts.explicit_zeros = 1U;
+    ResetTestWorld();
+    Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle.party_count = 2;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+
+    // Slot 0 = Nina, Slot 1 = Ryu (non-leader merges into slot 0 during Fusion).
+    g_Game.members[0].chr.character_id = nina_char_id;
+    g_Game.members[0].chr.hp = 150;
+    g_Game.members[0].chr.ap = 50;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_Game.members[0].chr.stats.max_ap = 100;
+    g_Game.members[0].chr.stats.intelligence = 100;
+    g_Game.members[1].chr.character_id = ryu_char_id;
+    g_Game.members[1].chr.hp = 180;
+    g_Game.members[1].chr.ap = 100;
+    g_Game.members[1].chr.stats.max_hp = 200;
+    g_Game.members[1].chr.stats.max_ap = 100;
+    g_Game.members[1].chr.stats.intelligence = 100;
+
+    // Pre-merge round: both accumulate independently.
+    g_Battle.round = 1;
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) < 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 1) == 0);
+
+    // Fusion merge: Ryu moves into slot 0 at full AP (100/100).
+    PartyMember saved_nina = g_Game.members[0];
+    g_Game.members[0] = g_Game.members[1];
+    g_Game.members[0].u.turn.action_flags.value = BATTLER_ACTION_DRAGON_FORM;
+    g_Battle.party_count = 1;
+
+    // Full AP (100/100) with upkeep=10 and positive regen: regen applies to post-upkeep AP (90).
+    g_Battle.round = 2;
+    const int64_t full_ap_cost = Filter(HOOK_DRAGON_AP_COST, 10, 0, 11);
+    CHECK(full_ap_cost > 0 && full_ap_cost < 10);
+    // Same-round idempotency returns the exact same cost without re-stepping regen.
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 10, 0, 11) == full_ap_cost);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+
+    // Near-max AP (99/100) with small upkeep (2) and larger regen: net 0 cost + deferred heal to 100.
+    g_Battle.round = 3;
+    g_Game.members[0].chr.ap = 99;
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 2, 0, 11) == 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -1);
+
+    // Fusion revert: HOOK_FORM_CHANGE(0) fires while Ryu is in slot 0, then party reloads
+    // (Nina back to slot 0 with restore mode=6,step=4 and no DRAGON_FORM; Ryu back to slot 1).
+    g_Battle.round = 4;
+    CHECK(Event(HOOK_FORM_CHANGE, 0) == 0);
+    g_Game.members[1] = g_Game.members[0];
+    g_Game.members[1].chr.ap = 40;
+    g_Game.members[1].u.turn.action_flags.value = 0;
+    g_Game.members[0] = saved_nina;
+    g_Game.members[0].header.mode = 6;
+    g_Game.members[0].header.step = 4;
+    g_Game.members[0].u.turn.action_flags.value = 0;
+    g_Battle.party_count = 2;
+    // Nina in slot 0 still receives AP regen; Ryu in slot 1 is suppressed on revert round.
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) < 0);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 1) == 0);
+    // Next round Ryu resumes normal AP regen.
+    g_Battle.round = 5;
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 1) < 0);
+    return 0;
 }
 
 static int CheckDragonRegenAndWipeGuards(RewardOptions* opts)
@@ -2341,10 +2425,11 @@ static int CheckDragonRegenAndWipeGuards(RewardOptions* opts)
 static int TestDragonApUpkeepNoUnderflowAndRevert(void)
 {
     RewardOptions opts = DefaultOptions();
-    opts.battle_regen_percent = 125;
+    opts.battle_regen_percent = 0;
     opts.explicit_zeros = 1U;
     ResetTestWorld();
     Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
     g_Battle.party_count = 1;
     int pending = 0;
     int count = 0;
@@ -2364,6 +2449,36 @@ static int TestDragonApUpkeepNoUnderflowAndRevert(void)
     opts.dragon_ap_percent = -10000;
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
+    // Positive battle regen (+125%) offsets dragon upkeep when affordable, but never masks revert.
+    opts.dragon_ap_percent = 100;
+    opts.battle_regen_percent = 125;
+    Rewards_Configure(&opts);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    const int after_regen = RunDragonApStep(10U, 8, &pending, &count);
+    CHECK(after_regen > 2 && after_regen < 10 && pending == 1 && count == 1 &&
+          g_Game.members[0].u.turn.ap_change == (10 - after_regen) &&
+          Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    CHECK(RunDragonApStep(7U, 8, &pending, &count) == 7 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4 &&
+          Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    // Negative battle regen with upkeep=8 and cur_ap=10 drains to 0 without premature revert;
+    // next round at 0 AP reverts cleanly.
+    opts.dragon_ap_percent = 100;
+    opts.battle_regen_percent = -100;
+    Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(RunDragonApStep(10U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 5);
+    CHECK(RunDragonApStep(0U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
+    // Free dragon upkeep (0%) + negative drain never reverts even at low AP.
+    opts.dragon_ap_percent = 0;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(2U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 5);
+    CHECK(TestDragonFusionSlotSwapAndFullApRegen(CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT) == 0);
+    CHECK(TestDragonFusionSlotSwapAndFullApRegen(CHAR_ID_RYU_YOUNG, CHAR_ID_NINA_YOUNG) == 0);
     CHECK(CheckDragonRegenAndWipeGuards(&opts) == 0);
     Rewards_ResetRuntime();
     return 0;
@@ -2454,6 +2569,17 @@ int main(void)
     ApplyMessageSpeed(1);
     CHECK(s_script_calls == 2 && g_UIMessageState.state == kPage);
     g_PadStates[0].pressed = 0;
+    g_UIPanelTasks[0].mode = 1;
+
+    // Zero count in kTick state never underflows u8 to 255.
+    g_UIPanelTasks[0].active = 1;
+    g_UIPanelTasks[0].mode = 0;
+    g_UIPanelTasks[0].state = kDraw;
+    g_UIMessageState.cursor = &s_script;
+    g_UIMessageState.state = kTick;
+    g_UIMessageState.count = 0;
+    ApplyMessageSpeed(4);
+    CHECK(g_UIMessageState.count == 0 && g_UIMessageState.state != kTick);
     g_UIPanelTasks[0].mode = 1;
     return 0;
 }

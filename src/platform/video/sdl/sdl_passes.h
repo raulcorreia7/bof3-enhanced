@@ -22,6 +22,7 @@ struct DisplayPageState
     bool battle_reveal_midpoint = false;
     bool scene_depth = false;
     bool scene_depth_midpoint = false;
+    float projection_focal = 0.0F;
     OverlayLayerState game_ui = OverlayLayerState::Empty;
     OverlayLayerState top_fade = OverlayLayerState::Empty;
     std::optional<std::uint64_t> light_tick;
@@ -47,11 +48,13 @@ struct DisplayPageState
     void ClearLightAndReveal() noexcept
     {
         light = battle_reveal = battle_reveal_midpoint = false;
+        scene_depth = scene_depth_midpoint = false;
         light_tick.reset();
     }
 
     void ClearAuxAttachments() noexcept
     {
+        projection_focal = 0.0F;
         material_normal = battle_reveal = battle_reveal_midpoint = scene_depth =
             scene_depth_midpoint = false;
         ClearOverlayLayers();
@@ -74,6 +77,7 @@ struct DisplayPageState
         material_normal = src.material_normal;
         battle_reveal = src.battle_reveal;
         scene_depth = src.scene_depth;
+        projection_focal = src.projection_focal;
         battle_reveal_midpoint = scene_depth_midpoint = false;
         light_tick = tick;
         ClearOverlayLayers();
@@ -87,7 +91,6 @@ struct SceneFadeState
     static constexpr std::uint64_t kMaxFadeGap = 60U;
     static constexpr float kFadePerTick = 0.125F;
     static constexpr float kTransitionFadeFloor = 0.25F;
-    static constexpr float kSuppressBackdropThreshold = 0.05F;
 
     float value = 1.0F;
     std::uint64_t last_tick = 0U;
@@ -98,11 +101,6 @@ struct SceneFadeState
     {
         value = 1.0F;
         active = false;
-    }
-
-    [[nodiscard]] bool IsSuppressingBackdrop() const noexcept
-    {
-        return active && value <= kSuppressBackdropThreshold;
     }
 
     float Step(SceneEnvironment next_region, std::uint64_t tick, bool prev_outside,
@@ -161,6 +159,7 @@ struct GPUPresentConfig
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
     PendingBattleReveal pending_battle_reveal{};
     SustainedAuraCallback sustained_aura_cb = nullptr;
+    std::optional<std::uint64_t> last_weather_tick;
     float last_weather_cam_x = 0.0F;
     float last_weather_cam_y = 0.0F;
     std::uint16_t last_weather_area_id = 0xFFFFU;
@@ -187,9 +186,23 @@ struct GPUPresentConfig
                field_effects.surface_sheen != 0 || render_overrides_scene;
     }
 
+    [[nodiscard]] bool PostNeedsDepth() const noexcept
+    {
+        return (post_effects.depth_of_field != 0 || field_effects.depth_fog != 0 ||
+                post_aa_mode == PostAaMode::Smaa) &&
+               feature_caps.supports_scene_depth_mrt && feature_caps.tier != GpuFeatureTier::Basic;
+    }
+
+    [[nodiscard]] bool TerrainAa() const noexcept
+    {
+        return light_controls.diorama_details &&
+               (post_aa_mode != PostAaMode::None || aa_mode == AntiAliasMode::Ssaa2x);
+    }
+
     [[nodiscard]] bool LightingEnabled() const noexcept
     {
-        return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any;
+        return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any ||
+               PostNeedsDepth() || TerrainAa();
     }
 
     [[nodiscard]] bool LayerIsolationEligible(bool display_rgb24,
@@ -200,7 +213,8 @@ struct GPUPresentConfig
         {
             return false;
         }
-        return LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
+        return (light_controls.diorama_details && hdr.tonemap != TonemapMode::None) ||
+               LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
                dither_setting == static_cast<int>(DitherMode::Deband) ||
                layer_isolation_debug != LayerIsolationDebugMode::Composite ||
                HasActiveWeatherParticles(pages[0].environment.area_id) ||

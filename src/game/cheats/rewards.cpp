@@ -522,6 +522,22 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
     case HOOK_FIELD_STEP:
         HandleFieldStepEvent(context);
         return true;
+    case HOOK_PARTY_REST:
+        if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial &&
+            s_options.dragon_trial_director > sc::kDirectorOff)
+        {
+            sc::OnDirectorPartyRest(s_director_state, s_options.dragon_trial_director,
+                                    &runtime::HostScalingConfig());
+        }
+        return true;
+    case HOOK_CHAPTER_CHANGE:
+        if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial &&
+            s_options.dragon_trial_director > sc::kDirectorOff)
+        {
+            sc::OnDirectorChapterChange(s_director_state, s_options.dragon_trial_director,
+                                        &runtime::HostScalingConfig());
+        }
+        return true;
     case HOOK_FRAME_TICK:
         MaybeFlushPendingPostBattleRecovery();
         return true;

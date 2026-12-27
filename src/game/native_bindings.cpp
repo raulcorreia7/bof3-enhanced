@@ -1210,10 +1210,10 @@ extern "C"
     static FieldOwner s_field_owners[kFieldOwnerCapacity];
     static u8 s_field_owner_open;
 
-    enum : std::uint16_t
+    enum : std::uint32_t
     {
-        kPrimPageBytes = 9 << 12,
-        kOwnerWords = 5,
+        kPrimPageBytes = GFX_PRIM_PAGE_BYTES,
+        kOwnerWords = 5U,
         kOwnerBytes = kOwnerWords * sizeof(u32)
     };
 
@@ -1308,7 +1308,7 @@ extern "C"
         const size_t bytes = sizeof(u32) + (static_cast<size_t>(s_field_owner_count) * kOwnerBytes);
         if (out)
         {
-            const auto base = (uintptr_t)MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+            const auto base = (uintptr_t)GFX_PRIM_BUFFER_START(0);
             memcpy(out, &s_field_owners_frame, sizeof(u32));
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
@@ -1342,7 +1342,7 @@ extern "C"
         {
             return;
         }
-        const u8* base = MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+        const u8* base = GFX_PRIM_BUFFER_START(0);
         s_field_owner_count = 0;
         u32 previous = 0;
         for (unsigned i = 0; i < count; ++i)
@@ -2215,8 +2215,11 @@ extern "C"
         {
             return kCardSaveDeferredMinigame;
         }
-        if ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) ||
-            g_SaveData.scene_event.mode != SCENE_EVENT_NONE)
+        const bool script_busy =
+            (g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0U ||
+            (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE) != 0U ||
+            g_ScenarioState.step != 0 || g_SaveData.scene_event.mode != SCENE_EVENT_NONE;
+        if (script_busy)
         {
             return kCardSaveDeferredCutscene;
         }
@@ -2234,9 +2237,7 @@ extern "C"
 
     int OpenCardSaveNative(void)
     {
-        if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_FIELD ||
-            g_GameRequest != GAME_REQUEST_IDLE || !FieldLeaderIsIdle() || WINDOW_EFFECT_BUSY() ||
-            g_SaveData.scene_event.mode != SCENE_EVENT_NONE || !EMI_IsReady())
+        if (NativeCardSaveReadiness() != kCardSaveReady)
         {
             return 0;
         }
@@ -2331,8 +2332,12 @@ extern "C"
             return BOF3_HOOK_CONTINUE;
         }
         const int base_speed = static_cast<int>(payload->value);
-        if (base_speed != kFieldSpeedWalk && base_speed != FIELD_SPEED_RUN)
+        if (base_speed != FIELD_SPEED_RUN)
         {
+            if (actor == 0)
+            {
+                s_pending_scroll_active = false;
+            }
             return BOF3_HOOK_CONTINUE;
         }
         if (actor == 0 && s_pending_scroll_active && g_Self != nullptr &&

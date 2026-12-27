@@ -1328,6 +1328,8 @@ sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
     int alive_or_total = 0;
     int ko_count = 0;
     int hp_pct_sum = 0;
+    int ap_pct_sum = 0;
+    int ap_count = 0;
     for (unsigned i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
         const auto& chr = g_Game.members[i].chr;
@@ -1346,11 +1348,20 @@ sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
         hp_pct_sum += std::clamp(
             static_cast<int>((static_cast<int64_t>(chr.hp) * sc::kPercent) / chr.stats.max_hp), 0,
             sc::kPercent);
+        if (chr.stats.max_ap > 0)
+        {
+            ++ap_count;
+            ap_pct_sum += std::clamp(
+                static_cast<int>((static_cast<int64_t>(chr.ap) * sc::kPercent) / chr.stats.max_ap),
+                0, sc::kPercent);
+        }
     }
     const int avg_hp_pct = alive_or_total > 0 ? (hp_pct_sum / alive_or_total) : sc::kPercent;
+    const int avg_ap_pct = ap_count > 0 ? (ap_pct_sum / ap_count) : sc::kPercent;
     return sc::DirectorBattleSample{
         .turns = std::max(s_battle_turns, 1),
         .avg_party_hp_pct = avg_hp_pct,
+        .avg_party_ap_pct = avg_ap_pct,
         .ko_count = ko_count,
         .party_wiped =
             result == kBattleDefeat || (alive_or_total > 0 && ko_count >= alive_or_total),

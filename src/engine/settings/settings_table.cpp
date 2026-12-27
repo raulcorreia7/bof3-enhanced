@@ -459,6 +459,7 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.ui_font", "display.hud"},
     {"video.ui_scale", "display.hud"},
     {"video.flash_reduction", "display.accessibility"},
+    {"video.reduced_motion", "display.accessibility"},
     {"video.debug_vram", "system.developer"},
     {"gameplay.input_display", "display.hud"},
     {"gameplay.info_panel", "display.hud"},
@@ -784,6 +785,7 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 
 void ClearSceneVisualEffects(Settings& settings) noexcept
 {
+    settings.diorama_details = false;
     settings.radiance_cascades = 0;
     settings.radiance_all_lighting = false;
     settings.soft_shadows = 0;

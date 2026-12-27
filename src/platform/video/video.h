@@ -239,6 +239,9 @@ struct LightControls
     int experimental_pbr_mode = 0;
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
+    bool diorama_details = false;
+    bool reduced_motion = false;
+    bool impact_motion = false;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
@@ -534,7 +537,6 @@ void SetMotionInterpolationMode(int mode);
 [[nodiscard]] int MotionInterpolationModeValue() noexcept;
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
-[[nodiscard]] bool ShouldSuppressWidescreenBackdrop() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
 [[nodiscard]] std::uint64_t DisplayConfigGeneration() noexcept;
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;

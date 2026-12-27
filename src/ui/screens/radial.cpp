@@ -96,7 +96,7 @@ bool FastForwardHeld(const OverlayState& ov, const RouterOutput& router)
         return false;
     }
     return ActionHit(router.shell_active, InputAction::FastForwardHold) ||
-           (!ov.cfg.host.settings->fast_forward_toggle &&
+           (!ov.cfg.host.settings->fast_forward_toggle && !ov.fast_forward_suppress_hold &&
             ActionHit(router.shell_active, InputAction::FastForward));
 }
 
@@ -104,6 +104,7 @@ void ToggleFastForward(OverlayState& ov)
 {
     ov.fast_forward_toggled = !ov.fast_forward_active;
     ov.fast_forward_active = ov.fast_forward_toggled;
+    ov.fast_forward_suppress_hold = false;
     SyncEffectiveAudio(ov);
     PushToast(ov,
               ov.fast_forward_active && ov.cfg.host.settings != nullptr
@@ -1373,7 +1374,12 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
     {
         ov.fast_forward_toggled = false;
         ov.fast_forward_active = false;
+        ov.fast_forward_suppress_hold = false;
         return;
+    }
+    if (!ActionHit(router.shell_active, InputAction::FastForward))
+    {
+        ov.fast_forward_suppress_hold = false;
     }
     const bool ff_trig = ov.mode == OverlayMode::Hidden &&
                          ActionHit(router.shell_triggers, InputAction::FastForward);
@@ -1381,7 +1387,12 @@ void UpdateFastForward(OverlayState& ov, const RouterOutput& router)
     const bool toggle_mode = ov.cfg.host.settings->fast_forward_toggle;
     if (ff_trig && (toggle_mode || ov.fast_forward_toggled))
     {
+        const bool was_toggled = ov.fast_forward_toggled;
         ov.fast_forward_toggled = !ov.fast_forward_toggled;
+        if (!toggle_mode && was_toggled)
+        {
+            ov.fast_forward_suppress_hold = true;
+        }
     }
     ov.fast_forward_active = ov.fast_forward_toggled || FastForwardHeld(ov, router);
     if (ov.fast_forward_active == prev_ff)

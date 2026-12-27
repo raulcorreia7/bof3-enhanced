@@ -9,6 +9,7 @@
 #include "internal.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
+#include "platform/video/visual_fx_system.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -328,8 +329,8 @@ constexpr std::size_t kUboVec4Lanes = 4U;
 constexpr std::size_t kLightMaskModUboBytes = 800U;
 constexpr std::size_t kRuleHeaderCount = 0U;
 constexpr std::size_t kRuleHeaderSpellMod = 1U;
-constexpr std::size_t kRuleHeaderActiveLuminous = 2U;
-constexpr std::size_t kRuleHeaderElemMask = 3U;
+constexpr std::size_t kRuleHeaderSpellState = 2U;
+constexpr std::size_t kRuleHeaderElementHint = 3U;
 constexpr float kColorByteMax = 255.0F;
 
 struct LightMaskModUbo
@@ -347,10 +348,18 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
 {
     LightMaskModUbo mod{};
     const bool has_overrides = ActiveGPU().present.render_overrides_any;
-    if (has_overrides)
+    const bool battle = IsBattleRegion(field.region);
+    bool suppressed = (field.flags & SceneEnvFlagNoEffectLight) != 0U;
+    bool luminous = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    if (battle && has_overrides)
     {
         if (const auto rule = ResolveRenderSpellRule(field.active_bmagic_id))
         {
+            if (rule->suppress.has_value())
+            {
+                suppressed = *rule->suppress;
+                luminous = !suppressed;
+            }
             const std::uint32_t c = rule->color_tint.value_or(0xFFFFFFU);
             mod.spell_mod = {static_cast<float>((c >> kHalfWordShift) & kByteMask) / kColorByteMax,
                              static_cast<float>((c >> kByteShift) & kByteMask) / kColorByteMax,
@@ -362,13 +371,18 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
     const int count =
         has_overrides ? static_cast<int>(FillEffectiveVRAMLightRules(rules.data(), rules.size()))
                       : 0;
-    const bool active_luminous = IsBattleRegion(field.region) && field.active_bmagic_id != 0U &&
-                                 (field.flags & SceneEnvFlagNoEffectLight) == 0U &&
-                                 (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     mod.rule_header[kRuleHeaderCount] = count;
-    mod.rule_header[kRuleHeaderActiveLuminous] = active_luminous ? 1 : 0;
-    mod.rule_header[kRuleHeaderElemMask] =
-        active_luminous ? static_cast<std::int32_t>(field.active_element_mask) : 0;
+    if (battle && suppressed)
+    {
+        mod.rule_header[kRuleHeaderSpellState] = -1;
+    }
+    else if (battle && luminous && field.active_bmagic_id != 0U)
+    {
+        const auto signature = ResolveElementalSignature(field.active_element_mask);
+        mod.rule_header[kRuleHeaderSpellState] = 1;
+        mod.rule_header[kRuleHeaderElementHint] =
+            static_cast<std::int32_t>(signature.shader_element_hint);
+    }
     has_vram_rules = count > 0;
     for (int i = 0; i < count; ++i)
     {
@@ -385,7 +399,7 @@ LightMaskModUbo BuildLightMaskModUbo(const FieldEnvironment& field, bool& has_vr
             static_cast<float>((r.color_rgb >> kByteShift) & kByteMask) / kColorByteMax,
             static_cast<float>(r.color_rgb & kByteMask) / kColorByteMax, r.gain};
         mod.rule_extra[idx] = {r.threshold, r.battle_only ? 1.0F : 0.0F, r.field_only ? 1.0F : 0.0F,
-                               0.0F};
+                               ActiveGPU().present.light_controls.diorama_details ? 1.0F : 0.0F};
     }
     return mod;
 }
@@ -424,6 +438,7 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     constexpr Uint32 kChrysm = 2U;
     constexpr Uint32 kAllLighting = 4U;
     constexpr Uint32 kBattleArenaSources = 8U;
+    const auto& present = ActiveGPU().present;
     Uint32 flags = 0U;
     if (world)
     {
@@ -433,7 +448,8 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     }
     return {
         .flags = flags,
-        .dither_scale = field.frame,
+        .dither_scale =
+            present.flash_reduction || present.light_controls.reduced_motion ? 0U : field.frame,
         .tex_origin_u = field.region == SceneCamp ? 1 : 0,
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
         .tex_width = field.region == SceneMap ? 1 : 0,
@@ -479,7 +495,7 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
     if (keyed || all_lighting || battle_arena || (world && has_vram_rules) ||
-        (world && mod_ubo.rule_header[kRuleHeaderActiveLuminous] != 0))
+        (world && mod_ubo.rule_header[kRuleHeaderSpellState] > 0))
     {
         ActiveGPU().present.pages[page].light_sources = true;
     }
@@ -500,13 +516,13 @@ void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo
     const auto& gpu = ActiveGPU();
     auto* vram = gpu.targets.vram_sample.Get();
     auto* fallback = gpu.targets.normal_fallback_tex ? gpu.targets.normal_fallback_tex.Get() : vram;
-    int map_flags = 0;
     if (run)
     {
         ubo.set_mask = static_cast<Uint32>(run->texel_rect.x);
         ubo.check_mask = static_cast<Uint32>(run->texel_rect.y);
-        map_flags = (run->normal_tex ? 1 : 0) | (run->orm_tex ? 2 : 0);
-        ubo.tex_width = map_flags;
+        constexpr int kAuthoredOcclusion = 4;
+        ubo.tex_width = (run->normal_tex ? 1 : 0) | (run->orm_tex ? 2 : 0) |
+                        (gpu.present.light_controls.diorama_details ? kAuthoredOcclusion : 0);
         ubo.tex_height = run->scale;
     }
     const std::array bindings{
@@ -1191,20 +1207,6 @@ bool IsLightGradient(std::span<const GPUVertex> vertices) noexcept
     return std::ranges::count_if(vertices, black) == 2;
 }
 
-bool IsBattleEffectLightPage(std::uint16_t tpage) noexcept
-{
-    constexpr unsigned kBattleFx4BitPage = 0x35U;
-    constexpr unsigned kBattleFx8BitPage = 0xB5U;
-    constexpr unsigned kBattleAtlas4BitPage = 0x3DU;
-    constexpr unsigned kBattleAtlas8BitPage = 0xBDU;
-    constexpr unsigned kBattleBreath4BitPage = 0x3EU;
-    constexpr unsigned kBattleBreath8BitPage = 0xBEU;
-    const unsigned page = tpage & kTpageMask;
-    return page == kBattleFx4BitPage || page == kBattleFx8BitPage || page == kBattleAtlas4BitPage ||
-           page == kBattleAtlas8BitPage || page == kBattleBreath4BitPage ||
-           page == kBattleBreath8BitPage;
-}
-
 void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 {
     constexpr unsigned kAdditiveBit = 1U << 5U;
@@ -1215,22 +1217,6 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
     // Keep tags within the semi-transparent range shared with the colour pass.
     constexpr auto kRaisedEffect = kSemiAlpha + 1;
     constexpr auto kLightGradient = kSemiAlpha + 2;
-    constexpr auto kNoLightEffect = kSemiAlpha + 3;
-    const auto& gpu = ActiveGPU();
-    const auto page_idx =
-        static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
-    const auto& env = gpu.present.pages[page_idx].environment;
-    bool suppress_effect = (env.flags & SceneEnvFlagNoEffectLight) != 0U;
-    if (gpu.present.render_overrides_any)
-    {
-        const auto rule = ResolveRenderSpellRule(env.active_bmagic_id);
-        suppress_effect = (rule && rule->suppress) ? *rule->suppress : suppress_effect;
-    }
-    if (suppress_effect && IsBattleEffectLightPage(vertices.front().tpage))
-    {
-        SetLightTag(vertices, kNoLightEffect);
-        return;
-    }
     RecordLightSource();
     if (raised)
     {
@@ -2278,11 +2264,16 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
     SDL_GPUTexture* depth_tex = nullptr;
     if (gpu.targets.scene_depth_mrt_supported)
     {
-        const PostSlot depth_slot =
-            slot == PostSlot::LightMidpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth;
-        depth_tex =
-            EnsurePostTarget(PostPass(depth_slot), static_cast<unsigned>(WideLogicalWidth()),
-                             kWideBaseHeight, gpu.targets.scene_depth_format);
+        const bool midpoint = slot == PostSlot::LightMidpoint;
+        const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
+        const auto& depth =
+            PostPass(midpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth);
+        if (page >= gpu.present.pages.size() || !gpu.present.pages[page].HasSceneDepth(midpoint) ||
+            !depth.target || depth.target_w != mask.target_w)
+        {
+            return;
+        }
+        depth_tex = depth.target.Get();
     }
     DrawBatchToTarget(cmd, {.target = mask.target.Get(),
                             .vbuf_offset = offset,
