@@ -207,14 +207,21 @@ inline constexpr int kVeryLowMemoryMiB = 1536;
 inline constexpr unsigned kVeryLowMemoryAutoResMax = 1U;
 inline constexpr int kLowMemoryMiB = 4096;
 inline constexpr unsigned kLowMemoryAutoResMax = 2U;
+inline constexpr unsigned kHandheldAutoResMax = 2U;
 
-[[nodiscard]] constexpr unsigned AutoInternalResCap(int system_ram_mib) noexcept
+[[nodiscard]] constexpr unsigned AutoInternalResCap(int system_ram_mib,
+                                                    bool handheld_apu = false) noexcept
 {
+    unsigned cap = kAutoInternalResMax;
     if (system_ram_mib > 0 && system_ram_mib <= kVeryLowMemoryMiB)
     {
-        return kVeryLowMemoryAutoResMax;
+        cap = kVeryLowMemoryAutoResMax;
     }
-    return system_ram_mib <= kLowMemoryMiB ? kLowMemoryAutoResMax : kAutoInternalResMax;
+    else if (system_ram_mib <= kLowMemoryMiB)
+    {
+        cap = kLowMemoryAutoResMax;
+    }
+    return handheld_apu && cap > kHandheldAutoResMax ? kHandheldAutoResMax : cap;
 }
 
 inline constexpr unsigned kMaxTextureDim = 16384U;

@@ -499,9 +499,9 @@ GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps, bool headless
     {
         return GpuFeatureTier::Basic;
     }
-    if (headless || caps.is_software)
+    if (headless || caps.is_software || caps.is_handheld_apu)
     {
-        // Keep software/headless Vulkan at Standard so conformance tests cover all shaders.
+        // Keep software/headless Vulkan and low-wattage handheld APUs at Standard.
         return GpuFeatureTier::Standard;
     }
     if (caps.supports_scene_depth_mrt && caps.supports_hdr_float && caps.supports_compute)
@@ -536,6 +536,7 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
     { return SDL_strcasestr(name, key) || SDL_strcasestr(driver, key) || backend(key); };
     ActiveGPU().res.swiftshader = adapter("swiftshader");
     caps.is_software = ActiveGPU().res.swiftshader || adapter("llvmpipe") || adapter("lavapipe");
+    caps.is_handheld_apu = IsHandheldGpuHost(name, driver);
     core::Log::Info("psyz", "GPU adapter={} driver={} target_limit={}", name, driver,
                     EffectiveMaxTextureDim());
     constexpr SDL_GPUTextureUsageFlags kColorSampler =
@@ -1230,7 +1231,10 @@ void ConfigureVSync(double target_fps)
                                     static_cast<int>(MotionInterpolationMode::Smooth) &&
                                 target_fps > 0.0 &&
                                 detected >= target_fps * (1.0 - kRefreshTolerance);
-    if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && !smooth_high_hz && target_fps > 0.0 &&
+    const bool keep_handheld_vsync =
+        ActiveGPU().present.feature_caps.is_handheld_apu || IsGamescopeOrHandheldSession();
+    if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && !smooth_high_hz &&
+        !keep_handheld_vsync && target_fps > 0.0 &&
         std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
         ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
@@ -3062,15 +3066,7 @@ float GetFlashDampAlpha()
 
 DisplayViewport GetDisplayViewport()
 {
-    const SDL_Rect& r = ActiveGPU().present.last_dst_rect;
-    return DisplayViewport{
-        .x = r.x,
-        .y = r.y,
-        .w = r.w,
-        .h = r.h,
-        .disp_w = EffectiveDisplayWidth(),
-        .disp_h = ActiveGPU().disp_h,
-    };
+    return BuildDisplayViewport(ActiveGPU());
 }
 
 psx::FrameInfo GetFrameInfo()
@@ -3364,6 +3360,7 @@ void ResetGPUForSoftReset()
     gpu.motion_state.frame_replay.Clear();
     Draw_Reset();
     gpu.present.scene_aspect.Reset();
+    gpu.present.last_src_w = gpu.present.last_src_h = 0.0F;
     gpu.present.guest_draw_tick = 0;
     gpu.movie.Reset();
     ClearUploadCache();

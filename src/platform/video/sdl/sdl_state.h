@@ -485,6 +485,15 @@ struct GPUVramTargets
     SDL_GPUTextureFormat paused_scene_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::uint64_t paused_scene_gen = 1U;
     std::uint64_t paused_scene_cached_gen = 0U;
+    std::uint64_t scene_content_gen = 1U;
+    std::uint64_t running_cache_gen = 0U;
+    std::uint64_t running_cache_upload_clock = 0U;
+    int running_cache_disp_x = -1;
+    int running_cache_disp_y = -1;
+    int running_cache_disp_w = 0;
+    int running_cache_disp_h = 0;
+    std::uint32_t running_cache_field_frame = 0U;
+    bool running_cache_midpoint = false;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;

@@ -17,6 +17,7 @@
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 
 #include <algorithm>
 #include <array>
@@ -2985,7 +2986,8 @@ std::vector<std::uint8_t> RenderZLayerScene(platform::gfx::LayerIsolationDebugMo
     int cap_w = 0;
     int cap_h = 0;
     unsigned char* raw = platform::gfx::AllocCapturedCompositeFrame(cap_w, cap_h);
-    CHECK((raw != nullptr && cap_w == 320 && cap_h == 240));
+    CHECK((raw != nullptr && cap_w == platform::gfx::detail::EffectiveDisplayWidth() &&
+           cap_h == 240));
     std::vector<std::uint8_t> out;
     if (raw != nullptr && cap_w > 0 && cap_h > 0)
     {
@@ -3237,6 +3239,140 @@ void CheckNativeLayerIsolation()
     gpu.present.hdr.tonemap = saved_tonemap;
 }
 
+void CheckMultiRatioLayerIsolationAndRecovery()
+{
+    using namespace platform::gfx;
+    auto& gpu = detail::ActiveGPU();
+    const auto saved_tonemap = gpu.present.hdr.tonemap;
+    const auto saved_aspect = gpu.present.present_aspect_mode;
+    const auto saved_aa = gpu.present.post_aa_mode;
+
+    // Failed wide-target allocation recovery across ratios when MSAA or IR changes.
+    KeepWidescreenOverscan(false);
+    const unsigned saved_ir = gpu.present.internal_res;
+    for (const int extra : {0, 120})
+    {
+        CAPTURE(extra);
+        SetWidescreenExtraCols(extra);
+        SetSceneLighting(0, 0, {.diorama_details = true});
+        const int logical_w = detail::WideLogicalWidth();
+        gpu.present.internal_res = 2U;
+        gpu.targets.wide_target.Reset();
+        gpu.targets.wide_requested_w = static_cast<unsigned>(logical_w) * 2U;
+        gpu.targets.wide_requested_h = 2U * kSwapBufferHeight * 2U;
+        gpu.targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_4;
+        // Identical failed request stays latched (no spin-retry).
+        CHECK(detail::IsInternalResUpToDate(2U, 2U, SDL_GPU_SAMPLECOUNT_4, true));
+        // Dropping MSAA or IR must invalidate the latch so allocation retries cleanly.
+        CHECK(!detail::IsInternalResUpToDate(2U, 2U, SDL_GPU_SAMPLECOUNT_1, true));
+        CHECK(!detail::IsInternalResUpToDate(1U, 1U, SDL_GPU_SAMPLECOUNT_4, true));
+        gpu.present.internal_res = saved_ir;
+        SetSceneLighting(0, 0);
+        CHECK(gpu.targets.wide_requested_w == 0U);
+    }
+    gpu.present.internal_res = saved_ir;
+
+    // All aspect ratios from 9:16 portrait through 48:9 super-ultrawide with Diorama Details,
+    // AgX tone-mapping, and Post-AA must isolate UI cleanly and report exact logical crops.
+    KeepWidescreenOverscan(true);
+    SetSceneLighting(1, 0, {.diorama_details = true});
+    SetPostAaMode(static_cast<int>(PostAaMode::Smaa));
+    SelectLayerTestPage(0);
+
+    struct RatioCase
+    {
+        int out_w;
+        int out_h;
+        int widescreen_mode;
+        AspectMode aspect;
+        bool expect_centered_ui;
+    };
+
+    constexpr std::array<RatioCase, 11> kRatios = {{
+        {270, 480, kWidescreenModeAuto, AspectMode::Fit, true}, // 9:16 portrait Fit
+        {270, 480, kWidescreenModeAuto, AspectMode::ZoomFill, false}, // 9:16 portrait ZoomFill
+        {360, 360, kWidescreenModeAuto, AspectMode::Fit, true}, // 1:1 square
+        {400, 320, kWidescreenModeAuto, AspectMode::Fit, true}, // 5:4
+        {320, 240, kWidescreenModeOff, AspectMode::Fit, true}, // 4:3
+        {650, 480, kWidescreenModeAuto, AspectMode::Fit, true}, // 1.35:1 near-4:3
+        {384, 240, kWidescreenMode16x10, AspectMode::Fit, true}, // 16:10
+        {384, 240, kWidescreenModeOff, AspectMode::ZoomFill, true}, // 16:10 4:3 ZoomFill
+        {854, 480, kWidescreenMode16x9, AspectMode::Fit, true}, // 16:9
+        {640, 270, kWidescreenMode21x9, AspectMode::Fit, true}, // 21:9 exact crop
+        {1280, 240, kWidescreenModeAuto, AspectMode::Fit, true}, // 48:9 super-ultrawide
+    }};
+    for (const RatioCase& tc : kRatios)
+    {
+        CAPTURE(tc.out_w);
+        CAPTURE(tc.out_h);
+        CAPTURE(tc.widescreen_mode);
+        CAPTURE(static_cast<int>(tc.aspect));
+        SetAspectMode(static_cast<int>(tc.aspect));
+        SetWidescreenPresetMode(tc.widescreen_mode);
+        detail::ApplyPendingWidescreen();
+        const int extra =
+            tc.widescreen_mode == kWidescreenModeAuto
+                ? ResolveWidescreenExtraCols(tc.out_w, tc.out_h, kWidescreenAspectFourThirds)
+                : GetWidescreenExtraCols();
+        SetWidescreenExtraCols(extra);
+        (void)RenderZLayerScene(LayerIsolationDebugMode::Composite, "zlayer_ratio");
+        gpu.present.hdr.tonemap = TonemapMode::None;
+        const auto neutral = CapturePresentVec(tc.out_w, tc.out_h);
+        const DisplayViewport vp = GetDisplayViewport();
+        CHECK((!neutral.empty() && vp.w > 0 && vp.h > 0 && vp.src_w > 0.0F && vp.src_h > 0.0F));
+        // Centered guest X=160 must map inside the presented game viewport on every ratio.
+        const float ui_x_norm = (160.0F - vp.src_x0) / vp.src_w;
+        CHECK((ui_x_norm > 0.1F && ui_x_norm < 0.9F));
+        if (tc.aspect == AspectMode::ZoomFill && tc.out_w < tc.out_h)
+        {
+            CHECK((vp.src_x0 > 1.0F && vp.src_w < 319.0F));
+        }
+        if (tc.aspect == AspectMode::ZoomFill && tc.widescreen_mode == kWidescreenModeOff &&
+            tc.out_w > tc.out_h)
+        {
+            CHECK((vp.src_y0 > 1.0F && vp.src_h < 239.0F));
+        }
+        if (tc.expect_centered_ui)
+        {
+            gpu.present.hdr.tonemap = TonemapMode::Agx;
+            const auto agx = CapturePresentVec(tc.out_w, tc.out_h);
+            CHECK(agx.size() == neutral.size());
+            // Map guest UI white pill center (284, 202) through DisplayViewport into output px.
+            const int px =
+                std::clamp(vp.x + static_cast<int>(std::lround(((284.0F - vp.src_x0) / vp.src_w) *
+                                                               static_cast<float>(vp.w))),
+                           0, tc.out_w - 1);
+            const int py =
+                std::clamp(vp.y + static_cast<int>(std::lround(((202.0F - vp.src_y0) / vp.src_h) *
+                                                               static_cast<float>(vp.h))),
+                           0, tc.out_h - 1);
+            const auto off = GridIdx(px, py, tc.out_w) * 3U;
+            CHECK(neutral.at(off) >= 240U);
+            CHECK(std::abs(static_cast<int>(agx.at(off)) - static_cast<int>(neutral.at(off))) <= 2);
+            // Map guest world pillar center (160, 100) and verify AgX changes the world.
+            const int wx =
+                std::clamp(vp.x + static_cast<int>(std::lround(((160.0F - vp.src_x0) / vp.src_w) *
+                                                               static_cast<float>(vp.w))),
+                           0, tc.out_w - 1);
+            const int wy =
+                std::clamp(vp.y + static_cast<int>(std::lround(((100.0F - vp.src_y0) / vp.src_h) *
+                                                               static_cast<float>(vp.h))),
+                           0, tc.out_h - 1);
+            const auto woff = GridIdx(wx, wy, tc.out_w) * 3U;
+            CHECK(agx.at(woff) != neutral.at(woff));
+        }
+    }
+
+    gpu.present.hdr.tonemap = saved_tonemap;
+    SetPostAaMode(static_cast<int>(saved_aa));
+    SetAspectMode(static_cast<int>(saved_aspect));
+    SetWidescreenPresetMode(kWidescreenModeOff);
+    detail::ApplyPendingWidescreen();
+    SetWidescreenExtraCols(0);
+    SetSceneLighting(0, 0);
+    KeepWidescreenOverscan(false);
+}
+
 void TestZLayerIsolationAndWeather()
 {
     BeginCanvas(1U);
@@ -3287,6 +3423,7 @@ void TestZLayerIsolationAndWeather()
     platform::gfx::ClearWeatherModOverrides();
     CheckUiPaperWhite(0U);
     CheckNativeLayerIsolation();
+    CheckMultiRatioLayerIsolationAndRecovery();
     psx::SetOrderingTableWorldEnd(nullptr);
     psx::SetOrderingTableBuckets(nullptr);
     g_field_environment = prev_env;
@@ -3356,7 +3493,8 @@ void VerifyOverlaySubBucket(int target_bucket)
     int cap_w = 0;
     int cap_h = 0;
     unsigned char* raw = platform::gfx::AllocCapturedCompositeFrame(cap_w, cap_h);
-    CHECK((raw != nullptr && cap_w == 320 && cap_h == 240));
+    CHECK((raw != nullptr && cap_w == platform::gfx::detail::EffectiveDisplayWidth() &&
+           cap_h == 240));
     if (raw != nullptr && cap_w == 320 && cap_h == 240)
     {
         const auto px_at = [&](int x, int y)

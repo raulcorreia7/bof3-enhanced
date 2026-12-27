@@ -857,6 +857,23 @@ private:
             (void)SendResponse(client, "404 Not Found", "Connection: close\r\n", "missing", 7U);
             return false;
         }
+        if (path == "/require_ua")
+        {
+            const std::string ua = ExtractHeaderValue(req, "User-Agent");
+            if (ua.empty())
+            {
+                (void)SendResponse(client, "403 Forbidden", "Connection: close\r\n",
+                                   "User-Agent required", 19U);
+                return false;
+            }
+            return SendResponse(client, "200 OK", "", ua.data(), ua.size());
+        }
+        if (path == "/rate_limited")
+        {
+            (void)SendResponse(client, "403 Forbidden",
+                               "X-RateLimit-Remaining: 0\r\nConnection: close\r\n", "limit", 5U);
+            return false;
+        }
         if (path == "/stall")
         {
             pollfd pfd{};
@@ -1024,6 +1041,17 @@ TEST_CASE("catalog_transport: reuse, redirect policy, Content-Length cap, Range 
     const auto not_found = transport->Fetch(base + "/notfound", 1024U, kPolicy);
     CHECK(!not_found.ok);
     CHECK(server.NotFoundHits() == 1);
+
+    // Every GET sends a bof3-enhanced User-Agent (required by api.github.com), and HTTP 403
+    // with X-RateLimit-Remaining: 0 reports a clear rate-limit diagnostic.
+    const auto ua_res = transport->Fetch(base + "/require_ua", 1024U, kPolicy);
+    CHECK(ua_res.ok);
+    const std::string ua_body(reinterpret_cast<const char*>(ua_res.body.data()),
+                              ua_res.body.size());
+    CHECK(ua_body.starts_with("bof3-enhanced"));
+    const auto rl_res = transport->Fetch(base + "/rate_limited", 1024U, kPolicy);
+    CHECK(!rl_res.ok);
+    CHECK(rl_res.error.contains("rate limit"));
 }
 
 TEST_CASE("catalog_transport: low-speed stall fails before legacy 300s cap")
@@ -1063,6 +1091,10 @@ TEST_CASE(
         "https://github.com:443/raulcorreia7/bof3-enhanced/releases/download/v1.0/a.zip"));
     CHECK_FALSE(platform::net::IsAllowedReleaseURL(
         "https://[::1]/raulcorreia7/bof3-enhanced/releases/download/v1.0/a.zip"));
+    CHECK(platform::net::IsAllowedReleaseURL(
+        "https://github.com/raulcorreia7/bof3-enhanced/releases.atom"));
+    CHECK_FALSE(platform::net::IsAllowedReleaseURL(
+        "https://github.com/raulcorreia7/bof3-enhanced/releases.atom/evil"));
 }
 
 } // namespace

@@ -318,6 +318,10 @@ struct GPUPresentConfig
     float frame_flash_peak = 0.0F;
     float flash_damp_alpha = 0.0F;
     SDL_Rect last_dst_rect{0, 0, 0, 0};
+    float last_src_x0 = 0.0F;
+    float last_src_y0 = 0.0F;
+    float last_src_w = 0.0F;
+    float last_src_h = 0.0F;
 
     unsigned grid_src_w = 1;
     unsigned grid_dst_w = 1;
@@ -430,7 +434,7 @@ struct GPUContext : psx::GPURegisters
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(detail::FrameCommands, platform::gfx::detail::PassSource&) = nullptr;
     void (*layer_composite_fn)(detail::FrameCommands, platform::gfx::detail::PassSource&,
-                               const SDL_Rect&, const SDL_Rect&, int) = nullptr;
+                               const SDL_Rect&, const SDL_Rect&, int, bool) = nullptr;
     void (*flatten_layer_pages_fn)(detail::FrameCommands, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;

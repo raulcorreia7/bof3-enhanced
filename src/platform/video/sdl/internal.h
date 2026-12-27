@@ -310,7 +310,10 @@ void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_t
 
 inline void InvalidatePausedSceneCache() noexcept
 {
-    ++ActiveGPU().targets.paused_scene_gen;
+    auto& t = ActiveGPU().targets;
+    ++t.paused_scene_gen;
+    ++t.scene_content_gen;
+    t.running_cache_gen = 0U;
 }
 
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
@@ -479,6 +482,7 @@ void RetireWideTargets();
 void SyncVRAMDisplayBuffersToWide();
 [[nodiscard]] bool WidePresentActive() noexcept;
 [[nodiscard]] int EffectiveDisplayWidth() noexcept;
+[[nodiscard]] DisplayViewport BuildDisplayViewport(const GPUContext& gpu) noexcept;
 [[nodiscard]] bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
                                          SDL_GPUSampleCount next_samples, bool wide_only) noexcept;
 void ApplyPendingInternalRes();
@@ -565,7 +569,7 @@ constexpr int CappedPostDim(int src_dim, int dst_dim, bool pending_ssaa = false)
 }
 
 void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
-                           const SDL_Rect& dst_rect, int page_y);
+                           const SDL_Rect& dst_rect, int page_y, bool midpoint = false);
 void FlattenLayerPagesToWideTarget(FrameCommands cmd, std::size_t page);
 PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                           const SDL_Rect& dst_rect, float param0) noexcept;

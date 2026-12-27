@@ -425,6 +425,8 @@ void CheckAndroidTierAndLightSources()
     caps.supports_msaa_4x = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Ultra);
     CHECK(detail::ClassifyGpuTier(caps, true) == platform::gfx::GpuFeatureTier::Standard);
+    caps.is_handheld_apu = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Standard);
     for (const SceneEnvironment region :
          {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
     {

@@ -8,11 +8,39 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
-- **4:3 Zero-Overscan UI Isolation & Target Recovery**
+- **Steam Deck & Handheld APU GPU Usage Fix**
+  - Detected Steam Deck / SteamOS (`SteamDeck` / `SteamOS`) and handheld APUs (Van Gogh, Sephiroth,
+    Phoenix, Hawk Point, Rembrandt, Z1 Extreme) in `ProbeHostHardware` and
+    `ProbeGpuFeatureCapabilities`, capping `ClassifyGpuTier` at `Standard` and `Auto` internal
+    resolution at `2x` instead of classifying the 15W APU as desktop `Ultra` at `4x` (`1536x960`).
+  - Tuned `LookPreset::SteamDeck` (`2x` internal resolution, MSAA off, MMPX off, `PixelArtAA`,
+    `Standard` motion pacing, coupled presentation) and automatically applied it on first-run Steam
+    Deck hardware defaults instead of desktop `ModernHd`.
+  - Kept `SDL_GPU_PRESENTMODE_VSYNC` in `ConfigureVSync` on handheld/Gamescope sessions instead of
+    dropping to `MAILBOX` spin on 90 Hz OLED or 40-45 Hz refresh limits, and added a running
+    static/idle-frame present cache in `PresentToSwapchain` so redundant 60/90/144 Hz presents on
+    unchanged 30 fps frames skip repeating multi-pass lighting/post shaders.
+- **GitHub Releases Updater HTTP 403 Fix & Rate-Limit Fallback**
+  - Set a versioned `bof3-enhanced/<version>` `User-Agent` header on all `libcurl`, POSIX `curl`,
+    and WinHTTP GET requests and scoped `Accept: application/vnd.github+json` and
+    `X-GitHub-Api-Version` headers strictly to `api.github.com`, fixing deterministic HTTP 403
+    rejections on GitHub release checks introduced with the `libcurl` transport.
+  - Added an automatic fallback to `https://github.com/<owner>/<repo>/releases.atom` when the
+    default GitHub API release feed fails (such as unauthenticated 60 req/hr IP rate limits),
+    preserving strict tag validation, channel selection, and `SHA256SUMS.txt` verification.
+- **All-Ratio UI Isolation, Exact-Crop Alignment & Target Recovery**
   - Routed `diorama_details` at 4:3 with zero overscan through an isolated 320-wide scene target
-    (`NeedsSceneTarget`) so opaque HUD elements remain unaffected by scene tone-mapping (AgX),
-    recovered cleanly after failed target allocations across 4:3 and 16:9 transitions, and preserved
-    single-sample/1x fallbacks without repeating denied MSAA allocation requests.
+    (`NeedsSceneTarget`) so opaque HUD elements remain unaffected by scene tone-mapping (AgX), and
+    extended exact logical source-crop tracking (`DisplayViewport` `src_x0/src_y0/src_w/src_h`)
+    across all aspect ratios (`9:16` portrait through `48:9` super-ultrawide) and all aspect modes
+    (`Fit`, `FitCrt`, `Integer`, `ZoomFill`, `Stretch`).
+  - Aligned depth/coverage rects (`BuildDepthRectUbo`, DoF, SMAA depth edges, Terrain-only AA,
+    sprite-aware SSAA, FieldEffects ground focus), layer composite UVs (`ComputeLayerUvRect`),
+    CRT/LCD/NTSC console-dot density, weather parallax, localized `TextLayer` runs, `TitleMenu`, and
+    HiDPI `DrawFlashDamp` to the exact presented source crop.
+  - Added `DispatchLayerFlushTarget` fallback to the scene target when isolated layer allocation
+    fails, and invalidated failed scene-target allocation latches in `IsInternalResUpToDate` when
+    internal resolution or MSAA changes across any aspect ratio.
 
 ## [0.10.1] - 2026-12-27
 

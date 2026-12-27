@@ -11,8 +11,10 @@
 #include "platform/api/handles.h"
 #include "platform/api/host_video.h"
 #include "platform/video/hdr_color.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
@@ -476,6 +478,42 @@ int EffectiveDisplayWidth() noexcept
                                : ActiveGPU().disp_w;
 }
 
+DisplayViewport BuildDisplayViewport(const GPUContext& gpu) noexcept
+{
+    const auto& p = gpu.present;
+    const SDL_Rect& r = p.last_dst_rect;
+    if (p.last_src_w > 0.0F && p.last_src_h > 0.0F)
+    {
+        return DisplayViewport{
+            .x = r.x,
+            .y = r.y,
+            .w = r.w,
+            .h = r.h,
+            .disp_w = std::max(1, static_cast<int>(std::lround(p.last_src_w))),
+            .disp_h = std::max(1, static_cast<int>(std::lround(p.last_src_h))),
+            .src_x0 = p.last_src_x0,
+            .src_y0 = p.last_src_y0,
+            .src_w = p.last_src_w,
+            .src_h = p.last_src_h,
+        };
+    }
+    const int eff_w = EffectiveDisplayWidth();
+    const int eff_h = std::max(1, gpu.disp_h);
+    const float extra = static_cast<float>(eff_w - gpu.disp_w) * 0.5F;
+    return DisplayViewport{
+        .x = r.x,
+        .y = r.y,
+        .w = r.w,
+        .h = r.h,
+        .disp_w = eff_w,
+        .disp_h = eff_h,
+        .src_x0 = -extra,
+        .src_y0 = 0.0F,
+        .src_w = static_cast<float>(std::max(1, eff_w)),
+        .src_h = static_cast<float>(eff_h),
+    };
+}
+
 void DrawFullscreenPassUbo(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                            SDL_GPUTexture* target_tex, bool clear_target,
                            const SDL_Rect& viewport_rect,
@@ -574,28 +612,19 @@ struct LayerCompositeUbo
 static_assert(sizeof(LayerCompositeUbo) == kLayerCompositeUboBytes);
 
 std::array<float, kVec4Count> ComputeLayerUvRect(const GPUContext& gpu,
-                                                 const PostPassResource& ui_res,
-                                                 const PostPassResource& top_res, bool has_ui,
-                                                 bool has_top, const SDL_Rect& orig_src_rect,
-                                                 std::size_t page)
+                                                 const SDL_Rect& orig_src_rect, std::size_t page,
+                                                 bool midpoint) noexcept
 {
     constexpr int kPageHeight = kWideBaseHeight / 2;
-    const unsigned scale =
-        WidePresentActive() ? std::max(1U, gpu.targets.wide_target_scale) : ActiveRenderScale();
-    unsigned ref_w = gpu.targets.wide_target_w;
-    unsigned ref_h = static_cast<unsigned>(kPageHeight) * scale;
-    if (has_ui)
-    {
-        ref_w = ui_res.target_w;
-        ref_h = ui_res.target_h;
-    }
-    else if (has_top)
-    {
-        ref_w = top_res.target_w;
-        ref_h = top_res.target_h;
-    }
-    const float lw = static_cast<float>(std::max(1U, ref_w));
-    const float lh = static_cast<float>(std::max(1U, ref_h));
+    const unsigned scale = std::max(
+        1U, midpoint ? gpu.motion_state.motion.scale
+                     : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale()));
+    const unsigned src_full_w =
+        midpoint ? (gpu.motion_state.motion.width * scale)
+                 : (WidePresentActive() ? gpu.targets.wide_target_w
+                                        : (static_cast<unsigned>(WideLogicalWidth()) * scale));
+    const float lw = static_cast<float>(std::max(1U, src_full_w));
+    const float lh = static_cast<float>(std::max(1U, static_cast<unsigned>(kPageHeight) * scale));
     const auto page_off_y =
         static_cast<float>(static_cast<int>(page) * kPageHeight * static_cast<int>(scale));
     return {
@@ -656,7 +685,7 @@ void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline
 } // namespace
 
 void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
-                           const SDL_Rect& dst_rect, int page_y)
+                           const SDL_Rect& dst_rect, int page_y, bool midpoint)
 {
     auto& gpu = ActiveGPU();
     const LayerIsolationDebugMode mode = gpu.present.layer_isolation_debug;
@@ -710,8 +739,7 @@ void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& o
     const LayerCompositeUbo ubo{
         .src_rect = {static_cast<float>(cur.rect.x), static_cast<float>(cur.rect.y),
                      static_cast<float>(cur.rect.w), static_cast<float>(cur.rect.h)},
-        .layer_uv_rect =
-            ComputeLayerUvRect(gpu, ui_res, top_res, has_ui, has_top, orig_src_rect, page),
+        .layer_uv_rect = ComputeLayerUvRect(gpu, orig_src_rect, page, midpoint),
         .tex_size = {static_cast<float>(std::max(1U, cur.tex_w)),
                      static_cast<float>(std::max(1U, cur.tex_h))},
         .flags = {static_cast<float>(has_ui), static_cast<float>(has_top)},
@@ -1103,6 +1131,43 @@ SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
     return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
 }
 
+void RecordPresentedSourceRect(GPUContext& gpu, const PresentSourceSpec& src,
+                               const PresentRect& layout_src, bool is_rgb24) noexcept
+{
+    if (is_rgb24 || gpu.present.debug_show_vram)
+    {
+        gpu.present.last_src_x0 = 0.0F;
+        gpu.present.last_src_y0 = 0.0F;
+        gpu.present.last_src_w = static_cast<float>(std::max(1, src.disp_w));
+        gpu.present.last_src_h = static_cast<float>(std::max(1, src.disp_h));
+        return;
+    }
+    const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
+    if (midpoint || src.tex == gpu.targets.wide_target.Get())
+    {
+        const unsigned scale =
+            std::max(1U, midpoint ? gpu.motion_state.motion.scale : gpu.targets.wide_target_scale);
+        const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
+        const int target_logical_w = static_cast<int>(src.tex_w / scale);
+        const float extra = static_cast<float>(target_logical_w - kWideBaseWidth) * 0.5F;
+        const float s = static_cast<float>(scale);
+        gpu.present.last_src_x0 = (static_cast<float>(layout_src.x) / s) - extra;
+        gpu.present.last_src_y0 =
+            (static_cast<float>(layout_src.y) / s) - static_cast<float>(page_y);
+        gpu.present.last_src_w = std::max(1.0F, static_cast<float>(layout_src.w) / s);
+        gpu.present.last_src_h = std::max(1.0F, static_cast<float>(layout_src.h) / s);
+        return;
+    }
+    const float s = static_cast<float>(
+        std::max(1U, src.tex == gpu.targets.display_nx.Get() ? ActiveRenderScale() : 1U));
+    gpu.present.last_src_x0 =
+        (static_cast<float>(layout_src.x) / s) - static_cast<float>(gpu.disp_x);
+    gpu.present.last_src_y0 =
+        (static_cast<float>(layout_src.y) / s) - static_cast<float>(gpu.disp_y);
+    gpu.present.last_src_w = std::max(1.0F, static_cast<float>(layout_src.w) / s);
+    gpu.present.last_src_h = std::max(1.0F, static_cast<float>(layout_src.h) / s);
+}
+
 void BlitDisplayToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
                             SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                             SDL_GPUTexture* rgb24)
@@ -1120,6 +1185,7 @@ void BlitDisplayToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
     layout.dst.y += safe_dst.y;
     SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
     ActiveGPU().present.last_dst_rect = {layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
+    RecordPresentedSourceRect(ActiveGPU(), src, layout.src, rgb24 != nullptr);
     const SDL_Rect dst_rect = ApplyPresentShake(src, src_rect, layout.dst, rgb24 != nullptr);
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
@@ -1159,6 +1225,7 @@ bool EnsurePausedSceneTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
                                                        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
                                                            SDL_GPU_TEXTUREUSAGE_SAMPLER));
     t.paused_scene_cached_gen = 0U;
+    t.running_cache_gen = 0U;
     if (!t.paused_scene_tex)
     {
         t.paused_scene_w = 0U;
@@ -1192,9 +1259,15 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTexture* rgb24, PresentMode mode = PresentMode::Running)
 {
     GPUContext& gpu = ActiveGPU();
-    if (mode == PresentMode::Running)
+    const bool has_running_multipass =
+        mode == PresentMode::Running && swapchain != gpu.targets.composite_tex.Get() &&
+        !gpu.present.debug_show_vram && rgb24 == nullptr &&
+        (gpu.LightingEnabled() || gpu.present.post_aa_mode != PostAaMode::None ||
+         gpu.present.post_effects.Enabled() || gpu.present.display_effect != DisplayEffect::None);
+    if (mode == PresentMode::Running && !has_running_multipass)
     {
-        InvalidatePausedSceneCache();
+        ++gpu.targets.paused_scene_gen;
+        gpu.targets.running_cache_gen = 0U;
         if (gpu.targets.paused_scene_tex)
         {
             gpu.targets.paused_scene_tex.Reset();
@@ -1227,8 +1300,54 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
             ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
             BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h, rgb24);
             t.paused_scene_cached_gen = t.paused_scene_gen;
+            t.running_cache_gen = 0U;
         }
         BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
+    }
+    else if (has_running_multipass && EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
+    {
+        PrepareFractionalMotionForPresent(cmd);
+        const bool midpoint = PresentFieldMidpoint(gpu);
+        const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
+        const auto& field = gpu.present.pages[DisplayPageIndex(page_y)].environment;
+        ActiveBattleImpactPulse impact_pulse{};
+        const bool has_live_anim =
+            HasActiveWeatherParticles(field.area_id) || ActiveRenderLightImpulseCount() > 0U ||
+            QueryPeakBattleImpactPulse(impact_pulse) || gpu.present.flash_damp_alpha > 0.0F ||
+            gpu.present.frame_flash_peak > 0.0F || gpu.present.BattleRevealActiveFor(field.region);
+        auto& t = gpu.targets;
+        const bool cache_hit =
+            !has_live_anim && t.running_cache_gen == t.scene_content_gen &&
+            t.running_cache_upload_clock == t.upload_cache_clock &&
+            t.running_cache_disp_x == gpu.disp_x && t.running_cache_disp_y == gpu.disp_y &&
+            t.running_cache_disp_w == gpu.disp_w && t.running_cache_disp_h == gpu.disp_h &&
+            t.running_cache_midpoint == midpoint &&
+            (!gpu.LightingEnabled() || t.running_cache_field_frame == field.frame);
+        if (has_live_anim)
+        {
+            t.running_cache_gen = 0U;
+            ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());
+            BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, nullptr);
+        }
+        else
+        {
+            if (!cache_hit)
+            {
+                ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());
+                BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h,
+                                       nullptr);
+                t.paused_scene_cached_gen = 0U;
+                t.running_cache_gen = t.scene_content_gen;
+                t.running_cache_upload_clock = t.upload_cache_clock;
+                t.running_cache_disp_x = gpu.disp_x;
+                t.running_cache_disp_y = gpu.disp_y;
+                t.running_cache_disp_w = gpu.disp_w;
+                t.running_cache_disp_h = gpu.disp_h;
+                t.running_cache_midpoint = midpoint;
+                t.running_cache_field_frame = field.frame;
+            }
+            BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
+        }
     }
     else
     {
@@ -1450,6 +1569,11 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
     ConsumePendingSurfaceResume();
     const bool visible = HasVisibleSwapchain();
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible, mode);
+    if (ActiveGPU().present.frame_batches > 0U || ActiveGPU().present.frame_triangles > 0U ||
+        ActiveGPU().present.frame_flash_peak > 0.0F || ActiveGPU().present.flash_damp_alpha > 0.0F)
+    {
+        ++ActiveGPU().targets.scene_content_gen;
+    }
     if (visible)
     {
         const auto cmd = AcquireCmd();
@@ -1753,7 +1877,7 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     }
     else if (gpu.layer_composite_fn != nullptr)
     {
-        gpu.layer_composite_fn(cmd, src, orig_src, orig_src, page_y);
+        gpu.layer_composite_fn(cmd, src, orig_src, orig_src, page_y, midpoint);
     }
     width = src.rect.w;
     height = src.rect.h;

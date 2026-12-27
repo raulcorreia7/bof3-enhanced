@@ -115,6 +115,10 @@ struct DisplayViewport
     int h = 0;
     int disp_w = 320;
     int disp_h = 240;
+    float src_x0 = 0.0F;
+    float src_y0 = 0.0F;
+    float src_w = 320.0F;
+    float src_h = 240.0F;
 };
 
 struct VideoStats
@@ -361,6 +365,7 @@ struct GpuFeatureCapabilities
     bool supports_msaa_4x = true;
     bool is_software = false;
     bool is_constrained_driver = false;
+    bool is_handheld_apu = false;
     std::uint32_t vulkan_api_major = 0U;
     std::uint32_t vulkan_api_minor = 0U;
     VulkanDeviceFeatures device_features{};

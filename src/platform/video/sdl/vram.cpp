@@ -319,7 +319,7 @@ unsigned ResolveTargetInternalRes()
         const PresentRect safe = DrawableSafeArea(px_w, px_h);
         const unsigned auto_scale = ResolveAutoInternalResScale(
             safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
-            AutoInternalResCap(SDL_GetSystemRAM()));
+            AutoInternalResCap(SDL_GetSystemRAM(), gpu.present.feature_caps.is_handheld_apu));
         return ClampInternalRes(auto_scale);
     }
     return ClampInternalRes(gpu.present.pending_internal_res);
@@ -1824,7 +1824,7 @@ bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
         const int width = WideLogicalWidth();
         const unsigned scale =
             ClampWideTargetScale(next_render, width, kWideBaseHeight, EffectiveMaxTextureDim());
-        const bool wide_ok = !targets.wide_target ||
+        const bool wide_ok = !(targets.wide_target || targets.wide_requested_w != 0U) ||
                              (targets.wide_requested_w == static_cast<unsigned>(width) * scale &&
                               targets.wide_requested_h == kWideBaseHeight * scale &&
                               targets.wide_requested_samples == next_samples);

@@ -2686,12 +2686,12 @@ extern "C"
                   .needs_dst = needs_dst});
     }
 
-    void DispatchLayerFlushTarget(FrameCommands cmd, bool draw_upscaled)
+    bool DispatchLayerFlushTarget(FrameCommands cmd, bool draw_upscaled)
     {
         platform::gfx::GPUContext& gpu = ActiveGPU();
         if (!EnsureLayerPipelines())
         {
-            return;
+            return false;
         }
         constexpr int kPageHeight = kWideBaseHeight / 2;
         const bool is_ui = gpu.present.draw_bucket == psx::DrawBucket::GameUI;
@@ -2705,14 +2705,14 @@ extern "C"
         SDL_GPUTexture* target = EnsureLayerPageTarget(slot, layer_state, layer_w, layer_h, cmd);
         if (target == nullptr)
         {
-            return;
+            return false;
         }
         const int extra = psx::WidescreenHostExtraCols();
         const int page_y = static_cast<int>(page) * kPageHeight;
         const SDL_Rect page_scissor = ClipLayerPageScissor(extra, page_y, kPageHeight);
         if (page_scissor.w <= 0 || page_scissor.h <= 0)
         {
-            return;
+            return true;
         }
         DrawBatchToTarget(cmd, {.target = target,
                                 .dst_tex = gpu.targets.vram_sample.Get(),
@@ -2729,6 +2729,7 @@ extern "C"
                                 .needs_dst = false,
                                 .layer_pass = true});
         layer_state = platform::gfx::OverlayLayerState::Drawn;
+        return true;
     }
 
     enum class LayerDispatchAction : std::uint8_t
@@ -2766,9 +2767,9 @@ extern "C"
                                 .canonical = true,
                                 .needs_dst = needs_dst});
         DispatchScaledFlushTarget(cmd, needs_dst, draw_upscaled);
-        if (layer_action == LayerDispatchAction::Isolate)
+        if (layer_action == LayerDispatchAction::Isolate &&
+            DispatchLayerFlushTarget(cmd, draw_upscaled))
         {
-            DispatchLayerFlushTarget(cmd, draw_upscaled);
             return true;
         }
         DispatchWideFlushTarget(cmd, needs_dst, draw_wide, draw_upscaled);

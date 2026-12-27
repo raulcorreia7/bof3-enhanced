@@ -1,3 +1,4 @@
+#include "base/build_info.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 
@@ -42,6 +43,33 @@ constexpr long kHTTPFound = 302L;
 constexpr long kHTTPSeeOther = 303L;
 constexpr long kHTTPTempRedirect = 307L;
 constexpr long kHTTPPermRedirect = 308L;
+constexpr long kHTTPForbidden = 403L;
+constexpr long kHTTPTooManyRequests = 429L;
+
+[[nodiscard]] std::string DefaultUserAgent()
+{
+    const std::string_view version = core::GetBuildInfo().version;
+    return version.empty() ? std::string("bof3-enhanced")
+                           : std::format("bof3-enhanced/{}", version);
+}
+
+[[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept
+{
+    return url.starts_with("https://api.github.com/");
+}
+
+struct CurlSlist
+{
+    curl_slist* head = nullptr;
+
+    ~CurlSlist()
+    {
+        if (head != nullptr)
+        {
+            curl_slist_free_all(head);
+        }
+    }
+};
 
 #ifdef _WIN32
 std::atomic<bool> s_process_exiting{false};
@@ -190,6 +218,7 @@ struct WriteContext
     bool overflow = false;
     bool range_mismatch = false;
     bool accept_ranges_none = false;
+    bool rate_limited = false;
     long header_status = 0L;
     bool has_content_range = false;
     std::optional<std::size_t> content_length = std::nullopt;
@@ -199,6 +228,7 @@ struct WriteContext
     void ResetResponseHeaders() noexcept
     {
         header_status = 0L;
+        rate_limited = false;
         has_content_range = false;
         content_length.reset();
         content_range_start.reset();
@@ -432,6 +462,10 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     {
         ctx->accept_ranges_none = true;
     }
+    else if (EqualsIgnoreCaseAscii(name, "X-RateLimit-Remaining") && value == "0")
+    {
+        ctx->rate_limited = true;
+    }
     return total;
 }
 
@@ -537,6 +571,11 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteBodyCallback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &ctx);
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
+    if (scheme == TransportScheme::Https || scheme == TransportScheme::HTTP)
+    {
+        const std::string agent = DefaultUserAgent();
+        curl_easy_setopt(handle, CURLOPT_USERAGENT, agent.c_str());
+    }
     if (scheme == TransportScheme::Https)
     {
         curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 1L);
@@ -571,6 +610,12 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
             return {.ok = false, .body = {}, .error = "Incomplete partial HTTP response"};
         }
         return {.ok = true, .body = std::move(body), .error = {}};
+    }
+    if ((status == kHTTPForbidden && ctx.rate_limited) || status == kHTTPTooManyRequests)
+    {
+        return {.ok = false,
+                .body = {},
+                .error = std::format("GitHub API rate limit reached (HTTP {})", status)};
     }
     if (status != kHTTPOk)
     {
@@ -616,6 +661,15 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
             .accept_ranges_none = accept_ranges_none,
         };
         ConfigureCurlHandle(handle, url, proto, scheme, max_bytes, ctx);
+        CurlSlist api_headers{};
+        if (is_http && IsGitHubApiUrl(url))
+        {
+            api_headers.head =
+                curl_slist_append(api_headers.head, "Accept: application/vnd.github+json");
+            api_headers.head =
+                curl_slist_append(api_headers.head, "X-GitHub-Api-Version: 2022-11-28");
+            curl_easy_setopt(handle, CURLOPT_HTTPHEADER, api_headers.head);
+        }
         std::string range_header;
         if (send_range)
         {
@@ -706,19 +760,6 @@ std::shared_ptr<const ITransport> MakeCurlLibraryTransport()
 
 namespace
 {
-struct CurlSlist
-{
-    curl_slist* head = nullptr;
-
-    ~CurlSlist()
-    {
-        if (head != nullptr)
-        {
-            curl_slist_free_all(head);
-        }
-    }
-};
-
 void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& post_body,
                        std::string_view content_type, const std::string& agent,
                        std::size_t max_bytes, WriteContext& ctx, CurlSlist& headers)

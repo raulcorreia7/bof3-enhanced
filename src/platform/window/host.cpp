@@ -515,7 +515,7 @@ HostHardwareInfo ProbeHostHardware() noexcept
     return {
         .logical_cpus = SDL_GetNumLogicalCPUCores(),
         .system_ram_mib = SDL_GetSystemRAM(),
-        .steam_deck = EnvFlagTruthy("SteamDeck"),
+        .steam_deck = EnvFlagTruthy("SteamDeck") || EnvFlagTruthy("SteamOS"),
     };
 }
 
