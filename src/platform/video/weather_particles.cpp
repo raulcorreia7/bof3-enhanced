@@ -422,7 +422,7 @@ constexpr Mat3 kOklabToLmsCbrt{
 constexpr Mat3 kLmsToLinear{
     {4.0767416621F, -3.3077115913F, 0.2309699292F},
     {-1.2684380046F, 2.6097574011F, -0.3413193965F},
-    {-0.0041960863F, 0.7034186147F, 1.7076147010F},
+    {-0.0041960863F, -0.7034186147F, 1.7076147010F},
 };
 
 inline LabFloat SrgbToOklab(RgbFloat srgb) noexcept

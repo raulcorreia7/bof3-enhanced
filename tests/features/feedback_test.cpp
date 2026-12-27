@@ -1249,6 +1249,26 @@ TEST_CASE("feedback combat bursts enable animated_lifetime while field bursts st
     runtime::DispatchVisualFeedbackEvent(chest, 2, 0, 0);
     check_all_frac(false);
 
+    // SelfOrigin spells (e.g. Weretiger ID 64) anchor both burst and afterglow at origin.
+    platform::gfx::ClearParticles();
+    runtime::FeedbackEvent self_origin{};
+    self_origin.cue = runtime::FeedbackCueID::SpellImpact;
+    self_origin.spell_id = 64U;
+    self_origin.origin_x = 60;
+    self_origin.origin_y = 120;
+    self_origin.screen_x = 260;
+    self_origin.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(self_origin, 2, 0, 0);
+    platform::gfx::StepWeatherParticles(0.05F);
+    std::array<platform::gfx::WeatherParticleVertex, 256> self_verts{};
+    const std::size_t self_n =
+        platform::gfx::FillParticleVertices(self_verts.data(), self_verts.size(), 320.0F, 240.0F);
+    CHECK(self_n >= platform::gfx::kVerticesPerWeatherParticle);
+    for (std::size_t i = 0U; i < self_n; i += platform::gfx::kVerticesPerWeatherParticle)
+    {
+        CHECK(self_verts[i].x < 160.0F);
+    }
+
     platform::gfx::ClearParticles();
     platform::gfx::ClearWeatherModOverrides();
 }

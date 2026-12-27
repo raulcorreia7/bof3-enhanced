@@ -698,6 +698,46 @@ TEST_CASE("weather_particles: animated_lifetime fractional kind encoding preserv
     CHECK(static_cast<int>(verts[kVerticesPerWeatherParticle].kind + 0.5F) ==
           static_cast<int>(ParticleKind::ClawRend));
 
+    // Oklab color-shift round-trip preserves neutral mid-gray and warm gold/orange palettes.
+    ClearParticles();
+    CHECK(EmitParticles({.kind = ParticleKind::Ember,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .color_rgb = 0x808080U,
+                         .end_color_rgb = 0x909090U}) == 1U);
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(std::abs(verts[0].b - verts[0].r) < 0.02F);
+    CHECK(std::abs(verts[0].b - verts[0].g) < 0.02F);
+
+    ClearParticles();
+    CHECK(EmitParticles({.kind = ParticleKind::FlameCinder,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .color_rgb = 0xFFD87CU,
+                         .end_color_rgb = 0xE83C18U}) == 1U);
+    StepWeatherParticles(0.05F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(verts[0].r > verts[0].g);
+    CHECK(verts[0].g > verts[0].b);
+    CHECK(verts[0].b < 0.60F);
+
     ClearParticles();
     ClearWeatherModOverrides();
 }

@@ -44,7 +44,10 @@ All user-visible changes to the port. The format follows
     battle item ability fallback in `feedback_battle.cpp`, stale `g_SaveData.area_id` reads in
     `feedback_field.cpp`, missing `StateRestored`/`GameLoaded` resets, null/empty VRAM transfer
     guards + PS1 top-to-bottom `MoveImage` overlap, redundant `WaitGPUIdle()`/`FlushBuffer()`
-    stalls, and `kFrameLimitFollowVsync` preservation on Gamescope handheld sessions.
+    stalls, torn seams and missing strips on scrolling-UV semi-transparent battle spells under
+    widescreen motion interpolation, Oklab particle inverse-matrix blue-channel sign corruption,
+    `SelfOrigin` spell afterglow anchoring, and `kFrameLimitFollowVsync` preservation on Gamescope
+    handheld sessions.
 - **Steam Deck & Handheld APU GPU Usage Fix**
   - Detected Steam Deck / SteamOS (`SteamDeck` / `SteamOS`) and handheld APUs (Van Gogh, Sephiroth,
     Phoenix, Hawk Point, Rembrandt, Z1 Extreme) in `ProbeHostHardware` and

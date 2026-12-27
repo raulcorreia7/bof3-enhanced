@@ -1671,7 +1671,9 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
             DispatchProfileBurst(prof, target, origin, has_origin, plevel, crit_or_heavy, false,
                                  battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
                                  exp_spell_aura_mode);
-            EmitSpellAfterglow(prof, target, gates);
+            const NormPos afterglow_anchor =
+                (has_origin && prof.anchor_role == SpellAnchorRole::SelfOrigin) ? origin : target;
+            EmitSpellAfterglow(prof, afterglow_anchor, gates);
         }
         return true;
     case FeedbackCueID::Heal:
