@@ -147,11 +147,16 @@ public:
 
     void LoadImage(const VideoRect& rect, const std::uint32_t* pixels) override
     {
-        if (pixels == nullptr || !RectFitsVRAM(rect))
+        if (!RectFitsVRAM(rect))
         {
             return;
         }
-        const auto* bytes = reinterpret_cast<const unsigned char*>(pixels);
+        const std::uint16_t* src = ResolveLoadImagePointer(pixels);
+        if (src == nullptr)
+        {
+            return;
+        }
+        const auto* bytes = reinterpret_cast<const unsigned char*>(src);
         ForRect(rect,
                 [&](std::size_t offset, std::size_t index)
                 {
@@ -177,17 +182,32 @@ public:
 
     void MoveImage(const VideoRect& rect, unsigned int dst_x, unsigned int dst_y) override
     {
-        // Read a stable source rectangle before writing to handle overlapping moves.
-        ForRect(rect,
-                [&](std::size_t offset, std::size_t index) { m_move[index] = m_vram[offset]; });
-        const VideoRect destination{
-            .x = static_cast<std::int16_t>(dst_x % kCanonicalVRAMWidth),
-            .y = static_cast<std::int16_t>(dst_y % kCanonicalVRAMHeight),
-            .w = rect.w,
-            .h = rect.h,
-        };
-        ForRect(destination,
-                [&](std::size_t offset, std::size_t index) { m_vram[offset] = m_move[index]; });
+        if (rect.w <= 0 || rect.h <= 0)
+        {
+            return;
+        }
+        const int w = std::min<int>(rect.w, static_cast<int>(kCanonicalVRAMWidth));
+        const int h = std::min<int>(rect.h, static_cast<int>(kCanonicalVRAMHeight));
+        const unsigned sx0 = static_cast<unsigned>(rect.x) % kCanonicalVRAMWidth;
+        const unsigned sy0 = static_cast<unsigned>(rect.y) % kCanonicalVRAMHeight;
+        const unsigned dx0 = dst_x % kCanonicalVRAMWidth;
+        const unsigned dy0 = dst_y % kCanonicalVRAMHeight;
+        // Authentic PS1 GPU copies top-to-bottom row-by-row so downward overlaps propagate.
+        for (int row = 0; row < h; ++row)
+        {
+            const std::size_t sy = (sy0 + static_cast<unsigned>(row)) % kCanonicalVRAMHeight;
+            const std::size_t dy = (dy0 + static_cast<unsigned>(row)) % kCanonicalVRAMHeight;
+            for (int col = 0; col < w; ++col)
+            {
+                const std::size_t sx = (sx0 + static_cast<unsigned>(col)) % kCanonicalVRAMWidth;
+                m_move[static_cast<std::size_t>(col)] = m_vram[(sy * kCanonicalVRAMWidth) + sx];
+            }
+            for (int col = 0; col < w; ++col)
+            {
+                const std::size_t dx = (dx0 + static_cast<unsigned>(col)) % kCanonicalVRAMWidth;
+                m_vram[(dy * kCanonicalVRAMWidth) + dx] = m_move[static_cast<std::size_t>(col)];
+            }
+        }
     }
 
     int PushPrim(const std::uint32_t* packets, int max_len) override

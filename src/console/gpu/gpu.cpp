@@ -426,6 +426,34 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
                         static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
         return kVRAMCopyWords;
     }
+    constexpr std::uint8_t kOpLoadImage = 0xA0U;
+    if (code == kOpLoadImage)
+    {
+        if (remaining < 3U)
+        {
+            return remaining;
+        }
+        const psx::VideoRect rect{
+            static_cast<std::int16_t>(words[1] & kHalfMask),
+            static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
+            static_cast<std::int16_t>(words[2] & kHalfMask),
+            static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
+        const std::size_t pixel_words =
+            (rect.w > 0 && rect.h > 0)
+                ? (((static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h)) + 1U) /
+                   2U)
+                : 0U;
+        if (pixel_words > static_cast<std::size_t>(remaining) - 3U)
+        {
+            return remaining;
+        }
+        if (pixel_words > 0U)
+        {
+            psx::NoteGPUCycles(static_cast<std::uint32_t>(pixel_words));
+            video.LoadImage(rect, words + 3U);
+        }
+        return static_cast<std::uint32_t>(3U + pixel_words);
+    }
     psx::NoteGPUCycles(kGPUStateOpCycles);
     return DispatchGp0StateOp(video, code, op);
 }
@@ -922,7 +950,6 @@ extern "C"
         }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
-            video->FlushBuffer();
             if (OverlapsPendingStore(*rect, p))
             {
                 SyncPendingStores();
@@ -1250,18 +1277,23 @@ extern "C"
 
     void SetDrawLoad(DR_LOAD* p, RECT* rect)
     {
-        const int words = ((rect->w * rect->h) + 1) / 2;
+        if (p == nullptr || rect == nullptr)
+        {
+            return;
+        }
+        const int words = (rect->w > 0 && rect->h > 0) ? (((rect->w * rect->h) + 1) / 2) : -1;
         const int len =
-            (words >= 0 && words <= kMaxDrawLoadWords) ? (words + kDrawLoadHeaderWords) : 0;
+            (words > 0 && words <= kMaxDrawLoadWords) ? (words + kDrawLoadHeaderWords) : 0;
         GPUSetLen(p, static_cast<std::uint32_t>(len));
+        if (len <= 0)
+        {
+            return;
+        }
         std::uint32_t* code = GPUPayloadWords(p);
         code[0] = kGp0LoadImage;
         code[1] = PackXY(rect->x, rect->y);
         code[2] = PackXY(rect->w, rect->h);
-        if (len > 0)
-        {
-            code[len - 1] = kGp0ClearCache;
-        }
+        code[len - 1] = kGp0ClearCache;
     }
 
     void SetDrawStp(DR_STP* p, int pbw)

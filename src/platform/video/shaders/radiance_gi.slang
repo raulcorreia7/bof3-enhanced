@@ -8,17 +8,16 @@ float3 lightAtSingle(float2 p, float2 radMax, float2 invRadSize)
     return radiance.SampleLevel(c0, 0.0).rgb;
 }
 
-float3 lightAt(float2 p, float2 radMax, float2 invRadSize)
+float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
 {
     float2 center = p / params.x;
-    float2 c0 = clamp(center, float2(0.5, 0.5), radMax) * invRadSize;
     if (params.x < 2.0)
-        return radiance.SampleLevel(c0, 0.0).rgb;
+        return centerLight;
     float2 c1 = clamp(center + float2(0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
-    return radiance.SampleLevel(c0, 0.0).rgb * 0.44 +
+    return centerLight * 0.44 +
            (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
             radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
                0.14;
@@ -55,7 +54,7 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
     float3 incident = lightAtSingle(q, radMax, invRadSize);
     float3 reflected = incident * (0.32 + 0.68 * pigment);
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return reflected * (0.36 * fade / (1.0 + 2.0 * max3(incident)));
+    return reflected * (0.18 * fade / (1.0 + 2.0 * max3(incident)));
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,
@@ -81,8 +80,12 @@ float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, flo
         if (sil <= 0.0)
             continue;
         float3 sky = float3(0.020, 0.026, 0.035) * (i == 1 ? 1.0 : 0.55);
-        float3 local = params.x > 0.0 ? lightAt(p + taps[i] * 5.0, radMax, invRadSize) * params.z
-                                      : float3(0.0, 0.0, 0.0);
+        float3 local = 0.0;
+        if (params.x > 0.0)
+        {
+            float2 q = p + taps[i] * 5.0;
+            local = lightAt(q, radMax, invRadSize, lightAtSingle(q, radMax, invRadSize)) * params.z;
+        }
         edge = max(edge, (sky + local * 0.18) * sil);
     }
     return min(edge, float3(0.035, 0.035, 0.035));
@@ -210,5 +213,5 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         if (dG > 0.0 && dA > 0.0)
             depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA) / dG);
     }
-    return clamp(footOcc * 0.32 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.32);
+    return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);
 }

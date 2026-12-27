@@ -1132,7 +1132,12 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK((diorama.diorama_details && diorama.radiance_cascades == 3 &&
            !diorama.radiance_all_lighting && diorama.contact_shadows == 2 &&
            diorama.ambient_particles == 1 && diorama.depth_of_field == 1 &&
-           diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 2));
+           diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
+           diorama.shadow_strength == 100 && diorama.experimental_shadow_mode == 3 &&
+           diorama.experimental_spell_aura_mode == 0));
+    CHECK(ApplySettingAssignment(diorama, "video.shadow_strength=200"));
+    CHECK(diorama.shadow_strength == 200);
+    CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
     CHECK(ApplySettingAssignment(diorama, "video.reduced_motion=true"));
     const auto file = folder / "diorama.toml";
     CHECK(SaveSettings(file, diorama));

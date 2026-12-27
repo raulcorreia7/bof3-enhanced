@@ -349,6 +349,25 @@ TEST_CASE("DragonApTurnState and DragonTrialDirectorState FSMs")
     CHECK(res_free_zero.upkeep_cost == 0);
     CHECK(!res_free_zero.clear_regen_acc);
 
+    // Partial positive offset and exact cancellation leave zero deferred regen.
+    const auto res_partial = ap_state.ResolveUpkeep(6, 50, 10, -4);
+    CHECK(res_partial.upkeep_cost == 6);
+    CHECK(ap_state.ConsumeRegenHook(6, false, 0).value == 0);
+    const auto res_exact = ap_state.ResolveUpkeep(7, 50, 10, -10);
+    CHECK(res_exact.upkeep_cost == 0);
+    CHECK(ap_state.ConsumeRegenHook(7, false, 0).value == 0);
+
+    // FormReverted (mid-turn KO revert) suppresses regen on that round without caching 0 upkeep
+    // if the battler re-transforms in a scripted fight on the same round number.
+    ap_state.OnReverted(8);
+    CHECK(!ap_state.HasResolvedRound(8));
+    const auto form_rev = ap_state.ConsumeRegenHook(8, false, 0);
+    CHECK(form_rev.handled);
+    CHECK(form_rev.clear_regen_acc);
+    CHECK(form_rev.value == 0);
+    const auto res_after_form_rev = ap_state.ResolveUpkeep(8, 30, 10, 0);
+    CHECK(res_after_form_rev.upkeep_cost == 10);
+
     sc::DragonTrialDirectorState dir{};
     dir.baseline_tier = 2;
     dir.active_tier = 2;

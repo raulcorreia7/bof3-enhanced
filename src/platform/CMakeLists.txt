@@ -179,7 +179,9 @@ bof3_reuse_pch(host_io video_sdl)
 
 bof3_add_library(
     post_filters
-    SOURCES video/sdl/filters.cpp
+    HOT
+    SOURCES video/sdl/filters.cpp video/sdl/scene_lights.cpp
+    HEADERS video/sdl/scene_lights.h
     PUBLIC_LIBS video_sdl
     PRIVATE_LIBS psx_backend_headers psx_spv SDL3::SDL3
 )
@@ -189,6 +191,7 @@ endif()
 
 bof3_add_library(
     tex_upscale
+    HOT
     SOURCES video/tex_upscale.cpp video/upscaler_module_entry.cpp
     HEADERS video/tex_upscale.h video/upscaler_module_abi.h
     PUBLIC_LIBS video_sdl

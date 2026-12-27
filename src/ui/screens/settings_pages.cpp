@@ -1905,12 +1905,12 @@ void RegisterDisplayPages(ui::PageRegistry& registry)
                                 "submenu.display_color.help",
                                 "Dithering, color depth, chroma smoothing, HDR, tone mapping, "
                                 "bloom and opening movie.",
-                                kMenuOrderThird, false, GroupVisible("display.color", false)));
+                                kMenuOrderThird, true, GroupVisible("display.color", false)));
     registry.AddPage(SchemaPage("display.hud", "display", "display", "submenu.display_hud.label",
                                 "HUD & Overlays", "submenu.display_hud.help",
                                 "Performance HUD, position, opacity, UI font, UI scale, input "
                                 "display and info panel.",
-                                kMenuOrderFourth, false, GroupVisible("display.hud", false)));
+                                kMenuOrderFourth, true, GroupVisible("display.hud", false)));
 }
 
 void RegisterBindingPage(ui::PageRegistry& registry, const char* id, const char* label_key,

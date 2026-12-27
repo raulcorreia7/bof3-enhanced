@@ -74,19 +74,19 @@ public float2 yoshikawaSpellPrismOffset(int retailElem, float2 p, float t)
 {
     static const float kFireFreqY = 0.55;
     static const float kFireSpeed = 3.8;
-    static const float kFireAmpX = 1.15;
-    static const float kFireRiseY = -0.55;
+    static const float kFireAmpX = 0.40;
+    static const float kFireRiseY = -0.20;
     static const float kThunderFreqY = 1.15;
     static const float kThunderSpeed = 6.5;
-    static const float kThunderAmpX = 1.00;
+    static const float kThunderAmpX = 0.35;
     static const float kWindFreqY = 0.35;
     static const float kWindFreqX = 0.25;
     static const float kWindSpeedY = 4.2;
     static const float kWindSpeedX = 3.4;
-    static const float kWindAmp = 0.90;
+    static const float kWindAmp = 0.32;
     static const float kEarthFreqX = 0.40;
     static const float kEarthSpeed = 3.2;
-    static const float kEarthAmpY = 0.85;
+    static const float kEarthAmpY = 0.30;
 
     if (retailElem == kSpellElemFire)
         return float2(sin(p.y * kFireFreqY - t * kFireSpeed) * kFireAmpX, kFireRiseY);
@@ -162,8 +162,11 @@ public float yoshikawaArchetypeBeamWave(float2 pos, float dx, float dy, float ki
 public float yoshikawaSacredCrestHalo(float dx, float dy, float animTime)
 {
     float ed = length(float2(dx / 19.0, (dy - 2.0) / 8.5));
+    if (ed < 0.5 || ed > 1.48)
+        return 0.0;
     float runeMod = 0.74 + 0.26 * cos(atan2(dy - 2.0, dx) * 8.0 + animTime * 1.85);
-    float washRing = exp(-pow((ed - 1.0) / 0.16, 2.0)) * 0.58;
+    float offset = (ed - 1.0) / 0.16;
+    float washRing = exp(-offset * offset) * 0.58;
     float outerRing = max(1.0 - smoothstep(0.04, 0.14, abs(ed - 1.0)), washRing);
     float innerRing = (1.0 - smoothstep(0.025, 0.095, abs(ed - 0.68))) * 0.72;
     return max(outerRing, innerRing) * runeMod;

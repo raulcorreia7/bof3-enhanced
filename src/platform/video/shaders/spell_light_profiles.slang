@@ -63,6 +63,21 @@ public float3 spellElementTint(int elementHint)
     return kNeutralSpellTint;
 }
 
+// Shared white cores on the breath, meteor and beam strips contain no hue of
+// their own. Keep the retail palette on the coloured tail of each effect.
+public float3 tintSpellCore(float3 color, int elementHint)
+{
+    float peak = max(color.r, max(color.g, color.b));
+    float spread = peak - min(color.r, min(color.g, color.b));
+    float weight = smoothstep(0.66, 0.96, peak) * (1.0 - smoothstep(0.04, 0.22, spread));
+    return color * lerp(float3(1.0, 1.0, 1.0), spellElementTint(elementHint), 0.56 * weight);
+}
+
+public bool flatBattleFlash(uint tpage, uint dither)
+{
+    return (tpage & kBattlePolyFlag) == 0u && (dither & kBattleLineFlag) == 0u;
+}
+
 // Shared chroma-family classifier across untextured and atlas battle spell emitters.
 public float evalSpellChromaFamily(inout float3 color, float energy, bool allowWater,
                                    bool strictAtlas)

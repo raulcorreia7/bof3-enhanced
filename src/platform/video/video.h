@@ -361,11 +361,13 @@ struct GpuFeatureCapabilities
     std::string_view driver = "unknown";
     bool supports_scene_depth_mrt = true;
     bool supports_hdr_float = true;
+    bool supports_r11g11b10_float = false;
     bool supports_compute = true;
     bool supports_msaa_4x = true;
     bool is_software = false;
     bool is_constrained_driver = false;
     bool is_handheld_apu = false;
+    bool is_low_power_igpu = false;
     std::uint32_t vulkan_api_major = 0U;
     std::uint32_t vulkan_api_minor = 0U;
     VulkanDeviceFeatures device_features{};
@@ -487,6 +489,12 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
     {
         out.aa_mode = AntiAliasMode::Msaa2x;
     }
+    if ((caps.is_handheld_apu || caps.is_low_power_igpu) && out.post_aa_mode != PostAaMode::None &&
+        out.aa_mode != AntiAliasMode::Off)
+    {
+        // Avoid redundant 2x per-sample MSAA shading when post-AA is active on low-power GPUs.
+        out.aa_mode = AntiAliasMode::Off;
+    }
     if (caps.tier == GpuFeatureTier::Basic)
     {
         out.radiance_cascades = 0;
@@ -543,6 +551,7 @@ void SetMotionInterpolationMode(int mode);
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
+[[nodiscard]] bool IsGamescopeOrHandheldSession() noexcept;
 [[nodiscard]] std::uint64_t DisplayConfigGeneration() noexcept;
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous,

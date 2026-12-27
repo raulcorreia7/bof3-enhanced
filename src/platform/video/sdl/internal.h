@@ -326,15 +326,19 @@ void WaitGPUIdle();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
-SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv,
-                                            std::size_t spv_len, SDL_GPUTextureFormat format,
-                                            std::uint32_t samplers = 1U, std::uint32_t ubos = 1U);
+SDL_GPUGraphicsPipeline*
+EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
+                   SDL_GPUTextureFormat format, std::uint32_t samplers = 1U,
+                   std::uint32_t ubos = 1U,
+                   SDL_GPUTextureFormat extra_color_format = SDL_GPU_TEXTUREFORMAT_INVALID);
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 [[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
+[[nodiscard]] SDL_GPUTextureFormat CascadeFormat() noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LightAoFormat() noexcept;
+[[nodiscard]] std::uint32_t DioramaFragFlagBits() noexcept;
 [[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps,
                                              bool headless = false) noexcept;
 [[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
@@ -546,7 +550,7 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
                             const SDL_Rect& viewport_rect,
                             std::span<const SDL_GPUTextureSamplerBinding> bindings,
                             const void* ubo0, Uint32 ubo0_size, const void* ubo1, Uint32 ubo1_size,
-                            bool cycle_target = false);
+                            bool cycle_target = false, SDL_GPUTexture* extra_target_tex = nullptr);
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
                                 SDL_GPUTexture* target_tex, bool clear_target,
                                 const SDL_Rect& viewport_rect,
@@ -617,10 +621,11 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);
 [[nodiscard]] SDL_Rect BatchWideClip(int extra) noexcept;
 void RecordHwBlendDepth(const SDL_Rect& box, const SDL_Rect& wide_box) noexcept;
 [[nodiscard]] PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
-                                            std::uint16_t clut, const SDL_Rect& box);
-void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, std::uint16_t clut,
-                    const SDL_Rect& box, const SDL_Rect& wide_box, std::size_t need_verts,
-                    std::size_t need_indices);
+                                            std::uint16_t clut, const SDL_Rect& box,
+                                            bool samples_pending = false);
+void FlushForHazard(bool is_textured, PsxBlendMode blend, const SDL_Rect& box,
+                    const SDL_Rect& wide_box, std::size_t need_verts, std::size_t need_indices,
+                    bool samples_pending = false);
 void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key = 0U,

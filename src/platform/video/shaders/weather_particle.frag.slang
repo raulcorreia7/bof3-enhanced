@@ -1,6 +1,3 @@
-import color_space;
-import light_coverage;
-import yoshikawa_stylize;
 import particle_sdf;
 
 struct FragmentInput
@@ -15,7 +12,9 @@ struct FragmentInput
 float4 main(FragmentInput input) : SV_Target0
 {
     float2 p = input.vUv * 2.0 - 1.0;
-    float mask = evalParticleKindMask(int(input.vKind + 0.5), p);
+    float2 footprint = abs(ddx(p)) + abs(ddy(p));
+    float aa = clamp(0.5 * max(footprint.x, footprint.y), 0.01, 0.24);
+    float mask = evalParticleKindMask(int(input.vKind + 0.5), p, aa);
     float a = mask * input.vColor.a;
     if (a < 0.004)
     {

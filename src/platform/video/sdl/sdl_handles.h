@@ -210,8 +210,13 @@ inline constexpr unsigned kLowMemoryAutoResMax = 2U;
 inline constexpr unsigned kHandheldAutoResMax = 2U;
 
 [[nodiscard]] constexpr unsigned AutoInternalResCap(int system_ram_mib,
-                                                    bool handheld_apu = false) noexcept
+                                                    bool constrained_apu = false,
+                                                    bool is_software = false) noexcept
 {
+    if (is_software)
+    {
+        return kVeryLowMemoryAutoResMax;
+    }
     unsigned cap = kAutoInternalResMax;
     if (system_ram_mib > 0 && system_ram_mib <= kVeryLowMemoryMiB)
     {
@@ -221,7 +226,7 @@ inline constexpr unsigned kHandheldAutoResMax = 2U;
     {
         cap = kLowMemoryAutoResMax;
     }
-    return handheld_apu && cap > kHandheldAutoResMax ? kHandheldAutoResMax : cap;
+    return constrained_apu && cap > kHandheldAutoResMax ? kHandheldAutoResMax : cap;
 }
 
 inline constexpr unsigned kMaxTextureDim = 16384U;
@@ -528,6 +533,9 @@ enum class PostSlot : std::size_t
     LayerComposite,
     LayerCompositeWide,
     WeatherParticle,
+    LightVis,
+    PingPongA,
+    PingPongB,
     Count,
 };
 
@@ -538,6 +546,7 @@ struct PostPassResource
 {
     GPUPipelineHandle pipe;
     SDL_GPUTextureFormat pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    SDL_GPUTextureFormat pipe_extra_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     const std::uint8_t* pipe_spv = nullptr;
     GPUTextureHandle target;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -556,6 +565,7 @@ struct PostPassResource
     {
         pipe.Reset();
         pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        pipe_extra_format = SDL_GPU_TEXTUREFORMAT_INVALID;
         pipe_spv = nullptr;
         ResetTarget();
     }

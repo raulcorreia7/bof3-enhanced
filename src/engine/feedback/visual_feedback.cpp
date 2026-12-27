@@ -453,7 +453,7 @@ constexpr std::uint32_t kBossRoarWaveRgb = 0xFFB870U;
 
 // Wave limits and ability profile burst tuning.
 constexpr float kDefaultWaveSec = 0.28F;
-constexpr float kWaveMaxIntensity = 1.25F;
+constexpr float kWaveMaxIntensity = 0.50F;
 constexpr float kDrainCone = 0.52F;
 constexpr float kDirectionalCone = 0.85F;
 constexpr float kHitCone = 1.15F;
@@ -502,8 +502,8 @@ constexpr float kCascadeBeamSizeAoe = 1.08F;
 constexpr float kCascadeBeamSize = 0.92F;
 constexpr float kCascadeGlimmerSize = 0.82F;
 constexpr float kCascadeEmissive = 0.82F;
-constexpr float kProfileWaveCrit = 0.85F;
-constexpr float kProfileWave = 0.72F;
+constexpr float kProfileWaveCrit = 0.52F;
+constexpr float kProfileWave = 0.42F;
 constexpr float kProfileWaveRadiusHigh = 62.0F;
 constexpr float kProfileWaveRadiusLow = 46.0F;
 
@@ -867,13 +867,13 @@ void AttachProfileCascadeAndWave(platform::gfx::VisualMotifDesc& motif,
         motif.glimmer_size = kCascadeGlimmerSize;
         motif.cascade_emissive = kCascadeEmissive;
     }
-    if (battle_modern_fx_level > 0 && (prof.impact_wave || crit_boost))
+    if (battle_modern_fx_level > 0 && prof.impact_wave)
     {
         AttachWave(motif, target,
                    PickF(crit_boost, kProfileWaveCrit, kProfileWave) *
                        LevelScale(battle_modern_fx_level),
                    PickF(prof.tier >= kHighTier, kProfileWaveRadiusHigh, kProfileWaveRadiusLow),
-                   prof.start_rgb, prof.impact_wave || crit_boost);
+                   prof.start_rgb, true);
     }
 }
 
@@ -990,7 +990,7 @@ void AttachBasicHitExtras(platform::gfx::VisualMotifDesc& motif, const NormPos& 
     if (battle_modern_fx_level > 0)
     {
         AttachWave(motif, target, extras.wave_intensity * LevelScale(battle_modern_fx_level),
-                   extras.wave_radius, c0, crit);
+                   extras.wave_radius, c0, false);
     }
 }
 

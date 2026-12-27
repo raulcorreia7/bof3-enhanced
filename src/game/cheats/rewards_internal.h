@@ -227,6 +227,7 @@ int64_t HandleMasterTeachAgainHook(int64_t value, va_list context);
 int64_t HandleSkillInkFreeHook(int64_t value, va_list context);
 int64_t HandleApCostHook(int64_t value, va_list context);
 int64_t HandleDragonApCostHook(int64_t value, va_list context);
+void ResetDragonApTurnCache() noexcept;
 int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept;
 void HandleFormChangeEvent(va_list context) noexcept;
 int64_t HandleShopBuyHook(int64_t value, va_list context);

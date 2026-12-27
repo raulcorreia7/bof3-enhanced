@@ -975,7 +975,7 @@ constexpr std::array<PresetAlias, 18U> kPresetAliases = {{
     {"leaves", WeatherPreset::Leaves},
 }};
 
-constexpr std::array<KindAlias, 28U> kKindAliases = {{
+constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"rain", ParticleKind::Rain},
     {"splash", ParticleKind::RainSplash},
     {"rain_splash", ParticleKind::RainSplash},
@@ -1004,7 +1004,19 @@ constexpr std::array<KindAlias, 28U> kKindAliases = {{
     {"star_glimmer", ParticleKind::StarGlimmer},
     {"glimmer", ParticleKind::StarGlimmer},
     {"twinkle", ParticleKind::StarGlimmer},
-}};
+    {"slash_arc", ParticleKind::SlashArc},
+    {"impact_ring", ParticleKind::ImpactRing},
+    {"claw_rend", ParticleKind::ClawRend},
+    {"lightning_bolt", ParticleKind::LightningBolt},
+    {"venom_bubble", ParticleKind::VenomBubble},
+    {"void_wisp", ParticleKind::VoidWisp},
+    {"rock_debris", ParticleKind::RockDebris},
+    {"water_droplet", ParticleKind::WaterDroplet},
+    {"sacred_sigil", ParticleKind::SacredSigil},
+    {"status_spiral", ParticleKind::StatusSpiral},
+    {"sound_wave", ParticleKind::SoundWave},
+    {"shield_hex", ParticleKind::ShieldHex},
+});
 } // namespace
 
 std::optional<WeatherPreset> FindWeatherPreset(std::string_view name) noexcept
@@ -1069,10 +1081,12 @@ std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept
 
 // Indexed by the contiguous ParticleKind enumerator values.
 constexpr std::array<std::string_view, kParticleKindCount> kParticleKindNames = {
-    "rain",         "rain_splash",   "snow",           "firefly",
-    "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
-    "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
-    "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
+    "rain",          "rain_splash",    "snow",        "firefly",       "ember",
+    "desert_sand",   "chrysm_sparkle", "leaf_petal",  "flame_cinder",  "frost_shard",
+    "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
+    "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
+    "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
+    "status_spiral", "sound_wave",     "shield_hex",
 };
 
 std::string_view ParticleKindName(ParticleKind kind) noexcept
@@ -1408,6 +1422,20 @@ EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params
     {
         motion.sx = base_size * kEmitStarScale;
         motion.sy = motion.sx;
+    }
+    else if ((params.kind == ParticleKind::ImpactRing || params.kind == ParticleKind::SacredSigil ||
+              params.kind == ParticleKind::SoundWave || params.kind == ParticleKind::ShieldHex) &&
+             !params.velocity_aligned)
+    {
+        motion.sx = base_size * 1.45F;
+        motion.sy = motion.sx;
+    }
+    else if ((params.kind == ParticleKind::SlashArc || params.kind == ParticleKind::ClawRend ||
+              params.kind == ParticleKind::LightningBolt) &&
+             !params.velocity_aligned)
+    {
+        motion.sx = base_size * 1.65F;
+        motion.sy = base_size * 0.72F;
     }
     return motion;
 }

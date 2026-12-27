@@ -624,11 +624,82 @@ void MountPersistentSavesPlatform(std::string_view /*mount_path*/) {}
 
 void FlushPersistentSavesPlatform() {}
 
-void ConfigureCurrentThreadForPacing() noexcept {}
+void ConfigureCurrentThreadForPacing() noexcept
+{
+    (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+#ifdef THREAD_POWER_THROTTLING_EXECUTION_SPEED
+    THREAD_POWER_THROTTLING_STATE throttling{};
+    throttling.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+    throttling.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+    throttling.StateMask = 0U;
+    (void)SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &throttling,
+                               sizeof(throttling));
+#endif
+}
 
 void ConfigureCurrentThreadForBackground() noexcept
 {
     (void)SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+}
+
+void SleepPreciseNs(std::int64_t sleep_ns) noexcept
+{
+    if (sleep_ns <= 0)
+    {
+        return;
+    }
+    using Clock = std::chrono::steady_clock;
+    constexpr std::int64_t kMinMarginNs = 250'000;
+    constexpr std::int64_t kMaxMarginNs = 2'000'000;
+    thread_local std::int64_t margin_ns = 600'000;
+
+    struct ThreadTimer
+    {
+        HANDLE handle = nullptr;
+
+        ThreadTimer() noexcept
+        {
+            constexpr DWORD kHighResFlag = 0x00000002U;
+            handle = CreateWaitableTimerExW(nullptr, nullptr, kHighResFlag, TIMER_ALL_ACCESS);
+            if (handle == nullptr)
+            {
+                handle = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+            }
+        }
+
+        ~ThreadTimer() noexcept
+        {
+            if (handle != nullptr)
+            {
+                CloseHandle(handle);
+            }
+        }
+    };
+
+    thread_local ThreadTimer timer{};
+    const auto start = Clock::now();
+    const auto deadline = start + std::chrono::nanoseconds(sleep_ns);
+    if (sleep_ns > margin_ns && timer.handle != nullptr)
+    {
+        const std::int64_t coarse_ns = sleep_ns - margin_ns;
+        const auto target_wake = start + std::chrono::nanoseconds(coarse_ns);
+        LARGE_INTEGER due{};
+        due.QuadPart = -(coarse_ns / 100);
+        if (due.QuadPart < 0 &&
+            SetWaitableTimer(timer.handle, &due, 0, nullptr, nullptr, FALSE) != 0)
+        {
+            (void)WaitForSingleObject(timer.handle, INFINITE);
+        }
+        const std::int64_t overshoot =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - target_wake)
+                .count();
+        const std::int64_t sample = std::clamp(overshoot + 100'000, kMinMarginNs, kMaxMarginNs);
+        margin_ns = (margin_ns * 7 + sample) / 8;
+    }
+    while (Clock::now() < deadline)
+    {
+        YieldProcessor();
+    }
 }
 
 namespace detail

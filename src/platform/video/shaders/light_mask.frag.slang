@@ -116,15 +116,19 @@ LightMaskOut main(PsxVertOut v)
     }
     float tag = v.vertexColor.a * 255.0;
     bool allLighting = (fragUbo.fragCtrl.z & 4u) != 0u;
+    bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
     float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
     bool isOpaqueEffect = int(round(tag)) == 252;
     bool battle = fragUbo.texScaleRect.y != 0;
-    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey);
+    // Actors and spell cells can share a page. An anchored sprite keeps its
+    // height even when the current spell is disabled by a material rule.
+    bool isBattleFxPage = battle && isBattleSpellAtlasPage(pageKey) && (!details || coverage >= 0.9);
     if (lightMaskModUbo.ruleHeader.z < 0 && isBattleFxPage && (semi || isOpaqueEffect))
         discard;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
-    float invZ = !semi && coverage >= 0.9 ? v.vInvViewDepth : 0.0;
+    bool transient = semi || isOpaqueEffect || isBattleFxPage;
+    float invZ = !semi && coverage >= 0.9 && !(details && transient) ? v.vInvViewDepth : 0.0;
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
     if (v.textureMode != 0u && fragUbo.texScaleRect.w > 0)
     {
@@ -136,8 +140,11 @@ LightMaskOut main(PsxVertOut v)
     bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y != 0;
     int activeLuminous = battle ? max(lightMaskModUbo.ruleHeader.z, 0) : 0;
     int elementHint = battle ? lightMaskModUbo.ruleHeader.w : 0;
+    bool tintCore = details && activeLuminous > 0 && elementHint > 0 && isBattleFxPage;
     if (additive && !keyed)
     {
+        if (details && battle && v.textureMode == 0u && flatBattleFlash(v.tpage, v.dither))
+            discard;
         float gain;
         if (blend == 3u)
         {
@@ -154,6 +161,8 @@ LightMaskOut main(PsxVertOut v)
             gain = 0.75 * smoothstep(0.14, 0.72, aPeak) *
                    (0.45 + 0.55 * smoothstep(0.08, 0.30, aChroma));
         }
+        if (tintCore && gain >= 0.0)
+            color = tintSpellCore(color, elementHint);
         if (hasSpellMod && gain >= 0.0)
         {
             color *= lightMaskModUbo.spellMod.rgb;
@@ -177,6 +186,8 @@ LightMaskOut main(PsxVertOut v)
                                      spColor);
         if (spGain >= 0.0)
         {
+            if (tintCore)
+                spColor = tintSpellCore(spColor, elementHint);
             if (hasSpellMod)
             {
                 spColor *= lightMaskModUbo.spellMod.rgb;
@@ -239,7 +250,11 @@ LightMaskOut main(PsxVertOut v)
             break;
         }
     }
-    if (hasSpellMod && additive && !ruleMatched)
+    // Explicit palette entries, like grayscale masks, are sources even below
+    // the automatic brightness threshold. An active spell must not recolor them.
+    if (details && keyed && !ruleMatched)
+        return makeOutput(float4(keyedLight, authoredCoverage(tag, coverage)), invZ);
+    if (hasSpellMod && additive && !ruleMatched && (!details || transient))
     {
         color = clamp(color * lightMaskModUbo.spellMod.rgb * lightMaskModUbo.spellMod.a,
                       float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
@@ -256,6 +271,6 @@ LightMaskOut main(PsxVertOut v)
             discard;
         return makeOutput(float4(color * pow(softGain, 1.0 / 2.2), 253.0 / 255.0), 0.0);
     }
-    float outAlpha = (semi || isBattleFxPage || isOpaqueEffect) ? (253.0 / 255.0) : coverage;
+    float outAlpha = transient ? (253.0 / 255.0) : coverage;
     return makeOutput(float4(additive ? color : float3(0.0, 0.0, 0.0), outAlpha), invZ);
 }

@@ -140,7 +140,8 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
                      ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
                      (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
                      (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
-                     (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits);
+                     (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits |
+                     DioramaFragFlagBits());
     const std::uint32_t shader_flags = base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
                                        AuthoredMaskFlags(authored, canonical, dither_scale);
     const FragUbo fubo{
@@ -445,13 +446,15 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
     constexpr Uint32 kChrysm = 2U;
     constexpr Uint32 kAllLighting = 4U;
     constexpr Uint32 kBattleArenaSources = 8U;
+    constexpr Uint32 kDioramaMaterialSources = 16U;
     const auto& present = ActiveGPU().present;
     Uint32 flags = 0U;
     if (world)
     {
         flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
                 (all_lighting ? kAllLighting : 0U) |
-                (battle_arena_sources ? kBattleArenaSources : 0U);
+                (battle_arena_sources ? kBattleArenaSources : 0U) |
+                (present.light_controls.diorama_details ? kDioramaMaterialSources : 0U);
     }
     return {
         .flags = flags,
@@ -502,6 +505,7 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
     if (keyed || all_lighting || battle_arena || (world && has_vram_rules) ||
+        (world && radiance && gpu.present.light_controls.diorama_details) ||
         (world && mod_ubo.rule_header[kRuleHeaderSpellState] > 0))
     {
         ActiveGPU().present.pages[page].light_sources = true;
@@ -1385,9 +1389,9 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GPUVertex& top_ref,
     {
         return;
     }
-    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, top_ref.tpage, 0U, {0, 0, 0, 0});
-    FlushForHazard(false, blend, top_ref.tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
-                   kQuadIndices);
+    const PsxBlendMode blend =
+        ResolveBlendMode(false, is_semi, top_ref.tpage, 0U, {0, 0, 0, 0}, false);
+    FlushForHazard(false, blend, {0, 0, 0, 0}, wide_box, kQuadVertices, kQuadIndices, false);
     if (IsHwBlendMode(blend))
     {
         RecordHwBlendDepth({0, 0, 0, 0}, wide_box);
@@ -1826,6 +1830,12 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
 
 namespace
 {
+[[nodiscard]] inline int FastFloorToInt(float v) noexcept
+{
+    const int i = static_cast<int>(v);
+    return i - static_cast<int>(v < static_cast<float>(i));
+}
+
 void IncludeBoundPoint(int x, int y, int& min_x, int& max_x, int& min_y, int& max_y) noexcept
 {
     min_x = std::min(min_x, x);
@@ -1834,32 +1844,21 @@ void IncludeBoundPoint(int x, int y, int& min_x, int& max_x, int& min_y, int& ma
     max_y = std::max(max_y, y);
 }
 
-template <bool UnitScale>
+template <int ScaleMode>
 void AccumulateVertexBounds(std::span<const GPUVertex> verts, int units, int& min_x, int& max_x,
                             int& min_y, int& max_y) noexcept
 {
-    const float scale = UnitScale ? 1.0F : (1.0F / static_cast<float>(units));
-    for (const auto& vertex : verts)
+    const float scale =
+        ScaleMode == 1 ? 1.0F : (ScaleMode == 2 ? 0.5F : (1.0F / static_cast<float>(units)));
+    for (const auto& v : verts)
     {
-        if constexpr (UnitScale)
+        const int vx = ScaleMode == 1 ? v.x : (ScaleMode == 2 ? (v.x / 2) : (v.x / units));
+        const int vy = ScaleMode == 1 ? v.y : (ScaleMode == 2 ? (v.y / 2) : (v.y / units));
+        IncludeBoundPoint(vx, vy, min_x, max_x, min_y, max_y);
+        if (v.projected.depth != 0.0F)
         {
-            IncludeBoundPoint(vertex.x, vertex.y, min_x, max_x, min_y, max_y);
-            if (vertex.projected.depth != 0.0F)
-            {
-                IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x)),
-                                  static_cast<int>(std::floor(vertex.projected.y)), min_x, max_x,
-                                  min_y, max_y);
-            }
-        }
-        else
-        {
-            IncludeBoundPoint(vertex.x / units, vertex.y / units, min_x, max_x, min_y, max_y);
-            if (vertex.projected.depth != 0.0F)
-            {
-                IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x * scale)),
-                                  static_cast<int>(std::floor(vertex.projected.y * scale)), min_x,
-                                  max_x, min_y, max_y);
-            }
+            IncludeBoundPoint(FastFloorToInt(v.projected.x * scale),
+                              FastFloorToInt(v.projected.y * scale), min_x, max_x, min_y, max_y);
         }
     }
 }
@@ -1868,17 +1867,21 @@ void AccumulateVertexBounds(std::span<const GPUVertex> verts, int units, int& mi
 SDL_Rect VerticesBoundsInClip(const GPUVertex* verts, std::size_t count, int offset_x_extra,
                               const SDL_Rect& clip, int units)
 {
-    int min_x = units == 1 ? verts[0].x : (verts[0].x / units);
+    int min_x = units == 1 ? verts[0].x : (units == 2 ? (verts[0].x / 2) : (verts[0].x / units));
     int max_x = min_x;
-    int min_y = units == 1 ? verts[0].y : (verts[0].y / units);
+    int min_y = units == 1 ? verts[0].y : (units == 2 ? (verts[0].y / 2) : (verts[0].y / units));
     int max_y = min_y;
     if (units == 1)
     {
-        AccumulateVertexBounds<true>({verts, count}, 1, min_x, max_x, min_y, max_y);
+        AccumulateVertexBounds<1>({verts, count}, 1, min_x, max_x, min_y, max_y);
+    }
+    else if (units == 2)
+    {
+        AccumulateVertexBounds<2>({verts, count}, 2, min_x, max_x, min_y, max_y);
     }
     else
     {
-        AccumulateVertexBounds<false>({verts, count}, units, min_x, max_x, min_y, max_y);
+        AccumulateVertexBounds<0>({verts, count}, units, min_x, max_x, min_y, max_y);
     }
     const auto& gpu = ActiveGPU();
     const SDL_Rect raw{min_x + gpu.draw_offset_x + offset_x_extra, min_y + gpu.draw_offset_y,
@@ -1995,12 +1998,12 @@ PsxBlendMode ResolveAbr0BlendMode(const GPUContext& gpu, bool is_textured) noexc
 }
 
 PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, std::uint16_t tpage,
-                                       std::uint16_t clut) noexcept
+                                       std::uint16_t clut, bool samples_pending) noexcept
 {
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrSub = 2U;
     const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
-    const bool no_pending = is_textured && !gpu.set_mask && !PrimSamplesPendingTiles(tpage, clut);
+    const bool no_pending = is_textured && !gpu.set_mask && !samples_pending;
     if (no_pending && IsClutFullyOpaque(tpage, clut))
     {
         return PsxBlendMode::Opaque;
@@ -2022,7 +2025,7 @@ PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, 
 }
 
 PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpage,
-                              std::uint16_t clut, const SDL_Rect& box)
+                              std::uint16_t clut, const SDL_Rect& box, bool samples_pending)
 {
     const GPUContext& gpu = ActiveGPU();
     if (gpu.check_mask)
@@ -2033,7 +2036,8 @@ PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpag
     {
         return PsxBlendMode::Opaque;
     }
-    const PsxBlendMode candidate = ResolveCandidateBlendMode(gpu, is_textured, tpage, clut);
+    const PsxBlendMode candidate =
+        ResolveCandidateBlendMode(gpu, is_textured, tpage, clut, samples_pending);
     if (IsHwBlendMode(candidate) && NeedsHwBlendSnap5(gpu) && !HwBlendDepthAllows(box))
     {
         Draw_FlushBuffer();
@@ -2042,14 +2046,14 @@ PsxBlendMode ResolveBlendMode(bool is_textured, bool is_semi, std::uint16_t tpag
     return candidate;
 }
 
-void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, std::uint16_t clut,
-                    const SDL_Rect& box, const SDL_Rect& wide_box, std::size_t need_verts,
-                    std::size_t need_indices)
+void FlushForHazard(bool is_textured, PsxBlendMode blend, const SDL_Rect& box,
+                    const SDL_Rect& wide_box, std::size_t need_verts, std::size_t need_indices,
+                    bool samples_pending)
 {
     GPUContext& gpu = ActiveGPU();
     const bool overflow = gpu.batch.vertex_count + need_verts > kMaxVertices ||
                           gpu.batch.index_count + need_indices > kMaxIndices;
-    const bool tex_hazard = is_textured && PrimSamplesPendingTiles(tpage, clut);
+    const bool tex_hazard = is_textured && gpu.batch.vertex_count > 0U && samples_pending;
     const bool blend_hazard =
         blend == PsxBlendMode::Software &&
         (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
@@ -2190,11 +2194,12 @@ StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertic
 
 PsxBlendMode ResolvePrimitiveBlend(const std::array<GPUVertex, kQuadVertices>& active_vertices,
                                    std::size_t n_idx, bool textured, bool semi, std::uint16_t tpage,
-                                   std::uint16_t clut, const SDL_Rect& box)
+                                   std::uint16_t clut, const SDL_Rect& box, bool samples_pending)
 {
     const bool overlap =
         textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(active_vertices);
-    return overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
+    return overlap ? PsxBlendMode::Software
+                   : ResolveBlendMode(textured, semi, tpage, clut, box, samples_pending);
 }
 
 bool RectIsEmpty(const SDL_Rect& r) noexcept
@@ -2224,9 +2229,10 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
         ActiveGPU().batch.clip_to_viewport = false;
     }
     FlushForOverlaySubTransition(textured, semi, tpage);
-    const auto blend =
-        ResolvePrimitiveBlend(active_vertices, n_idx, textured, semi, tpage, clut, box);
-    FlushForHazard(textured, blend, tpage, clut, box, wide_box, n_verts, n_idx);
+    const bool samples_pending = textured && PrimSamplesPendingTiles(tpage, clut);
+    const auto blend = ResolvePrimitiveBlend(active_vertices, n_idx, textured, semi, tpage, clut,
+                                             box, samples_pending);
+    FlushForHazard(textured, blend, box, wide_box, n_verts, n_idx, samples_pending);
     if (textured)
     {
         RecordSampledBounds(tpage, clut);

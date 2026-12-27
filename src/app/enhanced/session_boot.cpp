@@ -676,6 +676,13 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
         app.settings.bloom = 0;
         app.settings.depth_of_field = 0;
         app.settings.texture_scale = static_cast<int>(platform::gfx::TextureScale::Off);
+        app.settings.texture_policy = kDefaultTexturePolicy;
+        app.settings.dither_mode = static_cast<int>(platform::gfx::DitherMode::Off);
+        app.settings.battle_occlusion_reveal =
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
+        app.settings.motion_interpolation =
+            static_cast<int>(platform::gfx::MotionInterpolationMode::Off);
+        app.settings.decoupled_render = false;
         app.settings.internal_res = kInternalRes1x;
         app.settings.display_effect = static_cast<int>(platform::gfx::DisplayEffect::None);
     }

@@ -1,6 +1,7 @@
 #include "scaling/director.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace scaling
 {
@@ -14,7 +15,7 @@ void DragonApTurnState::Reset() noexcept
 
 void DragonApTurnState::OnReverted(std::int32_t current_round) noexcept
 {
-    phase = DragonApTurnPhase::Reverted;
+    phase = DragonApTurnPhase::FormReverted;
     round = current_round;
     deferred_regen = 0;
     last_upkeep_cost = 0;
@@ -30,7 +31,8 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, 
     }
     round = current_round;
     deferred_regen = 0;
-    if (base_upkeep > 0 && cur_ap < base_upkeep)
+    const std::int64_t safe_ap = std::max<std::int64_t>(0, cur_ap);
+    if (base_upkeep > 0 && safe_ap < base_upkeep)
     {
         phase = DragonApTurnPhase::Reverted;
         last_upkeep_cost = base_upkeep;
@@ -40,8 +42,9 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, 
     const std::int64_t upkeep = std::max<std::int64_t>(0, base_upkeep);
     if (ap_delta > 0)
     {
-        const std::int64_t post_ap = std::max<std::int64_t>(0, cur_ap - upkeep);
-        const std::int64_t effective = upkeep + std::min(ap_delta, post_ap);
+        const std::int64_t post_ap = std::max<std::int64_t>(0, safe_ap - upkeep);
+        const std::int64_t effective = std::min<std::int64_t>(
+            upkeep + std::min(ap_delta, post_ap), std::numeric_limits<std::int16_t>::max());
         last_upkeep_cost = effective;
         return {.upkeep_cost = effective, .clear_regen_acc = false};
     }
@@ -65,7 +68,10 @@ DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(std::int32_t curr
                                                                bool mid_revert,
                                                                std::int64_t base_value) noexcept
 {
-    if (mid_revert || (phase == DragonApTurnPhase::Reverted && round == current_round))
+    const bool reverted_round =
+        round == current_round &&
+        (phase == DragonApTurnPhase::Reverted || phase == DragonApTurnPhase::FormReverted);
+    if (mid_revert || reverted_round)
     {
         return {.handled = true, .clear_regen_acc = true, .value = base_value};
     }

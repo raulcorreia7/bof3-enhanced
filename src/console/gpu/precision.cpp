@@ -126,6 +126,7 @@ const PreciseVertex* LookupCachedVertex(const void* dst) noexcept
 PreciseVertex ProjectVec(const MATRIX& matrix, const SVECTOR& v, float focal, float cx,
                          float cy) noexcept
 {
+    constexpr float kInvOne = 1.0F / static_cast<float>(ONE);
     std::array<float, kAxes> view{};
     for (unsigned j = 0; j < kAxes; ++j)
     {
@@ -133,7 +134,7 @@ PreciseVertex ProjectVec(const MATRIX& matrix, const SVECTOR& v, float focal, fl
         const float rotation = static_cast<float>(row[0] * v.vx) +
                                static_cast<float>(row[1] * v.vy) +
                                static_cast<float>(row[2] * v.vz);
-        view[j] = static_cast<float>(matrix.t[j]) + rotation / ONE;
+        view[j] = static_cast<float>(matrix.t[j]) + (rotation * kInvOne);
     }
     if (view[2] <= focal * kCenter)
     {

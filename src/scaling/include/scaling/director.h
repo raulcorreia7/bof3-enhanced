@@ -11,6 +11,7 @@ enum class DragonApTurnPhase : std::uint8_t
     Idle = 0,
     Handled = 1,
     Reverted = 2,
+    FormReverted = 3,
 };
 
 struct DragonApResolution
@@ -35,7 +36,8 @@ struct DragonApTurnState
 
     [[nodiscard]] bool HasResolvedRound(std::int32_t current_round) const noexcept
     {
-        return round == current_round && phase != DragonApTurnPhase::Idle;
+        return round == current_round &&
+               (phase == DragonApTurnPhase::Handled || phase == DragonApTurnPhase::Reverted);
     }
 
     void Reset() noexcept;

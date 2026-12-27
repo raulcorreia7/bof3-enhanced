@@ -383,9 +383,11 @@ struct SPU::StudioHdReverbState
     std::array<std::array<std::size_t, kCombCount>, 2> comb_pos{};
     std::array<std::array<std::array<float, kMaxApfLen>, kAllpassCount>, 2> apf_buf{};
     std::array<std::array<std::size_t, kAllpassCount>, 2> apf_pos{};
+    std::uint32_t quiet_samples = 0U;
 
     void Reset() noexcept;
-    float StepChannel(std::size_t ch, float input, float feedback, float damp) noexcept;
+    float StepChannel(std::size_t ch, float input, float feedback, float damp,
+                      ReverbSimdKernel kernel) noexcept;
 };
 
 struct SPU::ReverbBlockParams

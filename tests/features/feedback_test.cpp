@@ -801,10 +801,30 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     // Heals, revives, wards, and summons layer LightBeam or StarGlimmer accents.
     CHECK(runtime::LookupAbilityVisualProfile(70U).secondary_kind == PK::LightBeam);
     CHECK(runtime::LookupAbilityVisualProfile(76U).secondary_kind == PK::LightBeam);
-    CHECK(runtime::LookupAbilityVisualProfile(83U).primary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(83U).primary_kind == PK::ShieldHex);
+    CHECK(runtime::LookupAbilityVisualProfile(83U).secondary_kind == PK::LightBeam);
     CHECK(runtime::LookupAbilityVisualProfile(99U).secondary_kind == PK::LightBeam);
     CHECK(runtime::LookupAbilityVisualProfile(105U).secondary_kind == PK::LightBeam);
     CHECK(runtime::LookupAbilityVisualProfile(75U).primary_kind == PK::StarGlimmer);
+
+    // Lavaburst (53) must never trigger a screen-smashing impact wave, even when AoE or severe.
+    CHECK(!runtime::LookupAbilityVisualProfile(53U).impact_wave);
+    {
+        platform::gfx::ClearBattleImpactPulses();
+        platform::gfx::ClearParticles();
+        runtime::FeedbackEvent lava{};
+        lava.cue = runtime::FeedbackCueID::SpellImpact;
+        lava.category = runtime::FeedbackCategory::Combat;
+        lava.spell_id = 53U;
+        lava.aoe = 1U;
+        lava.style = runtime::kFeedbackFlagSevere;
+        lava.screen_x = 160;
+        lava.screen_y = 120;
+        runtime::DispatchVisualFeedbackEvent(lava, 2, 2, 0);
+        platform::gfx::ActiveBattleImpactPulse pulse{};
+        CHECK(!platform::gfx::QueryPeakBattleImpactPulse(pulse));
+        platform::gfx::ClearParticles();
+    }
 
     for (std::uint8_t g = 0U; g < runtime::kMechanicGeneCount; ++g)
     {

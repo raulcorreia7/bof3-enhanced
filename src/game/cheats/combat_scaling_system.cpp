@@ -1166,6 +1166,10 @@ static void SyncBattleRegenSign(int sign)
     {
         s_combat.hp_regen_acc.fill(0U);
         s_combat.ap_regen_acc.fill(0U);
+        for (auto& state : s_combat.dragon_ap_turns)
+        {
+            state.Reset();
+        }
         s_combat.battle_regen_sign = sign;
     }
 }
@@ -1346,6 +1350,14 @@ void HandleFormChangeEvent(va_list context) noexcept
     }
 }
 
+void ResetDragonApTurnCache() noexcept
+{
+    for (auto& state : s_combat.dragon_ap_turns)
+    {
+        state.Reset();
+    }
+}
+
 int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
 {
     if (g_GameMode != GAME_MODE_BATTLE || s_options.battle_regen_percent == 0 ||
@@ -1354,6 +1366,7 @@ int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
     {
         return base_upkeep;
     }
+    SyncBattleRegenSign(s_options.battle_regen_percent > 0 ? 1 : -1);
     const std::size_t id = PartyIdentityIndex(slot);
     const auto round = static_cast<int32_t>(g_Battle.round);
     if (s_combat.dragon_ap_turns[id].HasResolvedRound(round))

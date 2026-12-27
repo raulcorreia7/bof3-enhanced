@@ -38,22 +38,26 @@ public float3 evalGGXSpecular(float3 N, float3 L, float3 V, float alpha2, float3
 }
 
 public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
-                                   bool isWaterField, out float outRough, out float outMetal)
+                                   bool isWaterField, bool details, bool luminous,
+                                   out float outRough, out float outMetal)
 {
     float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
-    bool waterLike = isWaterField || (ground && baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
+    // Diorama shares the reflection mask. Blue clothes, stone and canvas
+    // retain a broad dielectric highlight, even on a map with water.
+    bool waterLike = isWaterField ||
+                     (!details && ground && baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
     if (waterLike)
     {
         outRough = 0.20;
         outMetal = 0.0;
     }
-    else if (maxBase > 0.62 && chroma > 0.22)
+    else if (maxBase > 0.62 && chroma > 0.22 && (!details || luminous))
     {
         // Chrysm, gems, and crystal accents.
         outRough = 0.22;
         outMetal = 0.18;
     }
-    else if (!ground && chroma < 0.12 && maxBase > 0.42)
+    else if (!ground && chroma < 0.12 && maxBase > 0.42 && (!details || !actor || maxBase > 0.72))
     {
         // Metallic armor, blades, and mechanisms.
         outRough = 0.34;
@@ -72,14 +76,17 @@ public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, 
     }
 }
 
-public float evalMicroReliefFactor(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax,
-                                   float strength, float2 sunDir)
+public float2 microReliefGradient(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)
 {
     float lR = luma709(sceneTex.Load(int3(clamp(fragPx + int2(1, 0), srcMin, srcMax), 0)).rgb);
     float lL = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-1, 0), srcMin, srcMax), 0)).rgb);
     float lD = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 1), srcMin, srcMax), 0)).rgb);
     float lU = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -1), srcMin, srcMax), 0)).rgb);
-    float2 gMicro = float2(lR - lL, lD - lU);
+    return float2(lR - lL, lD - lU);
+}
+
+public float evalMicroReliefFactor(float2 gMicro, float strength, float2 sunDir)
+{
     float edgeAtten = 1.0 / (1.0 + length(gMicro) * 3.0);
     float3 nMicro = normalize(float3(-gMicro * (3.2 * strength * edgeAtten), 1.0));
     float3 lDir = normalize(float3(sunDir, 0.85));

@@ -458,6 +458,7 @@ struct GPUVramTargets
     SDL_GPUTextureFormat scene_depth_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     bool scene_depth_mrt_supported = false;
     platform::gfx::detail::GPUTextureHandle normal_fallback_tex;
+    platform::gfx::detail::GPUTextureHandle white_fallback_tex;
     platform::gfx::detail::GPUTextureHandle wide_msaa_target;
     platform::gfx::detail::GPUTextureHandle wide_msaa_dst;
     SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
@@ -590,6 +591,9 @@ struct GPUTexScaleCache
     std::array<platform::gfx::detail::GPUTextureHandle, 2> tex_scale_compute_mid{};
     std::array<unsigned, 2> tex_scale_compute_mid_w{};
     std::array<unsigned, 2> tex_scale_compute_mid_h{};
+    platform::gfx::detail::GPUTextureHandle tex_scale_compute_out;
+    unsigned tex_scale_compute_out_w = 0U;
+    unsigned tex_scale_compute_out_h = 0U;
     platform::gfx::detail::GPUTransferBufferHandle tex_scale_transfer;
     platform::gfx::detail::TextureUploadBatch upload_batch;
     Uint32 tex_scale_transfer_bytes = 0U;

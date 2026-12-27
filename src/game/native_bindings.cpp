@@ -945,13 +945,14 @@ extern "C"
 
     static const void* PopulateBattleEnvironment(FieldEnvironment* environment)
     {
-        const SceneEnvironment region = FieldRegion();
+        constexpr u16 kActiveSpell = BATTLE_STATE_EFFECT_LOADING | BATTLE_STATE_AP_PAID;
         environment->frame = g_FrameCount;
-        environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
+        environment->region = RegionIsOutdoor(FieldRegion()) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
-        // Plain hits also set EFFECT_PLAYING but do not own the last resident spell.
-        const bool spell_fx = g_Battle.action_type != BATTLE_ACTION_ATTACK &&
-                              (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U;
+        const bool spell_fx =
+            (g_Battle.action_type == BATTLE_ACTION_ABILITY ||
+             g_Battle.action_type == BATTLE_ACTION_ITEM) &&
+            (g_Battle.flags & (kActiveSpell | BATTLE_STATE_EFFECT_PLAYING)) == kActiveSpell;
         const uint32_t active_bmagic = spell_fx ? NativeActiveBattleMagicModuleID() : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
         environment->active_actor_x = g_Battle.active_screen_x;
@@ -960,11 +961,9 @@ extern "C"
         environment->target_actor_y = g_Battle.target_screen_y;
         environment->active_ability_id = ResolveActiveAbilityId(active_bmagic);
         environment->active_element_mask = ResolveActiveElementMask(environment->active_ability_id);
-        uint8_t vis_flags = 0U;
-        if (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)
-        {
-            vis_flags |= SceneBattleVisBoss;
-        }
+        uint8_t vis_flags = (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)
+                                ? SceneBattleVisBoss
+                                : 0U;
         if (active_bmagic != 0U)
         {
             if (IsNonLuminousBattleMagicModule(active_bmagic))

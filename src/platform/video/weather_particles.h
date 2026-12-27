@@ -54,9 +54,21 @@ enum class ParticleKind : std::uint8_t
     ShimmerGlint = 13,
     LightBeam = 14,
     StarGlimmer = 15,
+    SlashArc = 16,
+    ImpactRing = 17,
+    ClawRend = 18,
+    LightningBolt = 19,
+    VenomBubble = 20,
+    VoidWisp = 21,
+    RockDebris = 22,
+    WaterDroplet = 23,
+    SacredSigil = 24,
+    StatusSpiral = 25,
+    SoundWave = 26,
+    ShieldHex = 27,
 };
 
-inline constexpr std::size_t kParticleKindCount = 16U;
+inline constexpr std::size_t kParticleKindCount = 28U;
 
 enum class ParticleLayer : std::uint8_t
 {

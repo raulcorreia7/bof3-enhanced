@@ -1645,11 +1645,20 @@ void SoftwareVideo::ClearImage(const psx::VideoRect& rect, std::uint8_t r, std::
 
 void SoftwareVideo::LoadImage(const psx::VideoRect& rect, const Word* pixels)
 {
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(pixels);
+    if (rect.w <= 0 || rect.h <= 0)
+    {
+        return;
+    }
+    const std::uint16_t* src = psx::ResolveLoadImagePointer(pixels);
+    if (src == nullptr)
+    {
+        return;
+    }
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(src);
     const int rx = rect.x & kXMask;
     if constexpr (std::endian::native == std::endian::little)
     {
-        if (m_check == 0 && m_set == 0 && rect.w > 0 && rx + rect.w <= kWidth)
+        if (m_check == 0 && m_set == 0 && rx + rect.w <= kWidth)
         {
             const std::size_t row_bytes = static_cast<std::size_t>(rect.w) * sizeof(Pixel);
             for (int y = 0; y < rect.h; ++y, bytes += row_bytes)
@@ -1672,11 +1681,15 @@ void SoftwareVideo::LoadImage(const psx::VideoRect& rect, const Word* pixels)
 
 void SoftwareVideo::StoreImage(const psx::VideoRect& rect, Word* pixels)
 {
+    if (pixels == nullptr || rect.w <= 0 || rect.h <= 0)
+    {
+        return;
+    }
     auto* bytes = reinterpret_cast<std::uint8_t*>(pixels);
     const int rx = rect.x & kXMask;
     if constexpr (std::endian::native == std::endian::little)
     {
-        if (rect.w > 0 && rx + rect.w <= kWidth)
+        if (rx + rect.w <= kWidth)
         {
             const std::size_t row_bytes = static_cast<std::size_t>(rect.w) * sizeof(Pixel);
             for (int y = 0; y < rect.h; ++y, bytes += row_bytes)

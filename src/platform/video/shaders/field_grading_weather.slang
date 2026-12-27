@@ -58,15 +58,6 @@ float3 particles(float2 p, float t, int region, float2 cam, float yaw, float aa,
     return tint * dotShape * fade;
 }
 
-float evalWaterMask(float3 c)
-{
-    float cyanExcess = min(c.g, c.b) - c.r;
-    float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-    float luma = luma709(c);
-    return smoothstep(0.055, 0.135, cyanExcess) * smoothstep(0.18, 0.30, c.b) *
-           smoothstep(0.07, 0.16, chroma) * smoothstep(0.06, 0.14, luma);
-}
-
 float2 evalWaterWaveGrad(float2 wp, float t)
 {
     // 4 rotated directional wave trains (world-anchored so camera pans never drag ripples).

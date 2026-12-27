@@ -190,6 +190,7 @@ void ResetGameLoadedSubsystems() noexcept
     PartyEditorReset();
     ResetPartySwapState();
     QolResetTelemetry();
+    ResetFeedback();
 }
 
 void EnsureLifecycleRegistered() noexcept
@@ -198,6 +199,7 @@ void EnsureLifecycleRegistered() noexcept
                                              {
                                                  .on_game_loaded = &ResetGameLoadedSubsystems,
                                                  .on_session_reset = &ResetGameplaySubsystems,
+                                                 .on_state_restored = &ResetGameplaySubsystems,
                                              });
     bof3::ActiveLifecycleRegistry().Register("rewards",
                                              {

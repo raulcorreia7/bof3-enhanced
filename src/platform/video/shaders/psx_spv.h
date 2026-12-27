@@ -31,6 +31,8 @@ extern const uint8_t kLightCascadeSpv[];
 extern const size_t kLightCascadeSpvLen;
 extern const uint8_t kLightAoSpv[];
 extern const size_t kLightAoSpvLen;
+extern const uint8_t kLightAoSingleSpv[];
+extern const size_t kLightAoSingleSpvLen;
 extern const uint8_t kLightCompositeSpv[];
 extern const size_t kLightCompositeSpvLen;
 extern const uint8_t kPsxMsaaBlendFragSpv[];

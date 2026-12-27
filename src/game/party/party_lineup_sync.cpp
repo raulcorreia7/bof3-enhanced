@@ -49,15 +49,39 @@ void MarkJoinedIfValid(u8 cid) noexcept
     }
 }
 
+bool IsSoloLeaderFieldArea() noexcept
+{
+    const u8 req_flags = g_GameArea.request_flags;
+    const u16 area_id = g_GameArea.area_id;
+    const bool flag_119_set =
+        (g_SaveData.scene_event_flags[119U >> 3U] & (1U << (119U & 7U))) != 0U;
+    return (req_flags & 0x9U) != 0U || area_id == AREA_ID_DESERT_OF_DEATH_MAP ||
+           area_id == AREA_ID_ADULT_CAMP || ((req_flags & 0x40U) != 0U && !flag_119_set);
+}
+
 void PopulateMemberSlot(int slot, u8 cid, int& active_count) noexcept
 {
     const u8 roster_slot = ResolveRosterSlot(cid);
     if (roster_slot < CHAR_INDEX_COUNT)
     {
-        g_Game.members[slot].character_index = roster_slot;
-        g_Game.members[slot].chr = g_SaveData.characters[roster_slot];
-        g_Game.members[slot].chr.character_id = cid;
-        g_Game.members[slot].header.flags = kPartyMemberOccupied;
+        PartyMember& member = g_Game.members[slot];
+        const bool was_empty = (member.header.flags & kPartyMemberOccupied) == 0U;
+        member.character_index = roster_slot;
+        member.chr = g_SaveData.characters[roster_slot];
+        member.chr.character_id = cid;
+        member.header.flags = kPartyMemberOccupied;
+        if (was_empty && slot > 0)
+        {
+            const PartyMember& leader = g_Game.members[0];
+            member.pos = leader.pos;
+            member.facing = leader.facing;
+            member.draw_layer = leader.draw_layer;
+            member.scale_flag = 0U;
+            member.scale.x = COORD_ONE;
+            member.scale.y = COORD_ONE;
+            member.header.mode = 0U;
+            member.header.step = 0U;
+        }
         ++active_count;
         return;
     }
@@ -69,6 +93,7 @@ void PopulateMemberSlot(int slot, u8 cid, int& active_count) noexcept
 int RebuildSlotsFromOrders(const std::array<std::uint8_t, PartyLineupSync::kSlotCount>& field_order,
                            bool in_battle, bool ensure_joined) noexcept
 {
+    const bool keep_live_slots = in_battle || IsSoloLeaderFieldArea();
     int active_count = 0;
     for (int i = 0; i < PartyLineupSync::kSlotCount; ++i)
     {
@@ -77,14 +102,14 @@ int RebuildSlotsFromOrders(const std::array<std::uint8_t, PartyLineupSync::kSlot
         {
             MarkJoinedIfValid(cid);
         }
-        if (in_battle)
+        if (keep_live_slots)
         {
             active_count += ResolveRosterSlot(cid) < CHAR_INDEX_COUNT ? 1 : 0;
             continue;
         }
         PopulateMemberSlot(i, cid, active_count);
     }
-    if (!in_battle)
+    if (!keep_live_slots)
     {
         g_Game.party_size = static_cast<u8>(std::max(1, active_count));
     }

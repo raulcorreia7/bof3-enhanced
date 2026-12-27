@@ -317,9 +317,11 @@ unsigned ResolveTargetInternalRes()
             }
         }
         const PresentRect safe = DrawableSafeArea(px_w, px_h);
+        const auto& caps = gpu.present.feature_caps;
         const unsigned auto_scale = ResolveAutoInternalResScale(
             safe.w, safe.h, EffectiveDisplayWidth(), gpu.disp_h, gpu.present.present_aspect_mode,
-            AutoInternalResCap(SDL_GetSystemRAM(), gpu.present.feature_caps.is_handheld_apu));
+            AutoInternalResCap(SDL_GetSystemRAM(), caps.is_handheld_apu || caps.is_low_power_igpu,
+                               caps.is_software));
         return ClampInternalRes(auto_scale);
     }
     return ClampInternalRes(gpu.present.pending_internal_res);
@@ -356,15 +358,13 @@ void UpdateRgb24ShadowMove(const SDL_Rect& src_r, int dst_x, int dst_y)
     {
         return;
     }
-    const bool reverse_y = dst_y > src_r.y && dst_y < src_r.y + src_r.h;
+    auto* data = ActiveGPU().targets.rgb24_shadow.data();
     const std::size_t row_bytes = static_cast<std::size_t>(src_r.w) * sizeof(std::uint16_t);
-    for (int i = 0; i < src_r.h; ++i)
+    for (int row = 0; row < src_r.h; ++row)
     {
-        const int row = reverse_y ? (src_r.h - 1 - i) : i;
-        const auto sy = static_cast<std::size_t>(src_r.y) + static_cast<std::size_t>(row);
-        const auto dy = static_cast<std::size_t>(dst_y) + static_cast<std::size_t>(row);
-        std::memmove(ActiveGPU().targets.rgb24_shadow.data() + (dy * kVRAMWidth) + dst_x,
-                     ActiveGPU().targets.rgb24_shadow.data() + (sy * kVRAMWidth) + src_r.x,
+        const auto sy = static_cast<std::size_t>(src_r.y + row);
+        const auto dy = static_cast<std::size_t>(dst_y + row);
+        std::memmove(data + (dy * kVRAMWidth) + dst_x, data + (sy * kVRAMWidth) + src_r.x,
                      row_bytes);
     }
 }
@@ -1632,7 +1632,6 @@ void ResetTargetsBeforeWideAlloc()
     }
     NotifyGPURebuild();
     InvalidatePausedSceneCache();
-    WaitGPUIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
     {
@@ -2754,8 +2753,9 @@ extern "C"
         {
             return;
         }
+        const std::uint16_t* src_words = ResolveLoadImageSource(p);
         const SDL_Rect area = ClampToVRAM({rect->x, rect->y, rect->w, rect->h});
-        if (area.w <= 0 || area.h <= 0)
+        if (src_words == nullptr || area.w <= 0 || area.h <= 0)
         {
             return;
         }
@@ -2765,7 +2765,6 @@ extern "C"
             Draw_FlushBuffer();
         }
         ++ActiveGPU().targets.upload_total;
-        const std::uint16_t* src_words = ResolveLoadImageSource(p);
         const std::size_t pixels =
             static_cast<std::size_t>(rect->w) * static_cast<std::size_t>(rect->h);
         const bool can_cache = !ActiveGPU().display_rgb24 && area.x == rect->x &&

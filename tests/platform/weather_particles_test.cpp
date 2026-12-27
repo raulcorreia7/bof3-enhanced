@@ -36,11 +36,13 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     }
     CHECK(!FindWeatherPreset("nonexistent_weather").has_value());
 
-    constexpr std::array<std::string_view, 16> kKinds = {
-        "rain",         "rain_splash",   "snow",           "firefly",
-        "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
-        "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
-        "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
+    constexpr std::array<std::string_view, kParticleKindCount> kKinds = {
+        "rain",          "rain_splash",    "snow",        "firefly",       "ember",
+        "desert_sand",   "chrysm_sparkle", "leaf_petal",  "flame_cinder",  "frost_shard",
+        "arcane_spark",  "holy_mote",      "aura_mote",   "shimmer_glint", "light_beam",
+        "star_glimmer",  "slash_arc",      "impact_ring", "claw_rend",     "lightning_bolt",
+        "venom_bubble",  "void_wisp",      "rock_debris", "water_droplet", "sacred_sigil",
+        "status_spiral", "sound_wave",     "shield_hex",
     };
     for (const std::string_view name : kKinds)
     {

@@ -193,6 +193,67 @@ bool IsHandheldApuAdapter(const char* name, const char* driver) noexcept
     return false;
 }
 
+bool IsLowPowerIgpuAdapter(const char* name, const char* driver) noexcept
+{
+    const auto has = [&](const char* key)
+    {
+        return (name != nullptr && SDL_strcasestr(name, key) != nullptr) ||
+               (driver != nullptr && SDL_strcasestr(driver, key) != nullptr);
+    };
+    constexpr std::array<const char*, 5> kDiscreteExclusions = {
+        "rtx", "gtx", "rx ", "arc(tm) a", "arc(tm) b",
+    };
+    for (const char* ex : kDiscreteExclusions)
+    {
+        if (has(ex))
+        {
+            return false;
+        }
+    }
+    constexpr std::array<const char*, 32> kLowPowerKeys = {
+        "hd graphics",
+        "uhd graphics",
+        "iris",
+        "xe graphics",
+        "jasper lake",
+        "alder lake",
+        "celeron",
+        "pentium",
+        "raphael",
+        "mendocino",
+        "granite",
+        "vega 3",
+        "vega 6",
+        "vega 8",
+        "610m",
+        "660m",
+        "740m",
+        "760m",
+        "picasso",
+        "dali",
+        "renoir",
+        "lucienne",
+        "cezanne",
+        "barcelo",
+        "radeon(tm) graphics",
+        "radeon graphics",
+        "geforce gt ",
+        "geforce mx",
+        "mali",
+        "adreno",
+        "powervr",
+        "videocore",
+    };
+    for (const char* key : kLowPowerKeys)
+    {
+        if (has(key))
+        {
+            return true;
+        }
+    }
+    return has("v3d") || has("panfrost") || has("lima") || has("etnaviv");
+}
+
 bool IsHandheldGpuHost(const char* name, const char* driver) noexcept
 {
     return IsHandheldApuAdapter(name, driver) || EnvTruthy("SteamDeck");

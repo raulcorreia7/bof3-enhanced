@@ -1,0 +1,234 @@
+#pragma once
+
+#include "console/gpu/scene.h"
+
+#include "platform/video/render_overrides.h"
+#include "platform/video/sdl/internal.h"
+#include <SDL3/SDL.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace platform::gfx::detail
+{
+
+inline constexpr std::size_t kVec4Count = 4U;
+inline constexpr std::size_t kMaxLocal3DLights = 3U;
+inline constexpr std::size_t kMaxCombatantAnchors = 6U;
+inline constexpr float kOffscreenCoord = -1000.0F;
+inline constexpr float kNoSplitProjection = -10000.0F;
+inline constexpr float kDefaultRoughness = 0.82F;
+inline constexpr float kDefaultSunDiag = 0.7071F;
+inline constexpr std::size_t kLightSceneModUboBytes = 544U;
+inline constexpr std::size_t kLightAoModUboBytes = 224U;
+inline constexpr std::size_t kLightCompositeModUboBytes = 704U;
+inline constexpr std::size_t kFieldModUboBytes = 112U;
+
+struct alignas(16) LightSceneModUbo
+{
+    std::array<float, kVec4Count> header{0.0F, 1.0F, 0.0F, 0.0F};
+    std::array<std::array<float, kVec4Count>, kMaxDynamicLights> pos_radius{};
+    std::array<std::array<float, kVec4Count>, kMaxDynamicLights> color_pad{};
+    std::array<float, kVec4Count> view{160.0F, 120.0F, 1000.0F, 0.0F};
+};
+
+struct alignas(16) LightAoModUbo
+{
+    std::array<float, kVec4Count> mod_params{1.0F, 1.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> shadow_params{1.0F, 1.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> shadow_map_params{0.0F, 0.0F, kOffscreenCoord, kOffscreenCoord};
+    std::array<float, kVec4Count> dom_light_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> volume{};
+    std::array<float, kVec4Count> view{160.0F, 120.0F, 1000.0F, 0.0F};
+    std::array<float, kVec4Count> key{0.45F, -0.78F, -0.43F, 0.08F};
+    std::array<float, kVec4Count> trace{0.0F, 12.0F, 1.0F, 48.0F};
+    std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> pos_zr{};
+    std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> local_params{};
+};
+
+struct alignas(16) CombatantAnchorRecord
+{
+    std::array<float, kVec4Count> pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
+    std::array<float, kVec4Count> col{1.0F, 1.0F, 1.0F, 0.0F};
+    std::array<float, kVec4Count> foot{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
+};
+
+struct alignas(16) LightCompositeModUbo
+{
+    std::array<float, kVec4Count> mat_ground{kDefaultRoughness, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> mat_actor{kDefaultRoughness, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> mat_raised{kDefaultRoughness, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> gain_rim_ao{1.0F, 1.0F, 1.0F, 0.0F};
+    std::array<float, kVec4Count> sun_dir_pad{kDefaultSunDiag, kDefaultSunDiag, 0.0F, 0.0F};
+    std::array<float, kVec4Count> hdr_shadow_params{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, kVec4Count> depth_wet_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> eye_candy_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> eye_candy_time{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> modern_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> battle_focus_pos{kOffscreenCoord, kOffscreenCoord,
+                                                   kOffscreenCoord, kOffscreenCoord};
+    std::array<float, kVec4Count> battle_impact_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
+    std::array<float, kVec4Count> battle_impact_color{1.0F, 1.0F, 1.0F, 0.0F};
+    std::array<float, kVec4Count> direct_light_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
+    std::array<float, kVec4Count> direct_light_color{1.0F, 1.0F, 1.0F, 0.0F};
+    std::array<CombatantAnchorRecord, kMaxCombatantAnchors> anchors{};
+    std::array<float, kVec4Count> exp_mode_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> style_control_params{0.0F, 0.0F, 0.0F, kNoSplitProjection};
+    std::array<float, kVec4Count> view{160.0F, 120.0F, 1000.0F, 0.0F};
+    std::array<float, kVec4Count> key{0.45F, -0.78F, -0.43F, 0.08F};
+    std::array<float, kVec4Count> local_ctrl{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> pos_zr{};
+    std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> linear_rgbi{};
+};
+
+struct alignas(16) FieldModUbo
+{
+    std::array<float, kVec4Count> fog_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> tint_params{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, kVec4Count> reflect_params{0.0F, 1.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> style_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> fx_scale{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, kVec4Count> ambient_tint{};
+    std::array<float, kVec4Count> key_tint{};
+};
+
+static_assert(sizeof(LightSceneModUbo) == kLightSceneModUboBytes);
+static_assert(offsetof(LightSceneModUbo, pos_radius) == 16U);
+static_assert(offsetof(LightSceneModUbo, color_pad) == 272U);
+static_assert(offsetof(LightSceneModUbo, view) == 528U);
+static_assert(sizeof(LightAoModUbo) == kLightAoModUboBytes);
+static_assert(offsetof(LightAoModUbo, view) == 80U);
+static_assert(offsetof(LightAoModUbo, key) == 96U);
+static_assert(offsetof(LightAoModUbo, trace) == 112U);
+static_assert(offsetof(LightAoModUbo, pos_zr) == 128U);
+static_assert(offsetof(LightAoModUbo, local_params) == 176U);
+static_assert(sizeof(CombatantAnchorRecord) == 48U);
+static_assert(offsetof(CombatantAnchorRecord, pos) == 0U);
+static_assert(offsetof(CombatantAnchorRecord, col) == 16U);
+static_assert(offsetof(CombatantAnchorRecord, foot) == 32U);
+static_assert(sizeof(LightCompositeModUbo) == kLightCompositeModUboBytes);
+static_assert(offsetof(LightCompositeModUbo, direct_light_color) == 224U);
+static_assert(offsetof(LightCompositeModUbo, anchors) == 240U);
+static_assert(offsetof(LightCompositeModUbo, exp_mode_params) == 528U);
+static_assert(offsetof(LightCompositeModUbo, style_control_params) == 544U);
+static_assert(offsetof(LightCompositeModUbo, view) == 560U);
+static_assert(offsetof(LightCompositeModUbo, key) == 576U);
+static_assert(offsetof(LightCompositeModUbo, local_ctrl) == 592U);
+static_assert(offsetof(LightCompositeModUbo, pos_zr) == 608U);
+static_assert(offsetof(LightCompositeModUbo, linear_rgbi) == 656U);
+static_assert(sizeof(FieldModUbo) == kFieldModUboBytes);
+
+struct SelectedLocal3DLight
+{
+    float x = kOffscreenCoord;
+    float y = kOffscreenCoord;
+    float view_z = 0.0F;
+    float range_px = 0.0F;
+    float r = 0.0F;
+    float g = 0.0F;
+    float b = 0.0F;
+    float intensity = 0.0F;
+    float emitter_radius_px = 4.0F;
+};
+
+struct LightView
+{
+    SDL_Rect rect{};
+    PresentUbo ubo{};
+    int spacing = 4;
+    int levels = 4;
+    float reach = 0.8F;
+    float refine_flag = 0.5F;
+    LightSceneModUbo lights{};
+    std::size_t dominant = 0U;
+    std::size_t local_3d_count = 0U;
+    std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
+};
+
+struct LinearRgb
+{
+    float r = 0.0F;
+    float g = 0.0F;
+    float b = 0.0F;
+};
+
+struct LightViewAnchor
+{
+    float x = kOffscreenCoord;
+    float y = kOffscreenCoord;
+};
+
+struct AtmosphereLightingProfile
+{
+    float key_elevation = 0.78F;
+    float key_angular_radius = 0.075F;
+    float shadow_strength_mult = 1.0F;
+    float shadow_softness_mult = 1.0F;
+    float wetness = 0.0F;
+};
+
+struct AtmosphereFogParams
+{
+    std::uint32_t color_rgb = 0xA8B8CCU;
+    float density = 0.0F;
+};
+
+[[nodiscard]] AtmosphereLightingProfile
+ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode, int weather_mode,
+                                 SceneEnvironment region, bool has_sun_azimuth) noexcept;
+[[nodiscard]] AtmosphereFogParams
+ResolveAtmosphereFog(float sun_phase, int clock_mode, int weather_mode, SceneEnvironment region,
+                     int depth_fog_level, const RenderAtmosphereOverride& atmo) noexcept;
+
+[[nodiscard]] LinearRgb Rgb24ToLinear(std::uint32_t rgb) noexcept;
+[[nodiscard]] SDL_GPUTextureFormat BloomMipFormat() noexcept;
+[[nodiscard]] SDL_GPUTexture* EnsureFallbackTex(FrameCommands cmd, GPUTextureHandle& slot,
+                                                const std::array<std::uint8_t, 4>& pixel);
+[[nodiscard]] SDL_GPUTexture* EnsureNormalFallbackTex(FrameCommands cmd);
+[[nodiscard]] SDL_GPUTexture* EnsureWhiteFallbackTex(FrameCommands cmd);
+[[nodiscard]] SDL_GPUTexture* EnsureLivePostTarget(PostSlot canonical_slot,
+                                                   SDL_GPUTexture* current_src_tex, unsigned w,
+                                                   unsigned h, SDL_GPUTextureFormat fmt);
+[[nodiscard]] bool ValidSceneScreenPos(int x, int y) noexcept;
+[[nodiscard]] LightViewAnchor ProjectScreenToLightView(float sx, float sy, int wide_margin,
+                                                       const PresentUbo& view_ubo) noexcept;
+[[nodiscard]] int EffectiveExperimentalShadowMode(const GPUContext& gpu,
+                                                  SceneEnvironment region) noexcept;
+[[nodiscard]] int ApplyBoolOverride(int base_level, std::optional<bool> override_val) noexcept;
+[[nodiscard]] float ProjectionFocalPixels(const GPUContext& gpu, const PresentUbo& view) noexcept;
+[[nodiscard]] std::array<float, kVec4Count>
+BuildViewProjectionVec(const GPUContext& gpu, const PresentUbo& view, bool has_depth) noexcept;
+[[nodiscard]] bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field,
+                                        bool include_particles, bool has_depth);
+[[nodiscard]] LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field,
+                                               bool has_depth, float sun_phase,
+                                               const RenderAtmosphereOverride& atmo,
+                                               const LightView& view);
+[[nodiscard]] LightCompositeModUbo
+BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field, float sun_phase,
+                          float fade, bool has_mat_buf, bool has_depth, bool has_light_vis,
+                          const RenderAtmosphereOverride& atmo, const LightView& view);
+[[nodiscard]] bool ShouldCyclePostTarget() noexcept;
+
+struct LightingGatherCacheResult
+{
+    SDL_GPUTexture* light = nullptr;
+    SDL_GPUTexture* gather = nullptr;
+    SDL_GPUTexture* vis = nullptr;
+};
+
+[[nodiscard]] bool LookupLightingGatherCache(const GPUContext& gpu, const LightView& view,
+                                             const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
+                                             SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex,
+                                             bool midpoint, bool has_depth, bool want_vis,
+                                             std::uint32_t field_frame, float sun_phase, float fade,
+                                             LightingGatherCacheResult& out) noexcept;
+void StoreLightingGatherCache(const GPUContext& gpu, const LightView& view,
+                              const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
+                              SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex, bool midpoint,
+                              bool has_depth, bool want_vis, std::uint32_t field_frame,
+                              float sun_phase, float fade,
+                              const LightingGatherCacheResult& res) noexcept;
+
+} // namespace platform::gfx::detail

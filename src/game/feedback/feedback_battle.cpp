@@ -163,11 +163,11 @@ bool IsBreathOrBeamAbility(int ability_id)
            kNamedBreathOrBeamAbilities.end();
 }
 
-constexpr std::array<int, 16> kUltimateVisualAbilities = {
-    ABILITY_METEOR_STRIKE, ABILITY_METEOR_STRIKE_2, ABILITY_RAGNAROK,  ABILITY_RAGNAROK_SKILL,
-    ABILITY_INFERNO,       ABILITY_INFERNO_SKILL,   ABILITY_BLIZZARD,  ABILITY_BLIZZARD_SKILL,
-    ABILITY_MYOLLNIR,      ABILITY_MYOLLNIR_SKILL,  ABILITY_QUAKE,     ABILITY_QUAKE_SKILL,
-    ABILITY_TSUNAMI,       ABILITY_HOLOCAUST,       ABILITY_LAVABURST, ABILITY_CORONA,
+constexpr std::array<int, 15> kUltimateVisualAbilities = {
+    ABILITY_METEOR_STRIKE, ABILITY_METEOR_STRIKE_2, ABILITY_RAGNAROK, ABILITY_RAGNAROK_SKILL,
+    ABILITY_INFERNO,       ABILITY_INFERNO_SKILL,   ABILITY_BLIZZARD, ABILITY_BLIZZARD_SKILL,
+    ABILITY_MYOLLNIR,      ABILITY_MYOLLNIR_SKILL,  ABILITY_QUAKE,    ABILITY_QUAKE_SKILL,
+    ABILITY_TSUNAMI,       ABILITY_HOLOCAUST,       ABILITY_CORONA,
 };
 
 bool IsUltimateVisualAbility(int ability_id)
@@ -480,18 +480,18 @@ Bof3FeedbackEvent MakeCombatEvent(uint16_t cue, int actor_slot, int target_slot,
 
 int CurrentRetailAbilityId() noexcept
 {
-    // A physical strike plays its own effect while the previous spell can still be resident.
+    // Only ability actions and bmagic-backed items own the resident battle magic slot.
     const auto action = g_Battle.action_type;
-    if (action == BATTLE_ACTION_ATTACK)
-    {
-        return -1;
-    }
     if (action == BATTLE_ACTION_ABILITY && g_Battle.action_id < ABILITY_COUNT)
     {
         return g_Battle.action_id;
     }
-    const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
-    return (bm_ab > 0U && bm_ab < ABILITY_COUNT) ? static_cast<int>(bm_ab) : -1;
+    if (action == BATTLE_ACTION_ITEM && (g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) != 0U)
+    {
+        const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
+        return (bm_ab > 0U && bm_ab < ABILITY_COUNT) ? static_cast<int>(bm_ab) : -1;
+    }
+    return -1;
 }
 
 void PushPartyHealEvent(int target, int old_hp)
@@ -840,7 +840,7 @@ void HandleHitHp(int64_t value, va_list context)
 void HandleTurnRegen(int hook_id, int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
-    if (slot < 0 || slot >= kPartyMemberCount)
+    if (slot < 0 || slot >= kMaxBattlerSlots)
     {
         return;
     }
@@ -939,16 +939,6 @@ void HandleAbilityUse(va_list context)
         s_state.early_cast.Matches(static_cast<int>(g_Battle.round), caster, ability_id);
     const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
                            (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
-    const bool is_elemental_or_special =
-        ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_Abilities[ability_id].element != 0U || IsBreathOrBeamAbility(ability_id) ||
-         IsUltimateVisualAbility(ability_id));
-    if (ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 && !is_assist &&
-        !is_elemental_or_special)
-    {
-        return;
-    }
     if (already_emitted_early)
     {
         if (is_assist)
@@ -1138,15 +1128,6 @@ void Bof3FeedbackBattlePollEarlyCast(void)
     }
     const int round = static_cast<int>(g_Battle.round);
     if (s_state.early_cast.Matches(round, caster, ability_id))
-    {
-        return;
-    }
-    const uint8_t type_low = g_Abilities[ability_id].type & kAbilityTypeMask;
-    const bool is_elemental_or_special = g_Abilities[ability_id].element != 0U ||
-                                         IsBreathOrBeamAbility(ability_id) ||
-                                         IsUltimateVisualAbility(ability_id);
-    if ((g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 &&
-        type_low != ABILITY_TYPE_ASSIST && !is_elemental_or_special)
     {
         return;
     }
