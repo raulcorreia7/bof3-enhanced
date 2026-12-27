@@ -176,6 +176,7 @@ private:
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
     void InvalidateReverbZero(std::uint32_t offset, std::uint32_t size) noexcept;
+    struct DecodedBlockCache;
     struct ReverbBlockParams;
     struct StudioHdReverbState;
     [[nodiscard]] ReverbBlockParams BuildReverbBlockParams() const noexcept;
@@ -184,8 +185,10 @@ private:
                                                  const ReverbBlockParams& rp);
     [[nodiscard]] std::int16_t ReverbNetwork(int ch, std::int32_t input,
                                              const ReverbBlockParams& rp);
-    [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre) const;
-    [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame) const;
+    [[nodiscard]] std::int32_t ReverbDownsample(int ch, std::uint32_t centre,
+                                                ReverbSimdKernel kernel) const;
+    [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame,
+                                              ReverbSimdKernel kernel) const;
     [[nodiscard]] std::pair<std::int32_t, std::int32_t>
     ReverbTick(std::int32_t in_left, std::int32_t in_right, const ReverbBlockParams& rp);
     void AdvanceReverbCursor(std::uint32_t base, std::uint32_t pairs) noexcept;
@@ -242,8 +245,8 @@ private:
                                      const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
                                      std::int32_t vr_cur, int bus_gain,
                                      std::uint32_t step) noexcept;
-    [[nodiscard]] float SampleVoiceFloat(std::size_t voice, std::size_t idx,
-                                         std::uint32_t counter) const noexcept;
+    [[nodiscard]] float SampleVoiceFloat(std::size_t voice, std::size_t idx, std::uint32_t counter,
+                                         ReverbSimdKernel kernel) const noexcept;
     [[nodiscard]] bool AdvanceToReadyBlock(std::size_t voice);
     [[nodiscard]] std::int64_t StationarySustainCycles(std::size_t voice) const noexcept;
     void EmitSimpleVoiceRun(std::size_t voice, int start, int run, const VoiceBlockCtx& ctx,
@@ -266,7 +269,7 @@ private:
     template <bool SimpleVoice>
     [[nodiscard]] bool RenderVoiceFrameFloat(std::size_t voice, int i,
                                              const VoiceBlockCtxFloat& ctx,
-                                             const VoiceBlockParams& p);
+                                             const VoiceBlockParams& p, ReverbSimdKernel kernel);
     template <bool SimpleVoice>
     void RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     template <bool SimpleVoice>
@@ -350,6 +353,7 @@ private:
     float m_stereo_width = 1.0F;
     std::array<float, 2> m_dc_x_prev{};
     std::array<float, 2> m_dc_y_prev{};
+    std::unique_ptr<DecodedBlockCache> m_block_cache;
     std::unique_ptr<StudioHdReverbState> m_studio_hd;
     bool m_initialized = false;
 };

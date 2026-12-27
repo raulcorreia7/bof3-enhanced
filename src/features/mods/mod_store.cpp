@@ -762,6 +762,7 @@ struct ModStoreWorker::Impl
     std::map<std::string, PackState> packs;
     std::uint64_t revision = 0U;
     bool stop = false;
+    std::atomic<bool> has_results{false};
     std::atomic<std::size_t> pending{0U};
     std::thread thread;
 
@@ -811,6 +812,7 @@ struct ModStoreWorker::Impl
             {
                 const std::scoped_lock lock(mutex);
                 results.push_back(std::move(result));
+                has_results.store(true, std::memory_order_release);
             }
             pending.fetch_sub(1U, std::memory_order_acq_rel);
         }
@@ -1068,9 +1070,14 @@ std::vector<StorePackEntry> ModStoreWorker::Entries() const
 
 std::vector<ModStoreResult> ModStoreWorker::Poll()
 {
+    if (!m_impl->has_results.load(std::memory_order_acquire))
+    {
+        return {};
+    }
     std::vector<ModStoreResult> out;
     const std::scoped_lock lock(m_impl->mutex);
     out.swap(m_impl->results);
+    m_impl->has_results.store(false, std::memory_order_release);
     return out;
 }
 

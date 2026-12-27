@@ -1,7 +1,7 @@
 #include "platform/video/mpeg1.h"
 
+#include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
-#include "platform/video/simd_dispatch.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL.h>
@@ -394,12 +394,15 @@ struct YuvSimdKernels
     YuvConvertFn convert = &ConvertYuv420ToRgbaScalarImpl;
 };
 
-constexpr std::array<YuvSimdKernels, 4> kYuvSimdTable = {{
+constexpr std::array<YuvSimdKernels, core::kSimdIsaCount> kYuvSimdTable = {{
+    {"scalar", &ConvertYuv420ToRgbaScalarImpl},
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     {"sse4.1", &ConvertYuv420ToRgbaSse41},
     {"avx2", &ConvertYuv420ToRgbaAvx2},
+    {"avx2", &ConvertYuv420ToRgbaAvx2},
 #else
+    {"scalar", &ConvertYuv420ToRgbaScalarImpl},
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
 #endif
@@ -412,7 +415,7 @@ constexpr std::array<YuvSimdKernels, 4> kYuvSimdTable = {{
 
 const YuvSimdKernels& ActiveYuvSimd() noexcept
 {
-    return platform::gfx::ActiveSimdKernel<true>(kYuvSimdTable);
+    return core::ActiveSimdKernel(kYuvSimdTable);
 }
 
 constexpr std::size_t kAhead = 6;

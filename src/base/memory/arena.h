@@ -6,9 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <memory>
+#include <memory_resource>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -77,6 +80,29 @@ inline void UnpoisonRegion(void* addr, std::size_t size) noexcept
     return align > 0U && std::has_single_bit(align);
 }
 
+struct FormatCountingIter
+{
+    using difference_type = std::ptrdiff_t;
+    std::size_t* count = nullptr;
+
+    FormatCountingIter& operator++() noexcept
+    {
+        ++(*count);
+        return *this;
+    }
+
+    FormatCountingIter operator++(int) noexcept
+    {
+        FormatCountingIter tmp = *this;
+        ++(*count);
+        return tmp;
+    }
+
+    FormatCountingIter& operator*() noexcept { return *this; }
+
+    FormatCountingIter& operator=(char) noexcept { return *this; }
+};
+
 } // namespace detail
 
 struct ArenaMark
@@ -93,10 +119,13 @@ struct ArenaMark
     [[nodiscard]] constexpr bool operator==(const ArenaMark&) const noexcept = default;
 };
 
-// Non-owning linear bump allocator with Mark/Rewind, Reset, and optional ASan poisoning.
+// Non-owning linear bump allocator with Mark/Rewind, Reset, lazy commit, and optional ASan
+// poisoning.
 class Arena
 {
 public:
+    using CommitFn = bool (*)(void* ctx, std::size_t needed_bytes) noexcept;
+
     Arena() noexcept = default;
 
     Arena(std::byte* storage, std::size_t capacity) noexcept { Bind(storage, capacity); }
@@ -106,14 +135,19 @@ public:
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
 
-    Arena(Arena&& other) noexcept { TransferStateFrom(other, other.m_base, other.m_capacity); }
+    Arena(Arena&& other) noexcept
+    {
+        TransferStateFrom(other, other.m_base, other.m_capacity, other.m_commit_fn,
+                          other.m_commit_ctx);
+    }
 
     Arena& operator=(Arena&& other) noexcept
     {
         if (this != &other)
         {
             DetachAndUnpoison();
-            TransferStateFrom(other, other.m_base, other.m_capacity);
+            TransferStateFrom(other, other.m_base, other.m_capacity, other.m_commit_fn,
+                              other.m_commit_ctx);
         }
         return *this;
     }
@@ -140,9 +174,17 @@ public:
         {
             return nullptr;
         }
+        const std::size_t end = start + size;
+        if (end > m_committed)
+        {
+            if (m_commit_fn == nullptr || !m_commit_fn(m_commit_ctx, end) || end > m_committed)
+            {
+                return nullptr;
+            }
+        }
         std::byte* ptr = m_base + start;
         detail::UnpoisonRegion(ptr, size);
-        m_offset = start + size;
+        m_offset = end;
         m_peak = std::max(m_peak, m_offset);
         return ptr;
     }
@@ -200,6 +242,60 @@ public:
         return ptr != nullptr ? std::span<T>(ptr, count) : std::span<T>{};
     }
 
+    template <typename T>
+        requires std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>
+    [[nodiscard]] std::span<T> CopySpan(std::span<const T> src) noexcept
+    {
+        if (src.empty())
+        {
+            return {};
+        }
+        const std::span<T> dst = AllocSpanNoZero<T>(src.size());
+        if (!dst.empty())
+        {
+            std::memcpy(dst.data(), src.data(), src.size_bytes());
+        }
+        return dst;
+    }
+
+    [[nodiscard]] std::string_view AllocString(std::string_view text) noexcept
+    {
+        if (text.size() == std::numeric_limits<std::size_t>::max())
+        {
+            return {};
+        }
+        auto* dst = static_cast<char*>(AllocBytesNoZero(text.size() + 1U, alignof(char)));
+        if (dst == nullptr)
+        {
+            return {};
+        }
+        if (!text.empty())
+        {
+            std::memcpy(dst, text.data(), text.size());
+        }
+        dst[text.size()] = '\0';
+        return {dst, text.size()};
+    }
+
+    template <typename... Args>
+    [[nodiscard]] std::string_view Format(std::format_string<Args...> fmt, Args&&... args)
+    {
+        auto fargs = std::make_format_args(args...);
+        std::size_t len = 0U;
+        (void)std::vformat_to(detail::FormatCountingIter{&len}, fmt.get(), fargs);
+        auto* dst = static_cast<char*>(AllocBytesNoZero(len + 1U, alignof(char)));
+        if (dst == nullptr)
+        {
+            return {};
+        }
+        if (len > 0U)
+        {
+            (void)std::vformat_to(dst, fmt.get(), fargs);
+        }
+        dst[len] = '\0';
+        return {dst, len};
+    }
+
     template <typename T, typename... Args>
         requires std::is_trivially_destructible_v<T>
     [[nodiscard]] T* New(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>)
@@ -229,9 +325,9 @@ public:
 
     void Reset() noexcept
     {
-        if (m_base != nullptr && m_capacity > 0U)
+        if (m_base != nullptr && m_committed > 0U)
         {
-            detail::PoisonRegion(m_base, m_capacity);
+            detail::PoisonRegion(m_base, m_committed);
         }
         m_offset = 0U;
         ++m_generation;
@@ -252,6 +348,8 @@ public:
 
     [[nodiscard]] std::size_t Capacity() const noexcept { return m_capacity; }
 
+    [[nodiscard]] std::size_t Committed() const noexcept { return m_committed; }
+
     [[nodiscard]] std::size_t Remaining() const noexcept { return m_capacity - m_offset; }
 
     [[nodiscard]] std::size_t Peak() const noexcept { return m_peak; }
@@ -259,47 +357,76 @@ public:
 protected:
     void Bind(std::byte* storage, std::size_t capacity) noexcept
     {
+        BindReserved(storage, capacity, capacity, nullptr, nullptr);
+    }
+
+    void BindReserved(std::byte* storage, std::size_t capacity, std::size_t committed,
+                      CommitFn commit_fn, void* commit_ctx) noexcept
+    {
         m_base = capacity > 0U ? storage : nullptr;
         m_capacity = m_base != nullptr ? capacity : 0U;
+        m_committed = m_base != nullptr ? std::min(committed, m_capacity) : 0U;
         m_offset = 0U;
         m_peak = 0U;
         m_generation = 1U;
-        detail::PoisonRegion(m_base, m_capacity);
+        m_commit_fn = m_base != nullptr ? commit_fn : nullptr;
+        m_commit_ctx = m_base != nullptr ? commit_ctx : nullptr;
+        detail::PoisonRegion(m_base, m_committed);
     }
+
+    void SetCommittedBytes(std::size_t committed) noexcept
+    {
+        m_committed = std::min(committed, m_capacity);
+    }
+
+    [[nodiscard]] std::byte* BasePtr() const noexcept { return m_base; }
 
     void DetachAndUnpoison() noexcept
     {
-        if (m_base != nullptr && m_capacity > 0U)
+        if (m_base != nullptr && m_committed > 0U)
         {
-            detail::UnpoisonRegion(m_base, m_capacity);
+            detail::UnpoisonRegion(m_base, m_committed);
         }
         m_base = nullptr;
         m_capacity = 0U;
+        m_committed = 0U;
         m_offset = 0U;
         m_peak = 0U;
+        m_commit_fn = nullptr;
+        m_commit_ctx = nullptr;
         ++m_generation;
     }
 
-    void TransferStateFrom(Arena& other, std::byte* storage, std::size_t capacity) noexcept
+    void TransferStateFrom(Arena& other, std::byte* storage, std::size_t capacity,
+                           CommitFn commit_fn = nullptr, void* commit_ctx = nullptr) noexcept
     {
         m_base = capacity > 0U ? storage : nullptr;
         m_capacity = m_base != nullptr ? capacity : 0U;
+        m_committed = m_base != nullptr ? std::min(other.m_committed, m_capacity) : 0U;
         m_offset = other.m_offset;
         m_peak = other.m_peak;
         m_generation = other.m_generation;
+        m_commit_fn = m_base != nullptr ? commit_fn : nullptr;
+        m_commit_ctx = m_base != nullptr ? commit_ctx : nullptr;
         other.m_base = nullptr;
         other.m_capacity = 0U;
+        other.m_committed = 0U;
         other.m_offset = 0U;
         other.m_peak = 0U;
+        other.m_commit_fn = nullptr;
+        other.m_commit_ctx = nullptr;
         ++other.m_generation;
     }
 
 private:
     std::byte* m_base = nullptr;
     std::size_t m_capacity = 0U;
+    std::size_t m_committed = 0U;
     std::size_t m_offset = 0U;
     std::size_t m_peak = 0U;
     std::uint64_t m_generation = 1U;
+    CommitFn m_commit_fn = nullptr;
+    void* m_commit_ctx = nullptr;
 };
 
 static_assert(!std::is_polymorphic_v<Arena>);
@@ -362,6 +489,56 @@ public:
 
 private:
     std::unique_ptr<std::byte[]> m_storage;
+};
+
+class VirtualArena final : public Arena
+{
+public:
+    static constexpr std::size_t kDefaultReserveBytes = std::size_t{64U} * 1024U * 1024U;
+    static constexpr std::size_t kDefaultCommitGranularity = std::size_t{64U} * 1024U;
+
+    VirtualArena() noexcept = default;
+
+    explicit VirtualArena(std::size_t reserve_bytes,
+                          std::size_t commit_granularity = kDefaultCommitGranularity) noexcept;
+
+    ~VirtualArena() noexcept { ReleaseStorage(); }
+
+    VirtualArena(const VirtualArena&) = delete;
+    VirtualArena& operator=(const VirtualArena&) = delete;
+
+    VirtualArena(VirtualArena&& other) noexcept;
+    VirtualArena& operator=(VirtualArena&& other) noexcept;
+
+    void Trim(std::size_t retain_bytes = 0U) noexcept;
+
+    [[nodiscard]] bool IsVirtualBacked() const noexcept { return m_virtual; }
+
+    [[nodiscard]] Arena& Get() noexcept { return *this; }
+
+    [[nodiscard]] const Arena& Get() const noexcept { return *this; }
+
+private:
+    static bool CommitCallback(void* ctx, std::size_t needed_bytes) noexcept;
+    bool CommitUpTo(std::size_t needed_bytes) noexcept;
+    void ReleaseStorage() noexcept;
+
+    std::unique_ptr<std::byte[]> m_heap_fallback;
+    std::size_t m_commit_granularity = kDefaultCommitGranularity;
+    bool m_virtual = false;
+};
+
+class ArenaResource final : public std::pmr::memory_resource
+{
+public:
+    explicit ArenaResource(Arena& arena) noexcept : m_arena(&arena) {}
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override;
+    void do_deallocate(void* ptr, std::size_t bytes, std::size_t alignment) override;
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override;
+
+    Arena* m_arena = nullptr;
 };
 
 class ArenaScope

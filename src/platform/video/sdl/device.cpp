@@ -61,10 +61,10 @@ struct SpvShaderDesc
 
 GPUShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 {
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    SDL_GPUShader* shader = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage,
-                                               desc.samplers, desc.uniform_buffers);
-    return shader != nullptr ? GPUShaderHandle{dev, shader} : GPUShaderHandle{};
+    auto* dev = ActiveGPU().res.device.get();
+    auto* s = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage, desc.samplers,
+                                 desc.uniform_buffers);
+    return s != nullptr ? GPUShaderHandle{dev, s} : GPUShaderHandle{};
 }
 
 SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
@@ -75,21 +75,15 @@ SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
         return state;
     }
     state.enable_blend = true;
-    if (mode == PsxBlendMode::HwMix50)
-    {
-        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
-        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
-        state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    }
-    else
-    {
-        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        state.dst_color_blendfactor = (mode == PsxBlendMode::HwAddTex)
-                                          ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
-                                          : SDL_GPU_BLENDFACTOR_ONE;
-        state.color_blend_op =
-            (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
-    }
+    const bool mix50 = mode == PsxBlendMode::HwMix50;
+    state.src_color_blendfactor =
+        mix50 ? SDL_GPU_BLENDFACTOR_CONSTANT_COLOR : SDL_GPU_BLENDFACTOR_ONE;
+    state.dst_color_blendfactor =
+        mix50 ? SDL_GPU_BLENDFACTOR_CONSTANT_COLOR
+              : (mode == PsxBlendMode::HwAddTex ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
+                                                : SDL_GPU_BLENDFACTOR_ONE);
+    state.color_blend_op =
+        (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
     state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
@@ -190,14 +184,6 @@ CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     }};
     return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
                                   sizeof(ClearVertex), kAttribs);
-}
-
-GPUPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                        SDL_GPUTextureFormat format,
-                                        SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1)
-{
-    return CreateGraphicsPipeline(vs, fs, format, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {},
-                                  sample_count);
 }
 
 constexpr std::size_t kCoreShaderCount = 4U;
@@ -608,10 +594,26 @@ bool ClaimWindowSurface()
     return true;
 }
 
+} // namespace
+
+std::atomic<int> s_gpu_debug_override{-1};
+
+namespace
+{
+bool ResolveGpuDebugMode() noexcept
+{
+    const int cli = s_gpu_debug_override.load(std::memory_order_relaxed);
+    if (cli >= 0)
+    {
+        return cli != 0;
+    }
+    const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
+    return debug_env != nullptr && debug_env[0] == '1';
+}
+
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
-    const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
-    const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
+    const bool debug_mode = ResolveGpuDebugMode();
     VulkanDeviceProfile negotiated{};
     ActiveGPU().res.device.reset(platform::gfx::CreateVulkanGpuDevice(debug_mode, &negotiated));
     if (!ActiveGPU().res.device)
@@ -627,6 +629,9 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     caps.vulkan_api_minor = negotiated.api_minor;
     caps.device_features = negotiated.features;
     ActiveGPU().present.feature_caps = caps;
+    ActiveGPU().present.render_overrides_any = HasAnyRenderOverrides();
+    ActiveGPU().res.linear_light_format = detail::SelectLinearLightFormat(caps.supports_hdr_float);
+    ActiveGPU().res.clear_vbuf_rgb = std::numeric_limits<std::uint32_t>::max();
     const SamplerAnisotropyState linear_aniso =
         ResolveSamplerAnisotropy(true, caps.device_features.anisotropy);
     core::Log::Info(
@@ -774,7 +779,9 @@ EnsureCachedFullscreenPipeline(GPUPipelineHandle& pipe, SDL_GPUTextureFormat& ca
                          SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
     const GPUShaderHandle fs =
         CreateSpvShader({frag_spv, frag_spv_len, SDL_GPU_SHADERSTAGE_FRAGMENT, samplers, ubos});
-    pipe = (vs && fs) ? CreatePresentPipeline(vs.Get(), fs.Get(), format) : GPUPipelineHandle{};
+    pipe = (vs && fs) ? CreateGraphicsPipeline(vs.Get(), fs.Get(), format,
+                                               SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {})
+                      : GPUPipelineHandle{};
     cached_fmt = pipe ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     if (cached_spv != nullptr)
     {
@@ -788,8 +795,7 @@ void FillWantedLightSlots(std::array<bool, kPostSlotCount>& want, const GPUConte
     const bool battle_reveal_active =
         g.present.BattleRevealActiveFor(g.present.pages[0].environment.region) ||
         g.present.BattleRevealActiveFor(g.present.pages[1].environment.region);
-    const bool want_light =
-        g.LightingEnabled() || battle_reveal_active || g.present.post_effects.depth_of_field;
+    const bool want_light = g.LightingEnabled() || battle_reveal_active;
     const bool interp = g.motion_state.motion_interpolation_mode > 0;
     const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
     const bool want_mat = g.LightingEnabled() && (g.present.pages[0].material_normal ||
@@ -805,7 +811,8 @@ void FillWantedLightSlots(std::array<bool, kPostSlotCount>& want, const GPUConte
     want[static_cast<std::size_t>(PostSlot::BattleReveal)] = battle_reveal_active;
     want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
-    want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
+    want[static_cast<std::size_t>(PostSlot::FieldEffects)] =
+        g.present.field_effects.Enabled() || g.present.render_overrides_scene;
     const bool want_cascade = g.present.radiance_cascades != 0 || g.present.render_overrides_scene;
     for (auto slot : {PostSlot::LightScene, PostSlot::LightEven, PostSlot::LightOdd})
     {
@@ -829,20 +836,38 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::SmaaEdge)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaWeight)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaBlend)] = want_smaa;
-    const bool want_bloom = g.present.post_effects.bloom;
     want[static_cast<std::size_t>(PostSlot::Cmaa2Edge)] = want_cmaa2;
     want[static_cast<std::size_t>(PostSlot::Cmaa2Blend)] = want_cmaa2;
-    want[static_cast<std::size_t>(PostSlot::BloomDown0)] = want_bloom;
-    want[static_cast<std::size_t>(PostSlot::BloomDown1)] = want_bloom;
-    want[static_cast<std::size_t>(PostSlot::BloomUp)] = want_bloom;
+    for (auto slot :
+         {PostSlot::BloomDown0, PostSlot::BloomDown1, PostSlot::BloomDown2, PostSlot::BloomDown3,
+          PostSlot::BloomUp2, PostSlot::BloomUp1, PostSlot::BloomUp0, PostSlot::BloomUp})
+    {
+        want[static_cast<std::size_t>(slot)] = g.present.post_effects.bloom != 0;
+    }
     want[static_cast<std::size_t>(PostSlot::Dof)] = g.present.post_effects.depth_of_field;
     want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
-    want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
-    want[static_cast<std::size_t>(PostSlot::DisplayPre)] =
-        (g.present.display_effect != DisplayEffect::None);
+    const auto effect = g.present.display_effect;
+    const bool screen = effect != DisplayEffect::None && !IsWorldStylisticDisplayEffect(effect);
+    want[static_cast<std::size_t>(PostSlot::DisplayPre)] = screen;
+    want[static_cast<std::size_t>(PostSlot::DisplayCoolShadows)] =
+        effect == DisplayEffect::CoolShadows;
+    want[static_cast<std::size_t>(PostSlot::DisplaySelectiveGlow)] =
+        effect == DisplayEffect::SelectiveGlow;
     want[static_cast<std::size_t>(PostSlot::DisplayMid)] =
-        (g.present.display_effect == DisplayEffect::NtscCrt ||
-         g.present.display_effect == DisplayEffect::NtscCrtHeavy);
+        effect == DisplayEffect::NtscCrt || effect == DisplayEffect::NtscCrtHeavy;
+    // A settings change can be presented while the game's ordering tables are paused.
+    want[static_cast<std::size_t>(PostSlot::GameUIPage0)] = g.present.pages[0].HasGameUI();
+    want[static_cast<std::size_t>(PostSlot::GameUIPage1)] = g.present.pages[1].HasGameUI();
+    want[static_cast<std::size_t>(PostSlot::TopFadePage0)] = g.present.pages[0].HasTopFade();
+    want[static_cast<std::size_t>(PostSlot::TopFadePage1)] = g.present.pages[1].HasTopFade();
+    want[static_cast<std::size_t>(PostSlot::LayerComposite)] =
+        g.present.pages[0].HasOverlayLayers() || g.present.pages[1].HasOverlayLayers() ||
+        g.present.LayerIsolationEligible(g.display_rgb24, true);
+    want[static_cast<std::size_t>(PostSlot::WeatherParticle)] =
+        !g.present.light_controls.reduced_motion && HasActiveWeatherParticles();
+    want[static_cast<std::size_t>(PostSlot::DisplayHdrOut)] =
+        (g.present.HdrActive() || g.present.hdr.tonemap != TonemapMode::None) &&
+        (want_fsr || screen);
     FillWantedLightSlots(want, g);
     return want;
 }
@@ -899,8 +924,7 @@ void WarmDeferredPipelines()
     }
     // Scene lighting and field effects are optional, so these pipelines would otherwise compile
     // during the first gameplay frame that enables them.
-    constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    constexpr std::uint32_t kLightSceneSamplers = 2U;
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     constexpr std::uint32_t kLightAoSamplers = 4U;
     constexpr std::uint32_t kLightCompositeSamplers = 6U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
@@ -909,15 +933,15 @@ void WarmDeferredPipelines()
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
     (void)EnsurePostPipeline(PostPass(PostSlot::LightScene), kLightSceneSpv, kLightSceneSpvLen,
                              light_fmt, kLightSceneSamplers, kModUbos);
-    (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen, kPostFmt,
-                             kLightAoSamplers, kModUbos);
+    (void)EnsurePostPipeline(PostPass(PostSlot::LightAo), kLightAoSpv, kLightAoSpvLen,
+                             LightAoFormat(), kLightAoSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightComposite), kLightCompositeSpv,
-                             kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers, kModUbos);
+                             kLightCompositeSpvLen, post_fmt, kLightCompositeSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
-                             kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers, kModUbos);
+                             kFieldEffectsSpvLen, post_fmt, kFieldEffectsSamplers, kModUbos);
     constexpr std::uint32_t kBattleRevealSamplers = 3U;
     (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
-                             kBattleRevealSpvLen, kPostFmt, kBattleRevealSamplers, 1U);
+                             kBattleRevealSpvLen, post_fmt, kBattleRevealSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
                              light_fmt, kLightCascadeSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
@@ -1083,9 +1107,9 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
         ActiveGPU().res.psx_msaa_blend_pipe =
             CreatePsxPipeline(shaders.psx_vs.Get(), psx_msaa_blend_fs.Get(), samples);
     }
-    ActiveGPU().res.msaa_seed_pipe =
-        CreatePresentPipeline(shaders.seed_vs.Get(), shaders.seed_fs.Get(),
-                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples);
+    ActiveGPU().res.msaa_seed_pipe = CreateGraphicsPipeline(
+        shaders.seed_vs.Get(), shaders.seed_fs.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {}, samples);
     ActiveGPU().res.msaa_pipe_samples =
         (pipes_ok && ActiveGPU().res.msaa_seed_pipe) ? samples : SDL_GPU_SAMPLECOUNT_1;
     return pipes_ok && ActiveGPU().res.msaa_seed_pipe;
@@ -1110,13 +1134,20 @@ SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept
 
 SDL_GPUTextureFormat LinearLightFormat() noexcept
 {
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    constexpr SDL_GPUTextureFormat kHdrFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
-    const bool supports_hdr =
-        dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
-                                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
-                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    return SelectLinearLightFormat(supports_hdr);
+    const auto cached = ActiveGPU().res.linear_light_format;
+    return cached != SDL_GPU_TEXTUREFORMAT_INVALID
+               ? cached
+               : SelectLinearLightFormat(ActiveGPU().present.feature_caps.supports_hdr_float);
+}
+
+SDL_GPUTextureFormat LightAoFormat() noexcept
+{
+    const auto& p = ActiveGPU().present;
+    // Keep the target stable as individual emitters enter and leave view.
+    const bool shafts = p.light_controls.diorama_details && !p.flash_reduction &&
+                        p.light_controls.experimental_shadow_mode >= 2 &&
+                        (p.radiance_cascades != 0 || p.render_overrides_scene);
+    return shafts ? LinearLightFormat() : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
@@ -1143,22 +1174,9 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 void ReleaseUnusedPostPasses()
 {
     const std::array<bool, kPostSlotCount> want = ComputeWantedPostSlots();
-    bool any_drop = false;
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
         if (!want[i] && ActiveGPU().res.post_passes[i].target)
-        {
-            any_drop = true;
-            break;
-        }
-    }
-    if (!any_drop)
-    {
-        return;
-    }
-    for (std::size_t i = 0; i < kPostSlotCount; ++i)
-    {
-        if (!want[i])
         {
             ActiveGPU().res.post_passes[i].ResetTarget();
         }
@@ -1312,9 +1330,6 @@ void ReserveHotBuffers(GPUContext& gpu)
     gpu.batch.batch_runs.reserve(kInitialBatchRuns);
     gpu.batch.batch_tex_runs.reserve(kInitialTexRuns);
     gpu.batch.battle_actor_runs.reserve(kInitialBattleActorRuns);
-    gpu.batch.saved_runs.reserve(kInitialBatchRuns);
-    gpu.batch.saved_tex_runs.reserve(kInitialTexRuns);
-    gpu.batch.saved_battle_actor_runs.reserve(kInitialBattleActorRuns);
     gpu.tex_cache.upload_batch.uploads.reserve(kInitialUploadBatch);
     gpu.tex_cache.tex_scale_cache.reserve(kInitialTexScaleBuckets);
 }
@@ -1360,7 +1375,7 @@ void ShutdownGPUDevice()
 {
     ResetGPUBusy();
     ActiveGPU().textures.reset();
-    ActiveGPU().movie.reset();
+    ActiveGPU().movie.Reset();
     if (ActiveGPU().overlay_hooks != nullptr)
     {
         ActiveGPU().overlay_hooks->OnDestroy();
@@ -1399,9 +1414,9 @@ void GPUNotifyWindowResized(int width, int height)
     gpu.present.win_h = height;
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
 }
 
@@ -1416,9 +1431,9 @@ void GPUNotifyDisplayChanged()
     GPUContext& gpu = ActiveGPU();
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
     if (gpu.res.IsReady())
     {
@@ -1761,12 +1776,20 @@ void PrepareLightPipeline(PostPassResource& slot)
                                 kBattleActorSamplers, kBattleActorUbos);
 }
 
-void ClearLightPages() noexcept
+void ClearLightPages(bool preserve_overlays) noexcept
 {
     auto& gpu = ActiveGPU();
     for (auto& page : gpu.present.pages)
     {
-        page.Reset();
+        if (preserve_overlays)
+        {
+            page.ClearLightAndReveal();
+            page.material_normal = page.light_sources = false;
+        }
+        else
+        {
+            page.Reset();
+        }
     }
     gpu.present.pending_world_env.reset();
     ClearBattleImpactPulses();
@@ -1981,34 +2004,19 @@ void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
     }
 }
 
-void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
+bool ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
 {
     auto& gpu = ActiveGPU();
-    if (!gpu.targets.scene_depth_mrt_supported ||
+    // Both PS1 pages share one attachment. A full-target fallback would erase the visible page.
+    if (!gpu.targets.scene_depth_mrt_supported || !gpu.res.clear_depth_pipe ||
         gpu.targets.scene_depth_format == SDL_GPU_TEXTUREFORMAT_INVALID)
     {
-        return;
+        return false;
     }
     auto* target =
         EnsurePostTarget(PostPass(slot), width, kWideBaseHeight, gpu.targets.scene_depth_format);
-    if (target == nullptr)
-    {
-        return;
-    }
-    if (gpu.res.clear_depth_pipe)
-    {
-        FillTargetRectWithPipe(target, width, kWideBaseHeight, clear, 0, 0, 0,
-                               gpu.res.clear_depth_pipe.Get());
-    }
-    else if (SDL_GPUCommandBuffer* cmd = AcquireCmd())
-    {
-        SDL_GPUColorTargetInfo color{};
-        color.texture = target;
-        color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
-        color.load_op = SDL_GPU_LOADOP_CLEAR;
-        color.store_op = SDL_GPU_STOREOP_STORE;
-        const ScopedRenderPass pass(cmd, &color, 1, nullptr);
-    }
+    return target && FillTargetRectWithPipe(target, width, kWideBaseHeight, clear, 0, 0, 0,
+                                            gpu.res.clear_depth_pipe.Get());
 }
 
 void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
@@ -2022,16 +2030,10 @@ void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
 void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, const SDL_Rect& clear,
                         const FieldEnvironment& environment, bool midpoint)
 {
-    if (gpu.targets.scene_depth_mrt_supported)
-    {
-        ClearSceneDepthPage(PostSlot::SceneDepth, width, clear);
-        gpu.present.pages[index].scene_depth = true;
-        if (midpoint)
-        {
-            ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, width, clear);
-            gpu.present.pages[index].scene_depth_midpoint = true;
-        }
-    }
+    auto& page = gpu.present.pages[index];
+    page.scene_depth = ClearSceneDepthPage(PostSlot::SceneDepth, width, clear);
+    page.scene_depth_midpoint =
+        midpoint && ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, width, clear);
     if (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region))
     {
         ClearPostPage(PostSlot::BattleActor, width, clear);
@@ -2048,32 +2050,9 @@ void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, cons
 
 bool IsLuminousExteriorArea(std::uint16_t area_id) noexcept
 {
-    constexpr std::uint16_t kMomoTowerOutside = 42U;
-    constexpr std::uint16_t kMomoTowerTop = 48U;
-    constexpr std::uint16_t kLighthouseOutside = 76U;
-    constexpr std::uint16_t kAngelTowerOutside = 82U;
-    constexpr std::uint16_t kFactoryOutside = 138U;
-    constexpr std::uint16_t kFactoryOutsideSecond = 139U;
-    constexpr std::uint16_t kDragnierSurface = 143U;
-    constexpr std::uint16_t kColonyOutside = 145U;
-    constexpr std::uint16_t kBlackShip = 188U;
-    constexpr std::uint16_t kDevSanctuary = 190U;
-    switch (area_id)
-    {
-    case kMomoTowerOutside:
-    case kMomoTowerTop:
-    case kLighthouseOutside:
-    case kAngelTowerOutside:
-    case kFactoryOutside:
-    case kFactoryOutsideSecond:
-    case kDragnierSurface:
-    case kColonyOutside:
-    case kBlackShip:
-    case kDevSanctuary:
-        return true;
-    default:
-        return false;
-    }
+    constexpr std::array<std::uint16_t, 10> kAreas = {42U,  48U,  76U,  82U,  138U,
+                                                      139U, 143U, 145U, 188U, 190U};
+    return std::ranges::find(kAreas, area_id) != kAreas.end();
 }
 
 bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept
@@ -2137,7 +2116,7 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
     const bool want_light_page =
-        gpu.SceneEffectsEnabled() ||
+        gpu.SceneEffectsEnabled() || gpu.present.PostNeedsDepth() || gpu.present.TerrainAa() ||
         EnvironmentFlags(environment, gpu.present.field_effects) != 0U ||
         gpu.present.render_overrides_any ||
         (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region));
@@ -2236,6 +2215,10 @@ void SetDrawBucketNow(psx::DrawBucket bucket)
 
 void SetViewportClipNow(bool enabled)
 {
+    if (ActiveGPU().batch.clip_to_viewport == enabled)
+    {
+        return;
+    }
     Draw_FlushBuffer();
     ActiveGPU().batch.clip_to_viewport = enabled;
 }
@@ -2248,52 +2231,48 @@ namespace
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
-    if (gpu.present.widescreen_auto)
+    const auto& ws = gpu.present.widescreen;
+    if (ws.IsAuto())
     {
         if (gpu.res.headless_mode || win_w <= 0 || win_h <= 0)
         {
             return 0;
         }
         const PresentRect safe = DrawableSafeArea(win_w, win_h);
-        const WidescreenLayout layout = ResolveWidescreenLayout({
-            .mode = kWidescreenModeAuto,
-            .drawable_w = win_w,
-            .drawable_h = win_h,
-            .safe_area = safe,
-            .base_aspect = base_aspect,
-            .pixel_aspect_ratio = 1.0F,
-            .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
-            .base_height = std::max(1, gpu.disp_h),
-        });
-        return layout.extra_cols;
+        return ResolveWidescreenLayout(
+                   {
+                       .mode = kWidescreenModeAuto,
+                       .drawable_w = win_w,
+                       .drawable_h = win_h,
+                       .safe_area = safe,
+                       .base_aspect = base_aspect,
+                       .pixel_aspect_ratio = 1.0F,
+                       .integer_scale = (gpu.present.present_aspect_mode == AspectMode::Integer),
+                       .base_height = std::max(1, gpu.disp_h),
+                   })
+            .extra_cols;
     }
-    if (gpu.present.widescreen_preset_mode)
+    if (ws.IsPreset())
     {
-        return ResolveWidescreenPresetExtraCols(*gpu.present.widescreen_preset_mode, base_aspect);
+        return ResolveWidescreenPresetExtraCols(ws.preset_or_cols, base_aspect);
     }
-    return std::nullopt;
+    if (ws.kind == GPUPresentConfig::WidescreenModeKind::ManualCols)
+    {
+        return ws.preset_or_cols;
+    }
+    return 0;
 }
 } // namespace
 
 void ApplyPendingWidescreen()
 {
     GPUContext& gpu = ActiveGPU();
-    if (!gpu.present.pending_widescreen_extra_cols && !gpu.present.widescreen_auto &&
-        !gpu.present.widescreen_preset_mode)
+    if (!gpu.present.widescreen.dirty)
     {
         return;
     }
-    const auto pending_cols =
-        std::exchange(gpu.present.pending_widescreen_extra_cols, std::nullopt);
-    if (!gpu.present.widescreen_auto && !gpu.present.widescreen_preset_mode)
-    {
-        if (pending_cols)
-        {
-            SetWidescreenExtraCols(*pending_cols);
-        }
-        return;
-    }
-    if (gpu.present.widescreen_auto && !gpu.res.headless_mode && gpu.res.window != nullptr)
+    gpu.present.widescreen.dirty = false;
+    if (gpu.present.widescreen.IsAuto() && !gpu.res.headless_mode && gpu.res.window != nullptr)
     {
         int px_w = 0;
         int px_h = 0;
@@ -2318,13 +2297,16 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
         gpu.present.win_w = sc_w;
         gpu.present.win_h = sc_h;
         gpu.present.display_target_dirty = true;
+        if (gpu.present.widescreen.IsDynamic())
+        {
+            gpu.present.widescreen.dirty = true;
+        }
     }
-    std::optional<int> desired = ComputeDesiredWidescreenExtraCols(gpu, sc_w, sc_h);
-    if (!desired && gpu.present.pending_widescreen_extra_cols &&
-        *gpu.present.pending_widescreen_extra_cols >= 0)
+    if (!gpu.present.widescreen.dirty && !gpu.present.widescreen.IsDynamic())
     {
-        desired = *gpu.present.pending_widescreen_extra_cols;
+        return;
     }
+    const auto desired = ComputeDesiredWidescreenExtraCols(gpu, sc_w, sc_h);
     if (!desired)
     {
         return;
@@ -2335,7 +2317,7 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
     if (next_render_extra == psx::WidescreenHostExtraCols() &&
         clamped_desired != gpu.present.present_widescreen_extra_cols)
     {
-        gpu.present.pending_widescreen_extra_cols.reset();
+        gpu.present.widescreen.dirty = false;
         SetWidescreenExtraCols(clamped_desired);
     }
 }
@@ -2399,9 +2381,9 @@ void SetAspectMode(int mode)
     gpu.present.present_aspect_mode = next;
     gpu.present.display_target_dirty = true;
     InvalidatePausedSceneCache();
-    if (gpu.present.widescreen_auto || gpu.present.widescreen_preset_mode.has_value())
+    if (gpu.present.widescreen.IsDynamic())
     {
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
+        gpu.present.widescreen.dirty = true;
     }
 }
 
@@ -2434,33 +2416,26 @@ int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcep
 void SetWidescreenMode(int extra_cols, bool automatic)
 {
     GPUContext& gpu = ActiveGPU();
-    gpu.present.widescreen_auto = automatic;
-    gpu.present.widescreen_preset_mode.reset();
-    gpu.present.pending_widescreen_extra_cols = extra_cols;
+    using Kind = GPUPresentConfig::WidescreenModeKind;
+    gpu.present.widescreen = {
+        .kind = automatic ? Kind::Auto : (extra_cols > 0 ? Kind::ManualCols : Kind::Off),
+        .preset_or_cols = automatic ? 0 : extra_cols,
+        .dirty = true,
+    };
     InvalidatePausedSceneCache();
 }
 
 void SetWidescreenPresetMode(int mode)
 {
     GPUContext& gpu = ActiveGPU();
-    if (mode == kWidescreenModeAuto)
-    {
-        gpu.present.widescreen_auto = true;
-        gpu.present.widescreen_preset_mode = kWidescreenModeAuto;
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
-    }
-    else if (mode == kWidescreenModeOff)
-    {
-        gpu.present.widescreen_auto = false;
-        gpu.present.widescreen_preset_mode.reset();
-        gpu.present.pending_widescreen_extra_cols = 0;
-    }
-    else
-    {
-        gpu.present.widescreen_auto = false;
-        gpu.present.widescreen_preset_mode = mode;
-        gpu.present.pending_widescreen_extra_cols = kWidescreenAutoSentinel;
-    }
+    using Kind = GPUPresentConfig::WidescreenModeKind;
+    gpu.present.widescreen = {
+        .kind = mode == kWidescreenModeAuto
+                    ? Kind::Auto
+                    : (mode == kWidescreenModeOff ? Kind::Off : Kind::Preset),
+        .preset_or_cols = (mode == kWidescreenModeAuto || mode == kWidescreenModeOff) ? 0 : mode,
+        .dirty = true,
+    };
     InvalidatePausedSceneCache();
 }
 
@@ -2546,7 +2521,14 @@ void SetPostAaMode(int mode)
     {
         return;
     }
-    ActiveGPU().present.post_aa_mode = next;
+    auto& gpu = ActiveGPU();
+    const bool needed_depth = gpu.present.PostNeedsDepth();
+    const bool needed_mask = gpu.present.TerrainAa();
+    gpu.present.post_aa_mode = next;
+    if (needed_depth != gpu.present.PostNeedsDepth() || needed_mask != gpu.present.TerrainAa())
+    {
+        gpu.motion_state.replay_dirty = true;
+    }
     InvalidatePausedSceneCache();
     ReleaseUnusedPostPasses();
 }
@@ -2587,7 +2569,7 @@ void SetFieldEffects(FieldEffects effects)
     if (!gpu.LightingEnabled())
     {
         gpu.present.scene_layer = psx::SceneLayer::Inactive;
-        ClearLightPages();
+        ClearLightPages(true);
     }
     ReleaseUnusedPostPasses();
 }
@@ -2628,6 +2610,10 @@ void SetHdrConfig(const HdrConfig& config) noexcept
     if (gpu.present.hdr == clamped)
     {
         return;
+    }
+    if (gpu.present.light_controls.diorama_details && clamped.tonemap != gpu.present.hdr.tonemap)
+    {
+        gpu.motion_state.replay_dirty = true;
     }
     gpu.present.hdr = clamped;
     InvalidatePausedSceneCache();
@@ -2687,20 +2673,24 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     Draw_FlushBuffer();
     const bool was_lighting = gpu.LightingEnabled();
     const bool was_scene_fx = gpu.SceneEffectsEnabled();
+    const bool changed_details =
+        gpu.present.light_controls.diorama_details != controls.diorama_details ||
+        gpu.present.light_controls.reduced_motion != controls.reduced_motion;
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
-    if (was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
+    if (changed_details || was_lighting != gpu.LightingEnabled() ||
+        was_scene_fx != gpu.SceneEffectsEnabled())
     {
         gpu.motion_state.replay_dirty = true;
     }
     if (!gpu.LightingEnabled())
     {
         gpu.present.scene_layer = psx::SceneLayer::Inactive;
-        ClearLightPages();
+        ClearLightPages(true);
     }
     ReleaseUnusedPostPasses();
 }
@@ -2734,16 +2724,9 @@ void SetPostFilter(int mode)
     const int clamped = core::Clamp(mode, 0, kPostFilterMax);
     const auto next = static_cast<PostFilter>(clamped);
     const auto [aa, eff] = kLegacyMap[static_cast<std::size_t>(clamped)];
-    if (ActiveGPU().present.post_filter == next && ActiveGPU().present.post_aa_mode == aa &&
-        ActiveGPU().present.display_effect == eff)
-    {
-        return;
-    }
     ActiveGPU().present.post_filter = next;
-    ActiveGPU().present.post_aa_mode = aa;
-    ActiveGPU().present.display_effect = eff;
-    InvalidatePausedSceneCache();
-    ReleaseUnusedPostPasses();
+    SetPostAaMode(static_cast<int>(aa));
+    SetDisplayEffect(static_cast<int>(eff));
 }
 
 void SetDitherMode(int mode)
@@ -2838,7 +2821,18 @@ void SetPixelArtSmoothing(int level)
 
 void SetTextureSource(std::unique_ptr<ITextureSource> source)
 {
-    ActiveGPU().textures = std::move(source);
+    auto& gpu = ActiveGPU();
+    if (gpu.res.IsReady())
+    {
+        Draw_FlushBuffer();
+        // Albedo, normals and ORM share a key that does not identify their provider.
+        if (!gpu.tex_cache.tex_scale_cache.empty())
+        {
+            ReleaseTexScaleCache();
+        }
+        gpu.motion_state.replay_dirty = true;
+    }
+    gpu.textures = std::move(source);
 }
 
 void SetTextureModPacks(std::span<const std::filesystem::path> packs)
@@ -2853,9 +2847,12 @@ void SetTextureModPacks(std::span<const std::filesystem::path> packs)
 
 void SetMovieSource(std::unique_ptr<IMovieSource> source)
 {
-    ActiveGPU().movie = std::move(source);
-    ActiveGPU().movie_start.reset();
-    ActiveGPU().movie_tick.reset();
+    ActiveGPU().movie.Arm(std::move(source));
+}
+
+void SetGpuDebugEnabled(bool enabled) noexcept
+{
+    detail::s_gpu_debug_override.store(enabled ? 1 : 0, std::memory_order_relaxed);
 }
 
 void SetTextureScale(int scale)
@@ -2973,12 +2970,6 @@ float MotionInterpolationAlphaValue() noexcept
     return ActiveGPU().motion_state.motion.pending_alpha;
 }
 
-bool ShouldSuppressWidescreenBackdrop() noexcept
-{
-    const auto& gpu = ActiveGPU();
-    return !gpu.disp_on || gpu.display_rgb24 || gpu.present.scene_fade.IsSuppressingBackdrop();
-}
-
 double DisplayRefreshHz() noexcept
 {
     return DetectDisplayRefreshHz();
@@ -3039,12 +3030,20 @@ void ResetFieldMotion()
 
 void SetFlashReduction(bool enabled)
 {
-    ActiveGPU().present.flash_reduction = enabled;
     SetVisualFxFlashReduction(enabled);
+    auto& gpu = ActiveGPU();
+    if (gpu.present.flash_reduction == enabled)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    gpu.present.flash_reduction = enabled;
+    InvalidatePausedSceneCache();
+    gpu.motion_state.replay_dirty = true;
     if (!enabled)
     {
-        ActiveGPU().present.frame_flash_peak = 0.0F;
-        ActiveGPU().present.flash_damp_alpha = 0.0F;
+        gpu.present.frame_flash_peak = 0.0F;
+        gpu.present.flash_damp_alpha = 0.0F;
     }
 }
 
@@ -3161,32 +3160,11 @@ void SetDebugShowVRAM(bool show)
 
 namespace
 {
-OutputFilter SafeOutputFilter(int raw) noexcept
+template <typename EnumT>
+constexpr EnumT SafeEnum(int raw, EnumT lo, EnumT hi, EnumT fallback) noexcept
 {
-    return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
-                   raw <= static_cast<int>(OutputFilter::PixelArtSmooth)
-               ? static_cast<OutputFilter>(raw)
-               : OutputFilter::Nearest;
-}
-
-TextureFilter SafeTextureFilter(int raw) noexcept
-{
-    return raw >= static_cast<int>(TextureFilter::Nearest) &&
-                   raw <= static_cast<int>(TextureFilter::PixelArtSmooth)
-               ? static_cast<TextureFilter>(raw)
-               : TextureFilter::Nearest;
-}
-
-DitherMode SafeDitherMode(int raw) noexcept
-{
-    return raw >= static_cast<int>(DitherMode::Auto) && raw <= static_cast<int>(DitherMode::Deband)
-               ? static_cast<DitherMode>(raw)
-               : DitherMode::Auto;
-}
-
-TextureScaleAlgo SafeTextureScaleAlgo([[maybe_unused]] int raw) noexcept
-{
-    return TextureScaleAlgo::Mmpx;
+    return (raw >= static_cast<int>(lo) && raw <= static_cast<int>(hi)) ? static_cast<EnumT>(raw)
+                                                                        : fallback;
 }
 
 VsyncMode ResolveSnapshotVsyncMode(int pending) noexcept
@@ -3213,7 +3191,8 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
     return VideoConfigSnapshot{
         .internal_res = g.present.pending_internal_res,
         .aspect_mode = g.present.present_aspect_mode,
-        .output_filter = SafeOutputFilter(g.present.present_shader),
+        .output_filter = SafeEnum(g.present.present_shader, OutputFilter::SharpBilinear,
+                                  OutputFilter::PixelArtSmooth, OutputFilter::Nearest),
         .post_filter = g.present.post_filter,
         .post_aa_mode = g.present.post_aa_mode,
         .display_effect = g.present.display_effect,
@@ -3230,13 +3209,15 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .weather = g.present.field_effects.weather,
         .color_grade = g.present.field_effects.color_grade,
         .scene_detail = g.present.field_effects.scene_detail,
-        .tex_3d_filter = SafeTextureFilter(g.present.tex_3d_filter),
+        .tex_3d_filter = SafeEnum(g.present.tex_3d_filter, TextureFilter::Nearest,
+                                  TextureFilter::PixelArtSmooth, TextureFilter::Nearest),
         .texture_policy = g.present.texture_policy,
-        .dither_mode = SafeDitherMode(g.present.dither_setting),
+        .dither_mode = SafeEnum(g.present.dither_setting, DitherMode::Auto, DitherMode::Deband,
+                                DitherMode::Auto),
         .color_24bit = g.present.color_24bit,
         .chroma_smooth = g.present.chroma_smooth,
         .aa_mode = g.present.aa_mode,
-        .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
+        .tex_scale_algo = TextureScaleAlgo::Mmpx,
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
         .pbr_shading = g.present.light_controls.pbr_shading,
@@ -3381,34 +3362,27 @@ void ClearTargetsForSoftReset()
 
 void ResetGPUForSoftReset()
 {
-    ActiveGPU().motion_state.frame_replay.Clear();
+    auto& gpu = ActiveGPU();
+    const bool prev_rgb24 = gpu.display_rgb24;
+    gpu.motion_state.frame_replay.Clear();
     Draw_Reset();
-    ActiveGPU().present.scene_aspect.Reset();
-    ActiveGPU().present.guest_draw_tick = 0;
+    gpu.present.scene_aspect.Reset();
+    gpu.present.guest_draw_tick = 0;
+    gpu.movie.Reset();
     ClearUploadCache();
     ReleaseTexScaleCache();
-    ActiveGPU().disp_on = false;
-    ActiveGPU().display_rgb24 = false;
-    ActiveGPU().targets.rgb24_dirty = true;
-    if (ActiveGPU().present.texture_scale > 0 &&
-        ActiveGPU().targets.rgb24_shadow.size() == kVRAMPixels)
-    {
-        std::fill(ActiveGPU().targets.rgb24_shadow.begin(), ActiveGPU().targets.rgb24_shadow.end(),
-                  static_cast<std::uint16_t>(0U));
-        ActiveGPU().targets.rgb24_shadow_valid = true;
-        MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
-    }
-    else
-    {
-        ReleaseRgb24Shadow();
-    }
-    ActiveGPU().draw_offset_x = 0;
-    ActiveGPU().draw_offset_y = 0;
-    ActiveGPU().area_start_x = 0;
-    ActiveGPU().area_start_y = 0;
-    ActiveGPU().area_end_x = kVRAMWidth - 1;
-    ActiveGPU().area_end_y = kVRAMHeight - 1;
-    ActiveGPU().batch.scissor = {0, 0, kVRAMWidth, kVRAMHeight};
+    gpu.disp_on = false;
+    gpu.display_rgb24 = false;
+    gpu.targets.rgb24_dirty = true;
+    TransitionDisplayColorMode(gpu, prev_rgb24);
+    SyncVramShadowNeed(gpu);
+    gpu.draw_offset_x = 0;
+    gpu.draw_offset_y = 0;
+    gpu.area_start_x = 0;
+    gpu.area_start_y = 0;
+    gpu.area_end_x = kVRAMWidth - 1;
+    gpu.area_end_y = kVRAMHeight - 1;
+    gpu.batch.scissor = {0, 0, kVRAMWidth, kVRAMHeight};
     ClearTargetsForSoftReset();
 }
 

@@ -185,17 +185,17 @@ inline constexpr int kMaxRngMode = 3;
 // Diablo-style Dragon Tier bounds (0 Off/Standard .. 20 Dragon Tier XX).
 inline constexpr int kWorldTierMin = 0;
 inline constexpr int kWorldTierMax = 20;
-inline constexpr double kWorldTierPosHpBase = 1.098;
+inline constexpr double kWorldTierPosHpBase = 1.092;
 inline constexpr double kWorldTierPosApBase = 1.055;
-inline constexpr double kWorldTierPosCoreBase = 1.048;
+inline constexpr double kWorldTierPosCoreBase = 1.052;
 inline constexpr double kWorldTierPosDefBase = 1.028;
 inline constexpr double kWorldTierPosAgiBase = 1.028;
-inline constexpr double kWorldTierPosAbilityBase = 1.058;
+inline constexpr double kWorldTierPosAbilityBase = 1.062;
 inline constexpr double kWorldTierPosExpBase = 1.19;
 inline constexpr double kWorldTierPosZennyBase = 1.17;
 inline constexpr int kWorldTierPosRateBonusPerTier = 15;
 inline constexpr int kWorldTierPosPackDivisor = 5;
-inline constexpr double kWorldTierPartyOffenseBase = 1.050;
+inline constexpr double kWorldTierPartyOffenseBase = 1.052;
 inline constexpr double kWorldTierPartyDefenseBase = 1.026;
 inline constexpr double kWorldTierPartyHealBase = 1.038;
 inline constexpr double kWorldTierPartyGrowthBase = 1.022;
@@ -236,16 +236,16 @@ inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyZennyExponent = 1.60;
 
 // Hyperbolic player stat bonus caps and half-saturation constants.
-inline constexpr double kSkillPwrMaxBonusPct = 38.0;
-inline constexpr double kSkillPwrHalfK = 220.0;
-inline constexpr double kMagicIntMaxBonusPct = 44.0;
-inline constexpr double kMagicIntHalfK = 200.0;
+inline constexpr double kSkillPwrMaxBonusPct = 48.0;
+inline constexpr double kSkillPwrHalfK = 190.0;
+inline constexpr double kMagicIntMaxBonusPct = 30.0;
+inline constexpr double kMagicIntHalfK = 250.0;
 inline constexpr double kHealIntMaxBonusPct = 42.0;
 inline constexpr double kHealIntHalfK = 200.0;
 inline constexpr double kBreathHpMaxBonusPct = 36.0;
 inline constexpr double kBreathHpHalfK = 1000.0;
-inline constexpr double kCritAgiMaxBonusPct = 8.0;
-inline constexpr double kCritAgiHalfK = 300.0;
+inline constexpr double kCritAgiMaxBonusPct = 10.0;
+inline constexpr double kCritAgiHalfK = 260.0;
 inline constexpr double kTurnSpeedMaxBonusPct = 20.0;
 inline constexpr double kTurnSpeedHalfK = 240.0;
 

@@ -33,8 +33,11 @@ class ChangedPathsTest(unittest.TestCase):
         cases = [
             (b"M\0CONTRIBUTING.md\0M\0docs/porting.md\0", True),
             (b"M\0AGENTS.md\0M\0docs/coding-style.md\0", True),
+            (b"M\0docs/overlay.md\0M\0docs/rendering.md\0", True),
             (b"M\0docs/a\nb.png\0", False),
             (b"M\0docs/a.md\0", False),
+            (b"M\0docs/tiers.md\0", False),
+            (b"M\0docs/pgxp-spike.md\0", False),
             (b"D\0docs/porting.md\0", False),
             (b"A\0docs/porting.md\0", False),
             (b"T\0docs/porting.md\0", False),

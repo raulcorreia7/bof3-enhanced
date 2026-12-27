@@ -1,10 +1,10 @@
 #include "console/pad_bits.h"
 
 #include "../test_util.h"
+#include "base/feature_flags.h"
 #include "base/math/geometry.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
-#include "engine/feature_flags.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
@@ -958,7 +958,7 @@ void CheckAllSettingsSubViewsUnique(OverlayState& ov, std::set<std::string>& see
         ui::detail::BuildMenuModel(ov, model);
         CheckRowsUnique(model.sub_rows, "page:" + std::string(page), seen_setting_ids);
     }
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         ui::detail::NavigateMenuPage(ov, "gameplay.recovery");
         ov.menu.expanders["gameplay.recovery:advanced"] = true;

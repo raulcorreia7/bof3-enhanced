@@ -43,26 +43,22 @@ Key contracts and limits:
 - [Pack validator](tools/mods/validate_bundle.py): enforces `.pk4` manifest, entry, and 256 MiB / 1,024-entry limits.
 - [Localization](docs/localization.md): overlay menu languages, disc text export, catalog schema, and bitmap glyphs.
 - [Settings and controls](docs/settings.md): TOML configuration schema, `display.opening_movie`, CLI flags, and log paths.
-- [Overlay boundaries](docs/overlay-components.md): where settings menu rows and overlay widgets live.
+- [Overlay](docs/overlay.md): six-tab overlay information architecture, settings menu rows, and widget boundaries.
 - [Virtual disc](docs/virtual-disc.md): `IDiscFileSystem` and `OpenFileDisc` path-addressed disc interface.
 - [Updates and mods](docs/updates.md): launcher updates, universal `schema = 1` component updater (`engine`, `game_module`, `assets`, `mod`), `mod-storage/` preservation, rollback, and catalog downloads.
 
 ## Rendering, Android, and platforms
 
-- [PGXP spike](docs/pgxp-spike.md): subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`).
-- [Motion smoothing architecture](docs/motion-smoothing-architecture.md): pre-projection 3D world-space transform and SE(3) camera interpolation, discontinuity epochs, and high-Hz VRR pacing (`display.rendering.motion_interpolation`).
+- [Rendering](docs/rendering.md): PGXP subpixel precision, widescreen/ultrawide, 60-240+ fps pre-projection motion smoothing, and clean RGB24 video transitions.
 - [Android cross-build](docs/building.md#android-cross-build): NDK/SDK setup, `make android` ABIs (`arm64-v8a`, `x86_64`), signing, touch controls, and `make android-test`.
 - [Porting and parity](docs/porting.md): adding platform presets and lockstep divergence workflow.
-- [Tiers and feature modules](docs/tiers.md): Classic vs Enhanced contract and `--vanilla` faithful baseline.
-- [Classic contract](docs/classic.md): Classic host policies, link graph, and speedrun media checks.
+- [Classic and edition contract](docs/classic.md): Classic vs Enhanced contract, feature modules, `--vanilla` faithful baseline, and `bof3-classic-headless`.
 - [Quality-of-life design](docs/qol.md): design decisions for picture, sound, controls, and saves.
 
 ## Verification, testing, and releases
 
-- [Testing](docs/testing.md): test layer selection, doctest suite, gameplay checks, and checkpoint replay.
-- [Routes](docs/routes.md): scripted simulation route syntax and crash bundle replay.
-- [Observing runs](docs/observe.md): `report.json` (schema 1), headless screenshots, and runtime tracing.
-- [VBlank timing](docs/timing.md): seven-column digest log cadence analysis.
+- [Testing](docs/testing.md): test layer selection, doctest suite, gameplay checks, checkpoints, `report.json`/tracing, and UI/graphics verification matrix.
+- [Routes and timing](docs/routes.md): scripted simulation route syntax, crash bundle replay, retail cases, and VBlank digest cadence analysis.
 - [Benchmarking](docs/benchmarking.md): local performance harness (`tools/bench.py`).
 - [Dev Room](docs/dev-room.md): developer-mode debugging workbench and registration API.
 - [Developer mode](docs/developer-mode.md): `--dev-mode`, hotkeys, live hot reload, console commands with Tab completion, Profiler HUD, and Inspector panel.

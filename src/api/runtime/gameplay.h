@@ -210,6 +210,18 @@ struct CheatFrame
     std::uint32_t level_lock = 0U;
 };
 
+enum class GameInputAction : std::uint8_t
+{
+    Interact = 0, // Field talk / examine / world enter (INPUT_SLOT_SPEAK)
+    Run = 1, // Field / world dash (INPUT_SLOT_MOVE)
+    Menu = 2, // Open camp / field menu (INPUT_SLOT_MENU)
+    View = 3, // Camera view / rotate (INPUT_SLOT_VIEW)
+    Change = 4, // Switch party leader (INPUT_SLOT_CHANGE)
+    Action = 5, // Personal action / world guide (INPUT_SLOT_ACTION)
+    Confirm = 6, // Confirm in menus / battle / victory / dialogs (INPUT_SLOT_CONFIRM)
+    Cancel = 7, // Cancel in menus / battle / card-save / dialogs (INPUT_SLOT_CANCEL)
+};
+
 struct Gameplay
 {
     void (*apply_cheats)(const CheatFrame& frame) = nullptr;
@@ -226,6 +238,8 @@ struct Gameplay
     bool (*poll_feedback)(FeedbackEvent& out) = nullptr;
     void (*reset_feedback)() = nullptr;
     int (*read_effective_dragon_tier)() = nullptr;
+    bool (*read_victory_stage)(int& ui_step, int& ui_mode) = nullptr;
+    std::uint16_t (*read_action_mask)(GameInputAction action) = nullptr;
 };
 
 } // namespace runtime

@@ -293,11 +293,12 @@ public:
     }
 
     void AfterVBlank(const RouterOutput& router, bool presented, const FrameSample& sample,
-                     bool allow_rewind_capture = true)
+                     bool allow_rewind_capture = true,
+                     ui::FastForwardPoll ff_poll = ui::FastForwardPoll::PollNow)
     {
         if (m_instance != nullptr)
         {
-            m_instance->AfterVBlank(router, presented, sample, allow_rewind_capture);
+            m_instance->AfterVBlank(router, presented, sample, allow_rewind_capture, ff_poll);
         }
     }
 
@@ -503,5 +504,24 @@ void RunGameLoop(Session& app, platform::gfx::IHostVideo& video,
 void TrySaveSuspendState(const Session& app, const runtime::Machine& machine);
 bool TryWriteSaveSnapshot(const Session& app, int status);
 void ShutdownSession(Session& app, int status, const char* why);
+
+// Cross-TU session boot/binding helpers shared between session_boot.cpp and session_bindings.cpp.
+void SyncEffectiveMotion(const Session& app) noexcept;
+void SyncMemCardSelection(Session& app);
+[[nodiscard]] SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app);
+[[nodiscard]] runtime::ProbeConfig BuildAchievementsConfig(const Session& app);
+void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres);
+void OnOverlaySettingsChanged(Session& app);
+void InstallWindowedServices(Session& app, psx::IDiscSource& disc,
+                             platform::gfx::IHostVideo& video);
+void HoldHangWatch(Session& app, bool held) noexcept;
+void BeginCrashBackupSession(Session& app);
+[[nodiscard]] bool RegisterGameplayFeatures(Session& app);
+[[nodiscard]] bool RegisterDisplayAndToolFeatures(Session& app);
+[[nodiscard]] bool EnableRunFeatures(Session& app);
+[[noreturn]] void FinishOnHang(int status, const char* reason, void* user);
+[[nodiscard]] std::filesystem::path ResolveCrashRoot(const Session& app);
+[[nodiscard]] std::filesystem::path ResolveBackupDir(const Session& app);
+[[nodiscard]] bool PrepareInitialSnapshot(Session& app);
 
 } // namespace runtime

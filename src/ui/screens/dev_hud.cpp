@@ -221,6 +221,14 @@ void DrawSubsystemHeader(const Canvas& c, float x0, float x1, float y, float fh)
     DrawHUDLine(c, {x0 + (w * kFracMax), y}, fh, kMutedColor, "max", true);
 }
 
+template <std::size_t N, typename... Args>
+std::string_view FormatStack(std::array<char, N>& buf, std::format_string<Args...> fmt,
+                             Args&&... args) noexcept
+{
+    const auto res = std::format_to_n(buf.data(), N, fmt, std::forward<Args>(args)...);
+    return {buf.data(), static_cast<std::size_t>(res.out - buf.data())};
+}
+
 void DrawSubsystemRow(const Canvas& c, float x0, float x1, float y, float fh,
                       const SubsystemProfileRow& row, Color4 name_col)
 {
@@ -230,13 +238,17 @@ void DrawSubsystemRow(const Canvas& c, float x0, float x1, float y, float fh,
     constexpr float kFracMax = 0.86F;
     const float w = x1 - x0;
     const float name_w = (w * kFracP50) - 4.0F;
+    std::array<char, 32> num_buf{};
     DrawHUDLine(c, {x0, y}, fh, name_col, c.Fit(row.name, fh, name_w));
-    DrawTabular(c, {x0 + (w * kFracP50), y}, fh, name_col, std::format("{:.2f}", row.p50_ms));
+    DrawTabular(c, {x0 + (w * kFracP50), y}, fh, name_col,
+                FormatStack(num_buf, "{:.2f}", row.p50_ms));
     DrawTabular(c, {x0 + (w * kFracP95), y}, fh,
                 row.p95_ms > kTargetFrameMs ? kWarnColor : name_col,
-                std::format("{:.2f}", row.p95_ms));
-    DrawTabular(c, {x0 + (w * kFracP99), y}, fh, name_col, std::format("{:.2f}", row.p99_ms));
-    DrawTabular(c, {x0 + (w * kFracMax), y}, fh, name_col, std::format("{:.2f}", row.max_ms));
+                FormatStack(num_buf, "{:.2f}", row.p95_ms));
+    DrawTabular(c, {x0 + (w * kFracP99), y}, fh, name_col,
+                FormatStack(num_buf, "{:.2f}", row.p99_ms));
+    DrawTabular(c, {x0 + (w * kFracMax), y}, fh, name_col,
+                FormatStack(num_buf, "{:.2f}", row.max_ms));
 }
 
 void DrawProfilerHeader(const Canvas& c, const Rect& panel, float pad, float fh,
@@ -245,7 +257,8 @@ void DrawProfilerHeader(const Canvas& c, const Rect& panel, float pad, float fh,
     const ReloadBadge badge = ComputeReloadBadge(snapshot);
     const float y = panel.y0 + pad;
     DrawHUDLine(c, {panel.x0 + pad, y}, fh, ui_theme.accent, "PROFILER", true);
-    const std::string tag = std::format("Reload: {}", badge.label);
+    std::array<char, 64> tag_buf{};
+    const std::string_view tag = FormatStack(tag_buf, "Reload: {}", badge.label);
     const float tag_w = c.Measure(tag, fh, true).x;
     const float tag_x = panel.x1 - pad - tag_w;
     DrawHUDLine(c, {tag_x, y}, fh, badge.color, tag, true);
@@ -526,15 +539,18 @@ void DrawProfilerBody(const Canvas& c, const Rect& panel, float pad, float fh, f
     const float x0 = panel.x0 + pad;
     const float x1 = panel.x1 - pad;
     float y = panel.y0 + pad + line_h;
-    const std::string summary = std::format("{:.1f} fps  {:.2f} ms  f#{}", snapshot.fps,
-                                            snapshot.frame_ms, snapshot.frame_index);
+    std::array<char, 96> summary_buf{};
+    const std::string_view summary =
+        FormatStack(summary_buf, "{:.1f} fps  {:.2f} ms  f#{}", snapshot.fps, snapshot.frame_ms,
+                    snapshot.frame_index);
     DrawTabular(c, {x0, y}, fh, ui_theme.text_primary, summary, true);
     DrawBudgetPill(c, x1, y, fh, snapshot.frame_ms);
     y += line_h;
     DrawSparkline(c, {x0, y, x1, y + spark_h}, snapshot.frametime_samples_ms);
     y += spark_h + (pad * kHalf);
-    const std::string gpu = std::format("GPU  B:{}  T:{}  H:{}", snapshot.gpu_batches,
-                                        snapshot.gpu_tris, snapshot.gpu_hazards);
+    std::array<char, 96> gpu_buf{};
+    const std::string_view gpu = FormatStack(gpu_buf, "GPU  B:{}  T:{}  H:{}", snapshot.gpu_batches,
+                                             snapshot.gpu_tris, snapshot.gpu_hazards);
     DrawTabular(c, {x0, y}, fh, kMutedColor, gpu);
     y += line_h;
     DrawSubsystemHeader(c, x0, x1, y, fh);

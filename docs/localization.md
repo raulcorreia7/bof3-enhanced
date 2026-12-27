@@ -195,16 +195,16 @@ language pack.
 
 ## Import official regional discs or PC-port text
 
-`tools/import_localization.py` uses only the Python standard library (zero Pillow dependency). It
-reads user-supplied official regional PS1/PSP disc images (`.bin`/`.iso`), extracted text dumps, or
-2001 PC-port localization files (`US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`) at
-runtime, validates `version = 1` TOML rules and control-code parity against an optional reference
-export, and writes a deterministic `bof3-locale-<lang>.pk4` archive.
+`tools/l10n_tool.py import` uses only the Python standard library (zero Pillow dependency). It reads
+user-supplied official regional PS1/PSP disc images (`.bin`/`.iso`), extracted text dumps, or 2001
+PC-port localization files (`US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`) at runtime,
+validates `version = 1` TOML rules and control-code parity against an optional reference export, and
+writes a deterministic `bof3-locale-<lang>.pk4` archive.
 
 ```sh
-python3 tools/import_localization.py --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.pk4"
-python3 tools/import_localization.py --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.pk4"
-python3 tools/import_localization.py --source "$HOME/bof3-eu.bin" --validate-only
+python3 tools/l10n_tool.py import --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.pk4"
+python3 tools/l10n_tool.py import --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.pk4"
+python3 tools/l10n_tool.py import --source "$HOME/bof3-eu.bin" --validate-only
 ```
 
 Do not commit retail disc scripts, extracted regional dumps, or PC-port text files to any

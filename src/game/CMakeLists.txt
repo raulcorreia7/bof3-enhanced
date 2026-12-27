@@ -179,7 +179,7 @@ function(add_game_object_library target)
     if(ARG_INCLUDE_DIRS)
         target_include_directories(${target} PRIVATE ${ARG_INCLUDE_DIRS})
     endif()
-    target_link_libraries(${target} PRIVATE psyq_compat)
+    target_link_libraries(${target} PRIVATE psyq_compat project_options)
     if(NOT ARG_C_ONLY)
         target_link_libraries(${target} PRIVATE scaling)
     endif()
@@ -189,7 +189,7 @@ function(add_game_object_library target)
     endif()
 endfunction()
 
-bof3_add_pch_anchor(bof3_game_port_pch NO_WARNINGS LIBS psyq_compat COMPILE_OPTIONS ${_port_c_args})
+bof3_add_pch_anchor(bof3_game_port_pch NO_WARNINGS LIBS psyq_compat project_options COMPILE_OPTIONS ${_port_c_args})
 add_game_object_library(bof3_data_tables SOURCES mods/data_tables.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     add_game_object_library(bof3_title_menu SOURCES title/title_menu.cpp party/inventory_edit.cpp
@@ -227,7 +227,8 @@ add_game_object_library(bof3_party_editor
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api")
 target_sources(bof3_party_editor PRIVATE "${_hook_hdr}")
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_game_object_library(bof3_dev_room SOURCES dev/dev_room.cpp
+    add_game_object_library(bof3_dev_room
+        SOURCES dev/dev_room.cpp dev/dev_room_layout.cpp dev/dev_room_world.cpp dev/dev_room_catalog.cpp
         PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/game"
         INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api" "${PROJECT_SOURCE_DIR}/src")
 endif()

@@ -436,24 +436,25 @@ static int TestFastRun(void)
     g_Game.members[0].header.mode = FIELD_SCRIPTED_MODE;
     CHECK(RunsAt(RETAIL_RUN_RATE, 2));
 
-    /* Walking speed (index 3, rate 4, timer 4) now scales too and restores speed index. */
+    /* Walking speed (index 3, rate 4, timer 4) stays at retail speed so slowdown/walk is never
+     * overridden by Fast Run. */
     SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
     Area_RunWalk();
-    CHECK(SELF(Actor)->timer == 2 &&
+    CHECK(SELF(Actor)->timer == 4 &&
           g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
     SetFastRunSpeed(50);
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
     Area_RunWalk();
-    CHECK(SELF(Actor)->timer == 8 &&
+    CHECK(SELF(Actor)->timer == 4 &&
           g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
     SetFastRunSpeed(25);
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
     Area_RunWalk();
-    CHECK(SELF(Actor)->timer == 8 &&
+    CHECK(SELF(Actor)->timer == 4 &&
           g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
     SetFastRunSpeed(100);
     ResetRunner(FACING_RIGHT);

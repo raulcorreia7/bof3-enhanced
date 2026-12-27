@@ -1,0 +1,441 @@
+#pragma once
+
+#include "platform/video/sdl/sdl_state.h"
+
+namespace platform::gfx
+{
+
+enum class OverlayLayerState : std::uint8_t
+{
+    Empty = 0,
+    Cleared = 1,
+    Drawn = 2,
+};
+
+struct DisplayPageState
+{
+    FieldEnvironment environment{};
+    bool light = false;
+    bool light_sources = false;
+    bool material_normal = false;
+    bool battle_reveal = false;
+    bool battle_reveal_midpoint = false;
+    bool scene_depth = false;
+    bool scene_depth_midpoint = false;
+    float projection_focal = 0.0F;
+    OverlayLayerState game_ui = OverlayLayerState::Empty;
+    OverlayLayerState top_fade = OverlayLayerState::Empty;
+    std::optional<std::uint64_t> light_tick;
+
+    [[nodiscard]] bool HasGameUI() const noexcept { return game_ui == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasTopFade() const noexcept { return top_fade == OverlayLayerState::Drawn; }
+
+    [[nodiscard]] bool HasOverlayLayers() const noexcept { return HasGameUI() || HasTopFade(); }
+
+    [[nodiscard]] bool HasSceneDepth(bool midpoint) const noexcept
+    {
+        return midpoint ? scene_depth_midpoint : scene_depth;
+    }
+
+    [[nodiscard]] bool HasBattleReveal(bool midpoint) const noexcept
+    {
+        return midpoint ? battle_reveal_midpoint : battle_reveal;
+    }
+
+    void ClearOverlayLayers() noexcept { game_ui = top_fade = OverlayLayerState::Empty; }
+
+    void ClearLightAndReveal() noexcept
+    {
+        light = battle_reveal = battle_reveal_midpoint = false;
+        scene_depth = scene_depth_midpoint = false;
+        light_tick.reset();
+    }
+
+    void ClearAuxAttachments() noexcept
+    {
+        projection_focal = 0.0F;
+        material_normal = battle_reveal = battle_reveal_midpoint = scene_depth =
+            scene_depth_midpoint = false;
+        ClearOverlayLayers();
+    }
+
+    void BeginLight(const FieldEnvironment& env, bool has_sources, std::uint64_t tick) noexcept
+    {
+        environment = env;
+        light = true;
+        light_sources = has_sources;
+        light_tick = tick;
+        ClearAuxAttachments();
+    }
+
+    void MirrorFrom(const DisplayPageState& src, std::uint64_t tick) noexcept
+    {
+        environment = src.environment;
+        light = true;
+        light_sources = src.light_sources;
+        material_normal = src.material_normal;
+        battle_reveal = src.battle_reveal;
+        scene_depth = src.scene_depth;
+        projection_focal = src.projection_focal;
+        battle_reveal_midpoint = scene_depth_midpoint = false;
+        light_tick = tick;
+        ClearOverlayLayers();
+    }
+
+    void Reset() noexcept { *this = {}; }
+};
+
+struct SceneFadeState
+{
+    static constexpr std::uint64_t kMaxFadeGap = 60U;
+    static constexpr float kFadePerTick = 0.125F;
+    static constexpr float kTransitionFadeFloor = 0.25F;
+
+    float value = 1.0F;
+    std::uint64_t last_tick = 0U;
+    bool active = false;
+    SceneEnvironment region = SceneDefault;
+
+    void Reset() noexcept
+    {
+        value = 1.0F;
+        active = false;
+    }
+
+    float Step(SceneEnvironment next_region, std::uint64_t tick, bool prev_outside,
+               bool cur_outside) noexcept
+    {
+        if (!active)
+        {
+            value = 1.0F;
+            region = next_region;
+            last_tick = tick;
+            active = true;
+            return 1.0F;
+        }
+        if (tick > last_tick)
+        {
+            const std::uint64_t dt = tick - last_tick;
+            const bool crossed = prev_outside != cur_outside && dt <= kMaxFadeGap;
+            value = crossed ? std::min(value, kTransitionFadeFloor)
+                            : std::min(1.0F, value + (static_cast<float>(dt) * kFadePerTick));
+            last_tick = tick;
+            region = next_region;
+        }
+        else if (tick < last_tick)
+        {
+            value = 1.0F;
+            last_tick = tick;
+            region = next_region;
+        }
+        return value;
+    }
+};
+
+struct GPUPresentConfig
+{
+    bool debug_show_vram = false;
+    bool present_linear = false;
+    int present_shader = static_cast<int>(OutputFilter::Nearest);
+    PostFilter post_filter = PostFilter::None;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    DisplayEffect display_effect = DisplayEffect::None;
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    LightControls light_controls;
+    FieldEffects field_effects;
+    PostEffects post_effects;
+    GpuFeatureCapabilities feature_caps{};
+    std::array<DisplayPageState, 2> pages{};
+    psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
+    psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
+    LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
+    std::optional<FieldEnvironment> pending_world_env;
+    SceneFadeState scene_fade{};
+
+    bool render_overrides_scene = false;
+    bool render_overrides_any = false;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
+    PendingBattleReveal pending_battle_reveal{};
+    SustainedAuraCallback sustained_aura_cb = nullptr;
+    std::optional<std::uint64_t> last_weather_tick;
+    float last_weather_cam_x = 0.0F;
+    float last_weather_cam_y = 0.0F;
+    std::uint16_t last_weather_area_id = 0xFFFFU;
+    bool cam_delta_valid = false;
+
+    [[nodiscard]] RadianceLightMode LightMode() const noexcept
+    {
+        return ResolveRadianceLightMode(radiance_cascades, light_controls.radiance_all_lighting);
+    }
+
+    [[nodiscard]] bool BattleRevealEnabled() const noexcept
+    {
+        return battle_occlusion_mode != BattleOcclusionMode::Off;
+    }
+
+    [[nodiscard]] bool BattleRevealActiveFor(SceneEnvironment region) const noexcept
+    {
+        return BattleRevealEnabled() && (region == SceneBattle || region == SceneOutdoorBattle);
+    }
+
+    [[nodiscard]] bool SceneEffectsEnabled() const noexcept
+    {
+        return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled() ||
+               field_effects.surface_sheen != 0 || render_overrides_scene;
+    }
+
+    [[nodiscard]] bool PostNeedsDepth() const noexcept
+    {
+        return (post_effects.depth_of_field != 0 || field_effects.depth_fog != 0 ||
+                post_aa_mode == PostAaMode::Smaa) &&
+               feature_caps.supports_scene_depth_mrt && feature_caps.tier != GpuFeatureTier::Basic;
+    }
+
+    [[nodiscard]] bool TerrainAa() const noexcept
+    {
+        return light_controls.diorama_details &&
+               (post_aa_mode != PostAaMode::None || aa_mode == AntiAliasMode::Ssaa2x);
+    }
+
+    [[nodiscard]] bool LightingEnabled() const noexcept
+    {
+        return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any ||
+               PostNeedsDepth() || TerrainAa();
+    }
+
+    [[nodiscard]] bool LayerIsolationEligible(bool display_rgb24,
+                                              bool has_wide_target) const noexcept
+    {
+        if (display_rgb24 || debug_show_vram || !has_wide_target ||
+            layer_isolation_debug == LayerIsolationDebugMode::Disabled)
+        {
+            return false;
+        }
+        return (light_controls.diorama_details && hdr.tonemap != TonemapMode::None) ||
+               LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
+               dither_setting == static_cast<int>(DitherMode::Deband) ||
+               layer_isolation_debug != LayerIsolationDebugMode::Composite ||
+               HasActiveWeatherParticles(pages[0].environment.area_id) ||
+               HasActiveWeatherParticles(pages[1].environment.area_id);
+    }
+
+    enum class WidescreenModeKind : std::uint8_t
+    {
+        Off = 0,
+        Auto = 1,
+        Preset = 2,
+        ManualCols = 3,
+    };
+
+    struct WidescreenConfig
+    {
+        WidescreenModeKind kind = WidescreenModeKind::Off;
+        int preset_or_cols = 0;
+        bool dirty = false;
+
+        [[nodiscard]] bool IsAuto() const noexcept { return kind == WidescreenModeKind::Auto; }
+
+        [[nodiscard]] bool IsPreset() const noexcept { return kind == WidescreenModeKind::Preset; }
+
+        [[nodiscard]] bool IsDynamic() const noexcept { return IsAuto() || IsPreset(); }
+    };
+
+    std::array<int, 4> glow_colors = {-1, -1, -1, -1};
+    TexturePolicy texture_policy = TexturePolicy::All;
+    AspectMode present_aspect_mode = AspectMode::Fit;
+    WidescreenConfig widescreen{};
+    enum class SceneAspectMode : std::uint8_t
+    {
+        Unscoped = 0,
+        ExplicitWide = 1,
+        Explicit4x3 = 2,
+    };
+
+    struct SceneAspectState
+    {
+        static constexpr std::uint64_t kWorldFrameLifetime = 4U;
+
+        bool keep_overscan = false;
+        SceneAspectMode mode = SceneAspectMode::Unscoped;
+        std::optional<std::uint64_t> world_tick_lease;
+
+        [[nodiscard]] bool IsWidescreen(std::uint64_t draw_tick) const noexcept
+        {
+            if (!keep_overscan || mode == SceneAspectMode::ExplicitWide)
+            {
+                return true;
+            }
+            return mode != SceneAspectMode::Explicit4x3 && world_tick_lease.has_value() &&
+                   draw_tick <= *world_tick_lease + kWorldFrameLifetime;
+        }
+
+        // Returns true when transitioning Wide -> 4:3 so the display target rebuilds.
+        bool OnSceneLayer(std::uint8_t env_flags, psx::SceneLayer layer, bool display_rgb24,
+                          std::uint64_t vblank_tick) noexcept;
+
+        void OnWorldLease(std::uint64_t vblank_tick) noexcept
+        {
+            if (keep_overscan)
+            {
+                world_tick_lease = vblank_tick;
+            }
+        }
+
+        void SetKeepOverscan(bool enabled) noexcept
+        {
+            keep_overscan = enabled;
+            if (!enabled)
+            {
+                mode = SceneAspectMode::Unscoped;
+            }
+        }
+
+        void Reset() noexcept
+        {
+            mode = SceneAspectMode::Unscoped;
+            world_tick_lease.reset();
+        }
+    };
+
+    SceneAspectState scene_aspect{};
+    int present_widescreen_extra_cols = 0;
+    std::uint64_t guest_draw_tick = 0;
+    int dither_setting = 0;
+    bool dither_force_on = false;
+    bool color_24bit = false;
+    bool chroma_smooth = false;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    int tex_3d_filter = 0;
+    int pixel_art_smoothing = 0;
+    int texture_scale = 0;
+    int texture_scale_algo = static_cast<int>(platform::gfx::TextureScaleAlgo::Mmpx);
+    bool display_target_dirty = false;
+    bool flash_reduction = false;
+    float shake_dx = 0.0F;
+    float shake_dy = 0.0F;
+    float frame_flash_peak = 0.0F;
+    float flash_damp_alpha = 0.0F;
+    SDL_Rect last_dst_rect{0, 0, 0, 0};
+
+    unsigned grid_src_w = 1;
+    unsigned grid_dst_w = 1;
+    bool display_pal = false;
+    int cur_disp_w = -1;
+    int cur_disp_h = -1;
+    int disp_v_lines = static_cast<int>(platform::gfx::detail::kDefaultDisplayHeight);
+
+    unsigned internal_res = 1;
+    unsigned pending_internal_res = 1;
+    int win_w = platform::gfx::detail::kDefaultWindowWidth;
+    int win_h = platform::gfx::detail::kDefaultWindowHeight;
+    PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
+    std::optional<PsyzVsyncMode> pending_vsync_mode;
+
+    [[nodiscard]] PsyzVsyncMode EffectiveVsyncMode() const noexcept
+    {
+        return pending_vsync_mode.value_or(vsync_mode);
+    }
+
+    int applied_present_mode = -1;
+    int applied_swapchain_composition = -1;
+    HdrConfig hdr{};
+    HdrSwapchainMode active_hdr_mode = HdrSwapchainMode::Sdr;
+    bool use_driver_vsync = false;
+
+    [[nodiscard]] bool HdrActive() const noexcept
+    {
+        return active_hdr_mode != HdrSwapchainMode::Sdr;
+    }
+
+    double target_fps = platform::gfx::detail::kNtscFps;
+    double target_frame_us =
+        platform::gfx::detail::kMicrosPerSecond / platform::gfx::detail::kNtscFps;
+    std::uint64_t perf_freq = 0;
+    std::uint64_t last_frame_time = 0;
+    std::uint64_t finish_time = 0;
+    // Swapchain acquire blocks on vsync; kept out of the frame's draw time.
+    std::uint64_t acquire_wait_ticks = 0;
+    PsyzVideoStats stats{};
+    std::uint32_t frame_batches = 0;
+    std::uint32_t frame_triangles = 0;
+    std::uint32_t frame_hazard_flushes = 0;
+    std::uint32_t last_batches = 0;
+    std::uint32_t last_triangles = 0;
+    std::uint32_t last_hazard_flushes = 0;
+};
+
+struct GPUMotionState
+{
+    int motion_interpolation_mode = 0;
+    bool replay_world_layer = false;
+    bool replay_dirty = false;
+    platform::gfx::detail::FieldMotion motion;
+    platform::gfx::detail::FrameReplayLog frame_replay;
+};
+
+enum class MoviePhase : std::uint8_t
+{
+    Idle = 0,
+    Armed = 1,
+    Playing = 2,
+    Finished = 3
+};
+
+struct MoviePlaybackState
+{
+    std::unique_ptr<IMovieSource> source;
+    MoviePhase phase = MoviePhase::Idle;
+    std::uint64_t start_tick = 0U;
+    std::optional<std::uint64_t> last_tick;
+    void Arm(std::unique_ptr<IMovieSource> next) noexcept;
+    void StartIfArmed(std::uint64_t now_tick) noexcept;
+    void Reset() noexcept;
+};
+
+enum class PresentTargetKind : std::uint8_t
+{
+    Blank = 0,
+    DebugVram = 1,
+    Rgb24Movie = 2,
+    Rgb24Native = 3,
+    FieldMidpoint = 4,
+    WideTarget = 5,
+    DisplayScaled = 6,
+    Vram1x = 7,
+};
+
+struct GPUContext : psx::GPURegisters
+{
+    std::unique_ptr<ITextureSource> textures;
+    MoviePlaybackState movie;
+
+    GPUDeviceResources res;
+    GPUVramTargets targets;
+    GPUBatchState batch;
+    GPUTexScaleCache tex_cache;
+    GPUPresentConfig present;
+    GPUMotionState motion_state;
+
+    [[nodiscard]] bool SceneEffectsEnabled() const noexcept
+    {
+        return present.SceneEffectsEnabled();
+    }
+
+    [[nodiscard]] bool LightingEnabled() const noexcept { return present.LightingEnabled(); }
+
+    platform::gfx::IOverlayHooks* overlay_hooks = nullptr;
+    platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;
+    platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
+    void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
+    void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
+                               const SDL_Rect&, const SDL_Rect&, int) = nullptr;
+    void (*flatten_layer_pages_fn)(SDL_GPUCommandBuffer*, std::size_t) = nullptr;
+    platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
+    void (*post_warm_fn)() = nullptr;
+    void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
+    void* gpu_rebuild_user = nullptr;
+};
+
+} // namespace platform::gfx

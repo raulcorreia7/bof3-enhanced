@@ -66,10 +66,13 @@ bof3_add_library(
         screens/console.cpp
         screens/dev_hud.cpp
         screens/dev_room.cpp
+        screens/dev_room_combat_tabs.cpp
+        screens/dev_room_world_tabs.cpp
         screens/disc_picker.cpp
         screens/hud.cpp
         screens/memcard_view.cpp
         screens/menu.cpp
+        screens/menu_tabs.cpp
         screens/mods_view.cpp
         screens/overlay.cpp
         screens/party_editor_view.cpp
@@ -87,7 +90,6 @@ bof3_add_library(
         screens/ui_module_entry.cpp
         screens/update_prompt.cpp
         screens/views.cpp
-        screens/widescreen_gap.cpp
     HEADERS
         screens/text_layer.h
         menu/menu_contracts.h
@@ -102,7 +104,6 @@ bof3_add_library(
         screens/ui_module_abi.h
         screens/update_prompt.h
         screens/views.h
-        screens/widescreen_gap.h
     PUBLIC_LIBS ui_toolkit features engine_core video_sdl
     PRIVATE_LIBS tomlpp
 )

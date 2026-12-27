@@ -1,6 +1,7 @@
 #include "runtime/gameplay.h"
 
 #include "console/cdrom/disc.h"
+#include "console/pad_bits.h"
 #include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
@@ -34,6 +35,8 @@ extern "C"
     void CheatSetNoEncounters(int enabled);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
+    int CheatReadVictoryStage(int* ui_step, int* ui_mode);
+    std::uint16_t CheatReadInputActionMask(int action);
     void CheatPlaySpellCritVoice(int actor);
     void CheatTriggerSpellCritFlash(int actor);
     // NOLINTBEGIN(readability-identifier-naming)
@@ -45,6 +48,7 @@ extern "C"
     void SetFastRun(int enabled);
     void SetFastRunSpeed(int percent);
     void CheatsReset(void);
+    int NativeReadScenePhase(void);
 }
 
 namespace bof3
@@ -405,6 +409,51 @@ bool SwapPartySlot(int slot, int char_id)
     return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
+int ReadEffectiveDragonTier()
+{
+    const auto phase = static_cast<runtime::ScenePhase>(NativeReadScenePhase());
+    if (phase != runtime::ScenePhase::Gameplay && phase != runtime::ScenePhase::InGameMenu &&
+        phase != runtime::ScenePhase::DevRoom)
+    {
+        return 0;
+    }
+    return Rewards_GetEffectiveWorldTier();
+}
+
+bool ReadVictoryStage(int& ui_step, int& ui_mode)
+{
+    return CheatReadVictoryStage(&ui_step, &ui_mode) != 0;
+}
+
+std::uint16_t DefaultActionMask(runtime::GameInputAction action) noexcept
+{
+    switch (action)
+    {
+    case runtime::GameInputAction::Interact:
+    case runtime::GameInputAction::Confirm:
+        return psx::detail::kCross;
+    case runtime::GameInputAction::Run:
+        return psx::detail::kCircle;
+    case runtime::GameInputAction::Menu:
+        return psx::detail::kSquare;
+    case runtime::GameInputAction::View:
+        return psx::detail::kR1;
+    case runtime::GameInputAction::Change:
+        return psx::detail::kL1;
+    case runtime::GameInputAction::Action:
+    case runtime::GameInputAction::Cancel:
+        return psx::detail::kTriangle;
+    }
+    return 0U;
+}
+
+std::uint16_t ReadActionMask(runtime::GameInputAction action)
+{
+    const std::uint16_t mask =
+        psx::detail::FromPsyqMask(CheatReadInputActionMask(static_cast<int>(action)));
+    return mask != 0U ? mask : DefaultActionMask(action);
+}
+
 } // namespace
 
 runtime::Gameplay GameplayServices() noexcept
@@ -439,7 +488,9 @@ runtime::Gameplay GameplayServices() noexcept
         .set_feedback_enabled = &SetFeedbackEnabled,
         .poll_feedback = &PollFeedback,
         .reset_feedback = &ResetFeedback,
-        .read_effective_dragon_tier = &Rewards_GetEffectiveWorldTier,
+        .read_effective_dragon_tier = &ReadEffectiveDragonTier,
+        .read_victory_stage = &ReadVictoryStage,
+        .read_action_mask = &ReadActionMask,
     };
 }
 

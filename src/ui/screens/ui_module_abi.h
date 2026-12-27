@@ -34,6 +34,12 @@ namespace ui
 struct OverlayConfig;
 enum class CrashRecoveryChoice : std::uint8_t;
 
+enum class FastForwardPoll : std::uint8_t
+{
+    PollNow = 0,
+    AlreadyPolled,
+};
+
 inline constexpr std::uint32_t kUIModuleMagic = 0x55494D44U;
 inline constexpr std::uint32_t kUIModuleABIVersion = 1U;
 inline constexpr const char* kUIModuleEntrySymbol = "EngineUIModuleInit";
@@ -73,8 +79,8 @@ public:
     virtual std::uint16_t FilterTitleSettingsPad(std::uint16_t pad) = 0;
     virtual void PollFastForward(const runtime::RouterOutput& router) = 0;
     virtual void AfterVBlank(const runtime::RouterOutput& router, bool presented,
-                             const runtime::FrameSample& sample,
-                             bool allow_rewind_capture = true) = 0;
+                             const runtime::FrameSample& sample, bool allow_rewind_capture = true,
+                             FastForwardPoll ff_poll = FastForwardPoll::PollNow) = 0;
     virtual void ResetRewindHistory(std::uint64_t current_vsync) = 0;
 
     [[nodiscard]] virtual UIHotReloadSnapshot CaptureHotReloadState() const noexcept = 0;

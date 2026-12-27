@@ -1374,6 +1374,37 @@ std::vector<SettingSweepRow> RunSettingsMatrixDomain(const BalanceConfig& cfg, i
             }
             r.max_val = std::max(r.max_val, static_cast<double>(reinf));
         }
+        for (const int wt : {1, 5, 7, 10, 15, 20})
+        {
+            const auto chances =
+                scaling::ComputeEncounterSpawnChances(0, 0, 0, 30, wt, scaling::kEnemyPackAdaptive);
+            ++r.samples;
+            if (chances[0] != 0x10U || chances[7] >= 0x10U)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+            int min_roll = 99;
+            int max_roll = -1;
+            for (std::uint64_t seed = 0U; seed < 100U; ++seed)
+            {
+                const int rolled = scaling::RollDynamicReinforcementCount(
+                    0, 0, 0, 30, wt, scaling::kEnemyPackAdaptive, seed);
+                ++r.samples;
+                if (rolled < 0 || rolled > 3)
+                {
+                    r.bounds_ok = false;
+                    ++r.violations;
+                }
+                min_roll = std::min(min_roll, rolled);
+                max_roll = std::max(max_roll, rolled);
+            }
+            if (min_roll >= max_roll)
+            {
+                r.bounds_ok = false;
+                ++r.violations;
+            }
+        }
         std::int64_t prev_hp = 0;
         for (int bmode = 0; bmode <= scaling::kMaxBossScalingMode; ++bmode)
         {

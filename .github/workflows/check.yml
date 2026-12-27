@@ -81,6 +81,20 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: ".github/workflows/check.yml"
+      - if: runner.environment != 'self-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/opt/slang-2026.24.2
+          key: slang-linux-x86_64-2026.24.2
+      - name: Ensure pinned Slang shader compiler
+        run: |
+          SLANG_DIR="$HOME/.local/opt/slang-2026.24.2"
+          if [ ! -x "$SLANG_DIR/bin/slangc" ]; then
+            mkdir -p "$SLANG_DIR"
+            curl -fsSL https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-linux-x86_64.tar.gz \
+              | tar -xz -C "$SLANG_DIR"
+          fi
+          echo "$SLANG_DIR/bin" >> "$GITHUB_PATH"
       - name: Format, changelog, Python, and architecture checks
         env:
           SKIP_RELEASE_DUPLICATES: ${{ inputs.skip_release_duplicates }}
@@ -93,6 +107,7 @@ jobs:
           else
             make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@23.1.8"
           fi
+          python3 tools/build_shaders.py --check
           if [ "$SKIP_RELEASE_DUPLICATES" != "true" ]; then
             make release-check
           fi
@@ -154,6 +169,7 @@ jobs:
             -DCMAKE_C_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1 -fno-omit-frame-pointer"
           cmake --build --preset linux-x64 --target all -- -l "$(nproc)"
+          cmake --build --preset linux-x64 --target all_verify_interface_header_sets -- -l "$(nproc)"
           ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)" --test-load "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}

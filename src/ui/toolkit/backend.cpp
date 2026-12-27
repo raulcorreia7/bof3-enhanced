@@ -18,9 +18,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -122,9 +124,17 @@ int CalcCircleAutoSegmentCount(float radius) noexcept
 
 Vec2 ArcTableSample(int idx) noexcept
 {
-    const int wrapped = core::PosMod(idx, kArcTableSize);
-    const float a = static_cast<float>(wrapped) / static_cast<float>(kArcTableSize) * kTwoPi;
-    return {std::cos(a), std::sin(a)};
+    static const std::array<Vec2, kArcTableSize> kLut = []
+    {
+        std::array<Vec2, kArcTableSize> table{};
+        for (int i = 0; i < kArcTableSize; ++i)
+        {
+            const float a = static_cast<float>(i) / static_cast<float>(kArcTableSize) * kTwoPi;
+            table[static_cast<std::size_t>(i)] = {std::cos(a), std::sin(a)};
+        }
+        return table;
+    }();
+    return kLut[static_cast<std::size_t>(core::PosMod(idx, kArcTableSize))];
 }
 
 void AppendArcFast(std::vector<Vec2>& path, Vec2 center, float radius, int min_sample,
@@ -170,26 +180,18 @@ void BuildRectPath(std::vector<Vec2>& path, Vec2 a, Vec2 b, float rounding)
     float rad = rounding;
     if (rad >= kMinRounding)
     {
-        rad = std::min(rad, (std::fabs(b.x - a.x) * kHalf) - 1.0F);
-        rad = std::min(rad, (std::fabs(b.y - a.y) * kHalf) - 1.0F);
+        rad = std::min(
+            {rad, (std::fabs(b.x - a.x) * kHalf) - 1.0F, (std::fabs(b.y - a.y) * kHalf) - 1.0F});
     }
     if (rad < kMinRounding)
     {
-        path.push_back(a);
-        path.emplace_back(b.x, a.y);
-        path.push_back(b);
-        path.emplace_back(a.x, b.y);
+        path.assign({a, {b.x, a.y}, b, {a.x, b.y}});
         return;
     }
-    constexpr int kQ0 = 0;
-    constexpr int kQ1 = kArcQuarter;
-    constexpr int kQ2 = kArcQuarter * 2;
-    constexpr int kQ3 = kArcQuarter * 3;
-    constexpr int kQ4 = kArcTableSize;
-    AppendArcFast(path, {a.x + rad, a.y + rad}, rad, kQ2, kQ3);
-    AppendArcFast(path, {b.x - rad, a.y + rad}, rad, kQ3, kQ4);
-    AppendArcFast(path, {b.x - rad, b.y - rad}, rad, kQ0, kQ1);
-    AppendArcFast(path, {a.x + rad, b.y - rad}, rad, kQ1, kQ2);
+    AppendArcFast(path, {a.x + rad, a.y + rad}, rad, kArcQuarter * 2, kArcQuarter * 3);
+    AppendArcFast(path, {b.x - rad, a.y + rad}, rad, kArcQuarter * 3, kArcTableSize);
+    AppendArcFast(path, {b.x - rad, b.y - rad}, rad, 0, kArcQuarter);
+    AppendArcFast(path, {a.x + rad, b.y - rad}, rad, kArcQuarter, kArcQuarter * 2);
 }
 
 bool PointInTriangleCw(Vec2 p, Vec2 a, Vec2 b, Vec2 c) noexcept
@@ -235,10 +237,7 @@ void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>&
         return;
     }
     ring.resize(n);
-    for (std::size_t i = 0U; i < n; ++i)
-    {
-        ring[i] = static_cast<std::uint32_t>(i);
-    }
+    std::iota(ring.begin(), ring.end(), 0U);
     std::size_t guard = n * n;
     while (ring.size() > kTriVerts && guard-- > 0U)
     {
@@ -263,9 +262,7 @@ void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>&
     }
     if (ring.size() == kTriVerts)
     {
-        tris.push_back(ring[0]);
-        tris.push_back(ring[1]);
-        tris.push_back(ring[2]);
+        tris.insert(tris.end(), {ring[0], ring[1], ring[2]});
     }
 }
 
@@ -407,8 +404,6 @@ struct NativeTextureTable
 
 struct NativeDrawList
 {
-    static constexpr std::size_t kFrameScratchBytes = 64UZ * 1024UZ;
-
     std::vector<DrawVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<NativeCmd> cmds;
@@ -416,7 +411,7 @@ struct NativeDrawList
     std::vector<Vec2> tmp_normals;
     std::vector<Vec2> tmp_miters;
     std::vector<std::uint8_t> tmp_seen;
-    core::memory::HeapArena frame_scratch{kFrameScratchBytes};
+    core::memory::VirtualArena frame_scratch{1024UZ * 1024UZ};
     Vec2 white_uv{0.0F, 0.0F};
 
     void Reset(Vec2 display_size, Vec2 white)
@@ -424,8 +419,7 @@ struct NativeDrawList
         vertices.clear();
         indices.clear();
         cmds.clear();
-        clip_stack.clear();
-        clip_stack.push_back(Rect{0.0F, 0.0F, display_size.x, display_size.y});
+        clip_stack.assign({Rect{0.0F, 0.0F, display_size.x, display_size.y}});
         frame_scratch.Reset();
         white_uv = white;
     }
@@ -958,10 +952,13 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
 {
     const auto base_vtx = static_cast<std::uint32_t>(verts.size());
     const auto base_idx = static_cast<std::uint32_t>(idxs.size());
-    verts.reserve(verts.size() + list.vertices.size());
-    for (const DrawVertex& v : list.vertices)
+    static_assert(sizeof(DrawVertex) == sizeof(platform::gfx::UI2dVertex) &&
+                  offsetof(DrawVertex, col) == offsetof(platform::gfx::UI2dVertex, col));
+    if (!list.vertices.empty())
     {
-        verts.push_back(platform::gfx::UI2dVertex{v.x, v.y, v.u, v.v, v.col});
+        verts.resize(verts.size() + list.vertices.size());
+        std::memcpy(static_cast<void*>(verts.data() + base_vtx), list.vertices.data(),
+                    list.vertices.size() * sizeof(DrawVertex));
     }
     idxs.reserve(idxs.size() + list.indices.size());
     idxs.insert(idxs.end(), list.indices.begin(), list.indices.end());
@@ -1270,30 +1267,46 @@ struct Backend::Impl
         {
             ClearTransientInput();
         }
+        else if (event.type == platform::HostEventType::WindowResized ||
+                 event.type == platform::HostEventType::WindowFocusGained)
+        {
+            m_metrics_dirty = true;
+        }
+    }
+
+    void RefreshWindowMetrics() noexcept
+    {
+        if (!m_window || (!m_metrics_dirty && m_cached_fb.x > 0.0F && m_cached_fb.y > 0.0F))
+        {
+            return;
+        }
+        int w = 0, h = 0;
+        if (platform::HostOs().WindowSize(m_window, w, h) && w > 0 && h > 0)
+        {
+            m_display_size = {static_cast<float>(w), static_cast<float>(h)};
+        }
+        const float scale = platform::HostOs().WindowDisplayScale(m_window);
+        m_dpi = std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
+        if (platform::HostOs().WindowSizeInPixels(m_window, w, h) && w > 0 && h > 0)
+        {
+            m_cached_fb = {static_cast<float>(w), static_cast<float>(h)};
+        }
+        m_metrics_dirty = false;
     }
 
     void UpdateFrameMetrics(Vec2 display_size)
     {
-        const std::uint64_t current_rev =
-            m_localization != nullptr ? m_localization->FontRevision() : 0U;
-        if (m_font_revision != current_rev)
+        if (const std::uint64_t rev = m_localization ? m_localization->FontRevision() : 0U;
+            m_font_revision != rev)
         {
             m_atlas.Reset();
             m_pixel_atlases[0].Reset();
             m_pixel_atlases[1].Reset();
-            m_font_revision = current_rev;
+            m_font_revision = rev;
         }
-        if (m_gpu_mode && m_window)
+        if (m_gpu_mode)
         {
-            int w = 0;
-            int h = 0;
-            (void)platform::HostOs().WindowSize(m_window, w, h);
-            if (w > 0 && h > 0)
-            {
-                m_display_size = {static_cast<float>(w), static_cast<float>(h)};
-            }
-            const float scale = platform::HostOs().WindowDisplayScale(m_window);
-            m_dpi = std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
+            RefreshWindowMetrics();
         }
         else if (std::isfinite(display_size.x) && std::isfinite(display_size.y) &&
                  display_size.x > 0.0F && display_size.y > 0.0F)
@@ -1311,14 +1324,10 @@ struct Backend::Impl
         }
         // Change atlases only between frames so draw commands retain valid UVs.
         UpdateFrameMetrics(display_size);
-        m_frame_wheel = m_pending_wheel;
-        m_pending_wheel = 0.0F;
-        m_frame_left_click = m_pending_left_click;
-        m_frame_left_press_pos = m_pending_left_press_pos;
-        m_pending_left_click = false;
-        m_pending_left_press_pos = {-1.0F, -1.0F};
-        m_frame_right_click = m_pending_right_click;
-        m_pending_right_click = false;
+        m_frame_wheel = std::exchange(m_pending_wheel, 0.0F);
+        m_frame_left_click = std::exchange(m_pending_left_click, false);
+        m_frame_left_press_pos = std::exchange(m_pending_left_press_pos, Vec2{-1.0F, -1.0F});
+        m_frame_right_click = std::exchange(m_pending_right_click, false);
         const Vec2 white = m_atlas.Ready() ? m_atlas.WhiteUv() : Vec2{kHalf, kHalf};
         m_bg.Reset(m_display_size, white);
         m_fg.Reset(m_display_size, white);
@@ -1356,25 +1365,13 @@ struct Backend::Impl
         {
             return;
         }
-        float fb_w = m_display_size.x;
-        float fb_h = m_display_size.y;
-        if (m_window)
-        {
-            int px_w = 0;
-            int px_h = 0;
-            (void)platform::HostOs().WindowSizeInPixels(m_window, px_w, px_h);
-            if (px_w <= 0 || px_h <= 0)
-            {
-                return;
-            }
-            fb_w = static_cast<float>(px_w);
-            fb_h = static_cast<float>(px_h);
-        }
-        if (m_display_size.x <= 0.0F || m_display_size.y <= 0.0F || fb_w <= 0.0F || fb_h <= 0.0F)
+        RefreshWindowMetrics();
+        const Vec2 fb = m_window ? m_cached_fb : m_display_size;
+        if (m_display_size.x <= 0.0F || m_display_size.y <= 0.0F || fb.x <= 0.0F || fb.y <= 0.0F)
         {
             return;
         }
-        m_batcher.Render(cmd, pass, m_display_size.x, m_display_size.y, fb_w, fb_h, m_gpu_cmds);
+        m_batcher.Render(cmd, pass, m_display_size.x, m_display_size.y, fb.x, fb.y, m_gpu_cmds);
     }
 
     void SetLayer(Layer layer) { m_layer = layer; }
@@ -1960,7 +1957,9 @@ private:
     Layer m_layer = Layer::Foreground;
 
     Vec2 m_display_size{kDefaultDisplayW, kDefaultDisplayH};
+    Vec2 m_cached_fb{0.0F, 0.0F};
     float m_dpi = 1.0F;
+    bool m_metrics_dirty = true;
     Vec2 m_mouse_pos{-1.0F, -1.0F};
     Vec2 m_left_press_pos{-1.0F, -1.0F};
     Vec2 m_pending_left_press_pos{-1.0F, -1.0F};

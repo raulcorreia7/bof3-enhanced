@@ -253,7 +253,8 @@ public:
     std::uint16_t FilterTitleSettingsPad(std::uint16_t pad) override;
     void PollFastForward(const runtime::RouterOutput& router) override;
     void AfterVBlank(const runtime::RouterOutput& router, bool presented,
-                     const runtime::FrameSample& sample, bool allow_rewind_capture = true) override;
+                     const runtime::FrameSample& sample, bool allow_rewind_capture = true,
+                     FastForwardPoll ff_poll = FastForwardPoll::PollNow) override;
     void ResetRewindHistory(std::uint64_t current_vsync) override;
 
     [[nodiscard]] UIHotReloadSnapshot CaptureHotReloadState() const noexcept override;

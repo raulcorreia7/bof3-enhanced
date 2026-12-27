@@ -38,6 +38,12 @@ struct Options
     bool opening_tier_given = false;
     std::filesystem::path disc;
     std::filesystem::path config;
+    std::filesystem::path save_dir;
+    std::filesystem::path shader_dir;
+    std::filesystem::path update_dir;
+    std::filesystem::path replay_config_dir;
+    std::filesystem::path trace_file;
+    std::filesystem::path frametime_log;
     std::vector<std::filesystem::path> packs;
     std::shared_ptr<const PackSet> pack_files;
     std::optional<std::string> packed_config;
@@ -87,6 +93,7 @@ struct Options
     bool vanilla = false;
     bool safe_mode = false;
     bool dev_mode = false;
+    bool gpu_debug = false;
     unsigned turbo = 0;
     std::string ui_open;
     std::string open_menu;
@@ -110,6 +117,7 @@ struct Options
     std::filesystem::path sim_setup;
     int hang_timeout = kDefaultHangTimeoutSec;
     std::optional<bool> fullscreen_override;
+    std::optional<int> frame_limit_override;
     std::vector<std::string> set_overrides;
     std::string parse_error;
 };

@@ -10,6 +10,7 @@
 #include "victory.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <game/character.h>
@@ -43,6 +44,8 @@ extern "C"
 
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(s32* x, s32* y);
+    int CheatReadVictoryStage(int* ui_step, int* ui_mode);
+    std::uint16_t CheatReadInputActionMask(int action);
 }
 
 enum : std::uint16_t
@@ -191,7 +194,7 @@ static bool AdvanceMessageTick(int instant)
     {
         return false;
     }
-    if (instant != 0 || --g_UIMessageState.count == 0)
+    if (instant != 0 || g_UIMessageState.count <= 1U || --g_UIMessageState.count == 0U)
     {
         g_UIMessageState.count = 0;
         g_UIMessageState.state = kMessageStateRun;
@@ -296,6 +299,36 @@ void ApplyMessageSpeed(int multiplier)
     {
         FinishInstantMessage();
     }
+}
+
+int CheatReadVictoryStage(int* ui_step, int* ui_mode)
+{
+    if (g_Battle.phase.mode != BATTLE_MODE_RESULT || !BATTLE_IS_VICTORY())
+    {
+        return 0;
+    }
+    if (ui_step != nullptr)
+    {
+        *ui_step = static_cast<int>(g_Battle.ui_step);
+    }
+    if (ui_mode != nullptr)
+    {
+        *ui_mode = static_cast<int>(g_Battle.ui_mode);
+    }
+    return 1;
+}
+
+std::uint16_t CheatReadInputActionMask(int action)
+{
+    static constexpr std::array<int, 8> kActionSlots = {
+        INPUT_SLOT_SPEAK,  INPUT_SLOT_MOVE,   INPUT_SLOT_MENU,    INPUT_SLOT_VIEW,
+        INPUT_SLOT_CHANGE, INPUT_SLOT_ACTION, INPUT_SLOT_CONFIRM, INPUT_SLOT_CANCEL,
+    };
+    if (action < 0 || static_cast<std::size_t>(action) >= kActionSlots.size())
+    {
+        return 0U;
+    }
+    return g_InputMasks[kActionSlots[static_cast<std::size_t>(action)]];
 }
 
 int ReadPartyPosition(s32* x, s32* y)

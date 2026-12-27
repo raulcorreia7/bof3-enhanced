@@ -4,6 +4,7 @@
 
 #include "base/math/bits.h"
 #include "base/math/math.h"
+#include "base/math/simd_dispatch.h"
 #include "base/memory/memory.h"
 
 #include <algorithm>
@@ -14,6 +15,13 @@
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
+    defined(__SSE2__)
+  #include <immintrin.h>
+#elif defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+  #include <arm_neon.h>
+#endif
 
 namespace psx
 {
@@ -127,6 +135,157 @@ void WriteStereoFrame(float* dst, const std::array<float, 2>& frame, bool float_
     dst[1] = core::Clamp(frame[1] * scale, -1.0F, 1.0F);
 }
 
+using ResampleFirDotFn = std::array<float, 2> (*)(const float* samples, const float* c0,
+                                                  const float* c1, float a,
+                                                  std::size_t taps) noexcept;
+
+std::array<float, 2> ResampleFirDotScalar(const float* samples, const float* c0, const float* c1,
+                                          float a, std::size_t taps) noexcept
+{
+    float left = 0.0F;
+    float right = 0.0F;
+    for (std::size_t j = 0U; j < taps; ++j)
+    {
+        const float c = c0[j] + ((c1[j] - c0[j]) * a);
+        left += samples[j * 2U] * c;
+        right += samples[(j * 2U) + 1U] * c;
+    }
+    return {left, right};
+}
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
+    defined(__SSE2__)
+  #if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("sse2")))
+  #endif
+std::array<float, 2> ResampleFirDotSse2(const float* samples, const float* c0, const float* c1,
+                                        float a, std::size_t taps) noexcept
+{
+    const __m128 va = _mm_set1_ps(a);
+    __m128 acc = _mm_setzero_ps();
+    std::size_t j = 0U;
+    for (; j + 4U <= taps; j += 4U)
+    {
+        const __m128 vc0 = _mm_loadu_ps(c0 + j);
+        const __m128 vc1 = _mm_loadu_ps(c1 + j);
+        const __m128 vc = _mm_add_ps(vc0, _mm_mul_ps(_mm_sub_ps(vc1, vc0), va));
+        const __m128 vc_lo = _mm_unpacklo_ps(vc, vc);
+        const __m128 vc_hi = _mm_unpackhi_ps(vc, vc);
+        const __m128 s_lo = _mm_loadu_ps(samples + (j * 2U));
+        const __m128 s_hi = _mm_loadu_ps(samples + (j * 2U) + 4U);
+        acc = _mm_add_ps(acc, _mm_mul_ps(s_lo, vc_lo));
+        acc = _mm_add_ps(acc, _mm_mul_ps(s_hi, vc_hi));
+    }
+    std::array<float, 4> tmp{};
+    _mm_storeu_ps(tmp.data(), acc);
+    float left = tmp[0] + tmp[2];
+    float right = tmp[1] + tmp[3];
+    for (; j < taps; ++j)
+    {
+        const float c = c0[j] + ((c1[j] - c0[j]) * a);
+        left += samples[j * 2U] * c;
+        right += samples[(j * 2U) + 1U] * c;
+    }
+    return {left, right};
+}
+
+  #if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx2,fma")))
+  #endif
+std::array<float, 2> ResampleFirDotAvx2Fma(const float* samples, const float* c0, const float* c1,
+                                           float a, std::size_t taps) noexcept
+{
+    const __m256 va = _mm256_set1_ps(a);
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    std::size_t j = 0U;
+    for (; j + 8U <= taps; j += 8U)
+    {
+        const __m256 vc0 = _mm256_loadu_ps(c0 + j);
+        const __m256 vc1 = _mm256_loadu_ps(c1 + j);
+        const __m256 vc = _mm256_fmadd_ps(_mm256_sub_ps(vc1, vc0), va, vc0);
+        const __m256 vc_lo = _mm256_unpacklo_ps(vc, vc);
+        const __m256 vc_hi = _mm256_unpackhi_ps(vc, vc);
+        const __m256 vc_03 = _mm256_permute2f128_ps(vc_lo, vc_hi, 0x20);
+        const __m256 vc_47 = _mm256_permute2f128_ps(vc_lo, vc_hi, 0x31);
+        const __m256 s03 = _mm256_loadu_ps(samples + (j * 2U));
+        const __m256 s47 = _mm256_loadu_ps(samples + (j * 2U) + 8U);
+        acc0 = _mm256_fmadd_ps(s03, vc_03, acc0);
+        acc1 = _mm256_fmadd_ps(s47, vc_47, acc1);
+    }
+    const __m256 sum = _mm256_add_ps(acc0, acc1);
+    const __m128 v128 = _mm_add_ps(_mm256_castps256_ps128(sum), _mm256_extractf128_ps(sum, 1));
+    std::array<float, 4> tmp{};
+    _mm_storeu_ps(tmp.data(), v128);
+    float left = tmp[0] + tmp[2];
+    float right = tmp[1] + tmp[3];
+    for (; j < taps; ++j)
+    {
+        const float c = c0[j] + ((c1[j] - c0[j]) * a);
+        left += samples[j * 2U] * c;
+        right += samples[(j * 2U) + 1U] * c;
+    }
+    return {left, right};
+}
+#endif
+
+#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+std::array<float, 2> ResampleFirDotNeon(const float* samples, const float* c0, const float* c1,
+                                        float a, std::size_t taps) noexcept
+{
+    const float32x4_t va = vdupq_n_f32(a);
+    float32x4_t acc_l = vdupq_n_f32(0.0F);
+    float32x4_t acc_r = vdupq_n_f32(0.0F);
+    std::size_t j = 0U;
+    for (; j + 4U <= taps; j += 4U)
+    {
+        const float32x4_t vc0 = vld1q_f32(c0 + j);
+        const float32x4_t vc1 = vld1q_f32(c1 + j);
+        const float32x4_t vc = vmlaq_f32(vc0, vsubq_f32(vc1, vc0), va);
+        const float32x4x2_t s = vld2q_f32(samples + (j * 2U));
+        acc_l = vmlaq_f32(acc_l, s.val[0], vc);
+        acc_r = vmlaq_f32(acc_r, s.val[1], vc);
+    }
+    const float32x2_t sum_l2 = vadd_f32(vget_low_f32(acc_l), vget_high_f32(acc_l));
+    const float32x2_t sum_r2 = vadd_f32(vget_low_f32(acc_r), vget_high_f32(acc_r));
+    float left = vget_lane_f32(vpadd_f32(sum_l2, sum_l2), 0);
+    float right = vget_lane_f32(vpadd_f32(sum_r2, sum_r2), 0);
+    for (; j < taps; ++j)
+    {
+        const float c = c0[j] + ((c1[j] - c0[j]) * a);
+        left += samples[j * 2U] * c;
+        right += samples[(j * 2U) + 1U] * c;
+    }
+    return {left, right};
+}
+#endif
+
+struct ResampleSimdKernels
+{
+    ResampleFirDotFn fir_dot = &ResampleFirDotScalar;
+};
+
+constexpr std::array<ResampleSimdKernels, core::kSimdIsaCount> kResampleSimdTable = {{
+    {&ResampleFirDotScalar},
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
+    defined(__SSE2__)
+    {&ResampleFirDotSse2},
+    {&ResampleFirDotSse2},
+    {&ResampleFirDotSse2},
+    {&ResampleFirDotAvx2Fma},
+#else
+    {&ResampleFirDotScalar},
+    {&ResampleFirDotScalar},
+    {&ResampleFirDotScalar},
+    {&ResampleFirDotScalar},
+#endif
+#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
+    {&ResampleFirDotNeon},
+#else
+    {&ResampleFirDotScalar},
+#endif
+}};
+
 } // namespace
 
 void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_frames)
@@ -238,6 +397,7 @@ void AudioRingResampler::InitStretchWindow() noexcept
 void AudioRingResampler::ResetBufferState(std::uint32_t target)
 {
     m_callback_frames_remaining = 0U;
+    m_last_reserved_frames = m_dev_frames;
     m_callback_step = m_base_step;
     m_callback_step_valid = false;
     ResetEpochAtomics();
@@ -387,8 +547,9 @@ void AudioRingResampler::ReserveCallbackFrames(std::uint32_t frames)
 {
     m_callback_frames_remaining = frames;
     m_callback_step_valid = false;
-    if (frames > 0U)
+    if (frames > 0U && frames != m_last_reserved_frames)
     {
+        m_last_reserved_frames = frames;
         m_callback_seconds = static_cast<double>(frames) / static_cast<double>(m_dev_freq);
         m_ema_alpha = 1.0 - std::exp(-m_callback_seconds / kDriftEmaTauSeconds);
     }
@@ -931,8 +1092,9 @@ void AudioRingResampler::PrimeFilter(std::uint32_t w, std::uint32_t& r, bool flo
     m_primed = true;
 }
 
-AudioRingResampler::Frame AudioRingResampler::ComputeResampled(std::uint32_t pos,
-                                                               double frac) const noexcept
+AudioRingResampler::Frame
+AudioRingResampler::ComputeResampled(std::uint32_t pos, double frac,
+                                     ResampleFirDotFn fir_dot) const noexcept
 {
     const double phase = frac * static_cast<double>(kResamplePhaseCount);
     const auto q = std::min(static_cast<std::uint32_t>(phase), kResamplePhaseCount - 1U);
@@ -941,16 +1103,7 @@ AudioRingResampler::Frame AudioRingResampler::ComputeResampled(std::uint32_t pos
     const float* c1 = c0 + kResampleTaps;
     const std::uint32_t base =
         (pos - static_cast<std::uint32_t>(kResampleHalf - 1U)) & kResampleHistoryMask;
-    const Frame* samples = &m_hist[base];
-    float left = 0.0F;
-    float right = 0.0F;
-    for (std::size_t j = 0U; j < kResampleTaps; ++j)
-    {
-        const float c = c0[j] + ((c1[j] - c0[j]) * a);
-        left += samples[j][0] * c;
-        right += samples[j][1] * c;
-    }
-    return {left, right};
+    return fir_dot(m_hist[base].data(), c0, c1, a, kResampleTaps);
 }
 
 void AudioRingResampler::LoadDiscontinuities() noexcept
@@ -1318,7 +1471,8 @@ AudioRingResampler::Frame AudioRingResampler::ApplyFadeIn(Frame raw) noexcept
 
 AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w, std::uint32_t& r,
                                                                  bool paused, float target_gain,
-                                                                 double step, bool float_mode)
+                                                                 double step, bool float_mode,
+                                                                 ResampleFirDotFn fir_dot)
 {
     if (paused)
     {
@@ -1329,8 +1483,8 @@ AudioRingResampler::Frame AudioRingResampler::NextResampledFrame(std::uint32_t w
     {
         return NextUnderrunFrame(target_gain);
     }
-    Frame raw =
-        (m_frac == 0.0) ? m_hist[m_pos & kResampleHistoryMask] : ComputeResampled(m_pos, m_frac);
+    Frame raw = (m_frac == 0.0) ? m_hist[m_pos & kResampleHistoryMask]
+                                : ComputeResampled(m_pos, m_frac, fir_dot);
     if (m_boundary_active || m_pending_disc_count > 0U || m_boundary_fade_in_rem > 0U) [[unlikely]]
     {
         const float boundary_gain = BoundaryGain(m_pos, m_frac, step);
@@ -1376,11 +1530,13 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
     }
     else
     {
+        const ResampleFirDotFn fir_dot = core::ActiveSimdKernel(kResampleSimdTable).fir_dot;
         for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
         {
-            WriteStereoFrame(&dst[static_cast<std::size_t>(produced) * kChannels],
-                             NextResampledFrame(w, r, false, target_gain, step, float_mode),
-                             float_mode);
+            WriteStereoFrame(
+                &dst[static_cast<std::size_t>(produced) * kChannels],
+                NextResampledFrame(w, r, false, target_gain, step, float_mode, fir_dot),
+                float_mode);
         }
     }
     m_callback_frames_remaining -= out_frames;

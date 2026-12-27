@@ -26,7 +26,7 @@
 - For battle behind-occluder reveal (`display.battle_occlusion_reveal`), super-ultrawide (32:9 /
   32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw
   guardband (`kWidescreenRenderGuardCols`, `Port_RingInset`), start at
-  [src/platform/video/shaders/battle_reveal.frag.glsl](src/platform/video/shaders/battle_reveal.frag.glsl),
+  [src/platform/video/shaders/battle_reveal.frag.slang](src/platform/video/shaders/battle_reveal.frag.slang),
   [src/console/gpu/video.h](src/console/gpu/video.h), and
   [src/game/hooks/hook_camera.cpp](src/game/hooks/hook_camera.cpp).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
@@ -81,15 +81,15 @@
   an APK. Never bundle 60fps, movie, or opening video assets into Android APKs (`android/build.py`
   and `tools/check_release_assets.py` enforce this). Touch overlay settings live under
   `[controls.touch]` in [docs/settings.md](docs/settings.md).
-- **High-refresh-rate motion smoothing:** `Smooth` and `Fluid` interpolate pre-projection 3D world
-  coordinates, `SE(3)` camera SLERP (`FieldCameraSnapshot`), and 3D world-anchored billboards with
-  `CameraHistory` discontinuity epochs while keeping `SceneLayer::Overlay` HUD locked to integer
-  pixels. See [docs/motion-smoothing-architecture.md](docs/motion-smoothing-architecture.md).
-- **Runtime SIMD dispatch:** Use `core::CpuFeatures()` and `core::CpuFeaturesGeneration()`
-  ([src/base/cpu.h](src/base/cpu.h)), populated once from SDL3's `<SDL3/SDL_cpuinfo.h>` at host
-  init, for runtime-dispatched kernels across SPU reverb, VRAM RGB5551/RGBA8888 conversion, MPEG-1
-  YCbCr 4:2:0 conversion, and PSX texture decode. Keep release objects free of `x86 ISA needed`
-  notes above baseline `x86-64`.
+- **High-refresh-rate motion smoothing and rendering:** `Smooth` and `Fluid` interpolate
+  pre-projection 3D world coordinates, `SE(3)` camera SLERP (`FieldCameraSnapshot`), and 3D
+  world-anchored billboards with `CameraHistory` discontinuity epochs while keeping
+  `SceneLayer::Overlay` HUD locked to integer pixels. See [docs/rendering.md](docs/rendering.md).
+- **Runtime SIMD dispatch:** Use `src/base/math/simd_dispatch.h` with `core::CpuFeatures()` and
+  `core::CpuFeaturesGeneration()` (`src/base/os/cpu.h`), populated once from SDL3's
+  `<SDL3/SDL_cpuinfo.h>` at host init, for runtime-dispatched kernels across SPU reverb, VRAM
+  RGB5551/RGBA8888 conversion, MPEG-1 YCbCr 4:2:0 conversion, and PSX texture decode. Keep release
+  objects free of `x86 ISA needed` notes above baseline `x86-64`.
 - **Key entry points:**
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)

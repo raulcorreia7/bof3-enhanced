@@ -366,6 +366,14 @@ enum class DevRoomNpcAction : std::uint8_t
     EnterWorkshop,
     EnterWorldGate,
     ReturnToPlaza,
+    FightBoss,
+    FightAreaFormation,
+    GrantAllItems,
+    RefillAp,
+    CycleBgm,
+    StopBgm,
+    CycleDragonTier,
+    EnterSubRoom,
 };
 
 struct DevRoomNpcDialog

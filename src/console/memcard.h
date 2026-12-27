@@ -205,7 +205,8 @@ private:
     IEventSink* m_event_sink = nullptr;
 };
 
-std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless);
+std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, bool headless,
+                                     const std::filesystem::path& cli_override = {});
 
 void ConfigureMemCards(const std::filesystem::path& save_dir);
 void SetMemCardStore(ICardStore* store);

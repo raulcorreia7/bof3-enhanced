@@ -1,13 +1,12 @@
 #include "engine/settings/settings_table.h"
 
 #include "api/runtime/gameplay.h"
-#include "engine/feature_flags.h"
+#include "base/feature_flags.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
 #include "platform/api/video_types.h"
-#include "platform/video/hdr_color.h"
 #include "scaling/formulas.h"
 
 #include <algorithm>
@@ -460,6 +459,7 @@ constexpr auto kExactConfigLocations = std::to_array<ConfigLocationRule>({
     {"video.ui_font", "display.hud"},
     {"video.ui_scale", "display.hud"},
     {"video.flash_reduction", "display.accessibility"},
+    {"video.reduced_motion", "display.accessibility"},
     {"video.debug_vram", "system.developer"},
     {"gameplay.input_display", "display.hud"},
     {"gameplay.info_panel", "display.hud"},
@@ -592,7 +592,7 @@ std::vector<SettingSpec> BuildCombinedSettingsTable()
     {
         combined.insert(combined.end(), group.begin(), group.end());
     }
-    if constexpr (!kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         std::erase_if(combined,
                       [](const SettingSpec& spec)
@@ -785,6 +785,7 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 
 void ClearSceneVisualEffects(Settings& settings) noexcept
 {
+    settings.diorama_details = false;
     settings.radiance_cascades = 0;
     settings.radiance_all_lighting = false;
     settings.soft_shadows = 0;

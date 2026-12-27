@@ -49,7 +49,9 @@ target_include_directories(base_suite SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/thir
 bof3_reuse_pch(stl_pch base_suite)
 bof3_suite_add(base_suite core_test DOCTEST SOURCES base/core_test.cpp TIMEOUT 60)
 bof3_suite_add(base_suite build_info_test DOCTEST SOURCES base/build_info_test.cpp)
-bof3_suite_add(base_suite dev_room_layout_test DOCTEST SOURCES game/dev_room_layout_test.cpp)
+bof3_suite_add(
+    base_suite dev_room_layout_test DOCTEST SOURCES game/dev_room_layout_test.cpp "${PROJECT_SOURCE_DIR}/src/game/dev/dev_room_layout.cpp"
+)
 bof3_suite_add(base_suite scaling_test DOCTEST SOURCES scaling/scaling_test.cpp)
 bof3_suite_add(
     base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mods/mod_dispatch.cpp" "${_hook_table}"

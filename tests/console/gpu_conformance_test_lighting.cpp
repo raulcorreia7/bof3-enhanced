@@ -5,6 +5,7 @@
 
 #include "gpu_conformance_test_common.h"
 #include "platform/video/hdr_color.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/tex_upscale.h"
@@ -387,20 +388,16 @@ void CheckAndroidFormatsAndVulkanProfiles()
     CHECK(detail::ShouldWarmDeferredPipelines(false, platform::gfx::GpuFeatureTier::Ultra));
     const auto desktop = detail::VulkanFallbackProfiles(false);
     const auto android = detail::VulkanFallbackProfiles(true);
-    CHECK((desktop.size() == 5U && desktop.front().api_major == 1U &&
+    CHECK((desktop.size() == 3U && desktop.front().api_major == 1U &&
            desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
            desktop.front().use_vulkan_options));
-    CHECK((desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
-           !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options));
-    CHECK((android.size() == 5U && android.front().api_major == 1U &&
+    CHECK((desktop.back().api_major == 1U && desktop.back().api_minor == 1U &&
+           !desktop.back().features.anisotropy && desktop.back().use_vulkan_options));
+    CHECK((android.size() == 2U && android.front().api_major == 1U &&
            android.front().api_minor == 1U && android.front().features.anisotropy &&
            android.front().use_vulkan_options));
-    CHECK((android[1].api_major == 1U && android[1].api_minor == 1U &&
-           !android[1].features.anisotropy && android[1].use_vulkan_options));
-    CHECK((android[3].api_major == 1U && android[3].api_minor == 0U &&
-           !android[3].features.anisotropy && android[3].use_vulkan_options));
-    CHECK((android.back().api_major == 1U && android.back().api_minor == 0U &&
-           !android.back().features.anisotropy && !android.back().use_vulkan_options));
+    CHECK((android.back().api_major == 1U && android.back().api_minor == 1U &&
+           !android.back().features.anisotropy && android.back().use_vulkan_options));
 }
 
 void CheckAndroidTierAndLightSources()
@@ -1174,6 +1171,21 @@ void TestTexUpscaleAlgorithm()
     CHECK(win_out[bl_at_origin] != kBlueOpaque);
 }
 
+SPRT* MakeTexScaleDiagSprite(std::uint16_t clut, std::int16_t x, std::uint8_t u)
+{
+    auto* sp = AllocPrim<SPRT>();
+    setSprt(sp);
+    setShadeTex(sp, 1);
+    sp->x0 = x;
+    sp->y0 = 16;
+    sp->w = 32;
+    sp->h = 32;
+    sp->u0 = u;
+    sp->v0 = 0;
+    sp->clut = clut;
+    return sp;
+}
+
 void EmitTexScaleDiagSprite(std::uint16_t clut)
 {
     constexpr int kDispW = 128;
@@ -1183,18 +1195,7 @@ void EmitTexScaleDiagSprite(std::uint16_t clut)
     auto* dr = AllocPrim<DR_TPAGE>();
     setDrawTPage(dr, 0, 0, getTPage(0, 0, 320, 0));
     SubmitPrim(dr);
-    auto* sp = AllocPrim<SPRT>();
-    setSprt(sp);
-    setShadeTex(sp, 1);
-    sp->x0 = 16;
-    sp->y0 = 16;
-    sp->w = 32;
-    sp->h = 32;
-    sp->u0 = 0;
-    sp->v0 = 0;
-    sp->clut = clut;
-    SubmitPrim(sp);
-    DrawSync(0);
+    SubmitPrim(MakeTexScaleDiagSprite(clut, 16, 0));
 }
 
 void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
@@ -1303,6 +1304,24 @@ void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
     const platform::gfx::VideoStats st = platform::gfx::GetVideoStats();
     CHECK(st.tex_scale_evictions >= 1U);
     CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
+
+    // Two slots hold B then A. Within one batch the middle sprite evicts B, moving A.
+    platform::gfx::SetTextureScaleCacheBudgetBytes(st.tex_scale_cache_bytes * 2U);
+    EmitTexScaleDiagSprite(clut_a);
+    OT_TYPE ot{};
+    ClearOTagR(&ot, 1);
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_a, 80, 0));
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_b, 48, 32));
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_a, 16, 0));
+    DrawOTag(&ot);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const auto green = [&](int x) { return rgb.at(GridIdx(x * 4, 20 * 4, w) * 3U + 1U); };
+    CHECK(platform::gfx::GetVideoStats().tex_scale_evictions > st.tex_scale_evictions);
+    CHECK(green(32) < green(64));
+    CHECK(green(96) == green(32));
     platform::gfx::SetTextureScale(0);
     platform::gfx::SetTextureScaleCacheBudgetBytes(saved_budget);
 }
@@ -1445,6 +1464,8 @@ void UploadBrightmapSprite()
         words[GridIdx(1, y, kWordWidth)] = 0x2222U;
         words[GridIdx(2, y, kWordWidth)] = 0x3333U;
     }
+    // The top of the green stripe forms a corner with two red neighbors.
+    words[GridIdx(1, 0, kWordWidth)] = words[GridIdx(0, 0, kWordWidth)];
     constexpr std::uint16_t kRed = Rgb5551(24U, 0U, 0U);
     constexpr std::uint16_t kGreen = Rgb5551(0U, 24U, 0U);
     alignas(std::uint32_t) std::array<std::uint16_t, 16> palette{0U, kRed, kGreen, kRed | 0x8000U};
@@ -1509,9 +1530,10 @@ void TestTextureBrightmap()
         bool color24;
     };
 
-    constexpr std::array<RenderCase, 3> kCases{{
+    constexpr std::array<RenderCase, 4> kCases{{
         {4, platform::gfx::TextureFilter::Nearest, false},
         {2, platform::gfx::TextureFilter::SharpBilinear, true},
+        {2, platform::gfx::TextureFilter::PixelArtSmooth, true},
         {4, platform::gfx::TextureFilter::Bilinear, false},
     }};
     constexpr platform::gfx::GlowColors kNoKeys{-1, -1, -1, -1};
@@ -1542,6 +1564,15 @@ void TestTextureBrightmap()
     const auto neutral = CaptureBrightmapSprite(128U);
     platform::gfx::SetGlowColors(kNoKeys);
     CHECK(CaptureBrightmapSprite(128U) == neutral);
+    platform::gfx::SetTextureScale(0);
+    platform::gfx::SetTexturePolicy(static_cast<int>(platform::gfx::TexturePolicy::PolysOnly));
+    platform::gfx::SetTextureFilter(static_cast<int>(platform::gfx::TextureFilter::Nearest));
+    const auto unfiltered = CaptureBrightmapSprite(64U);
+    platform::gfx::SetPixelArtSmoothing(3);
+    CHECK((CaptureBrightmapSprite(64U) == unfiltered));
+    platform::gfx::SetTexturePolicy(static_cast<int>(platform::gfx::TexturePolicy::All));
+    CHECK((CaptureBrightmapSprite(64U) != unfiltered));
+    platform::gfx::SetPixelArtSmoothing(0);
     BeginCanvas(1U);
     UploadBrightmapSprite();
     const auto one_x = CaptureBrightmapSprite(64U);
@@ -1628,7 +1659,7 @@ void TestRadianceCascades()
     const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     const auto original = ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight);
     const auto bytes = platform::gfx::GetVideoStats().vram_used_bytes;
-    for (int quality : {1, 2})
+    for (int quality : {1, 2, 3, 4})
     {
         platform::gfx::SetSceneLighting(quality, 0);
         DrawLightScene(true);
@@ -1655,11 +1686,109 @@ void TestRadianceCascades()
         CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes == bytes);
     }
+    platform::gfx::SetSceneLighting(2, 0, {.experimental_shadow_mode = 2});
+    platform::gfx::SetRenderAtmosphereOverride({.shaft_strength = 0.0F});
+    DrawLightScene(true);
+    const auto no_shafts = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::gfx::SetRenderAtmosphereOverride({.shaft_strength = 2.0F});
+    DrawLightScene(true);
+    const auto shafts = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(shafts != no_shafts);
+    platform::gfx::SetFlashReduction(true);
+    DrawLightScene(true);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == no_shafts);
+    platform::gfx::SetFlashReduction(false);
+    platform::gfx::ClearRenderAtmosphereOverride();
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
+}
+
+void CheckParticleSpill()
+{
+    using namespace platform::gfx;
+    BeginCanvas(1U);
+    SetAspectMode(static_cast<int>(AspectMode::Stretch));
+    SetSceneLighting(2, 0);
+    SeedWeatherParticles(1234U);
+    DrawLightScene(false);
+    const auto unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK_FALSE(HasAnyRenderOverrides());
+    CHECK(EmitParticles({.kind = ParticleKind::ChrysmSparkle,
+                         .count = 1U,
+                         .origin_x = 0.25F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 2.0F,
+                         .emissive = 1.6F,
+                         .color_rgb = 0xFF4500U}) == 1U);
+    for (int step = 0; step < 12; ++step)
+    {
+        StepWeatherParticles(1.0F / 30.0F);
+    }
+    RenderDynamicLight spark{};
+    CHECK(FillParticleLights(&spark, 1U) == 1U);
+    DrawLightScene(false);
+    const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    // Sample the floor beyond the mote's own quad, without any pack or script lights.
+    const auto floor = GridIdx(74, 120, kSwapBufferWidth) * 3U;
+    CHECK(lit.at(floor) > unlit.at(floor));
+    CHECK(lit.at(floor + 2U) == unlit.at(floor + 2U));
+    ClearParticles();
+    DrawLightScene(false);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == unlit);
+    const auto id = UpsertRenderDynamicLight(
+        {.x = 116.0F, .y = 104.0F, .radius = 64.0F, .intensity = 0.9F, .color_rgb = 0xFF4500U});
+    const auto exposed = GridIdx(88, 104, kSwapBufferWidth) * 3U;
+    auto& tier = platform::gfx::detail::ActiveGPU().present.feature_caps.tier;
+    const auto saved_tier = std::exchange(tier, GpuFeatureTier::Ultra);
+    for (const int quality : {1, 2, 3, 4})
+    {
+        SetSceneLighting(quality, 0);
+        DrawLightScene(false);
+        const auto lamp = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(lamp.at(exposed) > unlit.at(exposed));
+        // A coarse probe can bleed past the wall even when its nearest shadow pixel is dark.
+        for (int y = 100; y <= 108; ++y)
+        {
+            const auto sheltered = GridIdx(144, y, kSwapBufferWidth) * 3U;
+            CHECK(std::memcmp(lamp.data() + sheltered, unlit.data() + sheltered, 32U * 3U) == 0);
+        }
+    }
+    tier = saved_tier;
+    // Stronger sources outside the camera cannot evict a visible light from the shader budget.
+    RenderOverrides pack{};
+    pack.dynamic_lights.assign(
+        kMaxDynamicLights,
+        RenderDynamicLight{.x = -500.0F, .y = 120.0F, .radius = 45.0F, .intensity = 4.0F});
+    SetPackRenderOverrides(pack);
+    DrawLightScene(false);
+    const auto crowded = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(crowded.at(exposed) > unlit.at(exposed));
+    SetPackRenderOverrides({});
+    CHECK(RemoveRenderDynamicLight(id));
+    CHECK(EmitParticles({.count = 1U, .speed = 0.0F, .life_sec = 0.08F}) == 1U);
+    for (int repeat = 0; repeat < 6; ++repeat)
+    {
+        static_cast<void>(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
+    }
+    CHECK(ActiveParticleCount() == 1U);
+    for (int step = 0; step < 6; ++step)
+    {
+        ConsumeOneVBlank();
+    }
+    DrawLightScene(false);
+    static_cast<void>(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
+    CHECK(ActiveParticleCount() == 0U);
+    SetSceneLighting(0, 0);
+    SetAspectMode(static_cast<int>(AspectMode::Fit));
 }
 
 void TestEffectLighting()
 {
+    CheckParticleSpill();
     BeginCanvas(1U);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Stretch));
     // Include the neighbouring column so the two UV windows draw identical green pixels.
@@ -1672,11 +1801,12 @@ void TestEffectLighting()
     LoadImage(&clut, reinterpret_cast<std::uint32_t*>(palette.data()));
     DrawSync(0);
 
-    const auto green = [](std::uint8_t u, std::uint8_t shade, int blend)
+    const auto green = [](std::uint8_t u, std::uint8_t shade, int blend, int sample_x = 96,
+                          bool translucent = true)
     {
         auto* sprite = AllocPrim<SPRT>();
         SetSprt(sprite);
-        SetSemiTrans(sprite, 1);
+        SetSemiTrans(sprite, translucent ? 1 : 0);
         SetShadeTex(sprite, 0);
         sprite->r0 = sprite->g0 = sprite->b0 = shade;
         sprite->x0 = sprite->y0 = 100;
@@ -1686,7 +1816,7 @@ void TestEffectLighting()
         sprite->clut = GetClut(80, 483);
         DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, blend, 704, 256)});
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+        return image.at((GridIdx(sample_x, 104, kSwapBufferWidth) * 3U) + 1U);
     };
     const auto base = green(224, 72, 1);
     for (int quality : {1, 2})
@@ -1704,6 +1834,53 @@ void TestEffectLighting()
         CHECK(quarter > base);
         CHECK(quarter < green(224, 128, 1));
     }
+    // Two equal strips on one sprite must light different parts of the scene.
+    const auto strip = [&](std::int16_t u)
+    {
+        const auto id = platform::gfx::AddRenderVRAMLightRule({
+            .page = GetTPage(0, 0, 704, 256),
+            .clut = GetClut(80, 483),
+            .u0 = u,
+            .v0 = 48,
+            .u1 = static_cast<std::int16_t>(u + 7),
+            .v1 = 79,
+            .color_rgb = 255U << 8U,
+        });
+        CHECK(id != 0U);
+        const auto value = green(224, 128, 0);
+        platform::gfx::ClearRenderVRAMLightRules();
+        return value;
+    };
+    CHECK(strip(224) == strip(248));
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
+    const auto near_strip = strip(224);
+    CHECK(near_strip > base);
+    CHECK(near_strip > strip(248));
+    CHECK(strip(192) == base);
+    // At night a dark painted window can emit independently from its original albedo.
+    const auto dark = green(224, 8, 0, 104, false);
+    const auto lamp = [&](float gain, float threshold)
+    {
+        CHECK(platform::gfx::AddRenderVRAMLightRule({.page = GetTPage(0, 0, 704, 256),
+                                                     .clut = GetClut(80, 483),
+                                                     .u0 = 224,
+                                                     .v0 = 48,
+                                                     .u1 = 231,
+                                                     .v1 = 79,
+                                                     .color_rgb = 255U << 8U,
+                                                     .gain = gain,
+                                                     .threshold = threshold}) != 0U);
+        const auto value = green(224, 8, 0, 104, false);
+        platform::gfx::ClearRenderVRAMLightRules();
+        return value;
+    };
+    const auto dim = lamp(0.25F, 0.0F);
+    const auto full = lamp(1.0F, 0.0F);
+    CHECK(lamp(0.0F, 0.0F) == dark);
+    CHECK(lamp(1.0F, 0.8F) == dark);
+    CHECK(dim > dark);
+    CHECK(full > dim);
+    CHECK(full > 128U);
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }
@@ -1718,6 +1895,55 @@ void CheckSuppressedSpellLighting(const auto& sample, std::uint8_t base)
         CHECK(sample(SceneOutdoorBattle, page, 255) == base);
     }
     CHECK(sample(SceneBattle, 640, 255) > base);
+    constexpr std::uint16_t kModule = 0x16DU;
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.active_bmagic_id = kModule;
+    g_field_environment.battle_visual_flags = SceneBattleVisSpellActive;
+    platform::gfx::SetSceneLighting(2, 0, {.radiance_all_lighting = true});
+    platform::gfx::SetRenderSpellRule(kModule, {.suppress = true});
+    CHECK(sample(SceneBattle, 320, 255) == base);
+    CHECK(sample(SceneBattle, 640, 255) > base);
+    platform::gfx::ClearRenderSpellRule(kModule);
+    CHECK(sample(SceneBattle, 320, 255) > base);
+    platform::gfx::SetSceneLighting(2, 0);
+    g_field_environment = {};
+}
+
+void CheckSpellCoreTint()
+{
+    constexpr std::uint16_t kModule = 0x16DU;
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.active_bmagic_id = kModule;
+    g_field_environment.battle_visual_flags = SceneBattleVisSpellActive;
+    const auto spill = [](std::uint16_t mask)
+    {
+        g_field_environment.active_element_mask = mask;
+        auto* core = AllocPrim<POLY_F4>();
+        SetPolyF4(core);
+        SetSemiTrans(core, 1);
+        setRGB0(core, 255, 255, 255);
+        setXY4(core, 100, 100, 112, 100, 100, 112, 112, 112);
+        DrawLightScene(false, 100, 0, {}, {core, GetTPage(0, 1, 320, 256)});
+        const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        const auto offset = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+        return std::array{image.at(offset), image.at(offset + 1U), image.at(offset + 2U)};
+    };
+    // Retail ability bits distinguish amber Earth from green Wind even on white frames.
+    constexpr std::uint16_t kEarth = 1U << 3U;
+    constexpr std::uint16_t kWind = 1U << 4U;
+    const auto earth = spill(kEarth);
+    const auto wind = spill(kWind);
+    CHECK(earth[0] > wind[0]);
+    CHECK(earth[1] < wind[1]);
+    CHECK(spill(kWind | kEarth) == wind);
+    g_field_environment.flags = SceneEnvFlagNoEffectLight;
+    g_field_environment.battle_visual_flags = 0;
+    CHECK(spill(kEarth) != earth);
+    platform::gfx::SetRenderSpellRule(kModule, {.suppress = false});
+    CHECK(spill(kEarth) == earth);
+    platform::gfx::ClearRenderSpellRule(kModule);
     g_field_environment = {};
 }
 
@@ -1749,6 +1975,7 @@ void TestSpellLighting()
         CHECK(sample(SceneOutdoorBattle, page, 255) > base);
     }
     CheckSuppressedSpellLighting(sample, base);
+    CheckSpellCoreTint();
     const auto beam = [](std::uint8_t edge)
     {
         auto* ribbon = AllocPrim<POLY_G4>();
@@ -1901,6 +2128,10 @@ void TestLightControls()
     CHECK(render(2, 0, {.light_reach = 150}) != render(2, 0, {.light_reach = 50}));
     CHECK(render(0, 2, {.shadow_strength = 150}).at(feet) <
           render(0, 2, {.shadow_strength = 50}).at(feet));
+    const auto half = render(0, 2, {.shadow_strength = 50});
+    platform::gfx::SetRenderAtmosphereOverride({.shadow_strength = 0.5F});
+    CHECK(render(0, 2, {.shadow_strength = 100}).at(feet) == half.at(feet));
+    platform::gfx::ClearRenderAtmosphereOverride();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

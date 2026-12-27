@@ -722,6 +722,25 @@ void TestDecompSafetySeams()
         ++visited_zero;
     }
     CHECK(visited_zero == 0);
+
+    // Foundational native capacity & Wyndia/party recovery seams.
+    static_assert(DECOMP_AREA_GRID_ACTOR_CAPACITY >= 128U);
+    static_assert(DECOMP_PANEL_SORT_ITEM_CAPACITY >= 256U);
+    static_assert(DECOMP_AREA_DRAW_ACTOR_CAPACITY >= 64U);
+    u8 script_state = 1U;
+    Hook_ApplySceneSetupRecovery(0, &script_state, 7U);
+    CHECK(script_state == 7U);
+    script_state = 1U;
+    Hook_ApplySceneSetupRecovery(1, &script_state, 7U);
+    CHECK(script_state == 1U);
+    constexpr u8 kBlankCharId = 255U;
+    u8 flags = 1U;
+    u8 mode = 2U;
+    u8 step = 3U;
+    u8 char_idx = 4U;
+    u8 char_id = 8U;
+    Hook_PartyClearTrailingFields(&flags, &mode, &step, &char_idx, &char_id, kBlankCharId);
+    CHECK((flags == 0U && mode == 0U && step == 0U && char_idx == 0U && char_id == kBlankCharId));
 }
 
 } // namespace

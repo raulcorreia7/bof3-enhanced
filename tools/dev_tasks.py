@@ -248,7 +248,7 @@ def cmd_lint(args: argparse.Namespace) -> None:
                 [sys.executable, "tools/ast-grep/check_boundaries.py", "--structure"],
             )
         )
-    if shutil.which("glslangValidator"):
+    if shutil.which("slangc"):
         tasks.append(
             lambda: _capture_step("shaders", [sys.executable, "tools/build_shaders.py", "--check"])
         )
@@ -590,12 +590,12 @@ def _preflight_stage1_tasks(args: argparse.Namespace, sdk: Path | None) -> list:
     else:
         tasks.append(lambda: _StepResult("ripwire", "SKIP", 0.0, "no ripwire"))
 
-    if shutil.which("glslangValidator"):
+    if shutil.which("slangc"):
         tasks.append(
             lambda: _capture_step("shaders", [sys.executable, "tools/build_shaders.py", "--check"])
         )
     else:
-        tasks.append(lambda: _StepResult("shaders", "SKIP", 0.0, "no glslangValidator"))
+        tasks.append(lambda: _StepResult("shaders", "SKIP", 0.0, "no slangc"))
     return tasks
 
 
@@ -732,7 +732,6 @@ def build_parser() -> argparse.ArgumentParser:
     lint = sub.add_parser(
         "lint", help="Run boundaries, Luau, shader check, ast-grep, ruff, and ripwire."
     )
-    lint.add_argument("--build", default="")
     lint.add_argument("--boundary-base", default="")
     lint.add_argument("--jobs", type=int, default=_default_jobs())
     lint.set_defaults(func=cmd_lint)

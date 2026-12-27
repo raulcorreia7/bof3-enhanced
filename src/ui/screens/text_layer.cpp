@@ -113,9 +113,15 @@ bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height,
     if (m_frame != frame)
     {
         m_runs.clear();
+        m_text_arena.Reset();
         m_frame = frame;
     }
-    m_runs.push_back({std::string(text), x, y, width, height, palette});
+    const std::string_view stored = m_text_arena.Get().AllocString(text);
+    if (stored.empty() && !text.empty())
+    {
+        return false;
+    }
+    m_runs.push_back({stored, x, y, width, height, palette});
     return true;
 }
 
@@ -129,6 +135,7 @@ void TextLayer::Render()
     if (current < m_frame || current > m_frame + 1)
     {
         m_runs.clear();
+        m_text_arena.Reset();
         return;
     }
     const auto frame = ui::detail::CurrentFrame(m_owner);

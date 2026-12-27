@@ -1,9 +1,9 @@
-# Routes and simulation cases
+# Routes, simulation cases, and VBlank timing
 
 A route is a text file in `tests/routes/` that plays a game session: it presses buttons, waits for
 things the game does, and checks the result. A case in `tests/sim/suite.toml` says what the route
 proves and how it runs. Route timestamps count VBlanks from the start of the game executable. Use
-[Observing runs](observe.md) to interpret reports and screenshots, or
+[Observing runs](testing.md#observing-runs-and-tracing) to interpret reports and screenshots, or
 [Porting and parity](porting.md#lockstep-parity-and-divergence-workflow) to compare a run against
 the reference.
 
@@ -65,8 +65,8 @@ One per line. `#` starts a comment, blank lines are ignored, words are lower cas
 | `digest audio`                                    | Record the sound and check it against the case's `audio` thresholds.                                                                                              |
 
 In headless runs a missed deadline stops playback immediately with status `2`. A capture can still
-finish at its frame limit while a later input deadline is pending. See [observe.md](observe.md) for
-the report fields.
+finish at its frame limit while a later input deadline is pending. See
+[Observing runs](testing.md#observing-runs-and-tracing) for the report fields.
 
 Statements run in order and each starts where the last ended: a `wait` ends when its event happened,
 a `hold` ends when it releases. Waits on an image start at the later of that moment and the image
@@ -74,7 +74,7 @@ install, so order waits as the game installs the images. A `shot` or `compare` a
 `press ... until` has no fixed time: put a `wait` before it.
 
 The game binary (`bof3-enhanced --input FILE`) reads the input statements. `tools/simulate.py`
-strips `include`, `require`, `shot`, `expect`, `compare` and `digest` and passes the rest, one line
+strips `include`, `require`, `shot`, `expect`, `compare`, and `digest` and passes the rest, one line
 per source line, so a failure reports the route file and line.
 
 ## Recordings and replaying a crash bundle
@@ -85,13 +85,13 @@ isolated copies of the original memory cards when replaying a route that confirm
 also accepts legacy `MASK@FROM-UNTIL` recordings.
 
 New recordings start with a `# bof3-replay-v1` line. The runner compares gameplay settings, initial
-RNG mode, logo skip, script content and seed before starting. Keep those fixed throughout the
+RNG mode, logo skip, script content, and seed before starting. Keep those fixed throughout the
 recording. A mismatch prints both sets of rules. Older scripts still run without the header.
 Absolute holds use indexed lookup even after seeking. Routes with image or display waits replay
 their boot history before a snapshot restore so earlier event times remain available.
 
 To **replay a crash bundle as a simulation** in one command (reads `input.txt`, applies
-`fast_cd_load: true`, `vsync:` and `rng_mode:` from `backtrace.txt`, and reports any fault, hang,
+`fast_cd_load: true`, `vsync:`, and `rng_mode:` from `backtrace.txt`, and reports any fault, hang,
 sanitizer hit, or snapshot-restore failure):
 
 ```sh
@@ -137,29 +137,19 @@ python3 tools/simulate.py --case frontier-new-game --watch
 ```
 
 A failure prints the step, the route line, what was expected and what was seen, then the screenshot
-folder and log. To add a test: write the route, add a case with a description, run it, and open the
-shots before trusting a pass. Keep a case only when it guards a contract, a bug class that happened,
-or a milestone; extend an existing route before adding a new one that fails for the same reason.
+folder and log. Keep a case only when it guards a contract, a bug class that happened, or a
+milestone; extend an existing route before adding a new one that fails for the same reason.
 
 ### Yraall Road story check
 
 Run `python3 tools/simulate.py --suite h3 --tier long --case h3-ambush --disc GAME.cue` to generate
-a Yraall Camp memory card, load it through Continue and play through the ambush. The shared
-`h3-story` route ends west of the gate after the road battle. The Cedar Woods routes branch there.
+a Yraall Camp memory card, load it through Continue, and play through the ambush. The shared
+`h3-story` route ends west of the gate after the road battle. Run `--case h3-bunyan-plate` to
+continue past the gate, clear the return road, cross the ridge in Cedar Woods, pick the lock, and
+select the Plate in Items.
 
-The ambush starts at x = 22 and y = 12 to 13.5. Check the last three shots for Rei's dialogue, the
-ambush and the party regrouping. The test checks for lit, changing screens. During verification,
-approaching one tile west left the last two shots identical and story flag 3 clear. The route
-through the gate set flag 3.
-
-Run `python3 tools/simulate.py --suite h3 --tier long --case h3-bunyan-plate --disc GAME.cue` to
-continue past the gate. The route clears the return road, moves Rei to the front, crosses the ridge
-in Cedar Woods, picks the lock and selects the Plate in Items.
-
-Cases with `expect.story` save a fresh `checkpoint.bin` in the case directory on headless runs. The
-checker locates the live save in the resident snapshot chunk by matching the generated slot-one
-card's scenario header and slot summary. It requires a single matching live save. Use this check for
-routes that load that card and finish before saving again. Keep the card and snapshot local.
+Cases with `expect.story` save a fresh `checkpoint.bin` in the case directory on headless runs and
+verify the resident save against the generated slot-one card header:
 
 | Case                                               | Scenario 1 flags, first byte | Plate count (item 34) |
 | -------------------------------------------------- | ---------------------------- | --------------------- |
@@ -167,5 +157,47 @@ routes that load that card and finish before saving again. Keep the card and sna
 | `h3-ambush`                                        | `0x0f`                       | 0                     |
 | `h3-bunyan-plate`                                  | `0x1f`                       | 1                     |
 
-To reproduce the negative control, shorten the final down-left walk to the cottage from 200 to 160
-VBlanks in a local copy. The party misses the lock. The checker reports `0x0f` and zero Plates.
+## VBlank timing and cadence
+
+A seven-column `--digest-log` or `tools/reference` digest records display-enable state and a
+whole-VRAM hash on every VBlank. Counting adjacent VBlank pairs with equal or changed whole-VRAM
+hashes while the display is enabled summarizes display cadence.
+
+- **Use uninterrupted traces only:** A load or rewind can join unrelated frames even when their
+  VBlank numbers are consecutive. A skipped, duplicate, or decreasing VBlank starts a new baseline;
+  display-off rows and zero VRAM hashes break runs and are excluded from interval counts.
+- **Whole-VRAM hash caveats:** Identical drawing commands can leave the same hash, selecting a
+  different VRAM page can change the picture without changing the hash, and offscreen texture
+  updates can change the hash while the picture stays still.
+- **Harmonic VSync Lock and decoupled render:** See
+  [Rendering](rendering.md#60-to-240-fps-motion-smoothing) for Harmonic VSync Lock
+  (`60/90/120/150/180/240 Hz`) and decoupled presentation cadence.
+
+### Measure captured RGB cadence
+
+Keep the digest log, report, and shots together in a fresh output directory:
+
+```sh
+out=$(mktemp -d)
+python3 -c 'from pathlib import Path; from tools.route import load; print(load(Path("tests/routes/dauna-exit.txt")).flat)' > "$out/route.txt"
+shots=$(python3 -c 'print(",".join(map(str, range(2441, 2501))))')
+build/linux-x64/bin/bof3-enhanced --disc "$BOF3_DISC" --headless --fast-cd-load \
+  --input "$out/route.txt" --frames 2500 --set video.aspect=fit --set video.widescreen=21_9 \
+  --out "$out" --shot "$shots" --digest-log "$out/trace.tsv"
+```
+
+Compare decoded RGB values across `shot-N.png` for the VBlanks in `report.json`, starting a new
+window on any uncaptured VBlank, disabled display, or resolution change. For a control, repeat
+without `--shot` and compare digest logs with `cmp`.
+
+### Evidence missing from the digest trace
+
+- **Displayed content:** `digest_log.cpp` hashes all VRAM rather than the active `PutDispEnv`
+  region; comparing displayed pixels requires shots or region digests.
+- **Submissions and host presents:** Ordering-table submissions (`DrawOTag`), swapchain acquisition
+  skips (`present.cpp`), and paused-overlay presents (`PresentPausedFrame`) are not encoded in the
+  seven-column digest log. Digest capture also waits for VRAM readback, which can affect host
+  timing.
+- **Field camera trace:** Set `ENHANCED_CAMERA_TRACE=1` during an uninterrupted field run to log
+  pre-`RotMatrix` camera pose samples and pair continuity (`pair=true/false`) without altering game
+  projection.

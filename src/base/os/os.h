@@ -252,6 +252,13 @@ struct MappedFileView
 
 void UnmapReadOnlyFile(MappedFileView& view) noexcept;
 
+[[nodiscard]] std::size_t VirtualPageSize() noexcept;
+[[nodiscard]] std::size_t VirtualAllocationGranularity() noexcept;
+[[nodiscard]] void* VirtualReserve(std::size_t bytes) noexcept;
+[[nodiscard]] bool VirtualCommit(void* ptr, std::size_t bytes) noexcept;
+[[nodiscard]] bool VirtualDecommit(void* ptr, std::size_t bytes) noexcept;
+void VirtualRelease(void* ptr, std::size_t bytes) noexcept;
+
 } // namespace platform::memory
 
 namespace core

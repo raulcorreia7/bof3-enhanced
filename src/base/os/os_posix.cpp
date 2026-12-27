@@ -1053,6 +1053,63 @@ void UnmapReadOnlyFile(MappedFileView& view) noexcept
     view = {};
 }
 
+std::size_t VirtualPageSize() noexcept
+{
+    constexpr std::size_t kFallbackPageSize = 4096U;
+    const long page = ::sysconf(_SC_PAGESIZE);
+    return page > 0 ? static_cast<std::size_t>(page) : kFallbackPageSize;
+}
+
+std::size_t VirtualAllocationGranularity() noexcept
+{
+    return VirtualPageSize();
+}
+
+void* VirtualReserve(std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return nullptr;
+    }
+    void* base = ::mmap(nullptr, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return base == MAP_FAILED ? nullptr : base;
+}
+
+bool VirtualCommit(void* ptr, std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return true;
+    }
+    if (ptr == nullptr)
+    {
+        return false;
+    }
+    return ::mprotect(ptr, bytes, PROT_READ | PROT_WRITE) == 0;
+}
+
+bool VirtualDecommit(void* ptr, std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return true;
+    }
+    if (ptr == nullptr)
+    {
+        return false;
+    }
+    (void)::madvise(ptr, bytes, MADV_DONTNEED);
+    return ::mprotect(ptr, bytes, PROT_NONE) == 0;
+}
+
+void VirtualRelease(void* ptr, std::size_t bytes) noexcept
+{
+    if (ptr != nullptr && bytes > 0U)
+    {
+        (void)::munmap(ptr, bytes);
+    }
+}
+
 } // namespace platform::memory
 
 namespace core

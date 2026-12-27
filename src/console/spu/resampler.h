@@ -127,7 +127,10 @@ private:
     std::uint32_t WriteRingFloat(const float* src, std::uint32_t frames);
     [[nodiscard]] Frame ReadRingFrame(std::uint32_t idx, bool float_mode) const noexcept;
     void PrimeFilter(std::uint32_t w, std::uint32_t& r, bool float_mode) noexcept;
-    [[nodiscard]] Frame ComputeResampled(std::uint32_t pos, double frac) const noexcept;
+    using ResampleFirDotFn = Frame (*)(const float* samples, const float* c0, const float* c1,
+                                       float a, std::size_t taps) noexcept;
+    [[nodiscard]] Frame ComputeResampled(std::uint32_t pos, double frac,
+                                         ResampleFirDotFn fir_dot) const noexcept;
     void AdvanceBoundaryQueue(std::uint32_t pos, double frac) noexcept;
     [[nodiscard]] double ApplyBoundaryFadeIn(double gain) noexcept;
     [[nodiscard]] float BoundaryGain(std::uint32_t pos, double frac, double step) noexcept;
@@ -150,7 +153,8 @@ private:
     bool FillFilterToCurrentPos(std::uint32_t w, std::uint32_t& r, bool float_mode);
     [[nodiscard]] Frame ApplyFadeIn(Frame raw) noexcept;
     [[nodiscard]] Frame NextResampledFrame(std::uint32_t w, std::uint32_t& r, bool paused,
-                                           float target_gain, double step, bool float_mode);
+                                           float target_gain, double step, bool float_mode,
+                                           ResampleFirDotFn fir_dot);
     template <typename SampleT>
     void PullImpl(SampleT* dst, std::uint32_t out_frames, bool paused, float target_gain);
 
@@ -169,6 +173,7 @@ private:
     std::atomic<std::uint32_t> m_target_epoch{0U};
     double m_base_step = 1.0;
     std::uint32_t m_callback_frames_remaining = 0U;
+    std::uint32_t m_last_reserved_frames = 0U;
     double m_callback_step = 1.0;
     bool m_callback_step_valid = false;
     float m_hardware_period_ms = 0.0F;

@@ -32,6 +32,8 @@
 #include <doctest.h>
 #include <filesystem>
 #include <limits>
+#include <memory_resource>
+#include <new>
 #include <span>
 #include <string>
 #include <system_error>
@@ -485,6 +487,129 @@ void CheckArenaNew()
     CHECK(arena.New<Pair>(1U, 2U) == nullptr);
 }
 
+void CheckArenaStringsSpansAndFormat()
+{
+    u::memory::StackArena<128> arena;
+    const std::string_view copied = arena.AllocString("bof3");
+    CHECK(copied == "bof3");
+    CHECK(copied.data()[copied.size()] == '\0');
+    CHECK(arena.Owns(copied.data()));
+
+    const std::array<std::uint32_t, 3> src = {7U, 11U, 13U};
+    const std::span<std::uint32_t> span = arena.CopySpan<std::uint32_t>(src);
+    CHECK(span.size() == 3U);
+    CHECK((span[0] == 7U && span[1] == 11U && span[2] == 13U));
+
+    const std::string_view formatted = arena.Format("tier={} hp={}", 5, 999);
+    CHECK(formatted == "tier=5 hp=999");
+    CHECK(formatted.data()[formatted.size()] == '\0');
+    CHECK(arena.Owns(formatted.data()));
+
+    const std::string_view overflow = arena.Format("{:0200d}", 1);
+    CHECK(overflow.empty());
+}
+
+void CheckVirtualArena()
+{
+    constexpr std::size_t kReserve = std::size_t{2U} * 1024U * 1024U;
+    constexpr std::size_t kGran = std::size_t{64U} * 1024U;
+    u::memory::VirtualArena arena(kReserve, kGran);
+    CHECK(arena.Capacity() >= kReserve);
+    if (arena.IsVirtualBacked())
+    {
+        CHECK(arena.Committed() == 0U);
+    }
+
+    auto* first = arena.Alloc<std::uint64_t>(16U);
+    CHECK(first != nullptr);
+    CHECK(arena.Committed() >= kGran);
+    if constexpr (u::memory::kArenaAsanEnabled)
+    {
+        CHECK(!u::memory::detail::IsAddressPoisoned(first));
+        CHECK(
+            u::memory::detail::IsAddressPoisoned(reinterpret_cast<const std::byte*>(first) + 256U));
+    }
+
+    const u::memory::ArenaMark mark = arena.Mark();
+    const std::span<std::uint8_t> big = arena.AllocSpanNoZero<std::uint8_t>(kGran * 3U);
+    CHECK(big.size() == kGran * 3U);
+    big.front() = 0x5AU;
+    big.back() = 0xA5U;
+    const std::size_t peak_committed = arena.Committed();
+    CHECK(peak_committed >= kGran * 4U);
+
+    CHECK(arena.Rewind(mark));
+    if constexpr (u::memory::kArenaAsanEnabled)
+    {
+        CHECK(u::memory::detail::IsAddressPoisoned(big.data()));
+    }
+
+    arena.Trim(kGran);
+    if (arena.IsVirtualBacked())
+    {
+        CHECK(arena.Committed() == kGran);
+    }
+
+    u::memory::VirtualArena moved(std::move(arena));
+    // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    CHECK(arena.Capacity() == 0U);
+    // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    const std::span<std::uint8_t> grown = moved.AllocSpanNoZero<std::uint8_t>(kGran * 2U);
+    CHECK(grown.size() == kGran * 2U);
+    moved.Reset();
+    moved.Trim(0U);
+    if (moved.IsVirtualBacked())
+    {
+        CHECK(moved.Committed() == 0U);
+    }
+}
+
+void CheckArenaResource()
+{
+    u::memory::StackArena<256> arena_a;
+    u::memory::StackArena<256> arena_b;
+    u::memory::ArenaResource res_a(arena_a.Get());
+    u::memory::ArenaResource res_b(arena_b.Get());
+    CHECK(res_a.is_equal(res_a));
+    CHECK(!res_a.is_equal(res_b));
+
+    std::pmr::vector<int> vec(&res_a);
+    vec.reserve(8U);
+    for (int i = 0; i < 8; ++i)
+    {
+        vec.push_back(i * 3);
+    }
+    CHECK((vec.size() == 8U && vec[7] == 21));
+    CHECK(arena_a.Owns(vec.data()));
+}
+
+void CheckConflictFreeScopedScratch()
+{
+    u::memory::ScopedScratch outer;
+    u::memory::Arena& a = outer.Get();
+    auto* outer_val = a.Alloc<std::uint32_t>(1U);
+    CHECK(outer_val != nullptr);
+    *outer_val = 0x12345678U;
+    const std::size_t outer_used = a.Used();
+
+    {
+        u::memory::ScopedScratch inner(&a);
+        u::memory::Arena& b = inner.Get();
+        CHECK(&b != &a);
+        auto* inner_val = b.Alloc<std::uint32_t>(1U);
+        CHECK(inner_val != nullptr);
+        *inner_val = 0x87654321U;
+        CHECK(*outer_val == 0x12345678U);
+        CHECK(a.Used() == outer_used);
+
+        const std::array<const u::memory::Arena*, 1U> conflicts = {&b};
+        u::memory::ScopedScratch nested(conflicts);
+        CHECK(&nested.Get() == &a);
+    }
+    CHECK(*outer_val == 0x12345678U);
+    CHECK(a.Used() == outer_used);
+}
+
 void TestArenaAndMappedFile()
 {
     CheckBorrowedArena();
@@ -495,6 +620,10 @@ void TestArenaAndMappedFile()
     CheckArenaAsanPoisoning();
     CheckArenaZeroAndNoZero();
     CheckArenaNew();
+    CheckArenaStringsSpansAndFormat();
+    CheckVirtualArena();
+    CheckArenaResource();
+    CheckConflictFreeScopedScratch();
 
     const fs::path map_file = fs::temp_directory_path() / "bof3_mapped_file_test.bin";
     const std::array<std::uint8_t, 5> payload = {1U, 2U, 3U, 4U, 5U};
@@ -514,7 +643,7 @@ void TestSharedScratchLease()
 {
     CHECK(u::memory::SharedScratchUserCount() == 0U);
     CHECK(u::memory::SharedScratchCapacity() == 0U);
-    CHECK(u::memory::SharedScratchArena().Capacity() == 0U);
+    CHECK(u::memory::SharedScratchArena().Used() == 0U);
     {
         u::memory::ScratchLease lease_a;
         CHECK(!lease_a.IsHeld());

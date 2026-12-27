@@ -5,6 +5,7 @@
 
 #include "base/math/endian.h"
 #include "base/math/hash.h"
+#include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "scaling/formulas.h"
 
@@ -66,6 +67,7 @@ extern "C"
 #include <platform/mem.h>
 #include <platform/native/mem.h>
 #include <platform/native/types.h>
+#include <scenario/flags.h>
 #include <scenario/state.h>
 
     uint32_t NativeActiveBattleMagicModuleID(void);
@@ -947,9 +949,10 @@ extern "C"
         environment->frame = g_FrameCount;
         environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
         UpdateWeatherAndClock(environment, 0, 1);
-        const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
-                                           ? NativeActiveBattleMagicModuleID()
-                                           : 0U;
+        // Plain hits also set EFFECT_PLAYING but do not own the last resident spell.
+        const bool spell_fx = g_Battle.action_type != BATTLE_ACTION_ATTACK &&
+                              (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U;
+        const uint32_t active_bmagic = spell_fx ? NativeActiveBattleMagicModuleID() : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
         environment->active_actor_x = g_Battle.active_screen_x;
         environment->active_actor_y = g_Battle.active_screen_y;
@@ -1208,10 +1211,10 @@ extern "C"
     static FieldOwner s_field_owners[kFieldOwnerCapacity];
     static u8 s_field_owner_open;
 
-    enum : std::uint16_t
+    enum : std::uint32_t
     {
-        kPrimPageBytes = 9 << 12,
-        kOwnerWords = 5,
+        kPrimPageBytes = GFX_PRIM_PAGE_BYTES,
+        kOwnerWords = 5U,
         kOwnerBytes = kOwnerWords * sizeof(u32)
     };
 
@@ -1306,7 +1309,7 @@ extern "C"
         const size_t bytes = sizeof(u32) + (static_cast<size_t>(s_field_owner_count) * kOwnerBytes);
         if (out)
         {
-            const auto base = (uintptr_t)MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+            const auto base = (uintptr_t)GFX_PRIM_BUFFER_START(0);
             memcpy(out, &s_field_owners_frame, sizeof(u32));
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
@@ -1340,7 +1343,7 @@ extern "C"
         {
             return;
         }
-        const u8* base = MEM_PTR(u8, PSX_ARENA_GFX_PRIM);
+        const u8* base = GFX_PRIM_BUFFER_START(0);
         s_field_owner_count = 0;
         u32 previous = 0;
         for (unsigned i = 0; i < count; ++i)
@@ -2213,8 +2216,11 @@ extern "C"
         {
             return kCardSaveDeferredMinigame;
         }
-        if ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) ||
-            g_SaveData.scene_event.mode != SCENE_EVENT_NONE)
+        const bool script_busy =
+            (g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0U ||
+            (g_ScenarioState.flags_01 & SCENARIO_STATE_SCRIPT_ACTIVE) != 0U ||
+            g_ScenarioState.step != 0 || g_SaveData.scene_event.mode != SCENE_EVENT_NONE;
+        if (script_busy)
         {
             return kCardSaveDeferredCutscene;
         }
@@ -2232,9 +2238,7 @@ extern "C"
 
     int OpenCardSaveNative(void)
     {
-        if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_FIELD ||
-            g_GameRequest != GAME_REQUEST_IDLE || !FieldLeaderIsIdle() || WINDOW_EFFECT_BUSY() ||
-            g_SaveData.scene_event.mode != SCENE_EVENT_NONE || !EMI_IsReady())
+        if (NativeCardSaveReadiness() != kCardSaveReady)
         {
             return 0;
         }
@@ -2329,8 +2333,12 @@ extern "C"
             return BOF3_HOOK_CONTINUE;
         }
         const int base_speed = static_cast<int>(payload->value);
-        if (base_speed != kFieldSpeedWalk && base_speed != FIELD_SPEED_RUN)
+        if (base_speed != FIELD_SPEED_RUN)
         {
+            if (actor == 0)
+            {
+                s_pending_scroll_active = false;
+            }
             return BOF3_HOOK_CONTINUE;
         }
         if (actor == 0 && s_pending_scroll_active && g_Self != nullptr &&
@@ -2386,84 +2394,76 @@ extern "C"
         }
     }
 
-    enum class GameLoadPhase : std::uint8_t
-    {
-        GameplayOrBattle = 0,
-        VisualTransition,
-        PureBlockingLoad,
-    };
-
     static bool IsBlockingEmiDataLoad() noexcept
     {
         return EMI_IsReady() == 0 && g_EmiStreamMode == 1U &&
                g_SndXA.emi_service_state == SND_XA_STATE_IDLE;
     }
 
-    static GameLoadPhase ResolveBattleLoadPhase(unsigned substate) noexcept
+    int NativeIsLoadingTransition(void)
     {
-        // Only archive load (3) and battle return (7) while camera is idle and an EMI data load
-        // is blocking (never WalkIn (2), Setup (4), or active XA audio) are pure blocking loads;
-        // turns (0, 1), active battle (5), and victory (6) must always run at 1x.
-        constexpr unsigned kBattleSubstateLoadArchive = 3U;
-        constexpr unsigned kBattleSubstateReturn = 7U;
-        const bool is_load_substate =
-            substate == kBattleSubstateLoadArchive || substate == kBattleSubstateReturn;
-        if (!is_load_substate || g_AreaCameraMoving != 0 || !IsBlockingEmiDataLoad())
+        if (WINDOW_EFFECT_BUSY() || !IsBlockingEmiDataLoad())
         {
-            return GameLoadPhase::GameplayOrBattle;
-        }
-        return GameLoadPhase::PureBlockingLoad;
-    }
-
-    static GameLoadPhase ResolveSubmenuLoadPhase(unsigned substate) noexcept
-    {
-        constexpr unsigned kSubmenuSubstateLoad = 0U;
-        constexpr unsigned kSubmenuSubstateReturn = 2U;
-        const bool is_load_substate =
-            substate == kSubmenuSubstateLoad || substate == kSubmenuSubstateReturn;
-        if (!is_load_substate || !IsBlockingEmiDataLoad())
-        {
-            return GameLoadPhase::GameplayOrBattle;
-        }
-        return GameLoadPhase::PureBlockingLoad;
-    }
-
-    static GameLoadPhase ResolveGameLoadPhase() noexcept
-    {
-        if (WINDOW_EFFECT_BUSY())
-        {
-            return GameLoadPhase::VisualTransition;
+            return 0;
         }
         if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
         {
-            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
-                                           : GameLoadPhase::GameplayOrBattle;
+            return 1;
         }
         if (g_SysThreads[0].entry != Game_UpdateMain)
         {
-            return GameLoadPhase::GameplayOrBattle;
+            return 0;
+        }
+        const auto substate = static_cast<unsigned>(g_GameEntrySubstate);
+        switch (g_GameMode)
+        {
+        case GAME_MODE_NEW_GAME:
+        case GAME_MODE_AREA_LOAD:
+            return 1;
+        case GAME_MODE_MENU:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            return (substate == 0U || substate == 2U) ? 1 : 0;
+        case GAME_MODE_BATTLE:
+            // Archive load (3) and battle return (7) while camera is idle are pure blocking loads.
+            return ((substate == 3U || substate == 7U) && g_AreaCameraMoving == 0) ? 1 : 0;
+        default:
+            return 0;
+        }
+    }
+
+    int NativeReadScenePhase(void)
+    {
+        constexpr u16 kDevRoomAreaID = 190U;
+        if (g_SysThreads[0].entry != Game_UpdateMain)
+        {
+            return static_cast<int>(runtime::ScenePhase::BootOrFrontend);
+        }
+        if (g_ScenarioState.scenario_id == SCENARIO_TITLE)
+        {
+            return static_cast<int>(runtime::ScenePhase::AttractDemo);
+        }
+        if (g_ScenarioState.scenario_id == SCENARIO_ENDING)
+        {
+            return static_cast<int>(runtime::ScenePhase::Credits);
         }
         switch (g_GameMode)
         {
         case GAME_MODE_NEW_GAME:
         case GAME_MODE_AREA_LOAD:
-            return IsBlockingEmiDataLoad() ? GameLoadPhase::PureBlockingLoad
-                                           : GameLoadPhase::GameplayOrBattle;
+            return static_cast<int>(runtime::ScenePhase::Loading);
         case GAME_MODE_MENU:
-        case GAME_MODE_SHOP:
         case GAME_MODE_ABILITY_MENU:
         case GAME_MODE_SHISU:
-            return ResolveSubmenuLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
-        case GAME_MODE_BATTLE:
-            return ResolveBattleLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_SHOP:
+            return static_cast<int>(runtime::ScenePhase::InGameMenu);
         case GAME_MODE_FIELD:
+            return static_cast<int>(g_GameArea.area_id == kDevRoomAreaID
+                                        ? runtime::ScenePhase::DevRoom
+                                        : runtime::ScenePhase::Gameplay);
         default:
-            return GameLoadPhase::GameplayOrBattle;
+            return static_cast<int>(runtime::ScenePhase::Gameplay);
         }
-    }
-
-    int NativeIsLoadingTransition(void)
-    {
-        return ResolveGameLoadPhase() == GameLoadPhase::PureBlockingLoad ? 1 : 0;
     }
 } // extern "C"

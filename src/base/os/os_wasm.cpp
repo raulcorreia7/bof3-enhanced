@@ -317,6 +317,34 @@ void UnmapReadOnlyFile(MappedFileView& view) noexcept
     view = {};
 }
 
+std::size_t VirtualPageSize() noexcept
+{
+    constexpr std::size_t kWasmPageSize = 65536U;
+    return kWasmPageSize;
+}
+
+std::size_t VirtualAllocationGranularity() noexcept
+{
+    return VirtualPageSize();
+}
+
+void* VirtualReserve(std::size_t /*bytes*/) noexcept
+{
+    return nullptr;
+}
+
+bool VirtualCommit(void* /*ptr*/, std::size_t /*bytes*/) noexcept
+{
+    return false;
+}
+
+bool VirtualDecommit(void* /*ptr*/, std::size_t /*bytes*/) noexcept
+{
+    return false;
+}
+
+void VirtualRelease(void* /*ptr*/, std::size_t /*bytes*/) noexcept {}
+
 } // namespace platform::memory
 
 namespace core

@@ -26,6 +26,7 @@ extern "C"
 
 #include "match/bss_aliases.h"
 #include "menu/save_data.h"
+#include "runtime/encounter_tier_overrides.h"
 #include "scaling/formulas.h"
 
 #include <algorithm>
@@ -786,7 +787,8 @@ static int ComputeTargetLevelForExp(const CalcOps* ops, const CalcRules& rules, 
         {
             step_exp = scaling::EvalPostTableExp(
                 new_level, vanilla_rows, rules.levels.past_table_exp_base,
-                rules.levels.past_table_exp_step, rules.levels.exp_ceiling, curve);
+                rules.levels.past_table_exp_step, rules.levels.exp_ceiling, curve,
+                &runtime::HostScalingConfig());
         }
         required += step_exp;
         if (current_exp < required)

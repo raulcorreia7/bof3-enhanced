@@ -350,6 +350,9 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec)
         }
     }
     SetDispMask(0);
+    RECT clear{0, 0, kClearWidth, kClearHeight};
+    ClearImage(&clear, 0, 0, 0);
+    DrawSync(0);
     decoder->env[0].isrgb24 = 0;
     PutDispEnv(decoder->env.data());
     return true;

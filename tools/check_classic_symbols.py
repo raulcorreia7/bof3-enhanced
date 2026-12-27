@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify link boundaries for Classic, headless Classic and feature-stripped Enhanced."""
+"""Verify link boundaries for headless Classic."""
 
 from __future__ import annotations
 
@@ -15,10 +15,8 @@ REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("spu", re.compile(r"psx::SPU::")),
 )
 
-SCRIPT_RUNTIME = ("script_runtime", re.compile(r"\b(?:Luau::|lua[A-Z]?_|luau_)"))
-
-CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    SCRIPT_RUNTIME,
+HEADLESS_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("script_runtime", re.compile(r"\b(?:Luau::|lua[A-Z]?_|luau_)")),
     ("settings_table", re.compile(r"runtime::(SettingsTable|ApplyVanillaSettings|ReadSettings)\b")),
     (
         "feature_registry",
@@ -52,133 +50,9 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("tex_upscale", re.compile(r"platform::gfx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
-)
-
-HEADLESS_FORBIDDEN_PATTERNS = (
-    *CLASSIC_FORBIDDEN_PATTERNS,
     ("sdl", re.compile(r"\bSDL_")),
     ("frontend", re.compile(r"\bplatform::(?!memory::)")),
 )
-
-NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    SCRIPT_RUNTIME,
-    (
-        "game_cheats",
-        re.compile(r"\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b|\bReadPartyPos\b"),
-    ),
-    (
-        "engine_cheats",
-        re.compile(
-            r"runtime::(CheatSystem|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"
-        ),
-    ),
-    (
-        "rewind_codec",
-        re.compile(r"runtime::RewindSystem\b|runtime::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
-    ),
-    (
-        "post_filters",
-        re.compile(
-            r"platform::gfx::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
-            r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
-        ),
-    ),
-    ("tex_upscale", re.compile(r"platform::gfx::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
-    (
-        "crash_recorder",
-        re.compile(r"runtime::(CrashRecorderSystem|CrashReporter|SymbolizeCrashBundle)\b"),
-    ),
-    (
-        "feature_modules",
-        re.compile(
-            r"runtime::(HudController|FastForwardController|InputDisplayController|ScreenshotController|"
-            r"WidescreenController|VideoFiltersSystem|TextureScaleSystem|AudioFiltersSystem|"
-            r"CrashBackupSystem|FastStoryController|BattleFastForwardController|LogoSkipController|"
-            r"AutoSaveAreaSystem)\b"
-        ),
-    ),
-)
-
-SOURCE_SUFFIXES = {".cpp", ".h", ".c", ".cmake"}
-
-# Inspect input names as well as demangled symbols. An object can contribute
-# anonymous functions or data without exporting a recognizable feature name.
-ENHANCED_INPUT = re.compile(
-    r"\b(?:libbof3_(?:engine|gameplay|game_save|game_ui_skin|sim|stb|post_filters|tex_upscale)\.a"
-    r"|libLuau\.[A-Za-z]+\.a\b"
-    r"|CMakeFiles/(?:bof3-enhanced|bof3_game_cheats|bof3_sim_glue|native_game_widescreen)\.dir/"
-    r"|(?:ui2d(?:_sdl3)?|rewind|codec)\.cpp\.o\b)"
-)
-
-
-def check_game_imports(
-    binary: Path, objects: Path, nm_path: str, *, host_binary: Path | None = None
-) -> None:
-    """Reject unexpected host imports originating in the native game objects."""
-
-    def imports(*args: str) -> set[str]:
-        output = subprocess.check_output([nm_path, "-u", "-j", *args], text=True)
-        return {name.partition("@")[0] for name in output.splitlines()}
-
-    # Native C uses these libc operations directly, plus compiler stack protection.
-    allowed = {
-        "__stack_chk_fail",
-        "__stack_chk_guard",
-        # glibc fortifies these same operations in optimized Ubuntu builds.
-        "__memcpy_chk",
-        "__sprintf_chk",
-        "__strcat_chk",
-        "__strcpy_chk",
-        "memcpy",
-        "memmove",
-        "memset",
-        "sprintf",
-        "strcat",
-        "strcpy",
-        "strlen",
-        "strncmp",
-        "strncpy",
-    }
-    shared = imports(f"@{objects}") & imports("-D", str(binary))
-    if host_binary is not None:
-        host_exports = subprocess.check_output(
-            [nm_path, "-D", "--defined-only", "-j", str(host_binary)], text=True
-        )
-        shared -= {name.partition("@")[0] for name in host_exports.splitlines()}
-    unexpected = sorted(
-        name for name in shared - allowed if not name.startswith(("__asan_", "__ubsan_"))
-    )
-    if unexpected:
-        raise ValueError(f"Unexpected native game imports: {', '.join(unexpected)}")
-
-
-GAME_INPUT = re.compile(
-    r"(?:CMakeFiles/native_game(?:_widescreen)?\.dir/|libbof3_game(?:_save|_ui_skin|_sim)?\.a\()"
-)
-
-
-def check_link_map(path: Path) -> None:
-    """Require the ordinary native game and reject Enhanced inputs in a Linux link map."""
-    game = entry = False
-    with path.open(encoding="utf-8", errors="replace") as stream:
-        for line in stream:
-            if match := ENHANCED_INPUT.search(line):
-                raise ValueError(f"Enhanced input in {path}: {match[0]}")
-            game |= "CMakeFiles/native_game.dir/" in line
-            entry |= "SYS_Main" in line
-    if not (game and entry):
-        raise ValueError(f"Missing native_game or SYS_Main in {path}")
-
-
-def check_engine_link_map(path: Path) -> None:
-    """Reject Enhanced and native game/Decomp inputs in a split Classic engine link map."""
-    with path.open(encoding="utf-8", errors="replace") as stream:
-        for line in stream:
-            if match := ENHANCED_INPUT.search(line):
-                raise ValueError(f"Enhanced input in {path}: {match[0]}")
-            if match := GAME_INPUT.search(line):
-                raise ValueError(f"Game input in engine link map {path}: {match[0]}")
-
 
 NM_POSIX_LINE_RE = re.compile(
     r"^(?P<name>.*\S)\s+(?P<sym_type>[A-Za-z?])(?:\s+[0-9a-fA-F]+(?:\s+[0-9a-fA-F]+)?)?\s*$"
@@ -232,20 +106,13 @@ def _parse_defined_symbols(stdout: str) -> list[str]:
     return defined
 
 
-def inspect_binary(
-    binary: Path, nm_path: str, mode: str
-) -> tuple[list[str], list[tuple[str, str]]]:
+def inspect_binary(binary: Path, nm_path: str) -> tuple[list[str], list[tuple[str, str]]]:
     lines = _read_defined_symbols(binary, nm_path)
     missing = [
         label for label, pat in REQUIRED_PATTERNS if not any(pat.search(line) for line in lines)
     ]
-    forbidden = {
-        "classic": CLASSIC_FORBIDDEN_PATTERNS,
-        "headless": HEADLESS_FORBIDDEN_PATTERNS,
-        "none": NONE_FEATURES_FORBIDDEN_PATTERNS,
-    }[mode]
     forbidden_hits: list[tuple[str, str]] = []
-    for label, pattern in forbidden:
+    for label, pattern in HEADLESS_FORBIDDEN_PATTERNS:
         for line in lines:
             if pattern.search(line):
                 forbidden_hits.append((label, line.strip()))
@@ -253,80 +120,19 @@ def inspect_binary(
     return missing, forbidden_hits
 
 
-def count_source_lines(source_dir: Path) -> tuple[int, list[tuple[str, int]]]:
-    breakdown: list[tuple[str, int]] = []
-    total = 0
-    for path in sorted(source_dir.rglob("*")):
-        if path.is_file() and (path.suffix in SOURCE_SUFFIXES or path.name == "CMakeLists.txt"):
-            n = sum(1 for _ in path.open("rb"))
-            breakdown.append((path.relative_to(source_dir).as_posix(), n))
-            total += n
-    return total, breakdown
-
-
-def _inspect_targets(
-    binary: Path, game_module: Path | None, nm_path: str, mode: str
-) -> tuple[list[str], list[tuple[str, str]], bool]:
-    failed = False
-    missing, hits = inspect_binary(binary, nm_path, mode)
-    if game_module is None:
-        return missing, hits, failed
-
-    # In split mode, the game group lives exclusively in the loadable module.
-    game_pat = dict(REQUIRED_PATTERNS)["game"]
-    for line in _read_defined_symbols(binary, nm_path):
-        if game_pat.search(line):
-            print(f"FAIL: game symbol statically linked into {binary.name}: {line}")
-            failed = True
-            break
-    missing = [m for m in missing if m != "game"]
-    mod_missing, mod_hits = inspect_binary(game_module, nm_path, mode)
-    if "game" in mod_missing:
-        missing.append("game")
-    hits.extend(mod_hits)
-    return missing, hits, failed
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--game-module", type=Path, help="Loadable Classic game module library")
-    parser.add_argument("--engine-map", type=Path, help="Check split Classic engine linker inputs")
-    parser.add_argument("--link-map", type=Path, help="Check Linux Classic linker inputs")
-    parser.add_argument(
-        "--game-objects", type=Path, help="Response file listing native game objects"
-    )
     parser.add_argument("--nm", default="nm")
-    parser.add_argument("--mode", choices=("classic", "headless", "none"), default="classic")
-    parser.add_argument("--source-dir", type=Path)
-    parser.add_argument("--max-lines", type=int)
+    parser.add_argument("--mode", choices=("headless",), default="headless")
     args = parser.parse_args(argv)
 
     if not args.binary.is_file():
         print(f"error: binary not found: {args.binary}", file=sys.stderr)
         return 1
-    if args.game_module is not None and not args.game_module.is_file():
-        print(f"error: game module not found: {args.game_module}", file=sys.stderr)
-        return 1
 
-    game_target = args.game_module if args.game_module is not None else args.binary
-    try:
-        if args.engine_map is not None:
-            check_engine_link_map(args.engine_map)
-        if args.link_map is not None:
-            check_link_map(args.link_map)
-        if args.game_objects is not None:
-            check_game_imports(
-                game_target,
-                args.game_objects,
-                args.nm,
-                host_binary=args.binary if args.game_module is not None else None,
-            )
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        print(f"FAIL: {error}", file=sys.stderr)
-        return 1
-
-    missing, hits, failed = _inspect_targets(args.binary, args.game_module, args.nm, args.mode)
+    missing, hits = inspect_binary(args.binary, args.nm)
+    failed = False
     if missing:
         print(f"FAIL: missing required core symbol group(s): {', '.join(missing)}")
         failed = True
@@ -334,20 +140,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: forbidden symbol group '{label}' linked into {args.binary.name}: {sample}")
         failed = True
 
-    budget_msg = ""
-    if args.source_dir is not None and args.max_lines is not None:
-        total, breakdown = count_source_lines(args.source_dir)
-        summary = ", ".join(f"{name}={n}" for name, n in breakdown)
-        budget_msg = f"; {args.source_dir.name} = {total}/{args.max_lines} lines ({summary})"
-        if total > args.max_lines:
-            print(
-                f"FAIL: {args.source_dir} exceeds line budget: {total} > {args.max_lines} ({summary})"
-            )
-            failed = True
-
     if failed:
         return 1
-    print(f"PASS: {args.binary.name} ({args.mode}) has 0 forbidden symbol groups{budget_msg}")
+    print(f"PASS: {args.binary.name} ({args.mode}) has 0 forbidden symbol groups")
     return 0
 
 

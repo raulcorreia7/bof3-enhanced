@@ -1,12 +1,12 @@
 #include "features/registry.h"
 
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/math.h"
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_flags.h"
 #include "engine/feedback/feedback.h"
 #include "features/feature_registry.h"
 #if defined(ENGINE_HAS_SDL)
@@ -14,6 +14,7 @@
 #endif
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/settings_table.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
 #include "platform/video/video.h"
@@ -254,20 +255,21 @@ bool VideoFiltersSystem::IsEnabled() const noexcept
 {
     return m_state.texture_filter != 0 || m_state.pixel_art_smoothing != 0 ||
            m_state.texture_policy != 0 || m_state.output_filter != kDefaultOutputFilter ||
-           m_state.post_aa_mode != 0 || m_state.display_effect != 0 ||
-           m_state.radiance_cascades != 0 || m_state.soft_shadows != 0 ||
-           m_state.ambient_occlusion != 0 || m_state.rim_lighting != 0 ||
-           m_state.ambient_particles != 0 || m_state.water_effects != 0 ||
-           m_state.day_night_cycle != 0 || m_state.weather != 0 || m_state.color_grade != 0 ||
-           m_state.depth_fog != 0 || m_state.scene_detail != 0 || m_state.surface_sheen != 0 ||
-           m_state.bloom != 0 || m_state.depth_of_field != 0 || m_state.contact_shadows != 0 ||
-           m_state.pbr_micro_relief != 0 || m_state.spell_impact_fx != 0 ||
-           m_state.spell_particles != 0 || m_state.pbr_shading != 0 ||
-           m_state.combat_particles != 0 || m_state.status_aura_fx != 0 ||
-           m_state.battle_modern_fx != 0 || m_state.experimental_pbr_mode != 0 ||
-           m_state.experimental_shadow_mode != 0 || m_state.experimental_spell_aura_mode != 0 ||
-           m_state.cas_sharpness != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
-           m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
+           m_state.post_aa_mode != 0 || m_state.display_effect != 0 || m_state.diorama_details ||
+           m_state.reduced_motion || m_state.flash_reduction || m_state.radiance_cascades != 0 ||
+           m_state.soft_shadows != 0 || m_state.ambient_occlusion != 0 ||
+           m_state.rim_lighting != 0 || m_state.ambient_particles != 0 ||
+           m_state.water_effects != 0 || m_state.day_night_cycle != 0 || m_state.weather != 0 ||
+           m_state.color_grade != 0 || m_state.depth_fog != 0 || m_state.scene_detail != 0 ||
+           m_state.surface_sheen != 0 || m_state.bloom != 0 || m_state.depth_of_field != 0 ||
+           m_state.contact_shadows != 0 || m_state.pbr_micro_relief != 0 ||
+           m_state.spell_impact_fx != 0 || m_state.spell_particles != 0 ||
+           m_state.pbr_shading != 0 || m_state.combat_particles != 0 ||
+           m_state.status_aura_fx != 0 || m_state.battle_modern_fx != 0 ||
+           m_state.experimental_pbr_mode != 0 || m_state.experimental_shadow_mode != 0 ||
+           m_state.experimental_spell_aura_mode != 0 || m_state.cas_sharpness != 0 ||
+           m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
+           m_state.chroma_smooth || m_state.linear_filter;
 }
 
 TextureScaleSystem::TextureScaleSystem() noexcept
@@ -295,7 +297,7 @@ void RewindSystem::SetAllowAsyncCompress(bool allowed) noexcept
 
 void RewindSystem::OnSettings(const Settings& settings)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -462,6 +464,12 @@ void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings
 
 void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings) noexcept
 {
+    state.diorama_details = settings.diorama_details &&
+                            DetectLookPreset(settings) != static_cast<int>(LookPreset::Vanilla);
+    state.reduced_motion = settings.reduced_motion;
+    state.flash_reduction = settings.flash_reduction;
+    state.impact_motion = state.diorama_details && !settings.reduced_motion &&
+                          !settings.flash_reduction && settings.screen_shake > 0;
     state.pbr_shading = settings.pbr_shading;
     state.combat_particles = settings.combat_particles;
     state.status_aura_fx = settings.status_aura_fx;
@@ -610,7 +618,7 @@ void CrashBackupSystem::Disable()
 
 void CrashBackupSystem::OnSettings(const Settings& settings)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -783,6 +791,7 @@ void BattleFastForwardController::Disable()
 {
     FlagFeature::Disable();
     m_in_battle = false;
+    m_paused_for_battle = false;
 }
 
 void BattleFastForwardController::OnSettings(const Settings& settings)
@@ -796,6 +805,7 @@ void BattleFastForwardController::OnImagesChanged(const runtime::OverlayRegistry
     if (!IsEnabled())
     {
         m_in_battle = false;
+        m_paused_for_battle = false;
         return;
     }
     bool found = false;
@@ -812,6 +822,10 @@ void BattleFastForwardController::OnImagesChanged(const runtime::OverlayRegistry
             found = true;
             break;
         }
+    }
+    if (!found)
+    {
+        m_paused_for_battle = false;
     }
     m_in_battle = found;
 }
@@ -884,7 +898,7 @@ void AutoSaveAreaSystem::Disable()
 
 void AutoSaveAreaSystem::OnSettings(const Settings& settings)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         SetEnabled(false);
         return;
@@ -975,6 +989,7 @@ void FeedbackSystem::Disable()
 {
     m_enabled = false;
     m_combat_particles = 0;
+    m_spell_particles = 0;
     m_battle_modern_fx = 0;
     m_experimental_spell_aura_mode = 0;
     StopAll();
@@ -985,16 +1000,17 @@ void FeedbackSystem::OnSettings(const Settings& settings)
 {
     m_mixer.Configure(FeedbackSettings{
         .master_strength = settings.vibration_strength,
-        .screen_shake = settings.screen_shake,
+        .screen_shake = settings.reduced_motion ? 0 : settings.screen_shake,
         .combat = settings.vibration_combat,
         .field = settings.vibration_field,
         .menu_ui = settings.vibration_ui,
         .audio_ducking = settings.feedback_audio_ducking,
     });
-    m_combat_particles = settings.combat_particles;
-    m_battle_modern_fx = settings.battle_modern_fx;
-    m_experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
-    SyncEnabledMask();
+    const bool calm = settings.reduced_motion || settings.flash_reduction;
+    m_spell_particles = calm ? 0 : settings.spell_particles;
+    SetVisualEffectsLevels(settings.reduced_motion ? 0 : settings.combat_particles,
+                           calm ? 0 : settings.battle_modern_fx,
+                           settings.experimental_spell_aura_mode);
 }
 
 namespace
@@ -1111,7 +1127,10 @@ void FeedbackSystem::OnVBlank(const FeatureVBlankContext& ctx)
         for (std::size_t i = 0U; i < count; ++i)
         {
 #if defined(ENGINE_HAS_SDL)
-            runtime::DispatchVisualFeedbackEvent(events[i], m_combat_particles, m_battle_modern_fx,
+            const auto cue = events[i].cue;
+            const bool spell = cue == FeedbackCueID::SpellCast || cue == FeedbackCueID::SpellImpact;
+            const int particles = spell ? m_spell_particles : m_combat_particles;
+            runtime::DispatchVisualFeedbackEvent(events[i], particles, m_battle_modern_fx,
                                                  m_experimental_spell_aura_mode);
 #endif
             (void)m_mixer.Trigger(events[i], now_ms);
@@ -1187,7 +1206,7 @@ void FeedbackSystem::SyncEnabledMask() noexcept
     if (m_set_enabled != nullptr)
     {
         const std::uint32_t visual_mask =
-            (m_combat_particles > 0 || m_battle_modern_fx > 0)
+            (m_combat_particles > 0 || m_spell_particles > 0 || m_battle_modern_fx > 0)
                 ? (runtime::kFeedbackMaskCombat | runtime::kFeedbackMaskField |
                    runtime::kFeedbackMaskMinigame | runtime::kFeedbackMaskMenuUI)
                 : 0U;

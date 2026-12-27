@@ -539,6 +539,66 @@ void UnmapReadOnlyFile(MappedFileView& view) noexcept
     view = {};
 }
 
+std::size_t VirtualPageSize() noexcept
+{
+    constexpr std::size_t kFallbackPageSize = 4096U;
+    SYSTEM_INFO info{};
+    GetSystemInfo(&info);
+    return info.dwPageSize > 0U ? static_cast<std::size_t>(info.dwPageSize) : kFallbackPageSize;
+}
+
+std::size_t VirtualAllocationGranularity() noexcept
+{
+    SYSTEM_INFO info{};
+    GetSystemInfo(&info);
+    return info.dwAllocationGranularity > 0U
+               ? static_cast<std::size_t>(info.dwAllocationGranularity)
+               : VirtualPageSize();
+}
+
+void* VirtualReserve(std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return nullptr;
+    }
+    return VirtualAlloc(nullptr, bytes, MEM_RESERVE, PAGE_NOACCESS);
+}
+
+bool VirtualCommit(void* ptr, std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return true;
+    }
+    if (ptr == nullptr)
+    {
+        return false;
+    }
+    return VirtualAlloc(ptr, bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
+}
+
+bool VirtualDecommit(void* ptr, std::size_t bytes) noexcept
+{
+    if (bytes == 0U)
+    {
+        return true;
+    }
+    if (ptr == nullptr)
+    {
+        return false;
+    }
+    return VirtualFree(ptr, bytes, MEM_DECOMMIT) != 0;
+}
+
+void VirtualRelease(void* ptr, std::size_t /*bytes*/) noexcept
+{
+    if (ptr != nullptr)
+    {
+        (void)VirtualFree(ptr, 0U, MEM_RELEASE);
+    }
+}
+
 } // namespace platform::memory
 
 namespace core

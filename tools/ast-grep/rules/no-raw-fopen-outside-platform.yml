@@ -14,22 +14,8 @@ files:
   - "src/runtime/**"
   - "src/ui/**"
 ignores:
-  - "src/console/psyq/**"
-  - "src/app/enhanced/main.cpp"
-  - "src/base/os/os.cpp"
-  - "src/base/os/os.h"
-  - "src/base/os/os_internal.h"
   - "src/base/os/os_posix.cpp"
   - "src/base/os/os_wasm.cpp"
-  - "src/base/os/os_win32.cpp"
-  - "src/base/os/os_symbolize.cpp"
-  # Core trace owns the raw trace file sink; platform seam cleanup is tracked separately.
-  - "src/base/log/trace.h"
-  - "src/features/achievements/client.cpp"
-  - "src/features/achievements/client.h"
-  - "src/features/achievements/probe.cpp"
-  - "src/features/achievements/probe.h"
-  - "src/features/mods/script/**"
 rule:
   kind: call_expression
   has:

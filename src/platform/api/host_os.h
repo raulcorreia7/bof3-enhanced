@@ -47,6 +47,7 @@ public:
     [[nodiscard]] virtual std::span<const bool> KeyboardState() const noexcept = 0;
     [[nodiscard]] virtual std::uint16_t CurrentKeyMod() const noexcept = 0;
     [[nodiscard]] virtual std::string ScanCodeName(std::uint16_t raw_scancode) const = 0;
+    [[nodiscard]] virtual int ResolveKeyScancode(std::string_view name) const = 0;
     [[nodiscard]] virtual GamepadButtonLabel
     ButtonLabelForType(GamepadType type, GamepadButton button) const noexcept = 0;
     virtual void StartTextInput(WindowHandle window) const = 0;

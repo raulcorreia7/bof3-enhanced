@@ -1449,9 +1449,9 @@ void TestPresentAspectModes()
     }
     // Verify Auto Widescreen never overrides explicit Integer or ZoomFill into Stretch.
     auto& gpu = platform::gfx::detail::ActiveGPU();
-    const bool prev_auto = gpu.present.widescreen_auto;
+    const auto prev_ws = gpu.present.widescreen;
     const int prev_cols = gpu.present.present_widescreen_extra_cols;
-    gpu.present.widescreen_auto = true;
+    gpu.present.widescreen.kind = platform::gfx::GPUPresentConfig::WidescreenModeKind::Auto;
     CheckPresentBorderCase(
         {640, 360, platform::gfx::AspectMode::Integer, 160, 60, 320, 240, false});
     CheckPresentBorderCase({1280, 720, platform::gfx::AspectMode::ZoomFill, 0, 0, 1280, 720, true});
@@ -1467,7 +1467,7 @@ void TestPresentAspectModes()
         CHECK(!PixelMatches(deck_rgb, 1280, 640, 799, 0U, 248U, 0U));
         std::free(deck_rgb);
     }
-    gpu.present.widescreen_auto = prev_auto;
+    gpu.present.widescreen = prev_ws;
     gpu.present.present_widescreen_extra_cols = prev_cols;
     platform::gfx::SetAspectMode(0);
     platform::gfx::SetPresentShader(0);
@@ -1870,6 +1870,59 @@ void TestOutputFilterSelectors()
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::Bicubic));
     const auto out_bicubic = CapturePresentVec(kOutW, kOutH);
     const auto game_bicubic = CaptureFrameVec(gw, gh);
+
+    using namespace platform::gfx;
+    SetSceneLighting(0, 0, {.diorama_details = true});
+    SetOutputFilter(static_cast<int>(OutputFilter::SharpBilinear));
+    const auto sharp = CapturePresentVec(kOutW, kOutH);
+    SetOutputFilter(static_cast<int>(OutputFilter::PixelArtAA));
+    const auto coverage = CapturePresentVec(kOutW, kOutH);
+    CHECK((sharp != coverage && sharp != out_bilinear && coverage != out_bilinear));
+    const auto native = CapturePresentVec(320, 240);
+    SetDisplayEffect(static_cast<int>(DisplayEffect::Lcd));
+    CHECK(CapturePresentVec(320, 240) == native);
+    CHECK(CapturePresentVec(kOutW, kOutH) != coverage);
+    // At one output sample per console dot a gray signal must not resolve a colored stripe.
+    for (const auto effect :
+         {DisplayEffect::Crt, DisplayEffect::CrtHeavy, DisplayEffect::Lcd, DisplayEffect::Ntsc,
+          DisplayEffect::NtscCrt, DisplayEffect::NtscCrtHeavy})
+    {
+        CAPTURE(static_cast<int>(effect));
+        SetDisplayEffect(static_cast<int>(effect));
+        const auto gray = CapturePresentVec(320, 240);
+        CHECK(gray.size() == native.size());
+        int tint = 0;
+        for (std::size_t i = 0; i + 2U < gray.size(); i += 3U)
+        {
+            const auto [low, high] = std::minmax({gray[i], gray[i + 1U], gray[i + 2U]});
+            tint = std::max(tint, high - low);
+        }
+        CHECK(tint <= 1);
+    }
+    SetDisplayEffect(static_cast<int>(DisplayEffect::None));
+    SetOutputFilter(static_cast<int>(OutputFilter::Cas));
+    SetPostEffects({.cas_sharpness = 5});
+    const auto light = CapturePresentVec(kOutW, kOutH);
+    SetPostEffects({.cas_sharpness = 100});
+    const auto strong = CapturePresentVec(kOutW, kOutH);
+    SetPostEffects({});
+    CHECK((light != strong && strong != out_bilinear));
+    SetOutputFilter(static_cast<int>(OutputFilter::Fsr1));
+    const auto fsr_native = CapturePresentVec(320, 240);
+    CHECK(fsr_native.size() == native.size());
+    CHECK(detail::PostPass(detail::PostSlot::FsrEasu).target.Get() == nullptr);
+    const auto reduced = CapturePresentVec(160, 120);
+    // Two gray columns share one output sample. A reconstruction kernel must not alias to either
+    // pole.
+    const auto half = reduced.at(GridIdx(80, 60, 160) * 3U);
+    CHECK(half > 100U);
+    CHECK(half < 160U);
+    const auto upscaled = CapturePresentVec(kOutW, kOutH);
+    CHECK(detail::PostPass(detail::PostSlot::FsrEasu).target.Get() != nullptr);
+    CHECK((upscaled != out_bilinear && upscaled != coverage && upscaled != strong));
+    CHECK((CapturePresentVec(kOutW, kOutH) == upscaled));
+    CHECK((CaptureFrameVec(gw, gh) == base_game));
+    SetSceneLighting(0, 0);
 
     platform::gfx::SetOutputFilter(static_cast<int>(platform::gfx::OutputFilter::SharpBilinear));
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));

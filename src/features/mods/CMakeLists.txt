@@ -15,7 +15,13 @@ endblock()
 
 bof3_add_library(
     modding
-    SOURCES script/vm.cpp script/vm_codec.cpp script/runtime.cpp
+    SOURCES
+        script/vm.cpp
+        script/vm_api_game.cpp
+        script/vm_api_hooks.cpp
+        script/vm_api_render.cpp
+        script/vm_codec.cpp
+        script/runtime.cpp
     PRIVATE_LIBS Luau.VM Luau.Compiler ankerl::unordered_dense
 )
 bof3_enable_stl_pch(modding <expected> <functional> <map> <set> <variant>)

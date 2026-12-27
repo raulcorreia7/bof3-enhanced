@@ -28,6 +28,7 @@ extern "C"
     void* NativeSeqStateB(void);
     unsigned long NativeSeqStride(void);
     unsigned long NativeSeqCount(void);
+    extern std::uint8_t g_GfxNativePrimArena[2][256U * 1024U];
 }
 
 // NOLINTEND(readability-identifier-naming)
@@ -177,6 +178,14 @@ NativeTables BuildNativeTables()
         });
         AppendImageRegions(img, tables.regions, index);
     }
+
+    const auto prim_reg_idx = static_cast<std::uint32_t>(tables.regions.size());
+    constexpr std::size_t kPrimArenaBytes = sizeof(g_GfxNativePrimArena);
+    tables.regions.push_back(
+        runtime::StateRegion{.ptr = g_GfxNativePrimArena, .size = kPrimArenaBytes});
+    const auto prim_begin = reinterpret_cast<std::uintptr_t>(g_GfxNativePrimArena);
+    index.push_back(
+        {.begin = prim_begin, .end = prim_begin + kPrimArenaBytes, .region_index = prim_reg_idx});
 
     std::ranges::sort(index, {}, &RegionIndexEntry::begin);
     for (int i = 0; i < native_image_count; ++i)

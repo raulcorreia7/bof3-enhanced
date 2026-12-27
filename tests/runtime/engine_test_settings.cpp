@@ -1099,14 +1099,14 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
           static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
 }
 
-void CheckScenePresetAtmosphereDefaults()
+void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
 {
     for (const std::string_view preset : {"crisp_hd", "hd2d", "hd2d_plus"})
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK((s.ambient_particles == 0 && s.weather == 0 && s.day_night_cycle == 0 &&
-               s.color_grade == 0 && s.depth_of_field == 0));
+        CHECK((!s.diorama_details && s.ambient_particles == 0 && s.weather == 0 &&
+               s.day_night_cycle == 0 && s.color_grade == 0 && s.depth_of_field == 0));
         if (preset == "crisp_hd")
         {
             CHECK((s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 55 &&
@@ -1115,6 +1115,35 @@ void CheckScenePresetAtmosphereDefaults()
                    s.contact_shadows == 1));
         }
     }
+    Settings diorama{};
+    const auto* scene = FindSetting("video.scene_preset");
+    CHECK(scene != nullptr);
+    if (scene == nullptr)
+    {
+        return;
+    }
+    CHECK(ApplySettingAssignment(diorama, "video.scene_preset=diorama"));
+    CHECK(scene->get_int(diorama) == 5);
+    CHECK((diorama.diorama_details && diorama.radiance_cascades == 3 &&
+           !diorama.radiance_all_lighting && diorama.contact_shadows == 2 &&
+           diorama.ambient_particles == 1 && diorama.depth_of_field == 1 &&
+           diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 2));
+    CHECK(ApplySettingAssignment(diorama, "video.reduced_motion=true"));
+    const auto file = folder / "diorama.toml";
+    CHECK(SaveSettings(file, diorama));
+    const auto saved = ReadSettings(file);
+    CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.reduced_motion));
+    CHECK((diorama.weather == 0 && diorama.day_night_cycle == 0));
+    diorama.depth_of_field = 0;
+    CHECK(scene->get_int(diorama) == 4);
+    CHECK(ApplySettingAssignment(diorama, "video.scene_preset=custom"));
+    CHECK(diorama.depth_of_field == 0);
+    CHECK(ApplySettingAssignment(diorama, "video.scene_preset=vanilla"));
+    CHECK((scene->get_int(diorama) == 0 && !diorama.diorama_details && diorama.reduced_motion));
+    CHECK(ApplySettingAssignment(diorama, "video.diorama_details=true"));
+    CHECK(scene->get_int(diorama) == 4);
+    CHECK(ApplySettingAssignment(diorama, "video.look_preset=vanilla"));
+    CHECK((!diorama.diorama_details && diorama.reduced_motion));
     Settings legacy_scene{};
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=remastered"));
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=moonlit"));
@@ -1123,7 +1152,7 @@ void CheckScenePresetAtmosphereDefaults()
 void CheckSceneLighting(const fs::path& folder)
 {
     CheckSmartPolicyAndMotionModes(folder);
-    CheckScenePresetAtmosphereDefaults();
+    CheckScenePresetAtmosphereDefaults(folder);
     const auto file = folder / "lighting.toml";
     CheckSceneLightingRoundTrip(file);
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
@@ -1633,6 +1662,16 @@ void CheckCliOverridesAndConfigPath()
     {
         CHECK(SettingConfigSection(*opening) == "display.resolution");
         CHECK(SettingConfigKey(*opening) == "opening_movie");
+        Settings movie{};
+        for (const auto& tier : opening->choices)
+        {
+            const auto assignment = std::format("display.opening_movie={}", tier.config_name);
+            CHECK(ApplySettingAssignment(movie, assignment));
+            CHECK(movie.opening_movie_tier == tier.value);
+        }
+        CHECK(ApplySettingAssignment(movie, "display.opening_movie=3"));
+        CHECK(!ApplySettingAssignment(movie, "display.opening_movie=900"));
+        CHECK(movie.opening_movie_tier == 3);
     }
 }
 

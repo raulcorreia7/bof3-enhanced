@@ -1819,6 +1819,44 @@ void TestSPUReverbSimdKernelParity()
     const core::CPUFeatureSet saved = core::CPUFeatures();
     core::SetCPUFeatures({});
     CHECK(ActiveReverbSimdKernel() == ReverbSimdKernel::Scalar);
+
+    // Verify 0-LSB Gaussian voice mix-add parity across Scalar, SSE2, and AVX2 kernels.
+    auto render_voice_block = [&](const core::CPUFeatureSet& feats) -> std::array<std::int16_t, 512>
+    {
+        core::SetCPUFeatures(feats);
+        auto spu_owner = test_util::MakeOnHeap<SPU>();
+        SPU& spu = *spu_owner;
+        spu.Init();
+        spu.WriteReg(kRegMainVolL, 0x3FFFU);
+        spu.WriteReg(kRegMainVolL + 2U, 0x3FFFU);
+        spu.WriteReg(kRegSPUCnt, 0xC000U);
+        const std::array<std::uint8_t, 16> adpcm = {0x10U, 0x02U, 0x7FU, 0x80U, 0x7FU, 0x80U,
+                                                    0x5AU, 0xA5U, 0x3CU, 0xC3U, 0x7FU, 0x80U,
+                                                    0x66U, 0x99U, 0x7FU, 0x80U};
+        spu.MemWrite(0x1000U, adpcm.data(), adpcm.size());
+        spu.WriteReg(0x00U, 0x3FFFU);
+        spu.WriteReg(0x02U, 0x2AAAU);
+        spu.WriteReg(0x04U, 0x1357U);
+        spu.WriteReg(0x06U, 0x0200U);
+        spu.WriteReg(0x08U, 0x00FFU);
+        spu.WriteReg(0x0AU, 0x1FC0U);
+        spu.WriteReg(kRegKeyOnLo, 0x0001U);
+        std::array<std::int16_t, 512> out{};
+        spu.PullSamples(out.data(), 256, nullptr);
+        return out;
+    };
+    const auto scalar_out = render_voice_block({});
+    if (saved.sse2)
+    {
+        core::CPUFeatureSet sse2_only{};
+        sse2_only.sse2 = true;
+        CHECK(render_voice_block(sse2_only) == scalar_out);
+    }
+    if (saved.avx2)
+    {
+        CHECK(render_voice_block(saved) == scalar_out);
+    }
+
     core::SetCPUFeatures(saved);
     CHECK(ActiveReverbSimdKernel() == active);
 }

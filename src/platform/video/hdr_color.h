@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/api/video_types.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -7,39 +9,6 @@
 
 namespace platform::gfx
 {
-
-enum class HdrMode : std::uint8_t
-{
-    Off = 0,
-    Auto = 1,
-    On = 2,
-};
-
-enum class TonemapMode : std::uint8_t
-{
-    None = 0,
-    Reinhard = 1,
-    Aces = 2,
-    Agx = 3,
-    KhronosPbrNeutral = 4,
-};
-
-enum class HdrSwapchainMode : std::uint8_t
-{
-    Sdr = 0,
-    ScRgbLinear = 1,
-    Hdr10Pq = 2,
-};
-
-struct HdrConfig
-{
-    HdrMode mode = HdrMode::Off;
-    TonemapMode tonemap = TonemapMode::None;
-    float peak_nits = 1000.0F;
-    float paper_white_nits = 200.0F;
-
-    [[nodiscard]] bool operator==(const HdrConfig&) const noexcept = default;
-};
 
 [[nodiscard]] inline float ClampHdrPeakNits(float nits) noexcept
 {

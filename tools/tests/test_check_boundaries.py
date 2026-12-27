@@ -309,6 +309,103 @@ class BoundaryStructureTests(unittest.TestCase):
             self.assertIn("src/base/new_big.cpp", joined)
             self.assertIn("src/base/legacy_grew.cpp", joined)
 
+    def test_file_size_ratchet_rejects_stale_missing_and_under_budget_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            small_cpp = root / "src/base/small.cpp"
+            small_cpp.parent.mkdir(parents=True, exist_ok=True)
+            small_cpp.write_text("int x;\n" * 50, encoding="utf-8")
+            baseline = {
+                "src/base/missing.cpp": 2500,
+                "src/base/small.cpp": 2100,
+            }
+            errors = check_boundaries.file_size_ratchet_errors(
+                root, ["src/base/small.cpp"], baseline=baseline
+            )
+            joined = "\n".join(errors)
+            self.assertIn("src/base/missing.cpp", joined)
+            self.assertIn("does not exist", joined)
+            self.assertIn("src/base/small.cpp", joined)
+            self.assertIn("remove from baseline", joined)
+
+    def test_path_layers_resolves_coarse_and_fine_and_preserves_raii_platform(self) -> None:
+        self.assertEqual(check_boundaries.path_layers("src/base/memory/raii.h"), ("platform",))
+        self.assertEqual(check_boundaries.layer("src/base/memory/raii.h"), "platform")
+        self.assertEqual(
+            check_boundaries.path_layers("src/platform/api/video_types.h"),
+            ("frontend", "platform_api"),
+        )
+        self.assertEqual(
+            check_boundaries.path_layers("src/platform/window/host.cpp"),
+            ("frontend", "video_sdl"),
+        )
+        self.assertEqual(
+            check_boundaries.path_layers("src/engine/settings/options.h"),
+            ("engine", "settings"),
+        )
+        self.assertEqual(
+            check_boundaries.path_layers("src/engine/localization.h"),
+            ("engine", "ui_toolkit"),
+        )
+
+    def test_forbidden_enforces_both_coarse_and_fine_deny_rules_against_arch_rules(self) -> None:
+        # Coarse deny rules still fire even when files also belong to fine 8-module layers.
+        self.assertTrue(
+            check_boundaries.forbidden(
+                "src/platform/window/host.cpp", '"engine/settings/options.h"'
+            )
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/base/log/metrics.cpp", '"platform/api/video_types.h"')
+        )
+        self.assertTrue(check_boundaries.forbidden("src/engine/worker.cpp", '"game/port.h"'))
+        # Fine 8-module deny rules actively fire against real arch_rules.txt.
+        self.assertTrue(
+            check_boundaries.forbidden("src/platform/api/video_types.h", '"base/os/os.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/platform/api/video_types.h", '"base/log/metrics.h"')
+        )
+        self.assertFalse(check_boundaries.forbidden("src/platform/api/video_types.h", "platform"))
+        self.assertTrue(
+            check_boundaries.forbidden("src/platform/api/video_types.h", '"platform/window/host.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden(
+                "src/platform/window/host_os.cpp", '"platform/video/video.h"'
+            )
+        )
+        self.assertTrue(
+            check_boundaries.forbidden(
+                "src/engine/settings/options.h", '"platform/video/hdr_color.h"'
+            )
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/engine/settings/options.h", '"platform/window/host.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/engine/settings/options.h", '"engine/worker.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/ui/toolkit/canvas.h", '"platform/video/video.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/ui/toolkit/canvas.h", '"features/registry.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/features/registry.cpp", '"ui/screens/menu.h"')
+        )
+        self.assertTrue(
+            check_boundaries.forbidden("src/ui/screens/menu.cpp", '"app/enhanced/session.h"')
+        )
+        # Allowed edges stay permitted (including core -> platform via raii.h).
+        self.assertFalse(
+            check_boundaries.forbidden("src/base/log/metrics.cpp", '"base/memory/raii.h"')
+        )
+        self.assertFalse(
+            check_boundaries.forbidden("src/ui/screens/menu.cpp", '"engine/localization.h"')
+        )
+
     def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:
         paths = check_boundaries.current_source_paths(REPO_ROOT)
         self.assertEqual(check_boundaries.namespace_ratchet_errors(REPO_ROOT, paths), [])

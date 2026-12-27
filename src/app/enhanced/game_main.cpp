@@ -8,12 +8,13 @@
 #include "console/snapshot.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/jobs/task_pool.h"
 #include "base/log/log.h"
+#include "base/log/trace.h"
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
-#include "engine/feature_flags.h"
 #include "engine/saves/save_cli.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
@@ -27,6 +28,7 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
+#include "platform/window/update_process.h"
 #include "runtime/dynamic_module.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
@@ -99,6 +101,10 @@ void ReportDiscFailure(Session& app)
 
 std::filesystem::path SessionSettingsDir(const Session& app)
 {
+    if (!app.options.replay_config_dir.empty())
+    {
+        return app.options.replay_config_dir;
+    }
     if (app.options.headless)
     {
         if (const char* path = core::GetEnv("BOF3_REPLAY_CONFIG_DIR");
@@ -114,7 +120,8 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
 {
     const auto settings_dir = SessionSettingsDir(app);
     app.save_dir = psx::ResolveSaveDir(
-        settings_dir, app.options.vanilla || !Windowed(app.options) || app.options.offscreen);
+        settings_dir, app.options.vanilla || !Windowed(app.options) || app.options.offscreen,
+        app.options.save_dir);
     app.data_dir = IsPortableMode() ? settings_dir : app.save_dir;
     auto disc = OpenDisc(app, settings_dir);
     if (!disc)
@@ -134,7 +141,7 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
 
 void SaveQuitSuspendState(const Session& app)
 {
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         if (app.machine && !app.start_snapshot)
         {
@@ -200,7 +207,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 
 void TrySaveSuspendState(const Session& app, const runtime::Machine& machine)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -255,7 +262,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     {
         app.boot.ClearBootLock();
     }
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         if (status == 0)
         {
@@ -506,6 +513,18 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     if (const auto early = RunInformationalCli(*app, command, game, export_text))
     {
         return *early;
+    }
+    if (!app->options.update_dir.empty())
+    {
+        platform::SetUpdateDirOverride(app->options.update_dir);
+    }
+    if (!app->options.trace_file.empty())
+    {
+        (void)core::Trace::Get().Open(app->options.trace_file);
+    }
+    if (app->options.gpu_debug)
+    {
+        platform::gfx::SetGpuDebugEnabled(true);
     }
     app->launch_args = CollectLaunchArgs(argc, argv);
     app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);

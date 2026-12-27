@@ -2,9 +2,9 @@
 
 #include "console/pad_bits.h"
 
-#include "base/text/strings.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
+#include "platform/api/host_os.h"
 #include "platform/input/pad_input.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_joystick.h>
@@ -93,37 +93,7 @@ private:
 
 int ResolveKeyScancode(std::string_view name)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(name));
-    if (lower.empty() || lower == "none" || lower == "unbound")
-    {
-        return static_cast<int>(SDL_SCANCODE_UNKNOWN);
-    }
-
-    static constexpr struct
-    {
-        std::string_view alias;
-        SDL_Scancode code;
-    } kAliases[] = {
-        {"enter", SDL_SCANCODE_RETURN},   {"esc", SDL_SCANCODE_ESCAPE},
-        {"spacebar", SDL_SCANCODE_SPACE}, {"shift", SDL_SCANCODE_LSHIFT},
-        {"lshift", SDL_SCANCODE_LSHIFT},  {"rshift", SDL_SCANCODE_RSHIFT},
-        {"ctrl", SDL_SCANCODE_LCTRL},     {"lctrl", SDL_SCANCODE_LCTRL},
-        {"rctrl", SDL_SCANCODE_RCTRL},    {"alt", SDL_SCANCODE_LALT},
-        {"lalt", SDL_SCANCODE_LALT},      {"ralt", SDL_SCANCODE_RALT},
-        {"arrowup", SDL_SCANCODE_UP},     {"arrowdown", SDL_SCANCODE_DOWN},
-        {"arrowleft", SDL_SCANCODE_LEFT}, {"arrowright", SDL_SCANCODE_RIGHT},
-        {"back", SDL_SCANCODE_BACKSPACE}, {"del", SDL_SCANCODE_DELETE},
-    };
-
-    for (const auto& entry : kAliases)
-    {
-        if (entry.alias == lower)
-        {
-            return static_cast<int>(entry.code);
-        }
-    }
-    const std::string owned(core::TrimAscii(name));
-    return static_cast<int>(SDL_GetScancodeFromName(owned.c_str()));
+    return platform::HostOs().ResolveKeyScancode(name);
 }
 
 std::span<const bool> KeyboardState() noexcept

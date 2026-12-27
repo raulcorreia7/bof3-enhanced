@@ -803,12 +803,117 @@ ModernSaveStore::ModernSaveStore(std::filesystem::path root_dir) : m_root_dir(st
 {
 }
 
+namespace
+{
+constexpr std::size_t kInitialSlotMetaBytes = 4096U;
+constexpr std::uint64_t kMinSlotSectionBytes =
+    sizeof(std::uint64_t) + 1U + sizeof(std::uint32_t) + sizeof(std::uint64_t);
+
+bool ReadValidatedModernHeader(std::FILE* file, std::uint64_t body_size,
+                               std::span<std::uint8_t> stack_buf,
+                               std::span<const std::uint8_t>& body_prefix)
+{
+    const auto first_want = static_cast<std::size_t>(
+        std::min<std::uint64_t>(body_size, kInitialSlotMetaBytes) + kStoreHeaderBytes);
+    const std::size_t first_got = std::fread(stack_buf.data(), 1U, first_want, file);
+    if (first_got < kStoreHeaderBytes ||
+        !std::equal(kModernSaveMagic.begin(), kModernSaveMagic.end(), stack_buf.begin()) ||
+        core::ReadLe32(stack_buf.data() + kModernSaveMagic.size()) != kModernSaveSchemaVersion)
+    {
+        return false;
+    }
+    body_prefix = std::span<const std::uint8_t>(stack_buf.data() + kStoreHeaderBytes,
+                                                first_got - kStoreHeaderBytes);
+    return true;
+}
+
+bool ReadModernMetaAndRetailLen(std::FILE* file, std::uint64_t body_size,
+                                std::span<const std::uint8_t>& body_prefix,
+                                std::vector<std::uint8_t>& grown, SaveMetadata& out_meta,
+                                std::uint64_t& out_retail_len, std::size_t& out_after_retail_len)
+{
+    for (;;)
+    {
+        BodyReader rd{.data = body_prefix, .total_size = body_size};
+        auto meta = ReadMetadata(rd);
+        std::expected<std::uint64_t, SaveStoreError> retail_len;
+        if (meta)
+        {
+            retail_len = rd.ReadU64();
+        }
+        if (meta && retail_len)
+        {
+            out_meta = std::move(*meta);
+            out_retail_len = *retail_len;
+            out_after_retail_len = rd.pos;
+            return true;
+        }
+        if (!rd.need_more || body_prefix.size() >= body_size)
+        {
+            return false;
+        }
+        const std::uint64_t next_cap =
+            std::min<std::uint64_t>(body_size, std::max<std::uint64_t>(body_prefix.size() * 2U,
+                                                                       kInitialSlotMetaBytes * 2U));
+        if (next_cap <= body_prefix.size() ||
+            next_cap > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        {
+            return false;
+        }
+        const std::size_t cur_len = body_prefix.size();
+        const auto want_more = static_cast<std::size_t>(next_cap - cur_len);
+        const bool was_empty = grown.empty();
+        grown.resize(static_cast<std::size_t>(next_cap));
+        if (was_empty)
+        {
+            std::memcpy(grown.data(), body_prefix.data(), cur_len);
+        }
+        const std::size_t got_more = std::fread(grown.data() + cur_len, 1U, want_more, file);
+        if (got_more == 0U)
+        {
+            return false;
+        }
+        body_prefix = std::span<const std::uint8_t>(grown.data(), cur_len + got_more);
+    }
+}
+
+bool ReadModernSectionCount(std::FILE* file, std::uint64_t body_size,
+                            std::uint64_t section_count_rel,
+                            std::span<const std::uint8_t> body_prefix, std::uint64_t& out_count)
+{
+    const std::uint64_t remaining = body_size - section_count_rel;
+    if (remaining < sizeof(std::uint64_t))
+    {
+        return false;
+    }
+    if (section_count_rel <= body_prefix.size() &&
+        sizeof(std::uint64_t) <= body_prefix.size() - section_count_rel)
+    {
+        out_count =
+            core::ReadLe64(body_prefix.data() + static_cast<std::size_t>(section_count_rel));
+    }
+    else
+    {
+        const std::uint64_t abs_off = kStoreHeaderBytes + section_count_rel;
+        if (abs_off > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+            !core::SeekFile(file, static_cast<std::int64_t>(abs_off)))
+        {
+            return false;
+        }
+        std::array<std::uint8_t, sizeof(std::uint64_t)> count_buf{};
+        if (std::fread(count_buf.data(), 1U, count_buf.size(), file) != count_buf.size())
+        {
+            return false;
+        }
+        out_count = core::ReadLe64(count_buf.data());
+    }
+    return out_count <= (remaining - sizeof(std::uint64_t)) / kMinSlotSectionBytes;
+}
+} // namespace
+
 std::optional<SaveSlotInfo> ReadModernSaveSlotInfo(const std::filesystem::path& path,
                                                    std::uint64_t file_size)
 {
-    constexpr std::size_t kInitialMetaBytes = 4096U;
-    constexpr std::uint64_t kMinSectionBytes =
-        sizeof(std::uint64_t) + 1U + sizeof(std::uint32_t) + sizeof(std::uint64_t);
     if (file_size < kStoreHeaderBytes + sizeof(std::uint64_t))
     {
         return std::nullopt;
@@ -819,111 +924,31 @@ std::optional<SaveSlotInfo> ReadModernSaveSlotInfo(const std::filesystem::path& 
     {
         return std::nullopt;
     }
-    std::array<std::uint8_t, kStoreHeaderBytes + kInitialMetaBytes> stack_buf{};
-    const auto first_want = static_cast<std::size_t>(
-        std::min<std::uint64_t>(body_size, kInitialMetaBytes) + kStoreHeaderBytes);
-    const std::size_t first_got = std::fread(stack_buf.data(), 1U, first_want, file.get());
-    if (first_got < kStoreHeaderBytes)
+    std::array<std::uint8_t, kStoreHeaderBytes + kInitialSlotMetaBytes> stack_buf{};
+    std::span<const std::uint8_t> body_prefix;
+    if (!ReadValidatedModernHeader(file.get(), body_size, stack_buf, body_prefix))
     {
         return std::nullopt;
     }
-    if (!std::equal(kModernSaveMagic.begin(), kModernSaveMagic.end(), stack_buf.begin()))
-    {
-        return std::nullopt;
-    }
-    if (core::ReadLe32(stack_buf.data() + kModernSaveMagic.size()) != kModernSaveSchemaVersion)
-    {
-        return std::nullopt;
-    }
-
-    std::span<const std::uint8_t> body_prefix(stack_buf.data() + kStoreHeaderBytes,
-                                              first_got - kStoreHeaderBytes);
     std::vector<std::uint8_t> grown;
-    std::expected<SaveMetadata, SaveStoreError> meta;
-    std::expected<std::uint64_t, SaveStoreError> retail_len;
+    SaveMetadata meta{};
+    std::uint64_t retail_len = 0U;
     std::size_t after_retail_len = 0U;
-    for (;;)
-    {
-        BodyReader rd{.data = body_prefix, .total_size = body_size};
-        meta = ReadMetadata(rd);
-        if (meta)
-        {
-            retail_len = rd.ReadU64();
-            after_retail_len = rd.pos;
-        }
-        if (meta && retail_len)
-        {
-            break;
-        }
-        if (!rd.need_more || body_prefix.size() >= body_size)
-        {
-            return std::nullopt;
-        }
-        const std::uint64_t next_cap = std::min<std::uint64_t>(
-            body_size, std::max<std::uint64_t>(body_prefix.size() * 2U, kInitialMetaBytes * 2U));
-        if (next_cap <= body_prefix.size() ||
-            next_cap > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
-        {
-            return std::nullopt;
-        }
-        const auto cur_len = body_prefix.size();
-        const auto want_more = static_cast<std::size_t>(next_cap - cur_len);
-        if (grown.empty())
-        {
-            grown.resize(static_cast<std::size_t>(next_cap));
-            std::memcpy(grown.data(), body_prefix.data(), cur_len);
-        }
-        else
-        {
-            grown.resize(static_cast<std::size_t>(next_cap));
-        }
-        const std::size_t got_more = std::fread(grown.data() + cur_len, 1U, want_more, file.get());
-        if (got_more == 0U)
-        {
-            return std::nullopt;
-        }
-        body_prefix = std::span<const std::uint8_t>(grown.data(), cur_len + got_more);
-    }
-
-    if (*retail_len > body_size - after_retail_len)
-    {
-        return std::nullopt;
-    }
-    const std::uint64_t section_count_rel = after_retail_len + *retail_len;
-    const std::uint64_t remaining = body_size - section_count_rel;
-    if (remaining < sizeof(std::uint64_t))
+    if (!ReadModernMetaAndRetailLen(file.get(), body_size, body_prefix, grown, meta, retail_len,
+                                    after_retail_len) ||
+        retail_len > body_size - after_retail_len)
     {
         return std::nullopt;
     }
     std::uint64_t section_count = 0U;
-    if (section_count_rel <= body_prefix.size() &&
-        sizeof(std::uint64_t) <= body_prefix.size() - section_count_rel)
-    {
-        section_count =
-            core::ReadLe64(body_prefix.data() + static_cast<std::size_t>(section_count_rel));
-    }
-    else
-    {
-        const std::uint64_t abs_off = kStoreHeaderBytes + section_count_rel;
-        if (abs_off > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
-            !core::SeekFile(file.get(), static_cast<std::int64_t>(abs_off)))
-        {
-            return std::nullopt;
-        }
-        std::array<std::uint8_t, sizeof(std::uint64_t)> count_buf{};
-        if (std::fread(count_buf.data(), 1U, count_buf.size(), file.get()) != count_buf.size())
-        {
-            return std::nullopt;
-        }
-        section_count = core::ReadLe64(count_buf.data());
-    }
-    if (section_count > (remaining - sizeof(std::uint64_t)) / kMinSectionBytes)
+    if (!ReadModernSectionCount(file.get(), body_size, after_retail_len + retail_len, body_prefix,
+                                section_count))
     {
         return std::nullopt;
     }
     return SaveSlotInfo{
-        .meta = std::move(*meta),
-        .retail_bytes = *retail_len,
+        .meta = std::move(meta),
+        .retail_bytes = retail_len,
         .section_count = static_cast<std::size_t>(section_count),
         .backend = SaveBackendKind::ModernContainer,
     };

@@ -229,47 +229,55 @@ void NotifyStartSnapshotRestored(Session& app, runtime::Machine& machine)
 }
 
 void ApplyStartSnapshot(Session& app, runtime::Machine& machine,
-                        const runtime::StartSnapshot& pending, bool suspend)
+                        const runtime::StartSnapshot& pending)
 {
     const bool mismatch = SnapshotCallersMismatch(machine, pending);
     const auto result =
         mismatch ? psx::SnapshotError::NotAtBoundary : machine.Restore(pending.bytes);
     const auto detail = mismatch ? kResumeHint : psx::SnapshotErrorString(result);
-    const bool crash_backup = app.boot.IsCrashBackupRestore();
+    const StartSnapshotMode mode = app.boot.snapshot_mode;
     app.start_snapshot.reset();
     app.boot.snapshot_mode = StartSnapshotMode::None;
     if (result == psx::SnapshotError::Ok)
     {
         NotifyStartSnapshotRestored(app, machine);
     }
-    if (suspend)
+    switch (mode)
     {
+    case StartSnapshotMode::Suspend:
         FinishSuspendRestore(app, result, detail);
-    }
-    else if (result == psx::SnapshotError::Ok && crash_backup)
-    {
-        core::Log::Info("state", R"(resumed crash backup "{}")",
-                        app.options.load_snapshot.string());
-        app.crash_backup.ResolvePendingRecovery();
-    }
-    else if (result != psx::SnapshotError::Ok && crash_backup)
-    {
-        FailCrashBackupRestore(
-            app, mismatch ? "the game did not reach the point where it was saved" : detail,
-            result != psx::SnapshotError::NotAtBoundary && !machine.CanSnapshot());
-    }
-    else if (result != psx::SnapshotError::Ok)
-    {
-        core::Log::Error("snapshot", R"(failed to restore snapshot "{}": {})",
-                         app.options.load_snapshot.string(), detail);
-        ShutdownSession(app, 1, "failed to restore snapshot");
-        std::_Exit(1);
+        break;
+    case StartSnapshotMode::CrashBackup:
+        if (result == psx::SnapshotError::Ok)
+        {
+            core::Log::Info("state", R"(resumed crash backup "{}")",
+                            app.options.load_snapshot.string());
+            app.crash_backup.ResolvePendingRecovery();
+        }
+        else
+        {
+            FailCrashBackupRestore(
+                app, mismatch ? "the game did not reach the point where it was saved" : detail,
+                result != psx::SnapshotError::NotAtBoundary && !machine.CanSnapshot());
+        }
+        break;
+    case StartSnapshotMode::Explicit:
+        if (result != psx::SnapshotError::Ok)
+        {
+            core::Log::Error("snapshot", R"(failed to restore snapshot "{}": {})",
+                             app.options.load_snapshot.string(), detail);
+            ShutdownSession(app, 1, "failed to restore snapshot");
+            std::_Exit(1);
+        }
+        break;
+    case StartSnapshotMode::None:
+        break;
     }
 }
 
 void MaybeApplyStartSnapshotAndSimSetup(Session& app, runtime::Machine& machine)
 {
-    const bool suspend = app.options.load_snapshot.empty();
+    const bool suspend = app.boot.snapshot_mode == StartSnapshotMode::Suspend;
     // Event-relative scripts need their boot history. Absolute recordings can jump directly.
     if (app.start_snapshot && !app.script.events.empty() &&
         machine.VSync() < app.start_snapshot->saved_vsync)
@@ -279,7 +287,7 @@ void MaybeApplyStartSnapshotAndSimSetup(Session& app, runtime::Machine& machine)
     if (app.start_snapshot && ReadyToRestoreStartSnapshot(*app.start_snapshot, machine, suspend,
                                                           app.boot.IsCrashBackupRestore()))
     {
-        ApplyStartSnapshot(app, machine, *app.start_snapshot, suspend);
+        ApplyStartSnapshot(app, machine, *app.start_snapshot);
     }
     if (!app.start_snapshot && app.sim_setup_pending && machine.CanSnapshot())
     {
@@ -457,6 +465,21 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
     return step;
 }
 
+void SyncSessionTimeline(Session& app, const runtime::Machine& machine,
+                         runtime::VBlankStep* step = nullptr) noexcept
+{
+    const std::uint64_t vsync = machine.VSync();
+    const std::int64_t frame = machine.FrameCount();
+    app.next_flight_snapshot_frame = 0;
+    app.vsyncs = static_cast<std::int64_t>(vsync);
+    app.frame = frame;
+    if (step != nullptr)
+    {
+        step->vsync = vsync;
+        step->frame = frame;
+    }
+}
+
 void UpdateSnapshotTimeline(Session& app, runtime::Machine& machine, runtime::VBlankStep& step)
 {
     // A restore replaces the state for step.vsync. Standalone sim setup still belongs
@@ -469,8 +492,7 @@ void UpdateSnapshotTimeline(Session& app, runtime::Machine& machine, runtime::VB
     MaybeApplyStartSnapshotAndSimSetup(app, machine);
     if (restore_pending && !app.start_snapshot)
     {
-        step.vsync = machine.VSync();
-        step.frame = machine.FrameCount();
+        SyncSessionTimeline(app, machine, &step);
     }
     if (!restore_pending)
     {
@@ -648,6 +670,37 @@ unsigned TitleLoadSpeed(const Session& app)
                : 1U;
 }
 
+bool IsVictoryResultsActive(const Session& app, int* ui_step_out = nullptr,
+                            int* ui_mode_out = nullptr) noexcept
+{
+    int step = 0;
+    int mode = 0;
+    const bool active = app.game != nullptr && app.game->gameplay.read_victory_stage != nullptr &&
+                        app.game->gameplay.read_victory_stage(step, mode);
+    if (ui_step_out != nullptr)
+    {
+        *ui_step_out = active ? step : 0;
+    }
+    if (ui_mode_out != nullptr)
+    {
+        *ui_mode_out = active ? mode : 0;
+    }
+    return active;
+}
+
+std::uint16_t ResolveGameActionMask(const Session& app, runtime::GameInputAction action,
+                                    std::uint16_t fallback) noexcept
+{
+    if (app.game != nullptr && app.game->gameplay.read_action_mask != nullptr)
+    {
+        if (const std::uint16_t mask = app.game->gameplay.read_action_mask(action); mask != 0U)
+        {
+            return mask;
+        }
+    }
+    return fallback;
+}
+
 unsigned FastForwardSpeed(const Session& app)
 {
     if (SessionAssistsLocked(app))
@@ -659,14 +712,16 @@ unsigned FastForwardSpeed(const Session& app)
     {
         return turbo;
     }
-    return std::max(
-        {TitleLoadSpeed(app), app.overlay.FastForwardSteps(), app.battle_ff.ActiveSteps()});
+    const unsigned battle_steps =
+        (!app.options.vanilla && IsVictoryResultsActive(app)) ? 1U : app.battle_ff.ActiveSteps();
+    return std::max({TitleLoadSpeed(app), app.overlay.FastForwardSteps(), battle_steps});
 }
 
 bool IsFastForwardUncapped(const Session& app)
 {
-    return !SessionAssistsLocked(app) &&
-           (app.overlay.IsUncappedFastForward() || app.battle_ff.IsUncapped());
+    const bool battle_uncapped =
+        app.battle_ff.IsUncapped() && (app.options.vanilla || !IsVictoryResultsActive(app));
+    return !SessionAssistsLocked(app) && (app.overlay.IsUncappedFastForward() || battle_uncapped);
 }
 
 FrameSample CaptureFrameSample(const Session& app, const platform::PacedTickTiming& timing,
@@ -732,7 +787,7 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
             .mode = TickPacingMode::UncappedFastForward,
             .speed = ff_speed,
             .uncapped_sim = true,
-            .override_vsync_limitless = app.options.unthrottled,
+            .override_vsync_limitless = app.options.unthrottled || IsFastForwardUncapped(app),
             .silence_audio = true,
         };
     }
@@ -774,7 +829,7 @@ public:
 
     [[nodiscard]] virtual bool ShouldQuit() const { return platform::QuitRequested(); }
 
-    virtual bool HandlePaused(Session& /*app*/) { return false; }
+    virtual bool HandlePaused(Session& /*app*/, TurboConfirm& /*turbo_confirm*/) { return false; }
 
     virtual unsigned PlanTicks(Session& app, bool& should_sleep) = 0;
     [[nodiscard]] virtual double AudioDecimation() const = 0;
@@ -915,9 +970,10 @@ public:
 
     ~WindowHost() override
     {
-        if (m_saved_vsync_mode)
+        if (m_applied_vsync_mode && m_user_vsync_mode &&
+            *m_applied_vsync_mode != *m_user_vsync_mode)
         {
-            platform::gfx::SetVsyncMode(*m_saved_vsync_mode);
+            platform::gfx::SetVsyncMode(*m_user_vsync_mode);
         }
     }
 
@@ -927,7 +983,7 @@ public:
         return platform::QuitRequested();
     }
 
-    bool HandlePaused(Session& app) override
+    bool HandlePaused(Session& app, TurboConfirm& turbo_confirm) override
     {
         const bool paused = app.overlay.IsPaused();
         if (CrashReporter* reporter = app.flight.Reporter(); reporter != nullptr)
@@ -950,19 +1006,20 @@ public:
         if (m_run_state.Transition(HostRunState::Paused))
         {
             app.feedback.StopAll();
+            m_loading_controller.Reset();
+            m_loading_turbo = {};
+            m_pacing = {};
+            m_loop.ResetClock();
+            m_audio_pace.Reset();
+            m_latched_port1 = 0U;
+            turbo_confirm.Reset();
         }
         const auto now_ms =
             static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                            std::chrono::steady_clock::now().time_since_epoch())
                                            .count());
         app.feedback.StepPaused(now_ms);
-        SyncFastForwardVsync(app, false);
-        m_loading_controller.Reset();
-        m_loading_turbo = {};
-        m_pacing = {};
-        m_loop.ResetClock();
-        m_audio_pace.Reset();
-        m_latched_port1 = 0U;
+        SyncEffectiveVsync(app, false);
         if (platform::IsHostInBackground())
         {
             constexpr int kBackgroundPauseWaitMs = 50;
@@ -992,11 +1049,32 @@ public:
         const auto input_done = std::chrono::steady_clock::now();
         if (!SessionAssistsLocked(app))
         {
-            app.overlay.PollFastForward(m_router);
+            const runtime::ActionMask ff_bit =
+                runtime::ActionBit(runtime::InputAction::FastForward);
+            if (!app.battle_ff.IsInBattle() || (m_router.shell_active & ff_bit) == 0U)
+            {
+                m_battle_ff_suppress_hold = false;
+            }
+            if (app.battle_ff.IsInBattle() && !app.overlay.IsPaused() &&
+                (m_router.shell_triggers & ff_bit) != 0U)
+            {
+                app.battle_ff.TogglePauseForBattle();
+                if (app.battle_ff.IsPausedForBattle())
+                {
+                    m_battle_ff_suppress_hold = true;
+                }
+            }
+            runtime::RouterOutput ff_router = m_router;
+            if (m_battle_ff_suppress_hold)
+            {
+                ff_router.shell_active &= ~ff_bit;
+                ff_router.shell_triggers &= ~ff_bit;
+            }
+            app.overlay.PollFastForward(ff_router);
         }
         const bool trace_loading = UpdateLoadingTurbo(app);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
-        SyncFastForwardVsync(app, true);
+        SyncEffectiveVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::gfx::SetMotionInterpolationMode(motion_mode);
@@ -1083,7 +1161,8 @@ public:
             app.observer.OnTick(sample, step.presented);
         }
         PollHotReload(app);
-        app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
+        app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value(),
+                                ui::FastForwardPoll::AlreadyPolled);
     }
 
     [[nodiscard]] double AudioDecimation() const override { return m_audio_pace.factor; }
@@ -1125,26 +1204,27 @@ private:
         return blocking_load;
     }
 
-    void SyncFastForwardVsync(const Session& app, bool allow_override)
+    [[nodiscard]] int ResolveEffectiveVsyncMode(const Session& app,
+                                                bool allow_override) const noexcept
     {
-        const bool want =
-            app.options.unthrottled || (allow_override && m_pacing.override_vsync_limitless);
-        if (want)
+        if (app.options.headless || app.options.unthrottled || !app.options.dump_at.empty() ||
+            (allow_override && m_pacing.override_vsync_limitless))
         {
-            if (!m_saved_vsync_mode)
-            {
-                m_saved_vsync_mode = app.settings.vsync_mode;
-            }
-            platform::gfx::SetVsyncMode(platform::gfx::kVsyncLimitless);
+            return platform::gfx::kVsyncLimitless;
+        }
+        return app.settings.vsync_mode;
+    }
+
+    void SyncEffectiveVsync(const Session& app, bool allow_override)
+    {
+        m_user_vsync_mode = app.settings.vsync_mode;
+        const int target = ResolveEffectiveVsyncMode(app, allow_override);
+        if (m_applied_vsync_mode && *m_applied_vsync_mode == target)
+        {
             return;
         }
-        if (!m_saved_vsync_mode)
-        {
-            return;
-        }
-        const int restore_mode = allow_override ? app.settings.vsync_mode : *m_saved_vsync_mode;
-        m_saved_vsync_mode.reset();
-        platform::gfx::SetVsyncMode(restore_mode);
+        m_applied_vsync_mode = target;
+        platform::gfx::SetVsyncMode(target);
     }
 
     LoadingTurboController m_loading_controller;
@@ -1153,10 +1233,12 @@ private:
     RouterOutput m_router{};
     AudioPaceTracker m_audio_pace{};
     core::StateMachine<HostRunState, CanTransitionHostRunState> m_run_state{HostRunState::Running};
-    std::optional<int> m_saved_vsync_mode;
+    std::optional<int> m_applied_vsync_mode;
+    std::optional<int> m_user_vsync_mode;
     std::uint16_t m_latched_port1 = 0U;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
     core::InteractionToken m_pending_interaction = 0U;
+    bool m_battle_ff_suppress_hold = false;
 };
 
 class HeadlessHost final : public IHost
@@ -1219,16 +1301,19 @@ public:
         {
             return false;
         }
-        if (m_host.HandlePaused(m_app))
+        if (m_host.HandlePaused(m_app, m_turbo_confirm))
         {
-            m_turbo_confirm.Reset();
             return true;
         }
         if (!m_app.machine)
         {
             return false;
         }
-        SyncTimelineFromMachine();
+        if (!std::cmp_equal(m_app.vsyncs, m_app.machine->VSync()))
+        {
+            // Paused slot loads and rewind can change the timeline between host ticks.
+            SyncSessionTimeline(m_app, *m_app.machine);
+        }
         bool should_sleep = false;
         const unsigned vblanks = m_host.PlanTicks(m_app, should_sleep);
         if (should_sleep)
@@ -1254,18 +1339,6 @@ public:
     }
 
 private:
-    void SyncTimelineFromMachine()
-    {
-        // Paused slot loads and rewind can change the timeline between host ticks.
-        if (std::cmp_equal(m_app.vsyncs, m_app.machine->VSync()))
-        {
-            return;
-        }
-        m_app.next_flight_snapshot_frame = 0;
-        m_app.vsyncs = static_cast<std::int64_t>(m_app.machine->VSync());
-        m_app.frame = m_app.machine->FrameCount();
-    }
-
     bool RunTickSteps(runtime::VBlankStep& step, unsigned vblanks)
     {
         if (vblanks > 0U)
@@ -1296,11 +1369,19 @@ private:
             }
             step_pads.port1 = m_app.overlay.FilterTitleSettingsPad(step_pads.port1);
         }
+        int victory_step = 0;
+        int victory_mode = 0;
+        const bool in_victory = live_input && !m_app.options.vanilla &&
+                                IsVictoryResultsActive(m_app, &victory_step, &victory_mode);
+        const std::uint16_t confirm_mask =
+            ResolveGameActionMask(m_app, runtime::GameInputAction::Confirm, psx::detail::kCross);
+        step_pads.port1 = m_victory_guard.Apply(step_pads.port1, in_victory, victory_step,
+                                                victory_mode, confirm_mask);
         step_pads.port1 =
             m_turbo_confirm.Apply(step_pads.port1,
-                                  !SessionAssistsLocked(m_app) && live_input &&
+                                  !SessionAssistsLocked(m_app) && live_input && !in_victory &&
                                       Windowed(m_app.options) && m_app.settings.turbo_confirm,
-                                  m_app.frame, psx::detail::kCross);
+                                  m_app.frame, confirm_mask);
         return step_pads;
     }
 
@@ -1308,11 +1389,7 @@ private:
     {
         if (m_app.overlay.ProcessPendingSaveState())
         {
-            m_app.next_flight_snapshot_frame = 0;
-            step.vsync = m_app.machine->VSync();
-            step.frame = m_app.machine->FrameCount();
-            m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
-            m_app.frame = step.frame;
+            SyncSessionTimeline(m_app, *m_app.machine, &step);
             any_presented = true;
             return true;
         }
@@ -1386,6 +1463,7 @@ private:
     Session& m_app;
     IHost& m_host;
     TurboConfirm m_turbo_confirm{};
+    VictoryInputGuard m_victory_guard{};
 };
 
 } // namespace

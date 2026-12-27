@@ -199,8 +199,12 @@ toml::table BuildReportArtifacts(const std::string& log, const std::string& vram
     return toml::table{{"log", log}, {"vram", vram}, {"shots", shots}};
 }
 
-std::filesystem::path FrametimeLogPath()
+std::filesystem::path FrametimeLogPath(const Options& options)
 {
+    if (!options.frametime_log.empty())
+    {
+        return options.frametime_log;
+    }
     const char* value = core::GetEnv("CORE_FRAMETIME_LOG");
     return value != nullptr ? std::filesystem::path(value) : std::filesystem::path{};
 }
@@ -369,7 +373,7 @@ void SessionObserver::Start(const Options& options, std::span<const runtime::Pro
     impl.audio_out = audio_out;
     impl.digest_log = digest_log;
     impl.installed.assign(images.size(), false);
-    const std::filesystem::path frametime_log = FrametimeLogPath();
+    const std::filesystem::path frametime_log = FrametimeLogPath(options);
     impl.frametime = !options.report.empty() || !frametime_log.empty()
                          ? std::make_unique<FrametimeHistory>()
                          : nullptr;

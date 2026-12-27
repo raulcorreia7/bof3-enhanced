@@ -8,6 +8,7 @@ set(_machine_sources
 
 set(_machine_headers
     ../api/hooks/bof3_hook_abi.h
+    ../api/runtime/dev_room.h
     ../api/runtime/feedback.h
     ../api/runtime/game.h
     ../api/runtime/game_module.h
@@ -40,6 +41,11 @@ bof3_add_library(
 bof3_enable_stl_pch(machine)
 bof3_reuse_pch(machine platform)
 bof3_reuse_pch(stl_pch rewind)
+foreach(_verify_target IN ITEMS core platform build_info rewind machine)
+    if(TARGET ${_verify_target})
+        set_target_properties(${_verify_target} PROPERTIES VERIFY_INTERFACE_HEADER_SETS ON)
+    endif()
+endforeach()
 
 if(ENHANCED_HAS_SDL)
     bof3_add_library(
@@ -55,6 +61,7 @@ if(BOF3_SIM)
     bof3_add_library(
         sim
         SOURCES sim_setup.cpp
+        HEADERS sim_setup.h
         PUBLIC_LIBS machine
         PRIVATE_LIBS tomlpp
     )

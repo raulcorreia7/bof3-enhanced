@@ -9,6 +9,7 @@ void DragonApTurnState::Reset() noexcept
     phase = DragonApTurnPhase::Idle;
     round = -1;
     deferred_regen = 0;
+    last_upkeep_cost = 0;
 }
 
 void DragonApTurnState::OnReverted(std::int32_t current_round) noexcept
@@ -16,41 +17,48 @@ void DragonApTurnState::OnReverted(std::int32_t current_round) noexcept
     phase = DragonApTurnPhase::Reverted;
     round = current_round;
     deferred_regen = 0;
+    last_upkeep_cost = 0;
 }
 
 DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, std::int64_t cur_ap,
                                                     std::int64_t base_upkeep,
                                                     std::int64_t ap_delta) noexcept
 {
-    phase = DragonApTurnPhase::Handled;
+    if (HasResolvedRound(current_round))
+    {
+        return {.upkeep_cost = last_upkeep_cost, .clear_regen_acc = false};
+    }
     round = current_round;
     deferred_regen = 0;
+    if (base_upkeep > 0 && cur_ap < base_upkeep)
+    {
+        phase = DragonApTurnPhase::Reverted;
+        last_upkeep_cost = base_upkeep;
+        return {.upkeep_cost = base_upkeep, .clear_regen_acc = true};
+    }
+    phase = DragonApTurnPhase::Handled;
+    const std::int64_t upkeep = std::max<std::int64_t>(0, base_upkeep);
     if (ap_delta > 0)
     {
-        const std::int64_t effective = base_upkeep + ap_delta;
-        if (cur_ap < effective)
-        {
-            phase = DragonApTurnPhase::Reverted;
-            return {.upkeep_cost = effective, .clear_regen_acc = true};
-        }
+        const std::int64_t post_ap = std::max<std::int64_t>(0, cur_ap - upkeep);
+        const std::int64_t effective = upkeep + std::min(ap_delta, post_ap);
+        last_upkeep_cost = effective;
         return {.upkeep_cost = effective, .clear_regen_acc = false};
     }
     if (ap_delta < 0)
     {
-        if (cur_ap < base_upkeep)
-        {
-            phase = DragonApTurnPhase::Reverted;
-            return {.upkeep_cost = base_upkeep, .clear_regen_acc = true};
-        }
-        const std::int64_t net = base_upkeep + ap_delta;
+        const std::int64_t net = upkeep + ap_delta;
         if (net > 0)
         {
+            last_upkeep_cost = net;
             return {.upkeep_cost = net, .clear_regen_acc = false};
         }
         deferred_regen = net;
+        last_upkeep_cost = 0;
         return {.upkeep_cost = 0, .clear_regen_acc = false};
     }
-    return {.upkeep_cost = base_upkeep, .clear_regen_acc = false};
+    last_upkeep_cost = upkeep;
+    return {.upkeep_cost = upkeep, .clear_regen_acc = false};
 }
 
 DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(std::int32_t current_round,
@@ -89,6 +97,7 @@ void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept
     state.struggle_streak = 0;
     state.cooldown_battles = 0;
     state.tension = 0;
+    state.dungeon_chain = 0;
 }
 
 void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta,
@@ -140,6 +149,8 @@ int EvalDirectorBattleDelta(const DirectorBattleSample& sample) noexcept
     constexpr int kCleanWinTurnsMax = 5;
     constexpr int kCleanWinHpMinPct = 80;
     constexpr int kStrainHpMaxPct = 45;
+    constexpr int kApAttritionMaxPct = 20;
+    constexpr int kApAttritionHpMaxPct = 60;
     if (IsCleanStompSample(sample))
     {
         return kStrongStompDelta;
@@ -153,7 +164,9 @@ int EvalDirectorBattleDelta(const DirectorBattleSample& sample) noexcept
     {
         return kGruelingDelta;
     }
-    if (sample.ko_count == 1 || sample.avg_party_hp_pct < kStrainHpMaxPct)
+    if (sample.ko_count == 1 || sample.avg_party_hp_pct < kStrainHpMaxPct ||
+        (sample.avg_party_ap_pct <= kApAttritionMaxPct &&
+         sample.avg_party_hp_pct < kApAttritionHpMaxPct))
     {
         return kStrainDelta;
     }
@@ -165,12 +178,29 @@ void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode,
                                 const ScalingConfig* config) noexcept
 {
     constexpr int kDirectorReliefThreshold = -60;
+    constexpr int kBossCleanHpMinPct = 65;
     if (sample.party_wiped || sample.escaped_struggle)
     {
+        state.dungeon_chain = 0;
         EnterDirectorShift(state, mode, -1, DirectorPhase::Relief, config);
         return;
     }
-    const int delta = EvalDirectorBattleDelta(sample);
+    ++state.dungeon_chain;
+    const DirectorModeTuning& tuning =
+        (config != nullptr ? *config : ActiveScalingConfig()).Director(mode);
+    const int base_delta = EvalDirectorBattleDelta(sample);
+    const int boss_bonus =
+        (sample.is_boss && sample.ko_count == 0 && sample.avg_party_hp_pct >= kBossCleanHpMinPct)
+            ? tuning.boss_clean_delta
+            : 0;
+    const int chain_bonus =
+        (base_delta >= 0 && tuning.chain_step_battles > 0 && state.dungeon_chain > 0 &&
+         (state.dungeon_chain % tuning.chain_step_battles) == 0)
+            ? tuning.chain_tension_bonus
+            : 0;
+    const int delta = (base_delta < 0 && boss_bonus == 0)
+                          ? base_delta
+                          : (std::max(0, base_delta) + boss_bonus + chain_bonus);
     if (delta > 0)
     {
         state.struggle_streak = 0;
@@ -179,8 +209,6 @@ void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode,
             ++state.stomp_streak;
         }
         state.tension = std::max(0, state.tension) + delta;
-        const DirectorModeTuning& tuning =
-            (config != nullptr ? *config : ActiveScalingConfig()).Director(mode);
         if (state.tension >= tuning.escalate_tension ||
             state.stomp_streak >= tuning.stomp_threshold)
         {
@@ -231,6 +259,12 @@ void StepDragonTrialDirector(DragonTrialDirectorState& state, int mode,
         state.active_tier = std::clamp(state.baseline_tier, kWorldTierMin, kWorldTierMax);
         state.phase = DirectorPhase::Calibrating;
     }
+    if (sample.party_wiped)
+    {
+        state.cooldown_battles = 0;
+        ApplyDirectorBattleOutcome(state, mode, sample, config);
+        return;
+    }
     if (state.cooldown_battles > 0)
     {
         --state.cooldown_battles;
@@ -239,6 +273,55 @@ void StepDragonTrialDirector(DragonTrialDirectorState& state, int mode,
         return;
     }
     ApplyDirectorBattleOutcome(state, mode, sample, config);
+}
+
+void OnDirectorPartyRest(DragonTrialDirectorState& state, int mode,
+                         const ScalingConfig* config) noexcept
+{
+    if (mode <= kDirectorOff || mode > kMaxDirectorMode)
+    {
+        ResetDirectorDisabled(state);
+        return;
+    }
+    state.dungeon_chain = 0;
+    state.stomp_streak = 0;
+    if (state.tension > 0)
+    {
+        state.tension = 0;
+    }
+    const DirectorModeTuning& tuning =
+        (config != nullptr ? *config : ActiveScalingConfig()).Director(mode);
+    if (state.active_tier > state.baseline_tier && tuning.rest_relax_steps > 0)
+    {
+        state.active_tier =
+            std::max(state.baseline_tier, state.active_tier - tuning.rest_relax_steps);
+        state.phase = DirectorPhase::Relief;
+    }
+}
+
+void OnDirectorChapterChange(DragonTrialDirectorState& state, int mode,
+                             const ScalingConfig* config) noexcept
+{
+    (void)config;
+    if (mode <= kDirectorOff || mode > kMaxDirectorMode)
+    {
+        ResetDirectorDisabled(state);
+        return;
+    }
+    state.dungeon_chain = 0;
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.tension = 0;
+    state.cooldown_battles = 0;
+    if (state.active_tier > state.baseline_tier)
+    {
+        --state.active_tier;
+    }
+    else if (state.active_tier < state.baseline_tier)
+    {
+        ++state.active_tier;
+    }
+    state.phase = DirectorPhase::Calibrating;
 }
 
 } // namespace scaling

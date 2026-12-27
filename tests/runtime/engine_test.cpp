@@ -1,6 +1,7 @@
 #include "app/enhanced/session.h"
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
+#include "console/memcard.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 
@@ -29,6 +30,7 @@
 #include "platform/video/video.h"
 #include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
+#include "platform/window/update_process.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
@@ -1840,6 +1842,144 @@ void CheckHardenedCliValidation()
     }
 }
 
+void CheckFriendlyCliFlagsAndHelp()
+{
+    const Options player = Parse({"bof3",         "--disc",       "/games/bof3.cue",
+                                  "--save-dir",   "/tmp/saves",   "--preset",
+                                  "steam-deck",   "--widescreen", "21:9",
+                                  "--difficulty", "challenge",    "--dragon-tier",
+                                  "12",           "--fps",        "144",
+                                  "--vsync",      "adaptive",     "--scale",
+                                  "3x",           "--mute"});
+    CHECK(player.parse_error.empty());
+    CHECK(player.disc == "/games/bof3.cue");
+    CHECK(player.save_dir == "/tmp/saves");
+    CHECK(player.internal_res == 3U);
+    CHECK(player.internal_res_given);
+    CHECK(player.mute_audio);
+    CHECK(player.frame_limit_override == 144);
+
+    Settings s{};
+    std::string err;
+    CHECK(ApplyCliSettingOverrides(player, s, &err));
+    CHECK(s.widescreen_mode == static_cast<int>(WidescreenMode::Aspect21x9));
+    CHECK(s.internal_res == 3U);
+    CHECK(s.frame_limit == core::kFrameLimitFps144);
+    CHECK(s.vsync_mode == platform::gfx::kVsyncAuto);
+    CHECK(s.cheats.world_tier == 12);
+    CHECK(s.mute_output);
+
+    const Options fps165 = Parse({"bof3", "--fps", "165", "--vsync", "mailbox", "--scale", "auto"});
+    CHECK(fps165.parse_error.empty());
+    CHECK(fps165.frame_limit_override == 165);
+    CHECK(fps165.internal_res == 0U);
+    CHECK(fps165.internal_res_given);
+    Settings s2{};
+    CHECK(ApplyCliSettingOverrides(fps165, s2, &err));
+    CHECK(s2.vsync_mode == platform::gfx::kVsyncOff);
+    CHECK(s2.internal_res == 0U);
+
+    // VictoryInputGuard & TurboConfirm follow multi-bit and remapped Confirm masks, ignoring stray
+    // buttons.
+    {
+        constexpr std::uint16_t kCross = 0x4000U;
+        constexpr std::uint16_t kCircle = 0x2000U;
+        constexpr std::uint16_t kL2 = 0x0100U;
+        constexpr std::uint16_t kR2 = 0x0200U;
+        constexpr std::uint16_t kUp = 0x0010U;
+        constexpr std::uint16_t kRetailConfirm = kCross | kL2 | kR2;
+        VictoryInputGuard guard{};
+        // Entering EXP wait (0, 2) while Confirm is still held from battle must mask until release.
+        CHECK(guard.Apply(kCross, true, 0, 2, kRetailConfirm) == 0U);
+        CHECK(guard.Apply(kL2, true, 0, 2, kRetailConfirm) == 0U);
+        // Releasing Confirm rearms; stray D-pad hold on static wait panel is still masked.
+        CHECK(guard.Apply(kUp, true, 0, 2, kRetailConfirm) == 0U);
+        CHECK(guard.Apply(kUp, true, 0, 2, kRetailConfirm) == 0U);
+        // Any button in the multi-bit Confirm action mask advances EXP panel.
+        CHECK(guard.Apply(kR2, true, 0, 2, kRetailConfirm) == kR2);
+        // Transitioning into Zenny/Loot wait (2, 1) with Confirm remapped to Circle:
+        // unmapped Cross is ignored, while a fresh Circle press advances.
+        CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == 0U);
+        CHECK(guard.Apply(kCross, true, 2, 1, kCircle) == 0U);
+        CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == kCircle);
+        // Outside victory, inputs pass straight through unmodified.
+        CHECK(guard.Apply(kUp | kCross, false, 0, 0, kCircle) == (kUp | kCross));
+
+        TurboConfirm turbo{};
+        for (std::int64_t f = 1; f <= 20; ++f)
+        {
+            const std::uint16_t out = turbo.Apply(kCircle | kUp, true, f, kCircle);
+            CHECK((out & kUp) == kUp);
+        }
+        // Unmapped Cross must not be pulsed when Confirm is remapped to Circle.
+        turbo.Reset();
+        for (std::int64_t f = 1; f <= 20; ++f)
+        {
+            CHECK(turbo.Apply(kCross, true, f, kCircle) == kCross);
+        }
+    }
+
+    const Options uncapped =
+        Parse({"bof3", "--fps", "uncapped", "--preset", "modern-hd", "--widescreen", "32:9",
+               "--difficulty", "overdrive", "--vanilla", "--save-dir", "/tmp/vanilla-saves"});
+    CHECK(uncapped.parse_error.empty());
+    CHECK(uncapped.vanilla);
+    CHECK(uncapped.save_dir == "/tmp/vanilla-saves");
+    CHECK(uncapped.frame_limit_override == core::kFrameLimitUnlimited);
+    Settings s3{};
+    CHECK(ApplyCliSettingOverrides(uncapped, s3, &err));
+    CHECK(s3.frame_limit == core::kFrameLimitUnlimited);
+    CHECK(s3.widescreen_mode == static_cast<int>(WidescreenMode::Aspect32x9));
+
+    CHECK(psx::ResolveSaveDir("/tmp/cfg", true, "/tmp/cli-saves") == "/tmp/cli-saves");
+
+    const Options dev = Parse({"bof3", "--shader-dir", "/tmp/sh", "--update-dir", "/tmp/upd",
+                               "--replay-config-dir", "/tmp/rcfg", "--trace-file", "/tmp/tr.tsv",
+                               "--frametime-log", "/tmp/ft.csv", "--gpu-debug"});
+    CHECK(dev.parse_error.empty());
+    CHECK(dev.shader_dir == "/tmp/sh");
+    CHECK(dev.update_dir == "/tmp/upd");
+    CHECK(dev.replay_config_dir == "/tmp/rcfg");
+    CHECK(dev.trace_file == "/tmp/tr.tsv");
+    CHECK(dev.frametime_log == "/tmp/ft.csv");
+    CHECK(dev.gpu_debug);
+
+    platform::SetUpdateDirOverride("/tmp/bof3-cli-upd-test");
+    const auto update_roots = platform::UpdateTempRootCandidates("/tmp/data");
+    CHECK(!update_roots.empty());
+    CHECK(update_roots.front().filename() == "bof3-cli-upd-test");
+    platform::SetUpdateDirOverride({});
+
+    CHECK(!Parse({"bof3", "--widescreen", "4:3"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--preset", "ultra"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--difficulty", "impossible"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--dragon-tier", "-1"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--dragon-tier", "21"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--fps", "75"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--vsync", "triple"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--scale", "5x"}).parse_error.empty());
+
+    const runtime::Game test_game{
+        .title = "Breath of Fire III",
+        .region = "USA",
+        .config_name = "bof3",
+    };
+    const std::string help_default = HelpText(false, test_game, "bof3-enhanced");
+    const std::string help_all = HelpText(true, test_game, "bof3-enhanced");
+    for (const char* flag : {"--disc", "--save-dir", "--widescreen", "--preset", "--difficulty",
+                             "--dragon-tier", "--fps", "--vsync", "--scale", "--mute"})
+    {
+        CHECK(help_default.find(flag) != std::string::npos);
+        CHECK(help_all.find(flag) != std::string::npos);
+    }
+    for (const char* flag : {"--shader-dir", "--update-dir", "--replay-config-dir", "--trace-file",
+                             "--frametime-log", "--gpu-debug"})
+    {
+        CHECK(help_default.find(flag) == std::string::npos);
+        CHECK(help_all.find(flag) != std::string::npos);
+    }
+}
+
 void CheckHardenedSettingsBounds()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -1907,6 +2047,7 @@ void TestOptions()
     CheckTone<std::int16_t>(std::numeric_limits<std::int16_t>::max());
     CheckDynamicChoices();
     CheckHardenedCliValidation();
+    CheckFriendlyCliFlagsAndHelp();
     CheckHardenedSettingsBounds();
 }
 

@@ -1,11 +1,14 @@
 #pragma once
 
-#include "platform/video/video.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
+
+namespace platform::gfx
+{
+class IMovieSource;
+}
 
 namespace platform::media
 {

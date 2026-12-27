@@ -7,7 +7,7 @@ for the full settings reference).
 
 For the in-world 3x3 Dev Room workbench and its station extension API, see
 [dev-room.md](dev-room.md). For headless capture and `report.json` profiling, see
-[observe.md](observe.md).
+[Observing runs](testing.md#observing-runs-and-tracing).
 
 ## Hotkeys
 
@@ -54,9 +54,9 @@ an event in the Inspector `Reloads` tab.
 ### Shader overrides
 
 Place modified shader sources inside the active shader override directory to iterate without
-rebuilding the executable. When `glslc` or `glslangValidator` is installed on `PATH`, the reload
-pipeline compiles GLSL sources on demand; otherwise it accepts precompiled SPIR-V artifacts. Check
-the `Reloads` tab or console output for compiler diagnostics when a shader edit fails to validate.
+rebuilding the executable. When `slangc` is installed on `PATH`, the reload pipeline compiles Slang
+(`.slang`) sources on demand; otherwise it accepts precompiled SPIR-V artifacts. Check the `Reloads`
+tab or console output for compiler diagnostics when a shader edit fails to validate.
 
 ## Interactive console
 

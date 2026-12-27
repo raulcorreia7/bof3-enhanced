@@ -100,11 +100,15 @@ struct SpellCritCueLatch
     }
 };
 
+constexpr std::size_t kPartyIdentitySlots = 20U;
+constexpr std::size_t kEnemyRegenSlots = COMBATANT_COUNT - BATTLE_PARTY_CHARACTERS_COUNT;
+constexpr std::size_t kRegenSlotCount = kPartyIdentitySlots + kEnemyRegenSlots;
+
 struct CombatScalingRuntime
 {
-    std::array<uint64_t, COMBATANT_COUNT> hp_regen_acc{};
-    std::array<uint64_t, COMBATANT_COUNT> ap_regen_acc{};
-    std::array<sc::DragonApTurnState, BATTLE_PARTY_CHARACTERS_COUNT> dragon_ap_turns{};
+    std::array<uint64_t, kRegenSlotCount> hp_regen_acc{};
+    std::array<uint64_t, kRegenSlotCount> ap_regen_acc{};
+    std::array<sc::DragonApTurnState, kPartyIdentitySlots> dragon_ap_turns{};
     int battle_regen_sign = 0;
     uint64_t spell_crit_rng = kSpellCritSeed;
     uint64_t spell_crit_seq = 0U;
@@ -1262,8 +1266,28 @@ enum class CombatPool : uint8_t
     Ap,
 };
 
-static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
-                                 int64_t value) noexcept
+static std::size_t PartyIdentityIndex(int slot) noexcept
+{
+    constexpr uint8_t kMaxCharIdentity = 16U;
+    const uint8_t cid = g_Game.members[slot].chr.character_id;
+    if (cid < kMaxCharIdentity &&
+        !(cid == 0U && slot != 0 && g_Game.members[0].chr.character_id == 0U))
+    {
+        return static_cast<std::size_t>(cid);
+    }
+    return static_cast<std::size_t>(kMaxCharIdentity) + static_cast<std::size_t>(slot);
+}
+
+static std::size_t RegenAccIndex(int slot, bool is_party) noexcept
+{
+    return is_party ? PartyIdentityIndex(slot)
+                    : (kPartyIdentitySlots +
+                       static_cast<std::size_t>(slot - BATTLE_PARTY_CHARACTERS_COUNT));
+}
+
+static int64_t ComputeRegenDeltaForCurrent(int slot, bool is_party, CombatPool pool_kind,
+                                           int64_t value,
+                                           std::optional<uint64_t> current_override) noexcept
 {
     const bool is_hp = pool_kind == CombatPool::Hp;
     if ((g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U)
@@ -1282,9 +1306,13 @@ static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
     {
         return value;
     }
-    const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
-    uint64_t& acc = is_hp ? s_combat.hp_regen_acc[static_cast<std::size_t>(slot)]
-                          : s_combat.ap_regen_acc[static_cast<std::size_t>(slot)];
+    CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
+    if (current_override.has_value())
+    {
+        pool.current = *current_override;
+    }
+    const std::size_t acc_idx = RegenAccIndex(slot, is_party);
+    uint64_t& acc = is_hp ? s_combat.hp_regen_acc[acc_idx] : s_combat.ap_regen_acc[acc_idx];
     if (pool.hp == 0U || pool.max_val == 0U || pool.max_val >= pool.sentinel)
     {
         acc = 0U;
@@ -1300,15 +1328,21 @@ static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
     return ApplyCombatRegenDelta(pool, amount, healing, value);
 }
 
+static int64_t ComputeRegenDelta(int slot, bool is_party, CombatPool pool_kind,
+                                 int64_t value) noexcept
+{
+    return ComputeRegenDeltaForCurrent(slot, is_party, pool_kind, value, std::nullopt);
+}
+
 void HandleFormChangeEvent(va_list context) noexcept
 {
     const int slot = va_arg(context, int);
     if (IsPartySlot(slot) &&
         (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U)
     {
-        s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].OnReverted(
-            static_cast<int32_t>(g_Battle.round));
-        s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
+        const std::size_t id = PartyIdentityIndex(slot);
+        s_combat.dragon_ap_turns[id].OnReverted(static_cast<int32_t>(g_Battle.round));
+        s_combat.ap_regen_acc[id] = 0U;
     }
 }
 
@@ -1320,15 +1354,31 @@ int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept
     {
         return base_upkeep;
     }
+    const std::size_t id = PartyIdentityIndex(slot);
     const auto round = static_cast<int32_t>(g_Battle.round);
-    const int64_t ap_delta = ComputeRegenDelta(slot, true, CombatPool::Ap, 0);
+    if (s_combat.dragon_ap_turns[id].HasResolvedRound(round))
+    {
+        return s_combat.dragon_ap_turns[id].last_upkeep_cost;
+    }
     const int64_t cur_ap = g_Game.members[slot].chr.ap;
+    if (base_upkeep > 0 && cur_ap < base_upkeep)
+    {
+        const sc::DragonApResolution res =
+            s_combat.dragon_ap_turns[id].ResolveUpkeep(round, cur_ap, base_upkeep, 0);
+        if (res.clear_regen_acc)
+        {
+            s_combat.ap_regen_acc[id] = 0U;
+        }
+        return res.upkeep_cost;
+    }
+    const auto post_upkeep_ap = static_cast<uint64_t>(cur_ap - std::max<int64_t>(0, base_upkeep));
+    const int64_t ap_delta =
+        ComputeRegenDeltaForCurrent(slot, true, CombatPool::Ap, 0, post_upkeep_ap);
     const sc::DragonApResolution res =
-        s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].ResolveUpkeep(
-            round, cur_ap, base_upkeep, ap_delta);
+        s_combat.dragon_ap_turns[id].ResolveUpkeep(round, cur_ap, base_upkeep, ap_delta);
     if (res.clear_regen_acc)
     {
-        s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
+        s_combat.ap_regen_acc[id] = 0U;
     }
     return res.upkeep_cost;
 }
@@ -1343,15 +1393,16 @@ static int64_t ApplyCombatRegen(int slot, CombatPool pool_kind, int64_t value)
     const bool is_party = IsPartySlot(slot);
     if (!is_hp && is_party)
     {
+        const std::size_t id = PartyIdentityIndex(slot);
         const auto round = static_cast<int32_t>(g_Battle.round);
         const bool mid_revert =
-            g_Game.members[slot].header.mode == 6 && g_Game.members[slot].header.step == 4;
+            g_Game.members[slot].header.mode == 6 && g_Game.members[slot].header.step == 4 &&
+            (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U;
         const sc::DragonApRegenConsumeResult consumed =
-            s_combat.dragon_ap_turns[static_cast<std::size_t>(slot)].ConsumeRegenHook(
-                round, mid_revert, value);
+            s_combat.dragon_ap_turns[id].ConsumeRegenHook(round, mid_revert, value);
         if (consumed.clear_regen_acc)
         {
-            s_combat.ap_regen_acc[static_cast<std::size_t>(slot)] = 0U;
+            s_combat.ap_regen_acc[id] = 0U;
         }
         if (consumed.handled)
         {

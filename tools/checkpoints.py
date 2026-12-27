@@ -15,10 +15,39 @@ from pathlib import Path
 
 import route
 from reference import lockstep
-from speedrun import ARTIFACTS, SERIAL, verify_artifacts
+
+SERIAL = "SLUS-00422"
+ARTIFACTS = {
+    "Breath of Fire III (USA).cue": (218, "046ea122a7720d758492ddc2545eb9e78d788461"),
+    "Breath of Fire III (USA) (Track 1).bin": (
+        442938048,
+        "5745d9dde965ed0ec673ba071deb762355fa3e1a",
+    ),
+    "Breath of Fire III (USA) (Track 2).bin": (
+        37396800,
+        "d9f92af296360772e62caa4cb276de3fa74f5538",
+    ),
+}
 
 DOMAINS = (*lockstep.DOMAINS, "display")
 ARTIFACT_NAMES = ("checkpoint.b3s", "input.txt", "reference.tsv")
+
+
+def verify_artifacts(
+    directory: Path, expected: dict[str, tuple[int, str]] = ARTIFACTS
+) -> dict[str, str]:
+    """Hash the cue and both complete tracks on every invocation."""
+    observed: dict[str, str] = {}
+    for name, (size, sha1) in expected.items():
+        path = directory / name
+        if not path.is_file() or path.stat().st_size != size:
+            raise ValueError(f"Missing or wrong-sized retail artifact: {name}")
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha1").hexdigest()
+        if actual != sha1:
+            raise ValueError(f"Non-matching retail artifact: {name}")
+        observed[name] = actual
+    return observed
 
 
 @dataclass(frozen=True)

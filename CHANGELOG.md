@@ -6,6 +6,107 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- **Optional Diorama Preset, Diorama Details & Visual Accessibility**
+  - Added the optional **Diorama** scene preset combining local lighting with party and battle
+    target focus, plus separate shaded and sunlit terrain tinting for material packs.
+  - Added **Diorama Details** (FP16 linear lighting, haze, and bloom; scene tone curve before HUD
+    composition; terrain-only FXAA/SMAA/CMAA2 and sprite-aware SSAA; grounded foot shade and warm
+    floor bounce; distant depth haze; lamp beams and dust; per-texel VRAM emitter panes; and ORM
+    red-channel ambient occlusion).
+  - Added **Reduced Motion** (disabling added shake, flicker, particles, and impact ripples) and
+    independent controls for spell sparks and combat hit effects.
+- **Friendly Gamer CLI Flags**
+  - Added ergonomic top-level flags (`--disc`, `--save-dir`, `--widescreen`, `--preset`,
+    `--difficulty`, `--dragon-tier`, `--fps`, `--vsync`, `--scale`, `--mute`, `--fullscreen`,
+    `--windowed`, `--shader-dir`, `--update-dir`, `--replay-config-dir`, `--trace-file`,
+    `--frametime-log`, `--gpu-debug`) that take precedence over legacy environment variables.
+- **Diegetic Walk-In Dev Room & Enemy Menagerie**
+  - Added Room 10 (`Enemy Menagerie`) with 24 visible characters across Grand Hall, Story Boss
+    Coliseum, Endgame & Superboss Sanctum, Enemy Menagerie, Barracks & Armory, and utility rooms.
+  - Added direct in-arena boss and area-formation combat launch (`LaunchInArenaEncounter`,
+    `LaunchInArenaFormation`) with zero warping, blocking-area entry guards
+    (`CanSafelyEnterDevRoomFromField`), and Area 190 encounter suppression.
+- **Virtual-Memory Arenas & Scratch Allocator**
+  - Added `core::memory::VirtualArena` (reserve/commit VM-backed linear arena) and 2-slot
+    `ScopedScratch` in `src/base/memory/` with cross-platform POSIX/Win32/WASM virtual-memory
+    backing.
+
+### Changed
+
+- **Khronos Slang 2026 Shader Pipeline & Vulkan 1.1+ / SPIR-V 1.3**
+  - Migrated all 57 shader sources from GLSL to Khronos Slang (`v2026.24.2`, `-std 2026`) targeting
+    production-stable SPIR-V 1.3 (`vulkan1.1`) across build, CI, and live shader hot-reload, with
+    Vulkan 1.1+ device negotiation and clean software-renderer fallback on older drivers.
+- **Bit-Exact SPU SIMD Micro-Kernels**
+  - Added runtime-dispatched 0-LSB SSE2 and AVX2 Gaussian voice mix-add kernels
+    (`src/console/spu/spu_voice.cpp`) and 4-wide SSE2 Studio HD comb filtering
+    (`src/console/spu/spu_reverb.cpp`).
+- **Physical-Leading Combat Scaling, Dragon Tier 0-20 & Linear-JRPG Glossary**
+  - Extended both-sides Dragon Tier scaling up to `DT 20` with physical-leading damage balance,
+    dynamic seeded enemy pack counts (`RollDynamicReinforcementCount`), single-shout AoE spell crit
+    deduplication, linear-JRPG progression documentation, and a plain-language Scaling Glossary
+    across docs and the in-game Pocket Guide.
+  - Verified 392,810 combat permutations in `balance-sim` with 0 invariant violations and 0 stalls,
+    and regenerated all 6 Python balance curve charts in `docs/assets/scaling/`.
+- **Shift-Left Architecture, Monolith Dismantles & Zero-Alloc Hotpaths**
+  - Dismantled 6 monolith source/header files (`src/console/spu/spu.cpp`,
+    `src/platform/video/sdl/internal.h`, `src/ui/screens/dev_room.cpp`, `src/ui/screens/menu.cpp`,
+    `src/app/enhanced/session_boot.cpp`, `src/updater/content.cpp`) and deleted duplicate headers
+    (`src/engine/feature_flags.h`, `src/platform/video/simd_dispatch.h`), shrinking
+    `FILE_SIZE_BASELINE` from 20 to 14 with 0 `ripwire` architecture violations.
+  - Eliminated per-frame HUD heap allocations (`src/ui/screens/hud.cpp`) using fixed stack
+    formatting buffers and skipped per-batch render-override mutex lookups when no overrides are
+    loaded (`src/platform/video/sdl/draw.cpp`).
+  - Consolidated documentation into focused guides (`docs/rendering.md`, `docs/overlay.md`,
+    `docs/testing.md`, `docs/scaling-balance.md`, `docs/dev-room.md`) with plain player-facing copy.
+
+### Fixed
+
+- **Wyndia Castle Save-Load Soft-Lock, World Map Widescreen & Slowdown Input**
+  - Expanded native GPU primitive ring 7.1x (`0x9000` -> `0x40000` per page), expanded native actor
+    and panel capacities (`AREA_GRID_ACTOR_CAPACITY` `40 -> 128`, `PANEL_SORT_ITEM_CAPACITY`
+    `100 -> 256`, `AREA_DRAW_ACTOR_CAPACITY` `30 -> 64`), and depth-sorted extended widescreen cell
+    records per slice so World Map fishing spots and dense town props remain visible.
+  - Hardened party rebuild, Wyndia Castle basement script recovery, message/scenario load resets,
+    and widescreen UI panel dispatch (`bof3-decomp` #4097 and #4098) to prevent dialog soft-locks
+    after loading saves.
+  - Preserved retail walk/slowdown speed when Fast Run is active and resolved fast-forward
+    hold/toggle override races.
+- **HD-2D Depth, Lighting, HDR, Display Filters & Widescreen Capture Fixes**
+  - Restored scene depth for focus blur, fog, surface normals, and occlusion (including focus blur
+    with lighting off) and preserved isolated interface layers when changing effects.
+  - Corrected Earth and Wind spell lighting, suppression rules, particle light spill, shadow
+    strength, and game-tick weather pacing across presentation rates.
+  - Kept HDR supersampling in floating point, preserved display encoding when FSR1 falls back,
+    preserved menu whites under scene tone curves across SDR/scRGB/PQ, eliminated colored stripes
+    from CRT/LCD/NTSC filters on small displays, kept scenery edges stable when menus open, and
+    fixed sporadic widescreen battle capture shifts, stale material cache reuse on pack switch, and
+    plain physical attacks firing stale resident spell lighting or `SpellImpact` feedback cues.
+  - Eliminated Radiance Cascades wall light leaks by requiring per-corner visibility for lit far
+    intervals, preserved Pixel Art Smooth brightmaps and Polygons Only sprite corners, resolved
+    numeric `--set` choice names (such as `display.opening_movie=1080`) before stored IDs, and
+    hardened `All Textures` MMPX caching against dense-map pointer invalidation and unclaimed-window
+    Vulkan defrag reordering.
+- **Victory Screen Confirmation & Battle-Entry Hardening**
+  - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
+    action input (respecting in-game and host button remapping) instead of skipping through on held
+    input.
+  - Hardened battle-entry and reinforcement spawns against stale pending spawns, unready/null area
+    maps, null encounter tables, and invalid enemy IDs across both regular gameplay and Dev Room
+    arena launches.
+- **Fast CD Loading, GPU VRAM Sync & Dynamic Widescreen**
+  - Fixed `--fast-cd-load` EMI ring-buffer overflows during multi-VBlank stalls by gating fast
+    bursts on `PendingVBlanks() <= 1` and restoring `CdlModeRT` timing guards for real-time XA/STR
+    streams (`src/console/cdrom/cd.cpp`).
+  - Added `FlushBuffer()` synchronization before `ClearImage` and `MoveImage`
+    (`src/console/gpu/gpu.cpp`), cleared stale VRAM frames across RGB24 movie transitions
+    (`src/console/cdrom/movie.cpp`), and marked dynamic widescreen dirty on display
+    horizontal/vertical range and PAL/NTSC mode changes (`src/platform/video/sdl/draw.cpp`).
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
@@ -1272,7 +1373,7 @@ All user-visible changes to the port. The format follows
   (`[input.keys]`, reloaded while the game runs). A gamepad works without setup.
 - `--internal-res N` for the internal resolution.
 - Headless runs for testing: random input (`--seed`), `report.json`, screenshots, VRAM dumps and a
-  hang watchdog ([docs/observe.md](docs/observe.md)).
+  hang watchdog ([docs/testing.md](docs/testing.md)).
 - `--audio-out FILE` records the game's sound to a WAV file in step with the frames, for tests and
   for listening to a run without a window.
 - The logo movie plays: picture, sound and timing equal the PS1's; Start skips it.
@@ -1388,6 +1489,7 @@ All user-visible changes to the port. The format follows
 [0.1.0-rc.2]: https://github.com/raulcorreia7/bof3-downloads/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0-rc.2...v0.1.0-rc.3
 [0.1.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.0...v0.1.1
+[0.10.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...v0.10.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1410,4 +1512,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...HEAD

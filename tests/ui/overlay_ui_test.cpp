@@ -2,10 +2,10 @@
 #include "console/pad_bits.h"
 
 #include "../suite.h"
+#include "base/feature_flags.h"
 #include "base/math/geometry.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_flags.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
@@ -884,6 +884,20 @@ void TestHeldFastForward()
     left = false;
     CHECK(poll() == 8U);
     CHECK(poll(Act(InputAction::FastForward)) == 1U);
+
+    // Hold mode: cancelling radial-toggled FF via FastForward must not immediately re-enable FF
+    // while the key remains held, and must resume normal hold behavior after release.
+    CHECK(poll(0U) == 1U);
+    settings.fast_forward_toggle = true;
+    CHECK(poll(Act(InputAction::FastForward)) == 8U);
+    CHECK(poll(0U) == 8U);
+    settings.fast_forward_toggle = false;
+    CHECK(controller.FastForwardSteps() == 8U);
+    CHECK(poll(Act(InputAction::FastForward)) == 1U);
+    CHECK(poll(Act(InputAction::FastForward)) == 1U);
+    CHECK(poll(0U) == 1U);
+    CHECK(poll(Act(InputAction::FastForward)) == 8U);
+    CHECK(poll(0U) == 1U);
     controller.Close();
 
     config.host.vanilla = true;
@@ -1321,7 +1335,7 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     constexpr int kSaveGridRow1Col1 = 6;
     constexpr int kSaveActionSave = 1;
     // Play tab: Open Save States sub-view, navigate 2x5 grid, cycle action, Back.
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         FocusRowByPad(canvas, ov, kTabPlay, "Save States");
         StepMenuPad(canvas, ov, kOk);
@@ -1403,7 +1417,7 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.mode == OverlayMode::Radial);
     ov.nav_fired = ui::Bit(ui::NavKey::TabNext) | ui::Bit(ui::NavKey::Right);
     ui::detail::DrawRadialMode(ov);
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(ov.active_slot == 2);
     }

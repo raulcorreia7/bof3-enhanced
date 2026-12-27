@@ -10,6 +10,12 @@ namespace platform
 
 inline constexpr std::chrono::hours kStaleUpdateTempAge{24};
 
+/// Set a CLI-provided update directory override (wins over BOF3_UPDATE_DIR).
+void SetUpdateDirOverride(std::filesystem::path dir);
+
+/// Active CLI update directory override, or empty if unset.
+[[nodiscard]] const std::filesystem::path& UpdateDirOverride() noexcept;
+
 /// Writable candidate roots for update downloads, extracted payloads and the self-update helper.
 /// Prefers the OS per-user writable data path (avoiding SDL env-cache allocations), then platform
 /// temp folders, data_dir and the executable folder.

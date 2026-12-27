@@ -452,6 +452,7 @@ void HideIdleHostCursor(std::uint64_t now_ns) noexcept
     if (SDL_CursorVisible() && now_ns >= s_host.cursor_seen_ns + kIdleNs)
     {
         SDL_HideCursor();
+        s_host.cursor_seen_ns = 0U;
     }
 }
 
@@ -1197,10 +1198,7 @@ static bool InitRenderer()
                           : "Renderer must be auto, vulkan, or software.";
         return false;
     }
-    // Default headless runs to software rendering unless a backend was explicitly requested.
-    const RendererMode mode = (s_host.headless_mode && *resolved == RendererMode::Auto)
-                                  ? RendererMode::Software
-                                  : *resolved;
+    const RendererMode mode = *resolved;
     const RendererFallbackPlan plan =
         ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
     if (plan.count == 0U)

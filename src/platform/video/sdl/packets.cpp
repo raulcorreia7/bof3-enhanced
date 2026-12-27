@@ -380,9 +380,9 @@ void ApplyProjection(const GPUPacketWord* packets,
         const auto& point = points[i];
         const auto packed =
             static_cast<std::uint16_t>(v.x) | (static_cast<std::uint32_t>(v.y) << kHalfWordShift);
-        const bool finite = point.depth > 0.0F && std::isfinite(point.x) &&
-                            std::isfinite(point.y) && std::fabs(point.x) <= kMaxCoord &&
-                            std::fabs(point.y) <= kMaxCoord;
+        const bool finite = point.depth > 0.0F && std::isfinite(point.depth) &&
+                            std::isfinite(point.x) && std::isfinite(point.y) &&
+                            std::fabs(point.x) <= kMaxCoord && std::fabs(point.y) <= kMaxCoord;
         const float clamped_x = std::clamp(point.x, kClampMin, kClampMax);
         const float clamped_y = std::clamp(point.y, kClampMin, kClampMax);
         const bool valid = finite && std::fabs(clamped_x - static_cast<float>(v.x)) < kTolerance &&
@@ -392,7 +392,17 @@ void ApplyProjection(const GPUPacketWord* packets,
             return;
         }
     }
-    auto& motion = ActiveGPU().motion_state.motion;
+    auto& gpu = ActiveGPU();
+    if (gpu.present.scene_layer == psx::SceneLayer::World && points[0].focal > 0.0F &&
+        std::isfinite(points[0].focal))
+    {
+        auto& page = gpu.present.pages[DisplayPageIndex(gpu.batch.scissor.y)];
+        if (page.projection_focal == 0.0F)
+        {
+            page.projection_focal = points[0].focal;
+        }
+    }
+    auto& motion = gpu.motion_state.motion;
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
         if (psx::PrecisionEnabled())

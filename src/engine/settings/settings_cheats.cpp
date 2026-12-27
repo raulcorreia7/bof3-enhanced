@@ -358,7 +358,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fast Run Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Field walking and running speed (50% to 300%)",
+        .help = "Field running speed (50% to 300%, keeps walking speed untouched)",
         .default_int = runtime::kFastRunSpeedDefaultPercent,
         .int_min = scaling::kFastRunSpeedUIMinPercent,
         .int_max = scaling::kFastRunSpeedUIMaxPercent,
@@ -1250,8 +1250,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Tier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Diablo-style difficulty tier (0 Off, 1 to 20 Dragon Tier I through XX). "
-                "Scales enemy levels, HP, power, packs, EXP, Zenny, and drop rate together.",
+        .help = "Challenge and reward tier (0 Off, 1 to 20 Dragon Tier I through XX). Scales "
+                "enemy levels, stats, packs, EXP, Zenny, and drop rates together. Adjust anytime "
+                "outside battle, or let the Director adapt it.",
         .default_int = scaling::kWorldTierNeutral,
         .int_min = scaling::kWorldTierMin,
         .int_max = scaling::kWorldTierMax,
@@ -1273,8 +1274,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon Trial Director",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Adapts Dragon Tier within a bounded range around your baseline using battle "
-                "momentum (bosses get extra turn allowance; 2-battle cooldown)",
+        .help = "Adapts Dragon Tier around your baseline as you play: rises on clean streaks, "
+                "flawless boss wins, and long dungeon runs; eases at Camp or Inns, when HP/AP "
+                "runs low, on chapter changes, and right away after a party wipe.",
         .default_int = runtime::kDirectorOff,
         .choices = kDragonTrialDirectorChoices,
         .get_int = &GetCheatInt<&CheatSettings::dragon_trial_director>,
@@ -1356,7 +1358,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon AP Cost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Dragon transformation AP cost in percent of retail (0% to 300%, default "
+        .help = "Per-turn dragon form AP upkeep in percent of retail (0% to 300%, default "
                 "100%; <=0% free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
         .int_min = scaling::kApCostPercentUIMin,

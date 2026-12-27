@@ -2,7 +2,7 @@
 
 #include "console/gpu/scene.h"
 
-#include "engine/visuals/mechanic_catalog.h"
+#include "engine/feedback/mechanic_catalog.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/video/visual_fx_system.h"

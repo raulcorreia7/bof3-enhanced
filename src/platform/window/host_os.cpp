@@ -1,5 +1,6 @@
 #include "platform/api/host_os.h"
 
+#include "base/text/strings.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/window/sdl_convert.h"
@@ -10,6 +11,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_locale.h>
+#include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
@@ -20,6 +22,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace platform
@@ -166,6 +169,41 @@ public:
     {
         const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(raw_scancode));
         return name != nullptr ? std::string(name) : std::string{};
+    }
+
+    [[nodiscard]] int ResolveKeyScancode(std::string_view name) const override
+    {
+        const std::string lower = core::LowerAscii(core::TrimAscii(name));
+        if (lower.empty() || lower == "none" || lower == "unbound")
+        {
+            return static_cast<int>(SDL_SCANCODE_UNKNOWN);
+        }
+
+        static constexpr struct
+        {
+            std::string_view alias;
+            SDL_Scancode code;
+        } kAliases[] = {
+            {"enter", SDL_SCANCODE_RETURN},   {"esc", SDL_SCANCODE_ESCAPE},
+            {"spacebar", SDL_SCANCODE_SPACE}, {"shift", SDL_SCANCODE_LSHIFT},
+            {"lshift", SDL_SCANCODE_LSHIFT},  {"rshift", SDL_SCANCODE_RSHIFT},
+            {"ctrl", SDL_SCANCODE_LCTRL},     {"lctrl", SDL_SCANCODE_LCTRL},
+            {"rctrl", SDL_SCANCODE_RCTRL},    {"alt", SDL_SCANCODE_LALT},
+            {"lalt", SDL_SCANCODE_LALT},      {"ralt", SDL_SCANCODE_RALT},
+            {"arrowup", SDL_SCANCODE_UP},     {"arrowdown", SDL_SCANCODE_DOWN},
+            {"arrowleft", SDL_SCANCODE_LEFT}, {"arrowright", SDL_SCANCODE_RIGHT},
+            {"back", SDL_SCANCODE_BACKSPACE}, {"del", SDL_SCANCODE_DELETE},
+        };
+
+        for (const auto& entry : kAliases)
+        {
+            if (entry.alias == lower)
+            {
+                return static_cast<int>(entry.code);
+            }
+        }
+        const std::string owned(core::TrimAscii(name));
+        return static_cast<int>(SDL_GetScancodeFromName(owned.c_str()));
     }
 
     [[nodiscard]] GamepadButtonLabel

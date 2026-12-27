@@ -233,7 +233,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="SMAA (Subpixel Morphological Anti-Aliasing)",
-        location="clean-room GLSL shaders in src/platform/video/shaders/post_smaa_*.frag.glsl",
+        location="clean-room Slang shaders in src/platform/video/shaders/post_smaa_*.frag.slang",
         license_name="MIT",
         inline_notice=(
             "Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,\n"
@@ -243,7 +243,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="CRT-Lottes Beam & Shadow-Mask Formulation",
-        location="clean-room GLSL shader in src/platform/video/shaders/post_crt_heavy.frag.glsl",
+        location="clean-room Slang shader in src/platform/video/shaders/post_crt_heavy.frag.slang",
         license_name="Public Domain",
         inline_notice=(
             "Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask "

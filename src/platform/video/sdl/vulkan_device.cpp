@@ -15,23 +15,17 @@ namespace platform::gfx
 {
 namespace
 {
-// Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
-// 1.1/1.2/1.3 features) only when adding rendering passes that consume them, and gate samplers
-// and passes on GpuFeatureCapabilities.
-constexpr std::array<VulkanDeviceProfile, 5> kDesktopVulkanProfiles{{
+// Embedded shaders target SPIR-V 1.3 (Vulkan 1.1 minimum). Hosts without Vulkan 1.1 fall back
+// cleanly to the software renderer rather than failing SDL_CreateGPUShader.
+constexpr std::array<VulkanDeviceProfile, 3> kDesktopVulkanProfiles{{
     {.api_major = 1U, .api_minor = 3U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
-    {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
-    {.api_major = 1U, .api_minor = 0U, .features = {}},
-    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
+    {.api_major = 1U, .api_minor = 1U, .features = {}},
 }};
 
-constexpr std::array<VulkanDeviceProfile, 5> kAndroidVulkanProfiles{{
+constexpr std::array<VulkanDeviceProfile, 2> kAndroidVulkanProfiles{{
     {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 1U, .features = {}},
-    {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
-    {.api_major = 1U, .api_minor = 0U, .features = {}},
-    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
 }};
 
 SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDeviceProfile& profile)
@@ -71,8 +65,11 @@ SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
     {
         return nullptr;
     }
+    SDL_GPUVulkanOptions vk_opts{};
+    vk_opts.vulkan_api_version = MakeVulkanApiVersion(1U, 1U);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
@@ -156,7 +153,7 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
         if (negotiated_out != nullptr)
         {
             *negotiated_out = {
-                .api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false};
+                .api_major = 1U, .api_minor = 1U, .features = {}, .use_vulkan_options = true};
         }
         return dev;
     }

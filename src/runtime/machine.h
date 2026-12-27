@@ -1,14 +1,13 @@
 #pragma once
 
-#include "console/bus/console.h"
 #include "console/gpu/video.h"
-#include "console/kernel/kernel.h"
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
 
 #include "runtime/game.h"
 #include "runtime/overlay_registry.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -27,10 +26,12 @@ class IMemoryView;
 namespace psx
 {
 class IDiscSource;
-}
+} // namespace psx
 
 namespace runtime
 {
+
+using ResumeSites = std::array<std::uint8_t, 8>;
 
 struct Pads
 {
@@ -65,7 +66,7 @@ inline constexpr std::size_t kMaxSnapshotWriteBytes = std::size_t{6U} * 1024U * 
 struct StartSnapshot
 {
     std::vector<std::uint8_t> bytes;
-    std::optional<psx::ResumeSites> sites;
+    std::optional<ResumeSites> sites;
     std::uint64_t saved_vsync = 0U;
 };
 
@@ -90,26 +91,18 @@ public:
     [[nodiscard]] std::span<const std::int16_t> Audio() const noexcept;
 
     void SetAsyncAudioReady(psx::SPUAudioReadyFn fn, void* user = nullptr,
-                            double factor = 1.0) noexcept
-    {
-        m_async_audio_fn = fn;
-        m_async_audio_user = user;
-        m_async_audio_factor = factor;
-    }
+                            double factor = 1.0) noexcept;
 
     [[nodiscard]] bool CanSnapshot() const;
 
-    [[nodiscard]] bool IsRunning() const noexcept { return m_running; }
+    [[nodiscard]] bool IsRunning() const noexcept;
 
-    [[nodiscard]] std::optional<psx::ResumeSites> CurrentResumeSites() const noexcept;
-    [[nodiscard]] bool CanResume(const psx::ResumeSites& sites) const noexcept;
+    [[nodiscard]] std::optional<ResumeSites> CurrentResumeSites() const noexcept;
+    [[nodiscard]] bool CanResume(const ResumeSites& sites) const noexcept;
 
-    void BindPluginEvents(PluginEvents* events) noexcept { m_plugin_events = events; }
+    void BindPluginEvents(PluginEvents* events) noexcept;
 
-    void SetSnapshotRules(std::string_view rules)
-    {
-        m_snapshot_rules.assign(rules.begin(), rules.end());
-    }
+    void SetSnapshotRules(std::string_view rules);
 
     [[nodiscard]] std::optional<StartSnapshot>
     PrepareStartSnapshot(std::vector<std::uint8_t> bytes) const;
@@ -119,45 +112,31 @@ public:
                                                      bool skip_crc = false) const;
     [[nodiscard]] psx::SnapshotError Snapshot(std::vector<std::uint8_t>& out_bytes) const;
 
-    void SetRngMode(RngMode mode) noexcept
-    {
-        m_rng_mode = mode;
-        m_console.events.SetRngBackend(mode == RngMode::Original ? psx::RngBackend::Original
-                                                                 : psx::RngBackend::Modern);
-    }
-
-    void SeedRng(std::uint32_t seed) noexcept { m_console.events.SetRandSeed(seed); }
-
-    [[nodiscard]] RngMode GetRngMode() const noexcept
-    {
-        if (m_console.events.GetRngBackend() == psx::RngBackend::Original)
-        {
-            return RngMode::Original;
-        }
-        return m_rng_mode == RngMode::Original ? RngMode::Modern : m_rng_mode;
-    }
+    void SetRngMode(RngMode mode) noexcept;
+    void SeedRng(std::uint32_t seed) noexcept;
+    [[nodiscard]] RngMode GetRngMode() const noexcept;
 
     [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
 
     [[nodiscard]] static bool PlayLogoMovie();
     static void OnFrameBoundary();
 
-    [[nodiscard]] const OverlayRegistry& Images() const { return m_overlays; }
+    [[nodiscard]] const OverlayRegistry& Images() const;
 
     void SetOnImagesChanged(OverlayRegistry::OnChangeFn fn, void* user = nullptr);
 
-    void SetSkipLogo(bool skip) noexcept { m_skip_logo = skip; }
+    void SetSkipLogo(bool skip) noexcept;
+    [[nodiscard]] bool SkipLogo() const noexcept;
 
-    [[nodiscard]] bool SkipLogo() const noexcept { return m_skip_logo; }
-
-    [[nodiscard]] std::int64_t FrameCount() const { return m_frame; }
-
-    [[nodiscard]] std::uint64_t VSync() const { return m_vsync; }
+    [[nodiscard]] std::int64_t FrameCount() const;
+    [[nodiscard]] std::uint64_t VSync() const;
 
     static void SetResidentImagePath(const std::filesystem::path& path);
     [[nodiscard]] static std::uint64_t ResidentImageID() noexcept;
 
 private:
+    struct Impl;
+
     void NotifyRestored(const std::optional<PluginEvents>& events);
     [[nodiscard]] psx::SnapshotError StopAfterFailedRestore();
     Machine(const Game& game, psx::IVideo& video);
@@ -167,27 +146,8 @@ private:
     // Checkpoint and flight-recorder captures run serially at VBlank.
     // Reuse temporary storage, never the caller's completed snapshot.
     [[nodiscard]] psx::SnapshotError AddSnapshotChunks() const;
-    PluginEvents* m_plugin_events = nullptr;
-    std::vector<std::uint8_t> m_snapshot_rules;
-    mutable psx::SnapshotWriter m_snapshot_writer;
-    mutable std::vector<std::uint8_t> m_gpu_chunk;
-    mutable std::vector<std::uint8_t> m_snapshot_chunk;
-    mutable std::vector<std::size_t> m_region_offsets;
-    mutable psx::Console m_console;
-    psx::Console* m_prev_console = nullptr;
-    const Game& m_game;
-    psx::IVideo& m_video;
-    psx::IVideo* m_prev_video = nullptr;
-    OverlayRegistry m_overlays;
-    std::vector<std::int16_t> m_audio;
-    psx::SPUAudioReadyFn m_async_audio_fn = nullptr;
-    void* m_async_audio_user = nullptr;
-    double m_async_audio_factor = 1.0;
-    std::uint64_t m_vsync = 0;
-    std::int64_t m_frame = 0;
-    bool m_running = true;
-    bool m_skip_logo = false;
-    RngMode m_rng_mode = RngMode::Original;
+
+    std::unique_ptr<Impl> m_impl;
 };
 
-}
+} // namespace runtime

@@ -1,8 +1,8 @@
 #include "app/enhanced/session.h"
 
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "engine/data/data_loaders.h"
-#include "engine/feature_flags.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -159,7 +159,7 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
 
 void CheckAreaAutoSaveAndBackup()
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -181,6 +181,17 @@ void CheckAreaAutoSaveAndBackup()
     ov.Activate(imgs[1]);
     battle_ff.OnImagesChanged(ov);
     CHECK((battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed));
+    battle_ff.TogglePauseForBattle();
+    CHECK((battle_ff.IsInBattle() && battle_ff.IsPausedForBattle() && !battle_ff.IsBattleActive() &&
+           battle_ff.ActiveSteps() == 0U));
+    battle_ff.TogglePauseForBattle();
+    CHECK((battle_ff.IsBattleActive() && battle_ff.ActiveSteps() == kMaxFastForwardSpeed));
+    battle_ff.TogglePauseForBattle();
+    CHECK(battle_ff.IsPausedForBattle());
+    ov.ForgetAll();
+    ov.Activate(imgs[0]);
+    battle_ff.OnImagesChanged(ov);
+    CHECK((!battle_ff.IsInBattle() && !battle_ff.IsPausedForBattle()));
 
     const fs::path tmp = fs::temp_directory_path() / "bof3-feat-behav-test";
     fs::remove_all(tmp);

@@ -951,15 +951,16 @@ bool AssignChoiceIntValue(const SettingSpec& spec, std::int64_t num, std::string
 bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
                        std::string* error_out)
 {
-    if (const auto num = ParseStrictInt64(trimmed))
-    {
-        return AssignChoiceIntValue(spec, *num, trimmed, settings, error_out);
-    }
+    // A numeric choice name such as the 1080p movie tier can differ from its stored ID.
     const int value = MatchChoiceString(core::LowerAscii(trimmed), spec);
     if (value >= 0)
     {
         spec.set_int(settings, value);
         return true;
+    }
+    if (const auto num = ParseStrictInt64(trimmed))
+    {
+        return AssignChoiceIntValue(spec, *num, trimmed, settings, error_out);
     }
     return SetAssignmentError(error_out,
                               std::format(R"(unknown choice "{}" for "{}")", trimmed, spec.id));

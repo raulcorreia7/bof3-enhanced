@@ -4,9 +4,9 @@
 #include "console/psyq/libetc.h"
 
 #include "../test_util.h"
+#include "base/feature_flags.h"
 #include "base/memory/raii.h"
 #include "engine/diagnostics/metrics.h"
-#include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/saves/saves.h"
@@ -318,10 +318,65 @@ void TestSaveAlwaysSettleQueueAndCancel()
     ui::detail::RequestCardSave(ov);
     CHECK((ov.card_save.phase == CardSavePhase::Settling && ov.card_save.close_field_menu));
     pad = psx::detail::kUp;
-    CHECK((controller.ApplyCardSavePadOverride(pad) && pad == psx::detail::kCircle));
+    // Default BoF3 Cancel button is Triangle when game.gameplay.read_action_mask is null.
+    CHECK((controller.ApplyCardSavePadOverride(pad) && pad == psx::detail::kTriangle));
+    // Remapped Cancel action mask is honored dynamically (e.g. Square instead of hardcoded button).
+    game.gameplay.read_action_mask = [](runtime::GameInputAction action) noexcept -> std::uint16_t
+    {
+        if (action == runtime::GameInputAction::Cancel)
+        {
+            return psx::detail::kSquare;
+        }
+        if (action == runtime::GameInputAction::Interact ||
+            action == runtime::GameInputAction::Confirm)
+        {
+            return psx::detail::kCircle | psx::detail::kL2 | psx::detail::kR2;
+        }
+        return 0U;
+    };
+    pad = psx::detail::kUp;
+    CHECK((controller.ApplyCardSavePadOverride(pad) && pad == psx::detail::kSquare));
     s_readiness = runtime::CardSaveReadiness::Ready;
     controller.StepPendingCardSave();
     CHECK((open_calls == 3 && ov.card_save.phase == CardSavePhase::Idle));
+
+    // Dev Room NPC dialog & HUD prompt follow remapped game actions + user bindings dynamically.
+    {
+        settings.developer_mode = true;
+        ov.bindings = DefaultKeybindings();
+        ov.bindings.keys[static_cast<std::size_t>(InputAction::Circle)] = {"E"};
+        ov.last_input_gamepad = false;
+        CHECK(ui::detail::ResolveDevRoomInteractLabel(ov) == "E");
+        ov.last_input_gamepad = true;
+        ov.pad_device = ui::Device::PlayStation;
+        CHECK(ui::detail::ResolveDevRoomInteractLabel(ov) == "Circle");
+        ov.pad_device = ui::Device::Xbox;
+        CHECK(ui::detail::ResolveDevRoomInteractLabel(ov) == "B");
+
+        game.dev_room.nearby_npc_dialog = [](runtime::DevRoomNpcDialog& out) noexcept
+        {
+            out = {};
+            out.active = true;
+            out.choice_count = 2;
+            return true;
+        };
+        platform::HostEvent ev{};
+        ev.type = platform::HostEventType::GamepadButtonDown;
+        // South (default Cross) must NOT open dialog when Interact is remapped to Circle (East).
+        ev.gamepad.button = platform::GamepadButton::South;
+        CHECK(!ui::detail::HandleDevRoomNpcDialogEvent(ov, ev));
+        CHECK(!ov.dev_room.npc_dialog.open);
+        // East (Circle) opens dialog dynamically.
+        ev.gamepad.button = platform::GamepadButton::East;
+        CHECK(ui::detail::HandleDevRoomNpcDialogEvent(ov, ev));
+        CHECK(ov.dev_room.npc_dialog.open);
+        // West (Square, remapped Cancel) closes dialog dynamically.
+        ev.gamepad.button = platform::GamepadButton::West;
+        CHECK(ui::detail::HandleDevRoomNpcDialogEvent(ov, ev));
+        CHECK(!ov.dev_room.npc_dialog.open);
+        game.dev_room.nearby_npc_dialog = nullptr;
+        game.gameplay.read_action_mask = nullptr;
+    }
 
     CheckSaveAlwaysDeferredFlows(controller, ov, s_readiness, open_calls, suspend_calls);
     controller.Close();
@@ -361,7 +416,7 @@ void TestRewindResetCancelAndLiveOffset()
 
 void CheckRewindMenuEntries(OverlayState& ov)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -404,7 +459,7 @@ void CheckRewindMenuEntries(OverlayState& ov)
 void CheckRewindBarRouting(OverlayState& ov, runtime::RewindBuffer& buffer,
                            std::span<const std::uint8_t> snap)
 {
-    if constexpr (!runtime::kSaveStatesEnabled)
+    if constexpr (!core::kSaveStatesEnabled)
     {
         return;
     }
@@ -660,13 +715,13 @@ void TestGamerOverlayErgonomics()
     ov.active_backend = gui.backend.get();
     ov.menu_alpha = 1.0F;
 
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         CheckSaveGridErgonomics(canvas, ov);
     }
     CheckBindingsErgonomics(canvas, ov);
 
-    if constexpr (runtime::kSaveStatesEnabled)
+    if constexpr (core::kSaveStatesEnabled)
     {
         constexpr int kPlayTabIndex = kTabPlay;
         settings.rewind_enabled = false;
@@ -837,7 +892,7 @@ ui::MenuContext MakeTestMenuContext(OverlayState& ov, Settings& settings)
     ctx.conditions.vanilla = ov.cfg.host.vanilla;
     ctx.conditions.assists_locked = ui::detail::AssistsLocked(ov);
     ctx.conditions.developer = settings.developer_mode;
-    ctx.conditions.save_states = runtime::kSaveStatesEnabled;
+    ctx.conditions.save_states = core::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = ui::detail::CanManageMods(ov);
     ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
                                (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);

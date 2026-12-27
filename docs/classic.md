@@ -1,78 +1,94 @@
-# Classic (`bof3-classic`)
+# Classic (`bof3-classic`) and edition contract
 
-Classic runs the game natively with console defaults. Get the
+Classic runs *Breath of Fire III* natively with faithful console defaults. Get the
 [Classic source](https://github.com/raulcorreia7/bof3-classic) or the
-[player downloads](https://github.com/raulcorreia7/bof3-downloads/releases). This tree builds
-Classic for cross-edition tests and Android integration. Enhancements (`bof3_engine`, overlay UI,
-cheats, rewind, save states, settings table, `toml++`, `stb`, `ui2d`, `lz4`) are never linked.
+[player downloads](https://github.com/raulcorreia7/bof3-downloads/releases). This repository builds
+`bof3-enhanced` plus `bof3-classic-headless` (for cross-edition parity tests) and `bof3-classic-psx`
+(the matching PlayStation 1 binary). Enhancements (`bof3_engine`, overlay UI, cheats, rewind, save
+states, settings table, `toml++`, `stb`, `ui2d`, `lz4`) are never linked into Classic targets.
 
-## Native preview differences
+## Edition contract
 
-The opening, motion, audio and scene timing can differ from an original console. Use separate saves
-when testing. The campaign has not been verified from start to finish on every platform. This
-preview makes no hardware timing or competitive speedrun guarantee.
+The product names are **bof3-classic** and **bof3-enhanced**. The matching `bof3-decomp` repository
+remains the independent preservation authority.
 
-**Historical comparison.** In the 9,000-tick US opening comparison, Port `aedd5b5` and Player
-`ba309ab` agreed on all 483 opening video memory hashes. The display mask differed at ticks 478 and
-479\. The independent player produced silence for 438 movie audio blocks that Classic played. After
-the logo, sound RAM, video RAM and PCM samples first diverged at ticks 502, 514 and 867
-respectively. The scripted Enhanced `--vanilla` comparison passed 22 of 39 checkpoints and 84 of 117
-regions. Player is an independent software reference. These measurements do not identify which
-implementation is correct in every case.
+| Edition       | Game implementation                               | PS1                                      | Native PC / other targets                                          |
+| ------------- | ------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| bof3-classic  | Matching C89 source, faithful behavior            | Existing matching build                  | Minimal standalone host frontend (`bof3-classic` repository)       |
+| bof3-enhanced | Same baseline with explicit portable enhancements | Planned adapted, non-matching MIPS build | Feature-selectable host application (`bof3-enhanced` in this repo) |
 
-A subsequent four-bit XA decoding fix in Player restored sound in those 438 blocks. The reference
-starts at tick 37 and ends at 478. Classic starts at 40 and ends at 477. The waveforms still differ.
+- **Faithful baseline (`--vanilla`):** Running `bof3-enhanced --vanilla` (or disabling all
+  enhancements) runs at 1x VRAM, nearest scaling, Console PAR `128/105`, 15-bit RGB555 with hardware
+  dither, `59.826 Hz` NTSC pacing, modelled 1x/2x CD timing, no HUD, no rewind, no crash backup, no
+  intro fade, and no cheats, matching `bof3-classic` state digests bit-for-bit. `--vanilla` also
+  disables the loading/caching toggles in
+  [Architecture](architecture.md#loading-caching-and-async-scratch).
+- **Compatibility rule:** All builds (`bof3-enhanced`, `bof3-classic-headless`, and `bof3-classic`)
+  share standard 128 KB `.mcr` memory cards and produce identical parity digests (`ram`,
+  `scratchpad`, `vram`, `spu_ram`, `audio_pcm`, `display_on`) with additions off. Config files
+  written with all features load cleanly in stripped builds with compiled-out keys ignored and
+  preserved on save.
+
+## Feature modules
+
+<!-- BEGIN GENERATED:tiers -->
+
+| feature             | default | vanilla    |
+| ------------------- | ------- | ---------- |
+| hud                 | Off     | Diagnostic |
+| input_display       | Off     | Disabled   |
+| screenshot          | Off     | Diagnostic |
+| crash_recorder      | Off     | Diagnostic |
+| rewind              | Off     | Disabled   |
+| fast_forward        | Off     | Disabled   |
+| battle_fast_forward | Off     | Disabled   |
+| crash_backup        | Off     | Disabled   |
+| auto_save_area      | Off     | Disabled   |
+| widescreen          | Off     | Disabled   |
+| video_filters       | Off     | Disabled   |
+| texture_scale       | Off     | Disabled   |
+| audio_filters       | Off     | Disabled   |
+| skip_logo           | Off     | Disabled   |
+| fast_cd_load        | Off     | Disabled   |
+| fast_story          | Off     | Disabled   |
+| cheats              | Off     | Disabled   |
+| feedback            | Off     | Disabled   |
+
+<!-- END GENERATED:tiers -->
+
+SDL builds of Enhanced register compiled modules with session callbacks (`src/features/registry.*`).
+Heavy optional dependencies keep explicit switches (such as `BOF3_PK4` and
+`BOF3_RETROACHIEVEMENTS`). The `bof3-classic-headless` target runs console emulation with file
+output and no SDL providers; Classic PS1 runs the matching game on console hardware and BIOS. Both
+Classic targets omit the Enhanced registry.
 
 ## One source, two targets
 
-- **PlayStation 1 (`bof3-classic-psx`):** The authentic PS1 binary is built directly from the same
-  game sources in `third_party/bof3-decomp` and verified against all 428 original images via
-  `make bof3-classic-psx` (or `cmake --build --preset linux-x64 --target bof3-classic-psx`) when the
-  MIPS toolchain and original disc are present. On PS1 hardware none of the host layer exists: the
-  program runs directly on the console hardware and BIOS.
-- **Native (`bof3-classic`):** The same decompiled game code runs over the shared PSX machine and a
-  thin host layer.
+- **PlayStation 1 (`bof3-classic-psx`):** Built directly from `third_party/bof3-decomp` and verified
+  against all 428 original images via `make bof3-classic-psx` when the MIPS toolchain and original
+  disc are present. No host layer exists on PS1 hardware.
+- **Native (`bof3-classic` / `bof3-classic-headless`):** The same decompiled game code runs over the
+  shared PSX machine and a thin host layer. Build desktop `bof3-classic` from the standalone
+  `bof3-classic` repository; this tree retains `bof3-classic-headless` (guarded by
+  `classic_headless_symbol_check`) for cross-edition parity tests.
 
-Build the desktop `bof3-classic` binary from the standalone `bof3-classic` repository. This
-repository retains `bof3-classic-headless` (verified by `classic_headless_symbol_check`) for
-cross-edition parity tests.
+## Native preview notes
 
-## Strict media verification for speedruns
-
-Classic can verify an original NTSC-U `SLUS-00422` disc before external timing. From a source
-checkout, point the verifier at the directory containing the retail CUE and both raw BIN tracks. It
-checks each file's name, size and SHA-1 and prints the verified hashes. An optional
-`--timer /path/to/timer` starts a separate manual timer only after all three files match.
-
-```sh
-python3 tools/speedrun.py --disc-dir /path/to/retail-media
-```
-
-To verify a reconstruction, prepare a separate clean checkout of the
-[approved Decomp commit](https://github.com/raulcorreia7/bof3-decomp/tree/626a49ec7e83ae8e90ca8115c3b9ad3be14ce544)
-with its PS1 compiler, PsyQ tools and your own disc. Classic checks all 428 images, rebuilds the
-disc and applies the same three file checks. Run either the Python command or the CMake target.
-
-```sh
-python3 tools/speedrun.py --decomp /path/to/matching-decomp
-```
-
-The matching checkout is independent of `BOF3_DECOMP_DIR` and the native game. A missing, dirty or
-different checkout fails verification.
-
-Verification covers the media at the time of the check. It cannot certify native gameplay, emulator
-settings or leaderboard eligibility. Use original hardware or a permitted emulator and check the
-[category rules](https://www.speedrun.com/bof3) before submitting a run.
+Opening, motion, audio, and scene timing can still differ from an original PlayStation console. Use
+separate saves when testing. Native builds make no hardware timing or competitive speedrun
+guarantee; use original hardware or a permitted emulator and check the
+[category rules](https://www.speedrun.com/bof3) before submitting a speedrun.
 
 ## Tested faithfulness contract
 
-Every default is fixed at hardware behaviour and guarded by an automated test or boundary check:
+Every Classic default is fixed at hardware behavior and guarded by an automated test or boundary
+check:
 
-| Area                  | Hardware behaviour                                                                                                  | Source                                   | Guard                                        |
+| Area                  | Hardware behavior                                                                                                   | Source                                   | Guard                                        |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                    | PSX-SPX GPU                              | `classic_test`                               |
 | Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                          | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                               |
-| Colour & dithering    | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
+| Color & dithering     | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
 | Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                          | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`                |
 | HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                      | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`        |
 | Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                        | PSX-SPX SPU                              | `classic_test`, `audio_test`                 |
@@ -82,45 +98,28 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 | CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`   | Scope contract                           | `classic_test`                               |
 | Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (desktop Classic lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
 
-## Host policies (where host hardware differs)
+## Host policies and porting interfaces
 
 - **Display refresh != 59.826 Hz:** Pace strictly to deterministic machine time via
   `platform::PacedLoop` (`kVsyncOff`), never to host display VSync.
 - **Audio device rate != 44.1 kHz:** SPU renders natively at 44.1 kHz; resampling occurs only at the
   host audio device boundary (`platform::AudioOut`).
-- **Touch-only devices (iOS / Android):** A fixed minimal on-screen PS1 pad is active only on touch
-  input when no physical controller is connected, and costs nothing otherwise.
+- **Touch-only devices (iOS / Android):** A fixed minimal on-screen PS1 pad activates only on touch
+  input when no physical controller is connected.
 - **Single GPU backend & shader set:** `src/platform/video/sdl/device.cpp` requests SDL3's Vulkan
-  driver everywhere with SPIR-V shaders only (Linux, Windows, Android natively; macOS and iOS via
-  MoltenVK). The macOS archive requires a separately installed Vulkan loader and MoltenVK. If an
-  Apple target cannot ship MoltenVK, the smallest fallback is SDL's Metal driver with shaders
-  cross-compiled from the same SPIR-V at build time (`SDL_shadercross` / `spirv-cross`), with no
-  second hand-written shader set.
+  driver with SPIR-V shaders everywhere (macOS/iOS via MoltenVK, or build-time SPIR-V cross-compile
+  for Metal with no second hand-written shader set).
 
-## What a new platform must implement
+Because `src/runtime`, `src/game`, `src/console`, `src/base`, and `src/platform/api` never include
+SDL headers (enforced by `arch_rules.txt`), bringing Classic to a new OS or console requires
+implementing only five narrow host interfaces:
 
-The standalone `bof3-classic` app, `src/runtime`, `src/game`, `src/console`, `src/base`, and
-`src/platform` never include SDL headers (enforced by `arch_rules.txt`). Bringing `bof3-classic` to
-another OS or console requires implementing only these narrow host interfaces (SDL3 is the first
-implementation):
-
-- **Video (`psx::IVideo`, `src/console/gpu/video.h`; presentation controls in
-  `src/platform/video/video.h`):** VRAM transfers, GP0 primitives, display mode/range, and 1x
-  nearest presentation.
-- **Audio (`platform::AudioOut`, `src/platform/audio/audio_out.h`):** 44.1 kHz stereo PCM sink with
-  device-boundary resampling.
-- **Input (`platform::DefaultPadHost`, `src/platform/input/pad_input.h`):** Port-1 digital button
-  mask (`psx::PadBit`) plus quit and fullscreen triggers.
-- **Window, events & time (`src/platform/window/host.h`, `src/base/os/os.h`):** Event pump,
-  fullscreen toggle, monotonic clock / sleep (`platform::PacedLoop`), and sandbox-safe
-  executable/pref paths.
-- **Storage (`psx::ICardStore`, `src/console/memcard.h`; `src/base/fs/fs.h`):** Read-only disc
-  access and atomic 128 KB memory card persistence.
-
-On the PSX itself (`bof3-classic-psx`), none of these interfaces exist: the game runs directly on
-hardware and BIOS.
-
-## Link graph
+- **Video:** `psx::IVideo` (`src/console/gpu/video.h`) and presentation controls
+  (`src/platform/video/video.h`).
+- **Audio:** `platform::AudioOut` (`src/platform/audio/audio_out.h`).
+- **Input:** `platform::DefaultPadHost` (`src/platform/input/pad_input.h`).
+- **Window, events & time:** `src/platform/window/host.h`, `src/base/os/os.h`.
+- **Storage:** `psx::ICardStore` (`src/console/memcard.h`), `src/base/fs/fs.h`.
 
 ```mermaid
 flowchart LR
@@ -132,8 +131,8 @@ flowchart LR
 
 ## Build and run
 
-These commands use this checkout after [setup](building.md#quick-build). For the Classic desktop
-build, follow its own source README.
+These commands run in this checkout after [setup](building.md#quick-build). For the standalone
+Classic desktop binary, follow the `bof3-classic` repository README.
 
 ```sh
 # Headless Classic parity runner in this repository
@@ -144,7 +143,6 @@ cmake --preset linux-x64 -DBOF3_GAME=ON && cmake --build --preset linux-x64 --ta
 make bof3-classic-psx
 ```
 
-Classic looks for `classic.cfg` next to the executable, then in the user config directory. In each
-directory it also accepts the older `chocolate.cfg` when `classic.cfg` is absent. Either file next
-to the executable selects portable storage. Classic reads the first file it finds and leaves both
-files untouched. The supported keys are `disc`, `card1`, `card2`, and `fullscreen`.
+Classic looks for `classic.cfg` next to the executable, then in the user config directory (accepting
+legacy `chocolate.cfg` when `classic.cfg` is absent). Either file next to the executable selects
+portable storage. Supported keys: `disc`, `card1`, `card2`, and `fullscreen`.

@@ -103,7 +103,7 @@ Build directories are `build/container-<platform>-<variant>` for container targe
 uses a static x64 zlib under `/opt/zlib-msvc`; refresh it with
 `tools/deploy.sh image --platform windows-x64-msvc`. Android APKs are built separately with
 `make android ANDROID_HOME=... ANDROID_NDK_HOME=...`; see
-[Building](building.md#android-arm64-cross-build).
+[Building](building.md#android-cross-build).
 
 ## Commands
 

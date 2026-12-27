@@ -186,6 +186,10 @@ struct VideoFilterState
     int display_effect = 0;
     int radiance_cascades = 0;
     bool radiance_all_lighting = false;
+    bool diorama_details = false;
+    bool reduced_motion = false;
+    bool flash_reduction = false;
+    bool impact_motion = false;
     int soft_shadows = 0;
     int light_intensity = 65;
     int light_reach = 80;
@@ -418,7 +422,24 @@ public:
 
     void OnImagesChanged(const runtime::OverlayRegistry& registry);
 
-    [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
+    [[nodiscard]] bool IsBattleActive() const noexcept
+    {
+        return IsEnabled() && m_in_battle && !m_paused_for_battle;
+    }
+
+    [[nodiscard]] bool IsInBattle() const noexcept { return IsEnabled() && m_in_battle; }
+
+    [[nodiscard]] bool IsPausedForBattle() const noexcept { return m_paused_for_battle; }
+
+    void SetPausedForBattle(bool paused) noexcept { m_paused_for_battle = paused; }
+
+    void TogglePauseForBattle() noexcept
+    {
+        if (IsInBattle())
+        {
+            m_paused_for_battle = !m_paused_for_battle;
+        }
+    }
 
     [[nodiscard]] unsigned ActiveSteps() const noexcept;
 
@@ -429,6 +450,7 @@ private:
     std::string_view m_boss_prefix;
     unsigned m_speed = 4U;
     bool m_in_battle = false;
+    bool m_paused_for_battle = false;
 };
 
 class LogoSkipController final : public FlagFeature
@@ -529,6 +551,7 @@ private:
     ResetFn m_reset = nullptr;
     IsFocusedFn m_is_focused = nullptr;
     int m_combat_particles = 0;
+    int m_spell_particles = 0;
     int m_battle_modern_fx = 0;
     int m_experimental_spell_aura_mode = 0;
     bool m_allowed = false;
