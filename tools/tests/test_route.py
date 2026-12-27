@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import http.client
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import preview  # noqa: E402
 import route  # noqa: E402
 
 
@@ -65,6 +70,104 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(
             route.explain("at 5 hold up right for 3\n", []), "at 5 hold up right for 3\n"
         )
+
+
+class PreviewRouteTest(unittest.TestCase):
+    def test_preview_stops_and_sequence_use_recorded_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for name, (stem, tick, _) in preview.ROUTES.items():
+                with self.subTest(scene=name):
+                    args = preview.scene_args(work, name, tick, "1280x720", False, (), True)
+                    shots = list(map(int, args[args.index("--shot") + 1].split(",")))
+                    self.assertEqual(shots[-1], tick)
+                    self.assertTrue(set(preview.clip_ticks(tick)).issubset(shots))
+                    self.assertLessEqual(
+                        max(b - a for a, b in zip(shots, shots[1:], strict=False)), 6
+                    )
+                    self.assertEqual(
+                        (work / "route.txt").read_text(encoding="utf-8"),
+                        route.load(route.ROUTES_DIR / f"{stem}.txt").flat,
+                    )
+            clean = preview.scene_args(
+                work, "mine", 10994, "1280x720", True, ("video.internal_res=4",)
+            )
+            self.assertIn("--vanilla", clean)
+            self.assertNotIn("--set", clean)
+
+    def test_preview_presets_only_emit_allowed_overrides(self):
+        spec = {
+            "id": "video.widescreen",
+            "label": "Viewport",
+            "section": "display.resolution",
+            "key": "widescreen",
+            "replay": True,
+            "choices": [["32_9", "Wide"]],
+        }
+        options = {
+            spec["id"]: spec,
+            "disc.path": {"id": "disc.path", "section": "disc", "key": "path", "replay": False},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            preset = Path(tmp) / "look.toml"
+            preset.write_text(
+                'schema=1\n[presets.Wide]\ndisc.path="private"\ndisplay.resolution.widescreen="32_9"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                list(preview.presets([preset], options)),
+                [{"label": "Wide", "values": {"video.widescreen": "32_9"}}],
+            )
+        with self.assertRaises(ValueError):
+            preview.checked(spec, "32_9\n--mod")
+
+    def test_preview_mod_settings_and_consent(self):
+        mods = {p["id"]: p for p in preview.packs(REPO_ROOT / "tests/features/mods/proofs")}
+        self.assertEqual(
+            preview.selection(mods, {"workshop": {"tone": "ice", "boost": "8"}}),
+            (("workshop",), "workshop boost 8\nworkshop tone ice\n"),
+        )
+        for bad in (
+            {"guest": {}},
+            {"unknown": {}},
+            {"workshop": {"boost": "11"}},
+            {"workshop": {"tone": "ice\nx y z"}},
+        ):
+            with self.assertRaises(ValueError):
+                preview.selection(mods, bad)
+
+    def test_shared_dashboard_requires_link_and_same_origin(self):
+        app = SimpleNamespace(data={}, request=lambda _: {"ok": True})
+        handler = preview.handler(app, "session-secret", True)
+        with HTTPServer(("127.0.0.1", 0), handler) as server:
+            server.timeout = 3
+            addr = f"127.0.0.1:{server.server_port}"
+
+            def get_status(path, key="", origin=None):
+                headers = {
+                    "Content-Type": "application/json",
+                    "X-Preview": key,
+                    "Origin": origin or f"http://{addr}",
+                }
+                worker = threading.Thread(target=server.handle_request)
+                worker.start()
+                client = http.client.HTTPConnection(addr, timeout=3)
+                try:
+                    client.request(
+                        "POST" if path == "/preview" else "GET", path, body=b"{}", headers=headers
+                    )
+                    reply = client.getresponse()
+                    self.assertNotIn(b"session-secret", reply.read())
+                    return reply.status
+                finally:
+                    client.close()
+                    worker.join()
+
+            self.assertEqual(get_status("/"), 200)
+            self.assertEqual(get_status("/catalog"), 403)
+            self.assertEqual(get_status("/preview", "session-secret", "null"), 403)
+            self.assertEqual(get_status("/preview"), 403)
+            self.assertEqual(get_status("/preview", "session-secret"), 200)
 
 
 if __name__ == "__main__":

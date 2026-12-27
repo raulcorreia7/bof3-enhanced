@@ -108,11 +108,14 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
-.PHONY: run run-dev test test-dev test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
+.PHONY: run run-dev preview test test-dev test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
 	$(DEV_BUILD_DIR)/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)")
+preview: $(BUILD_DIR)/build.ninja ## Open the local graphics dashboard. Add DISC=game.cue for scene replays.
+	cmake --build --preset $(PRESET) --target bof3-preview $(if $(DISC),bof3-enhanced bof3_game_module) -j $(JOBS) $(NINJA_LOAD)
+	$(PYTHON) tools/preview.py --binary "$(GAME_BIN)" $(if $(DISC),--disc "$(DISC)") $(if $(PREVIEW_HOST),,--open) $(PREVIEW_ARGS)
 test: tests ## Build and run unit tests for PRESET.
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 test-dev: dev ## Run unit tests for linux-dev.

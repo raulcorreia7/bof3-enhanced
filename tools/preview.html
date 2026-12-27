@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="preview" content="$PREVIEW_TOKEN" />
+    <title>Graphics preview | BOF3 Enhanced</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        --base: #0e141b; --panel: #151e27; --line: #2b3945; --muted: #a4b4c3;
+        --text: #ebf1f5; --a: #eab879; --b: #77dfcb; --focus: #a4cfff;
+        font: 15px/1.5 system-ui, sans-serif; color: var(--text); background: var(--base);
+      }
+      * { box-sizing: border-box }
+      [hidden] { display: none !important }
+      body, p, h1, h2, h3 { margin: 0 }
+      body { padding-bottom: 4rem }
+      header { background: #101820; border-bottom: 1px solid var(--line) }
+      main, .bar { width: min(94%, 1490px); margin: auto }
+      header .bar, nav, .row, .brand, .actions, .control, .badges { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap }
+      .bar { justify-content: space-between; padding-block: .95rem }
+      .brand { gap: .8rem; flex-wrap: nowrap }
+      .brand svg { width: 35px; height: 46px; flex: none }
+      .brand strong { font-size: 1.18rem; font-weight: 640; letter-spacing: -.025em }
+      .eyebrow, .tag, .badge, #frameTime, .code, output, .stat {
+        font: 500 .78rem/1.5 ui-monospace, monospace; font-variant-numeric: tabular-nums;
+      }
+      .eyebrow { letter-spacing: .13em; color: var(--b); text-transform: uppercase; font-weight: 650 }
+      header .eyebrow { color: var(--a); font-size: .68rem }
+      .bar nav { gap: .24rem }
+      .tag, .badge { color: var(--muted); font-size: .74rem; border: 1px solid var(--line); padding: .2rem .52rem; border-radius: 6px }
+      .tag { border-radius: 20px; padding: .32rem .78rem }
+      .tag::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: .55rem; border-radius: 50%; background: var(--b) }
+      .pillA, .pillB { color: var(--a); font-weight: 650 }
+      .pillB { color: var(--b) }
+      button, select, input, .upload {
+        color: inherit; background: #111922; border: 1px solid #344655; border-radius: 7px;
+        font: inherit; font-size: .89rem; padding: .5rem .7rem; min-width: 0; max-width: 100%; min-height: 2.45rem;
+      }
+      button, select, .upload { cursor: pointer }
+      button, .upload { font-weight: 540 }
+      button:hover, select:hover, .upload:hover { background: #22303c }
+      button:disabled, input:disabled, select:disabled { opacity: .46; cursor: default }
+      input[type=range] { padding: 0; accent-color: var(--b); flex: 1; cursor: pointer; min-width: 45px }
+      input[type=checkbox] { margin: 0 .45rem 0 0; accent-color: var(--b); min-height: 0; vertical-align: middle }
+      :focus-visible, .upload:focus-within { outline: 2px solid var(--focus); outline-offset: 3px }
+      nav a { text-decoration: none; font-weight: 570; color: var(--muted); font-size: .92rem; padding: .5rem .82rem; border-radius: 7px }
+      nav a[aria-current], [aria-pressed=true] { color: var(--b); background: #1b3435; border-color: #3a6964 }
+      nav a:hover { color: white }
+      .primary { color: #0d2525; background: var(--b); border-color: var(--b); font-weight: 700 }
+      .primary:hover { background: #9af4de }
+      .title, .between { justify-content: space-between }
+      .title { margin: 1.8rem 0 1.14rem; gap: 1rem }
+      h1 { font-size: clamp(1.42rem, 3vw, 2rem); line-height: 1.23; letter-spacing: -.04em; font-weight: 620; margin-top: .24rem }
+      h2 { font-size: 1.2rem; font-weight: 630; letter-spacing: -.02em }
+      h3 { font-size: 1.01rem }
+      .lede { max-width: 48rem; font-size: .93rem }
+      p, small, .muted, .stat { color: var(--muted) }
+      small, .small { font-size: .8rem }
+      p, .code, .muted, .name, .stat { overflow-wrap: anywhere }
+      .box { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel) }
+      .pad { padding: 1.03rem 1.12rem }
+      .stack { display: grid; align-content: start; gap: .82rem; min-width: 0 }
+      .grid { display: grid; grid-template-columns: minmax(195px, 17.6%) minmax(0,1fr); gap: 1.05rem; align-items: start }
+      .library { padding: .92rem .67rem .67rem; display: grid; gap: .62rem }
+      .library .eyebrow { padding: .13rem .5rem; color: var(--muted); font-size: .72rem }
+      .list { display: grid; grid-auto-rows: max-content; align-content:start; gap: .22rem; max-height: 39rem; overflow: auto; scrollbar-color: #42505a transparent; scrollbar-width: thin; padding: .2rem }
+      .tab { min-height: max-content; text-align: left; font-size: .9rem; line-height: 1.33; padding: .72rem .62rem; border: 1px solid transparent; background: transparent; display: grid; gap: .2rem }
+      .tab small { font-size: .75rem; color: var(--muted); font-weight: 430 }
+      .tab[aria-pressed=true] { background: #1b3337; border-color: #345754 }
+      .tab span { overflow-wrap: anywhere }
+      .library input, .library select { width: 100% }
+      .control { gap: .27rem; font-size: .76rem; color: var(--muted) }
+      .control select, .control input { color: var(--text) }
+      .control input[type=number] { width: 5.3rem }
+      .toolbar { padding: .68rem .89rem; gap: .5rem; border-bottom: 1px solid var(--line) }
+      .grow { flex: 1 }
+      .stage { overflow: hidden }
+      .viewport { position: relative; background: #070b10; min-height: 170px; display: grid; place-items: center; overflow: hidden; isolation: isolate }
+      canvas { display: block; width: 100%; max-height: min(62vh,790px); object-fit: contain; touch-action: pan-y; image-rendering: pixelated }
+      #film { background: black }
+      #stamp { position:absolute; left: .85rem; right: .85rem; top: .75rem; display: flex; gap:.3rem; justify-content: space-between; pointer-events: none }
+      #stamp span { display:block; padding: .3rem .66rem; font-size:.78rem; background: #0d151ded; border: 1px solid #ffffff25; border-radius: 6px; max-width: 49%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+      .work { position: absolute; inset: 0; background: #0a1119df; display: grid; place-content: center; padding: 1rem; text-align: center; gap: .8rem }
+      #workText { max-width: 32rem; margin: auto }
+      progress { accent-color: var(--b); margin: auto; height: .35rem; max-width: 85% }
+      .controls { border-top: 1px solid var(--line); padding: .64rem .8rem; gap: .45rem }
+      .controls button, .controls select { font-size: .81rem; min-height: 2rem; padding: .34rem .6rem }
+      .stat { font-size: .76rem }
+      #metrics { flex: 1 1 12rem }
+      #metrics:empty { display:none }
+      #stamp .pillB { margin-left:auto }
+      .pair { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .8rem }
+      .pair > div { min-width: 0 }
+      .detail { padding:.95rem 1rem; gap: .64rem }
+      .detail:nth-child(1) { border-top-color: var(--a) }
+      .detail:nth-child(2) { border-top-color: var(--b) }
+      .toggle { font-size: .86rem }
+      .fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .64rem }
+      .fields label:not(.toggle) { display:grid; gap:.32rem; min-width: 0; font-size: .76rem; color: var(--muted) }
+      .fields .toggle { align-self:center }
+      .fields select { width: 100%; color: var(--text) }
+      .swatch { display:inline-block; width:.9rem; height:.9rem; border-radius:3px; border: 1px solid #ffffff36 }
+      .tab small { overflow-wrap:anywhere }
+      #aboveSettings .fields { grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)) }
+      #scope { line-height:1.55 }
+      #stale:empty { display:none }
+      [role=alert]:not(:empty), #stale:not(:empty) { border-left: 3px solid var(--a); background:#2b251e; padding:.7rem 1rem; color:#f5d2a8; font-size:.88rem; margin: .65rem 0 }
+      .section { margin-top: 1.2rem }
+      .matrix { overflow-y: auto; max-height: 65vh; scrollbar-color: #42505a transparent }
+      .cells { display: grid; grid-template-columns: minmax(0,1.7fr) repeat(2,minmax(0,1fr)); align-items: center; gap: 1rem; padding: .85rem 1.12rem; border-top:1px solid var(--line) }
+      .cells > * { min-width:0 }
+      .cells.changed { background: #1a292f; box-shadow: inset 3px 0 #53aa9b }
+      .cells .name { font-weight:580; font-size:.94rem }
+      .cells .code { color: var(--muted); font-size: .72rem; margin-top: .2rem }
+      .cells select,.cells input:not([type=checkbox]) { width:100% }
+      .cells .hint { font-weight:400; margin-top:.3rem; color:#b0bfcb; font-size:.8rem }
+      .cells.top { background:#1b2731; padding-block:.62rem; font-size:.79rem; font-weight:620; position:sticky; top:0; z-index:1 }
+      .empty { text-align:center; padding:2rem }
+      .upload { position: relative; overflow:hidden; display:inline-flex; align-items:center }
+      .upload input { position:absolute; width:1px; height:1px; opacity:0 }
+      .muted a, p a { color:var(--b) }
+      .graph { display:grid; gap:.78rem }
+      .track { position:relative; margin:.42rem .55rem; height:2rem; background:#0c141b; border:1px solid #293844; border-radius:4px }
+      .track i { position:absolute; transform:translateX(-50%); width:.7rem; height:.7rem; background:var(--a); border-radius:50%; top:.16rem }
+      .track i:last-child { background:var(--b); top:auto; bottom:.16rem }
+      .track span { display:block; height:100%; margin:auto; border-inline:1px solid #516676; background:#1c2a37 }
+      .barrow { display:grid; grid-template-columns: minmax(120px,1fr) minmax(80px,3fr) minmax(60px,.6fr); gap:1rem; align-items:center; font-size:.86rem }
+      .bars { display:grid; gap:.26rem }
+      .bars i { width:var(--width); height: .44rem; display:block; border-radius:1px; background:var(--a) }
+      .bars i+i { background:var(--b) }
+      .bars .stat { display:flex; gap:1rem; flex-wrap:wrap }
+      .delta { text-align:right }
+      details summary { cursor:pointer; font-size:.88rem }
+      pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; margin-bottom:0; color:var(--muted) }
+      .asideText { line-height:1.55; padding: .4rem .55rem; font-size:.78rem }
+      @media (max-width:1090px){
+        .tag { display:none }
+        main, .bar { width:95% }
+        .grid { grid-template-columns: 190px minmax(0,1fr); gap:.7rem }
+        .toolbar, .controls { padding:.62rem }
+        .toolbar label { font-size:.74rem }
+      }
+      @media (max-width:820px) {
+        .bar { justify-content:center; gap: .75rem }
+        .bar nav { justify-content:center }
+        .grid { grid-template-columns: minmax(0,1fr) }
+        .library { display:flex; flex-wrap:wrap; align-items:center; padding:.55rem }
+        .library input, .library select { flex:1; min-width:110px }
+        .library .list { display:flex; flex:1 1 100%; padding: .14rem; overflow-x:auto; gap:.3rem }
+        .library .tab { min-width: 9.2rem; padding:.52rem; max-width:13rem }
+        .tab small { font-size:.7rem }
+        .asideText { display:none }
+        .title { margin:.92rem 0 }
+        .lede { font-size:.85rem }
+        .control { flex:1 }
+        .toolbar .primary { margin-left:auto }
+        .cells { gap:.64rem; padding:.75rem }
+      }
+      @media (max-width:570px) {
+        :root { font-size:14px }
+        .title .row { width:100% }
+        nav a { padding:.36rem .32rem; font-size:.81rem }
+        .bar nav { gap:.06rem }
+        .cells { grid-template-columns:repeat(2,minmax(0,1fr)) }
+        .cells > :first-child { grid-column:1/-1 }
+        .cells.top > :first-child { display:none }
+        .fields, .pair { grid-template-columns:minmax(0,1fr) }
+        .control { flex:1 1 40% }
+        .control select,.control input[type=number] { width:100% }
+        .barrow { grid-template-columns:minmax(0,1fr) auto; gap:.4rem }
+        .bars { grid-row:2; grid-column:1/-1 }
+        .pad { padding: .86rem }
+        #divider { flex: 1 1 40% }
+        #metrics { flex-basis:100%; order: 2 }
+        .controls { justify-content:space-between }
+        #stamp { top:.29rem; left:.29rem; right:.29rem }
+        #stamp span { font-size:.7rem }
+        .title { gap:.48rem }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar row">
+        <div class="brand">
+          <svg viewBox="0 0 40 56" fill="none" aria-hidden="true">
+            <path stroke="#eab879" stroke-width="1.7" d="M20 2 38 28 20 54 2 28z M2 28h36M20 2v52" />
+            <path fill="#77dfcb" d="M20 11 30 28 20 45 10 28z" />
+            <path fill="#43635e" d="m20 11 10 17-10 17z" />
+            <path fill="#f3ffef" d="m13 14 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" />
+          </svg>
+          <div>
+            <div class="eyebrow">BOF3 Enhanced</div>
+            <strong>Graphics preview</strong>
+          </div>
+        </div>
+        <nav aria-label="Workspace">
+          <a href="#scenes">Scenes</a>
+          <a href="#settings">Settings</a>
+          <a href="#effects">Combat &amp; FX</a>
+          <a href="#anchors">Anchors</a>
+          <a href="#mods">Mods</a>
+          <a href="#compare">Files</a>
+          <a href="#timings">Timings</a>
+        </nav>
+        <span class="tag" id="status">Local preview</span>
+      </div>
+    </header>
+    <main>
+      <noscript>Enable JavaScript to compare local captures.</noscript>
+      <div class="row title">
+        <div>
+          <div class="eyebrow" id="section">Preview</div>
+          <h1 id="title">Loading the catalog</h1>
+        </div>
+        <p class="lede" id="intro"></p>
+      </div>
+      <div role="alert" id="error"></div>
+      <section id="workspace">
+        <div class="grid" id="viewer">
+          <aside class="library box">
+            <span class="eyebrow" id="libTitle">Studies</span>
+            <input
+              type="search"
+              id="fxQuery"
+              placeholder="Search effects"
+              aria-label="Find an effect"
+              hidden
+            />
+            <select id="fxGroup" aria-label="Effect family" hidden></select>
+            <div class="list" id="list"></div>
+            <p class="asideText" id="tip"></p>
+          </aside>
+          <div>
+            <div class="box stage">
+              <div class="toolbar row" id="sceneBar">
+                <label class="control grow">
+                  Scene
+                  <select id="route"></select>
+                </label>
+                <label class="control">
+                  Size
+                  <select id="size"></select>
+                </label>
+                <label class="control">
+                  Offset
+                  <input
+                    type="number"
+                    id="offset"
+                    value="0"
+                    min="-240"
+                    max="240"
+                    title="Offset from the selected VBlank"
+                  />
+                </label>
+                <label class="toggle">
+                  <input id="clip" type="checkbox" />
+                  12 frames
+                </label>
+                <button type="button" class="primary" id="replay">Render both</button>
+              </div>
+              <div class="toolbar row between" id="fxBar" hidden>
+                <div class="row" id="moment">
+                  <button id="impact">Impact</button>
+                  <button id="cast">Cast</button>
+                </div>
+                <div class="row">
+                  <label class="control">
+                    Inspect
+                    <select
+                      id="gain"
+                      title="Screen brightness for faint particles. RGB counts and saved frames stay unchanged."
+                    >
+                      <option value="1">Normal</option>
+                      <option value="4">4× light</option>
+                      <option value="8">8× light</option>
+                    </select>
+                  </label>
+                  <button id="pin">Pin as A</button>
+                  <button id="unpin" hidden>Match actions</button>
+                  <button id="renderFx" class="primary">Render pair</button>
+                </div>
+              </div>
+              <div class="toolbar row between" id="fileBar" hidden>
+                <label class="upload pillA">
+                  A · Choose image
+                  <input id="file0" type="file" accept="image/png,image/webp,image/jpeg" />
+                </label>
+                <label class="upload pillB">
+                  B · Choose image
+                  <input id="file1" type="file" accept="image/png,image/webp,image/jpeg" />
+                </label>
+              </div>
+              <div id="viewport" class="viewport">
+                <canvas
+                  id="film"
+                  width="960"
+                  height="420"
+                  aria-label="Comparison of the selected images"
+                ></canvas>
+                <div id="stamp">
+                  <span class="pillA" id="name0">A</span>
+                  <span class="pillB" id="name1">B</span>
+                </div>
+                <div id="work" class="work" role="status">
+                  <progress id="progress"></progress>
+                  <p id="workText">Preparing preview</p>
+                </div>
+              </div>
+              <div class="controls row">
+                <select id="mode" aria-label="Comparison mode">
+                  <option value="split">Wipe</option>
+                  <option value="pair">Side by side</option>
+                  <option value="diff">Difference</option>
+                  <option value="a">A only</option>
+                  <option value="b">B only</option>
+                </select>
+                <input id="divider" aria-label="Share of image A" type="range" min="0" max="100" value="50" />
+                <span class="grow stat" id="metrics"></span>
+                <select id="zoom" aria-label="Magnification">
+                  <option value="1">Fit</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
+                  <option value="8">8×</option>
+                </select>
+                <button id="center">Center</button>
+                <button id="save">Save PNG</button>
+              </div>
+              <div id="transport" class="controls row" hidden>
+                <button class="primary" id="play">Play</button>
+                <button id="prev" aria-label="Previous frame">‹</button>
+                <input type="range" min="0" max="23" value="0" id="frame" aria-label="Frame" />
+                <button id="next" aria-label="Next frame">›</button>
+                <output id="frameTime"></output>
+                <select id="speed" aria-label="Playback speed">
+                  <option value="4">¼ speed</option>
+                  <option value="2">½ speed</option>
+                  <option value="1">1×</option>
+                </select>
+              </div>
+            </div>
+            <div id="stale" role="status"></div>
+            <div class="row between small muted" style="margin:.74rem .1rem">
+              <span id="guide">Drag to compare. Click to center a closer view.</span>
+              <span id="position" class="stat"></span>
+            </div>
+            <div id="underScene">
+              <div id="pairSettings">
+                <div class="pair" id="sides"></div>
+                <div class="row section" id="copyTools">
+                  <button id="clone">Copy A to B</button>
+                  <button id="swap">Swap A and B</button>
+                  <button id="reset">Reset</button>
+                  <span class="grow"></span>
+                  <span class="badge" id="differenceCount"></span>
+                  <button class="primary" id="returnScene" hidden>Compare scene</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div id="aboveSettings"></div>
+      <section id="packs" class="box section" hidden>
+        <div class="pad stack">
+          <h2>Local mods</h2>
+          <p id="modHelp"></p>
+        </div>
+        <div id="modRows"></div>
+      </section>
+      <section id="settingPanel" class="box section" hidden>
+        <div class="pad row between">
+          <h2>Settings</h2>
+          <div class="row">
+            <input
+              type="search"
+              id="filter"
+              placeholder="Find a setting or key"
+              aria-label="Find a setting"
+            />
+            <select id="category" aria-label="Setting section"></select>
+            <button id="changed" aria-pressed="false">Differences only</button>
+          </div>
+        </div>
+        <p class="small" style="margin:0 1.12rem 1rem" id="scope"></p>
+        <div class="matrix">
+          <div class="cells top">
+            <span id="count"></span>
+            <span class="pillA">A · Before</span>
+            <span class="pillB">B · After</span>
+          </div>
+          <div id="options"></div>
+        </div>
+        <details class="pad">
+          <summary>Launch overrides</summary>
+          <pre id="flags"></pre>
+        </details>
+      </section>
+      <section id="anchors" class="box pad stack" hidden>
+        <div class="row">
+          <label for="point">Horizontal position</label>
+          <input id="point" type="range" min="0" max="100" value="2" />
+          <output for="point" id="percent"></output>
+        </div>
+        <div class="badges">
+          <span class="badge pillA">A · Previous clamp</span>
+          <span class="badge pillB">B · Current center</span>
+          <span class="badge">Shaded · Original 320 columns</span>
+        </div>
+        <div id="tracks" class="stack"></div>
+        <p class="small">
+          Each row places a test impact at the chosen percentage of the logical screen, rounded down to a
+          whole column. A models the previous 4% clamp and the battle input limits at revision 0c1548ff. B
+          uses the current engine’s coordinate mapping. Game cameras and HUD layout can crop the final image.
+        </p>
+        <p><a id="wideStudy" href="#scenes">Compare the 16∶9 and 32∶9 battle frames</a></p>
+      </section>
+      <section id="bench" hidden class="stack">
+        <div class="box pad stack">
+          <div class="row between">
+            <select id="dataset" aria-label="Timing series">
+              <option value="amd">Cascades · AMD integrated</option>
+              <option value="nv">Cascades · RTX 5090</option>
+              <option value="cost">Post effects · 800p</option>
+              <option value="custom">Local benchmark files</option>
+            </select>
+            <div class="row">
+              <label class="upload pillA">
+                Load A
+                <input type="file" id="bench0" accept=".json" />
+              </label>
+              <label class="upload pillB">
+                Load B
+                <input type="file" id="bench1" accept=".json" />
+              </label>
+              <select id="metric" aria-label="Metric" hidden></select>
+            </div>
+          </div>
+          <p id="method"></p>
+          <div id="benchmarkKey" class="badges"></div>
+          <div class="graph" id="graph"></div>
+          <p class="small" id="note"></p>
+        </div>
+      </section>
+    </main>
+    <script src="/preview.js" defer></script>
+  </body>
+</html>
