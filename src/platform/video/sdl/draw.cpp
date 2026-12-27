@@ -728,7 +728,7 @@ SDL_Rect VerticesBounds(const GPUVertex* verts, std::size_t count)
 SDL_Rect WideVerticesBounds(const GPUVertex* verts, std::size_t count)
 {
     const int extra = psx::WidescreenHostExtraCols();
-    if (extra <= 0 || !IsMainDisplayScissor(ActiveGPU().batch.scissor))
+    if (!NeedsSceneTarget(extra) || !IsMainDisplayScissor(ActiveGPU().batch.scissor))
     {
         return {0, 0, 0, 0};
     }
@@ -2050,10 +2050,10 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
     const bool overflow = gpu.batch.vertex_count + need_verts > kMaxVertices ||
                           gpu.batch.index_count + need_indices > kMaxIndices;
     const bool tex_hazard = is_textured && PrimSamplesPendingTiles(tpage, clut);
-    const bool blend_hazard = blend == PsxBlendMode::Software &&
-                              (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
-                               (psx::WidescreenHostExtraCols() > 0 &&
-                                OverlapsWideTileBits(gpu.batch.wide_pending_tiles, wide_box)));
+    const bool blend_hazard =
+        blend == PsxBlendMode::Software &&
+        (OverlapsTileBits(gpu.batch.pending_tiles, box) ||
+         (NeedsSceneTarget() && OverlapsWideTileBits(gpu.batch.wide_pending_tiles, wide_box)));
     if (overflow || tex_hazard || blend_hazard)
     {
         if (tex_hazard || blend_hazard)
@@ -2817,7 +2817,7 @@ extern "C"
             Draw_ResetBuffer();
             return;
         }
-        const bool draw_wide = psx::WidescreenHostExtraCols() > 0 && !ActiveGPU().display_rgb24 &&
+        const bool draw_wide = NeedsSceneTarget() && !ActiveGPU().display_rgb24 &&
                                IsMainDisplayScissor(ActiveGPU().batch.scissor) &&
                                EnsureWideTarget();
         const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);

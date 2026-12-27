@@ -827,6 +827,12 @@ void DrawDisplayOutput(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                            static_cast<Uint32>(sizeof(hdr_ubo)));
 }
 
+bool UseFlattenedGuestFrame(const GPUContext& gpu) noexcept
+{
+    return gpu.present.light_controls.diorama_details && SceneTargetAllocationFailed(gpu) &&
+           CanUseWideDisplay(gpu);
+}
+
 void DrawPresentPass(FrameCommands cmd, SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                      SDL_GPUTexture* src_tex, const SDL_Rect& src_rect, unsigned src_tex_w,
                      unsigned src_tex_h, const SDL_Rect& dst_rect)
@@ -845,6 +851,18 @@ void DrawPresentPass(FrameCommands cmd, SDL_GPUTexture* target_tex, SDL_GPUTextu
         dbg_vram ? DisplayEffect::None : ActiveGPU().present.display_effect;
     int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
+    if (UseFlattenedGuestFrame(ActiveGPU()))
+    {
+        // Guest VRAM already contains the HUD. Only encode the flattened image for the display.
+        cur.color = SceneColor::DisplayRgb;
+        if (output_filter == static_cast<int>(OutputFilter::Fsr1))
+        {
+            output_filter = static_cast<int>(OutputFilter::Bilinear);
+        }
+        DrawDisplayOutput(cmd, target_tex, target_fmt, cur, dst_rect, output_filter,
+                          ActiveGPU().present.active_hdr_mode);
+        return;
+    }
     const bool midpoint = src_tex == ActiveGPU().motion_state.motion.target.Get();
     const int page_y = midpoint ? ActiveGPU().motion_state.motion.page : ActiveGPU().disp_y;
 
@@ -1688,6 +1706,10 @@ bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
 unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& height)
 {
     Draw_FlushBuffer();
+    if (UseFlattenedGuestFrame(gpu))
+    {
+        return nullptr;
+    }
     const auto cmd = AcquireCmd();
     if (cmd == nullptr)
     {
