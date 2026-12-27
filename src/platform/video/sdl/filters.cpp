@@ -102,10 +102,23 @@ bool RunSinglePostPass(FrameCommands cmd, PostSlot slot_id, ShaderBlob blob, Pas
 SDL_GPUTexture* ResolveSceneDepthTex(FrameCommands cmd, bool midpoint, std::size_t page,
                                      bool& has_depth);
 
-std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu, bool midpoint,
+std::array<float, kVec4Count> BuildDepthRectUbo(const GPUContext& gpu,
+                                                const SDL_Rect& orig_src_rect, bool midpoint,
                                                 std::size_t page) noexcept
 {
     const bool wide_view = WidePresentActive() || midpoint;
+    const float scale = static_cast<float>(std::max(
+        1U, midpoint
+                ? gpu.motion_state.motion.scale
+                : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale())));
+    if (orig_src_rect.w > 0 && orig_src_rect.h > 0)
+    {
+        const float x_off = wide_view ? 0.0F : static_cast<float>(psx::WidescreenHostExtraCols());
+        return {(static_cast<float>(orig_src_rect.x) / scale) + x_off,
+                static_cast<float>(orig_src_rect.y) / scale,
+                std::max(1.0F, static_cast<float>(orig_src_rect.w) / scale),
+                std::max(1.0F, static_cast<float>(orig_src_rect.h) / scale)};
+    }
     const int margin = wide_view ? ((WideLogicalWidth() - EffectiveDisplayWidth()) / 2)
                                  : (psx::WidescreenHostExtraCols() + gpu.disp_x);
     const int eff_w = wide_view ? EffectiveDisplayWidth() : gpu.disp_w;
@@ -132,8 +145,9 @@ void DrawAaBlend(FrameCommands cmd, PassSource& src, const AaCoverage& coverage,
     src = {target, dst, static_cast<unsigned>(dst.w), static_cast<unsigned>(dst.h), src.color};
 }
 
-void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool midpoint,
-                 std::size_t page, const AaCoverage& coverage)
+void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
+                 const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page,
+                 const AaCoverage& coverage)
 {
     const auto w = static_cast<unsigned>(out_w);
     const auto h = static_cast<unsigned>(out_h);
@@ -166,7 +180,8 @@ void RunSmaaPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool 
         {depth_tex, ActiveGPU().res.sampler.Get()},
     }};
     const PresentUbo edge_ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F);
-    const std::array<float, kVec4Count> depth_rect = BuildDepthRectUbo(ActiveGPU(), midpoint, page);
+    const std::array<float, kVec4Count> depth_rect =
+        BuildDepthRectUbo(ActiveGPU(), orig_src_rect, midpoint, page);
     DrawFullscreenPassUbos(cmd, edge_pipe, edge_tex, false, dst, edge_bindings, &edge_ubo,
                            static_cast<Uint32>(sizeof(edge_ubo)), depth_rect.data(),
                            static_cast<Uint32>(sizeof(depth_rect)));
@@ -312,7 +327,8 @@ void RunBloomPass(FrameCommands cmd, PassSource& src, int mip_w, int mip_h, int 
 }
 
 std::array<float, 2> GroundFocusAnchor(const FieldEnvironment& field,
-                                       const std::array<float, kVec4Count>& depth_rect) noexcept
+                                       const std::array<float, kVec4Count>& depth_rect,
+                                       std::size_t page) noexcept
 {
     const bool target = IsBattleRegion(field.region) &&
                         (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U;
@@ -320,13 +336,14 @@ std::array<float, 2> GroundFocusAnchor(const FieldEnvironment& field,
     const int y = target ? field.target_actor_y : field.foot_y;
     const float fx =
         (static_cast<float>(x + psx::WidescreenHostExtraCols()) - depth_rect[0]) / depth_rect[2];
-    const float fy = static_cast<float>(y + 3) / depth_rect[3];
-    const bool anchored = y > 0 && fy < 1.0F && fx > 0.0F && fx < 1.0F;
+    const float page_y = static_cast<float>(static_cast<int>(page) * (kWideBaseHeight / 2));
+    const float fy = ((static_cast<float>(y + 3) + page_y) - depth_rect[1]) / depth_rect[3];
+    const bool anchored = y > 0 && fy > 0.0F && fy < 1.0F && fx > 0.0F && fx < 1.0F;
     return {anchored ? fx : 0.5F, anchored ? fy : 0.54F};
 }
 
-void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool midpoint,
-                std::size_t page, int intensity)
+void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
+                const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page, int intensity)
 {
     constexpr float kFocusBand = 0.10F;
     constexpr float kBlurRadius = 1.6F;
@@ -353,8 +370,8 @@ void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h, bool m
     }
     const auto& gpu = ActiveGPU();
     const auto& field = gpu.present.pages[page].environment;
-    const auto depth_rect = BuildDepthRectUbo(gpu, midpoint, page);
-    const auto anchor = GroundFocusAnchor(field, depth_rect);
+    const auto depth_rect = BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page);
+    const auto anchor = GroundFocusAnchor(field, depth_rect, page);
     PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, anchor[0]);
     ubo.disp_h = anchor[1];
     ubo.disp_w = kFocusBand;
@@ -1618,8 +1635,9 @@ FieldEffectFlags ResolveFieldEffectFlags(const FieldEnvironment& field, const Fi
 }
 
 void RunFieldEffects(FrameCommands cmd, PassSource& src, PresentUbo ubo, SDL_GPUTexture* mask,
-                     bool midpoint, std::size_t page, const FieldEnvironment& field,
-                     float sun_phase, const RenderAtmosphereOverride& atmo)
+                     const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page,
+                     const FieldEnvironment& field, float sun_phase,
+                     const RenderAtmosphereOverride& atmo)
 {
     const auto& gpu = ActiveGPU();
     const FieldEffects eff = ResolveGatedFieldEffects(gpu, field.region, atmo);
@@ -1650,7 +1668,8 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, PresentUbo ubo, SDL_GPU
     ubo.preset = static_cast<float>(state.flags);
     const auto& controls = gpu.present.light_controls;
     ubo.disp_h = controls.reduced_motion ? 0.0F : static_cast<float>(field.frame);
-    const auto anchor = GroundFocusAnchor(field, BuildDepthRectUbo(gpu, midpoint, page));
+    const auto anchor =
+        GroundFocusAnchor(field, BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page), page);
     ubo.disp_w = anchor[0];
     ubo.pad = anchor[1];
     const FieldUbo field_ubo{ubo, field.cam_x, field.cam_y, field.cam_yaw, state.sun_phase};
@@ -1741,9 +1760,17 @@ static_assert(sizeof(WeatherParticleUbo) == kWeatherParticleUboBytes);
 std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherParticle>
     s_weather_vertices{};
 
-void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) noexcept
+void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field,
+                               const SDL_Rect& orig_src_rect, bool midpoint) noexcept
 {
-    const int logical_w = WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth;
+    const unsigned scale = std::max(
+        1U, midpoint ? gpu.motion_state.motion.scale
+                     : (WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale()));
+    const int logical_w =
+        orig_src_rect.w > 0
+            ? std::max(1, static_cast<int>(std::lround(static_cast<float>(orig_src_rect.w) /
+                                                       static_cast<float>(scale))))
+            : (WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
     SetWeatherLogicalViewWidth(static_cast<float>(logical_w));
     SetActiveVisualViewportWidth(logical_w);
     if (IsWeatherVanillaDisabled())
@@ -2004,10 +2031,11 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
-void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const RenderPassPlan& plan,
-                                const LightView& view, SDL_GPUTexture* mask,
-                                const FieldEnvironment& field, bool midpoint, std::size_t page,
-                                float sun_phase, float fade, const RenderAtmosphereOverride& atmo)
+void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const SDL_Rect& orig_src_rect,
+                                const RenderPassPlan& plan, const LightView& view,
+                                SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
+                                std::size_t page, float sun_phase, float fade,
+                                const RenderAtmosphereOverride& atmo)
 {
     // Stages 1 to 3: Lighting -> Field Effects -> Weather/Spell Particles.
     if (plan.run_composite_lighting)
@@ -2016,7 +2044,8 @@ void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const Render
     }
     if (plan.run_field_effects)
     {
-        RunFieldEffects(cmd, src, view.ubo, mask, midpoint, page, field, sun_phase, atmo);
+        RunFieldEffects(cmd, src, view.ubo, mask, orig_src_rect, midpoint, page, field, sun_phase,
+                        atmo);
     }
     if (plan.run_weather_particles)
     {
@@ -2024,13 +2053,14 @@ void ExecuteSceneLightingPasses(FrameCommands cmd, PassSource& src, const Render
     }
 }
 
-void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu, std::size_t page)
+void RunWeatherOnlyFallback(FrameCommands cmd, PassSource& src, GPUContext& gpu, std::size_t page,
+                            bool midpoint)
 {
     gpu.present.scene_fade.Reset();
     if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
     {
         const FieldEnvironment& env = gpu.present.pages[page].environment;
-        StepWeatherForCurrentTick(gpu, env);
+        StepWeatherForCurrentTick(gpu, env, src.rect, midpoint);
         RunWeatherParticlesPass(cmd, src, env.area_id);
     }
 }
@@ -2050,13 +2080,14 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
     gpu.present.pending_battle_reveal = {};
+    const SDL_Rect orig_src_rect = src.rect;
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     const auto page = DisplayPageIndex(page_y);
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
-        RunWeatherOnlyFallback(cmd, src, gpu, page);
+        RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
     FieldEnvironment field = gpu.present.pages[page].environment;
@@ -2064,7 +2095,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
                                               ? ResolveAtmosphereForArea(field.area_id)
                                               : RenderAtmosphereOverride{};
     field.region = atmo.region.value_or(field.region);
-    StepWeatherForCurrentTick(gpu, field);
+    StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint);
     NotifySustainedAura(gpu, field);
     const float fade = UpdateSceneFade(gpu, field.region);
     const auto rad_mode = gpu.present.LightMode();
@@ -2084,12 +2115,12 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const float user_sun = DayPhaseNorm(field, gpu.present.field_effects);
     const float sun_phase =
         (atmo.builtin_only && user_sun >= 0.0F) ? user_sun : atmo.day_phase.value_or(user_sun);
-    ExecuteSceneLightingPasses(cmd, src, plan, view, slot.target.Get(), field, midpoint, page,
-                               sun_phase, fade, atmo);
+    ExecuteSceneLightingPasses(cmd, src, orig_src_rect, plan, view, slot.target.Get(), field,
+                               midpoint, page, sun_phase, fade, atmo);
     QueuePendingBattleReveal(gpu, plan, view, slot.target.Get(), midpoint, page);
 }
 
-AaCoverage ResolveAaCoverage(bool midpoint, std::size_t page)
+AaCoverage ResolveAaCoverage(const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page)
 {
     const auto& gpu = ActiveGPU();
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
@@ -2098,11 +2129,12 @@ AaCoverage ResolveAaCoverage(bool midpoint, std::size_t page)
     {
         return {};
     }
-    return {slot.target.Get(), BuildDepthRectUbo(gpu, midpoint, page)};
+    return {slot.target.Get(), BuildDepthRectUbo(gpu, orig_src_rect, midpoint, page)};
 }
 
 void RunPostAaPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h, PostAaMode post_aa,
-                   bool midpoint, std::size_t page, const AaCoverage& coverage)
+                   const SDL_Rect& orig_src_rect, bool midpoint, std::size_t page,
+                   const AaCoverage& coverage)
 {
     if (ActiveGPU().present.TerrainAa() && !coverage.mask)
     {
@@ -2115,7 +2147,7 @@ void RunPostAaPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h, P
     }
     else if (post_aa == PostAaMode::Smaa)
     {
-        RunSmaaPass(cmd, cur, post_w, post_h, midpoint, page, coverage);
+        RunSmaaPass(cmd, cur, post_w, post_h, orig_src_rect, midpoint, page, coverage);
     }
     else if (post_aa == PostAaMode::Cmaa2)
     {
@@ -2124,9 +2156,12 @@ void RunPostAaPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h, P
 }
 
 PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsigned dh,
-                                 const SDL_Rect& dst_rect, float eff_w, DisplayEffect effect)
+                                 const SDL_Rect& dst_rect, float eff_w, float eff_h,
+                                 DisplayEffect effect)
 {
     auto ubo = MakePresentUbo(scaled_rect, dw, dh, dst_rect, eff_w);
+    ubo.disp_w = eff_w;
+    ubo.disp_h = eff_h;
     ubo.pad = static_cast<float>(ActiveGPU().present.light_controls.diorama_details);
     if (effect == DisplayEffect::SelectiveGlow)
     {
@@ -2144,7 +2179,7 @@ PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsig
 }
 
 void RunWorldStylisticEffectPass(FrameCommands cmd, PassSource& cur, int post_w, int post_h,
-                                 DisplayEffect effect)
+                                 float eff_w, float eff_h, DisplayEffect effect)
 {
     if (!IsWorldStylisticDisplayEffect(effect) || cur.tex == nullptr || post_w <= 0 || post_h <= 0)
     {
@@ -2167,8 +2202,7 @@ void RunWorldStylisticEffectPass(FrameCommands cmd, PassSource& cur, int post_w,
         return;
     }
     const SDL_Rect dst{0, 0, post_w, post_h};
-    const auto eff_w = static_cast<float>(std::max(1, EffectiveDisplayWidth()));
-    auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, effect);
+    auto ubo = BuildDisplayEffectUbo(cur.rect, cur.tex_w, cur.tex_h, dst, eff_w, eff_h, effect);
     // World-only color passes use texSize.z for the input transfer function.
     ubo.dst_w = static_cast<float>(cur.Linear());
     DrawFullscreenPass(cmd, pipe, out_tex, false, dst, cur.tex, ubo, true);
@@ -2182,13 +2216,14 @@ float ComputeBloomDamp(const RenderPassPlan& plan) noexcept
                                                                        : 1.0F;
 }
 
-void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& dst_rect,
-                           const RenderPassPlan& plan, bool midpoint, std::size_t page)
+void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
+                           const SDL_Rect& dst_rect, const RenderPassPlan& plan, float eff_w,
+                           float eff_h, bool midpoint, std::size_t page)
 {
     const GPUContext& g = ActiveGPU();
     unsigned pres_scale =
         WidePresentActive() ? std::max(1U, g.targets.wide_target_scale) : ActiveRenderScale();
-    const AaCoverage coverage = ResolveAaCoverage(midpoint, page);
+    const AaCoverage coverage = ResolveAaCoverage(orig_src_rect, midpoint, page);
     // Stage 4: SSAA Downsample -> Chroma Smooth -> Deband -> Bloom -> DoF -> WorldStylisticEffect.
     if (plan.run_ssaa_downsample)
     {
@@ -2222,18 +2257,20 @@ void RunPreScalePostPasses(FrameCommands cmd, PassSource& cur, const SDL_Rect& d
     }
     if (plan.dof_level != 0)
     {
-        RunDofPass(cmd, cur, post_w, post_h, midpoint, page, plan.dof_level);
+        RunDofPass(cmd, cur, post_w, post_h, orig_src_rect, midpoint, page, plan.dof_level);
     }
-    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, plan.world_stylistic_effect);
+    RunWorldStylisticEffectPass(cmd, cur, post_w, post_h, eff_w, eff_h,
+                                plan.world_stylistic_effect);
     // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
     RunPendingBattleOcclusionReveal(cmd, cur);
     // Stage 6: Post-AA (CMAA2 / SMAA / FXAA).
-    RunPostAaPass(cmd, cur, post_w, post_h, plan.post_aa_mode, midpoint, page, coverage);
+    RunPostAaPass(cmd, cur, post_w, post_h, plan.post_aa_mode, orig_src_rect, midpoint, page,
+                  coverage);
 }
 
 bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target_tex,
                           SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect,
-                          int& output_filter, DisplayEffect effect)
+                          int& output_filter, float eff_w, float eff_h, DisplayEffect effect)
 {
     if (IsWorldStylisticDisplayEffect(effect))
     {
@@ -2274,7 +2311,6 @@ bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* ta
             return false;
         }
     }
-    const auto eff_w = static_cast<float>(std::max(1, EffectiveDisplayWidth()));
     SDL_GPUTexture* post_src = pre_tex;
     if (HasNtscPrePass(effect))
     {
@@ -2285,13 +2321,15 @@ bool RunDisplayEffectPass(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* ta
         if (mid_tex != nullptr && ntsc_pipe != nullptr)
         {
             auto ntsc = MakePresentUbo(scaled_rect, dw, dh, scaled_rect, eff_w);
+            ntsc.disp_w = eff_w;
+            ntsc.disp_h = eff_h;
             ntsc.pad = details ? 2.0F : 0.0F;
             DrawFullscreenPass(cmd, ntsc_pipe, mid_tex, false, scaled_rect, pre_tex, ntsc);
             post_src = mid_tex;
         }
     }
     const SDL_Rect pass_dst = hdr_handoff ? scaled_rect : dst_rect;
-    const auto ubo = BuildDisplayEffectUbo(scaled_rect, dw, dh, pass_dst, eff_w, effect);
+    const auto ubo = BuildDisplayEffectUbo(scaled_rect, dw, dh, pass_dst, eff_w, eff_h, effect);
     DrawFullscreenPass(cmd, post_pipe, out_tex, !hdr_handoff, pass_dst, post_src, ubo);
     if (hdr_handoff)
     {
@@ -2309,8 +2347,17 @@ bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target
 {
     const GPUContext& g = ActiveGPU();
     const std::size_t page = DisplayPageIndex(page_y);
-    const unsigned pres_scale =
-        WidePresentActive() ? std::max(1U, g.targets.wide_target_scale) : ActiveRenderScale();
+    const unsigned pres_scale = std::max(
+        1U, midpoint ? g.motion_state.motion.scale
+                     : (WidePresentActive() ? g.targets.wide_target_scale : ActiveRenderScale()));
+    const float eff_w =
+        orig_src_rect.w > 0
+            ? std::max(1.0F, static_cast<float>(orig_src_rect.w) / static_cast<float>(pres_scale))
+            : static_cast<float>(std::max(1, EffectiveDisplayWidth()));
+    const float eff_h =
+        orig_src_rect.h > 0
+            ? std::max(1.0F, static_cast<float>(orig_src_rect.h) / static_cast<float>(pres_scale))
+            : static_cast<float>(std::max(1, g.disp_h));
     const RenderPassPlan plan = ResolveRenderPassPlan({
         .can_light_scene = true,
         .rgb24_video = g.display_rgb24,
@@ -2327,9 +2374,9 @@ bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target
         .output_filter = static_cast<OutputFilter>(output_filter),
         .has_layer_overlays = true,
     });
-    RunPreScalePostPasses(cmd, cur, dst_rect, plan, midpoint, page);
+    RunPreScalePostPasses(cmd, cur, orig_src_rect, dst_rect, plan, eff_w, eff_h, midpoint, page);
     // Stage 7: GameUI + TopFade strictly on top of world FX, silhouettes, and Post-AA.
-    RunLayerCompositePass(cmd, cur, orig_src_rect, dst_rect, page_y);
+    RunLayerCompositePass(cmd, cur, orig_src_rect, dst_rect, page_y, midpoint);
 
     // A failed layer resolve must not feed raw light values to perceptual filters.
     if (cur.Linear() && (plan.run_fsr1 || plan.screen_display_effect != DisplayEffect::None))
@@ -2338,8 +2385,8 @@ bool ApplyPostFilters(FrameCommands cmd, PassSource& cur, SDL_GPUTexture* target
         return false;
     }
     // Stage 8: Output scaling -> CRT/LCD/NTSC -> display encoding.
-    if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
-                             plan.screen_display_effect))
+    if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter, eff_w,
+                             eff_h, plan.screen_display_effect))
     {
         return true;
     }

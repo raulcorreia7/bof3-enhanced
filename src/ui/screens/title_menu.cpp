@@ -308,12 +308,14 @@ void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_i
         return;
     }
 
-    const float scale_y = frame.game.H() / kNativeTitleHeight;
-    const float scale_x =
-        frame.game.W() /
-        static_cast<float>(std::max(1, platform::gfx::GetDisplayViewport().disp_w));
+    const auto vp = platform::gfx::GetDisplayViewport();
+    const float src_w = vp.src_w > 0.0F ? vp.src_w : static_cast<float>(std::max(1, vp.disp_w));
+    const float src_h = vp.src_h > 0.0F ? vp.src_h : kNativeTitleHeight;
+    const float scale_y = frame.game.H() / src_h;
+    const float scale_x = frame.game.W() / src_w;
     const ui::Vec2 center{(frame.game.x0 + frame.game.x1) * kHalf,
-                          frame.game.y0 + (menu.next_choice_y * frame.game.H())};
+                          frame.game.y0 +
+                              (((menu.next_choice_y * kNativeTitleHeight) - vp.src_y0) * scale_y)};
     const ui::Canvas canvas(ov.active_backend, frame);
     const std::string_view label = TitleLabel(ov);
     const float half_width = ((kMaxLabelWidth * kHalf) + kFootprintPadding) * scale_x;

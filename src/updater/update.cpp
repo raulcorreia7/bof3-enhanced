@@ -264,9 +264,221 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
     return first_non_draft;
 }
 
+[[nodiscard]] std::string DefaultAtomFeedURL(std::string_view repository)
+{
+    return std::format("https://github.com/{}/releases.atom", repository);
+}
+
 [[nodiscard]] std::string DefaultDownloadBase(std::string_view repository)
 {
     return std::format("https://github.com/{}/releases/download/", repository);
+}
+
+[[nodiscard]] std::string UnescapeBasicXml(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0U; i < text.size(); ++i)
+    {
+        if (text[i] == '&')
+        {
+            const std::string_view tail = text.substr(i);
+            if (tail.starts_with("&amp;"))
+            {
+                out.push_back('&');
+                i += 4U;
+                continue;
+            }
+            if (tail.starts_with("&lt;"))
+            {
+                out.push_back('<');
+                i += 3U;
+                continue;
+            }
+            if (tail.starts_with("&gt;"))
+            {
+                out.push_back('>');
+                i += 3U;
+                continue;
+            }
+            if (tail.starts_with("&quot;"))
+            {
+                out.push_back('"');
+                i += 5U;
+                continue;
+            }
+            if (tail.starts_with("&#39;") || tail.starts_with("&apos;"))
+            {
+                out.push_back('\'');
+                i += tail.starts_with("&#39;") ? 4U : 5U;
+                continue;
+            }
+        }
+        out.push_back(text[i]);
+    }
+    return out;
+}
+
+[[nodiscard]] std::optional<std::string_view> ExtractXmlElement(std::string_view block,
+                                                                std::string_view open_tag,
+                                                                std::string_view close_tag) noexcept
+{
+    const std::size_t start = block.find(open_tag);
+    if (start == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::size_t content = start + open_tag.size();
+    const std::size_t end = block.find(close_tag, content);
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    return core::TrimAscii(block.substr(content, end - content));
+}
+
+[[nodiscard]] std::optional<std::string_view> ExtractAtomEntryTag(std::string_view entry) noexcept
+{
+    constexpr std::string_view kTagMarker = "/releases/tag/";
+    if (const std::size_t marker = entry.find(kTagMarker); marker != std::string_view::npos)
+    {
+        const std::size_t start = marker + kTagMarker.size();
+        const std::size_t end = entry.find_first_of("\"'<>?# \t\r\n", start);
+        const std::string_view tag =
+            entry.substr(start, end == std::string_view::npos ? entry.size() - start : end - start);
+        if (ValidTag(tag))
+        {
+            return tag;
+        }
+    }
+    if (const auto id = ExtractXmlElement(entry, "<id>", "</id>"))
+    {
+        const std::size_t slash = id->rfind('/');
+        if (slash != std::string_view::npos && slash + 1U < id->size())
+        {
+            const std::string_view tag = id->substr(slash + 1U);
+            if (ValidTag(tag))
+            {
+                return tag;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool ParseReleasesAtom(std::string_view xml, std::string_view channel,
+                                     std::string& tag_out, std::string& title_out)
+{
+    constexpr std::size_t kMaxAtomEntries = 64U;
+    std::string fallback_tag;
+    std::string fallback_title;
+    std::size_t pos = 0U;
+    for (std::size_t count = 0U; count < kMaxAtomEntries; ++count)
+    {
+        const std::size_t start = xml.find("<entry>", pos);
+        if (start == std::string_view::npos)
+        {
+            break;
+        }
+        const std::size_t end = xml.find("</entry>", start + 7U);
+        if (end == std::string_view::npos)
+        {
+            break;
+        }
+        const std::string_view entry = xml.substr(start + 7U, end - (start + 7U));
+        pos = end + 8U;
+
+        const auto tag = ExtractAtomEntryTag(entry);
+        if (!tag)
+        {
+            continue;
+        }
+        const auto parsed_ver = ParseVersion(*tag);
+        if (!parsed_ver)
+        {
+            continue;
+        }
+        const bool is_prerelease = !parsed_ver->prerelease.empty();
+        if (channel == "stable" && is_prerelease)
+        {
+            continue;
+        }
+        const auto raw_title = ExtractXmlElement(entry, "<title>", "</title>");
+        const std::string title = raw_title ? UnescapeBasicXml(*raw_title) : std::string{};
+        if (fallback_tag.empty())
+        {
+            fallback_tag = std::string(*tag);
+            fallback_title = title;
+        }
+        if (channel == "stable" || channel == "dev" || channel == "prerelease" ||
+            (channel == "beta" && is_prerelease))
+        {
+            tag_out = std::string(*tag);
+            title_out = title;
+            return true;
+        }
+    }
+    if (!fallback_tag.empty())
+    {
+        tag_out = std::move(fallback_tag);
+        title_out = std::move(fallback_title);
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool PopulateCheckFromTag(const ResolvedUpdateSource& resolved, std::string_view tag,
+                                        UpdateCheck& out)
+{
+    out.tag = std::string(tag);
+    out.latest_version = std::string(StripTagPrefix(out.tag));
+    out.custom_source = resolved.custom;
+    out.asset_name = ReleaseAssetName(out.latest_version, resolved.target);
+    out.asset_url = ReleaseTagURL(resolved.download_base, out.tag, out.asset_name);
+    out.checksum_url = ReleaseTagURL(resolved.download_base, out.tag, "SHA256SUMS.txt");
+    if (!IsAllowedUpdateURL(out.asset_url, resolved.custom) ||
+        !IsAllowedUpdateURL(out.checksum_url, resolved.custom))
+    {
+        out.error = resolved.custom ? "release asset URL is not a valid HTTPS source"
+                                    : "release asset URL is outside the HTTPS allowlist";
+        return false;
+    }
+    out.update_available = CompareVersions(out.latest_version, out.current_version) > 0;
+    out.ok = true;
+    return true;
+}
+
+[[nodiscard]] bool TryCheckReleasesAtomFallback(const ResolvedUpdateSource& resolved,
+                                                const UpdateFetchFn& active_fetch, UpdateCheck& out)
+{
+    if (resolved.feed_url != DefaultFeedURL(resolved.repository, resolved.channel))
+    {
+        return false;
+    }
+    const std::string atom_url = DefaultAtomFeedURL(resolved.repository);
+    if (!IsAllowedUpdateURL(atom_url, resolved.custom))
+    {
+        return false;
+    }
+    const UpdateFetchResult atom_resp = active_fetch(atom_url, kMaxReleaseMetadataBytes);
+    if (!atom_resp.ok)
+    {
+        return false;
+    }
+    const std::string_view xml(reinterpret_cast<const char*>(atom_resp.body.data()),
+                               atom_resp.body.size());
+    std::string tag;
+    std::string title;
+    if (!ParseReleasesAtom(xml, resolved.channel, tag, title))
+    {
+        return false;
+    }
+    if (!PopulateCheckFromTag(resolved, tag, out))
+    {
+        return false;
+    }
+    out.release_title = std::move(title);
+    return true;
 }
 
 } // namespace
@@ -628,6 +840,10 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
     const UpdateFetchResult response = active_fetch(resolved.feed_url, kMaxReleaseMetadataBytes);
     if (!response.ok)
     {
+        if (TryCheckReleasesAtomFallback(resolved, active_fetch, out))
+        {
+            return out;
+        }
         out.error = response.error.empty() ? "release check failed" : response.error;
         return out;
     }
@@ -642,22 +858,11 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
         out.error = "latest release response has no valid tag_name";
         return out;
     }
-    out.tag = std::string(*tag);
-    out.latest_version = std::string(StripTagPrefix(out.tag));
-    out.custom_source = resolved.custom;
-    out.asset_name = ReleaseAssetName(out.latest_version, resolved.target);
-    out.asset_url = ReleaseTagURL(resolved.download_base, out.tag, out.asset_name);
-    out.checksum_url = ReleaseTagURL(resolved.download_base, out.tag, "SHA256SUMS.txt");
-    if (!IsAllowedUpdateURL(out.asset_url, resolved.custom) ||
-        !IsAllowedUpdateURL(out.checksum_url, resolved.custom))
+    if (!PopulateCheckFromTag(resolved, *tag, out))
     {
-        out.error = resolved.custom ? "release asset URL is not a valid HTTPS source"
-                                    : "release asset URL is outside the HTTPS allowlist";
         return out;
     }
     ParseReleaseMetadata(*release, out);
-    out.update_available = CompareVersions(out.latest_version, out.current_version) > 0;
-    out.ok = true;
     return out;
 }
 

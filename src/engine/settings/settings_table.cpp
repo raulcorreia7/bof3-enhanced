@@ -104,22 +104,22 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
     },
     {
         .preset = LookPreset::SteamDeck,
-        .internal_res = kAutoInternalRes,
+        .internal_res = kInternalRes2x,
         .aspect_mode = static_cast<int>(platform::gfx::AspectMode::Fit),
-        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Scale2x),
+        .aa_mode = static_cast<int>(platform::gfx::AntiAliasMode::Off),
+        .texture_scale = static_cast<int>(platform::gfx::TextureScale::Off),
         .battle_occlusion_reveal =
             static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::gfx::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::Cmaa2),
-        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Deband),
+        .post_aa_mode = static_cast<int>(platform::gfx::PostAaMode::None),
+        .dither_mode = static_cast<int>(platform::gfx::DitherMode::Auto),
         .color_24bit = true,
-        .chroma_smooth = true,
+        .chroma_smooth = false,
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::gfx::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth),
-        .decoupled_render = true,
+        .motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Standard),
+        .decoupled_render = false,
     },
     {
         .preset = LookPreset::ModernHd,
@@ -980,6 +980,10 @@ std::uint64_t RecommendedTextureScaleCacheBudgetBytes(int system_ram_mib) noexce
 
 void ApplyHardwareDefaultSettings(Settings& settings, const HardwareProfile& hw) noexcept
 {
+    if (hw.steam_deck)
+    {
+        ApplyLookPreset(settings, static_cast<int>(LookPreset::SteamDeck));
+    }
     settings.rewind_memory_mb = RecommendedRewindMemoryMb(hw.system_ram_mib);
 }
 

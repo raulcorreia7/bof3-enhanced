@@ -2071,6 +2071,7 @@ void PrepareFractionalMotionForPresent(FrameCommands cmd)
     }
     motion.rendered_alpha = alpha;
     motion.target_is_midpoint = false;
+    ++gpu.targets.scene_content_gen;
 }
 
 }

@@ -154,7 +154,8 @@ constexpr std::array<std::string_view, 3> kRedirectHosts = {
 {
     if (host == kGithubHost)
     {
-        return IsAllowedRepoPath(path, "/releases/", false);
+        return IsAllowedRepoPath(path, "/releases/", false) ||
+               IsAllowedRepoPath(path, "/releases.atom", true);
     }
     if (host == kGithubAPIHost)
     {

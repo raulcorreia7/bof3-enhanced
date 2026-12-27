@@ -21,6 +21,9 @@ SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 } // namespace detail
 
+[[nodiscard]] bool IsHandheldApuAdapter(const char* name, const char* driver) noexcept;
+[[nodiscard]] bool IsHandheldGpuHost(const char* name, const char* driver) noexcept;
+[[nodiscard]] bool IsGamescopeOrHandheldSession() noexcept;
 [[nodiscard]] SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode,
                                                    VulkanDeviceProfile* negotiated_out = nullptr);
 

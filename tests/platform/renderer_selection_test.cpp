@@ -703,6 +703,11 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
 
     // ZoomFill Auto IR uses width-driven scale when window aspect exceeds content aspect.
     CHECK(platform::gfx::detail::AutoInternalResCap(8192) == 8U);
+    CHECK(platform::gfx::detail::AutoInternalResCap(16384, true) == 2U);
+    CHECK(platform::gfx::IsHandheldApuAdapter("AMD Custom GPU 0405 (RADV VANGOGH)", "radv"));
+    CHECK(platform::gfx::IsHandheldApuAdapter("AMD Radeon Graphics (RADV PHOENIX)", "radv"));
+    CHECK(!platform::gfx::IsHandheldApuAdapter("NVIDIA GeForce RTX 5090", "nvidia"));
+    CHECK(ResolveAutoInternalResScale(1280, 800, 384, 240, AspectMode::Fit, 2U) == 2U);
     CHECK(ResolveAutoInternalResScale(1280, 800, 384, 240, AspectMode::Fit, 8U) == 4U);
     CHECK(ResolveAutoInternalResScale(1920, 1080, 320, 240, AspectMode::Fit, 8U) == 5U);
     CHECK(ResolveAutoInternalResScale(2560, 1440, 426, 240, AspectMode::Fit, 8U) == 6U);

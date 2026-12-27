@@ -1,3 +1,4 @@
+#include "base/build_info.h"
 #include "platform/net/http_client.h"
 
 #include <array>
@@ -48,6 +49,18 @@ constexpr int kHTTPRedirectFound = 302;
 constexpr int kHTTPRedirectSeeOther = 303;
 constexpr int kHTTPRedirectTemp = 307;
 constexpr int kHTTPRedirectPerm = 308;
+
+[[nodiscard]] std::string DefaultUserAgent()
+{
+    const std::string_view version = core::GetBuildInfo().version;
+    return version.empty() ? std::string("bof3-enhanced")
+                           : std::format("bof3-enhanced/{}", version);
+}
+
+[[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept
+{
+    return url.starts_with("https://api.github.com/");
+}
 
 [[nodiscard]] bool IsRedirectStatus(int status) noexcept
 {
@@ -169,7 +182,8 @@ struct WinHttpHandle
         return result;
     }
 
-    const WinHttpHandle session{WinHttpOpen(L"bof3-enhanced/0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    const std::wstring wide_agent = ToWideAscii(DefaultUserAgent());
+    const WinHttpHandle session{WinHttpOpen(wide_agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0U)};
     if (session.handle == nullptr)
     {
@@ -197,9 +211,14 @@ struct WinHttpHandle
         return result;
     }
     // GitHub's API requires a User-Agent and returns JSON for the release endpoint.
-    constexpr wchar_t kRequestHeaders[] =
-        L"User-Agent: bof3-enhanced\r\nAccept: application/vnd.github+json\r\n";
-    if (WinHttpAddRequestHeaders(req.handle, kRequestHeaders, static_cast<DWORD>(-1L),
+    // Scope GitHub API headers strictly to api.github.com so asset redirects stay clean.
+    std::wstring req_headers = L"User-Agent: " + wide_agent + L"\r\n";
+    if (IsGitHubApiUrl(url))
+    {
+        req_headers += L"Accept: application/vnd.github+json\r\n"
+                       L"X-GitHub-Api-Version: 2022-11-28\r\n";
+    }
+    if (WinHttpAddRequestHeaders(req.handle, req_headers.c_str(), static_cast<DWORD>(-1L),
                                  WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE) == FALSE)
     {
         result.error = "Failed to set HTTPS request headers";
@@ -264,7 +283,6 @@ struct WinHttpHandle
 }
 #else
 constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
-constexpr std::size_t kCurlArgCount = 15U;
 
 [[nodiscard]] int ParseHTTPStatusLine(std::string_view line) noexcept
 {
@@ -385,28 +403,32 @@ constexpr std::size_t kCurlArgCount = 15U;
     return result;
 }
 
-[[nodiscard]] std::array<const char*, kCurlArgCount> MakeCurlArgv(const std::string& curl_exe,
-                                                                  const std::string& max_time_str,
-                                                                  const std::string& max_size_str,
-                                                                  const std::string& url_str)
+[[nodiscard]] std::vector<const char*> MakeCurlArgv(const std::string& curl_exe,
+                                                    const std::string& max_time_str,
+                                                    const std::string& max_size_str,
+                                                    const std::string& user_agent, bool github_api,
+                                                    const std::string& url_str)
 {
-    return {
-        curl_exe.c_str(),
-        "--silent",
-        "--show-error",
-        "--include",
-        "--proto",
-        "=https",
-        "--connect-timeout",
-        "10",
-        "--max-time",
-        max_time_str.c_str(),
-        "--max-filesize",
-        max_size_str.c_str(),
-        "--",
-        url_str.c_str(),
-        nullptr,
+    std::vector<const char*> argv{
+        curl_exe.c_str(),    "--silent",
+        "--show-error",      "--include",
+        "--proto",           "=https",
+        "--connect-timeout", "10",
+        "--max-time",        max_time_str.c_str(),
+        "--max-filesize",    max_size_str.c_str(),
+        "--user-agent",      user_agent.c_str(),
     };
+    if (github_api)
+    {
+        argv.push_back("--header");
+        argv.push_back("Accept: application/vnd.github+json");
+        argv.push_back("--header");
+        argv.push_back("X-GitHub-Api-Version: 2022-11-28");
+    }
+    argv.push_back("--");
+    argv.push_back(url_str.c_str());
+    argv.push_back(nullptr);
+    return argv;
 }
 
 [[nodiscard]] HTTPResult HTTPGetPosixHop(std::string_view url, std::size_t max_bytes,
@@ -415,12 +437,14 @@ constexpr std::size_t kCurlArgCount = 15U;
     constexpr std::size_t kLargeDownloadBytes = 16UZ * 1024UZ * 1024UZ;
     const std::string max_size_str = std::to_string(max_bytes);
     const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
+    const std::string user_agent = DefaultUserAgent();
+    const bool github_api = IsGitHubApiUrl(url);
     const std::string url_str(url);
     std::string last_error = "curl was not found; install curl or set BOF3_CURL";
     for (const std::string& curl_exe : CurlCandidates())
     {
-        const std::array<const char*, kCurlArgCount> argv =
-            MakeCurlArgv(curl_exe, max_time_str, max_size_str, url_str);
+        const std::vector<const char*> argv =
+            MakeCurlArgv(curl_exe, max_time_str, max_size_str, user_agent, github_api, url_str);
         auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(argv));
         if (proc == nullptr)
         {

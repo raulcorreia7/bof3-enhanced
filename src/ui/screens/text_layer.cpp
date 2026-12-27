@@ -25,9 +25,9 @@ namespace
 constexpr float kDefaultCellHeight = 12.0F;
 constexpr float kHalf = 0.5F;
 
-void RenderRun(const ui::Canvas& canvas, const ui::Rect& game_rect, float sx, float sy,
-               std::string_view text, int run_x, int run_y, int run_width, int run_height,
-               int palette)
+void RenderRun(const ui::Canvas& canvas, const ui::Rect& game_rect, float src_x0, float src_y0,
+               float sx, float sy, std::string_view text, int run_x, int run_y, int run_width,
+               int run_height, int palette)
 {
     if (text.empty() || run_width <= 0 || run_height <= 0)
     {
@@ -53,8 +53,8 @@ void RenderRun(const ui::Canvas& canvas, const ui::Rect& game_rect, float sx, fl
     {
         return;
     }
-    const float draw_x = std::floor(game_rect.x0 + (static_cast<float>(run_x) * sx));
-    const float base_y = game_rect.y0 + (static_cast<float>(run_y) * sy);
+    const float draw_x = std::floor(game_rect.x0 + ((static_cast<float>(run_x) - src_x0) * sx));
+    const float base_y = game_rect.y0 + ((static_cast<float>(run_y) - src_y0) * sy);
     const float draw_y = std::floor(base_y + ((base_font - draw_font) * kHalf));
     const float shadow_off =
         std::max(1.0F, std::floor(draw_font / static_cast<float>(ui::kGamePixelGlyphHeight)));
@@ -144,13 +144,15 @@ void TextLayer::Render()
     {
         return;
     }
-    const auto sx = frame.game.W() / static_cast<float>(vp.disp_w);
-    const auto sy = frame.game.H() / static_cast<float>(vp.disp_h);
+    const float src_w = vp.src_w > 0.0F ? vp.src_w : static_cast<float>(vp.disp_w);
+    const float src_h = vp.src_h > 0.0F ? vp.src_h : static_cast<float>(vp.disp_h);
+    const auto sx = frame.game.W() / src_w;
+    const auto sy = frame.game.H() / src_h;
     const ui::Canvas canvas(m_owner.active_backend, frame, nullptr, ui::Layer::Background);
     for (const auto& run : m_runs)
     {
-        RenderRun(canvas, frame.game, sx, sy, run.text, run.x, run.y, run.width, run.height,
-                  run.palette);
+        RenderRun(canvas, frame.game, vp.src_x0, vp.src_y0, sx, sy, run.text, run.x, run.y,
+                  run.width, run.height, run.palette);
     }
 }
 } // namespace ui

@@ -1,10 +1,12 @@
 #include "platform/video/sdl/vulkan_device.h"
 
 #include "base/log/log.h"
+#include "base/os/os.h"
 #include "platform/api/video_types.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_stdinc.h>
 
 #include <array>
 #include <cstddef>
@@ -163,6 +165,43 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
         *negotiated_out = {};
     }
     return nullptr;
+}
+
+namespace
+{
+[[nodiscard]] bool EnvTruthy(const char* name) noexcept
+{
+    const char* value = core::GetEnv(name);
+    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
+}
+} // namespace
+
+bool IsHandheldApuAdapter(const char* name, const char* driver) noexcept
+{
+    constexpr std::array<const char*, 10> kHandheldKeys = {
+        "vangogh", "0405",       "aerith", "sepia", "rembrandt",
+        "phoenix", "hawk point", "780m",   "680m",  "z1 extreme",
+    };
+    for (const char* key : kHandheldKeys)
+    {
+        if ((name != nullptr && SDL_strcasestr(name, key) != nullptr) ||
+            (driver != nullptr && SDL_strcasestr(driver, key) != nullptr))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IsHandheldGpuHost(const char* name, const char* driver) noexcept
+{
+    return IsHandheldApuAdapter(name, driver) || EnvTruthy("SteamDeck");
+}
+
+bool IsGamescopeOrHandheldSession() noexcept
+{
+    return EnvTruthy("GAMESCOPE_WAYLAND_DISPLAY") || EnvTruthy("STEAM_GAMEPADUI") ||
+           EnvTruthy("SteamDeck") || EnvTruthy("SteamOS");
 }
 
 } // namespace platform::gfx

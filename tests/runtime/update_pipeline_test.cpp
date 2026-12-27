@@ -349,6 +349,69 @@ TEST_CASE("update_pipeline: release check parsing")
             .ok = true, .body = Bytes(R"({"tag_name":"../bad"})"), .error = {}};
     };
     CHECK_FALSE(runtime::CheckForUpdateWithFetcher(bad_tag, "0.4.1").ok);
+
+    // GitHub API 403/rate-limit automatically falls back to the rate-limit-free releases.atom feed.
+    constexpr std::string_view kAtomFeed = R"(<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.11.0-rc.1</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/v0.11.0-rc.1"/>
+    <title>Enhanced 0.11.0-rc.1 &amp; Beta</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v0.10.2</id>
+    <link rel="alternate" href="https://github.com/raulcorreia7/bof3-enhanced/releases/tag/v0.10.2"/>
+    <title>Enhanced 0.10.2</title>
+  </entry>
+</feed>)";
+    constexpr std::string_view kAtomUrl =
+        "https://github.com/raulcorreia7/bof3-enhanced/releases.atom";
+    const runtime::UpdateFetchFn atom_fallback_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == kAtomUrl)
+        {
+            return runtime::UpdateFetchResult{.ok = true, .body = Bytes(kAtomFeed), .error = {}};
+        }
+        return runtime::UpdateFetchResult{
+            .ok = false, .body = {}, .error = "Server returned HTTP 403"};
+    };
+    const runtime::UpdateCheck stable_fb =
+        runtime::CheckForUpdateWithFetcher(atom_fallback_fetch, "0.9.0");
+    CHECK(stable_fb.ok);
+    CHECK(stable_fb.update_available);
+    CHECK(stable_fb.tag == "v0.10.2");
+    CHECK(stable_fb.latest_version == "0.10.2");
+    CHECK(stable_fb.release_title == "Enhanced 0.10.2");
+    CHECK(stable_fb.asset_size == 0U);
+    CHECK(stable_fb.asset_url ==
+          std::format("{}v0.10.2/{}", runtime::kUpdateReleaseDownloadBase,
+                      runtime::ReleaseAssetName("0.10.2", runtime::UpdateTargetTriple())));
+
+    runtime::UpdateSourceConfig beta_src{};
+    beta_src.channel = "beta";
+    const runtime::UpdateCheck beta_fb =
+        runtime::CheckForUpdateWithSourceAndFetcher(beta_src, atom_fallback_fetch, "0.10.2");
+    CHECK(beta_fb.ok);
+    CHECK(beta_fb.update_available);
+    CHECK(beta_fb.tag == "v0.11.0-rc.1");
+    CHECK(beta_fb.release_title == "Enhanced 0.11.0-rc.1 & Beta");
+
+    const runtime::UpdateFetchFn evil_atom_fetch = [&](std::string_view url, std::size_t)
+    {
+        if (url == kAtomUrl)
+        {
+            return runtime::UpdateFetchResult{
+                .ok = true,
+                .body = Bytes("<feed><entry><id>tag:gh/1/../bad</id></entry></feed>"),
+                .error = {}};
+        }
+        return runtime::UpdateFetchResult{
+            .ok = false, .body = {}, .error = "Server returned HTTP 403"};
+    };
+    const runtime::UpdateCheck bad_atom =
+        runtime::CheckForUpdateWithFetcher(evil_atom_fetch, "0.9.0");
+    CHECK_FALSE(bad_atom.ok);
+    CHECK(bad_atom.error == "Server returned HTTP 403");
 }
 
 TEST_CASE("update_pipeline: download verification and allowlist")

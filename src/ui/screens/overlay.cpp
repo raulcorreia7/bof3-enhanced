@@ -773,15 +773,13 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
         return;
     }
     const float flash_damp = platform::gfx::GetFlashDampAlpha();
-    if (flash_damp <= 0.0F)
+    if (flash_damp <= 0.0F || frame.game.Empty())
     {
         return;
     }
     constexpr float kFlashDampScale = 0.55F;
-    const platform::gfx::DisplayViewport vp = platform::gfx::GetDisplayViewport();
     const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
-    bg.Fill(ui::Rect{static_cast<float>(vp.x), static_cast<float>(vp.y),
-                     static_cast<float>(vp.x + vp.w), static_cast<float>(vp.y + vp.h)},
+    bg.Fill(frame.game,
             ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
                                  core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }

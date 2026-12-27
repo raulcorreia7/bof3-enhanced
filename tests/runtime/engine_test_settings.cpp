@@ -457,15 +457,17 @@ void CheckSteamDeckLookPreset()
     settings.memcard_slot1 = "my-save.mcr";
     settings.glyph_style = 2;
     settings.skip_logo = true;
-    const Options options = Parse({"bof3", "--set", "video.motion_interpolation=standard", "--set",
+    const Options options = Parse({"bof3", "--set", "video.motion_interpolation=smooth", "--set",
                                    "video.look_preset=steam_deck"});
     CHECK(ApplyCliSettingOverrides(options, settings));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
-    CHECK((settings.internal_res == kAutoInternalRes &&
-           settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
-           settings.texture_scale == 2 &&
-           settings.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
-           settings.display_effect == 0 && settings.decoupled_render));
+    CHECK((settings.internal_res == kInternalRes2x &&
+           settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off) &&
+           settings.texture_scale == 0 &&
+           settings.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::None) &&
+           settings.display_effect == 0 && !settings.decoupled_render &&
+           settings.motion_interpolation ==
+               static_cast<int>(platform::gfx::MotionInterpolationMode::Standard)));
     CHECK((settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::Nearest) &&
            settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA)));
     CHECK((settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto) &&
@@ -474,7 +476,7 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK((settings.window_width == 1100U && settings.window_height == 700U &&
            settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 2));
+           settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1));
     ApplyVanillaSettings(settings);
     CHECK((settings.motion_interpolation == 0 && !settings.precise_geometry &&
            !settings.decoupled_render && settings.frame_limit == kFrameLimitFollowVsync &&
@@ -605,11 +607,14 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
                                         .system_ram_mib = kRam16Gb,
                                         .software_renderer = false,
                                         .steam_deck = true});
-    // Default Settings matches LookPreset::ModernHd.
-    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::ModernHd));
+    // Steam Deck defaults to the handheld-tuned SteamDeck look preset.
+    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::SteamDeck));
+    CHECK((deck.internal_res == kInternalRes2x &&
+           deck.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off) &&
+           deck.texture_scale == 0 && !deck.decoupled_render));
     const fs::path file = folder / "hardware-defaults.toml";
     CHECK(SaveSettings(file, deck));
-    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::SteamDeck));
 }
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
