@@ -365,6 +365,18 @@ void ApplyPendingDisplaySettings();
 void ApplyDisplayPendingChanges();
 void ApplyPendingWidescreen();
 void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h);
+
+// The scene target separates UI from the world even when the visible width is 320.
+[[nodiscard]] inline bool NeedsSceneTarget(int extra_cols = psx::WidescreenHostExtraCols()) noexcept
+{
+    return extra_cols > 0 || ActiveGPU().present.light_controls.diorama_details;
+}
+
+[[nodiscard]] inline bool SceneTargetAllocationFailed(const GPUContext& gpu) noexcept
+{
+    return !gpu.targets.wide_target && gpu.targets.wide_requested_w != 0U;
+}
+
 [[nodiscard]] bool CanUseWideDisplay(const GPUContext& gpu) noexcept;
 [[nodiscard]] bool CanDropDisplayTargetsForWide() noexcept;
 [[nodiscard]] PresentTargetKind ResolvePresentTargetKind(const GPUContext& gpu,
@@ -463,7 +475,7 @@ void ReleaseScaledTargets();
 [[nodiscard]] SDL_Rect ClampToWide(const SDL_Rect& r) noexcept;
 bool EnsureWideTarget(bool seed_from_vram = true);
 bool EnsureWideDst();
-void ReleaseWideTargets();
+void RetireWideTargets();
 void SyncVRAMDisplayBuffersToWide();
 [[nodiscard]] bool WidePresentActive() noexcept;
 [[nodiscard]] int EffectiveDisplayWidth() noexcept;

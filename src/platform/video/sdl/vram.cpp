@@ -287,7 +287,7 @@ unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
     const unsigned max_dim =
-        static_cast<unsigned>((psx::WidescreenHostExtraCols() > 0 && CanDropDisplayTargetsForWide())
+        static_cast<unsigned>((NeedsSceneTarget() && CanDropDisplayTargetsForWide())
                                   ? std::max(kVRAMWidth, WideLogicalWidth())
                                   : kVRAMWidth);
     const unsigned tex_limit = EffectiveMaxTextureDim();
@@ -1506,6 +1506,18 @@ void ReleaseWideTargets()
     }
 }
 
+void RetireWideTargets()
+{
+    const auto& gpu = ActiveGPU();
+    if (gpu.res.device && (gpu.targets.wide_target || gpu.targets.wide_dst))
+    {
+        NotifyGPURebuild();
+        WaitGPUIdle();
+    }
+    // A failed request has no live texture, but the next scene must be able to retry it.
+    ReleaseWideTargets();
+}
+
 void ReleaseDisplayTargets()
 {
     ActiveGPU().targets.display_nx.Reset();
@@ -1568,8 +1580,7 @@ SDL_Rect ClampToWide(const SDL_Rect& r) noexcept
 
 void SyncVRAMDisplayBuffersToWide()
 {
-    if (!ActiveGPU().targets.wide_target || !ActiveGPU().targets.vram_1x ||
-        psx::WidescreenHostExtraCols() <= 0)
+    if (!ActiveGPU().targets.wide_target || !ActiveGPU().targets.vram_1x || !NeedsSceneTarget())
     {
         return;
     }
@@ -1594,7 +1605,7 @@ void SyncVRAMDisplayBuffersToWide()
 
 bool CanUseWideDisplay(const GPUContext& gpu) noexcept
 {
-    return psx::WidescreenHostExtraCols() > 0 && IsWidescreenScene() && !gpu.display_rgb24 &&
+    return NeedsSceneTarget() && IsWidescreenScene() && !gpu.display_rgb24 &&
            !gpu.present.debug_show_vram && gpu.disp_x == 0 && gpu.disp_w == kWideBaseWidth &&
            gpu.disp_y >= 0 && (gpu.disp_y + gpu.disp_h) <= kWideBaseHeight;
 }
@@ -1632,7 +1643,7 @@ void ResetTargetsBeforeWideAlloc()
 namespace
 {
 bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
-                                    SDL_GPUSampleCount& samples)
+                                    SDL_GPUSampleCount samples)
 {
     constexpr SDL_GPUTextureUsageFlags kUsage =
         SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
@@ -1660,7 +1671,6 @@ bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
         if (!targets.wide_msaa_target)
         {
             core::Log::Warn("psyz", "wide MSAA {}x{} alloc failed; continuing without MSAA", w, h);
-            targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
         }
     }
     return true;
@@ -1669,7 +1679,7 @@ bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
 
 bool EnsureWideTarget(bool seed_from_vram)
 {
-    if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || ActiveGPU().display_rgb24 ||
+    if (!NeedsSceneTarget() || !IsWidescreenScene() || ActiveGPU().display_rgb24 ||
         !ActiveGPU().res.device || !ActiveGPU().res.IsReady())
     {
         return false;
@@ -1685,7 +1695,7 @@ bool EnsureWideTarget(bool seed_from_vram)
                                           logical_w, logical_h, tex_limit);
     unsigned w = static_cast<unsigned>(logical_w) * scale;
     unsigned h = static_cast<unsigned>(logical_h) * scale;
-    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
+    const SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
     if (w == 0U || h == 0U || w > tex_limit || h > tex_limit)
     {
         return false;
@@ -1697,6 +1707,7 @@ bool EnsureWideTarget(bool seed_from_vram)
         return static_cast<bool>(targets.wide_target);
     }
     ResetTargetsBeforeWideAlloc();
+    // The request stays stable when the device can supply only 1x or single-sample color.
     targets.wide_requested_w = w;
     targets.wide_requested_h = h;
     targets.wide_requested_samples = samples;
@@ -1810,11 +1821,13 @@ bool IsInternalResUpToDate(unsigned next_logical, unsigned next_render,
     }
     if (wide_only)
     {
-        const unsigned expected_wide_scale = ClampWideTargetScale(
-            next_render, WideLogicalWidth(), kWideBaseHeight, EffectiveMaxTextureDim());
-        const bool wide_ok =
-            !targets.wide_target || (targets.wide_target_scale == expected_wide_scale &&
-                                     targets.wide_requested_samples == next_samples);
+        const int width = WideLogicalWidth();
+        const unsigned scale =
+            ClampWideTargetScale(next_render, width, kWideBaseHeight, EffectiveMaxTextureDim());
+        const bool wide_ok = !targets.wide_target ||
+                             (targets.wide_requested_w == static_cast<unsigned>(width) * scale &&
+                              targets.wide_requested_h == kWideBaseHeight * scale &&
+                              targets.wide_requested_samples == next_samples);
         return wide_ok && !HasDisplayTarget();
     }
     const bool want_display = next_render > 0U;
@@ -1863,8 +1876,7 @@ void ApplyPendingInternalRes()
     const unsigned next_render = want_display ? TargetRenderScaleFor(next_logical) : 0U;
     const SDL_GPUSampleCount next_samples =
         want_display ? ResolveMsaaSampleCount() : SDL_GPU_SAMPLECOUNT_1;
-    const bool wide_only =
-        want_display && psx::WidescreenHostExtraCols() > 0 && CanDropDisplayTargetsForWide();
+    const bool wide_only = want_display && NeedsSceneTarget() && CanDropDisplayTargetsForWide();
     ActiveGPU().present.display_target_dirty = false;
     if (IsInternalResUpToDate(next_logical, next_render, next_samples, wide_only))
     {
@@ -2561,7 +2573,7 @@ extern "C"
                            scaled, r5, g5, b5);
             QueueDisplaySeed(scaled);
         }
-        if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) &&
+        if (NeedsSceneTarget() && IsMainDisplayScissor(area) &&
             (EnsureWideTarget() || static_cast<bool>(ActiveGPU().targets.wide_target)))
         {
             const SDL_Rect wide_area = WideScissorRect(area, psx::WidescreenHostExtraCols());
@@ -2647,7 +2659,7 @@ extern "C"
                         false);
             QueueDisplaySeed(scaled);
         }
-        if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
+        if (NeedsSceneTarget() && IsMainDisplayScissor(area) && EnsureWideTarget())
         {
             const int extra = psx::WidescreenHostExtraCols();
             const unsigned scale = gpu.targets.wide_target_scale;
@@ -3010,9 +3022,8 @@ MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& ds
     const auto& gpu = ActiveGPU();
     MoveImageTargets targets;
     targets.scaled = HasDisplayTarget() && EnsureDstNx();
-    targets.wide = psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 &&
-                   gpu.targets.wide_target && IsMainDisplayScissor(src) &&
-                   IsMainDisplayScissor(dst) && EnsureWideDst();
+    targets.wide = NeedsSceneTarget() && !gpu.display_rgb24 && gpu.targets.wide_target &&
+                   IsMainDisplayScissor(src) && IsMainDisplayScissor(dst) && EnsureWideDst();
     const int src_page = src.y / kPageHeight;
     targets.mask =
         CanMirrorMoveImageLightMask(gpu, src, dst, src_page, dst.y / kPageHeight, kPageHeight);
@@ -3076,9 +3087,8 @@ void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets&
 
 void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
 {
-    if (psx::WidescreenHostExtraCols() <= 0 || ActiveGPU().display_rgb24 ||
-        !ActiveGPU().targets.wide_target || IsMainDisplayScissor(src_r) ||
-        !IsMainDisplayScissor(dst_r))
+    if (!NeedsSceneTarget() || ActiveGPU().display_rgb24 || !ActiveGPU().targets.wide_target ||
+        IsMainDisplayScissor(src_r) || !IsMainDisplayScissor(dst_r))
     {
         return;
     }

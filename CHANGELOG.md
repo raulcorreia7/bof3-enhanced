@@ -6,6 +6,14 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **4:3 Zero-Overscan UI Isolation & Target Recovery**
+  - Routed `diorama_details` at 4:3 with zero overscan through an isolated 320-wide scene target
+    (`NeedsSceneTarget`) so opaque HUD elements remain unaffected by scene tone-mapping (AgX),
+    recovered cleanly after failed target allocations across 4:3 and 16:9 transitions, and preserved
+    single-sample/1x fallbacks without repeating denied MSAA allocation requests.
+
 ## [0.10.1] - 2026-12-27
 
 ### Fixed

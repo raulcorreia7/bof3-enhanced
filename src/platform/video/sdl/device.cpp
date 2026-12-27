@@ -2458,12 +2458,7 @@ void SetWidescreenExtraCols(int extra_cols)
         return;
     }
     Draw_FlushBuffer();
-    if (ActiveGPU().res.device && (ActiveGPU().targets.wide_target || ActiveGPU().targets.wide_dst))
-    {
-        NotifyGPURebuild();
-        WaitGPUIdle();
-        ReleaseWideTargets();
-    }
+    RetireWideTargets();
     psx::SetWidescreenHostExtraCols(render_extra);
     SetActiveVisualViewportWidth(WidePresentActive() ? EffectiveDisplayWidth() : kWideBaseWidth);
     ActiveGPU().present.display_target_dirty = true;
@@ -2670,15 +2665,21 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     const bool was_lighting = gpu.LightingEnabled();
     const bool was_scene_fx = gpu.SceneEffectsEnabled();
     const bool changed_details =
-        gpu.present.light_controls.diorama_details != controls.diorama_details ||
+        gpu.present.light_controls.diorama_details != controls.diorama_details;
+    const bool changed_motion =
         gpu.present.light_controls.reduced_motion != controls.reduced_motion;
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
+    if (changed_details && (!NeedsSceneTarget() || SceneTargetAllocationFailed(gpu)))
+    {
+        RetireWideTargets();
+        ApplyPendingInternalRes();
+    }
     InvalidatePausedSceneCache();
     SyncVisualFxLightControls(controls);
     gpu.present.scene_fade.Reset();
-    if (changed_details || was_lighting != gpu.LightingEnabled() ||
+    if (changed_details || changed_motion || was_lighting != gpu.LightingEnabled() ||
         was_scene_fx != gpu.SceneEffectsEnabled())
     {
         gpu.motion_state.replay_dirty = true;

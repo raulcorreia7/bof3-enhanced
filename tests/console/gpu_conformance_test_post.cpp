@@ -3063,7 +3063,7 @@ void VerifyZLayerCompositeOutputs(const std::vector<std::uint8_t>& world_only,
     CHECK((ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]));
 }
 
-void CheckUiPaperWhite()
+void CheckUiPaperWhite(std::size_t page_index)
 {
     using namespace platform::gfx;
     SetSceneLighting(0, 0, {.diorama_details = true});
@@ -3148,16 +3148,17 @@ void CheckUiPaperWhite()
                 if (mode == HdrSwapchainMode::Sdr)
                 {
                     // Opening a menu must not change the transfer function of a world edge.
-                    const auto page = present.pages[0];
+                    auto& page = present.pages[page_index];
+                    const auto saved_page = page;
                     for (const auto filter : {OutputFilter::Cas, OutputFilter::Bilinear,
                                               OutputFilter::PixelArtAA, OutputFilter::Lanczos})
                     {
                         CAPTURE(static_cast<int>(filter));
                         SetOutputFilter(static_cast<int>(filter));
                         const auto with_ui = CapturePresentVec(800, 600);
-                        present.pages[0].ClearOverlayLayers();
+                        page.ClearOverlayLayers();
                         const auto without_ui = CapturePresentVec(800, 600);
-                        present.pages[0] = page;
+                        page = saved_page;
                         int difference = 0;
                         for (auto k = GridIdx(346, 250, 800) * 3U; k < GridIdx(354, 250, 800) * 3U;
                              ++k)
@@ -3178,18 +3179,68 @@ void CheckUiPaperWhite()
     SetSceneLighting(0, 0);
 }
 
-void TestZLayerIsolationAndWeather()
+void SelectLayerTestPage(int y)
 {
-    BeginCanvas(1U);
     DRAWENV draw{};
-    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    SetDefDrawEnv(&draw, 0, y, kSwapBufferWidth, kSwapBufferHeight);
     draw.isbg = 1U;
     PutDrawEnv(&draw);
     DISPENV disp{};
-    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    SetDefDispEnv(&disp, 0, y, kSwapBufferWidth, kSwapBufferHeight);
     PutDispEnv(&disp);
     SetDispMask(1);
     DrawSync(0);
+}
+
+void CheckNativeLayerIsolation()
+{
+    using namespace platform::gfx;
+    KeepWidescreenOverscan(false);
+    auto& gpu = detail::ActiveGPU();
+    const auto saved_tonemap = gpu.present.hdr.tonemap;
+    gpu.present.hdr.tonemap = TonemapMode::Agx;
+    // Model a cached allocation failure. Guest VRAM still holds the complete, unlit HUD.
+    constexpr int kExtra16x9 = 53;
+    for (const int extra : {kExtra16x9, 0})
+    {
+        CAPTURE(extra);
+        SetWidescreenExtraCols(extra);
+        SetSceneLighting(0, 0, {.diorama_details = true});
+        gpu.targets.wide_requested_w = static_cast<unsigned>(detail::WideLogicalWidth());
+        gpu.targets.wide_requested_h = 2U * kSwapBufferHeight;
+        (void)RenderZLayerScene(LayerIsolationDebugMode::Composite,
+                                extra == 0 ? "zlayer_native_fallback" : "zlayer_wide_fallback");
+        CHECK(!detail::WidePresentActive());
+        const auto fallback = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(std::abs(fallback.at(GridIdx(40, 224, kSwapBufferWidth) * 3U + 2U) - 132) <= 1);
+        SetSceneLighting(0, 0);
+        CHECK(gpu.targets.wide_requested_w == 0U);
+    }
+    for (const int y : {kSwapBufferHeight, 0})
+    {
+        CAPTURE(y);
+        SelectLayerTestPage(y);
+        SetSceneLighting(0, 0, {.diorama_details = true});
+        (void)RenderZLayerScene(LayerIsolationDebugMode::Composite,
+                                y == 0 ? "zlayer_native_0" : "zlayer_native_1");
+        const auto page = detail::DisplayPageIndex(y);
+        CHECK(psx::WidescreenHostExtraCols() == 0);
+        CHECK(gpu.present.pages[page].HasGameUI());
+        CHECK(gpu.present.pages[page].HasTopFade());
+        const auto paused = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        PresentPausedFrame();
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == paused);
+        CheckUiPaperWhite(page);
+        CHECK(!gpu.present.pages[page].HasOverlayLayers());
+        CHECK(!detail::WidePresentActive());
+    }
+    gpu.present.hdr.tonemap = saved_tonemap;
+}
+
+void TestZLayerIsolationAndWeather()
+{
+    BeginCanvas(1U);
+    SelectLayerTestPage(0);
     platform::gfx::KeepWidescreenOverscan(true);
     platform::gfx::SetSceneLighting(1, 0);
     platform::gfx::SetPostAaMode(static_cast<int>(platform::gfx::PostAaMode::Fxaa));
@@ -3217,9 +3268,6 @@ void TestZLayerIsolationAndWeather()
         RenderZLayerScene(platform::gfx::LayerIsolationDebugMode::GameUIOnly, "zlayer_ui_only"),
         RenderZLayerScene(platform::gfx::LayerIsolationDebugMode::Composite,
                           "zlayer_composite_weather"));
-    psx::SetOrderingTableWorldEnd(nullptr);
-    psx::SetOrderingTableBuckets(nullptr);
-    g_field_environment = prev_env;
     platform::gfx::SetLayerIsolationDebugMode(platform::gfx::LayerIsolationDebugMode::Composite);
     // Pausing to change filters must preserve the already drawn UI and top fade.
     const auto paused = CapturePresentVec(320, 240);
@@ -3237,8 +3285,11 @@ void TestZLayerIsolationAndWeather()
     const auto hud = GridIdx(40, 224, 320) * 3U + 2U;
     CHECK(lighting_off.at(hud) == paused.at(hud));
     platform::gfx::ClearWeatherModOverrides();
-    CheckUiPaperWhite();
-    platform::gfx::KeepWidescreenOverscan(false);
+    CheckUiPaperWhite(0U);
+    CheckNativeLayerIsolation();
+    psx::SetOrderingTableWorldEnd(nullptr);
+    psx::SetOrderingTableBuckets(nullptr);
+    g_field_environment = prev_env;
 }
 
 namespace

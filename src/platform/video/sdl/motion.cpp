@@ -1803,7 +1803,7 @@ void DispatchFractionalBatchDraw(FrameCommands cmd, GPUContext& gpu, FieldMotion
                             .target_h = kWideBaseHeight,
                             .scissor_1x = clip,
                             .use_upscaled = batch.use_upscaled,
-                            .canonical = !HasDisplayTarget() && frac.extra_cols == 0,
+                            .canonical = !HasDisplayTarget() && !NeedsSceneTarget(frac.extra_cols),
                             .needs_dst = batch.needs_dst,
                             .units_per_pixel = 1.0F});
     DispatchMidpointAuxPasses(cmd, gpu, batch.scene_layer, vbuf_off, 1.0F);
@@ -1954,7 +1954,7 @@ void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled)
                             .target_h = kWideBaseHeight,
                             .scissor_1x = clip,
                             .use_upscaled = draw_upscaled,
-                            .canonical = !HasDisplayTarget() && extra == 0,
+                            .canonical = !HasDisplayTarget() && !NeedsSceneTarget(extra),
                             .needs_dst = needs_dst,
                             .units_per_pixel = kHalfPixelUnits});
     DispatchMidpointAuxPasses(cmd, gpu, gpu.present.scene_layer, vbuf_off, kHalfPixelUnits);
