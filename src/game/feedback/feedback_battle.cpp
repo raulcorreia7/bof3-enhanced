@@ -91,6 +91,40 @@ struct PendingAbilityHit
     bool status_checked = false;
 };
 
+struct PendingItemHit
+{
+    int caster = -1;
+    int target = -1;
+    int category = -1;
+    int item_id = -1;
+    int effect_id = -1;
+    bool hp_emitted = false;
+    bool status_checked = false;
+};
+
+struct CastSerialKey
+{
+    int round = -1;
+    int actor = -1;
+    int action_type = -1;
+    int action_id = -1;
+    uint8_t serial = 0U;
+
+    uint8_t Resolve(int r, int a, int type, int id) noexcept
+    {
+        if (round == r && actor == a && action_type == type && action_id == id && serial != 0U)
+        {
+            return serial;
+        }
+        round = r;
+        actor = a;
+        action_type = type;
+        action_id = id;
+        serial = (serial == 255U) ? 1U : static_cast<uint8_t>(serial + 1U);
+        return serial;
+    }
+};
+
 struct BattleFeedbackState
 {
     bool preemptive_emitted = false;
@@ -100,6 +134,8 @@ struct BattleFeedbackState
     int super_combo_hits = 0;
     EarlyCastKey early_cast{};
     PendingAbilityHit pending_ability{};
+    PendingItemHit pending_item{};
+    CastSerialKey cast_serial{};
 };
 
 BattleFeedbackState s_state{};
@@ -299,9 +335,9 @@ void FillAbilityMetadata(int ability_id, Bof3FeedbackEvent& ev)
     ev.aoe = (((ab.targeting_flags & ABILITY_TARGET_FLAG_ALL) != 0) && !is_support) ? 1U : 0U;
 }
 
-constexpr int16_t kValidMinScreenX = -64;
-constexpr int16_t kValidMaxScreenX = 384;
-constexpr int16_t kValidMaxScreenY = 260;
+constexpr int16_t kValidMinScreenX = FB_VALID_MIN_SCREEN_X;
+constexpr int16_t kValidMaxScreenX = FB_VALID_MAX_SCREEN_X;
+constexpr int16_t kValidMaxScreenY = FB_VALID_MAX_SCREEN_Y;
 constexpr int16_t kPartyAnchorOffsetY = 14;
 constexpr int16_t kEnemyAnchorOffsetY = 16;
 
@@ -487,20 +523,126 @@ Bof3FeedbackEvent MakeCombatEvent(uint16_t cue, int actor_slot, int target_slot,
     return ev;
 }
 
+int ResolveBattleItemEffectAbilityId(int effect_id) noexcept
+{
+    switch (effect_id)
+    {
+    case 0x08:
+    case 0x09:
+    case 0x0A:
+    case 0x3B:
+    case 0x4D:
+    case 0x4E:
+    case 0x52:
+    case 0x55:
+        return ABILITY_HEAL;
+    case 0x0B:
+    case 0x4F:
+    case 0x54:
+        return ABILITY_RESTORE;
+    case 0x0C:
+    case 0x0D:
+    case 0x0E:
+    case 0x0F:
+    case 0x10:
+    case 0x76:
+        return ABILITY_PURIFY;
+    case 0x11:
+    case 0x1C:
+    case 0x1D:
+        return ABILITY_RAISE_DEAD;
+    case 0x17:
+        return ABILITY_LEECH_POWER;
+    case 0x2C:
+        return ABILITY_QUAKE;
+    case 0x2D:
+        return ABILITY_TYPHOON;
+    case 0x2E:
+        return ABILITY_LIGHTNING;
+    case 0x31:
+        return ABILITY_INFERNO;
+    case 0x32:
+        return ABILITY_BLIZZARD;
+    case 0x33:
+        return ABILITY_SIROCCO;
+    case 0x34:
+        return ABILITY_FLARE;
+    case 0x36:
+        return ABILITY_WEAKEN;
+    case 0x37:
+        return ABILITY_FIREBLAST;
+    case 0x38:
+        return ABILITY_CYCLONE;
+    case 0x39:
+        return ABILITY_SILENCE;
+    case 0x3A:
+        return ABILITY_JOLT;
+    case 0x3C:
+        return ABILITY_SIMOON;
+    case 0x3D:
+        return ABILITY_BARRIER;
+    case 0x53:
+        return ABILITY_MYOLLNIR;
+    case 0x5F:
+        return ABILITY_MIGHT;
+    case 0x61:
+        return ABILITY_SLOW;
+    case 0x7B:
+        return ABILITY_DEATH;
+    case 0x7D:
+        return ABILITY_BLIND;
+    default:
+        return -1;
+    }
+}
+
+bool IsPureApRestoreEffect(int effect_id) noexcept
+{
+    return effect_id == 0x14 || effect_id == 0x15 || effect_id == 0x50 || effect_id == 0x51;
+}
+
+bool IsZeroHpItemEffect(int effect_id) noexcept
+{
+    return (effect_id >= 0x0C && effect_id <= 0x10) || effect_id == 0x36 || effect_id == 0x39 ||
+           effect_id == 0x3D || effect_id == 0x5F || effect_id == 0x61 || effect_id == 0x76;
+}
+
+bool IsPlaceholderOverlayAbility(uint16_t id) noexcept
+{
+    return id == 111U || id == 145U || id == 146U || id == 213U;
+}
+
 int CurrentRetailAbilityId() noexcept
 {
-    // Only ability actions and bmagic-backed items own the resident battle magic slot.
+    // Retain action ID first for abilities (24 slots alias different native overlays).
     const auto action = g_Battle.action_type;
     if (action == BATTLE_ACTION_ABILITY && g_Battle.action_id < ABILITY_COUNT)
     {
         return g_Battle.action_id;
     }
-    if (action == BATTLE_ACTION_ITEM && (g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) != 0U)
+    if (action == BATTLE_ACTION_ITEM)
     {
-        const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
-        return (bm_ab > 0U && bm_ab < ABILITY_COUNT) ? static_cast<int>(bm_ab) : -1;
+        if (const int mapped = ResolveBattleItemEffectAbilityId(s_state.pending_item.effect_id);
+            mapped >= 0)
+        {
+            return mapped;
+        }
+        if ((g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) != 0U)
+        {
+            const uint16_t bm_ab = NativeActiveBattleMagicAbilityID();
+            if (bm_ab > 0U && bm_ab < ABILITY_COUNT && !IsPlaceholderOverlayAbility(bm_ab))
+            {
+                return static_cast<int>(bm_ab);
+            }
+        }
     }
     return -1;
+}
+
+uint8_t CurrentActionSerial(int caster, int action_type, int action_id) noexcept
+{
+    return s_state.cast_serial.Resolve(static_cast<int>(g_Battle.round), caster, action_type,
+                                       action_id);
 }
 
 void PushPartyHealEvent(int target, int old_hp)
@@ -510,6 +652,8 @@ void PushPartyHealEvent(int target, int old_hp)
     if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
     {
         FillAbilityMetadata(ab_id, ev);
+        ev.combo_step = CurrentActionSerial(static_cast<int>(g_Battle.active_battler),
+                                            static_cast<int>(g_Battle.action_type), ab_id);
     }
     Bof3FeedbackPushRich(&ev);
 }
@@ -638,6 +782,8 @@ void PushHitWithAbilityMetadata(Bof3FeedbackEvent& ev, uint32_t resolved_mask, f
     {
         Bof3FeedbackEvent impact = ev;
         impact.cue = FB_CUE_SPELL_IMPACT;
+        impact.combo_step = CurrentActionSerial(static_cast<int>(g_Battle.active_battler),
+                                                static_cast<int>(g_Battle.action_type), hit_ab);
         Bof3FeedbackPushRich(&impact);
     }
 }
@@ -708,6 +854,8 @@ void EmitEnemyHitFeedback(const HitFeedback& hit)
         if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
         {
             FillAbilityMetadata(ab_id, heal);
+            heal.combo_step =
+                CurrentActionSerial(origin, static_cast<int>(g_Battle.action_type), ab_id);
         }
         Bof3FeedbackPushRich(&heal);
         return;
@@ -847,6 +995,8 @@ void HandleHitHp(int64_t value, va_list context)
     const int target = va_arg(context, int);
     const PendingAbilityHit pending = s_state.pending_ability;
     s_state.pending_ability = {};
+    const bool matching_item =
+        s_state.pending_item.caster >= 0 && s_state.pending_item.target == target;
     if (value == 0)
     {
         if (pending.ability_id > 0 && pending.ability_id < ABILITY_COUNT &&
@@ -863,7 +1013,24 @@ void HandleHitHp(int64_t value, va_list context)
                                         FB_CUE_SPELL_IMPACT);
             }
         }
+        else if (matching_item && !s_state.pending_item.status_checked && !IsTargetImmune(target) &&
+                 !IsPureApRestoreEffect(s_state.pending_item.effect_id) &&
+                 IsZeroHpItemEffect(s_state.pending_item.effect_id))
+        {
+            if (const int item_ab =
+                    ResolveBattleItemEffectAbilityId(s_state.pending_item.effect_id);
+                item_ab >= 0)
+            {
+                PushAbilityCastFeedback(s_state.pending_item.caster, target, item_ab,
+                                        FB_CUE_SPELL_IMPACT);
+                s_state.pending_item.hp_emitted = true;
+            }
+        }
         return;
+    }
+    if (matching_item)
+    {
+        s_state.pending_item.hp_emitted = true;
     }
     const bool is_crit =
         ((g_Battle.flags & BATTLE_STATE_CRITICAL) != 0) || Rewards_ConsumeLastSpellCrit();
@@ -879,6 +1046,29 @@ void HandleHitHp(int64_t value, va_list context)
         return;
     }
     EmitEnemyHitFeedback(hit);
+}
+
+void HandleHitAp(int64_t value, va_list context)
+{
+    const int target = va_arg(context, int);
+    const PendingItemHit item = s_state.pending_item;
+    s_state.pending_item = {};
+    if (value == 0 || item.caster < 0 || item.target != target || item.hp_emitted ||
+        item.status_checked || IsTargetImmune(target))
+    {
+        return;
+    }
+    if (value < 0)
+    {
+        constexpr float kApItemHealIntensity = 0.85F;
+        constexpr uint16_t kApRestoreStatusMask = 2U;
+        Bof3FeedbackEvent ev =
+            MakeCombatEvent(FB_CUE_HEAL, target, target, item.caster, kApItemHealIntensity);
+        ev.status_mask = kApRestoreStatusMask;
+        Bof3FeedbackPushRich(&ev);
+        return;
+    }
+    PushAbilityCastFeedback(item.caster, target, ABILITY_LEECH_POWER, FB_CUE_SPELL_IMPACT);
 }
 
 void HandleTurnRegen(int hook_id, int64_t value, va_list context)
@@ -946,7 +1136,47 @@ void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cu
         MakeCombatEvent(cue, cue == FB_CUE_SPELL_IMPACT ? resolved_target : caster, resolved_target,
                         caster, cast_intensity, style);
     FillAbilityMetadata(ability_id, ev);
+    if (cue == FB_CUE_SPELL_IMPACT)
+    {
+        ev.combo_step =
+            CurrentActionSerial(caster, static_cast<int>(g_Battle.action_type), ability_id);
+    }
     Bof3FeedbackPushRich(&ev);
+}
+
+void HandleItemUse(va_list context)
+{
+    const int caster = va_arg(context, int);
+    const int target = va_arg(context, int);
+    const int category = va_arg(context, int);
+    const int item_id = va_arg(context, int);
+    if (caster == HOOK_USER_FIELD || g_GameMode != GAME_MODE_BATTLE)
+    {
+        return;
+    }
+    const int resolved_target =
+        (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
+    s_state.pending_item = {
+        .caster = caster,
+        .target = resolved_target,
+        .category = category,
+        .item_id = item_id,
+        .effect_id = -1,
+        .hp_emitted = false,
+        .status_checked = false,
+    };
+}
+
+void HandleAbilityEffect(va_list context)
+{
+    const int effect = va_arg(context, int);
+    const int action_type = va_arg(context, int);
+    (void)va_arg(context, int);
+    if (g_GameMode == GAME_MODE_BATTLE && action_type == BATTLE_ACTION_ITEM &&
+        s_state.pending_item.caster >= 0)
+    {
+        s_state.pending_item.effect_id = effect;
+    }
 }
 
 void HandleAbilityUse(va_list context)
@@ -1007,6 +1237,7 @@ void HandleBattleEnd(va_list context)
 void HandleStatusHit(int64_t value, va_list context)
 {
     s_state.pending_ability.status_checked = true;
+    s_state.pending_item.status_checked = true;
     if (value != 0)
     {
         return;
@@ -1015,9 +1246,11 @@ void HandleStatusHit(int64_t value, va_list context)
     const int target = va_arg(context, int);
     Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_STATUS_INFLICT, target, target, attacker);
     ev.status_mask = g_Battle.pending_status;
-    if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
+    if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
     {
-        FillAbilityMetadata(g_Battle.action_id, ev);
+        FillAbilityMetadata(ab_id, ev);
+        ev.combo_step =
+            CurrentActionSerial(attacker, static_cast<int>(g_Battle.action_type), ab_id);
     }
     Bof3FeedbackPushRich(&ev);
 }
@@ -1171,6 +1404,9 @@ void Bof3FeedbackBattleValue(int id, int64_t value, va_list context)
     case HOOK_HIT_HP:
         HandleHitHp(value, context);
         break;
+    case HOOK_HIT_AP:
+        HandleHitAp(value, context);
+        break;
     case HOOK_TURN_REGEN_HP:
     case HOOK_TURN_REGEN_AP:
         HandleTurnRegen(id, value, context);
@@ -1211,6 +1447,12 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         break;
     case HOOK_ABILITY_USE:
         HandleAbilityUse(context);
+        break;
+    case HOOK_ITEM_USE:
+        HandleItemUse(context);
+        break;
+    case HOOK_ABILITY_EFFECT:
+        HandleAbilityEffect(context);
         break;
     case HOOK_FORM_CHANGE:
         HandleFormChange(context);

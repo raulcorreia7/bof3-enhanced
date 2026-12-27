@@ -33,6 +33,17 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- **Combat Feedback Polish, Zero-Alloc Light Selection & Ultrawide Anchoring**
+  - Added battle `HOOK_ITEM_USE`, `HOOK_ABILITY_EFFECT`, and `HOOK_HIT_AP` feedback routing in
+    `feedback_battle.cpp` via exact retail `g_BattleCategoryEffectIds` effect IDs (covering pure AP
+    items, Mind Shield AP drain, and placeholder-overlay items while keeping action ID first for
+    abilities), wired elemental weapon regular hits via `ResolveElementalSignature` under
+    `diorama_details`, enabled `animated_lifetime` on Dragon/KO/Defeat/Status/Victory/Preemptive/
+    LevelUp combat motifs, replaced wall-clock AoE throttling with deterministic per-battle action
+    serials, and gated Tiamat continuous aura ribbon emissive + form/gene shift pulse hues.
+  - Replaced `std::stable_partition` in `scene_lights.cpp` with zero-allocation ascending loops and
+    cleared `tracker.prev_count` on disabled/zero lighting, and unified ultrawide 21:9/32:9 guest
+    feedback bounds with exact in-view `MapScreenToVisualCoord` centers and offscreen culling.
 - **Dragon AP Loss, Wyndia Soft-Lock & Runtime Safety**
   - Hardened Dragon AP upkeep across positive regen (increment), negative regen (decrement),
     `dragon_ap_percent` scaling, and losing the form (`FormReverted` vs `Reverted` phase separation,

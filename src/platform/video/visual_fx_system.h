@@ -50,6 +50,7 @@ struct VisualViewportCoord
     float norm_y = 0.5F;
     float screen_x = 160.0F;
     float screen_y = 120.0F;
+    bool in_view = true;
 };
 
 enum class VisualLuminanceTier : std::uint8_t
@@ -64,6 +65,7 @@ struct VisualFxPolicy
 {
     bool vanilla_disabled = false;
     bool flash_reduction = false;
+    bool diorama_details = false;
     int combat_particles = 0;
     int spell_particles = 0;
     int status_aura_fx = 0;
@@ -93,6 +95,7 @@ struct VisualMotifDesc
     float glimmer_size = 0.80F;
     float cascade_emissive = 0.58F;
     bool cascade_world_anchored = false;
+    bool cascade_animated_lifetime = false;
     VisualLuminanceTier luminance = VisualLuminanceTier::NonLuminous;
     bool use_preset_impulse = false;
     LightImpulsePreset impulse_preset = LightImpulsePreset::Custom;

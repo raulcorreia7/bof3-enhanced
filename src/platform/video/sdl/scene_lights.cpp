@@ -770,6 +770,11 @@ std::array<float, kVec4Count> BuildViewProjectionVec(const GPUContext& gpu, cons
     return {principal.x, principal.y, focal, valid_depth ? 1.0F : 0.0F};
 }
 
+void ResetLocalLightTracker() noexcept
+{
+    LocalLightTracker().prev_count = 0U;
+}
+
 bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_particles,
                           bool has_depth)
 {
@@ -793,19 +798,27 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     }
 
     const bool select_3d = present.light_controls.diorama_details && count > 0U;
+    auto& tracker = LocalLightTracker();
     std::array<std::size_t, kMaxDynamicLights> order{};
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        order[i] = i;
-    }
     view.local_3d_count = 0U;
     if (select_3d)
     {
-        auto& tracker = LocalLightTracker();
-        const auto mid = std::stable_partition(
-            order.begin(), order.begin() + static_cast<std::ptrdiff_t>(count),
-            [&](std::size_t idx) { return has_depth && EstimateLightViewZ(lights[idx]) > 0.0F; });
-        const auto eligible_3d = static_cast<std::size_t>(mid - order.begin());
+        std::size_t eligible_3d = 0U;
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            if (has_depth && EstimateLightViewZ(lights[i]) > 0.0F)
+            {
+                order[eligible_3d++] = i;
+            }
+        }
+        std::size_t write = eligible_3d;
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            if (!(has_depth && EstimateLightViewZ(lights[i]) > 0.0F))
+            {
+                order[write++] = i;
+            }
+        }
         const std::size_t top_n = std::min<std::size_t>(eligible_3d, kMaxLocal3DLights);
         if (top_n > 0U)
         {
@@ -845,6 +858,14 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         }
         tracker.prev_count = top_n;
         view.local_3d_count = top_n;
+    }
+    else
+    {
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            order[i] = i;
+        }
+        tracker.prev_count = 0U;
     }
 
     view.dominant = 0U;

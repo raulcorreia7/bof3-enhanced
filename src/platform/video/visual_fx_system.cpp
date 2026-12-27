@@ -211,6 +211,7 @@ CombatantAuraSignature MakeAura(const AuraTier& tier, float beam_strength,
 }
 
 std::atomic<bool> s_flash_reduction{false};
+std::atomic<bool> s_diorama_details{false};
 std::atomic<int> s_combat_particles{0};
 std::atomic<int> s_spell_particles{0};
 std::atomic<int> s_status_aura_fx{0};
@@ -272,6 +273,7 @@ std::size_t EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerTun
         .gravity = tuning.gravity,
         .drag = tuning.drag,
         .world_anchored = motif.cascade_world_anchored,
+        .animated_lifetime = motif.cascade_animated_lifetime,
     });
 }
 
@@ -366,6 +368,7 @@ void SyncVisualFxFieldControls(const FieldEffects& effects) noexcept
 
 void SyncVisualFxLightControls(const LightControls& controls) noexcept
 {
+    s_diorama_details.store(controls.diorama_details, std::memory_order_relaxed);
     s_battle_modern_fx.store(controls.battle_modern_fx, std::memory_order_relaxed);
     s_exp_spell_aura_mode.store(controls.experimental_spell_aura_mode, std::memory_order_relaxed);
 }
@@ -541,6 +544,7 @@ VisualFxPolicy ResolveActiveVisualFxPolicy() noexcept
     return {
         .vanilla_disabled = IsWeatherVanillaDisabled(),
         .flash_reduction = s_flash_reduction.load(std::memory_order_relaxed),
+        .diorama_details = s_diorama_details.load(std::memory_order_relaxed),
         .combat_particles = s_combat_particles.load(std::memory_order_relaxed),
         .spell_particles = s_spell_particles.load(std::memory_order_relaxed),
         .status_aura_fx = s_status_aura_fx.load(std::memory_order_relaxed),
@@ -623,14 +627,20 @@ float VisualIntensityScale(int level) noexcept
 
 VisualViewportCoord MapScreenToVisualCoord(float screen_x, float screen_y) noexcept
 {
+    constexpr float kCullMarginNorm = 0.06F;
     const float logical_w =
         static_cast<float>(std::max(kMinViewportWidth, ActiveVisualViewportWidth()));
     const float margin = kHalf * (logical_w - kBaseW);
+    const float raw_x = (screen_x + margin) / logical_w;
+    const float raw_y = screen_y / kBaseH;
+    const bool in_view = raw_x >= -kCullMarginNorm && raw_x <= (1.0F + kCullMarginNorm) &&
+                         raw_y >= -kCullMarginNorm && raw_y <= (1.0F + kCullMarginNorm);
     return {
-        .norm_x = std::clamp((screen_x + margin) / logical_w, kNormXMin, kNormXMax),
-        .norm_y = std::clamp(screen_y / kBaseH, kNormYMin, kNormYMax),
+        .norm_x = raw_x,
+        .norm_y = raw_y,
         .screen_x = screen_x,
         .screen_y = screen_y,
+        .in_view = in_view,
     };
 }
 
@@ -638,9 +648,20 @@ VisualViewportCoord MapOptionalScreenToVisualCoord(std::int16_t raw_x, std::int1
                                                    std::int16_t unset_sentinel, float fallback_x,
                                                    float fallback_y) noexcept
 {
-    const float sx = (raw_x == unset_sentinel) ? fallback_x : static_cast<float>(raw_x);
-    const float sy = (raw_y == unset_sentinel) ? fallback_y : static_cast<float>(raw_y);
-    return MapScreenToVisualCoord(sx, sy);
+    if (raw_x == unset_sentinel || raw_y == unset_sentinel)
+    {
+        const float logical_w =
+            static_cast<float>(std::max(kMinViewportWidth, ActiveVisualViewportWidth()));
+        const float margin = kHalf * (logical_w - kBaseW);
+        return {
+            .norm_x = std::clamp((fallback_x + margin) / logical_w, kNormXMin, kNormXMax),
+            .norm_y = std::clamp(fallback_y / kBaseH, kNormYMin, kNormYMax),
+            .screen_x = fallback_x,
+            .screen_y = fallback_y,
+            .in_view = true,
+        };
+    }
+    return MapScreenToVisualCoord(static_cast<float>(raw_x), static_cast<float>(raw_y));
 }
 
 float ComputeVisualTrajectoryAngle(const VisualViewportCoord& from, const VisualViewportCoord& to,
@@ -788,7 +809,7 @@ VisualDispatchResult DispatchVisualMotif(const VisualMotifDesc& motif,
                                          VisualDispatchGates gates) noexcept
 {
     const VisualFxPolicy policy = ResolveActiveVisualFxPolicy();
-    if (policy.vanilla_disabled)
+    if (policy.vanilla_disabled || !motif.anchor.in_view)
     {
         return {};
     }

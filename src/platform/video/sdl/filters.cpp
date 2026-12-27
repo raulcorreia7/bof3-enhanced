@@ -1502,6 +1502,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
+        ResetLocalLightTracker();
         RunWeatherOnlyFallback(cmd, src, gpu, page, midpoint);
         return;
     }
@@ -1523,8 +1524,9 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
          gpu.present.light_controls.pbr_shading != 0 || gpu.present.light_controls.diorama_details);
     const bool has_page_depth =
         gpu.targets.scene_depth_mrt_supported && gpu.present.pages[page].HasSceneDepth(midpoint);
-    const bool has_dyn_lights =
-        want_direct_lights && PrepareLightEmitters(view, field, use_retail, has_page_depth);
+    const bool has_dyn_lights = want_direct_lights
+                                    ? PrepareLightEmitters(view, field, use_retail, has_page_depth)
+                                    : (ResetLocalLightTracker(), false);
     const bool sources = (has_dyn_lights && (use_retail || gpu.present.render_overrides_any)) ||
                          (use_retail && (rad_mode == RadianceLightMode::AllLighting ||
                                          gpu.present.pages[page].light_sources));
