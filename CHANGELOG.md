@@ -86,6 +86,11 @@ All user-visible changes to the port. The format follows
     from CRT/LCD/NTSC filters on small displays, kept scenery edges stable when menus open, and
     fixed sporadic widescreen battle capture shifts, stale material cache reuse on pack switch, and
     plain physical attacks firing stale resident spell lighting or `SpellImpact` feedback cues.
+  - Eliminated Radiance Cascades wall light leaks by requiring per-corner visibility for lit far
+    intervals, preserved Pixel Art Smooth brightmaps and Polygons Only sprite corners, resolved
+    numeric `--set` choice names (such as `display.opening_movie=1080`) before stored IDs, and
+    hardened `All Textures` MMPX caching against dense-map pointer invalidation and unclaimed-window
+    Vulkan defrag reordering.
 - **Victory Screen Confirmation & Battle-Entry Hardening**
   - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
     action input (respecting in-game and host button remapping) instead of skipping through on held

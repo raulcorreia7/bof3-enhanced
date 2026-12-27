@@ -1171,6 +1171,21 @@ void TestTexUpscaleAlgorithm()
     CHECK(win_out[bl_at_origin] != kBlueOpaque);
 }
 
+SPRT* MakeTexScaleDiagSprite(std::uint16_t clut, std::int16_t x, std::uint8_t u)
+{
+    auto* sp = AllocPrim<SPRT>();
+    setSprt(sp);
+    setShadeTex(sp, 1);
+    sp->x0 = x;
+    sp->y0 = 16;
+    sp->w = 32;
+    sp->h = 32;
+    sp->u0 = u;
+    sp->v0 = 0;
+    sp->clut = clut;
+    return sp;
+}
+
 void EmitTexScaleDiagSprite(std::uint16_t clut)
 {
     constexpr int kDispW = 128;
@@ -1180,18 +1195,7 @@ void EmitTexScaleDiagSprite(std::uint16_t clut)
     auto* dr = AllocPrim<DR_TPAGE>();
     setDrawTPage(dr, 0, 0, getTPage(0, 0, 320, 0));
     SubmitPrim(dr);
-    auto* sp = AllocPrim<SPRT>();
-    setSprt(sp);
-    setShadeTex(sp, 1);
-    sp->x0 = 16;
-    sp->y0 = 16;
-    sp->w = 32;
-    sp->h = 32;
-    sp->u0 = 0;
-    sp->v0 = 0;
-    sp->clut = clut;
-    SubmitPrim(sp);
-    DrawSync(0);
+    SubmitPrim(MakeTexScaleDiagSprite(clut, 16, 0));
 }
 
 void UploadDiag4bppPageAndCluts(std::uint16_t& clut_a, std::uint16_t& clut_b)
@@ -1300,6 +1304,24 @@ void TestTexScaleEviction(std::uint16_t clut_a, std::uint16_t clut_b)
     const platform::gfx::VideoStats st = platform::gfx::GetVideoStats();
     CHECK(st.tex_scale_evictions >= 1U);
     CHECK(st.tex_scale_cache_bytes <= kTinyBudget);
+
+    // Two slots hold B then A. Within one batch the middle sprite evicts B, moving A.
+    platform::gfx::SetTextureScaleCacheBudgetBytes(st.tex_scale_cache_bytes * 2U);
+    EmitTexScaleDiagSprite(clut_a);
+    OT_TYPE ot{};
+    ClearOTagR(&ot, 1);
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_a, 80, 0));
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_b, 48, 32));
+    AddPrim(&ot, MakeTexScaleDiagSprite(clut_a, 16, 0));
+    DrawOTag(&ot);
+    DrawSync(0);
+    int w = 0;
+    int h = 0;
+    const auto rgb = CaptureFrameVec(w, h);
+    const auto green = [&](int x) { return rgb.at(GridIdx(x * 4, 20 * 4, w) * 3U + 1U); };
+    CHECK(platform::gfx::GetVideoStats().tex_scale_evictions > st.tex_scale_evictions);
+    CHECK(green(32) < green(64));
+    CHECK(green(96) == green(32));
     platform::gfx::SetTextureScale(0);
     platform::gfx::SetTextureScaleCacheBudgetBytes(saved_budget);
 }
@@ -1442,6 +1464,8 @@ void UploadBrightmapSprite()
         words[GridIdx(1, y, kWordWidth)] = 0x2222U;
         words[GridIdx(2, y, kWordWidth)] = 0x3333U;
     }
+    // The top of the green stripe forms a corner with two red neighbors.
+    words[GridIdx(1, 0, kWordWidth)] = words[GridIdx(0, 0, kWordWidth)];
     constexpr std::uint16_t kRed = Rgb5551(24U, 0U, 0U);
     constexpr std::uint16_t kGreen = Rgb5551(0U, 24U, 0U);
     alignas(std::uint32_t) std::array<std::uint16_t, 16> palette{0U, kRed, kGreen, kRed | 0x8000U};
@@ -1506,9 +1530,10 @@ void TestTextureBrightmap()
         bool color24;
     };
 
-    constexpr std::array<RenderCase, 3> kCases{{
+    constexpr std::array<RenderCase, 4> kCases{{
         {4, platform::gfx::TextureFilter::Nearest, false},
         {2, platform::gfx::TextureFilter::SharpBilinear, true},
+        {2, platform::gfx::TextureFilter::PixelArtSmooth, true},
         {4, platform::gfx::TextureFilter::Bilinear, false},
     }};
     constexpr platform::gfx::GlowColors kNoKeys{-1, -1, -1, -1};
@@ -1539,6 +1564,15 @@ void TestTextureBrightmap()
     const auto neutral = CaptureBrightmapSprite(128U);
     platform::gfx::SetGlowColors(kNoKeys);
     CHECK(CaptureBrightmapSprite(128U) == neutral);
+    platform::gfx::SetTextureScale(0);
+    platform::gfx::SetTexturePolicy(static_cast<int>(platform::gfx::TexturePolicy::PolysOnly));
+    platform::gfx::SetTextureFilter(static_cast<int>(platform::gfx::TextureFilter::Nearest));
+    const auto unfiltered = CaptureBrightmapSprite(64U);
+    platform::gfx::SetPixelArtSmoothing(3);
+    CHECK((CaptureBrightmapSprite(64U) == unfiltered));
+    platform::gfx::SetTexturePolicy(static_cast<int>(platform::gfx::TexturePolicy::All));
+    CHECK((CaptureBrightmapSprite(64U) != unfiltered));
+    platform::gfx::SetPixelArtSmoothing(0);
     BeginCanvas(1U);
     UploadBrightmapSprite();
     const auto one_x = CaptureBrightmapSprite(64U);
@@ -1708,7 +1742,6 @@ void CheckParticleSpill()
     const auto id = UpsertRenderDynamicLight(
         {.x = 116.0F, .y = 104.0F, .radius = 64.0F, .intensity = 0.9F, .color_rgb = 0xFF4500U});
     const auto exposed = GridIdx(88, 104, kSwapBufferWidth) * 3U;
-    const auto sheltered = GridIdx(144, 104, kSwapBufferWidth) * 3U;
     auto& tier = platform::gfx::detail::ActiveGPU().present.feature_caps.tier;
     const auto saved_tier = std::exchange(tier, GpuFeatureTier::Ultra);
     for (const int quality : {1, 2, 3, 4})
@@ -1717,7 +1750,12 @@ void CheckParticleSpill()
         DrawLightScene(false);
         const auto lamp = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
         CHECK(lamp.at(exposed) > unlit.at(exposed));
-        CHECK(lamp.at(sheltered) == unlit.at(sheltered));
+        // A coarse probe can bleed past the wall even when its nearest shadow pixel is dark.
+        for (int y = 100; y <= 108; ++y)
+        {
+            const auto sheltered = GridIdx(144, y, kSwapBufferWidth) * 3U;
+            CHECK(std::memcmp(lamp.data() + sheltered, unlit.data() + sheltered, 32U * 3U) == 0);
+        }
     }
     tier = saved_tier;
     // Stronger sources outside the camera cannot evict a visible light from the shader budget.

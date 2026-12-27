@@ -1662,6 +1662,16 @@ void CheckCliOverridesAndConfigPath()
     {
         CHECK(SettingConfigSection(*opening) == "display.resolution");
         CHECK(SettingConfigKey(*opening) == "opening_movie");
+        Settings movie{};
+        for (const auto& tier : opening->choices)
+        {
+            const auto assignment = std::format("display.opening_movie={}", tier.config_name);
+            CHECK(ApplySettingAssignment(movie, assignment));
+            CHECK(movie.opening_movie_tier == tier.value);
+        }
+        CHECK(ApplySettingAssignment(movie, "display.opening_movie=3"));
+        CHECK(!ApplySettingAssignment(movie, "display.opening_movie=900"));
+        CHECK(movie.opening_movie_tier == 3);
     }
 }
 

@@ -2780,16 +2780,6 @@ extern "C"
                ((HasDisplayTarget() && ActiveRenderScale() > 1U) || draw_wide);
     }
 
-    SDL_GPUCommandBuffer* AcquireFlushCommand(bool draw_upscaled)
-    {
-        SDL_GPUCommandBuffer* cmd = AcquireCmd();
-        if (cmd != nullptr && draw_upscaled)
-        {
-            PrepareBatchTexScaleRuns(cmd);
-        }
-        return cmd;
-    }
-
     void RecordFlushStats()
     {
         auto& gpu = ActiveGPU();
@@ -2825,7 +2815,11 @@ extern "C"
                                EnsureWideTarget();
         const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
         const bool needs_dst = ActiveGPU().batch.batch_needs_dst;
-        SDL_GPUCommandBuffer* cmd = AcquireFlushCommand(draw_upscaled);
+        if (draw_upscaled)
+        {
+            PrepareBatchTexScaleRuns();
+        }
+        SDL_GPUCommandBuffer* cmd = AcquireCmd();
         if (cmd == nullptr)
         {
             return;

@@ -19,8 +19,12 @@ struct LightViewQuery
     int wide_margin;
     bool include_particles;
     bool animate;
+    bool (*project)(const LightViewQuery&, RenderDynamicLight&) noexcept = nullptr;
 
-    [[nodiscard]] bool Project(RenderDynamicLight& light) const noexcept;
+    [[nodiscard]] bool Project(RenderDynamicLight& light) const noexcept
+    {
+        return project == nullptr || project(*this, light);
+    }
 };
 
 [[nodiscard]] std::size_t FillViewLights(RenderDynamicLight* out, std::size_t capacity,
@@ -434,7 +438,7 @@ void ReleaseTexScaleCache(bool gpu_already_idle = false);
 void ResetTexScaleTransferCursor() noexcept;
 void FlushTextureUploadBatch(SDL_GPUCommandBuffer* cmd = nullptr) noexcept;
 void WarmUpscaleComputePipes();
-void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd);
+void PrepareBatchTexScaleRuns();
 [[nodiscard]] int NormalizeTextureScale(int scale) noexcept;
 bool EnsureRgb24Shadow();
 void ReleaseRgb24Shadow() noexcept;

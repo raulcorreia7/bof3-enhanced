@@ -745,6 +745,52 @@ LightViewAnchor ProjectScreenToLightView(float sx, float sy, int wide_margin,
     };
 }
 
+bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
+{
+    float sx = light.x;
+    float sy = light.y;
+    if (light.space == LightSpace::World)
+    {
+        sx -= query.field.cam_x;
+        sy -= query.field.cam_y;
+    }
+    else if (light.space == LightSpace::Actor)
+    {
+        if (IsBattleRegion(query.field.region) &&
+            (query.field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
+        {
+            sx += static_cast<float>(query.field.active_actor_x);
+            sy += static_cast<float>(query.field.active_actor_y);
+        }
+        else if (ValidSceneScreenPos(query.field.foot_x, query.field.foot_y))
+        {
+            sx += static_cast<float>(query.field.foot_x);
+            sy += static_cast<float>(query.field.foot_y);
+        }
+        else
+        {
+            return false;
+        }
+    }
+    const auto pos = ProjectScreenToLightView(sx, sy, query.wide_margin, query.view);
+    if (pos.x + light.radius <= 0.0F || pos.y + light.radius <= 0.0F ||
+        pos.x - light.radius >= query.view.dst_w || pos.y - light.radius >= query.view.dst_h ||
+        light.color_rgb == 0U)
+    {
+        return false;
+    }
+    light.x = pos.x;
+    light.y = pos.y;
+    if (query.animate && light.flicker_amp > kFlickerEpsilon && light.flicker_hz > kFlickerEpsilon)
+    {
+        constexpr float kTwoPi = 6.28318530718F;
+        const float time_sec = static_cast<float>(query.field.frame) / 30.0F;
+        light.intensity *=
+            1.0F + light.flicker_amp * std::sin(time_sec * light.flicker_hz * kTwoPi);
+    }
+    return light.intensity > kFlickerEpsilon;
+}
+
 bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool include_particles)
 {
     auto& mod = view.lights;
@@ -754,7 +800,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                         : EffectIntensityScalar(present.light_controls.spell_impact_fx);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool animate = !present.light_controls.reduced_motion && !present.flash_reduction;
-    const LightViewQuery query{field, view.ubo, margin, include_particles && animate, animate};
+    const LightViewQuery query{field,   view.ubo,         margin, include_particles && animate,
+                               animate, &ProjectViewLight};
     std::array<RenderDynamicLight, kMaxDynamicLights> lights{};
     const auto count = FillViewLights(lights.data(), lights.size(), &query);
     if (HasRenderMaterialOverrides())
@@ -2345,52 +2392,6 @@ void WarmFixedPostPipelines(SDL_GPUTextureFormat scene, SDL_GPUTextureFormat dis
                              kPostSmaaEdgeFragSpvLen, kPostFmt, kTwoSamplers, 2U);
 }
 
-}
-
-bool LightViewQuery::Project(RenderDynamicLight& light) const noexcept
-{
-    float sx = light.x;
-    float sy = light.y;
-    if (light.space == LightSpace::World)
-    {
-        sx -= field.cam_x;
-        sy -= field.cam_y;
-    }
-    else if (light.space == LightSpace::Actor)
-    {
-        if (IsBattleRegion(field.region) &&
-            (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
-        {
-            sx += static_cast<float>(field.active_actor_x);
-            sy += static_cast<float>(field.active_actor_y);
-        }
-        else if (ValidSceneScreenPos(field.foot_x, field.foot_y))
-        {
-            sx += static_cast<float>(field.foot_x);
-            sy += static_cast<float>(field.foot_y);
-        }
-        else
-        {
-            return false;
-        }
-    }
-    const auto pos = ProjectScreenToLightView(sx, sy, wide_margin, view);
-    if (pos.x + light.radius <= 0.0F || pos.y + light.radius <= 0.0F ||
-        pos.x - light.radius >= view.dst_w || pos.y - light.radius >= view.dst_h ||
-        light.color_rgb == 0U)
-    {
-        return false;
-    }
-    light.x = pos.x;
-    light.y = pos.y;
-    if (animate && light.flicker_amp > kFlickerEpsilon && light.flicker_hz > kFlickerEpsilon)
-    {
-        constexpr float kTwoPi = 6.28318530718F;
-        const float time_sec = static_cast<float>(field.frame) / 30.0F;
-        light.intensity *=
-            1.0F + light.flicker_amp * std::sin(time_sec * light.flicker_hz * kTwoPi);
-    }
-    return light.intensity > kFlickerEpsilon;
 }
 
 void WarmPostFilterPipelines()

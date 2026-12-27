@@ -100,11 +100,14 @@ float3 mergeRay(float2 probe, int direction, float angleJitter, float invCount,
     bool refine = params.w >= 1.0 || (params.w > 0.0 && grid.z <= 8.0);
     if (!refine && !isC0)
     {
-        // Align march endpoint with the bilinearly interpolated far probe and clamp inside tile.
-        float2 farPos = (next + 0.5) * farStride;
-        float2 endPos = farPos + offset;
+        // Only empty far intervals can share one visibility ray. A lit corner can sit behind
+        // a wall even when the path to the interpolated endpoint is clear.
         float3 farLight = sampleFarBilinear(farSize, next, direction, invFarSize);
-        return march(start, endPos, farLight, invFieldSize, decayRate);
+        if (max3(farLight) <= 0.0)
+        {
+            float2 endPos = (next + 0.5) * farStride + offset;
+            return march(start, endPos, farLight, invFieldSize, decayRate);
+        }
     }
 
     // Bilinear fix: march from near interval start to each of the 4 far-probe interval starts.

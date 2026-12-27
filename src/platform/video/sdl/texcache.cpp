@@ -534,6 +534,12 @@ bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, u
 
 GPUTextureHandle CreateRgbaTexture(unsigned w, unsigned h, SDL_GPUTextureUsageFlags usage)
 {
+    // With no claimed window, SDL's Vulkan backend can move images on the internal
+    // submission for a new texture. Queue pending writes before that move, without waiting.
+    if (!ActiveGPU().res.window_claim)
+    {
+        SubmitCmd();
+    }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     const SDL_GPUTextureCreateInfo tex_info{
         .type = SDL_GPU_TEXTURETYPE_2D,
@@ -549,12 +555,11 @@ GPUTextureHandle CreateRgbaTexture(unsigned w, unsigned h, SDL_GPUTextureUsageFl
     return {dev, SDL_CreateGPUTexture(dev, &tex_info)};
 }
 
-GPUTextureHandle CreateAndUploadUpscaledTexture(SDL_GPUCommandBuffer* cmd, unsigned up_w,
-                                                unsigned up_h,
+GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
                                                 std::span<const std::uint32_t> pixels)
 {
     GPUTextureHandle tex = CreateRgbaTexture(up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    if (!tex || !UploadPixelsToTexture(cmd, tex.Get(), up_w, up_h, pixels))
+    if (!tex || !UploadPixelsToTexture(AcquireCmd(), tex.Get(), up_w, up_h, pixels))
     {
         return {};
     }
@@ -659,9 +664,8 @@ ComputeUpscaleUbo MakeComputeUbo(int src_w, int src_h, int scale,
     };
 }
 
-void DispatchUpscalePass(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
-                         SDL_GPUTexture* src, SDL_GPUTexture* dst, const ComputeUpscaleUbo& ubo,
-                         unsigned dispatch_w, unsigned dispatch_h)
+bool DispatchUpscalePass(SDL_GPUComputePipeline* pipe, SDL_GPUTexture* src, SDL_GPUTexture* dst,
+                         const ComputeUpscaleUbo& ubo, unsigned dispatch_w, unsigned dispatch_h)
 {
     const SDL_GPUStorageTextureReadWriteBinding rw_binding{
         .texture = dst,
@@ -672,10 +676,11 @@ void DispatchUpscalePass(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe
         .padding2 = 0U,
         .padding3 = 0U,
     };
+    auto* cmd = AcquireCmd();
     const ScopedComputePass pass(cmd, &rw_binding, 1U);
     if (!pass)
     {
-        return;
+        return false;
     }
     SDL_BindGPUComputePipeline(pass.Get(), pipe);
     const SDL_GPUTextureSamplerBinding samp{src, ActiveGPU().res.sampler.Get()};
@@ -684,11 +689,12 @@ void DispatchUpscalePass(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe
     const Uint32 gx = (dispatch_w + kComputeGroupSize - 1U) / kComputeGroupSize;
     const Uint32 gy = (dispatch_h + kComputeGroupSize - 1U) / kComputeGroupSize;
     SDL_DispatchGPUCompute(pass.Get(), gx, gy, 1U);
+    return true;
 }
 
-bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,
-                              SDL_GPUTexture* src_tex, SDL_GPUTexture* out_tex, int src_w,
-                              int src_h, int scale, const TexWindowParams& twin)
+bool DispatchMmpxComputeChain(SDL_GPUComputePipeline* pipe, SDL_GPUTexture* src_tex,
+                              SDL_GPUTexture* out_tex, int src_w, int src_h, int scale,
+                              const TexWindowParams& twin)
 {
     auto& gpu = ActiveGPU();
     constexpr SDL_GPUTextureUsageFlags kMidUsage =
@@ -707,13 +713,13 @@ bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline*
             gpu.tex_cache.tex_scale_compute_mid[mid_idx],
             gpu.tex_cache.tex_scale_compute_mid_w[mid_idx],
             gpu.tex_cache.tex_scale_compute_mid_h[mid_idx], next_w, next_h, kMidUsage);
-        if (mid == nullptr)
+        if (mid == nullptr ||
+            !DispatchUpscalePass(pipe, cur_src, mid,
+                                 MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
+                                 static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h)))
         {
             return false;
         }
-        DispatchUpscalePass(cmd, pipe, cur_src, mid,
-                            MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
-                            static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h));
         cur_src = mid;
         cur_w *= kScale2x;
         cur_h *= kScale2x;
@@ -721,13 +727,12 @@ bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline*
         cur_twin = {};
         mid_idx ^= 1U;
     }
-    DispatchUpscalePass(cmd, pipe, cur_src, out_tex,
-                        MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
-                        static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h));
-    return true;
+    return DispatchUpscalePass(pipe, cur_src, out_tex,
+                               MakeComputeUbo(cur_w, cur_h, kScale2x, cur_twin),
+                               static_cast<unsigned>(cur_w), static_cast<unsigned>(cur_h));
 }
 
-GPUTextureHandle BuildGPUComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, UpscalerComputeKind kind,
+GPUTextureHandle BuildGPUComputeUpscaledTexture(UpscalerComputeKind kind,
                                                 const TexWindowParams& twin, int src_w, int src_h,
                                                 int scale, std::span<const std::uint32_t> src_px)
 {
@@ -741,8 +746,7 @@ GPUTextureHandle BuildGPUComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, Upsca
         gpu.tex_cache.tex_scale_compute_src, gpu.tex_cache.tex_scale_compute_src_w,
         gpu.tex_cache.tex_scale_compute_src_h, static_cast<unsigned>(src_w),
         static_cast<unsigned>(src_h), SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    if (src_tex == nullptr || !UploadPixelsToTexture(cmd, src_tex, static_cast<unsigned>(src_w),
-                                                     static_cast<unsigned>(src_h), src_px))
+    if (src_tex == nullptr)
     {
         return {};
     }
@@ -750,14 +754,14 @@ GPUTextureHandle BuildGPUComputeUpscaledTexture(SDL_GPUCommandBuffer* cmd, Upsca
     const auto up_h = static_cast<unsigned>(src_h * scale);
     GPUTextureHandle out = CreateRgbaTexture(
         up_w, up_h, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
-    if (!out)
+    if (!out || !UploadPixelsToTexture(AcquireCmd(), src_tex, static_cast<unsigned>(src_w),
+                                       static_cast<unsigned>(src_h), src_px))
     {
         return {};
     }
-    FlushTextureUploadBatch(cmd);
-    const bool ok =
-        kind == UpscalerComputeKind::Mmpx &&
-        DispatchMmpxComputeChain(cmd, pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
+    FlushTextureUploadBatch();
+    const bool ok = kind == UpscalerComputeKind::Mmpx &&
+                    DispatchMmpxComputeChain(pipe, src_tex, out.Get(), src_w, src_h, scale, twin);
     return ok ? std::move(out) : GPUTextureHandle{};
 }
 
@@ -775,8 +779,7 @@ TexWindowParams BuildTexWindowParams(const SampledPageSpec& spec, const GPUVerte
     };
 }
 
-GPUTextureHandle BuildCPUUpscaledTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
-                                         const ITextureUpscaler& upscaler,
+GPUTextureHandle BuildCPUUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& upscaler,
                                          const TexWindowParams& twin_params,
                                          const SDL_Rect& texel_rect, std::size_t dst_pixels)
 {
@@ -798,7 +801,7 @@ GPUTextureHandle BuildCPUUpscaledTexture(SDL_GPUCommandBuffer* cmd, GPUContext& 
                       .dst = gpu.tex_cache.tex_scale_dst_scratch,
                       .scratch = mid_scratch});
     return CreateAndUploadUpscaledTexture(
-        cmd, static_cast<unsigned>(texel_rect.w * gpu.present.texture_scale),
+        static_cast<unsigned>(texel_rect.w * gpu.present.texture_scale),
         static_cast<unsigned>(texel_rect.h * gpu.present.texture_scale),
         gpu.tex_cache.tex_scale_dst_scratch);
 }
@@ -811,8 +814,7 @@ struct ReplacementResult
     bool authored_brightmap = false;
 };
 
-ReplacementResult ReplacementTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
-                                     const SDL_Rect& rect, std::size_t dst_pixels,
+ReplacementResult ReplacementTexture(GPUContext& gpu, const SDL_Rect& rect, std::size_t dst_pixels,
                                      const SampledPageSpec& spec, std::uint16_t clut,
                                      std::uint16_t item_key, std::uint64_t raw_vram_hash)
 {
@@ -848,8 +850,7 @@ ReplacementResult ReplacementTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
     }
     const auto up_w = static_cast<unsigned>(rect.w * kScale4x);
     const auto up_h = static_cast<unsigned>(rect.h * kScale4x);
-    out.albedo =
-        CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_dst_scratch);
+    out.albedo = CreateAndUploadUpscaledTexture(up_w, up_h, gpu.tex_cache.tex_scale_dst_scratch);
     if (!out.albedo)
     {
         return {};
@@ -857,12 +858,11 @@ ReplacementResult ReplacementTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
     if (has_normal && gpu.tex_cache.tex_scale_normal_scratch.size() == dst_pixels)
     {
         out.normal =
-            CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_normal_scratch);
+            CreateAndUploadUpscaledTexture(up_w, up_h, gpu.tex_cache.tex_scale_normal_scratch);
     }
     if (has_orm && gpu.tex_cache.tex_scale_orm_scratch.size() == dst_pixels)
     {
-        out.orm =
-            CreateAndUploadUpscaledTexture(cmd, up_w, up_h, gpu.tex_cache.tex_scale_orm_scratch);
+        out.orm = CreateAndUploadUpscaledTexture(up_w, up_h, gpu.tex_cache.tex_scale_orm_scratch);
     }
     return out;
 }
@@ -907,32 +907,30 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
     return true;
 }
 
-ReplacementResult BuildUpscaledTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
-                                       const ITextureUpscaler& upscaler,
+ReplacementResult BuildUpscaledTexture(GPUContext& gpu, const ITextureUpscaler& upscaler,
                                        const SampledPageSpec& spec, const GPUVertex& v,
                                        const SDL_Rect& texel_rect, const TexScaleKey& key,
                                        const TexWindowParams& twin_params, std::size_t dst_pixels)
 {
-    auto rep = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key,
-                                  key.tex_hash);
+    auto rep =
+        ReplacementTexture(gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key, key.tex_hash);
     if (!rep.albedo)
     {
         rep.authored_brightmap = false;
         rep.albedo = BuildGPUComputeUpscaledTexture(
-            cmd, upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
+            upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
             gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
     }
     if (!rep.albedo)
     {
-        rep.albedo =
-            BuildCPUUpscaledTexture(cmd, gpu, upscaler, twin_params, texel_rect, dst_pixels);
+        rep.albedo = BuildCPUUpscaledTexture(gpu, upscaler, twin_params, texel_rect, dst_pixels);
     }
     return rep;
 }
 
-const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
-                                        const GPUVertex& v, const SDL_Rect& texel_rect,
-                                        const TexScaleKey& key, std::uint64_t pinned_clock)
+const TexScaleEntry* BuildUpscaledEntry(const SampledPageSpec& spec, const GPUVertex& v,
+                                        const SDL_Rect& texel_rect, const TexScaleKey& key,
+                                        std::uint64_t pinned_clock)
 {
     auto& gpu = ActiveGPU();
     const ITextureUpscaler* upscaler =
@@ -957,8 +955,8 @@ const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const Sampled
 
     const auto base_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(base_bytes, pinned_clock);
-    auto rep = BuildUpscaledTexture(cmd, gpu, *upscaler, spec, v, texel_rect, key, twin_params,
-                                    dst_pixels);
+    auto rep =
+        BuildUpscaledTexture(gpu, *upscaler, spec, v, texel_rect, key, twin_params, dst_pixels);
     const std::uint64_t t1 = SDL_GetPerformanceCounter();
     if (gpu.present.perf_freq > 0U)
     {
@@ -994,9 +992,9 @@ const TexScaleEntry* TouchScaledTexture(GPUContext& gpu, const TexScaleKey& key)
     return &it->second;
 }
 
-const TexScaleEntry* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GPUVertex& v,
-                                            const SDL_Rect& isolated, std::uint64_t pinned_clock,
-                                            SDL_Rect& out_texel_rect, std::uint16_t item_key)
+const TexScaleEntry* ResolveUpscaledTexture(const GPUVertex& v, const SDL_Rect& isolated,
+                                            std::uint64_t pinned_clock, SDL_Rect& out_texel_rect,
+                                            std::uint16_t item_key)
 {
     auto& gpu = ActiveGPU();
     if (gpu.decode_psx_fn == nullptr || gpu.resolve_upscaler_fn == nullptr ||
@@ -1042,7 +1040,7 @@ const TexScaleEntry* ResolveUpscaledTexture(SDL_GPUCommandBuffer* cmd, const GPU
     {
         return cached;
     }
-    return BuildUpscaledEntry(cmd, spec, v, out_texel_rect, key, pinned_clock);
+    return BuildUpscaledEntry(spec, v, out_texel_rect, key, pinned_clock);
 }
 
 } // namespace
@@ -1358,12 +1356,22 @@ namespace
 
 constexpr std::uint16_t kInvalidPageKey = 0xFFFFU;
 
+// Batch pinning keeps the textures alive, but the dense cache can move its entries on insert
+// or eviction. A run retains only the resolved GPU bindings.
+struct ResolvedTexScale
+{
+    SDL_GPUTexture* tex = nullptr;
+    SDL_GPUTexture* normal_tex = nullptr;
+    SDL_GPUTexture* orm_tex = nullptr;
+    bool authored_brightmap = false;
+};
+
 struct PrevRunState
 {
     std::uint16_t page = kInvalidPageKey;
     std::uint16_t clut = 0U;
     std::uint32_t twin = 0U;
-    const TexScaleEntry* entry = nullptr;
+    ResolvedTexScale textures{};
     SDL_Rect rect{0, 0, 0, 0};
     bool isolated = false;
     std::uint16_t item_key = 0U;
@@ -1372,7 +1380,7 @@ struct PrevRunState
 bool MatchesPrevRun(const GPUVertex& v, std::uint16_t page_key, const SDL_Rect& isolated,
                     const PrevRunState& prev) noexcept
 {
-    if (prev.entry == nullptr || page_key != prev.page || v.clut != prev.clut ||
+    if (prev.textures.tex == nullptr || page_key != prev.page || v.clut != prev.clut ||
         v.twin != prev.twin)
     {
         return false;
@@ -1386,20 +1394,17 @@ bool MatchesPrevRun(const GPUVertex& v, std::uint16_t page_key, const SDL_Rect& 
             v.u_max < (prev.rect.x + prev.rect.w) && v.v_max < (prev.rect.y + prev.rect.h));
 }
 
-void AppendBatchTexRun(std::size_t index_start, const TexScaleEntry* entry, const SDL_Rect& rect,
-                       int run_scale, PsxBlendMode blend)
+void AppendBatchTexRun(std::size_t index_start, const ResolvedTexScale& textures,
+                       const SDL_Rect& rect, int run_scale, PsxBlendMode blend)
 {
-    auto* tex = entry ? entry->texture.Get() : nullptr;
-    auto* normal_tex = entry ? entry->normal_tex.Get() : nullptr;
-    auto* orm_tex = entry ? entry->orm_tex.Get() : nullptr;
+    const auto& [tex, normal_tex, orm_tex, authored] = textures;
     auto& runs = ActiveGPU().batch.batch_tex_runs;
     if (!runs.empty())
     {
         BatchTexRun& last = runs.back();
         if (last.blend == blend && last.tex == tex && last.normal_tex == normal_tex &&
-            last.orm_tex == orm_tex && last.scale == run_scale && last.texel_rect.x == rect.x &&
-            last.texel_rect.y == rect.y && last.texel_rect.w == rect.w &&
-            last.texel_rect.h == rect.h)
+            last.orm_tex == orm_tex && last.authored_brightmap == authored &&
+            last.scale == run_scale && SDL_RectsEqual(&last.texel_rect, &rect))
         {
             last.index_count += static_cast<std::uint32_t>(kTriIndices);
             return;
@@ -1414,7 +1419,7 @@ void AppendBatchTexRun(std::size_t index_start, const TexScaleEntry* entry, cons
         rect,
         run_scale,
         blend,
-        entry && entry->authored_brightmap,
+        authored,
     });
 }
 
@@ -1445,11 +1450,10 @@ void SetTextureUpscaler(DecodePsxFn decode_fn, ResolveUpscalerFn resolve_fn) noe
 
 constexpr std::size_t kRunLruSlots = 8U;
 
-const TexScaleEntry* ResolveRunWithLru(SDL_GPUCommandBuffer* cmd, const GPUVertex& v,
-                                       std::uint64_t pinned_clock,
-                                       std::array<PrevRunState, kRunLruSlots>& lru,
-                                       std::size_t& next_slot, SDL_Rect& out_rect,
-                                       std::uint16_t item_key)
+ResolvedTexScale ResolveRunWithLru(const GPUVertex& v, std::uint64_t pinned_clock,
+                                   std::array<PrevRunState, kRunLruSlots>& lru,
+                                   std::size_t& next_slot, SDL_Rect& out_rect,
+                                   std::uint16_t item_key)
 {
     const auto page_key = static_cast<std::uint16_t>(v.tpage & kTpagePageMask);
     const auto isolated = IsolatedSpriteRect(v);
@@ -1458,19 +1462,24 @@ const TexScaleEntry* ResolveRunWithLru(SDL_GPUCommandBuffer* cmd, const GPUVerte
         if (item_key == lru[idx].item_key && MatchesPrevRun(v, page_key, isolated, lru[idx]))
         {
             out_rect = lru[idx].rect;
-            const auto* hit = lru[idx].entry;
             if (idx != 0U)
             {
                 std::swap(lru[0], lru[idx]);
             }
             ++ActiveGPU().tex_cache.tex_scale_hits;
-            return hit;
+            return lru[0].textures;
         }
     }
-    const auto* entry = ResolveUpscaledTexture(cmd, v, isolated, pinned_clock, out_rect, item_key);
-    lru[next_slot] = {page_key, v.clut, v.twin, entry, out_rect, isolated.w > 0, item_key};
+    const auto* entry = ResolveUpscaledTexture(v, isolated, pinned_clock, out_rect, item_key);
+    if (entry == nullptr)
+    {
+        return {};
+    }
+    const ResolvedTexScale textures{entry->texture.Get(), entry->normal_tex.Get(),
+                                    entry->orm_tex.Get(), entry->authored_brightmap};
+    lru[next_slot] = {page_key, v.clut, v.twin, textures, out_rect, isolated.w > 0, item_key};
     next_slot = (next_slot + 1U) % lru.size();
-    return entry;
+    return textures;
 }
 
 bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
@@ -1479,9 +1488,8 @@ bool SameTriangleTexState(const GPUVertex& a, const GPUVertex& b) noexcept
            a.v_min == b.v_min && a.u_max == b.u_max && a.v_max == b.v_max;
 }
 
-void AppendDrawRunTexScales(SDL_GPUCommandBuffer* cmd, const BatchDrawRun& draw_run,
-                            std::uint64_t pinned_clock, std::array<PrevRunState, kRunLruSlots>& lru,
-                            std::size_t& next_slot)
+void AppendDrawRunTexScales(const BatchDrawRun& draw_run, std::uint64_t pinned_clock,
+                            std::array<PrevRunState, kRunLruSlots>& lru, std::size_t& next_slot)
 {
     auto& gpu = ActiveGPU();
     const bool overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
@@ -1499,18 +1507,17 @@ void AppendDrawRunTexScales(SDL_GPUCommandBuffer* cmd, const BatchDrawRun& draw_
             continue;
         }
         prev_v = &v;
-        const TexScaleEntry* entry = nullptr;
+        ResolvedTexScale textures{};
         SDL_Rect rect{0, 0, 0, 0};
         if ((v.tpage & kTpageNoTextureBit) == 0U && TexturePolicyApplies(policy, v, overlay))
         {
-            entry =
-                ResolveRunWithLru(cmd, v, pinned_clock, lru, next_slot, rect, draw_run.item_key);
+            textures = ResolveRunWithLru(v, pinned_clock, lru, next_slot, rect, draw_run.item_key);
         }
-        AppendBatchTexRun(i, entry, rect, entry != nullptr ? tex_scale : 0, draw_run.blend);
+        AppendBatchTexRun(i, textures, rect, textures.tex ? tex_scale : 0, draw_run.blend);
     }
 }
 
-void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
+void PrepareBatchTexScaleRuns()
 {
     auto& gpu = ActiveGPU();
     gpu.batch.batch_tex_runs.clear();
@@ -1519,9 +1526,9 @@ void PrepareBatchTexScaleRuns(SDL_GPUCommandBuffer* cmd)
     std::size_t next_slot = 0U;
     for (const BatchDrawRun& draw_run : gpu.batch.batch_runs)
     {
-        AppendDrawRunTexScales(cmd, draw_run, pinned_clock, lru, next_slot);
+        AppendDrawRunTexScales(draw_run, pinned_clock, lru, next_slot);
     }
-    FlushTextureUploadBatch(cmd);
+    FlushTextureUploadBatch();
 }
 
 bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)

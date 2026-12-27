@@ -344,14 +344,19 @@ bool cornerPairValid(float4 cE, bool centerOpaque, float4 cA, float4 cB, float d
     return true;
 }
 
-float4 applyCornerBlend(float4 cE, bool centerOpaque, float4 cA, float4 cB, float dCorner,
-                        float radius, float aa)
+// Return the neighbor coverage so authored light follows the same contour as the color.
+float applyCornerBlend(inout float4 cE, bool centerOpaque, float4 cA, float4 cB, float dCorner,
+                       float radius, float aa)
 {
     float3 midRgb = 0.5 * (cA.rgb + cB.rgb);
     if (!centerOpaque)
-        return float4(midRgb, cA.a >= 0.5 ? 1.0 : 0.0);
-    float t = 1.0 - smoothstep(radius - aa, radius + aa, dCorner);
-    return float4(lerp(cE.rgb, midRgb, t), cE.a);
+    {
+        cE = float4(midRgb, cA.a >= 0.5 ? 1.0 : 0.0);
+        return 1.0;
+    }
+    float weight = 1.0 - smoothstep(radius - aa, radius + aa, dCorner);
+    cE.rgb = lerp(cE.rgb, midRgb, weight);
+    return weight;
 }
 
 bool samplePixelArtSmoothVram(PsxVertOut v, int2 refCoord, float2 subUv, float2 uvFwidth,
@@ -398,13 +403,13 @@ bool samplePixelArtSmoothVram(PsxVertOut v, int2 refCoord, float2 subUv, float2 
             perceptualColorDistSq(texColor.rgb, cOppDiag.rgb) < kCornerSimSq)
             return true;
     }
-    texColor = applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
+    applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
     return true;
 }
 
 bool samplePixelArtSmoothUpscaled(PsxVertOut v, int2 refUp, int upScale, int upShift, float2 subUv,
                                   float2 uvFwidth, uint level, bool isSemiTrans,
-                                  inout float4 texColor)
+                                  bool brightmap, inout float4 texColor, inout float3 emissive)
 {
     float radius = pixelSmoothRadius(level);
     float aa = clamp(max(uvFwidth.x, uvFwidth.y) * 0.65, 0.02, 0.22);
@@ -417,9 +422,9 @@ bool samplePixelArtSmoothUpscaled(PsxVertOut v, int2 refUp, int upScale, int upS
 
     int sx = subUv.x < 0.5 ? -1 : 1;
     int sy = subUv.y < 0.5 ? -1 : 1;
-    float3 dummy;
+    float3 emA, emB, dummy;
     float4 cA = fetchUpscaledTexelAt(v, clampUpTapToPage(v, refUp + int2(sx, 0), refUp, upScale),
-                                     upScale, upShift, false, dummy);
+                                     upScale, upShift, brightmap, emA);
     if (!isTexelOpaque(cA))
         return centerOpaque;
     float dEASq = 0.0;
@@ -433,7 +438,7 @@ bool samplePixelArtSmoothUpscaled(PsxVertOut v, int2 refUp, int upScale, int upS
     }
 
     float4 cB = fetchUpscaledTexelAt(v, clampUpTapToPage(v, refUp + int2(0, sy), refUp, upScale),
-                                     upScale, upShift, false, dummy);
+                                     upScale, upShift, brightmap, emB);
     if (!cornerPairValid(texColor, centerOpaque, cA, cB, dEASq, isSemiTrans))
         return centerOpaque;
 
@@ -453,7 +458,9 @@ bool samplePixelArtSmoothUpscaled(PsxVertOut v, int2 refUp, int upScale, int upS
             perceptualColorDistSq(texColor.rgb, cOppDiag.rgb) < kCornerSimSq)
             return true;
     }
-    texColor = applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
+    float weight = applyCornerBlend(texColor, centerOpaque, cA, cB, dCorner, radius, aa);
+    if (brightmap)
+        emissive = lerp(emissive, 0.5 * (emA + emB), weight);
     return true;
 }
 
@@ -506,6 +513,7 @@ float4 main(
         bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && isPoly) ||
                            (texPolicy == 2u && !isPoly) || isSmart;
         bool useTexFilter = policyMatch && (effectiveFilter != 0u);
+        bool usePixelSmooth = policyMatch && pixelSmooth > 0u && !isFontPage && !isOverlay;
         float rscale = float(max(fragUbo.fragCtrl.w, 1u));
         float uvBias = fragUbo.fragCtrl.w > 1u ? (1.0 / 4096.0) : (1.0 / 512.0);
         float2 stableUV = v.rawUV + float2(uvBias, uvBias);
@@ -536,8 +544,8 @@ float4 main(
             bool brightmap = (fragUbo.fragCtrl.z & 65536u) != 0u
                 ? ((fragUbo.fragCtrl.z & 131072u) != 0u && !isFontPage && !panel)
                 : fragUbo.brightmapKeys.x >= 0;
-            texColor = fetchUpscaledTexelAt(v, nearestUp, upScale, upShift,
-                                            brightmap && !useTexFilter && !isSmartTerrain, emissive);
+            bool centerEmission = brightmap && !isSmartTerrain && (!useTexFilter || usePixelSmooth);
+            texColor = fetchUpscaledTexelAt(v, nearestUp, upScale, upShift, centerEmission, emissive);
             int2 minUp = v.uvBounds.xy * upScale;
             int2 maxUp = (v.uvBounds.zw + int2(1, 1)) * upScale - int2(1, 1);
             int2 refUp = clamp(nearestUp, minUp, maxUp);
@@ -604,11 +612,11 @@ float4 main(
                     emissive = emAccum / covSum;
                 }
             }
-            else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
+            else if (usePixelSmooth)
             {
                 float2 subUv = clamp(upCenterUV * upScaleF - float2(refUp), float2(0.0, 0.0), float2(1.0, 1.0));
                 if (!samplePixelArtSmoothUpscaled(v, refUp, upScale, upShift, subUv, uvFwidth * upScaleF,
-                                                  pixelSmooth, isSemiTrans, texColor))
+                                                  pixelSmooth, isSemiTrans, brightmap, texColor, emissive))
                 {
                     discard;
                 }
@@ -712,7 +720,7 @@ float4 main(
                 float4 h = fetchTexelAt(v, clampTapToPage(v, refCoord + int2(0, 1), refCoord));
                 texColor = float4(applySmartCas(filtered, b, d, f, h), outAlpha);
             }
-            else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
+            else if (usePixelSmooth)
             {
                 float2 subUv = clamp(stableUV - float2(refCoord), float2(0.0, 0.0), float2(1.0, 1.0));
                 if (!samplePixelArtSmoothVram(v, refCoord, subUv, uvFwidth, pixelSmooth, isSemiTrans,
