@@ -688,6 +688,18 @@ bool IsVictoryResultsActive(const Session& app, int* ui_step_out = nullptr,
     return active;
 }
 
+std::uint16_t ResolveConfirmActionMask(const Session& app) noexcept
+{
+    if (app.game != nullptr && app.game->gameplay.read_confirm_mask != nullptr)
+    {
+        if (const std::uint16_t mask = app.game->gameplay.read_confirm_mask(); mask != 0U)
+        {
+            return mask;
+        }
+    }
+    return psx::detail::kCross;
+}
+
 unsigned FastForwardSpeed(const Session& app)
 {
     if (SessionAssistsLocked(app))
@@ -1338,13 +1350,14 @@ private:
         int victory_mode = 0;
         const bool in_victory = live_input && !m_app.options.vanilla &&
                                 IsVictoryResultsActive(m_app, &victory_step, &victory_mode);
+        const std::uint16_t confirm_mask = ResolveConfirmActionMask(m_app);
         step_pads.port1 = m_victory_guard.Apply(step_pads.port1, in_victory, victory_step,
-                                                victory_mode, psx::detail::kCross);
+                                                victory_mode, confirm_mask);
         step_pads.port1 =
             m_turbo_confirm.Apply(step_pads.port1,
                                   !SessionAssistsLocked(m_app) && live_input && !in_victory &&
                                       Windowed(m_app.options) && m_app.settings.turbo_confirm,
-                                  m_app.frame, psx::detail::kCross);
+                                  m_app.frame, confirm_mask);
         return step_pads;
     }
 

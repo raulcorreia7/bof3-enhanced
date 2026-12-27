@@ -67,7 +67,7 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
 std::uint16_t VictoryInputGuard::Apply(std::uint16_t raw_port1, bool in_victory, int ui_step,
                                        int ui_mode, std::uint16_t confirm_bit) noexcept
 {
-    if (!in_victory)
+    if (!in_victory || confirm_bit == 0U)
     {
         Reset();
         return raw_port1;
@@ -87,7 +87,7 @@ std::uint16_t VictoryInputGuard::Apply(std::uint16_t raw_port1, bool in_victory,
     }
     // Retail battle_victory.c checks g_PadStates[0].held != 0 (any button), which under
     // fast-cd-load causes a single tap or held direction/shoulder to blow past EXP and loot.
-    // On static wait panels, restrict input to confirm_bit (X) and require a fresh press.
+    // On static wait panels, restrict input to the mapped Confirm action and require a fresh press.
     const bool is_static_wait =
         (ui_step == kExpStep && ui_mode == kExpWaitMode) ||
         (ui_step == kRewardsStep && (ui_mode == kRewardsPreMode || ui_mode == kRewardsWaitMode));

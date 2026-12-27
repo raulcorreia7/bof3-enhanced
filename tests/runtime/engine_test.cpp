@@ -1879,25 +1879,27 @@ void CheckFriendlyCliFlagsAndHelp()
     CHECK(s2.vsync_mode == platform::gfx::kVsyncOff);
     CHECK(s2.internal_res == 0U);
 
-    // VictoryInputGuard requires a fresh X press per victory stage and ignores stray buttons.
+    // VictoryInputGuard requires a fresh mapped Confirm press per stage and ignores stray buttons.
     {
         constexpr std::uint16_t kCross = 0x4000U;
+        constexpr std::uint16_t kCircle = 0x2000U;
         constexpr std::uint16_t kUp = 0x0010U;
         VictoryInputGuard guard{};
-        // Entering EXP wait (0, 2) while X is still held from battle must mask until release.
+        // Entering EXP wait (0, 2) while Confirm is still held from battle must mask until release.
         CHECK(guard.Apply(kCross, true, 0, 2, kCross) == 0U);
         CHECK(guard.Apply(kCross, true, 0, 2, kCross) == 0U);
-        // Releasing X rearms; stray D-pad hold on static wait panel is still masked.
+        // Releasing Confirm rearms; stray D-pad hold on static wait panel is still masked.
         CHECK(guard.Apply(kUp, true, 0, 2, kCross) == 0U);
         CHECK(guard.Apply(kUp, true, 0, 2, kCross) == 0U);
-        // Fresh X press advances EXP panel.
+        // Fresh Confirm press advances EXP panel.
         CHECK(guard.Apply(kCross, true, 0, 2, kCross) == kCross);
-        // Transitioning into Zenny/Loot wait (2, 1) while still holding X must wait for release.
-        CHECK(guard.Apply(kCross, true, 2, 1, kCross) == 0U);
-        CHECK(guard.Apply(0U, true, 2, 1, kCross) == 0U);
-        CHECK(guard.Apply(kCross, true, 2, 1, kCross) == kCross);
+        // Transitioning into Zenny/Loot wait (2, 1) with Confirm remapped to Circle:
+        // unmapped Cross is ignored, while a fresh Circle press advances.
+        CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == 0U);
+        CHECK(guard.Apply(kCross, true, 2, 1, kCircle) == 0U);
+        CHECK(guard.Apply(kCircle, true, 2, 1, kCircle) == kCircle);
         // Outside victory, inputs pass straight through unmodified.
-        CHECK(guard.Apply(kUp | kCross, false, 0, 0, kCross) == (kUp | kCross));
+        CHECK(guard.Apply(kUp | kCross, false, 0, 0, kCircle) == (kUp | kCross));
     }
 
     const Options uncapped =

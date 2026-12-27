@@ -1,6 +1,7 @@
 #include "runtime/gameplay.h"
 
 #include "console/cdrom/disc.h"
+#include "console/pad_bits.h"
 #include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
@@ -35,6 +36,7 @@ extern "C"
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
     int CheatReadVictoryStage(int* ui_step, int* ui_mode);
+    std::uint16_t CheatReadConfirmMask(void);
     void CheatPlaySpellCritVoice(int actor);
     void CheatTriggerSpellCritFlash(int actor);
     // NOLINTBEGIN(readability-identifier-naming)
@@ -423,6 +425,12 @@ bool ReadVictoryStage(int& ui_step, int& ui_mode)
     return CheatReadVictoryStage(&ui_step, &ui_mode) != 0;
 }
 
+std::uint16_t ReadConfirmMask()
+{
+    const std::uint16_t mask = psx::detail::FromPsyqMask(CheatReadConfirmMask());
+    return mask != 0U ? mask : psx::detail::kCross;
+}
+
 } // namespace
 
 runtime::Gameplay GameplayServices() noexcept
@@ -459,6 +467,7 @@ runtime::Gameplay GameplayServices() noexcept
         .reset_feedback = &ResetFeedback,
         .read_effective_dragon_tier = &ReadEffectiveDragonTier,
         .read_victory_stage = &ReadVictoryStage,
+        .read_confirm_mask = &ReadConfirmMask,
     };
 }
 

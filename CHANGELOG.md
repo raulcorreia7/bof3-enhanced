@@ -49,8 +49,9 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **Victory Screen Confirmation & Battle-Entry Hardening**
-  - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit X-button
-    confirmation instead of skipping through on held input.
+  - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
+    action input (respecting in-game and host button remapping) instead of skipping through on held
+    input.
   - Hardened battle-entry and reinforcement spawns against stale pending spawns, unready/null area
     maps, null encounter tables, and invalid enemy IDs across both regular gameplay and Dev Room
     arena launches.

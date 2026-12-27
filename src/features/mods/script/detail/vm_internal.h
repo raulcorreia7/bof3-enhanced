@@ -260,18 +260,15 @@ struct VmImpl
                    std::ranges::any_of(m_capabilities, [capability](const std::string& cap)
                                        { return cap == capability; });
         }
-        return std::ranges::any_of(m_capabilities,
-                                   [capability](const std::string& cap)
+        return std::ranges::any_of(m_capabilities, [capability](const std::string& cap)
                                    { return cap == capability || cap == kUnrestrictedCapability; });
     }
 
     [[nodiscard]] bool HasInternal(std::string_view path) const
     {
         return HasCapability(kInternalsCapability) &&
-               std::ranges::any_of(
-                   m_internals,
-                   [path](const std::string& item)
-                   { return item == path || item == kUnrestrictedCapability; });
+               std::ranges::any_of(m_internals, [path](const std::string& item)
+                                   { return item == path || item == kUnrestrictedCapability; });
     }
 
     [[nodiscard]] bool IsDisabled() const noexcept

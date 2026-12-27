@@ -44,6 +44,7 @@ extern "C"
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(s32* x, s32* y);
     int CheatReadVictoryStage(int* ui_step, int* ui_mode);
+    std::uint16_t CheatReadConfirmMask(void);
 }
 
 enum : std::uint16_t
@@ -314,6 +315,11 @@ int CheatReadVictoryStage(int* ui_step, int* ui_mode)
         *ui_mode = static_cast<int>(g_Battle.ui_mode);
     }
     return 1;
+}
+
+std::uint16_t CheatReadConfirmMask(void)
+{
+    return g_InputMasks[INPUT_SLOT_CONFIRM];
 }
 
 int ReadPartyPosition(s32* x, s32* y)
