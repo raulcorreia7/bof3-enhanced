@@ -534,25 +534,9 @@ bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, u
 
 GPUTextureHandle CreateRgbaTexture(unsigned w, unsigned h, SDL_GPUTextureUsageFlags usage)
 {
-    // With no claimed window, SDL's Vulkan backend can move images on the internal
-    // submission for a new texture. Queue pending writes before that move, without waiting.
-    if (!ActiveGPU().res.window_claim)
-    {
-        SubmitCmd();
-    }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    const SDL_GPUTextureCreateInfo tex_info{
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = usage,
-        .width = w,
-        .height = h,
-        .layer_count_or_depth = 1,
-        .num_levels = 1,
-        .sample_count = SDL_GPU_SAMPLECOUNT_1,
-        .props = 0,
-    };
-    return {dev, SDL_CreateGPUTexture(dev, &tex_info)};
+    return {dev, CreateFrameTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                      SDL_GPU_SAMPLECOUNT_1, usage)};
 }
 
 GPUTextureHandle CreateAndUploadUpscaledTexture(unsigned up_w, unsigned up_h,
@@ -676,7 +660,7 @@ bool DispatchUpscalePass(SDL_GPUComputePipeline* pipe, SDL_GPUTexture* src, SDL_
         .padding2 = 0U,
         .padding3 = 0U,
     };
-    auto* cmd = AcquireCmd();
+    const auto cmd = AcquireCmd();
     const ScopedComputePass pass(cmd, &rw_binding, 1U);
     if (!pass)
     {
@@ -1538,7 +1522,7 @@ bool UploadMoviePixels(SDL_GPUTexture* texture, const MovieFrame& frame)
     {
         return false;
     }
-    auto* cmd = AcquireCmd();
+    const auto cmd = AcquireCmd();
     if (cmd == nullptr ||
         !UploadPixelsToTexture(cmd, texture, frame.width, frame.height, frame.pixels))
     {

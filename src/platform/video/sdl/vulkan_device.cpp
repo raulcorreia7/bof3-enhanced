@@ -85,7 +85,7 @@ namespace detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
-                                  std::uint32_t uniform_buffers)
+                                  std::uint32_t uniform_buffers, std::uint32_t storage_textures)
 {
     if ((SDL_GetGPUShaderFormats(dev) & SDL_GPU_SHADERFORMAT_SPIRV) == 0U)
     {
@@ -99,6 +99,7 @@ SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, 
     info.code_size = len;
     info.entrypoint = "main";
     info.num_samplers = samplers;
+    info.num_storage_textures = storage_textures;
     info.num_uniform_buffers = uniform_buffers;
     SDL_GPUShader* shader = SDL_CreateGPUShader(dev, &info);
     if (shader == nullptr)

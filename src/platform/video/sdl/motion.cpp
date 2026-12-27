@@ -1764,8 +1764,8 @@ void UploadBatchDstCopyIfNeeded(SDL_GPUCommandBuffer* cmd, FieldMotion& motion,
     }
 }
 
-void DispatchMidpointAuxPasses(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
-                               psx::SceneLayer scene_layer, Uint32 vbuf_off, float units_per_pixel)
+void DispatchMidpointAuxPasses(FrameCommands cmd, GPUContext& gpu, psx::SceneLayer scene_layer,
+                               Uint32 vbuf_off, float units_per_pixel)
 {
     const bool lighting = gpu.LightingEnabled();
     const bool battle_reveal = gpu.present.BattleRevealEnabled();
@@ -1784,7 +1784,7 @@ void DispatchMidpointAuxPasses(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
     }
 }
 
-void DispatchFractionalBatchDraw(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
+void DispatchFractionalBatchDraw(FrameCommands cmd, GPUContext& gpu, FieldMotion& motion,
                                  const FieldMotion::MotionBatch& batch, Uint32 vbuf_off,
                                  Uint32 ibuf_off, const SDL_Rect& clip)
 {
@@ -1809,7 +1809,7 @@ void DispatchFractionalBatchDraw(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, Fie
     DispatchMidpointAuxPasses(cmd, gpu, batch.scene_layer, vbuf_off, 1.0F);
 }
 
-bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
+bool ReplayFractionalBatch(FrameCommands cmd, GPUContext& gpu, FieldMotion& motion,
                            const FieldMotion::MotionBatch& batch)
 {
     const auto& frac = motion.fractional;
@@ -1917,7 +1917,7 @@ bool TryDeferFractionalMidpoint(GPUContext& gpu, FieldMotion& motion, bool needs
     return !motion.target_is_midpoint && motion.rendered_alpha < 0.0F;
 }
 
-void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled)
+void DrawFieldMidpoint(FrameCommands cmd, bool needs_dst, bool draw_upscaled)
 {
     auto& gpu = ActiveGPU();
     auto& motion = gpu.motion_state.motion;
@@ -1985,8 +1985,7 @@ bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
     return std::fabs(alpha - rendered) > kAlphaEps;
 }
 
-[[nodiscard]] bool ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
-                                           FieldMotion& motion)
+[[nodiscard]] bool ReplayFractionalBatches(FrameCommands cmd, GPUContext& gpu, FieldMotion& motion)
 {
     const ScopedBatchState saved(gpu);
     auto& frac = motion.fractional;
@@ -2029,7 +2028,7 @@ bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
     return drew_any;
 }
 
-void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
+void PrepareFractionalMotionForPresent(FrameCommands cmd)
 {
     auto& gpu = ActiveGPU();
     float alpha = 0.0F;

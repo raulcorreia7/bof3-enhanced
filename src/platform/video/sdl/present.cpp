@@ -655,8 +655,8 @@ void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline
 
 } // namespace
 
-void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
-                           const SDL_Rect& orig_src_rect, const SDL_Rect& dst_rect, int page_y)
+void RunLayerCompositePass(FrameCommands cmd, PassSource& cur, const SDL_Rect& orig_src_rect,
+                           const SDL_Rect& dst_rect, int page_y)
 {
     auto& gpu = ActiveGPU();
     const LayerIsolationDebugMode mode = gpu.present.layer_isolation_debug;
@@ -731,7 +731,7 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
            present.light_controls.diorama_details ? SceneColor::DisplayRgb : SceneColor::GameRgb};
 }
 
-void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page)
+void FlattenLayerPagesToWideTarget(FrameCommands cmd, std::size_t page)
 {
     auto& gpu = ActiveGPU();
     if (gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite ||
@@ -827,10 +827,9 @@ void DrawDisplayOutput(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                            static_cast<Uint32>(sizeof(hdr_ubo)));
 }
 
-void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
-                     SDL_GPUTextureFormat target_fmt, SDL_GPUTexture* src_tex,
-                     const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
-                     const SDL_Rect& dst_rect)
+void DrawPresentPass(FrameCommands cmd, SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
+                     SDL_GPUTexture* src_tex, const SDL_Rect& src_rect, unsigned src_tex_w,
+                     unsigned src_tex_h, const SDL_Rect& dst_rect)
 {
     if (!ActiveGPU().res.linear_sampler || dst_rect.w <= 0 || dst_rect.h <= 0 || src_rect.w <= 0 ||
         src_rect.h <= 0)
@@ -1086,7 +1085,7 @@ SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
     return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
 }
 
-void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+void BlitDisplayToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
                             SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                             SDL_GPUTexture* rgb24)
 {
@@ -1138,9 +1137,9 @@ bool EnsurePausedSceneTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
         return true;
     }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    t.paused_scene_tex.Reset(
-        dev, CreateTexture2D(dev, sc_w, sc_h, fmt,
-                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    t.paused_scene_tex.Reset(dev, CreateFrameTexture2D(dev, sc_w, sc_h, fmt, SDL_GPU_SAMPLECOUNT_1,
+                                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER));
     t.paused_scene_cached_gen = 0U;
     if (!t.paused_scene_tex)
     {
@@ -1170,7 +1169,7 @@ void BlitCachedPausedScene(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src, SDL_G
     SDL_BlitGPUTexture(cmd, &blit);
 }
 
-void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                         SDL_GPUTexture* rgb24, PresentMode mode = PresentMode::Running)
 {
@@ -1334,7 +1333,8 @@ SDL_GPUTexture* EnsureCompositeTexture(unsigned w, unsigned h, SDL_GPUTextureFor
     }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     ActiveGPU().targets.composite_tex.Reset(
-        dev, CreateTexture2D(dev, w, h, format,
+        dev,
+        CreateFrameTexture2D(dev, w, h, format, SDL_GPU_SAMPLECOUNT_1,
                              SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
     ActiveGPU().targets.composite_tex_w = ActiveGPU().targets.composite_tex ? w : 0U;
     ActiveGPU().targets.composite_tex_h = ActiveGPU().targets.composite_tex ? h : 0U;
@@ -1377,7 +1377,7 @@ bool HasVisibleSwapchain() noexcept
     return (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
 }
 
-void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24, PresentMode mode)
+void PresentToVisibleSwapchain(FrameCommands cmd, SDL_GPUTexture* rgb24, PresentMode mode)
 {
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
@@ -1434,7 +1434,7 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible, mode);
     if (visible)
     {
-        SDL_GPUCommandBuffer* cmd = AcquireCmd();
+        const auto cmd = AcquireCmd();
         if (cmd == nullptr)
         {
             return;
@@ -1643,22 +1643,10 @@ unsigned char* AllocCapturedFrame(int& width, int& height)
 
 namespace
 {
-void FlushCaptureSource()
-{
-    Draw_FlushBuffer();
-    if (!ActiveGPU().res.window_claim)
-    {
-        // Without a swapchain, SDL Vulkan can relocate live textures when a new
-        // capture or post target is created. Queue pending scene writes before
-        // those allocation submits. No host wait is needed for queue ordering.
-        SubmitCmd();
-    }
-}
-
 unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureFormat fmt,
                                       HdrSwapchainMode encoding)
 {
-    FlushCaptureSource();
+    Draw_FlushBuffer();
     SDL_GPUTexture* target =
         EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), fmt);
     if (target == nullptr)
@@ -1666,7 +1654,7 @@ unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureForma
         return nullptr;
     }
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(false);
-    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    const auto cmd = AcquireCmd();
     if (cmd == nullptr)
     {
         return nullptr;
@@ -1699,8 +1687,8 @@ bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
 
 unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& height)
 {
-    FlushCaptureSource();
-    auto* cmd = AcquireCmd();
+    Draw_FlushBuffer();
+    const auto cmd = AcquireCmd();
     if (cmd == nullptr)
     {
         return nullptr;
@@ -1811,7 +1799,7 @@ extern "C"
     unsigned char* PsxBackend_VideoAllocCapturedFrame(int* w, int* h)
     {
         Draw_FlushBuffer();
-        if (SDL_GPUCommandBuffer* cmd = AcquireCmd())
+        if (const auto cmd = AcquireCmd())
         {
             if (!ActiveGPU().display_rgb24)
             {

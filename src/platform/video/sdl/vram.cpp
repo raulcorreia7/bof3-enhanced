@@ -40,7 +40,8 @@ namespace
 GPUTextureHandle CreateVRAMTexture(unsigned width, unsigned height, SDL_GPUTextureUsageFlags usage)
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    return {dev, CreateTexture2D(dev, width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, usage)};
+    return {dev, CreateFrameTexture2D(dev, width, height, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                      SDL_GPU_SAMPLECOUNT_1, usage)};
 }
 
 bool EnsureMotionTargets(FieldMotion& motion)
@@ -63,9 +64,9 @@ bool EnsureMotionTargets(FieldMotion& motion)
     if (!motion.msaa_target)
     {
         auto* device = ActiveGPU().res.device.get();
-        motion.msaa_target.Reset(device, CreateMsaaTexture2D(device, w, h,
-                                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                                             motion.samples));
+        motion.msaa_target.Reset(device, CreateFrameTexture2D(device, w, h,
+                                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                                              motion.samples));
         motion.msaa_dirty_rect = {0, 0, static_cast<int>(w), static_cast<int>(h)};
         motion.msaa_needs_resolve = false;
     }
@@ -73,8 +74,9 @@ bool EnsureMotionTargets(FieldMotion& motion)
     {
         auto* device = ActiveGPU().res.device.get();
         motion.msaa_dst.Reset(
-            device, CreateMsaaTexture2D(device, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                        motion.samples, SDL_GPU_TEXTUREUSAGE_SAMPLER));
+            device,
+            CreateFrameTexture2D(device, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, motion.samples,
+                                 SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ));
     }
     return motion.target && motion.dst && motion.msaa_target;
 }
@@ -1444,9 +1446,9 @@ bool EnsureDstNx()
     {
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         ActiveGPU().targets.msaa_dst.Reset(
-            dev,
-            CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                ActiveGPU().targets.msaa_samples, SDL_GPU_TEXTUREUSAGE_SAMPLER));
+            dev, CreateFrameTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                      ActiveGPU().targets.msaa_samples,
+                                      SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ));
     }
     return static_cast<bool>(ActiveGPU().targets.dst_nx);
 }
@@ -1654,7 +1656,7 @@ bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
     {
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         targets.wide_msaa_target.Reset(
-            dev, CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
+            dev, CreateFrameTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
         if (!targets.wide_msaa_target)
         {
             core::Log::Warn("psyz", "wide MSAA {}x{} alloc failed; continuing without MSAA", w, h);
@@ -1730,10 +1732,10 @@ bool EnsureWideDst()
     {
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         ActiveGPU().targets.wide_msaa_dst.Reset(
-            dev, CreateMsaaTexture2D(
+            dev, CreateFrameTexture2D(
                      dev, ActiveGPU().targets.wide_target_w, ActiveGPU().targets.wide_target_h,
                      SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, ActiveGPU().res.msaa_pipe_samples,
-                     SDL_GPU_TEXTUREUSAGE_SAMPLER));
+                     SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ));
     }
     return static_cast<bool>(ActiveGPU().targets.wide_dst);
 }
@@ -1783,7 +1785,7 @@ bool AllocateScaledDisplayTarget(unsigned next_render, SDL_GPUSampleCount next_s
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         ActiveGPU().targets.msaa_target.Reset(
             dev,
-            CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, next_samples));
+            CreateFrameTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, next_samples));
         ActiveGPU().targets.msaa_samples =
             ActiveGPU().targets.msaa_target ? next_samples : SDL_GPU_SAMPLECOUNT_1;
         if (ActiveGPU().targets.msaa_target)
@@ -2014,8 +2016,9 @@ SDL_GPUTexture* EnsureSceneDepthDst(unsigned width)
     {
         gpu.targets.scene_depth_dst.Reset(
             gpu.res.device.get(),
-            CreateTexture2D(gpu.res.device.get(), width, kWideBaseHeight,
-                            gpu.targets.scene_depth_format, SDL_GPU_TEXTUREUSAGE_SAMPLER));
+            CreateFrameTexture2D(gpu.res.device.get(), width, kWideBaseHeight,
+                                 gpu.targets.scene_depth_format, SDL_GPU_SAMPLECOUNT_1,
+                                 SDL_GPU_TEXTUREUSAGE_SAMPLER));
         gpu.targets.scene_depth_dst_w = gpu.targets.scene_depth_dst ? width : 0U;
     }
     return gpu.targets.scene_depth_dst.Get();
@@ -2900,13 +2903,6 @@ extern "C"
     void MirrorMoveImageWideCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
                                  bool overlaps)
     {
-        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
-        if (psx::WidescreenHostExtraCols() <= 0 || ActiveGPU().display_rgb24 ||
-            !ActiveGPU().targets.wide_target || !IsMainDisplayScissor(src_r) ||
-            !IsMainDisplayScissor(dst_r) || !EnsureWideDst())
-        {
-            return;
-        }
         const int extra = psx::WidescreenHostExtraCols();
         const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
         const SDL_Rect wide_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
@@ -2994,20 +2990,48 @@ extern "C"
                gpu.present.pages[sp].light && EnsureLightMaskDst(mask.target_w);
     }
 
-    void MirrorOptionalMask(SDL_GPUCopyPass* copy, bool enabled, PostSlot slot,
-                            SDL_GPUTexture* (*ensure_dst)(unsigned), const SDL_Rect& mask_src_r,
-                            int mask_dx, int dy, bool overlaps)
+    struct MoveImageTargets
     {
-        const auto& pass = PostPass(slot);
-        if (!enabled || !pass.target || !std::cmp_equal(pass.target_w, WideLogicalWidth()))
+        bool scaled = false;
+        bool wide = false;
+        bool mask = false;
+        SDL_GPUTexture* normal = nullptr;
+        SDL_GPUTexture* actor = nullptr;
+        SDL_GPUTexture* depth = nullptr;
+    };
+
+    // No target allocation is legal while the page copy pass is open. An overlapping
+    // MoveImage also needs a scratch target for each participating attachment.
+    MoveImageTargets PrepareMoveImageTargets(const SDL_Rect& src, const SDL_Rect& dst)
+    {
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        const auto& gpu = ActiveGPU();
+        MoveImageTargets targets;
+        targets.scaled = HasDisplayTarget() && EnsureDstNx();
+        targets.wide = psx::WidescreenHostExtraCols() > 0 && !gpu.display_rgb24 &&
+                       gpu.targets.wide_target && IsMainDisplayScissor(src) &&
+                       IsMainDisplayScissor(dst) && EnsureWideDst();
+        const int src_page = src.y / kPageHeight;
+        targets.mask =
+            CanMirrorMoveImageLightMask(gpu, src, dst, src_page, dst.y / kPageHeight, kPageHeight);
+        if (!targets.mask)
         {
-            return;
+            return targets;
         }
-        if (SDL_GPUTexture* dst_tex = ensure_dst(pass.target_w))
+        const auto& page = gpu.present.pages[static_cast<std::size_t>(src_page)];
+        const auto prepare = [](bool enabled, PostSlot slot, auto ensure) -> SDL_GPUTexture*
         {
-            CopyMoveImageTarget(copy, pass.target.Get(), dst_tex, mask_src_r, mask_dx, dy, overlaps,
-                                1);
-        }
+            const auto& pass = PostPass(slot);
+            return enabled && pass.target && std::cmp_equal(pass.target_w, WideLogicalWidth())
+                       ? ensure(pass.target_w)
+                       : nullptr;
+        };
+        targets.normal =
+            prepare(page.material_normal, PostSlot::MaterialNormal, EnsureMaterialNormalDst);
+        targets.actor = prepare(page.battle_reveal, PostSlot::BattleActor, EnsureBattleActorDst);
+        targets.depth = prepare(gpu.targets.scene_depth_mrt_supported && page.scene_depth,
+                                PostSlot::SceneDepth, EnsureSceneDepthDst);
+        return targets;
     }
 
     void CopyLightPageMetadata(platform::gfx::GPUContext& gpu, std::size_t sp, std::size_t dp)
@@ -3015,18 +3039,13 @@ extern "C"
         gpu.present.pages[dp].MirrorFrom(gpu.present.pages[sp], platform::CurrentVideoTick());
     }
 
-    void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
-                                      bool overlaps)
+    void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const MoveImageTargets& targets,
+                                      const SDL_Rect& src_r, int dx, int dy, bool overlaps)
     {
         constexpr int kPageHeight = kWideBaseHeight / 2;
         auto& gpu = ActiveGPU();
-        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
         const int src_page = src_r.y / kPageHeight;
         const int dst_page = dy / kPageHeight;
-        if (!CanMirrorMoveImageLightMask(gpu, src_r, dst_r, src_page, dst_page, kPageHeight))
-        {
-            return;
-        }
         const int extra = psx::WidescreenHostExtraCols();
         const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
         const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
@@ -3035,15 +3054,17 @@ extern "C"
         CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
                             gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
         const auto sp = static_cast<std::size_t>(src_page);
-        MirrorOptionalMask(copy, gpu.present.pages[sp].material_normal, PostSlot::MaterialNormal,
-                           EnsureMaterialNormalDst, mask_src_r, mask_dx, dy, overlaps);
-        MirrorOptionalMask(copy, gpu.present.pages[sp].battle_reveal, PostSlot::BattleActor,
-                           EnsureBattleActorDst, mask_src_r, mask_dx, dy, overlaps);
-        if (gpu.targets.scene_depth_mrt_supported && gpu.present.pages[sp].scene_depth)
+        const auto mirror = [&](PostSlot slot, SDL_GPUTexture* dst)
         {
-            MirrorOptionalMask(copy, true, PostSlot::SceneDepth, EnsureSceneDepthDst, mask_src_r,
-                               mask_dx, dy, overlaps);
-        }
+            if (dst)
+            {
+                CopyMoveImageTarget(copy, PostPass(slot).target.Get(), dst, mask_src_r, mask_dx, dy,
+                                    overlaps, 1);
+            }
+        };
+        mirror(PostSlot::MaterialNormal, targets.normal);
+        mirror(PostSlot::BattleActor, targets.actor);
+        mirror(PostSlot::SceneDepth, targets.depth);
         if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
             dy == dst_page * kPageHeight)
         {
@@ -3121,18 +3142,19 @@ extern "C"
         MarkVRAMDirty(dst_r);
     }
 
-    bool ExecuteMoveImagePass(SDL_GPUCommandBuffer* cmd, const SDL_Rect& src_r, int dx, int dy)
+    bool ExecuteMoveImagePass(FrameCommands cmd, const SDL_Rect& src_r, int dx, int dy)
     {
+        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
+        const auto targets = PrepareMoveImageTargets(src_r, dst_r);
         const ScopedCopyPass copy(cmd);
         if (!copy)
         {
             return false;
         }
-        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
         const bool overlaps = RectsIntersect(src_r, dst_r);
         CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.vram_1x.Get(),
                             ActiveGPU().targets.vram_sample.Get(), src_r, dx, dy, overlaps, 1);
-        if (HasDisplayTarget() && EnsureDstNx())
+        if (targets.scaled)
         {
             const unsigned rs = ActiveRenderScale();
             CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.display_nx.Get(),
@@ -3141,8 +3163,14 @@ extern "C"
             MarkMsaaDirtyRect(ActiveGPU().targets.msaa_dirty_rect,
                               ActiveGPU().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
         }
-        MirrorMoveImageWideCopy(copy.Get(), src_r, dx, dy, overlaps);
-        MirrorMoveImageLightMaskCopy(copy.Get(), src_r, dx, dy, overlaps);
+        if (targets.wide)
+        {
+            MirrorMoveImageWideCopy(copy.Get(), src_r, dx, dy, overlaps);
+        }
+        if (targets.mask)
+        {
+            MirrorMoveImageLightMaskCopy(copy.Get(), targets, src_r, dx, dy, overlaps);
+        }
         return true;
     }
 
@@ -3161,7 +3189,11 @@ extern "C"
         const int ch =
             core::Clamp(static_cast<int>(rect->h), 0, std::min(kVRAMHeight - sy, kVRAMHeight - dy));
         Draw_FlushBuffer();
-        SDL_GPUCommandBuffer* cmd = (cw > 0 && ch > 0) ? AcquireCmd() : nullptr;
+        if (cw <= 0 || ch <= 0)
+        {
+            return;
+        }
+        const auto cmd = AcquireCmd();
         if (cmd == nullptr)
         {
             return;

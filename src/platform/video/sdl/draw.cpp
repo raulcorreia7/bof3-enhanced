@@ -182,14 +182,24 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
 }
 
 void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
-                          SDL_GPUTexture* upscaled_tex)
+                          SDL_GPUTexture* upscaled_tex, bool multisampled_dst = false)
 {
-    SDL_GPUTexture* slot2 =
-        upscaled_tex != nullptr ? upscaled_tex : ActiveGPU().targets.vram_sample.Get();
+    auto* vram = ActiveGPU().targets.vram_sample.Get();
+    auto* sampler = ActiveGPU().res.sampler.Get();
+    auto* albedo = upscaled_tex != nullptr ? upscaled_tex : vram;
+    // Sample-exact PS1 blending loads the destination by sample index, without a sampler.
+    if (multisampled_dst)
+    {
+        const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
+            {{vram, sampler}, {albedo, sampler}}};
+        SDL_BindGPUFragmentSamplers(pass, 0, inputs.data(), static_cast<Uint32>(inputs.size()));
+        SDL_BindGPUFragmentStorageTextures(pass, 0, &dst_tex, 1U);
+        return;
+    }
     const std::array<SDL_GPUTextureSamplerBinding, 3> samplers = {{
-        {ActiveGPU().targets.vram_sample.Get(), ActiveGPU().res.sampler.Get()},
-        {dst_tex, ActiveGPU().res.sampler.Get()},
-        {slot2, ActiveGPU().res.sampler.Get()},
+        {vram, sampler},
+        {dst_tex, sampler},
+        {albedo, sampler},
     }};
     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
 }
@@ -211,14 +221,11 @@ SDL_GPUGraphicsPipeline* PipelineForRun(PsxBlendMode blend, bool use_msaa,
                     : ActiveGPU().res.psx_pipes[idx].Get();
 }
 
-SDL_GPUTexture* DstTextureForRun(const BatchTargetSpec& spec, PsxBlendMode blend,
-                                 bool use_msaa_blend) noexcept
+std::pair<SDL_GPUTexture*, bool> DstTextureForRun(const BatchTargetSpec& spec, PsxBlendMode blend,
+                                                  bool use_msaa_blend) noexcept
 {
-    if (blend == PsxBlendMode::Software && use_msaa_blend)
-    {
-        return spec.msaa_dst_tex;
-    }
-    return spec.dst_tex;
+    const bool per_sample = blend == PsxBlendMode::Software && use_msaa_blend;
+    return {per_sample ? spec.msaa_dst_tex : spec.dst_tex, per_sample};
 }
 
 void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, PsxBlendMode blend,
@@ -253,10 +260,10 @@ void EmitUpscaledBatchRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
         BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
-        SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
+        const auto [dst, per_sample] = DstTextureForRun(spec, run.blend, use_msaa_blend);
         if (!bound_any || run.tex != bound_tex || dst != bound_dst)
         {
-            BindFragmentTextures(pass, dst, run.tex);
+            BindFragmentTextures(pass, dst, run.tex, per_sample);
             bound_dst = dst;
             bound_tex = run.tex;
             bound_any = true;
@@ -291,10 +298,10 @@ void EmitDrawRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const Batc
     {
         SDL_GPUGraphicsPipeline* pipe = PipelineForRun(run.blend, use_msaa, use_msaa_blend);
         BindBlendPipeline(pass, pipe, run.blend, bound_pipe);
-        SDL_GPUTexture* dst = DstTextureForRun(spec, run.blend, use_msaa_blend);
+        const auto [dst, per_sample] = DstTextureForRun(spec, run.blend, use_msaa_blend);
         if (dst != bound_dst)
         {
-            BindFragmentTextures(pass, dst, nullptr);
+            BindFragmentTextures(pass, dst, nullptr, per_sample);
             bound_dst = dst;
         }
         const bool hw = IsHwBlendMode(run.blend);
@@ -883,7 +890,7 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
                          0.0F,
                          0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
-    BindFragmentTextures(pass.Get(), dst_copy, nullptr);
+    BindFragmentTextures(pass.Get(), dst_copy, nullptr, use_msaa_dst);
     constexpr std::uint32_t kSnap5FlagBit = 1U << 14U;
     const FragUbo fubo{.flags = kSnap5FlagBit, .dither_scale = spec.scale};
     SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
@@ -927,7 +934,7 @@ void EmitSnap5Pass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec)
                       ibuf_off);
 }
 
-void SnapWideAndMotionHwTargets(SDL_GPUCommandBuffer* cmd, const SDL_Rect& wide_area)
+void SnapWideAndMotionHwTargets(FrameCommands cmd, const SDL_Rect& wide_area)
 {
     GPUContext& gpu = ActiveGPU();
     if (gpu.present.color_24bit || wide_area.w <= 0 || wide_area.h <= 0)
@@ -971,7 +978,7 @@ void SnapHwBlendTargets()
         ClearAllHwBlendDepth();
         return;
     }
-    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    const auto cmd = AcquireCmd();
     if (cmd == nullptr)
     {
         return;
@@ -1645,7 +1652,7 @@ struct BatchDstCopyPlan
     SDL_Rect wide_rect{0, 0, 0, 0};
 };
 
-BatchDstCopyPlan PrepareBatchDstCopies(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
+BatchDstCopyPlan PrepareBatchDstCopies(FrameCommands cmd, bool needs_dst, bool draw_wide,
                                        const SDL_Rect& dst_box)
 {
     BatchDstCopyPlan plan{};
@@ -1678,7 +1685,7 @@ BatchDstCopyPlan PrepareBatchDstCopies(SDL_GPUCommandBuffer* cmd, bool needs_dst
     return plan;
 }
 
-bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide)
+bool UploadBatchGeometry(FrameCommands cmd, bool needs_dst, bool draw_wide)
 {
     StagedBatchSlices staged{};
     if (!StageBatchSlices(staged))
@@ -2287,7 +2294,7 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
                             .units_per_pixel = units});
 }
 
-void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units)
+void DispatchMaterialNormal(FrameCommands cmd, PostSlot slot, Uint32 offset, float units)
 {
     auto& gpu = ActiveGPU();
     auto* pipe = PostPass(PostSlot::MaterialNormal).pipe.Get();
@@ -2397,7 +2404,7 @@ PostSlot LayerPostSlot(bool is_ui, std::size_t page) noexcept
 }
 
 SDL_GPUTexture* EnsureLayerPageTarget(PostSlot slot, OverlayLayerState& state, unsigned layer_w,
-                                      unsigned layer_h, SDL_GPUCommandBuffer* cmd)
+                                      unsigned layer_h, FrameCommands cmd)
 {
     auto& pass_slot = PostPass(slot);
     if (state == OverlayLayerState::Empty || !pass_slot.target || pass_slot.target_w != layer_w ||
@@ -2679,7 +2686,7 @@ extern "C"
                   .needs_dst = needs_dst});
     }
 
-    void DispatchLayerFlushTarget(SDL_GPUCommandBuffer* cmd, bool draw_upscaled)
+    void DispatchLayerFlushTarget(FrameCommands cmd, bool draw_upscaled)
     {
         platform::gfx::GPUContext& gpu = ActiveGPU();
         if (!EnsureLayerPipelines())
@@ -2742,8 +2749,8 @@ extern "C"
                                                             : LayerDispatchAction::Isolate);
     }
 
-    bool DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
-                              bool draw_upscaled, LayerDispatchAction layer_action)
+    bool DispatchFlushTargets(FrameCommands cmd, bool needs_dst, bool draw_wide, bool draw_upscaled,
+                              LayerDispatchAction layer_action)
     {
         platform::gfx::GPUContext& gpu = ActiveGPU();
         DrawBatchToTarget(cmd, {.target = gpu.targets.vram_1x.Get(),
@@ -2819,7 +2826,7 @@ extern "C"
         {
             PrepareBatchTexScaleRuns();
         }
-        SDL_GPUCommandBuffer* cmd = AcquireCmd();
+        const auto cmd = AcquireCmd();
         if (cmd == nullptr)
         {
             return;

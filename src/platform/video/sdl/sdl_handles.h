@@ -219,19 +219,17 @@ inline constexpr unsigned kLowMemoryAutoResMax = 2U;
 
 inline constexpr unsigned kMaxTextureDim = 16384U;
 inline constexpr unsigned kAndroidMaxTextureDim = 4096U;
+// SwiftShader accepts 16K sampled images, but limits framebuffer attachments to 8K.
+inline constexpr unsigned kSwiftShaderMaxTargetDim = 8192U;
 
-[[nodiscard]] constexpr unsigned MaxRenderTargetDim(bool is_android) noexcept
+[[nodiscard]] constexpr unsigned MaxRenderTargetDim(bool is_android,
+                                                    bool swiftshader = false) noexcept
 {
-    return is_android ? kAndroidMaxTextureDim : kMaxTextureDim;
-}
-
-[[nodiscard]] constexpr unsigned EffectiveMaxTextureDim() noexcept
-{
-#ifdef __ANDROID__
-    return MaxRenderTargetDim(true);
-#else
-    return MaxRenderTargetDim(false);
-#endif
+    if (is_android)
+    {
+        return kAndroidMaxTextureDim;
+    }
+    return swiftshader ? kSwiftShaderMaxTargetDim : kMaxTextureDim;
 }
 
 [[nodiscard]] constexpr unsigned ClampWideTargetScale(unsigned requested_scale, int logical_w,

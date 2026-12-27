@@ -22,6 +22,8 @@
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
@@ -57,13 +59,14 @@ struct SpvShaderDesc
     SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
     std::uint32_t samplers = 0;
     std::uint32_t uniform_buffers = 0;
+    std::uint32_t storage_textures = 0;
 };
 
 GPUShaderHandle CreateSpvShader(const SpvShaderDesc& desc)
 {
     auto* dev = ActiveGPU().res.device.get();
     auto* s = CreateSpvShaderRaw(dev, desc.spv, desc.spv_len, desc.stage, desc.samplers,
-                                 desc.uniform_buffers);
+                                 desc.uniform_buffers, desc.storage_textures);
     return s != nullptr ? GPUShaderHandle{dev, s} : GPUShaderHandle{};
 }
 
@@ -488,26 +491,15 @@ void ReleaseGPUResources()
     ReleaseRgb24Shadow();
 }
 
-bool DriverContainsInsensitive(std::string_view driver, std::string_view needle) noexcept
-{
-    auto to_lower = [](char c) noexcept -> unsigned char
-    {
-        const auto uc = static_cast<unsigned char>(c);
-        return (uc >= 'A' && uc <= 'Z') ? static_cast<unsigned char>(uc + ('a' - 'A')) : uc;
-    };
-    const auto found = std::ranges::search(driver, needle, [to_lower](char a, char b) noexcept
-                                           { return to_lower(a) == to_lower(b); });
-    return !found.empty();
-}
 } // namespace
 
-GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
+GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps, bool headless) noexcept
 {
     if (caps.is_constrained_driver)
     {
         return GpuFeatureTier::Basic;
     }
-    if (caps.is_software)
+    if (headless || caps.is_software)
     {
         // Keep software/headless Vulkan at Standard so conformance tests cover all shaders.
         return GpuFeatureTier::Standard;
@@ -532,13 +524,20 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
     }
     const char* raw_driver = SDL_GetGPUDeviceDriver(dev);
     caps.driver = (raw_driver != nullptr && raw_driver[0] != '\0') ? raw_driver : "unknown";
-    caps.is_constrained_driver = DriverContainsInsensitive(caps.driver, "gles") ||
-                                 DriverContainsInsensitive(caps.driver, "opengl") ||
-                                 DriverContainsInsensitive(caps.driver, "webgl") ||
-                                 DriverContainsInsensitive(caps.driver, "emscripten");
-    caps.is_software = headless || DriverContainsInsensitive(caps.driver, "llvmpipe") ||
-                       DriverContainsInsensitive(caps.driver, "lavapipe") ||
-                       DriverContainsInsensitive(caps.driver, "swiftshader");
+    const auto backend = [&](const char* key)
+    { return SDL_strcasestr(caps.driver.data(), key) != nullptr; };
+    caps.is_constrained_driver =
+        backend("gles") || backend("opengl") || backend("webgl") || backend("emscripten");
+    // SDL_GetGPUDeviceDriver reports the backend ("vulkan"), even for CPU adapters.
+    const auto props = SDL_GetGPUDeviceProperties(dev);
+    const char* name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+    const char* driver = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "");
+    const auto adapter = [&](const char* key)
+    { return SDL_strcasestr(name, key) || SDL_strcasestr(driver, key) || backend(key); };
+    ActiveGPU().res.swiftshader = adapter("swiftshader");
+    caps.is_software = ActiveGPU().res.swiftshader || adapter("llvmpipe") || adapter("lavapipe");
+    core::Log::Info("psyz", "GPU adapter={} driver={} target_limit={}", name, driver,
+                    EffectiveMaxTextureDim());
     constexpr SDL_GPUTextureUsageFlags kColorSampler =
         SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     constexpr SDL_GPUTextureUsageFlags kComputeSampler =
@@ -556,7 +555,7 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
                                                          SDL_GPU_TEXTURETYPE_2D, kComputeSampler);
     caps.supports_msaa_4x = SDL_GPUTextureSupportsSampleCount(
         dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
-    caps.tier = ClassifyGpuTier(caps);
+    caps.tier = ClassifyGpuTier(caps, headless);
     return caps;
 }
 
@@ -662,7 +661,7 @@ GPUContext& ActiveGPU()
     return s_active_gpu;
 }
 
-SDL_GPUCommandBuffer* AcquireCmd()
+FrameCommands AcquireCmd()
 {
     if (ActiveGPU().res.cmd == nullptr && ActiveGPU().res.device)
     {
@@ -672,7 +671,7 @@ SDL_GPUCommandBuffer* AcquireCmd()
             core::Log::Error("psyz", "SDL_AcquireGPUCommandBuffer: {}", SDL_GetError());
         }
     }
-    return ActiveGPU().res.cmd;
+    return FrameCommands{ActiveGPU().res.cmd};
 }
 
 namespace
@@ -948,10 +947,24 @@ void WarmDeferredPipelines()
                              light_fmt, kLightCascadeSamplers, 1U);
 }
 
-SDL_GPUTexture* CreateMsaaTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
-                                    SDL_GPUTextureFormat format, SDL_GPUSampleCount samples,
-                                    SDL_GPUTextureUsageFlags usage)
+SDL_GPUTexture* CreateFrameTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
+                                     SDL_GPUTextureFormat format, SDL_GPUSampleCount samples,
+                                     SDL_GPUTextureUsageFlags usage)
 {
+    auto& res = ActiveGPU().res;
+    if (!res.window_claim && res.cmd)
+    {
+        // Without a swapchain, SDL Vulkan's texture initialization submit may relocate
+        // live images. Their writes must already be queued. Reserve the next buffer first
+        // so an acquisition failure leaves the current recording intact.
+        auto* next = SDL_AcquireGPUCommandBuffer(dev);
+        if (next == nullptr)
+        {
+            return nullptr;
+        }
+        SubmitCmd();
+        res.cmd = next;
+    }
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
     info.format = format;
@@ -1096,12 +1109,12 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
     {
         return false;
     }
-    constexpr std::uint32_t kPsxFragSamplers = 3U;
     const bool pipes_ok = CreatePsxPipelineSet(shaders.psx_vs.Get(), shaders.psx_fs.Get(), samples,
                                                ActiveGPU().res.psx_msaa_pipes);
+    // Both color samplers precede the read-only multisample texture in fragment set 2.
     const GPUShaderHandle psx_msaa_blend_fs = CreateSpvShader(
         {platform::gfx::kPsxMsaaBlendFragSpv, platform::gfx::kPsxMsaaBlendFragSpvLen,
-         SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U});
+         SDL_GPU_SHADERSTAGE_FRAGMENT, 2U, 1U, 1U});
     if (psx_msaa_blend_fs)
     {
         ActiveGPU().res.psx_msaa_blend_pipe =
@@ -1162,9 +1175,9 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
         return slot.target.Get();
     }
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    slot.target.Reset(
-        dev, CreateTexture2D(dev, w, h, format,
-                             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    slot.target.Reset(dev, CreateFrameTexture2D(dev, w, h, format, SDL_GPU_SAMPLECOUNT_1,
+                                                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+                                                    SDL_GPU_TEXTUREUSAGE_SAMPLER));
     slot.target_format = slot.target ? format : SDL_GPU_TEXTUREFORMAT_INVALID;
     slot.target_w = slot.target ? w : 0U;
     slot.target_h = slot.target ? h : 0U;
@@ -1272,8 +1285,9 @@ bool CreateWeatherIndexBuffer()
     const std::size_t written =
         FillQuadIndices(std::span<std::uint16_t>(mapped, kIndexCount), kMaxWeatherParticles);
     SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-    SDL_GPUCommandBuffer* cmd = written == kIndexCount ? AcquireCmd() : nullptr;
-    SDL_GPUCopyPass* copy = cmd != nullptr ? SDL_BeginGPUCopyPass(cmd) : nullptr;
+    const auto cmd = AcquireCmd();
+    SDL_GPUCopyPass* copy =
+        written == kIndexCount && cmd != nullptr ? SDL_BeginGPUCopyPass(cmd) : nullptr;
     if (copy == nullptr)
     {
         res.weather_ibuf.Reset();
@@ -1945,33 +1959,15 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
     return res.weather_pipe && res.weather_vbuf && res.weather_ibuf && res.weather_vtx_transfer;
 }
 
-bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)
+bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, FrameCommands cmd)
 {
-    auto& pass_slot = PostPass(slot);
-    const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
-    if (!pass_slot.target || pass_slot.target_w != width || pass_slot.target_h != height ||
-        pass_slot.target_format != layer_fmt)
+    auto* target = EnsurePostTarget(PostPass(slot), width, height, LinearLightFormat());
+    if (!target)
     {
-        SDL_GPUTextureCreateInfo info{};
-        info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = layer_fmt;
-        info.width = width;
-        info.height = height;
-        info.layer_count_or_depth = 1U;
-        info.num_levels = 1U;
-        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        SDL_GPUTexture* tex = SDL_CreateGPUTexture(ActiveGPU().res.device.get(), &info);
-        if (tex == nullptr)
-        {
-            return false;
-        }
-        pass_slot.target = GPUTextureHandle{ActiveGPU().res.device.get(), tex};
-        pass_slot.target_format = info.format;
-        pass_slot.target_w = width;
-        pass_slot.target_h = height;
+        return false;
     }
     SDL_GPUColorTargetInfo color{};
-    color.texture = pass_slot.target.Get();
+    color.texture = target;
     color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color.load_op = SDL_GPU_LOADOP_CLEAR;
     color.store_op = SDL_GPU_STOREOP_STORE;

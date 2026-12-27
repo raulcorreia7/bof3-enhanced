@@ -381,6 +381,10 @@ void CheckAndroidFormatsAndVulkanProfiles()
     CHECK(detail::SelectLinearLightFormat(false) == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
     CHECK(detail::MaxRenderTargetDim(true) == 4096U);
     CHECK(detail::MaxRenderTargetDim(false) == 16384U);
+    CHECK(detail::MaxRenderTargetDim(true, true) == 4096U);
+    const unsigned swift_limit = detail::MaxRenderTargetDim(false, true);
+    CHECK(swift_limit == 8192U);
+    CHECK(detail::ClampWideTargetScale(32U, 1152, 480, swift_limit) == 7U);
     CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::gfx::GpuFeatureTier::Ultra));
     CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::gfx::GpuFeatureTier::Standard));
     CHECK(!detail::ShouldWarmDeferredPipelines(false, platform::gfx::GpuFeatureTier::Basic));
@@ -420,6 +424,7 @@ void CheckAndroidTierAndLightSources()
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::High);
     caps.supports_msaa_4x = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::gfx::GpuFeatureTier::Ultra);
+    CHECK(detail::ClassifyGpuTier(caps, true) == platform::gfx::GpuFeatureTier::Standard);
     for (const SceneEnvironment region :
          {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
     {

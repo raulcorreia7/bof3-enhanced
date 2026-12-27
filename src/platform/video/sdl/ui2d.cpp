@@ -4,6 +4,7 @@
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/api/ui2d_renderer.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/ui2d_sdl3.h"
 #include <SDL3/SDL_error.h>
@@ -42,15 +43,6 @@ bool ReadPointerButtonEvent(const HostEvent& event, PointerButtonEvent& out) noe
     return true;
 }
 } // namespace platform
-
-namespace platform::gfx::detail
-{
-SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
-                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
-                                  std::uint32_t uniform_buffers);
-SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
-                                SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
-}
 
 namespace platform::gfx
 {

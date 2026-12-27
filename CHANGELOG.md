@@ -91,6 +91,10 @@ All user-visible changes to the port. The format follows
     numeric `--set` choice names (such as `display.opening_movie=1080`) before stored IDs, and
     hardened `All Textures` MMPX caching against dense-map pointer invalidation and unclaimed-window
     Vulkan defrag reordering.
+  - Unified renderer texture creation behind `CreateFrameTexture2D` to prevent headless post-pass
+    defragmentation black frames, switched MSAA per-sample destination reads to `Texture2DMS`
+    storage bindings so `--gpu-debug` passes SDL and Vulkan validation, and clamped SwiftShader
+    render targets to its 8192 px attachment limit (`VUID-00964`).
 - **Victory Screen Confirmation & Battle-Entry Hardening**
   - Added `VictoryInputGuard` so the victory EXP/Zenny/Loot screen waits for explicit mapped Confirm
     action input (respecting in-game and host button remapping) instead of skipping through on held
