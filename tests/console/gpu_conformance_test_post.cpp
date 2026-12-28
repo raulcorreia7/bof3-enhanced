@@ -4288,7 +4288,7 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     constexpr int kWidth = 32;
     constexpr int kHeight = 16;
     constexpr int kWall = 11;
-    constexpr int kReceiver = kWall + 8;
+    constexpr int kReceiver = kWall + 12;
     constexpr int kRow = kHeight / 2;
     constexpr std::uint8_t kActor = 145;
     constexpr std::uint8_t kSpell = 253;
@@ -4321,7 +4321,7 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
     mod.local_params[0] = {1, 0.12F, 0, 0};
 
-    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall)
+    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
     {
         // Depth is normalized to the flat receiver. Store it in red so the
         // small fixture can use the same upload format on all adapters.
@@ -4337,7 +4337,7 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
         {
             for (int x = 0; x < kWidth; ++x)
             {
-                const bool strip = x > kWall && x <= kWall + 3;
+                const bool strip = x > kWall && x <= kWall + columns;
                 const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
                 data[i + 3] = strip ? tag : kFloor;
                 data[kBytes + i] = strip ? strip_z : kFloor;
@@ -4366,8 +4366,13 @@ void CheckThinWallVisibility(SDL_GPUTexture* clear)
     CHECK(blocked == 0);
     for (const auto tag : {kSpell, kActor})
     {
-        CHECK(visibility(tag, kRaised, true) == blocked);
-        CHECK(visibility(tag, kRaised, false) == 255);
+        // The narrow strip shares a four-cell test with the wall. The wider
+        // strip spans the whole eight-step refinement budget.
+        for (const int columns : {3, 8})
+        {
+            CHECK(visibility(tag, kRaised, true, columns) == blocked);
+            CHECK(visibility(tag, kRaised, false, columns) == 255);
+        }
     }
     CHECK(visibility(0, 0, true) == 255);
 }
