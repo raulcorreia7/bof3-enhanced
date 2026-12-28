@@ -106,15 +106,26 @@ See [docs/README.md](docs/README.md) for the complete documentation index.
 
 ## Credits
 
-Real human contributors across [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) and
-`bof3-enhanced`:
+Thanks to the developers who contributed code, matching work, and reverse-engineering research
+across [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) and `bof3-enhanced`:
 
-- **Kevin Kline** (`@kerokline`): decompilation matching, `Coord` frame analysis, and Hide Painted
-  Shadows.
-- **masentow** (`@masentow`): decompilation matching and naming across SLUS, battle, menus,
-  scenarios, and areas, plus native port contributions.
-- **Landon Hobbs** (`@landonhobbs9-bit`): battle system reverse engineering, stat and resistance
-  tables, and symbol naming.
+- **Kevin Kline** ([@kerokline](https://github.com/kerokline)): authored **Hide Painted Shadows** in
+  `bof3-enhanced` (palette-index ground shadow removal and per-sprite exception rules), contributed
+  123 matching and `Coord` frame-analysis commits to `bof3-decomp`, and authored
+  [BreathOfFire3PCPort](https://github.com/kerokline/BreathOfFire3PCPort).
+- **masentow** ([@masentow](https://github.com/masentow)): native port contributions and 22
+  function-matching and naming commits in `bof3-decomp` across `SLUS`, battle, fishing, menus,
+  shops, Fairy Village, scenarios, and areas.
+- **Landon Hobbs** ([@landonhobbs9-bit](https://github.com/landonhobbs9-bit)): 14 commits and
+  research in `bof3-decomp` reverse-engineering and naming battle mechanics, stat and resistance
+  tables, dragon transforms, enemy skill learning, Influence and Examine flags, and party spawn
+  routines.
+
+Foundations and community research: **Xeeynamo** ([PsyZ](https://github.com/Xeeynamo/psyz)) for the
+PS1 compatibility runtime, plus BOF3 research references from GlitchedDragon-dev
+([BoF3-Data-Doc](https://github.com/GlitchedDragon-dev/BoF3-Data-Doc)), glitch-in-the-herring
+([bof3-notes](https://github.com/glitch-in-the-herring/bof3-notes), save and script editors), and
+abyssonym ([vast_violence](https://github.com/abyssonym/vast_violence)).
 
 ## Provenance
 
