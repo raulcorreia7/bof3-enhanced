@@ -33,8 +33,8 @@ SpeedRatio NormalizeSpeed(std::int64_t num, std::int64_t den) noexcept
     {
         return {1, 1};
     }
-    const double scaled = core::Clamp(static_cast<double>(num) / static_cast<double>(den),
-                                      FrameClock::kMinSpeedScale, FrameClock::kMaxSpeedScale);
+    const double scaled = core::math::Clamp(static_cast<double>(num) / static_cast<double>(den),
+                                            FrameClock::kMinSpeedScale, FrameClock::kMaxSpeedScale);
     const auto q_num = core::math::Max<std::int64_t>(1, std::llround(scaled * kScaleDen));
     const std::int64_t g = std::gcd(q_num, kScaleDen);
     return {q_num / g, kScaleDen / g};
@@ -84,7 +84,7 @@ void FrameClock::SetSpeedScale(double scale) noexcept
     {
         return;
     }
-    const double clamped = core::Clamp(scale, kMinSpeedScale, kMaxSpeedScale);
+    const double clamped = core::math::Clamp(scale, kMinSpeedScale, kMaxSpeedScale);
     SetSpeedRatio(std::llround(clamped * kScaleDen), kScaleDen);
 }
 
@@ -149,7 +149,7 @@ void FrameClock::UpdateEffectiveRate() noexcept
     if (old_period > 0 && m_accum > 0)
     {
         const double frac = static_cast<double>(m_accum) / static_cast<double>(old_period);
-        m_accum = core::Clamp<std::int64_t>(
+        m_accum = core::math::Clamp<std::int64_t>(
             std::llround(frac * static_cast<double>(m_period_units)), 0, m_period_units - 1);
     }
 }
@@ -157,7 +157,7 @@ void FrameClock::UpdateEffectiveRate() noexcept
 std::int64_t FrameClock::TimeToNextTickNs() const noexcept
 {
     const std::int64_t rem = m_period_units - m_accum;
-    return core::CeilDiv(rem, m_eff_num);
+    return core::math::CeilDiv(rem, m_eff_num);
 }
 
 StepPlan FrameClock::Advance(std::int64_t host_dt_ns) noexcept

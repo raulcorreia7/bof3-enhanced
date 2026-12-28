@@ -2262,7 +2262,7 @@ void SyncLiveWidescreenForSwapchain(int sc_w, int sc_h)
     {
         return;
     }
-    const int clamped_desired = core::Clamp(*desired, 0, psx::kMaxWidescreenExtraCols);
+    const int clamped_desired = core::math::Clamp(*desired, 0, psx::kMaxWidescreenExtraCols);
     const int next_render_extra = ComputeRenderExtraCols(
         clamped_desired, gpu.present.scene_aspect.keep_overscan, SoftwareRendering());
     if (next_render_extra == psx::WidescreenHostExtraCols() &&
@@ -2326,7 +2326,7 @@ std::uint32_t GetInternalResolution()
 void SetAspectMode(int mode)
 {
     constexpr int kMaxAspectMode = static_cast<int>(AspectMode::Stretch);
-    const auto next = static_cast<AspectMode>(core::Clamp(mode, 0, kMaxAspectMode));
+    const auto next = static_cast<AspectMode>(core::math::Clamp(mode, 0, kMaxAspectMode));
     GPUContext& gpu = ActiveGPU();
     if (gpu.present.present_aspect_mode == next)
     {
@@ -2406,7 +2406,7 @@ void SetWidescreenExtraCols(int extra_cols)
     GPUContext& gpu = ActiveGPU();
     const int prev_present_extra = gpu.present.present_widescreen_extra_cols;
     gpu.present.present_widescreen_extra_cols =
-        core::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
+        core::math::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
     psx::SetWidescreenVisibleExtraCols(gpu.present.present_widescreen_extra_cols);
     const bool present_changed = prev_present_extra != gpu.present.present_widescreen_extra_cols;
     int render_extra =
@@ -2456,7 +2456,7 @@ void SetPresentLinearFilter(bool linear)
 
 void SetOutputFilter(int mode)
 {
-    const int clamped = core::Clamp(mode, 0, kOutputFilterMax);
+    const int clamped = core::math::Clamp(mode, 0, kOutputFilterMax);
     if (ActiveGPU().present.present_shader == clamped)
     {
         return;
@@ -2473,7 +2473,7 @@ void SetPresentShader(int preset)
 
 void SetPostAaMode(int mode)
 {
-    const auto next = static_cast<PostAaMode>(core::Clamp(mode, 0, kPostAaModeMax));
+    const auto next = static_cast<PostAaMode>(core::math::Clamp(mode, 0, kPostAaModeMax));
     if (ActiveGPU().present.post_aa_mode == next)
     {
         return;
@@ -2492,7 +2492,7 @@ void SetPostAaMode(int mode)
 
 void SetDisplayEffect(int mode)
 {
-    const auto next = static_cast<DisplayEffect>(core::Clamp(mode, 0, kDisplayEffectMax));
+    const auto next = static_cast<DisplayEffect>(core::math::Clamp(mode, 0, kDisplayEffectMax));
     if (ActiveGPU().present.display_effect == next)
     {
         return;
@@ -2537,7 +2537,7 @@ void SetPostEffects(PostEffects effects)
     auto& gpu = ActiveGPU();
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
-    effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
+    effects.cas_sharpness = core::math::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
         return;
@@ -2619,8 +2619,8 @@ LightControls ClampLightControls(LightControls controls)
 void SetSceneLighting(int radiance, int shadows, LightControls controls)
 {
     auto& gpu = ActiveGPU();
-    radiance = core::Clamp(radiance, 0, kMaxLightingQuality);
-    shadows = core::Clamp(shadows, 0, kMaxLightingQuality);
+    radiance = core::math::Clamp(radiance, 0, kMaxLightingQuality);
+    shadows = core::math::Clamp(shadows, 0, kMaxLightingQuality);
     controls = ClampLightControls(controls);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
@@ -2660,7 +2660,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
 
 void SetTexturePolicy(int mode)
 {
-    const auto next = static_cast<TexturePolicy>(core::Clamp(mode, 0, kTexturePolicyMax));
+    const auto next = static_cast<TexturePolicy>(core::math::Clamp(mode, 0, kTexturePolicyMax));
     if (ActiveGPU().present.texture_policy == next)
     {
         return;
@@ -2684,7 +2684,7 @@ void SetPostFilter(int mode)
         {PostAaMode::Smaa, DisplayEffect::Crt},
         {PostAaMode::Smaa, DisplayEffect::CrtHeavy},
     }};
-    const int clamped = core::Clamp(mode, 0, kPostFilterMax);
+    const int clamped = core::math::Clamp(mode, 0, kPostFilterMax);
     const auto next = static_cast<PostFilter>(clamped);
     const auto [aa, eff] = kLegacyMap[static_cast<std::size_t>(clamped)];
     ActiveGPU().present.post_filter = next;
@@ -2694,7 +2694,7 @@ void SetPostFilter(int mode)
 
 void SetDitherMode(int mode)
 {
-    const int clamped = core::Clamp(mode, 0, kDitherModeMax);
+    const int clamped = core::math::Clamp(mode, 0, kDitherModeMax);
     const bool next_force = (clamped == kDitherOnMode);
     if (clamped == ActiveGPU().present.dither_setting &&
         next_force == ActiveGPU().present.dither_force_on)
@@ -2734,7 +2734,7 @@ void SetChromaSmoothing(bool enabled)
 
 void SetAntiAliasMode(int mode)
 {
-    const auto next = static_cast<AntiAliasMode>(core::Clamp(mode, 0, kAntiAliasModeMax));
+    const auto next = static_cast<AntiAliasMode>(core::math::Clamp(mode, 0, kAntiAliasModeMax));
     if (ActiveGPU().present.aa_mode == next)
     {
         return;
@@ -2753,7 +2753,7 @@ int GetAntiAliasMode()
 
 void SetTextureFilter(int mode)
 {
-    const int clamped = core::Clamp(mode, 0, kTextureFilterMax);
+    const int clamped = core::math::Clamp(mode, 0, kTextureFilterMax);
     if (ActiveGPU().present.tex_3d_filter == clamped)
     {
         return;
@@ -2846,7 +2846,7 @@ int GetTextureScale()
 
 void SetTextureScaleAlgo(int algo)
 {
-    const int clamped = core::Clamp(algo, 0, kTextureScaleAlgoMax);
+    const int clamped = core::math::Clamp(algo, 0, kTextureScaleAlgoMax);
     if (ActiveGPU().present.texture_scale_algo == clamped)
     {
         return;
@@ -2888,7 +2888,7 @@ std::uint64_t GetTextureScaleCacheBudgetBytes()
 
 void SetMotionInterpolationMode(int mode)
 {
-    const int clamped = core::Clamp(mode, 0, kMotionInterpolationModeMax);
+    const int clamped = core::math::Clamp(mode, 0, kMotionInterpolationModeMax);
     auto& gpu = ActiveGPU();
     const int prev = gpu.motion_state.motion_interpolation_mode;
     if (clamped != prev)
@@ -2924,7 +2924,7 @@ bool MotionInterpolationEnabled() noexcept
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present) noexcept
 {
     auto& motion = ActiveGPU().motion_state.motion;
-    motion.pending_alpha = core::Clamp(vblank_alpha, 0.0F, 1.0F);
+    motion.pending_alpha = core::math::Clamp(vblank_alpha, 0.0F, 1.0F);
     motion.fractional_present = fractional_present;
 }
 

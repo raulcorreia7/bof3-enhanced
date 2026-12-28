@@ -188,6 +188,18 @@ CORE_NOINLINE void TestStringsAndFs()
     std::vector<std::uint8_t> appended;
     core::endian::AppendLe<std::int16_t>(appended, -513);
     CHECK((appended.size() == 2U && core::endian::TryReadLe<std::int16_t>(appended, 0) == -513));
+    std::vector<std::byte> appended_bytes;
+    core::endian::AppendLe<std::uint32_t>(appended_bytes, 0x12345678U);
+    core::endian::AppendLe<std::uint32_t>(appended_bytes, 3U);
+    for (const char c : std::string_view("abc"))
+    {
+        appended_bytes.push_back(static_cast<std::byte>(c));
+    }
+    core::endian::ByteReader br_bytes(appended_bytes);
+    std::uint32_t roundtrip_u32 = 0U;
+    std::string roundtrip_str;
+    CHECK((br_bytes.ReadLe(roundtrip_u32) && roundtrip_u32 == 0x12345678U &&
+           br_bytes.ReadStringLe32(roundtrip_str) && roundtrip_str == "abc" && br_bytes.Empty()));
     std::array<std::uint8_t, 12> br_buf{};
     core::endian::WriteLe32(br_buf.data(), std::bit_cast<std::uint32_t>(1.5F));
     core::endian::WriteLe64(br_buf.data() + 4, std::bit_cast<std::uint64_t>(-2.25));

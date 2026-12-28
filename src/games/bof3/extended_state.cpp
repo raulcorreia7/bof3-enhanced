@@ -74,18 +74,7 @@ public:
 
     [[nodiscard]] bool ReadString(std::string& out)
     {
-        std::uint32_t len = 0U;
-        if (!ReadU32(len) || len > kMaxCodecStringBytes)
-        {
-            return false;
-        }
-        const auto slice = m_reader.Take(len);
-        if (!slice)
-        {
-            return false;
-        }
-        out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
-        return true;
+        return m_reader.ReadStringLe32(out, kMaxCodecStringBytes);
     }
 
     [[nodiscard]] std::size_t Remaining() const noexcept { return m_reader.Remaining(); }

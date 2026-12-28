@@ -276,7 +276,7 @@ bool CreateVRAMAndSampler()
 
 unsigned ClampInternalRes(unsigned requested)
 {
-    unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
+    unsigned scale = core::math::Clamp(requested, 1U, kMaxInternalRes);
     const unsigned max_dim =
         static_cast<unsigned>((NeedsSceneTarget() && CanDropDisplayTargetsForWide())
                                   ? std::max(kVRAMWidth, WideLogicalWidth())
@@ -1291,10 +1291,10 @@ void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
     }
     const int tw = static_cast<int>(target_w);
     const int th = static_cast<int>(target_h);
-    const int x0 = core::Clamp(dirty_rect.x, 0, tw);
-    const int y0 = core::Clamp(dirty_rect.y, 0, th);
-    const int x1 = core::Clamp(dirty_rect.x + dirty_rect.w, x0, tw);
-    const int y1 = core::Clamp(dirty_rect.y + dirty_rect.h, y0, th);
+    const int x0 = core::math::Clamp(dirty_rect.x, 0, tw);
+    const int y0 = core::math::Clamp(dirty_rect.y, 0, th);
+    const int x1 = core::math::Clamp(dirty_rect.x + dirty_rect.w, x0, tw);
+    const int y1 = core::math::Clamp(dirty_rect.y + dirty_rect.h, y0, th);
     dirty_rect = {0, 0, 0, 0};
     if (x1 <= x0 || y1 <= y0)
     {
@@ -1456,7 +1456,7 @@ bool EnsureRgb24Shadow()
         std::vector<std::uint8_t> raw(kVRAMRgb5551Bytes);
         if (ReadCanonicalVRAM16(raw))
         {
-            core::CopyLe16ToNative(raw, ActiveGPU().targets.rgb24_shadow);
+            core::endian::CopyLe16ToNative(raw, ActiveGPU().targets.rgb24_shadow);
         }
     }
     MarkShadowTilesValid({0, 0, kVRAMWidth, kVRAMHeight});
@@ -2327,7 +2327,7 @@ bool RestoreShadowForSnapshot(std::span<const std::uint8_t> vram_in, bool rgb24)
     if (want_shadow)
     {
         ActiveGPU().targets.rgb24_shadow.resize(kVRAMPixels);
-        core::CopyLe16ToNative(vram_in, ActiveGPU().targets.rgb24_shadow);
+        core::endian::CopyLe16ToNative(vram_in, ActiveGPU().targets.rgb24_shadow);
         ActiveGPU().targets.rgb24_shadow_valid = true;
     }
     else
@@ -3045,14 +3045,14 @@ extern "C"
         {
             return;
         }
-        const int sx = core::Clamp(static_cast<int>(rect->x), 0, kVRAMWidth - 1);
-        const int sy = core::Clamp(static_cast<int>(rect->y), 0, kVRAMHeight - 1);
-        const int dx = core::Clamp(static_cast<int>(x), 0, kVRAMWidth - 1);
-        const int dy = core::Clamp(static_cast<int>(y), 0, kVRAMHeight - 1);
-        const int cw =
-            core::Clamp(static_cast<int>(rect->w), 0, std::min(kVRAMWidth - sx, kVRAMWidth - dx));
-        const int ch =
-            core::Clamp(static_cast<int>(rect->h), 0, std::min(kVRAMHeight - sy, kVRAMHeight - dy));
+        const int sx = core::math::Clamp(static_cast<int>(rect->x), 0, kVRAMWidth - 1);
+        const int sy = core::math::Clamp(static_cast<int>(rect->y), 0, kVRAMHeight - 1);
+        const int dx = core::math::Clamp(static_cast<int>(x), 0, kVRAMWidth - 1);
+        const int dy = core::math::Clamp(static_cast<int>(y), 0, kVRAMHeight - 1);
+        const int cw = core::math::Clamp(static_cast<int>(rect->w), 0,
+                                         std::min(kVRAMWidth - sx, kVRAMWidth - dx));
+        const int ch = core::math::Clamp(static_cast<int>(rect->h), 0,
+                                         std::min(kVRAMHeight - sy, kVRAMHeight - dy));
         Draw_FlushBuffer();
         if (cw <= 0 || ch <= 0)
         {

@@ -3,11 +3,14 @@ language: cpp
 severity: error
 message: src/engine/platform/ is the host/presentation layer below engine and must not include engine, game, sim, machine, or app headers.
 files:
+  - "src/engine/platform/android/**"
+  - "src/engine/platform/api/**"
   - "src/engine/platform/audio/**"
+  - "src/engine/platform/desktop/**"
   - "src/engine/platform/input/**"
+  - "src/engine/platform/net/**"
   - "src/engine/platform/video/**"
   - "src/engine/platform/window/**"
-ignores:
 rule:
   kind: preproc_include
   has:

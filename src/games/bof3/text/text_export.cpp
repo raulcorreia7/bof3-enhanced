@@ -121,18 +121,6 @@ std::string CommentText(std::string_view value)
     return out;
 }
 
-std::string ArchiveStemFromTableID(std::string_view table_id)
-{
-    const auto emi = table_id.find(".emi.");
-    if (emi == std::string_view::npos)
-    {
-        return {};
-    }
-    const auto before_emi = table_id.substr(0, emi);
-    const auto dot = before_emi.rfind('.');
-    return std::string(dot == std::string_view::npos ? before_emi : before_emi.substr(dot + 1U));
-}
-
 std::string ModularFileForTable(std::string_view table_id)
 {
     if (table_id.ends_with(".items") || table_id.ends_with(".vital-items"))

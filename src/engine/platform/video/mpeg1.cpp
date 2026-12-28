@@ -1,5 +1,6 @@
 #include "engine/platform/video/mpeg1.h"
 
+#include "engine/core/math/endian.h"
 #include "engine/core/math/simd_dispatch.h"
 #include "engine/platform/api/host_os.h"
 #include "engine/platform/os/cpu.h"
@@ -330,16 +331,8 @@ void ConvertYuv420ToRgbaNeon(const std::uint8_t* y_plane, int y_stride,
         int col = 0;
         for (; col + 4 <= cols; col += 4)
         {
-            const uint8x8_t cb8 =
-                vreinterpret_u8_u32(vdup_n_u32(static_cast<std::uint32_t>(cb[col]) |
-                                               (static_cast<std::uint32_t>(cb[col + 1]) << 8) |
-                                               (static_cast<std::uint32_t>(cb[col + 2]) << 16) |
-                                               (static_cast<std::uint32_t>(cb[col + 3]) << 24)));
-            const uint8x8_t cr8 =
-                vreinterpret_u8_u32(vdup_n_u32(static_cast<std::uint32_t>(cr[col]) |
-                                               (static_cast<std::uint32_t>(cr[col + 1]) << 8) |
-                                               (static_cast<std::uint32_t>(cr[col + 2]) << 16) |
-                                               (static_cast<std::uint32_t>(cr[col + 3]) << 24)));
+            const uint8x8_t cb8 = vreinterpret_u8_u32(vdup_n_u32(core::endian::ReadLe32(cb + col)));
+            const uint8x8_t cr8 = vreinterpret_u8_u32(vdup_n_u32(core::endian::ReadLe32(cr + col)));
             const int32x4_t cbv =
                 vsubq_s32(vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(vmovl_u8(cb8)))), c_off);
             const int32x4_t crv =

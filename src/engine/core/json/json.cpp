@@ -1,6 +1,7 @@
 #include "engine/core/json/json.h"
 
 #include "engine/core/memory/raii.h"
+#include "engine/core/text/strings.h"
 
 #include <array>
 #include <charconv>
@@ -17,7 +18,6 @@ namespace
 inline constexpr std::uint8_t kControlLimit = 0x20U;
 inline constexpr std::uint8_t kNibbleShift = 4U;
 inline constexpr std::uint8_t kNibbleMask = 0x0FU;
-inline constexpr std::size_t kIntBufSize = 32U;
 inline constexpr std::size_t kFloatBufSize = 64U;
 inline constexpr std::string_view kHexDigits = "0123456789abcdef";
 
@@ -284,26 +284,6 @@ void Writer::BeginValue()
     ++top.count;
 }
 
-void Writer::AppendSigned(std::int64_t v)
-{
-    std::array<char, kIntBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec == std::errc{})
-    {
-        m_buf.append(tmp.data(), ptr);
-    }
-}
-
-void Writer::AppendUnsigned(std::uint64_t v)
-{
-    std::array<char, kIntBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec == std::errc{})
-    {
-        m_buf.append(tmp.data(), ptr);
-    }
-}
-
 Writer& Writer::BeginObject()
 {
     BeginValue();
@@ -379,7 +359,7 @@ Writer& Writer::Value(std::int32_t v)
 Writer& Writer::Value(std::int64_t v)
 {
     BeginValue();
-    AppendSigned(v);
+    core::string::AppendInt(m_buf, v);
     return *this;
 }
 
@@ -391,7 +371,7 @@ Writer& Writer::Value(std::uint32_t v)
 Writer& Writer::Value(std::uint64_t v)
 {
     BeginValue();
-    AppendUnsigned(v);
+    core::string::AppendInt(m_buf, v);
     return *this;
 }
 

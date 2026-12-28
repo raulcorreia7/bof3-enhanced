@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -156,19 +158,36 @@ constexpr void WriteLe(std::uint8_t* out, T value) noexcept
     WriteInt<U, false>(out, std::bit_cast<U>(value));
 }
 
-template <std::integral T>
+template <typename Byte>
+concept ByteLike = std::same_as<std::remove_cv_t<Byte>, std::uint8_t> ||
+                   std::same_as<std::remove_cv_t<Byte>, std::byte>;
+
+template <std::integral T, ByteLike Byte = std::uint8_t>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
-void AppendLe(std::vector<std::uint8_t>& out, T value)
+void AppendLe(std::vector<Byte>& out, T value)
 {
     std::array<std::uint8_t, sizeof(T)> bytes{};
     WriteLe<T>(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
+    if constexpr (std::same_as<Byte, std::uint8_t>)
+    {
+        out.insert(out.end(), bytes.begin(), bytes.end());
+    }
+    else
+    {
+        const auto* raw = reinterpret_cast<const std::byte*>(bytes.data());
+        out.insert(out.end(), raw, raw + sizeof(T));
+    }
 }
 
 class ByteReader
 {
 public:
     constexpr explicit ByteReader(std::span<const std::uint8_t> data) noexcept : m_data(data) {}
+
+    explicit ByteReader(std::span<const std::byte> data) noexcept
+        : m_data(reinterpret_cast<const std::uint8_t*>(data.data()), data.size())
+    {
+    }
 
     constexpr ByteReader(const std::uint8_t* data, std::size_t size) noexcept : m_data(data, size)
     {
@@ -263,6 +282,24 @@ public:
         const std::span<const std::uint8_t> slice = m_data.subspan(m_pos, count);
         m_pos += count;
         return slice;
+    }
+
+    [[nodiscard]] bool
+    ReadStringLe32(std::string& out,
+                   std::size_t max_bytes = std::numeric_limits<std::size_t>::max())
+    {
+        std::uint32_t len = 0U;
+        if (!ReadLe(len) || static_cast<std::size_t>(len) > max_bytes)
+        {
+            return false;
+        }
+        const auto slice = Take(len);
+        if (!slice)
+        {
+            return false;
+        }
+        out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
+        return true;
     }
 
 private:

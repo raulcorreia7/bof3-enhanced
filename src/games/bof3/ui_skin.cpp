@@ -386,7 +386,7 @@ runtime::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
     if (ch >= '0' && ch <= '9')
     {
         const int adv =
-            std::min(static_cast<int>(kMaxAdv), std::max(static_cast<int>(kDigitAdv), ink_w + 1));
+            core::math::Clamp(ink_w + 1, static_cast<int>(kDigitAdv), static_cast<int>(kMaxAdv));
         const int left_pad = std::max(0, (adv - ink_w) / 2);
         g.bearing_x = static_cast<std::int8_t>(min_x - left_pad);
         g.advance = static_cast<std::uint8_t>(adv);

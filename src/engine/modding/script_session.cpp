@@ -2,6 +2,7 @@
 
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/endian.h"
 #include "engine/core/math/hash.h"
 #include "engine/core/text/strings.h"
 #include "engine/modding/mod_catalog.h"
@@ -608,45 +609,11 @@ constexpr std::uint32_t kSlotStorageVersion = 1U;
 constexpr std::uint32_t kMaxSlotStorageEntries = 1024U;
 constexpr std::size_t kMaxSlotStorageBytes = 16UZ * 1024UZ * 1024UZ;
 
-void AppendU32(std::vector<std::byte>& out, std::uint32_t value)
-{
-    out.push_back(static_cast<std::byte>(value & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
-    out.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
-}
-
 void AppendBytes(std::vector<std::byte>& out, std::string_view text)
 {
-    AppendU32(out, static_cast<std::uint32_t>(text.size()));
+    core::endian::AppendLe(out, static_cast<std::uint32_t>(text.size()));
     const auto* raw = reinterpret_cast<const std::byte*>(text.data());
     out.insert(out.end(), raw, raw + text.size());
-}
-
-bool ReadU32(std::span<const std::byte> blob, std::size_t& offset, std::uint32_t& out)
-{
-    if (blob.size() - offset < 4UZ)
-    {
-        return false;
-    }
-    out = std::to_integer<std::uint32_t>(blob[offset]) |
-          (std::to_integer<std::uint32_t>(blob[offset + 1UZ]) << 8U) |
-          (std::to_integer<std::uint32_t>(blob[offset + 2UZ]) << 16U) |
-          (std::to_integer<std::uint32_t>(blob[offset + 3UZ]) << 24U);
-    offset += 4UZ;
-    return true;
-}
-
-bool ReadString(std::span<const std::byte> blob, std::size_t& offset, std::string& out)
-{
-    std::uint32_t len = 0U;
-    if (!ReadU32(blob, offset, len) || len > blob.size() - offset)
-    {
-        return false;
-    }
-    out.assign(reinterpret_cast<const char*>(blob.data() + offset), len);
-    offset += len;
-    return true;
 }
 } // namespace
 
@@ -667,8 +634,8 @@ std::vector<std::byte> ScriptSession::Impl::SerializeModStorage() const
         }
     }
     std::vector<std::byte> out(kSlotStorageMagic.begin(), kSlotStorageMagic.end());
-    AppendU32(out, kSlotStorageVersion);
-    AppendU32(out, static_cast<std::uint32_t>(entries.size()));
+    core::endian::AppendLe(out, kSlotStorageVersion);
+    core::endian::AppendLe(out, static_cast<std::uint32_t>(entries.size()));
     for (const auto& [id, data] : entries)
     {
         AppendBytes(out, id);
@@ -690,11 +657,11 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
     {
         return false;
     }
-    std::size_t offset = kSlotStorageMagic.size();
+    core::endian::ByteReader reader(blob.subspan(kSlotStorageMagic.size()));
     std::uint32_t version = 0U;
     std::uint32_t count = 0U;
-    if (!ReadU32(blob, offset, version) || version != kSlotStorageVersion ||
-        !ReadU32(blob, offset, count) || count > kMaxSlotStorageEntries)
+    if (!reader.ReadLe(version) || version != kSlotStorageVersion || !reader.ReadLe(count) ||
+        count > kMaxSlotStorageEntries)
     {
         return false;
     }
@@ -703,13 +670,13 @@ bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
     {
         std::string id;
         std::string data;
-        if (!ReadString(blob, offset, id) || !ReadString(blob, offset, data))
+        if (!reader.ReadStringLe32(id) || !reader.ReadStringLe32(data))
         {
             return false;
         }
         parsed.insert_or_assign(std::move(id), std::move(data));
     }
-    if (offset != blob.size())
+    if (!reader.Empty())
     {
         return false;
     }

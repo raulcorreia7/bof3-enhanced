@@ -60,18 +60,6 @@ std::string LowercaseStem(std::string_view path_or_id)
     return lower;
 }
 
-std::string ArchiveStemFromTableID(std::string_view table_id)
-{
-    const auto emi = table_id.find(".emi.");
-    if (emi == std::string_view::npos)
-    {
-        return {};
-    }
-    const auto before_emi = table_id.substr(0, emi);
-    const auto dot = before_emi.rfind('.');
-    return std::string(dot == std::string_view::npos ? before_emi : before_emi.substr(dot + 1U));
-}
-
 std::string ArchiveStemFromPath(std::string_view archive_path)
 {
     const std::string lower = LowercaseStem(archive_path);
@@ -105,6 +93,18 @@ void AppendSharedAliases(std::string_view table_id, std::vector<std::string>& ou
 }
 
 } // namespace
+
+std::string ArchiveStemFromTableID(std::string_view table_id)
+{
+    const auto emi = table_id.find(".emi.");
+    if (emi == std::string_view::npos)
+    {
+        return {};
+    }
+    const auto before_emi = table_id.substr(0, emi);
+    const auto dot = before_emi.rfind('.');
+    return std::string(dot == std::string_view::npos ? before_emi : before_emi.substr(dot + 1U));
+}
 
 std::vector<std::string> SemanticTableAliases(std::string_view table_id)
 {

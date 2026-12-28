@@ -7,6 +7,10 @@
 namespace bof3
 {
 
+/// Extracts the lowercase archive stem from a canonical disc text table ID
+/// (e.g. "slus-00422.bin.etc.game.emi.0.items" yields "game").
+[[nodiscard]] std::string ArchiveStemFromTableID(std::string_view table_id);
+
 /// Returns semantic alias prefixes for a canonical disc text table ID.
 /// For example, "slus-00422.bin.etc.game.emi.0.items" yields {"game.item"}.
 /// Dialogue and archive-scoped tables include the lowercase archive stem

@@ -1,6 +1,7 @@
 #include "compat/psx/spu/resampler.h"
 
 #include "compat/psx/kernel/vsync.h"
+#include "compat/psx/spu/spu_internal.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/math.h"
 #include "engine/core/math/simd_dispatch.h"
@@ -47,9 +48,6 @@ constexpr double kPiKp = 0.03;
 constexpr double kKaiserResampleBeta = 9.5;
 constexpr double kKaiserDecimBeta = 8.0;
 constexpr double kPi = std::numbers::pi;
-constexpr double kSincEpsilon = 1e-9;
-constexpr int kBesselMaxTerms = 64;
-constexpr double kBesselEpsilon = 1e-16;
 constexpr double kTwo = 2.0;
 constexpr double kResamplerHalf = 0.5;
 constexpr double kMinCallbackSeconds = 1e-4;
@@ -70,39 +68,10 @@ static_assert(std::atomic<float>::is_always_lock_free,
               "audio callback requires lock-free float atomics");
 
 constexpr float kGainStep = 1.0F / static_cast<float>(AudioRingResampler::kFadeFrames);
-constexpr float kMinSample16 = -32768.0F;
-constexpr float kMaxSample16 = 32767.0F;
 constexpr float kSample16Scale = 32768.0F;
 constexpr float kInvSample16Scale = 1.0F / 32768.0F;
 constexpr float kMsPerSecondF = 1000.0F;
 constexpr float kPercentScale = 100.0F;
-
-double Sinc(double x) noexcept
-{
-    if (std::fabs(x) < kSincEpsilon)
-    {
-        return 1.0;
-    }
-    const double px = kPi * x;
-    return std::sin(px) / px;
-}
-
-double BesselI0(double x) noexcept
-{
-    const double y = (0.25 * x) * x;
-    double sum = 1.0;
-    double term = 1.0;
-    for (int k = 1; k < kBesselMaxTerms; ++k)
-    {
-        term *= y / (static_cast<double>(k) * static_cast<double>(k));
-        sum += term;
-        if (term < kBesselEpsilon * sum)
-        {
-            break;
-        }
-    }
-    return sum;
-}
 
 double KaiserWindow(double x, double beta, double i0_beta) noexcept
 {
@@ -111,20 +80,14 @@ double KaiserWindow(double x, double beta, double i0_beta) noexcept
         return 0.0;
     }
     const double inner = 1.0 - (x * x);
-    return BesselI0(beta * std::sqrt(std::max(0.0, inner))) / i0_beta;
-}
-
-std::int16_t ClampSample(float v)
-{
-    const float clamped = core::math::Clamp(v, kMinSample16, kMaxSample16);
-    return static_cast<std::int16_t>(core::math::RoundAwayFromZero(clamped));
+    return detail::BesselI0(beta * std::sqrt(std::max(0.0, inner))) / i0_beta;
 }
 
 void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame, bool float_mode)
 {
     const float scale = float_mode ? kSample16Scale : 1.0F;
-    dst[0] = ClampSample(frame[0] * scale);
-    dst[1] = ClampSample(frame[1] * scale);
+    dst[0] = detail::FloatToS16(frame[0] * scale);
+    dst[1] = detail::FloatToS16(frame[1] * scale);
 }
 
 void WriteStereoFrame(float* dst, const std::array<float, 2>& frame, bool float_mode)
@@ -445,7 +408,7 @@ void AudioRingResampler::BuildResampleFilter(double cutoff) noexcept
     constexpr std::size_t kTaps = kResampleTaps;
     constexpr std::size_t kHalfTaps = kResampleHalf;
     constexpr std::uint32_t kPhases = kResamplePhaseCount;
-    const double i0_beta = BesselI0(kKaiserResampleBeta);
+    const double i0_beta = detail::BesselI0(kKaiserResampleBeta);
     std::array<double, kTaps> taps{};
     for (std::uint32_t q = 0; q <= kPhases; ++q)
     {
@@ -458,7 +421,7 @@ void AudioRingResampler::BuildResampleFilter(double cutoff) noexcept
             double value = 0.0;
             if (std::fabs(u) < 1.0)
             {
-                value = kTwo * cutoff * Sinc(kTwo * cutoff * d) *
+                value = kTwo * cutoff * detail::Sinc(kTwo * cutoff * d) *
                         KaiserWindow(u, kKaiserResampleBeta, i0_beta);
             }
             taps[j] = value;
@@ -479,7 +442,7 @@ void AudioRingResampler::BuildDecimFilter(std::uint32_t factor) noexcept
     const auto half = static_cast<std::size_t>(m_decim_half);
     const std::size_t first = kDecimMaxHalf - half;
     const double inv_factor = 1.0 / static_cast<double>(factor);
-    const double i0_beta = BesselI0(kKaiserDecimBeta);
+    const double i0_beta = detail::BesselI0(kKaiserDecimBeta);
     double sum = 0.0;
     for (std::size_t t = 0U; t <= (2U * half); ++t)
     {
@@ -488,7 +451,7 @@ void AudioRingResampler::BuildDecimFilter(std::uint32_t factor) noexcept
         double value = 0.0;
         if (std::fabs(u) < 1.0)
         {
-            value = inv_factor * Sinc(static_cast<double>(d) * inv_factor) *
+            value = inv_factor * detail::Sinc(static_cast<double>(d) * inv_factor) *
                     KaiserWindow(u, kKaiserDecimBeta, i0_beta);
         }
         m_decim_coeff[first + t] = static_cast<float>(value);
@@ -712,7 +675,7 @@ AudioRingResampler::ComputeDecimSample(std::uint64_t base, std::size_t half_size
         sum_l += static_cast<float>(frame[0]) * coeff;
         sum_r += static_cast<float>(frame[1]) * coeff;
     }
-    return {ClampSample(sum_l), ClampSample(sum_r)};
+    return {detail::FloatToS16(sum_l), detail::FloatToS16(sum_r)};
 }
 
 std::uint32_t AudioRingResampler::PushDecimated(const std::int16_t* src, std::uint32_t frames,
@@ -772,7 +735,7 @@ void AudioRingResampler::BuildPitchFilter(double factor) noexcept
         core::math::Clamp(static_cast<std::uint32_t>(std::ceil(kPitchHalfPerFactor * factor)),
                           kMinPitchHalf, kPitchMaxHalf);
     const std::uint32_t taps = (2U * half) + 1U;
-    const double i0_beta = BesselI0(kKaiserDecimBeta);
+    const double i0_beta = detail::BesselI0(kKaiserDecimBeta);
     const double inv_half = 1.0 / static_cast<double>(half + 1U);
     for (std::uint32_t q = 0U; q <= kPitchPhases; ++q)
     {
@@ -786,7 +749,7 @@ void AudioRingResampler::BuildPitchFilter(double factor) noexcept
             double value = 0.0;
             if (std::fabs(u) < 1.0)
             {
-                value = kTwo * cutoff * Sinc(kTwo * cutoff * d) *
+                value = kTwo * cutoff * detail::Sinc(kTwo * cutoff * d) *
                         KaiserWindow(u, kKaiserDecimBeta, i0_beta);
             }
             row[j] = static_cast<float>(value);
@@ -822,7 +785,7 @@ AudioRingResampler::IntFrame AudioRingResampler::ComputePitchSample(std::uint64_
         sum_l += static_cast<float>(frame[0]) * coeff;
         sum_r += static_cast<float>(frame[1]) * coeff;
     }
-    return {ClampSample(sum_l), ClampSample(sum_r)};
+    return {detail::FloatToS16(sum_l), detail::FloatToS16(sum_r)};
 }
 
 std::uint32_t AudioRingResampler::PushPitchShifted(const std::int16_t* src, std::uint32_t frames,
@@ -958,9 +921,9 @@ void AudioRingResampler::EmitStretchHop(std::uint64_t start, std::int16_t* out) 
         const IntFrame& c = m_stretch_ring[(start + j) & (kStretchRingFrames - 1U)];
         const float h = m_stretch_hann[j];
         out[static_cast<std::size_t>(j) * kChannels] =
-            ClampSample(m_stretch_tail[j][0] + (static_cast<float>(c[0]) * h));
+            detail::FloatToS16(m_stretch_tail[j][0] + (static_cast<float>(c[0]) * h));
         out[(static_cast<std::size_t>(j) * kChannels) + 1U] =
-            ClampSample(m_stretch_tail[j][1] + (static_cast<float>(c[1]) * h));
+            detail::FloatToS16(m_stretch_tail[j][1] + (static_cast<float>(c[1]) * h));
     }
     for (std::uint32_t j = 0U; j < kStretchHop; ++j)
     {
@@ -978,7 +941,7 @@ std::uint32_t AudioRingResampler::PushTimeStretched(const std::int16_t* src, std
     {
         return 0U;
     }
-    factor = std::max(kStretchMinFactor, std::min(factor, static_cast<double>(kMaxDecimFactor)));
+    factor = core::math::Clamp(factor, kStretchMinFactor, static_cast<double>(kMaxDecimFactor));
     if (m_input_mode != InputMode::TimeStretch ||
         std::fabs(m_input_ratio - factor) >= kStretchRatioEpsilon)
     {

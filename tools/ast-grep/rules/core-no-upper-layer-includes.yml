@@ -5,13 +5,6 @@ message: src/engine/core/ must stay independent of upper layers (psx, engine, ga
 files:
   - "src/engine/core/**"
   - "src/engine/rewind/**"
-ignores:
-  - "src/engine/platform/os/os.cpp"
-  - "src/engine/platform/os/os.h"
-  - "src/engine/platform/os/os_internal.h"
-  - "src/engine/platform/posix/os.cpp"
-  - "src/engine/platform/win32/os.cpp"
-  - "src/engine/platform/linux/symbolize.cpp"
 rule:
   kind: preproc_include
   has:

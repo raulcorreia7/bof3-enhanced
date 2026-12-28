@@ -123,7 +123,7 @@ constexpr auto kAnchorBudget = sizeof(PagePair);
 
 template <std::integral T> bool AnchorValue(std::vector<std::uint8_t>& bytes, T value)
 {
-    core::AppendLe(bytes, value);
+    core::endian::AppendLe(bytes, value);
     return true;
 }
 
@@ -132,12 +132,12 @@ bool AnchorValue(std::vector<std::uint8_t>& bytes, float value)
     return AnchorValue(bytes, std::bit_cast<std::uint32_t>(value));
 }
 
-template <std::integral T> bool AnchorValue(core::ByteReader& reader, T& value)
+template <std::integral T> bool AnchorValue(core::endian::ByteReader& reader, T& value)
 {
     return reader.ReadLe(value);
 }
 
-bool AnchorValue(core::ByteReader& reader, float& value)
+bool AnchorValue(core::endian::ByteReader& reader, float& value)
 {
     return reader.ReadF32Le(value) && std::isfinite(value);
 }
@@ -186,7 +186,7 @@ template <class Stream, class Page> bool TransferAnchors(Stream& stream, Page& p
             return false;
         }
     }
-    if constexpr (std::same_as<Stream, core::ByteReader>)
+    if constexpr (std::same_as<Stream, core::endian::ByteReader>)
     {
         page.fixtures.count = count;
         page.post_count = posts;
@@ -532,7 +532,7 @@ void Sdl3VideoBackend::RestoreScene(std::span<const std::uint8_t> data)
         raw.resize(static_cast<std::size_t>(n));
         if (anchors)
         {
-            core::ByteReader reader{std::span{raw}.subspan(image_bytes)};
+            core::endian::ByteReader reader{std::span{raw}.subspan(image_bytes)};
             if (!TransferAnchors(reader, pages[0]) || !TransferAnchors(reader, pages[1]) ||
                 reader.Remaining() != 0)
             {

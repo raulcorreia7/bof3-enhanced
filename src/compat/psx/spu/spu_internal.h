@@ -9,9 +9,11 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
   #define REVERB_ARCH_X86 1
@@ -302,6 +304,36 @@ struct SpuSimdOps
     StereoWidthFn stereo_width = nullptr;
     SoftLimiterFn soft_limiter = nullptr;
 };
+
+[[nodiscard]] inline double Sinc(double x) noexcept
+{
+    constexpr double kSincEpsilon = 1e-9;
+    if (std::fabs(x) < kSincEpsilon)
+    {
+        return 1.0;
+    }
+    const double px = std::numbers::pi * x;
+    return std::sin(px) / px;
+}
+
+[[nodiscard]] inline double BesselI0(double x) noexcept
+{
+    constexpr int kBesselMaxTerms = 64;
+    constexpr double kBesselEpsilon = 1e-16;
+    const double y = (0.25 * x) * x;
+    double sum = 1.0;
+    double term = 1.0;
+    for (int k = 1; k < kBesselMaxTerms; ++k)
+    {
+        term *= y / (static_cast<double>(k) * static_cast<double>(k));
+        sum += term;
+        if (term < kBesselEpsilon * sum)
+        {
+            break;
+        }
+    }
+    return sum;
+}
 
 [[nodiscard]] inline std::int16_t FloatToS16(float value) noexcept
 {

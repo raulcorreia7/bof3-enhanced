@@ -75,7 +75,7 @@ void ApplySaveMutations(const runtime::SimSetup& setup)
     if (setup.zenny >= 0)
     {
         const auto capped = static_cast<std::uint32_t>(
-            core::Clamp<std::int32_t>(setup.zenny, 0, static_cast<std::int32_t>(kMaxZenny)));
+            core::math::Clamp<std::int32_t>(setup.zenny, 0, static_cast<std::int32_t>(kMaxZenny)));
         SimSetZenny(capped);
     }
     if (setup.counters == "max")

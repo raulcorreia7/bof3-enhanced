@@ -209,15 +209,8 @@ CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
 }
 LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
-    "src/engine/core/",
-    "src/engine/platform/",
-    "src/engine/runtime/",
-    "src/engine/scaling/",
-    "src/engine/",
-    "src/engine/ui/",
     "src/engine/",
     "src/compat/psx/",
-    "src/engine/updater/",
     "src/hosts/launcher/",
 )
 GENERIC_PREFIX_BASELINE: dict[str, int] = {}
@@ -465,10 +458,7 @@ DIRECTORY_NAMESPACES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/engine/core/", ("core",)),
     ("src/compat/psx/", ("psx",)),
     ("src/engine/data/", ("runtime::data",)),
-    ("src/engine/localization.", ("ui",)),
     ("src/engine/media/", ("runtime", "platform::media")),
-    ("src/engine/mod_manifest.", ("modding",)),
-    ("src/engine/", ("runtime",)),
     ("src/engine/modding/", ("modding",)),
     ("src/engine/", ("runtime",)),
     ("src/games/bof3/", ("bof3",)),
@@ -626,13 +616,13 @@ MAX_SOURCE_LOC = 2000
 SIZE_RATCHET_SKIP = {"src/engine/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
     "src/compat/psx/psyq/libgpu.h": 821,
-    "src/engine/platform/android/disc_import.cpp": 2199,
-    "src/engine/platform/video/sdl/device.cpp": 3646,
+    "src/engine/platform/android/disc_import.cpp": 2171,
+    "src/engine/platform/video/sdl/device.cpp": 3503,
     "src/engine/platform/video/sdl/draw.cpp": 2862,
     "src/engine/platform/video/sdl/motion.cpp": 2092,
-    "src/engine/platform/video/sdl/vram.cpp": 3226,
-    "src/engine/platform/video/software_video.cpp": 2863,
-    "src/engine/platform/window/host.cpp": 2367,
+    "src/engine/platform/video/sdl/vram.cpp": 3075,
+    "src/engine/platform/video/software_video.cpp": 2858,
+    "src/engine/platform/window/host.cpp": 2125,
     "src/engine/ui/screens/overlay.cpp": 2208,
     "src/engine/ui/screens/settings_pages.cpp": 2288,
     "src/engine/ui/toolkit/backend.cpp": 2196,

@@ -431,8 +431,8 @@ std::uint32_t DispatchGp0StateOp(psx::IVideo& video, std::uint8_t code, std::uin
                          static_cast<int>((op >> kAreaYShift) & kAreaYMask));
         return 1U;
     case kOpDrawOffset:
-        video.SetOffset(core::SignExtend<kOffsetCoordBits>(op),
-                        core::SignExtend<kOffsetCoordBits>(op >> kOffsetYShift));
+        video.SetOffset(core::math::SignExtend<kOffsetCoordBits>(op),
+                        core::math::SignExtend<kOffsetCoordBits>(op >> kOffsetYShift));
         return 1U;
     case kOpMaskBit:
         video.SetMask((op & 1U) != 0U ? 1 : 0, (op & 2U) != 0U ? 1 : 0);
@@ -570,12 +570,12 @@ void ApplyDisplayRanges(const DISPENV& env, int video_mode)
     int h_end =
         h_start + (env.screen.w != 0 ? (env.screen.w * kScreenHorizScale) : kScreenHorizDefault);
     int v_end = v_start + (env.screen.h != 0 ? env.screen.h : kScreenVertDefault);
-    h_start = core::Clamp(h_start, kScreenHorizMin, kScreenHorizMax);
-    h_end = core::Clamp(h_end, std::min(h_start + kScreenHorizMinSpan, kScreenHorizMax),
-                        kScreenHorizMax);
+    h_start = core::math::Clamp(h_start, kScreenHorizMin, kScreenHorizMax);
+    h_end = core::math::Clamp(h_end, std::min(h_start + kScreenHorizMinSpan, kScreenHorizMax),
+                              kScreenHorizMax);
     const int v_max = is_pal ? kScreenVertPalMax : kScreenVertNtscMax;
-    v_start = core::Clamp(v_start, kScreenVertNtscBase, v_max);
-    v_end = core::Clamp(v_end, v_start + 2, v_max + 2);
+    v_start = core::math::Clamp(v_start, kScreenVertNtscBase, v_max);
+    v_end = core::math::Clamp(v_end, v_start + 2, v_max + 2);
     if (psx::IVideo* video = psx::ActiveVideo())
     {
         video->DisplayHorizontalRange(static_cast<unsigned int>(h_start),
@@ -1064,8 +1064,8 @@ extern "C"
             return -1;
         }
         RECT clamped = *rect;
-        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVRAMWidth));
-        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVRAMHeight));
+        clamped.w = static_cast<std::int16_t>(core::math::Clamp<int>(clamped.w, 0, kVRAMWidth));
+        clamped.h = static_cast<std::int16_t>(core::math::Clamp<int>(clamped.h, 0, kVRAMHeight));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             video->FlushBuffer();

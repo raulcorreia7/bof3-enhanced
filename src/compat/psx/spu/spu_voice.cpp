@@ -22,10 +22,7 @@ namespace
 constexpr double kSincCutoff = 0.88;
 constexpr double kSincBeta = 5.0;
 constexpr double kSincHalfSpan = 4.0;
-constexpr double kSincEpsilon = 1e-9;
 constexpr double kSincNormMin = 1e-12;
-constexpr int kSincBesselMaxTerms = 64;
-constexpr double kSincBesselEpsilon = 1e-16;
 constexpr std::size_t kGaussHalfMask = 0xFFU;
 constexpr std::size_t kGaussFullMask = 0x1FFU;
 constexpr std::size_t kGaussHalfOffset = 0x100U;
@@ -178,33 +175,6 @@ inline std::int16_t InterpolateGaussPtr(const std::int16_t* h, std::uint32_t cou
     return core::math::Clamp16(acc);
 }
 
-[[nodiscard]] double SincScalar(double x) noexcept
-{
-    if (std::fabs(x) < kSincEpsilon)
-    {
-        return 1.0;
-    }
-    const double px = std::numbers::pi * x;
-    return std::sin(px) / px;
-}
-
-[[nodiscard]] double BesselI0Scalar(double x) noexcept
-{
-    const double y = (0.25 * x) * x;
-    double sum = 1.0;
-    double term = 1.0;
-    for (int k = 1; k < kSincBesselMaxTerms; ++k)
-    {
-        term *= y / (static_cast<double>(k) * static_cast<double>(k));
-        sum += term;
-        if (term < kSincBesselEpsilon * sum)
-        {
-            break;
-        }
-    }
-    return sum;
-}
-
 struct alignas(kCacheLineAlign) Sinc8Table
 {
     std::array<std::array<float, kSincTaps>, kSincTableEntries> phases{};
@@ -221,8 +191,8 @@ void FillSinc8Phase(std::array<float, kSincTaps>& out, double frac, double i0_be
         const double u = x / kSincHalfSpan;
         const double inner = std::max(0.0, 1.0 - (u * u));
         const double kaiser =
-            (std::fabs(u) < 1.0) ? (BesselI0Scalar(kSincBeta * std::sqrt(inner)) / i0_beta) : 0.0;
-        const double w = kSincCutoff * SincScalar(kSincCutoff * x) * kaiser;
+            (std::fabs(u) < 1.0) ? (BesselI0(kSincBeta * std::sqrt(inner)) / i0_beta) : 0.0;
+        const double w = kSincCutoff * Sinc(kSincCutoff * x) * kaiser;
         raw[k] = w;
         sum += w;
     }
@@ -238,7 +208,7 @@ void FillSinc8Phase(std::array<float, kSincTaps>& out, double frac, double i0_be
     static const Sinc8Table s_table = []() noexcept
     {
         Sinc8Table table{};
-        const double i0_beta = BesselI0Scalar(kSincBeta);
+        const double i0_beta = BesselI0(kSincBeta);
         for (std::size_t p = 0U; p < kSincTableEntries; ++p)
         {
             const double frac = static_cast<double>(p) / static_cast<double>(kSincPhases);

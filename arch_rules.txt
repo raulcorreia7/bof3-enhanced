@@ -102,9 +102,14 @@ deny settings -> features
 deny settings -> ui_screens
 deny settings -> app_session
 deny ui_toolkit -> video_sdl
+deny ui_toolkit -> engine_core
 deny ui_toolkit -> features
 deny ui_toolkit -> ui_screens
 deny ui_toolkit -> app_session
+deny engine_core -> ui_toolkit
+deny engine_core -> features
+deny engine_core -> ui_screens
+deny engine_core -> app_session
 deny features -> ui_toolkit
 deny features -> ui_screens
 deny features -> app_session

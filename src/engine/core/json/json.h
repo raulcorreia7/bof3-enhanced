@@ -73,8 +73,6 @@ private:
     };
 
     void BeginValue();
-    void AppendSigned(std::int64_t v);
-    void AppendUnsigned(std::uint64_t v);
 
     std::string m_buf;
     std::vector<Scope> m_scopes;
