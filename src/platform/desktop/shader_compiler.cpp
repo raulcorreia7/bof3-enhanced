@@ -1,7 +1,8 @@
+#include "platform/video/shader_compiler.h"
+
 #include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/os/os.h"
-#include "platform/video/shader_compiler.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_process.h>
