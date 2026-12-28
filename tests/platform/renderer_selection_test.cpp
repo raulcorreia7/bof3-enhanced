@@ -1239,6 +1239,14 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     local->batch.index_count = 6U;
     CollectFixtures(*local, rules);
     CHECK(draw_page.fixtures.count == 0U);
+    rules.front().color_rgb = kBlue;
+    rules.front().gain = 0.5F;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].color == kBlue);
+    CHECK(draw_page.fixtures.lights[0].strength == doctest::Approx(blue_wick.strength * 0.5F));
+    draw_page.fixtures.count = 0U;
+    rules.front().gain = 0.0F;
     local->batch.index_count = 0U;
     rules.front().battle_only = true;
     QueueFixture(*local, quad, true);

@@ -814,18 +814,25 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
         {
             const auto& v = batch.vertices[batch.indices[source.first_index]];
             const bool battle = IsBattleRegion(page.environment.region);
-            if (std::ranges::any_of(rules,
-                                    [&](const RenderVRAMLightRule& rule)
-                                    {
-                                        return rule.page == (v.tpage & kTpageMask) &&
-                                               (rule.clut < 0 || rule.clut == v.clut) &&
-                                               !(rule.field_only && battle) &&
-                                               !(rule.battle_only && !battle) &&
-                                               rule.threshold <= 0.0F && rule.u0 <= v.u_min &&
-                                               rule.u1 >= v.u_max && rule.v0 <= v.v_min &&
-                                               rule.v1 >= v.v_max;
-                                    }))
+            const auto match = std::ranges::find_if(
+                rules,
+                [&](const RenderVRAMLightRule& rule)
+                {
+                    return rule.page == (v.tpage & kTpageMask) &&
+                           (rule.clut < 0 || rule.clut == v.clut) && !(rule.field_only && battle) &&
+                           !(rule.battle_only && !battle) && rule.threshold <= 0.0F &&
+                           rule.u0 <= v.u_min && rule.u1 >= v.u_max && rule.v0 <= v.v_min &&
+                           rule.v1 >= v.v_max;
+                });
+            if (match != rules.end())
             {
+                if (match->gain > 0.0F && match->color_rgb != 0U)
+                {
+                    auto tinted = source;
+                    tinted.color = match->color_rgb;
+                    tinted.strength *= match->gain;
+                    AddFixture(page.fixtures, tinted);
+                }
                 continue;
             }
         }

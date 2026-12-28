@@ -2040,6 +2040,26 @@ void TestEffectLighting()
     CHECK(near_strip > base);
     CHECK(near_strip > strip(248));
     CHECK(strip(192) == base);
+    // An additive sprite can already qualify as a light before the mod narrows
+    // its coverage. A rule for another blend mode or atlas cell has no effect.
+    const auto automatic = green(224, 128, 1);
+    CHECK(automatic > base);
+    const auto suppressed = [&](int blend, std::int16_t last)
+    {
+        const auto id = platform::gfx::AddRenderVRAMLightRule({
+            .page = GetTPage(0, blend, 704, 256),
+            .clut = GetClut(80, 483),
+            .u1 = last,
+            .gain = 0.0F,
+        });
+        CHECK(id != 0U);
+        const auto value = green(224, 128, 1);
+        platform::gfx::ClearRenderVRAMLightRules();
+        return value;
+    };
+    CHECK(suppressed(0, 255) == automatic);
+    CHECK(suppressed(1, 223) == automatic);
+    CHECK(suppressed(1, 255) == base);
     // A live edit to a pane must win over the pack's default for its whole
     // wall, including when the pack already fills every GPU rule slot.
     platform::gfx::RenderOverrides pack{};
