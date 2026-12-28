@@ -1,9 +1,9 @@
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 
 #include "compat/psx/bus/console.h"
 #include "compat/psx/bus/event_sink.h"
 #include "compat/psx/kernel/kernel.h"
-#include "compat/psx/memcard_internal.h"
+#include "compat/psx/memcard/memcard_internal.h"
 #include "compat/psx/psyq/_abi.h"
 #include "compat/psx/psyq/_backend.h"
 #include "compat/psx/psyq/kernel.h"

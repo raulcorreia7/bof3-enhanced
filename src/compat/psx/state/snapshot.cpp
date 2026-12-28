@@ -1,4 +1,4 @@
-#include "compat/psx/snapshot.h"
+#include "compat/psx/state/snapshot.h"
 
 #include "compat/psx/gpu/video.h"
 #include "engine/core/math/endian.h"

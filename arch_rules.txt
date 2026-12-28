@@ -30,7 +30,7 @@ layer platform    = src/engine/platform/os/ src/engine/platform/linux/file_watch
 layer core        = src/engine/core/build_info.cpp src/engine/core/build_info.h src/engine/core/clock.cpp src/engine/core/clock.h src/engine/core/fs/ src/engine/core/jobs/ src/engine/core/json/ src/engine/core/log/ src/engine/core/math/ src/engine/core/memory/ src/engine/core/state_machine.h src/engine/core/text/ src/engine/core/toml/
 layer rewind      = src/engine/rewind/
 layer psyq        = src/compat/psx/psyq/
-layer psx         = src/compat/psx/backend.h src/compat/psx/bus/ src/compat/psx/cdrom/ src/compat/psx/gpu/ src/compat/psx/kernel/ src/compat/psx/memcard.cpp src/compat/psx/memcard.h src/compat/psx/memcard_internal.h src/compat/psx/memcard_leaf.cpp src/compat/psx/pad_bits.h src/compat/psx/snapshot.cpp src/compat/psx/snapshot.h src/compat/psx/spu/
+layer psx         = src/compat/psx/bus/ src/compat/psx/cdrom/ src/compat/psx/gpu/ src/compat/psx/kernel/ src/compat/psx/memcard/ src/compat/psx/pad/ src/compat/psx/spu/ src/compat/psx/state/
 layer machine     = src/sdk/runtime/ src/engine/runtime/dynamic_module.cpp src/engine/runtime/dynamic_module.h src/engine/runtime/encounter_tier_overrides.cpp src/engine/runtime/game_module_loader.cpp src/engine/runtime/game_module_loader.h src/engine/runtime/machine.cpp src/engine/runtime/machine.h src/engine/runtime/overlay_registry.cpp src/engine/runtime/saves/save_store.cpp src/engine/runtime/saves/save_store.h
 layer scaling     = src/engine/scaling/
 layer sim         = src/engine/runtime/sim_setup.cpp src/engine/runtime/sim_setup.h
@@ -57,6 +57,7 @@ layer engine_core = src/engine/assets/ src/engine/data/ src/engine/dev/ src/engi
 layer ui_toolkit  = src/engine/ui/toolkit/
 layer features    = src/engine/cheats/ src/engine/feature_registry.h src/engine/modding/catalog_provider.cpp src/engine/modding/catalog_provider.h src/engine/modding/languages.cpp src/engine/modding/mod_catalog.cpp src/engine/modding/mod_catalog.h src/engine/modding/mod_manager.cpp src/engine/modding/mod_manager.h src/engine/modding/mod_manifest.cpp src/engine/modding/mod_profile.cpp src/engine/modding/mod_profile.h src/engine/modding/mod_store.cpp src/engine/modding/mod_store.h src/engine/modding/native_mod_loader.cpp src/engine/modding/native_mod_loader.h src/engine/modding/packs.cpp src/engine/modding/script_session.cpp src/engine/modding/script_session.h src/engine/registry.cpp src/engine/registry.h
 layer ui_screens  = src/engine/ui/menu/ src/engine/ui/screens/
+layer updater     = src/engine/updater/
 layer app_session = src/hosts/enhanced/doctor.cpp src/hosts/enhanced/doctor.h src/hosts/enhanced/game_main.cpp src/hosts/enhanced/game_main.h src/hosts/enhanced/session.h src/hosts/enhanced/session_bindings.cpp src/hosts/enhanced/session_boot.cpp src/hosts/enhanced/session_loop.cpp src/hosts/enhanced/session_mods.cpp src/hosts/enhanced/session_mods.h src/hosts/enhanced/session_mods_stub.cpp src/hosts/enhanced/session_updater.cpp src/hosts/enhanced/session_updater.h src/hosts/enhanced/session_updater_stub.cpp
 
 deny path ^src/engine/platform/api/ -> ^SDL3/
@@ -69,6 +70,7 @@ deny path ^src/(?!engine/platform/(?:video|linux)/) -> ^src/engine/platform/vide
 deny path ^src/(?!engine/platform/video/sdl/) -> ^src/engine/platform/video/sdl/(?:sdl_handles|sdl_passes|sdl_state)\.h$
 deny path ^src/(?!engine/platform/(?:video|linux|win32|stub)/) -> ^src/engine/platform/video/gpu_busy_probe\.h$
 deny path ^src/(?!engine/(?:core|platform)/) -> ^src/engine/platform/os/file_watcher_os\.h$
+deny path ^src/(?!compat/psx/memcard/) -> ^src/compat/psx/memcard/memcard_internal\.h$
 deny path ^src/(?!compat/psx/spu/) -> ^src/compat/psx/spu/spu_internal\.h$
 deny path ^src/(?!engine/updater/) -> ^src/engine/updater/content_internal\.h$
 deny path ^src/(?!engine/ui/screens/) -> ^src/engine/ui/screens/(?:dev_room|menu)_internal\.h$
@@ -114,7 +116,25 @@ deny features -> ui_toolkit
 deny features -> ui_screens
 deny features -> app_session
 deny ui_screens -> app_session
-deny path ^src/hosts/launcher/ -> ^(?:src/engine/(?:assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding|registry|rewind|runtime|saves|settings|worker)|src/engine/ui/screens/|src/hosts/enhanced/|src/compat/psx/bus/|src/compat/psx/cdrom/|src/compat/psx/gpu/|src/compat/psx/kernel/|src/compat/psx/spu/|src/compat/psx/memcard|src/compat/psx/snapshot)
+deny updater -> video_sdl
+deny updater -> settings
+deny updater -> engine_core
+deny updater -> ui_toolkit
+deny updater -> features
+deny updater -> ui_screens
+deny updater -> app_session
+deny updater -> achievements
+deny updater -> modding
+deny updater -> scaling
+deny updater -> rewind
+deny updater -> psyq
+deny updater -> psx
+deny updater -> machine
+deny updater -> sim
+deny updater -> game
+deny updater -> app
+deny path ^src/engine/updater/ -> ^SDL3/
+deny path ^src/hosts/launcher/ -> ^(?:src/engine/(?:assets|cheats|data|dev|diagnostics|feedback|hud_layout|input|media|modding|registry|rewind|runtime|saves|settings|worker)|src/engine/ui/screens/|src/hosts/enhanced/|src/compat/psx/bus/|src/compat/psx/cdrom/|src/compat/psx/gpu/|src/compat/psx/kernel/|src/compat/psx/memcard/|src/compat/psx/spu/|src/compat/psx/state/)
 
 # The optional client observes host state without a game, UI or scripting dependency.
 deny achievements -> game
@@ -252,8 +272,8 @@ deny frontend -> game
 deny frontend -> sim
 deny frontend -> machine
 deny frontend -> app
-deny path ^src/engine/platform/video/sdl/ -> ^(?:src/compat/psx/bus/events\.cpp$|src/compat/psx/cdrom/|src/compat/psx/kernel/|src/compat/psx/memcard\.|src/compat/psx/pad_bits\.h$|src/compat/psx/snapshot\.|src/compat/psx/spu/)
-deny path ^src/engine/platform/video/(?!sdl/|video\.h$|ui2d_sdl3\.h$) -> ^SDL3/SDL_gpu\.h$
+deny path ^src/engine/platform/video/sdl/ -> ^(?:src/compat/psx/bus/events\.cpp$|src/compat/psx/cdrom/|src/compat/psx/kernel/|src/compat/psx/memcard/|src/compat/psx/pad/|src/compat/psx/spu/|src/compat/psx/state/)
+deny path ^src/engine/platform/video/(?!sdl/) -> ^SDL3/
 deny path ^src/engine/platform/audio/ -> ^src/compat/psx/spu/spu\.h$
 
 # engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)
@@ -267,7 +287,7 @@ deny path ^(?:src/hosts/enhanced/(?:doctor|game_main|session)|src/engine/(?:asse
 # Pure-drawing UI modules stay decoupled from SDL UI2D backend, machine, and low-level PSX headers
 deny path ^(?:src/engine/ui/screens/boot\.cpp$|src/engine/ui/screens/console\.cpp$|src/engine/ui/screens/console\.h$|src/engine/ui/screens/hud\.cpp$|src/engine/ui/screens/menu\.cpp$|src/engine/ui/screens/menu\.h$|src/engine/ui/toolkit/canvas\.cpp$|src/engine/ui/toolkit/canvas\.h$|src/engine/ui/toolkit/prompts\.cpp$|src/engine/ui/toolkit/prompts\.h$|src/engine/ui/toolkit/theme\.h$|src/engine/ui/toolkit/widgets\.cpp$|src/engine/ui/toolkit/widgets\.h$) -> ^src/engine/platform/video/ui2d_sdl3\.h$
 deny path ^(?:src/engine/ui/screens/boot\.cpp$|src/engine/ui/screens/console\.cpp$|src/engine/ui/screens/console\.h$|src/engine/ui/screens/hud\.cpp$|src/engine/ui/screens/menu\.cpp$|src/engine/ui/screens/menu\.h$|src/engine/ui/toolkit/canvas\.cpp$|src/engine/ui/toolkit/canvas\.h$|src/engine/ui/toolkit/prompts\.cpp$|src/engine/ui/toolkit/prompts\.h$|src/engine/ui/toolkit/theme\.h$|src/engine/ui/toolkit/widgets\.cpp$|src/engine/ui/toolkit/widgets\.h$) -> ^src/engine/runtime/machine\.h$
-deny path ^(?:src/engine/ui/screens/boot\.cpp$|src/engine/ui/screens/console\.cpp$|src/engine/ui/screens/console\.h$|src/engine/ui/screens/hud\.cpp$|src/engine/ui/screens/menu\.cpp$|src/engine/ui/screens/menu\.h$|src/engine/ui/toolkit/canvas\.cpp$|src/engine/ui/toolkit/canvas\.h$|src/engine/ui/toolkit/prompts\.cpp$|src/engine/ui/toolkit/prompts\.h$|src/engine/ui/toolkit/theme\.h$|src/engine/ui/toolkit/widgets\.cpp$|src/engine/ui/toolkit/widgets\.h$) -> ^(?:src/compat/psx/cdrom/cd\.h$|src/compat/psx/cdrom/disc\.h$|src/compat/psx/kernel/vsync\.h$|src/compat/psx/pad_bits\.h$|src/compat/psx/snapshot\.h$|src/compat/psx/spu/audio\.h$)
+deny path ^(?:src/engine/ui/screens/boot\.cpp$|src/engine/ui/screens/console\.cpp$|src/engine/ui/screens/console\.h$|src/engine/ui/screens/hud\.cpp$|src/engine/ui/screens/menu\.cpp$|src/engine/ui/screens/menu\.h$|src/engine/ui/toolkit/canvas\.cpp$|src/engine/ui/toolkit/canvas\.h$|src/engine/ui/toolkit/prompts\.cpp$|src/engine/ui/toolkit/prompts\.h$|src/engine/ui/toolkit/theme\.h$|src/engine/ui/toolkit/widgets\.cpp$|src/engine/ui/toolkit/widgets\.h$) -> ^(?:src/compat/psx/cdrom/cd\.h$|src/compat/psx/cdrom/disc\.h$|src/compat/psx/kernel/vsync\.h$|src/compat/psx/pad/pad_bits\.h$|src/compat/psx/spu/audio\.h$|src/compat/psx/state/snapshot\.h$)
 
 # core, machine, and game layers never include SDL3 directly
 deny path ^(?:src/sdk/|src/engine/core/|src/engine/rewind/|src/games/bof3/|src/engine/runtime/game_module_loader\.|src/engine/runtime/machine\.|src/engine/runtime/overlay_registry\.cpp$) -> ^SDL3/
@@ -295,4 +315,4 @@ deny path ^src/engine/ui/menu/menu_contracts\.h$ -> ^(?:src/engine/settings/opti
 deny path ^src/engine/settings/(?:audio|ui|mod|debug)_settings\.h$ -> ^(?:src/engine/settings/options\.h$|src/engine/platform/|src/compat/psx/|src/engine/ui/|SDL3/)
 deny engine_core -> modding
 deny features -> video_sdl
-deny path ^src/engine/platform/ -> ^src/compat/psx/backend\.h$
+deny path ^src/engine/platform/ -> ^src/compat/psx/kernel/backend\.h$

@@ -5,7 +5,7 @@
 
 #include <array>
 #include <cmath>
-#include <cstdint>
+#include <cstddef>
 
 namespace platform::gfx
 {

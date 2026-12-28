@@ -1,6 +1,6 @@
 #include "engine/saves/save_cli.h"
 
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/text/strings.h"
 #include "engine/settings/cli_options.h"

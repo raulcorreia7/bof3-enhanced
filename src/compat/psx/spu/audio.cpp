@@ -1,8 +1,8 @@
 #include "compat/psx/spu/audio.h"
 
-#include "compat/psx/backend.h"
 #include "compat/psx/bus/console.h"
 #include "compat/psx/cdrom/cd_xa.h"
+#include "compat/psx/kernel/backend.h"
 #include "compat/psx/kernel/vsync.h"
 #include "compat/psx/spu/spu.h"
 #include "engine/core/log/profile.h"

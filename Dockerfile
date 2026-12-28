@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1
-# Multi-stage cross-platform build image for bof3-enhanced using rolling latest compilers.
+# Multi-stage cross-platform build image for bof3-enhanced using minimal bases and latest compilers.
 # Zero retail disc images or copyrighted game data are bundled.
 #
 # Usage:
-#   docker buildx build --target linux-gcc --output type=local,dest=dist .
-#   docker buildx build --target linux-clang .
-#   docker buildx build --target windows-mingw --output type=local,dest=dist .
-#   docker buildx build --target android --output type=local,dest=dist .
-#   docker buildx build --target wasm --output type=local,dest=dist .
+#   docker buildx build --target linux-gcc --output type=local,dest=dist/linux-gcc .
+#   docker buildx build --target linux-clang --output type=local,dest=dist/linux-clang .
+#   docker buildx build --target windows-mingw --output type=local,dest=dist/windows-mingw .
+#   docker buildx build --target android --output type=local,dest=dist/android .
+#   docker buildx build --target wasm --output type=local,dest=dist/wasm .
 
-FROM archlinux:base-devel AS linux-base
+FROM archlinux:latest AS linux-common
 WORKDIR /src
 ENV CCACHE_DIR=/var/cache/ccache \
     CCACHE_COMPRESS=1 \
@@ -19,24 +19,23 @@ ENV CCACHE_DIR=/var/cache/ccache \
 RUN --mount=type=cache,id=bof3-pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked \
     pacman -Syu --noconfirm --needed \
       ccache \
-      clang \
       cmake \
-      gcc \
-      git \
       libzip \
-      lld \
       lz4 \
       md4c \
-      mold \
       ninja \
       physfs \
       pkgconf \
       python \
       python-yaml \
       sdl3 \
-      vulkan-headers
+      vulkan-headers \
+    && rm -rf /var/lib/pacman/sync/* /usr/share/doc/* /usr/share/man/*
 
-FROM linux-base AS linux-src
+FROM linux-common AS linux-gcc-build
+RUN --mount=type=cache,id=bof3-pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked \
+    pacman -Sy --noconfirm --needed gcc mold \
+    && rm -rf /var/lib/pacman/sync/* /usr/share/doc/* /usr/share/man/*
 COPY CMakeLists.txt CMakePresets.json Makefile NOTICE LICENSE README.md /src/
 COPY cmake /src/cmake
 COPY src /src/src
@@ -45,12 +44,10 @@ COPY third_party /src/third_party
 COPY tools /src/tools
 COPY localization /src/localization
 COPY steam /src/steam
-
-FROM linux-src AS linux-gcc-build
 RUN --mount=type=cache,id=bof3-ccache-linux-gcc,target=/var/cache/ccache \
     g++ --version \
     && cmake --version \
-    && cmake --preset linux-x64-release -DBOF3_CCACHE=ON \
+    && cmake --preset linux-x64-release -DBOF3_LINK_POLICY=SYSTEM -DBOF3_CCACHE=ON \
     && cmake --build --preset linux-x64-release --target bof3-enhanced bof3-launcher bof3_game_module \
     && mkdir -p /out \
     && cp -a build/linux-x64-release/bin/. /out/
@@ -58,10 +55,21 @@ RUN --mount=type=cache,id=bof3-ccache-linux-gcc,target=/var/cache/ccache \
 FROM scratch AS linux-gcc
 COPY --from=linux-gcc-build /out/ /
 
-FROM linux-src AS linux-clang-build
+FROM linux-common AS linux-clang-build
+RUN --mount=type=cache,id=bof3-pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked \
+    pacman -Sy --noconfirm --needed clang lld \
+    && rm -rf /var/lib/pacman/sync/* /usr/share/doc/* /usr/share/man/*
+COPY CMakeLists.txt CMakePresets.json Makefile NOTICE LICENSE README.md /src/
+COPY cmake /src/cmake
+COPY src /src/src
+COPY tests /src/tests
+COPY third_party /src/third_party
+COPY tools /src/tools
+COPY localization /src/localization
+COPY steam /src/steam
 RUN --mount=type=cache,id=bof3-ccache-linux-clang,target=/var/cache/ccache \
     clang++ --version \
-    && cmake --preset linux-x64-clang -DBOF3_CCACHE=ON \
+    && cmake --preset linux-x64-clang -DBOF3_LINK_POLICY=SYSTEM -DBOF3_CCACHE=ON \
     && cmake --build --preset linux-x64-clang --target bof3-enhanced bof3-launcher bof3_game_module \
     && mkdir -p /out \
     && cp -a build/linux-x64-clang/bin/. /out/
@@ -69,14 +77,26 @@ RUN --mount=type=cache,id=bof3-ccache-linux-clang,target=/var/cache/ccache \
 FROM scratch AS linux-clang
 COPY --from=linux-clang-build /out/ /
 
-FROM linux-base AS windows-mingw-base
-RUN --mount=type=cache,id=bof3-pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked \
-    pacman -S --noconfirm --needed \
-      mingw-w64-gcc \
-      mingw-w64-cmake \
-      zip
-
-FROM windows-mingw-base AS windows-mingw-build
+FROM debian:sid-slim AS windows-mingw-build
+WORKDIR /src
+ENV CCACHE_DIR=/var/cache/ccache \
+    CCACHE_COMPRESS=1 \
+    CCACHE_COMPRESSLEVEL=1 \
+    CCACHE_NOHASHDIR=1 \
+    DEBIAN_FRONTEND=noninteractive
+RUN --mount=type=cache,id=bof3-mingw-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=bof3-mingw-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      ccache \
+      cmake \
+      g++-mingw-w64-x86-64 \
+      libz-mingw-w64-dev \
+      ninja-build \
+      python3 \
+      python3-yaml
 COPY CMakeLists.txt CMakePresets.json Makefile NOTICE LICENSE README.md /src/
 COPY cmake /src/cmake
 COPY src /src/src
@@ -86,25 +106,50 @@ COPY localization /src/localization
 COPY steam /src/steam
 RUN --mount=type=cache,id=bof3-ccache-windows-mingw,target=/var/cache/ccache \
     x86_64-w64-mingw32-g++ --version \
-    && cmake --preset windows-x64-mingw -DBOF3_CCACHE=ON \
-    && cmake --build --preset windows-x64-mingw --target bof3-enhanced bof3-launcher bof3_game_module \
+    && cmake -S . -B build/mingw -G Ninja \
+      -DCMAKE_SYSTEM_NAME=Windows \
+      -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+      -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
+      -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ \
+      -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+      -DCMAKE_FIND_ROOT_PATH=/usr/x86_64-w64-mingw32 \
+      -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+      -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+      -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+      -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
+      -DBOF3_GAME=ON \
+      -DBOF3_PK4=ON \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBOF3_CCACHE=ON \
+    && cmake --build build/mingw --target bof3-enhanced bof3-launcher bof3_game_module \
     && mkdir -p /out \
-    && cp -a build/windows-x64-mingw/bin/. /out/
+    && cp -a build/mingw/bin/. /out/
 
 FROM scratch AS windows-mingw
 COPY --from=windows-mingw-build /out/ /
 
-FROM archlinux:base-devel AS android-build
-ARG ANDROID_NDK_VERSION=r27c
+FROM debian:sid-slim AS android-build
+ARG ANDROID_NDK_VERSION=r30
 WORKDIR /src
 ENV ANDROID_NDK_HOME=/opt/android-ndk \
     CCACHE_DIR=/var/cache/ccache \
     CCACHE_COMPRESS=1 \
     CCACHE_COMPRESSLEVEL=1 \
-    CCACHE_NOHASHDIR=1
-RUN --mount=type=cache,id=bof3-pacman-pkg,target=/var/cache/pacman/pkg,sharing=locked \
-    pacman -Syu --noconfirm --needed \
-      ccache cmake curl jdk21-openjdk ninja python python-yaml unzip \
+    CCACHE_NOHASHDIR=1 \
+    DEBIAN_FRONTEND=noninteractive
+RUN --mount=type=cache,id=bof3-android-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=bof3-android-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      ccache \
+      cmake \
+      curl \
+      ninja-build \
+      python3 \
+      python3-yaml \
+      unzip \
     && curl -fsSL "https://dl.google.com/android/repository/android-ndk-${ANDROID_NDK_VERSION}-linux.zip" -o /tmp/ndk.zip \
     && unzip -q /tmp/ndk.zip -d /opt \
     && mv "/opt/android-ndk-${ANDROID_NDK_VERSION}" "${ANDROID_NDK_HOME}" \
@@ -132,8 +177,8 @@ ENV EM_CACHE=/var/cache/emscripten \
     CCACHE_COMPRESS=1 \
     CCACHE_COMPRESSLEVEL=1 \
     CCACHE_NOHASHDIR=1
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+RUN --mount=type=cache,id=bof3-wasm-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=bof3-wasm-apt-lists,target=/var/lib/apt/lists,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && apt-get update \
     && apt-get install -y --no-install-recommends ccache ninja-build python3-yaml

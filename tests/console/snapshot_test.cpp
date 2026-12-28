@@ -3,7 +3,7 @@
 #include "compat/psx/gpu/video.h"
 #include "compat/psx/kernel/kernel.h"
 #include "compat/psx/kernel/vsync.h"
-#include "compat/psx/snapshot.h"
+#include "compat/psx/state/snapshot.h"
 #include "engine/core/memory/scratch_arena.h"
 #include "engine/rewind/rewind.h"
 #include "engine/rewind/snapshot_codec.h"

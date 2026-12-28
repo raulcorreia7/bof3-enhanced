@@ -14,7 +14,7 @@
   #include "games/bof3/sim/sim_setup.h"
 #endif
 #include "compat/psx/cdrom/disc.h"
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "games/bof3/text/text_service.h"
 #include "games/bof3/title/title_menu.h"
 #include "games/bof3/ui_skin.h"

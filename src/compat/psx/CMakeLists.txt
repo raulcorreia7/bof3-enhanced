@@ -9,45 +9,45 @@ target_include_directories(
 set(_psx_sources
     bus/address_space.cpp
     bus/arena.cpp
-    spu/resampler.cpp
+    bus/console.cpp
+    bus/events.cpp
     cdrom/cd.cpp
     cdrom/cd_xa.cpp
-    cdrom/xa_decoder.cpp
-    bus/console.cpp
     cdrom/disc.cpp
     cdrom/disc_cue.cpp
     cdrom/disc_tree.cpp
-    bus/events.cpp
+    cdrom/xa_decoder.cpp
     gpu/headless_video.cpp
+    gpu/video.cpp
     kernel/kernel.cpp
-    memcard.cpp
-    memcard_leaf.cpp
-    snapshot.cpp
+    memcard/memcard.cpp
+    memcard/memcard_leaf.cpp
+    spu/resampler.cpp
     spu/spu.cpp
     spu/spu_reverb.cpp
     spu/spu_voice.cpp
-    gpu/video.cpp
+    state/snapshot.cpp
 )
 
 set(_psx_headers
     bus/address_space.h
     bus/arena.h
+    bus/console.h
     cdrom/bcd.h
-    spu/resampler.h
     cdrom/cd.h
     cdrom/cd_xa.h
-    cdrom/xa_decoder.h
-    bus/console.h
     cdrom/disc.h
     cdrom/disc_catalog.h
-    kernel/kernel.h
-    memcard.h
-    pad_bits.h
-    snapshot.h
-    spu/spu.h
+    cdrom/xa_decoder.h
     gpu/scene.h
     gpu/video.h
+    kernel/kernel.h
     kernel/vsync.h
+    memcard/memcard.h
+    pad/pad_bits.h
+    spu/resampler.h
+    spu/spu.h
+    state/snapshot.h
 )
 
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)

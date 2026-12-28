@@ -1,7 +1,7 @@
 #include "compat/psx/kernel/psyq_ext.h"
 
-#include "compat/psx/backend.h"
 #include "compat/psx/bus/console.h"
+#include "compat/psx/kernel/backend.h"
 #include "compat/psx/kernel/vsync.h"
 #include "compat/psx/psyq/_backend.h"
 #include "compat/psx/psyq/libetc.h"

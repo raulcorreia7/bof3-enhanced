@@ -1,5 +1,5 @@
 #include "../test_util.h"
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"

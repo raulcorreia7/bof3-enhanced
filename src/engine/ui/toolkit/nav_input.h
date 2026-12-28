@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 
 #include <array>
 #include <cstddef>

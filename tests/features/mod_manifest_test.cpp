@@ -1,5 +1,5 @@
 #include "../test_util.h"
-#include "compat/psx/snapshot.h"
+#include "compat/psx/state/snapshot.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/input/keybindings.h"

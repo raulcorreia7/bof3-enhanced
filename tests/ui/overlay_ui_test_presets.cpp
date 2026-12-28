@@ -1,7 +1,7 @@
 #include "../test_util.h"
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/gpu/video.h"
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "compat/psx/psyq/libetc.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/memory/raii.h"

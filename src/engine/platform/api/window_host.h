@@ -2,6 +2,7 @@
 
 #include "engine/platform/api/handles.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 

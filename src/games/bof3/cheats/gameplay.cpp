@@ -1,7 +1,7 @@
 #include "sdk/runtime/gameplay.h"
 
 #include "compat/psx/cdrom/disc.h"
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "games/bof3/cheats/enemy_action_director.h"
 #include "games/bof3/cheats/rewards.h"
 #include "games/bof3/descriptor.h"

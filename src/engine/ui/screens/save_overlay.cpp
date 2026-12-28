@@ -1,6 +1,6 @@
 #include "compat/psx/kernel/vsync.h"
-#include "compat/psx/pad_bits.h"
-#include "compat/psx/snapshot.h"
+#include "compat/psx/pad/pad_bits.h"
+#include "compat/psx/state/snapshot.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/memory/arena.h"

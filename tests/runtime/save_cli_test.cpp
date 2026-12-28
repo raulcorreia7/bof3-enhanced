@@ -1,5 +1,5 @@
 #include "../test_util.h"
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/core/fs/fs.h"
 #include "engine/core/math/endian.h"
 #include "engine/rewind/snapshot_codec.h"

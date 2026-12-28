@@ -1,4 +1,4 @@
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/video.h"
 #include "engine/settings/options.h"

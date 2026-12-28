@@ -5,7 +5,7 @@
 #include "compat/psx/cdrom/cd_xa.h"
 #include "compat/psx/cdrom/xa_decoder.h"
 #include "compat/psx/kernel/vsync.h"
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "compat/psx/spu/spu.h"
 
 namespace psx

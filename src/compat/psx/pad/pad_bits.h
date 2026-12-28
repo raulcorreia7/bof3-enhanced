@@ -91,7 +91,7 @@ constexpr std::uint16_t ToPsyqMask(std::uint16_t wire_mask) noexcept
 {
     return FromPsyqMask(wire_mask);
 }
-} // namespace PadBit
+} // namespace detail
 
 struct DefaultPadBinding
 {

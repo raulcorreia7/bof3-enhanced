@@ -119,7 +119,7 @@ to a new OS or console requires implementing only five narrow host interfaces:
 - **Audio:** `platform::AudioOut` (`src/engine/platform/audio/audio_out.h`).
 - **Input:** `platform::DefaultPadHost` (`src/engine/platform/input/pad_input.h`).
 - **Window, events & time:** `src/engine/platform/window/host.h`, `src/engine/platform/os/os.h`.
-- **Storage:** `psx::ICardStore` (`src/compat/psx/memcard.h`), `src/engine/core/fs/fs.h`.
+- **Storage:** `psx::ICardStore` (`src/compat/psx/memcard/memcard.h`), `src/engine/core/fs/fs.h`.
 
 ```mermaid
 flowchart LR
