@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace
 {
@@ -116,10 +117,12 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
 void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
                                      std::uint32_t bytes_left)
 {
+    const std::int32_t pending_emi = std::exchange(m_pending_emi_slot, -1);
+    const std::int32_t pending_entry = std::exchange(m_pending_entry_slot, -1);
     const runtime::ProgramImage* candidate = nullptr;
-    if (m_pending_emi_slot >= 0 && m_pending_entry_slot > 0)
+    if (pending_emi >= 0 && pending_entry > 0)
     {
-        candidate = m_registry->FindByEmi1Based(m_pending_emi_slot, m_pending_entry_slot);
+        candidate = m_registry->FindByEmi1Based(pending_emi, pending_entry);
     }
     if (candidate == nullptr)
     {

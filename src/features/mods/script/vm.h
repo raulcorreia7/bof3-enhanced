@@ -408,6 +408,23 @@ public:
 
     virtual void Toast(std::string_view text, std::string_view /*style*/) { Message(text); }
 
+    virtual void UpsertToast(std::string_view /*key*/, std::string_view text,
+                             std::string_view style, int /*duration_ticks*/)
+    {
+        Toast(text, style);
+    }
+
+    virtual void DismissToast(std::string_view /*key*/) {}
+
+    virtual void SetOverlayLayer(std::string_view /*mod_id*/, std::string_view /*layer_id*/,
+                                 int /*z_order*/, std::vector<DrawCommand> /*commands*/)
+    {
+    }
+
+    virtual void ClearOverlayLayer(std::string_view /*mod_id*/, std::string_view /*layer_id*/) {}
+
+    virtual void ClearOverlayLayers(std::string_view /*mod_id*/) {}
+
     [[nodiscard]] virtual bool AssistsLocked() const { return false; }
 
     virtual void Log(LogSeverity severity, std::string_view message) = 0;

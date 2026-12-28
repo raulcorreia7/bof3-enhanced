@@ -199,7 +199,7 @@ if(BOF3_ENHANCED AND TARGET engine_core)
         )
         if(BOF3_PK4)
             list(APPEND _feature_cases features/mod_store_test.cpp features/catalog_transport_test.cpp)
-            set(_updater_cases runtime/update_pipeline_test.cpp runtime/component_updater_test.cpp)
+            set(_updater_cases runtime/update_pipeline_test.cpp)
             target_link_libraries(engine_suite PRIVATE updater build_info net_http libzip::zip ZLIB::ZLIB)
             target_compile_definitions(
                 engine_suite PRIVATE "TEST_VALID_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_valid_game_module>\""

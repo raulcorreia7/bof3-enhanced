@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace runtime
 {
@@ -63,6 +64,8 @@ private:
 
     Invocation m_invocation;
     std::shared_ptr<Shared> m_shared;
+    std::jthread m_check_thread;
+    std::jthread m_update_thread;
 };
 
 } // namespace launcher

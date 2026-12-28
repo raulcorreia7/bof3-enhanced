@@ -63,9 +63,20 @@ private:
     static int OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
                               std::uint32_t bytes_left);
 
+    [[nodiscard]] int ValueHookId(std::uint16_t id) const noexcept;
+    [[nodiscard]] int EventHookId(std::uint16_t id) const noexcept;
+    [[nodiscard]] int FuncHookId(std::uint16_t id) const noexcept;
+
     modding::IModRuntime& m_runtime;
     ModHost m_host{};
     std::vector<FilterRole> m_filter_roles;
+    std::vector<int> m_value_hook_ids;
+    std::vector<int> m_event_hook_ids;
+    std::vector<int> m_func_hook_ids;
+    int m_damage_event_id = -1;
+    int m_steal_event_id = -1;
+    int m_overlay_dispatch_id = -1;
+    int m_emi_load_entry_id = -1;
     std::vector<const ModTable*> m_tables_by_row;
     std::map<std::uint16_t, std::vector<ModRowOverride>> m_row_views;
     std::map<std::string, std::vector<std::uint8_t>, std::less<>> m_expanded_tables;

@@ -13,7 +13,6 @@
 #include "game/party/party_editor.h"
 #include "game/qol/hud.h"
 #include "game/qol/party_swap.h"
-#include "game/qol/qol_system.h"
 #include "game/runtime_lifecycle.h"
 
 #include "scaling/constants.h"
@@ -180,7 +179,7 @@ void ResetGameplaySubsystems() noexcept
     CheatsReset();
     PartyEditorReset();
     ResetPartySwapState();
-    bof3::QolSystem::Reset();
+    QolResetTelemetry();
     ResetFeedback();
 }
 

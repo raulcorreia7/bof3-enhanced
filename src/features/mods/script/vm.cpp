@@ -56,6 +56,56 @@ void RemoveUnseededRandom(lua_State* state)
     }
     lua_pop(state, 1);
 }
+
+struct CompiledSdkChunk
+{
+    std::string name;
+    std::string bytecode;
+};
+
+struct CompiledSdkCache
+{
+    std::array<CompiledSdkChunk, kSdkModules.size()> modules;
+    CompiledSdkChunk api_library;
+};
+
+std::string CompileLuauSource(std::string_view source)
+{
+    constexpr std::array<const char*, kThirdArgIdx> kMutable{"mod", "mods", nullptr};
+    lua_CompileOptions options{};
+    options.optimizationLevel = 1;
+    options.debugLevel = 1;
+    options.mutableGlobals = kMutable.data();
+    std::size_t length = 0;
+    const std::unique_ptr<char, decltype(&std::free)> bytecode(
+        luau_compile(source.data(), source.size(), &options, &length), &std::free);
+    if (bytecode == nullptr || length == 0U)
+    {
+        return {};
+    }
+    return std::string(bytecode.get(), length);
+}
+
+const CompiledSdkCache& GetCompiledSdkCache()
+{
+    static const CompiledSdkCache s_cache = []()
+    {
+        CompiledSdkCache cache{};
+        for (std::size_t i = 0U; i < kSdkModules.size(); ++i)
+        {
+            cache.modules[i] = CompiledSdkChunk{
+                .name = "=" + std::string(kSdkModules[i].name),
+                .bytecode = CompileLuauSource(kSdkModules[i].source),
+            };
+        }
+        cache.api_library = CompiledSdkChunk{
+            .name = "=bof3",
+            .bytecode = CompileLuauSource(kAPILibrary),
+        };
+        return cache;
+    }();
+    return s_cache;
+}
 } // namespace
 
 VmImpl::VmImpl(const VmConfig& config)
@@ -70,7 +120,14 @@ VmImpl::VmImpl(const VmConfig& config)
     m_valid_text = config.valid_text;
     for (const std::string_view cap : config.grants.capabilities)
     {
-        m_capabilities.emplace_back(cap);
+        if (const std::uint32_t bit = CapabilityBitFor(cap); bit != 0U)
+        {
+            m_cap_mask |= bit;
+        }
+        else if (!cap.empty())
+        {
+            m_extra_capabilities.emplace_back(cap);
+        }
     }
     for (const std::string_view path : config.grants.internals)
     {
@@ -258,25 +315,28 @@ int VmImpl::RunChunk(lua_State* state)
     return 0;
 }
 
+std::expected<void, std::string> VmImpl::RunCompiled(std::string_view chunk_name,
+                                                     std::string_view bytecode, bool module)
+{
+    if (bytecode.empty())
+    {
+        return std::unexpected("out of memory compiling " + std::string(chunk_name));
+    }
+    const std::string name(chunk_name);
+    Chunk program{name.c_str(), bytecode.data(), bytecode.size()};
+    return Transaction(module ? LoadModule : RunChunk, &program, nullptr,
+                       [] { return std::expected<void, std::string>{}; });
+}
+
 std::expected<void, std::string> VmImpl::CompileAndRun(std::string_view chunk,
                                                        std::string_view source, bool module)
 {
-    constexpr std::array<const char*, kThirdArgIdx> kMutable{"mod", "mods", nullptr};
-    lua_CompileOptions options{};
-    options.optimizationLevel = 1;
-    options.debugLevel = 1;
-    options.mutableGlobals = kMutable.data();
-    std::size_t length = 0;
-    const std::unique_ptr<char, decltype(&std::free)> bytecode(
-        luau_compile(source.data(), source.size(), &options, &length), &std::free);
-    if (bytecode == nullptr)
+    const std::string bytecode = CompileLuauSource(source);
+    if (bytecode.empty())
     {
         return std::unexpected("out of memory compiling " + std::string(chunk));
     }
-    const std::string name = "=" + std::string(chunk);
-    Chunk program{name.c_str(), bytecode.get(), length};
-    return Transaction(module ? LoadModule : RunChunk, &program, nullptr,
-                       [] { return std::expected<void, std::string>{}; });
+    return RunCompiled("=" + std::string(chunk), bytecode, module);
 }
 
 std::expected<void, std::string> VmImpl::Dispatch(Call& call, std::string_view api,
@@ -444,9 +504,10 @@ std::expected<void, std::string> VmImpl::Extensions(const VmConfig& config)
     {
         return setup;
     }
-    for (const auto& [mod_name, mod_source] : kSdkModules)
+    const CompiledSdkCache& sdk_cache = GetCompiledSdkCache();
+    for (const CompiledSdkChunk& compiled : sdk_cache.modules)
     {
-        if (auto loaded = CompileAndRun(mod_name, mod_source, true); !loaded)
+        if (auto loaded = RunCompiled(compiled.name, compiled.bytecode, true); !loaded)
         {
             return loaded;
         }
@@ -456,7 +517,7 @@ std::expected<void, std::string> VmImpl::Extensions(const VmConfig& config)
         return helpers;
     }
     m_in_load = true;
-    auto result = CompileAndRun("bof3", kAPILibrary);
+    auto result = RunCompiled(sdk_cache.api_library.name, sdk_cache.api_library.bytecode);
     m_in_load = false;
     return result;
 }
@@ -733,6 +794,10 @@ std::expected<FuncCallResult, std::string> Vm::CallFuncReplace(std::string_view 
     if (auto run = m_impl->Dispatch(call, api); !run)
     {
         return std::unexpected(std::move(run.error()));
+    }
+    if (call.type == LUA_TNIL)
+    {
+        return FuncCallResult{.handled = false, .value = 0};
     }
     return FuncCallResult{.handled = true,
                           .value = static_cast<std::int32_t>(call.result.value_or(0))};
@@ -1217,7 +1282,6 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
     {
         return 0U;
     }
-    ++m_impl->m_events_dispatched_this_frame;
 
     struct StructuredCall
     {
@@ -1225,10 +1289,11 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
         const StructuredEvent* event;
     };
 
+    bool counted_event = false;
     std::size_t invoked = 0U;
     for (std::size_t i = 0U; i < Impl::kMaxStructuredListeners; ++i)
     {
-        if (m_impl->IsDisabled() || m_impl->m_depth >= m_impl->m_limits.max_depth)
+        if (m_impl->m_mem_failed || m_impl->m_depth >= m_impl->m_limits.max_depth)
         {
             break;
         }
@@ -1236,6 +1301,11 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
         if (!slot.active || slot.ref == LUA_NOREF || (slot.kind != "*" && slot.kind != event.kind))
         {
             continue;
+        }
+        if (!counted_event)
+        {
+            ++m_impl->m_events_dispatched_this_frame;
+            counted_event = true;
         }
         ++m_impl->m_depth;
         auto outer_staged = std::exchange(m_impl->m_staged, {});
@@ -1275,10 +1345,16 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
             }
             ++invoked;
         }
-        else if (m_impl->m_actions != nullptr)
+        else
         {
-            m_impl->m_actions->Log(LogSeverity::Error,
-                                   run.error().empty() ? "events.on listener error" : run.error());
+            const std::string_view message = run.error().empty()
+                                                 ? std::string_view("events.on listener error")
+                                                 : std::string_view(run.error());
+            m_impl->ReportError(message);
+            if (m_impl->m_id.empty() && m_impl->m_actions != nullptr)
+            {
+                m_impl->m_actions->Log(LogSeverity::Error, message);
+            }
         }
     }
     return invoked;

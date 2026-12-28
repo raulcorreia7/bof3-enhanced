@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <hooks/mods.h>
 #include <iterator>
 #include <span>
@@ -58,6 +59,7 @@ int Family(TextForm form)
 
 void TextRuntime::Forget(std::uint32_t address, std::size_t size)
 {
+    m_find_cache = {};
     std::erase_if(m_messages,
                   [address, size](const auto& pair)
                   {
@@ -128,6 +130,7 @@ void TextRuntime::Load(std::string_view path, std::span<const std::uint8_t> arch
 
 void TextRuntime::Observe(const std::uint8_t* source, TextRequest request)
 {
+    m_find_cache = {};
     const auto found = m_messages.find(psx::PackableGuestAddress(source));
     if (found == m_messages.end())
     {
@@ -145,9 +148,28 @@ void TextRuntime::Observe(const std::uint8_t* source, TextRequest request)
 const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
 {
     (void)style;
-    if (m_messages.empty())
+    if (m_messages.empty() || source == nullptr)
     {
         return nullptr;
+    }
+    if (m_find_cache.message != nullptr && source >= m_find_cache.host &&
+        source < m_find_cache.host + m_find_cache.size)
+    {
+        const auto offset = static_cast<std::size_t>(source - m_find_cache.host);
+        const Message& message = *m_find_cache.message;
+        if (!message.selected || source[0] != message.original[offset])
+        {
+            m_find_cache = {};
+            return nullptr;
+        }
+        if (offset == 0U && source != m_find_cache.last_source &&
+            std::memcmp(m_find_cache.host, message.original.data(), m_find_cache.size) != 0)
+        {
+            m_find_cache = {};
+            return nullptr;
+        }
+        m_find_cache.last_source = source;
+        return message.selected->At(offset);
     }
     const auto address = psx::PackableGuestAddress(source);
     const auto end = m_messages.upper_bound(address);
@@ -164,10 +186,16 @@ const TextCell* TextRuntime::Find(const std::uint8_t* source, int style) const
     }
     const auto* bytes = psx::HostPointer(start);
     if (bytes == nullptr || bytes + offset != source ||
-        !std::ranges::equal(message.original, std::span{bytes, message.original.size()}))
+        std::memcmp(bytes, message.original.data(), message.original.size()) != 0)
     {
         return nullptr;
     }
+    m_find_cache = FindCache{
+        .host = bytes,
+        .size = message.original.size(),
+        .message = &message,
+        .last_source = source,
+    };
     return message.selected->At(offset);
 }
 

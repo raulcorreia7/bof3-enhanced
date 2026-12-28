@@ -65,6 +65,7 @@ int s_current_exp_slot = -1;
 sc::DragonTrialDirectorState s_director_state{};
 int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
 int s_enemy_effective_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
+uint16_t s_enemy_slot_id[BATTLE_ENEMY_SLOT_COUNT] = {0};
 
 static int32_t ClampApCostPercent(int32_t value)
 {
@@ -211,25 +212,61 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     return out;
 }
 
-static void ResyncEnemyLevelsAfterRestore() noexcept
+static int ResolveNativeEnemyLevel(int slot, const EnemyBattler& battler, int prev_native,
+                                   uint16_t prev_id, int effective_level) noexcept
+{
+    (void)slot;
+    if (battler.type != GAME_NONE && battler.type < ENCOUNTER_ENEMY_COUNT)
+    {
+        const Enemy* const records = ENCOUNTER_ENEMIES;
+        if (records != nullptr && records[battler.type].enemy_id.value == battler.enemy_id.value &&
+            records[battler.type].level > 0)
+        {
+            return static_cast<int>(records[battler.type].level);
+        }
+    }
+    if (prev_native > 0 && prev_id == battler.enemy_id.value)
+    {
+        return prev_native;
+    }
+    return effective_level;
+}
+
+static void ResyncEnemyLevelsAfterRestore(const int prev_native[BATTLE_ENEMY_SLOT_COUNT],
+                                          const uint16_t prev_ids[BATTLE_ENEMY_SLOT_COUNT]) noexcept
 {
     if (g_GameMode != GAME_MODE_BATTLE)
     {
         memset(s_enemy_native_level, 0, sizeof(s_enemy_native_level));
         memset(s_enemy_effective_level, 0, sizeof(s_enemy_effective_level));
+        memset(s_enemy_slot_id, 0, sizeof(s_enemy_slot_id));
         return;
     }
     for (int slot = 0; slot < BATTLE_ENEMY_SLOT_COUNT; ++slot)
     {
         const EnemyBattler& battler = g_BattleEnemyBattlers[slot];
-        const int level = static_cast<int>(battler.level);
-        s_enemy_native_level[slot] = level > 0 ? level : 0;
-        s_enemy_effective_level[slot] = level > 0 ? level : 0;
+        const int effective = static_cast<int>(battler.level);
+        if (effective <= 0)
+        {
+            s_enemy_native_level[slot] = 0;
+            s_enemy_effective_level[slot] = 0;
+            s_enemy_slot_id[slot] = 0U;
+            continue;
+        }
+        const int native_level =
+            ResolveNativeEnemyLevel(slot, battler, prev_native[slot], prev_ids[slot], effective);
+        s_enemy_native_level[slot] = native_level;
+        s_enemy_effective_level[slot] = effective;
+        s_enemy_slot_id[slot] = battler.enemy_id.value;
     }
 }
 
 static void HandleRewardsStateRestored() noexcept
 {
+    int prev_native[BATTLE_ENEMY_SLOT_COUNT] = {0};
+    uint16_t prev_ids[BATTLE_ENEMY_SLOT_COUNT] = {0};
+    memcpy(prev_native, s_enemy_native_level, sizeof(prev_native));
+    memcpy(prev_ids, s_enemy_slot_id, sizeof(prev_ids));
     bof3::ActiveExtendedState().ClearPendingSpawns();
     ResetRecoveryRuntime();
     ResetEconomyLootRuntime();
@@ -241,7 +278,7 @@ static void HandleRewardsStateRestored() noexcept
     s_casino_payout_scaled = false;
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
-    ResyncEnemyLevelsAfterRestore();
+    ResyncEnemyLevelsAfterRestore(prev_native, prev_ids);
 }
 
 static void EnsureRewardsRestoreRegistered() noexcept
@@ -380,73 +417,101 @@ static int64_t HandlePartyComposeArchiveHook(int64_t value, va_list context)
     return slot >= 0 ? slot : value;
 }
 
-using HookValueHandler = int64_t (*)(int64_t value, va_list context);
-
-struct HookValueDispatch
-{
-    int id;
-    HookValueHandler handler;
-};
-
-static constexpr std::size_t kValueHandlerCount = 44U;
-
-static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandlers = {{
-    {HOOK_ENEMY_LEVEL, HandleEnemyLevelHook},
-    {HOOK_ELEMENT_RESISTANCE, HandleElementResistanceHook},
-    {HOOK_ENEMY_STAT, HandleEnemyStatHook},
-    {HOOK_ENEMY_EXP, HandleEnemyExpHook},
-    {HOOK_REWARD_EXP, HandleExpHook},
-    {HOOK_REWARD_ZENNY, HandleZennyHook},
-    {HOOK_REWARD_ITEM_COUNT, HandleItemCountHook},
-    {HOOK_LIMIT_EXP, HandleLimitExpHook},
-    {HOOK_DAMAGE, HandleDamageHook},
-    {HOOK_HIT_HP, HandleHitHpHook},
-    {HOOK_HIT_AP, HandleHitApHook},
-    {HOOK_DROP_CHANCE, HandleDropChanceHook},
-    {HOOK_ENCOUNTER, HandleEncounterHook},
-    {HOOK_LEARN_CHANCE, HandleLearnChanceHook},
-    {HOOK_STEAL_CHANCE, HandleStealChanceHook},
-    {HOOK_ESCAPE_CHANCE, HandleEscapeChanceHook},
-    {HOOK_HIT_CHANCE, HandleHitChanceHook},
-    {HOOK_LEVEL_UP, HandleLevelUpHook},
-    {HOOK_MASTER_LEVELS, HandleMasterLevelsHook},
-    {HOOK_MASTER_TEACH_AGAIN, HandleMasterTeachAgainHook},
-    {HOOK_SKILL_INK_FREE, HandleSkillInkFreeHook},
-    {HOOK_AP_COST, HandleApCostHook},
-    {HOOK_DRAGON_AP_COST, HandleDragonApCostHook},
-    {HOOK_PRICE_BUY, HandleShopBuyHook},
-    {HOOK_PRICE_SELL, HandleShopSellHook},
-    {HOOK_INN_COST, HandleInnCostHook},
-    {HOOK_EQUIP_REGEN, HandleEquipRegenHook},
-    {HOOK_FLOOR_DAMAGE, HandleFloorDamageHook},
-    {HOOK_CASINO_PAYOUT, HandleCasinoPayoutHook},
-    {HOOK_FAIRY_BUILD_POWER, HandleFairyBuildPowerHook},
-    {HOOK_FISHING_BITE_CHANCE, HandleFishingBiteChanceHook},
-    {HOOK_FISHING_TENSION, HandleFishingTensionHook},
-    {HOOK_FISHING_LURE_KEEP, HandleFishingLureKeepHook},
-    {HOOK_DESERT_WATER, HandleDesertWaterHook},
-    {HOOK_EXP_RECIPIENT, HandleExpRecipientHook},
-    {HOOK_SORT_ORDER, HandleSortOrderHook},
-    {HOOK_TURN_REGEN_HP, HandleTurnRegenHpHook},
-    {HOOK_TURN_REGEN_AP, HandleTurnRegenApHook},
-    {HOOK_HEAL_AMOUNT, HandleHealAmountHook},
-    {HOOK_CRIT_CHANCE, HandleCritChanceHook},
-    {HOOK_TURN_SPEED, HandleTurnSpeedHook},
-    {HOOK_NO_CLIP, HandleNoClipHook},
-    {HOOK_CAN_CHANGE_PARTY, HandleCanChangePartyHook},
-    {HOOK_PARTY_COMPOSE_ARCHIVE, HandlePartyComposeArchiveHook},
-}};
-
 extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
 {
-    for (const HookValueDispatch& entry : kValueHandlers)
+    switch (id)
     {
-        if (entry.id == id)
-        {
-            return entry.handler(value, context);
-        }
+    case HOOK_ENEMY_LEVEL:
+        return HandleEnemyLevelHook(value, context);
+    case HOOK_ELEMENT_RESISTANCE:
+        return HandleElementResistanceHook(value, context);
+    case HOOK_ENEMY_STAT:
+        return HandleEnemyStatHook(value, context);
+    case HOOK_ENEMY_EXP:
+        return HandleEnemyExpHook(value, context);
+    case HOOK_REWARD_EXP:
+        return HandleExpHook(value, context);
+    case HOOK_REWARD_ZENNY:
+        return HandleZennyHook(value, context);
+    case HOOK_REWARD_ITEM_COUNT:
+        return HandleItemCountHook(value, context);
+    case HOOK_LIMIT_EXP:
+        return HandleLimitExpHook(value, context);
+    case HOOK_DAMAGE:
+        return HandleDamageHook(value, context);
+    case HOOK_HIT_HP:
+        return HandleHitHpHook(value, context);
+    case HOOK_HIT_AP:
+        return HandleHitApHook(value, context);
+    case HOOK_DROP_CHANCE:
+        return HandleDropChanceHook(value, context);
+    case HOOK_ENCOUNTER:
+        return HandleEncounterHook(value, context);
+    case HOOK_LEARN_CHANCE:
+        return HandleLearnChanceHook(value, context);
+    case HOOK_STEAL_CHANCE:
+        return HandleStealChanceHook(value, context);
+    case HOOK_ESCAPE_CHANCE:
+        return HandleEscapeChanceHook(value, context);
+    case HOOK_HIT_CHANCE:
+        return HandleHitChanceHook(value, context);
+    case HOOK_LEVEL_UP:
+        return HandleLevelUpHook(value, context);
+    case HOOK_MASTER_LEVELS:
+        return HandleMasterLevelsHook(value, context);
+    case HOOK_MASTER_TEACH_AGAIN:
+        return HandleMasterTeachAgainHook(value, context);
+    case HOOK_SKILL_INK_FREE:
+        return HandleSkillInkFreeHook(value, context);
+    case HOOK_AP_COST:
+        return HandleApCostHook(value, context);
+    case HOOK_DRAGON_AP_COST:
+        return HandleDragonApCostHook(value, context);
+    case HOOK_PRICE_BUY:
+        return HandleShopBuyHook(value, context);
+    case HOOK_PRICE_SELL:
+        return HandleShopSellHook(value, context);
+    case HOOK_INN_COST:
+        return HandleInnCostHook(value, context);
+    case HOOK_EQUIP_REGEN:
+        return HandleEquipRegenHook(value, context);
+    case HOOK_FLOOR_DAMAGE:
+        return HandleFloorDamageHook(value, context);
+    case HOOK_CASINO_PAYOUT:
+        return HandleCasinoPayoutHook(value, context);
+    case HOOK_FAIRY_BUILD_POWER:
+        return HandleFairyBuildPowerHook(value, context);
+    case HOOK_FISHING_BITE_CHANCE:
+        return HandleFishingBiteChanceHook(value, context);
+    case HOOK_FISHING_TENSION:
+        return HandleFishingTensionHook(value, context);
+    case HOOK_FISHING_LURE_KEEP:
+        return HandleFishingLureKeepHook(value, context);
+    case HOOK_DESERT_WATER:
+        return HandleDesertWaterHook(value, context);
+    case HOOK_EXP_RECIPIENT:
+        return HandleExpRecipientHook(value, context);
+    case HOOK_SORT_ORDER:
+        return HandleSortOrderHook(value, context);
+    case HOOK_TURN_REGEN_HP:
+        return HandleTurnRegenHpHook(value, context);
+    case HOOK_TURN_REGEN_AP:
+        return HandleTurnRegenApHook(value, context);
+    case HOOK_HEAL_AMOUNT:
+        return HandleHealAmountHook(value, context);
+    case HOOK_CRIT_CHANCE:
+        return HandleCritChanceHook(value, context);
+    case HOOK_TURN_SPEED:
+        return HandleTurnSpeedHook(value, context);
+    case HOOK_NO_CLIP:
+        return HandleNoClipHook(value, context);
+    case HOOK_CAN_CHANGE_PARTY:
+        return HandleCanChangePartyHook(value, context);
+    case HOOK_PARTY_COMPOSE_ARCHIVE:
+        return HandlePartyComposeArchiveHook(value, context);
+    default:
+        return value;
     }
-    return value;
 }
 
 static void HandleBattleStartEvent(va_list context)

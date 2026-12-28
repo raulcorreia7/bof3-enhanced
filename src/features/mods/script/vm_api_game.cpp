@@ -62,6 +62,8 @@ int LuaAudioPlaySe(lua_State* state)
     return 0;
 }
 
+DrawCommand ParseDrawCommand(lua_State* state, int idx);
+
 int LuaUIToast(lua_State* state)
 {
     auto& self = VmImpl::Self(state);
@@ -69,12 +71,131 @@ int LuaUIToast(lua_State* state)
     std::string style = lua_isnoneornil(state, kSecondArgIdx)
                             ? std::string("info")
                             : std::string(VmImpl::Text(state, kSecondArgIdx));
+    if (!lua_isnoneornil(state, kThirdArgIdx))
+    {
+        constexpr int kDefaultToastTicks = 180;
+        constexpr int kMaxToastTicks = 60 * 60;
+        std::string key = VmImpl::Text(state, kThirdArgIdx);
+        const int duration = lua_isnoneornil(state, VmImpl::kFourth)
+                                 ? kDefaultToastTicks
+                                 : VmImpl::Integer(state, VmImpl::kFourth, 1, kMaxToastTicks);
+        self.Stage(
+            [&self, k = std::move(key), msg = std::move(text), kind = std::move(style), duration]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->UpsertToast(k, msg, kind, duration);
+                }
+            });
+        return 0;
+    }
     self.Stage(
         [&self, msg = std::move(text), kind = std::move(style)]
         {
             if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
             {
                 self.m_actions->Toast(msg, kind);
+            }
+        });
+    return 0;
+}
+
+int LuaUIToastUpsert(lua_State* state)
+{
+    constexpr int kDefaultToastTicks = 180;
+    constexpr int kMaxToastTicks = 60 * 60;
+    auto& self = VmImpl::Self(state);
+    std::string key = VmImpl::Text(state, kMinArgIdx);
+    std::string text = VmImpl::Text(state, kSecondArgIdx);
+    std::string style = lua_isnoneornil(state, kThirdArgIdx)
+                            ? std::string("info")
+                            : std::string(VmImpl::Text(state, kThirdArgIdx));
+    const int duration = lua_isnoneornil(state, VmImpl::kFourth)
+                             ? kDefaultToastTicks
+                             : VmImpl::Integer(state, VmImpl::kFourth, 1, kMaxToastTicks);
+    self.Stage(
+        [&self, k = std::move(key), msg = std::move(text), kind = std::move(style), duration]
+        {
+            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+            {
+                self.m_actions->UpsertToast(k, msg, kind, duration);
+            }
+        });
+    return 0;
+}
+
+int LuaUIToastDismiss(lua_State* state)
+{
+    auto& self = VmImpl::Self(state);
+    std::string key = VmImpl::Text(state, kMinArgIdx);
+    self.Stage(
+        [&self, k = std::move(key)]
+        {
+            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+            {
+                self.m_actions->DismissToast(k);
+            }
+        });
+    return 0;
+}
+
+int LuaUILayerSet(lua_State* state)
+{
+    constexpr std::size_t kMaxLayerCommands = 512U;
+    constexpr int kMinLayerZ = -1000;
+    constexpr int kMaxLayerZ = 1000;
+    auto& self = VmImpl::Self(state);
+    std::string layer_id = VmImpl::Text(state, kMinArgIdx);
+    luaL_checktype(state, kSecondArgIdx, LUA_TTABLE);
+    const int z_order = lua_isnoneornil(state, kThirdArgIdx)
+                            ? 0
+                            : VmImpl::Integer(state, kThirdArgIdx, kMinLayerZ, kMaxLayerZ);
+    const std::size_t count = std::min<std::size_t>(
+        static_cast<std::size_t>(lua_objlen(state, kSecondArgIdx)), kMaxLayerCommands);
+    std::vector<DrawCommand> commands;
+    commands.reserve(count);
+    for (std::size_t i = 1U; i <= count; ++i)
+    {
+        lua_rawgeti(state, kSecondArgIdx, static_cast<int>(i));
+        if (lua_type(state, -1) == LUA_TTABLE)
+        {
+            commands.push_back(ParseDrawCommand(state, lua_gettop(state)));
+        }
+        lua_pop(state, 1);
+    }
+    self.Stage(
+        [&self, id = std::move(layer_id), z_order, cmds = std::move(commands)]() mutable
+        {
+            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+            {
+                self.m_actions->SetOverlayLayer(self.m_id, id, z_order, std::move(cmds));
+            }
+        });
+    return 0;
+}
+
+int LuaUILayerClear(lua_State* state)
+{
+    auto& self = VmImpl::Self(state);
+    if (lua_isnoneornil(state, kMinArgIdx))
+    {
+        self.Stage(
+            [&self]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->ClearOverlayLayers(self.m_id);
+                }
+            });
+        return 0;
+    }
+    std::string layer_id = VmImpl::Text(state, kMinArgIdx);
+    self.Stage(
+        [&self, id = std::move(layer_id)]
+        {
+            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+            {
+                self.m_actions->ClearOverlayLayer(self.m_id, id);
             }
         });
     return 0;
@@ -1097,9 +1218,16 @@ void VmImpl::RegisterPlatformHostTables(lua_State* state)
                                 luaL_Reg{"suppress", LuaInputSuppress},
                                 luaL_Reg{"inject", LuaInputInject}, luaL_Reg{nullptr, nullptr}};
     constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe}, luaL_Reg{nullptr, nullptr}};
-    constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{"viewport", LuaUIViewport},
-                             luaL_Reg{"measure_text", LuaUIMeasureText},
-                             luaL_Reg{nullptr, nullptr}};
+    constexpr std::array kUI{
+        luaL_Reg{"toast", LuaUIToast},
+        luaL_Reg{"toast_upsert", LuaUIToastUpsert},
+        luaL_Reg{"toast_dismiss", LuaUIToastDismiss},
+        luaL_Reg{"layer_set", LuaUILayerSet},
+        luaL_Reg{"layer_clear", LuaUILayerClear},
+        luaL_Reg{"viewport", LuaUIViewport},
+        luaL_Reg{"measure_text", LuaUIMeasureText},
+        luaL_Reg{nullptr, nullptr},
+    };
     constexpr std::array kHost{
         luaL_Reg{"info", LuaHostInfo}, luaL_Reg{"setting_get", LuaHostSettingGet},
         luaL_Reg{"setting_set", LuaHostSettingSet}, luaL_Reg{"setting_list", LuaHostSettingList},

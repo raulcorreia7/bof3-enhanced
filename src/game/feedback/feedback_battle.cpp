@@ -89,7 +89,9 @@ struct PendingAbilityHit
     int target = -1;
     int ability_id = -1;
     uint16_t pre_pending_status = 0U;
-    bool status_checked = false;
+    uint16_t status_checked_mask = 0U;
+    uint16_t hp_handled_mask = 0U;
+    bool is_aoe = false;
 };
 
 struct PendingItemHit
@@ -100,9 +102,10 @@ struct PendingItemHit
     int item_id = -1;
     int effect_id = -1;
     uint16_t pre_pending_status = 0U;
-    uint16_t pre_target_status = 0U;
-    bool hp_emitted = false;
-    bool status_checked = false;
+    uint16_t pre_target_status[kMaxBattlerSlots] = {};
+    uint16_t hp_emitted_mask = 0U;
+    uint16_t status_checked_mask = 0U;
+    bool is_aoe = false;
 };
 
 struct CastSerialKey
@@ -1002,6 +1005,13 @@ uint16_t TargetStatusWord(int target) noexcept
 
 void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue);
 
+uint16_t BattlerTargetBit(int target) noexcept
+{
+    return (target >= 0 && target < kMaxBattlerSlots)
+               ? static_cast<uint16_t>(1U << static_cast<unsigned>(target))
+               : 0U;
+}
+
 void HandleHitHp(int64_t value, va_list context)
 {
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id == ABILITY_SUPER_COMBO)
@@ -1009,14 +1019,54 @@ void HandleHitHp(int64_t value, va_list context)
         s_state.super_combo_hits = 0;
     }
     const int target = va_arg(context, int);
-    const PendingAbilityHit pending = s_state.pending_ability;
-    s_state.pending_ability = {};
+    const uint16_t target_bit = BattlerTargetBit(target);
+    const int active_caster = static_cast<int>(g_Battle.active_battler);
+    auto& pending = s_state.pending_ability;
+    const bool matching_ability =
+        pending.ability_id > 0 && pending.ability_id < ABILITY_COUNT &&
+        (pending.is_aoe ? (pending.caster == active_caster) : (pending.target == target)) &&
+        (pending.hp_handled_mask & target_bit) == 0U;
+    if (matching_ability)
+    {
+        pending.hp_handled_mask |= target_bit;
+        if (!pending.is_aoe)
+        {
+            const PendingAbilityHit single = pending;
+            s_state.pending_ability = {};
+            if (value == 0 && (single.status_checked_mask & target_bit) == 0U &&
+                !IsTargetImmune(target))
+            {
+                const volatile Ability& ab = g_Abilities[single.ability_id];
+                const uint8_t type_low = ab.type & kAbilityTypeMask;
+                const uint16_t fresh_status =
+                    static_cast<uint16_t>(g_Battle.pending_status & ~single.pre_pending_status);
+                const bool has_ap_change =
+                    g_Battle.target_record != nullptr && g_Battle.target_record->ap_change != 0;
+                const bool emits_zero_hp_receiver = (type_low == ABILITY_TYPE_ASSIST) ||
+                                                    (type_low == ABILITY_TYPE_HEAL) ||
+                                                    (type_low == ABILITY_TYPE_SKILL &&
+                                                     (ab.ability_flags & ABILITY_PHYSICAL) == 0U) ||
+                                                    fresh_status != 0U || has_ap_change;
+                if (emits_zero_hp_receiver)
+                {
+                    PushAbilityCastFeedback(single.caster, target, single.ability_id,
+                                            FB_CUE_SPELL_IMPACT);
+                }
+            }
+            if (value == 0)
+            {
+                return;
+            }
+        }
+    }
     const bool matching_item =
-        s_state.pending_item.caster >= 0 && s_state.pending_item.target == target;
+        s_state.pending_item.caster >= 0 &&
+        (s_state.pending_item.is_aoe ? (s_state.pending_item.caster == active_caster)
+                                     : (s_state.pending_item.target == target));
     if (value == 0)
     {
-        if (pending.ability_id > 0 && pending.ability_id < ABILITY_COUNT &&
-            pending.target == target && !pending.status_checked && !IsTargetImmune(target))
+        if (matching_ability && pending.is_aoe &&
+            (pending.status_checked_mask & target_bit) == 0U && !IsTargetImmune(target))
         {
             const volatile Ability& ab = g_Abilities[pending.ability_id];
             const uint8_t type_low = ab.type & kAbilityTypeMask;
@@ -1034,14 +1084,18 @@ void HandleHitHp(int64_t value, va_list context)
                                         FB_CUE_SPELL_IMPACT);
             }
         }
-        else if (matching_item && !s_state.pending_item.status_checked && !IsTargetImmune(target))
+        else if (matching_item && (s_state.pending_item.status_checked_mask & target_bit) == 0U &&
+                 !IsTargetImmune(target))
         {
+            const uint16_t pre_target_status = (target >= 0 && target < kMaxBattlerSlots)
+                                                   ? s_state.pending_item.pre_target_status[target]
+                                                   : 0U;
             if (s_state.pending_item.effect_id == 0x7D)
             {
                 const bool fresh_blind =
                     ((g_Battle.pending_status & STATUS_BLIND) != 0U) &&
                     ((s_state.pending_item.pre_pending_status & STATUS_BLIND) == 0U) &&
-                    ((s_state.pending_item.pre_target_status & STATUS_BLIND) == 0U);
+                    ((pre_target_status & STATUS_BLIND) == 0U);
                 if (fresh_blind)
                 {
                     Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_STATUS_INFLICT, target, target,
@@ -1052,7 +1106,7 @@ void HandleHitHp(int64_t value, va_list context)
                         CurrentActionSerial(s_state.pending_item.caster,
                                             static_cast<int>(g_Battle.action_type), ABILITY_BLIND);
                     Bof3FeedbackPushRich(&ev);
-                    s_state.pending_item.hp_emitted = true;
+                    s_state.pending_item.hp_emitted_mask |= target_bit;
                 }
             }
             else if (!IsPureApRestoreEffect(s_state.pending_item.effect_id) &&
@@ -1064,7 +1118,7 @@ void HandleHitHp(int64_t value, va_list context)
                 {
                     PushAbilityCastFeedback(s_state.pending_item.caster, target, item_ab,
                                             FB_CUE_SPELL_IMPACT);
-                    s_state.pending_item.hp_emitted = true;
+                    s_state.pending_item.hp_emitted_mask |= target_bit;
                 }
             }
         }
@@ -1072,7 +1126,7 @@ void HandleHitHp(int64_t value, va_list context)
     }
     if (matching_item)
     {
-        s_state.pending_item.hp_emitted = true;
+        s_state.pending_item.hp_emitted_mask |= target_bit;
     }
     const bool is_crit =
         ((g_Battle.flags & BATTLE_STATE_CRITICAL) != 0) || Rewards_ConsumeLastSpellCrit();
@@ -1093,10 +1147,25 @@ void HandleHitHp(int64_t value, va_list context)
 void HandleHitAp(int64_t value, va_list context)
 {
     const int target = va_arg(context, int);
-    const PendingItemHit item = s_state.pending_item;
-    s_state.pending_item = {};
-    if (value == 0 || item.caster < 0 || item.target != target || item.hp_emitted ||
-        item.status_checked || IsTargetImmune(target))
+    const uint16_t target_bit = BattlerTargetBit(target);
+    auto& item = s_state.pending_item;
+    const bool matching_item =
+        item.caster >= 0 &&
+        (item.is_aoe ? (item.caster == static_cast<int>(g_Battle.active_battler))
+                     : (item.target == target));
+    if (!matching_item)
+    {
+        return;
+    }
+    const bool already_emitted = (item.hp_emitted_mask & target_bit) != 0U;
+    const bool status_checked = (item.status_checked_mask & target_bit) != 0U;
+    item.hp_emitted_mask |= target_bit;
+    const int caster = item.caster;
+    if (!item.is_aoe)
+    {
+        s_state.pending_item = {};
+    }
+    if (value == 0 || already_emitted || status_checked || IsTargetImmune(target))
     {
         return;
     }
@@ -1105,12 +1174,12 @@ void HandleHitAp(int64_t value, va_list context)
         constexpr float kApItemHealIntensity = 0.85F;
         constexpr uint16_t kApRestoreStatusMask = 2U;
         Bof3FeedbackEvent ev =
-            MakeCombatEvent(FB_CUE_HEAL, target, target, item.caster, kApItemHealIntensity);
+            MakeCombatEvent(FB_CUE_HEAL, target, target, caster, kApItemHealIntensity);
         ev.status_mask = kApRestoreStatusMask;
         Bof3FeedbackPushRich(&ev);
         return;
     }
-    PushAbilityCastFeedback(item.caster, target, ABILITY_LEECH_POWER, FB_CUE_SPELL_IMPACT);
+    PushAbilityCastFeedback(caster, target, ABILITY_LEECH_POWER, FB_CUE_SPELL_IMPACT);
 }
 
 void HandleTurnRegen(int hook_id, int64_t value, va_list context)
@@ -1198,6 +1267,9 @@ void HandleItemUse(va_list context)
     }
     const int resolved_target =
         (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
+    const bool item_is_aoe =
+        (target < 0 || target >= kMaxBattlerSlots || g_Battle.target >= kMaxBattlerSlots);
+    s_state.pending_ability = {};
     s_state.pending_item = {
         .caster = caster,
         .target = resolved_target,
@@ -1205,10 +1277,14 @@ void HandleItemUse(va_list context)
         .item_id = item_id,
         .effect_id = -1,
         .pre_pending_status = g_Battle.pending_status,
-        .pre_target_status = TargetStatusWord(resolved_target),
-        .hp_emitted = false,
-        .status_checked = false,
+        .hp_emitted_mask = 0U,
+        .status_checked_mask = 0U,
+        .is_aoe = item_is_aoe,
     };
+    for (int slot = 0; slot < kMaxBattlerSlots; ++slot)
+    {
+        s_state.pending_item.pre_target_status[slot] = TargetStatusWord(slot);
+    }
 }
 
 void HandleAbilityEffect(va_list context)
@@ -1220,6 +1296,12 @@ void HandleAbilityEffect(va_list context)
         s_state.pending_item.caster >= 0)
     {
         s_state.pending_item.effect_id = effect;
+        const int item_ab = ResolveBattleItemEffectAbilityId(effect);
+        if (item_ab > 0 && item_ab < ABILITY_COUNT &&
+            (g_Abilities[item_ab].targeting_flags & ABILITY_TARGET_FLAG_ALL) != 0)
+        {
+            s_state.pending_item.is_aoe = true;
+        }
     }
 }
 
@@ -1234,12 +1316,19 @@ void HandleAbilityUse(va_list context)
     }
     const int resolved_target =
         (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
+    const bool ability_is_aoe =
+        (target < 0 || target >= kMaxBattlerSlots) ||
+        (ability_id > 0 && ability_id < ABILITY_COUNT &&
+         (g_Abilities[ability_id].targeting_flags & ABILITY_TARGET_FLAG_ALL) != 0);
+    s_state.pending_item = {};
     s_state.pending_ability = {
         .caster = caster,
         .target = resolved_target,
         .ability_id = ability_id,
         .pre_pending_status = g_Battle.pending_status,
-        .status_checked = false,
+        .status_checked_mask = 0U,
+        .hp_handled_mask = 0U,
+        .is_aoe = ability_is_aoe,
     };
     const bool already_emitted_early =
         s_state.early_cast.Matches(static_cast<int>(g_Battle.round), caster, ability_id);
@@ -1281,14 +1370,15 @@ void HandleBattleEnd(va_list context)
 
 void HandleStatusHit(int64_t value, va_list context)
 {
-    s_state.pending_ability.status_checked = true;
-    s_state.pending_item.status_checked = true;
+    const int attacker = va_arg(context, int);
+    const int target = va_arg(context, int);
+    const uint16_t target_bit = BattlerTargetBit(target);
+    s_state.pending_ability.status_checked_mask |= target_bit;
+    s_state.pending_item.status_checked_mask |= target_bit;
     if (value != 0)
     {
         return;
     }
-    const int attacker = va_arg(context, int);
-    const int target = va_arg(context, int);
     Bof3FeedbackEvent ev = MakeCombatEvent(FB_CUE_STATUS_INFLICT, target, target, attacker);
     ev.status_mask = g_Battle.pending_status;
     if (const int ab_id = CurrentRetailAbilityId(); ab_id >= 0)
@@ -1445,10 +1535,13 @@ void HandleHitChance(int64_t value, va_list context)
     const int target = va_arg(context, int);
     const int kind = va_arg(context, int);
     constexpr int kStatChangeDeltaKind = 4;
+    if (g_Battle.action_type != BATTLE_ACTION_ABILITY)
+    {
+        s_state.pending_ability = {};
+    }
     if (kind != kStatChangeDeltaKind || value <= 0 || g_GameMode != GAME_MODE_BATTLE ||
         g_Battle.action_type != BATTLE_ACTION_ITEM || g_Battle.action == nullptr ||
-        s_state.pending_item.caster >= 0 || s_state.pending_ability.ability_id >= 0 ||
-        IsTargetImmune(target))
+        s_state.pending_item.caster >= 0 || IsTargetImmune(target))
     {
         return;
     }
@@ -1524,7 +1617,7 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         break;
     case HOOK_BATTLE_START:
         PushSideAnchoredCue(FB_CUE_BATTLE_START, FB_CAT_COMBAT, 1.0F, BossFlag(), false);
-        if (g_Battle.boss_flags != 0)
+        if (BossFlag() != 0U)
         {
             EmitBossRoar();
         }
@@ -1546,7 +1639,7 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         const int slot = va_arg(context, int);
         Bof3FeedbackEvent ev =
             MakeCombatEvent(FB_CUE_ENEMY_DEFEAT, slot, slot, g_Battle.active_battler, 1.0F,
-                            g_Battle.boss_flags != 0 ? (FB_FLAG_BOSS | FB_FLAG_SEVERE) : 0U);
+                            BossFlag() != 0U ? (FB_FLAG_BOSS | FB_FLAG_SEVERE) : 0U);
         Bof3FeedbackPushRich(&ev);
         break;
     }

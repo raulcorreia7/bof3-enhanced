@@ -53,39 +53,70 @@ class FeedbackListener final : public IListener
 public:
     std::int64_t OnHookValue(int id, std::int64_t value, std::va_list context) noexcept override
     {
-        std::va_list copy;
-        va_copy(copy, context);
-        Bof3FeedbackBattleValue(id, value, copy);
-        va_end(copy);
-
-        va_copy(copy, context);
-        Bof3FeedbackFieldValue(id, value, copy);
-        va_end(copy);
-
-        va_copy(copy, context);
-        Bof3FeedbackMinigameValue(id, value, copy);
-        va_end(copy);
+        const std::uint32_t mask = Bof3FeedbackEnabledMask();
+        if (mask == 0U)
+        {
+            return value;
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_COMBAT))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackBattleValue(id, value, copy);
+            va_end(copy);
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_FIELD))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackFieldValue(id, value, copy);
+            va_end(copy);
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_MINIGAME))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackMinigameValue(id, value, copy);
+            va_end(copy);
+        }
         return value;
     }
 
     int OnHookEvent(int id, std::va_list context) noexcept override
     {
-        std::va_list copy;
-        va_copy(copy, context);
-        Bof3FeedbackBattleEvent(id, copy);
-        va_end(copy);
-
-        va_copy(copy, context);
-        Bof3FeedbackFieldEvent(id, copy);
-        va_end(copy);
-
-        va_copy(copy, context);
-        Bof3FeedbackMinigameEvent(id, copy);
-        va_end(copy);
-
-        va_copy(copy, context);
-        Bof3FeedbackUIEvent(id, copy);
-        va_end(copy);
+        const std::uint32_t mask = Bof3FeedbackEnabledMask();
+        if (mask == 0U)
+        {
+            return 0;
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_COMBAT))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackBattleEvent(id, copy);
+            va_end(copy);
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_FIELD))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackFieldEvent(id, copy);
+            va_end(copy);
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_MINIGAME))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackMinigameEvent(id, copy);
+            va_end(copy);
+        }
+        if ((mask & (1U << static_cast<unsigned>(FB_CAT_MENU_UI))) != 0U)
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            Bof3FeedbackUIEvent(id, copy);
+            va_end(copy);
+        }
         return 0;
     }
 };

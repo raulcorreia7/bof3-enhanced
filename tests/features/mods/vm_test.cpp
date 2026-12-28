@@ -1272,5 +1272,64 @@ TEST_CASE("CallExport rejects malformed args and stale func handle does not eras
     CHECK(!bad.has_value());
     CHECK((*vm)->HasFuncReplace("combat.damage"));
 }
+
+TEST_CASE(
+    "RunFuncReplace nil declines to inner replacer and unmatched structured events save budget")
+{
+    const std::array specs = {
+        HookSpec{.api = "combat.damage", .kind = HookKind::Func, .cancel = false},
+    };
+    ModScriptRuntime runtime;
+    CHECK(runtime
+              .AddMod(ModLoadRequest{
+                  .id = "inner",
+                  .version = "1.0",
+                  .control_source = R"lua(
+                      mods.func("combat.damage", {
+                          replace = function(orig, v) return orig(v) + 5 end
+                      })
+                  )lua",
+                  .config = VmConfig{.specs = specs},
+              })
+              .has_value());
+    CHECK(runtime
+              .AddMod(ModLoadRequest{
+                  .id = "outer",
+                  .version = "1.0",
+                  .control_source = R"lua(
+                      mods.func("combat.damage", {
+                          replace = function(orig, v) return nil end
+                      })
+                  )lua",
+                  .config = VmConfig{.specs = specs},
+              })
+              .has_value());
+    const int hook_id = runtime.ResolveHookId("combat.damage");
+    const std::array<std::int64_t, 1> args{10};
+    const auto res =
+        runtime.FuncCallById(hook_id, "combat.damage", args, [](std::span<const std::int64_t> a)
+                             { return static_cast<std::int32_t>(a[0] * 2); });
+    CHECK(res.handled);
+    CHECK(res.value == 25);
+
+    Limits limits{};
+    limits.max_events_per_frame = 1U;
+    auto vm = Vm::Create(VmConfig{.limits = limits});
+    CHECK(vm.has_value());
+    if (vm.has_value())
+    {
+        CHECK((*vm)
+                  ->Load("budget.luau", R"lua(
+                      events.on("battle.hit", function(ev) end)
+                  )lua")
+                  .has_value());
+        (*vm)->BeginEventFrame();
+        // Unmatched events must not consume the per-frame budget.
+        CHECK((*vm)->DispatchStructuredEvent(StructuredEvent{.kind = "field.step"}) == 0U);
+        CHECK((*vm)->DispatchStructuredEvent(StructuredEvent{.kind = "field.step"}) == 0U);
+        CHECK((*vm)->DispatchStructuredEvent(StructuredEvent{.kind = "battle.hit"}) == 1U);
+        CHECK((*vm)->DispatchStructuredEvent(StructuredEvent{.kind = "battle.hit"}) == 0U);
+    }
+}
 } // namespace
 } // namespace modding::test

@@ -179,6 +179,8 @@ void CheckCredentialsStore()
     const std::string secret_token = "super-secret-ra-token-value";
     CHECK(!runtime::SaveCredentials(tmp, {"bad\nuser", secret_token}));
     CHECK(!runtime::SaveCredentials(tmp, {"user", "bad\ntoken"}));
+    CHECK(!runtime::SaveCredentials(tmp, {std::string("bad\0user", 8), secret_token}));
+    CHECK(!runtime::SaveCredentials(tmp, {"user", std::string("bad\0tok", 7)}));
     CHECK(!runtime::SaveCredentials(tmp, {"", secret_token}));
     CHECK(runtime::SaveCredentials(tmp, {"TestPlayer", secret_token}));
     const auto loaded = runtime::LoadCredentials(tmp);

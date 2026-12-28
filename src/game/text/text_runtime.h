@@ -40,8 +40,17 @@ private:
         const TextReplacement* selected = nullptr;
     };
 
+    struct FindCache
+    {
+        const std::uint8_t* host = nullptr;
+        std::size_t size = 0U;
+        const Message* message = nullptr;
+        const std::uint8_t* last_source = nullptr;
+    };
+
     runtime::TextOutput& m_output;
     int m_right;
     std::map<std::uint32_t, Message> m_messages;
+    mutable FindCache m_find_cache{};
 };
 }

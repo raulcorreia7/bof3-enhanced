@@ -53,6 +53,8 @@ struct PendingSnapshot
 struct RewindBuffer::Impl
 {
     RewindConfig config{};
+    std::atomic<std::size_t> max_memory_bytes_atomic{0U};
+    std::atomic<bool> async_compress_atomic{false};
     core::Lz4DeltaCodec codec;
     std::deque<Gop> gops;
     std::vector<std::uint8_t> active_keyframe;
@@ -80,7 +82,9 @@ struct RewindBuffer::Impl
     bool in_flight = false;
     std::thread worker;
 
-    explicit Impl(RewindConfig cfg) : config(cfg)
+    explicit Impl(RewindConfig cfg)
+        : config(cfg), max_memory_bytes_atomic(cfg.max_memory_bytes),
+          async_compress_atomic(cfg.async_compress)
     {
         if (config.keyframe_interval == 0U)
         {
@@ -275,33 +279,41 @@ struct RewindBuffer::Impl
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
                        core::memory::Arena& arena)
     {
-        while (gops.size() > 1U && stored_bytes > config.max_memory_bytes)
+        const std::size_t budget = max_memory_bytes_atomic.load(std::memory_order_acquire);
+        while (gops.size() > 1U && stored_bytes > budget)
         {
             const Gop& oldest = gops.front();
             stored_bytes -= oldest.total_bytes;
             frame_count -= 1U + oldest.deltas.size();
             gops.pop_front();
         }
-        if (stored_bytes > config.max_memory_bytes)
+        if (stored_bytes > budget)
         {
             std::deque<Gop>().swap(gops);
             frame_count = 0;
             stored_bytes = 0;
             PushKeyframe(latest_vsync, latest_bytes, arena);
+            if (stored_bytes > budget)
+            {
+                std::deque<Gop>().swap(gops);
+                std::vector<std::uint8_t>().swap(active_keyframe);
+                frame_count = 0;
+                stored_bytes = 0;
+            }
         }
     }
 
     bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
                   core::memory::Arena* arena)
     {
-        if (config.max_memory_bytes == 0U || raw_bytes.size() > config.max_memory_bytes)
+        const std::size_t budget = max_memory_bytes_atomic.load(std::memory_order_acquire);
+        if (budget == 0U || raw_bytes.size() > budget)
         {
             return false;
         }
         core::memory::Arena& scratch =
             arena != nullptr ? *arena : EnsureWorkerScratch(raw_bytes.size());
-        const bool within_gop_budget =
-            !gops.empty() && gops.back().total_bytes < (config.max_memory_bytes / 2U);
+        const bool within_gop_budget = !gops.empty() && gops.back().total_bytes < (budget / 2U);
         const bool can_delta = !gops.empty() && within_gop_budget &&
                                (1U + gops.back().deltas.size() < config.keyframe_interval) &&
                                (raw_bytes.size() == gops.back().keyframe_raw_size) &&
@@ -362,13 +374,14 @@ struct RewindBuffer::Impl
 
     bool PushOwnedImpl(std::uint64_t vsync, CaptureBuffer&& buffer, bool wait_for_space)
     {
-        if (config.max_memory_bytes == 0U || buffer.size > config.max_memory_bytes ||
+        const std::size_t budget = max_memory_bytes_atomic.load(std::memory_order_acquire);
+        if (budget == 0U || buffer.size > budget ||
             (buffer.size > 0U && (!buffer.data || buffer.size > buffer.capacity)))
         {
             ReleaseCaptureBuffer(std::move(buffer));
             return false;
         }
-        if (!config.async_compress)
+        if (!async_compress_atomic.load(std::memory_order_acquire))
         {
             const bool ok = PushSync(vsync, buffer.View(), nullptr);
             ReleaseCaptureBuffer(std::move(buffer));
@@ -407,11 +420,12 @@ struct RewindBuffer::Impl
 
     bool PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, bool wait_for_space)
     {
-        if (config.max_memory_bytes == 0U || raw_bytes.size() > config.max_memory_bytes)
+        const std::size_t budget = max_memory_bytes_atomic.load(std::memory_order_acquire);
+        if (budget == 0U || raw_bytes.size() > budget)
         {
             return false;
         }
-        if (!config.async_compress)
+        if (!async_compress_atomic.load(std::memory_order_acquire))
         {
             return PushSync(vsync, raw_bytes, nullptr);
         }
@@ -449,25 +463,27 @@ RewindBuffer::~RewindBuffer() = default;
 
 void RewindBuffer::SetAsyncCompress(bool enabled)
 {
-    if (m_impl->config.async_compress == enabled)
+    if (m_impl->async_compress_atomic.load(std::memory_order_acquire) == enabled)
     {
         return;
     }
     if (enabled)
     {
         m_impl->config.async_compress = true;
+        m_impl->async_compress_atomic.store(true, std::memory_order_release);
         m_impl->StartWorker();
     }
     else
     {
         m_impl->StopWorker();
         m_impl->config.async_compress = false;
+        m_impl->async_compress_atomic.store(false, std::memory_order_release);
     }
 }
 
 bool RewindBuffer::AsyncCompressEnabled() const noexcept
 {
-    return m_impl->config.async_compress;
+    return m_impl->async_compress_atomic.load(std::memory_order_acquire);
 }
 
 void RewindBuffer::FlushAsync() const
@@ -490,6 +506,7 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
 {
     m_impl->FlushAsync();
     m_impl->config.max_memory_bytes = bytes;
+    m_impl->max_memory_bytes_atomic.store(bytes, std::memory_order_release);
     if (bytes == 0U || m_impl->frame_count == 0U)
     {
         m_impl->Clear();
@@ -497,6 +514,7 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
     }
     if (m_impl->stored_bytes <= bytes)
     {
+        m_impl->RefreshStatsCache();
         return;
     }
     std::uint64_t latest_vsync = 0;
@@ -520,7 +538,7 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
 
 std::size_t RewindBuffer::MemoryBudgetBytes() const noexcept
 {
-    return m_impl->config.max_memory_bytes;
+    return m_impl->max_memory_bytes_atomic.load(std::memory_order_acquire);
 }
 
 RewindBuffer::CaptureBuffer RewindBuffer::AcquireCaptureBuffer(std::size_t min_bytes)
@@ -600,9 +618,9 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         {
             std::vector<std::uint8_t>().swap(m_impl->active_keyframe);
         }
-        else
+        else if (!Impl::DecodeKeyframe(m_impl->gops.back(), m_impl->active_keyframe))
         {
-            (void)Impl::DecodeKeyframe(m_impl->gops.back(), m_impl->active_keyframe);
+            std::vector<std::uint8_t>().swap(m_impl->active_keyframe);
         }
         m_impl->RefreshStatsCache();
         return ok;
@@ -614,6 +632,13 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     top.total_bytes -= popped.delta.size();
     m_impl->stored_bytes -= popped.delta.size();
     --m_impl->frame_count;
+    if (m_impl->active_keyframe.size() != top.keyframe_raw_size &&
+        !Impl::DecodeKeyframe(top, m_impl->active_keyframe))
+    {
+        std::vector<std::uint8_t>().swap(m_impl->active_keyframe);
+        m_impl->RefreshStatsCache();
+        return false;
+    }
     m_impl->RefreshStatsCache();
     return core::Lz4DeltaCodec::Decode(m_impl->active_keyframe, popped.delta, out_bytes);
 }
@@ -727,9 +752,9 @@ void RewindBuffer::TruncateTo(std::size_t keep_count)
     }
     else
     {
-        if (back_gop_dropped)
+        if (back_gop_dropped && !Impl::DecodeKeyframe(m_impl->gops.back(), m_impl->active_keyframe))
         {
-            (void)Impl::DecodeKeyframe(m_impl->gops.back(), m_impl->active_keyframe);
+            std::vector<std::uint8_t>().swap(m_impl->active_keyframe);
         }
         m_impl->RefreshStatsCache();
     }

@@ -604,7 +604,6 @@ MAX_SOURCE_LOC = 2000
 SIZE_RATCHET_SKIP = {"src/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
     "src/console/psyq/libgpu.h": 821,
-    "src/game/native_bindings.cpp": 2469,
     "src/platform/android/disc_import.cpp": 2199,
     "src/platform/video/render_overrides.cpp": 2192,
     "src/platform/video/sdl/device.cpp": 3646,

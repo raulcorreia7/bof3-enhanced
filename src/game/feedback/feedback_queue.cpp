@@ -20,6 +20,11 @@ void Bof3FeedbackSetEnabled(uint32_t mask)
     }
 }
 
+uint32_t Bof3FeedbackEnabledMask(void)
+{
+    return s_enabled_mask;
+}
+
 void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
 {
     Bof3FeedbackPushStyled(cue, category, intensity, 0U);

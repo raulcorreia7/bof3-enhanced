@@ -94,6 +94,7 @@ void ResetEnemyLevelTracking()
 {
     memset(s_enemy_native_level, 0, sizeof(s_enemy_native_level));
     memset(s_enemy_effective_level, 0, sizeof(s_enemy_effective_level));
+    memset(s_enemy_slot_id, 0, sizeof(s_enemy_slot_id));
 }
 
 void ResetEncounterSpawnRuntime()
@@ -1057,6 +1058,7 @@ static void SetEnemyLevelTracking(int slot, int native_level, int effective_leve
     {
         s_enemy_native_level[slot] = native_level;
         s_enemy_effective_level[slot] = effective_level;
+        s_enemy_slot_id[slot] = native_level > 0 ? g_BattleEnemyBattlers[slot].enemy_id.value : 0U;
     }
 }
 

@@ -386,8 +386,10 @@ void SerializeCounts(std::vector<std::uint8_t>& out, const std::vector<ExtendedC
     {
         return false;
     }
+    constexpr std::size_t kMinAttrBytes = sizeof(std::uint32_t) + sizeof(double);
     std::uint32_t attr_count = 0U;
-    if (!r.ReadU32(attr_count) || attr_count > kMaxCodecItems || attr_count > r.Remaining())
+    if (!r.ReadU32(attr_count) || attr_count > kMaxCodecItems ||
+        attr_count > (r.Remaining() / kMinAttrBytes))
     {
         return false;
     }
@@ -758,8 +760,11 @@ bool ExtendedState::Deserialize(std::span<const std::uint8_t> bytes)
     }
 
     ExtendedState next;
+    constexpr std::size_t kMinEntityBytes =
+        (2U * sizeof(std::uint32_t)) + 1U + (7U * sizeof(std::int64_t)) + sizeof(std::uint32_t);
     std::uint32_t entity_count = 0U;
-    if (!r.ReadU32(entity_count) || entity_count > kMaxCodecItems || entity_count > r.Remaining())
+    if (!r.ReadU32(entity_count) || entity_count > kMaxCodecItems ||
+        entity_count > (r.Remaining() / kMinEntityBytes))
     {
         return false;
     }

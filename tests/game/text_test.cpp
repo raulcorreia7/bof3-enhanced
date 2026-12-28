@@ -208,6 +208,42 @@ TEST_CASE("text: replacement runs and wrapping")
     CHECK_FALSE(bof3::TextReplacement::Prepare(table, 2, kBytes, locale).has_value());
     CHECK_FALSE(
         bof3::TextReplacement::Prepare(table, 0, std::span{kBytes}.first(9), locale).has_value());
+
+    // Mid-cell break_before must not corrupt word_width or split continuation cells.
+    class SpaceLocale final : public runtime::TextOutput
+    {
+    public:
+        [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
+
+        [[nodiscard]] std::string_view Lookup(std::string_view /*key*/) const override
+        {
+            return "AB CD{END}";
+        }
+
+        [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
+        {
+            return {1, 6, !text.empty() && text.front() == ' '};
+        }
+
+        bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*w*/, int /*h*/,
+                  int /*pal*/ = 0) override
+        {
+            return false;
+        }
+    };
+
+    constexpr std::array<std::uint8_t, 3> kTwoBytes{'X', 'Y', 0};
+    const bof3::DiscTextTable two_cell{"two", 0, bof3::TextForm::Dialogue, {{0, 3, 0}}};
+    SpaceLocale space_locale;
+    const auto packed = bof3::TextReplacement::Prepare(two_cell, 0, kTwoBytes, space_locale);
+    CHECK(packed.has_value());
+    if (packed.has_value())
+    {
+        CHECK(packed->At(0)->text == "AB ");
+        CHECK(packed->At(0)->word_width == 18);
+        CHECK(packed->At(1)->text == "CD");
+        CHECK(packed->At(1)->word_width == 12);
+    }
 }
 
 TEST_CASE("text: replacement rejects malformed strings")

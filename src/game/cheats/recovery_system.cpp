@@ -450,7 +450,12 @@ static void ApplyBenchExpShare()
         {
             saved->exp += static_cast<u32>(gain);
         }
-        if (s_level_up_fn != nullptr)
+        if (s_options.max_level > sc::kMaxLevelRetail && s_extended_level_up_fn != nullptr)
+        {
+            s_extended_level_up_fn(static_cast<int>(i), s_options.max_level,
+                                   s_options.scaling_curve);
+        }
+        else if (s_level_up_fn != nullptr)
         {
             s_level_up_fn(static_cast<int>(i));
         }

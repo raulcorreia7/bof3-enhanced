@@ -236,6 +236,7 @@ bool BindScripts(modding::IModRuntime* runtime)
 {
     static std::unique_ptr<ModHostAdapter> s_adapter;
     s_adapter.reset();
+    DataTables_RestoreAll();
     if (runtime == nullptr)
     {
         ModReset();
@@ -420,7 +421,43 @@ ModHostAdapter::ModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtim
             m_filter_roles[hook.id] = it->second;
         }
     }
+    for (const ModHook& hook : kModHooks)
+    {
+        auto& table = hook.kind == MOD_HOOK_EVENT ? m_event_hook_ids : m_value_hook_ids;
+        if (table.size() <= hook.id)
+        {
+            table.resize(static_cast<std::size_t>(hook.id) + 1U, -1);
+        }
+        table[hook.id] = m_runtime.ResolveHookId(hook.api);
+    }
+    for (const ModHook& hook : kModFuncs)
+    {
+        if (m_func_hook_ids.size() <= hook.id)
+        {
+            m_func_hook_ids.resize(static_cast<std::size_t>(hook.id) + 1U, -1);
+        }
+        m_func_hook_ids[hook.id] = m_runtime.ResolveHookId(hook.api);
+    }
+    m_damage_event_id = m_runtime.ResolveHookId("damage");
+    m_steal_event_id = m_runtime.ResolveHookId("steal");
+    m_overlay_dispatch_id = m_runtime.ResolveHookId("overlay.dispatch");
+    m_emi_load_entry_id = m_runtime.ResolveHookId("emi.load_entry");
     PopulateTablesByRow(m_tables_by_row);
+}
+
+int ModHostAdapter::ValueHookId(std::uint16_t id) const noexcept
+{
+    return id < m_value_hook_ids.size() ? m_value_hook_ids[id] : -1;
+}
+
+int ModHostAdapter::EventHookId(std::uint16_t id) const noexcept
+{
+    return id < m_event_hook_ids.size() ? m_event_hook_ids[id] : -1;
+}
+
+int ModHostAdapter::FuncHookId(std::uint16_t id) const noexcept
+{
+    return id < m_func_hook_ids.size() ? m_func_hook_ids[id] : -1;
 }
 
 ModHostAdapter::FilterRole ModHostAdapter::RoleForHook(std::uint16_t id) const noexcept
@@ -548,13 +585,27 @@ std::int64_t ModHostAdapter::OnFilter(void* context, const ModHook* hook, std::i
             value = levels;
         }
     }
-    const auto result = self.m_runtime.Filter(hook->api, value, arg_span, low, high);
+    const int flat_id = self.ValueHookId(hook->id);
+    const auto result =
+        flat_id >= 0 ? self.m_runtime.FilterById(flat_id, hook->api, value, arg_span, low, high)
+                     : self.m_runtime.Filter(hook->api, value, arg_span, low, high);
     if (role == FilterRole::Damage || role == FilterRole::StealChance)
     {
         std::array<std::int64_t, MOD_HOOK_MAX_ARGS + 1> event{result};
         std::ranges::copy(arg_span, event.begin() + 1);
-        (void)self.m_runtime.Notify(role == FilterRole::Damage ? "damage" : "steal",
-                                    std::span(event).first(arg_span.size() + 1), false);
+        const int extra_id =
+            role == FilterRole::Damage ? self.m_damage_event_id : self.m_steal_event_id;
+        const std::string_view extra_api = role == FilterRole::Damage ? "damage" : "steal";
+        if (extra_id >= 0)
+        {
+            (void)self.m_runtime.NotifyById(extra_id, extra_api,
+                                            std::span(event).first(arg_span.size() + 1), false);
+        }
+        else
+        {
+            (void)self.m_runtime.Notify(extra_api, std::span(event).first(arg_span.size() + 1),
+                                        false);
+        }
     }
     return result;
 }
@@ -563,7 +614,11 @@ int ModHostAdapter::OnNotify(void* context, const ModHook* hook, const std::int6
 {
     auto& self = *static_cast<ModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span = HookArgSpan(hook, args);
-    return self.m_runtime.Notify(hook->api, arg_span, hook->cancel != 0U) ? 1 : 0;
+    const int flat_id = self.EventHookId(hook->id);
+    const bool cancelled =
+        flat_id >= 0 ? self.m_runtime.NotifyById(flat_id, hook->api, arg_span, hook->cancel != 0U)
+                     : self.m_runtime.Notify(hook->api, arg_span, hook->cancel != 0U);
+    return cancelled ? 1 : 0;
 }
 
 void ModHostAdapter::OnReject([[maybe_unused]] void* context, const ModHook* hook,
@@ -614,7 +669,10 @@ int ModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t*
                                const std::int64_t* args)
 {
     auto& self = *static_cast<ModHostAdapter*>(context);
-    if (!self.m_runtime.HasFunc(hook->api))
+    const int flat_id = self.FuncHookId(hook->id);
+    const bool has_func = flat_id >= 0 ? self.m_runtime.HasFuncById(flat_id, hook->api)
+                                       : self.m_runtime.HasFunc(hook->api);
+    if (!has_func)
     {
         return 0;
     }
@@ -629,7 +687,10 @@ int ModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t*
             return value;
         };
     }
-    auto result = self.m_runtime.FuncCall(hook->api, HookArgSpan(hook, args), original);
+    auto result =
+        flat_id >= 0
+            ? self.m_runtime.FuncCallById(flat_id, hook->api, HookArgSpan(hook, args), original)
+            : self.m_runtime.FuncCall(hook->api, HookArgSpan(hook, args), original);
     if (!result.handled && called)
     {
         result = {true, *called};
@@ -700,7 +761,15 @@ ModOverlayFn ModHostAdapter::OnOverlayDispatch(void* context, int overlay_id, Mo
 {
     auto& self = *static_cast<ModHostAdapter*>(context);
     const std::array<std::int64_t, 1> args{overlay_id};
-    (void)self.m_runtime.Notify("overlay.dispatch", args, false);
+    if (self.m_overlay_dispatch_id >= 0)
+    {
+        (void)self.m_runtime.NotifyById(self.m_overlay_dispatch_id, "overlay.dispatch", args,
+                                        false);
+    }
+    else
+    {
+        (void)self.m_runtime.Notify("overlay.dispatch", args, false);
+    }
     return fn;
 }
 
@@ -716,7 +785,11 @@ int ModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::u
 {
     auto& self = *static_cast<ModHostAdapter*>(context);
     const std::array<std::int64_t, 3> args{load_arg, first_word, bytes_left};
-    return self.m_runtime.Notify("emi.load_entry", args, true) ? 1 : 0;
+    const bool cancelled =
+        self.m_emi_load_entry_id >= 0
+            ? self.m_runtime.NotifyById(self.m_emi_load_entry_id, "emi.load_entry", args, true)
+            : self.m_runtime.Notify("emi.load_entry", args, true);
+    return cancelled ? 1 : 0;
 }
 
 template <typename Dst, typename Src> Dst ConvertEnemyScale(const Src& s) noexcept

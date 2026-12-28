@@ -50,15 +50,20 @@ bool SetCells(std::span<std::optional<TextCell>> cells, std::string_view text,
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& cluster = clusters[index++];
-            if (word == nullptr || cluster.break_before)
+            const std::string_view slice = text.substr(0, cluster.bytes);
+            if (word == nullptr || (i == 0 && cluster.break_before))
             {
                 word = &cell;
                 word->word_width = cell.advance;
             }
-            cell.text.append(text.substr(0, cluster.bytes));
+            cell.text.append(slice);
             text.remove_prefix(cluster.bytes);
             cell.advance += cluster.advance;
             word->word_width += cluster.advance;
+            if (i + 1U == count && cluster.break_before && slice == " ")
+            {
+                word = nullptr;
+            }
         }
     }
     return true;

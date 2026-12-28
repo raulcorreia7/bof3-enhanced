@@ -51,6 +51,57 @@ inline constexpr int kSecondArgIdx = 2;
 inline constexpr int kThirdArgIdx = 3;
 inline constexpr std::uint32_t kRenderRgbMask = 0x00FFFFFFU;
 
+inline constexpr std::uint32_t kCapBitUnrestricted = 1U << 0U;
+inline constexpr std::uint32_t kCapBitInternals = 1U << 1U;
+inline constexpr std::uint32_t kCapBitPartyWrite = 1U << 2U;
+inline constexpr std::uint32_t kCapBitInventoryWrite = 1U << 3U;
+inline constexpr std::uint32_t kCapBitBattleWrite = 1U << 4U;
+inline constexpr std::uint32_t kCapBitFieldWrite = 1U << 5U;
+inline constexpr std::uint32_t kCapBitInputWrite = 1U << 6U;
+inline constexpr std::uint32_t kCapBitSettingsWrite = 1U << 7U;
+inline constexpr std::uint32_t kCapBitDevWrite = 1U << 8U;
+inline constexpr std::uint32_t kCapBitTextRead = 1U << 9U;
+inline constexpr std::uint32_t kCapBitTextWrite = 1U << 10U;
+inline constexpr std::uint32_t kCapBitAssetRead = 1U << 11U;
+inline constexpr std::uint32_t kCapBitRenderWrite = 1U << 12U;
+inline constexpr std::uint32_t kCapBitDataWrite = 1U << 13U;
+inline constexpr std::uint32_t kCapBitCameraWrite = 1U << 14U;
+inline constexpr std::uint32_t kCapBitScenarioWrite = 1U << 15U;
+inline constexpr std::uint32_t kCapBitShopWrite = 1U << 16U;
+inline constexpr std::uint32_t kCapBitFishingWrite = 1U << 17U;
+inline constexpr std::uint32_t kCapBitFairyWrite = 1U << 18U;
+inline constexpr std::uint32_t kCapBitMasterWrite = 1U << 19U;
+inline constexpr std::uint32_t kCapBitDragonWrite = 1U << 20U;
+inline constexpr std::uint32_t kCapBitAudioWrite = 1U << 21U;
+inline constexpr std::uint32_t kCapBitUiWrite = 1U << 22U;
+inline constexpr std::uint32_t kCapBitFlagWrite = 1U << 23U;
+
+[[nodiscard]] constexpr std::uint32_t CapabilityBitFor(std::string_view capability) noexcept
+{
+    constexpr std::array<std::pair<std::string_view, std::uint32_t>, 24U> kCapTable = {{
+        {"unrestricted", kCapBitUnrestricted}, {"internals", kCapBitInternals},
+        {"party.write", kCapBitPartyWrite},    {"inventory.write", kCapBitInventoryWrite},
+        {"battle.write", kCapBitBattleWrite},  {"field.write", kCapBitFieldWrite},
+        {"input.write", kCapBitInputWrite},    {"settings.write", kCapBitSettingsWrite},
+        {"dev.write", kCapBitDevWrite},        {"text.read", kCapBitTextRead},
+        {"text.write", kCapBitTextWrite},      {"asset.read", kCapBitAssetRead},
+        {"render.write", kCapBitRenderWrite},  {"data.write", kCapBitDataWrite},
+        {"camera.write", kCapBitCameraWrite},  {"scenario.write", kCapBitScenarioWrite},
+        {"shop.write", kCapBitShopWrite},      {"fishing.write", kCapBitFishingWrite},
+        {"fairy.write", kCapBitFairyWrite},    {"master.write", kCapBitMasterWrite},
+        {"dragon.write", kCapBitDragonWrite},  {"audio.write", kCapBitAudioWrite},
+        {"ui.write", kCapBitUiWrite},          {"flag.write", kCapBitFlagWrite},
+    }};
+    for (const auto& [name, bit] : kCapTable)
+    {
+        if (name == capability)
+        {
+            return bit;
+        }
+    }
+    return 0U;
+}
+
 struct FuncRefs
 {
     int pre = LUA_NOREF;
@@ -248,7 +299,7 @@ struct VmImpl
     VmImpl& operator=(const VmImpl&) = delete;
 
     // Inline core accessors
-    [[nodiscard]] bool HasCapability(std::string_view capability) const
+    [[nodiscard]] bool HasCapability(std::string_view capability) const noexcept
     {
         if (capability.empty())
         {
@@ -256,12 +307,18 @@ struct VmImpl
         }
         if (capability == kInternalsCapability)
         {
-            return m_internals_consent &&
-                   std::ranges::any_of(m_capabilities, [capability](const std::string& cap)
-                                       { return cap == capability; });
+            return m_internals_consent && (m_cap_mask & kCapBitInternals) != 0U;
         }
-        return std::ranges::any_of(m_capabilities, [capability](const std::string& cap)
-                                   { return cap == capability || cap == kUnrestrictedCapability; });
+        if ((m_cap_mask & kCapBitUnrestricted) != 0U)
+        {
+            return true;
+        }
+        if (const std::uint32_t bit = CapabilityBitFor(capability); bit != 0U)
+        {
+            return (m_cap_mask & bit) != 0U;
+        }
+        return std::ranges::any_of(m_extra_capabilities, [capability](const std::string& cap)
+                                   { return cap == capability; });
     }
 
     [[nodiscard]] bool HasInternal(std::string_view path) const
@@ -382,6 +439,8 @@ struct VmImpl
     static int LoadModule(lua_State* state);
     std::expected<void, std::string> CompileAndRun(std::string_view chunk, std::string_view source,
                                                    bool module = false);
+    std::expected<void, std::string> RunCompiled(std::string_view chunk_name,
+                                                 std::string_view bytecode, bool module = false);
     std::expected<void, std::string> Dispatch(Call& call, std::string_view api,
                                               std::int64_t low = INT32_MIN,
                                               std::int64_t high = INT32_MAX, bool pre = false,
@@ -471,7 +530,8 @@ struct VmImpl
     int m_settings_ref = LUA_NOREF;
     int m_original_ref = LUA_NOREF;
     const OriginalFunc* m_active_original = nullptr;
-    std::vector<std::string> m_capabilities;
+    std::uint32_t m_cap_mask = 0U;
+    std::vector<std::string> m_extra_capabilities;
     std::vector<std::string> m_internals;
     std::vector<std::pair<std::string, SettingValue>> m_settings;
     StringMap<SpecCopy> m_specs;

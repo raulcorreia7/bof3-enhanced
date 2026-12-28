@@ -54,6 +54,33 @@ public:
     [[nodiscard]] virtual std::span<const RowOverride> Rows(std::string_view api) const = 0;
 
     virtual void EmitCustom(std::string_view /*event*/, std::string_view /*payload*/) {}
+
+    [[nodiscard]] virtual int ResolveHookId(std::string_view /*api*/) { return -1; }
+
+    virtual std::int64_t FilterById(int /*hook_id*/, std::string_view api, std::int64_t value,
+                                    std::span<const std::int64_t> args, std::int64_t min,
+                                    std::int64_t max)
+    {
+        return Filter(api, value, args, min, max);
+    }
+
+    virtual bool NotifyById(int /*hook_id*/, std::string_view api,
+                            std::span<const std::int64_t> args, bool allow_cancel)
+    {
+        return Notify(api, args, allow_cancel);
+    }
+
+    [[nodiscard]] virtual bool HasFuncById(int /*hook_id*/, std::string_view api) const
+    {
+        return HasFunc(api);
+    }
+
+    virtual FuncCallResult FuncCallById(int /*hook_id*/, std::string_view api,
+                                        std::span<const std::int64_t> args,
+                                        const OriginalFunc& original = {})
+    {
+        return FuncCall(api, args, original);
+    }
 };
 
 struct ScriptBridge
@@ -81,6 +108,16 @@ public:
     bool RemoveMod(std::string_view id);
     void Clear();
 
+    [[nodiscard]] int ResolveHookId(std::string_view api) override;
+    [[nodiscard]] std::int64_t FilterById(int hook_id, std::string_view api, std::int64_t value,
+                                          std::span<const std::int64_t> args, std::int64_t min,
+                                          std::int64_t max) override;
+    [[nodiscard]] bool NotifyById(int hook_id, std::string_view api,
+                                  std::span<const std::int64_t> args, bool allow_cancel) override;
+    [[nodiscard]] bool HasFuncById(int hook_id, std::string_view api) const override;
+    [[nodiscard]] FuncCallResult FuncCallById(int hook_id, std::string_view api,
+                                              std::span<const std::int64_t> args,
+                                              const OriginalFunc& original = {}) override;
     [[nodiscard]] std::int64_t Filter(std::string_view api, std::int64_t value,
                                       std::span<const std::int64_t> args, std::int64_t min,
                                       std::int64_t max) override;
@@ -124,22 +161,7 @@ private:
         std::vector<Vm*> func_pre;
         std::vector<Vm*> func_replace;
         std::vector<Vm*> func_post;
-        bool in_func = false;
     };
-
-    static FuncCallResult RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
-                                     std::span<const std::int64_t> args);
-    static FuncCallResult RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
-                                         std::span<const std::int64_t> args,
-                                         const OriginalFunc& original);
-    static std::int32_t RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
-                                    std::int32_t value, std::span<const std::int64_t> args);
-    void RegisterTableSpecs(std::span<const HookSpec> specs);
-    void RebindCustomEmitters();
-    [[nodiscard]] std::unique_ptr<Vm> CreateConfiguredVm(const ModLoadRequest& request,
-                                                         std::string& error);
-    [[nodiscard]] std::expected<std::unique_ptr<Vm>, std::string>
-    BuildInitializedModVm(const ModLoadRequest& request);
 
     struct TransparentStringHash
     {
@@ -151,12 +173,35 @@ private:
         }
     };
 
+    struct DispatchSnapshot
+    {
+        std::vector<HookDispatchSlot> by_id;
+        std::unordered_map<std::string, int, TransparentStringHash, std::equal_to<>> api_to_id;
+        std::unordered_map<int, std::vector<Vm*>> script_opcodes;
+    };
+
+    static FuncCallResult RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
+                                     std::span<const std::int64_t> args);
+    static FuncCallResult RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
+                                         std::span<const std::int64_t> args,
+                                         const OriginalFunc& original);
+    static std::int32_t RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
+                                    std::int32_t value, std::span<const std::int64_t> args);
+    [[nodiscard]] int LookupOrRegisterId(std::string_view api);
+    [[nodiscard]] std::shared_ptr<const DispatchSnapshot> ActiveSnapshot();
+    void RegisterTableSpecs(std::span<const HookSpec> specs);
+    void RebindCustomEmitters();
+    [[nodiscard]] std::unique_ptr<Vm> CreateConfiguredVm(const ModLoadRequest& request,
+                                                         std::string& error);
+    [[nodiscard]] std::expected<std::unique_ptr<Vm>, std::string>
+    BuildInitializedModVm(const ModLoadRequest& request);
+
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
-    std::unordered_map<std::string, HookDispatchSlot, TransparentStringHash, std::equal_to<>>
-        m_dispatch;
-    std::unordered_map<int, std::vector<Vm*>> m_script_opcodes;
+    std::unordered_map<std::string, int, TransparentStringHash, std::equal_to<>> m_registered_ids;
+    std::vector<std::uint8_t> m_in_func;
+    std::shared_ptr<const DispatchSnapshot> m_snapshot = std::make_shared<DispatchSnapshot>();
     std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
     unsigned m_emit_depth = 0U;
     bool m_dispatch_dirty = false;

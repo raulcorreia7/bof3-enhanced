@@ -10,10 +10,12 @@
 
 #include <area/area.h>
 #include <area/map.h>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <game/game.h>
 #include <slus/data.h>
+#include <vector>
 // clang-format off
 // data.h uses WorldMapPoint from area/map.h.
 #include <engine/game/00/data.h>
@@ -87,6 +89,67 @@ static const DataTable kTables[] = {
      HOOK_ROW_WORLD_MAP_DESTINATIONS, sizeof(WorldMapDestination)},
 };
 
+static constexpr size_t kTableCount = sizeof(kTables) / sizeof(kTables[0]);
+static std::array<std::vector<uint8_t>, kTableCount> s_original_tables;
+
+static size_t FindTableSlot(const DataTable* table)
+{
+    if (table == nullptr)
+    {
+        return kTableCount;
+    }
+    for (size_t i = 0; i < kTableCount; ++i)
+    {
+        if (&kTables[i] == table || kTables[i].row == table->row)
+        {
+            return i;
+        }
+    }
+    return kTableCount;
+}
+
+static void EnsureOriginalBackup(size_t slot, const DataTable* table)
+{
+    if (slot >= kTableCount || table == nullptr || table->base == nullptr ||
+        table->valid == RejectPointerRow)
+    {
+        return;
+    }
+    auto& backup = s_original_tables[slot];
+    const size_t total_bytes = static_cast<size_t>(table->count) * table->size;
+    if (backup.empty() && total_bytes > 0U)
+    {
+        backup.resize(total_bytes);
+        memcpy(backup.data(), table->base, total_bytes);
+    }
+}
+
+void DataTables_Restore(const DataTable* table)
+{
+    const size_t slot = FindTableSlot(table);
+    if (slot >= kTableCount)
+    {
+        return;
+    }
+    const auto& backup = s_original_tables[slot];
+    if (!backup.empty() && kTables[slot].base != nullptr)
+    {
+        memcpy(kTables[slot].base, backup.data(), backup.size());
+    }
+}
+
+void DataTables_RestoreAll(void)
+{
+    for (size_t i = 0; i < kTableCount; ++i)
+    {
+        const auto& backup = s_original_tables[i];
+        if (!backup.empty() && kTables[i].base != nullptr)
+        {
+            memcpy(kTables[i].base, backup.data(), backup.size());
+        }
+    }
+}
+
 const DataTable* DataTables_Find(uint16_t row)
 {
     size_t i;
@@ -144,6 +207,9 @@ int DataTables_Apply(const ModHost* host, const DataTable* table)
         }
         return 0;
     }
+    const size_t slot = FindTableSlot(table);
+    EnsureOriginalBackup(slot, table);
+    DataTables_Restore(table);
     for (i = 0; i < count; i++)
     {
         memcpy((uint8_t*)table->base + ((size_t)rows[i].index * table->size), rows[i].bytes,

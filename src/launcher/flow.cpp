@@ -795,12 +795,19 @@ void UpdateSession::StartCheck()
 void UpdateSession::SpawnCheck()
 {
     const auto shared = m_shared;
-    const LauncherSettings settings = m_invocation.settings;
-    const std::filesystem::path install_dir = m_invocation.install_dir;
-    const std::filesystem::path data_root = m_invocation.settings_file.parent_path();
-    std::thread([shared, settings, install_dir, data_root]()
-                { shared->RunCheck(settings, install_dir, data_root); })
-        .detach();
+    LauncherSettings settings;
+    std::filesystem::path install_dir;
+    std::filesystem::path data_root;
+    {
+        const std::scoped_lock lock(m_shared->mutex);
+        settings = m_invocation.settings;
+        install_dir = m_invocation.install_dir;
+        data_root = m_invocation.settings_file.parent_path();
+    }
+    m_check_thread =
+        std::jthread([shared, settings = std::move(settings), install_dir = std::move(install_dir),
+                      data_root = std::move(data_root)]()
+                     { shared->RunCheck(settings, install_dir, data_root); });
 }
 
 void UpdateSession::StartUpdateWithMode(bool defer_apply)
@@ -854,6 +861,7 @@ void UpdateSession::ApplyOnNextLaunch()
 void UpdateSession::SkipVersion()
 {
     std::string version;
+    std::filesystem::path settings_file;
     {
         const std::scoped_lock lock(m_shared->mutex);
         version = m_shared->snapshot.check.latest_version;
@@ -861,11 +869,15 @@ void UpdateSession::SkipVersion()
         {
             (void)EnterPhase(m_shared->snapshot.phase, Phase::Launching);
         }
+        if (!version.empty())
+        {
+            m_invocation.settings.skip_version = version;
+            settings_file = m_invocation.settings_file;
+        }
     }
     if (!version.empty())
     {
-        m_invocation.settings.skip_version = version;
-        (void)SaveSkippedVersion(m_invocation.settings_file, version);
+        (void)SaveSkippedVersion(settings_file, version);
     }
 }
 
@@ -875,11 +887,15 @@ void UpdateSession::SpawnUpdate(runtime::UpdateCheck check, bool self_update,
                                 bool force_update)
 {
     const auto shared = m_shared;
-    Invocation invocation = m_invocation;
+    Invocation invocation;
+    {
+        const std::scoped_lock lock(m_shared->mutex);
+        invocation = m_invocation;
+    }
     const std::filesystem::path data_root = invocation.settings_file.parent_path();
-    std::thread(
-        [shared, invocation, data_root, check = std::move(check), self_update, defer_apply,
-         force_update, content_plan = std::move(content_plan),
+    m_update_thread = std::jthread(
+        [shared, invocation = std::move(invocation), data_root, check = std::move(check),
+         self_update, defer_apply, force_update, content_plan = std::move(content_plan),
          content_source = std::move(content_source)]() mutable
         {
             Shared::UpdateJob job{};
@@ -893,8 +909,7 @@ void UpdateSession::SpawnUpdate(runtime::UpdateCheck check, bool self_update,
             job.content_plan = std::move(content_plan);
             job.content_source = std::move(content_source);
             job.Run();
-        })
-        .detach();
+        });
 }
 
 void UpdateSession::Retry()

@@ -170,7 +170,8 @@ void TestDataTableOverrideSurvivesResidentActivation()
         }
     }
     CHECK(std::memcmp(base, changed.data(), table->size) == 0);
-    std::memcpy(base, retail.data(), table->size);
+    DataTables_RestoreAll();
+    CHECK(std::memcmp(base, retail.data(), table->size) == 0);
 }
 
 } // namespace
