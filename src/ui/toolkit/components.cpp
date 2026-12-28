@@ -280,9 +280,6 @@ constexpr float kEmptyLineGapFrac = 0.5F;
 constexpr float kEmptyHelpScale = 0.86F;
 constexpr float kIndeterminateFraction = 0.35F;
 constexpr float kDropTitleOffsetEm = 0.2F;
-constexpr float kSetupBodyScale = 0.9F;
-constexpr float kSetupBodyOffsetEm = 1.4F;
-constexpr float kReaderCrumbScale = 0.8F;
 } // namespace
 
 float MeasureBadgeList(const Canvas& c, std::span<const std::string> labels, float font)
@@ -630,76 +627,6 @@ void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const ui::UITheme& 
     if (!spec.probe_name.empty())
     {
         c.Note(ProbeKind::Region, spec.probe_name, spec.zone);
-    }
-}
-
-void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const ui::UITheme& ui_theme)
-{
-    if (spec.panel.Empty())
-    {
-        return;
-    }
-    const bool gs = ui_theme.HasGameStyle();
-    if (gs)
-    {
-        DrawGameSubBox(c, spec.panel, ui_theme, spec.alpha, spec.focused, true);
-    }
-    else
-    {
-        DrawThemedPanel(c, spec.panel, ui_theme, spec.alpha, spec.radius);
-        if (spec.focused)
-        {
-            DrawFocusFrame(c, spec.panel, ui_theme, spec.alpha, spec.radius, true);
-        }
-    }
-    const float pad = spec.font;
-    const float max_w = std::max(kComponentUnitWidth, spec.panel.W() - (pad * kEmptyBoxPadEm));
-    const std::string title = FitUIText(c, spec.title, spec.font, max_w, ui_theme, true);
-    DrawUIText(c, {spec.panel.x0 + pad, spec.panel.y0 + pad}, spec.font, ui_theme.accent,
-               spec.alpha, title, ui_theme, true);
-    if (!spec.body.empty())
-    {
-        const float body_f = spec.font * kSetupBodyScale;
-        const std::string body = FitUIText(c, spec.body, body_f, max_w, ui_theme);
-        DrawUIText(c, {spec.panel.x0 + pad, spec.panel.y0 + pad + (spec.font * kSetupBodyOffsetEm)},
-                   body_f, ui_theme.text_secondary, spec.alpha, body, ui_theme);
-    }
-    if (!spec.probe_name.empty())
-    {
-        c.Note(ProbeKind::Region, spec.probe_name, spec.panel);
-    }
-}
-
-void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UITheme& ui_theme)
-{
-    if (spec.panel.Empty())
-    {
-        return;
-    }
-    DrawThemedPanel(c, spec.panel, ui_theme, spec.alpha, spec.radius);
-    if (!spec.sidebar.Empty())
-    {
-        DrawUIBox(c, spec.sidebar, ui_theme, spec.alpha, spec.radius, spec.sidebar_focused);
-    }
-    if (!spec.content.Empty())
-    {
-        DrawUIBox(c, spec.content, ui_theme, spec.alpha, spec.radius, !spec.sidebar_focused);
-    }
-    const float pad = spec.font;
-    const float max_w = std::max(kComponentUnitWidth, spec.panel.W() - (pad * kEmptyBoxPadEm));
-    const std::string title = FitUIText(c, spec.title, spec.font, max_w, ui_theme, true);
-    DrawUIText(c, {spec.panel.x0 + pad, spec.panel.y0 + (pad * kCardHalf)}, spec.font,
-               ui_theme.accent, spec.alpha, title, ui_theme, true);
-    if (!spec.breadcrumb.empty())
-    {
-        const float crumb_f = spec.font * kReaderCrumbScale;
-        const std::string crumb = FitUIText(c, spec.breadcrumb, crumb_f, max_w, ui_theme);
-        DrawUIText(c, {spec.panel.x0 + pad, spec.panel.y0 + (pad * kCardHalf) + spec.font}, crumb_f,
-                   ui_theme.text_secondary, spec.alpha, crumb, ui_theme);
-    }
-    if (!spec.probe_name.empty())
-    {
-        c.Note(ProbeKind::Region, spec.probe_name, spec.panel);
     }
 }
 

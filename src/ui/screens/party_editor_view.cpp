@@ -249,46 +249,12 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const runtime::PartyEditor& pe
         "active Master modifiers from Master Since Level onward.");
 }
 
-constexpr std::size_t kMaxMasterSkills = 5U;
-
-struct MasterInfoSpec
-{
-    int hp;
-    int ap;
-    int pwr;
-    int def;
-    int agl;
-    int intl;
-    std::array<int, kMaxMasterSkills> skill_levels;
-    int skill_count;
-};
-
-constexpr std::array<MasterInfoSpec, 17> kMasterInfo = {{
-    {2, -2, 2, 1, 0, -3, {3, 5, 8, 0, 0}, 3}, // Bunyan
-    {0, 1, -1, -1, 0, 2, {2, 4, 0, 0, 0}, 2}, // Mygas
-    {-1, 1, -2, 1, 0, 2, {2, 5, 0, 0, 0}, 2}, // Yggdrasil
-    {-1, -2, 1, 0, 1, 0, {3, 5, 0, 0, 0}, 2}, // D'lonzo
-    {4, 0, 1, 3, -3, -3, {2, 4, 6, 0, 0}, 3}, // Fahl
-    {0, 0, 0, 0, 0, 0, {4, 7, 0, 0, 0}, 2}, // Durandal
-    {4, 3, -1, -1, -1, -1, {3, 5, 8, 0, 0}, 3}, // Giotto
-    {0, 1, -2, 0, 0, 1, {2, 5, 0, 0, 0}, 2}, // Hondara
-    {0, 4, -2, -2, 0, 4, {2, 4, 6, 0, 0}, 3}, // Emitai
-    {-3, 3, 1, -3, 1, 3, {3, 5, 8, 12, 15}, 5}, // Deis
-    {2, -2, 2, 1, -1, -1, {3, 6, 0, 0, 0}, 2}, // Hachio
-    {0, 0, 1, 0, 0, 0, {0, 0, 0, 0, 0}, 0}, // Bais
-    {0, 0, 0, 1, 0, 0, {0, 0, 0, 0, 0}, 0}, // Lang
-    {0, 0, 0, 0, 0, 1, {0, 0, 0, 0, 0}, 0}, // Lee
-    {1, 0, 0, 0, 0, 0, {0, 0, 0, 0, 0}, 0}, // Wynn
-    {-6, -6, 2, 2, 1, 2, {3, 6, 9, 0, 0}, 3}, // Ladon
-    {-1, 0, -1, -1, 2, 0, {2, 5, 8, 0, 0}, 3}, // Meryleep
-}};
-
 [[nodiscard]] int FloorZero(int delta) noexcept
 {
     return std::max(0, delta);
 }
 
-[[nodiscard]] std::string FormatNextSkill(const MasterInfoSpec& info, int current_level,
+[[nodiscard]] std::string FormatNextSkill(const runtime::MasterInfo& info, int current_level,
                                           int master_since_level)
 {
     if (info.skill_count <= 0)
@@ -296,7 +262,7 @@ constexpr std::array<MasterInfoSpec, 17> kMasterInfo = {{
         return "No skills (stat only)";
     }
     const int gained = std::max(0, current_level - std::max(1, master_since_level));
-    for (int i = 0; i < info.skill_count; ++i)
+    for (int i = 0; i < info.skill_count && i < runtime::kMaxMasterSkills; ++i)
     {
         const int req = info.skill_levels[static_cast<std::size_t>(i)];
         if (gained < req)
@@ -320,7 +286,7 @@ void AppendPartyEditorMasterRows(OverlayState& ov, const runtime::PartyEditor& p
     if (cur.mentor_id >= 0)
     {
         const MasterGrowthPreview preview =
-            FormatMasterGrowthPreview(cur.mentor_id, cur.level, cur.mentor_level);
+            FormatMasterGrowthPreview(pe, cur.mentor_id, cur.level, cur.mentor_level);
         if (!preview.stat_deltas.empty())
         {
             ui::Row delta_row = ui::Header(preview.stat_deltas);
@@ -687,19 +653,19 @@ void AppendPartyEditorCharacterRows(OverlayState& ov, const runtime::PartyEditor
 
 }
 
-MasterGrowthPreview FormatMasterGrowthPreview(int master_id, int current_level,
-                                              int master_since_level)
+MasterGrowthPreview FormatMasterGrowthPreview(const runtime::PartyEditor& pe, int master_id,
+                                              int current_level, int master_since_level)
 {
-    if (master_id < 0 || std::cmp_greater_equal(master_id, kMasterInfo.size()))
+    runtime::MasterInfo info{};
+    if (pe.mentor_info == nullptr || !pe.mentor_info(master_id, info))
     {
         return {};
     }
-    const MasterInfoSpec& info = kMasterInfo[static_cast<std::size_t>(master_id)];
     return {
-        .stat_deltas =
-            std::format("0-floor: HP +{} | AP +{} | PWR +{} | DEF +{} | AGL +{} | INT +{}",
-                        FloorZero(info.hp), FloorZero(info.ap), FloorZero(info.pwr),
-                        FloorZero(info.def), FloorZero(info.agl), FloorZero(info.intl)),
+        .stat_deltas = std::format(
+            "0-floor: HP +{} | AP +{} | PWR +{} | DEF +{} | AGL +{} | INT +{}", FloorZero(info.hp),
+            FloorZero(info.ap), FloorZero(info.power), FloorZero(info.defense),
+            FloorZero(info.agility), FloorZero(info.intelligence)),
         .next_skill = FormatNextSkill(info, current_level, master_since_level),
     };
 }

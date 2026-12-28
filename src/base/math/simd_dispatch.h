@@ -55,14 +55,16 @@ inline constexpr std::size_t kSimdIsaCount = 6U;
 [[nodiscard]] inline SimdIsa ActiveSimdIsa() noexcept
 {
     static std::atomic<std::uint32_t> s_gen{0U};
-    static std::atomic<SimdIsa> s_isa{SimdIsa::Scalar};
+    static std::atomic<std::uint8_t> s_isa{static_cast<std::uint8_t>(SimdIsa::Scalar)};
     const std::uint32_t gen = core::CPUFeaturesGeneration();
-    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    if (s_gen.load(std::memory_order_acquire) != gen)
     {
-        s_isa.store(SelectSimdIsa(), std::memory_order_release);
+        const SimdIsa selected = SelectSimdIsa();
+        s_isa.store(static_cast<std::uint8_t>(selected), std::memory_order_relaxed);
         s_gen.store(gen, std::memory_order_release);
+        return selected;
     }
-    return s_isa.load(std::memory_order_acquire);
+    return static_cast<SimdIsa>(s_isa.load(std::memory_order_relaxed));
 }
 
 template <typename Kernels>

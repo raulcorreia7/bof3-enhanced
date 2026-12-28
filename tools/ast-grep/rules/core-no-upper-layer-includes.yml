@@ -9,9 +9,9 @@ ignores:
   - "src/base/os/os.cpp"
   - "src/base/os/os.h"
   - "src/base/os/os_internal.h"
-  - "src/base/os/os_posix.cpp"
-  - "src/base/os/os_win32.cpp"
-  - "src/base/os/os_symbolize_linux.cpp"
+  - "src/base/os/posix/os.cpp"
+  - "src/base/os/win32/os.cpp"
+  - "src/base/os/linux/symbolize.cpp"
 rule:
   kind: preproc_include
   has:

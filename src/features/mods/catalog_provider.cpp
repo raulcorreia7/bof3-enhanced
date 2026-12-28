@@ -86,7 +86,7 @@ platform::net::TransferResult TransportCatalogProvider::FetchPack(const StorePac
 }
 
 std::shared_ptr<const CatalogProvider>
-GitHubReleasesProvider::Official(std::shared_ptr<const platform::net::ITransport> transport)
+OfficialGitHubCatalogProvider(std::shared_ptr<const platform::net::ITransport> transport)
 {
     CatalogSource source{
         .uri = std::string(kDefaultModCatalogURL), .label = "GitHub (bof3-mods)", .official = true};
@@ -94,10 +94,11 @@ GitHubReleasesProvider::Official(std::shared_ptr<const platform::net::ITransport
 }
 
 std::shared_ptr<const CatalogProvider>
-GitHubReleasesProvider::ForRepository(std::string_view owner_repo, std::string_view tag,
-                                      std::shared_ptr<const platform::net::ITransport> transport)
+GitHubCatalogProviderForRepository(std::string_view owner_repo, std::string_view tag,
+                                   std::shared_ptr<const platform::net::ITransport> transport)
 {
-    const bool is_official = owner_repo == kDefaultRepository && (tag.empty() || tag == "latest");
+    const bool is_official =
+        owner_repo == kDefaultModRepository && (tag.empty() || tag == "latest");
     CatalogSource source{.uri = BuildGitHubCatalogURL(owner_repo, tag),
                          .label = std::format("GitHub ({})", owner_repo),
                          .official = is_official};

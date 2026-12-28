@@ -8,7 +8,6 @@
 #include "base/memory/raii.h"
 #include "base/memory/scratch_arena.h"
 #include "base/os/os.h"
-#include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
 
 #include <algorithm>

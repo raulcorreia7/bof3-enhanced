@@ -38,23 +38,6 @@ constexpr std::size_t kMaxIDChars = 64U;
 constexpr std::size_t kMaxRevisionChars = 128U;
 constexpr std::size_t kMaxStateBytes = 16UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxStateFiles = 65536U;
-constexpr unsigned char kContentMinPrintableAscii = static_cast<unsigned char>(' ');
-
-bool ValidRelativePart(std::string_view part) noexcept
-{
-    if (part.empty() || part == "." || part == ".." || part.back() == '.' || part.back() == ' ')
-    {
-        return false;
-    }
-    return std::ranges::all_of(part,
-                               [](char ch) noexcept
-                               {
-                                   const auto uch = static_cast<unsigned char>(ch);
-                                   return uch >= kContentMinPrintableAscii && ch != '<' &&
-                                          ch != '>' && ch != '"' && ch != '|' && ch != '?' &&
-                                          ch != '*';
-                               });
-}
 } // namespace
 
 namespace detail
@@ -91,29 +74,7 @@ bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::s
 
 bool SafeRelativePath(std::string_view path) noexcept
 {
-    if (path.empty() || path.size() > kContentMaxPathChars || path.front() == '/' ||
-        path.find('\\') != std::string_view::npos || path.find(':') != std::string_view::npos ||
-        path.find('\0') != std::string_view::npos)
-    {
-        return false;
-    }
-    std::size_t start = 0U;
-    while (start <= path.size())
-    {
-        const std::size_t slash = path.find('/', start);
-        const std::string_view part = path.substr(
-            start, slash == std::string_view::npos ? path.size() - start : slash - start);
-        if (!ValidRelativePart(part))
-        {
-            return false;
-        }
-        if (slash == std::string_view::npos)
-        {
-            break;
-        }
-        start = slash + 1U;
-    }
-    return true;
+    return core::IsSafeRelativePath(path, kContentMaxPathChars);
 }
 
 bool IsProtectedContentPath(std::string_view path) noexcept
@@ -233,10 +194,11 @@ bool ValidID(std::string_view id) noexcept
 
 bool ValidRevision(std::string_view revision) noexcept
 {
+    constexpr unsigned char kMinPrintableAscii = 0x20U;
     return !revision.empty() && revision.size() <= kMaxRevisionChars &&
            std::ranges::none_of(
                revision, [](char c) noexcept
-               { return static_cast<unsigned char>(c) < kContentMinPrintableAscii || c == '\0'; });
+               { return static_cast<unsigned char>(c) < kMinPrintableAscii || c == '\0'; });
 }
 
 bool ValidChannel(std::string_view channel) noexcept

@@ -41,7 +41,6 @@ bof3_add_library(
     HOT
     SOURCES
         clock.cpp
-        event_bus.cpp
         fs/file_watcher.cpp
         fs/fs.cpp
         jobs/task_pool.cpp
@@ -58,7 +57,6 @@ bof3_add_library(
         text/utf8.cpp
     HEADERS
         clock.h
-        event_bus.h
         feature_flags.h
         fs/file_watcher.h
         fs/fs.h
@@ -100,44 +98,44 @@ set(_platform_sources
 )
 if(EMSCRIPTEN)
     list(APPEND _platform_sources
-        os/os_wasm.cpp
-        os/os_symbolize_stub.cpp
-        os/file_watcher_posix_scan.cpp
-        os/file_watcher_poll.cpp
+        os/wasm/os.cpp
+        os/stub/symbolize.cpp
+        os/posix/file_watcher_scan.cpp
+        os/stub/file_watcher_poll.cpp
     )
 elseif(WIN32)
     list(APPEND _platform_sources
-        os/os_win32.cpp
-        os/os_symbolize_stub.cpp
-        os/file_watcher_win32.cpp
+        os/win32/os.cpp
+        os/stub/symbolize.cpp
+        os/win32/file_watcher.cpp
     )
 elseif(APPLE)
     list(APPEND _platform_sources
-        os/os_posix.cpp
-        os/os_macos.cpp
-        os/os_symbolize_stub.cpp
-        os/file_watcher_posix_scan.cpp
-        os/file_watcher_macos.cpp
+        os/posix/os.cpp
+        os/macos/os.cpp
+        os/stub/symbolize.cpp
+        os/posix/file_watcher_scan.cpp
+        os/macos/file_watcher.cpp
     )
 elseif(LINUX OR ANDROID)
     list(APPEND _platform_sources
-        os/os_posix.cpp
-        os/os_linux.cpp
-        os/os_symbolize_linux.cpp
-        os/file_watcher_posix_scan.cpp
+        os/posix/os.cpp
+        os/linux/os.cpp
+        os/linux/symbolize.cpp
+        os/posix/file_watcher_scan.cpp
     )
     if(ANDROID)
-        list(APPEND _platform_sources os/file_watcher_poll.cpp)
+        list(APPEND _platform_sources os/stub/file_watcher_poll.cpp)
     else()
-        list(APPEND _platform_sources os/file_watcher_linux.cpp)
+        list(APPEND _platform_sources os/linux/file_watcher.cpp)
     endif()
 else()
     list(APPEND _platform_sources
-        os/os_posix.cpp
-        os/os_posix_stub.cpp
-        os/os_symbolize_stub.cpp
-        os/file_watcher_posix_scan.cpp
-        os/file_watcher_poll.cpp
+        os/posix/os.cpp
+        os/posix/os_stub.cpp
+        os/stub/symbolize.cpp
+        os/posix/file_watcher_scan.cpp
+        os/stub/file_watcher_poll.cpp
     )
 endif()
 set(THREADS_PREFER_PTHREAD_FLAG ON)

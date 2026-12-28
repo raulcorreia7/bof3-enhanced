@@ -410,6 +410,30 @@ bool SwapPartySlot(int slot, int char_id)
     return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
+bool MentorInfo(int mentor_id, runtime::MasterInfo& out)
+{
+    PartyEditorMasterInfo raw{};
+    if (PartyEditorMasterInfoGet(mentor_id, &raw) == 0)
+    {
+        return false;
+    }
+    out = runtime::MasterInfo{
+        .hp = raw.hp,
+        .ap = raw.ap,
+        .power = raw.power,
+        .defense = raw.defense,
+        .agility = raw.agility,
+        .intelligence = raw.intelligence,
+        .skill_levels = {},
+        .skill_count = std::clamp(raw.skill_count, 0, runtime::kMaxMasterSkills),
+    };
+    for (int i = 0; i < out.skill_count; ++i)
+    {
+        out.skill_levels[static_cast<std::size_t>(i)] = raw.skill_levels[i];
+    }
+    return true;
+}
+
 int ReadEffectiveDragonTier()
 {
     const auto phase = static_cast<runtime::ScenePhase>(NativeReadScenePhase());
@@ -477,6 +501,7 @@ runtime::Gameplay GameplayServices() noexcept
                 .stash_character_skills = &PartyEditorStashSkills,
                 .mentor_count = &PartyEditorMasterCount,
                 .mentor_name = &MentorName,
+                .mentor_info = &MentorInfo,
                 .read_currency = &PartyEditorReadZenny,
                 .write_currency = &PartyEditorWriteZenny,
                 .read_party_slot = &PartyEditorReadSlot,

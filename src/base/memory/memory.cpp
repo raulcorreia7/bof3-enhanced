@@ -48,15 +48,6 @@ void* MemoryCopy(void* dst, const void* src, std::size_t n)
     return std::memmove(dst, src, n);
 }
 
-void* MemoryMove(void* dst, const void* src, std::size_t n)
-{
-    if (dst == nullptr || src == nullptr || n == 0)
-    {
-        return dst;
-    }
-    return std::memmove(dst, src, n);
-}
-
 void* MemorySet(void* dst, int c, std::size_t n)
 {
     if (dst == nullptr || n == 0)

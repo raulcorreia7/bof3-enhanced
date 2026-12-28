@@ -57,11 +57,6 @@ constexpr std::array<PrereleaseLabel, 4> kPrereleaseLabels{{
     {"dev", "Dev"},
 }};
 
-bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
-{
-    return core::EqualsIgnoreCaseAscii(a, b);
-}
-
 std::string_view TrimLeadingSeparators(std::string_view text) noexcept
 {
     while (!text.empty() && (text.front() == '.' || text.front() == '-' || text.front() == '_'))
@@ -73,7 +68,7 @@ std::string_view TrimLeadingSeparators(std::string_view text) noexcept
 
 std::string NormalizeCommit(std::string_view short_commit)
 {
-    if (short_commit.empty() || EqualsIgnoreCase(short_commit, "unknown"))
+    if (short_commit.empty() || core::EqualsIgnoreCaseAscii(short_commit, "unknown"))
     {
         return {};
     }
@@ -89,7 +84,7 @@ std::string FormatPrereleaseBadge(std::string_view prerelease)
     for (const PrereleaseLabel& entry : kPrereleaseLabels)
     {
         if (prerelease.size() < entry.token.size() ||
-            !EqualsIgnoreCase(prerelease.substr(0U, entry.token.size()), entry.token))
+            !core::EqualsIgnoreCaseAscii(prerelease.substr(0U, entry.token.size()), entry.token))
         {
             continue;
         }

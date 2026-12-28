@@ -17,8 +17,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
-#include "platform/video/video.h"
-#include "platform/video/widescreen.h"
+#include "platform/api/video_types.h"
 #include "runtime/feedback.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
@@ -47,31 +46,6 @@ bool FeatureAllowed(const IFeature& feature, bool vanilla)
 {
     return !vanilla || !feature.VanillaDisabled();
 }
-
-constexpr FeatureModuleEntry kCompiledFeatures[] = {
-    {"hud", false},
-    {"input_display", true},
-    {"screenshot", false},
-    {"crash_recorder", false},
-    {"rewind", true},
-    {"fast_forward", true},
-    {"battle_fast_forward", true},
-    {"crash_backup", true},
-    {"auto_save_area", true},
-    {"widescreen", true},
-    {"video_filters", true},
-    {"texture_scale", true},
-    {"audio_filters", true},
-    {"skip_logo", true},
-    {"fast_cd_load", true},
-    {"fast_story", true},
-    {"cheats", true},
-    {"feedback", true},
-    {"", false},
-};
-
-constexpr std::size_t kCompiledFeatureCount =
-    (sizeof(kCompiledFeatures) / sizeof(kCompiledFeatures[0])) - 1U;
 }
 
 bool FeatureRegistry::Register(IFeature& feature)
@@ -253,23 +227,21 @@ HudController::~HudController() = default;
 
 bool VideoFiltersSystem::IsEnabled() const noexcept
 {
-    return m_state.texture_filter != 0 || m_state.pixel_art_smoothing != 0 ||
-           m_state.texture_policy != 0 || m_state.output_filter != kDefaultOutputFilter ||
-           m_state.post_aa_mode != 0 || m_state.display_effect != 0 || m_state.diorama_details ||
-           m_state.reduced_motion || m_state.flash_reduction || m_state.radiance_cascades != 0 ||
-           m_state.soft_shadows != 0 || m_state.ambient_occlusion != 0 ||
-           m_state.rim_lighting != 0 || m_state.ambient_particles != 0 ||
-           m_state.water_effects != 0 || m_state.day_night_cycle != 0 || m_state.weather != 0 ||
-           m_state.color_grade != 0 || m_state.depth_fog != 0 || m_state.scene_detail != 0 ||
-           m_state.surface_sheen != 0 || m_state.bloom != 0 || m_state.depth_of_field != 0 ||
-           m_state.contact_shadows != 0 || m_state.pbr_micro_relief != 0 ||
-           m_state.spell_impact_fx != 0 || m_state.spell_particles != 0 ||
-           m_state.pbr_shading != 0 || m_state.combat_particles != 0 ||
-           m_state.status_aura_fx != 0 || m_state.battle_modern_fx != 0 ||
-           m_state.experimental_pbr_mode != 0 || m_state.experimental_shadow_mode != 0 ||
-           m_state.experimental_spell_aura_mode != 0 || m_state.cas_sharpness != 0 ||
-           m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
-           m_state.chroma_smooth || m_state.linear_filter;
+    const VideoSettings& v = m_state.video;
+    return v.tex_3d_filter != 0 || v.pixel_art_smoothing != 0 || v.texture_policy != 0 ||
+           v.present_shader != kDefaultOutputFilter || v.post_aa_mode != 0 ||
+           v.display_effect != 0 || v.diorama_details || v.reduced_motion ||
+           m_state.flash_reduction || v.radiance_cascades != 0 || v.soft_shadows != 0 ||
+           v.ambient_occlusion != 0 || v.rim_lighting != 0 || v.ambient_particles != 0 ||
+           v.water_effects != 0 || v.day_night_cycle != 0 || v.weather != 0 || v.color_grade != 0 ||
+           v.depth_fog != 0 || v.scene_detail != 0 || v.surface_sheen != 0 || v.bloom != 0 ||
+           v.depth_of_field != 0 || v.contact_shadows != 0 || v.pbr_micro_relief != 0 ||
+           v.spell_impact_fx != 0 || v.spell_particles != 0 || v.pbr_shading != 0 ||
+           v.combat_particles != 0 || v.status_aura_fx != 0 || v.battle_modern_fx != 0 ||
+           v.experimental_pbr_mode != 0 || v.experimental_shadow_mode != 0 ||
+           v.experimental_spell_aura_mode != 0 || v.cas_sharpness != 0 || v.aa_mode != 0 ||
+           v.dither_mode != 0 || v.color_24bit || v.chroma_smooth || v.linear_filter ||
+           v.battle_occlusion_reveal != 0 || v.hdr_mode != 0 || v.tonemap_mode != 0;
 }
 
 TextureScaleSystem::TextureScaleSystem() noexcept
@@ -376,11 +348,6 @@ void InputDisplayController::OnSettings(const Settings& settings)
     SetEnabled(settings.input_display);
 }
 
-int WidescreenController::ExtraColsForMode(int mode) noexcept
-{
-    return platform::gfx::ResolveWidescreenPresetExtraCols(mode);
-}
-
 void WidescreenController::Disable()
 {
     m_aspect_mode = kDefaultAspectMode;
@@ -388,10 +355,6 @@ void WidescreenController::Disable()
     if (m_apply_preset != nullptr)
     {
         m_apply_preset(kDefaultAspectMode, 0);
-    }
-    else if (m_apply != nullptr)
-    {
-        m_apply(kDefaultAspectMode, 0);
     }
 }
 
@@ -403,89 +366,51 @@ void WidescreenController::OnSettings(const Settings& settings)
     {
         m_apply_preset(m_aspect_mode, m_widescreen_mode);
     }
-    else if (m_apply != nullptr)
-    {
-        m_apply(m_aspect_mode, ExtraCols());
-    }
 }
+
+namespace
+{
+VideoFilterState NeutralVideoFilterState() noexcept
+{
+    VideoFilterState state{};
+    VideoSettings& v = state.video;
+    v.tex_3d_filter = 0;
+    v.pixel_art_smoothing = 0;
+    v.texture_policy = 0;
+    v.present_shader = VideoFiltersSystem::kDefaultOutputFilter;
+    v.post_aa_mode = 0;
+    v.display_effect = 0;
+    v.battle_occlusion_reveal = 0;
+    v.hdr_mode = 0;
+    v.tonemap_mode = 0;
+    v.aa_mode = 0;
+    v.dither_mode = 0;
+    v.color_24bit = false;
+    v.chroma_smooth = false;
+    v.linear_filter = false;
+    v.glow_colors = {-1, -1, -1, -1};
+    return state;
+}
+} // namespace
 
 void VideoFiltersSystem::Disable()
 {
-    m_state = VideoFilterState{};
+    m_state = NeutralVideoFilterState();
     if (m_apply != nullptr)
     {
         m_apply(m_state);
     }
 }
 
-namespace
-{
-void ApplyFilterCoreSettings(VideoFilterState& state, const Settings& settings) noexcept
-{
-    state.texture_filter = settings.tex_3d_filter;
-    state.pixel_art_smoothing = settings.pixel_art_smoothing;
-    state.texture_policy = settings.texture_policy;
-    state.output_filter = settings.present_shader;
-    state.post_aa_mode = settings.post_aa_mode;
-    state.display_effect = settings.display_effect;
-    state.radiance_cascades = settings.radiance_cascades;
-    state.radiance_all_lighting = settings.radiance_all_lighting;
-    state.soft_shadows = settings.soft_shadows;
-    state.light_intensity = settings.light_intensity;
-    state.light_reach = settings.light_reach;
-    state.shadow_strength = settings.shadow_strength;
-    state.ambient_occlusion = settings.ambient_occlusion;
-    state.rim_lighting = settings.rim_lighting;
-    state.ambient_particles = settings.ambient_particles;
-    state.water_effects = settings.water_effects;
-    state.day_night_cycle = settings.day_night_cycle;
-    state.weather = settings.weather;
-    state.color_grade = settings.color_grade;
-}
-
-void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings) noexcept
-{
-    state.depth_fog = settings.depth_fog;
-    state.scene_detail = settings.scene_detail;
-    state.surface_sheen = settings.surface_sheen;
-    state.bloom = settings.bloom;
-    state.contact_shadows = settings.contact_shadows;
-    state.pbr_micro_relief = settings.pbr_micro_relief;
-    state.spell_impact_fx = settings.spell_impact_fx;
-    state.spell_particles = settings.spell_particles;
-    state.depth_of_field = settings.depth_of_field;
-    state.cas_sharpness = settings.cas_sharpness;
-    state.aa_mode = settings.aa_mode;
-    state.dither_mode = settings.dither_mode;
-    state.color_24bit = settings.color_24bit;
-    state.chroma_smooth = settings.chroma_smooth;
-    state.linear_filter = settings.linear_filter;
-}
-
-void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings) noexcept
-{
-    state.diorama_details = settings.diorama_details &&
-                            DetectLookPreset(settings) != static_cast<int>(LookPreset::Vanilla);
-    state.reduced_motion = settings.reduced_motion;
-    state.flash_reduction = settings.flash_reduction;
-    state.impact_motion = state.diorama_details && !settings.reduced_motion &&
-                          !settings.flash_reduction && settings.screen_shake > 0;
-    state.pbr_shading = settings.pbr_shading;
-    state.combat_particles = settings.combat_particles;
-    state.status_aura_fx = settings.status_aura_fx;
-    state.battle_modern_fx = settings.battle_modern_fx;
-    state.experimental_pbr_mode = settings.experimental_pbr_mode;
-    state.experimental_shadow_mode = settings.experimental_shadow_mode;
-    state.experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
-}
-} // namespace
-
 void VideoFiltersSystem::OnSettings(const Settings& settings)
 {
-    m_state = VideoFilterState{};
-    ApplyFilterCoreSettings(m_state, settings);
-    ApplyFilterPolishSettings(m_state, settings);
-    ApplyFilterModernSettings(m_state, settings);
+    m_state.video = static_cast<const VideoSettings&>(settings);
+    m_state.video.diorama_details =
+        settings.diorama_details &&
+        DetectLookPreset(settings) != static_cast<int>(LookPreset::Vanilla);
+    m_state.flash_reduction = settings.flash_reduction;
+    m_state.impact_motion = m_state.video.diorama_details && !settings.reduced_motion &&
+                            !settings.flash_reduction && settings.screen_shake > 0;
     if (m_apply != nullptr)
     {
         m_apply(m_state);
@@ -1214,11 +1139,6 @@ void FeedbackSystem::SyncEnabledMask() noexcept
             (m_enabled && m_allowed) ? (m_mixer.ActiveCategoryMask() | visual_mask) : 0U;
         m_set_enabled(mask);
     }
-}
-
-std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept
-{
-    return {kCompiledFeatures, kCompiledFeatureCount};
 }
 
 }

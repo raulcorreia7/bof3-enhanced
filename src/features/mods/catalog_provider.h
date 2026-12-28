@@ -55,40 +55,13 @@ private:
     std::shared_ptr<const platform::net::ITransport> m_transport;
 };
 
-/// Thin adapter exposing GitHub Releases catalogs through TransportCatalogProvider.
-class GitHubReleasesProvider final : public CatalogProvider
-{
-public:
-    static constexpr std::string_view kDefaultRepository = "raulcorreia7/bof3-mods";
+inline constexpr std::string_view kDefaultModRepository = "raulcorreia7/bof3-mods";
 
-    [[nodiscard]] static std::shared_ptr<const CatalogProvider>
-    Official(std::shared_ptr<const platform::net::ITransport> transport = {});
+[[nodiscard]] std::shared_ptr<const CatalogProvider>
+OfficialGitHubCatalogProvider(std::shared_ptr<const platform::net::ITransport> transport = {});
 
-    [[nodiscard]] static std::shared_ptr<const CatalogProvider>
-    ForRepository(std::string_view owner_repo, std::string_view tag = "latest",
-                  std::shared_ptr<const platform::net::ITransport> transport = {});
-
-    [[nodiscard]] std::string_view Name() const noexcept override { return m_inner.Name(); }
-
-    [[nodiscard]] StoreCatalogResult FetchCatalog() const override
-    {
-        return m_inner.FetchCatalog();
-    }
-
-    [[nodiscard]] platform::net::TransferResult
-    FetchPack(const StorePackEntry& entry) const override
-    {
-        return m_inner.FetchPack(entry);
-    }
-
-private:
-    GitHubReleasesProvider(CatalogSource source,
-                           std::shared_ptr<const platform::net::ITransport> transport)
-        : m_inner(std::move(source), std::move(transport))
-    {
-    }
-
-    TransportCatalogProvider m_inner;
-};
+[[nodiscard]] std::shared_ptr<const CatalogProvider>
+GitHubCatalogProviderForRepository(std::string_view owner_repo, std::string_view tag = "latest",
+                                   std::shared_ptr<const platform::net::ITransport> transport = {});
 
 } // namespace modding

@@ -1,6 +1,5 @@
 #include "platform/window/host.h"
 
-#include "console/backend.h"
 #include "console/gpu/video.h"
 #include "console/kernel/vsync.h"
 

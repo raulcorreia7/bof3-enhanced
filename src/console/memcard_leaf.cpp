@@ -1,7 +1,9 @@
 #include "console/memcard.h"
+#include "console/memcard_internal.h"
 
 #include "base/math/bits.h"
 #include "base/math/endian.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>
@@ -20,26 +22,23 @@ namespace psx
 {
 namespace
 {
-constexpr std::uint32_t kLeafBlockStateInUseFirst = 0x51U;
-constexpr std::uint32_t kLeafBlockStateInUseMid = 0x52U;
-constexpr std::uint32_t kLeafBlockStateInUseLast = 0x53U;
-constexpr std::uint32_t kLeafBlockStateFree = 0xA0U;
-constexpr std::uint32_t kLeafBlockStateMask = 0xF0U;
+using detail::kBlockStateFree;
+using detail::kBlockStateInUseFirst;
+using detail::kBlockStateInUseLast;
+using detail::kBlockStateInUseMid;
+using detail::kBlockStateMask;
+using detail::kDirNameCapacity;
+using detail::kDirNameOffset;
+using detail::kDirNextOffset;
+using detail::kDirSizeOffset;
+using detail::kFrameChecksumOffset;
+using detail::kNextBlockEnd;
+using detail::UpdateFrameChecksum;
+using detail::WriteDirFrame;
 constexpr std::uint32_t kBrokenSectorWord = 0xFFFFFFFFU;
-constexpr std::uint16_t kLeafNextBlockEnd = 0xFFFFU;
 constexpr std::size_t kBrokenSectorFrameBegin = 16U;
 constexpr std::size_t kBrokenSectorFrameEnd = 36U;
 constexpr std::size_t kTestSectorFrame = 63U;
-constexpr std::size_t kLeafDirSizeOffset = 4U;
-constexpr std::size_t kLeafDirNextOffset = 8U;
-constexpr std::size_t kLeafDirNameOffset = 0x0AU;
-constexpr std::size_t kSlotNameBytes = 20U;
-constexpr std::size_t kFrameChecksumOffset = kMemCardFrameSize - 1U;
-
-void LeafUpdateFrameChecksum(std::uint8_t* frame) noexcept
-{
-    frame[kFrameChecksumOffset] = core::XorChecksum({frame, kFrameChecksumOffset});
-}
 
 std::uint8_t* FrameAt(std::uint8_t* card, std::size_t frame) noexcept
 {
@@ -64,65 +63,24 @@ std::uint8_t* LeafSlotFrame(std::span<std::uint8_t> card, int slot) noexcept
     return card.data() + (static_cast<std::size_t>(slot) * kMemCardFrameSize);
 }
 
-void LeafWriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_t size,
-                       std::uint16_t next, std::string_view name) noexcept
-{
-    if (frame == nullptr)
-    {
-        return;
-    }
-    std::memset(frame, 0, kMemCardFrameSize);
-    core::WriteLe32(frame, state);
-    core::WriteLe32(frame + kLeafDirSizeOffset, size);
-    core::WriteLe16(frame + kLeafDirNextOffset, next);
-    const std::size_t copy_size = std::min(name.size(), kSlotNameBytes);
-    if (copy_size > 0U)
-    {
-        std::memcpy(frame + kLeafDirNameOffset, name.data(), copy_size);
-    }
-    LeafUpdateFrameChecksum(frame);
-}
-
 bool ValidFrameChecksum(const std::uint8_t* frame) noexcept
 {
     return frame[kFrameChecksumOffset] == core::XorChecksum({frame, kFrameChecksumOffset});
 }
 
-char LowerAsciiChar(char ch) noexcept
-{
-    constexpr char kDelta = 'a' - 'A';
-    return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + kDelta) : ch;
-}
-
-bool EqualsIgnoreCaseAscii(std::string_view lhs, std::string_view rhs) noexcept
-{
-    if (lhs.size() != rhs.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < lhs.size(); ++i)
-    {
-        if (LowerAsciiChar(lhs[i]) != LowerAsciiChar(rhs[i]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 constexpr bool IsValidChainState(std::uint32_t state, bool is_first) noexcept
 {
-    return is_first ? (state == kLeafBlockStateInUseFirst)
-                    : (state == kLeafBlockStateInUseMid || state == kLeafBlockStateInUseLast);
+    return is_first ? (state == kBlockStateInUseFirst)
+                    : (state == kBlockStateInUseMid || state == kBlockStateInUseLast);
 }
 
 constexpr std::uint32_t ChainBlockState(std::size_t idx, std::size_t blocks) noexcept
 {
     if (idx == 0U)
     {
-        return kLeafBlockStateInUseFirst;
+        return kBlockStateInUseFirst;
     }
-    return idx + 1U == blocks ? kLeafBlockStateInUseLast : kLeafBlockStateInUseMid;
+    return idx + 1U == blocks ? kBlockStateInUseLast : kBlockStateInUseMid;
 }
 
 void FreeUnreusedSlots(std::span<std::uint8_t> card, std::span<const int> old_slots,
@@ -132,8 +90,7 @@ void FreeUnreusedSlots(std::span<std::uint8_t> card, std::span<const int> old_sl
     {
         if ((new_mask & (1U << static_cast<unsigned>(slot - 1))) == 0U)
         {
-            LeafWriteDirFrame(LeafSlotFrame(card, slot), kLeafBlockStateFree, 0U, kLeafNextBlockEnd,
-                              {});
+            WriteDirFrame(LeafSlotFrame(card, slot), kBlockStateFree, 0U, kNextBlockEnd, {});
         }
     }
 }
@@ -151,11 +108,11 @@ void WriteChainBlock(std::span<std::uint8_t> card, std::span<const int> target, 
     const bool is_first = idx == 0U;
     const bool is_last = idx + 1U == blocks;
     const std::uint16_t next =
-        is_last ? kLeafNextBlockEnd : static_cast<std::uint16_t>(target[idx + 1U] - 1);
+        is_last ? kNextBlockEnd : static_cast<std::uint16_t>(target[idx + 1U] - 1);
     const std::uint32_t size =
         is_first ? static_cast<std::uint32_t>(blocks * kMemCardBlockSize) : 0U;
-    LeafWriteDirFrame(LeafSlotFrame(card, slot), ChainBlockState(idx, blocks), size, next,
-                      is_first ? filename : std::string_view{});
+    WriteDirFrame(LeafSlotFrame(card, slot), ChainBlockState(idx, blocks), size, next,
+                  is_first ? filename : std::string_view{});
 }
 
 std::size_t TraceSlotChain(std::span<const std::uint8_t> card, int first_slot,
@@ -183,8 +140,8 @@ std::size_t TraceSlotChain(std::span<const std::uint8_t> card, int first_slot,
         }
         visited |= bit;
         out[count++] = slot;
-        const std::uint16_t next = core::ReadLe16(frame + kLeafDirNextOffset);
-        if (next == kLeafNextBlockEnd || state == kLeafBlockStateInUseLast)
+        const std::uint16_t next = core::ReadLe16(frame + kDirNextOffset);
+        if (next == kNextBlockEnd || state == kBlockStateInUseLast)
         {
             break;
         }
@@ -201,7 +158,7 @@ bool CanReuseSlot(std::span<const std::uint8_t> card, int slot, std::uint32_t ow
         return true;
     }
     const std::uint8_t* frame = LeafSlotFrame(card, slot);
-    return frame != nullptr && (core::ReadLe32(frame) & kLeafBlockStateMask) == kLeafBlockStateFree;
+    return frame != nullptr && (core::ReadLe32(frame) & kBlockStateMask) == kBlockStateFree;
 }
 
 std::size_t CollectWritableSlots(std::span<const std::uint8_t> card, int first_slot,
@@ -238,8 +195,8 @@ std::uint32_t SlotMaskOf(std::span<const int> slots) noexcept
 
 bool IsMemCardExtension(std::string_view ext) noexcept
 {
-    return EqualsIgnoreCaseAscii(ext, ".mcr") || EqualsIgnoreCaseAscii(ext, ".mcd") ||
-           EqualsIgnoreCaseAscii(ext, ".srm");
+    return core::EqualsIgnoreCaseAscii(ext, ".mcr") || core::EqualsIgnoreCaseAscii(ext, ".mcd") ||
+           core::EqualsIgnoreCaseAscii(ext, ".srm");
 }
 
 bool IsMemCardPath(const std::filesystem::path& path)
@@ -283,16 +240,14 @@ void FormatBlankMemCard(std::span<std::uint8_t> card) noexcept
     std::uint8_t* header = FrameAt(card.data(), 0U);
     header[0] = 'M';
     header[1] = 'C';
-    LeafUpdateFrameChecksum(header);
+    UpdateFrameChecksum(header);
     for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
     {
-        LeafWriteDirFrame(FrameAt(card.data(), slot + 1U), kLeafBlockStateFree, 0U,
-                          kLeafNextBlockEnd, {});
+        WriteDirFrame(FrameAt(card.data(), slot + 1U), kBlockStateFree, 0U, kNextBlockEnd, {});
     }
     for (std::size_t frame = kBrokenSectorFrameBegin; frame < kBrokenSectorFrameEnd; ++frame)
     {
-        LeafWriteDirFrame(FrameAt(card.data(), frame), kBrokenSectorWord, 0U, kLeafNextBlockEnd,
-                          {});
+        WriteDirFrame(FrameAt(card.data(), frame), kBrokenSectorWord, 0U, kNextBlockEnd, {});
     }
     std::memcpy(FrameAt(card.data(), kTestSectorFrame), header, kMemCardFrameSize);
 }
@@ -306,7 +261,7 @@ void FormatBlankMemCard(std::vector<std::uint8_t>& card)
 bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept
 {
     const std::uint8_t* frame = LeafSlotFrame(card, slot);
-    return frame != nullptr && core::ReadLe32(frame) == kLeafBlockStateInUseFirst;
+    return frame != nullptr && core::ReadLe32(frame) == kBlockStateInUseFirst;
 }
 
 bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept
@@ -317,9 +272,9 @@ bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexc
         return false;
     }
     const std::uint32_t state = core::ReadLe32(frame);
-    const bool free_state = (state & kLeafBlockStateMask) == kLeafBlockStateFree;
-    const bool single_block = state == kLeafBlockStateInUseFirst &&
-                              core::ReadLe16(frame + kLeafDirNextOffset) == kLeafNextBlockEnd;
+    const bool free_state = (state & kBlockStateMask) == kBlockStateFree;
+    const bool single_block =
+        state == kBlockStateInUseFirst && core::ReadLe16(frame + kDirNextOffset) == kNextBlockEnd;
     return free_state || single_block;
 }
 
@@ -330,11 +285,11 @@ std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot
     {
         return {};
     }
-    const char* name = reinterpret_cast<const char*>(frame + kLeafDirNameOffset);
-    const void* end = std::memchr(name, '\0', kSlotNameBytes);
+    const char* name = reinterpret_cast<const char*>(frame + kDirNameOffset);
+    const void* end = std::memchr(name, '\0', kDirNameCapacity);
     const std::size_t length = end != nullptr
                                    ? static_cast<std::size_t>(static_cast<const char*>(end) - name)
-                                   : kSlotNameBytes;
+                                   : kDirNameCapacity;
     return {name, length};
 }
 
@@ -345,8 +300,8 @@ void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_v
     {
         return;
     }
-    LeafWriteDirFrame(frame, kLeafBlockStateInUseFirst,
-                      static_cast<std::uint32_t>(kMemCardBlockSize), kLeafNextBlockEnd, filename);
+    WriteDirFrame(frame, kBlockStateInUseFirst, static_cast<std::uint32_t>(kMemCardBlockSize),
+                  kNextBlockEnd, filename);
 }
 
 std::vector<MemCardSlotInfo> ListMemCardSlots(std::span<const std::uint8_t> card)
@@ -438,8 +393,7 @@ bool EraseMemCardSlot(std::span<std::uint8_t> card, int first_slot) noexcept
     }
     for (std::size_t i = 0U; i < count; ++i)
     {
-        LeafWriteDirFrame(LeafSlotFrame(card, chain[i]), kLeafBlockStateFree, 0U, kLeafNextBlockEnd,
-                          {});
+        WriteDirFrame(LeafSlotFrame(card, chain[i]), kBlockStateFree, 0U, kNextBlockEnd, {});
     }
     return true;
 }

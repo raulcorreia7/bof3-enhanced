@@ -2,11 +2,40 @@
 
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
-#include "ui/toolkit/ui_node.h"
-#include "ui/toolkit/ui_state.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+
+namespace ui
+{
+enum class ViewState : std::uint8_t
+{
+    Idle = 0,
+    Loading,
+    Ready,
+    Empty,
+    Error,
+};
+
+[[nodiscard]] constexpr std::string_view ViewStateName(ViewState state) noexcept
+{
+    switch (state)
+    {
+    case ViewState::Idle:
+        return "Idle";
+    case ViewState::Loading:
+        return "Loading";
+    case ViewState::Ready:
+        return "Ready";
+    case ViewState::Empty:
+        return "Empty";
+    case ViewState::Error:
+        return "Error";
+    }
+    return "Idle";
+}
+} // namespace ui
 
 namespace ui::detail
 {
@@ -55,19 +84,14 @@ struct MasterGrowthPreview
     std::string next_skill;
 };
 
-[[nodiscard]] MasterGrowthPreview FormatMasterGrowthPreview(int master_id, int current_level,
+[[nodiscard]] MasterGrowthPreview FormatMasterGrowthPreview(const runtime::PartyEditor& pe,
+                                                            int master_id, int current_level,
                                                             int master_since_level);
 [[nodiscard]] std::string ActivePresetSummaryLabel(std::string_view setting_id,
                                                    const runtime::Settings& settings);
 [[nodiscard]] bool CanManageMods(const ui::OverlayState& ov) noexcept;
 void PollModStore(ui::OverlayState& ov);
 [[nodiscard]] ::ui::ViewState ResolveModStoreState(const ui::OverlayState& ov) noexcept;
-[[nodiscard]] ::ui::UINode BuildModDetailCardNode(const ui::ModStoreItem& item,
-                                                  ::ui::ViewState state);
-void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ui::ModStoreItem& item,
-                       ::ui::ViewState state, const ui::UITheme& ui_theme,
-                       const ::ui::UITextureBank* textures = nullptr,
-                       ::ui::MarkdownLayoutCache* md_cache = nullptr);
 
 [[nodiscard]] bool EditingSearch(const ui::OverlayState& ov) noexcept;
 [[nodiscard]] bool UpdateSearchText(ui::OverlayState& ov, bool clicked_cancel);

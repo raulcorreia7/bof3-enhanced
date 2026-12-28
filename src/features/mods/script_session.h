@@ -49,6 +49,46 @@ struct RumbleOutput
 [[nodiscard]] RumbleOutput ScaleRumbleIntensity(float low, float high, std::uint32_t ms,
                                                 int strength_percent, bool blocked) noexcept;
 
+class IScriptRenderHost
+{
+public:
+    IScriptRenderHost() = default;
+    virtual ~IScriptRenderHost() = default;
+    IScriptRenderHost(const IScriptRenderHost&) = delete;
+    IScriptRenderHost& operator=(const IScriptRenderHost&) = delete;
+    IScriptRenderHost(IScriptRenderHost&&) = delete;
+    IScriptRenderHost& operator=(IScriptRenderHost&&) = delete;
+
+    virtual void SetSpellRule(std::uint16_t module_id, const RenderSpellRuleSpec& spec) = 0;
+    virtual void ClearSpellRule(std::uint16_t module_id) = 0;
+    virtual void ClearSpellRules() = 0;
+    virtual void SetGlowColors(const std::array<int, 4>& colors) = 0;
+    [[nodiscard]] virtual RenderAtmosphereSpec GetAtmosphere() const = 0;
+    virtual void SetAtmosphere(const RenderAtmosphereSpec& spec) = 0;
+    virtual void ClearAtmosphere() = 0;
+    virtual void SetAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereSpec& spec) = 0;
+    virtual void ClearAreaAtmosphere(std::uint16_t area_id) = 0;
+    [[nodiscard]] virtual std::uint32_t UpsertLight(const RenderDynamicLightSpec& spec) = 0;
+    [[nodiscard]] virtual bool RemoveLight(std::uint32_t id) = 0;
+    virtual void ClearLights() = 0;
+    [[nodiscard]] virtual std::uint32_t AddVRAMLightRule(const RenderVRAMLightRuleSpec& spec) = 0;
+    virtual void ClearVRAMLightRules() = 0;
+    virtual void SetMaterial(std::string_view key, const RenderMaterialSpec& spec) = 0;
+    virtual void ClearMaterial(std::string_view key) = 0;
+    virtual void ClearMaterials() = 0;
+    virtual void ReloadRenderOverrides() = 0;
+    virtual void ClearAllRenderOverrides() = 0;
+    virtual void SetWeather(const WeatherSpec& spec) = 0;
+    virtual void ClearWeather() = 0;
+    [[nodiscard]] virtual WeatherSpec GetWeather(std::uint16_t area_id) const = 0;
+    virtual void SetAreaWeather(std::uint16_t area_id, const WeatherSpec& spec) = 0;
+    virtual void ClearAreaWeather(std::uint16_t area_id) = 0;
+    virtual void ClearAllWeatherOverrides() = 0;
+    [[nodiscard]] virtual std::size_t EmitParticles(const ParticleEmitSpec& spec) = 0;
+    virtual void ClearParticles() = 0;
+    [[nodiscard]] virtual std::size_t ParticleCount() const = 0;
+};
+
 struct ScriptHostCallbacks
 {
     std::function<void(std::uint16_t, std::uint16_t, std::uint32_t)> rumble;
@@ -65,37 +105,7 @@ struct ScriptHostCallbacks
     std::function<void(const runtime::DevRoomExtension*)> dev_room_unregister_ext;
     std::function<bool(const runtime::DevRoomWorldExtension*)> dev_room_register_world_ext;
     std::function<void(const runtime::DevRoomWorldExtension*)> dev_room_unregister_world_ext;
-    std::function<void(std::uint16_t, const modding::RenderSpellRuleSpec&)> render_set_spell_rule =
-        {};
-    std::function<void(std::uint16_t)> render_clear_spell_rule = {};
-    std::function<void()> render_clear_spell_rules = {};
-    std::function<void(const std::array<int, 4>&)> render_set_glow_colors = {};
-    std::function<modding::RenderAtmosphereSpec()> render_get_atmosphere = {};
-    std::function<void(const modding::RenderAtmosphereSpec&)> render_set_atmosphere = {};
-    std::function<void()> render_clear_atmosphere = {};
-    std::function<void(std::uint16_t, const modding::RenderAtmosphereSpec&)>
-        render_set_area_atmosphere = {};
-    std::function<void(std::uint16_t)> render_clear_area_atmosphere = {};
-    std::function<std::uint32_t(const modding::RenderDynamicLightSpec&)> render_upsert_light = {};
-    std::function<bool(std::uint32_t)> render_remove_light = {};
-    std::function<void()> render_clear_lights = {};
-    std::function<std::uint32_t(const modding::RenderVRAMLightRuleSpec&)> render_add_vram_rule = {};
-    std::function<void()> render_clear_vram_rules = {};
-    std::function<void(std::string_view, const modding::RenderMaterialSpec&)> render_set_material =
-        {};
-    std::function<void(std::string_view)> render_clear_material = {};
-    std::function<void()> render_clear_materials = {};
-    std::function<void()> render_reload = {};
-    std::function<void()> render_clear_all = {};
-    std::function<void(const modding::WeatherSpec&)> weather_set = {};
-    std::function<void()> weather_clear = {};
-    std::function<modding::WeatherSpec(std::uint16_t)> weather_get = {};
-    std::function<void(std::uint16_t, const modding::WeatherSpec&)> weather_set_area = {};
-    std::function<void(std::uint16_t)> weather_clear_area = {};
-    std::function<std::size_t(const modding::ParticleEmitSpec&)> particles_emit = {};
-    std::function<void()> particles_clear = {};
-    std::function<std::size_t()> particles_count = {};
-    std::function<void()> weather_clear_all = {};
+    IScriptRenderHost* render_host = nullptr;
 };
 
 class ScriptSession final

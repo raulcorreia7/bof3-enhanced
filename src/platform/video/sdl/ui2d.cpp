@@ -2,6 +2,7 @@
 #include "base/math/math.h"
 #include "base/memory/raii.h"
 #include "platform/api/events.h"
+#include "platform/api/factories.h"
 #include "platform/api/handles.h"
 #include "platform/api/ui2d_renderer.h"
 #include "platform/video/sdl/vulkan_device.h"
@@ -41,6 +42,11 @@ bool ReadPointerButtonEvent(const HostEvent& event, PointerButtonEvent& out) noe
         .y = event.pointer.y,
     };
     return true;
+}
+
+std::unique_ptr<gfx::IUi2dRenderer> CreateUi2dRenderer()
+{
+    return std::make_unique<gfx::UI2dBatcher>();
 }
 } // namespace platform
 

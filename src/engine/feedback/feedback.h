@@ -6,8 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string>
-#include <string_view>
 
 namespace runtime
 {
@@ -21,63 +19,6 @@ struct FeedbackStep
     float shake_amp = 0.0F;
     std::uint32_t ms = 0U;
 };
-
-struct HapticEnvelope
-{
-    static constexpr std::size_t kMaxKeyframes = 8U;
-
-    std::array<FeedbackStep, kMaxKeyframes> keyframes{};
-    std::uint8_t keyframe_count = 0U;
-    std::uint8_t priority = 3U;
-    std::uint32_t cooldown_ms = 50U;
-    runtime::FeedbackCategory category = runtime::FeedbackCategory::Mod;
-    float intensity_scale = 1.0F;
-    bool duck_background = false;
-
-    [[nodiscard]] std::uint32_t TotalDurationMs() const noexcept;
-    [[nodiscard]] FeedbackStep SampleAt(std::uint64_t elapsed_ms,
-                                        float scale = 1.0F) const noexcept;
-};
-
-enum class HapticProfileID : std::uint8_t
-{
-    FireCrackle = 0,
-    ThunderSnap,
-    FrostCrystalline,
-    EarthSeismic,
-    HolyHarmonic,
-    DragonRoar,
-    CritThump,
-    ParryMetallic,
-    MissWhisper,
-    FishingNibble,
-    FishingBite,
-    UITick,
-    WindGust,
-    PsionicPulse,
-    BreathSwell,
-    Count,
-};
-
-struct HapticProfileRegistry
-{
-    static constexpr std::size_t kProfileCount = static_cast<std::size_t>(HapticProfileID::Count);
-    static constexpr std::size_t kCueCount =
-        static_cast<std::size_t>(runtime::FeedbackCueID::Count);
-
-    std::array<HapticEnvelope, kProfileCount> profiles{};
-    std::array<HapticEnvelope, kCueCount> cue_overrides{};
-    std::array<bool, kCueCount> has_cue_override{};
-
-    void LoadDefaults() noexcept;
-    [[nodiscard]] const HapticEnvelope* FindProfile(std::string_view name) const noexcept;
-    [[nodiscard]] const HapticEnvelope& GetProfile(HapticProfileID id) const noexcept;
-};
-
-[[nodiscard]] const HapticEnvelope& GetDefaultHapticProfile(HapticProfileID id) noexcept;
-[[nodiscard]] const HapticEnvelope* FindDefaultHapticProfile(std::string_view name) noexcept;
-[[nodiscard]] bool LoadHapticProfilesTOML(std::string_view text, HapticProfileRegistry& out,
-                                          std::string* error = nullptr);
 
 struct FeedbackPattern
 {
@@ -148,8 +89,6 @@ public:
 
     void Configure(const FeedbackSettings& settings) noexcept;
 
-    void SetProfiles(const HapticProfileRegistry* profiles) noexcept { m_profiles = profiles; }
-
     [[nodiscard]] const FeedbackSettings& Settings() const noexcept { return m_settings; }
 
     [[nodiscard]] std::uint32_t ActiveCategoryMask() const noexcept;
@@ -161,9 +100,6 @@ public:
     [[nodiscard]] float ActiveDuckGain() const noexcept { return m_duck_gain; }
 
     bool Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept;
-    bool TriggerProfile(std::string_view name, float intensity, std::uint8_t priority_override,
-                        std::uint64_t now_ms) noexcept;
-    bool TriggerEnvelope(const HapticEnvelope& env, float intensity, std::uint64_t now_ms) noexcept;
     bool TriggerCustom(float low, float high, std::uint32_t ms, std::uint8_t priority,
                        std::uint64_t now_ms) noexcept;
     bool Preview(std::uint64_t now_ms) noexcept;
@@ -211,7 +147,6 @@ private:
     void ClearChannelsAndStopSink() noexcept;
 
     IFeedbackSink* m_sink = nullptr;
-    const HapticProfileRegistry* m_profiles = nullptr;
     FeedbackSettings m_settings{};
 
     std::array<std::uint64_t, kCueCount> m_last_cue_ms{};
@@ -226,8 +161,6 @@ private:
     ChannelState m_impact{};
     ChannelState m_bed{};
     FeedbackStep m_custom_step{};
-    std::array<FeedbackStep, HapticEnvelope::kMaxKeyframes> m_custom_envelope{};
-    std::array<FeedbackStep, HapticEnvelope::kMaxKeyframes> m_bed_envelope{};
     std::uint32_t m_trigger_counter = 1U;
 
     std::uint16_t m_last_low = 0U;

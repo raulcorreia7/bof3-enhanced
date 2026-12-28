@@ -13,8 +13,6 @@
 namespace ui
 {
 
-class UITextureBank;
-
 enum class MdBlockKind : std::uint8_t
 {
     Heading = 0,
@@ -228,8 +226,7 @@ private:
 
 void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
                   const MarkdownLayout& layout, const ui::UITheme& theme,
-                  const UITextureBank* textures = nullptr, std::string_view search_query = {},
-                  int active_match_line = -1);
+                  std::string_view search_query = {}, int active_match_line = -1);
 
 static_assert(sizeof(MdBlockKind) == 1U);
 static_assert(sizeof(MdAlign) == 1U);

@@ -1,4 +1,3 @@
-#include "console/backend.h"
 #include "console/gpu/video.h"
 
 #include "base/log/log.h"
@@ -1730,12 +1729,50 @@ float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexce
 
 unsigned char* AllocVRAMDump(int& width, int& height)
 {
-    return PsxBackend_VideoAllocVramDump(&width, &height);
+    Draw_FlushBuffer();
+    width = kVRAMWidth;
+    height = kVRAMHeight;
+    return AllocRgb888Region(ActiveGPU().targets.vram_1x.Get(), 0, 0, kVRAMWidth, kVRAMHeight);
 }
 
 unsigned char* AllocCapturedFrame(int& width, int& height)
 {
-    return PsxBackend_VideoAllocCapturedFrame(&width, &height);
+    Draw_FlushBuffer();
+    if (const auto cmd = AcquireCmd())
+    {
+        if (!ActiveGPU().display_rgb24)
+        {
+            PrepareFractionalMotionForPresent(cmd);
+        }
+        ResolveAllActiveMsaaTargets(cmd);
+    }
+    if (ActiveGPU().display_rgb24)
+    {
+        auto& gpu = ActiveGPU();
+        if (gpu.movie.source && PrepareRgb24() != nullptr && gpu.movie.last_tick)
+        {
+            width = static_cast<int>(gpu.targets.rgb24_tex_w);
+            height = static_cast<int>(gpu.targets.rgb24_tex_h);
+            return AllocRgb888Region(gpu.targets.rgb24_tex.Get(), 0, 0, width, height);
+        }
+        width = ActiveGPU().disp_w;
+        height = ActiveGPU().disp_h;
+        return AllocRgb24Region(ActiveGPU().disp_x, ActiveGPU().disp_y, width, height);
+    }
+    if (PresentFieldMidpoint(ActiveGPU()) || WidePresentActive())
+    {
+        const auto src = ResolvePresentSource(nullptr);
+        width = src.full_src.w;
+        height = src.full_src.h;
+        return AllocRgb888Region(src.tex, src.full_src.x, src.full_src.y, width, height);
+    }
+    const unsigned n = ActiveRenderScale();
+    width = ActiveGPU().disp_w * static_cast<int>(n);
+    height = ActiveGPU().disp_h * static_cast<int>(n);
+    SDL_GPUTexture* src = HasDisplayTarget() ? ActiveGPU().targets.display_nx.Get()
+                                             : ActiveGPU().targets.vram_1x.Get();
+    return AllocRgb888Region(src, ActiveGPU().disp_x * static_cast<int>(n),
+                             ActiveGPU().disp_y * static_cast<int>(n), width, height);
 }
 
 namespace
@@ -1882,59 +1919,3 @@ unsigned char* AllocCapturedPresentFrame(int width, int height)
 }
 
 } // namespace platform::gfx
-
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C"
-{
-    using namespace platform::gfx;
-    using namespace platform::gfx::detail;
-
-    unsigned char* PsxBackend_VideoAllocVramDump(int* w, int* h)
-    {
-        Draw_FlushBuffer();
-        *w = kVRAMWidth;
-        *h = kVRAMHeight;
-        return AllocRgb888Region(ActiveGPU().targets.vram_1x.Get(), 0, 0, kVRAMWidth, kVRAMHeight);
-    }
-
-    unsigned char* PsxBackend_VideoAllocCapturedFrame(int* w, int* h)
-    {
-        Draw_FlushBuffer();
-        if (const auto cmd = AcquireCmd())
-        {
-            if (!ActiveGPU().display_rgb24)
-            {
-                PrepareFractionalMotionForPresent(cmd);
-            }
-            ResolveAllActiveMsaaTargets(cmd);
-        }
-        if (ActiveGPU().display_rgb24)
-        {
-            auto& gpu = ActiveGPU();
-            if (gpu.movie.source && PrepareRgb24() != nullptr && gpu.movie.last_tick)
-            {
-                *w = static_cast<int>(gpu.targets.rgb24_tex_w);
-                *h = static_cast<int>(gpu.targets.rgb24_tex_h);
-                return AllocRgb888Region(gpu.targets.rgb24_tex.Get(), 0, 0, *w, *h);
-            }
-            *w = ActiveGPU().disp_w;
-            *h = ActiveGPU().disp_h;
-            return AllocRgb24Region(ActiveGPU().disp_x, ActiveGPU().disp_y, *w, *h);
-        }
-        if (PresentFieldMidpoint(ActiveGPU()) || WidePresentActive())
-        {
-            const auto src = ResolvePresentSource(nullptr);
-            *w = src.full_src.w;
-            *h = src.full_src.h;
-            return AllocRgb888Region(src.tex, src.full_src.x, src.full_src.y, *w, *h);
-        }
-        const unsigned n = ActiveRenderScale();
-        *w = ActiveGPU().disp_w * static_cast<int>(n);
-        *h = ActiveGPU().disp_h * static_cast<int>(n);
-        SDL_GPUTexture* src = HasDisplayTarget() ? ActiveGPU().targets.display_nx.Get()
-                                                 : ActiveGPU().targets.vram_1x.Get();
-        return AllocRgb888Region(src, ActiveGPU().disp_x * static_cast<int>(n),
-                                 ActiveGPU().disp_y * static_cast<int>(n), *w, *h);
-    }
-}
-// NOLINTEND(readability-identifier-naming)

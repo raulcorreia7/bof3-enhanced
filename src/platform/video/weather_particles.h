@@ -87,13 +87,6 @@ struct WeatherConfig
     bool enabled = false;
 };
 
-struct WeatherPresetTable
-{
-    WeatherConfig global{};
-    std::array<std::optional<WeatherConfig>, 512> area_overrides{};
-    std::uint32_t schema = 1U;
-};
-
 struct ParticleEmitParams
 {
     ParticleKind kind = ParticleKind::Ember;
@@ -140,9 +133,6 @@ struct WeatherParticleVertex
 [[nodiscard]] WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset,
                                                      float intensity = 1.0F) noexcept;
 
-// Parses schema=1 TOML containing [weather] and optional [area.<id>] sections.
-[[nodiscard]] bool ParseWeatherPresetsTOML(std::string_view text, WeatherPresetTable& out);
-
 // Runtime state API (zero heap allocation in steady state; hard-disabled in --vanilla).
 void SetWeatherVanillaDisabled(bool disabled) noexcept;
 [[nodiscard]] bool IsWeatherVanillaDisabled() noexcept;
@@ -151,7 +141,6 @@ void SetWeatherOverride(const WeatherConfig& config) noexcept;
 void ClearWeatherOverride() noexcept;
 void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) noexcept;
 void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept;
-void SetPackWeatherTable(const WeatherPresetTable& table) noexcept;
 void ClearWeatherModOverrides() noexcept;
 
 [[nodiscard]] WeatherConfig GetEffectiveWeather(std::uint16_t area_id = 0U) noexcept;

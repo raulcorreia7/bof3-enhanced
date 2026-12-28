@@ -212,11 +212,6 @@ std::string_view TrimAscii(std::string_view s) noexcept
     return core::TrimAscii(s);
 }
 
-bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
-{
-    return core::EqualsIgnoreCaseAscii(a, b);
-}
-
 bool EndsWithIgnoreCase(std::string_view name, std::string_view suffix) noexcept
 {
     return core::EndsWithIgnoreCaseAscii(name, suffix);
@@ -343,7 +338,7 @@ std::optional<std::string> ExtractCueFileToken(std::string_view line)
 {
     constexpr std::size_t kFileKeywordLen = 4UZ;
     if (line.size() <= kFileKeywordLen ||
-        !EqualsIgnoreCase(line.substr(0UZ, kFileKeywordLen), "FILE"))
+        !core::EqualsIgnoreCaseAscii(line.substr(0UZ, kFileKeywordLen), "FILE"))
     {
         return std::nullopt;
     }
@@ -457,7 +452,7 @@ std::optional<fs::path> PickPreferredCue(std::vector<fs::path>& cues)
         { return ToLowerAscii(a.filename().string()) < ToLowerAscii(b.filename().string()); });
     for (const fs::path& cue : cues)
     {
-        if (EqualsIgnoreCase(cue.filename().string(), s_active_tracks[0].name))
+        if (core::EqualsIgnoreCaseAscii(cue.filename().string(), s_active_tracks[0].name))
         {
             return cue;
         }
@@ -830,7 +825,7 @@ bool CheckTrackDigest(const platform::RedumpTrackSpec& track, int fd, std::uint6
         return false;
     }
     const std::string digest = sha1.final();
-    if (digest.size() != kHexSha1Len || !EqualsIgnoreCase(digest, track.sha1_hex))
+    if (digest.size() != kHexSha1Len || !core::EqualsIgnoreCaseAscii(digest, track.sha1_hex))
     {
         err.Fail("Checksum mismatch for " + track_name +
                  ". Please select the Redump US disc image.");
@@ -1029,7 +1024,7 @@ RedumpMatchMap MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
             {
                 exact.try_emplace(track.name, idx);
             }
-            else if (EqualsIgnoreCase(entries[idx].name, track.name))
+            else if (core::EqualsIgnoreCaseAscii(entries[idx].name, track.name))
             {
                 lower.try_emplace(track.name, idx);
             }
@@ -2117,16 +2112,17 @@ extern "C"
             return "auto";
         }
         const std::string_view norm = TrimAscii(mode);
-        if (EqualsIgnoreCase(norm, "vulkan"))
+        if (core::EqualsIgnoreCaseAscii(norm, "vulkan"))
         {
             return "vulkan";
         }
-        if (EqualsIgnoreCase(norm, "opengles") || EqualsIgnoreCase(norm, "gles") ||
-            EqualsIgnoreCase(norm, "opengl"))
+        if (core::EqualsIgnoreCaseAscii(norm, "opengles") ||
+            core::EqualsIgnoreCaseAscii(norm, "gles") ||
+            core::EqualsIgnoreCaseAscii(norm, "opengl"))
         {
             return "opengles";
         }
-        if (EqualsIgnoreCase(norm, "software"))
+        if (core::EqualsIgnoreCaseAscii(norm, "software"))
         {
             return "software";
         }
@@ -2149,8 +2145,9 @@ extern "C"
         {
             return 1;
         }
-        const bool is_redump = std::ranges::any_of(s_active_tracks, [&](const auto& track)
-                                                   { return EqualsIgnoreCase(sv, track.name); });
+        const bool is_redump =
+            std::ranges::any_of(s_active_tracks, [&](const auto& track)
+                                { return core::EqualsIgnoreCaseAscii(sv, track.name); });
         return is_redump ? 1 : 0;
     }
 

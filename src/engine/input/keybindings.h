@@ -346,8 +346,6 @@ using PartyPosFn = bool (*)(std::int32_t& x, std::int32_t& y);
 
 [[nodiscard]] bool ParsePadChord(std::string_view spec, PadChord& out);
 
-[[nodiscard]] std::string FormatControlsMarkdown();
-
 bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string& error);
 
 bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, std::string& error);

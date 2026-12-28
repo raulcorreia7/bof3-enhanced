@@ -24,8 +24,6 @@ namespace psx::test
 using runtime::Lz4DeltaCodec;
 using runtime::RewindBuffer;
 using runtime::RewindConfig;
-using runtime::XorRleDecode;
-using runtime::XorRleEncode;
 
 namespace
 {
@@ -177,48 +175,6 @@ void TestChunksAndCorruption()
         tampered.back() ^= 0xFFU;
         CHECK(SnapshotReader::Open(tampered, crc_reader) == SnapshotError::InvalidPayload);
     }
-}
-
-void TestXorRle()
-{
-    auto rt = [](std::span<const std::uint8_t> a, std::span<const std::uint8_t> b)
-    {
-        std::vector<std::uint8_t> d;
-        std::vector<std::uint8_t> o;
-        CHECK((XorRleEncode(a, b, d) && d.size() <= a.size() + 5U && XorRleDecode(a, d, o) &&
-               std::memcmp(o.data(), b.data(), b.size()) == 0 && XorRleDecode(b, d, o) &&
-               std::memcmp(o.data(), a.data(), a.size()) == 0));
-        return d.size();
-    };
-    constexpr std::size_t kFrame = std::size_t{3} * 1024U * 1024U;
-    const auto base = MakeBytes(kFrame, 1337U);
-    auto sparse = base;
-    for (std::size_t i = 0; i < 500U; ++i)
-    {
-        sparse[(i * 4093U) + 17U] ^= 0x5AU;
-    }
-    CHECK((rt(base, base) == 5U && rt(base, sparse) < kFrame / 20U));
-    (void)rt(MakeBytes(8192U, 101U), MakeBytes(8192U, 202U));
-    {
-        const std::vector<std::uint8_t> word_base(128U, 0x11U);
-        auto word_target = word_base;
-        for (std::size_t i = 3U; i < 40U; ++i)
-        {
-            word_target[i] = static_cast<std::uint8_t>(0xA0U + i);
-        }
-        // Unaligned 7-byte interior match exercises FindNextZeroRun break after word scan.
-        for (std::size_t i = 20U; i < 27U; ++i)
-        {
-            word_target[i] = word_base[i];
-        }
-        (void)rt(word_base, word_target);
-    }
-    const std::vector<std::uint8_t> s(4U, 0U);
-    std::vector<std::uint8_t> o;
-    CHECK((!XorRleEncode(s, std::vector<std::uint8_t>(5U, 0U), o) &&
-           !XorRleDecode(s, std::array<std::uint8_t, 2>{0x7FU, 0x01U}, o) &&
-           !XorRleDecode(s, std::array<std::uint8_t, 1>{0x07U}, o) &&
-           !XorRleDecode(s, std::array<std::uint8_t, 3>{0x83U, 0xAAU, 0xBBU}, o)));
 }
 
 void RunRewind(std::size_t budget, std::size_t pushes, bool evict)
@@ -501,7 +457,6 @@ int RunSnapshotTest()
     TestChunksAndCorruption();
     TestEventKernelSnapshotGuards();
     TestCdCallbackAllowlists();
-    TestXorRle();
     TestLz4DeltaCodec();
     RunRewind(std::size_t{1024} * 1024U, 14U, false);
     RunRewind(10000U, 30U, true);

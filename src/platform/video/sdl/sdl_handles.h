@@ -1,6 +1,5 @@
 #pragma once
 
-#include "console/backend.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -47,7 +46,6 @@ extern "C"
     void Draw_SetAreaStart(int x, int y);
     void Draw_SetAreaEnd(int x, int y);
     void Draw_SetOffset(int x, int y);
-    int Draw_SetHorizontalGrid(unsigned int source_width, unsigned int target_width);
     void Draw_SetMask(int set_mask, int check_mask);
     void Draw_ClearImage(const psx::VideoRect* rect, std::uint8_t r, std::uint8_t g,
                          std::uint8_t b);

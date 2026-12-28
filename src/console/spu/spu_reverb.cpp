@@ -1,5 +1,6 @@
 #include "console/spu/spu_internal.h"
 
+#include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
 
 #include <algorithm>
@@ -429,31 +430,6 @@ inline constexpr SpuSimdOps kSse2SimdOps = kScalarSimdOps;
 inline constexpr SpuSimdOps kAvx2SimdOps = kScalarSimdOps;
 inline constexpr SpuSimdOps kNeonSimdOps = kScalarSimdOps;
 #endif
-
-[[nodiscard]] inline ReverbSimdKernel SelectReverbSimdKernel() noexcept
-{
-    const core::CPUFeatureSet& cpu = core::CPUFeatures();
-    if constexpr (kHasX86Simd)
-    {
-        if (cpu.avx2)
-        {
-            return ReverbSimdKernel::Avx2;
-        }
-        if (cpu.sse2)
-        {
-            return ReverbSimdKernel::Sse2;
-        }
-    }
-    if constexpr (kHasArmSimd)
-    {
-        if (cpu.neon)
-        {
-            return ReverbSimdKernel::Neon;
-        }
-    }
-    (void)cpu;
-    return ReverbSimdKernel::Scalar;
-}
 
 } // namespace
 
@@ -1494,15 +1470,20 @@ void SPU::ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept
 
 ReverbSimdKernel ActiveReverbSimdKernel() noexcept
 {
-    static std::atomic<std::uint32_t> s_gen{0U};
-    static std::atomic<ReverbSimdKernel> s_active{ReverbSimdKernel::Scalar};
-    const std::uint32_t gen = core::CPUFeaturesGeneration();
-    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    switch (core::ActiveSimdIsa())
     {
-        s_active.store(SelectReverbSimdKernel(), std::memory_order_release);
-        s_gen.store(gen, std::memory_order_release);
+    case core::SimdIsa::Avx2Fma:
+    case core::SimdIsa::Avx2:
+        return kHasX86Simd ? ReverbSimdKernel::Avx2 : ReverbSimdKernel::Scalar;
+    case core::SimdIsa::Ssse3:
+    case core::SimdIsa::Sse2:
+        return kHasX86Simd ? ReverbSimdKernel::Sse2 : ReverbSimdKernel::Scalar;
+    case core::SimdIsa::Neon:
+        return kHasArmSimd ? ReverbSimdKernel::Neon : ReverbSimdKernel::Scalar;
+    case core::SimdIsa::Scalar:
+    default:
+        return ReverbSimdKernel::Scalar;
     }
-    return s_active.load(std::memory_order_acquire);
 }
 
 bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept

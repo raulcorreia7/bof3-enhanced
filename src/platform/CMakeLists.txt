@@ -49,23 +49,23 @@ bof3_add_library(
         video/gpu_adapter.h
         video/ui2d_sdl3.h
     PUBLIC_LIBS core platform_api
-    PRIVATE_LIBS psx_backend_headers SDL3::SDL3
+    PRIVATE_LIBS SDL3::SDL3
 )
 if(ANDROID)
     target_sources(
         host_io
         PRIVATE
-            window/bundled_packs_android.cpp
-            window/host_os_android.cpp
-            window/shared_library_android.cpp
+            android/bundled_packs.cpp
+            android/host_os.cpp
+            android/shared_library.cpp
     )
 else()
     target_sources(
         host_io
         PRIVATE
-            window/bundled_packs_stub.cpp
-            window/host_os_desktop.cpp
-            window/shared_library_default.cpp
+            desktop/bundled_packs.cpp
+            desktop/host_os.cpp
+            desktop/shared_library.cpp
     )
 endif()
 if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
@@ -82,10 +82,10 @@ if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
         PRIVATE_LIBS SDL3::SDL3
     )
     if(WIN32)
-        target_sources(net_http PRIVATE net/http_win32.cpp)
+        target_sources(net_http PRIVATE win32/http.cpp)
         target_link_libraries(net_http PRIVATE winhttp)
     else()
-        target_sources(net_http PRIVATE net/curl_process_posix.cpp net/http_curl_cli.cpp)
+        target_sources(net_http PRIVATE posix/curl_process.cpp posix/http_curl_cli.cpp)
         set(_bof3_use_libcurl FALSE)
         if(BOF3_USE_LIBCURL AND NOT ANDROID AND NOT EMSCRIPTEN)
             find_package(CURL QUIET)
@@ -96,7 +96,7 @@ if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
             endif()
         endif()
         if(NOT _bof3_use_libcurl)
-            target_sources(net_http PRIVATE net/http_post_curl_cli.cpp)
+            target_sources(net_http PRIVATE posix/http_post_curl_cli.cpp)
         endif()
     endif()
 endif()
@@ -183,23 +183,23 @@ bof3_add_library(
         video/weather_particles.h
         video/widescreen.h
     PUBLIC_LIBS host_io psx
-    PRIVATE_LIBS psx_backend_headers psx_spv tomlpp SDL3::SDL3
+    PRIVATE_LIBS psx_spv tomlpp SDL3::SDL3
 )
 if(ANDROID OR IOS OR EMSCRIPTEN)
-    target_sources(video_sdl PRIVATE video/shader_compiler_stub.cpp)
+    target_sources(video_sdl PRIVATE stub/shader_compiler.cpp)
 else()
-    target_sources(video_sdl PRIVATE video/shader_compiler_desktop.cpp)
+    target_sources(video_sdl PRIVATE desktop/shader_compiler.cpp)
 endif()
 if(WIN32)
-    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_win32.cpp)
+    target_sources(video_sdl PRIVATE win32/gpu_busy.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
-    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_linux.cpp)
+    target_sources(video_sdl PRIVATE linux/gpu_busy.cpp)
 else()
-    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_stub.cpp)
+    target_sources(video_sdl PRIVATE stub/gpu_busy.cpp)
 endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(video_sdl PRIVATE video/mpeg1.cpp)
-    target_compile_definitions(video_sdl PUBLIC ENGINE_MOD_STORE_HTTP=1)
+    target_compile_definitions(video_sdl PUBLIC BOF3_HAS_MPEG1=1)
     target_include_directories(video_sdl SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg")
     install(
         FILES "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg/LICENSE"
@@ -219,7 +219,7 @@ bof3_add_library(
     SOURCES video/sdl/filters.cpp video/sdl/scene_lights.cpp
     HEADERS video/sdl/scene_lights.h
     PUBLIC_LIBS video_sdl
-    PRIVATE_LIBS psx_backend_headers psx_spv SDL3::SDL3
+    PRIVATE_LIBS psx_spv SDL3::SDL3
 )
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(post_filters PRIVATE -Wno-maybe-uninitialized)

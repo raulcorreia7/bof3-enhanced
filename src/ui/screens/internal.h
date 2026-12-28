@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/settings/settings_table.h"
 #include "platform/api/handles.h"
 #include "ui/screens/console.h"
@@ -12,6 +11,7 @@
 #include "ui/screens/pocket_guide.h"
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
 

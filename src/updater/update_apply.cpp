@@ -1,3 +1,4 @@
+#include "base/fs/fs.h"
 #include "base/os/os.h"
 #include "updater/update.h"
 
@@ -156,15 +157,7 @@ bool SafeRelativePath(const std::filesystem::path& relative)
     {
         return false;
     }
-    return std::ranges::all_of(relative,
-                               [](const auto& part)
-                               {
-                                   const std::string text = part.string();
-                                   return !text.empty() && text != "." && text != ".." &&
-                                          !text.ends_with('.') && !text.ends_with(' ') &&
-                                          text.find(':') == std::string::npos &&
-                                          text.find('\\') == std::string::npos;
-                               });
+    return core::IsSafeRelativePath(relative.generic_string());
 }
 
 bool CopyTreeEntry(const std::filesystem::directory_entry& entry,

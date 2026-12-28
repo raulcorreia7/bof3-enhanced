@@ -24,7 +24,6 @@ struct Keybindings;
 namespace ui
 {
 class Canvas;
-class UITextureBank;
 
 enum class PocketGuideTab : std::uint8_t
 {
@@ -137,7 +136,6 @@ struct PocketGuideState
     std::string raw_markdown;
     bool use_markdown = false;
     ::ui::MarkdownLayoutCache md_cache;
-    const ::ui::UITextureBank* textures = nullptr;
     std::string loaded_key;
     std::filesystem::path bookmarks_path;
     GuideBookmarks bookmarks;

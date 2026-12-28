@@ -62,6 +62,25 @@ extern "C"
     int PartyEditorStashSkills(int index);
     int PartyEditorMasterCount(void);
     const char* PartyEditorMasterName(int master_id);
+
+    enum
+    {
+        PARTY_EDITOR_MAX_MASTER_SKILLS = 5
+    };
+
+    typedef struct PartyEditorMasterInfo
+    {
+        int hp;
+        int ap;
+        int power;
+        int defense;
+        int agility;
+        int intelligence;
+        int skill_levels[PARTY_EDITOR_MAX_MASTER_SKILLS];
+        int skill_count;
+    } PartyEditorMasterInfo;
+
+    int PartyEditorMasterInfoGet(int master_id, PartyEditorMasterInfo* out);
     uint32_t PartyEditorReadZenny(void);
     void PartyEditorWriteZenny(uint32_t amount);
     uint32_t PartyEditorNextLevelExp(int index);

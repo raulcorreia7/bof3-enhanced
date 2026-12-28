@@ -1,12 +1,6 @@
-#include "console/cdrom/cd.h"
-#include "console/gpu/precision.h"
-#include "console/spu/audio.h"
-
 #include "base/feature_flags.h"
-#include "base/log/trace.h"
 #include "base/math/hash.h"
 #include "base/math/math.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
 #include "features/cheats/cheats.h"
@@ -30,6 +24,7 @@
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
@@ -979,50 +974,6 @@ std::vector<DynamicChoice> RadialSlotChoices()
     return out;
 }
 
-void ApplyRuntimeVideoSettings(const Settings& settings)
-{
-    platform::gfx::SetInternalResolution(settings.internal_res);
-    platform::gfx::SetPresentLinearFilter(settings.linear_filter);
-    platform::gfx::SetOutputFilter(settings.present_shader);
-    platform::gfx::SetPostAaMode(settings.post_aa_mode);
-    platform::gfx::SetDisplayEffect(settings.display_effect);
-    platform::gfx::SetPostEffects({
-        .bloom = settings.bloom,
-        .depth_of_field = settings.depth_of_field,
-        .cas_sharpness = settings.cas_sharpness,
-    });
-    psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation > 0);
-    platform::gfx::SetMotionInterpolationMode(settings.motion_interpolation);
-    platform::gfx::SetGlowColors(settings.glow_colors);
-    platform::gfx::SetTextureFilter(settings.tex_3d_filter);
-    platform::gfx::SetBattleOcclusionReveal(
-        static_cast<platform::gfx::BattleOcclusionMode>(settings.battle_occlusion_reveal));
-    platform::gfx::SetTexturePolicy(settings.texture_policy);
-    platform::gfx::SetDitherMode(settings.dither_mode);
-    platform::gfx::SetColor24Bit(settings.color_24bit);
-    platform::gfx::SetAspectMode(settings.aspect_mode);
-    platform::gfx::SetTextureScale(settings.texture_scale);
-    platform::SetFullscreen(settings.fullscreen);
-    platform::gfx::SetFlashReduction(settings.flash_reduction);
-    platform::gfx::SetVsyncMode(settings.vsync_mode);
-    platform::gfx::SetDebugShowVRAM(settings.debug_vram);
-}
-
-void TraceRuntimeSettings(const Settings& settings)
-{
-    if (!core::Trace::Get().Enabled())
-    {
-        return;
-    }
-    core::Trace::Get().Event(
-        "settings",
-        "volume={:.2f} music={:.2f} sfx={:.2f} latency_mode={} muted={} low_pass={} character={} "
-        "vsync={} motion={} fast_cd={} ff_audio={}",
-        static_cast<double>(settings.volume), static_cast<double>(settings.music_volume),
-        static_cast<double>(settings.sfx_volume), settings.audio_latency_mode, settings.muted,
-        settings.audio_low_pass, settings.audio_character, settings.vsync_mode,
-        settings.motion_interpolation, settings.fast_cd_load, settings.fast_forward_audio);
-}
 } // namespace
 
 void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
@@ -1048,29 +999,3 @@ void RegisterOverlayDynamicChoices(DynamicChoicesRegistry& registry)
 }
 
 } // namespace ui::detail
-
-namespace ui
-{
-void ApplyRuntimeSettings(const runtime::Settings& settings, platform::audio::IAudioOutput* audio)
-{
-    constexpr int kAudioLatencyLowMs = 32;
-    constexpr int kAudioLatencyBalancedMs = 40;
-    constexpr int kAudioLatencySafeMs = 60;
-    constexpr std::array<int, 3> kLatencyTargetsMs = {kAudioLatencyLowMs, kAudioLatencyBalancedMs,
-                                                      kAudioLatencySafeMs};
-    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
-    detail::ApplyRuntimeVideoSettings(settings);
-    psx::SetFastCdLoad(settings.fast_cd_load || settings.loading_turbo);
-    psx::SetAudioMusicVolume(settings.music_volume);
-    psx::SetAudioSfxVolume(settings.sfx_volume);
-    if (audio != nullptr)
-    {
-        audio->SetVolume(settings.volume);
-        audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
-        audio->SetFastForwardAudio(settings.fast_forward_audio);
-        audio->SetMuted(settings.muted);
-        audio->SetOutputMuted(settings.mute_output);
-    }
-    detail::TraceRuntimeSettings(settings);
-}
-} // namespace ui

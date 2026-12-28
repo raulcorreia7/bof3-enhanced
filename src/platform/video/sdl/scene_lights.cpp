@@ -883,23 +883,23 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
     const bool select_3d = present.light_controls.diorama_details && count > 0U;
     auto& tracker = LocalLightTracker();
     std::array<std::size_t, kMaxDynamicLights> order{};
+    std::array<float, kMaxDynamicLights> est_view_z{};
     view.local_3d_count = 0U;
     if (select_3d)
     {
         std::size_t eligible_3d = 0U;
+        std::size_t ineligible_tail = count;
         for (std::size_t i = 0U; i < count; ++i)
         {
-            if (has_depth && EstimateLightViewZ(lights[i]) > 0.0F)
+            const float z = has_depth ? EstimateLightViewZ(lights[i]) : 0.0F;
+            est_view_z[i] = z;
+            if (z > 0.0F)
             {
                 order[eligible_3d++] = i;
             }
-        }
-        std::size_t write = eligible_3d;
-        for (std::size_t i = 0U; i < count; ++i)
-        {
-            if (!(has_depth && EstimateLightViewZ(lights[i]) > 0.0F))
+            else
             {
-                order[write++] = i;
+                order[--ineligible_tail] = i;
             }
         }
         const std::size_t top_n = std::min<std::size_t>(eligible_3d, kMaxLocal3DLights);
@@ -925,16 +925,16 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             const bool headless = gpu.res.headless_mode;
             for (std::size_t i = 0U; i < top_n; ++i)
             {
-                const auto& l = lights[order[i]];
+                const std::size_t idx = order[i];
+                const auto& l = lights[idx];
                 next_ids[i] = l.id;
                 next_weights[i] = tracker.AdvanceWeight(l.id, headless);
                 const float fade_w = next_weights[i];
                 const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
-                const float view_z = EstimateLightViewZ(l);
                 view.local_3d[i] = {
                     .x = l.x,
                     .y = l.y,
-                    .view_z = view_z,
+                    .view_z = est_view_z[idx],
                     .range_px = l.radius,
                     .r = lin.r,
                     .g = lin.g,

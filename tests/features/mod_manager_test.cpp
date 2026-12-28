@@ -1,9 +1,9 @@
 #include "../suite.h"
 #include "engine/assets/asset_source.h"
 #include "engine/hud_layout.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_manager.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>

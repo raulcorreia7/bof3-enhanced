@@ -572,7 +572,7 @@ BuildDefaultProviders(const std::vector<std::string>& extra_catalog_urls)
 {
     auto transport = platform::net::MakeDefaultTransport();
     std::vector<std::shared_ptr<const CatalogProvider>> providers;
-    providers.push_back(GitHubReleasesProvider::Official(transport));
+    providers.push_back(OfficialGitHubCatalogProvider(transport));
     for (const std::string& raw : extra_catalog_urls)
     {
         const std::string uri = platform::net::NormalizeSourceUri(raw);

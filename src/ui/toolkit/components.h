@@ -213,34 +213,4 @@ struct DropZoneSpec
 
 void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const ui::UITheme& ui_theme);
 
-struct SetupCardSpec
-{
-    Rect panel;
-    std::string_view title{};
-    std::string_view body{};
-    float font = kComponentDefaultHeaderFontPx;
-    float radius = kComponentDefaultDialogRadiusPx;
-    float alpha = 1.0F;
-    bool focused = false;
-    std::string_view probe_name{};
-};
-
-void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const ui::UITheme& ui_theme);
-
-struct ReaderPanelSpec
-{
-    Rect panel;
-    Rect sidebar;
-    Rect content;
-    std::string_view title{};
-    std::string_view breadcrumb{};
-    float font = kComponentDefaultHeaderFontPx;
-    float radius = kComponentDefaultRadiusPx;
-    float alpha = 1.0F;
-    bool sidebar_focused = true;
-    std::string_view probe_name{};
-};
-
-void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UITheme& ui_theme);
-
 } // namespace ui

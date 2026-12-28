@@ -173,8 +173,18 @@ struct SceneFadeState
     }
 };
 
+struct FrameTimingStats
+{
+    double last_frame_time_us = 0.0;
+    double last_draw_time_us = 0.0;
+    double target_frame_time_us = 0.0;
+    std::uint64_t total_frames = 0U;
+    bool using_driver_vsync = false;
+};
+
 struct GPUPresentConfig
 {
+    FrameTimingStats stats{};
     bool debug_show_vram = false;
     bool present_linear = false;
     int present_shader = static_cast<int>(OutputFilter::Nearest);
@@ -363,6 +373,8 @@ struct GPUPresentConfig
     float last_src_w = 0.0F;
     float last_src_h = 0.0F;
 
+    static constexpr unsigned kInternalResAuto = 0U;
+    static constexpr unsigned kInternalResMax = 16U;
     unsigned grid_src_w = 1;
     unsigned grid_dst_w = 1;
     bool display_pal = false;
@@ -374,10 +386,10 @@ struct GPUPresentConfig
     unsigned pending_internal_res = 1;
     int win_w = platform::gfx::detail::kDefaultWindowWidth;
     int win_h = platform::gfx::detail::kDefaultWindowHeight;
-    PsyzVsyncMode vsync_mode = PSYZ_VSYNC_AUTO;
-    std::optional<PsyzVsyncMode> pending_vsync_mode;
+    VsyncMode vsync_mode = VsyncMode::Auto;
+    std::optional<VsyncMode> pending_vsync_mode;
 
-    [[nodiscard]] PsyzVsyncMode EffectiveVsyncMode() const noexcept
+    [[nodiscard]] VsyncMode EffectiveVsyncMode() const noexcept
     {
         return pending_vsync_mode.value_or(vsync_mode);
     }
@@ -401,7 +413,6 @@ struct GPUPresentConfig
     std::uint64_t finish_time = 0;
     // Swapchain acquire blocks on vsync; kept out of the frame's draw time.
     std::uint64_t acquire_wait_ticks = 0;
-    PsyzVideoStats stats{};
     std::uint32_t frame_batches = 0;
     std::uint32_t frame_triangles = 0;
     std::uint32_t frame_hazard_flushes = 0;

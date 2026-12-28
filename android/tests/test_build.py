@@ -330,9 +330,9 @@ class AndroidBuildTest(unittest.TestCase):
 
         loader_cpp = (repo_root / "src/runtime/game_module_loader.cpp").read_text(encoding="utf-8")
         self.assertIn("ResolveBundledSharedLibraryPath", loader_cpp)
-        shared_lib_android_cpp = (
-            repo_root / "src/platform/window/shared_library_android.cpp"
-        ).read_text(encoding="utf-8")
+        shared_lib_android_cpp = (repo_root / "src/platform/android/shared_library.cpp").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("ModuleDirectoryForAddress", shared_lib_android_cpp)
 
         options_cpp = (repo_root / "src/engine/settings/options.cpp").read_text(encoding="utf-8")

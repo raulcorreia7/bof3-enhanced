@@ -281,6 +281,242 @@ platform::GamepadType RepresentativeType(Device device)
         platform::GamepadType::NintendoSwitchPro};
     return kTypes[DeviceFamilyIndex(device)];
 }
+
+std::string_view EncodeUtf8Stack(char32_t cp, std::array<char, 4>& buf) noexcept
+{
+    if (cp <= 0x7FU)
+    {
+        buf[0] = static_cast<char>(cp);
+        return {buf.data(), 1U};
+    }
+    if (cp <= 0x7FFU)
+    {
+        buf[0] = static_cast<char>(0xC0U | ((cp >> 6U) & 0x1FU));
+        buf[1] = static_cast<char>(0x80U | (cp & 0x3FU));
+        return {buf.data(), 2U};
+    }
+    if (cp <= 0xFFFFU)
+    {
+        buf[0] = static_cast<char>(0xE0U | ((cp >> 12U) & 0x0FU));
+        buf[1] = static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+        buf[2] = static_cast<char>(0x80U | (cp & 0x3FU));
+        return {buf.data(), 3U};
+    }
+    buf[0] = static_cast<char>(0xF0U | ((cp >> 18U) & 0x07U));
+    buf[1] = static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU));
+    buf[2] = static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+    buf[3] = static_cast<char>(0x80U | (cp & 0x3FU));
+    return {buf.data(), 4U};
+}
+
+std::string_view TrimAscii(std::string_view s) noexcept
+{
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
+    {
+        s.remove_prefix(1U);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
+    {
+        s.remove_suffix(1U);
+    }
+    return s;
+}
+
+bool EqualsAsciiIgnoreCase(std::string_view a, std::string_view b) noexcept
+{
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < a.size(); ++i)
+    {
+        unsigned char ca = static_cast<unsigned char>(a[i]);
+        unsigned char cb = static_cast<unsigned char>(b[i]);
+        if (ca >= 'A' && ca <= 'Z')
+        {
+            ca = static_cast<unsigned char>(ca - 'A' + 'a');
+        }
+        if (cb >= 'A' && cb <= 'Z')
+        {
+            cb = static_cast<unsigned char>(cb - 'A' + 'a');
+        }
+        if (ca != cb)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct ChipView
+{
+    std::string_view text;
+    Color32 color = 0;
+    bool keycap = false;
+    int game_symbol_index = -1;
+    std::string_view game_label;
+};
+
+struct ChipStack
+{
+    static constexpr std::size_t kMaxChips = 4U;
+    std::array<ChipView, kMaxChips> chips{};
+    std::array<std::array<char, 4>, kMaxChips> utf8{};
+    std::size_t count = 0U;
+
+    void Clear() noexcept { count = 0U; }
+
+    [[nodiscard]] bool Full() const noexcept { return count >= kMaxChips; }
+
+    [[nodiscard]] std::span<const ChipView> Span() const noexcept { return {chips.data(), count}; }
+
+    void PushKey(std::string_view name) noexcept
+    {
+        if (Full())
+        {
+            return;
+        }
+
+        struct KeyAlias
+        {
+            std::string_view lower;
+            char32_t glyph;
+            int sym;
+        };
+
+        static constexpr std::array<KeyAlias, 4> kArrows = {{
+            {"up", 0x2191, 0},
+            {"down", 0x2193, 1},
+            {"left", 0x2190, 2},
+            {"right", 0x2192, 3},
+        }};
+        for (const KeyAlias& a : kArrows)
+        {
+            if (EqualsAsciiIgnoreCase(name, a.lower))
+            {
+                chips[count] =
+                    ChipView{EncodeUtf8Stack(a.glyph, utf8[count]), kNeutral, true, a.sym, {}};
+                ++count;
+                return;
+            }
+        }
+        const std::string_view label =
+            EqualsAsciiIgnoreCase(name, "return") ? std::string_view("Enter") : name;
+        chips[count] = ChipView{label, kNeutral, true, -1, label};
+        ++count;
+    }
+
+    void PushPad(Device device, PadToken token) noexcept
+    {
+        if (Full())
+        {
+            return;
+        }
+        for (const FaceTokenInfo& ft : kFaceTokens)
+        {
+            if (ft.token == token)
+            {
+                const auto label =
+                    platform::HostOs().ButtonLabelForType(RepresentativeType(device), ft.button);
+                const Face f = FaceFor(label, device == Device::Xbox);
+                chips[count] =
+                    ChipView{EncodeUtf8Stack(f.glyph, utf8[count]), f.color, false, -1, {}};
+                ++count;
+                return;
+            }
+        }
+        const FamilyGlyphs& fam = kFamilies[DeviceFamilyIndex(device)];
+        for (const FamilyTokenInfo& fam_tok : kFamilyTokens)
+        {
+            if (fam_tok.token == token)
+            {
+                chips[count] = ChipView{EncodeUtf8Stack(fam.*(fam_tok.field), utf8[count]),
+                                        kNeutral, false, -1, fam_tok.game_label};
+                ++count;
+                return;
+            }
+        }
+        for (const PlainTokenInfo& pt : kPlainTokens)
+        {
+            if (pt.token == token)
+            {
+                chips[count] = ChipView{EncodeUtf8Stack(pt.glyph, utf8[count]), kNeutral, false,
+                                        pt.symbol_index, pt.game_label};
+                ++count;
+                return;
+            }
+        }
+        chips[count] =
+            ChipView{EncodeUtf8Stack(kGlyphDefaultPlain, utf8[count]), kNeutral, false, -1, "?"};
+        ++count;
+    }
+
+    void PushSpec(std::string_view spec, Device device) noexcept
+    {
+        std::size_t start = 0U;
+        while (start < spec.size() && !Full())
+        {
+            const std::size_t plus = spec.find('+', start);
+            const std::string_view raw = plus == std::string_view::npos
+                                             ? spec.substr(start)
+                                             : spec.substr(start, plus - start);
+            const std::string_view part = TrimAscii(raw);
+            if (!part.empty())
+            {
+                if (device == Device::Keyboard)
+                {
+                    PushKey(part);
+                }
+                else
+                {
+                    PushPad(device, ParsePadToken(part));
+                }
+            }
+            if (plus == std::string_view::npos)
+            {
+                break;
+            }
+            start = plus + 1U;
+        }
+    }
+
+    void BuildHint(const HintSpec& hint, const Keybindings& bindings, Device device) noexcept
+    {
+        Clear();
+        for (const NavKey k : hint.nav)
+        {
+            if (k != NavKey::Count)
+            {
+                const NavBinding& b = kNavBindings[static_cast<std::size_t>(k)];
+                if (device == Device::Keyboard)
+                {
+                    if (!b.key.empty())
+                    {
+                        PushKey(b.key);
+                    }
+                }
+                else if (b.pad != PadToken::None)
+                {
+                    PushPad(device, b.pad);
+                }
+            }
+        }
+        if (hint.action != InputAction::Count)
+        {
+            Clear();
+            const auto idx = static_cast<std::size_t>(hint.action);
+            const auto& list = device == Device::Keyboard ? bindings.keys[idx] : bindings.pad[idx];
+            if (!list.empty())
+            {
+                PushSpec(list.front(), device);
+            }
+        }
+        if (hint.literal != nullptr && device == Device::Keyboard)
+        {
+            PushKey(hint.literal);
+        }
+    }
+};
 } // namespace
 
 Chip KeyChip(std::string_view name)
@@ -431,6 +667,114 @@ float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chi
     return x - pos.x;
 }
 
+float GameChipWidthView(const Canvas& c, const ChipView& chip, float size, const ui::UITheme& theme)
+{
+    if (!chip.keycap && chip.game_symbol_index < 0)
+    {
+        return c.Measure(chip.text, size, true).x;
+    }
+    const auto sf = static_cast<float>(GameFontScale(c, size));
+    const float pad = sf * kGameChipPadPx;
+    const float min_w = sf * kGameChipMinPx;
+    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+        uv != nullptr)
+    {
+        return std::max((static_cast<float>(uv->width) * sf) + pad, min_w);
+    }
+    const std::string_view label = !chip.text.empty() ? chip.text : chip.game_label;
+    return std::max(MeasureUIText(c, label, size, theme, true).x + pad, min_w);
+}
+
+float DrawGameChipView(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipView& chip,
+                       const ui::UITheme& theme)
+{
+    if (!chip.keycap && chip.game_symbol_index < 0)
+    {
+        const Vec2 t = c.Measure(chip.text, size, true);
+        c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
+        return t.x;
+    }
+    const auto sf = static_cast<float>(GameFontScale(c, size));
+    const float w = GameChipWidthView(c, chip, size, theme);
+    const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
+                 std::floor(pos.y + chip_h)};
+    DrawGameSubBox(c, r, theme, 1.0F, false, false);
+    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
+        uv != nullptr)
+    {
+        const float gw = static_cast<float>(uv->width) * sf;
+        const float gh = static_cast<float>(uv->height) * sf;
+        const float gx = std::floor(r.x0 + ((r.W() - gw) * kCenterFrac));
+        const float gy = std::floor(r.y0 + ((r.H() - gh) * kCenterFrac));
+        c.Image(theme.skin_tex, {gx, gy, gx + gw, gy + gh}, {uv->u0, uv->v0}, {uv->u1, uv->v1},
+                Color(theme.text_primary));
+        return w;
+    }
+    const std::string_view label = !chip.text.empty() ? chip.text : chip.game_label;
+    const Vec2 lt = MeasureUIText(c, label, size, theme, true);
+    DrawUIText(c, {r.x0 + ((r.W() - lt.x) * kCenterFrac), r.y0 + ((r.H() - lt.y) * kCenterFrac)},
+               size, theme.text_primary, 1.0F, label, theme, true);
+    return w;
+}
+
+float DrawModernChipView(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipView& chip)
+{
+    const Vec2 t = c.Measure(chip.text, size, true);
+    if (chip.keycap)
+    {
+        const float radius = size * kKeycapRadiusFrac;
+        const float w = std::max(t.x + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac);
+        const Rect r{pos.x, pos.y, pos.x + w, pos.y + chip_h};
+        c.Fill(r, kKeycapFill, radius);
+        c.Border(r, kKeycapBorder, 1.0F, radius);
+        c.Text({pos.x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)}, size,
+               chip.color, chip.text, true);
+        return w;
+    }
+    c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
+    return t.x;
+}
+
+float ChipsWidthView(const Canvas& c, std::span<const ChipView> chips, float size,
+                     const ui::UITheme* ui_theme)
+{
+    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
+    float w = 0.0F;
+    const float spacing = size * kChipSpacingFrac;
+    for (const ChipView& chip : chips)
+    {
+        if (gs)
+        {
+            w += GameChipWidthView(c, chip, size, *ui_theme);
+        }
+        else
+        {
+            const float tw = c.Measure(chip.text, size, true).x;
+            w += chip.keycap
+                     ? std::max(tw + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac)
+                     : tw;
+        }
+        w += spacing;
+    }
+    return std::max(0.0F, w - spacing);
+}
+
+float DrawChipsView(const Canvas& c, Vec2 pos, float size, std::span<const ChipView> chips,
+                    const ui::UITheme* ui_theme)
+{
+    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
+    float x = pos.x;
+    const float chip_h = size * kChipHeightFrac;
+    const float spacing = size * kChipSpacingFrac;
+    for (const ChipView& chip : chips)
+    {
+        x += (gs ? DrawGameChipView(c, {x, pos.y}, chip_h, size, chip, *ui_theme)
+                 : DrawModernChipView(c, {x, pos.y}, chip_h, size, chip)) +
+             spacing;
+    }
+    return x - pos.x;
+}
+
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
                const Keybindings& bindings, Device device, bool draw, const ui::UITheme* ui_theme)
 {
@@ -440,14 +784,16 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
     const float row_h = size * kChipHeightFrac;
     const float y = area.y0 + ((area.H() - row_h) * kCenterFrac);
     const Color4 label_col = ui_theme != nullptr ? ui_theme->text_secondary : ui::kTextSecondary;
+    ChipStack stack;
     for (const HintSpec& h : hints)
     {
-        const auto chips = HintChips(h, bindings, device);
-        if (chips.empty())
+        stack.BuildHint(h, bindings, device);
+        if (stack.count == 0U)
         {
             continue;
         }
-        const float cw = ChipsWidth(c, chips, size, ui_theme);
+        const std::span<const ChipView> chips = stack.Span();
+        const float cw = ChipsWidthView(c, chips, size, ui_theme);
         const Vec2 lt = ui_theme != nullptr ? MeasureUIText(c, h.label, size, *ui_theme)
                                             : c.Measure(h.label, size);
         const float label_x = x + cw + label_gap;
@@ -457,7 +803,7 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         }
         if (draw)
         {
-            DrawChips(c, {x, y}, size, chips, ui_theme);
+            DrawChipsView(c, {x, y}, size, chips, ui_theme);
             c.Note(ProbeKind::Value, "hint-key", {x, y, x + cw, y + row_h});
             DrawHintLabel(c, {label_x, y}, row_h, size, lt, label_col, h.label, ui_theme);
             c.Note(ProbeKind::Label, "hint-label", {label_x, y, label_x + lt.x, y + row_h});

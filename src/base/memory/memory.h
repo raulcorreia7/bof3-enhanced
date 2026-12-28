@@ -9,7 +9,6 @@ namespace core::memory
 {
 int AbsInt(int x);
 void* MemoryCopy(void* dst, const void* src, std::size_t n);
-void* MemoryMove(void* dst, const void* src, std::size_t n);
 void* MemorySet(void* dst, int c, std::size_t n);
 } // namespace core::memory
 

@@ -6,7 +6,7 @@ endif()
 bof3_add_library(
     ui_toolkit HOT
     SOURCES
-        ../engine/localization.cpp
+        toolkit/localization.cpp
         toolkit/backend.cpp
         toolkit/canvas.cpp
         toolkit/components.cpp
@@ -18,13 +18,10 @@ bof3_add_library(
         toolkit/nav_input.cpp
         toolkit/prompts.cpp
         toolkit/skin_atlas.cpp
-        toolkit/texture_bank.cpp
-        toolkit/ui_document.cpp
-        toolkit/ui_node.cpp
-        toolkit/ui_state.cpp
         toolkit/widgets.cpp
         toolkit/mod_theme.cpp
     HEADERS
+        toolkit/localization.h
         toolkit/backend.h
         toolkit/canvas.h
         toolkit/components.h
@@ -36,14 +33,10 @@ bof3_add_library(
         toolkit/nav_input.h
         toolkit/prompts.h
         toolkit/skin_atlas.h
-        toolkit/texture_bank.h
         toolkit/theme.h
-        toolkit/ui_document.h
-        toolkit/ui_node.h
-        toolkit/ui_state.h
         toolkit/widgets.h
         toolkit/mod_theme.h
-    PUBLIC_LIBS settings host_io core image_decode
+    PUBLIC_LIBS settings host_io core
     PRIVATE_LIBS tomlpp ankerl::unordered_dense
 )
 if(BOF3_MD4C_TARGET)

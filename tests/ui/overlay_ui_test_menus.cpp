@@ -7,7 +7,6 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/actions.h"
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
@@ -33,6 +32,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/skin_atlas.h"
@@ -58,6 +58,25 @@
 
 namespace runtime::test
 {
+
+std::optional<std::size_t> FindRowByID(const std::vector<ui::Row>& rows, std::string_view id)
+{
+    for (std::size_t i = 0U; i < rows.size(); ++i)
+    {
+        if (rows[i].id == id)
+        {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+const ui::Row* FindRow(const std::vector<ui::Row>& rows, std::string_view id)
+{
+    const auto index = FindRowByID(rows, id);
+    return index ? &rows[*index] : nullptr;
+}
+
 #ifdef ENGINE_MOD_MANAGER
 void TestModSettingsPage()
 {
@@ -270,24 +289,6 @@ ui::MenuContext ModContributorContext(ModContributorFixture& fx)
     ctx.overlay = &fx.ov;
     ctx.conditions.mods_manageable = true;
     return ctx;
-}
-
-std::optional<std::size_t> FindRowByID(const std::vector<ui::Row>& rows, std::string_view id)
-{
-    for (std::size_t i = 0U; i < rows.size(); ++i)
-    {
-        if (rows[i].id == id)
-        {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
-const ui::Row* FindRow(const std::vector<ui::Row>& rows, std::string_view id)
-{
-    const auto index = FindRowByID(rows, id);
-    return index ? &rows[*index] : nullptr;
 }
 
 void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuContext& ctx)
@@ -583,10 +584,10 @@ void TestModsRuntimeSettings()
     CHECK((!model.sub_rows.empty() && model.sub_rows.front().help == "Changes video settings."));
     step(kOk);
     CHECK((enabled && applied == startup_applies + 1));
-    CHECK(platform::gfx::MotionInterpolationEnabled());
+    CHECK(settings.motion_interpolation > 0);
     step(kOk);
     CHECK((!enabled && applied == startup_applies + 2 && !ov.settings_save_deadline_ns));
-    CHECK(!platform::gfx::MotionInterpolationEnabled());
+    CHECK(settings.motion_interpolation == 0);
     ov.active_backend = nullptr;
     controller.Close();
     CHECK(!std::filesystem::exists(cfg.host.settings_file));

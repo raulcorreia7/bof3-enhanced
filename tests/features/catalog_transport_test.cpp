@@ -315,7 +315,7 @@ TEST_CASE("catalog_transport: SFTP provider and GitHub adapter via mock transpor
         "sha256 = \"{}\"\nbytes = {}\n",
         SHA256Hex(gh_pk4), gh_pk4.size());
     mock->files[std::string(modding::kDefaultModCatalogURL)] = ToBytes(gh_catalog);
-    auto gh_provider = modding::GitHubReleasesProvider::Official(mock);
+    auto gh_provider = modding::OfficialGitHubCatalogProvider(mock);
     const auto gh_res = gh_provider->FetchCatalog();
     CHECK(gh_res.ok);
     CHECK(gh_res.entries.size() == 1U);

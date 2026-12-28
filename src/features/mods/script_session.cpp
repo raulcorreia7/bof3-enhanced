@@ -5,7 +5,6 @@
 #include "base/log/log.h"
 #include "base/math/hash.h"
 #include "base/text/strings.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
@@ -15,6 +14,7 @@
 #include "features/mods/script/vm.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>
@@ -497,13 +497,10 @@ void ScriptSession::Impl::ClearExtensions()
     m_console_cmds.clear();
     m_retained_layers.clear();
     m_toasts.clear();
-    if (m_callbacks.render_clear_all)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_all();
-    }
-    if (m_callbacks.weather_clear_all)
-    {
-        m_callbacks.weather_clear_all();
+        m_callbacks.render_host->ClearAllRenderOverrides();
+        m_callbacks.render_host->ClearAllWeatherOverrides();
     }
 }
 
@@ -1407,193 +1404,195 @@ bool ScriptSession::Impl::RegisterConsoleCommand(std::string_view mod_id, std::s
 void ScriptSession::Impl::RenderSetSpellRule(std::uint16_t module_id,
                                              const modding::RenderSpellRuleSpec& rule)
 {
-    if (m_callbacks.render_set_spell_rule)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_set_spell_rule(module_id, rule);
+        m_callbacks.render_host->SetSpellRule(module_id, rule);
     }
 }
 
 void ScriptSession::Impl::RenderClearSpellRule(std::uint16_t module_id)
 {
-    if (m_callbacks.render_clear_spell_rule)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_spell_rule(module_id);
+        m_callbacks.render_host->ClearSpellRule(module_id);
     }
 }
 
 void ScriptSession::Impl::RenderClearSpellRules()
 {
-    if (m_callbacks.render_clear_spell_rules)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_spell_rules();
+        m_callbacks.render_host->ClearSpellRules();
     }
 }
 
 void ScriptSession::Impl::RenderSetGlowColors(const std::array<int, kGlowColorCount>& colors)
 {
-    if (m_callbacks.render_set_glow_colors)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_set_glow_colors(colors);
+        m_callbacks.render_host->SetGlowColors(colors);
     }
 }
 
 modding::RenderAtmosphereSpec ScriptSession::Impl::RenderGetAtmosphere() const
 {
-    return m_callbacks.render_get_atmosphere ? m_callbacks.render_get_atmosphere()
-                                             : modding::RenderAtmosphereSpec{};
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->GetAtmosphere()
+                                              : modding::RenderAtmosphereSpec{};
 }
 
 void ScriptSession::Impl::RenderSetAtmosphereOverride(const modding::RenderAtmosphereSpec& patch)
 {
-    if (m_callbacks.render_set_atmosphere)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_set_atmosphere(patch);
+        m_callbacks.render_host->SetAtmosphere(patch);
     }
 }
 
 void ScriptSession::Impl::RenderClearAtmosphereOverride()
 {
-    if (m_callbacks.render_clear_atmosphere)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_atmosphere();
+        m_callbacks.render_host->ClearAtmosphere();
     }
 }
 
 void ScriptSession::Impl::RenderSetAreaAtmosphere(std::uint16_t area_id,
                                                   const modding::RenderAtmosphereSpec& patch)
 {
-    if (m_callbacks.render_set_area_atmosphere)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_set_area_atmosphere(area_id, patch);
+        m_callbacks.render_host->SetAreaAtmosphere(area_id, patch);
     }
 }
 
 void ScriptSession::Impl::RenderClearAreaAtmosphere(std::uint16_t area_id)
 {
-    if (m_callbacks.render_clear_area_atmosphere)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_area_atmosphere(area_id);
+        m_callbacks.render_host->ClearAreaAtmosphere(area_id);
     }
 }
 
 std::uint32_t ScriptSession::Impl::RenderUpsertLight(const modding::RenderDynamicLightSpec& light)
 {
-    return m_callbacks.render_upsert_light ? m_callbacks.render_upsert_light(light) : 0U;
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->UpsertLight(light) : 0U;
 }
 
 bool ScriptSession::Impl::RenderRemoveLight(std::uint32_t id)
 {
-    return m_callbacks.render_remove_light && m_callbacks.render_remove_light(id);
+    return m_callbacks.render_host != nullptr && m_callbacks.render_host->RemoveLight(id);
 }
 
 void ScriptSession::Impl::RenderClearLights()
 {
-    if (m_callbacks.render_clear_lights)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_lights();
+        m_callbacks.render_host->ClearLights();
     }
 }
 
 std::uint32_t
 ScriptSession::Impl::RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule)
 {
-    return m_callbacks.render_add_vram_rule ? m_callbacks.render_add_vram_rule(rule) : 0U;
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->AddVRAMLightRule(rule)
+                                              : 0U;
 }
 
 void ScriptSession::Impl::RenderClearVRAMLightRules()
 {
-    if (m_callbacks.render_clear_vram_rules)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_vram_rules();
+        m_callbacks.render_host->ClearVRAMLightRules();
     }
 }
 
 void ScriptSession::Impl::RenderSetMaterialProfile(std::string_view key,
                                                    const modding::RenderMaterialSpec& mat)
 {
-    if (m_callbacks.render_set_material)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_set_material(key, mat);
+        m_callbacks.render_host->SetMaterial(key, mat);
     }
 }
 
 void ScriptSession::Impl::RenderClearMaterialProfile(std::string_view key)
 {
-    if (m_callbacks.render_clear_material)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_material(key);
+        m_callbacks.render_host->ClearMaterial(key);
     }
 }
 
 void ScriptSession::Impl::RenderClearMaterialProfiles()
 {
-    if (m_callbacks.render_clear_materials)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_clear_materials();
+        m_callbacks.render_host->ClearMaterials();
     }
 }
 
 void ScriptSession::Impl::RenderReloadOverrides()
 {
-    if (m_callbacks.render_reload)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.render_reload();
+        m_callbacks.render_host->ReloadRenderOverrides();
     }
 }
 
 void ScriptSession::Impl::WeatherSet(const modding::WeatherSpec& spec)
 {
-    if (m_callbacks.weather_set)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.weather_set(spec);
+        m_callbacks.render_host->SetWeather(spec);
     }
 }
 
 void ScriptSession::Impl::WeatherClear()
 {
-    if (m_callbacks.weather_clear)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.weather_clear();
+        m_callbacks.render_host->ClearWeather();
     }
 }
 
 modding::WeatherSpec ScriptSession::Impl::WeatherGet(std::uint16_t area_id) const
 {
-    return m_callbacks.weather_get ? m_callbacks.weather_get(area_id) : modding::WeatherSpec{};
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->GetWeather(area_id)
+                                              : modding::WeatherSpec{};
 }
 
 void ScriptSession::Impl::WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec)
 {
-    if (m_callbacks.weather_set_area)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.weather_set_area(area_id, spec);
+        m_callbacks.render_host->SetAreaWeather(area_id, spec);
     }
 }
 
 void ScriptSession::Impl::WeatherClearArea(std::uint16_t area_id)
 {
-    if (m_callbacks.weather_clear_area)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.weather_clear_area(area_id);
+        m_callbacks.render_host->ClearAreaWeather(area_id);
     }
 }
 
 std::size_t ScriptSession::Impl::ParticlesEmit(const modding::ParticleEmitSpec& spec)
 {
-    return m_callbacks.particles_emit ? m_callbacks.particles_emit(spec) : 0U;
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->EmitParticles(spec) : 0U;
 }
 
 void ScriptSession::Impl::ParticlesClear()
 {
-    if (m_callbacks.particles_clear)
+    if (m_callbacks.render_host != nullptr)
     {
-        m_callbacks.particles_clear();
+        m_callbacks.render_host->ClearParticles();
     }
 }
 
 std::size_t ScriptSession::Impl::ParticlesCount() const
 {
-    return m_callbacks.particles_count ? m_callbacks.particles_count() : 0U;
+    return m_callbacks.render_host != nullptr ? m_callbacks.render_host->ParticleCount() : 0U;
 }
 
 std::optional<std::string> ScriptSession::Impl::ExecuteConsoleCommand(std::string_view name,

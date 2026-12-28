@@ -605,7 +605,6 @@ SIZE_RATCHET_SKIP = {"src/platform/video/shaders/psx_spv.c"}
 FILE_SIZE_BASELINE: dict[str, int] = {
     "src/console/psyq/libgpu.h": 821,
     "src/platform/android/disc_import.cpp": 2199,
-    "src/platform/video/render_overrides.cpp": 2192,
     "src/platform/video/sdl/device.cpp": 3646,
     "src/platform/video/sdl/draw.cpp": 2862,
     "src/platform/video/sdl/motion.cpp": 2092,

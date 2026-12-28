@@ -2617,6 +2617,75 @@ bool SoftwareVideo::FallbackPresentOnSurface(SDL_Surface* surface, int src_w, in
     return SDL_RenderPresent(m_renderer.get()) && SDL_UpdateWindowSurface(m_window);
 }
 
+bool ClearSurfaceBorders(SDL_Surface* surface, int width, int height, const PresentRect& clipped,
+                         Word black_px)
+{
+    if (clipped.w <= 0 || clipped.h <= 0)
+    {
+        ClearSurfaceRectFast(surface, {0, 0, width, height}, black_px);
+        return true;
+    }
+    bool cleared = false;
+    const int bottom = clipped.y + clipped.h;
+    const int right = clipped.x + clipped.w;
+    const std::array<PresentRect, 4> borders{{
+        {0, 0, width, clipped.y},
+        {0, bottom, width, height - bottom},
+        {0, clipped.y, clipped.x, clipped.h},
+        {right, clipped.y, width - right, clipped.h},
+    }};
+    for (const PresentRect& r : borders)
+    {
+        if (r.w > 0 && r.h > 0)
+        {
+            ClearSurfaceRectFast(surface, SDL_Rect{r.x, r.y, r.w, r.h}, black_px);
+            cleared = true;
+        }
+    }
+    return cleared;
+}
+
+std::pair<PresentRect, PresentRect> ComputeWindowPresentRects(SDL_Window* window, int width,
+                                                              int height, int src_w, int src_h,
+                                                              int disp_horiz, bool vertical,
+                                                              bool pal)
+{
+    PresentRect safe{0, 0, width, height};
+    if (window != nullptr)
+    {
+        SDL_Rect win_safe{};
+        int win_w = 0;
+        int win_h = 0;
+        if (SDL_GetWindowSize(window, &win_w, &win_h) && SDL_GetWindowSafeArea(window, &win_safe))
+        {
+            safe = MapSafeAreaToDrawable({win_safe.x, win_safe.y, win_safe.w, win_safe.h}, win_w,
+                                         win_h, width, height);
+        }
+    }
+    const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
+    const float display_aspect = ResolveBaseDisplayAspect(aspect_mode, disp_horiz, vertical, pal);
+    PresentLayout layout = ComputePresentLayout(aspect_mode, safe.w, safe.h, {0, 0, src_w, src_h},
+                                                src_w, src_h, display_aspect);
+    layout.dst.x += safe.x;
+    layout.dst.y += safe.y;
+    const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
+    const float disp_w_f = static_cast<float>(std::max(1, src_w));
+    const float disp_h_f = static_cast<float>(std::max(1, src_h));
+    const int shake_px_x =
+        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
+    const int shake_px_y =
+        static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / disp_h_f)));
+    const PresentRect dst{layout.dst.x + shake_px_x, layout.dst.y + shake_px_y, layout.dst.w,
+                          layout.dst.h};
+    const int x0 = std::max(0, dst.x);
+    const int y0 = std::max(0, dst.y);
+    const int x1 = std::min(width, dst.x + dst.w);
+    const int y1 = std::min(height, dst.y + dst.h);
+    const PresentRect clipped =
+        (x1 > x0 && y1 > y0) ? PresentRect{x0, y0, x1 - x0, y1 - y0} : PresentRect{};
+    return {dst, clipped};
+}
+
 bool SoftwareVideo::PresentToWindowSurface()
 {
     SDL_Surface* surface = SDL_GetWindowSurface(m_window);
@@ -2645,48 +2714,11 @@ bool SoftwareVideo::PresentToWindowSurface()
 
     const int src_w = m_gpu.disp_w;
     const int src_h = m_gpu.disp_h;
-    PresentRect dst{};
-    PresentRect clipped{};
     const bool has_image = m_gpu.disp_on && src_w > 0 && src_h > 0;
-    if (has_image)
-    {
-        PresentRect safe{0, 0, width, height};
-        if (m_window != nullptr)
-        {
-            SDL_Rect win_safe{};
-            int win_w = 0;
-            int win_h = 0;
-            if (SDL_GetWindowSize(m_window, &win_w, &win_h) &&
-                SDL_GetWindowSafeArea(m_window, &win_safe))
-            {
-                safe = MapSafeAreaToDrawable({win_safe.x, win_safe.y, win_safe.w, win_safe.h},
-                                             win_w, win_h, width, height);
-            }
-        }
-        const AspectMode aspect_mode = GetVideoConfigSnapshot().aspect_mode;
-        const float display_aspect =
-            ResolveBaseDisplayAspect(aspect_mode, m_gpu.disp_horiz, m_vertical, m_pal);
-        PresentLayout layout = ComputePresentLayout(
-            aspect_mode, safe.w, safe.h, {0, 0, src_w, src_h}, src_w, src_h, display_aspect);
-        layout.dst.x += safe.x;
-        layout.dst.y += safe.y;
-        const auto [shake_dx, shake_dy] = GetScreenShakeOffset();
-        const float disp_w_f = static_cast<float>(std::max(1, src_w));
-        const float disp_h_f = static_cast<float>(std::max(1, src_h));
-        const int shake_px_x =
-            static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
-        const int shake_px_y =
-            static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / disp_h_f)));
-        dst = {layout.dst.x + shake_px_x, layout.dst.y + shake_px_y, layout.dst.w, layout.dst.h};
-        const int x0 = std::max(0, dst.x);
-        const int y0 = std::max(0, dst.y);
-        const int x1 = std::min(width, dst.x + dst.w);
-        const int y1 = std::min(height, dst.y + dst.h);
-        if (x1 > x0 && y1 > y0)
-        {
-            clipped = {x0, y0, x1 - x0, y1 - y0};
-        }
-    }
+    const auto [dst, clipped] =
+        has_image ? ComputeWindowPresentRects(m_window, width, height, src_w, src_h,
+                                              m_gpu.disp_horiz, m_vertical, m_pal)
+                  : std::pair<PresentRect, PresentRect>{{}, {}};
 
     const std::uint8_t pack_kind = ClassifySurfaceFormat(surface->format);
     if (pack_kind == kPackUnsupported)
@@ -2712,30 +2744,7 @@ bool SoftwareVideo::PresentToWindowSurface()
     bool borders_cleared = false;
     if (m_border_dirty_frames > 0)
     {
-        if (clipped.w <= 0 || clipped.h <= 0)
-        {
-            ClearSurfaceRectFast(surface, {0, 0, width, height}, black_px);
-            borders_cleared = true;
-        }
-        else
-        {
-            const int bottom = clipped.y + clipped.h;
-            const int right = clipped.x + clipped.w;
-            const std::array<PresentRect, 4> borders{{
-                {0, 0, width, clipped.y},
-                {0, bottom, width, height - bottom},
-                {0, clipped.y, clipped.x, clipped.h},
-                {right, clipped.y, width - right, clipped.h},
-            }};
-            for (const PresentRect& r : borders)
-            {
-                if (r.w > 0 && r.h > 0)
-                {
-                    ClearSurfaceRectFast(surface, SDL_Rect{r.x, r.y, r.w, r.h}, black_px);
-                    borders_cleared = true;
-                }
-            }
-        }
+        borders_cleared = ClearSurfaceBorders(surface, width, height, clipped, black_px);
         --m_border_dirty_frames;
     }
 
@@ -2845,11 +2854,6 @@ std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* 
 {
     auto video = std::make_unique<SoftwareVideo>();
     return video->Open(window, renderer_driver, active_driver_out) ? std::move(video) : nullptr;
-}
-
-std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window)
-{
-    return CreateSoftwareVideo(window, "software", nullptr);
 }
 
 } // namespace platform::gfx

@@ -3,9 +3,9 @@
 #include "base/log/log.h"
 #include "base/math/endian.h"
 #include "base/text/utf8.h"
-#include "engine/localization.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/fonts.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

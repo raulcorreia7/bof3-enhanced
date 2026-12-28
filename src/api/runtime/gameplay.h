@@ -3,6 +3,7 @@
 #include "runtime/feedback.h"
 #include "scaling/constants.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -94,6 +95,20 @@ struct CharacterEdit
     int mentor_level = 0;
 };
 
+inline constexpr int kMaxMasterSkills = 5;
+
+struct MasterInfo
+{
+    int hp = 0;
+    int ap = 0;
+    int power = 0;
+    int defense = 0;
+    int agility = 0;
+    int intelligence = 0;
+    std::array<int, kMaxMasterSkills> skill_levels{};
+    int skill_count = 0;
+};
+
 struct PartyEditor
 {
     int (*character_count)() = nullptr;
@@ -106,6 +121,7 @@ struct PartyEditor
     int (*stash_character_skills)(int index) = nullptr;
     int (*mentor_count)() = nullptr;
     std::string_view (*mentor_name)(int mentor_id) = nullptr;
+    bool (*mentor_info)(int mentor_id, MasterInfo& out) = nullptr;
     std::uint32_t (*read_currency)() = nullptr;
     void (*write_currency)(std::uint32_t amount) = nullptr;
     int (*read_party_slot)(int slot) = nullptr;

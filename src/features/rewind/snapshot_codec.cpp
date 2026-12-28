@@ -23,11 +23,6 @@ namespace runtime
 {
 namespace
 {
-constexpr std::uint8_t kZeroExtTag = 0x7FU;
-constexpr std::uint8_t kLiteralFlag = 0x80U;
-constexpr std::uint8_t kLiteralExtTag = 0xFFU;
-constexpr std::size_t kMaxShortRun = 127U;
-constexpr std::size_t kMinZeroRunBreak = 6U;
 constexpr std::size_t kDeltaPageBytes = 256U;
 constexpr unsigned kBitsPerByte = 8U;
 constexpr std::size_t kCodecHeaderBytes = sizeof(std::uint32_t);
@@ -42,125 +37,6 @@ void WriteDeltaHeader(std::uint8_t* dst, std::uint32_t raw_size) noexcept
     core::WriteInt<std::uint32_t, false>(dst + kDeltaSizeOffset, raw_size);
     core::WriteInt<std::uint16_t, false>(dst + kDeltaPageSizeOffset,
                                          static_cast<std::uint16_t>(kDeltaPageBytes));
-}
-
-struct RleRun
-{
-    bool literal = false;
-    std::size_t count = 0;
-};
-
-std::size_t CountZeroXorRun(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target, std::size_t start)
-{
-    const std::size_t total = base.size();
-    std::size_t pos = start;
-    while (pos + sizeof(std::uint64_t) <= total)
-    {
-        std::uint64_t lhs = 0;
-        std::uint64_t rhs = 0;
-        std::memcpy(&lhs, base.data() + pos, sizeof(lhs));
-        std::memcpy(&rhs, target.data() + pos, sizeof(rhs));
-        if (lhs != rhs)
-        {
-            break;
-        }
-        pos += sizeof(std::uint64_t);
-    }
-    while (pos < total && base[pos] == target[pos])
-    {
-        ++pos;
-    }
-    return pos - start;
-}
-
-std::size_t FindNextZeroRun(std::span<const std::uint8_t> base,
-                            std::span<const std::uint8_t> target, std::size_t start)
-{
-    constexpr std::uint64_t kLoBytes = 0x0101010101010101ULL;
-    constexpr std::uint64_t kHiBits = 0x8080808080808080ULL;
-    const std::size_t total = base.size();
-    std::size_t pos = start;
-    std::size_t zero_streak = 0;
-    while (pos < total)
-    {
-        if (zero_streak == 0U && pos + sizeof(std::uint64_t) <= total)
-        {
-            std::uint64_t lhs = 0;
-            std::uint64_t rhs = 0;
-            std::memcpy(&lhs, base.data() + pos, sizeof(lhs));
-            std::memcpy(&rhs, target.data() + pos, sizeof(rhs));
-            const std::uint64_t diff = lhs ^ rhs;
-            if (((diff - kLoBytes) & ~diff & kHiBits) == 0ULL)
-            {
-                pos += sizeof(std::uint64_t);
-                continue;
-            }
-        }
-        if (base[pos] == target[pos])
-        {
-            ++zero_streak;
-            if (zero_streak >= kMinZeroRunBreak)
-            {
-                return pos + 1 - zero_streak;
-            }
-        }
-        else
-        {
-            zero_streak = 0;
-        }
-        ++pos;
-    }
-    return total;
-}
-
-void EmitZeroRun(std::vector<std::uint8_t>& out, std::size_t count)
-{
-    if (count <= kMaxShortRun)
-    {
-        out.push_back(static_cast<std::uint8_t>(count - 1U));
-        return;
-    }
-    out.push_back(kZeroExtTag);
-    core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
-}
-
-void EmitLiteralRun(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> base,
-                    std::span<const std::uint8_t> target, std::size_t start, std::size_t count)
-{
-    if (count <= kMaxShortRun)
-    {
-        out.push_back(static_cast<std::uint8_t>(kLiteralFlag | (count - 1U)));
-    }
-    else
-    {
-        out.push_back(kLiteralExtTag);
-        core::AppendLe<std::uint32_t>(out, static_cast<std::uint32_t>(count));
-    }
-    const std::size_t old_size = out.size();
-    out.resize(old_size + count);
-    for (std::size_t i = 0; i < count; ++i)
-    {
-        out[old_size + i] = static_cast<std::uint8_t>(base[start + i] ^ target[start + i]);
-    }
-}
-
-std::optional<RleRun> DecodeNextRun(std::span<const std::uint8_t> delta, std::size_t& delta_pos)
-{
-    const std::uint8_t tag = delta[delta_pos++];
-    const bool literal = (tag & kLiteralFlag) != 0U;
-    const auto low_bits = static_cast<std::uint8_t>(tag & kZeroExtTag);
-    if (low_bits != kZeroExtTag)
-    {
-        return RleRun{.literal = literal, .count = static_cast<std::size_t>(low_bits) + 1U};
-    }
-    const auto extended = core::TryReadLe32(delta, delta_pos);
-    if (!extended || *extended == 0U)
-    {
-        return std::nullopt;
-    }
-    delta_pos += sizeof(std::uint32_t);
-    return RleRun{.literal = literal, .count = static_cast<std::size_t>(*extended)};
 }
 
 std::span<std::uint8_t> AllocCodecScratch(core::memory::Arena& arena, std::size_t bytes,
@@ -199,82 +75,6 @@ void XorBuffers(std::span<const std::uint8_t> base, std::span<const std::uint8_t
 }
 
 } // namespace
-
-bool XorRleEncode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
-                  std::vector<std::uint8_t>& out_delta)
-{
-    out_delta.clear();
-    if (base.size() != target.size())
-    {
-        return false;
-    }
-    if constexpr (sizeof(std::size_t) > sizeof(std::uint32_t))
-    {
-        if (base.size() > std::numeric_limits<std::uint32_t>::max())
-        {
-            return false;
-        }
-    }
-
-    const std::size_t total = base.size();
-    std::size_t pos = 0;
-    while (pos < total)
-    {
-        if (base[pos] == target[pos])
-        {
-            const std::size_t zeros = CountZeroXorRun(base, target, pos);
-            EmitZeroRun(out_delta, zeros);
-            pos += zeros;
-        }
-        else
-        {
-            const std::size_t end = FindNextZeroRun(base, target, pos);
-            EmitLiteralRun(out_delta, base, target, pos, end - pos);
-            pos = end;
-        }
-    }
-    return true;
-}
-
-bool XorRleApplyInPlace(std::span<std::uint8_t> state, std::span<const std::uint8_t> delta)
-{
-    std::size_t state_pos = 0;
-    std::size_t delta_pos = 0;
-    while (delta_pos < delta.size())
-    {
-        const auto run = DecodeNextRun(delta, delta_pos);
-        if (!run || run->count > state.size() - state_pos)
-        {
-            return false;
-        }
-        if (run->literal)
-        {
-            if (run->count > delta.size() - delta_pos)
-            {
-                return false;
-            }
-            for (std::size_t i = 0; i < run->count; ++i)
-            {
-                state[state_pos + i] ^= delta[delta_pos + i];
-            }
-            delta_pos += run->count;
-        }
-        state_pos += run->count;
-    }
-    return state_pos == state.size();
-}
-
-bool XorRleDecode(std::span<const std::uint8_t> base, std::span<const std::uint8_t> delta,
-                  std::vector<std::uint8_t>& out_target)
-{
-    out_target.assign(base.begin(), base.end());
-    if (!XorRleApplyInPlace(out_target, delta))
-    {
-        out_target.clear();
-        return false;
-    }
-    return true;
-}
 
 void Lz4DeltaCodec::EnsureState()
 {
@@ -355,27 +155,41 @@ std::size_t MarkDirtyPages(std::span<const std::uint8_t> base, std::span<const s
     return dirty_bytes;
 }
 
-void FillDirtyXorPages(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
-                       std::span<const std::uint8_t> bitmap,
-                       std::span<std::uint8_t> dirty_xor) noexcept
+template <typename Fn>
+bool ForEachDirtyPage(const std::uint8_t* bitmap, std::size_t bitmap_bytes, Fn&& fn) noexcept
 {
-    const std::size_t raw_size = base.size();
-    std::size_t dst_off = 0U;
-    for (std::size_t b = 0U; b < bitmap.size(); ++b)
+    for (std::size_t b = 0U; b < bitmap_bytes; ++b)
     {
         unsigned mask = bitmap[b];
         while (mask != 0U)
         {
             const auto bit = static_cast<std::size_t>(std::countr_zero(mask));
             mask &= (mask - 1U);
-            const std::size_t page = (b * kBitsPerByte) + bit;
-            const std::size_t off = page * kDeltaPageBytes;
-            const std::size_t len = std::min(kDeltaPageBytes, raw_size - off);
-            XorBuffers(base.subspan(off, len), target.subspan(off, len),
-                       dirty_xor.subspan(dst_off, len));
-            dst_off += len;
+            if (!fn((b * kBitsPerByte) + bit))
+            {
+                return false;
+            }
         }
     }
+    return true;
+}
+
+void FillDirtyXorPages(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
+                       std::span<const std::uint8_t> bitmap,
+                       std::span<std::uint8_t> dirty_xor) noexcept
+{
+    const std::size_t raw_size = base.size();
+    std::size_t dst_off = 0U;
+    (void)ForEachDirtyPage(bitmap.data(), bitmap.size(),
+                           [&](std::size_t page) noexcept
+                           {
+                               const std::size_t off = page * kDeltaPageBytes;
+                               const std::size_t len = std::min(kDeltaPageBytes, raw_size - off);
+                               XorBuffers(base.subspan(off, len), target.subspan(off, len),
+                                          dirty_xor.subspan(dst_off, len));
+                               dst_off += len;
+                               return true;
+                           });
 }
 
 bool CountBitmapDirtyBytes(const std::uint8_t* bitmap, std::size_t bitmap_bytes,
@@ -384,23 +198,22 @@ bool CountBitmapDirtyBytes(const std::uint8_t* bitmap, std::size_t bitmap_bytes,
 {
     const std::size_t last_page = page_count - 1U;
     std::size_t dirty_bytes = 0U;
-    for (std::size_t b = 0U; b < bitmap_bytes; ++b)
+    const bool ok = ForEachDirtyPage(bitmap, bitmap_bytes,
+                                     [&](std::size_t page) noexcept
+                                     {
+                                         if (page >= page_count)
+                                         {
+                                             return false;
+                                         }
+                                         dirty_bytes +=
+                                             (page == last_page) ? last_page_len : kDeltaPageBytes;
+                                         return true;
+                                     });
+    if (ok)
     {
-        unsigned mask = bitmap[b];
-        while (mask != 0U)
-        {
-            const auto bit = static_cast<std::size_t>(std::countr_zero(mask));
-            mask &= (mask - 1U);
-            const std::size_t page = (b * kBitsPerByte) + bit;
-            if (page >= page_count)
-            {
-                return false;
-            }
-            dirty_bytes += (page == last_page) ? last_page_len : kDeltaPageBytes;
-        }
+        out_dirty_bytes = dirty_bytes;
     }
-    out_dirty_bytes = dirty_bytes;
-    return true;
+    return ok;
 }
 
 void ApplyDirtyXorPages(std::span<std::uint8_t> state, const std::uint8_t* bitmap,
@@ -408,22 +221,18 @@ void ApplyDirtyXorPages(std::span<std::uint8_t> state, const std::uint8_t* bitma
                         const std::uint8_t* dirty_xor) noexcept
 {
     std::size_t src_off = 0U;
-    for (std::size_t b = 0U; b < bitmap_bytes; ++b)
-    {
-        unsigned mask = bitmap[b];
-        while (mask != 0U)
+    (void)ForEachDirtyPage(
+        bitmap, bitmap_bytes,
+        [&](std::size_t page) noexcept
         {
-            const auto bit = static_cast<std::size_t>(std::countr_zero(mask));
-            mask &= (mask - 1U);
-            const std::size_t page = (b * kBitsPerByte) + bit;
             const std::size_t dst_off = page * kDeltaPageBytes;
             const std::size_t len = (page == last_page) ? last_page_len : kDeltaPageBytes;
             const std::span<std::uint8_t> dst_slice = state.subspan(dst_off, len);
             XorBuffers(dst_slice, std::span<const std::uint8_t>(dirty_xor + src_off, len),
                        dst_slice);
             src_off += len;
-        }
-    }
+            return true;
+        });
 }
 
 bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_size,

@@ -6,7 +6,6 @@
 #include "base/text/strings.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
 #include <md4c.h>
@@ -1275,13 +1274,9 @@ void DrawTaskCheckbox(const ui::Canvas& canvas, const core::Rect& box, bool chec
 }
 
 void DrawImageRun(const ui::Canvas& canvas, const core::Rect& dst, const MarkdownLayout& lay,
-                  const MdLayoutRun& run, const ui::UITheme& theme, const UITextureBank* textures)
+                  const MdLayoutRun& run, const ui::UITheme& theme)
 {
     const std::string_view url = lay.RunURL(run);
-    if (textures != nullptr && textures->DrawSprite(canvas, url, dst, ImageFit::Contain))
-    {
-        return;
-    }
     canvas.Fill(dst, ui::Color(theme.code_bg, kImageBgAlpha), theme.radius_sm);
     canvas.Border(dst, ui::Color(theme.border, kImageBgAlpha), 1.0F, theme.radius_sm);
     const std::string_view alt = lay.RunText(run);
@@ -1378,7 +1373,7 @@ bool DrawBlockSurfaceRun(const ui::Canvas& canvas, const core::Rect& dst, const 
 }
 
 void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const MarkdownLayout& lay,
-             const MdLayoutRun& run, const ui::UITheme& theme, const UITextureBank* textures)
+             const MdLayoutRun& run, const ui::UITheme& theme)
 {
     const float rx = base_x + run.x;
     const float ry = line_y + run.y_offset;
@@ -1407,7 +1402,7 @@ void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const Markdow
         return;
     case MdRunKind::Image:
         DrawImageRun(canvas, {rx, ry, rx + run.w, ry + std::min(kImageMaxHeightPx, run.h)}, lay,
-                     run, theme, textures);
+                     run, theme);
         return;
     case MdRunKind::Text:
         DrawTextRun(canvas, rx, ry, lay, run, theme);
@@ -1607,8 +1602,7 @@ namespace
 {
 void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float draw_y,
                       const MarkdownLayout& layout, const MdLayoutLine& line,
-                      const ui::UITheme& theme, const UITextureBank* textures,
-                      std::string_view lower_q, bool is_active)
+                      const ui::UITheme& theme, std::string_view lower_q, bool is_active)
 {
     if (is_active || LineMatchesLower(layout, line, lower_q))
     {
@@ -1621,7 +1615,7 @@ void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float dr
         const std::uint32_t ridx = line.run_start + ri;
         if (ridx < layout.runs.size())
         {
-            DrawRun(canvas, area.x0, draw_y, layout, layout.runs[ridx], theme, textures);
+            DrawRun(canvas, area.x0, draw_y, layout, layout.runs[ridx], theme);
         }
     }
 }
@@ -1629,8 +1623,7 @@ void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float dr
 
 void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
                   const MarkdownLayout& layout, const ui::UITheme& theme,
-                  const UITextureBank* textures, std::string_view search_query,
-                  int active_match_line)
+                  std::string_view search_query, int active_match_line)
 {
     if (area.Empty())
     {
@@ -1652,8 +1645,8 @@ void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll
         {
             break;
         }
-        DrawMarkdownLine(canvas, area, area.y0 + (line.y - view_top), layout, line, theme, textures,
-                         lower_q, std::cmp_equal(li, active_match_line));
+        DrawMarkdownLine(canvas, area, area.y0 + (line.y - view_top), layout, line, theme, lower_q,
+                         std::cmp_equal(li, active_match_line));
     }
     canvas.PopClipRect();
 }

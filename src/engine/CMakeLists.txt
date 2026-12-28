@@ -11,7 +11,6 @@ bof3_add_library(
         settings/settings_gameplay.cpp
         settings/settings_io.cpp
         settings/settings_meta.cpp
-        settings/settings_registry.cpp
         settings/settings_scene.cpp
         settings/settings_table.cpp
         settings/settings_updates.cpp
@@ -27,7 +26,6 @@ bof3_add_library(
         settings/paths.h
         settings/setting_text.h
         settings/settings_meta.h
-        settings/settings_registry.h
         settings/settings_table.h
         settings/ui_settings.h
         settings/video_settings.h
@@ -68,13 +66,11 @@ set(_engine_core_sources
     dev/inspector_model.cpp
     diagnostics/crash.cpp
     diagnostics/crash_symbolize.cpp
-    diagnostics/flight_replay.cpp
     feedback/feedback.cpp
     hud_layout.cpp
     input/input_script.cpp
     media/brightmap_rules.cpp
     media/texture_decode_cache.cpp
-    native_mod_loader.cpp
     diagnostics/metrics.cpp
     saves/save_cli.cpp
     saves/saves.cpp
@@ -94,23 +90,18 @@ set(_engine_core_headers
     dev/inspector_model.h
     diagnostics/audio_recorder.h
     diagnostics/crash.h
-    diagnostics/flight_replay.h
-    diagnostics/format_stack.h
     diagnostics/metrics.h
     diagnostics/observe.h
     diagnostics/spu_log.h
-    engine_events.h
     feedback/feedback.h
     feedback/feedback_sinks.h
     hud_layout.h
     input/actions.h
     input/host_input.h
-    localization.h
     media/brightmap_rules.h
     media/opening.h
     media/texture_decode_cache.h
     media/textures.h
-    native_mod_loader.h
     saves/save_cli.h
     saves/saves.h
     worker.h
@@ -126,7 +117,6 @@ if(ENHANCED_HAS_SDL)
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
         feedback/data_mechanic_catalog.cpp
-        mod_manifest.cpp
     )
     list(
         APPEND _engine_core_headers

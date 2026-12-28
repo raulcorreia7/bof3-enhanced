@@ -207,12 +207,6 @@ void Canvas::CircleFilled(Vec2 center, float radius, Color32 col) const
     m_backend->AddCircleFilled(center, radius, col);
 }
 
-void Canvas::ConcavePolyFilled(std::span<const Vec2> pts, Color32 col) const
-{
-    m_backend->SetLayer(m_layer);
-    m_backend->AddConcavePolyFilled(pts, col);
-}
-
 void Canvas::Polyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed) const
 {
     m_backend->SetLayer(m_layer);

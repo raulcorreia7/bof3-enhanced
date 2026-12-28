@@ -1,11 +1,11 @@
 #pragma once
 
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "ui/menu/menu_contracts.h" // IWYU pragma: export
 #include "ui/screens/menu.h"
+#include "ui/toolkit/localization.h"
 
 #include <cstddef>
 #include <cstdint>

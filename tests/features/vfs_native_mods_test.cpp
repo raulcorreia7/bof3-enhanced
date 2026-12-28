@@ -6,9 +6,9 @@
 #include "base/math/hash.h"
 #include "engine/assets/asset_source.h"
 #include "engine/media/image_decode.h"
-#include "engine/native_mod_loader.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "features/mods/native_mod_loader.h"
 #include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
@@ -498,24 +498,24 @@ void TestGameModuleCliValidation()
 bool s_mock_open_called = false;
 bool s_mock_shutdown_called = false;
 
-bool MockNativeModInit(const runtime::NativeModHost* host, runtime::NativeModDescriptor* out)
+bool MockNativeModInit(const modding::NativeModHost* host, modding::NativeModDescriptor* out)
 {
-    if (host == nullptr || out == nullptr || host->magic != runtime::kNativeModMagic ||
-        host->abi_version != runtime::kNativeModABIVersion)
+    if (host == nullptr || out == nullptr || host->magic != modding::kNativeModMagic ||
+        host->abi_version != modding::kNativeModABIVersion)
     {
         return false;
     }
-    out->magic = runtime::kNativeModMagic;
-    out->abi_version = runtime::kNativeModABIVersion;
-    out->struct_size = sizeof(runtime::NativeModDescriptor);
+    out->magic = modding::kNativeModMagic;
+    out->abi_version = modding::kNativeModABIVersion;
+    out->struct_size = sizeof(modding::NativeModDescriptor);
     out->plugin_name = "mock-native-plugin";
     out->plugin_version = "1.0.0";
     out->on_shutdown = []() noexcept { s_mock_shutdown_called = true; };
     return true;
 }
 
-bool MockNativeModInvalidDescriptorInit(const runtime::NativeModHost* host,
-                                        runtime::NativeModDescriptor* out)
+bool MockNativeModInvalidDescriptorInit(const modding::NativeModHost* host,
+                                        modding::NativeModDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
@@ -547,7 +547,7 @@ void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
     s_mock_open_called = false;
     s_mock_shutdown_called = false;
     std::string error;
-    const auto loaded = runtime::LoadedNativeMod::Load(
+    const auto loaded = modding::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -563,7 +563,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
     // 1. Default policy (no --allow-native-mods): STRICTLY REFUSED, ops.open NEVER called.
     s_mock_open_called = false;
     std::string error;
-    const auto blocked_default = runtime::LoadedNativeMod::Load(
+    const auto blocked_default = modding::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = false, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -573,7 +573,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
 
     // 2. Untrusted Mod Store .pk4 pack: STRICTLY REFUSED even if --allow-native-mods is passed.
     s_mock_open_called = false;
-    const auto blocked_pk4 = runtime::LoadedNativeMod::Load(
+    const auto blocked_pk4 = modding::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = true}, mock_ops,
         error);
@@ -582,7 +582,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
 
     // 3. --vanilla mode: STRICTLY REFUSED even if --allow-native-mods is passed.
     s_mock_open_called = false;
-    const auto blocked_vanilla = runtime::LoadedNativeMod::Load(
+    const auto blocked_vanilla = modding::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = true, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -597,7 +597,7 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root, const modding::Nat
     s_mock_shutdown_called = false;
     std::string error;
     {
-        const auto loaded = runtime::LoadedNativeMod::Load(
+        const auto loaded = modding::LoadedNativeMod::Load(
             mod_root, "custom-hook", spec,
             {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
             error);
@@ -691,12 +691,12 @@ void TestAllowNativeModsTrustGate()
 }
 
 #ifdef ENHANCED_PK4
-void VerifyPk4NativeExtractAndLoad(const runtime::NativeExtractRequest& req,
+void VerifyPk4NativeExtractAndLoad(const modding::NativeExtractRequest& req,
                                    const modding::NativePluginSpec& native_spec,
-                                   const runtime::NativeModPolicy& ok_policy, std::string_view sha)
+                                   const modding::NativeModPolicy& ok_policy, std::string_view sha)
 {
     std::string error;
-    const auto extracted = runtime::ExtractNativeModFromPk4(req, ok_policy, error);
+    const auto extracted = modding::ExtractNativeModFromPk4(req, ok_policy, error);
     CHECK(extracted.has_value());
     if (!extracted)
     {
@@ -714,7 +714,7 @@ void VerifyPk4NativeExtractAndLoad(const runtime::NativeExtractRequest& req,
     CHECK_FALSE(static_cast<bool>(ec));
     CHECK((perms & fs::perms::owner_all) == fs::perms::owner_all);
   #endif
-    const auto cached = runtime::ExtractNativeModFromPk4(req, ok_policy, error);
+    const auto cached = modding::ExtractNativeModFromPk4(req, ok_policy, error);
     CHECK(cached.has_value());
     if (cached)
     {
@@ -732,16 +732,16 @@ void VerifyPk4NativeExtractAndLoad(const runtime::NativeExtractRequest& req,
         { return reinterpret_cast<runtime::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
         .close = [](void*) noexcept {},
     };
-    const auto loaded = runtime::LoadedNativeMod::LoadFromPk4(
+    const auto loaded = modding::LoadedNativeMod::LoadFromPk4(
         req.archive_path, req.cache_root, "pk4-hook", native_spec, ok_policy, mock_ops, error);
     CHECK(loaded.has_value());
 }
 #endif
 
-void CheckPk4NativePolicyRejections(const runtime::NativeExtractRequest& req)
+void CheckPk4NativePolicyRejections(const modding::NativeExtractRequest& req)
 {
     std::string error;
-    const std::array<runtime::NativeModPolicy, 4> blocked{{
+    const std::array<modding::NativeModPolicy, 4> blocked{{
         {.allow_native_mods = false, .vanilla = false, .hardcore = false},
         {.allow_native_mods = true, .vanilla = true, .hardcore = false},
         {.allow_native_mods = true, .vanilla = false, .hardcore = true},
@@ -752,20 +752,20 @@ void CheckPk4NativePolicyRejections(const runtime::NativeExtractRequest& req)
     }};
     for (const auto& policy : blocked)
     {
-        CHECK(!runtime::ExtractNativeModFromPk4(req, policy, error).has_value());
+        CHECK(!modding::ExtractNativeModFromPk4(req, policy, error).has_value());
     }
 }
 
 void TestPk4NativeExtractionAndHardcoreGate()
 {
     const TempDir tmp("pk4-native");
-    const std::string entry = runtime::DefaultPk4NativeEntryPath();
+    const std::string entry = modding::DefaultPk4NativeEntryPath();
     const std::string_view payload = "fake-native-pk4-binary-payload";
     const std::string sha = runtime::ComputeTogglesDigest(payload);
     const std::string manifest =
         std::string("api_version = 1\nid = \"pk4-hook\"\nname = \"PK4 Hook\"\n[native]\n"
                     "entry = \"EngineNativeModInit\"\n[native.platforms]\n\"") +
-        std::string(runtime::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
+        std::string(modding::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
     const auto parsed_spec = ParseNativeSpec(manifest);
     CHECK(parsed_spec.has_value());
     if (!parsed_spec)
@@ -780,7 +780,7 @@ void TestPk4NativeExtractionAndHardcoreGate()
         {entry, payload},
     }};
     WriteStoredPk4(pk4, files);
-    const runtime::NativeExtractRequest req{
+    const modding::NativeExtractRequest req{
         .archive_path = pk4,
         .cache_root = tmp.path / "cache",
         .mod_id = "pk4-hook",
@@ -788,14 +788,14 @@ void TestPk4NativeExtractionAndHardcoreGate()
         .expected_sha256 = sha,
     };
     CheckPk4NativePolicyRejections(req);
-    runtime::NativeExtractRequest bad_sha = req;
+    modding::NativeExtractRequest bad_sha = req;
     bad_sha.expected_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
-    const runtime::NativeModPolicy ok_policy{.allow_native_mods = true,
+    const modding::NativeModPolicy ok_policy{.allow_native_mods = true,
                                              .vanilla = false,
                                              .from_untrusted_pack = false,
                                              .hardcore = false};
     std::string error;
-    CHECK(!runtime::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
+    CHECK(!modding::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
 #ifdef ENHANCED_PK4
     VerifyPk4NativeExtractAndLoad(req, native_spec, ok_policy, sha);
 #else

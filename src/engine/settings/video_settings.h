@@ -89,7 +89,6 @@ struct VideoSettings
     int experimental_shadow_mode = 0;
     int experimental_spell_aura_mode = 0;
     int ambient_particles = 0;
-    bool area_atmospheres = false;
     int water_effects = 0;
     int day_night_cycle = 0;
     int weather = 0;

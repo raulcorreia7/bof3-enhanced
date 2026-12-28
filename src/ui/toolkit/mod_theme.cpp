@@ -1,7 +1,6 @@
 #include "ui/toolkit/mod_theme.h"
 
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>
@@ -426,51 +425,6 @@ bool ApplyModTheme(std::string_view toml)
 std::uint64_t ThemeRevision() noexcept
 {
     return s_theme_revision.load(std::memory_order_acquire);
-}
-
-namespace
-{
-bool RegisterOneThemeSprite(ui::Backend* backend, ui::UITextureBank& bank,
-                            const TextureFieldSpec& spec, const ui::ThemeSpriteOverrides& overrides,
-                            const ThemeAssetReader& read_asset)
-{
-    const std::string& path = overrides.*(spec.sprite);
-    if (path.empty())
-    {
-        return true;
-    }
-    const auto bytes = read_asset(path);
-    if (!bytes || bytes->empty())
-    {
-        return false;
-    }
-    const float border_px = spec.border != nullptr ? overrides.*(spec.border) : 0.0F;
-    const std::optional<ui::BorderInsets> slice =
-        border_px > 0.0F ? std::optional<ui::BorderInsets>(ui::BorderInsets::All(border_px))
-                         : std::nullopt;
-    const std::span<const std::uint8_t> encoded(
-        reinterpret_cast<const std::uint8_t*>(bytes->data()), bytes->size());
-    return bank.RegisterEncoded(backend, path, encoded, ui::SpriteFilter::Nearest, slice);
-}
-} // namespace
-
-bool RegisterThemeSprites(ui::Backend* backend, ui::UITextureBank& bank,
-                          const ui::ThemeSpriteOverrides& overrides,
-                          const ThemeAssetReader& read_asset)
-{
-    if (!read_asset)
-    {
-        return false;
-    }
-    bool all_ok = true;
-    for (const auto& spec : kTextureFields)
-    {
-        if (!RegisterOneThemeSprite(backend, bank, spec, overrides, read_asset))
-        {
-            all_ok = false;
-        }
-    }
-    return all_ok;
 }
 
 std::shared_ptr<const UITheme> ActiveModTheme()

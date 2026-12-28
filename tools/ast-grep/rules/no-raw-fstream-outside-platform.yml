@@ -14,9 +14,9 @@ files:
   - "src/ui/**"
 ignores:
   - "src/base/os/os.cpp"
-  - "src/base/os/os_linux.cpp"
-  - "src/base/os/os_posix.cpp"
-  - "src/base/os/os_symbolize_linux.cpp"
+  - "src/base/os/linux/os.cpp"
+  - "src/base/os/posix/os.cpp"
+  - "src/base/os/linux/symbolize.cpp"
 rule:
   kind: qualified_identifier
   regex: '^std::(ifstream|ofstream|fstream)$'

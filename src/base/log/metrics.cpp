@@ -25,8 +25,6 @@ constexpr double kPercentileP50 = 0.50;
 constexpr double kPercentileP95 = 0.95;
 constexpr double kPercentileP99 = 0.99;
 constexpr double kPercentileP999 = 0.999;
-constexpr std::uint64_t kSlotBits = 8U;
-constexpr std::uint64_t kSlotMask = (1ULL << kSlotBits) - 1ULL;
 
 thread_local bool s_is_frame_thread = false;
 
@@ -46,11 +44,6 @@ constexpr std::array<const char*, kSubsystemCount> kSubsystemNames = {
     return ClampUs((ns + (kNsPerUs - 1ULL)) / kNsPerUs);
 }
 
-[[nodiscard]] std::uint64_t ElapsedNs(std::uint64_t later, std::uint64_t earlier) noexcept
-{
-    return later > earlier ? later - earlier : 0ULL;
-}
-
 [[nodiscard]] std::uint32_t Percentile(const std::uint32_t* sorted, std::size_t count,
                                        double fraction) noexcept
 {
@@ -65,70 +58,6 @@ constexpr std::array<const char*, kSubsystemCount> kSubsystemNames = {
         index = count - 1U;
     }
     return sorted[index];
-}
-
-[[nodiscard]] InteractionDistribution
-MakeDistribution(const std::vector<std::uint32_t>& values) noexcept
-{
-    InteractionDistribution out{};
-    if (values.empty())
-    {
-        return out;
-    }
-    const std::uint32_t* data = values.data();
-    const std::size_t count = values.size();
-    out.p50 = Percentile(data, count, kPercentileP50);
-    out.p95 = Percentile(data, count, kPercentileP95);
-    out.p99 = Percentile(data, count, kPercentileP99);
-    out.p999 = Percentile(data, count, kPercentileP999);
-    out.max = data[count - 1U];
-    return out;
-}
-
-void FillInteractionDistributions(const std::vector<InteractionRecord>& records,
-                                  InteractionSummary& summary) noexcept
-{
-    std::vector<std::uint32_t> values;
-    values.reserve(records.size());
-    const auto fill = [&](const auto& getter, InteractionDistribution& out) noexcept
-    {
-        values.clear();
-        for (const InteractionRecord& record : records)
-        {
-            values.push_back(getter(record));
-        }
-        std::ranges::sort(values);
-        out = MakeDistribution(values);
-    };
-    fill([](const InteractionRecord& record) { return record.total_us; }, summary.total_us);
-    fill([](const InteractionRecord& record) { return record.queued_us; }, summary.queued_us);
-    fill([](const InteractionRecord& record) { return record.mapping_us; }, summary.mapping_us);
-    fill([](const InteractionRecord& record) { return record.tick_wait_us; }, summary.tick_wait_us);
-    fill([](const InteractionRecord& record) { return record.simulation_us; },
-         summary.simulation_us);
-    fill([](const InteractionRecord& record) { return record.present_wait_us; },
-         summary.present_wait_us);
-    fill([](const InteractionRecord& record) { return record.total_frames; }, summary.total_frames);
-    fill([](const InteractionRecord& record) { return record.tick_wait_frames; },
-         summary.tick_wait_frames);
-    fill([](const InteractionRecord& record) { return record.present_wait_frames; },
-         summary.present_wait_frames);
-}
-
-void FillInteractionDerived(InteractionRecord& record) noexcept
-{
-    record.queued_us = ToUsValue(ElapsedNs(record.observed_ns, record.source_ns));
-    record.mapping_us = ToUsValue(ElapsedNs(record.mapped_ns, record.observed_ns));
-    record.tick_wait_us = ToUsValue(ElapsedNs(record.consumed_ns, record.mapped_ns));
-    record.simulation_us = ToUsValue(ElapsedNs(record.simulated_ns, record.consumed_ns));
-    record.present_wait_us = ToUsValue(ElapsedNs(record.presented_ns, record.simulated_ns));
-    record.total_us = ToUsValue(ElapsedNs(record.presented_ns, record.source_ns));
-    record.total_frames =
-        static_cast<std::uint32_t>(ElapsedNs(record.presented_frame, record.start_frame));
-    record.tick_wait_frames =
-        static_cast<std::uint32_t>(ElapsedNs(record.consumed_frame, record.mapped_frame));
-    record.present_wait_frames =
-        static_cast<std::uint32_t>(ElapsedNs(record.presented_frame, record.simulated_frame));
 }
 
 [[nodiscard]] const char* ReadEnvText(const char* name) noexcept
@@ -183,40 +112,6 @@ struct PlainRecord
     std::array<std::uint32_t, kSubsystemCount> async{};
 };
 
-struct ActiveInteraction
-{
-    bool active = false;
-    InteractionToken token = 0;
-    std::uint32_t id = 0;
-    std::uint64_t source_ns = 0;
-    std::uint64_t observed_ns = 0;
-    std::uint64_t mapped_ns = 0;
-    std::uint64_t consumed_ns = 0;
-    std::uint64_t simulated_ns = 0;
-    std::uint64_t start_frame = 0;
-    std::uint64_t mapped_frame = 0;
-    std::uint64_t consumed_frame = 0;
-    std::uint64_t simulated_frame = 0;
-};
-
-struct StoredInteraction
-{
-    std::atomic<std::uint32_t> seq{0};
-    std::atomic<std::uint64_t> index{0};
-    std::atomic<std::uint32_t> id{0};
-    std::atomic<std::uint64_t> source_ns{0};
-    std::atomic<std::uint64_t> observed_ns{0};
-    std::atomic<std::uint64_t> mapped_ns{0};
-    std::atomic<std::uint64_t> consumed_ns{0};
-    std::atomic<std::uint64_t> simulated_ns{0};
-    std::atomic<std::uint64_t> presented_ns{0};
-    std::atomic<std::uint64_t> start_frame{0};
-    std::atomic<std::uint64_t> mapped_frame{0};
-    std::atomic<std::uint64_t> consumed_frame{0};
-    std::atomic<std::uint64_t> simulated_frame{0};
-    std::atomic<std::uint64_t> presented_frame{0};
-};
-
 struct MetricsState
 {
     std::array<StoredRecord, Metrics::kCapacity> records{};
@@ -245,15 +140,6 @@ struct MetricsState
     std::uint32_t pause_depth = 0;
     bool frame_started = false;
     std::uint64_t guard_threshold_ns = Metrics::kDefaultGuardThresholdNs;
-
-    // Interaction tickets are opened and advanced on the frame thread; only
-    // completed records enter the seqlock ring read by report/HUD callers.
-    std::array<ActiveInteraction, Metrics::kInteractionSlots> interactions{};
-    std::array<StoredInteraction, Metrics::kInteractionCapacity> interaction_records{};
-    std::atomic<std::uint64_t> interaction_total{0};
-    std::atomic<std::uint64_t> interaction_dropped{0};
-    std::uint64_t interaction_generation = 0;
-    std::uint32_t next_interaction_id = 0;
 };
 
 MetricsState s_state;
@@ -273,20 +159,10 @@ void ResetStoredRecords() noexcept
             record.async[i].store(0U, std::memory_order_relaxed);
         }
     }
-    for (auto& record : s_state.interaction_records)
-    {
-        record.seq.store(0U, std::memory_order_relaxed);
-        record.index.store(0ULL, std::memory_order_relaxed);
-    }
-    s_state.interactions = {};
 }
 
 void ResetCounters() noexcept
 {
-    s_state.interaction_total.store(0ULL, std::memory_order_relaxed);
-    s_state.interaction_dropped.store(0ULL, std::memory_order_relaxed);
-    s_state.interaction_generation = 0ULL;
-    s_state.next_interaction_id = 0U;
     s_state.total_frames.store(0ULL, std::memory_order_relaxed);
     s_state.over_budget_frames.store(0ULL, std::memory_order_relaxed);
     s_state.frame_number.store(0ULL, std::memory_order_relaxed);
@@ -304,104 +180,6 @@ void ResetCounters() noexcept
         s_state.total_ops[i].store(0ULL, std::memory_order_relaxed);
         s_state.total_bytes[i].store(0ULL, std::memory_order_relaxed);
     }
-}
-
-ActiveInteraction* FindInteraction(InteractionToken token) noexcept
-{
-    const std::uint64_t encoded = token & kSlotMask;
-    if (token == 0U || encoded == 0U)
-    {
-        return nullptr;
-    }
-    const auto slot_index = static_cast<std::size_t>(encoded - 1ULL);
-    if (slot_index >= Metrics::kInteractionSlots)
-    {
-        return nullptr;
-    }
-    ActiveInteraction& slot = s_state.interactions[slot_index];
-    return slot.active && slot.token == token ? &slot : nullptr;
-}
-
-void StoreInteraction(const ActiveInteraction& interaction, std::uint64_t presented_ns,
-                      std::uint64_t sequence) noexcept
-{
-    StoredInteraction& slot = s_state.interaction_records[static_cast<std::size_t>(
-        sequence % Metrics::kInteractionCapacity)];
-    const std::uint32_t seq = slot.seq.load(std::memory_order_relaxed);
-    slot.seq.store(seq + 1U, std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_release);
-    slot.index.store(sequence, std::memory_order_relaxed);
-    slot.id.store(interaction.id, std::memory_order_relaxed);
-    slot.source_ns.store(interaction.source_ns, std::memory_order_relaxed);
-    slot.observed_ns.store(interaction.observed_ns, std::memory_order_relaxed);
-    slot.mapped_ns.store(interaction.mapped_ns, std::memory_order_relaxed);
-    slot.consumed_ns.store(interaction.consumed_ns, std::memory_order_relaxed);
-    slot.simulated_ns.store(interaction.simulated_ns, std::memory_order_relaxed);
-    slot.presented_ns.store(presented_ns, std::memory_order_relaxed);
-    slot.start_frame.store(interaction.start_frame, std::memory_order_relaxed);
-    slot.mapped_frame.store(interaction.mapped_frame, std::memory_order_relaxed);
-    slot.consumed_frame.store(interaction.consumed_frame, std::memory_order_relaxed);
-    slot.simulated_frame.store(interaction.simulated_frame, std::memory_order_relaxed);
-    slot.presented_frame.store(s_state.frame_number.load(std::memory_order_relaxed),
-                               std::memory_order_relaxed);
-    slot.seq.store(seq + 2U, std::memory_order_release);
-}
-
-bool ReadInteractionRaw(const StoredInteraction& slot, std::uint64_t sequence,
-                        InteractionRecord& out) noexcept
-{
-    for (int attempt = 0; attempt < kMaxSeqlockAttempts; ++attempt)
-    {
-        const std::uint32_t seq1 = slot.seq.load(std::memory_order_acquire);
-        if (seq1 == 0U)
-        {
-            return false;
-        }
-        if ((seq1 & 1U) != 0U)
-        {
-            continue;
-        }
-        if (slot.index.load(std::memory_order_relaxed) != sequence)
-        {
-            return false;
-        }
-        InteractionRecord record{};
-        record.valid = true;
-        record.id = slot.id.load(std::memory_order_relaxed);
-        record.source_ns = slot.source_ns.load(std::memory_order_relaxed);
-        record.observed_ns = slot.observed_ns.load(std::memory_order_relaxed);
-        record.mapped_ns = slot.mapped_ns.load(std::memory_order_relaxed);
-        record.consumed_ns = slot.consumed_ns.load(std::memory_order_relaxed);
-        record.simulated_ns = slot.simulated_ns.load(std::memory_order_relaxed);
-        record.presented_ns = slot.presented_ns.load(std::memory_order_relaxed);
-        record.start_frame = slot.start_frame.load(std::memory_order_relaxed);
-        record.mapped_frame = slot.mapped_frame.load(std::memory_order_relaxed);
-        record.consumed_frame = slot.consumed_frame.load(std::memory_order_relaxed);
-        record.simulated_frame = slot.simulated_frame.load(std::memory_order_relaxed);
-        record.presented_frame = slot.presented_frame.load(std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_acquire);
-        const std::uint32_t seq2 = slot.seq.load(std::memory_order_relaxed);
-        if (seq1 == seq2)
-        {
-            out = record;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool LoadInteraction(std::uint64_t sequence, InteractionRecord& out) noexcept
-{
-    const StoredInteraction& slot = s_state.interaction_records[static_cast<std::size_t>(
-        sequence % Metrics::kInteractionCapacity)];
-    InteractionRecord record{};
-    if (!ReadInteractionRaw(slot, sequence, record))
-    {
-        return false;
-    }
-    FillInteractionDerived(record);
-    out = record;
-    return true;
 }
 
 void StoreRecord(const PlainRecord& record, std::uint64_t frame_number) noexcept
@@ -788,173 +566,6 @@ bool Metrics::HotPathGuard() const noexcept
 std::uint32_t Metrics::LastActiveUs() const noexcept
 {
     return s_state.last_active_us.load(std::memory_order_relaxed);
-}
-
-InteractionToken Metrics::BeginInteraction(std::uint64_t source_timestamp_ns) noexcept
-{
-    const std::uint64_t now = NowNs();
-    std::uint64_t source = source_timestamp_ns;
-    if (source == 0U || source > now)
-    {
-        source = now;
-    }
-    std::size_t slot_index = kInteractionSlots;
-    for (std::size_t i = 0; i < kInteractionSlots; ++i)
-    {
-        if (!s_state.interactions[i].active)
-        {
-            slot_index = i;
-            break;
-        }
-    }
-    if (slot_index == kInteractionSlots)
-    {
-        slot_index = 0;
-        std::uint64_t oldest = std::numeric_limits<std::uint64_t>::max();
-        for (std::size_t i = 0; i < kInteractionSlots; ++i)
-        {
-            if (s_state.interactions[i].observed_ns < oldest)
-            {
-                oldest = s_state.interactions[i].observed_ns;
-                slot_index = i;
-            }
-        }
-        s_state.interaction_dropped.fetch_add(1U, std::memory_order_relaxed);
-    }
-    ++s_state.interaction_generation;
-    const std::uint64_t token = (s_state.interaction_generation << kSlotBits) |
-                                (static_cast<std::uint64_t>(slot_index) + 1ULL);
-    ActiveInteraction& slot = s_state.interactions[slot_index];
-    slot = {};
-    slot.active = true;
-    slot.token = token;
-    slot.id = ++s_state.next_interaction_id;
-    if (slot.id == 0U)
-    {
-        slot.id = ++s_state.next_interaction_id;
-    }
-    slot.source_ns = source;
-    slot.observed_ns = now;
-    slot.start_frame = s_state.frame_number.load(std::memory_order_relaxed);
-    return slot.token;
-}
-
-bool Metrics::MarkInteractionMapped(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->mapped_ns != 0U)
-    {
-        return false;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->observed_ns);
-    slot->mapped_ns = now;
-    slot->mapped_frame = s_state.frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionConsumed(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->consumed_ns != 0U)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->mapped_ns);
-    slot->consumed_ns = now;
-    slot->consumed_frame = s_state.frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionSimulated(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr || slot->simulated_ns != 0U)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    if (slot->consumed_ns == 0U)
-    {
-        slot->consumed_ns = slot->mapped_ns;
-        slot->consumed_frame = slot->mapped_frame;
-    }
-    const std::uint64_t now = std::max(NowNs(), slot->consumed_ns);
-    slot->simulated_ns = now;
-    slot->simulated_frame = s_state.frame_number.load(std::memory_order_relaxed);
-    return true;
-}
-
-bool Metrics::MarkInteractionPresented(InteractionToken token) noexcept
-{
-    ActiveInteraction* slot = FindInteraction(token);
-    if (slot == nullptr)
-    {
-        return false;
-    }
-    if (slot->mapped_ns == 0U)
-    {
-        slot->mapped_ns = slot->observed_ns;
-        slot->mapped_frame = slot->start_frame;
-    }
-    if (slot->consumed_ns == 0U)
-    {
-        slot->consumed_ns = slot->mapped_ns;
-        slot->consumed_frame = slot->mapped_frame;
-    }
-    if (slot->simulated_ns == 0U)
-    {
-        slot->simulated_ns = slot->consumed_ns;
-        slot->simulated_frame = slot->consumed_frame;
-    }
-    const std::uint64_t presented_ns = std::max(NowNs(), slot->simulated_ns);
-    const std::uint64_t sequence = s_state.interaction_total.load(std::memory_order_relaxed);
-    StoreInteraction(*slot, presented_ns, sequence);
-    slot->active = false;
-    slot->token = 0;
-    s_state.interaction_total.store(sequence + 1ULL, std::memory_order_release);
-    return true;
-}
-
-InteractionRecord Metrics::LastInteraction() const noexcept
-{
-    InteractionRecord out{};
-    const std::uint64_t total = s_state.interaction_total.load(std::memory_order_acquire);
-    if (total == 0U)
-    {
-        return out;
-    }
-    if (!LoadInteraction(total - 1ULL, out))
-    {
-        return InteractionRecord{};
-    }
-    return out;
-}
-
-InteractionSummary Metrics::ComputeInteractionSummary(std::size_t max_records) const noexcept
-{
-    InteractionSummary summary{};
-    const std::uint64_t total = s_state.interaction_total.load(std::memory_order_acquire);
-    summary.total_interactions = total;
-    summary.dropped = s_state.interaction_dropped.load(std::memory_order_relaxed);
-    const auto records = CollectRecentRecords<InteractionRecord>(
-        total, kInteractionCapacity, max_records,
-        [](std::uint64_t seq, InteractionRecord& out) { return LoadInteraction(seq, out); });
-    summary.count = static_cast<std::uint32_t>(records.size());
-    if (records.empty())
-    {
-        return summary;
-    }
-    FillInteractionDistributions(records, summary);
-    return summary;
 }
 
 FrameMetrics Metrics::LastFrame() const noexcept

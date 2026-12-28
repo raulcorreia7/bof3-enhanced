@@ -15,9 +15,9 @@ files:
   - "src/ui/**"
 ignores:
   - "src/base/os/os.cpp"
-  - "src/base/os/os_posix.cpp"
-  - "src/base/os/os_wasm.cpp"
-  - "src/base/os/os_win32.cpp"
+  - "src/base/os/posix/os.cpp"
+  - "src/base/os/wasm/os.cpp"
+  - "src/base/os/win32/os.cpp"
 rule:
   kind: call_expression
   has:

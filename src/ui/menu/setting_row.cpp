@@ -1,10 +1,10 @@
 #include "ui/menu/setting_row.h"
 
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "ui/screens/menu.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>

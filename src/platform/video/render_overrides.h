@@ -185,8 +185,6 @@ void SetRenderAtmosphereOverride(const RenderAtmosphereOverride& patch);
 void ClearRenderAtmosphereOverride();
 void SetRenderAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereOverride& patch);
 void ClearRenderAreaAtmosphere(std::uint16_t area_id);
-void SetBuiltinAreaAtmosphere(std::uint16_t area_id, std::string_view preset_name);
-void ClearBuiltinAreaAtmosphere();
 [[nodiscard]] RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept;
 [[nodiscard]] RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept;
 
@@ -209,13 +207,7 @@ void ReloadRenderOverrides();
 [[nodiscard]] RenderMaterialProfile
 ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
 [[nodiscard]] bool HasAnyRenderOverrides() noexcept;
-[[nodiscard]] bool HasDynamicRenderLights() noexcept;
-[[nodiscard]] bool HasRenderVRAMLightRules() noexcept;
 [[nodiscard]] bool HasRenderMaterialOverrides() noexcept;
-[[nodiscard]] std::vector<RenderDynamicLight> GetEffectiveDynamicLights();
-[[nodiscard]] std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out,
-                                                     std::size_t capacity) noexcept;
-[[nodiscard]] std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules();
 [[nodiscard]] std::size_t FillEffectiveVRAMLightRules(RenderVRAMLightRule* out,
                                                       std::size_t capacity) noexcept;
 
@@ -234,12 +226,6 @@ FindLightImpulsePreset(std::string_view name) noexcept;
 void StepRenderLightImpulses(float dt_sec) noexcept;
 void ClearRenderLightImpulses() noexcept;
 [[nodiscard]] std::size_t ActiveRenderLightImpulseCount() noexcept;
-
-[[nodiscard]] bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept;
-[[nodiscard]] bool ShouldSuppressSpellLight(std::uint16_t module_id,
-                                            bool is_non_emissive_status) noexcept;
-[[nodiscard]] std::optional<RenderAtmosphereOverride>
-GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept;
 
 [[nodiscard]] bool ParseRenderOverridesTOML(std::string_view text, RenderOverrides& out);
 

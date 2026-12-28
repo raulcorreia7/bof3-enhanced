@@ -2,6 +2,7 @@
 
 #include "engine/diagnostics/crash.h"
 #include "engine/feedback/feedback.h"
+#include "engine/settings/video_settings.h"
 #include "features/feature_registry.h"
 #include "features/rewind/rewind.h"
 
@@ -138,21 +139,8 @@ class WidescreenController final : public IFeature
 {
 public:
     static constexpr int kDefaultAspectMode = 4;
-    static constexpr int kExtraColsOff = 0;
-    static constexpr int kExtraCols16x10 = 32;
-    static constexpr int kExtraCols16x9 = 54;
-    static constexpr int kExtraCols21x9 = 120;
-    static constexpr int kExtraCols32x10 = 224;
-    static constexpr int kExtraCols32x9 = 267;
-    static constexpr int kExtraColsAuto = -1;
-    static constexpr int kExtraCols18x9 = 80;
 
-    using ApplyFn = void (*)(int aspect_mode, int extra_cols);
     using ApplyPresetFn = void (*)(int aspect_mode, int widescreen_mode);
-
-    [[nodiscard]] static int ExtraColsForMode(int mode) noexcept;
-
-    void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
     void BindPresetApply(ApplyPresetFn fn) noexcept { m_apply_preset = fn; }
 
@@ -167,10 +155,7 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    [[nodiscard]] int ExtraCols() const noexcept { return ExtraColsForMode(m_widescreen_mode); }
-
 private:
-    ApplyFn m_apply = nullptr;
     ApplyPresetFn m_apply_preset = nullptr;
     int m_aspect_mode = kDefaultAspectMode;
     int m_widescreen_mode = 0;
@@ -178,51 +163,9 @@ private:
 
 struct VideoFilterState
 {
-    int texture_filter = 0;
-    int pixel_art_smoothing = 0;
-    int texture_policy = 0;
-    int output_filter = 1;
-    int post_aa_mode = 0;
-    int display_effect = 0;
-    int radiance_cascades = 0;
-    bool radiance_all_lighting = false;
-    bool diorama_details = false;
-    bool reduced_motion = false;
+    VideoSettings video{};
     bool flash_reduction = false;
     bool impact_motion = false;
-    int soft_shadows = 0;
-    int light_intensity = 65;
-    int light_reach = 80;
-    int shadow_strength = 80;
-    int ambient_occlusion = 0;
-    int rim_lighting = 0;
-    int ambient_particles = 0;
-    int water_effects = 0;
-    int day_night_cycle = 0;
-    int weather = 0;
-    int color_grade = 0;
-    int depth_fog = 0;
-    int scene_detail = 0;
-    int surface_sheen = 0;
-    int bloom = 0;
-    int contact_shadows = 0;
-    int pbr_micro_relief = 0;
-    int spell_impact_fx = 0;
-    int spell_particles = 0;
-    int pbr_shading = 0;
-    int combat_particles = 0;
-    int status_aura_fx = 0;
-    int battle_modern_fx = 0;
-    int experimental_pbr_mode = 0;
-    int experimental_shadow_mode = 0;
-    int experimental_spell_aura_mode = 0;
-    int depth_of_field = 0;
-    int cas_sharpness = 0;
-    int aa_mode = 0;
-    int dither_mode = 0;
-    bool color_24bit = false;
-    bool chroma_smooth = false;
-    bool linear_filter = false;
 };
 
 class VideoFiltersSystem final : public IFeature
@@ -557,13 +500,5 @@ private:
     bool m_allowed = false;
     bool m_enabled = false;
 };
-
-struct FeatureModuleEntry
-{
-    std::string_view name;
-    bool vanilla_off = true;
-};
-
-[[nodiscard]] std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept;
 
 }

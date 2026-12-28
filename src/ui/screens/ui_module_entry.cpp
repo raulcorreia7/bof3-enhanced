@@ -32,7 +32,6 @@ const UIModuleDescriptor kUIDescriptor{
     .module_version = ENHANCED_VERSION,
     .create_overlay = &CreateOverlayInstance,
     .destroy_overlay = &DestroyOverlayInstance,
-    .apply_runtime_settings = &ApplyRuntimeSettings,
     .sync_restored_rng = &SyncRestoredRng,
     .wrong_disc_sentence = &WrongDiscSentence,
     .ask_for_disc = &AskForDisc,

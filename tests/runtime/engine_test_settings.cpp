@@ -10,7 +10,6 @@
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
-#include "engine/settings/settings_registry.h"
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "platform/video/video.h"
@@ -318,7 +317,9 @@ void CheckVanillaSettingsReset(const Settings& mutated)
 
 void CheckRuntimeVideoDefaults(const Settings& def)
 {
-    ui::ApplyRuntimeSettings(def);
+    runtime::Session app;
+    app.settings = def;
+    runtime::ApplyRuntimeSettings(app, false);
     const platform::gfx::VideoConfigSnapshot v = platform::gfx::GetVideoConfigSnapshot();
     CHECK((v.internal_res == kAutoInternalRes && v.aspect_mode == platform::gfx::AspectMode::Fit &&
            v.output_filter == platform::gfx::OutputFilter::PixelArtAA &&
@@ -486,10 +487,10 @@ void CheckSteamDeckLookPreset()
 
 void CheckModernHdCleanScene(const Settings& settings)
 {
-    CHECK((!settings.area_atmospheres && settings.ambient_particles == 0 &&
-           settings.day_night_cycle == 0 && settings.weather == 0 && settings.bloom == 0 &&
-           settings.depth_of_field == 0 && settings.color_grade == 0 && settings.depth_fog == 0 &&
-           settings.rim_lighting == 0 && settings.surface_sheen == 0));
+    CHECK((settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+           settings.weather == 0 && settings.bloom == 0 && settings.depth_of_field == 0 &&
+           settings.color_grade == 0 && settings.depth_fog == 0 && settings.rim_lighting == 0 &&
+           settings.surface_sheen == 0));
     CHECK((settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
            settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
            settings.water_effects == 0 && settings.scene_detail == 0 &&
@@ -504,7 +505,6 @@ void CheckHdPresets(const fs::path& folder)
     settings.widescreen_mode = 1;
     settings.vsync_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
-    settings.area_atmospheres = true;
     settings.radiance_cascades = 2;
     settings.soft_shadows = 2;
     settings.ambient_occlusion = 2;
@@ -1641,20 +1641,6 @@ void CheckCliOverridesAndConfigPath()
     CHECK((!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F));
     fs::remove_all(folder);
     CheckAudioAndFeedbackPresets();
-    ISettingsRegistry& registry = DefaultSettingsRegistry();
-    CHECK(!registry.RegisteredSpecs().empty());
-    CHECK(registry.Find("audio.volume") != nullptr);
-    CHECK(registry.Find("no.such.setting") == nullptr);
-    int notified = 0;
-    const std::uint64_t sub =
-        registry.Subscribe("audio.", [&notified](std::string_view) { ++notified; });
-    std::string reg_err;
-    CHECK(registry.Apply(session, " audio.volume=0.5", &reg_err));
-    CHECK(notified == 1);
-    CHECK(std::abs(session.volume - kHalfVolume) < 0.01F);
-    registry.Unsubscribe(sub);
-    registry.NotifyChanged("audio.volume");
-    CHECK(notified == 1);
 
     const SettingSpec* smooth = FindSetting("video.pixel_art_smoothing");
     CHECK(smooth != nullptr);

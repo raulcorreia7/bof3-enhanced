@@ -1,22 +1,21 @@
 id: no-os-headers-outside-platform
 language: cpp
 severity: error
-message: OS-specific headers must live only in designated link-time OS TUs (*_{linux,macos,win32,posix,posix_scan,wasm,android}.cpp) or src/console/psyq/.
+message: OS-specific headers must live only in per-OS folders (src/base/os/{linux,macos,posix,win32,wasm}/, src/platform/{android,linux,posix,win32}/) or src/console/psyq/.
 files:
   - "src/**"
 ignores:
-  - "src/base/os/*_linux.cpp"
-  - "src/base/os/*_macos.cpp"
-  - "src/base/os/*_win32.cpp"
-  - "src/base/os/*_posix.cpp"
-  - "src/base/os/*_posix_scan.cpp"
-  - "src/base/os/os_posix_stub.cpp"
-  - "src/base/os/*_wasm.cpp"
+  - "src/base/os/linux/**"
+  - "src/base/os/macos/**"
+  - "src/base/os/posix/**"
+  - "src/base/os/win32/**"
+  - "src/base/os/wasm/**"
   - "src/console/psyq/**"
   - "src/console/kernel/kernel.cpp"
-  - "src/platform/android/jni_*.cpp"
-  - "src/platform/net/http_win32.cpp"
-  - "src/platform/window/host_os_android.cpp"
+  - "src/platform/android/**"
+  - "src/platform/linux/**"
+  - "src/platform/posix/**"
+  - "src/platform/win32/**"
   - "src/game/port.h"
 rule:
   kind: preproc_include

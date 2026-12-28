@@ -269,9 +269,6 @@ private:
     std::unique_ptr<OverlayBridge> m_bridge;
 };
 
-void ApplyRuntimeSettings(const runtime::Settings& settings,
-                          platform::audio::IAudioOutput* audio = nullptr);
-
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,

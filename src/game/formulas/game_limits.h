@@ -24,19 +24,10 @@ extern "C"
         GAME_LIMIT_COUNT
     } GameLimit;
 
-    typedef struct GameLimitValues
-    {
-        int32_t values[GAME_LIMIT_COUNT];
-    } GameLimitValues;
-
     const char* GameLimitKey(GameLimit limit);
     int32_t GameLimitDefault(GameLimit limit);
-    int32_t GameLimitHook(GameLimit limit);
-    /* Wide 64-bit variants for Enhanced++ caps above PS1 32-bit limits. */
+    /* Wide 64-bit variant for Enhanced++ caps above PS1 32-bit limits. */
     int64_t GameLimitDefaultWide(GameLimit limit);
-    int64_t GameLimitHookWide(GameLimit limit);
-    void GameLimitDefaultsGet(GameLimitValues* out);
-    void GameLimitHooksGet(GameLimitValues* out);
 
 #ifdef __cplusplus
 }

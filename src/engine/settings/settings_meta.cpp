@@ -347,8 +347,6 @@ constexpr SettingMetadata kMeta[] = {
     {"video.experimental_spell_aura_mode", "display.atmosphere", "Experimental Visuals", 315,
      "!vanilla,developer", "", "experimental spell prism heat haze ground halo rings beams", "",
      false, true, false},
-    {"video.area_atmospheres", "display.atmosphere", "Time & Weather", 501, "never", "",
-     "area atmosphere biome preset override fog experimental", "", false, true, false},
     {"window.width", "display", "Window", 900, "never", "", "", "", false, false, true},
     {"window.height", "display", "Window", 901, "never", "", "", "", false, false, true},
 

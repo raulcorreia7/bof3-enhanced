@@ -4,7 +4,6 @@
 #include "base/log/log_core.h"
 #include "base/math/math.h"
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
@@ -23,6 +22,7 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>

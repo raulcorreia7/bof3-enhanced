@@ -438,6 +438,26 @@ int RollDynamicReinforcementCount(int /*scaling_mode*/, int /*level_offset*/, in
     {
         return 0;
     }
+
+    struct PackCutoffs
+    {
+        int max_wt;
+        std::array<int, 3> cutoffs;
+    };
+
+    const auto eval_cutoffs = [](int roll, const std::array<int, 3>& c) noexcept -> int
+    {
+        if (roll < c[0])
+        {
+            return 0;
+        }
+        if (roll < c[1])
+        {
+            return 1;
+        }
+        return roll < c[2] ? 2 : 3;
+    };
+
     const int roll = RollPackPercent(battle_seed);
     if (pack == kEnemyPackAdaptive)
     {
@@ -446,29 +466,30 @@ int RollDynamicReinforcementCount(int /*scaling_mode*/, int /*level_offset*/, in
         {
             return 0;
         }
-        if (wt <= 4)
+        static constexpr std::array<PackCutoffs, 4> kAdaptiveRows{{
+            {4, {55, 90, 100}},
+            {9, {30, 75, 95}},
+            {14, {20, 55, 85}},
+            {kWorldTierMax, {15, 40, 75}},
+        }};
+        for (const auto& row : kAdaptiveRows)
         {
-            return roll < 55 ? 0 : (roll < 90 ? 1 : 2);
+            if (wt <= row.max_wt)
+            {
+                return eval_cutoffs(roll, row.cutoffs);
+            }
         }
-        if (wt <= 9)
-        {
-            return roll < 30 ? 0 : (roll < 75 ? 1 : (roll < 95 ? 2 : 3));
-        }
-        if (wt <= 14)
-        {
-            return roll < 20 ? 0 : (roll < 55 ? 1 : (roll < 85 ? 2 : 3));
-        }
-        return roll < 15 ? 0 : (roll < 40 ? 1 : (roll < 75 ? 2 : 3));
+        return eval_cutoffs(roll, kAdaptiveRows.back().cutoffs);
     }
     if (pack == kEnemyPackSubtle)
     {
-        return roll < 40 ? 0 : 1;
+        return eval_cutoffs(roll, {40, 100, 100});
     }
     if (pack == kEnemyPackBalanced)
     {
-        return roll < 20 ? 0 : (roll < 65 ? 1 : 2);
+        return eval_cutoffs(roll, {20, 65, 100});
     }
-    return roll < 15 ? 1 : (roll < 55 ? 2 : 3);
+    return eval_cutoffs(roll, {0, 15, 55});
 }
 
 int FieldRegenPresetPercent(int mode, bool& matched) noexcept

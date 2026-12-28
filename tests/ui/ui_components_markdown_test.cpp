@@ -5,9 +5,6 @@
 #include "ui/toolkit/markdown.h"
 #include "ui/toolkit/mod_theme.h"
 #include "ui/toolkit/theme.h"
-#include "ui/toolkit/ui_document.h"
-#include "ui/toolkit/ui_node.h"
-#include "ui/toolkit/ui_state.h"
 #include "ui/toolkit/widgets.h"
 
 #include <cmath>
@@ -171,27 +168,6 @@ void TestMarkdownParsingAndCache()
     CHECK(saw_code_with_text);
     gui.backend->EndFrame();
 
-    // DrawDetailCard must pass base_font_px consistently so layout cache never thrashes.
-    ui::DetailCardSpec card_spec{};
-    card_spec.id = "cache.card";
-    card_spec.title = "Codex";
-    card_spec.markdown = kSampleMarkdown;
-    for (const ui::Vec2 sz : {ui::Vec2{1280.0F, 720.0F}, ui::Vec2{2560.0F, 1440.0F}})
-    {
-        ui::MarkdownLayoutCache card_cache;
-        const ui::UIFrame card_frame = ui::MakeFrame(sz, 1.0F, {});
-        for (int i = 0; i < 5; ++i)
-        {
-            gui.backend->BeginFrame(sz);
-            ui::DrawDetailCard(ui::Canvas(gui.backend.get(), card_frame),
-                               {0.0F, 0.0F, 640.0F, 900.0F}, card_spec, theme, nullptr,
-                               &card_cache);
-            gui.backend->EndFrame();
-        }
-        CHECK(card_cache.ParseCount() == 1U);
-        CHECK(card_cache.LayoutBuildCount() == 1U);
-    }
-
     // FitUIText single-pass UTF-8, multiline, exact-fit, and tiny-width semantics.
     gui.backend->BeginFrame({kW, kH});
     const ui::Canvas fit_canvas(gui.backend.get(), ui::MakeFrame({kW, kH}, 1.0F, {}));
@@ -226,126 +202,6 @@ void TestMarkdownParsingAndCache()
     gui.backend->EndFrame();
 }
 
-void TestUIDataStoreAndFsm()
-{
-    ui::UIDataStore store;
-    const std::uint64_t r0 = store.Revision();
-    store.SetString("hero", "Ryu");
-    store.SetInt("level", 42);
-    store.SetBool("has_kaiser", true);
-    store.SetDouble("progress", 0.75);
-    store.SetList("genes", {"Infinity", "Trance", "Radiance"});
-    CHECK(store.Revision() > r0);
-    const std::uint64_t r_same = store.Revision();
-    store.SetString("hero", "Ryu");
-    CHECK(store.Revision() == r_same);
-    CHECK(store.Interpolate("${hero} Lv.${level} (${genes}) $$100 ${missing}") ==
-          "Ryu Lv.42 (Infinity, Trance, Radiance) $100 ");
-    CHECK(store.Interpolate("unclosed ${oops") == "unclosed ${oops");
-    CHECK((store.EvalCondition("has_kaiser") && !store.EvalCondition("!has_kaiser")));
-    CHECK(store.EvalCondition("hero == \"Ryu\" && level == 42"));
-    CHECK((store.EvalCondition("hero != 'Nina'") && store.EvalCondition("missing || has_kaiser")));
-    CHECK((!store.EvalCondition("missing && has_kaiser") && store.EvalCondition("")));
-
-    ui::ViewStateMachine fsm;
-    CHECK((fsm.IsIdle() && fsm.TransitionTo(ui::ViewState::Loading) && fsm.IsLoading()));
-    CHECK((fsm.TransitionTo(ui::ViewState::Error, "Network timeout") && fsm.IsError()));
-    CHECK((!fsm.TransitionTo(ui::ViewState::Ready) && fsm.IsError()));
-    CHECK((fsm.TransitionTo(ui::ViewState::Loading) && fsm.error_message.empty()));
-    CHECK((fsm.TransitionTo(ui::ViewState::Ready) && fsm.IsReady()));
-}
-
-void TestResponsiveBreakpoints()
-{
-    const auto m43 = ui::ComputeResponsiveMetrics(ui::MakeFrame({640.0F, 480.0F}, 1.0F, {}));
-    const auto m169 = ui::ComputeResponsiveMetrics(ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
-    const auto m219 = ui::ComputeResponsiveMetrics(ui::MakeFrame({2560.0F, 1080.0F}, 1.0F, {}));
-    const auto m329 = ui::ComputeResponsiveMetrics(ui::MakeFrame({5120.0F, 1440.0F}, 1.0F, {}));
-    const auto mport = ui::ComputeResponsiveMetrics(
-        ui::MakeFrame({412.0F, 915.0F}, 1.0F, {}, {12.0F, 48.0F, 400.0F, 880.0F}));
-    CHECK((m43.breakpoint == ui::Breakpoint::Standard && m43.recommended_columns == 2));
-    CHECK((m169.breakpoint == ui::Breakpoint::Standard && m169.recommended_columns == 3));
-    CHECK((m219.breakpoint == ui::Breakpoint::Wide && m219.recommended_columns == 3));
-    CHECK((m329.breakpoint == ui::Breakpoint::Ultrawide && m329.recommended_columns == 4));
-    CHECK((mport.portrait && mport.breakpoint == ui::Breakpoint::Compact &&
-           mport.recommended_columns == 1 && mport.safe.y0 == 48.0F));
-}
-
-void TestUINodeResponsiveLayoutAndScroll()
-{
-    TestResponsiveBreakpoints();
-    ui::UIDataStore store;
-    store.SetBool("show_secret", false);
-    const ui::UINode root = ui::VStack(
-        {
-            ui::HStack(
-                {ui::Card("Left").ID("left").Flex(1.0F), ui::Card("Right").ID("right").Flex(3.0F)},
-                10.0F),
-            ui::Text("Hidden").ID("secret").VisibleWhen("show_secret"),
-            ui::ScrollView({ui::Card("Top").ID("s0").Size(-1.0F, 100.0F),
-                            ui::Card("Mid").ID("s1").Size(-1.0F, 100.0F),
-                            ui::Card("Bot").ID("s2").Size(-1.0F, 100.0F),
-                            ui::Card("Far").ID("s3").Size(-1.0F, 100.0F)},
-                           0.0F, 10.0F)
-                .ID("scroll")
-                .Size(-1.0F, 150.0F),
-        },
-        12.0F);
-    ui::LayoutContext ctx{};
-    ctx.store = &store;
-    ui::LayoutResult res;
-    ui::ComputeLayout(root, {0.0F, 0.0F, 810.0F, 400.0F}, ctx, res);
-    const auto* left = res.FindByID("left");
-    const auto* right = res.FindByID("right");
-    CHECK((left != nullptr && right != nullptr));
-    if (left != nullptr && right != nullptr)
-    {
-        CHECK(right->rect.W() > left->rect.W() * 2.0F);
-    }
-    CHECK(res.FindByID("secret") == nullptr);
-    const auto* s0 = res.FindByID("s0");
-    const auto* s3 = res.FindByID("s3");
-    CHECK((s0 != nullptr && !s0->clipped_out && s3 != nullptr && s3->clipped_out));
-    const std::size_t cap_boxes = res.boxes.capacity();
-    const std::size_t cap_nodes = res.scratch_nodes.capacity();
-    const std::size_t cap_sizes = res.scratch_sizes.capacity();
-    ui::ComputeLayout(root, {0.0F, 0.0F, 810.0F, 400.0F}, ctx, res);
-    CHECK((res.boxes.capacity() == cap_boxes && res.scratch_nodes.capacity() == cap_nodes &&
-           res.scratch_sizes.capacity() == cap_sizes));
-}
-
-constexpr std::string_view kValidUIDoc = R"toml(
-schema = 1
-id = "mod.overview"
-title = "Mod Overview"
-[root]
-kind = "Panel"
-id = "panel"
-[root.style]
-padding = 16
-gap = 10
-[[root.children]]
-kind = "Banner"
-text = "${title}"
-subtitle = "Build ${version}"
-sprite = "banner_art"
-tone = "accent"
-[[root.children]]
-kind = "ProgressBar"
-value = 0.65
-text = "65%"
-tone = "success"
-[[root.children]]
-kind = "Markdown"
-markdown = "## Changelog\n- Added **nine-slice** frames"
-[[root.children]]
-kind = "Button"
-text = "Install"
-action = "mod.install"
-focused = true
-visible_when = "can_install"
-)toml";
-
 constexpr std::string_view kSchema1Theme = R"toml(
 schema = 1
 [ui]
@@ -372,20 +228,8 @@ panel = { sprite = "custom_panel", border = 8 }
 card = "custom_card"
 )toml";
 
-void TestUIDocumentAndSchema1Theme()
+void TestSchema1Theme()
 {
-    CHECK(!ui::LoadUIDocumentTOML("schema = 2\n[root]\nkind = \"VStack\"\n").Ok());
-    CHECK(!ui::LoadUIDocumentTOML("schema = 1\n[root]\nkind = \"BogusWidget\"\n").Ok());
-    const auto loaded = ui::LoadUIDocumentTOML(kValidUIDoc);
-    CHECK(loaded.Ok());
-    if (loaded.document.has_value())
-    {
-        CHECK(loaded.document->id == "mod.overview");
-        CHECK(loaded.document->root.kind == ui::NodeKind::Panel);
-        CHECK(loaded.document->root.children.size() == 4U);
-        CHECK(loaded.document->root.children[2].kind == ui::NodeKind::Markdown);
-        CHECK(loaded.document->root.children[3].action_id == "mod.install");
-    }
     CHECK((ui::ValidateModTheme(kSchema1Theme) && ui::ApplyModTheme(kSchema1Theme)));
     const auto active = ui::ActiveModTheme();
     CHECK((active != nullptr && std::fabs(active->radius_md - 8.0F) < kEps));
@@ -398,10 +242,8 @@ void TestUIDocumentAndSchema1Theme()
 } // namespace
 } // namespace ui_test_suite
 
-TEST_CASE("ui_components_markdown_test: markdown, ui state, layout, and schema1 theme")
+TEST_CASE("ui_components_markdown_test: markdown and schema1 theme")
 {
     ui_test_suite::TestMarkdownParsingAndCache();
-    ui_test_suite::TestUIDataStoreAndFsm();
-    ui_test_suite::TestUINodeResponsiveLayoutAndScroll();
-    ui_test_suite::TestUIDocumentAndSchema1Theme();
+    ui_test_suite::TestSchema1Theme();
 }

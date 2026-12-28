@@ -1,8 +1,6 @@
 #include "ui/screens/overlay.h"
 
-#include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
-#include "console/gpu/precision.h"
 #include "console/kernel/vsync.h"
 #include "console/spu/audio.h"
 
@@ -1698,7 +1696,6 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
     {
         return;
     }
-    ApplyRuntimeSettings(*ov.cfg.host.settings, ov.cfg.host.audio);
     if (ov.cfg.host.input != nullptr)
     {
         ov.cfg.host.input->ApplyTouchSettings(
@@ -1708,13 +1705,11 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
             ov.cfg.host.settings->touch_stick_mode, ov.cfg.host.settings->touch_haptics,
             ov.cfg.host.settings->touch_auto_dim);
     }
-    SyncEffectiveAudio(ov);
-    psx::SetFastCdLoad(ov.cfg.host.force_fast_cd_load || ov.cfg.host.settings->fast_cd_load ||
-                       ov.cfg.host.settings->loading_turbo);
     if (ov.cfg.host.on_settings_changed)
     {
         ov.cfg.host.on_settings_changed();
     }
+    SyncEffectiveAudio(ov);
 }
 
 void SaveCurrentKeybindings(OverlayState& ov)

@@ -58,64 +58,6 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     CHECK(!FindParticleKind("nonexistent_kind").has_value());
 }
 
-TEST_CASE("weather_particles: schema=1 TOML parsing and area overrides")
-{
-    ClearWeatherModOverrides();
-    SetWeatherVanillaDisabled(false);
-
-    WeatherPresetTable table{};
-    const bool ok = ParseWeatherPresetsTOML(R"(
-schema = 1
-
-[weather]
-preset = "rain"
-intensity = 1.25
-wind_x = -0.35
-wind_y = 0.85
-tint_rgb = 0x80B0FF
-light_gain = 1.5
-enabled = true
-
-[area.42]
-preset = "embers"
-intensity = 0.9
-light_gain = 2.0
-)",
-                                            table);
-    CHECK(ok);
-    if (!ok)
-    {
-        return;
-    }
-    CHECK(table.schema == 1U);
-    CHECK(table.global.preset == WeatherPreset::Rain);
-    CHECK(table.global.intensity == doctest::Approx(1.25F));
-    CHECK(table.global.wind_x == doctest::Approx(-0.35F));
-    CHECK(table.global.tint_rgb == 0x80B0FFU);
-    const auto& area_override = table.area_overrides[42];
-    CHECK(area_override.has_value());
-    if (area_override.has_value())
-    {
-        CHECK(area_override->preset == WeatherPreset::Embers);
-        CHECK(area_override->light_gain == doctest::Approx(2.0F));
-    }
-
-    SetPackWeatherTable(table);
-    CHECK(GetEffectiveWeather(0U).preset == WeatherPreset::Rain);
-    CHECK(GetEffectiveWeather(42U).preset == WeatherPreset::Embers);
-
-    SetAreaWeatherOverride(42U, MakeDefaultWeatherConfig(WeatherPreset::Snow, 0.6F));
-    CHECK(GetEffectiveWeather(42U).preset == WeatherPreset::Snow);
-    ClearAreaWeatherOverride(42U);
-    CHECK(GetEffectiveWeather(42U).preset == WeatherPreset::Embers);
-
-    // Reject unsupported schema version.
-    WeatherPresetTable bad{};
-    CHECK(!ParseWeatherPresetsTOML("schema = 99\n[weather]\npreset = \"rain\"\n", bad));
-
-    ClearWeatherModOverrides();
-}
-
 TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and RC lights")
 {
     ClearWeatherModOverrides();
