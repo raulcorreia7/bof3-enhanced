@@ -162,6 +162,26 @@ inline constexpr int kDirectorGentle = scaling::kDirectorGentle;
 inline constexpr int kDirectorStandard = scaling::kDirectorStandard;
 inline constexpr int kDirectorAggressive = scaling::kDirectorAggressive;
 
+inline constexpr int kEnemyTicketModeOff = 0;
+inline constexpr int kEnemyTicketModeAuto = 1;
+inline constexpr int kEnemyTicketModeTactical = 2;
+inline constexpr int kEnemyTicketModeAggressive = 3;
+inline constexpr int kEnemyTicketModeCustom = 4;
+inline constexpr int kEnemyTicketModeMax = 4;
+
+inline constexpr int kEnemyTicketAttackersMin = 1;
+inline constexpr int kEnemyTicketAttackersMax = 8;
+inline constexpr int kEnemyTicketAttackersDefault = 3;
+inline constexpr int kEnemyTicketAoeMin = 0;
+inline constexpr int kEnemyTicketAoeMax = 3;
+inline constexpr int kEnemyTicketAoeDefault = 1;
+inline constexpr int kEnemyTicketSupportMin = 0;
+inline constexpr int kEnemyTicketSupportMax = 4;
+inline constexpr int kEnemyTicketSupportDefault = 2;
+inline constexpr int kEnemyTicketDefendMin = 0;
+inline constexpr int kEnemyTicketDefendMax = 4;
+inline constexpr int kEnemyTicketDefendDefault = 2;
+
 struct CheatFrame
 {
     bool no_random_encounters = false;
@@ -203,6 +223,13 @@ struct CheatFrame
     int monster_level_target = 0;
     int world_tier = scaling::kWorldTierNeutral;
     int dragon_trial_director = scaling::kDirectorOff;
+    int enemy_action_tickets = kEnemyTicketModeOff;
+    int enemy_ticket_attackers = kEnemyTicketAttackersDefault;
+    int enemy_ticket_aoe = kEnemyTicketAoeDefault;
+    int enemy_ticket_support = kEnemyTicketSupportDefault;
+    int enemy_ticket_defend = kEnemyTicketDefendDefault;
+    bool enemy_ticket_anti_dogpile = false;
+    bool enemy_ticket_allow_examine = false;
     int field_step_regen = kFieldStepRegenDefault;
     int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

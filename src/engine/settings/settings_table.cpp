@@ -1238,6 +1238,13 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = scaling::kWorldTierNeutral;
     settings.cheats.dragon_trial_director = runtime::kDirectorOff;
+    settings.cheats.enemy_action_tickets = runtime::kEnemyTicketModeOff;
+    settings.cheats.enemy_ticket_attackers = runtime::kEnemyTicketAttackersDefault;
+    settings.cheats.enemy_ticket_aoe = runtime::kEnemyTicketAoeDefault;
+    settings.cheats.enemy_ticket_support = runtime::kEnemyTicketSupportDefault;
+    settings.cheats.enemy_ticket_defend = runtime::kEnemyTicketDefendDefault;
+    settings.cheats.enemy_ticket_anti_dogpile = false;
+    settings.cheats.enemy_ticket_allow_examine = false;
     settings.cheats.party_change_anywhere = runtime::kPartyChangeOff;
     settings.debug_noclip = false;
     settings.cheats.debug_noclip = false;

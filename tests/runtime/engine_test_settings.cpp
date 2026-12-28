@@ -262,7 +262,8 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
         return kFrameLimitFollowVsync;
     }
     if (spec.id == "cheats.field_step_regen" || spec.id == "cheats.field_step_regen_percent" ||
-        spec.id == "cheats.monster_level_scaling" || spec.id == "cheats.monster_level_offset")
+        spec.id == "cheats.monster_level_scaling" || spec.id == "cheats.monster_level_offset" ||
+        spec.id == "gameplay.enemy_action_tickets")
     {
         return 0;
     }
@@ -1687,6 +1688,32 @@ void CheckCliOverridesAndConfigPath()
         CHECK(!ApplySettingAssignment(movie, "display.opening_movie=900"));
         CHECK(movie.opening_movie_tier == 3);
     }
+
+    // Enemy Action Ticket Director: defaults, TOML round-trip, and --vanilla lock.
+    Settings tickets{};
+    CHECK(tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeAuto);
+    CHECK(tickets.cheats.enemy_ticket_anti_dogpile);
+    CHECK(tickets.cheats.enemy_ticket_allow_examine);
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_action_tickets=custom"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_attackers=2"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_aoe=0"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_support=1"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_defend=3"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_anti_dogpile=false"));
+    CHECK(ApplySettingAssignment(tickets, "gameplay.enemy_ticket_allow_examine=false"));
+    const fs::path ticket_file = fs::temp_directory_path() / "bof3_enemy_tickets_roundtrip.toml";
+    CHECK(SaveSettings(ticket_file, tickets));
+    const Settings loaded_tickets = ReadSettings(ticket_file);
+    fs::remove(ticket_file);
+    CHECK((loaded_tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeCustom &&
+           loaded_tickets.cheats.enemy_ticket_attackers == 2 &&
+           loaded_tickets.cheats.enemy_ticket_aoe == 0 &&
+           loaded_tickets.cheats.enemy_ticket_support == 1 &&
+           loaded_tickets.cheats.enemy_ticket_defend == 3 &&
+           !loaded_tickets.cheats.enemy_ticket_anti_dogpile &&
+           !loaded_tickets.cheats.enemy_ticket_allow_examine));
+    ApplyVanillaSettings(tickets);
+    CHECK(tickets.cheats.enemy_action_tickets == runtime::kEnemyTicketModeOff);
 }
 
 } // namespace runtime::test
