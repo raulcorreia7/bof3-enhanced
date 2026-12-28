@@ -111,6 +111,7 @@ struct UpdatePromptInfo
     std::string latest_version;
     std::string title;
     std::string summary;
+    std::size_t asset_size = 0U;
     bool forced = false;
     bool pending_ready = false;
     bool user_initiated = false;
@@ -211,6 +212,8 @@ struct OverlayUpdaterConfig
     std::function<void()> verify_files_async = {};
     std::function<void()> apply_now_async = {};
     std::function<void(std::string_view)> skip_version = {};
+    std::function<void()> clear_skip_version = {};
+    std::function<void(std::string_view)> on_channel_change = {};
     std::function<std::optional<UpdatePromptInfo>()> poll = {};
 };
 

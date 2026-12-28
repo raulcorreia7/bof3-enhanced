@@ -54,6 +54,10 @@ void SessionUpdater::VerifyFilesAsync() {}
 
 void SessionUpdater::SkipVersion(std::string_view) {}
 
+void SessionUpdater::ClearSkippedVersion() {}
+
+void SessionUpdater::SetChannel(std::string_view) {}
+
 void SessionUpdater::WaitIdle() {}
 
 std::string SessionUpdater::StatusSummary() const

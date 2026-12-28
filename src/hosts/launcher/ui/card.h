@@ -37,11 +37,11 @@ struct Strings
     std::string try_again = "Try Again";
     std::string later = "Later";
     std::string play_now = "Play Now";
-    std::string downloading = "Downloading the update";
-    std::string verifying = "Verifying the download";
-    std::string extracting = "Preparing the update files";
-    std::string preparing = "Finishing the update";
-    std::string applying = "Installing the update";
+    std::string downloading = "Step 1 of 4: Downloading...";
+    std::string verifying = "Step 2 of 4: Verifying SHA-256...";
+    std::string extracting = "Step 3 of 4: Extracting...";
+    std::string preparing = "Step 4 of 4: Preparing install...";
+    std::string applying = "Step 4 of 4: Installing update...";
     std::string keep_playing = "Starting Breath of Fire III";
     std::string update_ready = "Update installed";
     std::string update_ready_detail = "Starting the updated game";

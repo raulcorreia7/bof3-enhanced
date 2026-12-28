@@ -251,6 +251,8 @@ struct UpdateDirectories
 [[nodiscard]] std::string FormatPlayerChangelog(std::string_view raw_notes,
                                                 std::size_t max_chars = 0U);
 
+[[nodiscard]] std::string FormatUpdateSize(std::size_t bytes);
+
 void MarkExecutable(const std::filesystem::path& path);
 
 } // namespace runtime

@@ -111,6 +111,8 @@ public:
     void ForceReinstallAsync();
     void VerifyFilesAsync();
     void SkipVersion(std::string_view version);
+    void ClearSkippedVersion();
+    void SetChannel(std::string_view channel);
     void WaitIdle();
 
     [[nodiscard]] std::string StatusSummary() const;
