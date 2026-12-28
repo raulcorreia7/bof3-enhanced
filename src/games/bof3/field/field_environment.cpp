@@ -197,6 +197,10 @@ extern "C"
         {
         case AREA_ID_MCNEIL_MANOR:
             return SceneAtlasManor;
+        case AREA_ID_PLANT:
+            return SceneAtlasPlant;
+        case AREA_ID_WYNDIA_CASTLE_BASEMENT:
+            return SceneAtlasWyndia;
         case AREA_ID_NO_SCRIPT_36:
         case AREA_ID_CLIFF_GAIST:
             return SceneAtlasHearth;

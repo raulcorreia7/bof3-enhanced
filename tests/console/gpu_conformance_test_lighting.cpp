@@ -3864,7 +3864,7 @@ void CheckDecalScroll()
             static std::uint8_t phase;
             phase = amount;
             psx::SetProjectionHooks(
-                {.decal = [](const void*, psx::DecalScroll& scroll) -> const PreciseVertex*
+                {.field = [](const void*, psx::FieldProjection& scroll) -> const PreciseVertex*
                  {
                      scroll = {phase, 80};
                      return corners.data();

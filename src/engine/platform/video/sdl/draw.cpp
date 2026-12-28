@@ -2578,6 +2578,7 @@ extern "C"
         auto& motion = ActiveGPU().motion_state.motion;
         motion.sources = {};
         motion.pending_preproj = {};
+        motion.pending_sprite_depth = 0.0F;
         motion.owner_part = 0;
         const auto code = static_cast<std::uint8_t>((packets[0] >> kTopByteShift) & kByteMask);
         if ((code & kPrimLineFlag) == 0 && (code & kPrimTriangle) != 0)

@@ -184,6 +184,7 @@ struct FieldMotion
     unsigned scale = 0;
     std::array<std::uint64_t, kQuadVertices> sources{};
     std::array<PreProjVertex, kQuadVertices> pending_preproj{};
+    float pending_sprite_depth = 0.0F;
     psx::PrimitiveOwner owner;
     std::uint32_t owner_part = 0;
     Page previous;
@@ -534,6 +535,7 @@ struct FixtureMotion
     std::uint32_t first_vertex = 0;
     std::uint16_t count = 0;
     detail::FixtureKind kind = detail::FixtureKind::None;
+    float sprite_depth = 0.0F;
     int offset_x = 0;
     int offset_y = 0;
 };

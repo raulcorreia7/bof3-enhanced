@@ -1456,6 +1456,62 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     QueueFixture(*local, quad, true);
     CHECK(local->batch.fixtures.count == 0U);
 
+    // Only the two crossing central facets locate the Plant crystal. Both
+    // faces share one shadow ray. The decorative shell can be several tiles wide.
+    constexpr auto kPlantPage = 0xB5U;
+    for (auto& vertex : quad)
+    {
+        vertex.a = kSemiAlpha + 1U;
+        vertex.tpage = kPlantPage;
+        vertex.u_min = 0;
+        vertex.u_max = 15;
+        vertex.v_min = 240;
+        vertex.v_max = 255;
+    }
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    draw_page.ClearLightAndReveal();
+    draw_page.environment.light_atlas = SceneAtlasPlant;
+    QueueFixture(*local, quad, false);
+    QueueFixture(*local, quad, false);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].view_z == 3100.0F);
+    quad.front().v_min = 224;
+    quad.front().v_max = 239;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+
+    constexpr auto kCandlePage = 0x9BU;
+    constexpr auto kCandleClut = 0x7B00U;
+    for (std::size_t n = 0; n < quad.size(); ++n)
+    {
+        auto& vertex = quad[n];
+        vertex.a = kSemiAlpha;
+        vertex.tpage = kCandlePage;
+        vertex.clut = kCandleClut;
+        vertex.x = (n & 1U) != 0U ? 75 : 57;
+        vertex.y = n >= 2U ? 182 : 155;
+        vertex.u_min = 128;
+        vertex.u_max = 143;
+        vertex.v_min = 232;
+        vertex.v_max = 255;
+        vertex.u = (n & 1U) != 0U ? vertex.u_max : vertex.u_min;
+        vertex.v = n >= 2U ? vertex.v_max : vertex.v_min;
+        vertex.projected = {};
+    }
+    draw_page.environment.light_atlas = SceneAtlasWyndia;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    local->motion_state.motion.pending_sprite_depth = 3903.5F;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 1U);
+    const auto& candle = local->batch.fixtures.lights[0];
+    CHECK(candle.view_z == doctest::Approx(3903.5F));
+    CHECK(candle.x == doctest::Approx(74.0F));
+    CHECK(candle.foot.y == doctest::Approx(184.0F));
+    local->motion_state.motion.pending_sprite_depth = 0.0F;
+
     gpu.present.radiance_cascades = 2;
     gpu.present.light_controls.diorama_details = true;
     gpu.res.headless_mode = false;

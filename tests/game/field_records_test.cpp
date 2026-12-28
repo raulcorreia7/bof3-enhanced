@@ -247,11 +247,24 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
     Port_BeginFieldDecal(tile, 7U * 65536U + 32768U, 2048U * 10U);
     g_GfxPrimCursor += sizeof(POLY_FT4);
     Port_EndFieldDraw();
+    // A flat candle carries only one projected anchor. Its neighbour must
+    // neither inherit that depth nor acquire perspective texture filtering.
+    constexpr std::uint8_t kMapSpriteCommand = 39;
+    auto* record = AREA_MAP_BYTES + AREA_MAP_BUNDLE_SIZE;
+    const auto previous_type = record[3];
+    record[3] = kMapSpriteCommand;
+    Port_BeginFieldModel(record);
+    gte_ldv0(kCorners.data());
+    gte_rtps();
+    gte_stsxy(&g_ScratchPad.screen);
+    g_GfxPrimCursor += sizeof(POLY_FT4);
+    Port_EndFieldDraw();
+    record[3] = previous_type;
     g_GfxPrimCursor = cursor;
     const auto* draw = overlay + offsetof(POLY_FT4, r0);
     const auto check_decal = [&]()
     {
-        psx::DecalScroll scroll{};
+        psx::FieldProjection scroll{};
         const auto* projection = psx::FindProjection(draw, &scroll);
         CHECK(projection != nullptr);
         CHECK(projection == psx::FindProjection(&tile->r0));
@@ -260,6 +273,9 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         CHECK(psx::FindProjection(draw) == nullptr);
         CHECK(psx::FindProjection(draw + sizeof(POLY_FT4), &scroll) == nullptr);
         CHECK(scroll.step == 0U);
+        CHECK(scroll.sprite_depth == 3285.0F);
+        CHECK(psx::FindProjection(draw + 2 * sizeof(POLY_FT4), &scroll) == nullptr);
+        CHECK(scroll.sprite_depth == 0.0F);
     };
     check_decal();
     SetGeomScreen(256);

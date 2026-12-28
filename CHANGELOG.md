@@ -16,8 +16,10 @@ All user-visible changes to the port. The format follows
   Plant, Black Ship, and Myria Station.
 - **Authored Lighting, Hearth Campfires & Reactive Shadows**: Added positive companion-mask
   depth-projected local light and shadow support, VRAM light rule precedence under additive flames
-  and battle effects, projected Hearth campfire geometry with preserved additive flame detail, and
+  and battle effects, single-point field projection depth (restoring Wyndia's basement candle and
+  the Plant prism), projected Hearth campfire geometry with preserved additive flame detail, and
   interpolated motion-geometry fixture attachment (eliminating battle camera wall-shadow drift).
+  Bumped game module ABI to version 3 for the expanded `FieldProjection` hook payload.
 - **Radiance Cascade Culling, Smart Terrain & MMPX Upscaling**: Added conservative 2x2 radiance
   cascade occupancy culling (`light_occupancy.comp.slang`), a fast Smart terrain shader path without
   redundant address remapping, a unified CPU/compute MMPX upscaling schedule, and display-deadline

@@ -310,14 +310,14 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
 {
     // Match the exact retail masks in bof3_light_sources. Pigment alone cannot
     // distinguish a beacon from a costume, or a crystal from a plant spark.
-    constexpr auto kCampPage = 0x9BU;
+    constexpr auto kPropPage = 0x9BU;
     constexpr auto kCampClut = 0x7A40U;
     constexpr auto kMeshPage = 0x3BU;
     constexpr auto kMeshClutFirst = 0x78C3U;
     constexpr auto kMeshClutLast = 0x78C5U;
     constexpr auto kStationPage = 0x99U;
     constexpr auto kShardPage = 0xBBU;
-    constexpr auto kShardClut = 0x7B00U;
+    constexpr auto kPropClut = 0x7B00U;
     if (wick)
     {
         if (const auto wall = WallFixture(v, env.light_atlas); wall != FixtureKind::None)
@@ -329,6 +329,20 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     const auto page = v.tpage & kTpageMask;
     using Bounds = std::array<int, 4>;
     const Bounds bounds{v.u_min, v.v_min, v.u_max, v.v_max};
+    if (env.light_atlas == SceneAtlasWyndia && v.a == kSemiAlpha && page == kPropPage &&
+        v.clut == kPropClut && bounds == Bounds{128, 232, 143, 255})
+    {
+        return FixtureKind::Sconce;
+    }
+    // The solid shell also emits, but the two intersecting planes alone
+    // give a stable point at the centre of the Plant's crystal.
+    constexpr auto kPlantPage = 0xB5U;
+    constexpr auto kPlantClut = 0x79C0U;
+    if (env.light_atlas == SceneAtlasPlant && v.a == kSemiAlpha + 1U && page == kPlantPage &&
+        v.clut == kPlantClut && bounds == Bounds{0, 240, 15, 255})
+    {
+        return FixtureKind::Chrysm;
+    }
     if (v.a == kLightRaisedAlpha && page == kFlamePage && v.clut == kFlameClut &&
         (bounds == Bounds{252, 0, 255, 39} || bounds == Bounds{248, 0, 251, 39}))
     {
@@ -349,7 +363,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     {
         return FixtureKind::Beacon;
     }
-    if (env.region == SceneCamp && page == kCampPage && v.clut == kCampClut &&
+    if (env.region == SceneCamp && page == kPropPage && v.clut == kCampClut &&
         bounds == Bounds{128, 216, 143, 255})
     {
         return FixtureKind::Camp;
@@ -365,7 +379,7 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
         {
             return FixtureKind::Chrysm;
         }
-        if (page == kShardPage && v.clut == kShardClut &&
+        if (page == kShardPage && v.clut == kPropClut &&
             (bounds == Bounds{168, 0, 207, 39} || bounds == Bounds{208, 0, 239, 23} ||
              bounds == Bounds{208, 24, 231, 47}))
         {
@@ -552,6 +566,10 @@ MeasuredFixture MeasureFixture(const DisplayPageState& page, const FixtureMotion
     for (const auto& vert : vertices)
     {
         auto p = vert.projected;
+        if (binding.sprite_depth > 0.0F)
+        {
+            p = {static_cast<float>(vert.x), static_cast<float>(vert.y), binding.sprite_depth};
+        }
         p.x *= units;
         p.y *= units;
         if (!(p.depth > 0.0F) || !std::isfinite(p.depth))
@@ -721,6 +739,7 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const auto& display = gpu.present.pages[page];
     FixtureMotion binding{.draw_tick = frame.draw_tick,
                           .kind = kind,
+                          .sprite_depth = frame.pending_sprite_depth,
                           .offset_x = gpu.draw_offset_x,
                           .offset_y = gpu.draw_offset_y - static_cast<int>(page) * kPageHeight};
     const auto sample = MeasureFixture(display, binding, vertices, 1.0F);
@@ -1061,8 +1080,13 @@ void ApplyProjection(const GPUPacketWord* packets,
     const bool layer = vertices.size() == kQuadVertices && vertices.front().a != kOpaqueAlpha &&
                        !gpu.motion_state.motion.in_overlay_layer &&
                        gpu.present.light_controls.diorama_details;
-    psx::DecalScroll scroll{};
-    const PreciseVertex* points = psx::FindProjection(packets, layer ? &scroll : nullptr);
+    psx::FieldProjection projection{};
+    const PreciseVertex* points = psx::FindProjection(packets, layer ? &projection : nullptr);
+    if (projection.sprite_depth > 0.0F)
+    {
+        gpu.motion_state.motion.pending_sprite_depth = projection.sprite_depth;
+        return;
+    }
     if (!points &&
         psx::FindProjectedVertices(xy_addrs.data(), vertices.size(), fallback_points.data()))
     {
@@ -1111,7 +1135,7 @@ void ApplyProjection(const GPUPacketWord* packets,
     // The guest draws integer UVs. The upper bytes carry the missing portion
     // of the current texel and its advance since the previous field update.
     const bool scrolling =
-        scroll.step != 0U &&
+        projection.step != 0U &&
         (vertices.front().tpage & (kTpageNoTextureBit | kTpageSpriteQuadBit)) == 0U &&
         vertices.front().u_max <= static_cast<int>(kByteMask) &&
         vertices.front().v_max <= static_cast<int>(kByteMask);
@@ -1121,8 +1145,8 @@ void ApplyProjection(const GPUPacketWord* packets,
         {
             auto& v = vertices[i];
             v.tpage |= kTpageDecalMask;
-            v.u = static_cast<std::int16_t>(v.u | (scroll.phase << kByteShift));
-            v.v = static_cast<std::int16_t>(v.v | (scroll.step << kByteShift));
+            v.u = static_cast<std::int16_t>(v.u | (projection.phase << kByteShift));
+            v.v = static_cast<std::int16_t>(v.v | (projection.step << kByteShift));
         }
         if (precise)
         {
