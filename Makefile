@@ -24,8 +24,8 @@ ANDROID_ABI ?= arm64-v8a
 ANDROID_PRESET := $(if $(filter x86_64,$(ANDROID_ABI)),android-x86_64,android-arm64)
 ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
 
-GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
-KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
+GIT_CLIFF ?= git-cliff
+KACL ?= kacl-cli
 
 define run_hw_profile
 	$(MAKE) build PRESET=$(HW_PRESET)
@@ -52,7 +52,7 @@ decomp-bump: ## Advance third_party/bof3-decomp to its tracked remote branch.
 	git submodule update --init --remote third_party/bof3-decomp
 
 ##@ Build
-.PHONY: dev build release debug headers tests package deploy android android-test bof3-classic-psx
+.PHONY: dev build release debug headers tests package android android-test bof3-classic-psx
 $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 dev: ## Configure and build the fast linux-dev inner-loop preset.
@@ -70,8 +70,6 @@ tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
 package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PKG_PRESET)
 	tools/package.sh build/$(PKG_PRESET)
-deploy: ## Build, package, verify, and sync to remote target.
-	tools/deploy.sh update $(DEPLOY_ARGS)
 android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset $(ANDROID_PRESET) -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_PK4=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
 	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS) $(NINJA_LOAD)
@@ -108,7 +106,7 @@ release-prepare: ## Cut [Unreleased] into VERSION=X.Y.Z and update CMakeLists.tx
 	$(DEV_TASKS) release-prepare --version "$(VERSION)"
 
 ##@ Run and test
-.PHONY: run run-dev preview test test-dev test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
+.PHONY: run run-dev preview test test-dev test-ftlc test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench
 run: build ## Run the game for PRESET (DISC=<.cue or folder>).
 	$(GAME_BIN) $(if $(DISC),--disc "$(DISC)")
 run-dev: dev ## Run the fast linux-dev build (DISC=<.cue or folder>).
@@ -120,6 +118,11 @@ test: tests ## Build and run unit tests for PRESET.
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --preset $(PRESET) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 test-dev: dev ## Run unit tests for linux-dev.
 	SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy ctest --test-dir $(DEV_BUILD_DIR) --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
+test-ftlc: ## Fast-iteration pure-source C++23 unit tests via FTLC (opt-in; production/debug stay on GCC/Clang/MSVC).
+	@command -v ftlc >/dev/null 2>&1 || { echo "ftlc not found on PATH (install: https://github.com/rysana-os/ftlc/releases)"; exit 1; }
+	@mkdir -p build/ftlc
+	ftlc --cache -std=c++23 -DDOCTEST_CONFIG_IMPLEMENT_WITH_MAIN -Isrc -Isrc/api -Ithird_party/doctest -Ithird_party/unordered_dense/include -o build/ftlc/dev_room_layout_test src/game/dev/dev_room_layout.cpp tests/game/dev_room_layout_test.cpp
+	build/ftlc/dev_room_layout_test
 test-asan: ## Build and run ASan/UBSan tests.
 	$(DEV_TASKS) test-asan --preset $(ASAN_PRESET) --decomp-dir "$(BOF3_DECOMP_DIR)" --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS)
 test-rpi3: ## Run Raspberry Pi 3B+ hardware profile check.

@@ -605,7 +605,8 @@ ResolveCombatantAuraSignature(const BattleCombatantVisual& combatant) noexcept
     {
         return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kPoisonPigment);
     }
-    if ((combatant.aura_flags & (SceneAuraVulnCurse | SceneAuraStatDebuff)) != 0U)
+    if ((combatant.aura_flags & (SceneAuraVulnFire | SceneAuraVulnCurse | SceneAuraStatDebuff)) !=
+        0U)
     {
         return MakeAura(kAilmentAuraTier, kAilmentAuraTier.beam_strength, kCursePigment);
     }

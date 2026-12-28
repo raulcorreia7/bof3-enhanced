@@ -105,12 +105,6 @@ if(EXISTS "${_bof3_decomp_resolved}/.git")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gd}/HEAD")
     endif()
 endif()
-if(EXISTS "${_bof3_decomp_resolved}")
-    file(GLOB_RECURSE _bof3_decomp_inputs CONFIGURE_DEPENDS
-        "${_bof3_decomp_resolved}/config/emi/*" "${_bof3_decomp_resolved}/config/exe/*"
-        "${_bof3_decomp_resolved}/src/*.c" "${_bof3_decomp_resolved}/src/*.h"
-        "${_bof3_decomp_resolved}/include/*.h" "${_bof3_decomp_resolved}/tools/build/*.py")
-endif()
 
 if(NOT _bof3_game_mode STREQUAL "OFF" AND NOT HAS_DECOMP)
     file(GLOB _de "${_bof3_decomp_resolved}/*")
@@ -219,7 +213,8 @@ function(bof3_configure_wasm_executable target)
         list(APPEND _opts -sINITIAL_MEMORY=67108864 -sEXIT_RUNTIME=1 -sNODERAWFS=1 -sENVIRONMENT=node)
         set_target_properties(${target} PROPERTIES SUFFIX ".js")
     endif()
-    target_link_options(${target} PRIVATE ${_opts})
+    target_compile_options(${target} PRIVATE -msimd128)
+    target_link_options(${target} PRIVATE ${_opts} $<$<CONFIG:Debug>:-O0>)
     if(BOF3_WASM_OPT AND BOF3_WASM_OPT_EXECUTABLE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         set(_wf -O3 --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-simd)
         if(BOF3_WASM_THREADS)

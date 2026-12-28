@@ -130,6 +130,7 @@ struct SelectedLocal3DLight
     float b = 0.0F;
     float intensity = 0.0F;
     float emitter_radius_px = 4.0F;
+    bool spell_derived = false;
 };
 
 struct LightView

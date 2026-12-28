@@ -269,9 +269,11 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .config_as_int = true,
         .help = "Internal 3D render scale (1x-8x or Auto). Auto matches display height cleanly "
-                "(4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K).",
+                "(4x on 800p, 5x on 1080p, 6x on 1440p, 8x on 4K; capped at 2x on handheld APUs, "
+                "low-power iGPUs, and <=4 GiB RAM hosts).",
         .menu_help = "Higher resolution makes 3D scenes and edges sharper. Auto (Match Display) "
-                     "picks 4x on 800p, 5x on 1080p, 6x on 1440p, and 8x on 4K.",
+                     "picks 4x on 800p, 5x on 1080p, 6x on 1440p, and 8x on 4K (capped at 2x on "
+                     "handheld APUs, low-power iGPUs, and <=4 GiB RAM hosts).",
         .default_int = kDefaultInternalRes,
         .choices = kInternalResChoices,
         .get_int = &GetUIntField<&Settings::internal_res>,

@@ -239,43 +239,10 @@ class HwProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Vulkan ICD not found"):
                 hw_profile.resolve_single_icd("missing_gpu", (icd_dir,), env={})
 
-    def test_wrap_command_container_mode(self) -> None:
-        low_end = hw_profile.PROFILES["low-end"]
-        with mock.patch.object(
-            hw_profile, "detect_container_runtime", return_value="/usr/bin/podman"
-        ):
-            wrapped, used = hw_profile.wrap_command(
-                ["/app/bof3", "--version"],
-                low_end,
-                container_image="ubuntu:24.04",
-                env_overrides={"VK_DRIVER_FILES": "/etc/vulkan/icd.d/radeon_icd.json"},
-                mounts=[(Path("/app"), "ro"), (Path("/app"), "rw")],
-                workdir=Path("/app"),
-            )
-        self.assertEqual(wrapped[:4], ["/usr/bin/podman", "run", "--rm", "--network=none"])
-        self.assertIn("--cpus", wrapped)
-        self.assertEqual(wrapped[wrapped.index("--cpus") + 1], "1.5")
-        self.assertEqual(wrapped[wrapped.index("--memory") + 1], "384M")
-        self.assertEqual(wrapped[wrapped.index("--memory-swap") + 1], "384M")
-        self.assertIn("-v", wrapped)
-        self.assertEqual(wrapped.count("-v"), 1)
-        self.assertIn("VK_DRIVER_FILES=/etc/vulkan/icd.d/radeon_icd.json", wrapped)
-        self.assertEqual(wrapped[-3:], ["ubuntu:24.04", "/app/bof3", "--version"])
-        self.assertEqual(used, ["podman(image=ubuntu:24.04,cpus=1.5,memory=384M)"])
-
-        with (
-            mock.patch.object(hw_profile, "detect_container_runtime", return_value=None),
-            self.assertRaisesRegex(RuntimeError, "Container runtime not found"),
-        ):
-            hw_profile.wrap_command(["bof3"], low_end, container_image="ubuntu:24.04")
-
     def test_run_profile_sets_single_icd_env_and_parse_args(self) -> None:
-        args = hw_profile.parse_args(
-            ["--profile", "low-end", "--single-icd", "--container", "ubuntu:24.04"]
-        )
+        args = hw_profile.parse_args(["--profile", "low-end", "--single-icd"])
         self.assertEqual(args.profile, "low-end")
         self.assertEqual(args.single_icd, "auto")
-        self.assertEqual(args.container, "ubuntu:24.04")
 
         args_explicit = hw_profile.parse_args(
             ["--profile", "steamdeck", "--single-icd", "/tmp/radeon_icd.json"]

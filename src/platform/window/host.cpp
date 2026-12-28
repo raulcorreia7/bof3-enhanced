@@ -493,16 +493,11 @@ void InstallHostLog()
     SDL_SetLogOutputFunction(ForwardSDLLog, nullptr);
 }
 
-bool EnvFlagTruthy(const char* name) noexcept
-{
-    const char* value = core::GetEnv(name);
-    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
-}
-
 bool IsHandheldOrGamescopeSession() noexcept
 {
-    if (EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") || EnvFlagTruthy("STEAM_GAMEPADUI") ||
-        EnvFlagTruthy("SteamDeck") || EnvFlagTruthy("SteamOS"))
+    if (core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+        core::EnvFlagTruthy("STEAM_GAMEPADUI") || core::EnvFlagTruthy("SteamDeck") ||
+        core::EnvFlagTruthy("SteamOS"))
     {
         return true;
     }
@@ -515,7 +510,9 @@ HostHardwareInfo ProbeHostHardware() noexcept
     return {
         .logical_cpus = SDL_GetNumLogicalCPUCores(),
         .system_ram_mib = SDL_GetSystemRAM(),
-        .steam_deck = EnvFlagTruthy("SteamDeck") || EnvFlagTruthy("SteamOS"),
+        .steam_deck = core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
+                      core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+                      core::EnvFlagTruthy("STEAM_GAMEPADUI"),
     };
 }
 

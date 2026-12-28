@@ -707,6 +707,7 @@ TEST_CASE("widescreen: aspect ratios, presets, PAL/224 integer, safe area, ZoomF
     CHECK(platform::gfx::detail::AutoInternalResCap(8192) == 8U);
     CHECK(platform::gfx::detail::AutoInternalResCap(16384, true) == 2U);
     CHECK(platform::gfx::IsHandheldApuAdapter("AMD Custom GPU 0405 (RADV VANGOGH)", "radv"));
+    CHECK(platform::gfx::IsHandheldApuAdapter("AMD Custom GPU 0932 (RADV SEPHIROTH)", "radv"));
     CHECK(platform::gfx::IsHandheldApuAdapter("AMD Radeon Graphics (RADV PHOENIX)", "radv"));
     CHECK(!platform::gfx::IsHandheldApuAdapter("NVIDIA GeForce RTX 5090", "nvidia"));
     CHECK(ResolveAutoInternalResScale(1280, 800, 384, 240, AspectMode::Fit, 2U) == 2U);

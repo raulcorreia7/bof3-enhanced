@@ -1213,23 +1213,17 @@ bool LookupUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
     return false;
 }
 
+namespace
+{
+std::size_t s_upload_cache_hand = 0U;
+} // namespace
+
 void RecordUploadCache(const SDL_Rect& area, std::uint64_t hash) noexcept
 {
     auto& targets = ActiveGPU().targets;
-    std::size_t victim_idx = 0U;
-    for (std::size_t i = 0U; i < targets.upload_cache.size(); ++i)
-    {
-        const VRAMUploadEntry& entry = targets.upload_cache[i];
-        if (!entry.valid)
-        {
-            victim_idx = i;
-            break;
-        }
-        if (entry.last_used < targets.upload_cache[victim_idx].last_used)
-        {
-            victim_idx = i;
-        }
-    }
+    const std::size_t n = targets.upload_cache.size();
+    const std::size_t victim_idx = s_upload_cache_hand % n;
+    s_upload_cache_hand = (victim_idx + 1U) % n;
     VRAMUploadEntry& victim = targets.upload_cache[victim_idx];
     if (victim.valid)
     {
@@ -1251,6 +1245,7 @@ void ClearUploadCache()
     }
     targets.region_index.Clear();
     targets.upload_cache_clock = 0U;
+    s_upload_cache_hand = 0U;
     targets.clut_row_last_tick.fill(0U);
     targets.clut_row_churn.fill(0U);
     targets.page_upload_last_tick.fill(0U);

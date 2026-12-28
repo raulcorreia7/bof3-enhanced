@@ -54,7 +54,6 @@ its owning code, the source wins and this index should be updated.
 | ---------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [releasing.md](releasing.md) | Release cadence, editions, tools, checklist, and dry-run packaging.              | `.github/workflows/release.yml`, `tools/release_build.sh`, `tools/package.sh` |
 | [ci.md](ci.md)               | Runner selection policy, repository variables, workflow jobs, and runner limits. | `.github/workflows/`                                                          |
-| [deploy.md](deploy.md)       | Remote container build, package, deploy, debug, and profile workflow.            | `tools/deploy.sh`, `tools/deploy.Dockerfile`                                  |
 
 ## Companion repository docs
 

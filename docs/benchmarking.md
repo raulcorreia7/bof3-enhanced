@@ -76,9 +76,6 @@ python3 tools/bench.py --binary build/linux-x64-release/bin/bof3-enhanced \
   --baseline build/linux-x64-release/bench-baseline/summary.json --fail-regression 5
 ```
 
-For remote targets, [deployment](deploy.md) runs `tools/bench.py` on the remote machine and copies
-the results back.
-
 `--fail-regression PERCENT` fails when the median frame p50, frame p99.9, over-budget percentage or
 CPU time regresses by more than the percentage (with an absolute zero-to-nonzero failure for
 percentages). Keep same-machine, same-config, same-driver runs and inspect the per-run spread before

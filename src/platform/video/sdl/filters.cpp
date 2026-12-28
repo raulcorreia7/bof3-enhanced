@@ -374,16 +374,9 @@ void RunDofPass(FrameCommands cmd, PassSource& src, int out_w, int out_h,
         return;
     }
     const auto& gpu = ActiveGPU();
-    const auto& caps = gpu.present.feature_caps;
-    const bool half_res =
-        !gpu.res.headless_mode &&
-        (caps.is_handheld_apu || caps.is_low_power_igpu || caps.tier == GpuFeatureTier::Standard ||
-         caps.tier == GpuFeatureTier::Basic);
-    const int dof_w = half_res ? std::max(1, out_w / 2) : out_w;
-    const int dof_h = half_res ? std::max(1, out_h / 2) : out_h;
-    const auto w = static_cast<unsigned>(dof_w);
-    const auto h = static_cast<unsigned>(dof_h);
-    const SDL_Rect dst{0, 0, dof_w, dof_h};
+    const auto w = static_cast<unsigned>(out_w);
+    const auto h = static_cast<unsigned>(out_h);
+    const SDL_Rect dst{0, 0, out_w, out_h};
     const SDL_GPUTextureFormat fmt = ScenePostFmt();
     SDL_GPUTexture* dof_tex = EnsureLivePostTarget(PostSlot::Dof, src.tex, w, h, fmt);
     SDL_GPUGraphicsPipeline* dof_pipe = EnsurePostPipeline(
@@ -707,7 +700,8 @@ SDL_GPUTexture* TraceCascades(FrameCommands cmd, const LightView& view, SDL_GPUT
         auto* sampler = ActiveGPU().res.linear_sampler.Get();
         const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
             {{scene, sampler}, {farther, sampler}}};
-        DrawFullscreenPassBindings(cmd, pipe, target, true, dst, inputs, ubo);
+        const bool clear_target = (dst.w < static_cast<int>(atlas_w)) || (dst.h < rows);
+        DrawFullscreenPassBindings(cmd, pipe, target, clear_target, dst, inputs, ubo);
         farther = target;
     }
     return farther;
@@ -1099,12 +1093,13 @@ void RunFieldEffects(FrameCommands cmd, PassSource& src, PresentUbo ubo, SDL_GPU
     src = {target, capped, w, h, WorldColor(post_fmt)};
 }
 
-float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region) noexcept
+float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region, std::uint16_t area_id) noexcept
 {
     const bool prev_out =
         IsOutside(gpu.present.scene_fade.region) || gpu.present.scene_fade.region == SceneWater;
     const bool cur_out = IsOutside(region) || region == SceneWater;
-    return gpu.present.scene_fade.Step(region, CurrentVideoTick(), prev_out, cur_out);
+    return gpu.present.scene_fade.Step(region, area_id, CurrentVideoTick(), prev_out, cur_out,
+                                       gpu.res.headless_mode);
 }
 
 void RunBattleOcclusionReveal(FrameCommands cmd, PassSource& src, const LightView& view,
@@ -1258,7 +1253,7 @@ bool PrepareWeatherTarget(FrameCommands cmd, GPUContext& gpu, const PassSource& 
     blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
     blit.filter = SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(cmd, &blit);
-    target = {copy_tex, {0, 0, src.rect.w, src.rect.h}, tw, th};
+    target = {copy_tex, {0, 0, src.rect.w, src.rect.h}, tw, th, src.color};
     return true;
 }
 
@@ -1513,7 +1508,7 @@ void RunSceneLighting(FrameCommands cmd, PassSource& src)
     field.region = atmo.region.value_or(field.region);
     StepWeatherForCurrentTick(gpu, field, orig_src_rect, midpoint);
     NotifySustainedAura(gpu, field);
-    const float fade = UpdateSceneFade(gpu, field.region);
+    const float fade = UpdateSceneFade(gpu, field.region, field.area_id);
     const auto rad_mode = gpu.present.LightMode();
     auto view = MakeLightView(src, field.region, fade, atmo);
     const bool allowed = gpu.present.feature_caps.tier != GpuFeatureTier::Basic;

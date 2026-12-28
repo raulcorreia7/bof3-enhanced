@@ -1,6 +1,7 @@
 #include "console/bus/arena.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/video.h"
+#include "game/field/combatant_visuals.h"
 #include "game/hooks.h"
 
 #include "base/math/endian.h"
@@ -581,6 +582,17 @@ extern "C"
                                    });
     }
 
+    static MATRIX CopyVolatileMatrix(const volatile MATRIX& src) noexcept;
+
+    static float ComputeWorldPosViewZ(int32_t x_fixed, int32_t y_fixed, int32_t z_fixed) noexcept
+    {
+        const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
+        return bof3::ComputeViewZFromCameraRow(
+            m.m[2][0], m.m[2][1], m.m[2][2], m.t[2], 1.0 / static_cast<double>(ONE),
+            static_cast<double>(AREA_CELL_ORIGIN), static_cast<double>(ReadGeomScreen()), x_fixed,
+            y_fixed, z_fixed);
+    }
+
     static void PopulateFieldLeaderAura(FieldEnvironment* environment) noexcept
     {
         constexpr uint8_t kChrysmOrPoisonHint = 3U;
@@ -595,8 +607,9 @@ extern "C"
             .screen_y = environment->foot_y,
             .status_flags = poisoned ? static_cast<uint16_t>(STATUS_POISONED) : uint16_t{0U},
             .aura_flags =
-                static_cast<uint8_t>(SceneAuraActive | (poisoned ? 0U : SceneAuraStatBuff)),
+                static_cast<uint16_t>(SceneAuraActive | (poisoned ? 0U : SceneAuraStatBuff)),
             .form_or_stat_hint = kChrysmOrPoisonHint,
+            .view_z = environment->foot_view_z,
         };
         environment->combatant_count = 1U;
     }
@@ -612,10 +625,16 @@ extern "C"
                               environment->region != SceneMap && !world_menu_fade);
         if (environment->region == SceneMap)
         {
+            environment->foot_view_z = 0.0F;
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
         }
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
+        environment->foot_view_z =
+            ValidBattleScreenPos(environment->foot_x, environment->foot_y)
+                ? ComputeWorldPosViewZ(leader->pos.x.fixed, leader->pos.y.fixed,
+                                       leader->pos.z.fixed)
+                : 0.0F;
         environment->combatant_count = 0U;
         if (ValidBattleScreenPos(environment->foot_x, environment->foot_y))
         {
@@ -634,63 +653,22 @@ extern "C"
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
 
-    static uint8_t ComputeBattlerFormAura(uint8_t slot, uint32_t action_flags,
-                                          uint8_t& out_hint) noexcept
-    {
-        constexpr unsigned kMaxDragonFormHint = 24U;
-        constexpr uint8_t kWeretigerHint = 25U;
-        if ((action_flags & BATTLER_ACTION_DRAGON_FORM) != 0U)
-        {
-            out_hint =
-                static_cast<uint8_t>(std::min<unsigned>(g_Battle.dragon_form, kMaxDragonFormHint));
-            return SceneAuraDragonForm;
-        }
-        if (slot < BATTLE_PARTY_CHARACTERS_COUNT &&
-            g_Game.members[slot].chr.character_id == CHAR_ID_REI &&
-            (action_flags & (BATTLER_ACTION_CHARGING | BATTLER_ACTION_DRAGON_FORM_BERSERK)) != 0U)
-        {
-            out_hint = kWeretigerHint;
-            return SceneAuraWeretiger;
-        }
-        return 0U;
-    }
-
-    static uint8_t ComputeBattlerStatAura(const s8* stat_mults, uint8_t& out_hint) noexcept
-    {
-        constexpr uint8_t kStatMultiplierCount = 7U;
-        uint8_t aura = 0U;
-        s8 best_buff = 0;
-        uint8_t best_stat = 0U;
-        for (uint8_t k = 0U; k < kStatMultiplierCount; ++k)
-        {
-            if (stat_mults[k] > best_buff)
-            {
-                best_buff = stat_mults[k];
-                best_stat = k;
-                aura |= SceneAuraStatBuff;
-            }
-            else if (stat_mults[k] < 0)
-            {
-                aura |= SceneAuraStatDebuff;
-            }
-        }
-        if (out_hint == 0U && best_buff > 0)
-        {
-            out_hint = best_stat;
-        }
-        return aura;
-    }
-
-    static uint8_t ComputeBattlerAuraFlags(uint8_t slot, uint32_t action_flags,
-                                           uint32_t damage_flags, uint8_t focus_cnt,
-                                           uint8_t med_cnt, const s8* stat_mults,
-                                           uint8_t& out_hint) noexcept
+    static uint16_t ComputeBattlerAuraFlags(uint8_t slot, uint32_t action_flags,
+                                            uint32_t damage_flags, uint8_t focus_cnt,
+                                            uint8_t med_cnt, const s8* stat_mults,
+                                            uint8_t& out_hint) noexcept
     {
         constexpr uint8_t kExamineHint = 10U;
         constexpr uint8_t kLearningHint = 11U;
         out_hint = 0U;
-        auto aura = static_cast<uint8_t>(SceneAuraActive |
-                                         ComputeBattlerFormAura(slot, action_flags, out_hint));
+        const uint8_t char_id =
+            slot < BATTLE_PARTY_CHARACTERS_COUNT ? g_Game.members[slot].chr.character_id : 0U;
+        auto aura = static_cast<uint16_t>(
+            SceneAuraActive |
+            bof3::ComputeBattlerFormAura(
+                slot, action_flags, g_Battle.dragon_form, char_id, BATTLE_PARTY_CHARACTERS_COUNT,
+                CHAR_ID_REI, BATTLER_ACTION_DRAGON_FORM,
+                BATTLER_ACTION_CHARGING | BATTLER_ACTION_DRAGON_FORM_BERSERK, out_hint));
         if ((damage_flags & (BATTLER_DAMAGE_IMMUNE | BATTLER_DAMAGE_DEFENDING)) != 0U ||
             (action_flags & BATTLER_ACTION_DAMAGE_HALVED) != 0U)
         {
@@ -712,12 +690,15 @@ extern "C"
                     (damage_flags & BATTLER_DAMAGE_LEARNING) != 0U ? kLearningHint : kExamineHint;
             }
         }
-        if ((action_flags & (BATTLER_ACTION_FIRE_RESIST_ZERO | BATTLER_ACTION_HOLY_RESIST_ZERO)) !=
-            0U)
+        if ((action_flags & BATTLER_ACTION_FIRE_RESIST_ZERO) != 0U)
+        {
+            aura |= SceneAuraVulnFire;
+        }
+        if ((action_flags & BATTLER_ACTION_HOLY_RESIST_ZERO) != 0U)
         {
             aura |= SceneAuraVulnCurse;
         }
-        aura |= ComputeBattlerStatAura(stat_mults, out_hint);
+        aura |= bof3::ComputeBattlerStatAura(stat_mults, out_hint);
         return aura;
     }
 
@@ -751,15 +732,18 @@ extern "C"
                 mults[k] = static_cast<s8>(pm.status.stat_multipliers[k]);
             }
             uint8_t hint = 0U;
-            const uint8_t aura = ComputeBattlerAuraFlags(
+            const uint16_t aura = ComputeBattlerAuraFlags(
                 i, pm.u.turn.action_flags.value, pm.u.turn.damage_flags.value, pm.focus_counter,
                 pm.meditation_counter, mults, hint);
+            const float pm_vz =
+                ComputeWorldPosViewZ(pm.pos.x.fixed, pm.pos.y.fixed, pm.pos.z.fixed);
             environment->combatants[out_count++] = {
                 .screen_x = pm.screen_x.signed_value,
                 .screen_y = pm.screen_y.signed_value,
                 .status_flags = pm.chr.status,
                 .aura_flags = aura,
                 .form_or_stat_hint = static_cast<uint8_t>(hint & SceneCombatantHintMask),
+                .view_z = pm_vz > 0.0F ? pm_vz : bof3::FallbackDepthViewZ(pm.depth),
             };
         }
         for (uint8_t i = 0U; i < BATTLE_ENEMY_SLOT_COUNT && out_count < SCENE_MAX_BATTLE_COMBATANTS;
@@ -771,10 +755,12 @@ extern "C"
                 continue;
             }
             uint8_t hint = 0U;
-            const uint8_t aura = ComputeBattlerAuraFlags(
+            const uint16_t aura = ComputeBattlerAuraFlags(
                 static_cast<uint8_t>(i + BATTLE_PARTY_CHARACTERS_COUNT), eb.turn.action_flags.value,
                 eb.turn.damage_flags.value, eb.focus_counter, eb.meditation_counter,
                 eb.stat_multipliers, hint);
+            const float eb_vz =
+                ComputeWorldPosViewZ(eb.pos.x.fixed, eb.pos.y.fixed, eb.pos.z.fixed);
             environment->combatants[out_count++] = {
                 .screen_x = eb.screen_x,
                 .screen_y = eb.screen_y,
@@ -782,6 +768,7 @@ extern "C"
                 .aura_flags = aura,
                 .form_or_stat_hint =
                     static_cast<uint8_t>((hint & SceneCombatantHintMask) | SceneCombatantEnemyFlag),
+                .view_z = eb_vz > 0.0F ? eb_vz : bof3::FallbackDepthViewZ(eb.depth),
             };
         }
         environment->combatant_count = out_count;
@@ -919,6 +906,8 @@ extern "C"
 
     static void ResolveBattleFocusAnchors(FieldEnvironment* environment) noexcept
     {
+        environment->active_actor_view_z = 0.0F;
+        environment->target_actor_view_z = 0.0F;
         if (!ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y) &&
             !ResolveBattleSlotScreenPos(static_cast<int>(g_Battle.active_battler),
                                         environment->active_actor_x, environment->active_actor_y))
@@ -929,6 +918,10 @@ extern "C"
         if (ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y))
         {
             environment->battle_visual_flags |= SceneBattleVisActiveActor;
+            const float vz = bof3::ResolveNearestCombatantViewZ(
+                *environment, environment->active_actor_x, environment->active_actor_y);
+            environment->active_actor_view_z =
+                vz > 0.0F ? vz : bof3::FallbackDepthViewZ(g_Battle.active_screen_depth);
         }
         PopulateAoeTargetCentroid(environment);
         if (!ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
@@ -940,6 +933,10 @@ extern "C"
         if (ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
         {
             environment->battle_visual_flags |= SceneBattleVisTargetActor;
+            const float vz = bof3::ResolveNearestCombatantViewZ(
+                *environment, environment->target_actor_x, environment->target_actor_y);
+            environment->target_actor_view_z =
+                vz > 0.0F ? vz : bof3::FallbackDepthViewZ(g_Battle.target_screen_depth);
         }
     }
 

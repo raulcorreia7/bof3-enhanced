@@ -66,7 +66,6 @@ Key contracts and limits:
 - [CI runners](docs/ci.md): runner policy, variables, jobs, and cross-compile limits.
 - [Releasing](docs/releasing.md): release cadence, packaging, and dry-run checks.
 - [Verifying downloads](docs/verifying.md): checksums, Sigstore provenance, and SPDX SBOMs.
-- [Remote deployment](docs/deploy.md): container build, package, and remote profiling via `tools/deploy.sh`.
 
 ## Optional
 

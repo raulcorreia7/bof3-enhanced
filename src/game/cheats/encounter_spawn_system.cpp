@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <utility>
 extern "C"
 {
@@ -164,19 +165,27 @@ static int EnemyNativeLevelBaseline(int slot, int native_level)
 int PartyAverageLevel()
 {
     int count = g_Battle.party_count > 0 ? (int)g_Battle.party_count : (int)g_Game.party_size;
-    int sum = 0;
-    int i;
     if (count <= 0)
     {
         return 1;
     }
     count = std::min(count, BATTLE_PARTY_CHARACTERS_COUNT);
-    for (i = 0; i < count; ++i)
+    std::array<int, BATTLE_PARTY_CHARACTERS_COUNT> levels{};
+    std::size_t active_count = 0U;
+    for (int i = 0; i < count; ++i)
     {
-        const int level = (int)g_Game.members[i].chr.level;
-        sum += level > 0 ? level : 1;
+        if (g_Game.members[i].chr.character_id == 0xFFU)
+        {
+            continue;
+        }
+        const int level = static_cast<int>(g_Game.members[i].chr.level);
+        levels[active_count++] = level > 0 ? level : 1;
     }
-    return sum / count > 0 ? sum / count : 1;
+    if (active_count == 0U)
+    {
+        return 1;
+    }
+    return sc::EvalEffectivePartyLevel(std::span<const int>(levels.data(), active_count));
 }
 
 static void WriteEncounterSpawnChances(const std::array<uint8_t, ENCOUNTER_ENEMY_COUNT>& chances)

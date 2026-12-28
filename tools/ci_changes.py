@@ -15,7 +15,6 @@ PROSE_PATHS = {
     "docs/building.md",
     "docs/ci.md",
     "docs/coding-style.md",
-    "docs/deploy.md",
     "docs/dev-room.md",
     "docs/developer-mode.md",
     "docs/hook-abi.md",

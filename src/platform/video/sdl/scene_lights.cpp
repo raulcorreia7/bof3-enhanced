@@ -192,6 +192,67 @@ float ResolveTraceStepBudget(const GpuFeatureCapabilities& caps) noexcept
     return caps.tier == GpuFeatureTier::Ultra ? 16.0F : 12.0F;
 }
 
+float ResolveProjectedLightViewZ(const FieldEnvironment& field, LightSpace space, float sx,
+                                 float sy, float existing_view_z) noexcept
+{
+    if (existing_view_z > 0.0F && std::isfinite(existing_view_z))
+    {
+        return existing_view_z;
+    }
+    if (space == LightSpace::Actor)
+    {
+        if (IsBattleRegion(field.region) && field.active_actor_view_z > 0.0F)
+        {
+            return field.active_actor_view_z;
+        }
+        if (field.foot_view_z > 0.0F)
+        {
+            return field.foot_view_z;
+        }
+        return 0.0F;
+    }
+    if (IsBattleRegion(field.region))
+    {
+        float best_z = 0.0F;
+        float best_d2 = 1e12F;
+        const auto count =
+            std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            const BattleCombatantVisual& c = field.combatants[i];
+            if (c.view_z <= 0.0F || !std::isfinite(c.view_z))
+            {
+                continue;
+            }
+            const float dx = static_cast<float>(c.screen_x) - sx;
+            const float dy = static_cast<float>(c.screen_y) - sy;
+            const float d2 = (dx * dx) + (dy * dy);
+            if (d2 < best_d2)
+            {
+                best_d2 = d2;
+                best_z = c.view_z;
+            }
+        }
+        if (best_z > 0.0F)
+        {
+            return best_z;
+        }
+        if (field.target_actor_view_z > 0.0F)
+        {
+            return field.target_actor_view_z;
+        }
+        if (field.active_actor_view_z > 0.0F)
+        {
+            return field.active_actor_view_z;
+        }
+    }
+    if (field.foot_view_z > 0.0F)
+    {
+        return field.foot_view_z;
+    }
+    return 0.0F;
+}
+
 bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) noexcept
 {
     float sx = light.x;
@@ -226,8 +287,21 @@ bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) no
     {
         return false;
     }
+    light.view_z = ResolveProjectedLightViewZ(query.field, light.space, sx, sy, light.view_z);
     light.x = pos.x;
     light.y = pos.y;
+    if (!ActiveGPU().res.headless_mode)
+    {
+        constexpr float kEdgeFadePx = 16.0F;
+        const float edge_dist = std::min({pos.x + light.radius, pos.y + light.radius,
+                                          query.view.dst_w - (pos.x - light.radius),
+                                          query.view.dst_h - (pos.y - light.radius)});
+        if (edge_dist < kEdgeFadePx)
+        {
+            const float t = std::clamp(edge_dist / kEdgeFadePx, 0.0F, 1.0F);
+            light.intensity *= t * t * (3.0F - (2.0F * t));
+        }
+    }
     if (query.animate && light.flicker_amp > kFlickerEpsilon && light.flicker_hz > kFlickerEpsilon)
     {
         const float time_sec = static_cast<float>(query.field.frame) / 30.0F;
@@ -239,7 +313,9 @@ bool ProjectViewLight(const LightViewQuery& query, RenderDynamicLight& light) no
 
 struct LightSelectionTracker
 {
+    static constexpr float kRampPerFrame = 0.1F;
     std::array<std::uint32_t, kMaxLocal3DLights> prev_ids{};
+    std::array<float, kMaxLocal3DLights> prev_weights{};
     std::size_t prev_count = 0U;
 
     [[nodiscard]] bool WasSelected(std::uint32_t id) const noexcept
@@ -256,6 +332,22 @@ struct LightSelectionTracker
             }
         }
         return false;
+    }
+
+    [[nodiscard]] float AdvanceWeight(std::uint32_t id, bool headless_mode) const noexcept
+    {
+        if (headless_mode || id == 0U)
+        {
+            return 1.0F;
+        }
+        for (std::size_t i = 0U; i < prev_count; ++i)
+        {
+            if (prev_ids[i] == id)
+            {
+                return std::min(1.0F, prev_weights[i] + kRampPerFrame);
+            }
+        }
+        return kRampPerFrame;
     }
 };
 
@@ -390,7 +482,8 @@ void FillAnchorRecord(const BattleCombatantVisual& c, int margin, const PresentU
     out.pos = {pos.x, pos.y, sig.shader_kind, has_status_aura ? aura_scalar : 0.0F};
     const LinearRgb lin = Rgb24ToLinear(sig.pigment.start_rgb);
     out.col = {lin.r, lin.g, lin.b, has_status_aura ? sig.beam_strength : 0.0F};
-    out.foot = {pos.x, pos.y, 0.0F, is_enemy ? -1.0F : 1.0F};
+    out.foot = {pos.x, pos.y, (c.view_z > 0.0F && std::isfinite(c.view_z)) ? c.view_z : 0.0F,
+                is_enemy ? -1.0F : 1.0F};
 }
 
 int ScoreCombatantForAnchor(const BattleCombatantVisual& c, const FieldEnvironment& field,
@@ -837,10 +930,15 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                 order.begin(), order.begin() + static_cast<std::ptrdiff_t>(top_n),
                 [&](std::size_t a, std::size_t b)
                 { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; });
+            std::array<std::uint32_t, kMaxLocal3DLights> next_ids{};
+            std::array<float, kMaxLocal3DLights> next_weights{};
+            const bool headless = gpu.res.headless_mode;
             for (std::size_t i = 0U; i < top_n; ++i)
             {
                 const auto& l = lights[order[i]];
-                tracker.prev_ids[i] = l.id;
+                next_ids[i] = l.id;
+                next_weights[i] = tracker.AdvanceWeight(l.id, headless);
+                const float fade_w = next_weights[i];
                 const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
                 const float view_z = EstimateLightViewZ(l);
                 view.local_3d[i] = {
@@ -851,10 +949,13 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                     .r = lin.r,
                     .g = lin.g,
                     .b = lin.b,
-                    .intensity = l.intensity,
+                    .intensity = l.intensity * fade_w,
                     .emitter_radius_px = std::clamp(l.radius * 0.14F, 2.5F, 12.0F),
+                    .spell_derived = l.spell_derived,
                 };
             }
+            tracker.prev_ids = next_ids;
+            tracker.prev_weights = next_weights;
         }
         tracker.prev_count = top_n;
         view.local_3d_count = top_n;
@@ -929,7 +1030,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
                               dom[1]},
         .dom_light_params = {dom[2], dom[3], IsBattleRegion(field.region) ? 1.0F : 0.0F,
                              exp_shadow_mode},
-        .volume = {field.cam_x, field.cam_y, animate ? EffectIntensityScalar(dust) : 0.0F, 0.0F},
+        .volume = {field.cam_x, field.cam_y, animate ? EffectIntensityScalar(dust) : 0.0F,
+                   field.region == SceneMap ? 1.0F : 0.0F},
         .view = BuildViewProjectionVec(gpu, view.ubo, has_depth),
         .key = BuildDirectionalKeyVec(sun_phase, field.cam_yaw, atmo, atmo_prof),
         .trace = {static_cast<float>(view.local_3d_count), step_budget, 1.0F,
@@ -939,7 +1041,8 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     {
         const auto& l = view.local_3d[i];
         mod_ubo.pos_zr[i] = {l.x, l.y, l.view_z, l.range_px};
-        mod_ubo.local_params[i] = {l.intensity, l.emitter_radius_px, 0.0F, 0.0F};
+        mod_ubo.local_params[i] = {l.intensity, l.emitter_radius_px, l.spell_derived ? 1.0F : 0.0F,
+                                   0.0F};
     }
     return mod_ubo;
 }
@@ -1054,8 +1157,8 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.direct_light_color = {color[0], color[1], color[2], dom[3]};
     ubo.view = BuildViewProjectionVec(gpu, view.ubo, has_depth);
     ubo.key = BuildDirectionalKeyVec(sun_phase, field.cam_yaw, atmo, atmo_prof);
-    ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F, 0.0F,
-                      0.0F};
+    ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
+                      field.region == SceneMap ? 1.0F : 0.0F, 0.0F};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];

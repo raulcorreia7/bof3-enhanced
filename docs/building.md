@@ -70,20 +70,15 @@ Release builds use `linux-x64-release`, `windows-x64-mingw` and `macos-arm64` on
 executable, game module, `NOTICE`, `CHANGELOG.md`, either `classic.md` or `README.md`, and a flat
 `steam/` directory with the OS icons, desktop entry and Steam artwork from
 [steam/README.md](../steam/README.md). Release binaries are linked without a symbol table (`-s` on
-Linux/MinGW); `tools/recompress_archive.py` rewrites `.tar.gz` and `.zip` packages at the strongest
-level for each format (gzip 9 / Deflate 9) reproducibly, independent of the CPack version. Windows
-uses ZIP. Linux and macOS use tar.gz. Packaging identical inputs with the same CPack version uses
-the source commit timestamp as `SOURCE_DATE_EPOCH` by default (or the current time outside Git); set
+Linux/MinGW) and packaged with CPack (`CPACK_COMPRESSION_LEVEL 9`). Windows uses ZIP. Linux and
+macOS use tar.gz. Packaging identical inputs with the same CPack version uses the source commit
+timestamp as `SOURCE_DATE_EPOCH` by default (or the current time outside Git); set
 `SOURCE_DATE_EPOCH` in seconds to pin it.
 
 `bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
 the full commit hash, compiler and build target. The commit is read from Git at build time, so a new
 commit updates only the build metadata. When building without Git metadata, pass
 `-DBOF3_BUILD_COMMIT=<full commit SHA>` to stamp the commit; otherwise it is shown as `unknown`.
-
-To package and deploy to a remote Linux target (including profiling and benchmarking there), or to
-cross-build Linux arm64 and Windows x64 (MinGW or MSVC via Wine) archives on a Linux host, use
-`tools/deploy.sh`; see [Remote deployment](deploy.md).
 
 For Linux x64 distribution, build on Ubuntu 24.04 with baseline system libraries. The release
 workflow passes `-march=x86-64 -mtune=generic` for C and C++. Compiler flags cannot lower the

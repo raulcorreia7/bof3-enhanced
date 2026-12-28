@@ -1131,7 +1131,7 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     CHECK(scene->get_int(diorama) == 5);
     CHECK((diorama.diorama_details && diorama.radiance_cascades == 3 &&
            !diorama.radiance_all_lighting && diorama.contact_shadows == 2 &&
-           diorama.ambient_particles == 1 && diorama.depth_of_field == 1 &&
+           diorama.ambient_particles == 1 && diorama.depth_of_field == 0 &&
            diorama.depth_fog == 1 && diorama.bloom == 1 && diorama.spell_particles == 1 &&
            diorama.shadow_strength == 100 && diorama.experimental_shadow_mode == 3 &&
            diorama.experimental_spell_aura_mode == 0));
@@ -1144,10 +1144,10 @@ void CheckScenePresetAtmosphereDefaults(const fs::path& folder)
     const auto saved = ReadSettings(file);
     CHECK((scene->get_int(saved) == 5 && saved.diorama_details && saved.reduced_motion));
     CHECK((diorama.weather == 0 && diorama.day_night_cycle == 0));
-    diorama.depth_of_field = 0;
+    diorama.depth_of_field = 1;
     CHECK(scene->get_int(diorama) == 4);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=custom"));
-    CHECK(diorama.depth_of_field == 0);
+    CHECK(diorama.depth_of_field == 1);
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=vanilla"));
     CHECK((scene->get_int(diorama) == 0 && !diorama.diorama_details && diorama.reduced_motion));
     CHECK(ApplySettingAssignment(diorama, "video.diorama_details=true"));
