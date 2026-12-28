@@ -208,6 +208,97 @@ static const char* const kDevAreaNames[AREA_COUNT] = {
     "End Game Save", // 199
 };
 
+struct FieldView
+{
+    int area;
+    int x;
+    int y;
+    bool scene = false;
+};
+
+// One archive often holds unrelated interiors or a cinematic backdrop.
+// Prefer the story entrance or a nearby clearing with an unobstructed view of the party.
+constexpr FieldView kFieldViews[]{
+    {AREA_ID_DAUNA_MINE_INTRO, 62, 5, true},
+    {AREA_ID_CEDAR_WOODS_HOUSE, 81, 8},
+    {AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE, 79, 5},
+    {AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER, 34, 17},
+    {AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER, 81, 8},
+    {AREA_ID_FARM, 36, 33},
+    {AREA_ID_FARM_BEFORE_NUE, 15, 31},
+    {AREA_ID_MCNEIL_MANOR_AREA, 38, 22},
+    {AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE, 36, 25},
+    {AREA_ID_NO_TEXT_25, 11, 90, true},
+    {AREA_ID_MCNEIL_MANOR, 34, 38},
+    {AREA_ID_MCNEIL_MANOR_ROOF, 56, 7},
+    {AREA_ID_TITLE_INTRO, 4, 36, true},
+    {AREA_ID_NO_SCRIPT_36, 20, 24},
+    {AREA_ID_WYNDIA_LOWER, 45, 40},
+    {AREA_ID_WYNDIA_UPPER, 38, 40},
+    {AREA_ID_WYNDIA_CASTLE, 27, 34},
+    {AREA_ID_WYNDIA_CASTLE_BASEMENT, 63, 41},
+    {AREA_ID_MOMO_TOWER_OUTSIDE, 30, 36},
+    {AREA_ID_RHAPALA_CHECKPOINT, 13, 35},
+    {AREA_ID_WYNDIA_HONEY_BALCONY, 113, 9},
+    {AREA_ID_MOMO_TOWER_TOP, 133, 8},
+    {AREA_ID_PLANT, 45, 25},
+    {AREA_ID_GENMEL, 11, 40},
+    {AREA_ID_MOUNT_MYRNEG, 23, 31},
+    {AREA_ID_CAMP_BEFORE_ANGEL_TOWER, 21, 22},
+    {AREA_ID_WYNDIAN_CATACOMBS, 23, 27},
+    {AREA_ID_JUNK_TOWN, 26, 36},
+    {AREA_ID_DURANDAL, 24, 19},
+    {AREA_ID_CHECKPOINT_BRIDGE, 47, 83},
+    {AREA_ID_BANDIT_HIDEOUT, 30, 20},
+    {AREA_ID_CAFE, 22, 90},
+    {AREA_ID_URKAN_TAPA, 25, 28},
+    {AREA_ID_STEEL_BEACH, 25, 24},
+    {AREA_ID_CONTEST_FIRST_FIGHT, 195, 14},
+    {AREA_ID_CONTEST_GARR_FIGHT, 198, 15},
+    {AREA_ID_CONTEST_EMITAI_FIGHT, 197, 14},
+    {AREA_ID_ANGEL_TOWER_LOWER, 13, 60},
+    // The sea is traversable by boat, so the grid center is not a walking entrance.
+    {AREA_ID_RHAPALA_WORLD_MAP, 49, 46},
+    {AREA_ID_URKAN_TAPA_WORLD_MAP, 53, 35},
+    {AREA_ID_CAMP_ANGEL_TOWER, 21, 22},
+    {AREA_ID_SCRAMASAX_WOODS, 29, 37},
+    {AREA_ID_BEYD_TRAINING, 21, 61},
+    {AREA_ID_BEFORE_MOUNT_GLAUS, 43, 36},
+    {AREA_ID_BEFORE_MOUNT_GLAUS_BEFORE_NUE, 43, 36},
+    // Stand just above the arrival pad at (70, 52). This archive also contains a fishing shore.
+    {AREA_ID_WYNDIA_BASEMENT_TELEPORTER, 70, 50},
+    {AREA_ID_LEGENDARY_MARINER_HUT, 33, 32},
+    {AREA_ID_MOUNT_ZUBLO_EARLY, 41, 78},
+    {AREA_ID_TIDAL_CAVES_INNER, 23, 23},
+    {AREA_ID_TIDAL_CAVES_INNER_TIDAL, 26, 39},
+    {AREA_ID_MASTER_FISHERMAN_HUT, 31, 38},
+    // Use the entrance from (21, 27) to (75, 6), on the house side of the door.
+    {AREA_ID_EMITAI_HOUSE, 70, 6},
+    {AREA_ID_YGGDRASIL_KOMBINAT, 33, 17},
+    {AREA_ID_PARCH, 18, 34},
+    {AREA_ID_BOAT_FROM_JUNK_TOWN, 83, 27},
+    {AREA_ID_BOAT_AFTER_BLACK_SHIP, 36, 30},
+    {AREA_ID_BLACK_SHIP_BOOST_COUNTER, 12, 89},
+    {AREA_ID_BLACK_SHIP_NO_TEXT, 130, 11},
+    {AREA_ID_FACTORY_OUTSIDE_SECOND, 30, 18},
+    {AREA_ID_FACTORY_BLOCK_ROOM, 80, 24},
+    {AREA_ID_DRAGNIER_SURFACE, 30, 31},
+    {AREA_ID_COLONY_OUTSIDE, 24, 28},
+    {AREA_ID_CAER_XHAN_HONEY_ROOM, 75, 33},
+    {AREA_ID_CAER_XHAN_LIFT_AREA, 10, 25},
+    {AREA_ID_OASIS, 21, 35},
+    {AREA_ID_KOMBINAT, 42, 46},
+    {AREA_ID_BOSS_LOOKALIKE_SAMPLE_7, 34, 12},
+    {AREA_ID_MYRIA_STATION_WORKERS, 40, 99},
+    {AREA_ID_MYRIA_STATION_MAIN_HALL, 20, 18},
+    {AREA_ID_MYRIA_STATION_HEAL, 27, 7},
+    {AREA_ID_LOOP_ELEVATOR, 4, 10, true},
+    {AREA_ID_BLACK_SHIP, 9, 90},
+    {AREA_ID_DESERT_CAMP_FIRST, 31, 21},
+    {AREA_ID_MYRIA_STATION_MYRIA_FIGHT, 22, 18},
+    {AREA_ID_END_GAME_SAVE, 180, 21},
+};
+
 // Scripted origins and scroll modes follow Game_BattleStartEncounter in the scenario
 // triggers and g_SampleEncounters. Leader-relative fights use representative positions.
 // The final encounters reuse the camera direction of Elder or Mikba.

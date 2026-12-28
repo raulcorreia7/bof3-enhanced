@@ -157,7 +157,7 @@ void PlacePartyAtFixedCell(int x, int y);
 [[nodiscard]] bool FieldIdle() noexcept;
 [[nodiscard]] bool SafeCellPassable(int x, int y, int width, int height) noexcept;
 void PlacePartyOnSafeCell();
-void PlacePreviewParty();
+void PlacePartyForWarp();
 void BookmarkBattlePreviewIfInDevRoom();
 [[nodiscard]] bool LaunchInArenaEncounter(int encounter, int area);
 [[nodiscard]] bool LaunchInArenaFormation(int area, int formation);

@@ -350,9 +350,9 @@ void EnterPreparedArea(int area, bool apply_safe_cell)
 {
     if (area != kDevRoomAreaID)
     {
-        if (apply_safe_cell && Runtime().pending.stage_preview)
+        if (apply_safe_cell && Runtime().pending.kind == PendingKind::Warp)
         {
-            PlacePreviewParty();
+            PlacePartyForWarp();
         }
         else if (apply_safe_cell)
         {
