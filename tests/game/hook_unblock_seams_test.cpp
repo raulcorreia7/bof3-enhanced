@@ -6,6 +6,7 @@
 #include "games/bof3/mods/mod_host_adapter.h"
 #include "games/bof3/mods/mod_records.h"
 #include "hooks/mods.h"
+#include "hooks/safety.h"
 #include "platform/bounds.h"
 #include "platform/port.h"
 #include "platform/safe_math.h"
@@ -767,6 +768,34 @@ void TestDecompSafetySeams()
     u8 char_id = 8U;
     Hook_PartyClearTrailingFields(&flags, &mode, &step, &char_idx, &char_id, kBlankCharId);
     CHECK((flags == 0U && mode == 0U && step == 0U && char_idx == 0U && char_id == kBlankCharId));
+
+    // SAFETY_AREA_SCRIPT_TEST_OR_FALSE must evaluate *cursor++ exactly once and guard OOB/NULL.
+    static const Safety_ScriptTestAction kTestOps[3] = {
+        nullptr,
+        [](u8** cur) -> u8 { return *(*cur)++; },
+        [](u8** cur) -> u8
+        {
+            (*cur)++;
+            return 0U;
+        },
+    };
+    std::array<u8, 4> stream = {1U, 0x7FU, 9U, 0xAAU};
+    u8* cursor = stream.data();
+    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *cursor++ & 0x1FU, &cursor) == 0x7FU);
+    CHECK(cursor == stream.data() + 2);
+    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *cursor++ & 0x1FU, &cursor) == 0U);
+    CHECK(cursor == stream.data() + 3);
+    u8 null_op = 0U;
+    u8* null_cursor = &null_op;
+    CHECK(SAFETY_AREA_SCRIPT_TEST_OR_FALSE(kTestOps, 3U, *null_cursor++ & 0x1FU, &null_cursor) ==
+          0U);
+    CHECK(null_cursor == &null_op + 1);
+    u8 recovery_var = 0U;
+    Hook_ApplySceneSetupRecovery(0, &recovery_var, 0x0EU);
+    CHECK(recovery_var == 0U);
+    Hook_ApplySceneSetupRecovery(1, &recovery_var, 0x0EU);
+    CHECK(recovery_var == 0x0EU);
+    CHECK(bof3::EnemyActionTicketsPostFuncId() == HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION_POST);
 }
 
 } // namespace

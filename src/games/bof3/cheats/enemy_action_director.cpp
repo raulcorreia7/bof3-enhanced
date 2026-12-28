@@ -977,4 +977,31 @@ void ApplyEnemyActionTickets(int enemy_slot) noexcept
 #endif
 }
 
+int EnemyActionTicketsPostFuncId() noexcept
+{
+#ifdef BOF3_PORT
+    return HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION_POST;
+#else
+    return -1;
+#endif
+}
+
+// NOLINTNEXTLINE(readability-non-const-parameter)
+int EnemyActionTicketsHandlePostFunc(int id, int32_t* out_ret, va_list args) noexcept
+{
+    const int enemy_slot = va_arg(args, int);
+    (void)out_ret;
+#ifdef BOF3_PORT
+    if (id != HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION_POST)
+    {
+        return 0;
+    }
+    ApplyEnemyActionTickets(enemy_slot);
+#else
+    (void)id;
+    (void)enemy_slot;
+#endif
+    return 0;
+}
+
 } // namespace bof3

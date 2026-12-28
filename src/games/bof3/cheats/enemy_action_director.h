@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdarg>
 #include <cstdint>
 
 namespace bof3
@@ -190,5 +191,8 @@ void SetEnemyAbilityQueryFn(EnemyAbilityQueryFn fn) noexcept;
 void ConfigureEnemyActionDirector(const EnemyTicketConfig& config) noexcept;
 void ResetEnemyActionDirector() noexcept;
 void ApplyEnemyActionTickets(int enemy_slot) noexcept;
+[[nodiscard]] int EnemyActionTicketsPostFuncId() noexcept;
+// NOLINTNEXTLINE(readability-non-const-parameter)
+int EnemyActionTicketsHandlePostFunc(int id, int32_t* out_ret, va_list args) noexcept;
 
 } // namespace bof3

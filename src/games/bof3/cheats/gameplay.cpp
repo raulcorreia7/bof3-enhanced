@@ -273,6 +273,14 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     const bool hook_level_up = frame.level_lock != 0U || frame.max_level > scaling::kMaxLevelRetail;
     HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(),
                          hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
+    const bool hook_enemy_tickets =
+        frame.enemy_action_tickets != static_cast<std::uint8_t>(EnemyTicketMode::Off);
+    const int enemy_ticket_func_id = EnemyActionTicketsPostFuncId();
+    if (enemy_ticket_func_id >= 0)
+    {
+        HookSystem::BindFunc(enemy_ticket_func_id,
+                             hook_enemy_tickets ? &EnemyActionTicketsHandlePostFunc : nullptr);
+    }
     PartyEditorDropRegrantedAbilities();
 }
 
@@ -414,6 +422,10 @@ void ResetGameplay()
         cap.Apply(false, 0);
     }
     HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(), nullptr);
+    if (const int enemy_ticket_func_id = EnemyActionTicketsPostFuncId(); enemy_ticket_func_id >= 0)
+    {
+        HookSystem::BindFunc(enemy_ticket_func_id, nullptr);
+    }
     SetFastRun(0);
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
     EnsureLifecycleRegistered();
