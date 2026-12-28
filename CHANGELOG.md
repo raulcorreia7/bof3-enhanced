@@ -6,6 +6,14 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-28
+
+### Fixed
+
+- Fixed a MinGW GCC 14 `-O3 -Werror=array-bounds` release build failure in
+  `SelectSixCombatantAnchors` (`scene_lights.cpp`) by replacing `std::sort` on small fixed-capacity
+  combatant arrays with a bounds-checked insertion sort.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added
@@ -1629,6 +1637,7 @@ All user-visible changes to the port. The format follows
 [0.10.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.9.0...v0.10.0
 [0.10.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...v0.10.1
 [0.11.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...v0.11.0
+[0.11.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...v0.11.1
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1651,4 +1660,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...HEAD

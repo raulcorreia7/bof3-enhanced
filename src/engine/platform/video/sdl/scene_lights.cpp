@@ -634,17 +634,34 @@ std::size_t SelectSixCombatantAnchors(const FieldEnvironment& field,
         const Ranked r{i, ScoreCombatantForAnchor(c, field, pri), is_enemy};
         if (is_enemy)
         {
-            enemy[e_count++] = r;
+            if (e_count < enemy.size())
+            {
+                enemy[e_count++] = r;
+            }
         }
-        else
+        else if (p_count < party.size())
         {
             party[p_count++] = r;
         }
     }
     auto by_score = [](const Ranked& a, const Ranked& b)
     { return a.score != b.score ? a.score > b.score : a.idx < b.idx; };
-    std::sort(party.begin(), party.begin() + static_cast<std::ptrdiff_t>(p_count), by_score);
-    std::sort(enemy.begin(), enemy.begin() + static_cast<std::ptrdiff_t>(e_count), by_score);
+    auto sort_ranked = [&](auto& arr, std::size_t n)
+    {
+        for (std::size_t i = 1U; i < n; ++i)
+        {
+            const Ranked key = arr[i];
+            std::size_t j = i;
+            while (j > 0U && by_score(key, arr[j - 1U]))
+            {
+                arr[j] = arr[j - 1U];
+                --j;
+            }
+            arr[j] = key;
+        }
+    };
+    sort_ranked(party, p_count);
+    sort_ranked(enemy, e_count);
 
     const std::size_t take_p = std::min<std::size_t>(p_count, 3U);
     const std::size_t take_e = std::min<std::size_t>(e_count, 3U);
