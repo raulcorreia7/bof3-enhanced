@@ -1,7 +1,6 @@
-#include "platform/window/bundled_packs.h"
-
 #include "base/memory/raii.h"
 #include "base/text/strings.h"
+#include "platform/window/bundled_packs.h"
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
 

@@ -1,5 +1,4 @@
 #include "platform/window/shared_library.h"
-
 #include <SDL3/SDL_log.h>
 
 #include <filesystem>

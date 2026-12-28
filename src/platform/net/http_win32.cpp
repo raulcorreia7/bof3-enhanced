@@ -1,6 +1,5 @@
-#include "platform/net/http_internal.h"
-
 #include "platform/net/http_client.h"
+#include "platform/net/http_internal.h"
 #include "platform/net/transport.h"
 
 #ifndef WIN32_LEAN_AND_MEAN

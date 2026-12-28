@@ -1,8 +1,7 @@
-#include "platform/net/http_internal.h"
-
 #include "base/text/strings.h"
 #include "platform/net/curl_process.h"
 #include "platform/net/http_client.h"
+#include "platform/net/http_internal.h"
 #include "platform/net/transport.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_process.h>

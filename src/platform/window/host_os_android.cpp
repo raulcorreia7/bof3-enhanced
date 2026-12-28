@@ -1,6 +1,5 @@
-#include "platform/window/host.h"
-
 #include "base/memory/raii.h"
+#include "platform/window/host.h"
 #include <SDL3/SDL_system.h>
 
 #include <algorithm>

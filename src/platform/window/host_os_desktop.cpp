@@ -1,5 +1,4 @@
 #include "platform/window/host.h"
-
 #include <SDL3/SDL_filesystem.h>
 
 #include <cstdint>

@@ -1,5 +1,4 @@
 #include "base/os/file_watcher_os.h"
-
 #include "base/os/file_watcher_os_internal.h"
 
 #include <cstddef>

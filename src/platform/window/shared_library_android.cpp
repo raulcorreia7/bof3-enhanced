@@ -1,6 +1,5 @@
-#include "platform/window/shared_library.h"
-
 #include "base/os/os.h"
+#include "platform/window/shared_library.h"
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_messagebox.h>
 

@@ -22,8 +22,7 @@ inline constexpr int kHTTPRedirectPerm = 308;
 
 [[nodiscard]] bool HasForbiddenURLChars(std::string_view text) noexcept;
 [[nodiscard]] bool HasEncodedPathTraversal(std::string_view path) noexcept;
-[[nodiscard]] bool SplitHostAndPort(std::string_view hostport,
-                                    std::string_view& host_out) noexcept;
+[[nodiscard]] bool SplitHostAndPort(std::string_view hostport, std::string_view& host_out) noexcept;
 
 [[nodiscard]] std::string DefaultUserAgent();
 [[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept;

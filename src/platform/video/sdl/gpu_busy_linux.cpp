@@ -1,7 +1,6 @@
-#include "platform/video/sdl/gpu_busy_probe.h"
-
 #include "base/os/os.h"
 #include "internal.h"
+#include "platform/video/sdl/gpu_busy_probe.h"
 #include "platform/window/shared_library.h"
 
 #include <algorithm>

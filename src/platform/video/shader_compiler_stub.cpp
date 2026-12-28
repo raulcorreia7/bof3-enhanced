@@ -14,8 +14,7 @@ bool SupportsRuntimeShaderCompilation() noexcept
     return false;
 }
 
-bool ShouldCompileSlangOverride(const std::filesystem::path&,
-                                const std::filesystem::path&) noexcept
+bool ShouldCompileSlangOverride(const std::filesystem::path&, const std::filesystem::path&) noexcept
 {
     return false;
 }
