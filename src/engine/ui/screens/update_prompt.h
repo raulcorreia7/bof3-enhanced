@@ -18,7 +18,7 @@ struct HostEvent;
 namespace ui
 {
 struct OverlayState;
-struct UIFrame;
+class Canvas;
 struct UITheme;
 } // namespace ui
 
@@ -110,7 +110,7 @@ struct UpdatePromptState
 void FocusUpdatePrompt(ui::OverlayState& ov) noexcept;
 void ReleaseUpdatePromptFocus(ui::OverlayState& ov) noexcept;
 void PollUpdatePrompt(ui::OverlayState& ov);
-void DrawUpdatePromptBanner(ui::OverlayState& ov, const ui::UIFrame& frame,
+void DrawUpdatePromptBanner(const ui::Canvas& c, UpdatePromptState& state,
                             const ui::UITheme& theme);
 [[nodiscard]] bool HandleUpdatePromptEvent(ui::OverlayState& ov, const platform::HostEvent& event);
 

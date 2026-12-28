@@ -4,6 +4,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
+#include "engine/ui/toolkit/game_font.h"
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/theme.h"
 #include "engine/ui/toolkit/widgets.h"
@@ -12,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -102,12 +104,13 @@ void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec, const ui::U
     }
     const float inner_w = std::max(1.0F, spec.arrow_r.x0 - spec.arrow_l.x1);
     const float mid = (spec.arrow_l.x1 + spec.arrow_r.x0) * kComponentsHalf;
-    const std::string vt = FitUIText(c, spec.value_text, spec.font, inner_w, ui_theme, true);
-    const float tw = MeasureUIText(c, vt, spec.font, ui_theme, true).x;
+    const float font = FitLabelSize(c, spec.value_text, spec.font, inner_w, ui_theme, true);
+    const std::string vt = FitUIText(c, spec.value_text, font, inner_w, ui_theme, true);
+    const float tw = MeasureUIText(c, vt, font, ui_theme, true).x;
     const bool highlight = spec.editing || (gs && spec.focused);
     const Color4 text_col = highlight ? ui_theme.accent : ui_theme.text_primary;
-    DrawUIText(c, {mid - (tw * kComponentsHalf), CenterY(c, cy, vt, spec.font, ui_theme, true)},
-               spec.font, text_col, spec.alpha, vt, ui_theme, true, highlight);
+    DrawUIText(c, {mid - (tw * kComponentsHalf), CenterY(c, cy, vt, font, ui_theme, true)}, font,
+               text_col, spec.alpha, vt, ui_theme, true, highlight);
     c.Note(ProbeKind::Value, spec.label, spec.value);
     DrawStepperArrows(c, spec, ui_theme);
     DrawStepperSlider(c, spec, cy, ui_theme);
@@ -123,6 +126,7 @@ void DrawSectionHeader(const Canvas& c, const Rect& area, std::string_view title
     }
     const float tx = area.x0 + pad_x;
     const float max_w = std::max(1.0F, area.x1 - tx - pad_x);
+    font = FitLabelSize(c, title, font, max_w, ui_theme, true);
     const std::string label = FitUIText(c, title, font, max_w, ui_theme, true);
     const float cy = (area.y0 + area.y1) * kComponentsHalf;
     DrawUIText(c, {tx, CenterY(c, cy, label, font, ui_theme, true)}, font, ui_theme.accent, alpha,
@@ -194,10 +198,31 @@ void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device de
         status_text = c.Fit(spec.status, spec.status_font, max_status_w);
         st_sz = c.Measure(status_text, spec.status_font);
         status_x = std::max(inner.x0, inner.x1 - st_sz.x);
-        hints_area.x1 = std::max(inner.x0, status_x - spec.pad);
+        hints_area.x1 = std::max(inner.x0, status_x - std::max(spec.pad, spec.hint_font));
+    }
+    float hint_size = spec.hint_font;
+    if (hints_area.W() > 0.0F)
+    {
+        Rect probe = hints_area;
+        probe.x1 = std::numeric_limits<float>::max();
+        const float width =
+            DrawHints(c, probe, hint_size, spec.hints, bindings, device, false, &ui_theme).W();
+        if (width > hints_area.W())
+        {
+            constexpr float kMinHintScale = 0.75F;
+            hint_size *= std::max(kMinHintScale, hints_area.W() / width);
+            // Bitmap advances remain constant within a whole scale step.
+            if (ui_theme.HasGameFont() && GameFontScale(c, hint_size) > 1 &&
+                DrawHints(c, probe, hint_size, spec.hints, bindings, device, false, &ui_theme).W() >
+                    hints_area.W())
+            {
+                hint_size =
+                    static_cast<float>((GameFontScale(c, hint_size) - 1) * kGamePixelGlyphHeight);
+            }
+        }
     }
     c.PushClipRect(spec.area, true);
-    DrawHints(c, hints_area, spec.hint_font, spec.hints, bindings, device, true, &ui_theme);
+    DrawHints(c, hints_area, hint_size, spec.hints, bindings, device, true, &ui_theme);
     if (!status_text.empty())
     {
         c.Text({status_x, inner.y0 + ((inner.H() - st_sz.y) * kComponentsHalf)}, spec.status_font,
@@ -263,9 +288,9 @@ using namespace runtime;
 namespace
 {
 constexpr float kCardHalf = 0.5F;
-constexpr float kGridCardPadEm = 0.25F;
+constexpr float kGridInsetPx = 3.0F;
 constexpr float kGridCursorGapEm = 0.125F;
-constexpr float kGridTextIndentPx = 24.0F;
+constexpr float kGridTextIndentPx = 28.0F;
 constexpr float kGridTitleScaleGame = 1.0F;
 constexpr float kGridTitleScaleModern = 0.86F;
 constexpr float kGridSubScaleModern = 0.72F;
@@ -329,16 +354,17 @@ void DrawGridThumb(const Canvas& c, const GridCardSpec& spec, const Rect& thumb,
 }
 
 void DrawGridTitle(const Canvas& c, const GridCardSpec& spec, const ui::UITheme& ui_theme,
-                   float title_f, float title_y, float text_x, float title_h, bool lift)
+                   float title_f, float title_y, float text_x, float title_h, bool inline_cursor)
 {
+    const bool lift = ui_theme.HasGameStyle() && spec.focused;
     Color4 title_col = lift ? ui_theme.accent : ui_theme.text_primary;
     if (!spec.enabled)
     {
         title_col = ui_theme.text_muted;
     }
-    DrawUIText(c, {text_x, title_y}, title_f, title_col, spec.alpha, spec.title, ui_theme, true,
-               lift);
-    if (lift)
+    const auto label = FitUIText(c, spec.title, title_f, spec.card.x1 - text_x, ui_theme, true);
+    DrawUIText(c, {text_x, title_y}, title_f, title_col, spec.alpha, label, ui_theme, true, lift);
+    if (inline_cursor)
     {
         DrawCursorSprite(c,
                          {text_x - (kGridCursorGapEm * spec.font), title_y + (title_h * kCardHalf)},
@@ -348,7 +374,7 @@ void DrawGridTitle(const Canvas& c, const GridCardSpec& spec, const ui::UITheme&
 
 void DrawGridSubtitle(const Canvas& c, const GridCardSpec& spec, const Rect& thumb,
                       const ui::UITheme& ui_theme, float sub_f, float title_y, float title_h,
-                      float text_x, bool gs)
+                      bool gs)
 {
     const std::string sub = spec.corrupted ? std::string("Unreadable") : std::string(spec.subtitle);
     const float sub_w = std::max(kComponentUnitWidth, thumb.W());
@@ -359,7 +385,7 @@ void DrawGridSubtitle(const Canvas& c, const GridCardSpec& spec, const Rect& thu
     }
     const std::string fit_sub = FitUIText(c, sub, size, sub_w, ui_theme);
     const float fit_w = MeasureUIText(c, fit_sub, size, ui_theme).x;
-    const float sub_x = std::min(text_x, thumb.x1 - fit_w);
+    const float sub_x = thumb.x0 + (thumb.W() - fit_w) * kCardHalf;
     DrawUIText(c, {sub_x, title_y + title_h}, size, ui_theme.text_secondary, spec.alpha, fit_sub,
                ui_theme);
 }
@@ -371,18 +397,32 @@ void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec, const ui::
     const float f = spec.font;
     const bool gs = ui_theme.HasGameStyle();
     const bool lift = gs && spec.focused;
-    const float pad = gs ? static_cast<float>(GamePixelScale(c)) * kGridCardPadEm : (f * kCardHalf);
+    const float pad = gs ? static_cast<float>(GamePixelScale(c)) * kGridInsetPx : (f * kCardHalf);
     const Rect thumb = GridThumbRect(spec, pad);
     DrawUIBox(c, spec.card, ui_theme, spec.alpha, spec.radius, spec.focused);
     DrawGridThumb(c, spec, thumb, ui_theme, gs);
-    const float title_f = f * (gs ? kGridTitleScaleGame : kGridTitleScaleModern);
+    float title_f = f * (gs ? kGridTitleScaleGame : kGridTitleScaleModern);
     const float sub_f = gs ? f : (f * kGridSubScaleModern);
     const float ty = thumb.y1 + (pad * kCardHalf);
-    const float text_x = spec.card.x0 + pad +
-                         (gs ? (kGridTextIndentPx * static_cast<float>(GamePixelScale(c))) : 0.0F);
+    const float gutter = kGridTextIndentPx * static_cast<float>(GamePixelScale(c));
+    const bool inline_cursor =
+        lift && MeasureUIText(c, spec.title, title_f, ui_theme, true).x + gutter <= thumb.W();
+    const float indent = inline_cursor ? gutter : 0.0F;
+    if (lift && !inline_cursor)
+    {
+        DrawCursorSprite(c, {thumb.x0 + gutter, thumb.y1 - gutter * kCardHalf}, f, ui_theme,
+                         spec.alpha);
+    }
+    const float available = std::max(1.0F, thumb.W() - indent);
+    if (gs && MeasureUIText(c, spec.title, title_f, ui_theme, true).x > available)
+    {
+        title_f = std::max(kGridSubMinFont, title_f - kGridSubShrinkStep);
+    }
+    const float title_w = MeasureUIText(c, spec.title, title_f, ui_theme, true).x;
+    const float text_x = thumb.x0 + indent + std::max(0.0F, available - title_w) * kCardHalf;
     const float title_h = MeasureUIText(c, spec.title, title_f, ui_theme, true).y;
-    DrawGridTitle(c, spec, ui_theme, title_f, ty, text_x, title_h, lift);
-    DrawGridSubtitle(c, spec, thumb, ui_theme, sub_f, ty, title_h, text_x, gs);
+    DrawGridTitle(c, spec, ui_theme, title_f, ty, text_x, title_h, inline_cursor);
+    DrawGridSubtitle(c, spec, thumb, ui_theme, sub_f, ty, title_h, gs);
     if (!spec.badge.empty())
     {
         const float bf = f * kGridBadgeScale;
@@ -499,9 +539,9 @@ Color4 ToneColor(StatusTone tone, const ui::UITheme& ui_theme) noexcept
 }
 } // namespace
 
-float MeasureStatusBadge(const Canvas& c, std::string_view text, float font)
+float MeasureStatusBadge(const Canvas& c, std::string_view text, float font, const UITheme& theme)
 {
-    const Vec2 size = MeasureUIText(c, text, font, ui::MakeNeutralTheme(), true);
+    const Vec2 size = MeasureUIText(c, text, font, theme, true);
     return size.x + (font * kBadgePadXEm * kBadgePadXScale);
 }
 
@@ -510,7 +550,7 @@ float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const ui::UI
     const Color4 tone = ToneColor(spec.tone, ui_theme);
     const std::string fitted =
         FitUIText(c, spec.text, spec.font, spec.font * kMaxBadgeWidthEm, ui_theme, true);
-    const float w = MeasureStatusBadge(c, fitted, spec.font);
+    const float w = MeasureStatusBadge(c, fitted, spec.font, ui_theme);
     const float h =
         MeasureUIText(c, fitted, spec.font, ui_theme, true).y + (spec.font * kBadgePadYFraction);
     const Rect pill{spec.pos.x, spec.pos.y, spec.pos.x + w, spec.pos.y + h};
@@ -534,11 +574,13 @@ void DrawActionButtonFocus(const Canvas& c, const ActionButtonSpec& spec,
     }
     DrawFocusFrame(c, spec.rect, ui_theme, alpha, spec.radius, true);
     c.Note(ProbeKind::Region, "focus", spec.rect);
-    if (ui_theme.HasGameStyle())
+    const float cursor_tip = spec.rect.x0 + spec.font * kActionCursorGapEm;
+    const float cursor_width =
+        static_cast<float>(std::max(ui_theme.cursor.width, ui_theme.cursor_alt.width) + 3) *
+        static_cast<float>(GamePixelScale(c));
+    if (ui_theme.HasGameStyle() && cursor_tip - cursor_width >= c.Frame().Safe().x0)
     {
-        DrawCursorSprite(c,
-                         {spec.rect.x0 + (spec.font * kActionCursorGapEm),
-                          (spec.rect.y0 + spec.rect.y1) * kComponentsHalf},
+        DrawCursorSprite(c, {cursor_tip, (spec.rect.y0 + spec.rect.y1) * kComponentsHalf},
                          spec.font, ui_theme, alpha);
     }
 }

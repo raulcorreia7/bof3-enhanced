@@ -16,6 +16,8 @@ namespace ui
 
 [[nodiscard]] Vec2 MeasureUIText(const Canvas& c, std::string_view text, float size,
                                  const ui::UITheme& theme, bool bold = false);
+[[nodiscard]] float FitLabelSize(const Canvas& c, std::string_view text, float size, float max_w,
+                                 const ui::UITheme& theme, bool bold = false);
 [[nodiscard]] std::string FitUIText(const Canvas& c, std::string_view text, float size, float max_w,
                                     const ui::UITheme& theme, bool bold = false);
 [[nodiscard]] std::string_view FitUITextInto(std::string& scratch, const Canvas& c,

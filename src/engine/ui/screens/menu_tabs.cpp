@@ -354,7 +354,7 @@ float DynamicRowValueWidth(const Layout& lay, const Row& r, float full_x1, float
 {
     const float f = lay.font;
     const float need = r.kind == Row::Kind::Value ? text_w + (kDouble * f * kArrowW) : text_w;
-    if (need <= lay.value_col_w)
+    if (!gs && need <= lay.value_col_w)
     {
         return lay.value_col_w;
     }
@@ -363,6 +363,11 @@ float DynamicRowValueWidth(const Layout& lay, const Row& r, float full_x1, float
         (r.slider && lay.slider_track_w > 0.0F) ? lay.slider_track_w + (f * kSliderGapFrac) : 0.0F;
     const float gap = gs ? (f * kDouble * kGameColumnGapFrac) : f;
     const float avail = vx1 - (left_x + own_label_w + gap + track_area);
+    if (need <= lay.value_col_w)
+    {
+        // A short value can lend space to a long label without moving the right edge.
+        return std::clamp(avail, need, lay.value_col_w);
+    }
     return std::max(lay.value_col_w, std::min(need, avail));
 }
 
@@ -394,7 +399,7 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowM
     if (gs && !value.Empty())
     {
         const float track_area =
-            lay.slider_track_w > 0.0F ? lay.slider_track_w + (f * kSliderGapFrac) : 0.0F;
+            !b.track.Empty() ? lay.slider_track_w + (f * kSliderGapFrac) : 0.0F;
         const float column_gap = f * kGameColumnGapFrac;
         b.divider_x = std::floor(value.x1 - row_vw - track_area - column_gap);
         label_end = b.divider_x - column_gap;
@@ -861,12 +866,13 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
         const float arrow_w = has_right_glyph ? ctx.font * kArrowW : 0.0F;
         std::string fetched;
         const std::string& detail_src = b.has_detail_text ? b.detail_text : (fetched = r.detail());
-        const std::string d =
-            FitUIText(ctx.canvas, detail_src, ctx.font, b.value.W() - arrow_w, ctx.theme);
-        const float dw = MeasureUIText(ctx.canvas, d, ctx.font, ctx.theme).x;
+        const float available = b.value.W() - arrow_w;
+        const float font = FitLabelSize(ctx.canvas, detail_src, ctx.font, available, ctx.theme);
+        const std::string d = FitUIText(ctx.canvas, detail_src, font, available, ctx.theme);
+        const float dw = MeasureUIText(ctx.canvas, d, font, ctx.theme).x;
         const float dx = std::max(b.value.x0, ((b.value.x0 + b.value.x1 - arrow_w) - dw) * kHalf);
-        DrawUIText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d, ctx.theme,
-                   false, lift);
+        DrawUIText(ctx.canvas, {dx, ctx.CenterTextY(cy, d, font)}, font, col, ctx.alpha, d,
+                   ctx.theme, false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
     }
     if (r.kind == Row::Kind::Expander)
@@ -934,21 +940,23 @@ void DrawSingleRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focus
         DrawCursorSprite(ctx.canvas, {b.label.x0 - (gs ? kDouble * sf : 0.0F), cy}, ctx.font,
                          ctx.theme, ctx.alpha);
     }
-    const std::string label = FitUIText(ctx.canvas, r.label, ctx.font, b.label.W(), ctx.theme);
+    const float label_size = FitLabelSize(ctx.canvas, r.label, ctx.font, b.label.W(), ctx.theme);
+    const std::string label = FitUIText(ctx.canvas, r.label, label_size, b.label.W(), ctx.theme);
     Color4 label_col = lift ? ctx.theme.accent : ctx.theme.text_primary;
     if (!r.enabled)
     {
         label_col = ctx.theme.text_muted;
     }
-    DrawUIText(ctx.canvas, {b.label.x0, ctx.CenterTextY(cy, label)}, ctx.font, label_col, ctx.alpha,
-               label, ctx.theme, false, lift);
+    DrawUIText(ctx.canvas, {b.label.x0, ctx.CenterTextY(cy, label, label_size)}, label_size,
+               label_col, ctx.alpha, label, ctx.theme, false, lift);
     ctx.canvas.Note(ProbeKind::Label, r.label, b.label);
     if (!r.badges.empty())
     {
         constexpr float kBadgePadYFrac = 0.18F;
         const float bf = ctx.font * kBadgeFontScale;
         const float badge_w = MeasureBadgeList(ctx.canvas, r.badges, bf);
-        const float min_bx = b.label.x0 + MeasureUIText(ctx.canvas, label, ctx.font, ctx.theme).x +
+        const float min_bx = b.label.x0 +
+                             MeasureUIText(ctx.canvas, label, label_size, ctx.theme).x +
                              (ctx.font * kHalf);
         const float bx = b.badge_right > 0.0F ? std::max(min_bx, b.badge_right - badge_w) : min_bx;
         const float by =
@@ -987,7 +995,13 @@ void DrawSubpageHeader(const DrawCtx& ctx, const Layout& lay, const Model& model
     const std::string_view heading = FormatSubpageBreadcrumb(model, buf);
     if (!heading.empty())
     {
-        DrawSubViewTitle(ctx, lay, heading, ctx.theme.HasGameStyle());
+        const bool gs = ctx.theme.HasGameStyle();
+        const float header_font = ctx.font * MetricsFor(gs).header_font_scale;
+        const float width = lay.list.W() - kDouble * ctx.font * kRowInnerPadFrac;
+        const bool compact =
+            !model.sub_title.empty() &&
+            MeasureUIText(ctx.canvas, heading, header_font, ctx.theme, true).x > width;
+        DrawSubViewTitle(ctx, lay, compact ? std::string_view(model.sub_title) : heading, gs);
     }
 }
 
@@ -1028,8 +1042,8 @@ void DrawRows(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     ctx.canvas.PopClipRect();
     if (gs && !lay.scrollbar.Empty())
     {
-        DrawGameScrollbar(ctx.canvas, lay.scrollbar, ActiveMenuScroll(model, st), lay.list.H(),
-                          lay.content_h, ctx.theme, ctx.alpha);
+        DrawGameScrollbar(ctx.canvas, lay.scrollbar, ActiveMenuScroll(model, st), lay.row_area.H(),
+                          lay.content_h - (lay.row_area.y0 - lay.list.y0), ctx.theme, ctx.alpha);
     }
 }
 
@@ -1098,9 +1112,9 @@ void DrawHelpBar(const DrawCtx& ctx, const Layout& lay)
     const float width = std::max(1.0F, lay.help_bar.W() - (pad_x * kDouble));
     const Color4 color = gs ? ctx.theme.text_primary : ctx.theme.text_secondary;
     std::string_view text = ctx.focus.help;
-    float y = lay.help_bar.y0 + ((lay.help_bar.H() - hf) * kHalf);
-    if (lay.help_bar.H() >= hf * kDouble &&
-        MeasureUIText(ctx.canvas, text, hf, ctx.theme).x > width)
+    const Vec2 measured = MeasureUIText(ctx.canvas, text, hf, ctx.theme);
+    float y = lay.help_bar.y0 + ((lay.help_bar.H() - measured.y) * kHalf);
+    if (lay.help_bar.H() >= measured.y * kDouble && measured.x > width)
     {
         std::vector<std::size_t> spaces;
         for (std::size_t i = text.find(' '); i != std::string_view::npos;
@@ -1128,10 +1142,10 @@ void DrawHelpBar(const DrawCtx& ctx, const Layout& lay)
         if (lo > 0U)
         {
             const std::size_t split = spaces[lo - 1U];
-            DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y - (hf * kHalf)}, hf, color,
+            DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y - (measured.y * kHalf)}, hf, color,
                        ctx.alpha, text.substr(0, split), ctx.theme);
             text.remove_prefix(split + 1U);
-            y += hf * kHalf;
+            y += measured.y * kHalf;
         }
     }
     DrawUIText(ctx.canvas, {lay.help_bar.x0 + pad_x, y}, hf, color, ctx.alpha,

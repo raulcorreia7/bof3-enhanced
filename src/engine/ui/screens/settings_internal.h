@@ -63,6 +63,7 @@ inline constexpr CmdRowSpec kCardSave{
     "Save to Card", OverlayCommand::CardSave, "",
     "Open the game's save menu while standing still in the field."};
 
+[[nodiscard]] ui::MenuContext MakeNavigationContext(OverlayState& ov, runtime::Settings& fallback);
 void ResetBindings(ui::OverlayState& ov);
 void ResetAllSettings(ui::OverlayState& ov);
 void ResetSettingsGroup(ui::OverlayState& ov, std::string_view group_id, std::string_view toast);

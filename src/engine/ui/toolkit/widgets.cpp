@@ -292,6 +292,24 @@ Vec2 MeasureUIText(const Canvas& c, std::string_view text, float size, const ui:
     return LayoutGameText(c, GameFontScale(c, size), text, theme, bold);
 }
 
+float FitLabelSize(const Canvas& c, std::string_view text, float size, float max_w,
+                   const ui::UITheme& theme, bool bold)
+{
+    const float width = MeasureUIText(c, text, size, theme, bold).x;
+    if (width <= max_w + 0.5F || width <= 0.0F)
+    {
+        return size;
+    }
+    const float ratio = max_w / width;
+    if (theme.HasGameFont())
+    {
+        const auto scale = static_cast<float>(GameFontScale(c, size));
+        return kGlyphBaseH * std::max(1.0F, std::floor(scale * ratio));
+    }
+    constexpr float kMinLabelScale = 0.85F;
+    return size * std::max(kMinLabelScale, ratio);
+}
+
 std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::string_view text,
                                float size, float max_w, const ui::UITheme& theme, bool bold)
 {
@@ -536,7 +554,7 @@ void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float v
     const float frac_vis = core::math::Clamp(visible_h / content_h, kMinThumbFrac, 1.0F);
     const float max_scroll = std::max(1.0F, content_h - visible_h);
     const float frac_pos = core::math::Clamp(scroll / max_scroll, 0.0F, 1.0F);
-    const float thumb_h = std::max(scale * 8.0F, track.H() * frac_vis);
+    const float thumb_h = std::min(track.H(), std::max(scale * 8.0F, track.H() * frac_vis));
     const float thumb_y = track.y0 + ((track.H() - thumb_h) * frac_pos);
     const Rect thumb{track.x0, thumb_y, track.x1, thumb_y + thumb_h};
     if (theme.HasSkin() && theme.scrollbar_thumb.Valid())

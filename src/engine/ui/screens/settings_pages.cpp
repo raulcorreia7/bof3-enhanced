@@ -140,8 +140,8 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         translated == kLabel ? std::string(kLabel) : std::format("{} / {}", kLabel, translated);
     const auto help = ov.localization.Text(
         "action.language.help",
-        "Change the menu and in-game text language (items, equipment, abilities, characters, "
-        "masters, areas). Story dialogue uses localization/ tables or imported regional discs.");
+        "Choose the menu and game language. Story dialogue needs localization/ tables or a "
+        "regional disc import.");
     ui::Row row = ui::Choice(
         std::move(label), ov.cfg.host.languages, ov.cfg.host.language_index,
         [&ov](int index)
@@ -775,7 +775,7 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     LinkWithModifiedSummary(builder, context, "controls.radial");
     LinkIfVisible(builder, context, "controls.sticks", {},
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
-    if (platform::input::IsTouchFirstPlatform())
+    if (context.conditions.touch_first)
     {
         LinkWithModifiedSummary(builder, context, "controls.touch");
     }
@@ -1252,10 +1252,10 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("achievements.username");
     builder.EndGroup();
     builder.Group("Privacy", "group:achievements_privacy");
-    ui::Row note = ui::Header(
-        "Tokens are stored in retroachievements.cred (0600 on POSIX), never in bof3.toml.");
+    ui::Row note = ui::Header("Tokens stay in retroachievements.cred");
     note.id = "achievements.token_note";
-    note.help = "Passwords and auth tokens are never written to settings, logs, or crash reports.";
+    note.help = "Token files use mode 0600 on POSIX. Passwords and tokens stay out of settings, "
+                "logs, and crash reports.";
     builder.Add(std::move(note));
     builder.EndGroup();
 }
@@ -2194,7 +2194,8 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
     context.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
-    context.conditions.touch_first = platform::input::IsTouchFirstPlatform();
+    context.conditions.touch_first =
+        platform::input::IsTouchFirstPlatform() || ov.cfg.host.initial_surface == "controls.touch";
     return context;
 }
 

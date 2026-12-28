@@ -65,6 +65,7 @@ public:
                                    FontLayout layout) const;
     [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w, bool bold,
                                       FontLayout layout) const;
+    [[nodiscard]] float Kerning(char32_t left, char32_t right, float size, bool bold) const;
     [[nodiscard]] const BakedGlyph* GetGlyph(char32_t cp, float baked_size, bool bold,
                                              FontLayout layout);
 

@@ -265,10 +265,11 @@ float DrawModernChipT(const Canvas& c, Vec2 pos, float chip_h, float size, const
     {
         const float radius = size * kKeycapRadiusFrac;
         const float w = std::max(t.x + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac);
-        const Rect r{pos.x, pos.y, pos.x + w, pos.y + chip_h};
+        const Rect r{std::round(pos.x), std::round(pos.y), std::round(pos.x + w),
+                     std::round(pos.y + chip_h)};
         c.Fill(r, kKeycapFill, radius);
         c.Border(r, kKeycapBorder, 1.0F, radius);
-        c.Text({pos.x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)}, size,
+        c.Text({r.x0 + ((r.W() - t.x) * kCenterFrac), r.y0 + ((r.H() - t.y) * kCenterFrac)}, size,
                chip.color, chip.text, true);
         return w;
     }
@@ -315,7 +316,7 @@ float DrawChipsT(const Canvas& c, Vec2 pos, float size, std::span<const ChipT> c
                  : DrawModernChipT(c, {x, pos.y}, chip_h, size, chip)) +
              spacing;
     }
-    return x - pos.x;
+    return chips.empty() ? 0.0F : x - pos.x - spacing;
 }
 
 void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, Color4 label_col,

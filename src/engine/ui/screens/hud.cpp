@@ -36,8 +36,6 @@ using namespace runtime;
 
 namespace
 {
-using ui::Rect;
-
 constexpr float kHalf = 0.5F;
 constexpr float kDouble = 2.0F;
 constexpr float kToastFadeSec = 0.35F;
@@ -61,7 +59,7 @@ constexpr float kPlacerGapPx = 6.0F;
 constexpr float kBaseFontPx = 15.0F;
 constexpr float kBasePadEm = 0.7F;
 constexpr float kBannerBgAlpha = 0.94F;
-constexpr float kRewindWidthFrac = 0.62F;
+constexpr float kRewindWidthFrac = 0.68F;
 constexpr float kRewindMinWidthPx = 420.0F;
 constexpr float kRewindMaxWidthPx = 860.0F;
 constexpr float kRewindHeightEm = 5.5F;
@@ -598,14 +596,15 @@ void DrawRewindBar(const ui::Canvas& c, const HUDScene& s, const Rect& r, float 
     c.Note(ui::ProbeKind::Label, "rewind-title",
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + c.Measure("Rewind", f, true).x, r.y0 + pad + f});
     std::array<char, 64> meta_buf{};
-    const std::string_view meta =
-        FormatInto(meta_buf, "-{:.1f} s of {:.1f} s", d.offset_seconds, d.buffered_seconds);
+    const auto meta =
+        FormatInto(meta_buf, "{:.1f} / {:.1f} s", d.offset_seconds, d.buffered_seconds);
     const float mw = c.Measure(meta, f).x;
     c.Text({r.x1 - pad - mw, r.y0 + pad}, f, ui::Color(ui_theme.text_primary), meta);
     c.Note(ui::ProbeKind::Value, "rewind-meta",
            {r.x1 - pad - mw, r.y0 + pad, r.x1 - pad, r.y0 + pad + f});
     const float ty = r.y0 + pad + (f * kRewindTrackYEm);
-    const Rect track{r.x0 + pad, ty, r.x1 - pad, ty + (f * kRewindTrackHEm)};
+    const float inset = pad + f * kRewindTrackHEm * kRewindThumbScale;
+    const Rect track{r.x0 + inset, ty, r.x1 - inset, ty + (f * kRewindTrackHEm)};
     const ui::InputState in = c.Input();
     DrawRewindTrack(c, d, track, f, in, ui_theme);
     const float by = track.y1 + f;
@@ -1951,7 +1950,7 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
         s.touch_pad != nullptr ? ComputeTouchSafePlayRect(fr.Safe(), *s.touch_pad) : fr.Safe();
     ui::Placer placer(play_safe, c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);
-    const float pad = f * kBasePadEm;
+    const float pad = ResolveTheme(s).HasGameStyle() ? f * 1.4F : f * kBasePadEm;
     if (s.banner)
     {
         DrawPauseBanner(c, s, placer, f, pad, margin);

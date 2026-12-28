@@ -33,6 +33,7 @@
 #include "engine/ui/toolkit/prompts.h"
 #include "engine/ui/toolkit/skin_atlas.h"
 #include "engine/ui/toolkit/theme.h"
+#include "engine/ui/toolkit/widgets.h"
 #include "overlay_ui_test_common.h"
 #include "sdk/runtime/dev_room.h"
 #include "sdk/runtime/game.h"
@@ -42,6 +43,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -209,6 +211,15 @@ void TestAtlasGrowthKeepsEarlierGlyphs()
     gui.Begin(kSize);
     gui.backend->AddText({0.0F, 0.0F}, kFirstPx, 0xFFFFFFFFU, "S", false);
     const float first_v = gui.backend->CaptureDrawData().vertices[2].v;
+    constexpr float kFractionalSize = 23.5F;
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(kSize, 1, {}));
+    gui.backend->AddText({0.25F, 0.25F}, kFractionalSize, 0xFFFFFFFFU, "V\nAV", false);
+    const auto vertices = gui.backend->CaptureDrawData().vertices;
+    const auto advance =
+        canvas.Measure("AV", kFractionalSize).x - canvas.Measure("V", kFractionalSize).x;
+    CHECK(std::abs(vertices[12].x - vertices[4].x - advance) <= 1.0F);
+    CHECK(vertices[8].x == std::round(vertices[8].x));
+    CHECK(vertices[8].y == std::round(vertices[8].y));
     std::string glyphs;
     for (char ch = '!'; ch <= '~'; ++ch)
     {
@@ -763,12 +774,18 @@ void TestHintsAndGlyphs()
         {ui::Device::Switch, false},
     }};
     const Keybindings bindings = DefaultKeybindings();
+    Gui gui;
+    gui.Begin({960, 720});
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({960, 720}, 1, {}));
     std::array<std::string, 4> confirm;
     std::array<std::string, 4> back;
     std::size_t i = 0;
     for (const Family& fam : kFamilies)
     {
         const std::string tag = "device " + std::to_string(static_cast<int>(fam.device));
+        const auto chips = ui::HintChips(ui::kMenuHints.front(), bindings, fam.device);
+        const float drawn = ui::DrawChips(canvas, {10, 10}, 17.5F, chips);
+        CHECK(std::abs(drawn - ui::ChipsWidth(canvas, chips, 17.5F)) < 0.01F);
         CheckHintTable(ui::kMenuHints, bindings, fam.device, tag);
         CheckHintTable(ui::kRewindHints, bindings, fam.device, tag);
         CheckHintTable(ui::kPauseHints, bindings, fam.device, tag);
@@ -791,6 +808,15 @@ void TestHintsAndGlyphs()
         }
         ++i;
     }
+    auto theme = ui::MakeNeutralTheme();
+    theme.ui_font = ui::UIFontMode::Pixel;
+    constexpr std::string_view kLabel = "Boss Scaling Mode";
+    const auto full = ui::MeasureUIText(canvas, kLabel, 24.0F, theme);
+    CHECK(ui::FitLabelSize(canvas, kLabel, 24.0F, full.x, theme) == 24.0F);
+    const auto compact = ui::FitLabelSize(canvas, kLabel, 24.0F, full.x * 0.6F, theme);
+    CHECK(compact == 12.0F);
+    CHECK(ui::FitUIText(canvas, kLabel, compact, full.x * 0.6F, theme) == kLabel);
+    gui.End();
     CHECK(confirm[1] != confirm[2]);
     CHECK(confirm[3] != back[3]);
     CHECK(back[1] != back[2]);

@@ -955,7 +955,8 @@ void DrawGameOverlays(OverlayState& ov, const OverlayFramePlan& plan,
     }
     if (plan.update_prompt)
     {
-        ui::detail::DrawUpdatePromptBanner(ov, frame, ui_theme);
+        ui::detail::DrawUpdatePromptBanner(ui::Canvas(ov.active_backend, frame), *ov.update_prompt,
+                                           ui_theme);
     }
     if (plan.has_dev_overlays)
     {
@@ -965,28 +966,27 @@ void DrawGameOverlays(OverlayState& ov, const OverlayFramePlan& plan,
 
 struct CaptureRoute
 {
-    std::string_view name, tab, page;
-    bool adv;
+    std::string_view name, page;
 };
 
 constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
-    {"gameplay", "gameplay", "gameplay", false},
-    {"display", "display", "display", false},
-    {"experimental", "display", "display.atmosphere", false},
-    {"display_adv", "display", "display.rendering", false},
-    {"sound", "audio", "audio", false},
-    {"sound_adv", "audio", "audio", false},
-    {"controls", "controls", "controls", false},
-    {"developer", "system", "system.developer", false},
-    {"saves", "play", "play.save_states", false},
-    {"boosters", "gameplay", "gameplay.balance", false},
-    {"cheats_battle", "gameplay", "gameplay.balance", false},
-    {"cheats_level_lock", "gameplay", "gameplay.party_tools", false},
-    {"qol", "gameplay", "gameplay.pacing", false},
-    {"party_editor", "gameplay", "gameplay.party_tools", false},
-    {"memcards", "play", "play.memory_cards", false},
-    {"mods", "system", "system.mods", false},
-    {"radial_slots", "controls", "controls.radial", false},
+    {"gameplay", "gameplay"},
+    {"display", "display"},
+    {"controls", "controls"},
+    {"experimental", "display.atmosphere"},
+    {"display_adv", "display.rendering"},
+    {"sound", "audio"},
+    {"sound_adv", "audio"},
+    {"developer", "system.developer"},
+    {"saves", "play.save_states"},
+    {"boosters", "gameplay.balance"},
+    {"cheats_battle", "gameplay.balance"},
+    {"cheats_level_lock", "gameplay.party_tools"},
+    {"qol", "gameplay.pacing"},
+    {"party_editor", "gameplay.party_editor"},
+    {"memcards", "play.memory_cards"},
+    {"mods", "system.mods"},
+    {"radial_slots", "controls.radial"},
 }};
 
 void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
@@ -998,27 +998,12 @@ void ConfigureForcedMenuCapture(OverlayState& ov, std::string_view s)
     ov.menu_alpha = 1.0F;
     ov.menu.ResetTransientOnClose();
     ov.menu.ClearHistory();
-    const auto it = std::ranges::find(kCaptureRoutes, s, &CaptureRoute::name);
-    if (it == kCaptureRoutes.end())
-    {
-        return;
-    }
-    if (it->name == "developer" && ov.cfg.host.settings != nullptr)
+    if (s == "developer" && ov.cfg.host.settings != nullptr)
     {
         ov.cfg.host.settings->developer_mode = true;
     }
-    if (it->page != it->tab)
-    {
-        ui::detail::NavigateMenuPage(ov, it->page);
-    }
-    else
-    {
-        ov.menu.SetTab(it->tab, it->tab);
-    }
-    if (it->adv)
-    {
-        ov.menu.expanders[std::string(it->page) + ":advanced"] = true;
-    }
+    const auto it = std::ranges::find(kCaptureRoutes, s, &CaptureRoute::name);
+    ui::detail::NavigateMenuPage(ov, it == kCaptureRoutes.end() ? s : it->page);
 }
 
 void DrawForcedConsoleCapture(OverlayState& ov)
@@ -1093,21 +1078,13 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
                                         "Remembered disc",
                                         "/games/bof3/Breath of Fire III (USA).cue", !err});
     }
+    const auto previous_view = ov.boot.sub_view;
+    ov.boot.sub_view = s == "boot_path"            ? DiscPickerSubView::PathInput
+                       : s == "boot_accessibility" ? DiscPickerSubView::Accessibility
+                                                   : DiscPickerSubView::Browse;
     ui::detail::DrawDiscPickerFrame(ov);
+    ov.boot.sub_view = previous_view;
     ov.boot_phase = prev_phase;
-}
-
-void DrawForcedDevRoomCapture(OverlayState& ov)
-{
-    ov.dev_room.localization = &ov.localization;
-    if (ov.cfg.host.game != nullptr && ov.cfg.host.game->dev_room.area_count != nullptr)
-    {
-        ui::DevRoomInitState(ov.dev_room, ov.cfg.host.game->dev_room);
-    }
-    ui::detail::EnsureSkinAtlasLoaded(ov);
-    const ui::Canvas c(ov.active_backend, ui::detail::CurrentFrame(ov));
-    ui::DrawDevRoom(c, ov.dev_room, ui::detail::ActiveDevice(ov), ov.bindings,
-                    ui::detail::ActiveTheme(ov));
 }
 
 void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
@@ -1158,6 +1135,34 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
         DrawForcedTouchHUDCapture(ov, s == "touch_hud_analog");
         return true;
     }
+    if (s == "update_prompt")
+    {
+        ui::detail::EnsureSkinAtlasLoaded(ov);
+        ui::detail::UpdatePromptState preview;
+        preview.Show({.current_version = "0.10.0",
+                      .latest_version = "0.10.1",
+                      .title = "Update available",
+                      .summary = "A new version is ready to install."});
+        ui::detail::DrawUpdatePromptBanner(
+            ui::Canvas(ov.active_backend, ui::detail::CurrentFrame(ov)), preview,
+            ui::detail::ActiveTheme(ov));
+        return true;
+    }
+    if (s == "inspector" || s == "profiler")
+    {
+        ov.dev_hud.inspector_visible = s == "inspector";
+        ov.dev_hud.profiler_visible = s == "profiler";
+        DrawDevOverlays(ov, ui::detail::CurrentFrame(ov), ui::detail::ActiveTheme(ov));
+        return true;
+    }
+    if (s == "pause" || s == "rewind")
+    {
+        auto plan = BuildOverlayFramePlan(ov);
+        plan.has_pause_banner = s == "pause";
+        plan.has_rewind_bar = s == "rewind";
+        DrawGameOverlays(ov, plan, true);
+        return true;
+    }
     if (s != "toast")
     {
         return false;
@@ -1190,22 +1195,14 @@ bool TryDrawForcedModeSurface(OverlayState& ov, std::string_view s)
         DrawForcedConsoleCapture(ov);
         return true;
     }
-    if (s == "dev_room")
+    constexpr std::string_view kTabPrefix = "dev_room.";
+    if (s == "dev_room" || s.starts_with(kTabPrefix))
     {
-        DrawForcedDevRoomCapture(ov);
+        ui::detail::DrawForcedDevRoomCapture(ov,
+                                             s == "dev_room" ? "" : s.substr(kTabPrefix.size()));
         return true;
     }
     return TryDrawForcedOverlaySurface(ov, s);
-}
-
-bool TryDrawForcedSpecialSurface(OverlayState& ov, std::string_view s)
-{
-    if (s == "boot" || s == "boot_drag" || s == "boot_error" || s == "boot_success")
-    {
-        DrawForcedBootCapture(ov, s);
-        return true;
-    }
-    return TryDrawForcedModeSurface(ov, s);
 }
 
 void DrawForcedCaptureSurface(OverlayState& ov)
@@ -1218,7 +1215,12 @@ void DrawForcedCaptureSurface(OverlayState& ov)
         ov.pad_device = ui::Device::PlayStation;
         s.remove_suffix(kPadSuffix.size());
     }
-    if (TryDrawForcedSpecialSurface(ov, s))
+    if (s == "boot" || s.starts_with("boot_"))
+    {
+        DrawForcedBootCapture(ov, s);
+        return;
+    }
+    if (TryDrawForcedModeSurface(ov, s))
     {
         return;
     }

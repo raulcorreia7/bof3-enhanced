@@ -6,6 +6,7 @@
 #include "engine/core/text/utf8.h"
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/fonts.h"
+#include "engine/ui/toolkit/game_font.h"
 #include "engine/ui/toolkit/localization.h"
 
 #include <algorithm>
@@ -28,8 +29,6 @@ namespace ui
 {
 namespace
 {
-constexpr float kBaseFontPx = 17.0F;
-constexpr float kPromptGlyphOffsetY = 1.0F;
 constexpr float kOversampleMaxPx = 36.0F;
 constexpr int kInitialAtlasW = 1024;
 constexpr int kInitialAtlasH = 256;
@@ -312,10 +311,12 @@ struct FontAtlas::Impl
 {
     struct GlyphSource
     {
-        const void* font = nullptr;
+        const stbtt_fontinfo* font = nullptr;
         const BitmapGlyph* bitmap = nullptr;
+        const GamePixelGlyph* pixel = nullptr;
         int index = 0;
         bool icon = false;
+        bool fallback = false;
     };
 
     struct FaceKey
@@ -347,6 +348,12 @@ struct FontAtlas::Impl
         float size_px = 0.0F;
         OutlineMetrics base{};
         OutlineMetrics icons{};
+        OutlineMetrics fallback{};
+
+        [[nodiscard]] const OutlineMetrics& For(const GlyphSource& source) const noexcept
+        {
+            return source.icon ? icons : (source.fallback ? fallback : base);
+        }
     };
 
     struct BakedFace
@@ -365,6 +372,9 @@ struct FontAtlas::Impl
     stbtt_fontinfo regular{};
     stbtt_fontinfo semibold{};
     stbtt_fontinfo icons{};
+    stbtt_fontinfo fallback{};
+    std::vector<std::uint8_t> fallback_ttf;
+    std::array<ankerl::unordered_dense::map<std::uint64_t, float>, 2> kerning;
     std::vector<stbrp_node> pack_nodes;
     stbrp_context pack_ctx{};
 
@@ -446,7 +456,7 @@ struct FontAtlas::Impl
         const float scale = stbtt_ScaleForPixelHeight(&font, size);
         int ascent = 0;
         stbtt_GetFontVMetrics(&font, &ascent, nullptr, nullptr);
-        return {{scale, scale}, std::ceil(static_cast<float>(ascent) * scale)};
+        return {{scale, scale}, std::round(static_cast<float>(ascent) * scale)};
     }
 
     void ClearDirty() noexcept
@@ -473,9 +483,8 @@ struct FontAtlas::Impl
     bool GrowAtlasHeight();
     bool PackRect(int w, int h, int& out_x, int& out_y);
     void BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h, const std::uint8_t* alpha);
-    void BakeGlyphBitmap(const void* raw_info, int glyph_idx, const FaceMetrics& face, bool is_icon,
-                         BakedGlyph& g);
-    void BakeBitmapGlyph(const BitmapGlyph& bitmap, float size, BakedGlyph& g);
+    void BakeGlyphBitmap(const GlyphSource& source, const FaceMetrics& face, BakedGlyph& g);
+    void BakeBitmapGlyph(const GlyphSource& source, float size, BakedGlyph& g);
     void SetGlyphUvs(int x, int y, int w, int h, BakedGlyph& g) const noexcept;
 };
 
@@ -582,6 +591,12 @@ bool FontAtlas::Init()
     {
         return false;
     }
+    if ((impl.custom_regular || impl.custom_bold) &&
+        !InitTtf(FontInterRegularBase85(), impl.fallback_ttf, impl.fallback))
+    {
+        return false;
+    }
+    impl.kerning = {};
     impl.width = kInitialAtlasW;
     impl.height = kInitialAtlasH;
     impl.band_y = 0;
@@ -606,6 +621,8 @@ void FontAtlas::Reset() noexcept
     std::vector<std::uint8_t>().swap(impl.regular_ttf);
     std::vector<std::uint8_t>().swap(impl.semibold_ttf);
     std::vector<std::uint8_t>().swap(impl.icons_ttf);
+    std::vector<std::uint8_t>().swap(impl.fallback_ttf);
+    impl.kerning = {};
     std::vector<std::uint8_t>().swap(impl.pixels);
     std::vector<stbrp_node>().swap(impl.pack_nodes);
     impl.faces.clear();
@@ -708,19 +725,31 @@ FontAtlas::Impl::GlyphSource FontAtlas::Impl::PickGlyphSource(char32_t cp, bool 
     }
     const stbtt_fontinfo& base = BaseFont(bold);
     const int index = stbtt_FindGlyphIndex(&base, static_cast<int>(cp));
-    return index == 0 ? GlyphSource{} : GlyphSource{.font = &base, .index = index};
+    if (index != 0)
+    {
+        return {.font = &base, .index = index};
+    }
+    if (bold ? custom_bold : custom_regular)
+    {
+        const int alt = stbtt_FindGlyphIndex(&fallback, static_cast<int>(cp));
+        if (alt != 0)
+        {
+            return {.font = &fallback, .index = alt, .fallback = true};
+        }
+    }
+    return {.pixel = LookupGamePixelGlyph(cp)};
 }
 
 FontAtlas::Impl::GlyphSource FontAtlas::Impl::ResolveGlyphSource(char32_t cp,
                                                                  bool bold) const noexcept
 {
     GlyphSource source = PickGlyphSource(cp, bold);
-    if (source.font == nullptr && source.bitmap == nullptr &&
+    if (source.font == nullptr && source.bitmap == nullptr && source.pixel == nullptr &&
         cp != core::string::kReplacementCodepoint)
     {
         source = PickGlyphSource(core::string::kReplacementCodepoint, bold);
     }
-    if (source.font == nullptr && source.bitmap == nullptr)
+    if (source.font == nullptr && source.bitmap == nullptr && source.pixel == nullptr)
     {
         source = PickGlyphSource(U'?', bold);
     }
@@ -756,11 +785,12 @@ FontAtlas::Impl::FaceMetrics FontAtlas::Impl::MakeFaceMetrics(float size, bool b
                                                               FontLayout layout) const noexcept
 {
     const auto base = BaseOutlineMetrics(size, bold, layout);
-    auto icon_metrics = DefaultOutlineMetrics(icons, size);
-    icon_metrics.baseline = layout == FontLayout::Default
-                                ? base.baseline
-                                : DefaultOutlineMetrics(BaseFont(bold), size).baseline;
-    return {.size_px = size, .base = base, .icons = icon_metrics};
+    auto alt = (bold ? custom_bold : custom_regular) ? DefaultOutlineMetrics(fallback, size) : base;
+    alt.baseline = base.baseline;
+    return {.size_px = size,
+            .base = base,
+            .icons = DefaultOutlineMetrics(icons, size),
+            .fallback = alt};
 }
 
 float FontAtlas::Impl::GlyphAdvance(const GlyphSource& source, const FaceMetrics& face) noexcept
@@ -770,15 +800,18 @@ float FontAtlas::Impl::GlyphAdvance(const GlyphSource& source, const FaceMetrics
         return face.size_px * static_cast<float>(source.bitmap->width) /
                static_cast<float>(BitmapGlyph::kHeight);
     }
+    if (source.pixel != nullptr)
+    {
+        return face.size_px * static_cast<float>(source.pixel->advance) / kGamePixelGlyphHeight;
+    }
     if (source.font == nullptr)
     {
         return 0.0F;
     }
     int adv = 0;
     int lsb = 0;
-    stbtt_GetGlyphHMetrics(static_cast<const stbtt_fontinfo*>(source.font), source.index, &adv,
-                           &lsb);
-    return static_cast<float>(adv) * (source.icon ? face.icons.scale.x : face.base.scale.x);
+    stbtt_GetGlyphHMetrics(source.font, source.index, &adv, &lsb);
+    return static_cast<float>(adv) * face.For(source).scale.x;
 }
 
 float FontAtlas::Impl::CachedAdvance(BakedFace& face, char32_t cp, bool bold) const
@@ -804,6 +837,36 @@ float FontAtlas::Impl::CachedAdvance(BakedFace& face, char32_t cp, bool bold) co
     return adv;
 }
 
+float FontAtlas::Kerning(char32_t left, char32_t right, float size, bool bold) const
+{
+    Impl& impl = *m_impl;
+    if (!impl.ready || left == 0 || right == 0)
+    {
+        return 0.0F;
+    }
+    // Pair adjustments are proportional to height and shared by every DPI bucket.
+    auto& pairs = impl.kerning[bold ? 1U : 0U];
+    const auto key = (static_cast<std::uint64_t>(left) << 32U) | right;
+    if (const auto it = pairs.find(key); it != pairs.end())
+    {
+        return it->second * size;
+    }
+    const auto a = impl.PickGlyphSource(left, bold);
+    const auto b = impl.PickGlyphSource(right, bold);
+    float adjustment = 0.0F;
+    if (a.font != nullptr && a.font == b.font && !a.icon)
+    {
+        adjustment = static_cast<float>(stbtt_GetGlyphKernAdvance(a.font, a.index, b.index)) *
+                     stbtt_ScaleForPixelHeight(a.font, 1.0F);
+    }
+    constexpr std::size_t kMaxCachedPairs = 16384U;
+    if (pairs.size() < kMaxCachedPairs)
+    {
+        pairs.emplace(key, adjustment);
+    }
+    return adjustment * size;
+}
+
 Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLayout layout) const
 {
     Impl& impl = *m_impl;
@@ -814,6 +877,7 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
     const float baked_size = QuantizeSize(size);
     const float scale = size / baked_size;
     Impl::BakedFace& face = impl.GetOrCreateFace(baked_size, bold, layout);
+    char32_t previous = 0;
     float line_w = 0.0F;
     float max_w = 0.0F;
     float total_h = size;
@@ -828,9 +892,15 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
         if (cp == U'\n')
         {
             max_w = std::max(max_w, line_w);
+            previous = 0;
             line_w = 0.0F;
             total_h += size;
             continue;
+        }
+        if (layout == FontLayout::Default)
+        {
+            line_w += Kerning(previous, cp, size, bold);
+            previous = cp;
         }
         line_w += impl.CachedAdvance(face, cp, bold) * scale;
     }
@@ -851,13 +921,17 @@ std::string FontAtlas::FitText(std::string_view text, float size, float max_w, b
     const float scale = size / baked_size;
     Impl::BakedFace& face = impl.GetOrCreateFace(baked_size, bold, layout);
     const float dot_w = impl.CachedAdvance(face, U'.', bold) * scale;
+    const float dot_pair = layout == FontLayout::Default ? Kerning(U'.', U'.', size, bold) : 0.0F;
+    char32_t previous = 0;
     float line_w = 0.0F;
     float prev_max_w = 0.0F;
     std::size_t best_prefix = 0U;
     std::size_t pos = 0U;
     while (pos < text.size())
     {
-        if (std::max(prev_max_w, ((line_w + dot_w) + dot_w) + dot_w) <= max_w)
+        const float first_dot = line_w + Kerning(previous, U'.', size, bold) + dot_w;
+        const float suffix_end = first_dot + dot_pair + dot_w + dot_pair + dot_w;
+        if (std::max(prev_max_w, suffix_end) <= max_w)
         {
             best_prefix = pos;
         }
@@ -865,16 +939,26 @@ std::string FontAtlas::FitText(std::string_view text, float size, float max_w, b
         if (cp == U'\n')
         {
             prev_max_w = std::max(prev_max_w, line_w);
+            previous = 0;
             line_w = 0.0F;
         }
         else if (cp != U'\r')
         {
+            if (layout == FontLayout::Default)
+            {
+                line_w += Kerning(previous, cp, size, bold);
+                previous = cp;
+            }
             line_w += impl.CachedAdvance(face, cp, bold) * scale;
         }
     }
     if (std::max(prev_max_w, line_w) <= max_w + kRoundingSlack)
     {
         return std::string(text);
+    }
+    if (best_prefix == 0U && dot_w + dot_pair + dot_w + dot_pair + dot_w > max_w)
+    {
+        return {};
     }
     std::string out;
     out.reserve(best_prefix + kEllipsis.size());
@@ -971,80 +1055,98 @@ void FontAtlas::Impl::BlitAlphaToAtlas(int dst_x, int dst_y, int w, int h,
     MarkDirtyRect(dst_x, dst_y, w, h);
 }
 
-void FontAtlas::Impl::BakeGlyphBitmap(const void* raw_info, int glyph_idx, const FaceMetrics& face,
-                                      bool is_icon, BakedGlyph& g)
+void FontAtlas::Impl::BakeGlyphBitmap(const GlyphSource& source, const FaceMetrics& face,
+                                      BakedGlyph& g)
 {
-    const auto* info = static_cast<const stbtt_fontinfo*>(raw_info);
-    const auto& metrics = is_icon ? face.icons : face.base;
-    const int oversample_h = face.size_px <= kOversampleMaxPx ? 2 : 1;
-    const float raster_scale_x = metrics.scale.x * static_cast<float>(oversample_h);
+    const auto& metrics = face.For(source);
+    const float sx = metrics.scale.x;
+    const float sy = metrics.scale.y;
     int x0 = 0;
     int y0 = 0;
     int x1 = 0;
     int y1 = 0;
-    stbtt_GetGlyphBitmapBox(info, glyph_idx, raster_scale_x, metrics.scale.y, &x0, &y0, &x1, &y1);
-    if (x0 == x1 || y0 == y1)
-    {
-        return;
-    }
-    const int w = x1 - x0 + oversample_h - 1;
+    stbtt_GetGlyphBitmapBox(source.font, source.index, sx, sy, &x0, &y0, &x1, &y1);
+    const int w = x1 - x0;
     const int h = y1 - y0;
     int px = 0;
     int py = 0;
-    if (!PackRect(w, h, px, py))
+    if (w <= 0 || h <= 0 || !PackRect(w, h, px, py))
     {
         return;
     }
-    const std::size_t bmp_bytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    bake_scratch.assign(bmp_bytes, 0U);
-    float sub_x = 0.0F;
-    float sub_y = 0.0F;
-    stbtt_MakeGlyphBitmapSubpixelPrefilter(info, bake_scratch.data(), w, h, w, raster_scale_x,
-                                           metrics.scale.y, 0.0F, 0.0F, oversample_h, 1, &sub_x,
-                                           &sub_y, glyph_idx);
-    BlitAlphaToAtlas(px, py, w, h, bake_scratch.data());
-    constexpr float kBakeHalf = 0.5F;
-    const float icon_off_y =
-        is_icon ? std::floor((kPromptGlyphOffsetY * (face.size_px / kBaseFontPx)) + kBakeHalf)
-                : 0.0F;
-    const float off_y = icon_off_y + sub_y + metrics.baseline;
-    const float recip_h = 1.0F / static_cast<float>(oversample_h);
-    g.x0 = (static_cast<float>(x0) * recip_h) + sub_x;
-    g.y0 = static_cast<float>(y0) + off_y;
-    g.x1 = (static_cast<float>(x0 + w) * recip_h) + sub_x;
-    g.y1 = static_cast<float>(y0 + h) + off_y;
-    SetGlyphUvs(px, py, w, h, g);
-}
-
-void FontAtlas::Impl::BakeBitmapGlyph(const BitmapGlyph& bitmap, float size, BakedGlyph& g)
-{
-    if (std::ranges::all_of(bitmap.rows, [](std::uint16_t row) { return row == 0U; }))
+    const auto count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    if (face.size_px <= kOversampleMaxPx)
     {
-        return;
-    }
-    constexpr int kHeight = static_cast<int>(BitmapGlyph::kHeight);
-    int px = 0;
-    int py = 0;
-    if (!PackRect(bitmap.width, kHeight, px, py))
-    {
-        return;
-    }
-    std::array<std::uint8_t, BitmapGlyph::kHeight * BitmapGlyph::kHeight> alpha{};
-    const auto w = static_cast<std::size_t>(bitmap.width);
-    for (std::size_t y = 0U; y < bitmap.rows.size(); ++y)
-    {
-        for (std::size_t x = 0U; x < w; ++x)
+        // Resolve coverage at bake time so odd glyph bounds retain their outer half pixels
+        // and the atlas still holds one texel per physical pixel.
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+        stbtt_GetGlyphBitmapBox(source.font, source.index, sx * 2, sy * 2, &left, &top, &right,
+                                &bottom);
+        const int stride = w * 2;
+        const auto offset = static_cast<std::size_t>((top - y0 * 2) * stride + left - x0 * 2);
+        bake_scratch.assign(count * 4U, 0U);
+        stbtt_MakeGlyphBitmap(source.font, bake_scratch.data() + offset, right - left, bottom - top,
+                              stride, sx * 2, sy * 2, source.index);
+        for (int y = 0; y < h; ++y)
         {
-            if ((bitmap.rows[y] & (1U << (w - 1U - x))) != 0U)
+            const auto* row = bake_scratch.data() + y * 2 * stride;
+            for (int x = 0; x < w; ++x)
             {
-                alpha[(y * w) + x] = kFullByte;
+                const auto* block = row + x * 2;
+                const int sum = block[0] + block[1] + block[stride] + block[stride + 1];
+                bake_scratch[static_cast<std::size_t>(y * w + x)] =
+                    static_cast<std::uint8_t>((sum + 2) / 4);
             }
         }
     }
-    BlitAlphaToAtlas(px, py, bitmap.width, kHeight, alpha.data());
-    g.x1 = g.advance_x;
+    else
+    {
+        bake_scratch.resize(count);
+        stbtt_MakeGlyphBitmap(source.font, bake_scratch.data(), w, h, w, sx, sy, source.index);
+    }
+    BlitAlphaToAtlas(px, py, w, h, bake_scratch.data());
+    g.x0 = static_cast<float>(x0);
+    g.x1 = static_cast<float>(x1);
+    g.y0 = static_cast<float>(y0) + metrics.baseline;
+    g.y1 = static_cast<float>(y1) + metrics.baseline;
+    SetGlyphUvs(px, py, w, h, g);
+}
+
+void FontAtlas::Impl::BakeBitmapGlyph(const GlyphSource& source, float size, BakedGlyph& g)
+{
+    const auto* pixel = source.pixel;
+    const int glyph_height = pixel ? kGamePixelGlyphHeight : static_cast<int>(BitmapGlyph::kHeight);
+    const int glyph_width = pixel ? kGamePixelGlyphWidth : source.bitmap->width;
+    std::array<std::uint8_t, BitmapGlyph::kHeight * BitmapGlyph::kHeight> alpha{};
+    bool visible = false;
+    for (int y = 0; y < glyph_height; ++y)
+    {
+        const auto i = static_cast<std::size_t>(y);
+        const auto row = static_cast<unsigned>(pixel ? pixel->rows[i] : source.bitmap->rows[i]);
+        for (int x = 0; x < glyph_width; ++x)
+        {
+            if ((row & (1U << (glyph_width - 1 - x))) != 0U)
+            {
+                alpha[static_cast<std::size_t>(y * glyph_width + x)] = kFullByte;
+                visible = true;
+            }
+        }
+    }
+    int px = 0;
+    int py = 0;
+    if (!visible || !PackRect(glyph_width, glyph_height, px, py))
+    {
+        return;
+    }
+    BlitAlphaToAtlas(px, py, glyph_width, glyph_height, alpha.data());
+    const float scale = size / static_cast<float>(glyph_height);
+    g.x0 = pixel ? -static_cast<float>(pixel->bearing_x) * scale : 0.0F;
+    g.x1 = g.x0 + static_cast<float>(glyph_width) * scale;
     g.y1 = size;
-    SetGlyphUvs(px, py, bitmap.width, kHeight, g);
+    SetGlyphUvs(px, py, glyph_width, glyph_height, g);
 }
 
 void FontAtlas::Impl::SetGlyphUvs(int x, int y, int w, int h, BakedGlyph& g) const noexcept
@@ -1103,13 +1205,13 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
     const Impl::GlyphSource source = impl.ResolveGlyphSource(cp, bold);
     BakedGlyph g{};
     g.advance_x = Impl::GlyphAdvance(source, face.metrics);
-    if (source.bitmap != nullptr)
+    if (source.bitmap != nullptr || source.pixel != nullptr)
     {
-        impl.BakeBitmapGlyph(*source.bitmap, baked_size, g);
+        impl.BakeBitmapGlyph(source, baked_size, g);
     }
     else if (source.font != nullptr)
     {
-        impl.BakeGlyphBitmap(source.font, source.index, face.metrics, source.icon, g);
+        impl.BakeGlyphBitmap(source, face.metrics, g);
         if (layout == FontLayout::Game && !source.icon && g.visible)
         {
             const float glyph_h = std::min(g.y1 - g.y0, baked_size);

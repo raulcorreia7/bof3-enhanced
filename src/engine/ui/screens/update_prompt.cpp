@@ -27,9 +27,8 @@ namespace
 {
 
 constexpr float kBannerWidthPx = 448.0F;
-constexpr float kBannerMinWidthPx = 296.0F;
 constexpr float kBannerMarginPx = 14.0F;
-constexpr float kBannerPadPx = 14.0F;
+constexpr float kBannerPadPx = 24.0F;
 constexpr float kBannerGapPx = 7.0F;
 constexpr float kBannerRadiusPx = 10.0F;
 constexpr float kBadgeFontPx = 10.5F;
@@ -39,7 +38,7 @@ constexpr float kTrustFontPx = 10.5F;
 constexpr float kButtonFontPx = 11.0F;
 constexpr float kButtonHeightPx = 28.0F;
 constexpr float kButtonGapPx = 6.0F;
-constexpr float kBadgeHeightPx = 18.0F;
+constexpr float kBadgeHeightPx = 26.0F;
 constexpr float kLineHeightPx = 16.0F;
 constexpr float kBannerAlpha = 0.96F;
 constexpr float kSecondaryBtnAlpha = 0.80F;
@@ -204,11 +203,10 @@ constexpr float kDouble = 2.0F;
     return lines;
 }
 
-[[nodiscard]] core::math::Rect ComputeBannerRect(const core::math::Rect& safe,
+[[nodiscard]] core::math::Rect ComputeBannerRect(const ui::Canvas& c,
                                                  std::size_t summary_lines) noexcept
 {
-    const float max_w = std::max(kBannerMinWidthPx, safe.W() - (kBannerMarginPx * kDouble));
-    const float width = std::min(kBannerWidthPx, max_w);
+    const auto safe = c.Frame().Safe();
     const float summary_h = summary_lines > 0U
                                 ? (kLineHeightPx * static_cast<float>(summary_lines)) + kBannerGapPx
                                 : 0.0F;
@@ -216,24 +214,26 @@ constexpr float kDouble = 2.0F;
     const float buttons_h = (kButtonHeightPx * kDouble) + kButtonGapPx;
     const float height = (kBannerPadPx * kDouble) + kBadgeHeightPx + kBannerGapPx + kLineHeightPx +
                          kBannerGapPx + summary_h + trust_h + buttons_h;
-    const float x1 = safe.x1 - kBannerMarginPx;
-    const float y0 = safe.y0 + kBannerMarginPx;
-    return {x1 - width, y0, x1, y0 + height};
+    const float x1 = safe.x1 - c.Px(kBannerMarginPx);
+    const float y0 = safe.y0 + c.Px(kBannerMarginPx);
+    return {x1 - c.Px(kBannerWidthPx), y0, x1, y0 + c.Px(height)};
 }
 
-void PopulateButtonRects(UpdatePromptState& state, const core::math::Rect& card, float start_y)
+void PopulateButtonRects(const ui::Canvas& c, UpdatePromptState& state,
+                         const core::math::Rect& card, float start_y)
 {
     state.button_rects.clear();
-    const float inner_w = card.W() - (kBannerPadPx * kDouble);
-    const float btn_w = (inner_w - kButtonGapPx) * kHalf;
+    const float inner_w = card.W() - (c.Px(kBannerPadPx) * kDouble);
+    const float btn_w = (inner_w - c.Px(kButtonGapPx)) * kHalf;
     for (std::size_t i = 0U; i < kUpdatePromptChoices.size(); ++i)
     {
         const std::size_t row = i / kButtonsPerRow;
         const std::size_t col = i % kButtonsPerRow;
         const float x0 =
-            card.x0 + kBannerPadPx + (static_cast<float>(col) * (btn_w + kButtonGapPx));
-        const float y0 = start_y + (static_cast<float>(row) * (kButtonHeightPx + kButtonGapPx));
-        state.button_rects.push_back({x0, y0, x0 + btn_w, y0 + kButtonHeightPx});
+            card.x0 + c.Px(kBannerPadPx) + (static_cast<float>(col) * (btn_w + c.Px(kButtonGapPx)));
+        const float y0 =
+            start_y + (static_cast<float>(row) * (c.Px(kButtonHeightPx) + c.Px(kButtonGapPx)));
+        state.button_rects.push_back({x0, y0, x0 + btn_w, y0 + c.Px(kButtonHeightPx)});
     }
 }
 
@@ -353,8 +353,8 @@ void DrawBadgeRow(const ui::Canvas& c, float x, float y, float inner_w, bool pen
                              .font = badge_font},
                             theme);
     const std::string_view verify_text = "Verified";
-    const float verify_w = ui::MeasureStatusBadge(c, verify_text, badge_font);
-    if (status_w + kBadgeGapPx + verify_w <= inner_w)
+    const float verify_w = ui::MeasureStatusBadge(c, verify_text, badge_font, theme);
+    if (status_w + c.Px(kBadgeGapPx) + verify_w <= inner_w)
     {
         (void)ui::DrawStatusBadge(c,
                                   {.pos = {x + inner_w - verify_w, y},
@@ -479,10 +479,10 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
                               const std::vector<std::string>& summary_lines,
                               const ui::UITheme& theme)
 {
-    const float x = card.x0 + kBannerPadPx;
-    float y = card.y0 + kBannerPadPx;
+    const float x = card.x0 + c.Px(kBannerPadPx);
+    float y = card.y0 + c.Px(kBannerPadPx);
     DrawBadgeRow(c, x, y, inner_w, state.info.pending_ready, theme);
-    y += kBadgeHeightPx + kBannerGapPx;
+    y += c.Px(kBadgeHeightPx) + c.Px(kBannerGapPx);
 
     const std::string heading =
         std::format("{} -> {}", NormalizeVersionTag(state.info.current_version, "current"),
@@ -490,43 +490,42 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
     ui::DrawUIText(c, {x, y}, c.Px(kTitleFontPx), theme.text_primary, 1.0F,
                    ui::FitUIText(c, heading, c.Px(kTitleFontPx), inner_w, theme, true), theme,
                    true);
-    y += kLineHeightPx + kBannerGapPx;
+    y += c.Px(kLineHeightPx) + c.Px(kBannerGapPx);
 
     for (const std::string& line : summary_lines)
     {
         ui::DrawUIText(c, {x, y}, c.Px(kSummaryFontPx), theme.text_secondary, 1.0F, line, theme);
-        y += kLineHeightPx;
+        y += c.Px(kLineHeightPx);
     }
     if (!summary_lines.empty())
     {
-        y += kBannerGapPx;
+        y += c.Px(kBannerGapPx);
     }
 
     const std::string_view prompt_question = state.info.pending_ready
                                                  ? "Update staged. Restart now to apply?"
                                                  : "A new game update is available. Update now?";
-    ui::DrawUIText(c, {x, y}, c.Px(kTrustFontPx), theme.text_muted, 1.0F, prompt_question, theme);
-    y += kLineHeightPx + kBannerGapPx;
+    ui::DrawUIText(c, {x, y}, c.Px(kTrustFontPx), theme.text_secondary, 1.0F,
+                   ui::FitUIText(c, prompt_question, c.Px(kTrustFontPx), inner_w, theme), theme);
+    y += c.Px(kLineHeightPx) + c.Px(kBannerGapPx);
 
-    PopulateButtonRects(state, card, y);
+    PopulateButtonRects(c, state, card, y);
     DrawPromptButtons(c, state, theme);
 }
 
-void DrawUpdatePromptBanner(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& theme)
+void DrawUpdatePromptBanner(const ui::Canvas& c, UpdatePromptState& state, const ui::UITheme& theme)
 {
-    UpdatePromptState& state = *ov.update_prompt;
-    if (!state.IsVisible() || ov.active_backend == nullptr)
+    if (!state.IsVisible())
     {
         return;
     }
-    const ui::Canvas c(ov.active_backend, frame);
+    const auto& frame = c.Frame();
     const std::string summary =
         ConciseSummary(state.info.summary.empty() ? state.info.title : state.info.summary);
-    const float max_w = std::max(kBannerMinWidthPx, frame.Safe().W() - (kBannerMarginPx * kDouble));
-    const float inner_w = std::min(kBannerWidthPx, max_w) - (kBannerPadPx * kDouble);
+    const float inner_w = c.Px(kBannerWidthPx - kBannerPadPx * kDouble);
     const std::vector<std::string> summary_lines =
         WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
-    const core::math::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
+    const core::math::Rect card = ComputeBannerRect(c, summary_lines.size());
     state.card_rect = card;
     state.display_w = frame.size.x;
     state.display_h = frame.size.y;

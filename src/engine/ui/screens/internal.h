@@ -456,6 +456,7 @@ void OpenReturnToTitleDialog(OverlayState& ov);
 void OpenConsole(OverlayState& ov);
 void DrawConsoleMode(OverlayState& ov);
 void OpenDevRoom(OverlayState& ov, int room = -1, int tab = -1);
+void DrawForcedDevRoomCapture(OverlayState& ov, std::string_view surface);
 void DrawDevRoomMode(OverlayState& ov);
 [[nodiscard]] bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event);
 [[nodiscard]] std::string_view ResolveDevRoomInteractLabel(const OverlayState& ov) noexcept;

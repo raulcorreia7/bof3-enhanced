@@ -30,6 +30,7 @@
 #include "engine/ui/toolkit/canvas.h"
 #include "engine/ui/toolkit/draw_backend.h"
 #include "engine/ui/toolkit/font_atlas.h"
+#include "engine/ui/toolkit/game_font.h"
 #include "engine/ui/toolkit/markdown.h"
 #include "engine/ui/toolkit/nav_input.h"
 #include "engine/ui/toolkit/prompts.h"
@@ -166,7 +167,7 @@ std::string ReferenceFitText(ui::FontAtlas& atlas, std::string_view text, float 
             return cand;
         }
     }
-    return "...";
+    return {};
 }
 
 void TestFontAtlasCacheFitAndDirtyRect()
@@ -184,7 +185,22 @@ void TestFontAtlasCacheFitAndDirtyRect()
     CHECK((atlas.Dirty() && !single_dirty.Empty() && single_dirty.w < atlas.Width() &&
            single_dirty.h < atlas.Height()));
 
-    constexpr std::array<std::string_view, 5> kSamples = {
+    for (const bool bold : {false, true})
+    {
+        const auto width = [&](std::string_view text)
+        { return atlas.MeasureText(text, 17.5F, bold, ui::FontLayout::Default).x; };
+        const auto* pixel = ui::LookupGamePixelGlyph(U'Ж');
+        const auto* glyph = atlas.GetGlyph(U'Ж', 12.0F, bold, ui::FontLayout::Default);
+        CHECK((pixel != nullptr && glyph != nullptr && glyph->visible &&
+               glyph->advance_x == static_cast<float>(pixel->advance)));
+        CHECK(width("AV") < width("A") + width("V"));
+        CHECK(width("To") < width("T") + width("o"));
+        CHECK(width("A\nV") == std::max(width("A"), width("V")));
+        CHECK(width("\xFF") == width("\uFFFD"));
+        CHECK(atlas.Kerning(U'A', U'\u21E3', 17.5F, bold) == 0.0F);
+    }
+    constexpr std::array<std::string_view, 6> kSamples = {
+        "AVATAR Toffee",
         "Breath of Fire III Enhanced",
         "Café résumé naïve — 日本語",
         "\xEE\x80\x80 Confirm  \xEE\x80\x81 Cancel",

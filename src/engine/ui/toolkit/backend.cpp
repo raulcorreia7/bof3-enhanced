@@ -1213,6 +1213,8 @@ struct Backend::Impl
         if (platform::HostOs().WindowSizeInPixels(m_window, w, h) && w > 0 && h > 0)
         {
             m_cached_fb = {static_cast<float>(w), static_cast<float>(h)};
+            // Desktop display scaling can differ from the window's framebuffer density.
+            m_pixel_ratio = m_cached_fb.y / m_display_size.y;
         }
         m_metrics_dirty = false;
     }
@@ -1235,6 +1237,7 @@ struct Backend::Impl
                  display_size.x > 0.0F && display_size.y > 0.0F)
         {
             m_display_size = display_size;
+            m_pixel_ratio = 1.0F;
             m_dpi = 1.0F;
         }
     }
@@ -1585,11 +1588,12 @@ struct Backend::Impl
             return;
         }
         NativeDrawList& dl = ActiveList();
-        const float baked_size = FontAtlas::QuantizeSize(size * m_dpi);
+        char32_t previous = 0;
+        const float baked_size = FontAtlas::QuantizeSize(size * m_pixel_ratio);
         const float scale = size / baked_size;
-        const float origin_x = std::round(pos.x * m_dpi) / m_dpi;
+        const float origin_x = Snap(pos.x);
         float x = origin_x;
-        float y = std::round(pos.y * m_dpi) / m_dpi;
+        float y = Snap(pos.y);
         std::size_t idx = 0U;
         while (idx < text.size())
         {
@@ -1600,6 +1604,7 @@ struct Backend::Impl
             }
             if (cp == U'\n')
             {
+                previous = 0;
                 x = origin_x;
                 y += size;
                 continue;
@@ -1610,7 +1615,9 @@ struct Backend::Impl
             }
             else
             {
+                x += m_atlas.Kerning(previous, cp, size, bold);
                 EmitGlyph(dl, cp, baked_size, bold, layout, scale, col, x, y);
+                previous = cp;
             }
         }
     }
@@ -1678,6 +1685,11 @@ private:
         }
     }
 
+    [[nodiscard]] float Snap(float position) const noexcept
+    {
+        return std::round(position * m_pixel_ratio) / m_pixel_ratio;
+    }
+
     void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
                        float scale, Color32 col, float& x, float y)
     {
@@ -1706,8 +1718,8 @@ private:
             const float gx = x - (static_cast<float>(pg->bearing_x) * cell_scale);
             const float gw = static_cast<float>(pg->width) * cell_scale;
             const float gh = static_cast<float>(pg->height) * cell_scale;
-            dl.PushQuad({gx, y}, {gx + gw, y + gh}, {pg->u0, pg->v0}, {pg->u1, pg->v1}, col, col,
-                        col, col, {}, atlas.tex_handle, false);
+            dl.PushQuad({Snap(gx), Snap(y)}, {Snap(gx + gw), Snap(y + gh)}, {pg->u0, pg->v0},
+                        {pg->u1, pg->v1}, col, col, col, col, {}, atlas.tex_handle, false);
         }
         x += static_cast<float>(pg->advance) * cell_scale;
     }
@@ -1732,8 +1744,12 @@ private:
         }
         if (g->visible)
         {
-            dl.PushQuad({x + (g->x0 * scale), y + (g->y0 * scale)},
-                        {x + (g->x1 * scale), y + (g->y1 * scale)}, {g->u0, g->v0}, {g->u1, g->v1},
+            // Keep fractional advances for layout, but sample the baked mask at native density.
+            const float gx = Snap(x);
+            const float gy = Snap(y);
+            const float pixel = 1.0F / m_pixel_ratio;
+            dl.PushQuad({gx + g->x0 * pixel, gy + g->y0 * pixel},
+                        {gx + g->x1 * pixel, gy + g->y1 * pixel}, {g->u0, g->v0}, {g->u1, g->v1},
                         col, col, col, col, {}, kInvalidTexture, true);
         }
         x += g->advance_x * scale;
@@ -1871,6 +1887,7 @@ private:
     Layer m_layer = Layer::Foreground;
 
     Vec2 m_display_size{kDefaultDisplayW, kDefaultDisplayH}, m_cached_fb{0.0F, 0.0F};
+    float m_pixel_ratio = 1.0F;
     float m_dpi = 1.0F, m_pending_wheel = 0.0F, m_frame_wheel = 0.0F;
     bool m_metrics_dirty = true, m_left_pressed = false, m_right_pressed = false,
          m_pending_left_click = false, m_frame_left_click = false, m_pending_right_click = false,

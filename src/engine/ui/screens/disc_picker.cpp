@@ -43,7 +43,7 @@ namespace
 {
 constexpr float kFontPx = 16.0F;
 constexpr float kMarginEm = 1.4F;
-constexpr float kPadEm = 1.2F;
+constexpr float kPadEm = 1.55F;
 constexpr float kGapEm = 1.0F;
 constexpr float kCardMaxWidthPx = 1010.0F;
 constexpr float kCardMaxHeightPx = 630.0F;
@@ -516,16 +516,16 @@ void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
 }
 
 void FlushStatusWord(const ui::Canvas& c, float size, float max_w, std::vector<std::string>& lines,
-                     std::string& line, std::string& word)
+                     std::string& line, std::string& word, const ui::UITheme& theme)
 {
     if (word.empty())
     {
         return;
     }
     std::string next = line.empty() ? word : (line + ' ' + word);
-    if (!line.empty() && c.Measure(next, size).x > max_w)
+    if (!line.empty() && MeasureUIText(c, next, size, theme).x > max_w)
     {
-        lines.push_back(c.Fit(line, size, max_w));
+        lines.push_back(FitUIText(c, line, size, max_w, theme));
         line = std::move(word);
     }
     else
@@ -536,7 +536,7 @@ void FlushStatusWord(const ui::Canvas& c, float size, float max_w, std::vector<s
 }
 
 std::vector<std::string> WrapStatusLines(const ui::Canvas& c, std::string_view text, float size,
-                                         float max_w)
+                                         float max_w, const ui::UITheme& theme)
 {
     std::vector<std::string> lines;
     std::string line;
@@ -545,20 +545,20 @@ std::vector<std::string> WrapStatusLines(const ui::Canvas& c, std::string_view t
     {
         if (ch == ' ' || ch == '\n')
         {
-            FlushStatusWord(c, size, max_w, lines, line, word);
+            FlushStatusWord(c, size, max_w, lines, line, word, theme);
             if (ch == '\n')
             {
-                lines.push_back(c.Fit(line, size, max_w));
+                lines.push_back(FitUIText(c, line, size, max_w, theme));
                 line.clear();
             }
             continue;
         }
         word.push_back(ch);
     }
-    FlushStatusWord(c, size, max_w, lines, line, word);
+    FlushStatusWord(c, size, max_w, lines, line, word, theme);
     if (!line.empty())
     {
-        lines.push_back(c.Fit(line, size, max_w));
+        lines.push_back(FitUIText(c, line, size, max_w, theme));
     }
     if (lines.size() > kMaxStatusLines)
     {
@@ -568,7 +568,7 @@ std::vector<std::string> WrapStatusLines(const ui::Canvas& c, std::string_view t
 }
 
 ButtonRows LayoutActionButtons(const ui::Canvas& c, const PickerControls& controls, float x0,
-                               float y0, float max_w, float f)
+                               float y0, float max_w, float f, const ui::UITheme& theme)
 {
     ButtonRows out;
     const float h = f * kActionHeightEm;
@@ -578,7 +578,7 @@ ButtonRows LayoutActionButtons(const ui::Canvas& c, const PickerControls& contro
     for (std::size_t i = 0U; i < controls.action_count; ++i)
     {
         const std::string& label = controls.items[i].label;
-        const float text_w = c.Measure(label, f * kSmallEm, true).x;
+        const float text_w = MeasureUIText(c, label, f * kSmallEm, theme, true).x;
         const float want = std::max(text_w + (f * kActionPadEm), f * kActionMinWidthEm);
         const float w = std::min(max_w, want);
         if (x > x0 && x + w > x0 + max_w)
@@ -640,14 +640,14 @@ void LayoutPickerColumns(PickerLayout& lay, const ui::Canvas& c, float f)
 }
 
 void LayoutPickerLeft(PickerLayout& lay, const ui::Canvas& c, const OverlayState& ov, float f,
-                      const PickerControls& controls, const std::vector<std::string>& status_lines)
+                      const PickerControls& controls, const std::vector<std::string>& status_lines,
+                      const ui::UITheme& theme)
 {
-    (void)c;
     const float gap = f * kGapEm;
     const float intro_h = f * kIntroMinHeightEm;
     lay.intro = {lay.left.x0, lay.left.y0, lay.left.x1, lay.left.y0 + intro_h};
     const ButtonRows rows =
-        LayoutActionButtons(c, controls, lay.left.x0, lay.intro.y1, lay.left.W(), f);
+        LayoutActionButtons(c, controls, lay.left.x0, lay.intro.y1, lay.left.W(), f, theme);
     const float path_h = ov.boot.IsEditingPath() ? (f * kPathHeightEm) : kNoneScale;
     const float status_h = ov.boot.validation == BootValidationKind::None
                                ? kNoneScale
@@ -716,17 +716,6 @@ void LayoutPickerRecent(PickerLayout& lay, const OverlayState& ov, float f)
             {lay.recent_area.x0, item_y, lay.recent_area.x1, item_y + item_h});
         item_y += item_h + item_gap;
     }
-}
-
-PickerLayout LayoutPicker(const ui::Canvas& c, const OverlayState& ov, float f,
-                          const PickerControls& controls,
-                          const std::vector<std::string>& status_lines)
-{
-    PickerLayout lay;
-    LayoutPickerColumns(lay, c, f);
-    LayoutPickerLeft(lay, c, ov, f, controls, status_lines);
-    LayoutPickerRecent(lay, ov, f);
-    return lay;
 }
 
 void DrawPickerBackdrop(const ui::Canvas& c, const ui::UITheme& ui_theme)
@@ -988,7 +977,7 @@ void DrawRecentBadge(const ui::Canvas& c, const ui::Rect& rect, bool exists, con
     const std::string text =
         exists ? PickerText(ov, "boot.found", "Found") : PickerText(ov, "boot.missing", "Missing");
     const float size = f * kBadgeEm;
-    const float w = MeasureStatusBadge(c, text, size);
+    const float w = MeasureStatusBadge(c, text, size, ui_theme);
     const float h = (MeasureUIText(c, text, size, ui_theme, true).y) + (size * kBadgeHeightScale);
     DrawStatusBadge(c,
                     {.pos = {rect.x1 - w, rect.y0},
@@ -1134,14 +1123,14 @@ AccessibilitySheetLayout LayoutAccessibilitySheet(const ui::Canvas& c, const Ove
         PickerText(ov, "boot.accessibility_help",
                    "Choose a comfort preset for this setup; you can change it and related "
                    "settings later in Settings > Accessibility.");
-    lay.help_lines = WrapStatusLines(c, help, f * kSmallEm, inner_w);
+    lay.help_lines = WrapStatusLines(c, help, f * kSmallEm, inner_w, ui_theme);
     lay.title_size = f * kHeadingEm;
     const float title_step = MeasureUIText(c, lay.title, lay.title_size, ui_theme, true).y +
                              (lay.title_size * kLineGapEm);
     lay.help_size = f * kSmallEm;
     const float help_step =
         MeasureUIText(c, "Ag", lay.help_size, ui_theme).y + (lay.help_size * kLineGapEm);
-    lay.rows = LayoutActionButtons(c, controls, 0.0F, 0.0F, inner_w, f);
+    lay.rows = LayoutActionButtons(c, controls, 0.0F, 0.0F, inner_w, f, ui_theme);
     lay.footer_h = f * kFooterHeightEm;
     const float wanted_h = lay.pad + title_step +
                            (static_cast<float>(lay.help_lines.size()) * help_step) + lay.gap +
@@ -1484,23 +1473,16 @@ void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
                          float f, const PickerControls& controls, const ui::InputState& in,
                          bool pointer_moved)
 {
-    const ui::UIFrame frame = c.Frame();
-    const float pad = f * kPadEm;
     DrawPickerBackdrop(c, ui_theme);
-    const ui::Rect safe = frame.Safe();
-    const float margin = f * kMarginEm;
-    const float gap = f * kGapEm;
-    const float card_w =
-        std::min(std::max(1.0F, safe.W() - (margin * kDouble)), c.Px(kCardMaxWidthPx));
-    const float body_w = std::max(1.0F, card_w - (pad * kDouble));
-    const float left_w =
-        body_w >= c.Px(kWideThresholdPx) ? ((body_w - gap) * kLeftColumnFrac) : body_w;
-    const std::vector<std::string> status_lines =
+    PickerLayout lay;
+    LayoutPickerColumns(lay, c, f);
+    const auto status_lines =
         ov.boot.validation == BootValidationKind::None
             ? std::vector<std::string>{}
             : WrapStatusLines(c, ov.boot.validation_detail, f * kSmallEm,
-                              std::max(1.0F, left_w - (f * kDouble)));
-    const PickerLayout lay = LayoutPicker(c, ov, f, controls, status_lines);
+                              std::max(1.0F, lay.left.W() - f * kStatusPadEm * kDouble), ui_theme);
+    LayoutPickerLeft(lay, c, ov, f, controls, status_lines, ui_theme);
+    LayoutPickerRecent(lay, ov, f);
     ui::DrawThemedPanel(c, lay.card, ui_theme, 1.0F, f * kRadiusEm);
     c.Note(ui::ProbeKind::Region, "boot-card", lay.card);
     DrawPickerIntro(c, lay.intro, ov, ui_theme, f);

@@ -179,7 +179,8 @@ struct StatusBadgeSpec
     float alpha = 1.0F;
 };
 
-[[nodiscard]] float MeasureStatusBadge(const Canvas& c, std::string_view text, float font);
+[[nodiscard]] float MeasureStatusBadge(const Canvas& c, std::string_view text, float font,
+                                       const UITheme& theme = MakeNeutralTheme());
 float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const ui::UITheme& ui_theme);
 
 struct ActionButtonSpec

@@ -340,7 +340,10 @@ bool UI2dBatcher::Init(GpuDeviceHandle device_handle, TextureFormat color_format
         Shutdown();
         return false;
     }
-    const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
+    // Offscreen captures use an RGBA8 target when there is no window swapchain.
+    const auto fmt = color_format == kTextureFormatInvalid
+                         ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+                         : static_cast<SDL_GPUTextureFormat>(color_format);
     m_impl->pipeline.Reset(device, CreateUIPipeline(device, vs.Get(), fs.Get(), fmt));
     m_impl->color_format = m_impl->pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));

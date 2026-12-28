@@ -407,27 +407,8 @@ void EnsureMenuHost(OverlayState& ov)
 
 ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
 {
-    ui::MenuContext ctx;
-    ctx.settings = &st;
-    ctx.localization = &ov.localization;
-    ctx.choices = &ov.dynamic_choices;
+    ui::MenuContext ctx = MakeNavigationContext(ov, st);
     ctx.host = ov.menu_host.get();
-    ctx.overlay = &ov;
-    ctx.conditions.vanilla = ov.cfg.host.vanilla;
-    ctx.conditions.assists_locked = AssistsLocked(ov);
-    ctx.conditions.developer = st.developer_mode;
-    ctx.conditions.save_states = core::kSaveStatesEnabled;
-    ctx.conditions.mods_manageable = CanManageMods(ov);
-    ctx.conditions.mod_store = (ov.cfg.mods.store_refresh || ov.cfg.mods.store_refresh_async) &&
-                               (ov.cfg.mods.store_install || ov.cfg.mods.store_install_async);
-    ctx.conditions.party_editor = HasPartyEditor(ov);
-    ctx.conditions.language = !ov.cfg.host.vanilla && !ov.cfg.host.languages.empty() &&
-                              ov.cfg.host.language_index && ov.cfg.host.select_language;
-    ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.host.open_card_save);
-    const int dmode = st.cheats.difficulty_scaling_mode;
-    ctx.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
-    ctx.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
-    ctx.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
     ctx.modified_only = ov.menu.modified_only;
     ctx.expander_open = [&ov](std::string_view key, bool default_open)
     { return ov.menu.IsExpanderOpen(key, default_open); };
