@@ -1082,6 +1082,8 @@ void BeginCrashBackupSession(Session& app)
 void ApplySceneLightingFilters(const VideoFilterState& state)
 {
     const VideoSettings& v = state.video;
+    psx::SetWorldMapDepthCulling(v.diorama_details || v.radiance_cascades > 0 ||
+                                 v.soft_shadows > 0);
     platform::gfx::SetSceneLighting(
         v.radiance_cascades, v.soft_shadows,
         {

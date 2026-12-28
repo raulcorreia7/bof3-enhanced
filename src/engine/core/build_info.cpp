@@ -118,7 +118,7 @@ RuntimeModuleInfo DefaultModuleInfo()
         .git_commit_full = build.git_commit_full,
         .decomp_git_commit = build.decomp_git_commit,
         .decomp_git_commit_full = build.decomp_git_commit_full,
-        .abi_version = 1U,
+        .abi_version = 2U,
         .edition = "enhanced",
         .path = {},
     };

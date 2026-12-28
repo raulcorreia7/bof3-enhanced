@@ -230,6 +230,15 @@ TEST_CASE("A stationary field retains the camera and signed corners of each draw
         gte_stsxy3(&packet.x1, &packet.x2, &packet.x3);
     }
 
+    const bool depth_culling = psx::WorldMapDepthCulling();
+    psx::SetWorldMapDepthCulling(false);
+    CHECK(Port_WorldMapCloudDepth(216, 0) == 0);
+    CHECK(Port_WorldMapCloudDepth(0, 16) == 16);
+    psx::SetWorldMapDepthCulling(true);
+    CHECK(Port_WorldMapCloudDepth(216, 0) == 216);
+    CHECK(Port_WorldMapCloudDepth(0, 16) == 0);
+    psx::SetWorldMapDepthCulling(depth_culling);
+
     // A cloud shadow belongs to its source cell even at half-texel drift.
     const auto* tile = &g_AreaCellPrims[1][g_GfxBufferIndex];
     const auto cursor = g_GfxPrimCursor;

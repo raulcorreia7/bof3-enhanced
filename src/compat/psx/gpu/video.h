@@ -29,6 +29,8 @@ void SetWidescreenHostExtraCols(int extra_cols) noexcept;
 [[nodiscard]] int WidescreenHostExtraCols() noexcept;
 void SetWidescreenVisibleExtraCols(int extra_cols) noexcept;
 [[nodiscard]] int WidescreenVisibleExtraCols() noexcept;
+void SetWorldMapDepthCulling(bool enabled) noexcept;
+[[nodiscard]] bool WorldMapDepthCulling() noexcept;
 
 struct FrameInfo
 {

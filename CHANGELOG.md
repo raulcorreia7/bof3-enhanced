@@ -20,7 +20,8 @@ All user-visible changes to the port. The format follows
     sizing across 4:3, 16:9, and 21:9 screens.
   - Added grounded worldmap cloud shadows, aerial cloud interpolation, companion pack discovery
     (normals, ORM, emissive, `render.toml`), source-lighting & rule-priority fixes, Factorio-style
-    mod lifecycle and unified `ModuleError*` ABI hardening, and canonical `core::<domain>::`
+    mod lifecycle and unified `ModuleError*` ABI hardening, bumped game module ABI to version 2 for
+    expanded `ProjectionHooks` and `SceneOwnerHooks`, and consolidated canonical `core::<domain>::`
     primitives with deduplicated math/endian/SPU/JSON helpers.
 - Visit the Dark Lab from the Visual Lab. Choose Drizzle, Blizzard or Changing Skies, adjust Scenery
   Brightness and reveal more of large bosses at their original size on wide screens.

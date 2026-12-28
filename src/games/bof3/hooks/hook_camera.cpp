@@ -77,6 +77,12 @@ extern "C"
         return psx::kRetailViewportWidth + psx::WidescreenHostExtraCols();
     }
 
+    int Port_WorldMapCloudDepth(int otz, int cue)
+    {
+        // Vanilla classified clouds by their fog cue, including a zero cue in clear air.
+        return !ActiveHookRegistry().vanilla && psx::WorldMapDepthCulling() ? otz : cue;
+    }
+
     int Port_RingInset(int inset)
     {
         const int margin = psx::WidescreenHostExtraCols();

@@ -23,7 +23,7 @@ namespace runtime
 {
 
 inline constexpr std::uint32_t kGameModuleMagic = 0x474D4F44U;
-inline constexpr std::uint32_t kGameModuleABIVersion = 1U;
+inline constexpr std::uint32_t kGameModuleABIVersion = 2U;
 inline constexpr const char* kGameModuleEntrySymbol = "EngineGameModuleInit";
 inline constexpr std::string_view kDefaultGameModuleStem = "game";
 
