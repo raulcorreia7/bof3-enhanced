@@ -196,11 +196,6 @@ struct WriteContext
     }
 };
 
-[[nodiscard]] bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
-{
-    return core::EqualsIgnoreCaseAscii(a, b);
-}
-
 [[nodiscard]] std::string_view TrimOws(std::string_view text) noexcept
 {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
@@ -255,7 +250,7 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
 {
     constexpr std::string_view kBytesPrefix = "bytes ";
     if (value.size() <= kBytesPrefix.size() ||
-        !EqualsIgnoreCaseAscii(value.substr(0U, kBytesPrefix.size()), kBytesPrefix))
+        !core::EqualsIgnoreCaseAscii(value.substr(0U, kBytesPrefix.size()), kBytesPrefix))
     {
         return;
     }
@@ -390,19 +385,20 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     }
     const std::string_view name = TrimOws(line.substr(0U, colon));
     const std::string_view value = TrimOws(line.substr(colon + 1U));
-    if (EqualsIgnoreCaseAscii(name, "Content-Length"))
+    if (core::EqualsIgnoreCaseAscii(name, "Content-Length"))
     {
         ctx->content_length = ParseSize(value);
     }
-    else if (EqualsIgnoreCaseAscii(name, "Content-Range"))
+    else if (core::EqualsIgnoreCaseAscii(name, "Content-Range"))
     {
         ParseContentRangeHeader(value, *ctx);
     }
-    else if (EqualsIgnoreCaseAscii(name, "Accept-Ranges") && EqualsIgnoreCaseAscii(value, "none"))
+    else if (core::EqualsIgnoreCaseAscii(name, "Accept-Ranges") &&
+             core::EqualsIgnoreCaseAscii(value, "none"))
     {
         ctx->accept_ranges_none = true;
     }
-    else if (EqualsIgnoreCaseAscii(name, "X-RateLimit-Remaining") && value == "0")
+    else if (core::EqualsIgnoreCaseAscii(name, "X-RateLimit-Remaining") && value == "0")
     {
         ctx->rate_limited = true;
     }

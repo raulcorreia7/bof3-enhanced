@@ -202,20 +202,6 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         target_sources(bof3_title_menu PRIVATE mods/mod_records.cpp)
     endif()
 endif()
-if(BOF3_ENHANCED)
-    set(_sym_tbl "${CMAKE_CURRENT_BINARY_DIR}/generated/game/symbol_db_table.c")
-    file(GLOB_RECURSE _sym_in CONFIGURE_DEPENDS
-        "${_bof3_decomp_resolved}/config/symbols/*.toml" "${_bof3_decomp_resolved}/include/*.h" "${_bof3_decomp_resolved}/src/*.c")
-    add_custom_command(OUTPUT "${_sym_tbl}"
-        COMMAND "${BOF3_PYTHON_YAML}" "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" --decomp "${_bof3_decomp_resolved}" --output "${_sym_tbl}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/tools/gen_symbol_db.py" "${_bof3_decomp_resolved}/tools/harness/cparse.py" ${_sym_in}
-        COMMENT "Generating symbol and type registry" VERBATIM)
-    add_game_object_library(bof3_symbol_db_table C_ONLY SOURCES "${_sym_tbl}" EXTRA_COMPILE_OPTIONS "-I${PROJECT_SOURCE_DIR}/src")
-    add_library(bof3_symbol_db STATIC dev/symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
-    target_sources(bof3_symbol_db PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES dev/symbol_db.h)
-    target_link_libraries(bof3_symbol_db PRIVATE project_warnings)
-    bof3_reuse_pch(bof3_game_pic_pch bof3_symbol_db)
-endif()
 
 add_game_object_library(bof3_game_cheats EXCLUDE_FROM_ALL
     SOURCES cheats/cheats.cpp cheats/rewards.cpp cheats/combat_scaling_system.cpp

@@ -3,15 +3,15 @@
 #include "base/math/math.h"
 #include "base/memory/arena.h"
 #include "base/text/utf8.h"
-#include "engine/localization.h"
 #include "platform/api/events.h"
+#include "platform/api/factories.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_os.h"
 #include "platform/api/ui2d_renderer.h"
-#include "platform/video/ui2d_sdl3.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
 #include "ui/toolkit/game_font.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>
@@ -52,19 +52,6 @@ bool IsTransparent(Color32 col) noexcept
 float Cross2(Vec2 a, Vec2 b, Vec2 c) noexcept
 {
     return ((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x));
-}
-
-float SignedArea2(std::span<const Vec2> pts) noexcept
-{
-    float area = 0.0F;
-    const std::size_t n = pts.size();
-    for (std::size_t i = 0U; i < n; ++i)
-    {
-        const Vec2& a = pts[i];
-        const Vec2& b = pts[(i + 1U) % n];
-        area += (a.x * b.y) - (b.x * a.y);
-    }
-    return area;
 }
 
 Vec2 EdgeOutwardNormal(Vec2 a, Vec2 b) noexcept
@@ -182,78 +169,6 @@ void BuildRectPath(std::vector<Vec2>& path, Vec2 a, Vec2 b, float rounding)
     AppendArcFast(path, {b.x - rad, a.y + rad}, rad, kArcQuarter * 3, kArcTableSize);
     AppendArcFast(path, {b.x - rad, b.y - rad}, rad, 0, kArcQuarter);
     AppendArcFast(path, {a.x + rad, b.y - rad}, rad, kArcQuarter, kArcQuarter * 2);
-}
-
-bool PointInTriangleCw(Vec2 p, Vec2 a, Vec2 b, Vec2 c) noexcept
-{
-    return Cross2(a, b, p) >= 0.0F && Cross2(b, c, p) >= 0.0F && Cross2(c, a, p) >= 0.0F;
-}
-
-bool IsEar(std::span<const Vec2> pts, std::span<const std::uint32_t> ring, std::size_t idx) noexcept
-{
-    const std::size_t n = ring.size();
-    const std::uint32_t i0 = ring[(idx + n - 1U) % n];
-    const std::uint32_t i1 = ring[idx];
-    const std::uint32_t i2 = ring[(idx + 1U) % n];
-    const Vec2 a = pts[i0];
-    const Vec2 b = pts[i1];
-    const Vec2 c = pts[i2];
-    if (Cross2(a, b, c) <= 0.0F)
-    {
-        return false;
-    }
-    for (std::size_t j = 0U; j < n; ++j)
-    {
-        const std::uint32_t v = ring[j];
-        if (v == i0 || v == i1 || v == i2)
-        {
-            continue;
-        }
-        if (PointInTriangleCw(pts[v], a, b, c))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-void TriangulateCwPolygon(std::span<const Vec2> pts, std::vector<std::uint32_t>& ring,
-                          std::vector<std::uint32_t>& tris)
-{
-    tris.clear();
-    const std::size_t n = pts.size();
-    if (n < kTriVerts)
-    {
-        return;
-    }
-    ring.resize(n);
-    std::iota(ring.begin(), ring.end(), 0U);
-    std::size_t guard = n * n;
-    while (ring.size() > kTriVerts && guard-- > 0U)
-    {
-        bool clipped = false;
-        for (std::size_t i = 0U; i < ring.size(); ++i)
-        {
-            if (IsEar(pts, ring, i))
-            {
-                const std::size_t sz = ring.size();
-                tris.push_back(ring[(i + sz - 1U) % sz]);
-                tris.push_back(ring[i]);
-                tris.push_back(ring[(i + 1U) % sz]);
-                ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(i));
-                clipped = true;
-                break;
-            }
-        }
-        if (!clipped)
-        {
-            break;
-        }
-    }
-    if (ring.size() == kTriVerts)
-    {
-        tris.insert(tris.end(), {ring[0], ring[1], ring[2]});
-    }
 }
 
 void ComputePolylineMiters(std::span<const Vec2> pts, bool closed, std::vector<Vec2>& normals,
@@ -1068,7 +983,7 @@ struct Backend::Impl
                  platform::TextureFormat color_format)
     {
         Shutdown();
-        if (!m_batcher.Init(device, color_format))
+        if (!m_batcher || !m_batcher->Init(device, color_format))
         {
             Shutdown();
             return false;
@@ -1081,7 +996,7 @@ struct Backend::Impl
 
     bool EnsureSwapchainFormat(platform::TextureFormat color_format)
     {
-        return m_gpu_mode && m_ready && m_batcher.EnsureSwapchainFormat(color_format);
+        return m_gpu_mode && m_ready && m_batcher && m_batcher->EnsureSwapchainFormat(color_format);
     }
 
     bool InitHeadless()
@@ -1099,13 +1014,16 @@ struct Backend::Impl
         {
             if (slot.alive)
             {
-                m_batcher.ReleaseTexture(slot.tex.gpu_tex);
+                m_batcher->ReleaseTexture(slot.tex.gpu_tex);
             }
         }
         m_textures.Clear();
         if (m_atlas_tex)
         {
-            m_batcher.ReleaseTexture(m_atlas_tex);
+            if (m_batcher)
+            {
+                m_batcher->ReleaseTexture(m_atlas_tex);
+            }
             m_atlas_tex = {};
         }
         m_atlas_tex_w = 0;
@@ -1116,7 +1034,10 @@ struct Backend::Impl
             pixel_atlas.tex_handle = kInvalidTexture;
             pixel_atlas.Reset();
         }
-        m_batcher.Shutdown();
+        if (m_batcher)
+        {
+            m_batcher->Shutdown();
+        }
         m_window = {};
         m_gpu_mode = false;
         m_ready = false;
@@ -1355,7 +1276,7 @@ struct Backend::Impl
                               m_gpu_cmds);
         if (!m_gpu_cmds.empty())
         {
-            m_batcher.Prepare(cmd, m_gpu_verts, m_gpu_indices);
+            m_batcher->Prepare(cmd, m_gpu_verts, m_gpu_indices);
         }
     }
 
@@ -1373,7 +1294,7 @@ struct Backend::Impl
         {
             return;
         }
-        m_batcher.Render(cmd, pass, m_display_size.x, m_display_size.y, fb.x, fb.y, m_gpu_cmds);
+        m_batcher->Render(cmd, pass, m_display_size.x, m_display_size.y, fb.x, fb.y, m_gpu_cmds);
     }
 
     void SetLayer(Layer layer) { m_layer = layer; }
@@ -1580,7 +1501,7 @@ struct Backend::Impl
         {
             return;
         }
-        m_batcher.ReleaseTexture(released.gpu_tex);
+        m_batcher->ReleaseTexture(released.gpu_tex);
     }
 
     void AddRectFilled(const Rect& r, Color32 col, float rounding)
@@ -1649,21 +1570,6 @@ struct Backend::Impl
             m_tmp_path.pop_back();
         }
         ActiveList().FillConvexPoly(m_tmp_path, col);
-    }
-
-    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col)
-    {
-        if (pts.size() < kTriVerts || IsTransparent(col))
-        {
-            return;
-        }
-        m_tmp_path.assign(pts.begin(), pts.end());
-        if (SignedArea2(m_tmp_path) < 0.0F)
-        {
-            std::ranges::reverse(m_tmp_path);
-        }
-        TriangulateCwPolygon(m_tmp_path, m_tmp_ring, m_tmp_tris);
-        ActiveList().AddFringePoly(m_tmp_path, m_tmp_tris, col);
     }
 
     void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed)
@@ -1881,8 +1787,8 @@ private:
             !m_atlas_tex || m_atlas_tex_w != m_atlas.Width() || m_atlas_tex_h != m_atlas.Height();
         if (recreated)
         {
-            m_batcher.ReleaseTexture(m_atlas_tex);
-            m_atlas_tex = m_batcher.CreateRgba8Texture(m_atlas.Width(), m_atlas.Height());
+            m_batcher->ReleaseTexture(m_atlas_tex);
+            m_atlas_tex = m_batcher->CreateRgba8Texture(m_atlas.Width(), m_atlas.Height());
             m_atlas_tex_w = 0;
             m_atlas_tex_h = 0;
             if (!m_atlas_tex)
@@ -1891,15 +1797,15 @@ private:
             }
             m_atlas_tex_w = m_atlas.Width();
             m_atlas_tex_h = m_atlas.Height();
-            m_batcher.UploadTextureRgba8(cmd, m_atlas_tex, m_atlas_tex_w, m_atlas_tex_h,
-                                         m_atlas.Pixels());
+            m_batcher->UploadTextureRgba8(cmd, m_atlas_tex, m_atlas_tex_w, m_atlas_tex_h,
+                                          m_atlas.Pixels());
             m_atlas.ClearDirty();
             return;
         }
         if (const AtlasDirtyRect dirty = m_atlas.DirtyRect(); !dirty.Empty())
         {
-            m_batcher.UploadTextureRgba8(cmd, m_atlas_tex, m_atlas.Width(), m_atlas.Height(),
-                                         m_atlas.Pixels(), {dirty.x, dirty.y, dirty.w, dirty.h});
+            m_batcher->UploadTextureRgba8(cmd, m_atlas_tex, m_atlas.Width(), m_atlas.Height(),
+                                          m_atlas.Pixels(), {dirty.x, dirty.y, dirty.w, dirty.h});
             m_atlas.ClearDirty();
         }
     }
@@ -1911,14 +1817,14 @@ private:
         {
             if (resize || !tex.gpu_tex)
             {
-                m_batcher.ReleaseTexture(tex.gpu_tex);
+                m_batcher->ReleaseTexture(tex.gpu_tex);
                 tex.height = target_h;
-                tex.gpu_tex = m_batcher.CreateRgba8Texture(tex.width, tex.height);
+                tex.gpu_tex = m_batcher->CreateRgba8Texture(tex.width, tex.height);
             }
             if (tex.gpu_tex)
             {
-                m_batcher.UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height,
-                                             tex.PixelBytes(), {sub.x, sub.y, sub.w, sub.h});
+                m_batcher->UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height,
+                                              tex.PixelBytes(), {sub.x, sub.y, sub.w, sub.h});
                 tex.uploaded = true;
             }
         };
@@ -1955,7 +1861,7 @@ private:
     }};
     bool m_pixel_hq = false;
     std::uint64_t m_font_revision = 0U;
-    platform::gfx::UI2dBatcher m_batcher;
+    std::unique_ptr<platform::gfx::IUi2dRenderer> m_batcher = platform::CreateUi2dRenderer();
     platform::WindowHandle m_window{};
     platform::GpuTextureHandle m_atlas_tex{};
     int m_atlas_tex_w = 0;
@@ -1985,8 +1891,6 @@ private:
     mutable NativeDrawList m_bg;
     mutable NativeDrawList m_fg;
     std::vector<Vec2> m_tmp_path;
-    std::vector<std::uint32_t> m_tmp_ring;
-    std::vector<std::uint32_t> m_tmp_tris;
     std::vector<platform::gfx::UI2dVertex> m_gpu_verts;
     std::vector<std::uint32_t> m_gpu_indices;
     std::vector<platform::gfx::UI2dDrawCmd> m_gpu_cmds;
@@ -2146,11 +2050,6 @@ void Backend::AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col)
 void Backend::AddCircleFilled(Vec2 center, float radius, Color32 col)
 {
     m_impl->AddCircleFilled(center, radius, col);
-}
-
-void Backend::AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col)
-{
-    m_impl->AddConcavePolyFilled(pts, col);
 }
 
 void Backend::AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed)

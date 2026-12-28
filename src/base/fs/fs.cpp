@@ -3,6 +3,7 @@
 #include "base/memory/raii.h"
 #include "base/os/os.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -229,6 +231,46 @@ bool WriteFilePrivateAtomic(const std::filesystem::path& file_path,
                             std::span<const std::uint8_t> data, std::string* error_out)
 {
     return WriteFileAtomicImpl(file_path, data, true, error_out);
+}
+
+bool IsSafeRelativePath(std::string_view path, std::size_t max_chars) noexcept
+{
+    constexpr unsigned char kMinPrintableAscii = static_cast<unsigned char>(' ');
+    if (path.empty() || (max_chars > 0U && path.size() > max_chars) || path.front() == '/' ||
+        path.find('\\') != std::string_view::npos || path.find(':') != std::string_view::npos ||
+        path.find('\0') != std::string_view::npos)
+    {
+        return false;
+    }
+    std::size_t start = 0U;
+    while (start <= path.size())
+    {
+        const std::size_t slash = path.find('/', start);
+        const std::string_view part = path.substr(
+            start, slash == std::string_view::npos ? path.size() - start : slash - start);
+        if (part.empty() || part == "." || part == ".." || part.back() == '.' || part.back() == ' ')
+        {
+            return false;
+        }
+        const bool chars_ok =
+            std::ranges::all_of(part,
+                                [](char ch) noexcept
+                                {
+                                    const auto uch = static_cast<unsigned char>(ch);
+                                    return uch >= kMinPrintableAscii && ch != '<' && ch != '>' &&
+                                           ch != '"' && ch != '|' && ch != '?' && ch != '*';
+                                });
+        if (!chars_ok)
+        {
+            return false;
+        }
+        if (slash == std::string_view::npos)
+        {
+            break;
+        }
+        start = slash + 1U;
+    }
+    return true;
 }
 
 }

@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-namespace runtime
+namespace modding
 {
 
 inline constexpr std::uint32_t kNativeModMagic = 0x424F4E4DU; // "BONM"

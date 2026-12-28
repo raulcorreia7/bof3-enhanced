@@ -123,36 +123,6 @@ static bool CheckCanonicalValuesAndHooks(void)
         CHECK(GameLimitDefault((GameLimit)i) > 0);
     }
     CHECK(GameLimitKey(GAME_LIMIT_COUNT) == 0 && GameLimitDefault(GAME_LIMIT_COUNT) == 0);
-    GameLimitDefaultsGet(0);
-    GameLimitHooksGet(0);
-
-    GameLimitValues defaults;
-    GameLimitValues hooks;
-    memset(&defaults, 0xA5, sizeof(defaults));
-    memset(&hooks, 0xA5, sizeof(hooks));
-    GameLimitDefaultsGet(&defaults);
-    GameLimitHooksGet(&hooks);
-    for (int i = 0; i < GAME_LIMIT_COUNT; ++i)
-    {
-        CHECK(hooks.values[i] == defaults.values[i]);
-    }
-
-    const int overridden_hp = defaults.values[GAME_LIMIT_HP] + 235;
-    CHECK(CalcTestSetHookCap("hp", overridden_hp) == 1);
-    CHECK(GameLimitHook(GAME_LIMIT_HP) == overridden_hp);
-    CHECK(GameLimitDefault(GAME_LIMIT_HP) == defaults.values[GAME_LIMIT_HP]);
-    CHECK(GameLimitHook(GAME_LIMIT_AP) == defaults.values[GAME_LIMIT_AP]);
-    CHECK(CalcTestClearHookCap("hp") == 1);
-    CHECK(GameLimitHook(GAME_LIMIT_HP) == defaults.values[GAME_LIMIT_HP]);
-    CHECK(CalcTestSetHookCap(0, 1) == 0 && CalcTestClearHookCap(0) == 0);
-    /* Wide 64-bit caps and unlocked level caps above retail 99. */
-    const int64_t huge_exp = 5000000000LL;
-    CHECK(CalcTestSetHookCap("exp", huge_exp) == 1);
-    CHECK(GameLimitHookWide(GAME_LIMIT_EXP) == huge_exp);
-    CHECK(CalcTestClearHookCap("exp") == 1);
-    CHECK(CalcTestSetHookCap("level", 250) == 1);
-    CHECK(GameLimitHookWide(GAME_LIMIT_LEVEL) == 250);
-    CHECK(CalcTestClearHookCap("level") == 1);
     return true;
 }
 
@@ -278,176 +248,6 @@ static bool CheckScaling(void)
     CHECK(CalcScalePercent(&clamped, &sources) == 50);
     clamped.base_percent = 300;
     CHECK(CalcScalePercent(&clamped, &sources) == 80);
-    return true;
-}
-
-static bool CheckFieldRegen(void)
-{
-    CalcRules balanced;
-    CalcRulesLoadPreset(&balanced, CALC_PRESET_BALANCED);
-    CalcRegenState state = {0};
-    CalcRegenInput input = {0};
-    CalcRegenDelta delta;
-    const CalcOps* ops = CalcDefaultOps();
-
-    input.steps = 9;
-    input.current_hp = 100;
-    input.max_hp = 500;
-    input.current_ap = 50;
-    input.max_ap = 300;
-    CalcAdvanceFieldRegen(ops, &balanced, &state, &input, &delta);
-    CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
-    CHECK(state.hp_steps == 9U && state.ap_steps == 9U);
-    input.steps = 1;
-    CalcAdvanceFieldRegen(ops, &balanced, &state, &input, &delta);
-    CHECK(delta.hp_delta == 5 && delta.ap_delta == 0 && delta.hp_ticks == 1);
-    input.steps = 10;
-    CalcAdvanceFieldRegen(ops, &balanced, &state, &input, &delta);
-    CHECK(delta.hp_delta == 5 && delta.ap_delta == 1);
-    CHECK(state.hp_steps == 0U && state.ap_steps == 0U);
-    input.steps = 20;
-    input.current_hp = 500;
-    input.current_ap = 300;
-    CalcAdvanceFieldRegen(ops, &balanced, &state, &input, &delta);
-    CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
-    input.current_hp = 0;
-    input.current_ap = 0;
-    CalcAdvanceFieldRegen(ops, &balanced, &state, &input, &delta);
-    CHECK(delta.hp_delta == 0 && delta.ap_delta == 1);
-
-    CalcRules unbounded;
-    CalcRulesLoadPreset(&unbounded, CALC_PRESET_UNBOUNDED);
-    CHECK(unbounded.regen.hp.enabled == 1 && unbounded.regen.ap.enabled == 1);
-    CHECK(unbounded.regen.hp.interval_steps < unbounded.regen.ap.interval_steps);
-    memset(&state, 0, sizeof(state));
-    input.steps = 10;
-    input.current_hp = 500;
-    input.max_hp = 1000;
-    input.current_ap = 500;
-    input.max_ap = 1000;
-    CalcAdvanceFieldRegen(ops, &unbounded, &state, &input, &delta);
-    CHECK(delta.hp_delta == 100 && delta.ap_delta == 20);
-    CalcAdvanceFieldRegen(ops, &balanced, 0, &input, &delta);
-    CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
-
-    // Negative regen rate drains non-lethally (HP stops at 1, AP stops at 0).
-    CalcRules drain = balanced;
-    drain.regen.hp.rate_basis_points = -drain.regen.hp.rate_basis_points;
-    drain.regen.ap.rate_basis_points = -drain.regen.ap.rate_basis_points;
-    CHECK(CalcRulesValidate(&drain) == 1);
-    memset(&state, 0, sizeof(state));
-    input.steps = 10;
-    input.current_hp = 3;
-    input.max_hp = 500;
-    input.current_ap = 2;
-    input.max_ap = 300;
-    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
-    CHECK(delta.hp_delta == -2 && delta.ap_delta == 0);
-    input.steps = 10;
-    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
-    CHECK(delta.hp_delta == -2 && delta.ap_delta == -1);
-    input.current_hp = 1;
-    input.current_ap = 0;
-    input.steps = 20;
-    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
-    CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
-    return true;
-}
-
-static bool CheckChanceAndEconomy(void)
-{
-    const CalcOps* ops = CalcDefaultOps();
-    const int32_t byte_ceiling = UINT8_MAX;
-    CalcRules retail;
-    CalcRulesLoadPreset(&retail, CALC_PRESET_RETAIL);
-
-    CalcChanceInput chance = {0};
-    chance.kind = CALC_CHANCE_PITY;
-    chance.ceiling = byte_ceiling;
-    chance.step = 10;
-    chance.max_misses = 5;
-    chance.base = 20;
-    chance.misses = 2;
-    CHECK(CalcChance(ops, &retail, &chance) == 40);
-    chance.misses = 5;
-    CHECK(CalcChance(ops, &retail, &chance) == byte_ceiling);
-    chance.misses = 2;
-    chance.base = byte_ceiling + 45;
-    CHECK(CalcChance(ops, &retail, &chance) == byte_ceiling);
-    chance.base = 20;
-    chance.max_misses = 0;
-    CHECK(CalcChance(ops, &retail, &chance) == 20);
-
-    CalcRules balanced;
-    CalcRulesLoadPreset(&balanced, CALC_PRESET_BALANCED);
-    chance.step = 0;
-    chance.max_misses = 0;
-    CHECK(CalcChance(ops, &balanced, &chance) == 28);
-
-    chance.kind = CALC_CHANCE_LEARN;
-    chance.base = 64;
-    chance.step = 1;
-    chance.max_shift = 4;
-    chance.attempts = 0;
-    CHECK(CalcChance(ops, &retail, &chance) == 64);
-    chance.attempts = 3;
-    CHECK(CalcChance(ops, &retail, &chance) == 8);
-    chance.attempts = 99;
-    chance.max_shift = 31;
-    CHECK(CalcChance(ops, &retail, &chance) == 1);
-    chance.base = 1;
-    CHECK(CalcChance(ops, &retail, &chance) == 1);
-
-    chance.kind = CALC_CHANCE_ESCAPE;
-    chance.base = 20;
-    chance.ceiling = 64;
-    chance.double_chance = 1;
-    CHECK(CalcChance(ops, &retail, &chance) == 40);
-    chance.base = 40;
-    CHECK(CalcChance(ops, &retail, &chance) == 64);
-    chance.base = 0;
-    CHECK(CalcChance(ops, &retail, &chance) == 0);
-
-    const int32_t shop_min = retail.economy.shop_min_price;
-    const int32_t shop_max = retail.economy.shop_max_price;
-    CHECK(CalcShopPrice(ops, &retail, 1, 100) == 50);
-    const int32_t reward_cap = GameLimitDefault(GAME_LIMIT_ZENNY);
-    CalcRules custom = retail;
-    custom.economy.ap_cost_percent = 50;
-    CHECK(CalcApCost(ops, &custom, 0, 10) == 5);
-    CHECK(CalcApCost(ops, &custom, 0, 1) == 1);
-    custom.economy.ap_cost_percent = 200;
-    CHECK(CalcApCost(ops, &custom, 0, 200) == custom.economy.ap_cost_cap);
-    custom.economy.dragon_ap_percent = 50;
-    CHECK(CalcApCost(ops, &custom, 1, 10) == 5);
-
-    custom.economy.shop_buy_percent = 80;
-    custom.economy.shop_sell_percent = 125;
-    custom.economy.enforce_no_arbitrage = 1;
-    CHECK(CalcShopPrice(ops, &custom, 0, 100) == 80);
-    CHECK(CalcShopPrice(ops, &custom, 0, 0) == 0);
-    custom.economy.shop_buy_percent = 1;
-    CHECK(CalcShopPrice(ops, &custom, 0, 1) == shop_min);
-    custom.economy.shop_buy_percent = 300;
-    CHECK(CalcShopPrice(ops, &custom, 0, shop_max) == shop_max);
-    custom.economy.shop_buy_percent = 80;
-    CHECK(CalcShopPrice(ops, &custom, 1, 100) == 80);
-    custom.economy.enforce_no_arbitrage = 0;
-    CHECK(CalcShopPrice(ops, &custom, 1, 100) == 125);
-
-    custom.economy.encounter_rate_percent = 100;
-    CHECK(CalcEncounterSteps(ops, &custom, 100) == 100);
-    custom.economy.encounter_rate_percent = 200;
-    CHECK(CalcEncounterSteps(ops, &custom, 100) == 50);
-    custom.economy.encounter_rate_percent = 0;
-    CHECK(CalcEncounterSteps(ops, &custom, 100) == INT_MAX);
-    custom.economy.encounter_rate_percent = 1000;
-    CHECK(CalcEncounterSteps(ops, &custom, 100) == 10);
-
-    CHECK(CalcScaleReward(ops, 100, 5, reward_cap) == 500);
-    CHECK(CalcScaleReward(ops, 100, 100, 1000) == 1000);
-    CHECK(CalcScaleChance(ops, 100, 2, byte_ceiling) == 200);
-    CHECK(CalcScaleChance(ops, 200, 2, byte_ceiling) == byte_ceiling);
     return true;
 }
 
@@ -720,22 +520,13 @@ static bool CheckAbilityManifest(void)
     return true;
 }
 
-static int32_t CustomScale(void* context, const CalcRules* rules, uint8_t value, int32_t base,
-                           const CalcSources* sources, int32_t cap)
-{
-    (void)rules;
-    (void)value;
-    (void)sources;
-    (void)cap;
-    return (int32_t)(intptr_t)context + base * 2;
-}
-
-static int32_t CustomEconomy(void* context, const CalcRules* rules,
-                             const CalcEconomyRequest* request)
+static int32_t CustomLevelCalc(void* context, const CalcRules* rules,
+                               const CalcLevelRequest* request, CalcLevelResult* out)
 {
     (void)rules;
     (void)request;
-    return (int32_t)(intptr_t)context;
+    out->value = (int32_t)(intptr_t)context;
+    return 1;
 }
 
 static bool CheckReplaceableOps(void)
@@ -745,30 +536,25 @@ static bool CheckReplaceableOps(void)
 
     CalcRules retail;
     CalcRulesLoadPreset(&retail, CALC_PRESET_RETAIL);
-    CalcSources sources;
-    memset(&sources, 0, sizeof(sources));
 
     CalcOps ops = *default_ops;
     ops.context = (void*)(intptr_t)7;
-    ops.scale_value = &CustomScale;
-    ops.economy = &CustomEconomy;
+    ops.level_calc = &CustomLevelCalc;
     CHECK(CalcOpsValid(&ops) == 1);
-    CHECK(CalcScaleValue(&ops, &retail, CALC_VALUE_MAGIC_ATTACK, 10, &sources, 0) == 27);
-    CHECK(CalcApCost(&ops, &retail, 0, 10) == 7);
-    CHECK(CalcScaleValue(0, &retail, CALC_VALUE_MAGIC_ATTACK, 10, 0, 0) == 10);
+    CHECK(CalcCapStat(&ops, &retail, CALC_VALUE_POWER, 10) == 7);
 
     CalcOps invalid = *default_ops;
     invalid.version = 0;
     CHECK(CalcOpsValid(&invalid) == 0);
-    CHECK(CalcScaleValue(&invalid, &retail, CALC_VALUE_MAGIC_ATTACK, 10, &sources, 0) == 10);
+    CHECK(CalcCapStat(&invalid, &retail, CALC_VALUE_POWER, 10) == 10);
     return true;
 }
 
 int RunCalcTest(void)
 {
     return CheckPresets() && CheckCanonicalValuesAndHooks() && CheckScaling() &&
-                   CheckFieldRegen() && CheckChanceAndEconomy() && CheckLevelProgress() &&
-                   CheckPartyEditorIntegration() && CheckAbilityManifest() && CheckReplaceableOps()
+                   CheckLevelProgress() && CheckPartyEditorIntegration() &&
+                   CheckAbilityManifest() && CheckReplaceableOps()
                ? 0
                : 1;
 }

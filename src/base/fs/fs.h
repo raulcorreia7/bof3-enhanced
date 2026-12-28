@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace core
@@ -58,5 +59,6 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = n
 [[nodiscard]] bool WriteFilePrivateAtomic(const std::filesystem::path& file_path,
                                           std::span<const std::uint8_t> data,
                                           std::string* error_out = nullptr);
+[[nodiscard]] bool IsSafeRelativePath(std::string_view path, std::size_t max_chars = 0U) noexcept;
 
 }

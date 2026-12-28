@@ -1,10 +1,10 @@
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/text/strings.h"
-#include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include "platform/api/host_os.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>

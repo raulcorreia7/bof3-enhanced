@@ -1032,20 +1032,7 @@ public:
 
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
-        const std::uint64_t input_source_ns = platform::TakePendingInputTimestampNs();
-        if (input_source_ns != 0U)
-        {
-            if (m_pending_interaction != 0U)
-            {
-                (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
-            }
-            m_pending_interaction = core::Metrics::Instance().BeginInteraction(input_source_ns);
-        }
         m_router = app.input->PollRouter();
-        if (m_pending_interaction != 0U)
-        {
-            (void)core::Metrics::Instance().MarkInteractionMapped(m_pending_interaction);
-        }
         const auto input_done = std::chrono::steady_clock::now();
         if (!SessionAssistsLocked(app))
         {
@@ -1153,29 +1140,16 @@ public:
             m_latched_port1 = static_cast<std::uint16_t>(m_latched_port1 | m_router.game_pad);
             pads = runtime::Pads{.port1 = m_latched_port1};
         }
-        if (m_pending_interaction != 0U)
-        {
-            (void)core::Metrics::Instance().MarkInteractionConsumed(m_pending_interaction);
-        }
         return pads;
     }
 
     void AfterStep(const runtime::VBlankStep& step) override
     {
-        if (m_pending_interaction != 0U)
-        {
-            (void)core::Metrics::Instance().MarkInteractionSimulated(m_pending_interaction);
-        }
         m_latched_port1 = step.presented ? 0U : m_latched_port1;
     }
 
     FrameSample Present(Session& app, unsigned vblanks, const runtime::VBlankStep& step) override
     {
-        if (m_pending_interaction != 0U)
-        {
-            (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
-            m_pending_interaction = 0U;
-        }
         const FrameSample sample =
             PresentWithTiming(app, vblanks, m_pacing.uncapped_sim, step.presented);
         CORE_FRAME_MARK();
@@ -1227,7 +1201,6 @@ private:
             const std::string text =
                 std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
             const std::string_view style = ev.ok ? "info" : "error";
-            app.event_bus.Publish(ToastRequestedEvent{.message = text, .style = style});
             app.overlay.ShowToast(text, style);
         }
     }
@@ -1273,7 +1246,6 @@ private:
     std::optional<int> m_user_vsync_mode;
     std::uint16_t m_latched_port1 = 0U;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
-    core::InteractionToken m_pending_interaction = 0U;
     bool m_battle_ff_suppress_hold = false;
 };
 
@@ -1365,11 +1337,6 @@ public:
             .running = true,
         };
         const bool running = RunTickSteps(step, vblanks);
-        const auto now_ms =
-            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           std::chrono::steady_clock::now().time_since_epoch())
-                                           .count());
-        m_app.services.TickAll(now_ms);
         metrics.EndFrame();
         return running;
     }

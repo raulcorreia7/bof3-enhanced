@@ -15,9 +15,6 @@
 #include <string>
 #include <string_view>
 
-#define TOML_EXCEPTIONS 0
-#include <toml++/toml.hpp>
-
 namespace platform::gfx
 {
 namespace
@@ -27,7 +24,6 @@ constexpr float kPi2 = 2.0F * kPi;
 constexpr float kMaxDtSec = 0.1F;
 constexpr float kMinLifeSec = 0.05F;
 constexpr float kMaxIntensity = 2.0F;
-constexpr double kMaxLightGain = 4.0;
 constexpr float kInv255 = 1.0F / 255.0F;
 constexpr float kSplashGroundMinY = 0.62F;
 constexpr float kSplashGroundMaxY = 0.96F;
@@ -39,7 +35,6 @@ constexpr std::uint32_t kChannelMask = 0xFFU;
 constexpr unsigned kRedShift = 16U;
 constexpr unsigned kGreenShift = 8U;
 constexpr std::size_t kAreaOverrideCount = 512U;
-constexpr std::uint32_t kDecimalBase = 10U;
 
 // Xorshift32 parameters and 24-bit mantissa normalization.
 constexpr unsigned kRngShiftA = 13U;
@@ -342,7 +337,6 @@ struct WeatherState
     bool has_global_override = false;
     float logical_view_w = kBaseViewWidth;
     WeatherConfig global_override{};
-    WeatherPresetTable pack_table{};
     std::array<std::optional<WeatherConfig>, kAreaOverrideCount> area_overrides{};
     ParticleSOA pool{};
     std::array<std::size_t, kMaxWeatherParticles> light_candidates{};
@@ -496,14 +490,7 @@ WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id)
     {
         return st.global_override;
     }
-    if (area_id < st.pack_table.area_overrides.size())
-    {
-        if (const auto& ov = st.pack_table.area_overrides[area_id]; ov.has_value())
-        {
-            return *ov;
-        }
-    }
-    return st.pack_table.global;
+    return WeatherConfig{};
 }
 
 void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, float px, float py,
@@ -754,79 +741,6 @@ void EmitRotatedQuad(WeatherParticleVertex* out, std::size_t& written, float cx,
     out[written++] = {cx + ax - bx, cy + ay - by, 1.0F, 0.0F, r, g, b, a, kind, emissive};
     out[written++] = {cx + ax + bx, cy + ay + by, 1.0F, 1.0F, r, g, b, a, kind, emissive};
     out[written++] = {cx - ax + bx, cy - ay + by, 0.0F, 1.0F, r, g, b, a, kind, emissive};
-}
-
-void ParseConfigTint(const toml::table& tbl, WeatherConfig& out) noexcept
-{
-    if (auto tint = tbl["tint"].value<std::int64_t>())
-    {
-        out.tint_rgb = static_cast<std::uint32_t>(*tint) & kRgbMask;
-    }
-    else if (auto tint_rgb = tbl["tint_rgb"].value<std::int64_t>())
-    {
-        out.tint_rgb = static_cast<std::uint32_t>(*tint_rgb) & kRgbMask;
-    }
-}
-
-void ParseConfigSection(const toml::table& tbl, WeatherConfig& out) noexcept
-{
-    if (auto preset_str = tbl["preset"].value<std::string_view>())
-    {
-        if (auto p = FindWeatherPreset(*preset_str))
-        {
-            out = MakeDefaultWeatherConfig(*p, out.intensity > 0.0F ? out.intensity : 1.0F);
-        }
-    }
-    if (auto intensity = tbl["intensity"].value<double>())
-    {
-        out.intensity =
-            static_cast<float>(std::clamp(*intensity, 0.0, static_cast<double>(kMaxIntensity)));
-    }
-    out.wind_x = static_cast<float>(tbl["wind_x"].value_or(static_cast<double>(out.wind_x)));
-    out.wind_y = static_cast<float>(tbl["wind_y"].value_or(static_cast<double>(out.wind_y)));
-    ParseConfigTint(tbl, out);
-    if (auto lg = tbl["light_gain"].value<double>())
-    {
-        out.light_gain = static_cast<float>(std::clamp(*lg, 0.0, kMaxLightGain));
-    }
-    out.enabled =
-        tbl["enabled"].value_or(out.preset != WeatherPreset::Clear && out.intensity > 0.0F);
-}
-
-bool ParseAreaID(std::string_view sv, std::uint32_t& out_id) noexcept
-{
-    if (sv.empty())
-    {
-        return false;
-    }
-    std::uint32_t area_id = 0U;
-    for (char ch : sv)
-    {
-        if (ch < '0' || ch > '9')
-        {
-            return false;
-        }
-        area_id = (area_id * kDecimalBase) + static_cast<std::uint32_t>(ch - '0');
-    }
-    out_id = area_id;
-    return true;
-}
-
-void ParseAreaOverrides(const toml::table& areas, WeatherPresetTable& out) noexcept
-{
-    for (const auto& [key, val] : areas)
-    {
-        const auto* tbl = val.as_table();
-        std::uint32_t area_id = 0U;
-        if (tbl == nullptr || !ParseAreaID(key.str(), area_id) ||
-            area_id >= out.area_overrides.size())
-        {
-            continue;
-        }
-        WeatherConfig cfg{};
-        ParseConfigSection(*tbl, cfg);
-        out.area_overrides[area_id] = cfg;
-    }
 }
 
 void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, float dt) noexcept
@@ -1116,33 +1030,6 @@ WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset, float intensity) no
     return cfg;
 }
 
-bool ParseWeatherPresetsTOML(std::string_view text, WeatherPresetTable& out)
-{
-    toml::parse_result res = toml::parse(text);
-    if (!res)
-    {
-        return false;
-    }
-    const toml::table& root = res.table();
-    if (auto schema = root["schema"].value<std::int64_t>())
-    {
-        if (*schema != 1)
-        {
-            return false;
-        }
-        out.schema = 1U;
-    }
-    if (const auto* w = root["weather"].as_table())
-    {
-        ParseConfigSection(*w, out.global);
-    }
-    if (const auto* areas = root["area"].as_table())
-    {
-        ParseAreaOverrides(*areas, out);
-    }
-    return true;
-}
-
 namespace
 {
 thread_local int s_weather_lock_depth = 0;
@@ -1222,22 +1109,10 @@ bool IsWeatherConfigActive(const WeatherConfig& cfg) noexcept
 
 void RefreshHasWeatherConfigLocked(WeatherState& st) noexcept
 {
-    bool active = (st.has_global_override && IsWeatherConfigActive(st.global_override)) ||
-                  IsWeatherConfigActive(st.pack_table.global);
+    bool active = st.has_global_override && IsWeatherConfigActive(st.global_override);
     if (!active)
     {
         for (const auto& ov : st.area_overrides)
-        {
-            if (ov.has_value() && IsWeatherConfigActive(*ov))
-            {
-                active = true;
-                break;
-            }
-        }
-    }
-    if (!active)
-    {
-        for (const auto& ov : st.pack_table.area_overrides)
         {
             if (ov.has_value() && IsWeatherConfigActive(*ov))
             {
@@ -1289,21 +1164,12 @@ void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept
     }
 }
 
-void SetPackWeatherTable(const WeatherPresetTable& table) noexcept
-{
-    auto& st = State();
-    const WeatherLockGuard lock(st.mutex);
-    st.pack_table = table;
-    RefreshHasWeatherConfigLocked(st);
-}
-
 void ClearWeatherModOverrides() noexcept
 {
     auto& st = State();
     const WeatherLockGuard lock(st.mutex);
     st.has_global_override = false;
     st.global_override = {};
-    st.pack_table = {};
     for (auto& slot : st.area_overrides)
     {
         slot.reset();

@@ -8,7 +8,6 @@
 #include "base/memory/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
@@ -38,6 +37,7 @@
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/skin_atlas.h"
@@ -1442,21 +1442,6 @@ void DrawSharedComponentPanels(const ui::Canvas& canvas, const ui::UITheme& ui_t
                       .drag_over = true,
                       .probe_name = "dropzone"},
                      ui_theme);
-    ui::DrawSetupCard(canvas,
-                      {.panel = {450.0F, 290.0F, 800.0F, 430.0F},
-                       .title = "First-run Setup",
-                       .body = "Choose a disc image to begin.",
-                       .focused = true,
-                       .probe_name = "setup-card"},
-                      ui_theme);
-    ui::DrawReaderPanel(canvas,
-                        {.panel = {20.0F, 460.0F, 800.0F, 700.0F},
-                         .sidebar = {32.0F, 500.0F, 232.0F, 688.0F},
-                         .content = {244.0F, 500.0F, 788.0F, 688.0F},
-                         .title = "Pocket Guide",
-                         .breadcrumb = "Codex > Controls",
-                         .probe_name = "reader-panel"},
-                        ui_theme);
 }
 
 struct ResponsiveStressCase

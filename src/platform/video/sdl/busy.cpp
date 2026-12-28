@@ -1,5 +1,5 @@
 #include "internal.h"
-#include "platform/video/sdl/gpu_busy_probe.h"
+#include "platform/video/gpu_busy_probe.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>

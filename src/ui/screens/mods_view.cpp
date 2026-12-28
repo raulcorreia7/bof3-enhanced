@@ -8,11 +8,7 @@
 #include "ui/screens/overlay.h"
 #include "ui/screens/settings_internal.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/markdown.h"
-#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
-#include "ui/toolkit/ui_node.h"
-#include "ui/toolkit/ui_state.h"
 
 #include <array>
 #include <cstddef>
@@ -211,27 +207,6 @@ PackCategory ClassifyCategory(std::string_view raw_category) noexcept
         return PackCategory::VisualsUI;
     }
     return PackCategory::Gameplay;
-}
-
-std::string_view CategoryLabel(PackCategory category) noexcept
-{
-    switch (category)
-    {
-    case PackCategory::Languages:
-        return "Languages";
-    case PackCategory::OptionalMedia:
-        return "Optional Media";
-    case PackCategory::VisualsUI:
-        return "Visuals & UI";
-    case PackCategory::Gameplay:
-        return "Gameplay";
-    }
-    return "Gameplay";
-}
-
-std::string_view CategoryName(std::string_view raw_category) noexcept
-{
-    return CategoryLabel(ClassifyCategory(raw_category));
 }
 
 bool MatchesFilter(const ModStoreItem& item, const PackState& lc, PackCategory category,
@@ -629,56 +604,51 @@ std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
     return help;
 }
 
-std::pair<::ui::Tone, std::string> PackBadge(const OverlayState& ov, const ModStoreItem& item,
-                                             const PackState& lc, const ModLookupEntry* mod_entry,
-                                             ::ui::ViewState view_state)
+std::string PackBadge(const OverlayState& ov, const ModStoreItem& item, const PackState& lc,
+                      const ModLookupEntry* mod_entry, ::ui::ViewState view_state)
 {
     (void)ov;
     switch (lc.Status())
     {
     case PackStatus::Failed:
-        return {::ui::Tone::Error, "Error"};
+        return "Error";
     case PackStatus::Installing:
-        return {::ui::Tone::Info,
-                item.transfer_phase.empty() ? std::string("Installing...") : item.transfer_phase};
+        return item.transfer_phase.empty() ? std::string("Installing...") : item.transfer_phase;
     case PackStatus::Updating:
-        return {::ui::Tone::Info,
-                item.transfer_phase.empty() ? std::string("Updating...") : item.transfer_phase};
+        return item.transfer_phase.empty() ? std::string("Updating...") : item.transfer_phase;
     case PackStatus::Reinstalling:
-        return {::ui::Tone::Info,
-                item.transfer_phase.empty() ? std::string("Reinstalling...") : item.transfer_phase};
+        return item.transfer_phase.empty() ? std::string("Reinstalling...") : item.transfer_phase;
     case PackStatus::Removing:
-        return {::ui::Tone::Warning, "Removing..."};
+        return "Removing...";
     case PackStatus::Installed:
     case PackStatus::NotInstalled:
         break;
     }
     if (item.incompatible)
     {
-        return {::ui::Tone::Error, "Incompatible"};
+        return "Incompatible";
     }
     if (item.update_available)
     {
-        return {::ui::Tone::Warning, "Update"};
+        return "Update";
     }
     if (item.installed || lc.IsInstalled())
     {
         if (IsModEnabled(mod_entry))
         {
-            return {::ui::Tone::Success, item.badge == "Default On" ? std::string("Default On")
-                                                                    : std::string("Enabled")};
+            return item.badge == "Default On" ? std::string("Default On") : std::string("Enabled");
         }
-        return {::ui::Tone::Success, "Installed"};
+        return "Installed";
     }
     if (item.badge == "Default On")
     {
-        return {::ui::Tone::Accent, "Default On"};
+        return "Default On";
     }
     if (item.category == "movie")
     {
-        return {::ui::Tone::Accent, "Optional"};
+        return "Optional";
     }
-    return {::ui::Tone::Accent, std::string(::ui::ViewStateName(view_state))};
+    return std::string(::ui::ViewStateName(view_state));
 }
 
 std::string ActionLabel(const ModStoreItem& item, const PackState& lc)
@@ -807,8 +777,7 @@ void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
     const std::string id = item.id;
     const std::string name = item.name;
     const std::string help = FormatStoreHelp(item, lc);
-    const auto [tone, badge_label] = PackBadge(ov, item, lc, mod_entry, ResolveModStoreState(ov));
-    (void)tone;
+    const std::string badge_label = PackBadge(ov, item, lc, mod_entry, ResolveModStoreState(ov));
     if (item.incompatible)
     {
         const std::string reason = item.incompatible_reason.empty()
@@ -1148,97 +1117,6 @@ void AppendUpdateAllRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t 
         return ::ui::ViewState::Empty;
     }
     return ::ui::ViewState::Ready;
-}
-
-namespace
-{
-std::pair<::ui::Tone, std::string> ResolveModItemBadge(const ModStoreItem& item,
-                                                       ::ui::ViewState state)
-{
-    if (item.incompatible)
-    {
-        return {::ui::Tone::Error, "Incompatible"};
-    }
-    if (item.install_pending)
-    {
-        return {::ui::Tone::Info,
-                item.transfer_phase.empty() ? std::string("Installing...") : item.transfer_phase};
-    }
-    if (item.update_available)
-    {
-        return {::ui::Tone::Warning, "Update"};
-    }
-    if (item.installed)
-    {
-        return {::ui::Tone::Success, "Installed"};
-    }
-    if (item.badge == "Default On")
-    {
-        return {::ui::Tone::Accent, "Default On"};
-    }
-    return {::ui::Tone::Accent, std::string(::ui::ViewStateName(state))};
-}
-
-std::string FormatModCardSubtitle(const ModStoreItem& item)
-{
-    std::string subtitle;
-    if (!item.version.empty())
-    {
-        subtitle = item.installed && !item.installed_version.empty() &&
-                           item.installed_version != item.version
-                       ? std::format("v{} -> v{}", item.installed_version, item.version)
-                       : ("v" + item.version);
-    }
-    const std::string_view category = CategoryName(item.category);
-    subtitle += subtitle.empty() ? std::string(category) : std::format(" / {}", category);
-    if (const std::string size = FormatStoreBytes(item.bytes); !size.empty())
-    {
-        subtitle += " / " + size;
-    }
-    return subtitle;
-}
-
-::ui::DetailCardSpec MakeModDetailCardSpec(const ModStoreItem& item, ::ui::ViewState state)
-{
-    auto [tone, status_label] = ResolveModItemBadge(item, state);
-    ::ui::DetailCardSpec spec{
-        .id = "mod.detail_card",
-        .title = item.name,
-        .subtitle = FormatModCardSubtitle(item),
-        .badges = {{.label = std::move(status_label), .tone = tone, .id = "mod.status_badge"}},
-        .banner_sprite = item.banner_sprite,
-        .thumbnail_sprite = item.thumbnail_sprite,
-        .markdown = item.description.empty()
-                        ? std::string("Verified **PK4** pack ready for installation.")
-                        : item.description,
-        .tone = tone,
-        .elevated = true,
-    };
-    if (!item.badge.empty() && item.badge != "Default On")
-    {
-        spec.badges.push_back(
-            {.label = item.badge, .tone = ::ui::Tone::Accent, .id = "mod.tag_badge"});
-    }
-    if (!item.incompatible)
-    {
-        spec.badges.push_back(
-            {.label = "Verified", .tone = ::ui::Tone::Success, .id = "mod.verified_badge"});
-    }
-    return spec;
-}
-} // namespace
-
-::ui::UINode BuildModDetailCardNode(const ModStoreItem& item, ::ui::ViewState state)
-{
-    return ::ui::DetailCard(MakeModDetailCardSpec(item, state));
-}
-
-void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ModStoreItem& item,
-                       ::ui::ViewState state, const ui::UITheme& ui_theme,
-                       const ::ui::UITextureBank* textures, ::ui::MarkdownLayoutCache* md_cache)
-{
-    ::ui::DrawDetailCard(c, bounds, MakeModDetailCardSpec(item, state), ui_theme, textures,
-                         md_cache);
 }
 
 std::function<std::string()> BrowseSummary(const OverlayState& ov)

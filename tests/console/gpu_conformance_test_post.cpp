@@ -2250,8 +2250,11 @@ void CheckRenderOverrideTOMLAndLayering()
     CHECK(platform::gfx::ParseRenderOverridesTOML(kTOML, parsed));
     platform::gfx::SetPackRenderOverrides(parsed);
     CHECK(platform::gfx::HasAnyRenderOverrides());
-    CHECK(platform::gfx::HasDynamicRenderLights());
-    CHECK(platform::gfx::HasRenderVRAMLightRules());
+    std::array<platform::gfx::RenderDynamicLight, 4> check_lights{};
+    std::array<platform::gfx::RenderVRAMLightRule, 4> check_rules{};
+    CHECK(platform::gfx::detail::FillViewLights(check_lights.data(), check_lights.size(), nullptr) >
+          0U);
+    CHECK(platform::gfx::FillEffectiveVRAMLightRules(check_rules.data(), check_rules.size()) > 0U);
     CHECK(platform::gfx::HasRenderMaterialOverrides());
     CHECK(platform::gfx::ResolveAtmosphereForArea(42U).fog_density.value_or(0.0F) > 0.45F);
     CHECK(platform::gfx::ResolveAtmosphereForArea(42U).ambient_color == 0x7890A0U);
@@ -2304,12 +2307,19 @@ void CheckRenderOverrideBulkRegistries()
         CHECK(platform::gfx::AddRenderVRAMLightRule(
                   {.page = static_cast<std::uint16_t>(i), .clut = -1, .gain = 1.0F}) != 0U);
     }
-    CHECK(platform::gfx::GetEffectiveDynamicLights().size() == total_lights);
-    CHECK(platform::gfx::GetEffectiveVRAMLightRules().size() == total_rules);
+    std::vector<platform::gfx::RenderDynamicLight> lights_buf(total_lights + 8U);
+    const std::size_t light_count =
+        platform::gfx::detail::FillViewLights(lights_buf.data(), lights_buf.size(), nullptr);
+    std::vector<platform::gfx::RenderVRAMLightRule> rules_buf(total_rules + 8U);
+    const std::size_t rule_count =
+        platform::gfx::FillEffectiveVRAMLightRules(rules_buf.data(), rules_buf.size());
+    CHECK(light_count == total_lights);
+    CHECK(rule_count == total_rules);
     CHECK(platform::gfx::RemoveRenderDynamicLight(added_lights.front()));
-    const auto after_remove = platform::gfx::GetEffectiveDynamicLights();
-    CHECK(after_remove.size() == total_lights - 1U);
-    CHECK(after_remove.back().id == added_lights.back());
+    const std::size_t after_count =
+        platform::gfx::detail::FillViewLights(lights_buf.data(), lights_buf.size(), nullptr);
+    CHECK(after_count == total_lights - 1U);
+    CHECK(lights_buf[after_count - 1U].id == added_lights.back());
 }
 
 std::uint32_t ApplyCompanionPbrSceneOverrides()
@@ -4179,7 +4189,7 @@ SimdParityInputs MakeSimdParityInputs()
 
 void CheckYuvSimdTierParity()
 {
-#if defined(ENGINE_MOD_STORE_HTTP)
+#if defined(BOF3_HAS_MPEG1)
     std::uint32_t rng = 0x12345678U;
     auto next_byte = [&]() -> std::uint8_t
     {
@@ -4246,7 +4256,7 @@ void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
 {
     core::SetCPUFeatures(tier.features);
     CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
-#if defined(ENGINE_MOD_STORE_HTTP)
+#if defined(BOF3_HAS_MPEG1)
     CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
 #else
     (void)tier.yuv_name;

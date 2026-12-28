@@ -76,6 +76,32 @@ static const char* const kMasterNames[MASTER_COUNT] = {
     "Deis",   "Hachio", "Bais",      "Lang",    "Lee",  "Wynn",     "Ladon",  "Meryleep",
 };
 
+struct MasterSkillSchedule
+{
+    int levels[PARTY_EDITOR_MAX_MASTER_SKILLS];
+    int count;
+};
+
+static const MasterSkillSchedule kMasterSkillSchedules[MASTER_COUNT] = {
+    {{2, 5, 8, 10, 0}, 4}, // Bunyan
+    {{1, 4, 6, 8, 0}, 4}, // Mygas
+    {{2, 5, 8, 0, 0}, 3}, // Yggdrasil
+    {{2, 3, 4, 0, 0}, 3}, // D'lonzo
+    {{2, 4, 6, 0, 0}, 3}, // Fahl
+    {{1, 2, 3, 0, 0}, 3}, // Durandal
+    {{2, 5, 8, 0, 0}, 3}, // Giotto
+    {{2, 5, 8, 0, 0}, 3}, // Hondara
+    {{2, 4, 6, 0, 0}, 3}, // Emitai
+    {{2, 5, 8, 11, 15}, 5}, // Deis
+    {{2, 4, 0, 0, 0}, 2}, // Hachio
+    {{0, 0, 0, 0, 0}, 0}, // Bais
+    {{0, 0, 0, 0, 0}, 0}, // Lang
+    {{0, 0, 0, 0, 0}, 0}, // Lee
+    {{0, 0, 0, 0, 0}, 0}, // Wynn
+    {{3, 5, 7, 9, 0}, 4}, // Ladon
+    {{2, 5, 8, 0, 0}, 3}, // Meryleep
+};
+
 static unsigned s_levelled_up;
 static AbilitySet s_before_level_up[LEVEL_GROWTH_CHARACTER_COUNT];
 static CalcRules s_calc_rules;
@@ -743,6 +769,28 @@ const char* PartyEditorMasterName(int master_id)
         return "";
     }
     return kMasterNames[master_id];
+}
+
+int PartyEditorMasterInfoGet(int master_id, PartyEditorMasterInfo* out)
+{
+    if (out == nullptr || master_id < 0 || master_id >= MASTER_COUNT)
+    {
+        return 0;
+    }
+    const MasterStats& bonus = kMasterStatBonuses[master_id];
+    const MasterSkillSchedule& skills = kMasterSkillSchedules[master_id];
+    out->hp = bonus.hp_bonus;
+    out->ap = bonus.ap_bonus;
+    out->power = bonus.power_bonus;
+    out->defense = bonus.defense_bonus;
+    out->agility = bonus.agility_bonus;
+    out->intelligence = bonus.intelligence_bonus;
+    for (int i = 0; i < PARTY_EDITOR_MAX_MASTER_SKILLS; ++i)
+    {
+        out->skill_levels[i] = skills.levels[i];
+    }
+    out->skill_count = skills.count;
+    return 1;
 }
 
 uint32_t PartyEditorReadZenny(void)

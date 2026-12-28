@@ -1,10 +1,10 @@
 #include "base/build_info.h"
 #include "base/text/strings.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "runtime/dev_room.h"
 #include "ui/screens/dev_room_internal.h"
 #include "ui/screens/internal.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>

@@ -1,4 +1,4 @@
-#include "platform/video/sdl/gpu_busy_probe.h"
+#include "platform/video/gpu_busy_probe.h"
 #include "platform/window/shared_library.h"
 
 #include <algorithm>

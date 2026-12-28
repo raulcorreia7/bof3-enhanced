@@ -2,6 +2,7 @@
 
 #include "console/bus/console.h"
 #include "console/kernel/kernel.h"
+#include "console/memcard_internal.h"
 #include "console/psyq/_abi.h"
 #include "console/psyq/_backend.h"
 #include "console/psyq/kernel.h"
@@ -42,17 +43,7 @@ namespace
 {
 constexpr int kCardFdBase = 0x1000;
 
-constexpr std::uint32_t kBlockStateInUseFirst = 0x51U;
-constexpr std::uint32_t kBlockStateInUseMid = 0x52U;
-constexpr std::uint32_t kBlockStateInUseLast = 0x53U;
-constexpr std::uint32_t kBlockStateFree = 0xA0U;
-constexpr std::uint32_t kBlockStateMask = 0xF0U;
-constexpr std::uint16_t kNextBlockEnd = 0xFFFFU;
-
-constexpr std::size_t kDirSizeOffset = 4;
-constexpr std::size_t kDirNextOffset = 8;
-constexpr std::size_t kDirNameOffset = 0x0A;
-constexpr std::size_t kDirNameCapacity = 20;
+using namespace detail;
 constexpr std::size_t kBuPrefixLength = 5;
 
 constexpr int kFlagCreat = 0x0200;
@@ -79,27 +70,6 @@ constexpr bool ValidPort(int port) noexcept
 template <typename Byte> Byte* FramePtr(std::span<Byte> data, std::size_t frame) noexcept
 {
     return data.data() + (frame * kMemCardFrameSize);
-}
-
-void UpdateFrameChecksum(std::uint8_t* frame)
-{
-    frame[kMemCardFrameSize - 1] = MemCardFrameChecksum(
-        std::span<const std::uint8_t, kMemCardFrameSize>(frame, kMemCardFrameSize));
-}
-
-void WriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_t size, std::uint16_t next,
-                   std::string_view name = {})
-{
-    core::memory::MemorySet(frame, 0, kMemCardFrameSize);
-    core::WriteLe32(frame, state);
-    core::WriteLe32(frame + kDirSizeOffset, size);
-    core::WriteLe16(frame + kDirNextOffset, next);
-    const std::size_t len = std::min(name.size(), kDirNameCapacity);
-    if (len > 0U)
-    {
-        core::memory::MemoryCopy(frame + kDirNameOffset, name.data(), len);
-    }
-    UpdateFrameChecksum(frame);
 }
 
 bool VerifyHeader(std::span<const std::uint8_t> data)

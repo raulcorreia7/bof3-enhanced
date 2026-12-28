@@ -13,7 +13,46 @@
 namespace runtime
 {
 
-enum class ReplayState : std::uint8_t;
+enum class ReplayState : std::uint8_t
+{
+    Idle = 0,
+    Recording = 1,
+    Replaying = 2,
+    Diverged = 3,
+};
+
+[[nodiscard]] constexpr std::string_view ReplayStateName(ReplayState state) noexcept
+{
+    switch (state)
+    {
+    case ReplayState::Idle:
+        return "idle";
+    case ReplayState::Recording:
+        return "recording";
+    case ReplayState::Replaying:
+        return "replaying";
+    case ReplayState::Diverged:
+        return "diverged";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr bool CanTransitionReplayState(ReplayState from, ReplayState to) noexcept
+{
+    switch (from)
+    {
+    case ReplayState::Idle:
+        return to == ReplayState::Idle || to == ReplayState::Recording ||
+               to == ReplayState::Replaying;
+    case ReplayState::Recording:
+        return to == ReplayState::Idle;
+    case ReplayState::Replaying:
+        return to == ReplayState::Idle || to == ReplayState::Diverged;
+    case ReplayState::Diverged:
+        return to == ReplayState::Idle;
+    }
+    return false;
+}
 struct RoutePress;
 
 inline constexpr int kDefaultHangTimeoutSeconds = 20;

@@ -1,5 +1,4 @@
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
@@ -7,6 +6,7 @@
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/toolkit/localization.h"
 
 #include <cstddef>
 #include <filesystem>

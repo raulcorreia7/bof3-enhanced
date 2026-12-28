@@ -2,6 +2,7 @@
 
 #include "console/gpu/scene.h"
 
+#include "base/text/strings.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/weather_particles.h"
 
@@ -125,21 +126,6 @@ constexpr std::array<RenderImpulseProfile, 9> kDefaultImpulseProfiles = {{
     {LightImpulsePreset::Heal, 0xA8FFBEU, 74.0F, 1.00F, 0.30F, 0.04F, 2.2F, 0.00F, 0.0F},
 }};
 
-constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{
-    "influence",
-    "sleep",
-    "silence",
-    "blind",
-    "confuse",
-    "poison",
-    "paralyze",
-    "unmotivate",
-    "chlorine",
-    "mind_flay",
-    "blunt",
-    "weak",
-}};
-
 struct RuntimeOverrides
 {
     ankerl::unordered_dense::map<std::uint16_t, RenderSpellRule> spell_rules;
@@ -198,7 +184,6 @@ T& UpsertEntry(std::vector<std::pair<std::uint16_t, T>>& entries, std::uint16_t 
 std::mutex s_overrides_mutex;
 RuntimeOverrides s_pack_overrides;
 RuntimeOverrides s_script_overrides;
-ankerl::unordered_dense::map<std::uint16_t, RenderAtmosphereOverride> s_builtin_area_atmosphere;
 std::array<RenderLightImpulse, kMaxActiveLightImpulses> s_impulses{};
 std::size_t s_active_impulse_count = 0U;
 bool s_impulses_enabled = true;
@@ -380,8 +365,7 @@ void MarkRenderOverridesDirty() noexcept
             s_pack_overrides.spell_rules.size() + s_script_overrides.spell_rules.size();
         const bool has_mat =
             s_pack_overrides.HasMaterialOverrides() || s_script_overrides.HasMaterialOverrides();
-        const bool has_any = s_pack_overrides.HasAnyActive() || s_script_overrides.HasAnyActive() ||
-                             !s_builtin_area_atmosphere.empty();
+        const bool has_any = s_pack_overrides.HasAnyActive() || s_script_overrides.HasAnyActive();
         s_atomic_active_impulses.store(s_active_impulse_count, std::memory_order_release);
         s_atomic_impulses_enabled.store(s_impulses_enabled, std::memory_order_release);
         s_atomic_has_dynamic_lights.store(has_dyn, std::memory_order_release);
@@ -1168,23 +1152,6 @@ RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept
     return out;
 }
 
-void SetBuiltinAreaAtmosphere(std::uint16_t area_id, std::string_view preset_name)
-{
-    const auto preset = GetBuiltinAtmospherePreset(preset_name);
-    if (!preset.has_value())
-    {
-        return;
-    }
-    RenderAtmosphereOverride clean = *preset;
-    SanitizeAtmosphere(clean);
-    MutateOverrides([&] { s_builtin_area_atmosphere[area_id] = clean; });
-}
-
-void ClearBuiltinAreaAtmosphere()
-{
-    MutateOverrides([] { s_builtin_area_atmosphere.clear(); });
-}
-
 RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept
 {
     if (!s_atomic_has_any.load(std::memory_order_acquire))
@@ -1193,12 +1160,6 @@ RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcep
     }
     std::lock_guard lock(s_overrides_mutex);
     RenderAtmosphereOverride out{};
-    if (const auto it = s_builtin_area_atmosphere.find(area_id);
-        it != s_builtin_area_atmosphere.end())
-    {
-        out.MergeFrom(it->second);
-        out.builtin_only = true;
-    }
     const auto merge_override = [&out](const RenderAtmosphereOverride& patch) noexcept
     {
         if (!patch.Empty())
@@ -1414,20 +1375,6 @@ bool HasAnyRenderOverrides() noexcept
     return s_atomic_has_any.load(std::memory_order_acquire);
 }
 
-bool HasDynamicRenderLights() noexcept
-{
-    const bool has_override_lights =
-        (s_atomic_impulses_enabled.load(std::memory_order_acquire) &&
-         s_atomic_active_impulses.load(std::memory_order_acquire) > 0U) ||
-        s_atomic_has_dynamic_lights.load(std::memory_order_acquire);
-    return has_override_lights || HasActiveParticleLights();
-}
-
-bool HasRenderVRAMLightRules() noexcept
-{
-    return s_atomic_vram_rule_count.load(std::memory_order_acquire) > 0U;
-}
-
 bool HasRenderMaterialOverrides() noexcept
 {
     return s_atomic_has_materials.load(std::memory_order_acquire);
@@ -1527,32 +1474,6 @@ void ParseImpulseTables(const toml::table* impulses, RenderOverrides& out) noexc
     }
 }
 
-bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
-{
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < a.size(); ++i)
-    {
-        auto ca = static_cast<unsigned char>(a[i]);
-        auto cb = static_cast<unsigned char>(b[i]);
-        if (ca >= 'A' && ca <= 'Z')
-        {
-            ca = static_cast<unsigned char>(ca + ('a' - 'A'));
-        }
-        if (cb >= 'A' && cb <= 'Z')
-        {
-            cb = static_cast<unsigned char>(cb + ('a' - 'A'));
-        }
-        if (ca != cb)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 [[nodiscard]] RenderDynamicLight MakeImpulseDynamicLight(const RenderLightImpulse& imp,
                                                          float intensity) noexcept
 {
@@ -1606,213 +1527,7 @@ void ForEachActiveLightLocked(auto&& fn)
     ForEachActiveImpulseLight(fn);
 }
 
-constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
-    kBuiltinAtmospherePresets = {{
-        {"camp",
-         RenderAtmosphereOverride{
-             .region = SceneCamp,
-             .day_phase = 0.85F,
-             .radiance_gain = 1.25F,
-             .radiance_reach = 1.15F,
-             .shadow_strength = 0.85F,
-             .ao_strength = 1.05F,
-             .rim_strength = 0.90F,
-             .shaft_strength = 0.40F,
-             .fog_density = 0.12F,
-             .fog_color = 0x2A1F18U,
-             .ambient_particles = false,
-         }},
-        {"torch",
-         RenderAtmosphereOverride{
-             .region = SceneMine,
-             .radiance_gain = 1.35F,
-             .radiance_reach = 1.20F,
-             .shadow_strength = 1.15F,
-             .ao_strength = 1.20F,
-             .rim_strength = 0.75F,
-             .fog_density = 0.18F,
-             .fog_color = 0x1D140EU,
-         }},
-        {"crystal",
-         RenderAtmosphereOverride{
-             .region = SceneMine,
-             .radiance_gain = 1.30F,
-             .radiance_reach = 1.25F,
-             .shadow_strength = 0.90F,
-             .ao_strength = 1.05F,
-             .rim_strength = 1.15F,
-             .shaft_strength = 0.85F,
-             .fog_density = 0.15F,
-             .fog_color = 0x1A2338U,
-         }},
-        {"sanctuary",
-         RenderAtmosphereOverride{
-             .region = SceneOutdoor,
-             .day_phase = 0.35F,
-             .radiance_gain = 1.20F,
-             .radiance_reach = 1.30F,
-             .shadow_strength = 0.75F,
-             .ao_strength = 0.90F,
-             .rim_strength = 1.10F,
-             .shaft_strength = 1.25F,
-             .fog_density = 0.08F,
-             .fog_color = 0xEAE0C5U,
-         }},
-        {"lava",
-         RenderAtmosphereOverride{
-             .region = SceneMine,
-             .radiance_gain = 1.45F,
-             .radiance_reach = 1.15F,
-             .shadow_strength = 1.10F,
-             .ao_strength = 1.15F,
-             .rim_strength = 1.05F,
-             .fog_density = 0.22F,
-             .fog_color = 0x3A1208U,
-         }},
-        {"storm",
-         RenderAtmosphereOverride{
-             .region = SceneOutdoor,
-             .day_phase = 0.72F,
-             .radiance_gain = 1.10F,
-             .radiance_reach = 1.10F,
-             .shadow_strength = 1.05F,
-             .ao_strength = 1.15F,
-             .rim_strength = 1.25F,
-             .shaft_strength = 0.65F,
-             .fog_density = 0.26F,
-             .fog_color = 0x1E2A3AU,
-             .weather = 2,
-         }},
-        {"dauna-mine",
-         RenderAtmosphereOverride{
-             .region = SceneMine,
-             .radiance_gain = 1.25F,
-             .shadow_strength = 0.72F,
-             .ao_strength = 0.65F,
-             .rim_strength = 0.35F,
-             .shaft_strength = 0.18F,
-             .fog_density = 0.38F,
-             .fog_color = 0x26313EU,
-             .ambient_color = 0x26313EU,
-             .key_color = 0xF4B462U,
-             .ambient_particles = true,
-         }},
-        {"cedar-woods",
-         RenderAtmosphereOverride{
-             .region = SceneWoods,
-             .day_phase = 0.08F,
-             .radiance_gain = 1.15F,
-             .shadow_strength = 0.55F,
-             .ao_strength = 0.52F,
-             .rim_strength = 0.42F,
-             .shaft_strength = 0.68F,
-             .fog_density = 0.22F,
-             .fog_color = 0x344A39U,
-             .ambient_color = 0x344A39U,
-             .key_color = 0xFFE8B0U,
-             .ambient_particles = true,
-         }},
-        {"rhapala",
-         RenderAtmosphereOverride{
-             .region = SceneOutdoor,
-             .day_phase = 0.25F,
-             .radiance_gain = 1.18F,
-             .shadow_strength = 0.46F,
-             .ao_strength = 0.36F,
-             .rim_strength = 0.50F,
-             .shaft_strength = 0.40F,
-             .fog_density = 0.14F,
-             .fog_color = 0x587FA1U,
-             .ambient_color = 0x587FA1U,
-             .key_color = 0xFFF4DEU,
-             .ambient_particles = true,
-             .water_effects = true,
-         }},
-        {"desert",
-         RenderAtmosphereOverride{
-             .region = SceneDesert,
-             .day_phase = 0.30F,
-             .radiance_gain = 1.32F,
-             .shadow_strength = 0.62F,
-             .ao_strength = 0.30F,
-             .rim_strength = 0.58F,
-             .shaft_strength = 0.52F,
-             .fog_density = 0.34F,
-             .fog_color = 0x7F6444U,
-             .ambient_color = 0x7F6444U,
-             .key_color = 0xFFE4A6U,
-             .weather = 7,
-             .ambient_particles = true,
-         }},
-        {"volcano",
-         RenderAtmosphereOverride{
-             .region = SceneMine,
-             .radiance_gain = 1.42F,
-             .shadow_strength = 0.78F,
-             .ao_strength = 0.70F,
-             .rim_strength = 0.68F,
-             .shaft_strength = 0.28F,
-             .fog_density = 0.42F,
-             .fog_color = 0x3F231EU,
-             .ambient_color = 0x3F231EU,
-             .key_color = 0xFF7F3FU,
-             .weather = 6,
-             .ambient_particles = true,
-         }},
-        {"caer-xhan",
-         RenderAtmosphereOverride{
-             .region = SceneOutdoor,
-             .day_phase = 0.54F,
-             .radiance_gain = 1.28F,
-             .shadow_strength = 0.66F,
-             .ao_strength = 0.58F,
-             .rim_strength = 0.62F,
-             .shaft_strength = 0.46F,
-             .fog_density = 0.26F,
-             .fog_color = 0x2C3B4FU,
-             .ambient_color = 0x2C3B4FU,
-             .key_color = 0x9CD9FFU,
-             .weather = 8,
-             .ambient_particles = true,
-         }},
-        {"camp-night",
-         RenderAtmosphereOverride{
-             .region = SceneCamp,
-             .day_phase = 0.75F,
-             .radiance_gain = 1.22F,
-             .shadow_strength = 0.76F,
-             .ao_strength = 0.60F,
-             .rim_strength = 0.44F,
-             .shaft_strength = 0.12F,
-             .fog_density = 0.0F,
-             .key_color = 0xFF9E44U,
-             .weather = 0,
-             .ambient_particles = false,
-         }},
-    }};
-
 } // namespace
-
-std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
-{
-    if (!s_atomic_has_dynamic_lights.load(std::memory_order_acquire) &&
-        (!s_atomic_impulses_enabled.load(std::memory_order_acquire) ||
-         s_atomic_active_impulses.load(std::memory_order_acquire) == 0U))
-    {
-        return {};
-    }
-    std::lock_guard lock(s_overrides_mutex);
-    std::vector<RenderDynamicLight> out;
-    out.reserve(s_pack_overrides.dynamic_lights.size() + s_script_overrides.dynamic_lights.size() +
-                (s_impulses_enabled ? s_active_impulse_count : 0U));
-    ForEachActiveLightLocked([&](const RenderDynamicLight& light) { out.push_back(light); });
-    return out;
-}
-
-std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capacity) noexcept
-{
-    return detail::FillViewLights(out, capacity, nullptr);
-}
 
 std::size_t detail::FillViewLights(RenderDynamicLight* out, std::size_t capacity,
                                    const LightViewQuery* query) noexcept
@@ -1892,7 +1607,7 @@ std::optional<LightImpulsePreset> FindLightImpulsePreset(std::string_view name) 
 {
     for (const auto& [label, preset] : kImpulsePresetNames)
     {
-        if (EqualsIgnoreCaseAscii(name, label))
+        if (core::EqualsIgnoreCaseAscii(name, label))
         {
             return preset;
         }
@@ -2084,54 +1799,6 @@ void ClearRenderLightImpulses() noexcept
 std::size_t ActiveRenderLightImpulseCount() noexcept
 {
     return s_atomic_active_impulses.load(std::memory_order_acquire);
-}
-
-bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept
-{
-    return std::ranges::any_of(kNonEmissiveSpellNames, [spell_name](std::string_view candidate)
-                               { return EqualsIgnoreCaseAscii(spell_name, candidate); });
-}
-
-bool ShouldSuppressSpellLight(std::uint16_t module_id, bool is_non_emissive_status) noexcept
-{
-    if (const auto rule = ResolveRenderSpellRule(module_id))
-    {
-        if (rule->suppress.has_value())
-        {
-            return *rule->suppress;
-        }
-    }
-    return is_non_emissive_status;
-}
-
-std::optional<RenderAtmosphereOverride>
-GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept
-{
-    for (const auto& [name, preset] : kBuiltinAtmospherePresets)
-    {
-        if (EqualsIgnoreCaseAscii(preset_name, name))
-        {
-            return preset;
-        }
-    }
-    return std::nullopt;
-}
-
-std::vector<RenderVRAMLightRule> GetEffectiveVRAMLightRules()
-{
-    if (s_atomic_vram_rule_count.load(std::memory_order_acquire) == 0U)
-    {
-        return {};
-    }
-    std::lock_guard lock(s_overrides_mutex);
-    std::vector<RenderVRAMLightRule> out;
-    out.reserve(s_pack_overrides.vram_light_rules.size() +
-                s_script_overrides.vram_light_rules.size());
-    out.insert(out.end(), s_pack_overrides.vram_light_rules.begin(),
-               s_pack_overrides.vram_light_rules.end());
-    out.insert(out.end(), s_script_overrides.vram_light_rules.begin(),
-               s_script_overrides.vram_light_rules.end());
-    return out;
 }
 
 std::size_t FillEffectiveVRAMLightRules(RenderVRAMLightRule* out, std::size_t capacity) noexcept

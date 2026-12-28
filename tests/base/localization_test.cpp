@@ -1,6 +1,5 @@
 #include "../test_util.h"
 #include "base/text/utf8.h"
-#include "engine/localization.h"
 #include "platform/api/handles.h"
 #include "platform/window/host.h"
 #include "runtime/ui_skin.h"
@@ -9,6 +8,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
 #include "ui/toolkit/game_font.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
 

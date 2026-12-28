@@ -289,10 +289,6 @@ void SetScenePreset(Settings& s, int value)
     s.ambient_particles = p.ambient_particles;
     s.ambient_occlusion = p.ambient_occlusion;
     s.rim_lighting = p.rim_lighting;
-    if (value == 0)
-    {
-        s.area_atmospheres = false;
-    }
     s.water_effects = p.water_effects;
     s.scene_detail = p.scene_detail;
     s.depth_fog = p.depth_fog;
@@ -787,21 +783,6 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::ambient_particles>,
         .set_int = &SetIntField<&Settings::ambient_particles>,
-    },
-    {
-        .id = "video.area_atmospheres",
-        .type = SettingType::Bool,
-        .section = "video",
-        .key = "area_atmospheres",
-        .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
-        .label = "Area Atmospheres (Experimental)",
-        .apply_mode = ApplyMode::Immediate,
-        .vanilla_off = true,
-        .help = "Built-in per-area atmosphere presets are disabled; mod overrides still apply.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::area_atmospheres>,
-        .set_bool = &SetBoolField<&Settings::area_atmospheres>,
     },
     {
         .id = "video.water_effects",

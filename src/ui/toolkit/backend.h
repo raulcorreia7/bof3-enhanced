@@ -112,7 +112,6 @@ public:
     void AddLine(Vec2 a, Vec2 b, Color32 col, float thickness);
     void AddTriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col);
     void AddCircleFilled(Vec2 center, float radius, Color32 col);
-    void AddConcavePolyFilled(std::span<const Vec2> pts, Color32 col);
     void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
     void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
     void AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);

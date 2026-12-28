@@ -13,6 +13,7 @@
 #include "base/jobs/task_pool.h"
 #include "base/log/log.h"
 #include "base/log/metrics.h"
+#include "base/log/trace.h"
 #include "base/os/cpu.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
@@ -131,11 +132,79 @@ runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
     return cfg;
 }
 
-void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
+void ApplyRuntimeSettings(const Session& app, bool locked, platform::audio::IAudioOutput* audio)
 {
-    (void)vanilla;
-    (void)area_atmospheres;
-    platform::gfx::ClearBuiltinAreaAtmosphere();
+    const Settings& settings = app.settings;
+    constexpr int kAudioLatencyLowMs = 32;
+    constexpr int kAudioLatencyBalancedMs = 40;
+    constexpr int kAudioLatencySafeMs = 60;
+    constexpr std::array<int, 3> kLatencyTargetsMs = {kAudioLatencyLowMs, kAudioLatencyBalancedMs,
+                                                      kAudioLatencySafeMs};
+    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
+
+    platform::gfx::SetInternalResolution(settings.internal_res);
+    platform::gfx::SetPresentLinearFilter(!locked && settings.linear_filter);
+    platform::gfx::SetOutputFilter(locked ? VideoFiltersSystem::kDefaultOutputFilter
+                                          : settings.present_shader);
+    platform::gfx::SetPostAaMode(locked ? 0 : settings.post_aa_mode);
+    platform::gfx::SetDisplayEffect(locked ? 0 : settings.display_effect);
+    platform::gfx::SetPostEffects(locked ? platform::gfx::PostEffects{}
+                                         : platform::gfx::PostEffects{
+                                               .bloom = settings.bloom,
+                                               .depth_of_field = settings.depth_of_field,
+                                               .cas_sharpness = settings.cas_sharpness,
+                                           });
+    psx::SetPrecision(!locked && settings.precise_geometry,
+                      !locked && settings.motion_interpolation > 0);
+    platform::gfx::SetMotionInterpolationMode(locked ? 0 : settings.motion_interpolation);
+    platform::gfx::SetGlowColors(locked ? std::array<int, kGlowColorCount>{-1, -1, -1, -1}
+                                        : settings.glow_colors);
+    platform::gfx::SetTextureFilter(locked ? 0 : settings.tex_3d_filter);
+    platform::gfx::SetBattleOcclusionReveal(
+        locked ? platform::gfx::BattleOcclusionMode::Off
+               : static_cast<platform::gfx::BattleOcclusionMode>(settings.battle_occlusion_reveal));
+    platform::gfx::SetTexturePolicy(locked ? 0 : settings.texture_policy);
+    platform::gfx::SetDitherMode(locked ? 0 : settings.dither_mode);
+    platform::gfx::SetColor24Bit(!locked && settings.color_24bit);
+    platform::gfx::SetAspectMode(locked ? WidescreenController::kDefaultAspectMode
+                                        : settings.aspect_mode);
+    platform::gfx::SetTextureScale(locked ? 0 : settings.texture_scale);
+    platform::gfx::SetHdrConfig(
+        locked ? platform::gfx::HdrConfig{}
+               : platform::gfx::HdrConfig{
+                     .mode = static_cast<platform::gfx::HdrMode>(settings.hdr_mode),
+                     .tonemap = static_cast<platform::gfx::TonemapMode>(settings.tonemap_mode),
+                     .peak_nits = static_cast<float>(settings.hdr_peak_nits),
+                     .paper_white_nits = static_cast<float>(settings.hdr_paper_white_nits),
+                 });
+    platform::SetFullscreen(settings.fullscreen);
+    platform::gfx::SetFlashReduction(settings.flash_reduction);
+    platform::gfx::SetVsyncMode(settings.vsync_mode);
+    platform::gfx::SetDebugShowVRAM(settings.debug_vram);
+
+    psx::SetFastCdLoad(app.options.fast_cd_load || settings.fast_cd_load || settings.loading_turbo);
+    psx::SetAudioMusicVolume(settings.music_volume);
+    psx::SetAudioSfxVolume(settings.sfx_volume);
+    if (audio != nullptr)
+    {
+        audio->SetVolume(settings.volume);
+        audio->SetLatencyTargetMs(kLatencyTargetsMs[lat_idx]);
+        audio->SetFastForwardAudio(settings.fast_forward_audio);
+        audio->SetMuted(settings.muted);
+        audio->SetOutputMuted(settings.mute_output);
+    }
+    if (core::Trace::Get().Enabled())
+    {
+        core::Trace::Get().Event(
+            "settings",
+            "volume={:.2f} music={:.2f} sfx={:.2f} latency_mode={} muted={} low_pass={} "
+            "character={} vsync={} motion={} fast_cd={} ff_audio={} locked={}",
+            static_cast<double>(settings.volume), static_cast<double>(settings.music_volume),
+            static_cast<double>(settings.sfx_volume), settings.audio_latency_mode, settings.muted,
+            settings.audio_low_pass, settings.audio_character, settings.vsync_mode,
+            settings.motion_interpolation, settings.fast_cd_load, settings.fast_forward_audio,
+            locked);
+    }
 }
 
 void OnOverlaySettingsChanged(Session& app)
@@ -157,13 +226,12 @@ void OnOverlaySettingsChanged(Session& app)
         app.game->dev_room.set_enabled(app.settings.developer_mode && !locked);
     }
     SyncModPolicy(app, locked);
+    ApplyRuntimeSettings(app, locked, Windowed(app.options) ? &app.Audio() : nullptr);
     app.features.OnSettingsAll(app.settings, locked);
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     ApplySessionRules(app);
     ApplyGameFixes(app);
     SyncEffectiveMotion(app);
     SyncMemCardSelection(app);
-    app.services.NotifySettingsChanged(app.settings);
 }
 
 bool SaveSuspendNow(Session& app)
@@ -371,8 +439,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         {
             (void)app.machine->Restore(snapshot);
         }
-        app.services.PublishToast("Game module reload failed; rolled back to previous build",
-                                  "error");
+        app.overlay.ShowToast("Game module reload failed; rolled back to previous build", "error");
         return {false, "failed to recreate machine after module swap; rolled back"};
     }
     if (had_snapshot && app.machine->Restore(snapshot) != psx::SnapshotError::Ok)
@@ -402,15 +469,10 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
         app.ui_module_slot->Rollback(std::move(previous));
         (void)app.overlay.Bind(&app.ui_module_slot->Active());
         RestoreOverlayWithActiveModule(app, snapshot);
-        app.services.PublishToast("UI module reload failed; rolled back to previous build",
-                                  "error");
+        app.overlay.ShowToast("UI module reload failed; rolled back to previous build", "error");
         return {false, "ui module failed to create overlay; rolled back"};
     }
     RestoreOverlayWithActiveModule(app, snapshot);
-    app.event_bus.Publish(ModuleReloadedEvent{
-        .module_name = "ui",
-        .generation = app.ui_module_slot->Generation(),
-    });
     return {true, std::format("reloaded ui module (gen {})", app.ui_module_slot->Generation())};
 }
 
@@ -463,10 +525,6 @@ SwapAndRegisterUpscalerModule(Session& app, std::unique_ptr<UpscalerModuleSlot::
         new_desc.register_upscalers != nullptr)
     {
         new_desc.register_upscalers(&host);
-        app.event_bus.Publish(ModuleReloadedEvent{
-            .module_name = "upscaler",
-            .generation = app.upscaler_module_slot->Generation(),
-        });
         return {true, std::format("reloaded upscaler module (gen {})",
                                   app.upscaler_module_slot->Generation())};
     }
@@ -862,21 +920,21 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::gfx
     {
         if (app.live_audio.Open())
         {
-            app.services.audio = &app.live_audio;
+            app.active_audio = &app.live_audio;
         }
         else
         {
             core::Log::Warn("audio",
                             "audio backend failed to open; falling back to NullAudioOutput");
             (void)app.null_audio.Open();
-            app.services.audio = &app.null_audio;
-            app.services.PublishToast("Audio device unavailable; continuing muted", "error");
+            app.active_audio = &app.null_audio;
+            app.overlay.ShowToast("Audio device unavailable; continuing muted", "error");
         }
     }
     else
     {
         (void)app.null_audio.Open();
-        app.services.audio = &app.null_audio;
+        app.active_audio = &app.null_audio;
     }
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
     if (!platform::UsesSdlRendererFallback())
@@ -1023,62 +1081,73 @@ void BeginCrashBackupSession(Session& app)
 
 void ApplySceneLightingFilters(const VideoFilterState& state)
 {
+    const VideoSettings& v = state.video;
     platform::gfx::SetSceneLighting(
-        state.radiance_cascades, state.soft_shadows,
+        v.radiance_cascades, v.soft_shadows,
         {
-            .light_intensity = state.light_intensity,
-            .light_reach = state.light_reach,
-            .shadow_strength = state.shadow_strength,
-            .ambient_occlusion = state.ambient_occlusion,
-            .rim_lighting = state.rim_lighting,
-            .radiance_all_lighting = state.radiance_all_lighting,
-            .contact_shadows = state.contact_shadows,
-            .pbr_micro_relief = state.pbr_micro_relief,
-            .spell_impact_fx = state.spell_impact_fx,
-            .pbr_shading = state.pbr_shading,
-            .battle_modern_fx = state.battle_modern_fx,
-            .experimental_pbr_mode = state.experimental_pbr_mode,
-            .experimental_shadow_mode = state.experimental_shadow_mode,
-            .experimental_spell_aura_mode = state.experimental_spell_aura_mode,
-            .diorama_details = state.diorama_details,
-            .reduced_motion = state.reduced_motion,
+            .light_intensity = v.light_intensity,
+            .light_reach = v.light_reach,
+            .shadow_strength = v.shadow_strength,
+            .ambient_occlusion = v.ambient_occlusion,
+            .rim_lighting = v.rim_lighting,
+            .radiance_all_lighting = v.radiance_all_lighting,
+            .contact_shadows = v.contact_shadows,
+            .pbr_micro_relief = v.pbr_micro_relief,
+            .spell_impact_fx = v.spell_impact_fx,
+            .pbr_shading = v.pbr_shading,
+            .battle_modern_fx = v.battle_modern_fx,
+            .experimental_pbr_mode = v.experimental_pbr_mode,
+            .experimental_shadow_mode = v.experimental_shadow_mode,
+            .experimental_spell_aura_mode = v.experimental_spell_aura_mode,
+            .diorama_details = v.diorama_details,
+            .reduced_motion = v.reduced_motion,
             .impact_motion = state.impact_motion,
         });
 }
 
 void ApplyVideoFilters(const VideoFilterState& state)
 {
+    const VideoSettings& v = state.video;
     platform::gfx::SetFlashReduction(state.flash_reduction);
-    platform::gfx::SetTextureFilter(state.texture_filter);
-    platform::gfx::SetPixelArtSmoothing(state.pixel_art_smoothing);
-    platform::gfx::SetTexturePolicy(state.texture_policy);
-    platform::gfx::SetOutputFilter(state.output_filter);
-    platform::gfx::SetPostAaMode(state.post_aa_mode);
-    platform::gfx::SetDisplayEffect(state.display_effect);
+    platform::gfx::SetTextureFilter(v.tex_3d_filter);
+    platform::gfx::SetPixelArtSmoothing(v.pixel_art_smoothing);
+    platform::gfx::SetTexturePolicy(v.texture_policy);
+    platform::gfx::SetOutputFilter(v.present_shader);
+    platform::gfx::SetPostAaMode(v.post_aa_mode);
+    platform::gfx::SetDisplayEffect(v.display_effect);
     ApplySceneLightingFilters(state);
     platform::gfx::SetFieldEffects({
-        .ambient_particles = state.ambient_particles,
-        .water_effects = state.water_effects,
-        .day_night_cycle = state.day_night_cycle,
-        .weather = state.weather,
-        .color_grade = state.color_grade,
-        .scene_detail = state.scene_detail,
-        .depth_fog = state.depth_fog,
-        .surface_sheen = state.surface_sheen,
-        .spell_particles = state.spell_particles,
-        .combat_particles = state.combat_particles,
-        .status_aura_fx = state.status_aura_fx,
+        .ambient_particles = v.ambient_particles,
+        .water_effects = v.water_effects,
+        .day_night_cycle = v.day_night_cycle,
+        .weather = v.weather,
+        .color_grade = v.color_grade,
+        .scene_detail = v.scene_detail,
+        .depth_fog = v.depth_fog,
+        .surface_sheen = v.surface_sheen,
+        .spell_particles = v.spell_particles,
+        .combat_particles = v.combat_particles,
+        .status_aura_fx = v.status_aura_fx,
     });
     platform::gfx::SetPostEffects({
-        .bloom = state.bloom,
-        .depth_of_field = state.depth_of_field,
-        .cas_sharpness = state.cas_sharpness,
+        .bloom = v.bloom,
+        .depth_of_field = v.depth_of_field,
+        .cas_sharpness = v.cas_sharpness,
     });
-    platform::gfx::SetPresentLinearFilter(state.linear_filter);
-    platform::gfx::SetAntiAliasMode(state.aa_mode);
-    platform::gfx::SetDitherMode(state.dither_mode);
-    platform::gfx::SetColor24Bit(state.color_24bit);
-    platform::gfx::SetChromaSmoothing(state.chroma_smooth);
+    platform::gfx::SetPresentLinearFilter(v.linear_filter);
+    platform::gfx::SetAntiAliasMode(v.aa_mode);
+    platform::gfx::SetDitherMode(v.dither_mode);
+    platform::gfx::SetColor24Bit(v.color_24bit);
+    platform::gfx::SetChromaSmoothing(v.chroma_smooth);
+    platform::gfx::SetBattleOcclusionReveal(
+        static_cast<platform::gfx::BattleOcclusionMode>(v.battle_occlusion_reveal));
+    platform::gfx::SetGlowColors(v.glow_colors);
+    platform::gfx::SetHdrConfig({
+        .mode = static_cast<platform::gfx::HdrMode>(v.hdr_mode),
+        .tonemap = static_cast<platform::gfx::TonemapMode>(v.tonemap_mode),
+        .peak_nits = static_cast<float>(v.hdr_peak_nits),
+        .paper_white_nits = static_cast<float>(v.hdr_paper_white_nits),
+    });
 }
 
 void BindAudioAndRebuildCallbacks(Session& app)
@@ -1131,7 +1200,6 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     app.widescreen.BindPresetApply(+[](int aspect_mode, int widescreen_mode)
                                    {
                                        platform::gfx::SetAspectMode(aspect_mode);

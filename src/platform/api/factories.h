@@ -7,6 +7,11 @@ namespace platform::input
 class IPadInputSource;
 } // namespace platform::input
 
+namespace platform::gfx
+{
+class IUi2dRenderer;
+} // namespace platform::gfx
+
 namespace platform
 {
 
@@ -27,5 +32,6 @@ struct WindowHostConfig
 CreateInputBackend(const InputBackendConfig& config);
 [[nodiscard]] std::unique_ptr<IWindowHost> CreateWindowHost(const WindowHostConfig& config);
 [[nodiscard]] std::unique_ptr<ILauncherWindow> CreateLauncherWindow();
+[[nodiscard]] std::unique_ptr<gfx::IUi2dRenderer> CreateUi2dRenderer();
 
 } // namespace platform

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "app/enhanced/engine_services.h"
 #include "app/enhanced/game_main.h"
 #include "app/enhanced/session_mods.h"
 #include "app/enhanced/session_updater.h"
@@ -13,7 +12,6 @@
 #include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/achievements/probe.h"
@@ -25,6 +23,7 @@
 #include "runtime/machine.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/ui_module_abi.h"
+#include "ui/toolkit/localization.h"
 
 #include <chrono>
 #include <cstddef>
@@ -446,8 +445,7 @@ struct Session
     std::string disc_sha256;
     std::unique_ptr<IHostInput> input = CreateHostInput();
     std::uint32_t soak_state = 0;
-    core::EventBus event_bus;
-    EngineServices services;
+    platform::audio::IAudioOutput* active_audio = nullptr;
     int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
     bool sim_setup_pending = false;
@@ -457,14 +455,14 @@ struct Session
 
     [[nodiscard]] platform::audio::IAudioOutput& Audio() noexcept
     {
-        return services.audio != nullptr ? *services.audio
-                                         : static_cast<platform::audio::IAudioOutput&>(null_audio);
+        return active_audio != nullptr ? *active_audio
+                                       : static_cast<platform::audio::IAudioOutput&>(null_audio);
     }
 
     [[nodiscard]] const platform::audio::IAudioOutput& Audio() const noexcept
     {
-        return services.audio != nullptr
-                   ? *services.audio
+        return active_audio != nullptr
+                   ? *active_audio
                    : static_cast<const platform::audio::IAudioOutput&>(null_audio);
     }
 
@@ -510,7 +508,8 @@ void SyncEffectiveMotion(const Session& app) noexcept;
 void SyncMemCardSelection(Session& app);
 [[nodiscard]] SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app);
 [[nodiscard]] runtime::ProbeConfig BuildAchievementsConfig(const Session& app);
-void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres);
+void ApplyRuntimeSettings(const Session& app, bool locked,
+                          platform::audio::IAudioOutput* audio = nullptr);
 void OnOverlaySettingsChanged(Session& app);
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc,
                              platform::gfx::IHostVideo& video);

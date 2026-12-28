@@ -487,16 +487,6 @@ std::uint16_t CancelOpposites(std::uint16_t pressed)
     return pressed;
 }
 
-std::string PadColumn(std::string_view value, std::size_t width)
-{
-    std::string out(value);
-    if (out.size() < width)
-    {
-        out.append(width - out.size(), ' ');
-    }
-    return out;
-}
-
 std::array<ActionMask, 2> BuildShellLayerMasks() noexcept
 {
     std::array<ActionMask, 2> masks{};
@@ -734,34 +724,6 @@ std::string_view PadTokenName(PadToken token)
 bool ParsePadChord(std::string_view spec, PadChord& out)
 {
     return ParseChord(spec, PadToken::None, ParsePadToken, out);
-}
-
-std::string FormatControlsMarkdown()
-{
-    std::size_t w0 = std::string_view("action").size();
-    std::size_t w1 = std::string_view("keyboard").size();
-    std::size_t w2 = std::string_view("gamepad").size();
-    for (const ActionSpec& spec : kActionSpecs)
-    {
-        const std::string_view keys = spec.default_keys.empty() ? "(none)" : spec.default_keys;
-        const std::string_view pad = spec.default_pad.empty() ? "(none)" : spec.default_pad;
-        w0 = std::max(w0, spec.name.size());
-        w1 = std::max(w1, keys.size());
-        w2 = std::max(w2, pad.size());
-    }
-    std::string out;
-    out += "| " + PadColumn("action", w0) + " | " + PadColumn("keyboard", w1) + " | " +
-           PadColumn("gamepad", w2) + " |\n";
-    out += "| " + std::string(w0, '-') + " | " + std::string(w1, '-') + " | " +
-           std::string(w2, '-') + " |\n";
-    for (const ActionSpec& spec : kActionSpecs)
-    {
-        const std::string_view keys = spec.default_keys.empty() ? "(none)" : spec.default_keys;
-        const std::string_view pad = spec.default_pad.empty() ? "(none)" : spec.default_pad;
-        out += "| " + PadColumn(spec.name, w0) + " | " + PadColumn(keys, w1) + " | " +
-               PadColumn(pad, w2) + " |\n";
-    }
-    return out;
 }
 
 bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string& error)

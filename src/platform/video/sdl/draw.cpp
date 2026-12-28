@@ -2574,22 +2574,6 @@ extern "C"
         }
     }
 
-    int Draw_SetHorizontalGrid(unsigned int src_w, unsigned int dst_w)
-    {
-        if (src_w == 0 || dst_w == 0)
-        {
-            return -1;
-        }
-        auto& p = ActiveGPU().present;
-        if (p.grid_src_w != src_w || p.grid_dst_w != dst_w)
-        {
-            Draw_FlushBuffer();
-            p.grid_src_w = src_w;
-            p.grid_dst_w = dst_w;
-        }
-        return 0;
-    }
-
     void Draw_SetMask(int set_mask, int check_mask)
     {
         auto& gpu = ActiveGPU();

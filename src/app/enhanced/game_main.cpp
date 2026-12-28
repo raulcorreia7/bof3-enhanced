@@ -275,7 +275,6 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.observer.SetDigestLogger(nullptr);
     app.observer.SetCrashReporter({});
     platform::gfx::SetGPURebuildCallback(nullptr, nullptr);
-    app.services.ShutdownAll();
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();

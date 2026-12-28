@@ -1651,8 +1651,7 @@ void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const Pocket
     const float scroll_y = std::cmp_less(md_scroll, md_lay.lines.size())
                                ? md_lay.lines[static_cast<std::size_t>(md_scroll)].y
                                : 0.0F;
-    ::ui::DrawMarkdown(c, inner, scroll_y, md_lay, ui_theme, st.textures, st.search_query,
-                       active_match_line);
+    ::ui::DrawMarkdown(c, inner, scroll_y, md_lay, ui_theme, st.search_query, active_match_line);
     DrawGuideScrollbar(c, lay, md_scroll, md_max, md_total, ui_theme);
 }
 

@@ -1,11 +1,11 @@
 #include "base/text/utf8.h"
-#include "engine/localization.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/settings_internal.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/nav_input.h"
 
 #include <cstddef>

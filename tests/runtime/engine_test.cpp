@@ -12,7 +12,6 @@
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/digest_log.h"
-#include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
@@ -1617,8 +1616,6 @@ void CheckMetricsRingAndFormatStack()
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_EXTRA";
     tracker.SetActiveOverlay(long_name);
     CHECK(tracker.ActiveOverlay().size() == MetricsTracker::kOverlayNameCapacity - 1U);
-    const auto clipped = FormatStack<8>("1234567890");
-    CHECK((clipped.Size() == 7U && clipped.View() == "1234567" && clipped.CStr()[7] == '\0'));
 }
 
 void CheckInputStepSummary()
@@ -2194,60 +2191,6 @@ void CheckEmiRegistryOverrides()
     CHECK(std::string_view(restored->name) == "emi/area/test/00");
 }
 
-void CheckEngineServicesFaultIsolation()
-{
-    struct TestSubsystem final : ISubsystem
-    {
-        std::string_view label;
-        bool optional = true;
-        bool init_ok = true;
-        int ticks = 0;
-        int shutdowns = 0;
-
-        TestSubsystem(std::string_view name, bool is_optional, bool ok)
-            : label(name), optional(is_optional), init_ok(ok)
-        {
-        }
-
-        [[nodiscard]] std::string_view Name() const noexcept override { return label; }
-
-        [[nodiscard]] bool IsOptional() const noexcept override { return optional; }
-
-        [[nodiscard]] bool Init() override { return init_ok; }
-
-        void Tick(std::uint64_t /*now_ms*/) override { ++ticks; }
-
-        void OnSettingsChanged(const Settings& /*settings*/) override {}
-
-        void Shutdown() override { ++shutdowns; }
-    };
-
-    core::EventBus bus;
-    int toast_count = 0;
-    const auto sub =
-        bus.Subscribe<ToastRequestedEvent>([&](const ToastRequestedEvent&) { ++toast_count; });
-    EngineServices services;
-    services.events = &bus;
-    auto ok_sub = std::make_unique<TestSubsystem>("ok", true, true);
-    auto* ok_ptr = ok_sub.get();
-    services.Register(std::move(ok_sub));
-    services.Register(std::make_unique<TestSubsystem>("broken_opt", true, false));
-    CHECK(services.InitAll());
-    CHECK(services.HealthOf("ok") == SubsystemHealth::Active);
-    CHECK(services.HealthOf("broken_opt") == SubsystemHealth::Degraded);
-    CHECK(services.DegradedCount() == 1U);
-    CHECK(toast_count == 1);
-    services.TickAll(100U);
-    CHECK(ok_ptr->ticks == 1);
-    services.ShutdownAll();
-    CHECK(services.HealthOf("ok") == SubsystemHealth::Disabled);
-
-    EngineServices required_fail;
-    required_fail.events = &bus;
-    required_fail.Register(std::make_unique<TestSubsystem>("critical", false, false));
-    CHECK(!required_fail.InitAll());
-}
-
 void CheckResidentImageID()
 {
     runtime::Machine::SetResidentImagePath({});
@@ -2273,7 +2216,6 @@ int RunEngineTest()
     CheckUIFontSettingsRoundTrip();
     CheckUIScaleSettingsRoundTrip();
     CheckEmiRegistryOverrides();
-    CheckEngineServicesFaultIsolation();
     CheckResidentImageID();
     return 0;
 }

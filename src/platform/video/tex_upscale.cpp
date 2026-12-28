@@ -2,6 +2,7 @@
 
 #include "base/jobs/task_pool.h"
 #include "base/math/math.h"
+#include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
 #include "platform/video/video.h"
 
@@ -644,24 +645,6 @@ __attribute__((target("avx2"))) void Decode16bppSpanAvx2(const std::uint16_t* sr
                         _mm256_permute2x128_si256(u_lo, u_hi, 0x31));
 }
 
-TexDecodeIsa SelectTexDecodeIsa() noexcept
-{
-    const core::CPUFeatureSet cpu = core::CPUFeatures();
-    if (cpu.avx2)
-    {
-        return TexDecodeIsa::Avx2;
-    }
-    if (cpu.sse4_1)
-    {
-        return TexDecodeIsa::Sse41;
-    }
-    if (cpu.sse2)
-    {
-        return TexDecodeIsa::Sse2;
-    }
-    return TexDecodeIsa::Scalar;
-}
-
 int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
                       std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
 {
@@ -743,11 +726,6 @@ void Decode16bppSpanNeon(const std::uint16_t* src, std::uint32_t* dst) noexcept
     vst4_u8(reinterpret_cast<std::uint8_t*>(dst), rgba);
 }
 
-TexDecodeIsa SelectTexDecodeIsa() noexcept
-{
-    return core::CPUFeatures().neon ? TexDecodeIsa::Neon : TexDecodeIsa::Scalar;
-}
-
 int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
                       std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
 {
@@ -777,11 +755,6 @@ int Decode16bppRowSimd(const std::uint16_t* src, int w, std::uint32_t* dst_row,
     return col;
 }
 #else
-TexDecodeIsa SelectTexDecodeIsa() noexcept
-{
-    return TexDecodeIsa::Scalar;
-}
-
 int Decode4bppRowSimd(const std::uint16_t*, int, const SplitClut4&, std::uint32_t*,
                       TexDecodeIsa) noexcept
 {
@@ -838,15 +811,21 @@ void DecodePsx8bppFast(std::span<const std::uint16_t> vram_shadow, int page_x, i
 
 TexDecodeIsa ActiveTexDecodeIsa() noexcept
 {
-    static std::atomic<std::uint32_t> s_gen{0U};
-    static std::atomic<TexDecodeIsa> s_isa{TexDecodeIsa::Scalar};
-    const std::uint32_t gen = core::CPUFeaturesGeneration();
-    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    switch (core::ActiveSimdIsa())
     {
-        s_isa.store(SelectTexDecodeIsa(), std::memory_order_release);
-        s_gen.store(gen, std::memory_order_release);
+    case core::SimdIsa::Avx2Fma:
+    case core::SimdIsa::Avx2:
+        return TexDecodeIsa::Avx2;
+    case core::SimdIsa::Ssse3:
+        return TexDecodeIsa::Sse41;
+    case core::SimdIsa::Sse2:
+        return TexDecodeIsa::Sse2;
+    case core::SimdIsa::Neon:
+        return TexDecodeIsa::Neon;
+    case core::SimdIsa::Scalar:
+    default:
+        return TexDecodeIsa::Scalar;
     }
-    return s_isa.load(std::memory_order_acquire);
 }
 
 void DecodePsx4bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,

@@ -9,7 +9,7 @@
 
 #include "base/math/math.h"
 #include "base/os/cpu.h"
-#if defined(ENGINE_MOD_STORE_HTTP)
+#if defined(BOF3_HAS_MPEG1)
   #include "platform/video/mpeg1.h"
 #endif
 #include "platform/video/hdr_color.h"

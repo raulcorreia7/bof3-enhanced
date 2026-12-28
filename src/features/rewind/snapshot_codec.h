@@ -13,17 +13,6 @@ class Arena;
 namespace runtime
 {
 
-[[nodiscard]] bool XorRleEncode(std::span<const std::uint8_t> base,
-                                std::span<const std::uint8_t> target,
-                                std::vector<std::uint8_t>& out_delta);
-
-[[nodiscard]] bool XorRleDecode(std::span<const std::uint8_t> base,
-                                std::span<const std::uint8_t> delta,
-                                std::vector<std::uint8_t>& out_target);
-
-[[nodiscard]] bool XorRleApplyInPlace(std::span<std::uint8_t> state,
-                                      std::span<const std::uint8_t> delta);
-
 class Lz4DeltaCodec
 {
 public:

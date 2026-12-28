@@ -294,7 +294,7 @@ unsigned ClampInternalRes(unsigned requested)
 unsigned ResolveTargetInternalRes()
 {
     const GPUContext& gpu = ActiveGPU();
-    if (gpu.present.pending_internal_res == PSYZ_INTERNAL_RES_AUTO)
+    if (gpu.present.pending_internal_res == GPUPresentConfig::kInternalResAuto)
     {
         int px_w = gpu.present.win_w;
         int px_h = gpu.present.win_h;
@@ -2952,36 +2952,31 @@ bool EnsureLightMaskDst(unsigned width)
     return static_cast<bool>(gpu.targets.light_mask_dst);
 }
 
-SDL_GPUTexture* EnsureMaterialNormalDst(unsigned width)
+SDL_GPUTexture* EnsureVRAMScratchDst(GPUTextureHandle& tex, unsigned& tex_w, unsigned width)
 {
     auto& gpu = ActiveGPU();
     if (width == 0U || !gpu.res.device)
     {
         return nullptr;
     }
-    if (!gpu.targets.material_normal_dst || gpu.targets.material_normal_dst_w != width)
+    if (!tex || tex_w != width)
     {
-        gpu.targets.material_normal_dst =
-            CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        gpu.targets.material_normal_dst_w = gpu.targets.material_normal_dst ? width : 0U;
+        tex = CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        tex_w = tex ? width : 0U;
     }
-    return gpu.targets.material_normal_dst.Get();
+    return tex.Get();
+}
+
+SDL_GPUTexture* EnsureMaterialNormalDst(unsigned width)
+{
+    auto& targets = ActiveGPU().targets;
+    return EnsureVRAMScratchDst(targets.material_normal_dst, targets.material_normal_dst_w, width);
 }
 
 SDL_GPUTexture* EnsureBattleActorDst(unsigned width)
 {
-    auto& gpu = ActiveGPU();
-    if (width == 0U || !gpu.res.device)
-    {
-        return nullptr;
-    }
-    if (!gpu.targets.battle_actor_dst || gpu.targets.battle_actor_dst_w != width)
-    {
-        gpu.targets.battle_actor_dst =
-            CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        gpu.targets.battle_actor_dst_w = gpu.targets.battle_actor_dst ? width : 0U;
-    }
-    return gpu.targets.battle_actor_dst.Get();
+    auto& targets = ActiveGPU().targets;
+    return EnsureVRAMScratchDst(targets.battle_actor_dst, targets.battle_actor_dst_w, width);
 }
 
 bool CanMirrorMoveImageLightMask(const platform::gfx::GPUContext& gpu, const SDL_Rect& src_r,

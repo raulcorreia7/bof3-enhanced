@@ -1,4 +1,4 @@
-#include "engine/native_mod_loader.h"
+#include "features/mods/native_mod_loader.h"
 
 #include "base/feature_flags.h"
 #include "base/fs/fs.h"
@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace runtime
+namespace modding
 {
 namespace
 {
@@ -33,7 +33,7 @@ std::optional<std::filesystem::path> ResolveSafeLibraryPath(const std::filesyste
                                                             std::string_view relative_lib,
                                                             std::string& error_out)
 {
-    const auto normalized = AssetSource::NormalizePath(relative_lib);
+    const auto normalized = runtime::AssetSource::NormalizePath(relative_lib);
     if (!normalized)
     {
         error_out = std::format("unsafe native library path \"{}\"", relative_lib);
@@ -357,7 +357,7 @@ std::optional<std::string> ValidateNativeEntry(const NativeExtractRequest& reque
         error_out = "PK4 native extraction requires a cache directory and pinned SHA-256";
         return std::nullopt;
     }
-    auto normalized = AssetSource::NormalizePath(request.entry_path);
+    auto normalized = runtime::AssetSource::NormalizePath(request.entry_path);
     if (!normalized || !normalized->starts_with("native/") ||
         !HasAllowedNativeExtension(*normalized))
     {
@@ -392,7 +392,7 @@ std::optional<std::vector<std::byte>> ReadVerifiedPk4Native(const NativeExtractR
                                                             std::string_view normalized,
                                                             std::string& error_out)
 {
-    const auto archive = PackArchive::Open(request.archive_path);
+    const auto archive = runtime::PackArchive::Open(request.archive_path);
     if (!archive)
     {
         error_out =

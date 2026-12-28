@@ -1,4 +1,3 @@
-#include "base/event_bus.h"
 #include "doctest.h"
 #include "engine/dev/hot_reload.h"
 #include "platform/window/shared_library.h"
@@ -179,38 +178,4 @@ TEST_CASE("HotReloadManager parses and dispatches ui and upscaler module categor
     CHECK(up_ev.ok);
     CHECK(ui_hits == 1);
     CHECK(upscaler_hits == 1);
-}
-
-TEST_CASE("EventBus supports sync publish, deferred queue, RAII unsubscribe, and re-entrancy")
-{
-    struct PingEvent
-    {
-        int value = 0;
-    };
-
-    core::EventBus bus;
-    int seen_a = 0;
-    int seen_b = 0;
-    core::EventSubscription sub_a;
-    sub_a = bus.Subscribe<PingEvent>(
-        [&](const PingEvent& ev)
-        {
-            seen_a += ev.value;
-            sub_a.Reset();
-        });
-    const core::EventSubscription sub_b =
-        bus.Subscribe<PingEvent>([&](const PingEvent& ev) { seen_b += ev.value; });
-
-    bus.Publish(PingEvent{.value = 5});
-    CHECK(seen_a == 5);
-    CHECK(seen_b == 5);
-    CHECK_FALSE(sub_a.Active());
-
-    bus.Enqueue(PingEvent{.value = 3});
-    CHECK(bus.PendingCount() == 1U);
-    CHECK(seen_b == 5);
-    bus.Flush();
-    CHECK(bus.PendingCount() == 0U);
-    CHECK(seen_a == 5);
-    CHECK(seen_b == 8);
 }

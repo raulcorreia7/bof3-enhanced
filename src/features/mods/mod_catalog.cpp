@@ -4,10 +4,10 @@
 #include "base/math/sha256.h"
 #include "base/os/os.h"
 #include "engine/assets/pack_archive.h"
-#include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "features/mods/script/manifest.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>

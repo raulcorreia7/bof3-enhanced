@@ -2,7 +2,6 @@
 
 #include "base/math/geometry.h"
 #include "engine/input/keybindings.h"
-#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "platform/api/events.h"
 #include "platform/api/host_os.h"
@@ -16,6 +15,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
 

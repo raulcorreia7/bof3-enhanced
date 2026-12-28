@@ -74,75 +74,16 @@ struct FrameSummary
     std::array<SubsystemSummary, kSubsystemCount> subsystems{};
 };
 
-// Interaction ("ticket click") latency is separate from emulated frame time:
-// it follows an input event from its source timestamp through host drain and
-// mapping, the receiving simulation tick, and the first presented frame.
-using InteractionToken = std::uint64_t;
-
-struct InteractionRecord
-{
-    bool valid = false;
-    std::uint32_t id = 0;
-    std::uint64_t source_ns = 0;
-    std::uint64_t observed_ns = 0;
-    std::uint64_t mapped_ns = 0;
-    std::uint64_t consumed_ns = 0;
-    std::uint64_t simulated_ns = 0;
-    std::uint64_t presented_ns = 0;
-    std::uint64_t start_frame = 0;
-    std::uint64_t mapped_frame = 0;
-    std::uint64_t consumed_frame = 0;
-    std::uint64_t simulated_frame = 0;
-    std::uint64_t presented_frame = 0;
-    std::uint32_t queued_us = 0;
-    std::uint32_t mapping_us = 0;
-    std::uint32_t tick_wait_us = 0;
-    std::uint32_t simulation_us = 0;
-    std::uint32_t present_wait_us = 0;
-    std::uint32_t total_us = 0;
-    std::uint32_t total_frames = 0;
-    std::uint32_t tick_wait_frames = 0;
-    std::uint32_t present_wait_frames = 0;
-};
-
-struct InteractionDistribution
-{
-    std::uint32_t p50 = 0;
-    std::uint32_t p95 = 0;
-    std::uint32_t p99 = 0;
-    std::uint32_t p999 = 0;
-    std::uint32_t max = 0;
-};
-
-struct InteractionSummary
-{
-    std::uint32_t count = 0;
-    std::uint64_t total_interactions = 0;
-    std::uint64_t dropped = 0;
-    InteractionDistribution total_us{};
-    InteractionDistribution queued_us{};
-    InteractionDistribution mapping_us{};
-    InteractionDistribution tick_wait_us{};
-    InteractionDistribution simulation_us{};
-    InteractionDistribution present_wait_us{};
-    InteractionDistribution total_frames{};
-    InteractionDistribution tick_wait_frames{};
-    InteractionDistribution present_wait_frames{};
-};
-
 class Metrics
 {
 public:
-    // Policy defaults: frame history and interaction history are bounded so
-    // accounting never allocates on the hot path; override the budget at
-    // runtime with CORE_FRAME_BUDGET_US.
+    // Policy defaults: frame history is bounded so accounting never allocates
+    // on the hot path; override the budget at runtime with CORE_FRAME_BUDGET_US.
     static constexpr std::uint32_t kDefaultBudgetUs = 6000U;
     static constexpr std::uint32_t kDefaultGuardThresholdUs = 250U;
     static constexpr std::uint64_t kDefaultGuardThresholdNs =
         static_cast<std::uint64_t>(kDefaultGuardThresholdUs) * 1'000ULL;
     static constexpr std::size_t kCapacity = 512U;
-    static constexpr std::size_t kInteractionSlots = 64U;
-    static constexpr std::size_t kInteractionCapacity = 256U;
 
     Metrics(const Metrics&) = delete;
     Metrics& operator=(const Metrics&) = delete;
@@ -181,17 +122,6 @@ public:
 
     [[nodiscard]] FrameMetrics LastFrame() const noexcept;
     [[nodiscard]] FrameSummary ComputeSummary(std::size_t max_frames = 0U) const noexcept;
-
-    // Frame-thread API. source_timestamp_ns must use the same monotonic clock
-    // as NowNs(); pass 0 when the event carries no usable timestamp.
-    [[nodiscard]] InteractionToken BeginInteraction(std::uint64_t source_timestamp_ns = 0) noexcept;
-    [[nodiscard]] bool MarkInteractionMapped(InteractionToken token) noexcept;
-    [[nodiscard]] bool MarkInteractionConsumed(InteractionToken token) noexcept;
-    [[nodiscard]] bool MarkInteractionSimulated(InteractionToken token) noexcept;
-    [[nodiscard]] bool MarkInteractionPresented(InteractionToken token) noexcept;
-    [[nodiscard]] InteractionRecord LastInteraction() const noexcept;
-    [[nodiscard]] InteractionSummary
-    ComputeInteractionSummary(std::size_t max_records = 0U) const noexcept;
 
     [[nodiscard]] std::uint32_t LastActiveUs() const noexcept;
 

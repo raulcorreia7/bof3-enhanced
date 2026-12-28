@@ -344,7 +344,7 @@ class BoundaryStructureTests(unittest.TestCase):
             ("engine", "settings"),
         )
         self.assertEqual(
-            check_boundaries.path_layers("src/engine/localization.h"),
+            check_boundaries.path_layers("src/ui/toolkit/localization.h"),
             ("engine", "ui_toolkit"),
         )
 
@@ -403,7 +403,7 @@ class BoundaryStructureTests(unittest.TestCase):
             check_boundaries.forbidden("src/base/log/metrics.cpp", '"base/memory/raii.h"')
         )
         self.assertFalse(
-            check_boundaries.forbidden("src/ui/screens/menu.cpp", '"engine/localization.h"')
+            check_boundaries.forbidden("src/ui/screens/menu.cpp", '"ui/toolkit/localization.h"')
         )
 
     def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:

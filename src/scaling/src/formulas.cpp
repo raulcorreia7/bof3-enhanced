@@ -303,6 +303,38 @@ struct AbilityPlanRatios
     return plan;
 }
 
+[[nodiscard]] std::int64_t NormalizeBreathBaseValue(const AbilityScaleRequest& req,
+                                                    const ScalingConfig& cfg,
+                                                    const WorldTierProfile& wt, double wt_ability,
+                                                    double lvl_mult,
+                                                    std::int64_t max_ceiling) noexcept
+{
+    const double hp_damp =
+        (req.world_tier > kWorldTierNeutral && wt.hp_mult > 0.0) ? (wt_ability / wt.hp_mult) : 1.0;
+    double lvl_damp = 1.0;
+    if (req.enemy_base_level > 0 && req.enemy_effective_level > req.enemy_base_level)
+    {
+        bool skip_level = false;
+        const EnemyEncounterTier eff_tier =
+            EffectiveEnemyTierForScaling(req.tier, req.is_boss, req.boss_scaling_mode, skip_level);
+        if (!skip_level)
+        {
+            const double ref_base_hp =
+                EvalEnemyReferenceStat(EnemyStatKind::Hp, req.enemy_base_level, &cfg);
+            const std::int64_t ref_val = std::max<std::int64_t>(1, std::llround(ref_base_hp));
+            const double hp_lvl_mult =
+                EvalEnemyStatLevelMult(ref_val, EnemyStatKind::Hp, req.enemy_base_level,
+                                       req.enemy_effective_level, eff_tier, &cfg);
+            if (hp_lvl_mult > 1.0)
+            {
+                lvl_damp = lvl_mult / hp_lvl_mult;
+            }
+        }
+    }
+    const double norm_mult = hp_damp * lvl_damp;
+    return norm_mult != 1.0 ? SafeScale(req.value, norm_mult, 1, max_ceiling) : req.value;
+}
+
 [[nodiscard]] ScalingPlan BuildEnemyAbilityPlan(const AbilityScaleRequest& req,
                                                 ScalingPlan plan) noexcept
 {
@@ -365,34 +397,8 @@ struct AbilityPlanRatios
         const double opp_mult =
             EvalAbilityOpposedMult(req.attacker.max_hp, EvalBreathDefenderStat(req.defender),
                                    setting, req.curve, cfg, kPercent);
-        const double hp_damp = (req.world_tier > kWorldTierNeutral && wt.hp_mult > 0.0)
-                                   ? (wt_ability / wt.hp_mult)
-                                   : 1.0;
-        double lvl_damp = 1.0;
-        if (req.enemy_base_level > 0 && req.enemy_effective_level > req.enemy_base_level)
-        {
-            bool skip_level = false;
-            const EnemyEncounterTier eff_tier = EffectiveEnemyTierForScaling(
-                req.tier, req.is_boss, req.boss_scaling_mode, skip_level);
-            if (!skip_level)
-            {
-                const double ref_base_hp =
-                    EvalEnemyReferenceStat(EnemyStatKind::Hp, req.enemy_base_level, &cfg);
-                const std::int64_t ref_val = std::max<std::int64_t>(1, std::llround(ref_base_hp));
-                const double hp_lvl_mult =
-                    EvalEnemyStatLevelMult(ref_val, EnemyStatKind::Hp, req.enemy_base_level,
-                                           req.enemy_effective_level, eff_tier, &cfg);
-                if (hp_lvl_mult > 1.0)
-                {
-                    lvl_damp = lvl_mult / hp_lvl_mult;
-                }
-            }
-        }
-        const double norm_mult = hp_damp * lvl_damp;
-        if (norm_mult != 1.0)
-        {
-            plan.base_value = SafeScale(req.value, norm_mult, 1, plan.max_ceiling);
-        }
+        plan.base_value =
+            NormalizeBreathBaseValue(req, cfg, wt, wt_ability, lvl_mult, plan.max_ceiling);
         ratio = opp_mult;
         break;
     }

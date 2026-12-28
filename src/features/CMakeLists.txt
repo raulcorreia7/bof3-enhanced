@@ -6,6 +6,7 @@ bof3_add_library(
     features
     SOURCES
         cheats/cheats.cpp
+        mods/native_mod_loader.cpp
         registry.cpp
     HEADERS
         cheats/cheats.h
@@ -15,12 +16,14 @@ bof3_add_library(
         mods/mod_manager.h
         mods/mod_profile.h
         mods/mod_store.h
+        mods/native_mod_loader.h
         mods/script_session.h
         registry.h
     PUBLIC_LIBS engine_core settings machine psx core rewind
     PRIVATE_LIBS tomlpp
 )
 if(ENHANCED_HAS_SDL)
+    target_sources(features PRIVATE mods/mod_manifest.cpp)
     target_link_libraries(features PUBLIC ui_toolkit)
     target_compile_definitions(features PUBLIC ENGINE_HAS_SDL=1)
 endif()
@@ -43,7 +46,6 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         )
         target_link_libraries(features PRIVATE libzip::zip)
     endif()
-    target_include_directories(features SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 endif()
 bof3_enable_stl_pch(
     features

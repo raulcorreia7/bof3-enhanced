@@ -100,9 +100,7 @@ namespace runtime
 
 Session::Session() noexcept
 {
-    services.events = &event_bus;
-    services.audio = &live_audio;
-    services.disk = &disk_worker;
+    active_audio = &live_audio;
 }
 
 Session::~Session() = default;
@@ -1202,11 +1200,8 @@ void ConfigurePreHostRuntime(Session& app)
     ApplyRuntimeCliHints(app);
     app.settings.internal_res = EffectiveInternalRes(app.options, app.settings);
     platform::SetHeadlessMode(!Windowed(app.options));
-    if (const auto* ui = app.overlay.Descriptor();
-        ui != nullptr && ui->apply_runtime_settings != nullptr)
-    {
-        ui->apply_runtime_settings(app.settings, Windowed(app.options) ? &app.Audio() : nullptr);
-    }
+    ApplyRuntimeSettings(app, SessionAssistsLocked(app),
+                         Windowed(app.options) ? &app.Audio() : nullptr);
     SyncEffectiveMotion(app);
     app.Audio().SetOutputMuted(app.options.headless || app.options.offscreen ||
                                app.settings.mute_output);
@@ -1236,11 +1231,6 @@ void BindSessionServices(Session& app)
     const bool headless = !Windowed(app.options);
     app.window_host = platform::CreateWindowHost({.headless = headless});
     app.input_backend = platform::CreateInputBackend({.headless = headless});
-    app.services.window = app.window_host.get();
-    app.services.video = &platform::gfx::HostVideo();
-    app.services.input = app.input_backend.get();
-    app.services.jobs = &core::jobs::SharedTaskPool();
-    app.services.disk = &app.disk_worker;
 }
 
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
@@ -1261,7 +1251,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
         InstallWindowedServices(app, disc, platform::gfx::HostVideo());
         SyncEffectiveMotion(app);
     }
-    if (!OpenTelemetryOutputs(app) || !app.services.InitAll())
+    if (!OpenTelemetryOutputs(app))
     {
         return false;
     }

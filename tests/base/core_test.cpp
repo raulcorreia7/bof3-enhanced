@@ -1,5 +1,4 @@
 #include "base/clock.h"
-#include "base/event_bus.h"
 #include "base/fs/file_watcher.h"
 #include "base/fs/fs.h"
 #include "base/jobs/task_pool.h"
@@ -851,7 +850,6 @@ void CheckMemory()
     std::array<char, 6> overlap{'a', 'b', 'c', 'd', 'e', 'f'};
     CHECK(u::memory::MemoryCopy(overlap.data() + 1, overlap.data(), 4) == overlap.data() + 1);
     CHECK(std::memcmp(overlap.data(), "aabcd", 5) == 0);
-    CHECK(u::memory::MemoryMove(overlap.data(), overlap.data() + 1, 3) == overlap.data());
     CHECK(u::memory::MemorySet(dst.data(), 'x', 3) == dst.data());
     CHECK(std::memcmp(dst.data(), "xxx", 3) == 0);
     CHECK(u::memory::MemorySet(nullptr, 'x', 3) == nullptr);
@@ -975,130 +973,6 @@ void TestMetricsAccounting()
     metrics.SetBudgetUs(u::Metrics::kDefaultBudgetUs);
     CHECK(metrics.ComputeSummary().total_frames == 0U);
     CHECK(metrics.ComputeSummary().count == 0U);
-}
-
-u::InteractionRecord CheckInteractionTimedFlow()
-{
-    using u::Metrics;
-    auto& metrics = Metrics::Instance();
-    metrics.Reset();
-    CHECK(!metrics.LastInteraction().valid);
-    CHECK(metrics.ComputeInteractionSummary().count == 0U);
-    CHECK(!metrics.MarkInteractionMapped(0U));
-    CHECK(!metrics.MarkInteractionPresented(1U));
-    const auto sleep_at_least_1ms = []
-    {
-        const std::uint64_t start_ns = Metrics::NowNs();
-        while (Metrics::NowNs() - start_ns < 1'000'000ULL)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-    };
-    metrics.BeginFrame();
-    const std::uint64_t source_ns = Metrics::NowNs() - 5'000'000ULL;
-    const u::InteractionToken token = metrics.BeginInteraction(source_ns);
-    CHECK(token != 0U);
-    sleep_at_least_1ms();
-    CHECK(metrics.MarkInteractionMapped(token));
-    CHECK(!metrics.MarkInteractionMapped(token));
-    sleep_at_least_1ms();
-    CHECK(metrics.MarkInteractionConsumed(token));
-    CHECK(!metrics.MarkInteractionConsumed(token));
-    sleep_at_least_1ms();
-    CHECK(metrics.MarkInteractionSimulated(token));
-    CHECK(!metrics.MarkInteractionSimulated(token));
-    sleep_at_least_1ms();
-    CHECK(metrics.MarkInteractionPresented(token));
-    CHECK(!metrics.MarkInteractionPresented(token));
-    CHECK(!metrics.MarkInteractionMapped(token));
-    metrics.EndFrame();
-    const auto last = metrics.LastInteraction();
-    CHECK((last.valid && last.id == 1U && last.queued_us >= 4000U && last.total_frames == 0U &&
-           last.source_ns == source_ns && last.presented_ns >= last.simulated_ns));
-    return last;
-}
-
-void CheckInteractionSummary(const u::InteractionRecord& first, const u::InteractionRecord& second)
-{
-    auto& metrics = u::Metrics::Instance();
-    const auto summary = metrics.ComputeInteractionSummary();
-    CHECK(summary.count == 2U);
-    CHECK(summary.total_interactions == 2U);
-    CHECK(summary.dropped == 0U);
-    CHECK((summary.total_us.max == first.total_us || summary.total_us.max == second.total_us));
-    CHECK(summary.total_frames.max == 2U);
-    CHECK(summary.present_wait_frames.max == 1U);
-    CHECK(metrics.ComputeInteractionSummary(1U).count == 1U);
-}
-
-void CheckInteractionSpanningFrames(const u::InteractionRecord& first)
-{
-    auto& metrics = u::Metrics::Instance();
-    metrics.BeginFrame();
-    const u::InteractionToken across = metrics.BeginInteraction();
-    CHECK(metrics.MarkInteractionMapped(across));
-    metrics.EndFrame();
-    metrics.BeginFrame();
-    CHECK(metrics.MarkInteractionConsumed(across));
-    CHECK(metrics.MarkInteractionSimulated(across));
-    metrics.EndFrame();
-    metrics.BeginFrame();
-    CHECK(metrics.MarkInteractionPresented(across));
-    metrics.EndFrame();
-    const auto spanning = metrics.LastInteraction();
-    CHECK((spanning.valid && spanning.id == 2U && spanning.total_frames == 2U &&
-           spanning.tick_wait_frames == 1U && spanning.present_wait_frames == 1U));
-    CheckInteractionSummary(first, spanning);
-}
-
-void CheckInteractionImmediatePresent()
-{
-    using u::Metrics;
-    auto& metrics = Metrics::Instance();
-    metrics.Reset();
-    metrics.BeginFrame();
-    const u::InteractionToken direct = metrics.BeginInteraction(Metrics::NowNs() + 10'000'000ULL);
-    CHECK(direct != 0U);
-    CHECK(metrics.MarkInteractionPresented(direct));
-    metrics.EndFrame();
-    const auto immediate = metrics.LastInteraction();
-    CHECK(immediate.valid);
-    CHECK(immediate.queued_us == 0U);
-    CHECK(immediate.tick_wait_us == 0U);
-    CHECK(immediate.simulation_us == 0U);
-    CHECK(immediate.total_frames == 0U);
-}
-
-void CheckInteractionOverflow()
-{
-    using u::Metrics;
-    auto& metrics = Metrics::Instance();
-    metrics.Reset();
-    metrics.BeginFrame();
-    std::array<u::InteractionToken, Metrics::kInteractionSlots + 1U> tokens{};
-    for (auto& token : tokens)
-    {
-        token = metrics.BeginInteraction();
-        CHECK(token != 0U);
-    }
-    const auto overflow = metrics.ComputeInteractionSummary();
-    CHECK(overflow.total_interactions == 0U);
-    CHECK(overflow.dropped == 1U);
-    CHECK(!metrics.MarkInteractionMapped(tokens.front()));
-    CHECK(metrics.MarkInteractionPresented(tokens.back()));
-    metrics.EndFrame();
-    const auto after_overflow = metrics.ComputeInteractionSummary();
-    CHECK(after_overflow.count == 1U);
-    CHECK(after_overflow.dropped == 1U);
-    metrics.Reset();
-}
-
-void TestInteractionLatency()
-{
-    const auto first = CheckInteractionTimedFlow();
-    CheckInteractionSpanningFrames(first);
-    CheckInteractionImmediatePresent();
-    CheckInteractionOverflow();
 }
 
 void WaitForTaskPoolDrain(const u::jobs::TaskPool& pool)
@@ -1773,40 +1647,6 @@ CORE_NOINLINE void TestJson()
     CHECK(!u::json::Parse(deep).has_value());
 }
 
-void TestEventBusLifetimeAndReentrancy()
-{
-    struct Ping
-    {
-        int value = 0;
-    };
-
-    core::EventSubscription dangling_sub;
-    {
-        core::EventBus bus;
-        int hits = 0;
-        core::EventSubscription extra;
-        core::EventSubscription sub1 = bus.Subscribe<Ping>(
-            [&](const Ping& ev)
-            {
-                ++hits;
-                extra = bus.Subscribe<Ping>([&](const Ping&) { ++hits; });
-                if (ev.value == 2)
-                {
-                    bus.Clear();
-                }
-            });
-        core::EventSubscription sub2 = bus.Subscribe<Ping>([&](const Ping&) { ++hits; });
-        dangling_sub = std::move(sub2);
-        bus.Publish(Ping{.value = 1});
-        CHECK(hits == 2);
-        bus.Publish(Ping{.value = 2});
-        CHECK(hits == 3);
-        CHECK(!dangling_sub.Active());
-    }
-    // Destroying subscription after EventBus must not UAF.
-    dangling_sub.Reset();
-}
-
 }
 }
 
@@ -1828,9 +1668,7 @@ TEST_CASE("core_test")
     core::test::TestSha256();
     core::test::TestClockRatesAndPause();
     core::test::TestMetricsAccounting();
-    core::test::TestInteractionLatency();
     core::test::TestTaskPool();
     core::test::TestMemory();
     core::test::TestFileWatcher();
-    core::test::TestEventBusLifetimeAndReentrancy();
 }

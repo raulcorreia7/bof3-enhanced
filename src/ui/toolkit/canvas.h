@@ -102,7 +102,6 @@ public:
     void Line(Vec2 a, Vec2 b, Color32 col, float thickness = 1.0F) const;
     void TriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) const;
     void CircleFilled(Vec2 center, float radius, Color32 col) const;
-    void ConcavePolyFilled(std::span<const Vec2> pts, Color32 col) const;
     void Polyline(std::span<const Vec2> pts, Color32 col, float thickness,
                   bool closed = false) const;
     void Image(TextureHandle texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},

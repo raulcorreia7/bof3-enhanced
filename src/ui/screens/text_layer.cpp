@@ -1,7 +1,6 @@
 #include "ui/screens/text_layer.h"
 
 #include "base/text/utf8.h"
-#include "engine/localization.h"
 #include "platform/video/video.h"
 #include "runtime/machine.h"
 #include "runtime/text_output.h"
@@ -9,6 +8,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/game_font.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <cmath>

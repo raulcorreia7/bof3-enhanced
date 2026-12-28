@@ -1,4 +1,3 @@
-#include "console/backend.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -1149,8 +1148,8 @@ double DetectDisplayRefreshHz()
 
 void ConfigureVSync(double target_fps)
 {
-    if (ActiveGPU().present.vsync_mode == PSYZ_VSYNC_OFF ||
-        ActiveGPU().present.vsync_mode == PSYZ_VSYNC_LIMITLESS)
+    if (ActiveGPU().present.vsync_mode == VsyncMode::Off ||
+        ActiveGPU().present.vsync_mode == VsyncMode::Limitless)
     {
         ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
         return;
@@ -1167,7 +1166,7 @@ void ConfigureVSync(double target_fps)
                                 detected >= target_fps * (1.0 - kRefreshTolerance);
     const bool keep_handheld_vsync =
         ActiveGPU().present.feature_caps.is_handheld_apu || IsGamescopeOrHandheldSession();
-    if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && !smooth_high_hz &&
+    if (ActiveGPU().present.vsync_mode != VsyncMode::On && !smooth_high_hz &&
         !keep_handheld_vsync && target_fps > 0.0 &&
         std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
@@ -2305,12 +2304,15 @@ void SetOverlayHooks(IOverlayHooks* hooks)
 
 void SetInternalResolution(std::uint32_t scale)
 {
-    PsxBackend_VideoSetInternalResolution(scale);
+    if (scale <= GPUPresentConfig::kInternalResMax)
+    {
+        ActiveGPU().present.pending_internal_res = scale;
+    }
 }
 
 std::uint32_t GetInternalResolution()
 {
-    return PsxBackend_VideoGetInternalResolution();
+    return ActiveGPU().present.internal_res;
 }
 
 void SetAspectMode(int mode)
@@ -2879,9 +2881,9 @@ void SetMotionInterpolationMode(int mode)
         gpu.motion_state.motion_interpolation_mode = clamped;
         constexpr int kSmoothMode = static_cast<int>(MotionInterpolationMode::Smooth);
         if ((prev >= kSmoothMode) != (clamped >= kSmoothMode) &&
-            gpu.present.vsync_mode == PSYZ_VSYNC_AUTO && gpu.res.IsDeviceReady())
+            gpu.present.vsync_mode == VsyncMode::Auto && gpu.res.IsDeviceReady())
         {
-            gpu.present.pending_vsync_mode = PSYZ_VSYNC_AUTO;
+            gpu.present.pending_vsync_mode = VsyncMode::Auto;
         }
         ReleaseUnusedPostPasses();
     }
@@ -3068,21 +3070,22 @@ ShaderReloadResult ReloadShaders()
 
 void SetVsyncMode(int mode)
 {
+    VsyncMode next = VsyncMode::Auto;
     if (mode == kVsyncOffMode)
     {
-        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_OFF);
+        next = VsyncMode::Off;
     }
     else if (mode == kVsyncOnMode)
     {
-        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_ON);
+        next = VsyncMode::On;
     }
     else if (mode == kVsyncLimitlessMode)
     {
-        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_LIMITLESS);
+        next = VsyncMode::Limitless;
     }
-    else
+    if (next != ActiveGPU().present.EffectiveVsyncMode())
     {
-        PsxBackend_VideoSetVsyncMode(PSYZ_VSYNC_AUTO);
+        ActiveGPU().present.pending_vsync_mode = next;
     }
 }
 
@@ -3109,21 +3112,9 @@ constexpr EnumT SafeEnum(int raw, EnumT lo, EnumT hi, EnumT fallback) noexcept
                                                                         : fallback;
 }
 
-VsyncMode ResolveSnapshotVsyncMode(int pending) noexcept
+VsyncMode ResolveSnapshotVsyncMode(VsyncMode pending) noexcept
 {
-    if (pending == PSYZ_VSYNC_OFF)
-    {
-        return VsyncMode::Off;
-    }
-    if (pending == PSYZ_VSYNC_ON)
-    {
-        return VsyncMode::On;
-    }
-    if (pending == PSYZ_VSYNC_LIMITLESS)
-    {
-        return VsyncMode::Limitless;
-    }
-    return VsyncMode::Auto;
+    return pending;
 }
 } // namespace
 
@@ -3498,41 +3489,3 @@ void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept
 }
 
 } // namespace platform::gfx
-
-// NOLINTBEGIN(readability-identifier-naming)
-extern "C"
-{
-    using namespace platform::gfx;
-    using namespace platform::gfx::detail;
-
-    unsigned PsxBackend_VideoGetInternalResolution(void)
-    {
-        return ActiveGPU().present.internal_res;
-    }
-
-    int PsxBackend_VideoSetInternalResolution(unsigned multiplier)
-    {
-        if (multiplier > PSYZ_INTERNAL_RES_MAX)
-        {
-            return -1;
-        }
-        ActiveGPU().present.pending_internal_res = multiplier;
-        return 0;
-    }
-
-    int PsxBackend_VideoSetVsyncMode(PsyzVsyncMode mode)
-    {
-        if (mode == ActiveGPU().present.EffectiveVsyncMode())
-        {
-            return 0;
-        }
-        ActiveGPU().present.pending_vsync_mode = mode;
-        return 0;
-    }
-
-    PsyzVsyncMode PsxBackend_VideoGetVsyncMode(void)
-    {
-        return ActiveGPU().present.EffectiveVsyncMode();
-    }
-}
-// NOLINTEND(readability-identifier-naming)

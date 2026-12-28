@@ -20,7 +20,7 @@ id: sdl
 language: Cpp
 severity: info
 message: Check SDL use outside its backend.
-ignores: ['src/platform/audio/*.cpp', 'src/platform/input/*.cpp', 'src/platform/net/*.cpp', 'src/platform/video/*.cpp', 'src/platform/video/sdl/*.cpp', 'src/platform/window/*.cpp', 'src/platform/video/sdl/*.h']
+ignores: ['src/platform/android/*.cpp', 'src/platform/audio/*.cpp', 'src/platform/desktop/*.cpp', 'src/platform/input/*.cpp', 'src/platform/linux/*.cpp', 'src/platform/net/*.cpp', 'src/platform/posix/*.cpp', 'src/platform/stub/*.cpp', 'src/platform/video/*.cpp', 'src/platform/video/sdl/*.cpp', 'src/platform/win32/*.cpp', 'src/platform/window/*.cpp', 'src/platform/video/sdl/*.h']
 rule:
   any:
     - any:
@@ -58,7 +58,7 @@ id: os
 language: Cpp
 severity: info
 message: Check OS use outside its backend.
-ignores: ['src/base/os/*_linux.cpp', 'src/base/os/*_macos.cpp', 'src/base/os/*_win32.cpp', 'src/base/os/*_posix.cpp', 'src/base/os/*_posix_scan.cpp', 'src/base/os/os_posix_stub.cpp', 'src/base/os/*_wasm.cpp', 'src/platform/android/jni_*.cpp', 'src/platform/net/http_win32.cpp', 'src/platform/window/host_os_android.cpp', 'src/console/psyq/**']
+ignores: ['src/base/os/linux/**', 'src/base/os/macos/**', 'src/base/os/posix/**', 'src/base/os/win32/**', 'src/base/os/wasm/**', 'src/platform/android/**', 'src/platform/linux/**', 'src/platform/posix/**', 'src/platform/win32/**', 'src/console/psyq/**']
 rule:
   any:
     - any:

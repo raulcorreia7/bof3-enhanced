@@ -3,22 +3,22 @@
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
+#include "base/math/sha256.h"
 #include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "engine/data/data_loaders.h"
 #include "engine/hud_layout.h"
-#include "engine/localization.h"
 #include "engine/media/brightmap_rules.h"
-#include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_profile.h"
+#include "features/mods/native_mod_loader.h"
 #include "features/mods/script/manifest.h"
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
+#include "ui/toolkit/localization.h"
 #include "ui/toolkit/mod_theme.h"
-#include <picosha2.h>
 
 #include <algorithm>
 #include <array>
@@ -134,8 +134,7 @@ std::string SelectionKey(const ModPack& pack)
         combined.push_back('\0');
         combined.append(pack.scaling_rules);
     }
-    std::string digest;
-    picosha2::hash256_hex_string(combined, digest);
+    const std::string digest = core::Sha256::Hex(combined);
     return std::format("{} {} {}", pack.id, kind, digest);
 }
 
@@ -654,7 +653,7 @@ struct ModManager::Impl
     std::map<std::string, std::string> values;
     ModProfile profile;
     std::set<std::pair<std::size_t, std::size_t>> changes;
-    std::map<std::string, runtime::LoadedNativeMod> native_mods;
+    std::map<std::string, modding::LoadedNativeMod> native_mods;
     std::filesystem::path native_cache_dir;
     const runtime::NativeHookSeamOps* native_hooks = nullptr;
     bool has_scripts = false;
@@ -1436,7 +1435,7 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     }
     const bool has_pinned_sha = pack.native->sha256.has_value() || !pack.native->platforms.empty();
     const bool use_pk4 = pack.from_archive && has_pinned_sha && !m_impl->native_cache_dir.empty();
-    const NativeModPolicy policy{
+    const modding::NativeModPolicy policy{
         .allow_native_mods = m_impl->allow_native_mods,
         .vanilla = m_impl->vanilla,
         .from_untrusted_pack = pack.from_archive && !has_pinned_sha,
@@ -1448,11 +1447,12 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
         .close = &platform::CloseSharedLibrary,
     };
     std::string error;
-    auto loaded = use_pk4 ? LoadedNativeMod::LoadFromPk4(pack.source_path, m_impl->native_cache_dir,
-                                                         pack.id, *pack.native, policy, ops, error,
-                                                         m_impl->native_hooks)
-                          : LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy,
-                                                  ops, error, m_impl->native_hooks);
+    auto loaded =
+        use_pk4 ? modding::LoadedNativeMod::LoadFromPk4(pack.source_path, m_impl->native_cache_dir,
+                                                        pack.id, *pack.native, policy, ops, error,
+                                                        m_impl->native_hooks)
+                : modding::LoadedNativeMod::Load(pack.source_path, pack.id, *pack.native, policy,
+                                                 ops, error, m_impl->native_hooks);
     if (!loaded)
     {
         core::Log::Warn("mods", "native mod {} refused: {}", pack.id, error);
