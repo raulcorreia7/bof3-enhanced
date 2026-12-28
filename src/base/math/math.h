@@ -1,15 +1,11 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
-namespace core
+namespace core::math
 {
 
 template <std::floating_point T> inline constexpr T kEpsilon = static_cast<T>(1e-5);
@@ -31,9 +27,37 @@ template <std::floating_point T>
 
 template <typename T>
     requires std::integral<T> || std::floating_point<T>
+[[nodiscard]] constexpr T Min(T a, T b) noexcept
+{
+    return b < a ? b : a;
+}
+
+template <typename T>
+    requires std::integral<T> || std::floating_point<T>
+[[nodiscard]] constexpr T Max(T a, T b) noexcept
+{
+    return a < b ? b : a;
+}
+
+template <typename T>
+    requires std::integral<T> || std::floating_point<T>
+[[nodiscard]] constexpr T Abs(T value) noexcept
+{
+    if constexpr (std::unsigned_integral<T>)
+    {
+        return value;
+    }
+    else
+    {
+        return value < T{0} ? static_cast<T>(-value) : value;
+    }
+}
+
+template <typename T>
+    requires std::integral<T> || std::floating_point<T>
 [[nodiscard]] constexpr T Clamp(T value, T lo, T hi) noexcept
 {
-    return std::clamp(value, lo, hi);
+    return value < lo ? lo : (value > hi ? hi : value);
 }
 
 template <typename T, typename U>
@@ -64,11 +88,11 @@ template <typename T>
 {
     if (current < target)
     {
-        return std::min(target, static_cast<T>(current + max_delta));
+        return Min(target, static_cast<T>(current + max_delta));
     }
     if (current > target)
     {
-        return std::max(target, static_cast<T>(current - max_delta));
+        return Max(target, static_cast<T>(current - max_delta));
     }
     return current;
 }
@@ -80,42 +104,6 @@ template <typename T, typename U>
     using R = std::common_type_t<T, U>;
     const R remainder = static_cast<R>(value) % static_cast<R>(modulus);
     return remainder < 0 ? static_cast<R>(remainder + static_cast<R>(modulus)) : remainder;
-}
-
-[[nodiscard]] constexpr std::uint64_t SplitMix64Mix(std::uint64_t z) noexcept
-{
-    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
-    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
-    constexpr unsigned kShiftA = 30U;
-    constexpr unsigned kShiftB = 27U;
-    constexpr unsigned kShiftC = 31U;
-    z = (z ^ (z >> kShiftA)) * kMulA;
-    z = (z ^ (z >> kShiftB)) * kMulB;
-    return z ^ (z >> kShiftC);
-}
-
-[[nodiscard]] constexpr std::uint64_t NextSplitMix64(std::uint64_t& state) noexcept
-{
-    constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
-    state += kSplitMixGamma;
-    return SplitMix64Mix(state);
-}
-
-[[nodiscard]] constexpr std::uint64_t NextXoshiro256(std::array<std::uint64_t, 4>& state) noexcept
-{
-    constexpr int kRotlOut = 23;
-    constexpr int kRotlState = 45;
-    constexpr unsigned kShiftState = 17U;
-    auto& [s0, s1, s2, s3] = state;
-    const std::uint64_t result = std::rotl(s0 + s3, kRotlOut) + s0;
-    const std::uint64_t shifted = s1 << kShiftState;
-    s2 ^= s0;
-    s3 ^= s1;
-    s1 ^= s2;
-    s0 ^= s3;
-    s2 ^= shifted;
-    s3 = std::rotl(s3, kRotlState);
-    return result;
 }
 
 [[nodiscard]] constexpr std::size_t SystemRamCacheTierScale(int system_ram_mib) noexcept
@@ -142,4 +130,21 @@ template <typename T, typename U>
     return 8UZ;
 }
 
-}
+} // namespace core::math
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using math::Abs;
+using math::CeilDiv;
+using math::Clamp;
+using math::DivRoundNearest;
+using math::kEpsilon;
+using math::Max;
+using math::Min;
+using math::MoveTowards;
+using math::NearlyEqual;
+using math::NearZero;
+using math::PosMod;
+using math::SystemRamCacheTierScale;
+} // namespace core

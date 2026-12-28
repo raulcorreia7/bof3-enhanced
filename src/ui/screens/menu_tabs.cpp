@@ -1,5 +1,6 @@
 #include "base/build_info.h"
 #include "base/math/math.h"
+#include "base/text/strings.h"
 #include "engine/hud_layout.h"
 #include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
@@ -21,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -159,21 +159,34 @@ std::vector<std::string> WrapText(const Canvas& c, const std::string& text, floa
                                   const ui::UITheme& ui_theme)
 {
     std::vector<std::string> lines;
-    std::istringstream words(text);
-    std::string word;
     std::string line;
-    while (words >> word)
+    std::size_t pos = 0U;
+    while (pos < text.size())
     {
+        while (pos < text.size() && core::string::IsAsciiSpace(text[pos]))
+        {
+            ++pos;
+        }
+        const std::size_t start = pos;
+        while (pos < text.size() && !core::string::IsAsciiSpace(text[pos]))
+        {
+            ++pos;
+        }
+        if (pos == start)
+        {
+            break;
+        }
+        const std::string_view word(text.data() + start, pos - start);
         std::string next = line;
         if (!next.empty())
         {
-            next += ' ';
+            next.push_back(' ');
         }
-        next += word;
+        next.append(word);
         if (!line.empty() && MeasureUIText(c, next, f, ui_theme).x > max_w)
         {
             lines.push_back(std::move(line));
-            line = std::move(word);
+            line.assign(word);
         }
         else
         {
@@ -286,7 +299,7 @@ Rect PanelRect(const Canvas& c, bool gs)
     const Rect safe = fr.Safe();
     const float aspect = safe.H() > 0.0F ? (safe.W() / safe.H()) : runtime::kReferenceAspect4x3;
     const runtime::ResolvedHUDLayout hud_layout = ResolveActiveHUDLayout(aspect);
-    const float base = core::Clamp(safe.H() / kRefHeight, kMinBase, kMaxBase);
+    const float base = core::math::Clamp(safe.H() / kRefHeight, kMinBase, kMaxBase);
     const float user_x = base > 0.0F ? (fr.scale_x / base) : 1.0F;
     const float mx = std::min(raw_mx, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
     const float my = std::min(raw_my, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
@@ -389,9 +402,10 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowM
     const float lim = std::max(left_x, label_end - badge_w);
     b.badge_right = label_end;
     b.value = ClipRect(value, lay.list);
-    b.label = ClipRect({left_x, measured.full.y0,
-                        core::Clamp(left_x + measured.raw_label_w, left_x, lim), measured.full.y1},
-                       lay.list);
+    b.label =
+        ClipRect({left_x, measured.full.y0,
+                  core::math::Clamp(left_x + measured.raw_label_w, left_x, lim), measured.full.y1},
+                 lay.list);
     b.detail_text = std::move(measured.detail_text);
     b.has_detail_text = measured.has_detail_text;
     return b;
@@ -524,7 +538,7 @@ MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
         return {};
     }
     const auto action = static_cast<std::size_t>(
-        core::Clamp(st.grid_action, 0, static_cast<int>(model.grid.actions.size()) - 1));
+        core::math::Clamp(st.grid_action, 0, static_cast<int>(model.grid.actions.size()) - 1));
     const GridAction& entry = model.grid.actions[action];
     return {entry.help, entry.label.empty() ? nullptr : entry.label.c_str()};
 }
@@ -784,7 +798,7 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
     const int v = r.get ? r.get() : r.min;
     const std::string text = r.ValueText(v);
     const double span = std::max(1.0, static_cast<double>(r.max) - static_cast<double>(r.min));
-    const float frac = core::Clamp(
+    const float frac = core::math::Clamp(
         static_cast<float>((static_cast<double>(v) - static_cast<double>(r.min)) / span), 0.0F,
         1.0F);
     DrawStepperValue(ctx.canvas,
@@ -1362,7 +1376,7 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
 
     const Rect rail = lay.rail.Inset(gs ? (frame_inset + (sf * kDouble)) : 0.0F);
     const float min_unit = f / std::min(sm.title_h, sm.tab_h);
-    const float unit = core::Clamp((rail.y1 - rail.y0) / units, min_unit, f);
+    const float unit = core::math::Clamp((rail.y1 - rail.y0) / units, min_unit, f);
     const float tab_h = std::max(f, unit * sm.tab_h);
     const float tab_step = std::max(tab_h, unit * sm.tab_step);
     const float title_h = std::max(f, unit * sm.title_h);
@@ -1493,17 +1507,17 @@ Rect ResolveFocusedRect(const Layout& lay, const Model& model, const MenuState& 
     switch (MenuInteractionOf(model, st))
     {
     case MenuInteraction::Dialog:
-        return lay.dialog_btn[static_cast<std::size_t>(core::Clamp(st.dialog_btn, 0, 1))];
+        return lay.dialog_btn[static_cast<std::size_t>(core::math::Clamp(st.dialog_btn, 0, 1))];
     case MenuInteraction::Grid:
         if (lay.grid_cards.empty())
         {
             return {};
         }
-        return lay.grid_cards[static_cast<std::size_t>(core::Clamp(
+        return lay.grid_cards[static_cast<std::size_t>(core::math::Clamp(
             st.CurrentFrame().focus_index, 0, static_cast<int>(lay.grid_cards.size()) - 1))];
     case MenuInteraction::Tabs:
         return lay.tabs[static_cast<std::size_t>(
-            core::Clamp(ActiveTabIndex(model, st), 0, static_cast<int>(kMaxMenuTabs) - 1))];
+            core::math::Clamp(ActiveTabIndex(model, st), 0, static_cast<int>(kMaxMenuTabs) - 1))];
     case MenuInteraction::EditValue:
     case MenuInteraction::Rows:
         break;

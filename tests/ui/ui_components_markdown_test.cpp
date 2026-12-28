@@ -192,7 +192,8 @@ void TestMarkdownParsingAndCache()
     std::size_t pos = 0U;
     while (pos < fit_utf8.size())
     {
-        CHECK(core::NextUTF8Codepoint(fit_utf8, pos) != core::kReplacementCodepoint);
+        CHECK(core::string::NextUTF8Codepoint(fit_utf8, pos) !=
+              core::string::kReplacementCodepoint);
     }
     const std::string fit_multi =
         ui::FitUIText(fit_canvas, "abc\ndefghijklmnop", kFont, 48.0F, pixel_theme);

@@ -2,12 +2,12 @@
 
 #include "console/gpu/scene.h"
 
-#include "api/runtime/feedback.h"
-
 #include <cstdint>
 
 namespace runtime
 {
+
+struct FeedbackEvent;
 
 void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_level,
                                  int battle_modern_fx_level,

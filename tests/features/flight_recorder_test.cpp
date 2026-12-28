@@ -135,7 +135,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(SampleInputScript(parsed, 1, nullptr) == 0x0008U);
     CHECK(SampleInputScript(parsed, 3, nullptr) == 0x4000U);
 
-    const auto snap_bytes = core::ReadFileBytes(bundle / "snapshot.bin");
+    const auto snap_bytes = core::fs::ReadFileBytes(bundle / "snapshot.bin");
     CHECK(snap_bytes.has_value());
     if (snap_bytes)
     {
@@ -334,7 +334,7 @@ void VerifySymbolizedFaultBundle(const std::filesystem::path& dir,
     const std::filesystem::path mismatch_file = dir / "mismatch_backtrace.txt";
     const std::span<const std::uint8_t> mismatch_bytes(
         reinterpret_cast<const std::uint8_t*>(mismatch_bt.data()), mismatch_bt.size());
-    CHECK(core::WriteFileAtomic(mismatch_file, mismatch_bytes, nullptr));
+    CHECK(core::fs::WriteFileAtomic(mismatch_file, mismatch_bytes, nullptr));
     std::string mismatch_status;
     CHECK(!SymbolizeCrashBundle(mismatch_file, {}, &mismatch_status));
     CHECK(mismatch_status.find("build-id mismatch") != std::string::npos);
@@ -419,7 +419,7 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text)
 {
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size());
-    CHECK(core::WriteFileAtomic(path, bytes, nullptr));
+    CHECK(core::fs::WriteFileAtomic(path, bytes, nullptr));
 }
 
 #ifdef ENHANCED_PK4

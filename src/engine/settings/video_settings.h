@@ -14,11 +14,11 @@ inline constexpr unsigned kAutoInternalRes = 0U;
 inline constexpr unsigned kInternalRes1x = 1U;
 inline constexpr unsigned kInternalRes2x = 2U;
 inline constexpr unsigned kInternalRes4x = 4U;
-inline constexpr int kFrameLimitFollowVsync = core::kFrameLimitFollowVsync;
-inline constexpr int kFrameLimitAdaptive = core::kFrameLimitAdaptive;
-inline constexpr int kFrameLimitUnlimited = core::kFrameLimitUnlimited;
-inline constexpr int kMinExplicitFrameLimitFps = core::kMinExplicitFrameLimitFps;
-inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps;
+inline constexpr int kFrameLimitFollowVsync = core::clock::kFrameLimitFollowVsync;
+inline constexpr int kFrameLimitAdaptive = core::clock::kFrameLimitAdaptive;
+inline constexpr int kFrameLimitUnlimited = core::clock::kFrameLimitUnlimited;
+inline constexpr int kMinExplicitFrameLimitFps = core::clock::kMinExplicitFrameLimitFps;
+inline constexpr int kMaxExplicitFrameLimitFps = core::clock::kMaxExplicitFrameLimitFps;
 
 enum class WidescreenMode : int
 {
@@ -101,7 +101,7 @@ struct VideoSettings
     int depth_of_field = 0;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     int vsync_mode = platform::gfx::kVsyncAuto;
-    int frame_limit = core::kFrameLimitFollowVsync;
+    int frame_limit = core::clock::kFrameLimitFollowVsync;
     bool decoupled_render = true;
     bool precise_geometry = true;
     int motion_interpolation = static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth);

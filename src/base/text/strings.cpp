@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::string
 {
 
 namespace
@@ -153,6 +153,22 @@ void ReplaceAll(std::string& text, std::string_view needle, std::string_view rep
     text = std::move(out);
 }
 
+std::optional<bool> ParseBool(std::string_view text) noexcept
+{
+    const std::string_view trimmed = TrimAscii(text);
+    if (EqualsIgnoreCaseAscii(trimmed, "true") || trimmed == "1" ||
+        EqualsIgnoreCaseAscii(trimmed, "yes") || EqualsIgnoreCaseAscii(trimmed, "on"))
+    {
+        return true;
+    }
+    if (EqualsIgnoreCaseAscii(trimmed, "false") || trimmed == "0" ||
+        EqualsIgnoreCaseAscii(trimmed, "no") || EqualsIgnoreCaseAscii(trimmed, "off"))
+    {
+        return false;
+    }
+    return std::nullopt;
+}
+
 std::vector<std::string_view> SplitTrimmed(std::string_view text, char delimiter, bool skip_empty)
 {
     std::vector<std::string_view> parts;
@@ -274,4 +290,4 @@ void AppendUTF8(std::string& out, char32_t codepoint)
     }
 }
 
-}
+} // namespace core::string

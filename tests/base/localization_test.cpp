@@ -186,11 +186,12 @@ bool CheckDecoder()
                                        "A𠀀";
     std::size_t pos = 0U;
     std::string_view tail = "A𠀀";
-    core::RemoveLastUTF8Codepoint(tail);
-    return tail == "A" && core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
-           core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
-           core::NextUTF8Codepoint(kText, pos) == U'A' &&
-           core::NextUTF8Codepoint(kText, pos) == U'𠀀' && pos == kText.size();
+    core::string::RemoveLastUTF8Codepoint(tail);
+    return tail == "A" &&
+           core::string::NextUTF8Codepoint(kText, pos) == core::string::kReplacementCodepoint &&
+           core::string::NextUTF8Codepoint(kText, pos) == core::string::kReplacementCodepoint &&
+           core::string::NextUTF8Codepoint(kText, pos) == U'A' &&
+           core::string::NextUTF8Codepoint(kText, pos) == U'𠀀' && pos == kText.size();
 }
 
 bool CheckGameFontCoverage()
@@ -253,8 +254,8 @@ bool CheckThirteenLocaleCorpusCoverage()
         std::size_t pos = 0U;
         while (pos < sample.size())
         {
-            const char32_t cp = core::NextUTF8Codepoint(sample, pos);
-            if (cp == core::kReplacementCodepoint)
+            const char32_t cp = core::string::NextUTF8Codepoint(sample, pos);
+            if (cp == core::string::kReplacementCodepoint)
             {
                 return false;
             }

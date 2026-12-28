@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace core
+namespace core::math
 {
 
 struct Vec2
@@ -73,4 +73,12 @@ struct Rect
     [[nodiscard]] Vec2 Centre() const { return {(x0 + x1) / 2.0F, (y0 + y1) / 2.0F}; }
 };
 
+} // namespace core::math
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using math::Insets;
+using math::Rect;
+using math::Vec2;
 } // namespace core

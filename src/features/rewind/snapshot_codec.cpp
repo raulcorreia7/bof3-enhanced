@@ -34,9 +34,9 @@ constexpr std::size_t kDeltaHeaderBytes = kDeltaPageSizeOffset + sizeof(std::uin
 void WriteDeltaHeader(std::uint8_t* dst, std::uint32_t raw_size) noexcept
 {
     std::memcpy(dst, kDeltaMagic.data(), kDeltaMagic.size());
-    core::WriteInt<std::uint32_t, false>(dst + kDeltaSizeOffset, raw_size);
-    core::WriteInt<std::uint16_t, false>(dst + kDeltaPageSizeOffset,
-                                         static_cast<std::uint16_t>(kDeltaPageBytes));
+    core::endian::WriteInt<std::uint32_t, false>(dst + kDeltaSizeOffset, raw_size);
+    core::endian::WriteInt<std::uint16_t, false>(dst + kDeltaPageSizeOffset,
+                                                 static_cast<std::uint16_t>(kDeltaPageBytes));
 }
 
 std::span<std::uint8_t> AllocCodecScratch(core::memory::Arena& arena, std::size_t bytes,
@@ -81,7 +81,7 @@ void Lz4DeltaCodec::EnsureState()
     if (m_lz4_state.empty())
     {
         const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
-        m_lz4_state.resize(core::CeilDiv(state_bytes, sizeof(std::uint64_t)), 0U);
+        m_lz4_state.resize(core::math::CeilDiv(state_bytes, sizeof(std::uint64_t)), 0U);
     }
 }
 
@@ -99,12 +99,12 @@ namespace
 {
 std::size_t DeltaPageCount(std::size_t raw_bytes) noexcept
 {
-    return core::CeilDiv(raw_bytes, kDeltaPageBytes);
+    return core::math::CeilDiv(raw_bytes, kDeltaPageBytes);
 }
 
 std::size_t DeltaBitmapBytes(std::size_t page_count) noexcept
 {
-    return core::CeilDiv(page_count, kBitsPerByte);
+    return core::math::CeilDiv(page_count, kBitsPerByte);
 }
 
 bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std::uint8_t> raw,
@@ -118,8 +118,8 @@ bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std:
     std::vector<std::uint8_t> compress_fallback;
     const std::span<std::uint8_t> compress_scratch = AllocCodecScratch(
         scratch, kCodecHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
-    core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
-                                         static_cast<std::uint32_t>(raw.size()));
+    core::endian::WriteInt<std::uint32_t, false>(compress_scratch.data(),
+                                                 static_cast<std::uint32_t>(raw.size()));
     const int written = LZ4_compress_fast_extState(
         lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
         reinterpret_cast<char*>(compress_scratch.data() + kCodecHeaderBytes),
@@ -381,7 +381,7 @@ bool Lz4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
     {
         return false;
     }
-    const auto expected = core::ReadInt<std::uint32_t, false>(compressed.data());
+    const auto expected = core::endian::ReadInt<std::uint32_t, false>(compressed.data());
     if (expected == 0U)
     {
         return compressed.size() == kCodecHeaderBytes;
@@ -413,9 +413,10 @@ bool Lz4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state, std::span<const 
     {
         return false;
     }
-    const auto expected = core::ReadInt<std::uint32_t, false>(delta.data() + kDeltaSizeOffset);
+    const auto expected =
+        core::endian::ReadInt<std::uint32_t, false>(delta.data() + kDeltaSizeOffset);
     const auto page_bytes =
-        core::ReadInt<std::uint16_t, false>(delta.data() + kDeltaPageSizeOffset);
+        core::endian::ReadInt<std::uint16_t, false>(delta.data() + kDeltaPageSizeOffset);
     if (expected != state.size() || page_bytes != kDeltaPageBytes)
     {
         return false;

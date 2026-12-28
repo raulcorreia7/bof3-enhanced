@@ -1,6 +1,7 @@
 #include "console/memcard.h"
 
 #include "console/bus/console.h"
+#include "console/bus/event_sink.h"
 #include "console/kernel/kernel.h"
 #include "console/memcard_internal.h"
 #include "console/psyq/_abi.h"
@@ -10,6 +11,7 @@
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/endian.h"
+#include "base/math/math.h"
 #include "base/memory/memory.h"
 #include "base/os/os.h"
 
@@ -153,7 +155,7 @@ int FindFileSlot(std::span<const std::uint8_t> data, std::string_view name)
     for (std::size_t slot = 0; slot < kMemCardSlotCount; ++slot)
     {
         const std::uint8_t* entry = FramePtr(data, slot + 1);
-        if (core::ReadLe32(entry) == kBlockStateInUseFirst && SlotName(entry) == name)
+        if (core::endian::ReadLe32(entry) == kBlockStateInUseFirst && SlotName(entry) == name)
         {
             return static_cast<int>(slot);
         }
@@ -204,7 +206,7 @@ std::size_t CollectBlockChain(std::span<const std::uint8_t> data, int first_slot
     for (int slot = first_slot; slot >= 0 && std::cmp_less(slot, kMemCardSlotCount);)
     {
         const std::uint8_t* entry = FramePtr(data, static_cast<std::size_t>(slot) + 1);
-        const std::uint32_t state = core::ReadLe32(entry);
+        const std::uint32_t state = core::endian::ReadLe32(entry);
         const bool valid_state =
             count == 0 ? (state == kBlockStateInUseFirst)
                        : (state == kBlockStateInUseMid || state == kBlockStateInUseLast);
@@ -215,7 +217,7 @@ std::size_t CollectBlockChain(std::span<const std::uint8_t> data, int first_slot
         }
         visited |= bit;
         out[count++] = slot;
-        const std::uint16_t next = core::ReadLe16(entry + kDirNextOffset);
+        const std::uint16_t next = core::endian::ReadLe16(entry + kDirNextOffset);
         if (next == kNextBlockEnd || state == kBlockStateInUseLast)
         {
             break;
@@ -258,7 +260,7 @@ int AllocateFile(std::span<std::uint8_t> data, bool& dirty, std::string_view nam
     std::size_t found = 0;
     for (std::size_t slot = 0; slot < kMemCardSlotCount && found < blocks; ++slot)
     {
-        if ((core::ReadLe32(FramePtr(data, slot + 1)) & kBlockStateMask) == kBlockStateFree)
+        if ((core::endian::ReadLe32(FramePtr(data, slot + 1)) & kBlockStateMask) == kBlockStateFree)
         {
             free_slots[found++] = static_cast<int>(slot);
         }
@@ -400,12 +402,11 @@ void DiskCardStore::EnsureReady()
 CardReadStatus DiskCardStore::Read(int port, std::vector<std::uint8_t>& out)
 {
     const std::filesystem::path target = CardPath(port);
-    std::error_code ec;
-    if (target.empty() || !std::filesystem::exists(target, ec))
+    if (target.empty() || !core::fs::Exists(target))
     {
         return CardReadStatus::Missing;
     }
-    const auto bytes = core::ReadFileBytes(target, nullptr, kMemCardSize);
+    const auto bytes = core::fs::ReadFileBytes(target, nullptr, kMemCardSize);
     if (!bytes)
     {
         core::Log::Warn("memcard", R"(cannot read "{}"; using a blank card)", target.string());
@@ -423,7 +424,7 @@ bool DiskCardStore::Write(int port, std::span<const std::uint8_t> data)
         return true;
     }
     std::string error;
-    if (!core::WriteFileAtomic(target, data, &error))
+    if (!core::fs::WriteFileAtomic(target, data, &error))
     {
         core::Log::Warn("memcard", "{}", error);
         return false;
@@ -635,7 +636,7 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
     {
         const int slot = m_search.next_slot++;
         const std::uint8_t* entry = FramePtr(data, static_cast<std::size_t>(slot) + 1);
-        if (core::ReadLe32(entry) != kBlockStateInUseFirst)
+        if (core::endian::ReadLe32(entry) != kBlockStateInUseFirst)
         {
             continue;
         }
@@ -648,7 +649,7 @@ bool MemoryCards::AdvanceSearch(MemCardDirEntry& out_entry)
         core::memory::MemoryCopy(out_entry.name.data(), name.data(),
                                  std::min(name.size(), kDirNameCapacity));
         out_entry.attr = static_cast<std::int32_t>(kBlockStateInUseFirst);
-        out_entry.size = static_cast<std::int32_t>(core::ReadLe32(entry + kDirSizeOffset));
+        out_entry.size = static_cast<std::int32_t>(core::endian::ReadLe32(entry + kDirSizeOffset));
         return true;
     }
     m_search.active = false;
@@ -668,7 +669,7 @@ int MemoryCards::CreateCardFile(CardImage& card, int port, int existing_slot, st
     std::size_t available = 0U;
     for (std::size_t s = 0; s < kMemCardSlotCount; ++s)
     {
-        if ((core::ReadLe32(FramePtr(std::span<const std::uint8_t>(card.data), s + 1)) &
+        if ((core::endian::ReadLe32(FramePtr(std::span<const std::uint8_t>(card.data), s + 1)) &
              kBlockStateMask) == kBlockStateFree)
         {
             ++available;
@@ -1017,7 +1018,7 @@ int MemoryCards::Open(const char* devname, int flag)
     {
         return -1;
     }
-    const std::uint32_t size = core::ReadLe32(
+    const std::uint32_t size = core::endian::ReadLe32(
         FramePtr(std::span<const std::uint8_t>(card.data), static_cast<std::size_t>(slot) + 1) +
         kDirSizeOffset);
     return AllocFdSlot(parsed->port, slot, size, flag);
@@ -1143,7 +1144,7 @@ std::filesystem::path ResolveSaveDir(const std::filesystem::path& settings_dir, 
     {
         return cli_override;
     }
-    if (const char* env_dir = core::GetEnv("BOF3_SAVE_DIR");
+    if (const char* env_dir = core::os::GetEnv("BOF3_SAVE_DIR");
         env_dir != nullptr && env_dir[0] != '\0')
     {
         return {env_dir};

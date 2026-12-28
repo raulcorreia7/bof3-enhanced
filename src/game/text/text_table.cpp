@@ -44,7 +44,7 @@ std::optional<TextTable> IndexMessages(std::span<const std::uint8_t> bytes)
     {
         return std::nullopt;
     }
-    const std::size_t header = core::ReadLe16(bytes.data());
+    const std::size_t header = core::endian::ReadLe16(bytes.data());
     if (header < 2 || header % 2 != 0 || header > bytes.size())
     {
         return std::nullopt;
@@ -53,7 +53,7 @@ std::optional<TextTable> IndexMessages(std::span<const std::uint8_t> bytes)
     starts.reserve(header / 2);
     for (std::size_t pos = 0; pos < header; pos += 2)
     {
-        const auto offset = core::ReadLe16(bytes.data() + pos);
+        const auto offset = core::endian::ReadLe16(bytes.data() + pos);
         if (offset < header || offset > bytes.size())
         {
             return std::nullopt;
@@ -66,11 +66,11 @@ std::optional<TextTable> IndexMessages(std::span<const std::uint8_t> bytes)
 std::optional<std::vector<TextTable>> IndexResources(std::span<const std::uint8_t> bytes)
 {
     constexpr std::size_t kHeader = 8;
-    if (bytes.size() < kHeader || core::ReadLe32(bytes.data()) != kHeader)
+    if (bytes.size() < kHeader || core::endian::ReadLe32(bytes.data()) != kHeader)
     {
         return std::nullopt;
     }
-    const std::size_t split = core::ReadLe32(bytes.data() + sizeof(std::uint32_t));
+    const std::size_t split = core::endian::ReadLe32(bytes.data() + sizeof(std::uint32_t));
     if (split <= kHeader || split >= bytes.size() || split % sizeof(std::uint32_t) != 0)
     {
         return std::nullopt;

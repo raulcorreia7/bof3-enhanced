@@ -179,7 +179,7 @@ bool AutomaticCheckDue(const std::filesystem::path& data_dir, int frequency_hour
         return true;
     }
     std::string error;
-    const auto bytes = core::ReadFileBytes(CheckTimestampFile(data_dir), &error, 64U);
+    const auto bytes = core::fs::ReadFileBytes(CheckTimestampFile(data_dir), &error, 64U);
     if (!bytes || bytes->empty())
     {
         return true;
@@ -205,7 +205,7 @@ void RecordAutomaticCheck(const std::filesystem::path& data_dir, std::int64_t no
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
     std::string error;
-    (void)core::WriteFileAtomic(CheckTimestampFile(data_dir), bytes, &error);
+    (void)core::fs::WriteFileAtomic(CheckTimestampFile(data_dir), bytes, &error);
 }
 
 WindowAction NextWindowAction(Phase phase, bool window_open, bool window_attempted,

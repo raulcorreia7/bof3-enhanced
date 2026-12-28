@@ -2,13 +2,11 @@
 
 #include "console/cdrom/disc.h"
 #include "console/kernel/vsync.h"
-#include "console/spu/audio.h"
 
 #include "api/runtime/dev_room.h"
 #include "base/feature_flags.h"
 #include "base/log/sys_stats.h"
 #include "base/log/trace.h"
-#include "base/math/geometry.h"
 #include "base/math/math.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
@@ -26,25 +24,23 @@
 #include "platform/window/host.h"
 #include "runtime/encounter_tier_overrides.h"
 #include "runtime/game.h"
-#include "runtime/gameplay.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "scaling/formulas.h"
 #include "ui/menu/menu_contracts.h"
 #include "ui/screens/internal.h"
+#include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
 #include "ui/screens/text_layer.h"
+#include "ui/screens/update_prompt.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -59,8 +55,21 @@ namespace ui
 {
 using namespace runtime;
 
-OverlayState::OverlayState() = default;
-OverlayState::~OverlayState() = default;
+namespace detail
+{
+void ReleaseModStoreView(const OverlayState& ov) noexcept;
+}
+
+OverlayState::OverlayState()
+    : pocket_guide(std::make_unique<PocketGuideState>()),
+      update_prompt(std::make_unique<detail::UpdatePromptState>())
+{
+}
+
+OverlayState::~OverlayState()
+{
+    detail::ReleaseModStoreView(*this);
+}
 
 void SyncRestoredRng(runtime::Machine& machine, Settings* settings, bool vanilla)
 {
@@ -175,7 +184,7 @@ void RefreshRewindMetrics(OverlayState& ov) noexcept
             ov.cfg.host.machine != nullptr
                 ? ui::detail::VBlankSpanSeconds(
                       stats.oldest_vsync,
-                      std::max(stats.oldest_vsync, ov.cfg.host.machine->VSync()))
+                      core::math::Max(stats.oldest_vsync, ov.cfg.host.machine->VSync()))
                 : 0.0F;
     }
     else
@@ -203,8 +212,8 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
     RuntimeMetrics& m = ov.metrics;
     m.audio = ov.cfg.host.audio != nullptr ? ov.cfg.host.audio->Stats() : psx::AudioStats{};
     m.internal_res = vs.internal_res;
-    m.display_w = static_cast<std::uint32_t>(std::max(1, vp.disp_w));
-    m.display_h = static_cast<std::uint32_t>(std::max(1, vp.disp_h));
+    m.display_w = static_cast<std::uint32_t>(core::math::Max(1, vp.disp_w));
+    m.display_h = static_cast<std::uint32_t>(core::math::Max(1, vp.disp_h));
     m.gpu_batches = vs.gpu_batches;
     m.gpu_triangles = vs.gpu_triangles;
     m.gpu_hazard_flushes = vs.gpu_hazard_flushes;
@@ -295,7 +304,7 @@ HudVisibilityContext ResolveHudVisibilityContext(const OverlayState& ov) noexcep
 
 const platform::input::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
 {
-    if (ov.mode != OverlayMode::Hidden || ov.update_prompt.IsVisible())
+    if (ov.mode != OverlayMode::Hidden || ov.update_prompt->IsVisible())
     {
         return nullptr;
     }
@@ -377,7 +386,7 @@ OverlayFramePlan BuildOverlayFramePlan(const OverlayState& ov) noexcept
     const Settings* st = ov.cfg.host.settings;
     p.flash_damp = !p.boot_overlay && st != nullptr && st->flash_reduction;
     p.intro_fade = !p.boot_overlay && ov.intro_fade_active;
-    p.update_prompt = !p.boot_overlay && ov.update_prompt.IsVisible();
+    p.update_prompt = !p.boot_overlay && ov.update_prompt->IsVisible();
     p.title_settings =
         !p.boot_overlay && !p.modal_or_fade && ui::detail::ReadTitleMenu(ov).opacity > 0.0F;
     p.script_hud = p.active_gameplay && ov.mode == OverlayMode::Hidden &&
@@ -626,7 +635,7 @@ void UpdateLastInputDevice(OverlayState& ov, const platform::HostEvent& event) n
     const auto type = event.type;
     if (type == platform::HostEventType::GamepadButtonDown ||
         (type == platform::HostEventType::GamepadAxisMotion &&
-         std::abs(event.gamepad.value) > kAxisThreshold))
+         core::math::Abs(event.gamepad.value) > kAxisThreshold))
     {
         ov.last_input_gamepad = true;
     }
@@ -716,7 +725,7 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
     ov.ui_anim_sec += dt_sec;
     const float target = ov.mode == OverlayMode::MainMenu ? 1.0F : 0.0F;
     const float step = kGameWindowStepSpeedPerSec * dt_sec;
-    ov.menu_alpha = core::MoveTowards(ov.menu_alpha, target, step);
+    ov.menu_alpha = core::math::MoveTowards(ov.menu_alpha, target, step);
     if (ov.intro_fade_active)
     {
         ov.intro_fade_elapsed_sec += dt_sec;
@@ -727,7 +736,7 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
         toast.remaining_sec -= dt_sec;
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
-    ov.dragon_tier_pulse_sec = std::max(0.0F, ov.dragon_tier_pulse_sec - dt_sec);
+    ov.dragon_tier_pulse_sec = core::math::Max(0.0F, ov.dragon_tier_pulse_sec - dt_sec);
     ui::detail::TickSkinIdleEviction(ov, dt_sec);
     if (!ov.cfg.host.vanilla && ov.cfg.host.settings != nullptr &&
         ov.cfg.host.settings->developer_mode)
@@ -756,8 +765,8 @@ void DrawIntroFade(const OverlayState& ov)
     float alpha = 1.0F;
     if (ov.intro_fade_elapsed_sec > kIntroHoldSec)
     {
-        const float t =
-            core::Clamp((ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
+        const float t = core::math::Clamp(
+            (ov.intro_fade_elapsed_sec - kIntroHoldSec) / kIntroFadeSec, 0.0F, 1.0F);
         alpha = (1.0F - t) * (1.0F - t);
     }
     const ui::Canvas c(ov.active_backend, ui::detail::CurrentFrame(ov));
@@ -779,7 +788,7 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
     const ui::Canvas bg(ov.active_backend, frame, nullptr, ui::Layer::Background);
     bg.Fill(frame.game,
             ui::Color(ui::Color4(0.0F, 0.0F, 0.0F,
-                                 core::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
+                                 core::math::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
 bool FilterDesertCompassLines(runtime::InfoPanel& out) noexcept
@@ -888,7 +897,7 @@ HUDScene BuildHUDScene(OverlayState& ov, const OverlayFramePlan& plan, const Set
         .dev_room_interact_label = ui::detail::ResolveDevRoomInteractLabel(ov),
         .dragon_tier = plan.dragon_tier,
         .dragon_tier_base = st != nullptr ? st->cheats.world_tier : -1,
-        .dragon_tier_pulse = std::clamp(ov.dragon_tier_pulse_sec / 1.6F, 0.0F, 1.0F),
+        .dragon_tier_pulse = core::math::Clamp(ov.dragon_tier_pulse_sec / 1.6F, 0.0F, 1.0F),
         .cache = (ov.hud_cache ? ov.hud_cache : (ov.hud_cache = ui::MakeHUDDrawCache())).get(),
     };
 }
@@ -1028,21 +1037,21 @@ void DrawForcedConsoleCapture(OverlayState& ov)
 void DrawForcedPocketGuideCapture(OverlayState& ov, bool open_reader)
 {
     ui::detail::EnsureSkinAtlasLoaded(ov);
-    if (!ov.pocket_guide.initialized)
+    if (!ov.pocket_guide->initialized)
     {
         std::vector<std::filesystem::path> dirs;
         if (!ov.cfg.host.guides_dir.empty())
         {
             dirs.push_back(ov.cfg.host.guides_dir);
         }
-        ov.pocket_guide.Open(std::move(dirs), {});
+        ov.pocket_guide->Open(std::move(dirs), {});
     }
-    if (open_reader && !ov.pocket_guide.in_reader)
+    if (open_reader && !ov.pocket_guide->in_reader)
     {
-        ov.pocket_guide.OpenReader();
+        ov.pocket_guide->OpenReader();
     }
     const ui::Canvas c(ov.active_backend, ui::detail::CurrentFrame(ov));
-    ui::DrawPocketGuide(c, ov.pocket_guide, ui::detail::ActiveDevice(ov), ov.bindings,
+    ui::DrawPocketGuide(c, *ov.pocket_guide, ui::detail::ActiveDevice(ov), ov.bindings,
                         ui::detail::ActiveTheme(ov));
 }
 
@@ -1065,22 +1074,20 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
 {
     const BootPhase prev_phase = ov.boot_phase;
     ov.boot_phase = BootPhase::Picker;
-    ov.boot.title = ov.cfg.host.game != nullptr ? ov.cfg.host.game->title : "Breath of Fire III";
-    ov.boot.subtitle =
-        ov.cfg.host.game != nullptr
-            ? std::format("{} ({})", ov.cfg.host.game->region, ov.cfg.host.game->serial)
-            : std::string("USA (SLUS-00422)");
+    const auto* g = ov.cfg.host.game;
+    ov.boot.title = g != nullptr ? g->title : "Game";
+    ov.boot.subtitle = g != nullptr ? std::format("{} ({})", g->region, g->serial) : std::string();
     ov.boot.drag_over = s == "boot_drag";
     const bool err = s == "boot_error", ok = s == "boot_success";
-    ov.boot.validation = err  ? BootValidationKind::Error
-                         : ok ? BootValidationKind::Success
-                              : BootValidationKind::Warning;
-    ov.boot.validation_heading = err  ? "Last disc could not be found"
-                                 : ok ? "Disc verified"
-                                      : "Disc needed";
-    ov.boot.validation_detail = err  ? "Last disc could not be found: /games/bof3/old.cue"
-                                : ok ? "Breath of Fire III (USA, SLUS-00422)"
-                                     : "No Breath of Fire III disc was found.";
+    ov.boot.validation = err ? BootValidationKind::Error
+                             : (ok ? BootValidationKind::Success : BootValidationKind::Warning);
+    ov.boot.validation_heading =
+        err ? "Last disc could not be found" : (ok ? "Disc verified" : "Disc needed");
+    ov.boot.validation_detail =
+        err  ? "Last disc could not be found: /games/old.cue"
+        : ok ? (ov.boot.subtitle.empty() ? ov.boot.title
+                                         : std::format("{} ({})", ov.boot.title, ov.boot.subtitle))
+             : "No game disc was found.";
     if (ov.boot.recent_discs.empty())
     {
         ov.boot.recent_discs.push_back({"/games/bof3/Breath of Fire III (USA).cue",
@@ -1124,11 +1131,11 @@ void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
     demo_pad.SetAutoDim(st != nullptr ? st->touch_auto_dim : true);
     demo_pad.SetStickMode(analog ? platform::input::TouchStickMode::Analog
                                  : platform::input::TouchStickMode::DPad);
-    const core::Rect dpad = demo_pad.Layout().Rect(platform::input::TouchControl::DPad);
-    const core::Rect cross = demo_pad.Layout().Rect(platform::input::TouchControl::Cross);
-    const core::Vec2 dpad_pt =
-        analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
-               : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
+    const core::math::Rect dpad = demo_pad.Layout().Rect(platform::input::TouchControl::DPad);
+    const core::math::Rect cross = demo_pad.Layout().Rect(platform::input::TouchControl::Cross);
+    const core::math::Vec2 dpad_pt =
+        analog ? core::math::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
+               : core::math::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
     (void)demo_pad.FingerDown(1U, dpad_pt);
     (void)demo_pad.FingerDown(2U, cross.Centre());
     demo_pad.Latch();
@@ -1245,7 +1252,7 @@ ui::NavSample SampleHeldNav(OverlayState& ov)
         platform::HasKeyMod(platform::HostOs().CurrentKeyMod(), platform::KeyMod::Shift);
     const bool tab_nav_mode =
         ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::DevRoom ||
-        (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide.search_active);
+        (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide->search_active);
     if (tab_nav_mode && platform::HostOs().IsKeyDown(platform::ScanCode::Tab))
     {
         const auto direction = shift ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
@@ -1377,10 +1384,9 @@ void OnOverlayFrame(OverlayState& ov)
         return;
     }
     const std::uint64_t now_ns = platform::HostOs().TicksNs();
-    const float dt = ov.last_tick_ns == 0U
-                         ? kDefaultFrameDtSec
-                         : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
-                                       0.0F, kMaxFrameDtSec);
+    const auto raw_dt = static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec;
+    const float dt = ov.last_tick_ns == 0U ? kDefaultFrameDtSec
+                                           : core::math::Clamp(raw_dt, 0.0F, kMaxFrameDtSec);
     ov.last_tick_ns = now_ns;
     if (ov.cfg.host.input != nullptr)
     {
@@ -1531,7 +1537,7 @@ RebindKey ToRebindKey(const platform::KeyEventData& key)
 
 OverlayFocusOwner ResolveOverlayFocusOwner(const OverlayState& ov) noexcept
 {
-    if (ov.focus_owner == OverlayFocusOwner::UpdateBanner && ov.update_prompt.IsVisible())
+    if (ov.focus_owner == OverlayFocusOwner::UpdateBanner && ov.update_prompt->IsVisible())
     {
         return OverlayFocusOwner::UpdateBanner;
     }
@@ -1630,7 +1636,7 @@ void PollDragonTierTransition(OverlayState& ov)
         baseline_tier == ov.last_baseline_dragon_tier &&
         effective_tier != ov.last_effective_dragon_tier)
     {
-        const int clamped = std::clamp(effective_tier, 1, scaling::kWorldTierMax);
+        const int clamped = core::math::Clamp(effective_tier, 1, scaling::kWorldTierMax);
         const std::string_view roman = scaling::FormatDragonTierRoman(clamped);
         const ui::Color4 tint = (effective_tier >= 20)   ? ui::Color4{0.62F, 0.94F, 1.00F, 1.0F}
                                 : (effective_tier >= 15) ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
@@ -1763,8 +1769,8 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     }
     if (prev == OverlayMode::PocketGuide && next != OverlayMode::PocketGuide)
     {
-        ov.pocket_guide.FlushBookmarks();
-        ov.pocket_guide.search_active = false;
+        ov.pocket_guide->FlushBookmarks();
+        ov.pocket_guide->search_active = false;
     }
     if (next != OverlayMode::Console && next != OverlayMode::PocketGuide &&
         next != OverlayMode::DevRoom && ov.active_backend != nullptr)
@@ -1782,7 +1788,7 @@ void SyncOverlayInputLayer(const OverlayState& ov)
 {
     if (ov.cfg.host.input != nullptr)
     {
-        const bool overlay_active = IsInteractiveMode(ov.mode) || ov.update_prompt.IsVisible();
+        const bool overlay_active = IsInteractiveMode(ov.mode) || ov.update_prompt->IsVisible();
         ov.cfg.host.input->SetLayer(overlay_active ? InputLayer::Overlay : InputLayer::Game);
     }
 }
@@ -1912,7 +1918,7 @@ void OverlayController::Close()
     ov.text_revision = 0;
     ov.slot_operation.reset();
     ov.card_save = {};
-    ov.pocket_guide.FlushBookmarks();
+    ov.pocket_guide->FlushBookmarks();
     FlushPendingSettingsSave(ov, true, 0U);
     platform::gfx::SetOverlayHooks(nullptr);
     platform::SetHostEventListener(platform::HostEventPriority::Overlay, nullptr);
@@ -1944,8 +1950,8 @@ unsigned OverlayController::FastForwardSteps() const
     {
         return kUncappedFastForwardSubsteps;
     }
-    return core::Clamp(m_state->cfg.host.settings->fast_forward_speed, kMinFastForwardSpeed,
-                       kMaxFastForwardSpeed);
+    return core::math::Clamp(m_state->cfg.host.settings->fast_forward_speed, kMinFastForwardSpeed,
+                             kMaxFastForwardSpeed);
 }
 
 bool OverlayController::IsUncappedFastForward() const

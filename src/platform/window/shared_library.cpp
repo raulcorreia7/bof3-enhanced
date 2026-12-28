@@ -13,7 +13,7 @@ namespace platform
 void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out)
 {
     error_out.clear();
-    const std::string utf8 = core::PathUTF8(path);
+    const std::string utf8 = core::fs::PathUTF8(path);
     SDL_SharedObject* handle = SDL_LoadObject(utf8.c_str());
     if (handle == nullptr)
     {
@@ -22,7 +22,7 @@ void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_ou
         const std::filesystem::path fallback = detail::ResolveFallbackLibraryPath(path);
         if (!fallback.empty())
         {
-            const std::string fallback_utf8 = core::PathUTF8(fallback);
+            const std::string fallback_utf8 = core::fs::PathUTF8(fallback);
             handle = SDL_LoadObject(fallback_utf8.c_str());
             if (handle != nullptr)
             {

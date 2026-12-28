@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -55,7 +56,7 @@ constexpr char32_t kGlyphDefaultPlain = 0x21CE;
 std::string UTF8(char32_t cp)
 {
     std::string out;
-    core::AppendUTF8(out, cp);
+    core::string::AppendUTF8(out, cp);
     return out;
 }
 
@@ -185,17 +186,28 @@ const runtime::SkinUvRect* FindSkinGlyph(std::span<const runtime::SkinUvRect> ta
     return nullptr;
 }
 
-std::string_view GameChipLabel(const Chip& chip) noexcept
+template <typename T>
+concept ChipLike = requires(const T& chip) {
+    { std::string_view(chip.text) } noexcept;
+    { chip.color } -> std::convertible_to<Color32>;
+    { chip.keycap } -> std::convertible_to<bool>;
+    { chip.game_symbol_index } -> std::convertible_to<int>;
+    { std::string_view(chip.game_label) } noexcept;
+};
+
+template <ChipLike ChipT> std::string_view GameChipLabel(const ChipT& chip) noexcept
 {
-    return !chip.text.empty() ? std::string_view(chip.text) : std::string_view(chip.game_label);
+    const std::string_view text(chip.text);
+    return !text.empty() ? text : std::string_view(chip.game_label);
 }
 
-bool IsIconOnlyChip(const Chip& chip) noexcept
+template <ChipLike ChipT> bool IsIconOnlyChip(const ChipT& chip) noexcept
 {
     return !chip.keycap && chip.game_symbol_index < 0;
 }
 
-float GameChipWidth(const Canvas& c, const Chip& chip, float size, const ui::UITheme& theme)
+template <ChipLike ChipT>
+float GameChipWidthT(const Canvas& c, const ChipT& chip, float size, const ui::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -212,8 +224,9 @@ float GameChipWidth(const Canvas& c, const Chip& chip, float size, const ui::UIT
     return std::max(MeasureUIText(c, GameChipLabel(chip), size, theme, true).x + pad, min_w);
 }
 
-float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip,
-                   const ui::UITheme& theme)
+template <ChipLike ChipT>
+float DrawGameChipT(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipT& chip,
+                    const ui::UITheme& theme)
 {
     if (IsIconOnlyChip(chip))
     {
@@ -222,7 +235,7 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
         return t.x;
     }
     const auto sf = static_cast<float>(GameFontScale(c, size));
-    const float w = GameChipWidth(c, chip, size, theme);
+    const float w = GameChipWidthT(c, chip, size, theme);
     const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
                  std::floor(pos.y + chip_h)};
     DrawGameSubBox(c, r, theme, 1.0F, false, false);
@@ -244,7 +257,8 @@ float DrawGameChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Ch
     return w;
 }
 
-float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const Chip& chip)
+template <ChipLike ChipT>
+float DrawModernChipT(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipT& chip)
 {
     const Vec2 t = c.Measure(chip.text, size, true);
     if (chip.keycap)
@@ -260,6 +274,48 @@ float DrawModernChip(const Canvas& c, Vec2 pos, float chip_h, float size, const 
     }
     c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
     return t.x;
+}
+
+template <ChipLike ChipT>
+float ChipsWidthT(const Canvas& c, std::span<const ChipT> chips, float size,
+                  const ui::UITheme* ui_theme)
+{
+    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
+    float w = 0.0F;
+    const float spacing = size * kChipSpacingFrac;
+    for (const ChipT& chip : chips)
+    {
+        if (gs)
+        {
+            w += GameChipWidthT(c, chip, size, *ui_theme);
+        }
+        else
+        {
+            const float tw = c.Measure(chip.text, size, true).x;
+            w += chip.keycap
+                     ? std::max(tw + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac)
+                     : tw;
+        }
+        w += spacing;
+    }
+    return std::max(0.0F, w - spacing);
+}
+
+template <ChipLike ChipT>
+float DrawChipsT(const Canvas& c, Vec2 pos, float size, std::span<const ChipT> chips,
+                 const ui::UITheme* ui_theme)
+{
+    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
+    float x = pos.x;
+    const float chip_h = size * kChipHeightFrac;
+    const float spacing = size * kChipSpacingFrac;
+    for (const ChipT& chip : chips)
+    {
+        x += (gs ? DrawGameChipT(c, {x, pos.y}, chip_h, size, chip, *ui_theme)
+                 : DrawModernChipT(c, {x, pos.y}, chip_h, size, chip)) +
+             spacing;
+    }
+    return x - pos.x;
 }
 
 void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, Color4 label_col,
@@ -534,7 +590,7 @@ Chip KeyChip(std::string_view name)
         {"left", 0x2190, 2},
         {"right", 0x2192, 3},
     }};
-    const std::string lower = core::LowerAscii(name);
+    const std::string lower = core::string::LowerAscii(name);
     for (const KeyAlias& a : kArrows)
     {
         if (lower == a.lower)
@@ -590,7 +646,7 @@ std::vector<Chip> NavChips(NavKey key, Device device)
 std::vector<Chip> SpecChips(std::string_view spec, Device device)
 {
     std::vector<Chip> out;
-    for (const std::string_view part : core::SplitTrimmed(spec, '+', false))
+    for (const std::string_view part : core::string::SplitTrimmed(spec, '+', false))
     {
         out.push_back(device == Device::Keyboard ? KeyChip(part)
                                                  : PadChip(device, ParsePadToken(part)));
@@ -630,149 +686,13 @@ std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings, D
 float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
                  const ui::UITheme* ui_theme)
 {
-    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
-    float w = 0.0F;
-    const float spacing = size * kChipSpacingFrac;
-    for (const Chip& chip : chips)
-    {
-        if (gs)
-        {
-            w += GameChipWidth(c, chip, size, *ui_theme);
-        }
-        else
-        {
-            const float tw = c.Measure(chip.text, size, true).x;
-            w += chip.keycap
-                     ? std::max(tw + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac)
-                     : tw;
-        }
-        w += spacing;
-    }
-    return std::max(0.0F, w - spacing);
+    return ChipsWidthT(c, chips, size, ui_theme);
 }
 
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
                 const ui::UITheme* ui_theme)
 {
-    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
-    float x = pos.x;
-    const float chip_h = size * kChipHeightFrac;
-    const float spacing = size * kChipSpacingFrac;
-    for (const Chip& chip : chips)
-    {
-        x += (gs ? DrawGameChip(c, {x, pos.y}, chip_h, size, chip, *ui_theme)
-                 : DrawModernChip(c, {x, pos.y}, chip_h, size, chip)) +
-             spacing;
-    }
-    return x - pos.x;
-}
-
-float GameChipWidthView(const Canvas& c, const ChipView& chip, float size, const ui::UITheme& theme)
-{
-    if (!chip.keycap && chip.game_symbol_index < 0)
-    {
-        return c.Measure(chip.text, size, true).x;
-    }
-    const auto sf = static_cast<float>(GameFontScale(c, size));
-    const float pad = sf * kGameChipPadPx;
-    const float min_w = sf * kGameChipMinPx;
-    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
-        uv != nullptr)
-    {
-        return std::max((static_cast<float>(uv->width) * sf) + pad, min_w);
-    }
-    const std::string_view label = !chip.text.empty() ? chip.text : chip.game_label;
-    return std::max(MeasureUIText(c, label, size, theme, true).x + pad, min_w);
-}
-
-float DrawGameChipView(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipView& chip,
-                       const ui::UITheme& theme)
-{
-    if (!chip.keycap && chip.game_symbol_index < 0)
-    {
-        const Vec2 t = c.Measure(chip.text, size, true);
-        c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
-        return t.x;
-    }
-    const auto sf = static_cast<float>(GameFontScale(c, size));
-    const float w = GameChipWidthView(c, chip, size, theme);
-    const Rect r{std::floor(pos.x), std::floor(pos.y), std::floor(pos.x + w),
-                 std::floor(pos.y + chip_h)};
-    DrawGameSubBox(c, r, theme, 1.0F, false, false);
-    if (const runtime::SkinUvRect* uv = FindSkinGlyph(theme.font_symbols, chip.game_symbol_index);
-        uv != nullptr)
-    {
-        const float gw = static_cast<float>(uv->width) * sf;
-        const float gh = static_cast<float>(uv->height) * sf;
-        const float gx = std::floor(r.x0 + ((r.W() - gw) * kCenterFrac));
-        const float gy = std::floor(r.y0 + ((r.H() - gh) * kCenterFrac));
-        c.Image(theme.skin_tex, {gx, gy, gx + gw, gy + gh}, {uv->u0, uv->v0}, {uv->u1, uv->v1},
-                Color(theme.text_primary));
-        return w;
-    }
-    const std::string_view label = !chip.text.empty() ? chip.text : chip.game_label;
-    const Vec2 lt = MeasureUIText(c, label, size, theme, true);
-    DrawUIText(c, {r.x0 + ((r.W() - lt.x) * kCenterFrac), r.y0 + ((r.H() - lt.y) * kCenterFrac)},
-               size, theme.text_primary, 1.0F, label, theme, true);
-    return w;
-}
-
-float DrawModernChipView(const Canvas& c, Vec2 pos, float chip_h, float size, const ChipView& chip)
-{
-    const Vec2 t = c.Measure(chip.text, size, true);
-    if (chip.keycap)
-    {
-        const float radius = size * kKeycapRadiusFrac;
-        const float w = std::max(t.x + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac);
-        const Rect r{pos.x, pos.y, pos.x + w, pos.y + chip_h};
-        c.Fill(r, kKeycapFill, radius);
-        c.Border(r, kKeycapBorder, 1.0F, radius);
-        c.Text({pos.x + ((w - t.x) * kCenterFrac), pos.y + ((chip_h - t.y) * kCenterFrac)}, size,
-               chip.color, chip.text, true);
-        return w;
-    }
-    c.Text({pos.x, pos.y + ((chip_h - t.y) * kCenterFrac)}, size, chip.color, chip.text, true);
-    return t.x;
-}
-
-float ChipsWidthView(const Canvas& c, std::span<const ChipView> chips, float size,
-                     const ui::UITheme* ui_theme)
-{
-    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
-    float w = 0.0F;
-    const float spacing = size * kChipSpacingFrac;
-    for (const ChipView& chip : chips)
-    {
-        if (gs)
-        {
-            w += GameChipWidthView(c, chip, size, *ui_theme);
-        }
-        else
-        {
-            const float tw = c.Measure(chip.text, size, true).x;
-            w += chip.keycap
-                     ? std::max(tw + (size * kKeycapPadTotalFrac), size * kKeycapMinWidthFrac)
-                     : tw;
-        }
-        w += spacing;
-    }
-    return std::max(0.0F, w - spacing);
-}
-
-float DrawChipsView(const Canvas& c, Vec2 pos, float size, std::span<const ChipView> chips,
-                    const ui::UITheme* ui_theme)
-{
-    const bool gs = ui_theme != nullptr && ui_theme->HasGameStyle();
-    float x = pos.x;
-    const float chip_h = size * kChipHeightFrac;
-    const float spacing = size * kChipSpacingFrac;
-    for (const ChipView& chip : chips)
-    {
-        x += (gs ? DrawGameChipView(c, {x, pos.y}, chip_h, size, chip, *ui_theme)
-                 : DrawModernChipView(c, {x, pos.y}, chip_h, size, chip)) +
-             spacing;
-    }
-    return x - pos.x;
+    return DrawChipsT(c, pos, size, chips, ui_theme);
 }
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
@@ -793,7 +713,7 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
             continue;
         }
         const std::span<const ChipView> chips = stack.Span();
-        const float cw = ChipsWidthView(c, chips, size, ui_theme);
+        const float cw = ChipsWidthT(c, chips, size, ui_theme);
         const Vec2 lt = ui_theme != nullptr ? MeasureUIText(c, h.label, size, *ui_theme)
                                             : c.Measure(h.label, size);
         const float label_x = x + cw + label_gap;
@@ -803,7 +723,7 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
         }
         if (draw)
         {
-            DrawChipsView(c, {x, y}, size, chips, ui_theme);
+            DrawChipsT(c, {x, y}, size, chips, ui_theme);
             c.Note(ProbeKind::Value, "hint-key", {x, y, x + cw, y + row_h});
             DrawHintLabel(c, {label_x, y}, row_h, size, lt, label_col, h.label, ui_theme);
             c.Note(ProbeKind::Label, "hint-label", {label_x, y, label_x + lt.x, y + row_h});

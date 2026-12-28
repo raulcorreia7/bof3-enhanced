@@ -176,7 +176,7 @@ std::string ReadToken(std::string_view line, std::size_t& index)
 
 void ConsoleRegistry::Register(ConsoleCommand cmd)
 {
-    cmd.name = core::LowerAscii(core::TrimAscii(cmd.name));
+    cmd.name = core::string::LowerAscii(core::string::TrimAscii(cmd.name));
     if (cmd.name.empty())
     {
         return;
@@ -195,10 +195,10 @@ void ConsoleRegistry::Register(ConsoleCommand cmd)
 
 const ConsoleCommand* ConsoleRegistry::Find(std::string_view name) const noexcept
 {
-    const std::string_view trimmed = core::TrimAscii(name);
+    const std::string_view trimmed = core::string::TrimAscii(name);
     for (const ConsoleCommand& cmd : m_commands)
     {
-        if (core::EqualsIgnoreCaseAscii(cmd.name, trimmed))
+        if (core::string::EqualsIgnoreCaseAscii(cmd.name, trimmed))
         {
             return &cmd;
         }
@@ -270,7 +270,7 @@ CompletionResult ConsoleRegistry::CompleteCommandName(std::string_view prefix, b
     for (const ConsoleCommand& cmd : m_commands)
     {
         if (IsCommandAllowed(cmd, dev_mode, vanilla) &&
-            core::StartsWithIgnoreCaseAscii(cmd.name, prefix))
+            core::string::StartsWithIgnoreCaseAscii(cmd.name, prefix))
         {
             result.candidates.push_back(cmd.name);
         }
@@ -350,7 +350,7 @@ std::vector<ConsoleLine> ConsoleRegistry::FormatCategoryHelp(std::string_view ca
     for (const ConsoleCommand& cmd : m_commands)
     {
         if (IsCommandAllowed(cmd, dev_mode, vanilla) &&
-            core::EqualsIgnoreCaseAscii(cmd.category, category))
+            core::string::EqualsIgnoreCaseAscii(cmd.category, category))
         {
             PushLine(&lines, ConsoleSeverity::Info, FormatCommandSummaryLine(cmd));
         }
@@ -361,7 +361,7 @@ std::vector<ConsoleLine> ConsoleRegistry::FormatCategoryHelp(std::string_view ca
 std::vector<ConsoleLine> ConsoleRegistry::FormatHelp(std::string_view topic, bool dev_mode,
                                                      bool vanilla) const
 {
-    const std::string_view trimmed = core::TrimAscii(topic);
+    const std::string_view trimmed = core::string::TrimAscii(topic);
     if (trimmed.empty())
     {
         std::vector<ConsoleLine> lines;

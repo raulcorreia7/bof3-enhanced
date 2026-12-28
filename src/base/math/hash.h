@@ -9,7 +9,7 @@
 #include <string_view>
 #include <type_traits>
 
-namespace core
+namespace core::hash
 {
 
 inline constexpr std::uint64_t kFnv1a64OffsetBasis = 14695981039346656037ULL;
@@ -166,10 +166,11 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
         if (len >= kHalfWordBytes)
         {
             const std::size_t mid = (len >> 3U) << 2U;
-            a = (static_cast<std::uint64_t>(ReadLe32(p)) << detail::kHalfBits) | ReadLe32(p + mid);
-            b = (static_cast<std::uint64_t>(ReadLe32(p + len - kHalfWordBytes))
+            a = (static_cast<std::uint64_t>(core::endian::ReadLe32(p)) << detail::kHalfBits) |
+                core::endian::ReadLe32(p + mid);
+            b = (static_cast<std::uint64_t>(core::endian::ReadLe32(p + len - kHalfWordBytes))
                  << detail::kHalfBits) |
-                ReadLe32(p + len - kHalfWordBytes - mid);
+                core::endian::ReadLe32(p + len - kHalfWordBytes - mid);
         }
         else if (len > 0U)
         {
@@ -185,12 +186,14 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
             std::uint64_t see2 = seed;
             do
             {
-                seed = detail::MulMix64(ReadLe64(p) ^ detail::kFastSecret1,
-                                        ReadLe64(p + kWordBytes) ^ seed);
-                see1 = detail::MulMix64(ReadLe64(p + kChunkBytes) ^ detail::kFastSecret2,
-                                        ReadLe64(p + kChunkBytes + kWordBytes) ^ see1);
-                see2 = detail::MulMix64(ReadLe64(p + (2U * kChunkBytes)) ^ detail::kFastSecret3,
-                                        ReadLe64(p + (2U * kChunkBytes) + kWordBytes) ^ see2);
+                seed = detail::MulMix64(core::endian::ReadLe64(p) ^ detail::kFastSecret1,
+                                        core::endian::ReadLe64(p + kWordBytes) ^ seed);
+                see1 =
+                    detail::MulMix64(core::endian::ReadLe64(p + kChunkBytes) ^ detail::kFastSecret2,
+                                     core::endian::ReadLe64(p + kChunkBytes + kWordBytes) ^ see1);
+                see2 = detail::MulMix64(
+                    core::endian::ReadLe64(p + (2U * kChunkBytes)) ^ detail::kFastSecret3,
+                    core::endian::ReadLe64(p + (2U * kChunkBytes) + kWordBytes) ^ see2);
                 p += kStripeBytes;
                 rem -= kStripeBytes;
             } while (rem > kStripeBytes);
@@ -198,13 +201,13 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
         }
         while (rem > kChunkBytes)
         {
-            seed = detail::MulMix64(ReadLe64(p) ^ detail::kFastSecret1,
-                                    ReadLe64(p + kWordBytes) ^ seed);
+            seed = detail::MulMix64(core::endian::ReadLe64(p) ^ detail::kFastSecret1,
+                                    core::endian::ReadLe64(p + kWordBytes) ^ seed);
             p += kChunkBytes;
             rem -= kChunkBytes;
         }
-        a = ReadLe64(p + rem - kChunkBytes);
-        b = ReadLe64(p + rem - kWordBytes);
+        a = core::endian::ReadLe64(p + rem - kChunkBytes);
+        b = core::endian::ReadLe64(p + rem - kWordBytes);
     }
 
     a ^= detail::kFastSecret1;
@@ -220,4 +223,13 @@ inline constexpr std::uint64_t kLow32Mask = 0xFFFFFFFFULL;
     return FastHash64(AsBytes(text), seed);
 }
 
+} // namespace core::hash
+
+namespace core
+{
+// Reserved TUs (src/runtime/machine.cpp, tests/runtime/machine_test.cpp) stay untouched for t3x8.
+using hash::AsBytes;
+using hash::Fnv1a64;
+using hash::Fnv1a64Update;
+using hash::kFnv1a64OffsetBasis;
 } // namespace core

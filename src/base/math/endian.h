@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <concepts>
@@ -12,7 +11,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace core
+namespace core::endian
 {
 
 template <std::unsigned_integral T, bool BigEndian>
@@ -201,7 +200,7 @@ public:
         {
             return false;
         }
-        out = core::ReadLe<T>(m_data.data() + m_pos);
+        out = core::endian::ReadLe<T>(m_data.data() + m_pos);
         m_pos += sizeof(T);
         return true;
     }
@@ -274,7 +273,8 @@ private:
 inline void CopyLe16ToNative(std::span<const std::uint8_t> src_le,
                              std::span<std::uint16_t> dst) noexcept
 {
-    const std::size_t count = std::min(src_le.size() / sizeof(std::uint16_t), dst.size());
+    const std::size_t src_count = src_le.size() / sizeof(std::uint16_t);
+    const std::size_t count = src_count < dst.size() ? src_count : dst.size();
     if constexpr (std::endian::native == std::endian::little)
     {
         if (count > 0U)
@@ -291,4 +291,25 @@ inline void CopyLe16ToNative(std::span<const std::uint8_t> src_le,
     }
 }
 
-}
+} // namespace core::endian
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using endian::AppendLe;
+using endian::ByteReader;
+using endian::CopyLe16ToNative;
+using endian::ReadBe16;
+using endian::ReadBe24;
+using endian::ReadBe32;
+using endian::ReadLe;
+using endian::ReadLe16;
+using endian::ReadLe32;
+using endian::ReadLe64;
+using endian::TryReadLe;
+using endian::TryReadLe32;
+using endian::WriteLe;
+using endian::WriteLe16;
+using endian::WriteLe32;
+using endian::WriteLe64;
+} // namespace core

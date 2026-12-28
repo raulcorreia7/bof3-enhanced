@@ -1,11 +1,8 @@
 #pragma once
 
-#include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
-#include "engine/settings/settings_table.h"
 #include "ui/menu/menu_contracts.h" // IWYU pragma: export
 #include "ui/screens/menu.h"
-#include "ui/toolkit/localization.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -16,9 +13,15 @@
 #include <string_view>
 #include <vector>
 
+namespace runtime
+{
+class DynamicChoicesRegistry;
+struct Settings;
+} // namespace runtime
+
 namespace ui
 {
-
+class Localization;
 struct OverlayState;
 class PageBuilder;
 class PageRegistry;

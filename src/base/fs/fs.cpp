@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::fs
 {
 
 MappedFile::~MappedFile() noexcept
@@ -79,12 +79,12 @@ void MappedFile::Close() noexcept
 
 memory::UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode)
 {
-    return memory::UniqueFile(OpenFilePlatform(file_path, mode));
+    return memory::UniqueFile(core::os::OpenFilePlatform(file_path, mode));
 }
 
 bool SeekFile(std::FILE* file, std::int64_t offset)
 {
-    return SeekFilePlatform(file, offset);
+    return core::os::SeekFilePlatform(file, offset);
 }
 
 namespace
@@ -103,14 +103,15 @@ std::atomic<std::uint64_t> s_atomic_tmp_seq{0U};
 bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                        std::string* error_out)
 {
-    return ReplaceFileAtomicPlatform(from, to, error_out);
+    return core::os::ReplaceFileAtomicPlatform(from, to, error_out);
 }
 
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,
                     bool private_perms, std::string* error_out)
 {
-    memory::UniqueFile file = private_perms ? memory::UniqueFile(OpenPrivateWriteFilePlatform(path))
-                                            : OpenFile(path, "wb");
+    memory::UniqueFile file = private_perms
+                                  ? memory::UniqueFile(core::os::OpenPrivateWriteFilePlatform(path))
+                                  : OpenFile(path, "wb");
     if (!file)
     {
         SetError(error_out, "cannot open \"" + path.string() + "\" for writing");
@@ -158,6 +159,24 @@ bool WriteFileAtomicImpl(const std::filesystem::path& file_path, std::span<const
     return true;
 }
 
+} // namespace
+
+bool Exists(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    return std::filesystem::exists(path, ec) && !ec;
+}
+
+bool IsRegularFile(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec) && !ec;
+}
+
+bool IsDirectory(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) && !ec;
 }
 
 std::string PathUTF8(const std::filesystem::path& path)
@@ -186,12 +205,12 @@ bool EnsureParentDir(const std::filesystem::path& file_path, std::string* error_
 std::optional<std::vector<std::uint8_t>>
 ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out, std::size_t max_bytes)
 {
-    std::error_code ec;
-    if (std::filesystem::is_directory(file_path, ec))
+    if (IsDirectory(file_path))
     {
         SetError(error_out, "cannot read directory \"" + file_path.string() + "\"");
         return std::nullopt;
     }
+    std::error_code ec;
     const auto raw_size = std::filesystem::file_size(file_path, ec);
     if (ec)
     {
@@ -219,6 +238,18 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out, st
         return std::nullopt;
     }
     return bytes;
+}
+
+std::optional<std::string> ReadTextFile(const std::filesystem::path& file_path,
+                                        std::string* error_out, std::size_t max_bytes)
+{
+    const std::optional<std::vector<std::uint8_t>> bytes =
+        ReadFileBytes(file_path, error_out, max_bytes);
+    if (!bytes)
+    {
+        return std::nullopt;
+    }
+    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 }
 
 bool WriteFileAtomic(const std::filesystem::path& file_path, std::span<const std::uint8_t> data,
@@ -273,4 +304,4 @@ bool IsSafeRelativePath(std::string_view path, std::size_t max_chars) noexcept
     return true;
 }
 
-}
+} // namespace core::fs

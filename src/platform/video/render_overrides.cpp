@@ -1607,7 +1607,7 @@ std::optional<LightImpulsePreset> FindLightImpulsePreset(std::string_view name) 
 {
     for (const auto& [label, preset] : kImpulsePresetNames)
     {
-        if (core::EqualsIgnoreCaseAscii(name, label))
+        if (core::string::EqualsIgnoreCaseAscii(name, label))
         {
             return preset;
         }

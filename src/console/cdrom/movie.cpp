@@ -60,10 +60,10 @@ struct FrameBuffer
 bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
 {
     const std::uint8_t* user = raw + psx::kXaUserOffset;
-    const std::uint16_t magic = core::ReadLe16(user);
-    const std::uint16_t index = core::ReadLe16(user + kIndexOffset);
-    const std::uint16_t count = core::ReadLe16(user + kCountOffset);
-    const std::uint32_t number = core::ReadLe32(user + kNumberOffset);
+    const std::uint16_t magic = core::endian::ReadLe16(user);
+    const std::uint16_t index = core::endian::ReadLe16(user + kIndexOffset);
+    const std::uint16_t count = core::endian::ReadLe16(user + kCountOffset);
+    const std::uint32_t number = core::endian::ReadLe32(user + kNumberOffset);
     if (magic != kStreamMagic)
     {
         return false;

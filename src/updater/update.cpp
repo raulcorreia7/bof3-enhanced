@@ -335,7 +335,7 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
     {
         return std::nullopt;
     }
-    return core::TrimAscii(block.substr(content, end - content));
+    return core::string::TrimAscii(block.substr(content, end - content));
 }
 
 [[nodiscard]] std::optional<std::string_view> ExtractAtomEntryTag(std::string_view entry) noexcept
@@ -486,11 +486,11 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
 
 bool VerifySHA256(std::span<const std::byte> data, std::string_view expected_hex) noexcept
 {
-    if (!core::IsHexDigest(expected_hex, kSHA256HexLength, true))
+    if (!core::string::IsHexDigest(expected_hex, kSHA256HexLength, true))
     {
         return false;
     }
-    return core::Sha256::Hex(data) == core::LowerAscii(expected_hex);
+    return core::hash::Sha256::Hex(data) == core::string::LowerAscii(expected_hex);
 }
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
@@ -560,11 +560,12 @@ bool ParseChecksumLine(std::string_view line, std::string_view asset, std::strin
     {
         ++name_start;
     }
-    if (line.substr(name_start) != asset || !core::IsHexDigest(hash, kSHA256HexLength, true))
+    if (line.substr(name_start) != asset ||
+        !core::string::IsHexDigest(hash, kSHA256HexLength, true))
     {
         return false;
     }
-    hash_out = core::LowerAscii(hash);
+    hash_out = core::string::LowerAscii(hash);
     return true;
 }
 } // namespace
@@ -609,7 +610,7 @@ std::string_view ReleaseExecutableName() noexcept
 
 UpdateFetchFn MakeUpdateFetcher(bool custom_source)
 {
-    const char* override_curl = core::GetEnv("BOF3_CURL");
+    const char* override_curl = core::os::GetEnv("BOF3_CURL");
     if (override_curl != nullptr && override_curl[0] != '\0')
     {
         const platform::net::URLPolicy policy = custom_source
@@ -653,8 +654,9 @@ namespace
 [[nodiscard]] bool ResolveUpdateRepository(const UpdateSourceConfig& config,
                                            std::string& repository, std::string& error)
 {
-    repository = config.repository.empty() ? std::string(kDefaultUpdateRepository)
-                                           : std::string(core::TrimAscii(config.repository));
+    repository = config.repository.empty()
+                     ? std::string(kDefaultUpdateRepository)
+                     : std::string(core::string::TrimAscii(config.repository));
     if (!ValidRepository(repository))
     {
         error =
@@ -668,11 +670,12 @@ namespace
                                         std::string& error)
 {
     channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
-                                     : std::string(core::TrimAscii(config.channel));
-    channel = core::LowerAscii(channel);
+                                     : std::string(core::string::TrimAscii(config.channel));
+    channel = core::string::LowerAscii(channel);
     if (!IsValidUpdateChannel(channel))
     {
-        error = std::format(R"(update channel "{}" must be "stable", "beta", or "dev")", channel);
+        error = std::format(
+            R"(update channel "{}" must be "stable", "beta", "dev", or "prerelease")", channel);
         return false;
     }
     return true;
@@ -683,14 +686,14 @@ namespace
 {
     const std::string configured_target = config.target.empty()
                                               ? std::string(kDefaultUpdateTarget)
-                                              : std::string(core::TrimAscii(config.target));
-    if (core::LowerAscii(configured_target) == "auto")
+                                              : std::string(core::string::TrimAscii(config.target));
+    if (core::string::LowerAscii(configured_target) == "auto")
     {
         target = UpdateTargetTriple();
     }
     else
     {
-        target = core::LowerAscii(configured_target);
+        target = core::string::LowerAscii(configured_target);
         if (!KnownUpdateTarget(target))
         {
             error = std::format(R"(update target "{}" is not a supported release target)",
@@ -718,12 +721,12 @@ namespace
                                      const std::string& default_base, std::string& feed_url,
                                      std::string& download_base, std::string& error)
 {
-    feed_url = core::TrimAscii(config.feed_url);
+    feed_url = core::string::TrimAscii(config.feed_url);
     if (feed_url.empty())
     {
         feed_url = default_feed;
     }
-    download_base = core::TrimAscii(config.download_base);
+    download_base = core::string::TrimAscii(config.download_base);
     if (download_base.empty())
     {
         download_base = default_base;
@@ -924,7 +927,7 @@ std::optional<std::filesystem::path> StageArchive(const UpdateCheck& check,
     std::filesystem::path target = directory / check.asset_name;
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(body.data()), body.size());
-    if (!core::WriteFileAtomic(target, bytes, &error))
+    if (!core::fs::WriteFileAtomic(target, bytes, &error))
     {
         if (error.empty())
         {
@@ -995,7 +998,7 @@ std::optional<VerifiedArchive> FetchVerifiedArchive(const UpdateCheck& check,
     {
         progress(UpdatePhase::Verifying);
     }
-    if (core::Sha256::Hex(archive->body) != *expected_sha)
+    if (core::hash::Sha256::Hex(archive->body) != *expected_sha)
     {
         error = "downloaded archive failed SHA-256 verification";
         return std::nullopt;
@@ -1047,7 +1050,7 @@ UpdateStaged StageFailure(const UpdateCheck& check, const UpdateProgressFn& prog
 {
     if (!staged_dir.empty())
     {
-        core::RemoveDirectoryQuietly(staged_dir);
+        core::os::RemoveDirectoryQuietly(staged_dir);
     }
     if (progress)
     {
@@ -1066,7 +1069,7 @@ UpdateStaged StageFailure(const UpdateCheck& check, const UpdateProgressFn& prog
 CreateUpdateStagingDirectory(const std::filesystem::path& work_root, std::string& error)
 {
     std::filesystem::path staged_dir;
-    if (!core::CreateUniqueDirectory(work_root, "bof3-update-", staged_dir, &error))
+    if (!core::os::CreateUniqueDirectory(work_root, "bof3-update-", staged_dir, &error))
     {
         if (error.empty())
         {
@@ -1148,12 +1151,12 @@ constexpr std::size_t kPrTagAffixLen = 3U;
 
 [[nodiscard]] bool IsHexChar(char ch) noexcept
 {
-    return core::IsAsciiHex(ch);
+    return core::string::IsAsciiHex(ch);
 }
 
 [[nodiscard]] bool IsAsciiDigit(char ch) noexcept
 {
-    return core::IsAsciiDigit(ch);
+    return core::string::IsAsciiDigit(ch);
 }
 
 [[nodiscard]] bool LooksLikeHexToken(std::string_view token, std::size_t min_len) noexcept
@@ -1210,7 +1213,7 @@ constexpr std::size_t kPrTagAffixLen = 3U;
     while (pos < src.size())
     {
         std::size_t probe = pos;
-        if (core::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
+        if (core::string::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
         {
             break;
         }

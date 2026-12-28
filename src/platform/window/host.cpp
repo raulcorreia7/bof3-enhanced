@@ -386,7 +386,7 @@ void HandleSystemEvent(const SDL_Event& event)
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
     {
         constexpr int kCursorHideAxisThreshold = 8192;
-        if (std::abs(static_cast<int>(event.gaxis.value)) >= kCursorHideAxisThreshold)
+        if (core::math::Abs(static_cast<int>(event.gaxis.value)) >= kCursorHideAxisThreshold)
         {
             s_host.cursor_seen_ns = 0U;
             SDL_HideCursor();
@@ -479,14 +479,19 @@ bool IsHandheldOrGamescopeSession() noexcept
     return driver != nullptr && std::string_view(driver) == "kmsdrm";
 }
 
+bool EnvFlagTruthy(const char* name) noexcept
+{
+    return core::os::EnvFlagTruthy(name);
+}
+
 HostHardwareInfo ProbeHostHardware() noexcept
 {
     return {
         .logical_cpus = SDL_GetNumLogicalCPUCores(),
         .system_ram_mib = SDL_GetSystemRAM(),
-        .steam_deck = core::EnvFlagTruthy("SteamDeck") || core::EnvFlagTruthy("SteamOS") ||
-                      core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
-                      core::EnvFlagTruthy("STEAM_GAMEPADUI") ||
+        .steam_deck = core::os::EnvFlagTruthy("SteamDeck") || core::os::EnvFlagTruthy("SteamOS") ||
+                      core::os::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+                      core::os::EnvFlagTruthy("STEAM_GAMEPADUI") ||
                       gfx::QueryGpuFeatureCapabilities().adapter == gfx::GpuAdapterClass::SteamDeck,
     };
 }
@@ -549,7 +554,7 @@ bool IsWindowlessVideoDriver() noexcept
     };
     return is_windowless(SDL_GetCurrentVideoDriver()) ||
            is_windowless(SDL_GetHint(SDL_HINT_VIDEO_DRIVER)) ||
-           is_windowless(core::GetEnv(SDL_HINT_VIDEO_DRIVER));
+           is_windowless(core::os::GetEnv(SDL_HINT_VIDEO_DRIVER));
 }
 
 bool InitHostVideo(bool headless)
@@ -562,7 +567,7 @@ bool InitHostVideo(bool headless)
         s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
-    core::SetCPUFeatures({
+    core::os::SetCPUFeatures({
         .sse2 = SDL_HasSSE2(),
         .sse4_1 = SDL_HasSSE41(),
         .avx2 = SDL_HasAVX2(),
@@ -613,25 +618,25 @@ bool SoftwareRendering() noexcept
 
 std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
 {
-    const std::string_view trimmed = core::TrimAscii(text);
-    if (core::EqualsIgnoreCaseAscii(trimmed, "auto"))
+    const std::string_view trimmed = core::string::TrimAscii(text);
+    if (core::string::EqualsIgnoreCaseAscii(trimmed, "auto"))
     {
         return RendererMode::Auto;
     }
-    if (core::EqualsIgnoreCaseAscii(trimmed, "vulkan"))
+    if (core::string::EqualsIgnoreCaseAscii(trimmed, "vulkan"))
     {
         return RendererMode::Vulkan;
     }
     if constexpr (core::kSupportsGlesRenderer)
     {
-        if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
-            core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
-            core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
+        if (core::string::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
+            core::string::EqualsIgnoreCaseAscii(trimmed, "gles") ||
+            core::string::EqualsIgnoreCaseAscii(trimmed, "opengl"))
         {
             return RendererMode::OpenGLES;
         }
     }
-    if (core::EqualsIgnoreCaseAscii(trimmed, "software"))
+    if (core::string::EqualsIgnoreCaseAscii(trimmed, "software"))
     {
         return RendererMode::Software;
     }
@@ -708,7 +713,7 @@ std::optional<RendererMode> ResolveRequestedRenderer(std::optional<RendererMode>
     {
         return RendererMode::Auto;
     }
-    const std::string_view trimmed = core::TrimAscii(env_value);
+    const std::string_view trimmed = core::string::TrimAscii(env_value);
     if (trimmed.empty())
     {
         return RendererMode::Auto;
@@ -751,7 +756,7 @@ namespace
         error_out = (err != nullptr && err[0] != '\0') ? err : "driver unavailable";
         return nullptr;
     }
-    if (core::EqualsIgnoreCaseAscii(active, "software"))
+    if (core::string::EqualsIgnoreCaseAscii(active, "software"))
     {
         error_out = "driver resolved to software rasterizer";
         return nullptr;
@@ -943,7 +948,7 @@ static bool InitRenderer()
     s_host.active_renderer = ActiveRendererBackend::None;
     s_host.active_renderer_name.clear();
     const std::optional<RendererMode> resolved =
-        ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
+        ResolveRequestedRenderer(s_host.preferred_renderer, core::os::GetEnv("BOF3_RENDERER"));
     if (!resolved.has_value())
     {
         s_host.last_init_error =
@@ -1004,7 +1009,7 @@ bool InitHostPlatform()
     }
     if (!s_host.headless_mode)
     {
-        core::ConfigureCurrentThreadForPacing();
+        core::os::ConfigureCurrentThreadForPacing();
         (void)SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
     }
     s_host.event_watch_installed = SDL_AddEventWatch(OnAppEvent, nullptr);
@@ -1242,8 +1247,8 @@ void SetHostWindowSizeInPixels(int width, int height)
         density = 1.0F;
     }
     SDL_SetWindowSize(s_host.window.get(),
-                      core::RoundAwayFromZero(static_cast<float>(width) / density),
-                      core::RoundAwayFromZero(static_cast<float>(height) / density));
+                      core::math::RoundAwayFromZero(static_cast<float>(width) / density),
+                      core::math::RoundAwayFromZero(static_cast<float>(height) / density));
     SDL_SyncWindow(s_host.window.get());
     if (SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h))
     {
@@ -1325,12 +1330,10 @@ std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir)
 
 std::filesystem::path ResolveConfigDir(std::string_view config_name, std::string_view extra_marker)
 {
-    std::error_code ec;
     std::filesystem::path exe_dir = ExecutableDir();
-    if (!exe_dir.empty() &&
-        (std::filesystem::exists(exe_dir / "portable.txt", ec) ||
-         std::filesystem::exists(exe_dir / std::format("{}.toml", config_name), ec) ||
-         (!extra_marker.empty() && std::filesystem::exists(exe_dir / extra_marker, ec))))
+    if (!exe_dir.empty() && (core::fs::Exists(exe_dir / "portable.txt") ||
+                             core::fs::Exists(exe_dir / std::format("{}.toml", config_name)) ||
+                             (!extra_marker.empty() && core::fs::Exists(exe_dir / extra_marker))))
     {
         return exe_dir;
     }
@@ -1356,7 +1359,7 @@ bool SaveCapturedFramePNG(const std::filesystem::path& path, bool composite)
     const core::memory::UniqueMalloc<unsigned char> rgb(
         composite ? platform::gfx::AllocCapturedCompositeFrame(w, h)
                   : platform::gfx::AllocCapturedFrame(w, h));
-    if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
+    if (!rgb || w <= 0 || h <= 0 || !core::fs::EnsureParentDir(path))
     {
         return false;
     }
@@ -1379,11 +1382,11 @@ bool SaveVRAMPpm(const std::filesystem::path& path, int* width_out, int* height_
     {
         *height_out = h;
     }
-    if (!rgb || w <= 0 || h <= 0 || !core::EnsureParentDir(path))
+    if (!rgb || w <= 0 || h <= 0 || !core::fs::EnsureParentDir(path))
     {
         return false;
     }
-    const core::memory::UniqueFile out = core::OpenFile(path, "wb");
+    const core::memory::UniqueFile out = core::fs::OpenFile(path, "wb");
     if (!out)
     {
         return false;
@@ -1413,7 +1416,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         return;
     }
-    core::SleepPreciseNs(sleep_ns);
+    core::os::SleepPreciseNs(sleep_ns);
 }
 
 bool IsHighHzInterpolationEnabled() noexcept
@@ -1434,15 +1437,15 @@ std::int64_t ComputeHighHzPresentIntervalNs(bool high_rate_present, std::int64_t
     {
         return 0;
     }
-    const double console_hz = static_cast<double>(core::FrameClock::kNsPerSecond) /
+    const double console_hz = static_cast<double>(core::clock::FrameClock::kNsPerSecond) /
                               static_cast<double>(vblank_duration_ns);
-    if (display_hz <= console_hz * core::kIdleInterpolationRefreshMargin)
+    if (display_hz <= console_hz * core::clock::kIdleInterpolationRefreshMargin)
     {
         return 0;
     }
     return std::max<std::int64_t>(
         kMinPresentIntervalNs,
-        std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / display_hz));
+        std::llround(static_cast<double>(core::clock::FrameClock::kNsPerSecond) / display_hz));
 }
 
 using SteadyTp = std::chrono::steady_clock::time_point;
@@ -1462,7 +1465,7 @@ std::int64_t ClampWaitToPresentNs(std::int64_t wait_ns, bool idle_present,
     }
     const std::int64_t to_present = NsBetween(now, next_present);
     // Never let an already-elapsed present deadline zero out the sleep to the next VBlank.
-    return to_present > 0 ? std::min(wait_ns, to_present) : wait_ns;
+    return to_present > 0 ? core::math::Min(wait_ns, to_present) : wait_ns;
 }
 
 SteadyTp AdvanceNextPresentTime(SteadyTp current, SteadyTp present_start,
@@ -1486,9 +1489,10 @@ void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp ne
     const std::int64_t wait_ns = ClampWaitToPresentNs(
         plan.clock_plan.time_to_next_tick_ns - NsBetween(plan.sim_start, present_end),
         plan.idle_present, plan.present_interval_ns, next_present, present_end);
-    const std::int64_t max_sleep_ns =
-        plan.present_interval_ns > 0 ? std::max(vblank_ns, plan.present_interval_ns) : vblank_ns;
-    const auto sleep_ns = core::Clamp<std::int64_t>(wait_ns, 0, max_sleep_ns);
+    const std::int64_t max_sleep_ns = plan.present_interval_ns > 0
+                                          ? core::math::Max(vblank_ns, plan.present_interval_ns)
+                                          : vblank_ns;
+    const auto sleep_ns = core::math::Clamp<std::int64_t>(wait_ns, 0, max_sleep_ns);
     if (sleep_ns > 0)
     {
         SleepPacedNs(sleep_ns);
@@ -1508,7 +1512,7 @@ std::optional<std::int64_t> SoftwareIdlePresentWaitNs(bool driver_vsync, bool id
     {
         return std::nullopt;
     }
-    return core::Clamp<std::int64_t>(to_present, 0, present_interval_ns);
+    return core::math::Clamp<std::int64_t>(to_present, 0, present_interval_ns);
 }
 
 bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp next_present,
@@ -1535,7 +1539,7 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp ne
     const std::int64_t wait_ns =
         ClampWaitToPresentNs(plan.clock_plan.time_to_next_tick_ns, plan.idle_present,
                              plan.present_interval_ns, next_present, plan.sim_start);
-    SleepPacedNs(core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns));
+    SleepPacedNs(core::math::Clamp<std::int64_t>(wait_ns, 0, vblank_ns));
     return true;
 }
 
@@ -1551,7 +1555,8 @@ bool TrySkipIdleForVBlank(PacedPlan& out, bool driver_vsync, std::int64_t vblank
     out.present = false;
     if (out.clock_plan.time_to_next_tick_ns > 0)
     {
-        SleepPacedNs(core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns));
+        SleepPacedNs(
+            core::math::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns));
         out.slept = true;
     }
     return true;
@@ -1583,18 +1588,19 @@ void TraceTickEnd(const PacedTickTiming& timing)
 }
 
 PacedLoop::PacedLoop(bool is_pal) noexcept
-    : m_clock(is_pal ? core::VideoStandard::Pal : core::VideoStandard::Ntsc),
+    : m_clock(is_pal ? core::clock::VideoStandard::Pal : core::clock::VideoStandard::Ntsc),
       m_prev_clock_tp(std::chrono::steady_clock::now()), m_prev_frame_tp(m_prev_clock_tp)
 {
 }
 
 void PacedLoop::SetFrameLimit(int mode) noexcept
 {
-    const bool valid =
-        mode == core::kFrameLimitFollowVsync || mode == core::kFrameLimitAdaptive ||
-        mode == core::kFrameLimitUnlimited ||
-        (mode >= core::kMinExplicitFrameLimitFps && mode <= core::kMaxExplicitFrameLimitFps);
-    const int normalized = valid ? mode : core::kFrameLimitFollowVsync;
+    const bool valid = mode == core::clock::kFrameLimitFollowVsync ||
+                       mode == core::clock::kFrameLimitAdaptive ||
+                       mode == core::clock::kFrameLimitUnlimited ||
+                       (mode >= core::clock::kMinExplicitFrameLimitFps &&
+                        mode <= core::clock::kMaxExplicitFrameLimitFps);
+    const int normalized = valid ? mode : core::clock::kFrameLimitFollowVsync;
     if (normalized != m_frame_limit)
     {
         m_frame_limit = normalized;
@@ -1633,7 +1639,7 @@ int ResolveHarmonicVsyncHalfRatio(double display_hz, double console_hz) noexcept
     for (const int k : kHalfRatios)
     {
         const double target_hz = (static_cast<double>(k) * 0.5) * console_hz;
-        if (std::abs(display_hz - target_hz) / target_hz <= kVsyncLockSkewLimit)
+        if (core::math::Abs(display_hz - target_hz) / target_hz <= kVsyncLockSkewLimit)
         {
             return k;
         }
@@ -1655,8 +1661,8 @@ bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, i
                          double display_hz, double console_hz, std::int64_t dt_ns,
                          std::int64_t vblank_ns) noexcept
 {
-    const bool vsync_mode =
-        frame_limit == core::kFrameLimitFollowVsync || frame_limit == core::kFrameLimitAdaptive;
+    const bool vsync_mode = frame_limit == core::clock::kFrameLimitFollowVsync ||
+                            frame_limit == core::clock::kFrameLimitAdaptive;
     if (!driver_vsync || idle_present || speed != 1U || !vsync_mode || display_hz <= 0.0 ||
         console_hz <= 0.0 || vblank_ns <= 0)
     {
@@ -1696,8 +1702,8 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     {
         ResetClock();
     }
-    m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
-                                                   : core::VideoStandard::Ntsc);
+    m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::clock::VideoStandard::Pal
+                                                   : core::clock::VideoStandard::Ntsc);
     const auto now = std::chrono::steady_clock::now();
     RefreshDisplayHzCache();
     out.sim_start = now;
@@ -1710,7 +1716,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_first_frame = false;
 
     CORE_ZONE_SCOPED_N("PacedLoop::BeginTick");
-    const unsigned mult = std::max(1U, speed);
+    const unsigned mult = core::math::Max(1U, speed);
     if (uncapped)
     {
         m_clock.Reset();
@@ -1742,7 +1748,7 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
                               std::int64_t vblank_ns) const noexcept
 {
     const double console_hz =
-        static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+        static_cast<double>(core::clock::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
     constexpr double kMaxHighHzPresentHz = 360.0;
     if (allow_idle_present && m_decoupled_render)
     {
@@ -1753,12 +1759,12 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
         return;
     }
     if (allow_idle_present && IsHighHzInterpolationEnabled() &&
-        m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin)
+        m_display_hz > console_hz * core::clock::kIdleInterpolationRefreshMargin)
     {
-        const double target_hz = std::min(m_display_hz, kMaxHighHzPresentHz);
+        const double target_hz = core::math::Min(m_display_hz, kMaxHighHzPresentHz);
         out.present_interval_ns = std::max<std::int64_t>(
             kMinPresentIntervalNs,
-            std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
+            std::llround(static_cast<double>(core::clock::FrameClock::kNsPerSecond) / target_hz));
         out.idle_present = true;
         if (TrySkipIdleForVBlank(out, false, vblank_ns))
         {
@@ -1772,7 +1778,7 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
     if (out.vblanks == 0U && out.clock_plan.time_to_next_tick_ns > 0)
     {
         const auto wait_ns =
-            core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns);
+            core::math::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns);
         SleepPacedNs(wait_ns);
         out.slept = true;
     }
@@ -1797,7 +1803,7 @@ void PacedLoop::SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexce
     std::int64_t wait_ns =
         ClampWaitToPresentNs(out.clock_plan.time_to_next_tick_ns, out.idle_present,
                              out.present_interval_ns, m_next_present_tp, out.sim_start);
-    wait_ns = core::Clamp<std::int64_t>(
+    wait_ns = core::math::Clamp<std::int64_t>(
         wait_ns, 0,
         m_decoupled_render && out.present_interval_ns > 0 ? out.present_interval_ns : vblank_ns);
     if (wait_ns > 0)
@@ -1811,18 +1817,18 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
                                  std::int64_t vblank_ns)
 {
     auto target_hz = static_cast<double>(m_frame_limit);
-    if (m_frame_limit == core::kFrameLimitAdaptive)
+    if (m_frame_limit == core::clock::kFrameLimitAdaptive)
     {
-        target_hz = m_display_hz > 0.0 ? m_display_hz : core::kDefaultDisplayRefreshHz;
+        target_hz = m_display_hz > 0.0 ? m_display_hz : core::clock::kDefaultDisplayRefreshHz;
     }
     out.present_interval_ns = std::max<std::int64_t>(
         kMinPresentIntervalNs,
-        std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
+        std::llround(static_cast<double>(core::clock::FrameClock::kNsPerSecond) / target_hz));
     const double console_hz =
-        static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+        static_cast<double>(core::clock::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
     const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     const bool idle_allowed =
-        high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
+        high_rate_present && target_hz > console_hz * core::clock::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
@@ -1855,18 +1861,20 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
 {
     m_clock.SetSpeedRatio(1, 1);
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
-    const double console_hz = vblank_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
-                                                  static_cast<double>(vblank_ns)
-                                            : core::kDefaultDisplayRefreshHz;
+    const double console_hz = vblank_ns > 0
+                                  ? static_cast<double>(core::clock::FrameClock::kNsPerSecond) /
+                                        static_cast<double>(vblank_ns)
+                                  : core::clock::kDefaultDisplayRefreshHz;
     const bool driver_vsync = platform::gfx::IsDriverVsyncActive();
     // Under driver VSync at 1x speed, limit catch-up to 1 tick so a single host jitter
     // blip does not trigger a 2-VBlank burst that misses the next VBlank too.
     m_clock.SetMaxCatchupTicks((speed == 1U && driver_vsync) ? 1U : kPlanCatchupTicks);
     const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     const bool will_idle_present =
-        high_rate_present && m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin;
-    const bool vsync_mode =
-        m_frame_limit == core::kFrameLimitFollowVsync || m_frame_limit == core::kFrameLimitAdaptive;
+        high_rate_present &&
+        m_display_hz > console_hz * core::clock::kIdleInterpolationRefreshMargin;
+    const bool vsync_mode = m_frame_limit == core::clock::kFrameLimitFollowVsync ||
+                            m_frame_limit == core::clock::kFrameLimitAdaptive;
     const int harmonic_k =
         (!m_clock.IsPaused() && mult == 1U && driver_vsync && speed == 1U && vsync_mode)
             ? ResolveHarmonicVsyncHalfRatio(m_display_hz, console_hz)
@@ -1875,7 +1883,8 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     if (harmonic_k > 0 && m_display_hz > 0.0 && vblank_ns > 0)
     {
         const std::int64_t display_period_ns = std::max<std::int64_t>(
-            1, std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / m_display_hz));
+            1, std::llround(static_cast<double>(core::clock::FrameClock::kNsPerSecond) /
+                            m_display_hz));
         const bool dt_in_window =
             dt_ns >= (display_period_ns / 2) && dt_ns <= ((display_period_ns * 3) / 2);
         if (dt_in_window && harmonic_k == 2 && !will_idle_present)
@@ -1905,11 +1914,11 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
                       ? static_cast<unsigned>(std::min<std::uint64_t>(scaled, kMaxBatchVBlanks))
                       : 0U;
     out.driver_vsync = driver_vsync;
-    if (m_frame_limit == core::kFrameLimitFollowVsync)
+    if (m_frame_limit == core::clock::kFrameLimitFollowVsync)
     {
         PlanFollowVsync(out, allow_idle_present, driver_vsync, vblank_ns);
     }
-    else if (m_frame_limit == core::kFrameLimitUnlimited)
+    else if (m_frame_limit == core::clock::kFrameLimitUnlimited)
     {
         PlanUnlimited(out, allow_idle_present, vblank_ns);
     }
@@ -1940,7 +1949,7 @@ std::chrono::steady_clock::time_point PacedLoop::PresentFrame(gfx::IHostVideo& v
     const std::int64_t pace_interval_ns =
         plan.driver_vsync || plan.idle_present
             ? plan.present_interval_ns
-            : std::max(plan.present_interval_ns, m_clock.VBlankDurationNs());
+            : core::math::Max(plan.present_interval_ns, m_clock.VBlankDurationNs());
     const SteadyTp anchor = plan.driver_vsync ? present_end : present_start;
     m_next_present_tp = AdvanceNextPresentTime(m_next_present_tp, anchor, pace_interval_ns);
     return present_end;
@@ -1954,7 +1963,7 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
     {
         return false;
     }
-    if (m_frame_limit == core::kFrameLimitFollowVsync)
+    if (m_frame_limit == core::clock::kFrameLimitFollowVsync)
     {
         return !plan.driver_vsync;
     }
@@ -1981,7 +1990,7 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
         return;
     }
     const auto wait_ns =
-        core::Clamp<std::int64_t>(NsBetween(sim_end, next_present), 0, interval_ns);
+        core::math::Clamp<std::int64_t>(NsBetween(sim_end, next_present), 0, interval_ns);
     if (wait_ns > 0)
     {
         core::PauseScope paused;
@@ -1996,7 +2005,7 @@ std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan, std::int64_
     {
         return plan.present_interval_ns;
     }
-    return std::max(plan.present_interval_ns, vblank_ns);
+    return core::math::Max(plan.present_interval_ns, vblank_ns);
 }
 
 float ElapsedMs(std::chrono::steady_clock::time_point from,
@@ -2017,10 +2026,10 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
     const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha
-            ? core::Clamp(plan.clock_plan.alpha +
-                              (static_cast<double>(NsBetween(plan.sim_start, present_start)) /
-                               static_cast<double>(vblank_ns)),
-                          0.0, 1.0)
+            ? core::math::Clamp(plan.clock_plan.alpha +
+                                    (static_cast<double>(NsBetween(plan.sim_start, present_start)) /
+                                     static_cast<double>(vblank_ns)),
+                                0.0, 1.0)
             : plan.clock_plan.alpha;
     platform::gfx::SetMotionInterpolationAlpha(
         interp_fractional ? static_cast<float>(live_alpha) : 0.0F, interp_fractional);
@@ -2059,13 +2068,13 @@ PacedTickTiming PacedLoop::EndTick(gfx::IHostVideo& video, const PacedPlan& plan
     const float tick_sim_ms = ElapsedMs(plan.sim_start, sim_end);
     const float tick_input_step_ms =
         plan.input_polled && plan.vblanks > 0U
-            ? std::max(0.0F, ElapsedMs(plan.input_done, plan.sim_start))
+            ? core::math::Max(0.0F, ElapsedMs(plan.input_done, plan.sim_start))
             : 0.0F;
     if (!plan.present)
     {
         m_pending_vblanks += plan.vblanks;
         m_pending_sim_ms += tick_sim_ms;
-        m_pending_input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms);
+        m_pending_input_step_ms = core::math::Max(m_pending_input_step_ms, tick_input_step_ms);
         const PacedTickTiming timing{.sim_ms = tick_sim_ms,
                                      .input_step_ms = tick_input_step_ms,
                                      .pace_ms = ElapsedMs(present_end, after_tp),
@@ -2077,7 +2086,7 @@ PacedTickTiming PacedLoop::EndTick(gfx::IHostVideo& video, const PacedPlan& plan
     const PacedTickTiming timing{
         .total_ms = ElapsedMs(m_prev_frame_tp, after_tp),
         .sim_ms = m_pending_sim_ms + tick_sim_ms,
-        .input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms),
+        .input_step_ms = core::math::Max(m_pending_input_step_ms, tick_input_step_ms),
         .present_wall_ms = ElapsedMs(present_start, present_end),
         .pace_ms = ElapsedMs(sim_end, present_start) + ElapsedMs(present_end, after_tp),
         .vblanks = m_pending_vblanks + plan.vblanks,

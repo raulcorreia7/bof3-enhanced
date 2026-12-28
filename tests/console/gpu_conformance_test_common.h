@@ -262,7 +262,7 @@ struct RefGPU
         const int d = kPs1Dither[(s.py / scale) & 3][(s.px / scale) & 3];
         for (int& c : rgb8)
         {
-            c = core::Clamp(c + d, 0, 255);
+            c = core::math::Clamp(c + d, 0, 255);
         }
     }
 

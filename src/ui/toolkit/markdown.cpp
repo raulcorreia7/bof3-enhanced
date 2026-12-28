@@ -120,7 +120,7 @@ constexpr float kMatchPassiveAlpha = 0.14F;
 
 std::uint64_t HashUTF8(std::string_view text) noexcept
 {
-    return core::FastHash64(text);
+    return core::hash::FastHash64(text);
 }
 
 std::uint32_t AppendPool(std::string& pool, std::string_view text)
@@ -283,7 +283,7 @@ void EnterCodeBlock(ParseContext& ctx, const MD_BLOCK_CODE_DETAIL* code)
     blk.depth = static_cast<std::uint8_t>(ctx.quote_depth);
     if (code != nullptr)
     {
-        const std::string_view lang = core::TrimAscii(MdAttrView(code->lang));
+        const std::string_view lang = core::string::TrimAscii(MdAttrView(code->lang));
         if (!lang.empty())
         {
             blk.lang_offset = AppendPool(ctx.doc->text_pool, lang);
@@ -372,7 +372,7 @@ void DispatchEnterBlock(ParseContext& ctx, MD_BLOCKTYPE type, void* detail)
     {
         ctx.pending_li_block = false;
         const auto* h = static_cast<const MD_BLOCK_H_DETAIL*>(detail);
-        const unsigned lvl = h != nullptr ? core::Clamp(h->level, 1U, kMaxHeadingLevel) : 1U;
+        const unsigned lvl = h != nullptr ? core::math::Clamp(h->level, 1U, kMaxHeadingLevel) : 1U;
         ctx.StartBlock({.kind = MdBlockKind::Heading,
                         .heading_level = static_cast<std::uint8_t>(lvl),
                         .depth = static_cast<std::uint8_t>(ctx.quote_depth)});
@@ -719,8 +719,8 @@ MdCallout DetectBlockCallout(const MarkdownDocument& doc, const MdBlock& blk)
     {
         return MdCallout::None;
     }
-    const std::string lower =
-        core::LowerAscii(core::TrimAscii(GatherSpanText(doc, blk.span_start, blk.span_count)));
+    const std::string lower = core::string::LowerAscii(
+        core::string::TrimAscii(GatherSpanText(doc, blk.span_start, blk.span_count)));
     if (lower.starts_with("summary:") || lower.starts_with("note:"))
     {
         return MdCallout::Summary;
@@ -1254,7 +1254,7 @@ private:
     float m_y = 0.0F;
 };
 
-void DrawTaskCheckbox(const ui::Canvas& canvas, const core::Rect& box, bool checked,
+void DrawTaskCheckbox(const ui::Canvas& canvas, const core::math::Rect& box, bool checked,
                       const ui::UITheme& theme)
 {
     canvas.Fill(box, ui::Color(checked ? theme.accent : theme.code_bg, kTaskFillAlpha),
@@ -1265,7 +1265,7 @@ void DrawTaskCheckbox(const ui::Canvas& canvas, const core::Rect& box, bool chec
     {
         return;
     }
-    const std::array<core::Vec2, 3> check = {{
+    const std::array<core::math::Vec2, 3> check = {{
         {box.x0 + (box.W() * kCheckX0), box.y0 + (box.H() * kCheckY0)},
         {box.x0 + (box.W() * kCheckX1), box.y0 + (box.H() * kCheckY1)},
         {box.x0 + (box.W() * kCheckX2), box.y0 + (box.H() * kCheckY2)},
@@ -1273,7 +1273,7 @@ void DrawTaskCheckbox(const ui::Canvas& canvas, const core::Rect& box, bool chec
     canvas.Polyline(check, ui::Color(theme.backdrop, 1.0F), kCheckStrokeW, false);
 }
 
-void DrawImageRun(const ui::Canvas& canvas, const core::Rect& dst, const MarkdownLayout& lay,
+void DrawImageRun(const ui::Canvas& canvas, const core::math::Rect& dst, const MarkdownLayout& lay,
                   const MdLayoutRun& run, const ui::UITheme& theme)
 {
     const std::string_view url = lay.RunURL(run);
@@ -1324,7 +1324,7 @@ void DrawTextRun(const ui::Canvas& canvas, float rx, float ry, const MarkdownLay
     }
 }
 
-void DrawTableRowBg(const ui::Canvas& canvas, const core::Rect& dst, const MdLayoutRun& run,
+void DrawTableRowBg(const ui::Canvas& canvas, const core::math::Rect& dst, const MdLayoutRun& run,
                     const ui::UITheme& theme)
 {
     if (run.header)
@@ -1337,8 +1337,8 @@ void DrawTableRowBg(const ui::Canvas& canvas, const core::Rect& dst, const MdLay
     }
 }
 
-bool DrawBlockSurfaceRun(const ui::Canvas& canvas, const core::Rect& dst, const MdLayoutRun& run,
-                         const ui::UITheme& theme)
+bool DrawBlockSurfaceRun(const ui::Canvas& canvas, const core::math::Rect& dst,
+                         const MdLayoutRun& run, const ui::UITheme& theme)
 {
     switch (run.kind)
     {
@@ -1377,7 +1377,7 @@ void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const Markdow
 {
     const float rx = base_x + run.x;
     const float ry = line_y + run.y_offset;
-    const core::Rect dst{rx, ry, rx + run.w, ry + run.h};
+    const core::math::Rect dst{rx, ry, rx + run.w, ry + run.h};
     if (DrawBlockSurfaceRun(canvas, dst, run, theme))
     {
         return;
@@ -1419,7 +1419,7 @@ bool LineMatchesLower(const MarkdownLayout& lay, const MdLayoutLine& line, std::
         return false;
     }
     const std::string_view plain = lay.LinePlainText(line);
-    return !plain.empty() && core::LowerAscii(plain).contains(lower_q);
+    return !plain.empty() && core::string::LowerAscii(plain).contains(lower_q);
 }
 
 } // namespace
@@ -1505,11 +1505,11 @@ std::string_view MarkdownLayout::LinePlainText(const MdLayoutLine& line) const n
 
 std::uint64_t ComputeMarkdownThemeSignature(const ui::UITheme& theme) noexcept
 {
-    std::uint64_t h = core::kFnv1a64OffsetBasis;
-    h = core::Fnv1a64UpdateLe64(h, static_cast<std::uint64_t>(theme.ui_font));
-    h = core::Fnv1a64UpdateByte(h, theme.HasGameStyle() ? 1U : 0U);
-    h = core::Fnv1a64UpdateByte(h, theme.UsesSkinFont() ? 1U : 0U);
-    h = core::Fnv1a64UpdateByte(h, theme.game_skin ? 1U : 0U);
+    std::uint64_t h = core::hash::kFnv1a64OffsetBasis;
+    h = core::hash::Fnv1a64UpdateLe64(h, static_cast<std::uint64_t>(theme.ui_font));
+    h = core::hash::Fnv1a64UpdateByte(h, theme.HasGameStyle() ? 1U : 0U);
+    h = core::hash::Fnv1a64UpdateByte(h, theme.UsesSkinFont() ? 1U : 0U);
+    h = core::hash::Fnv1a64UpdateByte(h, theme.game_skin ? 1U : 0U);
     return h;
 }
 
@@ -1587,7 +1587,7 @@ std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout, std::string_v
     {
         return matches;
     }
-    const std::string lower_q = core::LowerAscii(query);
+    const std::string lower_q = core::string::LowerAscii(query);
     for (std::size_t i = 0U; i < layout.lines.size(); ++i)
     {
         if (LineMatchesLower(layout, layout.lines[i], lower_q))
@@ -1600,7 +1600,7 @@ std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout, std::string_v
 
 namespace
 {
-void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float draw_y,
+void DrawMarkdownLine(const ui::Canvas& canvas, const core::math::Rect& area, float draw_y,
                       const MarkdownLayout& layout, const MdLayoutLine& line,
                       const ui::UITheme& theme, std::string_view lower_q, bool is_active)
 {
@@ -1621,7 +1621,7 @@ void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float dr
 }
 } // namespace
 
-void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
+void DrawMarkdown(const ui::Canvas& canvas, const core::math::Rect& area, float scroll_y,
                   const MarkdownLayout& layout, const ui::UITheme& theme,
                   std::string_view search_query, int active_match_line)
 {
@@ -1630,7 +1630,7 @@ void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll
         return;
     }
     const std::string lower_q =
-        search_query.empty() ? std::string{} : core::LowerAscii(search_query);
+        search_query.empty() ? std::string{} : core::string::LowerAscii(search_query);
     const float view_top = std::max(0.0F, scroll_y);
     const float view_bot = view_top + area.H();
     canvas.PushClipRect(area, true);

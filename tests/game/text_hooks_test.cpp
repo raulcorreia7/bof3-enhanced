@@ -141,7 +141,7 @@ void TestArchive()
     bytes[0] = 1;
     std::ranges::copy(std::string_view("MATH_TBL"), bytes.begin() + 8);
     bytes[16] = static_cast<std::uint8_t>(kPayload.size());
-    core::WriteLe32(bytes.data() + 20, kBase);
+    core::endian::WriteLe32(bytes.data() + 20, kBase);
     std::ranges::copy(kPayload, bytes.begin() + psx::kSectorSize);
     auto* ram = psx::HostPointer(kBase);
     CHECK(ram != nullptr);

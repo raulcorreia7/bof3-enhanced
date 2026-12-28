@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -494,4 +494,4 @@ SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& binary_p
     return result;
 }
 
-} // namespace core
+} // namespace core::os

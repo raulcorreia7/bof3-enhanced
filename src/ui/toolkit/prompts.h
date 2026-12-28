@@ -15,14 +15,6 @@
 namespace ui
 {
 
-enum class Device : std::uint8_t
-{
-    Keyboard,
-    PlayStation,
-    Xbox,
-    Switch,
-};
-
 struct Chip
 {
     std::string text;

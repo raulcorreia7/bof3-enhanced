@@ -391,7 +391,7 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
         [] { return static_cast<int>(core::Log::GetLevel()); },
         [&ov](int idx)
         {
-            const auto lvl = static_cast<core::LogLevel>(core::Clamp(idx, 0, 3));
+            const auto lvl = static_cast<core::LogLevel>(core::math::Clamp(idx, 0, 3));
             core::Log::SetLevel(lvl);
             if (ov.cfg.host.settings != nullptr)
             {
@@ -1324,8 +1324,8 @@ void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
         {
             return;
         }
-        const auto idx =
-            static_cast<std::size_t>(std::clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
+        const auto idx = static_cast<std::size_t>(
+            core::math::Clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
         ov.cfg.host.settings->update_channel = std::string(kChannels[idx]);
         SaveCurrentSettings(ov);
     };

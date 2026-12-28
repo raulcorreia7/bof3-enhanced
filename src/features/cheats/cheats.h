@@ -75,7 +75,7 @@ public:
         }
         m_enabled = false;
         m_restore_party_pending = false;
-        m_max_zenny_pending = false;
+        m_max_currency_pending = false;
     }
 
     void SetRngMode(int mode) noexcept
@@ -116,15 +116,17 @@ public:
         m_enabled = true;
     }
 
-    void RequestMaxZenny() noexcept
+    void RequestMaxCurrency() noexcept
     {
         if (m_hardcore_locked)
         {
             return;
         }
-        m_max_zenny_pending = true;
+        m_max_currency_pending = true;
         m_enabled = true;
     }
+
+    void RequestMaxZenny() noexcept { RequestMaxCurrency(); }
 
     void BeforeFrame();
 
@@ -145,7 +147,7 @@ private:
     bool m_enabled = false;
     bool m_hardcore_locked = false;
     bool m_restore_party_pending = false;
-    bool m_max_zenny_pending = false;
+    bool m_max_currency_pending = false;
 };
 
 [[nodiscard]] int NextCheatMultiplier(int current) noexcept;

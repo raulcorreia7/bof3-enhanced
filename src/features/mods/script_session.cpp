@@ -1,6 +1,7 @@
 #include "features/mods/script_session.h"
 
 #include "api/runtime/dev_room.h"
+#include "api/runtime/mod_ui.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
@@ -12,9 +13,6 @@
 #include "features/mods/script/records.h"
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>
@@ -69,17 +67,17 @@ MenuBindings BindMenu(ModManager& manager, std::size_t index)
             { return AppendSetting(manager.Items()[index].pack.mod.value(), row); }};
 }
 
-ui::Color32 PackRgb(std::uint32_t rgb, std::uint8_t alpha) noexcept
+std::uint32_t PackRgb(std::uint32_t rgb, std::uint8_t alpha) noexcept
 {
     constexpr unsigned kRed = 16U;
     constexpr unsigned kGreen = 8U;
-    return ui::Rgba32(static_cast<std::uint8_t>(rgb >> kRed),
-                      static_cast<std::uint8_t>(rgb >> kGreen), static_cast<std::uint8_t>(rgb),
-                      alpha);
+    return runtime::PackModRgba32(static_cast<std::uint8_t>(rgb >> kRed),
+                                  static_cast<std::uint8_t>(rgb >> kGreen),
+                                  static_cast<std::uint8_t>(rgb), alpha);
 }
 
-void PaintRect(const ui::Canvas& canvas, const DrawCommand& command, float x, float y, float w,
-               float h, float scale, ui::Color32 color)
+void PaintRect(const runtime::IModCanvas& canvas, const DrawCommand& command, float x, float y,
+               float w, float h, float scale, std::uint32_t color)
 {
     constexpr float kMaxFont = 96.0F;
     if (command.text.empty())
@@ -91,9 +89,9 @@ void PaintRect(const ui::Canvas& canvas, const DrawCommand& command, float x, fl
                 command.text, command.bold, command.outline);
 }
 
-void PaintShape(const ui::Canvas& canvas, const DrawCommand& command, float x, float y, float w,
-                float h, float x2, float y2, float x3, float y3, float scale, ui::Color32 color,
-                int& clip_depth)
+void PaintShape(const runtime::IModCanvas& canvas, const DrawCommand& command, float x, float y,
+                float w, float h, float x2, float y2, float x3, float y3, float scale,
+                std::uint32_t color, int& clip_depth)
 {
     constexpr float kMaxFont = 96.0F;
     switch (command.kind)
@@ -138,11 +136,11 @@ void PaintShape(const ui::Canvas& canvas, const DrawCommand& command, float x, f
     }
 }
 
-void Paint(const ui::Canvas& canvas, const DrawCommand& command, int& clip_depth)
+void Paint(const runtime::IModCanvas& canvas, const DrawCommand& command, int& clip_depth)
 {
     constexpr float kWidth = 1280.0F;
     constexpr float kHeight = 720.0F;
-    const auto safe = canvas.Frame().Safe();
+    const auto safe = canvas.CanvasFrame().safe;
     const float scale = std::min(safe.W() / kWidth, safe.H() / kHeight);
     const float ox = safe.x0 + ((safe.W() - (kWidth * scale)) / 2.0F);
     const float oy = safe.y0 + ((safe.H() - (kHeight * scale)) / 2.0F);
@@ -175,7 +173,7 @@ std::uint32_t FallbackToastColor(std::string_view style) noexcept
     {
         return kSuccessRgb;
     }
-    return ui::kWhite;
+    return runtime::kModColorWhite;
 }
 
 void CopyResultText(std::string_view text, char* out, std::size_t cap) noexcept
@@ -294,7 +292,7 @@ struct ScriptSession::Impl final : public modding::IModActions
     };
 
     explicit Impl(const modding::ScriptBridge& bridge,
-                  std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
+                  std::shared_ptr<runtime::IModLocalization> localization = nullptr);
     ~Impl() override;
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
@@ -305,8 +303,10 @@ struct ScriptSession::Impl final : public modding::IModActions
     void Load(ModManager& manager, std::uint32_t seed);
     void Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed);
     void Action(std::string_view id, std::size_t setting);
-    void Render(const ui::Canvas& canvas) const;
+    void Render(const runtime::IModCanvas& canvas) const;
     void SaveStorage() override;
+    [[nodiscard]] std::vector<std::byte> SerializeModStorage() const;
+    bool RestoreModStorage(std::span<const std::byte> blob);
 
     [[nodiscard]] bool Visible() const
     {
@@ -414,12 +414,15 @@ struct ScriptSession::Impl final : public modding::IModActions
              std::uint32_t seed);
 
     const modding::ScriptBridge& m_bridge;
-    std::shared_ptr<ui::LocalizationLayers> m_localization;
+    std::shared_ptr<runtime::IModLocalization> m_localization;
     ScriptHostCallbacks m_callbacks;
     std::vector<modding::HookSpec> m_specs;
     modding::ModScriptRuntime m_runtime;
     std::unique_ptr<modding::Vm> m_repl_vm;
     std::filesystem::path m_storage_dir;
+    std::map<std::string, std::string, std::less<>> m_slot_storage;
+    bool m_has_slot_storage = false;
+    bool m_needs_full_reload = false;
     std::map<std::string, PackAssetSource, std::less<>> m_pack_assets;
     std::vector<RegisteredDevRecord> m_ext_records;
     std::deque<RegisteredDevStation> m_ext_stations;
@@ -446,7 +449,7 @@ void ScriptSession::Impl::SetHostCallbacks(ScriptHostCallbacks callbacks)
 }
 
 ScriptSession::Impl::Impl(const ScriptBridge& bridge,
-                          std::shared_ptr<ui::LocalizationLayers> localization)
+                          std::shared_ptr<runtime::IModLocalization> localization)
     : m_bridge(bridge), m_localization(std::move(localization)), m_specs(bridge.specs())
 {
     for (const char* event :
@@ -579,12 +582,17 @@ void ScriptSession::Impl::RestoreModExtensions(ModExtensionSnapshot snapshot)
 
 std::string ScriptSession::Impl::LoadStoredData(std::string_view id) const
 {
+    if (m_has_slot_storage)
+    {
+        const auto it = m_slot_storage.find(id);
+        return it == m_slot_storage.end() ? std::string{} : it->second;
+    }
     const auto path = StorageFilePath(m_storage_dir, id);
     if (path.empty())
     {
         return {};
     }
-    const auto bytes = core::ReadFileBytes(path);
+    const auto bytes = core::fs::ReadFileBytes(path);
     if (!bytes)
     {
         return {};
@@ -592,8 +600,158 @@ std::string ScriptSession::Impl::LoadStoredData(std::string_view id) const
     return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
+namespace
+{
+constexpr std::array<std::byte, 4> kSlotStorageMagic{std::byte{'M'}, std::byte{'S'}, std::byte{'T'},
+                                                     std::byte{'R'}};
+constexpr std::uint32_t kSlotStorageVersion = 1U;
+constexpr std::uint32_t kMaxSlotStorageEntries = 1024U;
+constexpr std::size_t kMaxSlotStorageBytes = 16UZ * 1024UZ * 1024UZ;
+
+void AppendU32(std::vector<std::byte>& out, std::uint32_t value)
+{
+    out.push_back(static_cast<std::byte>(value & 0xFFU));
+    out.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
+    out.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
+    out.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
+}
+
+void AppendBytes(std::vector<std::byte>& out, std::string_view text)
+{
+    AppendU32(out, static_cast<std::uint32_t>(text.size()));
+    const auto* raw = reinterpret_cast<const std::byte*>(text.data());
+    out.insert(out.end(), raw, raw + text.size());
+}
+
+bool ReadU32(std::span<const std::byte> blob, std::size_t& offset, std::uint32_t& out)
+{
+    if (blob.size() - offset < 4UZ)
+    {
+        return false;
+    }
+    out = std::to_integer<std::uint32_t>(blob[offset]) |
+          (std::to_integer<std::uint32_t>(blob[offset + 1UZ]) << 8U) |
+          (std::to_integer<std::uint32_t>(blob[offset + 2UZ]) << 16U) |
+          (std::to_integer<std::uint32_t>(blob[offset + 3UZ]) << 24U);
+    offset += 4UZ;
+    return true;
+}
+
+bool ReadString(std::span<const std::byte> blob, std::size_t& offset, std::string& out)
+{
+    std::uint32_t len = 0U;
+    if (!ReadU32(blob, offset, len) || len > blob.size() - offset)
+    {
+        return false;
+    }
+    out.assign(reinterpret_cast<const char*>(blob.data() + offset), len);
+    offset += len;
+    return true;
+}
+} // namespace
+
+std::vector<std::byte> ScriptSession::Impl::SerializeModStorage() const
+{
+    std::map<std::string, std::string, std::less<>> entries;
+    for (const auto& info : m_runtime.LoadedMods())
+    {
+        const auto* vm = m_runtime.FindVm(info.id);
+        if (vm == nullptr)
+        {
+            continue;
+        }
+        std::string encoded = vm->SerializeStorage();
+        if (!encoded.empty())
+        {
+            entries.insert_or_assign(info.id, std::move(encoded));
+        }
+    }
+    std::vector<std::byte> out(kSlotStorageMagic.begin(), kSlotStorageMagic.end());
+    AppendU32(out, kSlotStorageVersion);
+    AppendU32(out, static_cast<std::uint32_t>(entries.size()));
+    for (const auto& [id, data] : entries)
+    {
+        AppendBytes(out, id);
+        AppendBytes(out, data);
+    }
+    return out;
+}
+
+bool ScriptSession::Impl::RestoreModStorage(std::span<const std::byte> blob)
+{
+    if (blob.empty())
+    {
+        m_has_slot_storage = false;
+        m_slot_storage.clear();
+        return true;
+    }
+    if (blob.size() < 12UZ || blob.size() > kMaxSlotStorageBytes ||
+        std::memcmp(blob.data(), kSlotStorageMagic.data(), kSlotStorageMagic.size()) != 0)
+    {
+        return false;
+    }
+    std::size_t offset = kSlotStorageMagic.size();
+    std::uint32_t version = 0U;
+    std::uint32_t count = 0U;
+    if (!ReadU32(blob, offset, version) || version != kSlotStorageVersion ||
+        !ReadU32(blob, offset, count) || count > kMaxSlotStorageEntries)
+    {
+        return false;
+    }
+    std::map<std::string, std::string, std::less<>> parsed;
+    for (std::uint32_t i = 0U; i < count; ++i)
+    {
+        std::string id;
+        std::string data;
+        if (!ReadString(blob, offset, id) || !ReadString(blob, offset, data))
+        {
+            return false;
+        }
+        parsed.insert_or_assign(std::move(id), std::move(data));
+    }
+    if (offset != blob.size())
+    {
+        return false;
+    }
+    m_has_slot_storage = true;
+    m_slot_storage = std::move(parsed);
+    for (const auto& info : m_runtime.LoadedMods())
+    {
+        auto* vm = m_runtime.FindVm(info.id);
+        if (vm == nullptr)
+        {
+            continue;
+        }
+        const auto it = m_slot_storage.find(info.id);
+        (void)vm->RestoreStorage(it == m_slot_storage.end() ? std::string_view{}
+                                                            : std::string_view(it->second));
+    }
+    return true;
+}
+
 void ScriptSession::Impl::SaveStorage()
 {
+    if (m_has_slot_storage)
+    {
+        for (const auto& info : m_runtime.LoadedMods())
+        {
+            const auto* vm = m_runtime.FindVm(info.id);
+            if (vm == nullptr)
+            {
+                continue;
+            }
+            const std::string encoded = vm->SerializeStorage();
+            if (encoded.empty())
+            {
+                m_slot_storage.erase(info.id);
+            }
+            else
+            {
+                m_slot_storage.insert_or_assign(info.id, encoded);
+            }
+        }
+        return;
+    }
     if (m_storage_dir.empty())
     {
         return;
@@ -616,7 +774,7 @@ void ScriptSession::Impl::SaveStorage()
             continue;
         }
         std::string error;
-        if (!core::WriteFileAtomic(path, core::AsBytes(encoded), &error))
+        if (!core::fs::WriteFileAtomic(path, core::hash::AsBytes(encoded), &error))
         {
             core::Log::Warn("mods", "pack={} failed to save storage: {}", info.id, error);
         }
@@ -634,7 +792,7 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
                          bool allow_internals, std::uint64_t rng_seed,
                          const std::vector<HookSpec>& specs, IModActions* actions,
                          const ScriptBridge& bridge,
-                         const std::shared_ptr<ui::LocalizationLayers>& localization,
+                         const std::shared_ptr<runtime::IModLocalization>& localization,
                          MenuBindings menu)
 {
     constexpr std::size_t kMiB = 1024UZ * 1024;
@@ -662,7 +820,21 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
         .menu = std::move(menu),
         .lookup = [layers = localization](std::string_view key)
         { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
-        .valid_text = &ui::Localization::ValidEntry,
+        .valid_text = &runtime::ValidLocalizationEntryUi,
+    };
+}
+
+ModLoadRequest MakeModLoadRequest(const ModPack& pack, const Manifest& mod, const VmConfig& config)
+{
+    return ModLoadRequest{
+        .id = pack.id,
+        .version = mod.version.value_or("0"),
+        .control_source = ControlSource(pack),
+        .settings_source = Source(pack, "settings.luau"),
+        .data_source = Source(pack, "data.luau"),
+        .data_updates_source = Source(pack, "data-updates.luau"),
+        .data_final_fixes_source = Source(pack, "data-final-fixes.luau"),
+        .config = config,
     };
 }
 
@@ -688,20 +860,19 @@ bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::
         .paths = {mod.internals.begin(), mod.internals.end()},
         .storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id),
     };
-    const std::uint64_t rng_seed = old != nullptr ? old->RngState() : core::Fnv1a64(pack.id) ^ seed;
+    const std::uint64_t rng_seed =
+        old != nullptr ? old->RngState() : core::hash::Fnv1a64(pack.id) ^ seed;
     const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
     auto config = MakeModVmConfig(pack, mod, stored, allow_internals, rng_seed, m_specs, this,
                                   m_bridge, m_localization, BindMenu(manager, index));
+    auto request = MakeModLoadRequest(pack, mod, config);
+    if (next.NeedsFullReload(request))
+    {
+        m_needs_full_reload = true;
+        return true;
+    }
     ModExtensionSnapshot prev_extensions = TakeModExtensions(pack.id);
-    auto loaded = next.ReloadMod({
-        .id = pack.id,
-        .version = mod.version.value_or("0"),
-        .control_source = ControlSource(pack),
-        .data_source = Source(pack, "data.luau"),
-        .data_updates_source = Source(pack, "data-updates.luau"),
-        .data_final_fixes_source = Source(pack, "data-final-fixes.luau"),
-        .config = config,
-    });
+    auto loaded = next.ReloadMod(std::move(request));
     item.started = loaded.has_value() || next.FindVm(pack.id) != nullptr;
     if (!loaded)
     {
@@ -746,7 +917,7 @@ template <typename StorageFn, typename RegisterAssetFn>
 void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& order,
                        std::uint32_t seed, const std::vector<HookSpec>& specs, IModActions* actions,
                        const ScriptBridge& bridge,
-                       const std::shared_ptr<ui::LocalizationLayers>& localization,
+                       const std::shared_ptr<runtime::IModLocalization>& localization,
                        StorageFn&& load_storage, RegisterAssetFn&& register_asset,
                        std::vector<std::size_t>& indices, std::vector<GrantBacking>& backings,
                        std::vector<ModLoadRequest>& requests)
@@ -767,20 +938,12 @@ void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& orde
             .storage = load_storage(item.pack.id),
         });
         const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
-        const auto rng_seed = core::Fnv1a64(item.pack.id) ^ seed;
+        const auto rng_seed = core::hash::Fnv1a64(item.pack.id) ^ seed;
         auto config =
             MakeModVmConfig(item.pack, mod, backings.back(), allow_internals, rng_seed, specs,
                             actions, bridge, localization, BindMenu(manager, index));
         indices.push_back(index);
-        requests.push_back(ModLoadRequest{
-            .id = item.pack.id,
-            .version = mod.version.value_or("0"),
-            .control_source = ControlSource(item.pack),
-            .data_source = Source(item.pack, "data.luau"),
-            .data_updates_source = Source(item.pack, "data-updates.luau"),
-            .data_final_fixes_source = Source(item.pack, "data-final-fixes.luau"),
-            .config = config,
-        });
+        requests.push_back(MakeModLoadRequest(item.pack, mod, config));
     }
 }
 
@@ -843,7 +1006,7 @@ void ScriptSession::Impl::Action(std::string_view id, std::size_t setting)
 
 void ScriptSession::Impl::PublishText(const ModManager& manager) const
 {
-    ui::Localization::Catalog catalog;
+    runtime::LocalizationCatalog catalog;
     for (const auto index : manager.LoadOrder())
     {
         if (auto* vm = m_runtime.FindVm(manager.Items()[index].pack.id))
@@ -892,8 +1055,15 @@ void ScriptSession::Impl::Step(ModManager& manager, std::uint16_t buttons, bool 
         manager.RefreshScripts([&](std::size_t index)
                                { return Add(m_runtime, manager, index, seed); }))
     {
-        m_bridge.bind(&m_runtime);
-        PublishText(manager);
+        if (std::exchange(m_needs_full_reload, false))
+        {
+            Load(manager, seed);
+        }
+        else
+        {
+            m_bridge.bind(&m_runtime);
+            PublishText(manager);
+        }
     }
     Changes(manager);
     const std::int64_t pressed = buttons & ~m_buttons;
@@ -933,10 +1103,10 @@ void ScriptSession::Impl::Draw(const DrawCommand& command)
     }
 }
 
-void ScriptSession::Impl::Render(const ui::Canvas& canvas) const
+void ScriptSession::Impl::Render(const runtime::IModCanvas& canvas) const
 {
-    const auto& fr = canvas.Frame();
-    const auto safe = fr.Safe();
+    const auto fr = canvas.CanvasFrame();
+    const auto safe = fr.safe;
     m_last_viewport = {
         .width = fr.size.x,
         .height = fr.size.y,
@@ -1381,7 +1551,7 @@ bool ScriptSession::Impl::RegisterConsoleCommand(std::string_view mod_id, std::s
     {
         return false;
     }
-    const std::string lower = core::LowerAscii(name);
+    const std::string lower = core::string::LowerAscii(name);
     for (auto& existing : m_console_cmds)
     {
         if (existing.name == lower)
@@ -1598,7 +1768,7 @@ std::size_t ScriptSession::Impl::ParticlesCount() const
 std::optional<std::string> ScriptSession::Impl::ExecuteConsoleCommand(std::string_view name,
                                                                       std::string_view args)
 {
-    const std::string lower = core::LowerAscii(name);
+    const std::string lower = core::string::LowerAscii(name);
     for (const auto& cmd : m_console_cmds)
     {
         if (cmd.name != lower)
@@ -1654,7 +1824,7 @@ std::expected<std::string, std::string> ScriptSession::Impl::EvalRepl(std::strin
             .id = "repl",
             .lookup = [layers = m_localization](std::string_view key)
             { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
-            .valid_text = &ui::Localization::ValidEntry,
+            .valid_text = &runtime::ValidLocalizationEntryUi,
         };
         auto created = Vm::Create(config);
         if (!created)
@@ -1666,6 +1836,10 @@ std::expected<std::string, std::string> ScriptSession::Impl::EvalRepl(std::strin
         m_repl_vm->SetExportCallCallback(
             [this](std::string_view target, std::string_view name, std::string_view payload)
             { return m_runtime.CallModExport(target, name, payload); });
+        m_repl_vm->SetExportQueryCallback([this](std::string_view target, std::string_view name)
+                                          { return m_runtime.HasModExport(target, name); });
+        m_repl_vm->SetExportListCallback([this](std::string_view target)
+                                         { return m_runtime.ListModExports(target); });
     }
     return m_repl_vm->Eval(code);
 }
@@ -1735,7 +1909,7 @@ VictoryFacts ScriptSession::Impl::Victory() const
 }
 
 ScriptSession::ScriptSession(const modding::ScriptBridge& bridge,
-                             std::shared_ptr<ui::LocalizationLayers> localization)
+                             std::shared_ptr<runtime::IModLocalization> localization)
     : m_impl(std::make_unique<Impl>(bridge, std::move(localization)))
 {
 }
@@ -1762,7 +1936,7 @@ void ScriptSession::Action(std::string_view id, std::size_t setting)
     m_impl->Action(id, setting);
 }
 
-void ScriptSession::Render(const ui::Canvas& canvas) const
+void ScriptSession::Render(const runtime::IModCanvas& canvas) const
 {
     m_impl->Render(canvas);
 }
@@ -1770,6 +1944,16 @@ void ScriptSession::Render(const ui::Canvas& canvas) const
 void ScriptSession::SaveStorage()
 {
     m_impl->SaveStorage();
+}
+
+std::vector<std::byte> ScriptSession::SerializeModStorage() const
+{
+    return m_impl->SerializeModStorage();
+}
+
+bool ScriptSession::RestoreModStorage(std::span<const std::byte> blob)
+{
+    return m_impl->RestoreModStorage(blob);
 }
 
 bool ScriptSession::Visible() const

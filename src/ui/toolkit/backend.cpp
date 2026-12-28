@@ -89,14 +89,14 @@ int CalcCircleAutoSegmentCount(float radius) noexcept
         return kMinAutoSegs;
     }
     const float ratio = 1.0F - (std::min(kTessMaxError, rad) / rad);
-    const float step = std::acos(core::Clamp(ratio, -1.0F, 1.0F));
+    const float step = std::acos(core::math::Clamp(ratio, -1.0F, 1.0F));
     if (step <= kMinLen2)
     {
         return kMaxAutoSegs;
     }
     const int raw = static_cast<int>(std::ceil(kPi / step));
     const int even = ((raw + 1) / 2) * 2;
-    return core::Clamp(even, kMinAutoSegs, kMaxAutoSegs);
+    return core::math::Clamp(even, kMinAutoSegs, kMaxAutoSegs);
 }
 
 Vec2 ArcTableSample(int idx) noexcept
@@ -111,7 +111,7 @@ Vec2 ArcTableSample(int idx) noexcept
         }
         return table;
     }();
-    return kLut[static_cast<std::size_t>(core::PosMod(idx, kArcTableSize))];
+    return kLut[static_cast<std::size_t>(core::math::PosMod(idx, kArcTableSize))];
 }
 
 void AppendArcFast(std::vector<Vec2>& path, Vec2 center, float radius, int min_sample,
@@ -123,7 +123,7 @@ void AppendArcFast(std::vector<Vec2>& path, Vec2 center, float radius, int min_s
         return;
     }
     const int auto_segs = CalcCircleAutoSegmentCount(radius);
-    int step = core::Clamp(kArcTableSize / auto_segs, 1, kArcQuarter);
+    int step = core::math::Clamp(kArcTableSize / auto_segs, 1, kArcQuarter);
     const int next_step = step;
     const int range = max_sample - min_sample;
     bool extra_max = false;
@@ -1394,7 +1394,7 @@ struct Backend::Impl
         while (idx < text.size())
         {
             const std::size_t start = idx;
-            const char32_t cp = core::NextUTF8Codepoint(text, idx);
+            const char32_t cp = core::string::NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;
@@ -1593,7 +1593,7 @@ struct Backend::Impl
         std::size_t idx = 0U;
         while (idx < text.size())
         {
-            const char32_t cp = core::NextUTF8Codepoint(text, idx);
+            const char32_t cp = core::string::NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;

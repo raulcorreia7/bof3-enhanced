@@ -7,7 +7,6 @@
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
 #include "platform/api/video_types.h"
-#include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>

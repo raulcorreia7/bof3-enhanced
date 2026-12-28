@@ -600,7 +600,7 @@ void CrashBackupSystem::ClaimMarker()
 {
     constexpr std::uint8_t kMarkerByte = 1U;
     const std::span<const std::uint8_t> marker(&kMarkerByte, 1U);
-    m_owns_session = core::WriteFileAtomic(m_marker_path, marker);
+    m_owns_session = core::fs::WriteFileAtomic(m_marker_path, marker);
 }
 
 void CrashBackupSystem::EndSession()
@@ -619,7 +619,7 @@ std::filesystem::path CrashBackupSystem::SetAsideFailedBackup()
     std::error_code ec;
     std::string error;
     if (m_failed_path.empty() || std::filesystem::exists(m_failed_path, ec) || ec ||
-        !core::ReplaceFileAtomicPlatform(m_backup_path, m_failed_path, &error))
+        !core::os::ReplaceFileAtomicPlatform(m_backup_path, m_failed_path, &error))
     {
         m_captures_blocked = true;
         return {};
@@ -765,7 +765,7 @@ unsigned BattleFastForwardController::ActiveSteps() const noexcept
     {
         return kMaxFastForwardPreset;
     }
-    return core::Clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
+    return core::math::Clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
 }
 
 bool BattleFastForwardController::IsUncapped() const noexcept

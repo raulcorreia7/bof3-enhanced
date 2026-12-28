@@ -1,12 +1,13 @@
 #pragma once
 
+#include "base/memory/string_map.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace platform::gfx
@@ -30,7 +31,7 @@ struct ShaderSpvView
     bool from_override = false;
 };
 
-using CompiledShaderCache = std::unordered_map<std::string, std::vector<std::uint8_t>>;
+using CompiledShaderCache = core::memory::StringMap<std::vector<std::uint8_t>>;
 
 [[nodiscard]] bool ValidateSpirvBytes(std::span<const std::uint8_t> bytes, std::string& error_out);
 

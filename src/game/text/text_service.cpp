@@ -11,6 +11,7 @@
 #include "game/text/text_runtime.h"
 #include "game/text_presentation.h"
 
+#include "base/memory/string_map.h"
 #include "runtime/game.h"
 #include "runtime/text_output.h"
 
@@ -25,7 +26,6 @@ static_assert(bof3::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -97,7 +97,7 @@ private:
 
     const CachedArchive* ReadCachedArchive(std::string_view path)
     {
-        if (const auto it = m_cache_index.find(std::string(path)); it != m_cache_index.end())
+        if (const auto it = m_cache_index.find(path); it != m_cache_index.end())
         {
             m_cache_lru.splice(m_cache_lru.begin(), m_cache_lru, it->second);
             return &(*it->second);
@@ -136,7 +136,7 @@ private:
     runtime::TextOutput& m_output;
     TextRuntime m_runtime;
     std::list<CachedArchive> m_cache_lru;
-    std::unordered_map<std::string, std::list<CachedArchive>::iterator> m_cache_index;
+    core::memory::StringMap<std::list<CachedArchive>::iterator> m_cache_index;
     std::size_t m_cached_bytes = 0U;
 };
 

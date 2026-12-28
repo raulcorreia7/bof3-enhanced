@@ -1,13 +1,19 @@
 #pragma once
 
 #include "api/hooks/bof3_hook_abi.h"
-#include "features/mods/script/runtime.h"
-#include "features/mods/script/vm.h"
 #include "mod/mod_api.h"
 
 #include <cstdint>
 #include <map>
+#include <string>
 #include <vector>
+
+namespace modding
+{
+class IModRuntime;
+struct HookSpec;
+struct ScriptBridge;
+} // namespace modding
 
 namespace bof3
 {

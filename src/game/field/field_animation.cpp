@@ -32,7 +32,7 @@ bool ValidPoses(Bytes table, std::size_t count)
     for (std::size_t frame = 0; frame < count; ++frame)
     {
         if (cursor >= table.size() ||
-            core::ReadLe16(table.data() + (frame * kOffsetWord)) != cursor)
+            core::endian::ReadLe16(table.data() + (frame * kOffsetWord)) != cursor)
         {
             return false;
         }
@@ -183,7 +183,7 @@ bool ValidateSection(Bytes source, Bytes edit)
     {
         return false;
     }
-    const auto offsets = static_cast<std::size_t>(core::ReadLe16(source.data()));
+    const auto offsets = static_cast<std::size_t>(core::endian::ReadLe16(source.data()));
     if (offsets == 0 || offsets % kOffsetWord != 0 || offsets > source.size() ||
         !std::ranges::equal(source.first(offsets), edit.first(offsets)))
     {
@@ -196,7 +196,7 @@ bool ValidateSection(Bytes source, Bytes edit)
     auto first = offsets;
     for (auto at = kOffsetWord; at < offsets; at += kOffsetWord)
     {
-        const auto next = static_cast<std::size_t>(core::ReadLe16(source.data() + at));
+        const auto next = static_cast<std::size_t>(core::endian::ReadLe16(source.data() + at));
         if (next > source.size())
         {
             return false;
@@ -325,7 +325,7 @@ bool ValidateFieldAnimations(Bytes original, Bytes replacement)
     {
         return false;
     }
-    const auto directory = static_cast<std::size_t>(core::ReadLe32(original.data()));
+    const auto directory = static_cast<std::size_t>(core::endian::ReadLe32(original.data()));
     if (directory < kDirectoryWord || directory % kDirectoryWord != 0 ||
         directory > original.size() ||
         !std::ranges::equal(original.first(directory), replacement.first(directory)))
@@ -335,7 +335,7 @@ bool ValidateFieldAnimations(Bytes original, Bytes replacement)
     auto first = directory;
     for (auto at = kDirectoryWord; at < directory; at += kDirectoryWord)
     {
-        const auto next = static_cast<std::size_t>(core::ReadLe32(original.data() + at));
+        const auto next = static_cast<std::size_t>(core::endian::ReadLe32(original.data() + at));
         if (next <= first || next >= original.size() ||
             !ValidateSection(original.subspan(first, next - first),
                              replacement.subspan(first, next - first)))

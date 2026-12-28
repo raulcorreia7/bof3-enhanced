@@ -1,3 +1,4 @@
+#include "base/fs/fs.h"
 #include "base/math/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
@@ -387,9 +388,8 @@ void ResetPickerAccessibility(OverlayState& ov)
 
 void OpenLogFolder(const OverlayState& ov)
 {
-    std::error_code ec;
     std::filesystem::path folder = ov.boot.log_path;
-    if (!folder.empty() && !std::filesystem::is_directory(folder, ec))
+    if (!folder.empty() && !core::fs::IsDirectory(folder))
     {
         folder = folder.parent_path();
     }
@@ -499,7 +499,7 @@ void ApplyPickerNav(OverlayState& ov, const PickerControls& controls)
     }
     int& focus = ov.boot.picker_focus;
     const auto count = controls.items.size();
-    focus = core::Clamp(focus, 0, static_cast<int>(count) - 1);
+    focus = core::math::Clamp(focus, 0, static_cast<int>(count) - 1);
     if (MovePickerFocus(focus, count, ov.nav_fired))
     {
         return;
@@ -708,7 +708,7 @@ void LayoutPickerRecent(PickerLayout& lay, const OverlayState& ov, float f)
         return;
     }
     const float min_h = std::min(f * kRecentItemMinEm, fit_h);
-    const float item_h = std::clamp(fit_h, min_h, f * kRecentItemMaxEm);
+    const float item_h = core::math::Clamp(fit_h, min_h, f * kRecentItemMaxEm);
     float item_y = list_top;
     for (std::size_t i = 0U; i < recent_count; ++i)
     {
@@ -767,12 +767,14 @@ void DrawPickerIntro(const ui::Canvas& c, const ui::Rect& area, const OverlaySta
         c, {.pos = {area.x0, y}, .text = setup, .tone = ui::StatusTone::Info, .font = f * kBadgeEm},
         ui_theme);
     y += (f * kBadgeEm * kDouble) + (f * kBadgeGapEm);
-    const std::string title = ov.boot.title.empty()
-                                  ? PickerText(ov, "boot.default_title", "Breath of Fire III")
-                                  : ov.boot.title;
+    const std::string title =
+        ov.boot.title.empty() ? PickerText(ov, "boot.default_title", "Game") : ov.boot.title;
     DrawTextLine(c, area, y, title, f * kHeadingEm, ui_theme.accent, ui_theme, true, "boot-title");
     const std::string requirement =
-        PickerText(ov, "boot.requirement", "Select your USA PS1 disc (SLUS-00422).");
+        ov.boot.subtitle.empty()
+            ? PickerText(ov, "boot.requirement", "Select your disc image.")
+            : PickerText(ov, "boot.requirement",
+                         std::format("Select your disc ({}).", ov.boot.subtitle));
     DrawTextLine(c, area, y, requirement, f * kBodyEm, ui_theme.text_secondary, ui_theme, false,
                  "boot-requirement");
     const std::string subtitle =
@@ -1261,8 +1263,7 @@ bool TryAcceptPendingBootDisc(OverlayState& ov)
         ov.boot.validation_heading = PickerText(ov, "boot.success_heading", "Disc verified");
         ov.boot.validation_detail = std::format(
             "{} ({})",
-            ov.boot.title.empty() ? PickerText(ov, "boot.default_title", "Breath of Fire III")
-                                  : ov.boot.title,
+            ov.boot.title.empty() ? PickerText(ov, "boot.default_title", "Game") : ov.boot.title,
             ov.boot.subtitle.empty()
                 ? PickerText(ov, "boot.success_detail", "Supported disc recognized")
                 : ov.boot.subtitle);
@@ -1289,11 +1290,10 @@ void AddRememberedRecent(OverlayState& ov, const Settings& settings)
     {
         return;
     }
-    std::error_code ec;
     ov.boot.recent_discs.push_back({.path = settings.disc,
                                     .label = PickerText(ov, "boot.remembered", "Remembered disc"),
                                     .detail = settings.disc.generic_string(),
-                                    .exists = std::filesystem::exists(settings.disc, ec)});
+                                    .exists = core::fs::Exists(settings.disc)});
 }
 
 bool HasRecentPath(const OverlayState& ov, const std::filesystem::path& path)
@@ -1326,7 +1326,7 @@ void AddCandidateRecents(OverlayState& ov, const Settings& settings)
         ov.boot.recent_discs.push_back({.path = candidate,
                                         .label = PickerText(ov, key, fallback),
                                         .detail = candidate.generic_string(),
-                                        .exists = std::filesystem::exists(candidate, ec)});
+                                        .exists = core::fs::Exists(candidate)});
         ++label_index;
     }
 }
@@ -1477,7 +1477,7 @@ void ClampPickerFocus(OverlayState& ov, const PickerControls& controls)
         return;
     }
     ov.boot.picker_focus =
-        core::Clamp(ov.boot.picker_focus, 0, static_cast<int>(controls.items.size()) - 1);
+        core::math::Clamp(ov.boot.picker_focus, 0, static_cast<int>(controls.items.size()) - 1);
 }
 
 void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const ui::UITheme& ui_theme,

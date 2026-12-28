@@ -1,6 +1,5 @@
 #pragma once
 
-#include "base/memory/memory_view.h"
 #include "features/achievements/client.h"
 
 #include <cstddef>
@@ -11,8 +10,12 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
+
+namespace core::memory
+{
+class IMemoryView;
+} // namespace core::memory
 
 namespace psx
 {

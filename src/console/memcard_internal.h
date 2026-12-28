@@ -3,9 +3,9 @@
 #include "console/memcard.h"
 
 #include "base/math/endian.h"
+#include "base/math/math.h"
 #include "base/memory/memory.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -44,10 +44,10 @@ inline void WriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_
         return;
     }
     core::memory::MemorySet(frame, 0, kMemCardFrameSize);
-    core::WriteLe32(frame, state);
-    core::WriteLe32(frame + kDirSizeOffset, size);
-    core::WriteLe16(frame + kDirNextOffset, next);
-    const std::size_t len = std::min(name.size(), kDirNameCapacity);
+    core::endian::WriteLe32(frame, state);
+    core::endian::WriteLe32(frame + kDirSizeOffset, size);
+    core::endian::WriteLe16(frame + kDirNextOffset, next);
+    const std::size_t len = core::math::Min(name.size(), kDirNameCapacity);
     if (len > 0U)
     {
         core::memory::MemoryCopy(frame + kDirNameOffset, name.data(), len);

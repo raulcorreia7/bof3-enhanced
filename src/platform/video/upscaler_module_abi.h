@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platform/video/tex_upscale.h"
+#include "platform/api/video_types.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -8,6 +8,7 @@
 
 namespace platform::gfx
 {
+class ITextureUpscaler;
 
 inline constexpr std::uint32_t kUpscalerModuleMagic = 0x55505343U;
 inline constexpr std::uint32_t kUpscalerModuleABIVersion = 1U;

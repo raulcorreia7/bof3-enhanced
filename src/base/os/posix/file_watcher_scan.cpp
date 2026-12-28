@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <vector>
 
-namespace core::detail
+namespace core::os::detail
 {
 namespace
 {
@@ -183,4 +183,4 @@ NativeScanResult ScanDirectoryOs(const std::filesystem::path& dir,
     return out;
 }
 
-} // namespace core::detail
+} // namespace core::os::detail

@@ -752,13 +752,13 @@ StepReverbNetworkPtrs(const ReverbChannelPtrs& p, const ReverbGains& g, std::int
     {
         const std::int32_t v_in = Mul15Coeff(ds, g.v_in);
         const std::int32_t sprev = LoadRamLeS16Ptr(p.m_same_prev + off);
-        const std::int16_t ms = core::Clamp16(
+        const std::int16_t ms = core::math::Clamp16(
             Mul15Coeff(v_in + Mul15Coeff(LoadRamLeS16Ptr(p.d_same + off), g.v_wall) - sprev,
                        g.v_iir) +
             sprev);
         StoreRamLeS16Ptr(p.m_same + off, ms);
         const std::int32_t dprev = LoadRamLeS16Ptr(p.m_diff_prev + off);
-        const std::int16_t md = core::Clamp16(
+        const std::int16_t md = core::math::Clamp16(
             Mul15Coeff(v_in + Mul15Coeff(LoadRamLeS16Ptr(p.d_diff_other + off), g.v_wall) - dprev,
                        g.v_iir) +
             dprev);
@@ -773,7 +773,7 @@ StepReverbNetworkPtrs(const ReverbChannelPtrs& p, const ReverbGains& g, std::int
     const std::int32_t next1 = comb - Mul15Coeff(delayed1, g.v_apf1);
     if constexpr (WriteEnabled)
     {
-        const std::int16_t a1w = core::Clamp16(next1);
+        const std::int16_t a1w = core::math::Clamp16(next1);
         StoreRamLeS16Ptr(p.m_apf1 + off, a1w);
         wrote_or |= static_cast<std::int32_t>(a1w);
     }
@@ -782,11 +782,11 @@ StepReverbNetworkPtrs(const ReverbChannelPtrs& p, const ReverbGains& g, std::int
     const std::int32_t next2 = apf1 - Mul15Coeff(delayed2, g.v_apf2);
     if constexpr (WriteEnabled)
     {
-        const std::int16_t a2w = core::Clamp16(next2);
+        const std::int16_t a2w = core::math::Clamp16(next2);
         StoreRamLeS16Ptr(p.m_apf2 + off, a2w);
         wrote_or |= static_cast<std::int32_t>(a2w);
     }
-    return core::Clamp16(Mul15Coeff(next2, g.v_apf2) + delayed2);
+    return core::math::Clamp16(Mul15Coeff(next2, g.v_apf2) + delayed2);
 }
 
 [[nodiscard]] inline bool IsBufferAllZeroS16(const std::int16_t* data, std::size_t count) noexcept
@@ -836,7 +836,7 @@ DownsampleFromHalf(const std::array<std::array<std::int16_t, kReverbInSize>, 2>&
     const std::int64_t acc =
         (static_cast<std::int64_t>(halves[tap_parity ^ 1U][center_slot]) << kFractionBits) +
         static_cast<std::int64_t>(fir_acc);
-    return core::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
+    return core::math::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
 }
 
 template <auto FirFn>
@@ -848,7 +848,7 @@ template <auto FirFn>
         return ring[(t - kReverbUpDelay) & kReverbOutMask];
     }
     const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
-    return core::Clamp16(FirFn(ring + start) >> kFractionBits);
+    return core::math::Clamp16(FirFn(ring + start) >> kFractionBits);
 }
 
 inline void WriteInputHalfMirror(std::array<std::array<std::int16_t, kReverbInSize>, 2>& halves,
@@ -973,7 +973,7 @@ std::int32_t SPU::ReverbDownsample(int ch, std::uint32_t centre, ReverbSimdKerne
         (static_cast<std::int64_t>(m_reverb.input_half[c_idx][tap_parity ^ 1U][center_slot])
          << kFractionBits) +
         static_cast<std::int64_t>(fir_acc);
-    return core::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
+    return core::math::Clamp16(static_cast<std::int32_t>(acc >> (kFractionBits + 1U)));
 }
 
 std::int32_t SPU::ReverbUpsample(int ch, bool on_output_frame, ReverbSimdKernel kernel) const
@@ -986,7 +986,7 @@ std::int32_t SPU::ReverbUpsample(int ch, bool on_output_frame, ReverbSimdKernel 
     }
     const std::uint32_t start = (t - static_cast<std::uint32_t>(kReverbUpTaps)) & kReverbOutMask;
     const std::int16_t* samples = &m_reverb.output_ring[c_idx][start];
-    return core::Clamp16(GetSpuSimdOps(kernel).fir_dot20(samples) >> kFractionBits);
+    return core::math::Clamp16(GetSpuSimdOps(kernel).fir_dot20(samples) >> kFractionBits);
 }
 
 std::pair<std::int32_t, std::int32_t> SPU::ReverbTick(std::int32_t in_left, std::int32_t in_right,
@@ -1353,8 +1353,8 @@ void SPU::ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in
         const float wet_l = st.StepChannel(0U, mono_l, feedback, damp, rp.simd_kernel);
         const float wet_r = st.StepChannel(1U, mono_r, feedback, damp, rp.simd_kernel);
         peak_out = std::max(peak_out, std::max(std::fabs(wet_l), std::fabs(wet_r)));
-        out_l[i] = core::Clamp16(static_cast<std::int32_t>(wet_l * scale));
-        out_r[i] = core::Clamp16(static_cast<std::int32_t>(wet_r * scale));
+        out_l[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_l * scale));
+        out_r[i] = core::math::Clamp16(static_cast<std::int32_t>(wet_r * scale));
     }
     if (input_silent && peak_out < 1e-7F)
     {
@@ -1470,17 +1470,17 @@ void SPU::ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept
 
 ReverbSimdKernel ActiveReverbSimdKernel() noexcept
 {
-    switch (core::ActiveSimdIsa())
+    switch (core::math::ActiveSimdIsa())
     {
-    case core::SimdIsa::Avx2Fma:
-    case core::SimdIsa::Avx2:
+    case core::math::SimdIsa::Avx2Fma:
+    case core::math::SimdIsa::Avx2:
         return kHasX86Simd ? ReverbSimdKernel::Avx2 : ReverbSimdKernel::Scalar;
-    case core::SimdIsa::Ssse3:
-    case core::SimdIsa::Sse2:
+    case core::math::SimdIsa::Ssse3:
+    case core::math::SimdIsa::Sse2:
         return kHasX86Simd ? ReverbSimdKernel::Sse2 : ReverbSimdKernel::Scalar;
-    case core::SimdIsa::Neon:
+    case core::math::SimdIsa::Neon:
         return kHasArmSimd ? ReverbSimdKernel::Neon : ReverbSimdKernel::Scalar;
-    case core::SimdIsa::Scalar:
+    case core::math::SimdIsa::Scalar:
     default:
         return ReverbSimdKernel::Scalar;
     }
@@ -1488,7 +1488,7 @@ ReverbSimdKernel ActiveReverbSimdKernel() noexcept
 
 bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept
 {
-    const core::CPUFeatureSet& cpu = core::CPUFeatures();
+    const core::os::CPUFeatureSet& cpu = core::os::CPUFeatures();
     switch (kernel)
     {
     case ReverbSimdKernel::Auto:

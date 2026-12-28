@@ -231,6 +231,10 @@ private:
                                     float* out_r, int block, const ReverbBlockParams& rp) noexcept;
     void ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
                             std::int32_t* out_r, int block, const ReverbBlockParams& rp);
+    template <typename OutSample>
+    void PullSamplesImpl(OutSample* out, int frames, SPUCdPullFn cd_pull);
+    template <typename OutSample>
+    void RenderBlockImpl(OutSample* out, int block, SPUCdPullFn cd_pull);
     void RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull);
     void RenderBlockFloat(float* out, int block, SPUCdPullFn cd_pull);
     struct VoiceBlockCtx;
@@ -263,17 +267,11 @@ private:
                                 const VoiceBlockParams& p);
     void RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
                                      const VoiceBlockParams& p);
-    template <bool SimpleVoice>
-    [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
-                                        const VoiceBlockParams& p);
-    template <bool SimpleVoice>
-    [[nodiscard]] bool RenderVoiceFrameFloat(std::size_t voice, int i,
-                                             const VoiceBlockCtxFloat& ctx,
-                                             const VoiceBlockParams& p, ReverbSimdKernel kernel);
-    template <bool SimpleVoice>
-    void RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx);
-    template <bool SimpleVoice>
-    void RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
+    template <typename OutSample, bool SimpleVoice, typename Ctx>
+    [[nodiscard]] bool RenderVoiceFrameImpl(std::size_t voice, int i, const Ctx& ctx,
+                                            const VoiceBlockParams& p, ReverbSimdKernel kernel);
+    template <typename OutSample, bool SimpleVoice, typename Ctx>
+    void RenderVoiceBlockImpl(std::size_t voice, int block, const Ctx& ctx);
     void RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx);
     void RenderVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
 

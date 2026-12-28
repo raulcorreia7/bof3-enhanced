@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -147,7 +148,7 @@ RateParams DecodeAdsrRate(AdsrPhase phase, std::uint16_t adsr1, std::uint16_t ad
 std::pair<std::int64_t, std::int32_t> ComputeEnvelopeStep(const RateParams& rate,
                                                           std::int32_t level)
 {
-    const int wait_shift = core::Clamp(rate.shift - kRatePivot, 0, kMaxWaitShift);
+    const int wait_shift = core::math::Clamp(rate.shift - kRatePivot, 0, kMaxWaitShift);
     std::int64_t cycles = std::int64_t{1} << wait_shift;
     const int step_shift = std::max(kRatePivot - rate.shift, 0);
     std::int32_t step = rate.step * (1 << step_shift);
@@ -174,7 +175,7 @@ inline std::int16_t InterpolateGaussPtr(const std::int16_t* h, std::uint32_t cou
     acc += (static_cast<std::int32_t>(g[1]) * h[1]) >> kFractionBits;
     acc += (static_cast<std::int32_t>(g[2]) * h[2]) >> kFractionBits;
     acc += (static_cast<std::int32_t>(g[kGaussLastTap]) * h[kGaussLastTap]) >> kFractionBits;
-    return core::Clamp16(acc);
+    return core::math::Clamp16(acc);
 }
 
 [[nodiscard]] double SincScalar(double x) noexcept
@@ -332,7 +333,7 @@ void DecodeAdpcmBlockDirect(const std::uint8_t* block, std::int16_t& prev1, std:
         const int scaled0 =
             static_cast<int>(static_cast<std::int16_t>(lo << kAdpcmNibbleShift)) >> shift;
         const int pred0 = ((p1 * f0) >> kAdpcmPredictorShift) + ((p2 * f1) >> kAdpcmPredictorShift);
-        const std::int16_t s0 = core::Clamp16(scaled0 + pred0);
+        const std::int16_t s0 = core::math::Clamp16(scaled0 + pred0);
         out[i * 2U] = s0;
         p2 = p1;
         p1 = s0;
@@ -341,7 +342,7 @@ void DecodeAdpcmBlockDirect(const std::uint8_t* block, std::int16_t& prev1, std:
         const int scaled1 =
             static_cast<int>(static_cast<std::int16_t>(hi << kAdpcmNibbleShift)) >> shift;
         const int pred1 = ((p1 * f0) >> kAdpcmPredictorShift) + ((p2 * f1) >> kAdpcmPredictorShift);
-        const std::int16_t s1 = core::Clamp16(scaled1 + pred1);
+        const std::int16_t s1 = core::math::Clamp16(scaled1 + pred1);
         out[(i * 2U) + 1U] = s1;
         p2 = p1;
         p1 = s1;
@@ -372,8 +373,8 @@ void StepVolumeSweepSlow(VolumeSweep& sweep, std::uint16_t reg)
     const auto [cycles, signed_step] = ComputeEnvelopeStep(rate, mag);
     const std::int32_t lo = neg ? std::numeric_limits<std::int16_t>::min() : 0;
     const std::int32_t hi = neg ? 0 : kLevelMax;
-    sweep.current =
-        static_cast<std::int16_t>(core::Clamp<std::int32_t>(sweep.current + signed_step, lo, hi));
+    sweep.current = static_cast<std::int16_t>(
+        core::math::Clamp<std::int32_t>(sweep.current + signed_step, lo, hi));
     sweep.wait = cycles;
 }
 
@@ -534,7 +535,8 @@ void SPU::WriteVoiceReg(std::size_t voice, std::size_t field, std::size_t idx, s
     }
     else if (field == kVoiceEnvX)
     {
-        v.env_level = core::Clamp<std::int32_t>(static_cast<std::int16_t>(value), 0, kLevelMax);
+        v.env_level =
+            core::math::Clamp<std::int32_t>(static_cast<std::int16_t>(value), 0, kLevelMax);
         SetRegRaw(idx, static_cast<std::uint16_t>(v.env_level));
     }
     else if (field == kVoiceLoopAddr)
@@ -665,7 +667,7 @@ void SPU::StepEnvelopeSlow(std::size_t voice)
     const std::int32_t old_level = v.env_level;
     const RateParams rate = DecodeAdsrRate(old_phase, adsr1, adsr2);
     const auto [_, step] = ComputeEnvelopeStep(rate, old_level);
-    v.env_level = core::Clamp<std::int32_t>(old_level + step, 0, kLevelMax);
+    v.env_level = core::math::Clamp<std::int32_t>(old_level + step, 0, kLevelMax);
 
     if (old_phase == AdsrPhase::Attack && v.env_level >= kLevelMax)
     {
@@ -1222,9 +1224,9 @@ void SPU::RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockC
     RenderSimpleVoiceBlockImpl(voice, block, ctx, p);
 }
 
-template <bool SimpleVoice>
-bool SPU::RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
-                           const VoiceBlockParams& p)
+template <typename OutSample, bool SimpleVoice, typename Ctx>
+bool SPU::RenderVoiceFrameImpl(std::size_t voice, int i, const Ctx& ctx, const VoiceBlockParams& p,
+                               ReverbSimdKernel kernel)
 {
     SPUVoice& v = m_voices[voice];
     while (v.counter >= kBlockCounterLimit)
@@ -1238,43 +1240,81 @@ bool SPU::RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
     }
     const auto idx = static_cast<std::size_t>(v.counter >> kPitchShift);
     v.pushed = static_cast<std::uint8_t>(idx + 1U);
-    std::int16_t raw = 0;
-    if (!SimpleVoice && ctx.use_noise)
+    if constexpr (std::same_as<OutSample, float>)
     {
-        raw = ctx.noise_buf[i];
-    }
-    else if (m_voice_interpolation == VoiceInterpolation::Gaussian)
-    {
-        raw = InterpolateGaussPtr(m_voice_window[voice].data() + kVoiceWindowGaussOffset + idx,
-                                  v.counter);
+        const float raw = (!SimpleVoice && ctx.use_noise)
+                              ? static_cast<float>(ctx.noise_buf[i])
+                              : SampleVoiceFloat(voice, idx, v.counter, kernel);
+        const float s_f = raw * (static_cast<float>(v.env_level) * kInvInt16F);
+        if constexpr (!SimpleVoice)
+        {
+            RecordVoiceExtras(voice, i, FloatToS16(s_f), ctx.record_prev, ctx.prev_voice_buf,
+                              ctx.cap_v1, ctx.cap_v3);
+        }
+        if (--v.env_wait <= 0)
+        {
+            StepEnvelopeSlow(voice);
+        }
+        const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
+                                       ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
+                                       : p.clamped_pitch;
+        v.counter += step;
+        const std::int32_t vl_cur =
+            StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
+        const std::int32_t vr_cur =
+            StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
+        const float bus_f =
+            (p.bus_gain == kMixGainUnityQ8) ? 1.0F : (static_cast<float>(p.bus_gain) * kInvQ8F);
+        const float vl = (s_f * kInvInt16F) * (static_cast<float>(vl_cur) * kInvInt16F) * bus_f;
+        const float vr = (s_f * kInvInt16F) * (static_cast<float>(vr_cur) * kInvInt16F) * bus_f;
+        ctx.dry_l[i] += vl;
+        ctx.dry_r[i] += vr;
+        ctx.rev_l[i] += ctx.reverb_send ? vl : 0.0F;
+        ctx.rev_r[i] += ctx.reverb_send ? vr : 0.0F;
     }
     else
     {
-        raw = FloatToS16(SampleVoiceFloat(voice, idx, v.counter, ActiveReverbSimdKernel()));
+        std::int16_t raw = 0;
+        if (!SimpleVoice && ctx.use_noise)
+        {
+            raw = ctx.noise_buf[i];
+        }
+        else if (m_voice_interpolation == VoiceInterpolation::Gaussian)
+        {
+            raw = InterpolateGaussPtr(m_voice_window[voice].data() + kVoiceWindowGaussOffset + idx,
+                                      v.counter);
+        }
+        else
+        {
+            raw = FloatToS16(SampleVoiceFloat(voice, idx, v.counter, kernel));
+        }
+        const auto s = static_cast<std::int16_t>((static_cast<std::int32_t>(raw) * v.env_level) >>
+                                                 kFractionBits);
+        if constexpr (!SimpleVoice)
+        {
+            RecordVoiceExtras(voice, i, s, ctx.record_prev, ctx.prev_voice_buf, ctx.cap_v1,
+                              ctx.cap_v3);
+        }
+        if (--v.env_wait <= 0)
+        {
+            StepEnvelopeSlow(voice);
+        }
+        const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
+                                       ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
+                                       : p.clamped_pitch;
+        v.counter += step;
+        const std::int32_t vl_cur =
+            StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
+        const std::int32_t vr_cur =
+            StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
+        AccumulateVoiceSample(ctx.dry_l, ctx.dry_r, ctx.rev_l, ctx.rev_r, i, s, vl_cur, vr_cur,
+                              p.bus_gain, ctx.reverb_send);
     }
-    const auto s =
-        static_cast<std::int16_t>((static_cast<std::int32_t>(raw) * v.env_level) >> kFractionBits);
-    if constexpr (!SimpleVoice)
-    {
-        RecordVoiceExtras(voice, i, s, ctx.record_prev, ctx.prev_voice_buf, ctx.cap_v1, ctx.cap_v3);
-    }
-    if (--v.env_wait <= 0)
-    {
-        StepEnvelopeSlow(voice);
-    }
-    const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
-                                   ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
-                                   : p.clamped_pitch;
-    v.counter += step;
-    const std::int32_t vl_cur = StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
-    const std::int32_t vr_cur = StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
-    AccumulateVoiceSample(ctx.dry_l, ctx.dry_r, ctx.rev_l, ctx.rev_r, i, s, vl_cur, vr_cur,
-                          p.bus_gain, ctx.reverb_send);
     return v.env_phase != AdsrPhase::Off;
 }
 
-template <bool SimpleVoice>
-void SPU::RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx)
+template <typename OutSample, bool SimpleVoice, typename Ctx>
+void SPU::RenderVoiceBlockImpl(std::size_t voice, int block, const Ctx& ctx)
 {
     const SPUVoice& v = m_voices[voice];
     std::int16_t* const zero_buf = (!SimpleVoice && ctx.record_prev) ? ctx.prev_voice_buf : nullptr;
@@ -1284,16 +1324,26 @@ void SPU::RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx
         return;
     }
     const VoiceBlockParams p = BuildVoiceBlockParams(voice);
-    const bool fast_simple =
-        SimpleVoice && p.fixed_vl && p.fixed_vr && p.bus_gain == kMixGainUnityQ8;
-    if (fast_simple)
+    if constexpr (std::same_as<OutSample, float>)
     {
-        RenderSimpleVoiceBlock(voice, block, ctx, p);
-        return;
+        if (SimpleVoice && p.fixed_vl && p.fixed_vr)
+        {
+            RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
+            return;
+        }
     }
+    else
+    {
+        if (SimpleVoice && p.fixed_vl && p.fixed_vr && p.bus_gain == kMixGainUnityQ8)
+        {
+            RenderSimpleVoiceBlock(voice, block, ctx, p);
+            return;
+        }
+    }
+    const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
     for (int i = 0; i < block; ++i)
     {
-        if (!RenderVoiceFrame<SimpleVoice>(voice, i, ctx, p))
+        if (!RenderVoiceFrameImpl<OutSample, SimpleVoice>(voice, i, ctx, p, kernel))
         {
             FillTrailingZeroes(zero_buf, v.ended ? i : (i + 1), block);
             return;
@@ -1410,90 +1460,16 @@ void SPU::RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceB
     RenderSimpleVoiceBlockImpl(voice, block, ctx, p);
 }
 
-template <bool SimpleVoice>
-bool SPU::RenderVoiceFrameFloat(std::size_t voice, int i, const VoiceBlockCtxFloat& ctx,
-                                const VoiceBlockParams& p, ReverbSimdKernel kernel)
-{
-    SPUVoice& v = m_voices[voice];
-    while (v.counter >= kBlockCounterLimit)
-    {
-        v.counter -= kBlockCounterLimit;
-        NextBlock(voice);
-        if (v.ended)
-        {
-            return false;
-        }
-    }
-    const auto idx = static_cast<std::size_t>(v.counter >> kPitchShift);
-    v.pushed = static_cast<std::uint8_t>(idx + 1U);
-    const float raw = (!SimpleVoice && ctx.use_noise)
-                          ? static_cast<float>(ctx.noise_buf[i])
-                          : SampleVoiceFloat(voice, idx, v.counter, kernel);
-    const float env_f = static_cast<float>(v.env_level) * kInvInt16F;
-    const float s_f = raw * env_f;
-    if constexpr (!SimpleVoice)
-    {
-        RecordVoiceExtras(voice, i, FloatToS16(s_f), ctx.record_prev, ctx.prev_voice_buf,
-                          ctx.cap_v1, ctx.cap_v3);
-    }
-    if (--v.env_wait <= 0)
-    {
-        StepEnvelopeSlow(voice);
-    }
-    const std::uint32_t step = (!SimpleVoice && ctx.use_pmon)
-                                   ? ModulatedPitch(p.pitch, ctx.prev_voice_buf[i])
-                                   : p.clamped_pitch;
-    v.counter += step;
-    const std::int32_t vl_cur = StepSweepAndCurrent(v.vol_l, p.reg_vl, p.fixed_vl, p.fixed_vl_val);
-    const std::int32_t vr_cur = StepSweepAndCurrent(v.vol_r, p.reg_vr, p.fixed_vr, p.fixed_vr_val);
-    const float bus_f =
-        (p.bus_gain == kMixGainUnityQ8) ? 1.0F : (static_cast<float>(p.bus_gain) * kInvQ8F);
-    const float vl = (s_f * kInvInt16F) * (static_cast<float>(vl_cur) * kInvInt16F) * bus_f;
-    const float vr = (s_f * kInvInt16F) * (static_cast<float>(vr_cur) * kInvInt16F) * bus_f;
-    ctx.dry_l[i] += vl;
-    ctx.dry_r[i] += vr;
-    ctx.rev_l[i] += ctx.reverb_send ? vl : 0.0F;
-    ctx.rev_r[i] += ctx.reverb_send ? vr : 0.0F;
-    return v.env_phase != AdsrPhase::Off;
-}
-
-template <bool SimpleVoice>
-void SPU::RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx)
-{
-    const SPUVoice& v = m_voices[voice];
-    std::int16_t* const zero_buf = (!SimpleVoice && ctx.record_prev) ? ctx.prev_voice_buf : nullptr;
-    if (v.env_phase == AdsrPhase::Off || v.ended)
-    {
-        FillTrailingZeroes(zero_buf, 0, block);
-        return;
-    }
-    const VoiceBlockParams p = BuildVoiceBlockParams(voice);
-    if (SimpleVoice && p.fixed_vl && p.fixed_vr)
-    {
-        RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
-        return;
-    }
-    const ReverbSimdKernel kernel = ActiveReverbSimdKernel();
-    for (int i = 0; i < block; ++i)
-    {
-        if (!RenderVoiceFrameFloat<SimpleVoice>(voice, i, ctx, p, kernel))
-        {
-            FillTrailingZeroes(zero_buf, v.ended ? i : (i + 1), block);
-            return;
-        }
-    }
-}
-
 void SPU::RenderVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx)
 {
     if (!ctx.use_noise && !ctx.use_pmon && !ctx.record_prev && voice != 1U &&
         voice != kVoiceCapture3)
     {
-        RenderVoiceBlockFloatImpl<true>(voice, block, ctx);
+        RenderVoiceBlockImpl<float, true>(voice, block, ctx);
     }
     else
     {
-        RenderVoiceBlockFloatImpl<false>(voice, block, ctx);
+        RenderVoiceBlockImpl<float, false>(voice, block, ctx);
     }
 }
 
@@ -1502,11 +1478,11 @@ void SPU::RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ct
     if (!ctx.use_noise && !ctx.use_pmon && !ctx.record_prev && voice != 1U &&
         voice != kVoiceCapture3)
     {
-        RenderVoiceBlockImpl<true>(voice, block, ctx);
+        RenderVoiceBlockImpl<std::int16_t, true>(voice, block, ctx);
     }
     else
     {
-        RenderVoiceBlockImpl<false>(voice, block, ctx);
+        RenderVoiceBlockImpl<std::int16_t, false>(voice, block, ctx);
     }
 }
 

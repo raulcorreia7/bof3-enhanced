@@ -1,5 +1,6 @@
 #include "platform/window/update_process.h"
 
+#include "base/fs/fs.h"
 #include "base/os/os.h"
 
 #include <algorithm>
@@ -19,7 +20,7 @@ namespace
 
 void AddCandidate(std::vector<std::filesystem::path>& roots, std::filesystem::path candidate)
 {
-    candidate = core::NormalizeDirectoryPath(candidate);
+    candidate = core::os::NormalizeDirectoryPath(candidate);
     if (candidate.empty())
     {
         return;
@@ -30,7 +31,7 @@ void AddCandidate(std::vector<std::filesystem::path>& roots, std::filesystem::pa
     {
         candidate = absolute;
     }
-    candidate = core::NormalizeDirectoryPath(candidate);
+    candidate = core::os::NormalizeDirectoryPath(candidate);
     if (!candidate.empty() && std::ranges::find(roots, candidate) == roots.end())
     {
         roots.push_back(std::move(candidate));
@@ -48,7 +49,7 @@ std::filesystem::path s_update_dir_override;
 
 void SetUpdateDirOverride(std::filesystem::path dir)
 {
-    s_update_dir_override = core::NormalizeDirectoryPath(std::move(dir));
+    s_update_dir_override = core::os::NormalizeDirectoryPath(std::move(dir));
 }
 
 const std::filesystem::path& UpdateDirOverride() noexcept
@@ -63,12 +64,13 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, s_update_dir_override);
     }
-    else if (const char* override_dir = core::GetEnv("BOF3_UPDATE_DIR");
+    else if (const char* override_dir = core::os::GetEnv("BOF3_UPDATE_DIR");
              override_dir != nullptr && override_dir[0] != '\0')
     {
         AddCandidate(roots, override_dir);
     }
-    if (const std::filesystem::path pref = core::UserDataDirectory("bof3-enhanced"); !pref.empty())
+    if (const std::filesystem::path pref = core::os::UserDataDirectory("bof3-enhanced");
+        !pref.empty())
     {
         AddCandidate(roots, pref / "updates");
     }
@@ -78,7 +80,7 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, temp_root / "bof3-enhanced-updates");
     }
-    if (const std::filesystem::path cache = core::LocalCacheDirectory("bof3-enhanced");
+    if (const std::filesystem::path cache = core::os::LocalCacheDirectory("bof3-enhanced");
         !cache.empty())
     {
         AddCandidate(roots, cache / "updates");
@@ -87,7 +89,7 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, data_dir / "updates");
     }
-    if (const std::filesystem::path exe = core::MainExecutablePath(); !exe.empty())
+    if (const std::filesystem::path exe = core::os::MainExecutablePath(); !exe.empty())
     {
         AddCandidate(roots, exe.parent_path() / "updates");
     }
@@ -101,7 +103,7 @@ std::filesystem::path ResolveWritableUpdateTempRoot(const std::filesystem::path&
     for (const std::filesystem::path& root : UpdateTempRootCandidates(data_dir))
     {
         std::string error;
-        if (core::EnsureDirectoryWritable(root, &error))
+        if (core::os::EnsureDirectoryWritable(root, &error))
         {
             return root;
         }
@@ -121,13 +123,13 @@ std::filesystem::path ResolveWritableUpdateTempRoot(const std::filesystem::path&
 
 void CleanupStaleUpdateTempInRoot(const std::filesystem::path& root, std::chrono::seconds max_age)
 {
-    const std::filesystem::path clean_root = core::NormalizeDirectoryPath(root);
+    const std::filesystem::path clean_root = core::os::NormalizeDirectoryPath(root);
     if (clean_root.empty())
     {
         return;
     }
     std::error_code ec;
-    if (!std::filesystem::is_directory(clean_root, ec))
+    if (!core::fs::IsDirectory(clean_root))
     {
         return;
     }
@@ -176,10 +178,10 @@ bool ScheduleSelfUpdate(const std::filesystem::path& install_dir,
                         const std::filesystem::path& data_dir,
                         const std::vector<std::string>& relaunch_args, std::string* error_out)
 {
-    core::SelfUpdateRequest request{
-        .install_dir = core::NormalizeDirectoryPath(install_dir),
-        .staging_dir = core::NormalizeDirectoryPath(staging_dir),
-        .backup_dir = core::NormalizeDirectoryPath(backup_dir),
+    core::os::SelfUpdateRequest request{
+        .install_dir = core::os::NormalizeDirectoryPath(install_dir),
+        .staging_dir = core::os::NormalizeDirectoryPath(staging_dir),
+        .backup_dir = core::os::NormalizeDirectoryPath(backup_dir),
         .source_executable = source_executable,
         .relaunch_executable = relaunch_executable,
         .cleanup_dir = cleanup_dir,
@@ -196,8 +198,8 @@ bool ScheduleSelfUpdate(const std::filesystem::path& install_dir,
     }
     if (request.install_dir == request.staging_dir || request.install_dir == request.backup_dir ||
         request.staging_dir == request.backup_dir ||
-        core::PathIsSameOrInside(request.install_dir, request.staging_dir) ||
-        core::PathIsSameOrInside(request.install_dir, request.backup_dir))
+        core::os::PathIsSameOrInside(request.install_dir, request.staging_dir) ||
+        core::os::PathIsSameOrInside(request.install_dir, request.backup_dir))
     {
         if (error_out != nullptr)
         {
@@ -205,7 +207,7 @@ bool ScheduleSelfUpdate(const std::filesystem::path& install_dir,
         }
         return false;
     }
-    return core::ScheduleSelfUpdate(request, error_out);
+    return core::os::ScheduleSelfUpdate(request, error_out);
 }
 
 } // namespace platform

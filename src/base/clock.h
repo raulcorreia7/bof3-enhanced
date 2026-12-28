@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::clock
 {
 
 enum class VideoStandard : std::uint8_t
@@ -14,6 +14,9 @@ enum class VideoStandard : std::uint8_t
     Ntsc,
     Pal,
 };
+
+[[nodiscard]] std::int64_t NowNs() noexcept;
+[[nodiscard]] std::int64_t NowMs() noexcept;
 
 // PS1 progressive NTSC refresh: 53,693,175 / (263 * 3412.5) = 59.826 Hz (29913 / 500).
 inline constexpr std::int64_t kNtscTickNum = 29913;
@@ -138,4 +141,4 @@ struct DisplayEdgeTracker
     [[nodiscard]] std::optional<std::int64_t> Resolve(std::string_view event) const noexcept;
 };
 
-} // namespace core
+} // namespace core::clock

@@ -46,14 +46,14 @@ std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_pat
     if (ec)
     {
         error_out = std::format(R"(failed to create shadow copy directory "{}": {})",
-                                core::PathUTF8(dir), ec.message());
+                                core::fs::PathUTF8(dir), ec.message());
         return {};
     }
-    const std::int64_t stamp = core::WallClockSecondsPlatform();
+    const std::int64_t stamp = core::os::WallClockSecondsPlatform();
     const std::uint64_t seq = s_shadow_seq.fetch_add(1U, std::memory_order_relaxed);
     const std::string filename =
-        std::format("{}.reload-{}-{}-{}{}", core::PathUTF8(source_path.stem()), stamp, generation,
-                    seq, core::PathUTF8(source_path.extension()));
+        std::format("{}.reload-{}-{}-{}{}", core::fs::PathUTF8(source_path.stem()), stamp,
+                    generation, seq, core::fs::PathUTF8(source_path.extension()));
     return dir / filename;
 }
 
@@ -123,8 +123,8 @@ DynamicLibrary::Open(const std::filesystem::path& module_path, const SharedLibra
     {
         return std::unexpected(ModuleError{
             .code = ModuleErrorCode::OpenFailed,
-            .message = std::format(R"(failed to load module "{}": {})", core::PathUTF8(module_path),
-                                   loader_error),
+            .message = std::format(R"(failed to load module "{}": {})",
+                                   core::fs::PathUTF8(module_path), loader_error),
         });
     }
     DynamicLibrary lib;
@@ -164,8 +164,8 @@ DynamicLibrary::OpenShadowCopy(const std::filesystem::path& source_path,
     {
         return std::unexpected(ModuleError{
             .code = ModuleErrorCode::OpenFailed,
-            .message = std::format(R"(failed to load module "{}": {})", core::PathUTF8(source_path),
-                                   copy_ec.message()),
+            .message = std::format(R"(failed to load module "{}": {})",
+                                   core::fs::PathUTF8(source_path), copy_ec.message()),
         });
     }
     auto lib = Open(shadow_path, ops);

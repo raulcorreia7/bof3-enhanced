@@ -480,12 +480,12 @@ bool MemoryArenas::CanonicalizeScratchpad(std::span<std::uint8_t> out) const noe
     }
     const std::uint8_t* const ext = m_external_scratchpad;
     core::memory::MemoryCopy(out.data(), ext, kScratchCellsBytes);
-    core::WriteInt<std::uint32_t, false>(out.data() + kScratchPs1AreaLoadOff,
-                                         PackScratchPointerSlot(ext + kScratchHostAreaLoadOff));
+    core::endian::WriteInt<std::uint32_t, false>(
+        out.data() + kScratchPs1AreaLoadOff, PackScratchPointerSlot(ext + kScratchHostAreaLoadOff));
     core::memory::MemoryCopy(out.data() + kScratchPs1VecOff, ext + kScratchHostVecOff,
                              kScratchVectorsBytes);
-    core::WriteInt<std::uint32_t, false>(out.data() + kScratchPs1SelfOff,
-                                         PackScratchPointerSlot(ext + kScratchHostSelfOff));
+    core::endian::WriteInt<std::uint32_t, false>(out.data() + kScratchPs1SelfOff,
+                                                 PackScratchPointerSlot(ext + kScratchHostSelfOff));
     core::memory::MemoryCopy(out.data() + kScratchPs1TailOff, ext + kScratchHostTailOff,
                              kScratchTailBytes);
     return true;
@@ -505,11 +505,11 @@ bool MemoryArenas::RestoreCanonicalScratchpad(std::span<const std::uint8_t> in) 
     }
     std::uint8_t* const ext = m_external_scratchpad;
     core::memory::MemoryCopy(ext, in.data(), kScratchCellsBytes);
-    UnpackScratchPointerSlot(core::ReadLe32(in.data() + kScratchPs1AreaLoadOff),
+    UnpackScratchPointerSlot(core::endian::ReadLe32(in.data() + kScratchPs1AreaLoadOff),
                              ext + kScratchHostAreaLoadOff);
     core::memory::MemoryCopy(ext + kScratchHostVecOff, in.data() + kScratchPs1VecOff,
                              kScratchVectorsBytes);
-    UnpackScratchPointerSlot(core::ReadLe32(in.data() + kScratchPs1SelfOff),
+    UnpackScratchPointerSlot(core::endian::ReadLe32(in.data() + kScratchPs1SelfOff),
                              ext + kScratchHostSelfOff);
     core::memory::MemoryCopy(ext + kScratchHostTailOff, in.data() + kScratchPs1TailOff,
                              kScratchTailBytes);

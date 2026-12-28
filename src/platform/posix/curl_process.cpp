@@ -44,7 +44,7 @@ std::vector<std::string> CurlCandidates()
             candidates.emplace_back(item);
         }
     };
-    if (const char* override_curl = core::GetEnv("BOF3_CURL");
+    if (const char* override_curl = core::os::GetEnv("BOF3_CURL");
         override_curl != nullptr && override_curl[0] != '\0')
     {
         add(override_curl);
@@ -113,11 +113,26 @@ bool ReadProcessPipeRaw(void* raw_stream, std::size_t max_bytes, std::vector<std
             return false;
         }
         // SDL process pipes are non-blocking; block until curl writes or closes.
-        if (fd < 0 || !core::WaitFdReadable(fd))
+        if (fd < 0 || !core::os::WaitFdReadable(fd))
         {
             SDL_Delay(1);
         }
     }
+}
+
+bool ReadAndWaitCurlProcess(void* raw_proc, std::size_t max_bytes, std::vector<std::byte>& body,
+                            std::string& error_out, bool& exited_out, int& exit_code_out)
+{
+    auto* proc = static_cast<SDL_Process*>(raw_proc);
+    const bool ok_read = ReadProcessPipeRaw(SDL_GetProcessOutput(proc), max_bytes, body, error_out);
+    if (!ok_read)
+    {
+        (void)SDL_KillProcess(proc, true);
+    }
+    exit_code_out = -1;
+    exited_out = SDL_WaitProcess(proc, true, &exit_code_out);
+    SDL_DestroyProcess(proc);
+    return ok_read;
 }
 
 } // namespace platform::net

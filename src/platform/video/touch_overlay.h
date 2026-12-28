@@ -1,8 +1,11 @@
 #pragma once
 
-#include "platform/input/touch_pad.h"
-
 #include <memory>
+
+namespace platform::input
+{
+class TouchPadController;
+} // namespace platform::input
 
 namespace platform::gfx
 {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::clock
 {
 namespace
 {
@@ -34,11 +35,25 @@ SpeedRatio NormalizeSpeed(std::int64_t num, std::int64_t den) noexcept
     }
     const double scaled = core::Clamp(static_cast<double>(num) / static_cast<double>(den),
                                       FrameClock::kMinSpeedScale, FrameClock::kMaxSpeedScale);
-    const auto q_num = std::max<std::int64_t>(1, std::llround(scaled * kScaleDen));
+    const auto q_num = core::math::Max<std::int64_t>(1, std::llround(scaled * kScaleDen));
     const std::int64_t g = std::gcd(q_num, kScaleDen);
     return {q_num / g, kScaleDen / g};
 }
 } // namespace
+
+std::int64_t NowNs() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+std::int64_t NowMs() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 FrameClock::FrameClock(VideoStandard standard) noexcept : FrameClock(TickRateFor(standard)) {}
 
@@ -198,7 +213,7 @@ bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
     constexpr int kDecimalBase = 10;
     constexpr std::string_view kImagePrefix = "image:";
     constexpr std::string_view kDisplayPrefix = "display:";
-    const std::string_view trimmed = TrimAscii(text);
+    const std::string_view trimmed = string::TrimAscii(text);
     const bool has_prefix =
         trimmed.starts_with(kImagePrefix) || trimmed.starts_with(kDisplayPrefix);
     const std::size_t plus = has_prefix ? trimmed.rfind('+') : 0U;
@@ -226,7 +241,7 @@ bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out)
 
 std::optional<std::vector<VBlankAnchor>> ParseAnchorListStrict(std::string_view list)
 {
-    const std::vector<std::string_view> parts = SplitTrimmed(list, ',');
+    const std::vector<std::string_view> parts = string::SplitTrimmed(list, ',');
     if (parts.empty())
     {
         return std::nullopt;
@@ -276,7 +291,7 @@ std::optional<std::int64_t> DisplayEdgeTracker::Resolve(std::string_view event) 
     }
     constexpr std::string_view kPrefix = "display:";
     std::size_t nth = 0U;
-    const std::string_view digits = event.substr(std::min(kPrefix.size(), event.size()));
+    const std::string_view digits = event.substr(core::math::Min(kPrefix.size(), event.size()));
     const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), nth);
     if (!event.starts_with(kPrefix) || ec != std::errc{} || end != digits.data() + digits.size() ||
         nth == 0U || nth > edges.size())
@@ -286,4 +301,4 @@ std::optional<std::int64_t> DisplayEdgeTracker::Resolve(std::string_view event) 
     return edges[nth - 1U];
 }
 
-} // namespace core
+} // namespace core::clock

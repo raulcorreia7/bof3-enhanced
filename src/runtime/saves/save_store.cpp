@@ -53,7 +53,7 @@ void AppendBytes(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> b
 
 void AppendLengthPrefixedBytes(std::vector<std::uint8_t>& out, std::span<const std::uint8_t> bytes)
 {
-    core::AppendLe<std::uint64_t>(out, static_cast<std::uint64_t>(bytes.size()));
+    core::endian::AppendLe<std::uint64_t>(out, static_cast<std::uint64_t>(bytes.size()));
     AppendBytes(out, bytes);
 }
 
@@ -99,7 +99,7 @@ struct BodyReader
         {
             return std::unexpected(std::move(raw.error()));
         }
-        return core::ReadLe32(raw->data());
+        return core::endian::ReadLe32(raw->data());
     }
 
     [[nodiscard]] std::expected<std::uint64_t, SaveStoreError> ReadU64()
@@ -109,7 +109,7 @@ struct BodyReader
         {
             return std::unexpected(std::move(raw.error()));
         }
-        return core::ReadLe64(raw->data());
+        return core::endian::ReadLe64(raw->data());
     }
 
     [[nodiscard]] std::expected<std::int64_t, SaveStoreError> ReadI64()
@@ -181,7 +181,7 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
         return MakeError(SaveStoreErrorCode::CorruptData, "modern save magic mismatch");
     }
     const std::size_t schema_off = kModernSaveMagic.size();
-    const std::uint32_t schema = core::ReadLe32(bytes.data() + schema_off);
+    const std::uint32_t schema = core::endian::ReadLe32(bytes.data() + schema_off);
     if (schema != kModernSaveSchemaVersion)
     {
         return MakeError(SaveStoreErrorCode::CorruptData,
@@ -190,7 +190,7 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
     const std::size_t digest_off = schema_off + sizeof(std::uint32_t) + sizeof(std::uint32_t);
     const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSHA256Bytes);
     body_out = bytes.subspan(kStoreHeaderBytes);
-    const auto actual_digest = core::Sha256::Digest(body_out);
+    const auto actual_digest = core::hash::Sha256::Digest(body_out);
     if (!actual_digest ||
         !std::equal(expected_digest.begin(), expected_digest.end(), actual_digest->begin()))
     {
@@ -202,16 +202,17 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
 void AppendPreview(std::vector<std::uint8_t>& body, const SavePreview& preview)
 {
     AppendString(body, preview.area);
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(preview.currency));
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(preview.party.size()));
+    core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(preview.currency));
+    core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(preview.party.size()));
     for (const SavePartyMemberPreview& member : preview.party)
     {
         AppendString(body, member.name);
-        core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.level));
-        core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.hp));
-        core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.max_hp));
+        core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.level));
+        core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.hp));
+        core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(member.max_hp));
     }
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(preview.mod_badges.size()));
+    core::endian::AppendLe<std::uint64_t>(body,
+                                          static_cast<std::uint64_t>(preview.mod_badges.size()));
     for (const std::string& badge : preview.mod_badges)
     {
         AppendString(body, badge);
@@ -339,7 +340,7 @@ std::expected<std::vector<SaveSection>, SaveStoreError> ReadSections(BodyReader&
 
 std::string EncodeSlotStem(std::string_view slot_id)
 {
-    return std::string(kPortableSlotPrefix) + core::HexEncode(core::AsBytes(slot_id));
+    return std::string(kPortableSlotPrefix) + core::string::HexEncode(core::hash::AsBytes(slot_id));
 }
 
 std::string EncodeSlotFilename(std::string_view slot_id)
@@ -360,7 +361,7 @@ std::filesystem::path NextBackupPath(const std::filesystem::path& backup_dir,
         {
             break;
         }
-        const std::string name = core::PathUTF8(entry.path().filename());
+        const std::string name = core::fs::PathUTF8(entry.path().filename());
         if (!name.starts_with(prefix) || !name.ends_with(kModernSaveExtension))
         {
             continue;
@@ -467,10 +468,10 @@ ReadValidatedMemCard(const std::filesystem::path& path)
     if (!std::filesystem::exists(path, ec))
     {
         return MakeError(SaveStoreErrorCode::NotFound,
-                         std::format("memory card not found: {}", core::PathUTF8(path)));
+                         std::format("memory card not found: {}", core::fs::PathUTF8(path)));
     }
     std::string io_err;
-    auto bytes = core::ReadFileBytes(path, &io_err, psx::kMemCardSize);
+    auto bytes = core::fs::ReadFileBytes(path, &io_err, psx::kMemCardSize);
     if (!bytes)
     {
         return MakeError(SaveStoreErrorCode::IOError,
@@ -480,7 +481,7 @@ ReadValidatedMemCard(const std::filesystem::path& path)
     {
         return MakeError(
             SaveStoreErrorCode::CorruptData,
-            std::format("invalid or corrupted PS1 memory card: {}", core::PathUTF8(path)));
+            std::format("invalid or corrupted PS1 memory card: {}", core::fs::PathUTF8(path)));
     }
     return std::move(*bytes);
 }
@@ -518,7 +519,7 @@ std::expected<void, SaveStoreError> WriteMemCardAtomic(const std::filesystem::pa
                                                        std::span<const std::uint8_t> card)
 {
     std::string io_err;
-    if (!core::WriteFileAtomic(path, card, &io_err))
+    if (!core::fs::WriteFileAtomic(path, card, &io_err))
     {
         return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write memory card" : std::move(io_err));
@@ -584,24 +585,26 @@ SerializeModernSave(const SaveRecord& record)
     AppendString(body, record.meta.ps1_filename);
     AppendString(body, record.meta.title);
     AppendString(body, record.meta.game_id);
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(record.meta.updated_unix_sec));
-    core::AppendLe<std::uint64_t>(body, record.meta.playtime_ms);
+    core::endian::AppendLe<std::uint64_t>(body,
+                                          static_cast<std::uint64_t>(record.meta.updated_unix_sec));
+    core::endian::AppendLe<std::uint64_t>(body, record.meta.playtime_ms);
     AppendPreview(body, record.meta.preview);
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(record.meta.attributes.size()));
+    core::endian::AppendLe<std::uint64_t>(
+        body, static_cast<std::uint64_t>(record.meta.attributes.size()));
     for (const auto& [key, val] : record.meta.attributes)
     {
         AppendString(body, key);
         AppendString(body, val);
     }
     AppendLengthPrefixedBytes(body, record.retail_payload);
-    core::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(record.sections.size()));
+    core::endian::AppendLe<std::uint64_t>(body, static_cast<std::uint64_t>(record.sections.size()));
     for (const SaveSection& section : record.sections)
     {
         AppendString(body, section.id);
-        core::AppendLe<std::uint32_t>(body, section.schema_version);
+        core::endian::AppendLe<std::uint32_t>(body, section.schema_version);
         AppendLengthPrefixedBytes(body, section.payload);
     }
-    const auto digest = core::Sha256::Digest(body);
+    const auto digest = core::hash::Sha256::Digest(body);
     if (!digest)
     {
         return MakeError(SaveStoreErrorCode::CorruptData, "failed to compute modern save SHA-256");
@@ -610,8 +613,8 @@ SerializeModernSave(const SaveRecord& record)
     std::vector<std::uint8_t> out;
     out.reserve(kStoreHeaderBytes + body.size());
     AppendBytes(out, kModernSaveMagic);
-    core::AppendLe<std::uint32_t>(out, kModernSaveSchemaVersion);
-    core::AppendLe<std::uint32_t>(out, kModernSaveFlags);
+    core::endian::AppendLe<std::uint32_t>(out, kModernSaveSchemaVersion);
+    core::endian::AppendLe<std::uint32_t>(out, kModernSaveFlags);
     AppendBytes(out, *digest);
     AppendBytes(out, body);
     return out;
@@ -807,7 +810,8 @@ bool ReadValidatedModernHeader(std::FILE* file, std::uint64_t body_size,
     const std::size_t first_got = std::fread(stack_buf.data(), 1U, first_want, file);
     if (first_got < kStoreHeaderBytes ||
         !std::equal(kModernSaveMagic.begin(), kModernSaveMagic.end(), stack_buf.begin()) ||
-        core::ReadLe32(stack_buf.data() + kModernSaveMagic.size()) != kModernSaveSchemaVersion)
+        core::endian::ReadLe32(stack_buf.data() + kModernSaveMagic.size()) !=
+            kModernSaveSchemaVersion)
     {
         return false;
     }
@@ -878,14 +882,14 @@ bool ReadModernSectionCount(std::FILE* file, std::uint64_t body_size,
     if (section_count_rel <= body_prefix.size() &&
         sizeof(std::uint64_t) <= body_prefix.size() - section_count_rel)
     {
-        out_count =
-            core::ReadLe64(body_prefix.data() + static_cast<std::size_t>(section_count_rel));
+        out_count = core::endian::ReadLe64(body_prefix.data() +
+                                           static_cast<std::size_t>(section_count_rel));
     }
     else
     {
         const std::uint64_t abs_off = kStoreHeaderBytes + section_count_rel;
         if (abs_off > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
-            !core::SeekFile(file, static_cast<std::int64_t>(abs_off)))
+            !core::fs::SeekFile(file, static_cast<std::int64_t>(abs_off)))
         {
             return false;
         }
@@ -894,7 +898,7 @@ bool ReadModernSectionCount(std::FILE* file, std::uint64_t body_size,
         {
             return false;
         }
-        out_count = core::ReadLe64(count_buf.data());
+        out_count = core::endian::ReadLe64(count_buf.data());
     }
     return out_count <= (remaining - sizeof(std::uint64_t)) / kMinSlotSectionBytes;
 }
@@ -908,7 +912,7 @@ std::optional<SaveSlotInfo> ReadModernSaveSlotInfo(const std::filesystem::path& 
         return std::nullopt;
     }
     const std::uint64_t body_size = file_size - kStoreHeaderBytes;
-    const auto file = core::OpenFile(path, "rb");
+    const auto file = core::fs::OpenFile(path, "rb");
     if (!file)
     {
         return std::nullopt;
@@ -991,7 +995,7 @@ std::expected<SaveRecord, SaveStoreError> ModernSaveStore::LoadSlot(std::string_
                          std::format("save slot not found: {}", slot_id));
     }
     std::string io_err;
-    auto bytes = core::ReadFileBytes(path, &io_err);
+    auto bytes = core::fs::ReadFileBytes(path, &io_err);
     if (!bytes)
     {
         return MakeError(SaveStoreErrorCode::IOError,
@@ -1013,7 +1017,7 @@ std::expected<void, SaveStoreError> ModernSaveStore::SaveSlot(const SaveRecord& 
     }
     const std::filesystem::path path = m_root_dir / EncodeSlotFilename(record.meta.slot_id);
     std::string io_err;
-    if (!core::WriteFileAtomic(path, *encoded, &io_err))
+    if (!core::fs::WriteFileAtomic(path, *encoded, &io_err))
     {
         return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write save file" : std::move(io_err));
@@ -1135,7 +1139,7 @@ BackupSaveSlot(const ISaveStore& store, std::string_view slot_id, const BackupOp
     }
     std::filesystem::path backup_path = NextBackupPath(options.backup_dir, slot_id);
     std::string io_err;
-    if (!core::WriteFileAtomic(backup_path, *encoded, &io_err))
+    if (!core::fs::WriteFileAtomic(backup_path, *encoded, &io_err))
     {
         return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to write save backup" : std::move(io_err));
@@ -1314,7 +1318,7 @@ CreateModernCardStore(const std::filesystem::path& cards_root, std::string_view 
         reinterpret_cast<const std::uint8_t*>(kModernCardMarkerContents.data()),
         kModernCardMarkerContents.size());
     std::string io_err;
-    if (!core::WriteFileAtomic(marker, raw, &io_err))
+    if (!core::fs::WriteFileAtomic(marker, raw, &io_err))
     {
         return MakeError(SaveStoreErrorCode::IOError,
                          io_err.empty() ? "failed to create modern card" : std::move(io_err));

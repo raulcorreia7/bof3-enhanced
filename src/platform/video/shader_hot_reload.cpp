@@ -1,6 +1,7 @@
 #include "platform/video/shader_hot_reload.h"
 
 #include "base/fs/fs.h"
+#include "base/memory/string_map.h"
 #include "platform/video/shader_compiler.h"
 #include "platform/video/video.h"
 
@@ -15,7 +16,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -50,8 +50,7 @@ bool LoadOverrideStem(const std::filesystem::path& dir, std::string_view stem,
             return detail::CompileSlangToSpvBytes(stem, slang_path, out, error_out);
         }
     }
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(spv_path, ec))
+    if (core::fs::IsRegularFile(spv_path))
     {
         found_out = true;
         return detail::LoadAndValidateSpvFile(spv_path, out, error_out);
@@ -84,7 +83,7 @@ bool ExtractShaderStemFromFilename(std::string_view filename, std::string_view& 
 
 bool ValidateOverrideEntry(const std::filesystem::path& dir,
                            const std::filesystem::directory_entry& entry,
-                           std::unordered_set<std::string>& seen, std::size_t& valid_count_out,
+                           core::memory::StringSet& seen, std::size_t& valid_count_out,
                            platform::gfx::detail::CompiledShaderCache* cache_out,
                            std::string& error_out)
 {
@@ -93,7 +92,7 @@ bool ValidateOverrideEntry(const std::filesystem::path& dir,
     {
         return true;
     }
-    const std::string filename = core::PathUTF8(entry.path().filename());
+    const std::string filename = core::fs::PathUTF8(entry.path().filename());
     std::string_view stem;
     if (!ExtractShaderStemFromFilename(filename, stem))
     {
@@ -146,18 +145,18 @@ namespace detail
 bool LoadAndValidateSpvFile(const std::filesystem::path& path, std::vector<std::uint8_t>& out,
                             std::string& error_out)
 {
-    auto bytes = core::ReadFileBytes(path, &error_out);
+    auto bytes = core::fs::ReadFileBytes(path, &error_out);
     if (!bytes)
     {
-        error_out =
-            std::format(R"(failed to read shader file "{}": {})", core::PathUTF8(path), error_out);
+        error_out = std::format(R"(failed to read shader file "{}": {})", core::fs::PathUTF8(path),
+                                error_out);
         return false;
     }
     std::string spv_error;
     if (!ValidateSpirvBytes(*bytes, spv_error))
     {
         out.clear();
-        error_out = std::format(R"(invalid SPIR-V "{}": {})", core::PathUTF8(path), spv_error);
+        error_out = std::format(R"(invalid SPIR-V "{}": {})", core::fs::PathUTF8(path), spv_error);
         return false;
     }
     out = std::move(*bytes);
@@ -196,7 +195,7 @@ bool ResolveShaderSpv(std::string_view stem, const std::uint8_t* fallback_bytes,
     override_bytes_out.clear();
     if (cache != nullptr)
     {
-        if (const auto it = cache->find(std::string(stem)); it != cache->end())
+        if (const auto it = cache->find(stem); it != cache->end())
         {
             view_out = {it->second.data(), it->second.size(), true};
             return true;
@@ -224,21 +223,21 @@ bool ValidateShaderOverrideDirectory(const std::filesystem::path& dir, std::size
                                      CompiledShaderCache* cache_out, std::string& error_out)
 {
     valid_count_out = 0U;
-    std::error_code ec;
-    if (!std::filesystem::is_directory(dir, ec))
+    if (!core::fs::IsDirectory(dir))
     {
-        error_out =
-            std::format(R"(shader override directory "{}" does not exist)", core::PathUTF8(dir));
+        error_out = std::format(R"(shader override directory "{}" does not exist)",
+                                core::fs::PathUTF8(dir));
         return false;
     }
-    std::unordered_set<std::string> seen;
+    std::error_code ec;
+    core::memory::StringSet seen;
     for (const std::filesystem::directory_entry& entry :
          std::filesystem::directory_iterator(dir, ec))
     {
         if (ec)
         {
             error_out = std::format(R"(failed to scan shader override directory "{}": {})",
-                                    core::PathUTF8(dir), ec.message());
+                                    core::fs::PathUTF8(dir), ec.message());
             return false;
         }
         if (!ValidateOverrideEntry(dir, entry, seen, valid_count_out, cache_out, error_out))

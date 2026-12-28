@@ -24,7 +24,7 @@ std::vector<std::uint8_t> Bytes(std::string_view text)
 
 std::string ReadText(const std::filesystem::path& path)
 {
-    const auto data = core::ReadFileBytes(path);
+    const auto data = core::fs::ReadFileBytes(path);
     CHECK(data.has_value());
     if (!data)
     {

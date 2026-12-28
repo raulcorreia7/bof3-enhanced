@@ -2041,7 +2041,7 @@ void CheckMemCardCacheRefresh()
         {
             psx::WriteMemCardSlotEntry(card, s, "BASLUS-00422BOF3");
         }
-        CHECK(core::WriteFileAtomic(dir / "card1.mcr", card));
+        CHECK(core::fs::WriteFileAtomic(dir / "card1.mcr", card));
         rows = build();
         del1 = FindRow(rows, "memcard.delete:card1.mcr");
         CHECK((del1 != nullptr && del1->detail && del1->detail() == "4/15 blocks"));

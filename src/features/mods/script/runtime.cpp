@@ -14,7 +14,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -108,6 +107,10 @@ void ModScriptRuntime::RebindCustomEmitters()
             mod.vm->SetExportCallCallback(
                 [this](std::string_view target, std::string_view name, std::string_view args)
                 { return CallModExport(target, name, args); });
+            mod.vm->SetExportQueryCallback([this](std::string_view target, std::string_view name)
+                                           { return HasModExport(target, name); });
+            mod.vm->SetExportListCallback([this](std::string_view target)
+                                          { return ListModExports(target); });
         }
     }
 }
@@ -133,6 +136,22 @@ ModScriptRuntime::CallModExport(std::string_view target_id, std::string_view nam
         return std::unexpected(std::format("mod '{}' is not loaded or disabled", target_id));
     }
     return target->CallExport(name, encoded_args);
+}
+
+bool ModScriptRuntime::HasModExport(std::string_view target_id, std::string_view name) const
+{
+    const Vm* target = FindVm(target_id);
+    return target != nullptr && !target->Disabled() && target->HasExport(name);
+}
+
+std::vector<std::string> ModScriptRuntime::ListModExports(std::string_view target_id) const
+{
+    const Vm* target = FindVm(target_id);
+    if (target == nullptr || target->Disabled())
+    {
+        return {};
+    }
+    return target->ListExports();
 }
 
 void ModScriptRuntime::EmitCustom(std::string_view event, std::string_view payload)
@@ -181,6 +200,10 @@ std::unique_ptr<Vm> ModScriptRuntime::CreateConfiguredVm(const ModLoadRequest& r
     (*vm)->SetExportCallCallback(
         [this](std::string_view target, std::string_view name, std::string_view args)
         { return CallModExport(target, name, args); });
+    (*vm)->SetExportQueryCallback([this](std::string_view target, std::string_view name)
+                                  { return HasModExport(target, name); });
+    (*vm)->SetExportListCallback([this](std::string_view target)
+                                 { return ListModExports(target); });
     (*vm)->SetDataStage(m_data_stage.get(), "data");
     return std::move(*vm);
 }
@@ -200,6 +223,15 @@ std::expected<void, std::string> RunAllDataPasses(Vm& vm, const ModLoadRequest& 
         vm.ClearDataOverrides();
         return err;
     };
+    if (!request.settings_source.empty())
+    {
+        if (auto res = vm.RunStageChunk(request.id + "/settings.luau", request.settings_source,
+                                        "settings");
+            !res)
+        {
+            return fail(std::move(res));
+        }
+    }
     if (!request.data_source.empty())
     {
         if (auto res = vm.RunStageChunk(request.id + "/data.luau", request.data_source, "data");
@@ -276,11 +308,31 @@ std::expected<void, std::string> ModScriptRuntime::AddMod(ModLoadRequest request
         return std::unexpected(std::move(vm.error()));
     }
     m_mods.push_back(LoadedMod{
-        .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
+        .id = std::move(request.id),
+        .version = std::move(request.version),
+        .settings_source = std::move(request.settings_source),
+        .data_source = std::move(request.data_source),
+        .data_updates_source = std::move(request.data_updates_source),
+        .data_final_fixes_source = std::move(request.data_final_fixes_source),
+        .vm = std::move(*vm),
+    });
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
     return {};
+}
+
+bool ModScriptRuntime::NeedsFullReload(const ModLoadRequest& request) const
+{
+    const auto it = std::ranges::find(m_mods, request.id, &LoadedMod::id);
+    if (it == m_mods.end())
+    {
+        return false;
+    }
+    return it->settings_source != request.settings_source ||
+           it->data_source != request.data_source ||
+           it->data_updates_source != request.data_updates_source ||
+           it->data_final_fixes_source != request.data_final_fixes_source;
 }
 
 std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest request)
@@ -290,13 +342,32 @@ std::expected<void, std::string> ModScriptRuntime::ReloadMod(ModLoadRequest requ
     {
         return AddMod(std::move(request));
     }
-    auto vm = BuildInitializedModVm(request);
+    if (NeedsFullReload(request))
+    {
+        return std::unexpected("data stage changed; full reload required");
+    }
+    // Fast path: only control.luau changed. Keep m_data_stage frozen and swap only control.
+    std::string error;
+    auto vm = CreateConfiguredVm(request, error);
     if (!vm)
     {
-        return std::unexpected(std::move(vm.error()));
+        return std::unexpected(std::move(error));
+    }
+    if (it->vm)
+    {
+        vm->CopyDataOverridesFrom(*it->vm);
+    }
+    if (!request.control_source.empty())
+    {
+        if (auto loaded =
+                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
+            !loaded)
+        {
+            return std::unexpected(std::move(loaded.error()));
+        }
     }
     it->version = std::move(request.version);
-    it->vm = std::move(*vm);
+    it->vm = std::move(vm);
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
@@ -393,8 +464,15 @@ void CollectControlSources(std::vector<StagedLoadMod>& staged,
         {
             control_sources.emplace_back(entry.request.id, std::move(entry.request.control_source));
         }
-        loaded_mods.push_back(
-            {std::move(entry.request.id), std::move(entry.request.version), std::move(entry.vm)});
+        loaded_mods.push_back(typename ModVec::value_type{
+            .id = std::move(entry.request.id),
+            .version = std::move(entry.request.version),
+            .settings_source = std::move(entry.request.settings_source),
+            .data_source = std::move(entry.request.data_source),
+            .data_updates_source = std::move(entry.request.data_updates_source),
+            .data_final_fixes_source = std::move(entry.request.data_final_fixes_source),
+            .vm = std::move(entry.vm),
+        });
     }
 }
 
@@ -405,7 +483,8 @@ std::vector<ModLoadError> ModScriptRuntime::LoadAll(std::vector<ModLoadRequest> 
     auto staged = StageRequests(std::move(requests), errors,
                                 [this](const ModLoadRequest& req, std::string& err)
                                 { return CreateConfiguredVm(req, err); });
-    constexpr std::array<DataStagePass, 3> kPasses{
+    constexpr std::array<DataStagePass, 4> kPasses{
+        DataStagePass{"settings", "settings.luau", &ModLoadRequest::settings_source},
         DataStagePass{"data", "data.luau", &ModLoadRequest::data_source},
         DataStagePass{"data-updates", "data-updates.luau", &ModLoadRequest::data_updates_source},
         DataStagePass{"data-final-fixes", "data-final-fixes.luau",

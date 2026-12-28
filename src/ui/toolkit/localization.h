@@ -1,5 +1,7 @@
 #pragma once
 
+#include "api/runtime/mod_ui.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,13 +16,7 @@
 namespace ui
 {
 
-struct OutlineFontSet
-{
-    std::vector<std::uint8_t> regular;
-    std::vector<std::uint8_t> bold;
-
-    [[nodiscard]] bool Empty() const noexcept { return regular.empty() && bold.empty(); }
-};
+using OutlineFontSet = runtime::OutlineFontSet;
 
 struct BitmapGlyph
 {
@@ -45,34 +41,35 @@ private:
     std::size_t m_glyph_count = 0U;
 };
 
-class LocalizationLayers final
+class LocalizationLayers final : public runtime::IModLocalization
 {
 public:
-    using Catalog = std::vector<std::pair<std::string, std::string>>;
+    using Catalog = runtime::LocalizationCatalog;
 
     LocalizationLayers() noexcept;
-    ~LocalizationLayers();
+    ~LocalizationLayers() override;
 
     LocalizationLayers(const LocalizationLayers&) = delete;
     LocalizationLayers& operator=(const LocalizationLayers&) = delete;
     LocalizationLayers(LocalizationLayers&&) = delete;
     LocalizationLayers& operator=(LocalizationLayers&&) = delete;
 
-    void SetScriptCatalog(Catalog catalog);
+    void SetScriptCatalog(Catalog catalog) override;
     // An empty payload clears the active mod and restores the local catalog.
     [[nodiscard]] bool ApplyModCatalog(std::string_view data, std::string_view font = {},
                                        std::span<const std::string> extra_tables = {},
-                                       OutlineFontSet outline_fonts = {});
-    void SetModOutlineFonts(OutlineFontSet outline_fonts);
+                                       OutlineFontSet outline_fonts = {}) override;
+    void SetModOutlineFonts(OutlineFontSet outline_fonts) override;
     [[nodiscard]] bool ApplyLanguage(std::string_view data, std::string_view font,
                                      const std::filesystem::path& directory = {},
                                      std::span<const std::string> extra_tables = {},
-                                     OutlineFontSet outline_fonts = {});
+                                     OutlineFontSet outline_fonts = {}) override;
     [[nodiscard]] bool PollLanguageTablesReload();
 
     void BumpRevision() noexcept;
 
-    [[nodiscard]] std::string_view Text(std::string_view id, std::string_view fallback) const;
+    [[nodiscard]] std::string_view Text(std::string_view id,
+                                        std::string_view fallback) const override;
     [[nodiscard]] bool ContainsPrefix(std::string_view prefix) const;
     [[nodiscard]] bool HasTranslations() const noexcept;
 
@@ -93,10 +90,10 @@ class Localization
 {
 public:
     static constexpr int kVersion = 1;
-    static constexpr std::size_t kMaxCatalogBytes = 16UZ * 1024UZ * 1024UZ;
-    static constexpr std::size_t kMaxFontBytes = 8UZ * 1024UZ * 1024UZ;
-    static constexpr std::size_t kMaxOutlineFontBytes = 16UZ * 1024UZ * 1024UZ;
-    static constexpr std::size_t kMaxTotalTableBytes = 64UZ * 1024UZ * 1024UZ;
+    static constexpr std::size_t kMaxCatalogBytes = runtime::kMaxLocalizationCatalogBytes;
+    static constexpr std::size_t kMaxFontBytes = runtime::kMaxLocalizationFontBytes;
+    static constexpr std::size_t kMaxOutlineFontBytes = runtime::kMaxLocalizationOutlineFontBytes;
+    static constexpr std::size_t kMaxTotalTableBytes = runtime::kMaxLocalizationTotalTableBytes;
 
     using Catalog = LocalizationLayers::Catalog;
 

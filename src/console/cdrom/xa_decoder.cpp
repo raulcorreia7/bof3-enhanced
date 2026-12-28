@@ -99,7 +99,7 @@ std::int16_t NativeSample(const std::uint8_t*& pcm, std::int16_t original)
     {
         return original;
     }
-    const auto sample = std::bit_cast<std::int16_t>(core::ReadLe16(pcm));
+    const auto sample = std::bit_cast<std::int16_t>(core::endian::ReadLe16(pcm));
     pcm += sizeof(sample);
     return sample;
 }
@@ -107,7 +107,7 @@ std::int16_t NativeSample(const std::uint8_t*& pcm, std::int16_t original)
 std::int16_t PredictSample(int scaled, int f0, int f1, int& newer, int& older) noexcept
 {
     const int predicted = ((newer * f0) + (older * f1) + kPredictorRound) >> kPredictorShift;
-    const int value = core::Clamp16(scaled + predicted);
+    const int value = core::math::Clamp16(scaled + predicted);
     older = newer;
     newer = value;
     return static_cast<std::int16_t>(value);
@@ -141,7 +141,7 @@ ApplyFirLinear(const std::array<std::array<std::int16_t, 2>, N * 2U>& window, st
         acc0 += src[i][0] * t;
         acc1 += src[i][1] * t;
     }
-    return {core::Clamp16(acc0 >> kFirShift), core::Clamp16(acc1 >> kFirShift)};
+    return {core::math::Clamp16(acc0 >> kFirShift), core::math::Clamp16(acc1 >> kFirShift)};
 }
 
 std::array<std::int16_t, 2> ApplyFirSymmetric(
@@ -159,7 +159,7 @@ std::array<std::int16_t, 2> ApplyFirSymmetric(
         acc0 += (src[i][0] + src[j][0]) * t;
         acc1 += (src[i][1] + src[j][1]) * t;
     }
-    return {core::Clamp16(acc0 >> kFirShift), core::Clamp16(acc1 >> kFirShift)};
+    return {core::math::Clamp16(acc0 >> kFirShift), core::math::Clamp16(acc1 >> kFirShift)};
 }
 
 constexpr std::size_t kStereoHistoryWords = 4U;
@@ -441,7 +441,7 @@ void XaDecoder::StepVolumeRamp()
     for (std::size_t i = 0U; i < m_cur_vol.size(); ++i)
     {
         m_cur_vol[i] += m_vol_step[i];
-        m_cur_vol_i[i] = core::RoundAwayFromZero(m_cur_vol[i]);
+        m_cur_vol_i[i] = core::math::RoundAwayFromZero(m_cur_vol[i]);
     }
 }
 
@@ -457,8 +457,8 @@ XaDecoder::Frame XaDecoder::MixSample(Frame sample)
     const int rr = m_cur_vol_i[2];
     const int rl = m_cur_vol_i[3];
     return {
-        core::Clamp16(((sample[0] * ll) + (sample[1] * rl)) >> kVolumeShift),
-        core::Clamp16(((sample[0] * lr) + (sample[1] * rr)) >> kVolumeShift),
+        core::math::Clamp16(((sample[0] * ll) + (sample[1] * rl)) >> kVolumeShift),
+        core::math::Clamp16(((sample[0] * lr) + (sample[1] * rr)) >> kVolumeShift),
     };
 }
 

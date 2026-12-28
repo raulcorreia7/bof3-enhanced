@@ -42,6 +42,11 @@ constexpr long kHTTPTempRedirect = 307L;
 constexpr long kHTTPPermRedirect = 308L;
 constexpr long kHTTPForbidden = 403L;
 constexpr long kHTTPTooManyRequests = 429L;
+constexpr long kHTTPBadGateway = 502L;
+constexpr long kHTTPServiceUnavailable = 503L;
+constexpr long kHTTPGatewayTimeout = 504L;
+constexpr std::size_t kMaxEagerReserveBytes = 1UZ << 20;
+constexpr int kMaxRetryAfterSeconds = 3;
 
 struct CurlSlist
 {
@@ -184,6 +189,7 @@ struct WriteContext
     std::optional<std::size_t> content_length = std::nullopt;
     std::optional<std::size_t> content_range_start = std::nullopt;
     std::optional<std::size_t> content_range_total = std::nullopt;
+    std::optional<int> retry_after_seconds = std::nullopt;
 
     void ResetResponseHeaders() noexcept
     {
@@ -193,6 +199,7 @@ struct WriteContext
         content_length.reset();
         content_range_start.reset();
         content_range_total.reset();
+        retry_after_seconds.reset();
     }
 };
 
@@ -250,7 +257,7 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
 {
     constexpr std::string_view kBytesPrefix = "bytes ";
     if (value.size() <= kBytesPrefix.size() ||
-        !core::EqualsIgnoreCaseAscii(value.substr(0U, kBytesPrefix.size()), kBytesPrefix))
+        !core::string::EqualsIgnoreCaseAscii(value.substr(0U, kBytesPrefix.size()), kBytesPrefix))
     {
         return;
     }
@@ -300,9 +307,10 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
                 ctx.overflow = true;
                 return false;
             }
-            if (*ctx.content_length > ctx.body->capacity())
+            const std::size_t reserve_target = std::min(*ctx.content_length, kMaxEagerReserveBytes);
+            if (reserve_target > ctx.body->capacity())
             {
-                ctx.body->reserve(*ctx.content_length);
+                ctx.body->reserve(reserve_target);
             }
         }
         return true;
@@ -344,9 +352,10 @@ void ParseContentRangeHeader(std::string_view value, WriteContext& ctx) noexcept
             }
             reserve_target = ctx.resume_base + *ctx.content_length;
         }
-        if (reserve_target > ctx.body->capacity())
+        const std::size_t capped_reserve = std::min(reserve_target, kMaxEagerReserveBytes);
+        if (capped_reserve > ctx.body->capacity())
         {
-            ctx.body->reserve(reserve_target);
+            ctx.body->reserve(capped_reserve);
         }
     }
     return true;
@@ -385,22 +394,30 @@ std::size_t HeaderCallback(char* buffer, std::size_t size, std::size_t nitems, v
     }
     const std::string_view name = TrimOws(line.substr(0U, colon));
     const std::string_view value = TrimOws(line.substr(colon + 1U));
-    if (core::EqualsIgnoreCaseAscii(name, "Content-Length"))
+    if (core::string::EqualsIgnoreCaseAscii(name, "Content-Length"))
     {
         ctx->content_length = ParseSize(value);
     }
-    else if (core::EqualsIgnoreCaseAscii(name, "Content-Range"))
+    else if (core::string::EqualsIgnoreCaseAscii(name, "Content-Range"))
     {
         ParseContentRangeHeader(value, *ctx);
     }
-    else if (core::EqualsIgnoreCaseAscii(name, "Accept-Ranges") &&
-             core::EqualsIgnoreCaseAscii(value, "none"))
+    else if (core::string::EqualsIgnoreCaseAscii(name, "Accept-Ranges") &&
+             core::string::EqualsIgnoreCaseAscii(value, "none"))
     {
         ctx->accept_ranges_none = true;
     }
-    else if (core::EqualsIgnoreCaseAscii(name, "X-RateLimit-Remaining") && value == "0")
+    else if (core::string::EqualsIgnoreCaseAscii(name, "X-RateLimit-Remaining") && value == "0")
     {
         ctx->rate_limited = true;
+    }
+    else if (core::string::EqualsIgnoreCaseAscii(name, "Retry-After"))
+    {
+        if (const auto secs = ParseSize(value))
+        {
+            ctx->retry_after_seconds =
+                static_cast<int>(std::min(*secs, static_cast<std::size_t>(kMaxRetryAfterSeconds)));
+        }
     }
     return total;
 }
@@ -468,6 +485,12 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
 {
     return code == kHTTPMoved || code == kHTTPFound || code == kHTTPSeeOther ||
            code == kHTTPTempRedirect || code == kHTTPPermRedirect;
+}
+
+[[nodiscard]] bool IsTransientHTTPStatus(long status) noexcept
+{
+    return status == kHTTPBadGateway || status == kHTTPServiceUnavailable ||
+           status == kHTTPGatewayTimeout;
 }
 
 [[nodiscard]] bool IsRetryableCurlError(CURLcode rc) noexcept
@@ -572,12 +595,16 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     const int max_attempts = is_http ? (kMaxRetries + 1) : 1;
     std::vector<std::byte> body;
     bool accept_ranges_none = false;
+    int next_retry_delay_ms = 0;
 
     for (int attempt = 0; attempt < max_attempts; ++attempt)
     {
         if (attempt > 0)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(kRetryBackoffStepMs * attempt));
+            const int delay_ms =
+                next_retry_delay_ms > 0 ? next_retry_delay_ms : kRetryBackoffStepMs * attempt;
+            std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+            next_retry_delay_ms = 0;
         }
         CURL* handle = AcquireThreadCurlHandle();
         if (handle == nullptr)
@@ -627,6 +654,17 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
         {
             if (is_http)
             {
+                long status = 0L;
+                curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+                if (attempt + 1 < max_attempts && IsTransientHTTPStatus(status))
+                {
+                    body.clear();
+                    if (ctx.retry_after_seconds.has_value() && *ctx.retry_after_seconds > 0)
+                    {
+                        next_retry_delay_ms = *ctx.retry_after_seconds * 1000;
+                    }
+                    continue;
+                }
                 return CheckHTTPResponse(handle, std::move(body), ctx, redirect_out);
             }
             return {.ok = true, .body = std::move(body), .error = {}};
@@ -719,17 +757,6 @@ void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& 
         curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers.head);
     }
 }
-
-[[nodiscard]] std::string BytesToString(const std::vector<std::byte>& bytes)
-{
-    std::string text;
-    text.resize(bytes.size());
-    for (std::size_t i = 0U; i < bytes.size(); ++i)
-    {
-        text[i] = static_cast<char>(bytes[i]);
-    }
-    return text;
-}
 } // namespace
 
 namespace detail
@@ -769,7 +796,7 @@ HTTPResponse HTTPPostBackend(std::string_view url, std::string_view post_data,
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
     return {.ok = status > 0L,
             .status = static_cast<int>(status),
-            .body = BytesToString(body),
+            .body = detail::BytesToString(body),
             .error = {}};
 }
 } // namespace detail

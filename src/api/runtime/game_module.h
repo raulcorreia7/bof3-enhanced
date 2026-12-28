@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/game.h"
+#include "runtime/module_abi.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -47,50 +48,13 @@ enum class GameModuleEdition : std::uint32_t
     return "unknown";
 }
 
-enum class GameModuleErrorCode : std::uint8_t
-{
-    InvalidArgument = 0U,
-    OpenFailed,
-    MissingEntrySymbol,
-    HostABIRejected,
-    MagicMismatch,
-    ABIVersionMismatch,
-    EditionMismatch,
-    StructSizeMismatch,
-    InvalidDescriptor,
-};
+using GameModuleErrorCode = ModuleErrorCode;
+using GameModuleError = ModuleError;
 
 [[nodiscard]] constexpr std::string_view GameModuleErrorCodeName(GameModuleErrorCode code) noexcept
 {
-    switch (code)
-    {
-    case GameModuleErrorCode::InvalidArgument:
-        return "invalid_argument";
-    case GameModuleErrorCode::OpenFailed:
-        return "open_failed";
-    case GameModuleErrorCode::MissingEntrySymbol:
-        return "missing_entry_symbol";
-    case GameModuleErrorCode::HostABIRejected:
-        return "host_abi_rejected";
-    case GameModuleErrorCode::MagicMismatch:
-        return "magic_mismatch";
-    case GameModuleErrorCode::ABIVersionMismatch:
-        return "abi_version_mismatch";
-    case GameModuleErrorCode::EditionMismatch:
-        return "edition_mismatch";
-    case GameModuleErrorCode::StructSizeMismatch:
-        return "struct_size_mismatch";
-    case GameModuleErrorCode::InvalidDescriptor:
-        return "invalid_descriptor";
-    }
-    return "unknown";
+    return ModuleErrorCodeName(code);
 }
-
-struct GameModuleError
-{
-    GameModuleErrorCode code = GameModuleErrorCode::InvalidArgument;
-    std::string message;
-};
 
 struct FieldCameraHost
 {

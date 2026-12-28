@@ -417,101 +417,185 @@ static int64_t HandlePartyComposeArchiveHook(int64_t value, va_list context)
     return slot >= 0 ? slot : value;
 }
 
-extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+static bool DispatchEnemyAndRewardHook(int id, int64_t value, va_list context, int64_t& out)
 {
     switch (id)
     {
     case HOOK_ENEMY_LEVEL:
-        return HandleEnemyLevelHook(value, context);
+        out = HandleEnemyLevelHook(value, context);
+        return true;
     case HOOK_ELEMENT_RESISTANCE:
-        return HandleElementResistanceHook(value, context);
+        out = HandleElementResistanceHook(value, context);
+        return true;
     case HOOK_ENEMY_STAT:
-        return HandleEnemyStatHook(value, context);
+        out = HandleEnemyStatHook(value, context);
+        return true;
     case HOOK_ENEMY_EXP:
-        return HandleEnemyExpHook(value, context);
+        out = HandleEnemyExpHook(value, context);
+        return true;
     case HOOK_REWARD_EXP:
-        return HandleExpHook(value, context);
+        out = HandleExpHook(value, context);
+        return true;
     case HOOK_REWARD_ZENNY:
-        return HandleZennyHook(value, context);
+        out = HandleZennyHook(value, context);
+        return true;
     case HOOK_REWARD_ITEM_COUNT:
-        return HandleItemCountHook(value, context);
+        out = HandleItemCountHook(value, context);
+        return true;
     case HOOK_LIMIT_EXP:
-        return HandleLimitExpHook(value, context);
-    case HOOK_DAMAGE:
-        return HandleDamageHook(value, context);
-    case HOOK_HIT_HP:
-        return HandleHitHpHook(value, context);
-    case HOOK_HIT_AP:
-        return HandleHitApHook(value, context);
+        out = HandleLimitExpHook(value, context);
+        return true;
     case HOOK_DROP_CHANCE:
-        return HandleDropChanceHook(value, context);
-    case HOOK_ENCOUNTER:
-        return HandleEncounterHook(value, context);
-    case HOOK_LEARN_CHANCE:
-        return HandleLearnChanceHook(value, context);
-    case HOOK_STEAL_CHANCE:
-        return HandleStealChanceHook(value, context);
-    case HOOK_ESCAPE_CHANCE:
-        return HandleEscapeChanceHook(value, context);
-    case HOOK_HIT_CHANCE:
-        return HandleHitChanceHook(value, context);
-    case HOOK_LEVEL_UP:
-        return HandleLevelUpHook(value, context);
-    case HOOK_MASTER_LEVELS:
-        return HandleMasterLevelsHook(value, context);
-    case HOOK_MASTER_TEACH_AGAIN:
-        return HandleMasterTeachAgainHook(value, context);
-    case HOOK_SKILL_INK_FREE:
-        return HandleSkillInkFreeHook(value, context);
-    case HOOK_AP_COST:
-        return HandleApCostHook(value, context);
-    case HOOK_DRAGON_AP_COST:
-        return HandleDragonApCostHook(value, context);
-    case HOOK_PRICE_BUY:
-        return HandleShopBuyHook(value, context);
-    case HOOK_PRICE_SELL:
-        return HandleShopSellHook(value, context);
-    case HOOK_INN_COST:
-        return HandleInnCostHook(value, context);
-    case HOOK_EQUIP_REGEN:
-        return HandleEquipRegenHook(value, context);
-    case HOOK_FLOOR_DAMAGE:
-        return HandleFloorDamageHook(value, context);
-    case HOOK_CASINO_PAYOUT:
-        return HandleCasinoPayoutHook(value, context);
-    case HOOK_FAIRY_BUILD_POWER:
-        return HandleFairyBuildPowerHook(value, context);
-    case HOOK_FISHING_BITE_CHANCE:
-        return HandleFishingBiteChanceHook(value, context);
-    case HOOK_FISHING_TENSION:
-        return HandleFishingTensionHook(value, context);
-    case HOOK_FISHING_LURE_KEEP:
-        return HandleFishingLureKeepHook(value, context);
-    case HOOK_DESERT_WATER:
-        return HandleDesertWaterHook(value, context);
+        out = HandleDropChanceHook(value, context);
+        return true;
     case HOOK_EXP_RECIPIENT:
-        return HandleExpRecipientHook(value, context);
-    case HOOK_SORT_ORDER:
-        return HandleSortOrderHook(value, context);
-    case HOOK_TURN_REGEN_HP:
-        return HandleTurnRegenHpHook(value, context);
-    case HOOK_TURN_REGEN_AP:
-        return HandleTurnRegenApHook(value, context);
-    case HOOK_HEAL_AMOUNT:
-        return HandleHealAmountHook(value, context);
-    case HOOK_CRIT_CHANCE:
-        return HandleCritChanceHook(value, context);
-    case HOOK_TURN_SPEED:
-        return HandleTurnSpeedHook(value, context);
-    case HOOK_NO_CLIP:
-        return HandleNoClipHook(value, context);
-    case HOOK_CAN_CHANGE_PARTY:
-        return HandleCanChangePartyHook(value, context);
-    case HOOK_PARTY_COMPOSE_ARCHIVE:
-        return HandlePartyComposeArchiveHook(value, context);
+        out = HandleExpRecipientHook(value, context);
+        return true;
     default:
-        return value;
+        return false;
     }
+}
+
+static bool DispatchCombatHook(int id, int64_t value, va_list context, int64_t& out)
+{
+    switch (id)
+    {
+    case HOOK_DAMAGE:
+        out = HandleDamageHook(value, context);
+        return true;
+    case HOOK_HIT_HP:
+        out = HandleHitHpHook(value, context);
+        return true;
+    case HOOK_HIT_AP:
+        out = HandleHitApHook(value, context);
+        return true;
+    case HOOK_LEARN_CHANCE:
+        out = HandleLearnChanceHook(value, context);
+        return true;
+    case HOOK_STEAL_CHANCE:
+        out = HandleStealChanceHook(value, context);
+        return true;
+    case HOOK_ESCAPE_CHANCE:
+        out = HandleEscapeChanceHook(value, context);
+        return true;
+    case HOOK_HIT_CHANCE:
+        out = HandleHitChanceHook(value, context);
+        return true;
+    case HOOK_AP_COST:
+        out = HandleApCostHook(value, context);
+        return true;
+    case HOOK_DRAGON_AP_COST:
+        out = HandleDragonApCostHook(value, context);
+        return true;
+    case HOOK_TURN_REGEN_HP:
+        out = HandleTurnRegenHpHook(value, context);
+        return true;
+    case HOOK_TURN_REGEN_AP:
+        out = HandleTurnRegenApHook(value, context);
+        return true;
+    case HOOK_HEAL_AMOUNT:
+        out = HandleHealAmountHook(value, context);
+        return true;
+    case HOOK_CRIT_CHANCE:
+        out = HandleCritChanceHook(value, context);
+        return true;
+    case HOOK_TURN_SPEED:
+        out = HandleTurnSpeedHook(value, context);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool DispatchProgressionAndEconomyHook(int id, int64_t value, va_list context, int64_t& out)
+{
+    switch (id)
+    {
+    case HOOK_LEVEL_UP:
+        out = HandleLevelUpHook(value, context);
+        return true;
+    case HOOK_MASTER_LEVELS:
+        out = HandleMasterLevelsHook(value, context);
+        return true;
+    case HOOK_MASTER_TEACH_AGAIN:
+        out = HandleMasterTeachAgainHook(value, context);
+        return true;
+    case HOOK_SKILL_INK_FREE:
+        out = HandleSkillInkFreeHook(value, context);
+        return true;
+    case HOOK_PRICE_BUY:
+        out = HandleShopBuyHook(value, context);
+        return true;
+    case HOOK_PRICE_SELL:
+        out = HandleShopSellHook(value, context);
+        return true;
+    case HOOK_INN_COST:
+        out = HandleInnCostHook(value, context);
+        return true;
+    case HOOK_EQUIP_REGEN:
+        out = HandleEquipRegenHook(value, context);
+        return true;
+    case HOOK_CASINO_PAYOUT:
+        out = HandleCasinoPayoutHook(value, context);
+        return true;
+    case HOOK_SORT_ORDER:
+        out = HandleSortOrderHook(value, context);
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool DispatchExplorationAndPartyHook(int id, int64_t value, va_list context, int64_t& out)
+{
+    switch (id)
+    {
+    case HOOK_ENCOUNTER:
+        out = HandleEncounterHook(value, context);
+        return true;
+    case HOOK_FLOOR_DAMAGE:
+        out = HandleFloorDamageHook(value, context);
+        return true;
+    case HOOK_FAIRY_BUILD_POWER:
+        out = HandleFairyBuildPowerHook(value, context);
+        return true;
+    case HOOK_FISHING_BITE_CHANCE:
+        out = HandleFishingBiteChanceHook(value, context);
+        return true;
+    case HOOK_FISHING_TENSION:
+        out = HandleFishingTensionHook(value, context);
+        return true;
+    case HOOK_FISHING_LURE_KEEP:
+        out = HandleFishingLureKeepHook(value, context);
+        return true;
+    case HOOK_DESERT_WATER:
+        out = HandleDesertWaterHook(value, context);
+        return true;
+    case HOOK_NO_CLIP:
+        out = HandleNoClipHook(value, context);
+        return true;
+    case HOOK_CAN_CHANGE_PARTY:
+        out = HandleCanChangePartyHook(value, context);
+        return true;
+    case HOOK_PARTY_COMPOSE_ARCHIVE:
+        out = HandlePartyComposeArchiveHook(value, context);
+        return true;
+    default:
+        return false;
+    }
+}
+
+extern "C" int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
+{
+    int64_t out = value;
+    if (DispatchEnemyAndRewardHook(id, value, context, out) ||
+        DispatchCombatHook(id, value, context, out) ||
+        DispatchProgressionAndEconomyHook(id, value, context, out) ||
+        DispatchExplorationAndPartyHook(id, value, context, out))
+    {
+        return out;
+    }
+    return value;
 }
 
 static void HandleBattleStartEvent(va_list context)

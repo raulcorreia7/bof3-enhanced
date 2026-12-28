@@ -1,13 +1,11 @@
 #pragma once
 
 #include "game/hooks.h"
-#include "game/listener.h"
 #include "game/mod_hook_table.h"
 
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log/log.h"
 #include "mod/mod_api.h"
-#include "runtime/game.h"
 
 #include <algorithm>
 #include <array>

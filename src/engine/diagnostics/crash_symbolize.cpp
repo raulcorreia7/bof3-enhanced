@@ -142,12 +142,12 @@ ParsedBacktrace ParseBacktraceText(std::string_view text)
     return out;
 }
 
-std::string FormatSymbolizedSection(std::span<const core::SymbolizedFrame> frames)
+std::string FormatSymbolizedSection(std::span<const core::os::SymbolizedFrame> frames)
 {
     std::string out = "Symbols:\n";
     for (std::size_t i = 0; i < frames.size(); ++i)
     {
-        const core::SymbolizedFrame& f = frames[i];
+        const core::os::SymbolizedFrame& f = frames[i];
         if (f.resolved)
         {
             out += std::format("#{:02} {} + 0x{:x} [0x{:0{}x}]\n", i, f.symbol, f.offset, f.address,
@@ -183,7 +183,7 @@ std::filesystem::path ResolveSymbolBinaryPath(const std::filesystem::path& binar
     {
         return {recorded_exe};
     }
-    const core::ProcessBinaryInfo self = core::ReadProcessBinaryInfo();
+    const core::os::ProcessBinaryInfo self = core::os::ReadProcessBinaryInfo();
     return {self.executable_path};
 }
 
@@ -196,7 +196,7 @@ void SetStatusOut(std::string* status_out, std::string_view msg)
 }
 
 bool WriteSymbolizedBacktrace(const std::filesystem::path& bt_path, std::string text,
-                              const ParsedBacktrace& parsed, const core::SymbolizeResult& res,
+                              const ParsedBacktrace& parsed, const core::os::SymbolizeResult& res,
                               std::string* status_out)
 {
     if (parsed.has_symbols)
@@ -210,7 +210,7 @@ bool WriteSymbolizedBacktrace(const std::filesystem::path& bt_path, std::string 
     text += FormatSymbolizedSection(res.frames);
     const std::span<const std::uint8_t> out_bytes(
         reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    if (!core::WriteFileAtomic(bt_path, out_bytes, status_out))
+    if (!core::fs::WriteFileAtomic(bt_path, out_bytes, status_out))
     {
         return false;
     }
@@ -221,7 +221,7 @@ bool WriteSymbolizedBacktrace(const std::filesystem::path& bt_path, std::string 
 bool CanAutoSymbolizePending(const std::filesystem::path& bt_path,
                              std::string_view expected_build_id)
 {
-    const std::optional<std::vector<std::uint8_t>> bytes = core::ReadFileBytes(bt_path);
+    const std::optional<std::vector<std::uint8_t>> bytes = core::fs::ReadFileBytes(bt_path);
     if (!bytes)
     {
         return false;
@@ -237,7 +237,8 @@ bool SymbolizeCrashBundle(const std::filesystem::path& bundle_or_backtrace,
                           const std::filesystem::path& binary_override, std::string* status_out)
 {
     const std::filesystem::path bt_path = ResolveBundleBacktracePath(bundle_or_backtrace);
-    const std::optional<std::vector<std::uint8_t>> bytes = core::ReadFileBytes(bt_path, status_out);
+    const std::optional<std::vector<std::uint8_t>> bytes =
+        core::fs::ReadFileBytes(bt_path, status_out);
     if (!bytes)
     {
         return false;
@@ -256,8 +257,8 @@ bool SymbolizeCrashBundle(const std::filesystem::path& bundle_or_backtrace,
     }
     const std::filesystem::path binary =
         ResolveSymbolBinaryPath(binary_override, parsed.executable);
-    const core::SymbolizeResult res =
-        core::SymbolizeAddressesPlatform(binary, parsed.build_id, parsed.module_base, parsed.stack);
+    const core::os::SymbolizeResult res = core::os::SymbolizeAddressesPlatform(
+        binary, parsed.build_id, parsed.module_base, parsed.stack);
     if (!res.supported || !res.ok)
     {
         SetStatusOut(status_out, res.status);
@@ -373,11 +374,12 @@ CrashSharePaths ResolveSharePaths(const CrashSharePaths& in)
     CrashSharePaths out = in;
     if (out.home_dir.empty())
     {
-        if (const char* env_home = core::GetEnv("HOME"); env_home != nullptr && *env_home != '\0')
+        if (const char* env_home = core::os::GetEnv("HOME");
+            env_home != nullptr && *env_home != '\0')
         {
             out.home_dir = env_home;
         }
-        else if (const char* env_prof = core::GetEnv("USERPROFILE");
+        else if (const char* env_prof = core::os::GetEnv("USERPROFILE");
                  env_prof != nullptr && *env_prof != '\0')
         {
             out.home_dir = env_prof;
@@ -385,11 +387,12 @@ CrashSharePaths ResolveSharePaths(const CrashSharePaths& in)
     }
     if (out.user_name.empty())
     {
-        if (const char* env_user = core::GetEnv("USER"); env_user != nullptr && *env_user != '\0')
+        if (const char* env_user = core::os::GetEnv("USER");
+            env_user != nullptr && *env_user != '\0')
         {
             out.user_name = env_user;
         }
-        else if (const char* env_uname = core::GetEnv("USERNAME");
+        else if (const char* env_uname = core::os::GetEnv("USERNAME");
                  env_uname != nullptr && *env_uname != '\0')
         {
             out.user_name = env_uname;
@@ -432,7 +435,7 @@ std::string SanitizeShareText(std::string text, const CrashSharePaths& paths, bo
     }};
     for (const auto& [needle, repl] : pairs)
     {
-        core::ReplaceAll(text, needle, repl);
+        core::string::ReplaceAll(text, needle, repl);
     }
     RedactUnrestrictedPaths(text);
     return text;
@@ -607,7 +610,7 @@ bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle
         {
             continue;
         }
-        const auto bytes = core::ReadFileBytes(src_path, nullptr);
+        const auto bytes = core::fs::ReadFileBytes(src_path, nullptr);
         if (!bytes)
         {
             continue;
@@ -653,7 +656,7 @@ bool WriteZipAtomic(const std::filesystem::path& target, std::size_t reserve_cou
         std::filesystem::remove(tmp, ec);
         return false;
     }
-    if (!core::ReplaceFileAtomicPlatform(tmp, target, nullptr))
+    if (!core::os::ReplaceFileAtomicPlatform(tmp, target, nullptr))
     {
         std::filesystem::remove(tmp, ec);
         return false;
@@ -763,8 +766,8 @@ std::string ResolveCrashTimestamp(const std::filesystem::path& bundle_dir,
         }
     }
     std::tm tm_val{};
-    const auto now = static_cast<std::time_t>(core::WallClockSecondsPlatform());
-    if (!core::LocalTimePlatform(now, tm_val))
+    const auto now = static_cast<std::time_t>(core::os::WallClockSecondsPlatform());
+    if (!core::os::LocalTimePlatform(now, tm_val))
     {
         return "unknown";
     }
@@ -783,7 +786,7 @@ std::optional<std::string> ReadRegularText(const std::filesystem::path& path,
     {
         return std::nullopt;
     }
-    const auto bytes = core::ReadFileBytes(path, nullptr);
+    const auto bytes = core::fs::ReadFileBytes(path, nullptr);
     if (!bytes)
     {
         return std::nullopt;
@@ -985,7 +988,7 @@ bool DismissPendingCrash(const std::filesystem::path& bundle_dir)
         return false;
     }
     const std::uint8_t byte = '\n';
-    return core::WriteFileAtomic(bundle_dir / kDismissedMarker, std::span(&byte, 1U));
+    return core::fs::WriteFileAtomic(bundle_dir / kDismissedMarker, std::span(&byte, 1U));
 }
 
 }

@@ -45,6 +45,30 @@ void CopySettingValue(const SettingSpec& spec, const Settings& from, Settings& t
     }
 }
 
+template <typename Pred>
+void ResetSettingsWhere(OverlayState& ov, Pred&& match, std::string_view toast)
+{
+    if (ov.cfg.host.settings == nullptr)
+    {
+        return;
+    }
+    Settings& st = *ov.cfg.host.settings;
+    const Settings defaults{};
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (match(spec))
+        {
+            CopySettingValue(spec, defaults, st);
+        }
+    }
+    if (ov.cfg.host.cheats != nullptr)
+    {
+        ov.cfg.host.cheats->SetSettings(st.cheats);
+    }
+    SaveCurrentSettings(ov);
+    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+}
+
 } // namespace
 
 void ResetBindings(OverlayState& ov)
@@ -68,79 +92,38 @@ void ResetAllSettings(OverlayState& ov)
         }
         SaveCurrentSettings(ov);
     }
-    ResetBindings(ov);
+    ov.bindings = DefaultKeybindings();
+    ov.rebind.Cancel();
+    SaveCurrentKeybindings(ov);
+    PushToast(ov, "All settings and controls reset to defaults", ActiveTheme(ov).accent);
 }
 
 void ResetSettingsGroup(OverlayState& ov, std::string_view group_id, std::string_view toast)
 {
-    if (ov.cfg.host.settings == nullptr)
-    {
-        return;
-    }
-    Settings& st = *ov.cfg.host.settings;
-    const Settings defaults{};
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (spec.menu_group == group_id ||
-            (!group_id.empty() && spec.menu_group.starts_with(group_id) &&
-             spec.menu_group.size() > group_id.size() && spec.menu_group[group_id.size()] == '.'))
+    ResetSettingsWhere(
+        ov,
+        [group_id](const SettingSpec& spec)
         {
-            CopySettingValue(spec, defaults, st);
-        }
-    }
-    if (ov.cfg.host.cheats != nullptr)
-    {
-        ov.cfg.host.cheats->SetSettings(st.cheats);
-    }
-    SaveCurrentSettings(ov);
-    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+            return spec.menu_group == group_id ||
+                   (!group_id.empty() && spec.menu_group.starts_with(group_id) &&
+                    spec.menu_group.size() > group_id.size() &&
+                    spec.menu_group[group_id.size()] == '.');
+        },
+        toast);
 }
 
 void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
                           std::string_view section_name, std::string_view toast)
 {
-    if (ov.cfg.host.settings == nullptr)
-    {
-        return;
-    }
-    Settings& st = *ov.cfg.host.settings;
-    const Settings defaults{};
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (spec.menu_group == group_id && spec.menu_section == section_name)
-        {
-            CopySettingValue(spec, defaults, st);
-        }
-    }
-    if (ov.cfg.host.cheats != nullptr)
-    {
-        ov.cfg.host.cheats->SetSettings(st.cheats);
-    }
-    SaveCurrentSettings(ov);
-    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+    ResetSettingsWhere(
+        ov, [group_id, section_name](const SettingSpec& spec)
+        { return spec.menu_group == group_id && spec.menu_section == section_name; }, toast);
 }
 
 void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast)
 {
-    if (ov.cfg.host.settings == nullptr)
-    {
-        return;
-    }
-    Settings& st = *ov.cfg.host.settings;
-    const Settings defaults{};
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (spec.menu_page == page)
-        {
-            CopySettingValue(spec, defaults, st);
-        }
-    }
-    if (ov.cfg.host.cheats != nullptr)
-    {
-        ov.cfg.host.cheats->SetSettings(st.cheats);
-    }
-    SaveCurrentSettings(ov);
-    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+    ResetSettingsWhere(
+        ov, [page](const SettingSpec& spec) { return spec.menu_page == page; }, toast);
 }
 
 std::string SlotDetail(const OverlayState& ov, int slot)

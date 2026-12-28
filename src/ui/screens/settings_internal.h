@@ -7,6 +7,13 @@
 #include <string>
 #include <string_view>
 
+namespace runtime
+{
+struct PartyEditor;
+enum class SettingPage : std::uint8_t;
+struct Settings;
+} // namespace runtime
+
 namespace ui
 {
 enum class ViewState : std::uint8_t

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "features/mods/script/manifest.h"
 #include "features/mods/script/records.h"
 #include "features/mods/script/vm.h"
 #include "features/mods/script/vm_codec.h"
@@ -511,6 +510,8 @@ struct VmImpl
     Vm::HooksChangedCallback m_hooks_changed;
     Vm::RuntimeQueriesCallback m_runtime_queries;
     Vm::ExportCallCallback m_export_call;
+    Vm::ExportQueryCallback m_export_query;
+    Vm::ExportListCallback m_export_list;
     unsigned m_custom_depth = 0U;
     bool m_internals_consent = false;
     bool m_in_data_stage = false;

@@ -140,7 +140,8 @@ void ApplyRuntimeSettings(const Session& app, bool locked, platform::audio::IAud
     constexpr int kAudioLatencySafeMs = 60;
     constexpr std::array<int, 3> kLatencyTargetsMs = {kAudioLatencyLowMs, kAudioLatencyBalancedMs,
                                                       kAudioLatencySafeMs};
-    const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
+    const auto lat_idx =
+        static_cast<std::size_t>(core::math::Clamp(settings.audio_latency_mode, 0, 2));
 
     platform::gfx::SetInternalResolution(settings.internal_res);
     platform::gfx::SetPresentLinearFilter(!locked && settings.linear_filter);
@@ -277,7 +278,7 @@ std::filesystem::path ResolveShaderOverrideDir(const Session& app)
     {
         return app.options.shader_dir;
     }
-    if (const char* env_dir = core::GetEnv("BOF3_SHADER_DIR");
+    if (const char* env_dir = core::os::GetEnv("BOF3_SHADER_DIR");
         env_dir != nullptr && env_dir[0] != '\0')
     {
         return {env_dir};
@@ -1407,7 +1408,7 @@ bool PrepareInitialSnapshot(Session& app)
     {
         return true;
     }
-    if (auto bytes = core::ReadFileBytes(*path))
+    if (auto bytes = core::fs::ReadFileBytes(*path))
     {
         app.start_snapshot = app.machine->PrepareStartSnapshot(std::move(*bytes));
     }

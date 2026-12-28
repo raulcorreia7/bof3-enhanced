@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::fs
 {
 
 class MappedFile
@@ -47,12 +47,19 @@ private:
 [[nodiscard]] memory::UniqueFile OpenFile(const std::filesystem::path& file_path, const char* mode);
 [[nodiscard]] bool SeekFile(std::FILE* file, std::int64_t offset);
 
+[[nodiscard]] bool Exists(const std::filesystem::path& path) noexcept;
+[[nodiscard]] bool IsRegularFile(const std::filesystem::path& path) noexcept;
+[[nodiscard]] bool IsDirectory(const std::filesystem::path& path) noexcept;
+
 [[nodiscard]] bool EnsureParentDir(const std::filesystem::path& file_path,
                                    std::string* error_out = nullptr);
 [[nodiscard]] std::string PathUTF8(const std::filesystem::path& path);
 [[nodiscard]] std::optional<std::vector<std::uint8_t>>
 ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = nullptr,
               std::size_t max_bytes = 0U);
+[[nodiscard]] std::optional<std::string> ReadTextFile(const std::filesystem::path& file_path,
+                                                      std::string* error_out = nullptr,
+                                                      std::size_t max_bytes = 0U);
 [[nodiscard]] bool WriteFileAtomic(const std::filesystem::path& file_path,
                                    std::span<const std::uint8_t> data,
                                    std::string* error_out = nullptr);
@@ -61,4 +68,22 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = n
                                           std::string* error_out = nullptr);
 [[nodiscard]] bool IsSafeRelativePath(std::string_view path, std::size_t max_chars = 0U) noexcept;
 
-}
+} // namespace core::fs
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using fs::EnsureParentDir;
+using fs::Exists;
+using fs::IsDirectory;
+using fs::IsRegularFile;
+using fs::IsSafeRelativePath;
+using fs::MappedFile;
+using fs::OpenFile;
+using fs::PathUTF8;
+using fs::ReadFileBytes;
+using fs::ReadTextFile;
+using fs::SeekFile;
+using fs::WriteFileAtomic;
+using fs::WriteFilePrivateAtomic;
+} // namespace core

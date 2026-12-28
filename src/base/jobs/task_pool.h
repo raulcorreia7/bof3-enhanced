@@ -29,9 +29,7 @@ struct TaskPoolStats
     std::size_t workers = 0;
 };
 
-// Lightweight waitable completion counter safe for stack allocation.
-// Tracks active notifiers so waiting callers and destructors never race
-// with a worker returning from atomic::notify_all().
+// Tracks active notifiers so destruction never races with atomic::notify_all().
 class TaskCounter
 {
 public:
@@ -74,7 +72,6 @@ private:
     std::atomic<std::uint32_t> m_notifying{0U};
 };
 
-// Copyable handle referencing a heap-allocated TaskCounter for detached jobs.
 class JobHandle
 {
 public:
@@ -98,16 +95,11 @@ private:
     std::shared_ptr<TaskCounter> m_counter;
 };
 
-// Work-stealing job system with per-worker Chase-Lev deques and bounded
-// priority injection queues. External Submit() never waits: when the bounded
-// injection queue is full the caller gets false and can retry or fall back.
 class TaskPool
 {
 public:
     using Task = std::function<void()>;
 
-    // Default queue capacity bounds memory while absorbing a typical burst of
-    // texture or asset jobs; callers may size it per pool.
     static constexpr std::size_t kDefaultQueueCapacity = 1024U;
 
     explicit TaskPool(std::size_t worker_count = 0,
@@ -125,13 +117,9 @@ public:
     [[nodiscard]] JobHandle SubmitWithHandle(Task task,
                                              TaskPriority priority = TaskPriority::Normal);
 
-    // Helps execute queued/stolen work on the calling thread until counter hits 0.
     void Wait(const TaskCounter& counter) noexcept;
     void Wait(const JobHandle& handle) noexcept;
 
-    // Splits [0, count) into chunks of at most grain elements and runs them
-    // across workers with caller participation. Supports both fn(begin, end)
-    // and fn(index) callables.
     template <typename Fn>
     void ParallelFor(std::size_t count, std::size_t grain, Fn&& fn,
                      TaskPriority priority = TaskPriority::Normal)
@@ -161,8 +149,6 @@ public:
         Wait(counter);
     }
 
-    // Helps execute queued/stolen work until all currently submitted jobs complete
-    // without shutting down worker threads.
     void DrainPending() noexcept;
 
     void Shutdown() noexcept;
@@ -193,11 +179,8 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-// Engine-wide lazy work-stealing pool bounded to clamp(hw - 1, 1, 8) workers.
 [[nodiscard]] TaskPool& SharedTaskPool() noexcept;
 
-// Drains all pending and in-flight jobs on SharedTaskPool() without tearing
-// down the singleton (no-op if the pool was never initialized).
 void DrainSharedTaskPool() noexcept;
 
 } // namespace core::jobs

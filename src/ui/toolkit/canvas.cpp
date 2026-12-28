@@ -25,7 +25,7 @@ constexpr std::uint8_t kOutlineAlpha = 215U;
 
 std::uint8_t FloatToByte(float v) noexcept
 {
-    return static_cast<std::uint8_t>((core::Clamp(v, 0.0F, 1.0F) * kByteScale) + kCanvasHalf);
+    return static_cast<std::uint8_t>((core::math::Clamp(v, 0.0F, 1.0F) * kByteScale) + kCanvasHalf);
 }
 
 float AnchorX(const Rect& bounds, Anchor anchor, float width, float margin) noexcept
@@ -81,17 +81,19 @@ UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, UIScaleParams scal
     {
         f.safe = window;
     }
-    const float base = core::Clamp(f.safe.H() / kRefHeight, kMinScale, kMaxScale);
-    const float ux =
-        std::isfinite(scales.x) ? core::Clamp(scales.x, kMinAxisUIScale, kMaxAxisUIScale) : 1.0F;
-    const float uy =
-        std::isfinite(scales.y) ? core::Clamp(scales.y, kMinAxisUIScale, kMaxAxisUIScale) : 1.0F;
-    const float uf = std::isfinite(scales.font)
-                         ? core::Clamp(scales.font, kMinFontUIScale, kMaxFontUIScale)
+    const float base = core::math::Clamp(f.safe.H() / kRefHeight, kMinScale, kMaxScale);
+    const float ux = std::isfinite(scales.x)
+                         ? core::math::Clamp(scales.x, kMinAxisUIScale, kMaxAxisUIScale)
                          : 1.0F;
-    const float raw_x = core::Clamp(base * ux, kMinScale, kMaxScale);
-    const float raw_y = core::Clamp(base * uy, kMinScale, kMaxScale);
-    const float raw_font = core::Clamp(base * uf, kMinScale, kMaxScale);
+    const float uy = std::isfinite(scales.y)
+                         ? core::math::Clamp(scales.y, kMinAxisUIScale, kMaxAxisUIScale)
+                         : 1.0F;
+    const float uf = std::isfinite(scales.font)
+                         ? core::math::Clamp(scales.font, kMinFontUIScale, kMaxFontUIScale)
+                         : 1.0F;
+    const float raw_x = core::math::Clamp(base * ux, kMinScale, kMaxScale);
+    const float raw_y = core::math::Clamp(base * uy, kMinScale, kMaxScale);
+    const float raw_font = core::math::Clamp(base * uf, kMinScale, kMaxScale);
     f.scale_x = std::min(raw_x, f.safe.W() / kFitWidth);
     f.scale_y = std::min(raw_y, f.safe.H() / kFitHeight);
     f.scale = std::min(f.scale_x, f.scale_y);
@@ -109,7 +111,7 @@ UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, float ui_scale)
 
 Color32 Color(Color4 c, float alpha)
 {
-    c.a = core::Clamp(c.a * alpha, 0.0F, 1.0F);
+    c.a = core::math::Clamp(c.a * alpha, 0.0F, 1.0F);
     return Rgba32(FloatToByte(c.r), FloatToByte(c.g), FloatToByte(c.b), FloatToByte(c.a));
 }
 

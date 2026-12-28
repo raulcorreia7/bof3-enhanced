@@ -210,8 +210,8 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .normalize_int =
             [](std::int64_t raw)
         {
-            return static_cast<int>(
-                core::Clamp<std::int64_t>(raw, kMinCrashBackupMinutes, kMaxCrashBackupMinutes));
+            return static_cast<int>(core::math::Clamp<std::int64_t>(raw, kMinCrashBackupMinutes,
+                                                                    kMaxCrashBackupMinutes));
         },
     },
     {
@@ -266,7 +266,7 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
             [](std::int64_t raw)
         {
             return static_cast<int>(
-                core::Clamp<std::int64_t>(raw, kInstantMessageSpeed, kMaxMessageSpeed));
+                core::math::Clamp<std::int64_t>(raw, kInstantMessageSpeed, kMaxMessageSpeed));
         },
     },
     {

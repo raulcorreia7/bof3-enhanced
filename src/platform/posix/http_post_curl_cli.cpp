@@ -22,8 +22,6 @@ namespace platform::net::detail
 namespace
 {
 
-constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
-
 [[nodiscard]] std::vector<const char*> BuildCurlPostArgs(const std::string& curl_exe,
                                                          const std::string& max_size_str,
                                                          const std::string& agent_str,
@@ -104,19 +102,11 @@ void WriteCurlPostInput(SDL_Process* proc, std::string_view post_data)
 
 [[nodiscard]] HTTPResponse FinishCurlPost(SDL_Process* proc, std::size_t max_bytes)
 {
-    const std::size_t pipe_cap =
-        max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHTTPHeaderBytes
-            ? std::numeric_limits<std::size_t>::max()
-            : max_bytes + kMaxHTTPHeaderBytes;
     HTTPResult raw{};
-    raw.ok = ReadProcessPipeRaw(SDL_GetProcessOutput(proc), pipe_cap, raw.body, raw.error);
-    if (!raw.ok)
-    {
-        (void)SDL_KillProcess(proc, true);
-    }
+    bool exited = false;
     int exit_code = -1;
-    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-    SDL_DestroyProcess(proc);
+    raw.ok = ReadAndWaitCurlProcess(proc, PipeCapBytes(max_bytes), raw.body, raw.error, exited,
+                                    exit_code);
     if (!raw.ok)
     {
         return {.ok = false, .status = 0, .body = {}, .error = std::move(raw.error)};
@@ -135,13 +125,7 @@ void WriteCurlPostInput(SDL_Process* proc, std::string_view post_data)
         return {
             .ok = false, .status = 0, .body = {}, .error = "Malformed or oversized HTTP response"};
     }
-    std::string text;
-    text.resize(raw.body.size());
-    for (std::size_t i = 0U; i < raw.body.size(); ++i)
-    {
-        text[i] = static_cast<char>(raw.body[i]);
-    }
-    return {.ok = http_code > 0, .status = http_code, .body = std::move(text), .error = {}};
+    return {.ok = http_code > 0, .status = http_code, .body = BytesToString(raw.body), .error = {}};
 }
 
 } // namespace

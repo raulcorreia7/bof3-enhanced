@@ -387,8 +387,8 @@ void OverlayRegistry::SerializeImagesChunk(std::vector<std::uint8_t>& out) const
     }
     out.reserve(kImagesHeaderBytes +
                 (static_cast<std::size_t>(registered_count) * kImagesRecordBytes));
-    core::AppendLe<std::uint32_t>(out, registered_count);
-    core::AppendLe<std::uint32_t>(out, m_active_exec_image.value_or(kNoExecImage));
+    core::endian::AppendLe<std::uint32_t>(out, registered_count);
+    core::endian::AppendLe<std::uint32_t>(out, m_active_exec_image.value_or(kNoExecImage));
     for (const ProgramImage* image : m_installed)
     {
         const auto index = ImageIndex(*image);
@@ -396,8 +396,8 @@ void OverlayRegistry::SerializeImagesChunk(std::vector<std::uint8_t>& out) const
         {
             continue;
         }
-        core::AppendLe<std::uint32_t>(out, *index);
-        core::AppendLe<std::uint32_t>(out, image->first_word);
+        core::endian::AppendLe<std::uint32_t>(out, *index);
+        core::endian::AppendLe<std::uint32_t>(out, image->first_word);
     }
 }
 
@@ -409,8 +409,8 @@ bool OverlayRegistry::ValidateImagesChunk(std::span<const std::uint8_t> data,
     {
         return false;
     }
-    const std::uint32_t count = core::ReadLe32(data.data());
-    const std::uint32_t exec_index = core::ReadLe32(data.data() + kImagesExecOffset);
+    const std::uint32_t count = core::endian::ReadLe32(data.data());
+    const std::uint32_t exec_index = core::endian::ReadLe32(data.data() + kImagesExecOffset);
     if (exec_index != kNoExecImage || count > m_images.size())
     {
         return false;
@@ -426,8 +426,9 @@ bool OverlayRegistry::ValidateImagesChunk(std::span<const std::uint8_t> data,
     {
         const std::size_t offset =
             kImagesHeaderBytes + (static_cast<std::size_t>(i) * kImagesRecordBytes);
-        const std::uint32_t index = core::ReadLe32(data.data() + offset);
-        const std::uint32_t first_word = core::ReadLe32(data.data() + offset + kImagesExecOffset);
+        const std::uint32_t index = core::endian::ReadLe32(data.data() + offset);
+        const std::uint32_t first_word =
+            core::endian::ReadLe32(data.data() + offset + kImagesExecOffset);
         if (index >= m_images.size() || seen[index])
         {
             out_records.clear();

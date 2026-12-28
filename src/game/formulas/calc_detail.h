@@ -1,12 +1,14 @@
 #ifndef GAME_FORMULAS_CALC_DETAIL_H
 #define GAME_FORMULAS_CALC_DETAIL_H
 
-#include "calc.h"
+#include "calc_rules.h"
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
+
+    typedef struct CalcLevelGains CalcLevelGains;
 
     uint32_t CalcDetailLevelUpExp(int character, int target_level, const CalcRules* rules);
     void CalcDetailLevelUpGains(int character, int target_level, const CalcRules* rules,

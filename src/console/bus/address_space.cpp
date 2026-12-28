@@ -34,7 +34,7 @@ constexpr unsigned kHighWordShift = 32U;
 
 alignas(kGuestRamAlign) std::uint8_t s_static_anchor = 0U;
 const std::uint8_t* s_static_anchor_override = nullptr;
-core::ProcessImageRange s_static_image_range{};
+core::os::ProcessImageRange s_static_image_range{};
 
 struct ResidentRegion
 {
@@ -95,12 +95,12 @@ const ResidentRegion* FindResident(std::uint32_t address) noexcept
     return address - region.guest_base < region.size ? &region : nullptr;
 }
 
-bool InImageRange(core::ProcessImageRange img, std::uintptr_t addr) noexcept
+bool InImageRange(core::os::ProcessImageRange img, std::uintptr_t addr) noexcept
 {
     return img.begin < img.end && addr >= img.begin && addr < img.end;
 }
 
-std::uint32_t PackWindowAddress(core::ProcessImageRange img, const std::uint8_t* anchor,
+std::uint32_t PackWindowAddress(core::os::ProcessImageRange img, const std::uint8_t* anchor,
                                 std::uint32_t base, std::uintptr_t addr) noexcept
 {
     if (anchor == nullptr || !InImageRange(img, addr))
@@ -117,7 +117,7 @@ std::uint32_t PackWindowAddress(core::ProcessImageRange img, const std::uint8_t*
     return 0U;
 }
 
-std::uint8_t* UnpackWindowAddress(core::ProcessImageRange img, const std::uint8_t* anchor,
+std::uint8_t* UnpackWindowAddress(core::os::ProcessImageRange img, const std::uint8_t* anchor,
                                   std::uint32_t base, std::uint32_t address) noexcept
 {
     if (anchor == nullptr || img.begin >= img.end)
@@ -142,7 +142,7 @@ std::uint8_t* UnpackWindowAddress(core::ProcessImageRange img, const std::uint8_
 
 std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
 {
-    if (const std::uint32_t packed = PackWindowAddress(core::MainExecutableImageRange(),
+    if (const std::uint32_t packed = PackWindowAddress(core::os::MainExecutableImageRange(),
                                                        &s_static_anchor, kMainStaticBase, addr);
         packed != 0U)
     {
@@ -156,7 +156,7 @@ std::uint8_t* UnpackStaticAddress(std::uint32_t address) noexcept
 {
     if (address - (kMainStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
     {
-        return UnpackWindowAddress(core::MainExecutableImageRange(), &s_static_anchor,
+        return UnpackWindowAddress(core::os::MainExecutableImageRange(), &s_static_anchor,
                                    kMainStaticBase, address);
     }
     if (address - (kModuleStaticBase - kStaticWindowHalf) < 2U * kStaticWindowHalf)
@@ -172,7 +172,7 @@ void SetStaticImageAnchor(const void* anchor) noexcept
 {
     s_static_anchor_override = static_cast<const std::uint8_t*>(anchor);
     s_static_image_range =
-        anchor != nullptr ? core::ImageRangeForAddress(anchor) : core::ProcessImageRange{};
+        anchor != nullptr ? core::os::ImageRangeForAddress(anchor) : core::os::ProcessImageRange{};
 }
 
 void ClearResidentRegions() noexcept

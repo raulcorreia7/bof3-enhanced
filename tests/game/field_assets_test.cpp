@@ -72,7 +72,7 @@ Bytes Program()
                       0, 1, 0, 2, 0,   3, 0x23, 0, 2, 2, 255,  255, 0, 0, 0,    0,
                       0, 1, 0, 0, 2,   0, 4,    0, 0, 1, 0,    1,   0, 2, 0x07, 0};
     std::ranges::copy(exits, program.data() + kExit);
-    core::WriteLe32(program.data() + kLoad + 0x20, kProgram + kExit);
+    core::endian::WriteLe32(program.data() + kLoad + 0x20, kProgram + kExit);
     program[kLoad + 0x30] = 3;
     program[kScript] = 0xF0;
     program[kScript + 1] = 2;
@@ -82,7 +82,7 @@ Bytes Program()
     program[kActor + 9] = 2;
     program[kActor + 17] = 0xFE;
     program[kActor + 18] = 0xFF;
-    core::WriteLe32(program.data() + kLoad, kProgram + kScript);
+    core::endian::WriteLe32(program.data() + kLoad, kProgram + kScript);
     return program;
 }
 
@@ -108,8 +108,8 @@ Bytes Archive(const Bytes& animations = Bytes(12))
     {
         const auto& bytes = entries[i];
         auto* const row = archive.data() + ((i + 1) * 16);
-        core::WriteLe32(row, static_cast<std::uint32_t>(bytes.size()));
-        core::WriteLe32(row + 4, kAddresses[i]);
+        core::endian::WriteLe32(row, static_cast<std::uint32_t>(bytes.size()));
+        core::endian::WriteLe32(row + 4, kAddresses[i]);
         archive.insert(archive.end(), bytes.begin(), bytes.end());
         archive.resize(((archive.size() + kSector - 1) / kSector) * kSector);
     }
@@ -141,11 +141,11 @@ public:
         if (lba == 0)
         {
             std::ranges::copy(std::string_view("PS-X EXE"), sector.begin());
-            core::WriteLe32(sector.data() + 0x18, 0x8017F800);
+            core::endian::WriteLe32(sector.data() + 0x18, 0x8017F800);
         }
         else if (lba == 1)
         {
-            core::WriteLe32(sector.data() + 0x174, kProgram + kLoad);
+            core::endian::WriteLe32(sector.data() + 0x174, kProgram + kLoad);
         }
         else
         {
@@ -483,7 +483,7 @@ TEST_CASE("Null, overlapping and out-of-range exit tables leave actor editing av
          {0U, kProgram + 2U, kProgram + 20U, kProgram + kScript, kProgram + 2000U})
     {
         auto before = Program();
-        core::WriteLe32(before.data() + kLoad + 0x20, address);
+        core::endian::WriteLe32(before.data() + kLoad + 0x20, address);
         auto edit = before;
         edit.at(kActor) = 5;
         Disc disc;

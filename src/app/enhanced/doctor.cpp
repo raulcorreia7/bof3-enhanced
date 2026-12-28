@@ -89,7 +89,7 @@ int RunDoctor(const Options& options, const runtime::Game& game)
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
     const core::BuildInfo& build = core::GetBuildInfo();
     const core::RuntimeModuleInfo mod_info = core::GetActiveGameModuleInfo();
-    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
+    const core::os::ProcessBinaryInfo bin_info = core::os::ReadProcessBinaryInfo();
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
                 static_cast<int>(game.serial.size()), game.serial.data());

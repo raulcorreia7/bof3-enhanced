@@ -7,7 +7,7 @@
   #include <intrin.h>
 #endif
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -131,4 +131,4 @@ CPUFeatureSet CPUFeatures() noexcept
     return UnpackCPUFeatures(CPUFeatureBitsStore().load(std::memory_order_acquire));
 }
 
-} // namespace core
+} // namespace core::os

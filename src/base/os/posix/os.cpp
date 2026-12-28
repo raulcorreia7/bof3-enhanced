@@ -12,6 +12,9 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#if defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+  #include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
@@ -30,7 +33,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -303,6 +306,54 @@ void MarkFileExecutable(const std::filesystem::path& path) noexcept
     detail::MarkExecutable(path);
 }
 
+bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
+{
+    if (path.empty())
+    {
+        return false;
+    }
+    struct stat sb{};
+    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
+    {
+        return false;
+    }
+    out = RegularFileStamp{};
+    out.size = static_cast<std::uint64_t>(sb.st_size);
+    out.dev = static_cast<std::uint64_t>(sb.st_dev);
+    out.ino = static_cast<std::uint64_t>(sb.st_ino);
+#if defined(__APPLE__)
+    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtimespec.tv_sec);
+    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtimespec.tv_nsec);
+    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctimespec.tv_sec);
+    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctimespec.tv_nsec);
+#else
+    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtim.tv_sec);
+    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtim.tv_nsec);
+    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctim.tv_sec);
+    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctim.tv_nsec);
+#endif
+    return true;
+}
+
+#if defined(__linux__) || defined(__APPLE__) || defined(__ANDROID__)
+std::filesystem::path ModuleDirectoryForAddress(const void* address)
+{
+    if (address == nullptr)
+    {
+        return {};
+    }
+    Dl_info info{};
+    if (::dladdr(address, &info) == 0 || info.dli_fname == nullptr || info.dli_fname[0] == '\0')
+    {
+        return {};
+    }
+    std::error_code ec;
+    const std::filesystem::path raw(info.dli_fname);
+    const std::filesystem::path canonical = std::filesystem::canonical(raw, ec);
+    return (ec ? raw : canonical).parent_path();
+}
+#endif
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode)
 {
     return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;
@@ -535,7 +586,7 @@ void CleanupUpdateHelperDir(char** argv) noexcept
 }
 
 } // namespace detail
-} // namespace core
+} // namespace core::os
 
 namespace platform::memory
 {

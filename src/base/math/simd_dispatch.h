@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace core
+namespace core::math
 {
 
 enum class SimdIsa : std::uint8_t
@@ -24,7 +24,7 @@ inline constexpr std::size_t kSimdIsaCount = 6U;
 
 [[nodiscard]] inline SimdIsa SelectSimdIsa() noexcept
 {
-    const core::CPUFeatureSet cpu = core::CPUFeatures();
+    const core::os::CPUFeatureSet cpu = core::os::CPUFeatures();
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
     defined(__SSE2__)
     if (cpu.avx2 && cpu.fma)
@@ -56,7 +56,7 @@ inline constexpr std::size_t kSimdIsaCount = 6U;
 {
     static std::atomic<std::uint32_t> s_gen{0U};
     static std::atomic<std::uint8_t> s_isa{static_cast<std::uint8_t>(SimdIsa::Scalar)};
-    const std::uint32_t gen = core::CPUFeaturesGeneration();
+    const std::uint32_t gen = core::os::CPUFeaturesGeneration();
     if (s_gen.load(std::memory_order_acquire) != gen)
     {
         const SimdIsa selected = SelectSimdIsa();
@@ -74,4 +74,14 @@ ActiveSimdKernel(const std::array<Kernels, kSimdIsaCount>& table) noexcept
     return table[static_cast<std::size_t>(ActiveSimdIsa())];
 }
 
+} // namespace core::math
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using math::ActiveSimdIsa;
+using math::ActiveSimdKernel;
+using math::kSimdIsaCount;
+using math::SelectSimdIsa;
+using math::SimdIsa;
 } // namespace core

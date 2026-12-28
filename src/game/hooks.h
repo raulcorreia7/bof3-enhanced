@@ -1,18 +1,22 @@
 #pragma once
 
-#include "game/listener.h"
-#include "game/text_presentation.h"
-
 #include "api/hooks/bof3_hook_abi.h"
-#include "runtime/game.h"
 #include "runtime/game_module.h"
 
 #include <cstdarg>
 #include <cstdint>
 #include <string_view>
 
+namespace runtime
+{
+struct NativeHookSeamOps;
+} // namespace runtime
+
 namespace bof3
 {
+
+class IListener;
+class TextPresentation;
 
 enum class HookSlot : std::uint8_t
 {

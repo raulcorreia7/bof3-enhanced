@@ -359,7 +359,7 @@ void StepBootButtonNav(OverlayState& ov, std::span<const BootButton> buttons)
         return;
     }
     const int max_b = static_cast<int>(buttons.size()) - 1;
-    ov.boot.focused_btn = core::Clamp(ov.boot.focused_btn, 0, max_b);
+    ov.boot.focused_btn = core::math::Clamp(ov.boot.focused_btn, 0, max_b);
     if ((ov.nav_fired & ui::Bit(ui::NavKey::Left)) != 0U)
     {
         ov.boot.focused_btn = std::max(0, ov.boot.focused_btn - 1);
@@ -513,8 +513,8 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     c.Fill(frame.Window(), ui::Color(ui::kBackdropOpaque));
     const float hint_h = f * kHintHeightEm;
     const float card_w = std::min(frame.Safe().W() - (margin * kDouble),
-                                  core::Clamp(frame.Safe().W() * kCardWidthFrac,
-                                              c.Px(kCardMinWidthPx), c.Px(kCardMaxWidthPx)));
+                                  core::math::Clamp(frame.Safe().W() * kCardWidthFrac,
+                                                    c.Px(kCardMinWidthPx), c.Px(kCardMaxWidthPx)));
     const float inner = card_w - (pad * kDouble);
     auto lines = WrapLines(c, message, f, inner);
     const std::vector<BootButton> buttons = BootButtons(ov);

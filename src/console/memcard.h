@@ -1,7 +1,5 @@
 #pragma once
 
-#include "console/bus/event_sink.h"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +12,8 @@
 
 namespace psx
 {
+
+class IEventSink;
 
 inline constexpr std::size_t kMemCardSize = 128U * 1024U;
 inline constexpr std::size_t kMemCardFrameSize = 128U;

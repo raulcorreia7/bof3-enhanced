@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace core
+namespace core::os
 {
 
 std::string ReadBinaryBuildID(const std::filesystem::path& /*binary_path*/)
@@ -24,4 +24,4 @@ SymbolizeResult SymbolizeAddressesPlatform(const std::filesystem::path& /*binary
     return result;
 }
 
-} // namespace core
+} // namespace core::os

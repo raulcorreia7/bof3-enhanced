@@ -265,8 +265,8 @@ private:
                                          std::uint64_t now_ms);
 };
 
-using core::ParseVBlankAnchor;
-using core::VBlankAnchor;
+using core::clock::ParseVBlankAnchor;
+using core::clock::VBlankAnchor;
 
 struct RoutePress
 {

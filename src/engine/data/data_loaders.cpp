@@ -196,35 +196,27 @@ bool ApplyModScalingConfigTOML(std::string_view mod_toml)
 bool LoadScalingConfigOverrides(const std::filesystem::path& data_dir)
 {
     const std::filesystem::path file_path = data_dir / "data" / "data_scaling.toml";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(file_path, ec))
+    if (!core::fs::IsRegularFile(file_path))
     {
         return false;
     }
-    const auto bytes = core::ReadFileBytes(file_path);
-    if (!bytes)
-    {
-        return false;
-    }
-    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    return ApplyScalingConfigTOML(text);
+    const auto text = core::fs::ReadTextFile(file_path);
+    return text && ApplyScalingConfigTOML(*text);
 }
 
 bool LoadEncounterTierOverrides(const std::filesystem::path& data_dir)
 {
     const std::filesystem::path file_path = data_dir / "data" / "data_encounter_tiers.toml";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(file_path, ec))
+    if (!core::fs::IsRegularFile(file_path))
     {
         return false;
     }
-    const auto bytes = core::ReadFileBytes(file_path);
-    if (!bytes)
+    const auto text = core::fs::ReadTextFile(file_path);
+    if (!text)
     {
         return false;
     }
-    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    const toml::parse_result result = toml::parse(text, file_path.string());
+    const toml::parse_result result = toml::parse(*text, file_path.string());
     if (!result)
     {
         return false;

@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <dlfcn.h>
 #include <execinfo.h>
 #include <filesystem>
 #include <limits>
@@ -26,7 +25,7 @@
 #include <time.h> // NOLINT(modernize-deprecated-headers)
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -167,28 +166,6 @@ std::size_t CaptureCurrentStack(std::span<std::uintptr_t> out) noexcept
     return count;
 }
 
-bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
-{
-    if (path.empty())
-    {
-        return false;
-    }
-    struct stat sb{};
-    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
-    {
-        return false;
-    }
-    out = RegularFileStamp{};
-    out.size = static_cast<std::uint64_t>(sb.st_size);
-    out.dev = static_cast<std::uint64_t>(sb.st_dev);
-    out.ino = static_cast<std::uint64_t>(sb.st_ino);
-    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtimespec.tv_sec);
-    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtimespec.tv_nsec);
-    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctimespec.tv_sec);
-    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctimespec.tv_nsec);
-    return true;
-}
-
 RawProcessCounters ReadProcessCountersPlatform() noexcept
 {
     RawProcessCounters out{};
@@ -264,23 +241,6 @@ void ConfigureCurrentThreadForBackground() noexcept
 unsigned int AvailableHardwareThreads() noexcept
 {
     return std::thread::hardware_concurrency();
-}
-
-std::filesystem::path ModuleDirectoryForAddress(const void* address)
-{
-    if (address == nullptr)
-    {
-        return {};
-    }
-    Dl_info info{};
-    if (::dladdr(address, &info) == 0 || info.dli_fname == nullptr || info.dli_fname[0] == '\0')
-    {
-        return {};
-    }
-    std::error_code ec;
-    const std::filesystem::path raw(info.dli_fname);
-    const std::filesystem::path canonical = std::filesystem::canonical(raw, ec);
-    return (ec ? raw : canonical).parent_path();
 }
 
 std::vector<std::string> ReadDrmFdinfoTexts()
@@ -363,4 +323,4 @@ std::uint64_t StatMtimeNs(const struct stat& st) noexcept
 }
 
 } // namespace detail
-} // namespace core
+} // namespace core::os

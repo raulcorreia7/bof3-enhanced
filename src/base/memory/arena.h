@@ -1,6 +1,7 @@
 #pragma once
 
-#include <algorithm>
+#include "base/math/math.h"
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -185,7 +186,7 @@ public:
         std::byte* ptr = m_base + start;
         detail::UnpoisonRegion(ptr, size);
         m_offset = end;
-        m_peak = std::max(m_peak, m_offset);
+        m_peak = core::math::Max(m_peak, m_offset);
         return ptr;
     }
 
@@ -365,7 +366,7 @@ protected:
     {
         m_base = capacity > 0U ? storage : nullptr;
         m_capacity = m_base != nullptr ? capacity : 0U;
-        m_committed = m_base != nullptr ? std::min(committed, m_capacity) : 0U;
+        m_committed = m_base != nullptr ? core::math::Min(committed, m_capacity) : 0U;
         m_offset = 0U;
         m_peak = 0U;
         m_generation = 1U;
@@ -376,7 +377,7 @@ protected:
 
     void SetCommittedBytes(std::size_t committed) noexcept
     {
-        m_committed = std::min(committed, m_capacity);
+        m_committed = core::math::Min(committed, m_capacity);
     }
 
     [[nodiscard]] std::byte* BasePtr() const noexcept { return m_base; }
@@ -402,7 +403,7 @@ protected:
     {
         m_base = capacity > 0U ? storage : nullptr;
         m_capacity = m_base != nullptr ? capacity : 0U;
-        m_committed = m_base != nullptr ? std::min(other.m_committed, m_capacity) : 0U;
+        m_committed = m_base != nullptr ? core::math::Min(other.m_committed, m_capacity) : 0U;
         m_offset = other.m_offset;
         m_peak = other.m_peak;
         m_generation = other.m_generation;

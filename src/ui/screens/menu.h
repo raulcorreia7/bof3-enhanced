@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>
@@ -13,12 +12,19 @@
 #include <utility>
 #include <vector>
 
+namespace runtime
+{
+struct Keybindings;
+}
+
 namespace ui
 {
 
 class Canvas;
+struct HintSpec;
 class Localization;
 struct Layout;
+using NavMask = std::uint16_t;
 
 inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kDefaultGridColumns = 5U;

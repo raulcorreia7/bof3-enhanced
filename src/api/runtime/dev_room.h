@@ -21,7 +21,6 @@ inline constexpr int kDevRoomCustomIDBase = 100;
 inline constexpr std::uint32_t kDevRoomDefaultAccentRgba = 0x52B5D9FFU;
 inline constexpr std::uint32_t kDevRoomDefaultTileSwatch = 0x0F800000U;
 
-// Explicit state-machine phase shared by the world Dev Room, HUD and workbench.
 enum class DevRoomPhase : std::uint8_t
 {
     Inactive = 0,
@@ -31,7 +30,6 @@ enum class DevRoomPhase : std::uint8_t
     Transitioning,
 };
 
-// Stable tab order shared by the Dev Room UI, built-in catalogs and extensions.
 enum class DevRoomTab : std::uint8_t
 {
     Areas = 0,
@@ -53,11 +51,7 @@ enum class DevRoomTab : std::uint8_t
     Count,
 };
 
-// A native or content pack extension can contribute searchable rows and optional
-// action buttons to any existing Dev Room tab. Register once from game-module
-// setup or a native mod; unregister before unloading its code/strings.
-// Strings are owned by the provider and must remain valid while registered.
-// Session reset clears registrations so stale mod callbacks cannot survive reload.
+// Provider owns all strings for the lifetime of the registration; cleared on session reset.
 struct DevRoomExtensionRecord
 {
     const char* id = nullptr;
@@ -67,7 +61,6 @@ struct DevRoomExtensionRecord
     const char* detail = nullptr;
     const char* action_label = nullptr;
     void* context = nullptr;
-    // Returns true on success. Optional result text is copied into result.
     bool (*invoke)(void* context, int record_index, char* result, std::size_t result_cap) = nullptr;
 };
 
@@ -79,10 +72,7 @@ struct DevRoomExtension
     bool (*record)(void* context, int index, DevRoomExtensionRecord& out) = nullptr;
 };
 
-// A provider can place a physical station in the world room. `room` selects the
-// hall (0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training); `x` and `y`
-// are cells in the 100x80 Dev Room map. Stepping on the station calls `invoke`;
-// without an invoke callback the matching Dev Room hall opens.
+// room: 0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training; (x, y) in 100x80 map.
 struct DevRoomWorldStation
 {
     const char* id = nullptr;
@@ -103,10 +93,7 @@ struct DevRoomWorldExtension
     bool (*station)(void* context, int index, DevRoomWorldStation& out) = nullptr;
 };
 
-// Data-driven custom room descriptor for the Modder Sandbox registry.
-// Custom rooms must use ids >= kDevRoomCustomIdBase. Strings are borrowed and
-// must remain valid while registered; session reset clears registrations.
-// Uses void* + fn-ptr to match DevRoomExtension across the cross-module ABI (no STL types).
+// Cross-module ABI (no STL); id >= kDevRoomCustomIDBase, strings borrowed while registered.
 struct DevRoomCustomRoom
 {
     int id = 0;
@@ -121,9 +108,7 @@ struct DevRoomCustomRoom
     bool (*on_enter)(void* context, char* result, std::size_t result_cap) = nullptr;
 };
 
-// Data-driven station descriptor targeting either the Grand Hall (room_id = 0)
-// or a built-in/custom content room. Negative (x, y) coordinates auto-slot cleanly.
-// Uses void* + fn-ptr to match DevRoomWorldExtension across the cross-module ABI.
+// Cross-module ABI (no STL); negative (x, y) auto-slots.
 struct DevRoomCustomStation
 {
     const char* id = nullptr;
@@ -480,7 +465,6 @@ struct DevRoom
     bool (*refill_party_ap)();
     void (*reset)();
 
-    // Additional entity catalogs and edits.
     void (*load_catalog)(psx::IDiscSource* disc);
     int (*enemy_count)();
     bool (*enemy)(int index, DevRoomEnemy& out);
@@ -516,8 +500,6 @@ struct DevRoom
 
     bool (*exit_world_room)();
 
-    // World-room extension providers and the UI open request raised by a
-    // world-room station. `set_enabled` gates the physical entrance.
     int (*world_extension_count)();
     bool (*world_extension)(int index, DevRoomWorldExtension& out);
     int (*take_open_request)();
@@ -528,7 +510,6 @@ struct DevRoom
     bool (*register_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
     void (*unregister_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
 
-    // Extended testing and hall-introspection hooks (defaulted for ABI safety).
     bool (*warp_area_at)(int area, int x, int y) = nullptr;
     bool (*set_bgm)(int bgm_id) = nullptr;
     bool (*set_encounter_steps)(int steps) = nullptr;
@@ -540,7 +521,6 @@ struct DevRoom
     bool (*hall_station)(int index, DevRoomWorldStation& out) = nullptr;
     bool (*hud_snapshot)(DevRoomHUDSnapshot& out) = nullptr;
 
-    // Content-room FSM, doorway navigation, and data-driven room/station registries.
     DevRoomPhase (*phase)() = nullptr;
     int (*active_room_id)() = nullptr;
     int (*room_count)() = nullptr;
@@ -553,7 +533,6 @@ struct DevRoom
     bool (*register_station)(const DevRoomCustomStation* station) = nullptr;
     void (*unregister_station)(const DevRoomCustomStation* station) = nullptr;
 
-    // Interactive Sanctuary NPC dialogue, curated test loadouts, custom squads, and safe exit.
     bool (*nearby_npc_dialog)(DevRoomNpcDialog& out) = nullptr;
     bool (*invoke_npc_choice)(int npc_index, int choice_index, char* result,
                               std::size_t result_cap) = nullptr;

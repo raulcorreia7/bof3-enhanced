@@ -6,6 +6,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
+#include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
 
@@ -177,7 +178,7 @@ struct ReloadBadge
 void DrawSparkline(const Canvas& c, const Rect& area, std::span<const float> samples)
 {
     c.Fill(area, Color(kSubBg, kSparkBgAlpha), kSparkBarRadiusPx);
-    const float target_frac = core::Clamp(kTargetFrameMs / kSparkMaxMs, 0.0F, 1.0F);
+    const float target_frac = core::math::Clamp(kTargetFrameMs / kSparkMaxMs, 0.0F, 1.0F);
     const float ref_y = area.y1 - (area.H() * target_frac);
     c.Line({area.x0, ref_y}, {area.x1, ref_y}, Color(kRefLineColor), 1.0F);
     if (samples.empty() || area.W() <= kSparkMinWidthPx)
@@ -190,7 +191,7 @@ void DrawSparkline(const Canvas& c, const Rect& area, std::span<const float> sam
     for (std::size_t i = start; i < samples.size(); ++i)
     {
         const float ms = samples[i];
-        const float frac = core::Clamp(ms / kSparkMaxMs, kSparkMinFrac, 1.0F);
+        const float frac = core::math::Clamp(ms / kSparkMaxMs, kSparkMinFrac, 1.0F);
         Color4 col = kErrColor;
         if (ms <= kTargetFrameMs)
         {
@@ -348,7 +349,7 @@ void DrawEntitiesTab(const Canvas& c, const Rect& body, float fh, float line_h, 
     const std::size_t entity_count = snap.entities.size();
     const int vis = std::max(1, static_cast<int>(body.H() / line_h));
     const int max_scroll = std::max(0, static_cast<int>(entity_count) - vis);
-    const auto start = static_cast<std::size_t>(core::Clamp(scroll, 0, max_scroll));
+    const auto start = static_cast<std::size_t>(core::math::Clamp(scroll, 0, max_scroll));
     float y = body.y0;
     for (std::size_t i = start; i < entity_count && y + line_h <= body.y1; ++i)
     {
@@ -491,11 +492,15 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
     const float avail_w = strip.x1 - x - kTabHintGapPx;
     if (avail_w >= kTabHintMinPx)
     {
-        const std::string_view hint = "Q/E Tab  Up/Dn Scroll  F11 Close";
-        const std::string fitted = c.Fit(hint, fh, avail_w);
-        const float hw = c.Measure(fitted, fh).x;
-        DrawHUDLine(c, {strip.x1 - hw, strip.y0 + ((strip.H() - fh) * kHalf)}, fh, kMutedColor,
-                    fitted);
+        static constexpr std::array<HintSpec, 3> kInspectorHints = {{
+            {"Tab", {NavKey::TabPrev, NavKey::TabNext}},
+            {"Scroll", {NavKey::Up, NavKey::Down}},
+            {"Close", {NavKey::Count, NavKey::Count}, InputAction::Count, "F11"},
+        }};
+        const Keybindings bindings = DefaultKeybindings();
+        const Rect hint_area{x + kTabHintGapPx, strip.y0, strip.x1, strip.y1};
+        (void)DrawHints(c, hint_area, fh, kInspectorHints, bindings, Device::Keyboard, true,
+                        &ui_theme);
     }
 }
 

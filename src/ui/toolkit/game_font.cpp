@@ -100,7 +100,6 @@ int CenteredBearingX(int min_x, int ink_w, int adv) noexcept
     return min_x - std::max(0, (adv - ink_w) / 2);
 }
 
-// Helper to compute tight ink bounds and proportional advance matching BOF3's disc font.
 GamePixelGlyph BuildMeasuredGlyph(char32_t cp, const GlyphRows& rows,
                                   int fixed_advance = 0) noexcept
 {
@@ -140,14 +139,11 @@ GamePixelGlyph BuildMeasuredGlyph(char32_t cp, const GlyphRows& rows,
     }
     const bool narrow = IsNarrowPunctuation(cp);
     g.bearing_x = narrow ? std::max(0, min_x - 1) : min_x;
-    g.advance = core::Clamp(ink_w + (narrow ? 2 : 1), narrow ? kNarrowPunctAdvance : kMinAdvance,
-                            kMaxAdvance);
+    g.advance = core::math::Clamp(ink_w + (narrow ? 2 : 1),
+                                  narrow ? kNarrowPunctAdvance : kMinAdvance, kMaxAdvance);
     return g;
 }
 
-// Clean-room 8x12 RPG pixel font inspired by late-90s PS1 JRPG serif-touched typefaces.
-// Vertical grid: rows 0-1 headroom/uppercase diacritics, 2-9 cap height, 4-9 lowercase x-height,
-// 10-11 descenders and below-base marks.
 constexpr std::array<RawGlyphEntry, 95> kAsciiGlyphs{{
     {U' ', {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, kSpaceAdvance},
     {U'!', {{0, 0, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00, 0x18, 0x18, 0, 0}}},
@@ -246,7 +242,6 @@ constexpr std::array<RawGlyphEntry, 95> kAsciiGlyphs{{
     {U'~', {{0, 0, 0, 0x32, 0x4C, 0, 0, 0, 0, 0, 0, 0}}},
 }};
 
-// Full Latin-1 Supplement symbols, smart quotes, currency, RPG icons, and CJK punctuation.
 constexpr std::array<RawGlyphEntry, 98> kSpecialGlyphs{{
     {U'\u00A0', {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, kSpaceAdvance},
     {U'\u00A1', {{0, 0, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0, 0}}},
@@ -348,9 +343,7 @@ constexpr std::array<RawGlyphEntry, 98> kSpecialGlyphs{{
     {U'\uFF1F', {{0, 0, 0x3C, 0x66, 0x06, 0x0C, 0x18, 0x00, 0x18, 0x18, 0, 0}}},
 }};
 
-// Full Russian/Ukrainian/Belarusian/Bulgarian/Serbian/Macedonian Cyrillic block.
 constexpr std::array<RawGlyphEntry, 89> kCyrillicGlyphs{{
-    // Uppercase А-Я
     {U'\u0410', {{0, 0, 0x18, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x66, 0, 0}}},
     {U'\u0411', {{0, 0, 0x7E, 0x60, 0x60, 0x7C, 0x66, 0x66, 0x66, 0x7C, 0, 0}}},
     {U'\u0412', {{0, 0, 0x7C, 0x66, 0x66, 0x7C, 0x66, 0x66, 0x66, 0x7C, 0, 0}}},
@@ -383,7 +376,6 @@ constexpr std::array<RawGlyphEntry, 89> kCyrillicGlyphs{{
     {U'\u042D', {{0, 0, 0x3C, 0x66, 0x06, 0x1E, 0x06, 0x06, 0x66, 0x3C, 0, 0}}},
     {U'\u042E', {{0, 0, 0x6C, 0x72, 0x62, 0x72, 0x62, 0x62, 0x72, 0x6C, 0, 0}}},
     {U'\u042F', {{0, 0, 0x3E, 0x66, 0x66, 0x3E, 0x1E, 0x36, 0x66, 0x66, 0, 0}}},
-    // Lowercase а-я
     {U'\u0430', {{0, 0, 0, 0, 0x3C, 0x06, 0x3E, 0x66, 0x66, 0x3E, 0, 0}}},
     {U'\u0431', {{0, 0, 0x1C, 0x60, 0x7C, 0x66, 0x66, 0x66, 0x66, 0x3C, 0, 0}}},
     {U'\u0432', {{0, 0, 0, 0, 0x7C, 0x66, 0x7C, 0x66, 0x66, 0x7C, 0, 0}}},
@@ -416,7 +408,6 @@ constexpr std::array<RawGlyphEntry, 89> kCyrillicGlyphs{{
     {U'\u044D', {{0, 0, 0, 0, 0x3C, 0x06, 0x1E, 0x06, 0x66, 0x3C, 0, 0}}},
     {U'\u044E', {{0, 0, 0, 0, 0x6C, 0x72, 0x62, 0x72, 0x72, 0x6C, 0, 0}}},
     {U'\u044F', {{0, 0, 0, 0, 0x3E, 0x66, 0x3E, 0x1E, 0x36, 0x66, 0, 0}}},
-    // Extended Cyrillic: Ёё, Іі, Ґґ, ў, Serbian/Macedonian letters
     {U'\u0401', {{0x24, 0x00, 0x7E, 0x62, 0x60, 0x78, 0x60, 0x60, 0x62, 0x7E, 0, 0}}},
     {U'\u0402', {{0, 0, 0x7C, 0x30, 0x7C, 0x36, 0x36, 0x36, 0x36, 0x34, 0x08, 0}}},
     {U'\u0403', {{0x0C, 0x18, 0x7E, 0x62, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0, 0}}},
@@ -572,10 +563,7 @@ void ApplyDiacritic(GlyphRows& rows, Diacritic mark, bool uppercase) noexcept
     rows[r0 + 1U] |= B(it->row1);
 }
 
-// Covers Latin-1 Supplement (FR, ES, PT, DE, IT, Nordic), Latin Extended-A/B
-// (PL, CS, SK, HU, RO, TR, Baltic, Vietnamese), and Ukrainian/Belarusian Cyrillic composites.
 constexpr std::array<CompositeEntry, 154> kCompositeGlyphs{{
-    // Latin-1 uppercase
     {U'\u00C0', U'A', Diacritic::Grave, true},
     {U'\u00C1', U'A', Diacritic::Acute, true},
     {U'\u00C2', U'A', Diacritic::Circumflex, true},
@@ -602,7 +590,6 @@ constexpr std::array<CompositeEntry, 154> kCompositeGlyphs{{
     {U'\u00DB', U'U', Diacritic::Circumflex, true},
     {U'\u00DC', U'U', Diacritic::Diaeresis, true},
     {U'\u00DD', U'Y', Diacritic::Acute, true},
-    // Latin-1 lowercase
     {U'\u00E0', U'a', Diacritic::Grave, false},
     {U'\u00E1', U'a', Diacritic::Acute, false},
     {U'\u00E2', U'a', Diacritic::Circumflex, false},
@@ -630,7 +617,6 @@ constexpr std::array<CompositeEntry, 154> kCompositeGlyphs{{
     {U'\u00FC', U'u', Diacritic::Diaeresis, false},
     {U'\u00FD', U'y', Diacritic::Acute, false},
     {U'\u00FF', U'y', Diacritic::Diaeresis, false},
-    // Latin Extended-A: Polish, Czech, Slovak, Hungarian, Romanian, Turkish, Baltic
     {U'\u0100', U'A', Diacritic::Macron, true},
     {U'\u0101', U'a', Diacritic::Macron, false},
     {U'\u0102', U'A', Diacritic::Breve, true},
@@ -686,7 +672,6 @@ constexpr std::array<CompositeEntry, 154> kCompositeGlyphs{{
     {U'\u0404', U'\u0421', Diacritic::None, true},
     {U'\u0454', U'\u0441', Diacritic::None, false},
     {U'\u040E', U'\u0423', Diacritic::Breve, true},
-    // Additional Latin Ext-A (SK, HR, MT, LV) & Vietnamese Latin Ext-B/Additional
     {U'\u0126', U'H', Diacritic::Stroke, true},
     {U'\u0127', U'h', Diacritic::Stroke, false},
     {U'\u0139', U'L', Diacritic::Acute, true},
@@ -810,7 +795,6 @@ const FontTable& Table()
     return s_table;
 }
 
-// BOF3 PS1 UI_TEXT_* palette colors (index = palette & 0x7).
 constexpr std::array<Color4, kGameTextPaletteCount> kGameTextPalettes{{
     {0.965F, 0.953F, 0.910F, 1.0F}, // 0: UI_TEXT_NORMAL (warm ivory)
     {0.620F, 0.720F, 1.000F, 1.0F}, // 1: UI_TEXT_STATUS (violet-blue)
@@ -877,8 +861,8 @@ template <typename SampleFn>
                                              SampleFn&& sample) noexcept
 {
     UpscaledGlyphMask out{};
-    const int clamped_w = std::clamp(src_w, 0, kGameHQGlyphMaxWidth / kGameHQScale);
-    const int clamped_h = std::clamp(src_h, 0, kGameHQGlyphMaxHeight / kGameHQScale);
+    const int clamped_w = core::math::Clamp(src_w, 0, kGameHQGlyphMaxWidth / kGameHQScale);
+    const int clamped_h = core::math::Clamp(src_h, 0, kGameHQGlyphMaxHeight / kGameHQScale);
     out.width = clamped_w * kGameHQScale;
     out.height = clamped_h * kGameHQScale;
     out.bearing_x = bearing_x * kGameHQScale;
@@ -897,7 +881,7 @@ template <typename SampleFn>
 UpscaledGlyphMask UpscaleGameGlyph2x(const GamePixelGlyph& glyph) noexcept
 {
     constexpr std::uint8_t kHighBit = 0x80U;
-    const int src_w = std::clamp(glyph.width, 0, kGamePixelGlyphWidth);
+    const int src_w = core::math::Clamp(glyph.width, 0, kGamePixelGlyphWidth);
     auto sample = [&glyph, src_w](int x, int y) noexcept -> bool
     {
         if (x < 0 || x >= src_w || x >= kGamePixelGlyphWidth || y < 0 || y >= kGamePixelGlyphHeight)
@@ -913,7 +897,7 @@ UpscaledGlyphMask UpscaleGameGlyph2x(const GamePixelGlyph& glyph) noexcept
 UpscaledGlyphMask UpscaleBitmapGlyph2x(std::span<const std::uint16_t> rows, int width,
                                        int bearing_x, int advance) noexcept
 {
-    const int src_w = std::clamp(width, 0, kGameHQGlyphMaxWidth / kGameHQScale);
+    const int src_w = core::math::Clamp(width, 0, kGameHQGlyphMaxWidth / kGameHQScale);
     const int src_h = std::min(static_cast<int>(rows.size()), kGameHQGlyphMaxHeight / kGameHQScale);
     const int effective_advance = advance > 0 ? advance : src_w;
     auto sample = [rows, src_w, src_h](int x, int y) noexcept -> bool

@@ -267,7 +267,7 @@ void CheckAsyncTransportAndToasts()
 #ifdef ENHANCED_RETROACHIEVEMENTS
 int CheckDiscHash()
 {
-    const auto* path = core::GetEnv("BOF3_DISC");
+    const auto* path = core::os::GetEnv("BOF3_DISC");
     if (!path || !*path)
     {
         return 77;

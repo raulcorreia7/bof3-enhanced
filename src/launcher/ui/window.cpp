@@ -1,5 +1,6 @@
 #include "launcher/ui/window.h"
 
+#include "base/math/math.h"
 #include "platform/api/factories.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_os.h"
@@ -8,7 +9,6 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -110,7 +110,8 @@ void Window::Draw(const std::function<void(const ui::Canvas&, const ui::UIFrame&
         return;
     }
     const ui::Vec2 size{static_cast<float>(width), static_cast<float>(height)};
-    const float dpi = std::max(1.0F, platform::HostOs().WindowDisplayScale(m_window->Window()));
+    const float dpi =
+        core::math::Max(1.0F, platform::HostOs().WindowDisplayScale(m_window->Window()));
     m_backend->BeginFrame(size);
     const ui::UIFrame frame = ui::MakeFrame(size, dpi, {});
     const ui::Canvas canvas(m_backend.get(), frame);

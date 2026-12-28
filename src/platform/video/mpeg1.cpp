@@ -394,7 +394,7 @@ struct YuvSimdKernels
     YuvConvertFn convert = &ConvertYuv420ToRgbaScalarImpl;
 };
 
-constexpr std::array<YuvSimdKernels, core::kSimdIsaCount> kYuvSimdTable = {{
+constexpr std::array<YuvSimdKernels, core::math::kSimdIsaCount> kYuvSimdTable = {{
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
     {"scalar", &ConvertYuv420ToRgbaScalarImpl},
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
@@ -415,7 +415,7 @@ constexpr std::array<YuvSimdKernels, core::kSimdIsaCount> kYuvSimdTable = {{
 
 const YuvSimdKernels& ActiveYuvSimd() noexcept
 {
-    return core::ActiveSimdKernel(kYuvSimdTable);
+    return core::math::ActiveSimdKernel(kYuvSimdTable);
 }
 
 constexpr std::size_t kAhead = 6;

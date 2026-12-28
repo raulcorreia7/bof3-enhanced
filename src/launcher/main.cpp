@@ -1,5 +1,7 @@
 #include "base/build_info.h"
+#include "base/clock.h"
 #include "base/feature_flags.h"
+#include "base/math/math.h"
 #include "base/os/os.h"
 #include "launcher/config.h"
 #include "launcher/flow.h"
@@ -9,10 +11,9 @@
 #include "platform/window/update_process.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/theme.h"
+#include "updater/cli.h"
 #include "updater/update.h"
 
-#include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -20,20 +21,19 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 
 namespace runtime
 {
 namespace
 {
 
-constexpr auto kWindowDelay = std::chrono::milliseconds(250);
-constexpr auto kPollDelay = std::chrono::milliseconds(10);
+constexpr std::int64_t kWindowDelayMs = 250;
+constexpr std::int64_t kPollDelayNs = 10'000'000;
 
 int LaunchGame(const Invocation& invocation)
 {
     std::string error;
-    if (!core::LaunchProcessDetached(invocation.game_executable, invocation.game_args, &error))
+    if (!core::os::LaunchProcessDetached(invocation.game_executable, invocation.game_args, &error))
     {
         std::fprintf(stderr, "bof3-launcher: could not start the game: %s\n",
                      error.empty() ? "unknown error" : error.c_str());
@@ -93,87 +93,40 @@ int RunUpdateDownload(const Invocation& invocation, std::string_view command,
     return 0;
 }
 
-bool ShouldStageUpdate(const runtime::UpdateCheck& check, bool force) noexcept
-{
-    if (check.update_available)
-    {
-        return true;
-    }
-    return force && runtime::CompareVersions(check.latest_version, check.current_version) == 0;
-}
-
-int PersistPendingStageManifest(const Invocation& invocation, std::string_view command,
-                                const runtime::UpdateCheck& check,
-                                const runtime::UpdateDirectories& layout,
-                                const std::filesystem::path& data_root,
-                                const std::string& archive_sha256)
-{
-    const runtime::PendingUpdateManifest manifest{
-        .version = check.latest_version,
-        .tag = check.tag,
-        .staging_dir = layout.staging_dir,
-        .backup_dir = layout.backup_dir,
-        .archive_sha256 = archive_sha256,
-        .apply_on_next_launch = true,
-        .forced = invocation.settings.force_update,
-        .channel = invocation.settings.channel,
-    };
-    std::string write_error;
-    if (!runtime::WritePendingUpdate(data_root, manifest, write_error))
-    {
-        core::RemoveDirectoryQuietly(layout.staging_dir);
-        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                     write_error.c_str());
-        return 1;
-    }
-    std::printf("%.*s: staged %s for next launch\n", static_cast<int>(command.size()),
-                command.data(), check.latest_version.c_str());
-    return 0;
-}
-
 int RunStageNextLaunch(const Invocation& invocation, std::string_view command,
                        const runtime::UpdateCheck& check, const runtime::UpdateFetchFn& fetch)
 {
-    const bool force = invocation.settings.force_update;
-    if (!ShouldStageUpdate(check, force))
-    {
-        std::printf("%.*s: already up to date (%s)\n", static_cast<int>(command.size()),
-                    command.data(), check.current_version.c_str());
-        return 0;
-    }
     const std::filesystem::path data_root = invocation.settings_file.parent_path();
     std::string temp_error;
     const std::filesystem::path temp_root =
         platform::ResolveWritableUpdateTempRoot(data_root, &temp_error);
-    if (temp_root.empty())
+    if (temp_root.empty() && ShouldStageUpdate(check, invocation.settings.force_update))
     {
         std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
                      temp_error.c_str());
         return 1;
     }
-    const runtime::UpdateStaged staged = runtime::StageUpdate(check, temp_root, fetch, {}, force);
-    if (!staged.ok)
+    const StageNextLaunchResult result = StageUpdateForNextLaunch(
+        StageNextLaunchRequest{
+            .install_dir = invocation.install_dir,
+            .data_root = data_root,
+            .temp_root = temp_root,
+            .channel = invocation.settings.channel,
+            .force_update = invocation.settings.force_update,
+            .command = command,
+        },
+        check, fetch);
+    if (result.exit_code != 0)
     {
         std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                     staged.message.c_str());
-        return 1;
+                     result.message.c_str());
     }
-    const runtime::UpdateDirectories layout =
-        runtime::ResolveUpdateDirectories(invocation.install_dir);
-    const runtime::UpdateApplyResult prepared = runtime::PrepareStagedUpdate(
-        layout.install_dir, staged.payload_dir, layout.staging_dir, layout.backup_dir);
-    if (!staged.work_dir.empty())
+    else
     {
-        core::RemoveDirectoryQuietly(staged.work_dir);
+        std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                    result.message.c_str());
     }
-    if (!prepared.ok)
-    {
-        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
-                     prepared.message.c_str());
-        return 1;
-    }
-    return PersistPendingStageManifest(invocation, command, check, layout, data_root,
-                                       staged.archive_sha256);
+    return result.exit_code;
 }
 
 int RunUpdateCli(const Invocation& invocation, std::string_view command)
@@ -243,8 +196,8 @@ public:
     int Run()
     {
         m_session.StartCheck();
-        m_decision_started = std::chrono::steady_clock::now();
-        m_started = m_decision_started;
+        m_decision_started_ms = core::clock::NowMs();
+        m_started_ms = m_decision_started_ms;
         for (;;)
         {
             if (const std::optional<int> result = Step())
@@ -262,19 +215,19 @@ private:
         {
             return result;
         }
-        const auto now = std::chrono::steady_clock::now();
-        AdvancePhase(snapshot.phase, now);
-        if (HandleStartupDecision(snapshot) || HandleCountdown(snapshot, now))
+        const std::int64_t now_ms = core::clock::NowMs();
+        AdvancePhase(snapshot.phase, now_ms);
+        if (HandleStartupDecision(snapshot) || HandleCountdown(snapshot, now_ms))
         {
             return std::nullopt;
         }
-        if (const std::optional<int> result = AdvanceWindow(snapshot, now))
+        if (const std::optional<int> result = AdvanceWindow(snapshot, now_ms))
         {
             return result;
         }
         if (!m_window_open)
         {
-            std::this_thread::sleep_for(kPollDelay);
+            core::os::SleepPreciseNs(kPollDelayNs);
             return std::nullopt;
         }
         return HandleCard(snapshot);
@@ -320,14 +273,14 @@ private:
         return result;
     }
 
-    void AdvancePhase(Phase phase, std::chrono::steady_clock::time_point now)
+    void AdvancePhase(Phase phase, std::int64_t now_ms)
     {
         if (!m_phase_initialized || phase != m_last_phase)
         {
             m_phase_initialized = true;
             m_last_phase = phase;
             m_update_choice_made = false;
-            m_decision_started = now;
+            m_decision_started_ms = now_ms;
         }
     }
 
@@ -355,7 +308,7 @@ private:
         return false;
     }
 
-    bool HandleCountdown(const SessionSnapshot& snapshot, std::chrono::steady_clock::time_point now)
+    bool HandleCountdown(const SessionSnapshot& snapshot, std::int64_t now_ms)
     {
         m_countdown_seconds = 0;
         if (snapshot.phase != Phase::UpdateAvailable && snapshot.phase != Phase::Failed)
@@ -367,8 +320,7 @@ private:
         {
             return false;
         }
-        const auto elapsed_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - m_decision_started).count();
+        const std::int64_t elapsed_ms = now_ms - m_decision_started_ms;
         if (AutoContinueElapsed(timeout, elapsed_ms))
         {
             m_session.Later();
@@ -378,10 +330,9 @@ private:
         return false;
     }
 
-    std::optional<int> AdvanceWindow(const SessionSnapshot& snapshot,
-                                     std::chrono::steady_clock::time_point now)
+    std::optional<int> AdvanceWindow(const SessionSnapshot& snapshot, std::int64_t now_ms)
     {
-        const bool delay_elapsed = now - m_started >= kWindowDelay;
+        const bool delay_elapsed = (now_ms - m_started_ms) >= kWindowDelayMs;
         const WindowAction action =
             NextWindowAction(snapshot.phase, m_window_open, m_window_attempted, delay_elapsed);
         if (action == WindowAction::Open)
@@ -440,7 +391,7 @@ private:
             return;
         }
         const int count = static_cast<int>(model.actions.size());
-        m_focus = std::clamp(m_focus, 0, count - 1);
+        m_focus = core::math::Clamp(m_focus, 0, count - 1);
         if (input.focus_prev)
         {
             m_focus = m_focus > 0 ? m_focus - 1 : count - 1;
@@ -529,8 +480,8 @@ private:
     bool m_phase_initialized = false;
     bool m_update_choice_made = false;
     int m_countdown_seconds = 0;
-    std::chrono::steady_clock::time_point m_decision_started{};
-    std::chrono::steady_clock::time_point m_started{};
+    std::int64_t m_decision_started_ms = 0;
+    std::int64_t m_started_ms = 0;
 };
 
 bool ApplyPendingStartupUpdate(const Invocation& invocation)
@@ -578,9 +529,9 @@ int RunLauncher(const Invocation& invocation)
 
 int Main(int argc, char** argv)
 {
-    if (core::IsUpdateHelperInvocation(argc, argv))
+    if (core::os::IsUpdateHelperInvocation(argc, argv))
     {
-        return core::RunUpdateHelper(argc, argv);
+        return core::os::RunUpdateHelper(argc, argv);
     }
     const Invocation invocation = ParseInvocation(argc, argv);
     if (!invocation.cli_error.empty())

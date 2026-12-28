@@ -7,6 +7,7 @@
 #include "console/psyq/libetc.h"
 
 #include "base/math/math.h"
+#include "base/math/rng.h"
 #include "base/memory/memory.h"
 
 #include <algorithm>
@@ -85,12 +86,7 @@ int EventKernel::MixOriginal(std::uint32_t seed) noexcept
 void EventKernel::SeedXoshiro(std::uint32_t seed,
                               std::array<std::uint64_t, kXoshiroStateWords>& state) noexcept
 {
-    // Expand 32-bit seed via SplitMix64 (Vigna, recommended seeding for xoshiro256++).
-    std::uint64_t sm = seed;
-    for (std::uint64_t& word : state)
-    {
-        word = core::NextSplitMix64(sm);
-    }
+    state = core::rng::SeedXoshiro256(seed);
 }
 
 int EventKernel::NextXoshiro() noexcept
@@ -98,7 +94,8 @@ int EventKernel::NextXoshiro() noexcept
     // True stateful xoshiro256++ (2^256 - 1 period, advancing all 4 state words per draw).
     constexpr unsigned kOutputShift = 49U;
     constexpr std::uint64_t kRandMask = 0x7FFFULL;
-    return static_cast<int>((core::NextXoshiro256(m_xoshiro_state) >> kOutputShift) & kRandMask);
+    return static_cast<int>((core::rng::NextXoshiro256(m_xoshiro_state) >> kOutputShift) &
+                            kRandMask);
 }
 
 void EventKernel::SetRandSeed(std::uint32_t seed) noexcept

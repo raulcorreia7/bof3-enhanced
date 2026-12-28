@@ -62,8 +62,8 @@ struct TempDir
 
 void WriteBytes(const fs::path& path, std::span<const std::uint8_t> data)
 {
-    CHECK(core::EnsureParentDir(path));
-    CHECK(core::WriteFileAtomic(path, data));
+    CHECK(core::fs::EnsureParentDir(path));
+    CHECK(core::fs::WriteFileAtomic(path, data));
 }
 
 void WriteText(const fs::path& path, std::string_view text)
@@ -368,7 +368,7 @@ void TestSharedXaAndEmiMount()
     std::array<std::uint8_t, psx::kRawSectorSize> sector{};
     CHECK(raw->ReadSector(14U, sector.data()));
     const auto key = std::format("media/xa/logo/movie.str/00000001-{:016x}.s16le",
-                                 core::Fnv1a64(std::span(sector).last(psx::kXaSectorSize)));
+                                 core::hash::Fnv1a64(std::span(sector).last(psx::kXaSectorSize)));
     const std::string audio(8064, 'a');
     const std::string graphic(psx::kSectorSize, 'b');
     const std::array<std::pair<std::string_view, std::string_view>, 3> files{

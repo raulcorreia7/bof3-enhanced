@@ -51,7 +51,7 @@ struct SDLFreeDeleter
 
 float NormAxis(Sint16 raw)
 {
-    return core::Clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
+    return core::math::Clamp(static_cast<float>(raw) / kAxisMax, -1.0F, 1.0F);
 }
 
 const char* PadName(SDL_Gamepad* pad)
@@ -752,7 +752,7 @@ void TouchInput::WindowChanged(std::uint32_t window_id)
 }
 
 void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
-                        core::Vec2 normalized)
+                        core::math::Vec2 normalized)
 {
     if (!m_active)
     {
@@ -762,7 +762,7 @@ void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t windo
     {
         Configure(window_id);
     }
-    const core::Vec2 position{normalized.x * m_size.x, normalized.y * m_size.y};
+    const core::math::Vec2 position{normalized.x * m_size.x, normalized.y * m_size.y};
     switch (phase)
     {
     case FingerPhase::Down:

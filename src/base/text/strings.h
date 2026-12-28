@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace core
+namespace core::string
 {
 
 [[nodiscard]] constexpr bool IsAsciiSpace(char ch) noexcept
@@ -71,6 +71,8 @@ namespace core
                                            std::string_view needle) noexcept;
 void ReplaceAll(std::string& text, std::string_view needle, std::string_view replacement);
 
+[[nodiscard]] std::optional<bool> ParseBool(std::string_view text) noexcept;
+
 template <std::integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
 [[nodiscard]] std::optional<T> ParseInt(std::string_view text, int base = 10) noexcept
@@ -114,6 +116,24 @@ template <std::floating_point T>
 [[nodiscard]] bool IsHexDigest(std::string_view text, std::size_t expected_len,
                                bool allow_upper = true) noexcept;
 [[nodiscard]] std::optional<std::vector<std::uint8_t>> HexDecode(std::string_view hex);
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+inline void AppendInt(std::string& out, T value)
+{
+    char buf[32];
+    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value);
+    if (ec == std::errc{})
+    {
+        out.append(buf, static_cast<std::size_t>(ptr - buf));
+    }
+}
+
 void AppendUTF8(std::string& out, char32_t codepoint);
 
-}
+} // namespace core::string
+
+namespace core
+{
+using string::LowerAscii; // Reserved TU src/runtime/sim_setup.cpp stays untouched for t3x8 rebase.
+} // namespace core

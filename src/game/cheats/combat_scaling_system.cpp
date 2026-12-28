@@ -1,6 +1,7 @@
 #include "../formulas/calc_abilities.h"
 #include "../formulas/calc_rules.h"
 #include "base/math/math.h"
+#include "base/math/rng.h"
 #include "rewards.h"
 #include "rewards_internal.h"
 #include "runtime/encounter_tier_overrides.h"
@@ -824,7 +825,7 @@ static uint64_t NextSpellCritRoll(int actor, int target) noexcept
                  static_cast<uint64_t>(static_cast<uint32_t>(s_active_action.id)) +
                  (++s_combat.spell_crit_seq);
     s_combat.spell_crit_rng = z;
-    return core::SplitMix64Mix(z) % static_cast<uint64_t>(sc::kPercent);
+    return core::rng::SplitMix64Mix(z) % static_cast<uint64_t>(sc::kPercent);
 }
 
 static bool RollSpellCritForPair(int actor, int target, int ability_id,

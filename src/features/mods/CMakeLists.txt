@@ -22,7 +22,8 @@ bof3_add_library(
         script/vm_api_render.cpp
         script/vm_codec.cpp
         script/runtime.cpp
-    PRIVATE_LIBS Luau.VM Luau.Compiler ankerl::unordered_dense
+    PUBLIC_LIBS ankerl::unordered_dense
+    PRIVATE_LIBS Luau.VM Luau.Compiler
 )
 bof3_enable_stl_pch(modding <expected> <functional> <map> <set> <variant>)
 

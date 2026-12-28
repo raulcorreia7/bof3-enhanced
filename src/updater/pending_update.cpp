@@ -1,6 +1,7 @@
 #include "base/fs/fs.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
+#include "base/toml/toml.h"
 #include "updater/update.h"
 
 #include <cstddef>
@@ -9,7 +10,6 @@
 #include <format>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -28,7 +28,8 @@ constexpr std::size_t kPendingSHA256HexLength = 64UZ;
 [[nodiscard]] bool PathsOverlap(const std::filesystem::path& lhs,
                                 const std::filesystem::path& rhs) noexcept
 {
-    return lhs == rhs || core::PathIsSameOrInside(lhs, rhs) || core::PathIsSameOrInside(rhs, lhs);
+    return lhs == rhs || core::os::PathIsSameOrInside(lhs, rhs) ||
+           core::os::PathIsSameOrInside(rhs, lhs);
 }
 
 [[nodiscard]] bool AreDisjointDirs(const std::filesystem::path& install_dir,
@@ -83,7 +84,7 @@ constexpr std::size_t kPendingSHA256HexLength = 64UZ;
             std::format("pending update manifest has invalid channel \"{}\"", manifest.channel);
         return false;
     }
-    if (!core::IsHexDigest(manifest.archive_sha256, kPendingSHA256HexLength, true))
+    if (!core::string::IsHexDigest(manifest.archive_sha256, kPendingSHA256HexLength, true))
     {
         error_out = "pending update manifest has invalid archive_sha256 digest";
         return false;
@@ -94,12 +95,12 @@ constexpr std::size_t kPendingSHA256HexLength = 64UZ;
 [[nodiscard]] bool ValidateStagedExecutable(const std::filesystem::path& staging_dir,
                                             std::string& error_out)
 {
-    std::error_code ec;
-    if (!std::filesystem::is_directory(staging_dir, ec))
+    if (!core::fs::IsDirectory(staging_dir))
     {
         error_out = "pending update staging directory is missing";
         return false;
     }
+    std::error_code ec;
     const std::filesystem::path exe = staging_dir / ReleaseExecutableName();
     const auto status = std::filesystem::symlink_status(exe, ec);
     if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_regular_file(status))
@@ -127,14 +128,12 @@ void CleanupInvalidPending(const std::filesystem::path& data_dir,
         (data_dir.empty() || !PathsOverlap(data_dir, manifest.staging_dir));
     if (safe_to_remove_staging)
     {
-        core::RemoveDirectoryQuietly(manifest.staging_dir);
+        core::os::RemoveDirectoryQuietly(manifest.staging_dir);
     }
-    std::error_code ec;
     const bool install_missing =
-        install_dir.empty() ||
-        !std::filesystem::is_regular_file(install_dir / ReleaseExecutableName(), ec);
+        install_dir.empty() || !core::fs::IsRegularFile(install_dir / ReleaseExecutableName());
     if (install_missing && !manifest.backup_dir.empty() &&
-        std::filesystem::is_directory(manifest.backup_dir, ec))
+        core::fs::IsDirectory(manifest.backup_dir))
     {
         (void)RollbackUpdate(install_dir, manifest.backup_dir);
     }
@@ -176,6 +175,11 @@ void CleanupInvalidPending(const std::filesystem::path& data_dir,
             .message = std::format("Applied pending update {}", manifest.version)};
 }
 
+void AppendTomlString(std::string& out, std::string_view value)
+{
+    core::toml::AppendString(out, value);
+}
+
 } // namespace
 
 std::filesystem::path PendingUpdatePath(const std::filesystem::path& data_dir)
@@ -200,22 +204,28 @@ bool WritePendingUpdate(const std::filesystem::path& data_dir,
     {
         return false;
     }
-    toml::table table;
-    table.insert("version", manifest.version);
-    table.insert("tag", manifest.tag);
-    table.insert("staging_dir", manifest.staging_dir.generic_string());
-    table.insert("backup_dir", manifest.backup_dir.generic_string());
-    table.insert("archive_sha256", core::LowerAscii(manifest.archive_sha256));
-    table.insert("apply_on_next_launch", manifest.apply_on_next_launch);
-    table.insert("forced", manifest.forced);
-    table.insert("channel", core::LowerAscii(manifest.channel));
-
-    std::ostringstream stream;
-    stream << table << '\n';
-    const std::string text = stream.str();
+    std::string text;
+    text.reserve(256UZ);
+    text.append("apply_on_next_launch = ");
+    text.append(manifest.apply_on_next_launch ? "true\n" : "false\n");
+    text.append("archive_sha256 = ");
+    AppendTomlString(text, core::string::LowerAscii(manifest.archive_sha256));
+    text.append("\nbackup_dir = ");
+    AppendTomlString(text, manifest.backup_dir.generic_string());
+    text.append("\nchannel = ");
+    AppendTomlString(text, core::string::LowerAscii(manifest.channel));
+    text.append("\nforced = ");
+    text.append(manifest.forced ? "true\n" : "false\n");
+    text.append("staging_dir = ");
+    AppendTomlString(text, manifest.staging_dir.generic_string());
+    text.append("\ntag = ");
+    AppendTomlString(text, manifest.tag);
+    text.append("\nversion = ");
+    AppendTomlString(text, manifest.version);
+    text.push_back('\n');
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    return core::WriteFileAtomic(PendingUpdatePath(data_dir), bytes, &error_out);
+    return core::fs::WriteFileAtomic(PendingUpdatePath(data_dir), bytes, &error_out);
 }
 
 bool ReadPendingUpdate(const std::filesystem::path& data_dir, PendingUpdateManifest& out,
@@ -224,8 +234,7 @@ bool ReadPendingUpdate(const std::filesystem::path& data_dir, PendingUpdateManif
     out = {};
     error_out.clear();
     const std::filesystem::path path = PendingUpdatePath(data_dir);
-    std::error_code ec;
-    if (path.empty() || !std::filesystem::is_regular_file(path, ec))
+    if (path.empty() || !core::fs::IsRegularFile(path))
     {
         return false;
     }
@@ -250,10 +259,10 @@ bool ReadPendingUpdate(const std::filesystem::path& data_dir, PendingUpdateManif
     out.tag = ReadStringField(table, "tag").value_or("");
     out.staging_dir = std::filesystem::path(*staging);
     out.backup_dir = std::filesystem::path(*backup);
-    out.archive_sha256 = core::LowerAscii(*sha);
+    out.archive_sha256 = core::string::LowerAscii(*sha);
     out.apply_on_next_launch = ReadBoolField(table, "apply_on_next_launch").value_or(false);
     out.forced = ReadBoolField(table, "forced").value_or(false);
-    out.channel = core::LowerAscii(
+    out.channel = core::string::LowerAscii(
         ReadStringField(table, "channel").value_or(std::string(kDefaultUpdateChannel)));
     return true;
 }
@@ -265,11 +274,11 @@ bool ClearPendingUpdate(const std::filesystem::path& data_dir, std::string* erro
     {
         return true;
     }
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec))
+    if (!core::fs::Exists(path))
     {
         return true;
     }
+    std::error_code ec;
     std::filesystem::remove(path, ec);
     if (ec)
     {
@@ -295,9 +304,11 @@ bool ValidatePendingUpdate(const PendingUpdateManifest& manifest,
     {
         return false;
     }
-    const std::filesystem::path clean_install = core::NormalizeDirectoryPath(install_dir);
-    const std::filesystem::path clean_staging = core::NormalizeDirectoryPath(manifest.staging_dir);
-    const std::filesystem::path clean_backup = core::NormalizeDirectoryPath(manifest.backup_dir);
+    const std::filesystem::path clean_install = core::os::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path clean_staging =
+        core::os::NormalizeDirectoryPath(manifest.staging_dir);
+    const std::filesystem::path clean_backup =
+        core::os::NormalizeDirectoryPath(manifest.backup_dir);
     if (!AreDisjointDirs(clean_install, clean_staging, clean_backup))
     {
         error_out = "pending update paths overlap or are invalid";
@@ -311,8 +322,7 @@ PendingApplyResult ApplyPendingUpdateIfPresent(const std::filesystem::path& data
                                                const PendingScheduleFn& schedule_fn)
 {
     const std::filesystem::path marker = PendingUpdatePath(data_dir);
-    std::error_code ec;
-    if (marker.empty() || !std::filesystem::exists(marker, ec))
+    if (marker.empty() || !core::fs::Exists(marker))
     {
         return {.status = PendingApplyStatus::None, .version = {}, .message = {}};
     }

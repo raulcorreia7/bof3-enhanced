@@ -65,7 +65,7 @@ bool WriteNew(const std::filesystem::path& path, std::string_view contents)
             return false;
         }
     }
-    auto file = core::OpenFile(path, "wbx");
+    auto file = core::fs::OpenFile(path, "wbx");
     return file &&
            std::fwrite(contents.data(), 1, contents.size(), file.get()) == contents.size() &&
            std::fflush(file.get()) == 0;
@@ -186,7 +186,7 @@ std::string ModularSectionForTable(std::string_view table_id)
 void AppendStarterTemplates(const std::filesystem::path& directory,
                             const std::set<std::string>& areas, bool& ok)
 {
-    if (!std::filesystem::exists(directory / "ui.toml"))
+    if (!core::fs::Exists(directory / "ui.toml"))
     {
         constexpr std::string_view kUITemplate =
             "version = 1\n\n"
@@ -196,7 +196,7 @@ void AppendStarterTemplates(const std::filesystem::path& directory,
             "[strings]\n";
         ok = ok && WriteNew(directory / "ui.toml", kUITemplate);
     }
-    if (!std::filesystem::exists(directory / "masters.toml"))
+    if (!core::fs::Exists(directory / "masters.toml"))
     {
         constexpr std::string_view kMastersTemplate =
             "version = 1\n\n"
@@ -204,7 +204,7 @@ void AppendStarterTemplates(const std::filesystem::path& directory,
             "[master]\n";
         ok = ok && WriteNew(directory / "masters.toml", kMastersTemplate);
     }
-    if (!std::filesystem::exists(directory / "areas.toml"))
+    if (!core::fs::Exists(directory / "areas.toml"))
     {
         std::string text = "version = 1\n\n"
                            "# Translate area display names under [area] using numeric area IDs.\n"

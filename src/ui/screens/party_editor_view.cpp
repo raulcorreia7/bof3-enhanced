@@ -1,3 +1,4 @@
+#include "engine/settings/options.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "ui/menu/ui_registry.h"

@@ -26,22 +26,22 @@ constexpr std::size_t kCountEntryBytes = 12U;
 
 void AppendU16(std::vector<std::uint8_t>& out, std::uint16_t v)
 {
-    core::AppendLe(out, v);
+    core::endian::AppendLe(out, v);
 }
 
 void AppendU32(std::vector<std::uint8_t>& out, std::uint32_t v)
 {
-    core::AppendLe(out, v);
+    core::endian::AppendLe(out, v);
 }
 
 void AppendI64(std::vector<std::uint8_t>& out, std::int64_t v)
 {
-    core::AppendLe(out, v);
+    core::endian::AppendLe(out, v);
 }
 
 void AppendF64(std::vector<std::uint8_t>& out, double v)
 {
-    core::AppendLe(out, std::bit_cast<std::uint64_t>(v));
+    core::endian::AppendLe(out, std::bit_cast<std::uint64_t>(v));
 }
 
 void AppendString(std::vector<std::uint8_t>& out, std::string_view s)
@@ -91,7 +91,7 @@ public:
     [[nodiscard]] std::size_t Remaining() const noexcept { return m_reader.Remaining(); }
 
 private:
-    core::ByteReader m_reader;
+    core::endian::ByteReader m_reader;
 };
 
 [[nodiscard]] std::int64_t ClampFiniteToI64(double value) noexcept

@@ -1,17 +1,25 @@
 #pragma once
 
 #include "engine/dev/console_registry.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/prompts.h"
-#include "ui/toolkit/theme.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
+namespace runtime
+{
+struct Keybindings;
+} // namespace runtime
+
 namespace ui
 {
+class Canvas;
+enum class Device : std::uint8_t;
+using NavMask = std::uint16_t;
 struct OverlayState;
+struct TextInputEvent;
+struct UITheme;
 
 struct ConsoleState
 {

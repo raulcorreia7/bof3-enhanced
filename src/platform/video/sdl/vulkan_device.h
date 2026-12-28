@@ -1,6 +1,5 @@
 #pragma once
 
-#include "platform/api/video_types.h"
 #include "platform/video/gpu_adapter.h"
 #include <SDL3/SDL_gpu.h>
 
@@ -9,6 +8,7 @@
 
 namespace platform::gfx
 {
+struct VulkanDeviceProfile;
 
 namespace detail
 {

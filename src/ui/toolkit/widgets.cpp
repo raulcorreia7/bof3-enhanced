@@ -190,7 +190,7 @@ std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const ui
     while (pos < text.size())
     {
         std::size_t after = pos;
-        const char32_t next = core::NextUTF8Codepoint(text, after);
+        const char32_t next = core::string::NextUTF8Codepoint(text, after);
         if (next == U'\r' || next == U'\n' || GameTextGlyph(next, theme) != nullptr)
         {
             break;
@@ -216,7 +216,7 @@ Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const ui:
     while (pos < text.size())
     {
         const std::size_t start = pos;
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -253,9 +253,10 @@ int GamePixelScale(const Canvas& c) noexcept
 {
     const float base_h = c.Frame().safe.H() > 0.0F ? c.Frame().safe.H() : c.Frame().size.y;
     const float user_font =
-        base_h > 0.0F ? (c.Frame().font_scale / core::Clamp(base_h / 720.0F, 0.5F, 3.0F)) : 1.0F;
+        base_h > 0.0F ? (c.Frame().font_scale / core::math::Clamp(base_h / 720.0F, 0.5F, 3.0F))
+                      : 1.0F;
     const int s = static_cast<int>(std::floor((base_h / kGameRefHeightPx) * user_font));
-    return core::Clamp(s, 1, kMaxGamePixelScale);
+    return core::math::Clamp(s, 1, kMaxGamePixelScale);
 }
 
 int GameFontScale(const Canvas& c, float requested_px) noexcept
@@ -265,7 +266,7 @@ int GameFontScale(const Canvas& c, float requested_px) noexcept
         return GamePixelScale(c);
     }
     const int target = static_cast<int>(std::round(requested_px / kGlyphBaseH));
-    return core::Clamp(target, 1, kMaxGamePixelScale);
+    return core::math::Clamp(target, 1, kMaxGamePixelScale);
 }
 
 float GamePulseWave(float anim_time_sec) noexcept
@@ -321,7 +322,7 @@ std::string_view FitUITextInto(std::string& scratch, const Canvas& c, std::strin
             best_prefix = pos;
         }
         const std::size_t start = pos;
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -407,7 +408,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
     const auto scale = static_cast<float>(GamePixelScale(c));
     if (open_anim && alpha < kOpenOutlineCutoff)
     {
-        const float t = core::Clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
+        const float t = core::math::Clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
         const float cx = (rect.x0 + rect.x1) * kWidgetsHalf;
         const float cy = (rect.y0 + rect.y1) * kWidgetsHalf;
         const float hw = rect.W() * kWidgetsHalf * t;
@@ -421,7 +422,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         return;
     }
     const auto st = static_cast<std::size_t>(
-        core::Clamp(style_idx, 0, static_cast<int>(runtime::kSkinWindowStyleCount) - 1));
+        core::math::Clamp(style_idx, 0, static_cast<int>(runtime::kSkinWindowStyleCount) - 1));
     const runtime::SkinUvRect& tile =
         theme.panel_tiles[st].Valid() ? theme.panel_tiles[st] : theme.panel_tile;
     const float inset = std::min(scale * 4.0F, std::min(rect.W(), rect.H()) * kWidgetsHalf);
@@ -532,9 +533,9 @@ void DrawGameScrollbar(const Canvas& c, const Rect& track, float scroll, float v
     const auto scale = static_cast<float>(GamePixelScale(c));
     c.Fill(track, Color(kScrollbarBgColor, alpha));
     c.Border(track, Color(theme.border, alpha * kScrollbarBorderAlpha), scale);
-    const float frac_vis = core::Clamp(visible_h / content_h, kMinThumbFrac, 1.0F);
+    const float frac_vis = core::math::Clamp(visible_h / content_h, kMinThumbFrac, 1.0F);
     const float max_scroll = std::max(1.0F, content_h - visible_h);
-    const float frac_pos = core::Clamp(scroll / max_scroll, 0.0F, 1.0F);
+    const float frac_pos = core::math::Clamp(scroll / max_scroll, 0.0F, 1.0F);
     const float thumb_h = std::max(scale * 8.0F, track.H() * frac_vis);
     const float thumb_y = track.y0 + ((track.H() - thumb_h) * frac_pos);
     const Rect thumb{track.x0, thumb_y, track.x1, thumb_y + thumb_h};
@@ -670,7 +671,7 @@ void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction, const u
     {
         return;
     }
-    const float t = core::Clamp(fraction, 0.0F, 1.0F);
+    const float t = core::math::Clamp(fraction, 0.0F, 1.0F);
     if (theme.HasGameStyle())
     {
         const auto scale = static_cast<float>(GamePixelScale(c));

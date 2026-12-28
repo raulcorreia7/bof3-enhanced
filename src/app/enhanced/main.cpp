@@ -7,12 +7,13 @@
 #include "platform/video/video.h"
 #include "runtime/game_module.h"
 #ifdef BOF3_HAS_UPDATER
-  #include "base/text/strings.h"
   #include "platform/window/host.h"
   #include "platform/window/update_process.h"
+  #include "updater/cli.h"
   #include "updater/update.h"
 
   #include <optional>
+  #include <vector>
   #ifndef ENHANCED_SHARED_GAME_MODULE
     #include <cstdio>
     #include <filesystem>
@@ -105,7 +106,7 @@ void ReportSharedModuleStartupError(const std::string& message)
 
 int RunSharedGameModule(int argc, char** argv)
 {
-    std::filesystem::path executable = core::MainExecutablePath();
+    std::filesystem::path executable = core::os::MainExecutablePath();
     if (executable.empty() && argc > 0 && argv != nullptr && argv[0] != nullptr)
     {
         executable = std::filesystem::path(argv[0]);
@@ -156,56 +157,9 @@ int RunSharedGameModule(int argc, char** argv)
 }
 
 #ifdef BOF3_HAS_UPDATER
-struct UpdateCliArgs
-{
-    bool check_update = false;
-    bool stage_next_launch = false;
-    bool force_update = false;
-    std::string channel = std::string(runtime::kDefaultUpdateChannel);
-    std::string error;
-};
-
-void ApplyChannelCliValue(std::string_view raw, UpdateCliArgs& out)
-{
-    const std::string ch = core::LowerAscii(core::TrimAscii(raw));
-    if (ch != "stable" && ch != "beta" && ch != "dev")
-    {
-        out.error = "--update-channel must be one of: stable, beta, dev";
-        return;
-    }
-    out.channel = ch;
-}
-
-void ParseUpdateCliToken(int& idx, int argc, char** argv, UpdateCliArgs& out)
-{
-    constexpr std::string_view kChannelPrefix = "--update-channel=";
-    const std::string_view arg = argv[idx] != nullptr ? std::string_view(argv[idx]) : "";
-    if (arg == "--check-update")
-    {
-        out.check_update = true;
-    }
-    else if (arg == "--update-on-next-launch")
-    {
-        out.stage_next_launch = true;
-    }
-    else if (arg == "--force-update")
-    {
-        out.force_update = true;
-    }
-    else if (arg.starts_with(kChannelPrefix))
-    {
-        ApplyChannelCliValue(arg.substr(kChannelPrefix.size()), out);
-    }
-    else if (arg == "--update-channel" && idx + 1 < argc)
-    {
-        const char* next = argv[++idx];
-        ApplyChannelCliValue(next != nullptr ? std::string_view(next) : "", out);
-    }
-}
-
 std::filesystem::path ResolveExecutableInstallDir(int argc, char** argv)
 {
-    std::filesystem::path exe = core::MainExecutablePath();
+    std::filesystem::path exe = core::os::MainExecutablePath();
     if (exe.empty() && argc > 0 && argv != nullptr && argv[0] != nullptr)
     {
         exe = std::filesystem::path(argv[0]);
@@ -213,72 +167,13 @@ std::filesystem::path ResolveExecutableInstallDir(int argc, char** argv)
     return exe.parent_path();
 }
 
-int WriteStagedManifestOrFail(const UpdateCliArgs& cli, const runtime::UpdateCheck& check,
-                              const runtime::UpdateDirectories& layout,
-                              const std::filesystem::path& data_dir,
-                              const std::string& archive_sha256)
+int ExecuteUpdateCli(const runtime::UpdateCliFlags& cli, int argc, char** argv)
 {
-    const runtime::PendingUpdateManifest manifest{
-        .version = check.latest_version,
-        .tag = check.tag,
-        .staging_dir = layout.staging_dir,
-        .backup_dir = layout.backup_dir,
-        .archive_sha256 = archive_sha256,
-        .apply_on_next_launch = true,
-        .forced = cli.force_update,
-        .channel = cli.channel,
-    };
-    std::string write_err;
-    if (!runtime::WritePendingUpdate(data_dir, manifest, write_err))
-    {
-        core::RemoveDirectoryQuietly(layout.staging_dir);
-        std::fprintf(stderr, "bof3-enhanced: %s\n", write_err.c_str());
-        return 1;
-    }
-    std::printf("bof3-enhanced: staged %s for next launch\n", check.latest_version.c_str());
-    return 0;
-}
-
-int StageUpdateForNextLaunch(const UpdateCliArgs& cli, const runtime::UpdateCheck& check,
-                             const runtime::UpdateFetchFn& fetch, int argc, char** argv)
-{
-    const bool allow_current =
-        cli.force_update &&
-        runtime::CompareVersions(check.latest_version, check.current_version) == 0;
-    if (!check.update_available && !allow_current)
-    {
-        std::printf("bof3-enhanced: already up to date (%s)\n", check.current_version.c_str());
-        return 0;
-    }
-    const std::filesystem::path install_dir = ResolveExecutableInstallDir(argc, argv);
-    const std::filesystem::path data_dir = platform::ResolveConfigDir("bof3-enhanced");
-    const std::filesystem::path temp_root = platform::ResolveWritableUpdateTempRoot(data_dir);
-    const runtime::UpdateStaged staged =
-        runtime::StageUpdate(check, temp_root, fetch, {}, cli.force_update);
-    if (!staged.ok)
-    {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", staged.message.c_str());
-        return 1;
-    }
-    const runtime::UpdateDirectories layout = runtime::ResolveUpdateDirectories(install_dir);
-    const runtime::UpdateApplyResult prepared = runtime::PrepareStagedUpdate(
-        layout.install_dir, staged.payload_dir, layout.staging_dir, layout.backup_dir);
-    if (!staged.work_dir.empty())
-    {
-        core::RemoveDirectoryQuietly(staged.work_dir);
-    }
-    if (!prepared.ok)
-    {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", prepared.message.c_str());
-        return 1;
-    }
-    return WriteStagedManifestOrFail(cli, check, layout, data_dir, staged.archive_sha256);
-}
-
-int ExecuteUpdateCli(const UpdateCliArgs& cli, int argc, char** argv)
-{
+    const std::string channel = cli.channel_override.empty()
+                                    ? std::string(runtime::kDefaultUpdateChannel)
+                                    : cli.channel_override;
     runtime::UpdateSourceConfig cfg;
-    cfg.channel = cli.channel;
+    cfg.channel = channel;
     const runtime::UpdateFetchFn fetch = runtime::MakeUpdateFetcher(false);
     const runtime::UpdateCheck check =
         runtime::CheckForUpdateWithSourceAndFetcher(cfg, fetch, core::GetBuildInfo().version);
@@ -287,29 +182,50 @@ int ExecuteUpdateCli(const UpdateCliArgs& cli, int argc, char** argv)
         std::fprintf(stderr, "bof3-enhanced: update check failed: %s\n", check.error.c_str());
         return 1;
     }
-    if (!cli.stage_next_launch)
+    if (!cli.update_on_next_launch)
     {
         const char* status = check.update_available ? "update available" : "up to date";
         std::printf("bof3-enhanced %s (latest %s, channel %s): %s\n", check.current_version.c_str(),
-                    check.latest_version.c_str(), cli.channel.c_str(), status);
+                    check.latest_version.c_str(), channel.c_str(), status);
         return 0;
     }
-    return StageUpdateForNextLaunch(cli, check, fetch, argc, argv);
+    const std::filesystem::path data_dir = platform::ResolveConfigDir("bof3-enhanced");
+    const runtime::StageNextLaunchRequest req{
+        .install_dir = ResolveExecutableInstallDir(argc, argv),
+        .data_root = data_dir,
+        .temp_root = platform::ResolveWritableUpdateTempRoot(data_dir),
+        .channel = channel,
+        .force_update = cli.force_update,
+        .command = "bof3-enhanced",
+    };
+    const runtime::StageNextLaunchResult staged =
+        runtime::StageUpdateForNextLaunch(req, check, fetch);
+    if (!staged.message.empty())
+    {
+        std::fprintf(staged.exit_code == 0 ? stdout : stderr, "%s\n", staged.message.c_str());
+    }
+    return staged.exit_code;
 }
 
 std::optional<int> MaybeRunUpdateCli(int argc, char** argv)
 {
-    UpdateCliArgs cli;
+    std::vector<std::string> args;
     for (int i = 1; i < argc && argv != nullptr; ++i)
     {
-        ParseUpdateCliToken(i, argc, argv, cli);
-        if (!cli.error.empty())
-        {
-            std::fprintf(stderr, "bof3-enhanced: %s\n", cli.error.c_str());
-            return 2;
-        }
+        args.emplace_back(argv[i] != nullptr ? argv[i] : "");
     }
-    if (!cli.check_update && !cli.stage_next_launch)
+    runtime::UpdateCliFlags cli;
+    runtime::ParseUpdateFlags(args, cli);
+    if (!cli.error.empty())
+    {
+        std::fprintf(stderr, "bof3-enhanced: %s\n", cli.error.c_str());
+        return 2;
+    }
+    if (!cli.update_dir_override.empty())
+    {
+        platform::SetUpdateDirOverride(cli.update_dir_override);
+    }
+    if (!cli.check_update && !cli.update_on_next_launch)
     {
         return std::nullopt;
     }
@@ -324,9 +240,9 @@ int main(int argc, char** argv)
 #endif
 {
 #ifdef BOF3_HAS_UPDATER
-    if (core::IsUpdateHelperInvocation(argc, argv))
+    if (core::os::IsUpdateHelperInvocation(argc, argv))
     {
-        return core::RunUpdateHelper(argc, argv);
+        return core::os::RunUpdateHelper(argc, argv);
     }
     if (const auto cli_exit = MaybeRunUpdateCli(argc, argv))
     {

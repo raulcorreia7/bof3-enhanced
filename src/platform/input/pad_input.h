@@ -67,7 +67,7 @@ public:
     [[nodiscard]] IEventListener& Events() noexcept { return *m_events; }
 
     void Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
-                core::Vec2 normalized);
+                core::math::Vec2 normalized);
     void WindowChanged(std::uint32_t window_id);
     void ConfigureFromHostWindow();
     void ApplyPreferences(float scale, int layout_preset, float opacity, TouchStickMode stick_mode,
@@ -100,7 +100,7 @@ private:
     TouchPadController m_pad;
     std::unique_ptr<IEventListener> m_events;
     std::uint32_t m_window = 0U;
-    core::Vec2 m_size{};
+    core::math::Vec2 m_size{};
     float m_scale = 1.0F;
     int m_layout_preset = 1;
     bool m_shortcuts = false;

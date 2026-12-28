@@ -127,8 +127,8 @@ struct WinHttpHandle
     const std::wstring wurl = ToWideAscii(url);
     URL_COMPONENTS comps{};
     comps.dwStructSize = sizeof(comps);
-    std::array<wchar_t, 256> host_buf{};
-    std::array<wchar_t, 2048> path_buf{};
+    std::vector<wchar_t> host_buf(wurl.size() + 1U, L'\0');
+    std::vector<wchar_t> path_buf(wurl.size() + 1U, L'\0');
     comps.lpszHostName = host_buf.data();
     comps.dwHostNameLength = static_cast<DWORD>(host_buf.size());
     comps.lpszUrlPath = path_buf.data();
@@ -210,6 +210,13 @@ struct WinHttpHandle
         }
         return result;
     }
+    constexpr DWORD kHTTPForbidden = 403U;
+    constexpr DWORD kHTTPTooManyRequests = 429U;
+    if (status == kHTTPForbidden || status == kHTTPTooManyRequests)
+    {
+        result.error = std::format("GitHub API rate limit reached (HTTP {})", status);
+        return result;
+    }
     if (status != static_cast<DWORD>(kHTTPStatusOk))
     {
         result.error = std::format("GitHub returned HTTP {}", status);
@@ -237,34 +244,15 @@ public:
         {
             return {.ok = false, .body = {}, .error = "Unsupported transport scheme"};
         }
-        const URLPolicy url_policy = policy == TransferPolicy::UserConfigured
-                                         ? URLPolicy::UserConfigured
-                                         : URLPolicy::ReleaseOnly;
-        HTTPResult res = HTTPGet(uri, max_bytes, url_policy);
-        return {.ok = res.ok, .body = std::move(res.body), .error = std::move(res.error)};
+        return FetchHttpsViaHTTPGet(uri, max_bytes, policy);
     }
 };
 
 } // namespace
 
-HTTPResult HTTPGetBackend(std::string_view url, std::size_t max_bytes, URLPolicy policy)
+HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes, std::string& redirect_out)
 {
-    std::string current(url);
-    for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
-    {
-        if (!IsAllowedURL(current, policy))
-        {
-            return HTTPResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
-        }
-        std::string next_url;
-        HTTPResult res = HTTPGetWindowsHop(current, max_bytes, next_url);
-        if (res.ok || next_url.empty())
-        {
-            return res;
-        }
-        current = std::move(next_url);
-    }
-    return HTTPResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+    return HTTPGetWindowsHop(url, max_bytes, redirect_out);
 }
 
 HTTPResponse HTTPPostBackend(std::string_view url, std::string_view post_data,
@@ -274,8 +262,8 @@ HTTPResponse HTTPPostBackend(std::string_view url, std::string_view post_data,
     const std::wstring wurl = ToWideAscii(url);
     URL_COMPONENTS comps{};
     comps.dwStructSize = sizeof(comps);
-    std::array<wchar_t, 256> host_buf{};
-    std::array<wchar_t, 2048> path_buf{};
+    std::vector<wchar_t> host_buf(wurl.size() + 1U, L'\0');
+    std::vector<wchar_t> path_buf(wurl.size() + 1U, L'\0');
     comps.lpszHostName = host_buf.data();
     comps.dwHostNameLength = static_cast<DWORD>(host_buf.size());
     comps.lpszUrlPath = path_buf.data();
@@ -346,15 +334,9 @@ HTTPResponse HTTPPostBackend(std::string_view url, std::string_view post_data,
     {
         return {.ok = false, .status = 0, .body = {}, .error = std::move(res.error)};
     }
-    std::string text;
-    text.resize(res.body.size());
-    for (std::size_t i = 0U; i < res.body.size(); ++i)
-    {
-        text[i] = static_cast<char>(res.body[i]);
-    }
     return {.ok = status > 0U,
             .status = static_cast<int>(status),
-            .body = std::move(text),
+            .body = BytesToString(res.body),
             .error = {}};
 }
 

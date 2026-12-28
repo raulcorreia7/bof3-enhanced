@@ -1,8 +1,11 @@
 #pragma once
 
-#include "console/pad_bits.h"
-
 #include <cstdint>
+
+namespace psx
+{
+struct PadDeviceState;
+} // namespace psx
 
 namespace platform::input
 {
@@ -28,11 +31,7 @@ class NullPadInputSource final : public IPadInputSource
 public:
     [[nodiscard]] int ConnectedCount() const noexcept override { return 0; }
 
-    int Sample(psx::PadDeviceState& out) const override
-    {
-        out = {};
-        return 0;
-    }
+    int Sample(psx::PadDeviceState& out) const override;
 
     [[nodiscard]] bool Rumble(std::uint16_t /*low_frequency*/, std::uint16_t /*high_frequency*/,
                               std::uint32_t /*duration_ms*/) noexcept override

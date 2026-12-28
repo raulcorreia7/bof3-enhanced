@@ -31,6 +31,8 @@ namespace runtime
 namespace
 {
 constexpr std::uint32_t kDirIndex = std::numeric_limits<std::uint32_t>::max();
+constexpr std::size_t kMaxPathBytes = 4096U;
+constexpr std::size_t kMaxComponentBytes = 255U;
 
 // The canonical key of a file: relative, '/' separated, ASCII lowercase, no empty, "." or ".."
 // components, and no version suffix. Delegates traversal and character checks to AssetSource.
@@ -41,8 +43,70 @@ std::optional<std::string> Normalize(std::string_view path)
     {
         return std::nullopt;
     }
-    return core::LowerAscii(*normalized);
+    return core::string::LowerAscii(*normalized);
 }
+
+bool IsAlreadyNormalized(std::string_view path) noexcept
+{
+    if (path.empty() || path.size() > kMaxPathBytes || path.front() == '/' || path.back() == '/')
+    {
+        return false;
+    }
+    std::size_t component_start = 0U;
+    for (std::size_t i = 0U; i <= path.size(); ++i)
+    {
+        if (i == path.size() || path[i] == '/')
+        {
+            const std::size_t len = i - component_start;
+            if (len == 0U || len > kMaxComponentBytes)
+            {
+                return false;
+            }
+            const std::string_view part = path.substr(component_start, len);
+            if (part == "." || part == "..")
+            {
+                return false;
+            }
+            component_start = i + 1U;
+            continue;
+        }
+        const auto c = static_cast<unsigned char>(path[i]);
+        if (c < ' ' || c == 0x7FU || c == '\\' || c == ':' || c == ';' || (c >= 'A' && c <= 'Z'))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+class NormalizedKey
+{
+public:
+    explicit NormalizedKey(std::string_view path)
+    {
+        if (IsAlreadyNormalized(path))
+        {
+            m_view = path;
+            m_valid = true;
+            return;
+        }
+        m_owned = Normalize(path);
+        if (m_owned)
+        {
+            m_view = *m_owned;
+            m_valid = true;
+        }
+    }
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_valid; }
+
+    [[nodiscard]] std::string_view View() const noexcept { return m_view; }
+
+private:
+    std::optional<std::string> m_owned;
+    std::string_view m_view;
+    bool m_valid = false;
+};
 
 // An entry's header is complete, readable and within the limits; `total` is what came before it.
 bool Acceptable(const zip_stat_t& status, const PackLimits& limits, std::uint64_t total)
@@ -182,7 +246,7 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
                                                      const PackLimits& limits)
 {
     // libzip's file source takes UTF-8 on Windows.
-    const std::string name = core::PathUTF8(path);
+    const std::string name = core::fs::PathUTF8(path);
     zip_error_t error;
     zip_error_init(&error);
     zip_source_t* source = zip_source_file_create(name.c_str(), 0, -1, &error);
@@ -422,11 +486,12 @@ void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 
 const PackArchive* PackSet::Resolve(std::string_view path) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return nullptr;
     }
+    const std::string_view key_view = key.View();
     EnsureIndex();
     std::shared_ptr<const IndexState::Index> snapshot;
     {
@@ -439,7 +504,7 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(*key);
+        const auto it = snapshot->map.find(key_view);
         if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return nullptr;
@@ -452,7 +517,7 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
         {
             continue;
         }
-        switch (pack->Find(*key))
+        switch (pack->Find(key_view))
         {
         case PackEntry::File:
             return pack.get();
@@ -468,11 +533,12 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
 
 PackEntry PackSet::Find(std::string_view path) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return PackEntry::Missing;
     }
+    const std::string_view key_view = key.View();
     EnsureIndex();
     std::shared_ptr<const IndexState::Index> snapshot;
     {
@@ -485,14 +551,14 @@ PackEntry PackSet::Find(std::string_view path) const
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        if (const auto it = snapshot->map.find(*key); it != snapshot->map.end())
+        if (const auto it = snapshot->map.find(key_view); it != snapshot->map.end())
         {
             return it->second.file_index == kDirIndex ? PackEntry::Directory : PackEntry::File;
         }
-        for (auto slash = key->find('/'); slash != std::string::npos;
-             slash = key->find('/', slash + 1))
+        for (auto slash = key_view.find('/'); slash != std::string_view::npos;
+             slash = key_view.find('/', slash + 1))
         {
-            const auto it = snapshot->map.find(std::string_view(*key).substr(0, slash));
+            const auto it = snapshot->map.find(key_view.substr(0, slash));
             if (it != snapshot->map.end() && it->second.file_index != kDirIndex)
             {
                 return PackEntry::Hidden;
@@ -506,7 +572,7 @@ PackEntry PackSet::Find(std::string_view path) const
         {
             continue;
         }
-        const PackEntry entry = pack->Find(*key);
+        const PackEntry entry = pack->Find(key_view);
         if (entry != PackEntry::Missing)
         {
             return entry;
@@ -517,11 +583,12 @@ PackEntry PackSet::Find(std::string_view path) const
 
 std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return std::nullopt;
     }
+    const std::string_view key_view = key.View();
     EnsureIndex();
     std::shared_ptr<const IndexState::Index> snapshot;
     {
@@ -534,25 +601,26 @@ std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(*key);
+        const auto it = snapshot->map.find(key_view);
         if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
         return snapshot->packs[it->second.pack_index]->m_state->files[it->second.file_index].size;
     }
-    const PackArchive* pack = Resolve(*key);
-    return pack ? pack->FileSize(*key) : std::nullopt;
+    const PackArchive* pack = Resolve(key_view);
+    return pack ? pack->FileSize(key_view) : std::nullopt;
 }
 
 std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
                                                        std::size_t limit) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return std::nullopt;
     }
+    const std::string_view key_view = key.View();
     EnsureIndex();
     std::shared_ptr<const IndexState::Index> snapshot;
     {
@@ -565,7 +633,7 @@ std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(*key);
+        const auto it = snapshot->map.find(key_view);
         if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
@@ -573,18 +641,19 @@ std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
         const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
         return state.ReadAllFile(state.files[it->second.file_index], limit);
     }
-    const PackArchive* pack = Resolve(*key);
-    return pack ? pack->ReadAll(*key, limit) : std::nullopt;
+    const PackArchive* pack = Resolve(key_view);
+    return pack ? pack->ReadAll(key_view, limit) : std::nullopt;
 }
 
 std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t offset,
                                          std::span<std::byte> out) const
 {
-    const auto key = Normalize(path);
+    const NormalizedKey key(path);
     if (!key)
     {
         return std::nullopt;
     }
+    const std::string_view key_view = key.View();
     EnsureIndex();
     std::shared_ptr<const IndexState::Index> snapshot;
     {
@@ -597,7 +666,7 @@ std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t of
     }
     if (!snapshot->has_file_dir_collision && !snapshot->overflow)
     {
-        const auto it = snapshot->map.find(*key);
+        const auto it = snapshot->map.find(key_view);
         if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
@@ -605,8 +674,8 @@ std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t of
         const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
         return state.ReadFile(state.files[it->second.file_index], offset, out);
     }
-    const PackArchive* pack = Resolve(*key);
-    return pack ? pack->Read(*key, offset, out) : std::nullopt;
+    const PackArchive* pack = Resolve(key_view);
+    return pack ? pack->Read(key_view, offset, out) : std::nullopt;
 }
 
 std::vector<std::string> PackSet::Enumerate(std::string_view directory) const

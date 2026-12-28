@@ -74,7 +74,7 @@ bool DumpVRAM(const Session& app, const VBlankAnchor& at)
 {
     int width = 0;
     int height = 0;
-    const std::string file = core::FormatAnchorPath(app.options.dump_path, at);
+    const std::string file = core::clock::FormatAnchorPath(app.options.dump_path, at);
     if (platform::SaveVRAMPpm(file, &width, &height))
     {
         core::Log::Info("video", "wrote the {}x{} px VRAM image to \"{}\"", width, height, file);
@@ -172,9 +172,9 @@ bool ReadyToRestoreStartSnapshot(const runtime::StartSnapshot& pending,
         // even when restoring a snapshot taken early in a previous session.
         constexpr std::uint64_t kMinBootRestoreWaitVSync = 1200U;
         constexpr std::uint64_t kMaxCrashRecoveryWaitVSync = 3600U;
-        const std::uint64_t wanted = std::max(pending.saved_vsync, kMinBootRestoreWaitVSync);
+        const std::uint64_t wanted = core::math::Max(pending.saved_vsync, kMinBootRestoreWaitVSync);
         const std::uint64_t deadline =
-            crash_backup ? std::min(wanted, kMaxCrashRecoveryWaitVSync) : wanted;
+            crash_backup ? core::math::Min(wanted, kMaxCrashRecoveryWaitVSync) : wanted;
         return machine.VSync() >= deadline;
     }
 
@@ -350,11 +350,17 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machi
     {
         return;
     }
-    if (want_flight && step.frame >= app.next_flight_snapshot_frame &&
-        machine.Snapshot(reporter->NextSnapshotBuffer()) == psx::SnapshotError::Ok)
+    if (want_flight && step.frame >= app.next_flight_snapshot_frame)
     {
-        reporter->PublishSnapshot(step.vsync, step.frame);
-        app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
+        const core::memory::ScopedScratch scratch;
+        std::span<const std::uint8_t> view;
+        if (machine.SnapshotToArena(scratch.Get(), view, /*skip_crc=*/true) ==
+            psx::SnapshotError::Ok)
+        {
+            reporter->NextSnapshotBuffer().assign(view.begin(), view.end());
+            reporter->PublishSnapshot(step.vsync, step.frame);
+            app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
+        }
     }
     MaybeCaptureCrashBackup(app, machine, step);
     if (want_autosave && app.auto_save_area.ShouldCapture(step.vsync) &&
@@ -413,7 +419,7 @@ unsigned TurboSpeed(const Session& app)
     {
         return 0U;
     }
-    return std::min(app.options.turbo, kMaxFastForwardSpeed);
+    return core::math::Min(app.options.turbo, kMaxFastForwardSpeed);
 }
 
 } // namespace
@@ -735,7 +741,8 @@ FrameSample CaptureFrameSample(const Session& app, const platform::PacedTickTimi
         .sim_ms = timing.sim_ms,
         .input_step_ms = timing.input_step_ms,
         .gpu_ms = gpu_ms,
-        .present_ms = timing.presented ? std::max(0.0F, timing.present_wall_ms - gpu_ms) : 0.0F,
+        .present_ms =
+            timing.presented ? core::math::Max(0.0F, timing.present_wall_ms - gpu_ms) : 0.0F,
         .pace_ms = timing.pace_ms,
         .audio_fill_ms = as.ring_fill_ms,
         .spu_pull_us = as.spu_pull_us,
@@ -797,7 +804,7 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
         // sustained loading screens so accelerated VBlanks never pitch-shift or glitch sound.
         return {
             .mode = TickPacingMode::LoadingTurbo,
-            .speed = std::max(ff_speed, loading_turbo.batch_vblanks),
+            .speed = core::math::Max(ff_speed, loading_turbo.batch_vblanks),
             .uncapped_sim = true,
             .override_vsync_limitless = false,
             .silence_audio = true,
@@ -935,8 +942,8 @@ struct AudioPaceTracker
         const double dt =
             last_plan_tp ? std::chrono::duration<double>(now - *last_plan_tp).count() : 0.0;
         last_plan_tp = now;
-        const auto max_factor =
-            static_cast<double>(std::min(pacing.speed, platform::PacedLoop::kMaxBatchVBlanks));
+        const auto max_factor = static_cast<double>(
+            core::math::Min(pacing.speed, platform::PacedLoop::kMaxBatchVBlanks));
         if (!ema || pacing.speed != speed)
         {
             factor = max_factor;
@@ -951,11 +958,11 @@ struct AudioPaceTracker
         }
         // Track executed console VBlanks per wall second during capped fast-forward so a slow
         // host matches actual throughput instead of starving the audio ring.
-        const double measured = core::Clamp(static_cast<double>(planned_vblanks) / (vblank_hz * dt),
-                                            kMinAudioFactor, max_factor);
+        const double measured = core::math::Clamp(
+            static_cast<double>(planned_vblanks) / (vblank_hz * dt), kMinAudioFactor, max_factor);
         const double alpha = 1.0 - std::exp(-dt / kAudioFactorEmaTauSeconds);
         *ema += alpha * (measured - *ema);
-        factor = core::Clamp(*ema, kMinAudioFactor, max_factor);
+        factor = core::math::Clamp(*ema, kMinAudioFactor, max_factor);
     }
 };
 
@@ -998,7 +1005,7 @@ public:
                 m_loop.ResetClock();
                 const int motion_mode = EffectiveMotionMode(app);
                 platform::gfx::SetMotionInterpolationAlpha(0.0F);
-                psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
+                ApplyPrecision(app.settings.precise_geometry, motion_mode > 0);
                 platform::gfx::SetMotionInterpolationMode(motion_mode);
             }
             return false;
@@ -1014,10 +1021,7 @@ public:
             m_latched_port1 = 0U;
             turbo_confirm.Reset();
         }
-        const auto now_ms =
-            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           std::chrono::steady_clock::now().time_since_epoch())
-                                           .count());
+        const auto now_ms = static_cast<std::uint64_t>(core::clock::NowNs() / 1'000'000);
         app.feedback.StepPaused(now_ms);
         SyncEffectiveVsync(app, false);
         if (platform::IsHostInBackground())
@@ -1069,7 +1073,7 @@ public:
              (app.settings.radiance_cascades > 0 || app.settings.soft_shadows > 0 ||
               app.settings.ambient_occlusion > 0 || app.settings.depth_fog > 0 ||
               app.settings.depth_of_field > 0 || app.settings.diorama_details));
-        psx::SetPrecision(app.settings.precise_geometry, needs_depth_tracking);
+        ApplyPrecision(app.settings.precise_geometry, needs_depth_tracking);
         platform::gfx::SetMotionInterpolationMode(motion_mode);
         int effective_frame_limit = app.settings.frame_limit;
         if (!m_pacing.uncapped_sim)
@@ -1088,15 +1092,16 @@ public:
                 {
                     const int display_hz =
                         static_cast<int>(std::lround(platform::gfx::DisplayRefreshHz()));
-                    s_cached_ceiling = cap_handheld ? display_hz : std::min(display_hz, 60);
+                    s_cached_ceiling = cap_handheld ? display_hz : core::math::Min(display_hz, 60);
                 }
                 else
                 {
                     s_cached_ceiling = 0;
                 }
             }
-            if (s_cached_ceiling >= 30 && (effective_frame_limit == core::kFrameLimitUnlimited ||
-                                           effective_frame_limit > s_cached_ceiling))
+            if (s_cached_ceiling >= 30 &&
+                (effective_frame_limit == core::clock::kFrameLimitUnlimited ||
+                 effective_frame_limit > s_cached_ceiling))
             {
                 effective_frame_limit = s_cached_ceiling;
             }
@@ -1186,10 +1191,7 @@ private:
             return;
         }
         constexpr std::uint64_t kHotReloadPollIntervalMs = 500U;
-        const auto now_ms =
-            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           std::chrono::steady_clock::now().time_since_epoch())
-                                           .count());
+        const auto now_ms = static_cast<std::uint64_t>(core::clock::NowNs() / 1'000'000);
         if (m_last_hot_reload_poll_ms != 0U && now_ms >= m_last_hot_reload_poll_ms &&
             (now_ms - m_last_hot_reload_poll_ms) < kHotReloadPollIntervalMs)
         {
@@ -1242,8 +1244,22 @@ private:
     RouterOutput m_router{};
     AudioPaceTracker m_audio_pace{};
     core::StateMachine<HostRunState, CanTransitionHostRunState> m_run_state{HostRunState::Running};
+
+    void ApplyPrecision(bool precise_geometry, bool track_depth)
+    {
+        if (m_applied_precise_geometry == precise_geometry && m_applied_track_depth == track_depth)
+        {
+            return;
+        }
+        m_applied_precise_geometry = precise_geometry;
+        m_applied_track_depth = track_depth;
+        psx::SetPrecision(precise_geometry, track_depth);
+    }
+
     std::optional<int> m_applied_vsync_mode;
     std::optional<int> m_user_vsync_mode;
+    std::optional<bool> m_applied_precise_geometry;
+    std::optional<bool> m_applied_track_depth;
     std::uint16_t m_latched_port1 = 0U;
     std::uint64_t m_last_hot_reload_poll_ms = 0U;
     bool m_battle_ff_suppress_hold = false;
@@ -1260,7 +1276,7 @@ public:
     unsigned PlanTicks(Session& app, bool& should_sleep) override
     {
         should_sleep = false;
-        m_turbo = std::max(1U, TurboSpeed(app));
+        m_turbo = core::math::Max(1U, TurboSpeed(app));
         m_plan = {.vblanks = m_turbo, .sim_start = std::chrono::steady_clock::now()};
         return m_turbo;
     }
@@ -1299,8 +1315,8 @@ public:
 
     void Run()
     {
-        core::RunMainLoopPlatform([](void* ctx) -> bool
-                                  { return static_cast<EngineApplication*>(ctx)->Tick(); }, this);
+        core::os::RunMainLoopPlatform(
+            [](void* ctx) -> bool { return static_cast<EngineApplication*>(ctx)->Tick(); }, this);
     }
 
     bool Tick()
@@ -1470,6 +1486,18 @@ private:
 };
 
 } // namespace
+
+DigestLogSystem::~DigestLogSystem() = default;
+
+bool DigestLogSystem::IsEnabled() const noexcept
+{
+    return m_logger != nullptr && m_logger->IsOpen();
+}
+
+std::size_t DigestLogSystem::HeapBytes() const noexcept
+{
+    return m_logger ? sizeof(DigestLogger) : 0U;
+}
 
 void ApplyGameFixes(const Session& app)
 {

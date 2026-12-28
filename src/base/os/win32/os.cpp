@@ -35,7 +35,7 @@
 #include <io.h>
 #include <sys/stat.h>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -601,7 +601,7 @@ std::filesystem::path LocalCacheDirectory(std::string_view app_name)
     return {};
 }
 
-} // namespace core
+} // namespace core::os
 
 namespace platform::memory
 {
@@ -717,7 +717,7 @@ void VirtualRelease(void* ptr, std::size_t /*bytes*/) noexcept
 
 } // namespace platform::memory
 
-namespace core
+namespace core::os
 {
 
 std::string_view SharedLibraryExtension() noexcept
@@ -910,4 +910,4 @@ ProcessImageRange ComputeMainExecutableImageRange() noexcept
     return {};
 }
 } // namespace detail
-} // namespace core
+} // namespace core::os

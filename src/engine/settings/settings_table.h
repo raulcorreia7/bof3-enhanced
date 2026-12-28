@@ -1,7 +1,5 @@
 #pragma once
 
-#include "engine/settings/options.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -13,7 +11,9 @@
 namespace runtime
 {
 
+struct CheatSettings;
 struct SettingConditionContext;
+struct Settings;
 
 enum class SettingType : std::uint8_t
 {

@@ -46,8 +46,8 @@ void ApplyDesertDirections(bool enabled) noexcept
     }
     auto* const table = psx::HostPointer(kAreaTextAddress);
     if (table == nullptr ||
-        core::ReadLe16(table + (kNotebookSlot * kSlotEntryBytes)) != kNotebookStart ||
-        core::ReadLe16(table + ((kNotebookSlot + 1U) * kSlotEntryBytes)) != kNotebookEnd)
+        core::endian::ReadLe16(table + (kNotebookSlot * kSlotEntryBytes)) != kNotebookStart ||
+        core::endian::ReadLe16(table + ((kNotebookSlot + 1U) * kSlotEntryBytes)) != kNotebookEnd)
     {
         return;
     }
@@ -60,7 +60,7 @@ void ApplyDesertDirections(bool enabled) noexcept
     {
         return;
     }
-    if (core::Fnv1a64(message) != (enabled ? kRetailNotebookHash : kCorrectedNotebookHash))
+    if (core::hash::Fnv1a64(message) != (enabled ? kRetailNotebookHash : kCorrectedNotebookHash))
     {
         return;
     }

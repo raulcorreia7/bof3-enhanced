@@ -20,7 +20,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -459,7 +458,7 @@ std::uint16_t ResolveWalkMask(const InputScript& script, const RouteStatement& s
     }
     const int dir_count = static_cast<int>(kWalkCompassMasks.size());
     const int offset = kWalkProbeOffsets[static_cast<std::size_t>(nav.probe_index)];
-    const int idx = core::PosMod(base_idx + offset, dir_count);
+    const int idx = core::math::PosMod(base_idx + offset, dir_count);
     return static_cast<std::uint16_t>(kWalkCompassMasks[static_cast<std::size_t>(idx)] | extra);
 }
 
@@ -599,12 +598,12 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         std::size_t pos = 0U;
         while (pos < raw.size())
         {
-            while (pos < raw.size() && core::IsAsciiSpace(raw[pos]))
+            while (pos < raw.size() && core::string::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }
             const std::size_t start = pos;
-            while (pos < raw.size() && !core::IsAsciiSpace(raw[pos]))
+            while (pos < raw.size() && !core::string::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }
@@ -675,7 +674,7 @@ std::optional<bool> ParseReplayBool(std::string_view value) noexcept
 
 std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
 {
-    const std::string lower = core::LowerAscii(value);
+    const std::string lower = core::string::LowerAscii(value);
     if (lower == "original")
     {
         return static_cast<int>(runtime::RngMode::Original);
@@ -922,17 +921,30 @@ bool ParseReplayHeader(std::string_view rules_line, ReplayHeader& out)
         rules_line.remove_suffix(1U);
     }
     out.raw = std::string(rules_line);
-    std::istringstream stream(out.raw);
-    std::string token;
-    while (stream >> token)
+    std::size_t pos = 0U;
+    while (pos < out.raw.size())
     {
+        while (pos < out.raw.size() && core::string::IsAsciiSpace(out.raw[pos]))
+        {
+            ++pos;
+        }
+        const std::size_t start = pos;
+        while (pos < out.raw.size() && !core::string::IsAsciiSpace(out.raw[pos]))
+        {
+            ++pos;
+        }
+        if (pos == start)
+        {
+            break;
+        }
+        const std::string_view token(out.raw.data() + start, pos - start);
         const std::size_t eq = token.find('=');
-        if (eq == std::string::npos || eq == 0U)
+        if (eq == std::string_view::npos || eq == 0U)
         {
             continue;
         }
-        const std::string key = token.substr(0U, eq);
-        const std::string val = token.substr(eq + 1U);
+        const std::string key(token.substr(0U, eq));
+        const std::string val(token.substr(eq + 1U));
         out.entries.emplace_back(key, val);
         RecordReplayHeaderField(key, val, out);
     }

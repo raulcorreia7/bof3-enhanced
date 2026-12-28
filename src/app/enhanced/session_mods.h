@@ -1,13 +1,16 @@
 #pragma once
 
-#include "console/cdrom/disc.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace psx
+{
+class IDiscSource;
+}
 
 namespace ui
 {

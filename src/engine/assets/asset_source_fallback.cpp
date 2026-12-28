@@ -95,7 +95,7 @@ std::optional<std::filesystem::path> ResolveNoSymlinkChild(const std::filesystem
         const std::size_t slash = rem.find('/');
         const std::string_view part = slash == std::string_view::npos ? rem : rem.substr(0U, slash);
         cur /= part;
-        const auto st = core::LinkStatus(cur, ec);
+        const auto st = core::os::LinkStatus(cur, ec);
         if (ec || std::filesystem::is_symlink(st))
         {
             return std::nullopt;
@@ -129,7 +129,7 @@ std::optional<ZipEocd> ReadZipEocd(std::FILE* file, std::uint64_t file_size)
 {
     const auto tail_len =
         static_cast<std::size_t>(std::min<std::uint64_t>(file_size, kZipMaxTailRead));
-    if (!core::SeekFile(file, static_cast<std::int64_t>(file_size - tail_len)))
+    if (!core::fs::SeekFile(file, static_cast<std::int64_t>(file_size - tail_len)))
     {
         return std::nullopt;
     }
@@ -143,12 +143,12 @@ std::optional<ZipEocd> ReadZipEocd(std::FILE* file, std::uint64_t file_size)
     constexpr std::size_t kEocdCdOff = 16U;
     for (std::size_t pos = tail_len - kZipEocdMinSize + 1U; pos-- > 0U;)
     {
-        if (core::ReadLe32(tail.data() + pos) == kZipEocdSig)
+        if (core::endian::ReadLe32(tail.data() + pos) == kZipEocdSig)
         {
             const ZipEocd eocd{
-                .count = core::ReadLe16(tail.data() + pos + kEocdCountOff),
-                .cd_size = core::ReadLe32(tail.data() + pos + kEocdCdSizeOff),
-                .cd_off = core::ReadLe32(tail.data() + pos + kEocdCdOff),
+                .count = core::endian::ReadLe16(tail.data() + pos + kEocdCountOff),
+                .cd_size = core::endian::ReadLe32(tail.data() + pos + kEocdCdSizeOff),
+                .cd_off = core::endian::ReadLe32(tail.data() + pos + kEocdCdOff),
             };
             if (static_cast<std::uint64_t>(eocd.cd_off) + eocd.cd_size <= file_size)
             {
@@ -165,21 +165,21 @@ std::optional<std::uint64_t> ResolveLocalDataOffset(std::FILE* file, std::uint64
                                                     std::uint32_t uncomp_size)
 {
     if (static_cast<std::uint64_t>(local_off) + kZipLocalFixedSize > file_size ||
-        !core::SeekFile(file, static_cast<std::int64_t>(local_off)))
+        !core::fs::SeekFile(file, static_cast<std::int64_t>(local_off)))
     {
         return std::nullopt;
     }
     std::array<std::uint8_t, kZipLocalFixedSize> lh{};
     if (std::fread(lh.data(), 1U, lh.size(), file) != lh.size() ||
-        core::ReadLe32(lh.data()) != kZipLocalSig)
+        core::endian::ReadLe32(lh.data()) != kZipLocalSig)
     {
         return std::nullopt;
     }
     constexpr std::size_t kLhNameOff = 26U;
     constexpr std::size_t kLhExtraOff = 28U;
     const std::uint64_t data_off = static_cast<std::uint64_t>(local_off) + kZipLocalFixedSize +
-                                   core::ReadLe16(lh.data() + kLhNameOff) +
-                                   core::ReadLe16(lh.data() + kLhExtraOff);
+                                   core::endian::ReadLe16(lh.data() + kLhNameOff) +
+                                   core::endian::ReadLe16(lh.data() + kLhExtraOff);
     if (data_off + uncomp_size > file_size)
     {
         return std::nullopt;
@@ -191,7 +191,8 @@ bool ParseCentralRecord(std::FILE* file, std::uint64_t file_size, std::span<cons
                         std::size_t& cur,
                         std::map<std::string, FallbackEntry, std::less<>>& entries_out)
 {
-    if (cur + kZipCentralFixedSize > cd.size() || core::ReadLe32(cd.data() + cur) != kZipCentralSig)
+    if (cur + kZipCentralFixedSize > cd.size() ||
+        core::endian::ReadLe32(cd.data() + cur) != kZipCentralSig)
     {
         return false;
     }
@@ -201,12 +202,12 @@ bool ParseCentralRecord(std::FILE* file, std::uint64_t file_size, std::span<cons
     constexpr std::size_t kExtraLenOff = 30U;
     constexpr std::size_t kCommentLenOff = 32U;
     constexpr std::size_t kLocalOff = 42U;
-    const std::uint16_t method = core::ReadLe16(cd.data() + cur + kMethodOff);
-    const std::uint32_t uncomp_size = core::ReadLe32(cd.data() + cur + kUncompOff);
-    const std::uint16_t name_len = core::ReadLe16(cd.data() + cur + kNameLenOff);
-    const std::uint16_t extra_len = core::ReadLe16(cd.data() + cur + kExtraLenOff);
-    const std::uint16_t comment_len = core::ReadLe16(cd.data() + cur + kCommentLenOff);
-    const std::uint32_t local_off = core::ReadLe32(cd.data() + cur + kLocalOff);
+    const std::uint16_t method = core::endian::ReadLe16(cd.data() + cur + kMethodOff);
+    const std::uint32_t uncomp_size = core::endian::ReadLe32(cd.data() + cur + kUncompOff);
+    const std::uint16_t name_len = core::endian::ReadLe16(cd.data() + cur + kNameLenOff);
+    const std::uint16_t extra_len = core::endian::ReadLe16(cd.data() + cur + kExtraLenOff);
+    const std::uint16_t comment_len = core::endian::ReadLe16(cd.data() + cur + kCommentLenOff);
+    const std::uint32_t local_off = core::endian::ReadLe32(cd.data() + cur + kLocalOff);
     const std::size_t name_start = cur + kZipCentralFixedSize;
     if (name_start + name_len + extra_len + comment_len > cd.size())
     {
@@ -239,10 +240,10 @@ bool ParseStoredZipEntries(const std::filesystem::path& path,
     std::error_code ec;
     const std::uint64_t file_size = std::filesystem::file_size(path, ec);
     const core::memory::UniqueFile file = (!ec && file_size >= kZipEocdMinSize)
-                                              ? core::OpenFile(path, "rb")
+                                              ? core::fs::OpenFile(path, "rb")
                                               : core::memory::UniqueFile{};
     const auto eocd = file ? ReadZipEocd(file.get(), file_size) : std::nullopt;
-    if (!eocd || !core::SeekFile(file.get(), static_cast<std::int64_t>(eocd->cd_off)))
+    if (!eocd || !core::fs::SeekFile(file.get(), static_cast<std::int64_t>(eocd->cd_off)))
     {
         return false;
     }
@@ -269,7 +270,7 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
     out.root = path;
 #ifdef ENHANCED_PK4
     int zip_err = 0;
-    UniqueZipArchive archive(zip_open(core::PathUTF8(path).c_str(), ZIP_RDONLY, &zip_err));
+    UniqueZipArchive archive(zip_open(core::fs::PathUTF8(path).c_str(), ZIP_RDONLY, &zip_err));
     if (!archive)
     {
         return false;
@@ -346,8 +347,8 @@ std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMoun
                       chunk.begin() + static_cast<std::ptrdiff_t>(count));
     }
 #else
-    const core::memory::UniqueFile file = core::OpenFile(mount.root, "rb");
-    if (!file || !core::SeekFile(file.get(), static_cast<std::int64_t>(entry.data_offset)))
+    const core::memory::UniqueFile file = core::fs::OpenFile(mount.root, "rb");
+    if (!file || !core::fs::SeekFile(file.get(), static_cast<std::int64_t>(entry.data_offset)))
     {
         return std::nullopt;
     }
@@ -368,7 +369,7 @@ bool FallbackMountHasFile(const FallbackMount& mount, std::string_view normalize
     }
     const auto full = ResolveNoSymlinkChild(mount.root, normalized);
     std::error_code ec;
-    return full && std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) && !ec;
+    return full && std::filesystem::is_regular_file(core::os::LinkStatus(*full, ec)) && !ec;
 }
 
 std::optional<std::uint64_t> FallbackMountFileSize(const FallbackMount& mount,
@@ -382,7 +383,7 @@ std::optional<std::uint64_t> FallbackMountFileSize(const FallbackMount& mount,
     }
     const auto full = ResolveNoSymlinkChild(mount.root, normalized);
     std::error_code ec;
-    if (!full || !std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) || ec)
+    if (!full || !std::filesystem::is_regular_file(core::os::LinkStatus(*full, ec)) || ec)
     {
         return std::nullopt;
     }
@@ -399,7 +400,7 @@ std::optional<std::vector<std::uint8_t>> FallbackMountRead(const FallbackMount& 
     {
         const auto full = ResolveNoSymlinkChild(mount.root, normalized);
         std::error_code ec;
-        if (full && std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) && !ec)
+        if (full && std::filesystem::is_regular_file(core::os::LinkStatus(*full, ec)) && !ec)
         {
             found = true;
             const auto max_bytes = static_cast<std::size_t>(
@@ -410,7 +411,7 @@ std::optional<std::vector<std::uint8_t>> FallbackMountRead(const FallbackMount& 
                            ? std::optional<std::vector<std::uint8_t>>(std::in_place)
                            : std::nullopt;
             }
-            return core::ReadFileBytes(*full, nullptr, max_bytes);
+            return core::fs::ReadFileBytes(*full, nullptr, max_bytes);
         }
         return std::nullopt;
     }
@@ -428,16 +429,16 @@ void EnumerateFallbackDir(const std::filesystem::path& root, std::string_view pr
     const auto dir = prefix.empty() ? std::optional<std::filesystem::path>(root)
                                     : ResolveNoSymlinkChild(root, prefix);
     std::error_code ec;
-    if (!dir || !std::filesystem::is_directory(core::LinkStatus(*dir, ec)) || ec)
+    if (!dir || !std::filesystem::is_directory(core::os::LinkStatus(*dir, ec)) || ec)
     {
         return;
     }
     for (std::filesystem::directory_iterator it(*dir, ec), end; !ec && it != end; it.increment(ec))
     {
-        const auto st = core::LinkStatus(it->path(), ec);
+        const auto st = core::os::LinkStatus(it->path(), ec);
         if (!ec && !std::filesystem::is_symlink(st))
         {
-            names.insert(core::PathUTF8(it->path().filename()));
+            names.insert(core::fs::PathUTF8(it->path().filename()));
         }
     }
 }

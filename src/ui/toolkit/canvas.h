@@ -1,5 +1,6 @@
 #pragma once
 
+#include "api/runtime/mod_ui.h"
 #include "ui/toolkit/draw_backend.h"
 
 #include <span>
@@ -65,7 +66,7 @@ struct Probe
     std::vector<ProbeItem> items;
 };
 
-class Canvas
+class Canvas : public runtime::IModCanvas
 {
 public:
     Canvas(Backend* backend, const UIFrame& frame, Probe* probe = nullptr,
@@ -75,6 +76,11 @@ public:
     }
 
     [[nodiscard]] const UIFrame& Frame() const { return m_frame; }
+
+    [[nodiscard]] runtime::ModCanvasFrame CanvasFrame() const override
+    {
+        return {.size = m_frame.size, .safe = m_frame.safe, .dpi = m_frame.dpi};
+    }
 
     [[nodiscard]] float Px(float v) const { return m_frame.Px(v); }
 
@@ -93,15 +99,16 @@ public:
                                   bool bold = false) const;
 
     void Text(Vec2 pos, float size, Color32 col, std::string_view text, bool bold = false,
-              bool outline = false) const;
+              bool outline = false) const override;
     void GameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text,
                           bool bold) const;
-    void Fill(const Rect& r, Color32 col, float rounding = 0.0F) const;
-    void FillMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br, Color32 bl) const;
-    void Border(const Rect& r, Color32 col, float thickness, float rounding = 0.0F) const;
-    void Line(Vec2 a, Vec2 b, Color32 col, float thickness = 1.0F) const;
-    void TriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) const;
-    void CircleFilled(Vec2 center, float radius, Color32 col) const;
+    void Fill(const Rect& r, Color32 col, float rounding = 0.0F) const override;
+    void FillMultiColor(const Rect& r, Color32 tl, Color32 tr, Color32 br,
+                        Color32 bl) const override;
+    void Border(const Rect& r, Color32 col, float thickness, float rounding = 0.0F) const override;
+    void Line(Vec2 a, Vec2 b, Color32 col, float thickness = 1.0F) const override;
+    void TriangleFilled(Vec2 a, Vec2 b, Vec2 c, Color32 col) const override;
+    void CircleFilled(Vec2 center, float radius, Color32 col) const override;
     void Polyline(std::span<const Vec2> pts, Color32 col, float thickness,
                   bool closed = false) const;
     void Image(TextureHandle texture, const Rect& dst, Vec2 uv0 = {0.0F, 0.0F},
@@ -110,8 +117,8 @@ public:
                        Color32 tint = kWhite) const;
     void DrawTiled(TextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Vec2 tile_px,
                    Color32 tint = kWhite) const;
-    void PushClipRect(const Rect& r, bool intersect = true) const;
-    void PopClipRect() const;
+    void PushClipRect(const Rect& r, bool intersect = true) const override;
+    void PopClipRect() const override;
 
     void Note(ProbeKind kind, std::string_view name, const Rect& r) const;
 

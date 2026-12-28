@@ -93,7 +93,7 @@ template <typename Sample> Sample LowPassSample(float blended) noexcept
 {
     if constexpr (std::is_same_v<Sample, std::int16_t>)
     {
-        return static_cast<Sample>(core::Clamp(blended, kMinS16Float, kMaxS16Float));
+        return static_cast<Sample>(core::math::Clamp(blended, kMinS16Float, kMaxS16Float));
     }
     else
     {
@@ -115,7 +115,7 @@ void ApplyLowPass(std::span<Sample> stereo, float alpha, std::array<float, 2>& s
     }
     for (std::size_t i = 0U; i + 1U < stereo.size(); i += kChannels)
     {
-        mix = core::MoveTowards(mix, target_mix, kLowPassMixStep);
+        mix = core::math::MoveTowards(mix, target_mix, kLowPassMixStep);
         if (mix == 0.0F)
         {
             break;
@@ -286,7 +286,7 @@ struct AudioOut::Impl
     void PullTypedIntoStream(void* sdl_stream, int additional_amount, int frame_bytes, PullFn pull,
                              MixFn mix_sfx_fn, bool lp_enabled)
     {
-        int frames_needed = core::CeilDiv(additional_amount, frame_bytes);
+        int frames_needed = core::math::CeilDiv(additional_amount, frame_bytes);
         // The device consumes this whole request even when we mix it in small batches.
         resampler.ReserveCallbackFrames(static_cast<std::uint32_t>(frames_needed));
         std::array<Sample, static_cast<std::size_t>(kPullChunkFrames) * kChannels> out{};
@@ -709,7 +709,7 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, double f
 
 void AudioOut::SetFastForwardAudio(int mode) noexcept
 {
-    const int clamped = core::Clamp(mode, 0, 2);
+    const int clamped = core::math::Clamp(mode, 0, 2);
     if (m_impl->ff_audio_mode.exchange(clamped, std::memory_order_acq_rel) != clamped)
     {
         CORE_TRACE_EVENT("audio_param", "fast_forward_audio={}", clamped);
@@ -718,7 +718,7 @@ void AudioOut::SetFastForwardAudio(int mode) noexcept
 
 void AudioOut::SetVolume(float volume)
 {
-    const float clamped = core::Clamp(volume, 0.0F, 1.0F);
+    const float clamped = core::math::Clamp(volume, 0.0F, 1.0F);
     if (m_impl->volume.exchange(clamped, std::memory_order_acq_rel) != clamped)
     {
         CORE_TRACE_EVENT("audio_param", "volume={:.3f}", clamped);
@@ -875,8 +875,8 @@ template <typename Sample> void ToneFilter::Apply(std::span<Sample> stereo, int 
     }
     for (std::size_t i = 0; i + 1U < stereo.size(); i += kChannels)
     {
-        m_low_mix = core::MoveTowards(m_low_mix, low_target, kStep);
-        m_high_mix = core::MoveTowards(m_high_mix, high_target, kStep);
+        m_low_mix = core::math::MoveTowards(m_low_mix, low_target, kStep);
+        m_high_mix = core::math::MoveTowards(m_high_mix, high_target, kStep);
         for (std::size_t ch = 0; ch < kChannels; ++ch)
         {
             stereo[i + ch] = StudioShelfSample(stereo[i + ch], m_low_state[ch], m_high_state[ch],

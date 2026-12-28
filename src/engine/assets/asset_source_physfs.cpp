@@ -5,12 +5,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <physfs.h>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,7 +32,7 @@ std::string LastPhysFsError()
 
 struct PhysFsRuntime
 {
-    std::mutex mutex;
+    std::shared_mutex mutex;
     bool initialized = false;
     std::uint64_t next_instance_id = 1U;
     core::memory::StringMap<std::size_t> mount_refcounts;
@@ -120,6 +122,45 @@ ReadBoundedPhysFs(PHYSFS_File* handle, PHYSFS_sint64 hinted_size, std::uint64_t 
 }
 } // namespace
 
+class VfsPathBuffer
+{
+public:
+    VfsPathBuffer(const std::string& mount_root, std::string_view normalized)
+    {
+        if (normalized.empty())
+        {
+            m_cstr = mount_root.c_str();
+            return;
+        }
+        const std::size_t needed = mount_root.size() + 1U + normalized.size() + 1U;
+        if (needed <= m_stack.size())
+        {
+            char* out = m_stack.data();
+            std::memcpy(out, mount_root.data(), mount_root.size());
+            out[mount_root.size()] = '/';
+            std::memcpy(out + mount_root.size() + 1U, normalized.data(), normalized.size());
+            out[needed - 1U] = '\0';
+            m_cstr = m_stack.data();
+            return;
+        }
+        m_heap.reserve(needed - 1U);
+        m_heap.append(mount_root);
+        m_heap.push_back('/');
+        m_heap.append(normalized);
+        m_cstr = m_heap.c_str();
+    }
+
+    VfsPathBuffer(const VfsPathBuffer&) = delete;
+    VfsPathBuffer& operator=(const VfsPathBuffer&) = delete;
+
+    [[nodiscard]] const char* c_str() const noexcept { return m_cstr; }
+
+private:
+    std::array<char, 512> m_stack{};
+    std::string m_heap;
+    const char* m_cstr = "";
+};
+
 struct BackendState
 {
     std::string mount_root;
@@ -127,18 +168,14 @@ struct BackendState
 
     BackendState()
     {
-        const std::scoped_lock lock(Runtime().mutex);
+        const std::unique_lock lock(Runtime().mutex);
         const std::uint64_t id = Runtime().next_instance_id++;
         mount_root = std::format("/vfs_{}", id);
     }
 
-    [[nodiscard]] std::string FullVFSPath(std::string_view normalized) const
+    [[nodiscard]] VfsPathBuffer FullVFSPath(std::string_view normalized) const
     {
-        if (normalized.empty())
-        {
-            return mount_root;
-        }
-        return mount_root + "/" + std::string(normalized);
+        return VfsPathBuffer(mount_root, normalized);
     }
 };
 
@@ -154,13 +191,13 @@ BackendPtr Create()
 
 void SetAndroidInitContext(AndroidInitContext context) noexcept
 {
-    const std::scoped_lock lock(Runtime().mutex);
+    const std::unique_lock lock(Runtime().mutex);
     Runtime().android_ctx = context;
 }
 
 void UnmountAll(BackendState& state)
 {
-    const std::scoped_lock lock(Runtime().mutex);
+    const std::unique_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         state.mounted_paths.clear();
@@ -193,7 +230,7 @@ bool Mount(BackendState& state, const AssetLimits& limits, const std::filesystem
     {
         return false;
     }
-    const std::scoped_lock lock(Runtime().mutex);
+    const std::unique_lock lock(Runtime().mutex);
     if (state.mounted_paths.size() >= limits.max_mounts)
     {
         SetError(error_out, "mount limit exceeded");
@@ -217,14 +254,14 @@ bool Mount(BackendState& state, const AssetLimits& limits, const std::filesystem
 
 std::size_t MountCount(const BackendState& state) noexcept
 {
-    const std::scoped_lock lock(Runtime().mutex);
+    const std::shared_lock lock(Runtime().mutex);
     return state.mounted_paths.size();
 }
 
 bool Exists(const BackendState& state, std::string_view normalized)
 {
-    const std::string vfs_path = state.FullVFSPath(normalized);
-    const std::scoped_lock lock(Runtime().mutex);
+    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
+    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return false;
@@ -235,8 +272,8 @@ bool Exists(const BackendState& state, std::string_view normalized)
 
 std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_view normalized)
 {
-    const std::string vfs_path = state.FullVFSPath(normalized);
-    const std::scoped_lock lock(Runtime().mutex);
+    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
+    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return std::nullopt;
@@ -253,8 +290,8 @@ std::optional<std::uint64_t> FileSize(const BackendState& state, std::string_vie
 std::optional<std::vector<std::uint8_t>>
 ReadEntry(const BackendState& state, std::string_view normalized, std::uint64_t effective_limit)
 {
-    const std::string vfs_path = state.FullVFSPath(normalized);
-    const std::scoped_lock lock(Runtime().mutex);
+    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
+    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return std::nullopt;
@@ -277,8 +314,8 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
                                   std::string_view normalized, std::uint64_t offset,
                                   std::span<std::uint8_t> out)
 {
-    const std::string vfs_path = state.FullVFSPath(normalized);
-    const std::scoped_lock lock(Runtime().mutex);
+    const VfsPathBuffer vfs_path = state.FullVFSPath(normalized);
+    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return std::nullopt;
@@ -307,9 +344,8 @@ std::optional<std::size_t> ReadAt(const BackendState& state, const AssetLimits& 
 
 std::vector<std::string> Enumerate(const BackendState& state, std::string_view normalized_dir)
 {
-    const std::string dir_path =
-        normalized_dir.empty() ? state.mount_root : state.FullVFSPath(normalized_dir);
-    const std::scoped_lock lock(Runtime().mutex);
+    const VfsPathBuffer dir_path = state.FullVFSPath(normalized_dir);
+    const std::shared_lock lock(Runtime().mutex);
     if (!Runtime().initialized)
     {
         return {};

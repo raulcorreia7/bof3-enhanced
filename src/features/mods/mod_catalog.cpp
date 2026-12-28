@@ -1,5 +1,6 @@
 #include "features/mods/mod_catalog.h"
 
+#include "api/runtime/mod_ui.h"
 #include "base/fs/fs.h"
 #include "base/math/sha256.h"
 #include "base/os/os.h"
@@ -8,7 +9,6 @@
 #include "engine/media/image_decode.h"
 #include "engine/media/textures.h"
 #include "features/mods/script/manifest.h"
-#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>
@@ -58,7 +58,7 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
                                            bool development = false)
 {
     std::error_code ec;
-    if (!std::filesystem::is_directory(core::LinkStatus(directory, ec)))
+    if (!std::filesystem::is_directory(core::os::LinkStatus(directory, ec)))
     {
         return {};
     }
@@ -67,7 +67,7 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
     std::set<std::filesystem::path> paths;
     for (std::filesystem::directory_iterator it(directory, ec), end; it != end; it.increment(ec))
     {
-        const auto status = core::LinkStatus(it->path(), ec);
+        const auto status = core::os::LinkStatus(it->path(), ec);
         const bool archive =
             it->path().extension() == ".pk4" && std::filesystem::is_regular_file(status);
         if (!archive && !(development && std::filesystem::is_directory(status)))
@@ -105,7 +105,7 @@ std::vector<std::uint8_t> ReadFirstArchiveFont(const PackArchive& pack,
 {
     for (const std::string_view path : paths)
     {
-        if (auto bytes = ReadBytes(pack, path, ui::Localization::kMaxOutlineFontBytes);
+        if (auto bytes = ReadBytes(pack, path, runtime::kMaxLocalizationOutlineFontBytes);
             !bytes.empty())
         {
             return bytes;
@@ -148,7 +148,7 @@ std::string ReadText(const PackArchive& pack, std::string_view path, std::size_t
 std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)) ||
+    if (!std::filesystem::is_regular_file(core::os::LinkStatus(path, ec)) ||
         std::filesystem::file_size(path, ec) > kArchiveLimit)
     {
         return nullptr;
@@ -163,7 +163,7 @@ public:
     std::shared_ptr<const PackArchive> GetOrOpen(const std::filesystem::path& path)
     {
         std::error_code ec;
-        const auto st = core::LinkStatus(path, ec);
+        const auto st = core::os::LinkStatus(path, ec);
         if (ec || !std::filesystem::is_regular_file(st))
         {
             return nullptr;
@@ -302,11 +302,11 @@ bool ReadPackExtraTables(const PackArchive& pack, std::string_view prefix,
         }
     }
     std::ranges::sort(paths);
-    std::size_t remaining = ui::Localization::kMaxTotalTableBytes;
+    std::size_t remaining = runtime::kMaxLocalizationTotalTableBytes;
     for (const auto& rel : paths)
     {
         const auto text =
-            ReadText(pack, rel, std::min(remaining, ui::Localization::kMaxCatalogBytes));
+            ReadText(pack, rel, std::min(remaining, runtime::kMaxLocalizationCatalogBytes));
         if (text.empty())
         {
             return false;
@@ -319,7 +319,7 @@ bool ReadPackExtraTables(const PackArchive& pack, std::string_view prefix,
 
 bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
-    mod.localization = ReadText(pack, kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
+    mod.localization = ReadText(pack, kLocalizationAsset, runtime::kMaxLocalizationCatalogBytes);
     if (!ReadPackExtraTables(pack, "assets/localizations/", mod.localization_tables))
     {
         return false;
@@ -333,7 +333,7 @@ bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest
     {
         return false;
     }
-    mod.font_hex = ReadText(pack, kFont, ui::Localization::kMaxFontBytes);
+    mod.font_hex = ReadText(pack, kFont, runtime::kMaxLocalizationFontBytes);
     return (!mod.localization.empty() || !mod.localization_tables.empty()) && !mod.font_hex.empty();
 }
 
@@ -471,7 +471,7 @@ bool ValidTextureMap(const PackArchive& pack, std::string_view prefix, std::stri
 }
 
 bool HashTextureFile(const PackArchive& pack, std::string_view path, std::string_view prefix,
-                     core::Sha256& hasher)
+                     core::hash::Sha256& hasher)
 {
     if (path == kRenderSettingsPath)
     {
@@ -530,7 +530,7 @@ std::string_view TexturePrefix(std::string_view path)
 
 bool ReadTextures(const PackArchive& pack, ModPack& mod)
 {
-    core::Sha256 hasher;
+    core::hash::Sha256 hasher;
     bool any = false;
     for (const auto path : pack.Files())
     {
@@ -730,7 +730,7 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
     }
     const std::string code = mod.id.substr(kLocalePrefix.size());
     mod.localization = ReadText(pack, "assets/localizations/" + code + ".toml",
-                                ui::Localization::kMaxCatalogBytes);
+                                runtime::kMaxLocalizationCatalogBytes);
     if (!ReadPackExtraTables(pack, "assets/localizations/" + code + "/", mod.localization_tables))
     {
         return false;
@@ -745,7 +745,7 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
         return true;
     }
     mod.font_hex =
-        ReadText(pack, "assets/localizations/" + code + ".hex", ui::Localization::kMaxFontBytes);
+        ReadText(pack, "assets/localizations/" + code + ".hex", runtime::kMaxLocalizationFontBytes);
     return !mod.font_hex.empty();
 }
 
@@ -803,7 +803,7 @@ bool ReadIdentity(const modding::PackManifest& manifest, ModPack& mod)
 std::vector<std::uint8_t> ReadLooseBytes(const std::filesystem::path& path, std::size_t limit)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)))
+    if (!std::filesystem::is_regular_file(core::os::LinkStatus(path, ec)))
     {
         return {};
     }
@@ -812,7 +812,7 @@ std::vector<std::uint8_t> ReadLooseBytes(const std::filesystem::path& path, std:
     {
         return {};
     }
-    auto input = core::OpenFile(path, "rb");
+    auto input = core::fs::OpenFile(path, "rb");
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
     if (!input || std::fread(bytes.data(), 1, bytes.size(), input.get()) != bytes.size())
     {
@@ -826,7 +826,7 @@ std::vector<std::uint8_t> ReadFirstLooseFont(const std::filesystem::path& root,
 {
     for (const std::string_view rel : paths)
     {
-        if (auto bytes = ReadLooseBytes(root / rel, ui::Localization::kMaxOutlineFontBytes);
+        if (auto bytes = ReadLooseBytes(root / rel, runtime::kMaxLocalizationOutlineFontBytes);
             !bytes.empty())
         {
             return bytes;
@@ -838,7 +838,7 @@ std::vector<std::uint8_t> ReadFirstLooseFont(const std::filesystem::path& root,
 std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
 {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)))
+    if (!std::filesystem::is_regular_file(core::os::LinkStatus(path, ec)))
     {
         return {};
     }
@@ -847,7 +847,7 @@ std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
     {
         return {};
     }
-    auto input = core::OpenFile(path, "rb");
+    auto input = core::fs::OpenFile(path, "rb");
     std::string bytes(static_cast<std::size_t>(size), '\0');
     if (!input || std::fread(bytes.data(), 1, bytes.size(), input.get()) != bytes.size())
     {
@@ -859,7 +859,7 @@ std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
 bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
 {
     std::error_code ec;
-    if (!std::filesystem::is_directory(core::LinkStatus(dir, ec)))
+    if (!std::filesystem::is_directory(core::os::LinkStatus(dir, ec)))
     {
         return false;
     }
@@ -870,7 +870,7 @@ bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
          it.increment(ec))
     {
         if (++entries > kEntryLimit ||
-            std::filesystem::is_symlink(core::LinkStatus(it->path(), ec)))
+            std::filesystem::is_symlink(core::os::LinkStatus(it->path(), ec)))
         {
             return false;
         }
@@ -938,14 +938,15 @@ bool ReadLooseLocalization(const std::filesystem::path& path, const modding::Pac
     {
         return true;
     }
-    mod.localization = ReadLoose(path / kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
+    mod.localization = ReadLoose(path / kLocalizationAsset, runtime::kMaxLocalizationCatalogBytes);
     if (mod.localization.empty())
     {
         return false;
     }
     if (manifest.font == "assets/localization.hex")
     {
-        mod.font_hex = ReadLoose(path / "assets/localization.hex", ui::Localization::kMaxFontBytes);
+        mod.font_hex =
+            ReadLoose(path / "assets/localization.hex", runtime::kMaxLocalizationFontBytes);
         return !mod.font_hex.empty();
     }
     return true;
@@ -1177,7 +1178,7 @@ std::optional<std::string> ReadLoosePackAsset(const std::filesystem::path& targe
                                               std::size_t max_bytes)
 {
     std::error_code ec;
-    const auto st = core::LinkStatus(target, ec);
+    const auto st = core::os::LinkStatus(target, ec);
     if (ec || std::filesystem::is_symlink(st) || !std::filesystem::is_regular_file(st))
     {
         return std::nullopt;
@@ -1187,7 +1188,7 @@ std::optional<std::string> ReadLoosePackAsset(const std::filesystem::path& targe
     {
         return std::nullopt;
     }
-    auto input = core::OpenFile(target, "rb");
+    auto input = core::fs::OpenFile(target, "rb");
     if (!input)
     {
         return std::nullopt;
@@ -1230,14 +1231,14 @@ std::vector<std::string> ListLoosePackAssets(const std::filesystem::path& root,
 {
     std::vector<std::string> out;
     std::error_code ec;
-    if (!std::filesystem::is_directory(core::LinkStatus(root, ec)))
+    if (!std::filesystem::is_directory(core::os::LinkStatus(root, ec)))
     {
         return out;
     }
     for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end;
          it.increment(ec))
     {
-        const auto st = core::LinkStatus(it->path(), ec);
+        const auto st = core::os::LinkStatus(it->path(), ec);
         if (std::filesystem::is_symlink(st) || !std::filesystem::is_regular_file(st))
         {
             continue;
@@ -1327,7 +1328,7 @@ std::vector<ModPack> DiscoverMods(const std::filesystem::path& directory, bool d
     for (const auto& path : Candidates(directory, development))
     {
         std::error_code ec;
-        if (development && std::filesystem::is_directory(core::LinkStatus(path, ec)))
+        if (development && std::filesystem::is_directory(core::os::LinkStatus(path, ec)))
         {
             if (auto mod = ReadDevelopmentPack(path))
             {

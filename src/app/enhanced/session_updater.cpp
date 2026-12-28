@@ -2,6 +2,7 @@
 
 #include "base/build_info.h"
 #include "base/feature_flags.h"
+#include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/os/os.h"
 #include "base/state_machine.h"
@@ -39,9 +40,8 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
 {
     if (!install_dir.empty())
     {
-        std::error_code ec;
         const std::filesystem::path launcher = install_dir / kLauncherExeName;
-        if (std::filesystem::is_regular_file(launcher, ec) && !ec)
+        if (core::fs::IsRegularFile(launcher))
         {
             return launcher;
         }
@@ -228,7 +228,7 @@ struct SessionUpdater::Impl
         }
         if (!pending.staging_dir.empty())
         {
-            core::RemoveDirectoryQuietly(pending.staging_dir);
+            core::os::RemoveDirectoryQuietly(pending.staging_dir);
         }
         (void)ClearPendingUpdate(data_dir);
         if (LifecyclePhaseLocked() == UpdateLifecyclePhase::ReadyToRestart)
@@ -279,7 +279,15 @@ struct SessionUpdater::Impl
 
     [[nodiscard]] static UpdateFetchFn MakeFetcher(const SessionUpdaterConfig& snap)
     {
-        return snap.fetch_fn ? snap.fetch_fn : MakeUpdateFetcher(snap.source.allow_custom);
+        if (snap.fetch_fn)
+        {
+            return snap.fetch_fn;
+        }
+        ResolvedUpdateSource resolved;
+        std::string source_error;
+        const bool custom =
+            ResolveUpdateSource(snap.source, resolved, source_error) && resolved.custom;
+        return MakeUpdateFetcher(custom);
     }
 
     [[nodiscard]] static std::string ResolveCurrentVersion(const SessionUpdaterConfig& snap)
@@ -333,7 +341,7 @@ struct SessionUpdater::Impl
         };
         if (!WritePendingUpdate(snap.data_dir, manifest, error_out))
         {
-            core::RemoveDirectoryQuietly(layout.staging_dir);
+            core::os::RemoveDirectoryQuietly(layout.staging_dir);
             return false;
         }
         return true;
@@ -391,7 +399,7 @@ struct SessionUpdater::Impl
             layout.install_dir, staged.payload_dir, layout.staging_dir, layout.backup_dir);
         if (!staged.work_dir.empty())
         {
-            core::RemoveDirectoryQuietly(staged.work_dir);
+            core::os::RemoveDirectoryQuietly(staged.work_dir);
         }
         if (!prepared.ok)
         {
@@ -592,20 +600,19 @@ struct SessionUpdater::Impl
     {
         SetPhase(UpdateLifecyclePhase::Verifying);
         const SessionUpdaterConfig snap = SnapshotConfig();
-        std::error_code ec;
-        if (snap.executable.empty() || !std::filesystem::is_regular_file(snap.executable, ec))
+        if (snap.executable.empty() || !core::fs::IsRegularFile(snap.executable))
         {
             Fail("Verify failed: executable missing");
             return;
         }
         if (!snap.module_path.empty() && snap.module_path != "static" &&
-            !std::filesystem::is_regular_file(snap.module_path, ec))
+            !core::fs::IsRegularFile(snap.module_path))
         {
             Fail("Verify failed: game module missing");
             return;
         }
         const std::filesystem::path pending_path = PendingUpdatePath(snap.data_dir);
-        if (std::filesystem::exists(pending_path, ec))
+        if (core::fs::Exists(pending_path))
         {
             PendingUpdateManifest pending{};
             std::string err;
@@ -673,7 +680,8 @@ void SessionUpdater::SkipVersion(std::string_view version)
         const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
         m_impl->cfg.skip_version.assign(version);
         data_dir = m_impl->cfg.data_dir;
-        if (m_impl->pending_prompt && m_impl->pending_prompt->latest_version == version)
+        if (m_impl->pending_prompt &&
+            SameReleaseVersion(m_impl->pending_prompt->latest_version, version))
         {
             m_impl->pending_prompt.reset();
             m_impl->has_pending_prompt.store(false, std::memory_order_release);

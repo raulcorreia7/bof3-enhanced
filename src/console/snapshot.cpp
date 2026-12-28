@@ -62,17 +62,17 @@ bool GPURegisters::Encode(std::vector<std::uint8_t>& gpu) const
     gpu.resize(kGPUBytes);
     for (std::size_t i = 0; i < kGPUWords.size(); ++i)
     {
-        core::WriteLe32(gpu.data() + (i * sizeof(std::uint32_t)),
-                        static_cast<std::uint32_t>(this->*kGPUWords[i]));
+        core::endian::WriteLe32(gpu.data() + (i * sizeof(std::uint32_t)),
+                                static_cast<std::uint32_t>(this->*kGPUWords[i]));
     }
-    core::WriteLe32(gpu.data() + kWindowOffset, cur_twin);
-    core::WriteLe16(gpu.data() + kPageOffset, cur_tpage);
+    core::endian::WriteLe32(gpu.data() + kWindowOffset, cur_twin);
+    core::endian::WriteLe16(gpu.data() + kPageOffset, cur_tpage);
     std::uint16_t flags = 0U;
     for (std::size_t i = 0; i < kGPUFlags.size(); ++i)
     {
         flags |= static_cast<std::uint16_t>((this->*kGPUFlags[i] ? 1U : 0U) << i);
     }
-    core::WriteLe16(gpu.data() + kFlagsOffset, flags);
+    core::endian::WriteLe16(gpu.data() + kFlagsOffset, flags);
     return true;
 }
 
@@ -86,12 +86,12 @@ std::optional<GPURegisters> GPURegisters::Decode(std::span<const std::uint8_t> v
     GPURegisters state{};
     for (std::size_t i = 0; i < kGPUWords.size(); ++i)
     {
-        state.*kGPUWords[i] =
-            static_cast<std::int32_t>(core::ReadLe32(gpu.data() + (i * sizeof(std::uint32_t))));
+        state.*kGPUWords[i] = static_cast<std::int32_t>(
+            core::endian::ReadLe32(gpu.data() + (i * sizeof(std::uint32_t))));
     }
-    state.cur_twin = core::ReadLe32(gpu.data() + kWindowOffset);
-    state.cur_tpage = core::ReadLe16(gpu.data() + kPageOffset);
-    const auto flags = core::ReadLe16(gpu.data() + kFlagsOffset);
+    state.cur_twin = core::endian::ReadLe32(gpu.data() + kWindowOffset);
+    state.cur_tpage = core::endian::ReadLe16(gpu.data() + kPageOffset);
+    const auto flags = core::endian::ReadLe16(gpu.data() + kFlagsOffset);
     if ((flags >> kGPUFlags.size()) != 0U || !ValidRegisters(state))
     {
         return std::nullopt;
@@ -162,7 +162,7 @@ std::uint32_t ComputePayloadCrc32(std::span<const std::uint8_t> payload) noexcep
     std::uint32_t crc = kCrc32Init;
     while (payload.size() >= kCrcSlices)
     {
-        const auto word = core::ReadLe64(payload.data()) ^ crc;
+        const auto word = core::endian::ReadLe64(payload.data()) ^ crc;
         crc = 0U;
         for (std::size_t i = 0U; i < kCrcSlices; ++i)
         {
@@ -200,15 +200,15 @@ SnapshotError ParseHeader(std::span<const std::uint8_t> bytes, SnapshotHeader& o
     {
         return SnapshotError::BadMagic;
     }
-    out.format_version = core::ReadLe32(bytes.data() + kHeaderVersionOffset);
+    out.format_version = core::endian::ReadLe32(bytes.data() + kHeaderVersionOffset);
     if (out.format_version != kSnapshotFormatVersion)
     {
         return SnapshotError::UnsupportedVersion;
     }
-    out.flags = core::ReadLe32(bytes.data() + kHeaderFlagsOffset);
-    out.vsync_count = core::ReadLe64(bytes.data() + kHeaderVsyncOffset);
-    out.chunk_count = core::ReadLe32(bytes.data() + kHeaderChunkCountOffset);
-    out.payload_crc32 = core::ReadLe32(bytes.data() + kHeaderCrcOffset);
+    out.flags = core::endian::ReadLe32(bytes.data() + kHeaderFlagsOffset);
+    out.vsync_count = core::endian::ReadLe64(bytes.data() + kHeaderVsyncOffset);
+    out.chunk_count = core::endian::ReadLe32(bytes.data() + kHeaderChunkCountOffset);
+    out.payload_crc32 = core::endian::ReadLe32(bytes.data() + kHeaderCrcOffset);
     if (out.chunk_count > kMaxSnapshotChunkCount)
     {
         return SnapshotError::TooManyChunks;
@@ -225,9 +225,10 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     }
     ChunkID id{};
     core::memory::MemoryCopy(id.bytes.data(), payload.data() + offset, id.bytes.size());
-    const std::uint32_t byte_size = core::ReadLe32(payload.data() + offset + kChunkSizeOffset);
+    const std::uint32_t byte_size =
+        core::endian::ReadLe32(payload.data() + offset + kChunkSizeOffset);
     const std::uint32_t chunk_version =
-        core::ReadLe32(payload.data() + offset + kChunkVersionOffset);
+        core::endian::ReadLe32(payload.data() + offset + kChunkVersionOffset);
     offset += kSnapshotChunkHeaderSize;
 
     if (byte_size > kMaxSnapshotChunkBytes)
@@ -256,11 +257,12 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
 std::array<std::uint8_t, kSnapshotMetaBytes> EncodeSnapshotMeta(const SnapshotMeta& meta) noexcept
 {
     std::array<std::uint8_t, kSnapshotMetaBytes> bytes{};
-    core::WriteInt<std::uint32_t, false>(bytes.data(), meta.abi_version);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
-                                         meta.pointer_width);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset, meta.image_count);
-    core::WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, meta.frame);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data(), meta.abi_version);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data() + kMetaPointerWidthOffset,
+                                                 meta.pointer_width);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data() + kMetaImageCountOffset,
+                                                 meta.image_count);
+    core::endian::WriteInt<std::uint32_t, false>(bytes.data() + kMetaFrameOffset, meta.frame);
     return bytes;
 }
 
@@ -270,10 +272,10 @@ bool DecodeSnapshotMeta(std::span<const std::uint8_t> data, SnapshotMeta& out) n
     {
         return false;
     }
-    out.abi_version = core::ReadLe32(data.data());
-    out.pointer_width = core::ReadLe32(data.data() + kMetaPointerWidthOffset);
-    out.image_count = core::ReadLe32(data.data() + kMetaImageCountOffset);
-    out.frame = core::ReadLe32(data.data() + kMetaFrameOffset);
+    out.abi_version = core::endian::ReadLe32(data.data());
+    out.pointer_width = core::endian::ReadLe32(data.data() + kMetaPointerWidthOffset);
+    out.image_count = core::endian::ReadLe32(data.data() + kMetaImageCountOffset);
+    out.frame = core::endian::ReadLe32(data.data() + kMetaFrameOffset);
     return true;
 }
 
@@ -355,9 +357,9 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkID& id, std::span<const std::u
         m_chunk_ids.push_back(id);
         std::uint8_t* dst = m_ext_storage.data() + m_ext_used;
         core::memory::MemoryCopy(dst, id.bytes.data(), id.bytes.size());
-        core::WriteInt<std::uint32_t, false>(dst + kChunkSizeOffset,
-                                             static_cast<std::uint32_t>(data.size()));
-        core::WriteInt<std::uint32_t, false>(dst + kChunkVersionOffset, chunk_version);
+        core::endian::WriteInt<std::uint32_t, false>(dst + kChunkSizeOffset,
+                                                     static_cast<std::uint32_t>(data.size()));
+        core::endian::WriteInt<std::uint32_t, false>(dst + kChunkVersionOffset, chunk_version);
         if (!data.empty())
         {
             core::memory::MemoryCopy(dst + kSnapshotChunkHeaderSize, data.data(), data.size());
@@ -375,8 +377,8 @@ SnapshotError SnapshotWriter::AddChunk(const ChunkID& id, std::span<const std::u
     {
         m_payload.push_back(static_cast<std::uint8_t>(ch));
     }
-    core::AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
-    core::AppendLe<std::uint32_t>(m_payload, chunk_version);
+    core::endian::AppendLe<std::uint32_t>(m_payload, static_cast<std::uint32_t>(data.size()));
+    core::endian::AppendLe<std::uint32_t>(m_payload, chunk_version);
     m_payload.insert(m_payload.end(), data.begin(), data.end());
     return SnapshotError::Ok;
 }
@@ -385,11 +387,12 @@ void WriteSnapshotHeader(std::uint8_t* hdr, std::uint32_t flags, std::uint64_t v
                          std::uint32_t chunk_count, std::uint32_t crc) noexcept
 {
     core::memory::MemoryCopy(hdr, kSnapshotMagic.data(), kSnapshotMagic.size());
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset, kSnapshotFormatVersion);
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, flags);
-    core::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, vsync_count);
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset, chunk_count);
-    core::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, crc);
+    core::endian::WriteInt<std::uint32_t, false>(hdr + kHeaderVersionOffset,
+                                                 kSnapshotFormatVersion);
+    core::endian::WriteInt<std::uint32_t, false>(hdr + kHeaderFlagsOffset, flags);
+    core::endian::WriteInt<std::uint64_t, false>(hdr + kHeaderVsyncOffset, vsync_count);
+    core::endian::WriteInt<std::uint32_t, false>(hdr + kHeaderChunkCountOffset, chunk_count);
+    core::endian::WriteInt<std::uint32_t, false>(hdr + kHeaderCrcOffset, crc);
 }
 
 std::span<const std::uint8_t> SnapshotWriter::FinishInPlace(bool skip_crc)

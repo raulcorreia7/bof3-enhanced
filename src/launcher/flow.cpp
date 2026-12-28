@@ -380,12 +380,12 @@ struct UpdateSession::Shared
         {
             if (!staged_content.work_dir.empty())
             {
-                core::RemoveDirectoryQuietly(staged_content.work_dir);
+                core::os::RemoveDirectoryQuietly(staged_content.work_dir);
                 staged_content.work_dir.clear();
             }
             if (!staged_self.work_dir.empty())
             {
-                core::RemoveDirectoryQuietly(staged_self.work_dir);
+                core::os::RemoveDirectoryQuietly(staged_self.work_dir);
                 staged_self.work_dir.clear();
             }
         }
@@ -550,7 +550,7 @@ struct UpdateSession::Shared
                 layout.install_dir, staged_self.payload_dir, layout.staging_dir, layout.backup_dir);
             if (!staged_self.work_dir.empty())
             {
-                core::RemoveDirectoryQuietly(staged_self.work_dir);
+                core::os::RemoveDirectoryQuietly(staged_self.work_dir);
                 staged_self.work_dir.clear();
             }
             if (prepared.ok)
@@ -570,7 +570,7 @@ struct UpdateSession::Shared
             const std::scoped_lock lock(shared->mutex);
             if (shared->snapshot.phase == Phase::Launching)
             {
-                core::RemoveDirectoryQuietly(layout.staging_dir);
+                core::os::RemoveDirectoryQuietly(layout.staging_dir);
                 RollbackContent();
                 CleanupWork();
                 shared->update_busy = false;
@@ -594,7 +594,7 @@ struct UpdateSession::Shared
                                                   invocation.launcher_executable, {}, data_root,
                                                   invocation.game_args, &schedule_error))
                 {
-                    core::RemoveDirectoryQuietly(layout.staging_dir);
+                    core::os::RemoveDirectoryQuietly(layout.staging_dir);
                     RollbackContent();
                     const std::string detail = schedule_error;
                     CleanupWork();
@@ -617,7 +617,7 @@ struct UpdateSession::Shared
                     layout.install_dir, layout.staging_dir, layout.backup_dir);
                 if (!applied.ok)
                 {
-                    core::RemoveDirectoryQuietly(layout.staging_dir);
+                    core::os::RemoveDirectoryQuietly(layout.staging_dir);
                     RollbackContent();
                     const std::string detail = applied.message;
                     CleanupWork();
@@ -676,7 +676,7 @@ struct UpdateSession::Shared
             std::string write_error;
             if (!runtime::WritePendingUpdate(data_root, manifest, write_error))
             {
-                core::RemoveDirectoryQuietly(layout.staging_dir);
+                core::os::RemoveDirectoryQuietly(layout.staging_dir);
                 RollbackContent();
                 CleanupWork();
                 Fail("Could not save the pending update marker. Your current install was not "

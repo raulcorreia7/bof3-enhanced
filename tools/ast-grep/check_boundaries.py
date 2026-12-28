@@ -187,7 +187,23 @@ CANONICAL_NAMESPACES = frozenset(
 )
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media", "memory"})
 CANONICAL_SUBNAMESPACES: dict[str, frozenset[str]] = {
-    "core": frozenset({"cache", "json", "memory", "jobs"}),
+    "core": frozenset(
+        {
+            "cache",
+            "clock",
+            "endian",
+            "fs",
+            "hash",
+            "jobs",
+            "json",
+            "math",
+            "memory",
+            "os",
+            "rng",
+            "string",
+            "toml",
+        }
+    ),
     "platform": CANONICAL_PLATFORM_SUB,
     "runtime": frozenset({"data"}),
 }

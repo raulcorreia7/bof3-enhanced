@@ -6,7 +6,6 @@
 #include "updater/update.h"
 
 #include <cstddef>
-#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>

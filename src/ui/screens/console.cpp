@@ -143,7 +143,7 @@ void AddLine(ConsoleCommandContext& ctx, ConsoleSeverity severity, std::string t
     std::vector<std::string> out;
     for (const std::string_view cat : kCats)
     {
-        if (prefix.empty() || core::StartsWithIgnoreCaseAscii(cat, prefix))
+        if (prefix.empty() || core::string::StartsWithIgnoreCaseAscii(cat, prefix))
         {
             out.emplace_back(cat);
         }
@@ -157,7 +157,7 @@ void AddLine(ConsoleCommandContext& ctx, ConsoleSeverity severity, std::string t
     std::vector<std::string> out;
     for (const std::string_view item : items)
     {
-        if (prefix.empty() || core::StartsWithIgnoreCaseAscii(item, prefix))
+        if (prefix.empty() || core::string::StartsWithIgnoreCaseAscii(item, prefix))
         {
             out.emplace_back(item);
         }
@@ -179,7 +179,7 @@ void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
         AddLine(ctx, ConsoleSeverity::Error, std::format("unknown setting: {}", id));
         return;
     }
-    if (core::EqualsIgnoreCaseAscii(ctx.args[0], "get"))
+    if (core::string::EqualsIgnoreCaseAscii(ctx.args[0], "get"))
     {
         AddLine(
             ctx, ConsoleSeverity::Info,
@@ -263,7 +263,7 @@ void CmdHUD(ConsoleCommandContext& ctx, OverlayState& ov)
             AddLine(ctx, ConsoleSeverity::Error, std::format("invalid hud mode: {}", ctx.args[1]));
             return;
         }
-        s.metrics_hud_mode = core::Clamp(*mode, 0, kHUDModes - 1);
+        s.metrics_hud_mode = core::math::Clamp(*mode, 0, kHUDModes - 1);
         ui::detail::SaveCurrentSettings(ov);
     }
     AddLine(ctx, ConsoleSeverity::Success,
@@ -337,7 +337,7 @@ void CmdLayer(ConsoleCommandContext& ctx, OverlayState& ov)
                             LayerDebugModeName(platform::gfx::GetLayerIsolationDebugMode())));
         return;
     }
-    const auto next = ParseLayerDebugMode(core::LowerAscii(ctx.args[1]));
+    const auto next = ParseLayerDebugMode(core::string::LowerAscii(ctx.args[1]));
     if (!next)
     {
         AddLine(ctx, ConsoleSeverity::Warn, "usage: layer [composite|world|ui|top|off]");
@@ -368,7 +368,7 @@ void CmdLog(ConsoleCommandContext& ctx, OverlayState& ov)
         return;
     }
     core::Log::SetLevel(*lvl);
-    const std::string lower = core::LowerAscii(ctx.args[1]);
+    const std::string lower = core::string::LowerAscii(ctx.args[1]);
     if (ov.cfg.host.settings != nullptr)
     {
         ov.cfg.host.settings->log_level = lower;
@@ -429,7 +429,8 @@ bool TryHandleDevRoomHall(ConsoleCommandContext& ctx, const runtime::DevRoom& sv
 
 bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const runtime::DevRoom& svc, OverlayState& ov)
 {
-    const std::string sub = ctx.args.size() > 1U ? core::LowerAscii(ctx.args[1]) : std::string{};
+    const std::string sub =
+        ctx.args.size() > 1U ? core::string::LowerAscii(ctx.args[1]) : std::string{};
     if (sub == "menu" || sub == "overlay")
     {
         ui::detail::OpenDevRoom(ov);
@@ -474,7 +475,7 @@ void CmdDevRoom(ConsoleCommandContext& ctx, OverlayState& ov)
 
 void CmdMods(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (ctx.args.size() >= 2U && core::LowerAscii(ctx.args[1]) == "reload")
+    if (ctx.args.size() >= 2U && core::string::LowerAscii(ctx.args[1]) == "reload")
     {
         if (ui::detail::AssistsLocked(ov))
         {
@@ -524,7 +525,7 @@ void CmdProfiler(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ctx.args.size() >= 2U)
     {
-        const std::string sub = core::LowerAscii(ctx.args[1]);
+        const std::string sub = core::string::LowerAscii(ctx.args[1]);
         ov.dev_hud.profiler_visible = (sub == "on" || sub == "1" || sub == "true");
     }
     else
@@ -537,7 +538,7 @@ void CmdProfiler(ConsoleCommandContext& ctx, OverlayState& ov)
 
 bool TrySetInspectorTab(DevHUDState& hud, std::string_view arg) noexcept
 {
-    const std::string lower = core::LowerAscii(arg);
+    const std::string lower = core::string::LowerAscii(arg);
     if (lower == "frame")
     {
         hud.inspector_tab = DevInspectorTab::Frame;
@@ -566,7 +567,7 @@ void CmdInspector(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ctx.args.size() >= 2U)
     {
-        const std::string sub = core::LowerAscii(ctx.args[1]);
+        const std::string sub = core::string::LowerAscii(ctx.args[1]);
         if (sub == "on" || sub == "1" || sub == "true")
         {
             ov.dev_hud.inspector_visible = true;
@@ -592,7 +593,7 @@ void CmdInspector(ConsoleCommandContext& ctx, OverlayState& ov)
 
 void CmdMetrics(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    if (ctx.args.size() >= 2U && core::LowerAscii(ctx.args[1]) == "reset")
+    if (ctx.args.size() >= 2U && core::string::LowerAscii(ctx.args[1]) == "reset")
     {
         if (ov.cfg.dev.metrics_reset)
         {
@@ -897,7 +898,7 @@ void HandleHistoryNav(ConsoleState& st, int dir)
     const int n = static_cast<int>(st.history.size());
     const int initial = dir < 0 ? n - 1 : -1;
     st.history_cursor =
-        st.history_cursor < 0 ? initial : core::Clamp(st.history_cursor + dir, 0, n);
+        st.history_cursor < 0 ? initial : core::math::Clamp(st.history_cursor + dir, 0, n);
     st.input = (st.history_cursor >= 0 && st.history_cursor < n)
                    ? st.history[static_cast<std::size_t>(st.history_cursor)]
                    : std::string{};
@@ -944,7 +945,8 @@ void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
     {
         return;
     }
-    const int next = core::Clamp(st.quick_focus + h_dir, 0, static_cast<int>(kQuickCmdCount) - 1);
+    const int next =
+        core::math::Clamp(st.quick_focus + h_dir, 0, static_cast<int>(kQuickCmdCount) - 1);
     if (next != st.quick_focus)
     {
         st.quick_focus = next;
@@ -981,7 +983,7 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
     const int vis = std::max(1, static_cast<int>(log_box.H() / step));
     const int end_idx =
         static_cast<int>(lines.size()) -
-        core::Clamp(st.scroll, 0, std::max(0, static_cast<int>(lines.size()) - vis));
+        core::math::Clamp(st.scroll, 0, std::max(0, static_cast<int>(lines.size()) - vis));
     c.PushClipRect(log_box, true);
     float y = log_box.y0;
     for (int i = std::max(0, end_idx - vis); i < end_idx; ++i)
@@ -1098,7 +1100,7 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
     }
     PushEntry(st, ConsoleSeverity::Info, "> " + std::string(raw_line));
     ConsoleRegistry reg = BuildConsoleRegistry(st, ov);
-    const std::string cmd = core::LowerAscii(tokens[0]);
+    const std::string cmd = core::string::LowerAscii(tokens[0]);
     if (reg.Find(cmd) != nullptr)
     {
         std::vector<ConsoleLine> out;

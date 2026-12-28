@@ -1218,7 +1218,7 @@ extern "C"
         return sample.pc <= 2U * count && delay < kBranch && sample.delay > 0 &&
                sample.delay <= delay &&
                reinterpret_cast<uintptr_t>(sample.script) + offset + sizeof(u16) <= limit &&
-               core::ReadLe16(sample.script + offset) == sample.cells;
+               core::endian::ReadLe16(sample.script + offset) == sample.cells;
     }
 
     static uint64_t SpriteSampleKey(const SpriteSample& sample)
@@ -1236,8 +1236,8 @@ extern "C"
         {
             return 0;
         }
-        const auto scripts = core::ReadLe32(sample.section + kScripts);
-        const auto end = core::ReadLe32(sample.section + kDispatch);
+        const auto scripts = core::endian::ReadLe32(sample.section + kScripts);
+        const auto end = core::endian::ReadLe32(sample.section + kDispatch);
         if (end > kMaxSection || end > kArena.size - offset || scripts >= end ||
             script < base + scripts + 2 || script > base + end - sample.pc)
         {
@@ -1253,7 +1253,7 @@ extern "C"
         }
         const std::array suffix{static_cast<u8>(relative), static_cast<u8>(relative >> BYTE_WIDTH),
                                 static_cast<u8>(step), sample.delay};
-        return core::Fnv1a64Update(core::Fnv1a64({sample.section, end}), suffix);
+        return core::hash::Fnv1a64Update(core::hash::Fnv1a64({sample.section, end}), suffix);
     }
 
     uint64_t SpriteStepPacketKey(const void* packet, bool* mirror)

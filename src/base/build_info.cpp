@@ -68,7 +68,7 @@ std::string_view TrimLeadingSeparators(std::string_view text) noexcept
 
 std::string NormalizeCommit(std::string_view short_commit)
 {
-    if (short_commit.empty() || core::EqualsIgnoreCaseAscii(short_commit, "unknown"))
+    if (short_commit.empty() || core::string::EqualsIgnoreCaseAscii(short_commit, "unknown"))
     {
         return {};
     }
@@ -84,7 +84,8 @@ std::string FormatPrereleaseBadge(std::string_view prerelease)
     for (const PrereleaseLabel& entry : kPrereleaseLabels)
     {
         if (prerelease.size() < entry.token.size() ||
-            !core::EqualsIgnoreCaseAscii(prerelease.substr(0U, entry.token.size()), entry.token))
+            !core::string::EqualsIgnoreCaseAscii(prerelease.substr(0U, entry.token.size()),
+                                                 entry.token))
         {
             continue;
         }
@@ -98,7 +99,7 @@ std::string FormatPrereleaseBadge(std::string_view prerelease)
         const bool has_sep =
             !sep_before.empty() &&
             (sep_before.front() == '.' || sep_before.front() == '-' || sep_before.front() == '_');
-        const bool starts_digit = core::IsAsciiDigit(suffix.front());
+        const bool starts_digit = core::string::IsAsciiDigit(suffix.front());
         if (has_sep || starts_digit)
         {
             return std::format("{} {}", entry.label, suffix);

@@ -8,10 +8,10 @@
 #include "ui/screens/dev_room.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
-#include "ui/screens/pocket_guide.h"
-#include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
+#include "ui/toolkit/canvas.h"
 #include "ui/toolkit/localization.h"
+#include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/skin_atlas.h"
 #include "ui/toolkit/theme.h"
 
@@ -45,7 +45,13 @@ namespace ui
 {
 class Backend;
 class IMenuHost;
+struct PocketGuideState;
 class TextLayer;
+
+namespace detail
+{
+struct UpdatePromptState;
+}
 
 enum class OverlayMode : std::uint8_t
 {
@@ -243,7 +249,7 @@ struct OverlayState
     std::shared_ptr<const runtime::WidescreenHUDLayout> hud_layout;
     ui::ConsoleState console;
     ui::DevHUDState dev_hud;
-    ui::PocketGuideState pocket_guide;
+    std::unique_ptr<ui::PocketGuideState> pocket_guide;
     ui::DevRoomState dev_room;
     OverlayMode mode = OverlayMode::Hidden;
     TitleSettingsState title_settings;
@@ -308,7 +314,7 @@ struct OverlayState
     std::shared_ptr<void> hud_cache;
     std::shared_ptr<void> cached_registry;
     std::uint64_t cached_registry_key = 0U;
-    ui::detail::UpdatePromptState update_prompt;
+    std::unique_ptr<ui::detail::UpdatePromptState> update_prompt;
     OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
 
     [[nodiscard]] bool IsInstalled() const noexcept

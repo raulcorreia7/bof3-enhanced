@@ -37,7 +37,7 @@ UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_di
 
 std::filesystem::path SiblingPath(const std::filesystem::path& path, std::string_view suffix)
 {
-    const std::filesystem::path clean = core::NormalizeDirectoryPath(path);
+    const std::filesystem::path clean = core::os::NormalizeDirectoryPath(path);
     if (clean.empty())
     {
         return {};
@@ -80,8 +80,8 @@ bool DisjointDirectories(const std::filesystem::path& install_dir,
     }
     const auto overlaps = [](const std::filesystem::path& lhs, const std::filesystem::path& rhs)
     {
-        return lhs == rhs || core::PathIsSameOrInside(lhs, rhs) ||
-               core::PathIsSameOrInside(rhs, lhs);
+        return lhs == rhs || core::os::PathIsSameOrInside(lhs, rhs) ||
+               core::os::PathIsSameOrInside(rhs, lhs);
     };
     return !overlaps(install_dir, new_dir) && !overlaps(install_dir, backup_dir) &&
            !overlaps(new_dir, backup_dir);
@@ -107,7 +107,7 @@ bool RemovePathChecked(const std::filesystem::path& path, std::string& error)
 
 void CleanupLegacyUpdateDirs(const std::filesystem::path& install_dir)
 {
-    const std::filesystem::path clean = core::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path clean = core::os::NormalizeDirectoryPath(install_dir);
     if (clean.empty())
     {
         return;
@@ -157,7 +157,7 @@ bool SafeRelativePath(const std::filesystem::path& relative)
     {
         return false;
     }
-    return core::IsSafeRelativePath(relative.generic_string());
+    return core::fs::IsSafeRelativePath(relative.generic_string());
 }
 
 bool CopyTreeEntry(const std::filesystem::directory_entry& entry,
@@ -169,6 +169,10 @@ bool CopyTreeEntry(const std::filesystem::directory_entry& entry,
     {
         error = "source install contains an unsafe relative path";
         return false;
+    }
+    if (IsProtectedUserPath(relative.generic_string()))
+    {
+        return true;
     }
     const std::filesystem::path destination = target / relative;
     std::error_code ec;
@@ -208,6 +212,21 @@ bool CopyTree(const std::filesystem::path& source, const std::filesystem::path& 
     for (std::filesystem::recursive_directory_iterator it(source, ec), end; !ec && it != end;
          it.increment(ec))
     {
+        const auto relative = it->path().lexically_relative(source);
+        if (!SafeRelativePath(relative))
+        {
+            error = "source install contains an unsafe relative path";
+            return false;
+        }
+        if (IsProtectedUserPath(relative.generic_string()))
+        {
+            if (it->is_directory(ec) && !ec)
+            {
+                it.disable_recursion_pending();
+            }
+            ec.clear();
+            continue;
+        }
         if (!CopyTreeEntry(*it, source, target, error))
         {
             return false;
@@ -312,7 +331,7 @@ void RemoveQuietly(const std::filesystem::path& path) noexcept
 
 UpdateDirectories ResolveUpdateDirectories(const std::filesystem::path& install_dir)
 {
-    const std::filesystem::path clean = core::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path clean = core::os::NormalizeDirectoryPath(install_dir);
     if (clean.empty())
     {
         return {};
@@ -411,6 +430,49 @@ struct CrossDeviceApply
     return {.applied = false, .message = std::move(failure)};
 }
 
+void MoveProtectedEntry(const std::filesystem::path& from, const std::filesystem::path& to,
+                        bool is_dir)
+{
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(from, ec);
+    if (ec || status.type() == std::filesystem::file_type::not_found)
+    {
+        return;
+    }
+    if (std::filesystem::exists(std::filesystem::symlink_status(to, ec)))
+    {
+        return;
+    }
+    ec.clear();
+    std::filesystem::rename(from, to, ec);
+    if (!ec)
+    {
+        return;
+    }
+    std::string copy_error;
+    if (is_dir && std::filesystem::is_directory(status))
+    {
+        (void)CopyTree(from, to, copy_error);
+    }
+    else
+    {
+        (void)CopyRegularEntry(from, to, copy_error);
+    }
+}
+
+void RestoreProtectedUserData(const std::filesystem::path& from_dir,
+                              const std::filesystem::path& to_dir)
+{
+    for (const std::string_view name : kApplyProtectedDirs)
+    {
+        MoveProtectedEntry(from_dir / name, to_dir / name, true);
+    }
+    for (const std::string_view name : kApplyProtectedFiles)
+    {
+        MoveProtectedEntry(from_dir / name, to_dir / name, false);
+    }
+}
+
 UpdateApplyResult AppliedUpdateResult(const std::filesystem::path& install,
                                       const std::filesystem::path& backup)
 {
@@ -444,10 +506,10 @@ UpdateApplyResult PrepareStagedUpdate(const std::filesystem::path& install_dir,
                                       const std::filesystem::path& new_dir,
                                       const std::filesystem::path& backup_dir)
 {
-    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
-    const std::filesystem::path payload = core::NormalizeDirectoryPath(payload_dir);
-    const std::filesystem::path staged = core::NormalizeDirectoryPath(new_dir);
-    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    const std::filesystem::path install = core::os::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path payload = core::os::NormalizeDirectoryPath(payload_dir);
+    const std::filesystem::path staged = core::os::NormalizeDirectoryPath(new_dir);
+    const std::filesystem::path backup = core::os::NormalizeDirectoryPath(backup_dir);
     if (!DisjointDirectories(install, staged, backup))
     {
         return ApplyFailure("invalid update install, staging or backup directory", staged, backup);
@@ -488,9 +550,9 @@ UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
                                        const std::filesystem::path& new_dir,
                                        const std::filesystem::path& backup_dir)
 {
-    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
-    const std::filesystem::path staged = core::NormalizeDirectoryPath(new_dir);
-    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    const std::filesystem::path install = core::os::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path staged = core::os::NormalizeDirectoryPath(new_dir);
+    const std::filesystem::path backup = core::os::NormalizeDirectoryPath(backup_dir);
     std::string prepare_error;
     if (!PrepareCommitDirectories(install, staged, backup, prepare_error))
     {
@@ -514,22 +576,25 @@ UpdateApplyResult CommitPreparedUpdate(const std::filesystem::path& install_dir,
                 ApplyUpdateAcrossDevices(install, staged, std::move(failure));
             if (cross_device.applied)
             {
+                RestoreProtectedUserData(backup, install);
                 return AppliedUpdateResult(install, backup);
             }
             failure = std::move(cross_device.message);
         }
         return RestorePreviousInstall(install, staged, backup, std::move(failure));
     }
+    RestoreProtectedUserData(backup, install);
     return AppliedUpdateResult(install, backup);
 }
 
 UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
                                  const std::filesystem::path& backup_dir)
 {
-    const std::filesystem::path install = core::NormalizeDirectoryPath(install_dir);
-    const std::filesystem::path backup = core::NormalizeDirectoryPath(backup_dir);
+    const std::filesystem::path install = core::os::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path backup = core::os::NormalizeDirectoryPath(backup_dir);
     if (install.empty() || backup.empty() || install == backup ||
-        core::PathIsSameOrInside(install, backup) || core::PathIsSameOrInside(backup, install))
+        core::os::PathIsSameOrInside(install, backup) ||
+        core::os::PathIsSameOrInside(backup, install))
     {
         return ApplyFailure("invalid update install or backup directory", install, backup);
     }
@@ -561,6 +626,7 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
         return ApplyFailure(std::format("could not restore the previous install: {}", ec.message()),
                             install, backup);
     }
+    RestoreProtectedUserData(temp_dir, install);
     RemoveQuietly(temp_dir);
     return UpdateApplyResult{.ok = true,
                              .prepared = false,
@@ -573,7 +639,7 @@ UpdateApplyResult RollbackUpdate(const std::filesystem::path& install_dir,
 
 void MarkExecutable(const std::filesystem::path& path)
 {
-    core::MarkFileExecutable(path);
+    core::os::MarkFileExecutable(path);
 }
 
 } // namespace runtime

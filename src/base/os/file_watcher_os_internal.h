@@ -10,7 +10,7 @@
 
 struct stat;
 
-namespace core::detail
+namespace core::os::detail
 {
 
 using DirVisitFn = void (*)(const std::filesystem::path& abs_dir, bool is_root, void* user);
@@ -28,4 +28,4 @@ using DirVisitFn = void (*)(const std::filesystem::path& abs_dir, bool is_root, 
 
 [[nodiscard]] std::uint64_t StatMtimeNs(const struct stat& st) noexcept;
 
-} // namespace core::detail
+} // namespace core::os::detail

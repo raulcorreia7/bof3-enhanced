@@ -4,6 +4,7 @@
 
 #include "base/math/geometry.h"
 #include "base/math/math.h"
+#include "platform/input/null_input.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,12 @@
 
 namespace platform::input
 {
+int NullPadInputSource::Sample(psx::PadDeviceState& out) const
+{
+    out = {};
+    return 0;
+}
+
 namespace
 {
 using psx::PadToken;
@@ -206,7 +213,7 @@ public:
 
     [[nodiscard]] float Gap() const noexcept { return kGapUnits * m_size; }
 
-    void Run(Row row, core::Vec2 at) noexcept
+    void Run(Row row, core::math::Vec2 at) noexcept
     {
         const float gap = RowGapUnits(row) * m_size;
         for (const TouchControl control : row)
@@ -218,33 +225,33 @@ public:
         }
     }
 
-    void Clusters(const core::Rect& area) noexcept
+    void Clusters(const core::math::Rect& area) noexcept
     {
         const float dpad = kDPadUnits * m_size;
         const float dpad_y = area.y1 - dpad - ((kFaceUnits - kDPadUnits) * kHalf * m_size);
         Set(TouchControl::DPad, {area.x0, dpad_y}, {dpad, dpad});
         const float face = kFaceUnits * m_size;
         const float offset = (face - m_size) * kHalf;
-        const core::Vec2 corner{area.x1 - face, area.y1 - face};
-        const core::Vec2 button{m_size, m_size};
-        Set(TouchControl::Triangle, corner + core::Vec2{offset, 0.0F}, button);
-        Set(TouchControl::Square, corner + core::Vec2{0.0F, offset}, button);
-        Set(TouchControl::Circle, corner + core::Vec2{face - m_size, offset}, button);
-        Set(TouchControl::Cross, corner + core::Vec2{offset, face - m_size}, button);
+        const core::math::Vec2 corner{area.x1 - face, area.y1 - face};
+        const core::math::Vec2 button{m_size, m_size};
+        Set(TouchControl::Triangle, corner + core::math::Vec2{offset, 0.0F}, button);
+        Set(TouchControl::Square, corner + core::math::Vec2{0.0F, offset}, button);
+        Set(TouchControl::Circle, corner + core::math::Vec2{face - m_size, offset}, button);
+        Set(TouchControl::Cross, corner + core::math::Vec2{offset, face - m_size}, button);
     }
 
 private:
-    void Set(TouchControl control, core::Vec2 origin, core::Vec2 extent) noexcept
+    void Set(TouchControl control, core::math::Vec2 origin, core::math::Vec2 extent) noexcept
     {
-        const core::Vec2 end = origin + extent;
-        m_out.rects[Index(control)] = core::Rect{origin.x, origin.y, end.x, end.y};
+        const core::math::Vec2 end = origin + extent;
+        m_out.rects[Index(control)] = core::math::Rect{origin.x, origin.y, end.x, end.y};
     }
 
     TouchLayout& m_out;
     float m_size;
 };
 
-float Fit(core::Vec2 area, float max_size, float row_units, float column_units) noexcept
+float Fit(core::math::Vec2 area, float max_size, float row_units, float column_units) noexcept
 {
     return std::max(0.0F, std::min({max_size, area.x / row_units, area.y / column_units}));
 }
@@ -303,7 +310,7 @@ std::uint32_t ComputeActiveMask(const std::array<bool, kTouchControlCount>& pres
 }
 
 TouchControl RollFaceControl(const TouchLayout& layout, const TouchPadController& pad,
-                             TouchControl current, core::Vec2 position) noexcept
+                             TouchControl current, core::math::Vec2 position) noexcept
 {
     if (!IsFaceButton(current))
     {
@@ -326,11 +333,11 @@ TouchControl RollFaceControl(const TouchLayout& layout, const TouchPadController
     return current;
 }
 
-void ApplyDPadFinger(const core::Rect& pad, core::Vec2 pos, TouchStickMode mode,
-                     core::Vec2& stick_offset, psx::PadDeviceState& state) noexcept
+void ApplyDPadFinger(const core::math::Rect& pad, core::math::Vec2 pos, TouchStickMode mode,
+                     core::math::Vec2& stick_offset, psx::PadDeviceState& state) noexcept
 {
     const float radius = std::max(1.0F, pad.W() * kHalf);
-    const core::Vec2 offset = pos - pad.Centre();
+    const core::math::Vec2 offset = pos - pad.Centre();
     const float length = offset.Length();
     const float dead_radius = kDeadZoneRadiusShare * radius;
     const float clamped_len = std::min(length, radius);
@@ -342,11 +349,11 @@ void ApplyDPadFinger(const core::Rect& pad, core::Vec2 pos, TouchStickMode mode,
     {
         return;
     }
-    const core::Vec2 direction = offset * (1.0F / length);
+    const core::math::Vec2 direction = offset * (1.0F / length);
     if (mode == TouchStickMode::Analog)
     {
         const float mag =
-            core::Clamp((clamped_len - dead_radius) / (radius - dead_radius), 0.0F, 1.0F);
+            core::math::Clamp((clamped_len - dead_radius) / (radius - dead_radius), 0.0F, 1.0F);
         state.left_x = direction.x * mag;
         state.left_y = direction.y * mag;
     }
@@ -375,7 +382,7 @@ void MergeHeldState(psx::PadDeviceState& held, const psx::PadDeviceState& state)
     }
 }
 
-void PlaceStackedRows(TouchLayout& out, float size, const core::Rect& area, Row shortcuts,
+void PlaceStackedRows(TouchLayout& out, float size, const core::math::Rect& area, Row shortcuts,
                       Row system) noexcept
 {
     const float middle = area.Centre().x;
@@ -390,7 +397,7 @@ void PlaceStackedRows(TouchLayout& out, float size, const core::Rect& area, Row 
     place.Run(shortcuts, {middle - (place.Span(shortcuts) * kHalf), y});
 }
 
-void PlaceWideRows(TouchLayout& out, float size, const core::Rect& area, Row shortcuts,
+void PlaceWideRows(TouchLayout& out, float size, const core::math::Rect& area, Row shortcuts,
                    Row system) noexcept
 {
     const float middle = area.Centre().x;
@@ -407,17 +414,18 @@ void PlaceWideRows(TouchLayout& out, float size, const core::Rect& area, Row sho
 
 TouchLayout TouchLayout::Place(const TouchLayoutInput& in) noexcept
 {
-    const float scale = core::Clamp(in.scale, kMinScale, kMaxScale);
+    const float scale = core::math::Clamp(in.scale, kMinScale, kMaxScale);
     const float edge = EdgePointsForPreset(in.layout_preset) * in.units_per_point;
-    core::Rect frame = core::Rect{0.0F, 0.0F, in.size.x, in.size.y}.Deflate(in.safe).Inset(edge);
+    core::math::Rect frame =
+        core::math::Rect{0.0F, 0.0F, in.size.x, in.size.y}.Deflate(in.safe).Inset(edge);
     const float avail_h = std::max(0.0F, frame.y1 - frame.y0);
     const float bottom_lift =
         std::min(BottomLiftPointsForPreset(in.layout_preset) * in.units_per_point,
                  avail_h * kMaxBottomLiftShare);
     frame.y1 = std::max(frame.y0, frame.y1 - bottom_lift);
-    const core::Rect area{frame.x0, frame.y0, std::max(frame.x0, frame.x1),
-                          std::max(frame.y0, frame.y1)};
-    const core::Vec2 extent{area.W(), area.H()};
+    const core::math::Rect area{frame.x0, frame.y0, std::max(frame.x0, frame.x1),
+                                std::max(frame.y0, frame.y1)};
+    const core::math::Vec2 extent{area.W(), area.H()};
     const Row shortcuts = in.shortcuts ? Row(kShellShortcuts) : Row(kPlainShortcuts);
     const Row system = in.shortcuts ? Row(kShellSystem) : Row(kPlainSystem);
     const float shoulders = Units(kLeftShoulders) + Units(kRightShoulders);
@@ -453,7 +461,7 @@ void TouchPadController::Configure(const TouchLayoutInput& in) noexcept
 
 void TouchPadController::SetOpacity(float opacity) noexcept
 {
-    m_base_opacity = core::Clamp(opacity, kMinOpacity, kMaxOpacity);
+    m_base_opacity = core::math::Clamp(opacity, kMinOpacity, kMaxOpacity);
 }
 
 void TouchPadController::SetAutoDim(bool enabled) noexcept
@@ -520,7 +528,7 @@ bool TouchPadController::Pressed(TouchControl control) const noexcept
     return m_pressed[Index(control)];
 }
 
-bool TouchPadController::FingerDown(std::uint64_t id, core::Vec2 position) noexcept
+bool TouchPadController::FingerDown(std::uint64_t id, core::math::Vec2 position) noexcept
 {
     m_idle_sec = 0.0F;
     m_idle_dim = 1.0F;
@@ -545,7 +553,7 @@ bool TouchPadController::FingerDown(std::uint64_t id, core::Vec2 position) noexc
     return false;
 }
 
-bool TouchPadController::TakeFinger(std::uint64_t id, core::Vec2 position) noexcept
+bool TouchPadController::TakeFinger(std::uint64_t id, core::math::Vec2 position) noexcept
 {
     for (std::size_t i = 0U; i < kTouchControlCount; ++i)
     {
@@ -567,7 +575,7 @@ bool TouchPadController::TakeFinger(std::uint64_t id, core::Vec2 position) noexc
     return false;
 }
 
-void TouchPadController::FingerMove(std::uint64_t id, core::Vec2 position) noexcept
+void TouchPadController::FingerMove(std::uint64_t id, core::math::Vec2 position) noexcept
 {
     m_idle_sec = 0.0F;
     m_idle_dim = 1.0F;

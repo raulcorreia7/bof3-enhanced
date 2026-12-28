@@ -35,7 +35,7 @@ constexpr int kFrameLimitFps165 = 165;
 template <typename T>
 bool ParseStrictInt(std::string_view text, T min_val, T max_val, T& out) noexcept
 {
-    const std::string_view trimmed = core::TrimAscii(text);
+    const std::string_view trimmed = core::string::TrimAscii(text);
     if (trimmed.empty())
     {
         return false;
@@ -108,7 +108,8 @@ void ApplySettingOverride(Options& options, std::span<const char* const> args)
 {
     const std::string_view assignment = args[0];
     const auto eq = assignment.find('=');
-    if (eq != std::string_view::npos && core::TrimAscii(assignment.substr(0, eq)) == "disc.path")
+    if (eq != std::string_view::npos &&
+        core::string::TrimAscii(assignment.substr(0, eq)) == "disc.path")
     {
         SetDisc(options, assignment.substr(eq + 1U));
     }
@@ -148,25 +149,25 @@ void ApplyOpeningTierOption(Options& o, std::span<const char* const> a)
 
 void ApplyRendererOption(Options& o, std::span<const char* const> a)
 {
-    const std::string_view mode = core::TrimAscii(a[0]);
-    if (core::EqualsIgnoreCaseAscii(mode, "auto"))
+    const std::string_view mode = core::string::TrimAscii(a[0]);
+    if (core::string::EqualsIgnoreCaseAscii(mode, "auto"))
     {
         o.renderer = "auto";
         return;
     }
-    if (core::EqualsIgnoreCaseAscii(mode, "vulkan"))
+    if (core::string::EqualsIgnoreCaseAscii(mode, "vulkan"))
     {
         o.renderer = "vulkan";
         return;
     }
-    if (core::kSupportsGlesRenderer &&
-        (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
-         core::EqualsIgnoreCaseAscii(mode, "gles") || core::EqualsIgnoreCaseAscii(mode, "opengl")))
+    if (core::kSupportsGlesRenderer && (core::string::EqualsIgnoreCaseAscii(mode, "opengles") ||
+                                        core::string::EqualsIgnoreCaseAscii(mode, "gles") ||
+                                        core::string::EqualsIgnoreCaseAscii(mode, "opengl")))
     {
         o.renderer = "opengles";
         return;
     }
-    if (core::EqualsIgnoreCaseAscii(mode, "software"))
+    if (core::string::EqualsIgnoreCaseAscii(mode, "software"))
     {
         o.renderer = "software";
         return;
@@ -178,7 +179,7 @@ void ApplyRendererOption(Options& o, std::span<const char* const> a)
 
 void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
 {
-    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string mode = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     std::string_view canonical;
     if (mode == "off" || mode == "auto")
     {
@@ -210,7 +211,7 @@ void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
 
 void ApplyPresetOption(Options& o, std::span<const char* const> a)
 {
-    const std::string preset = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string preset = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     std::string_view canonical;
     if (preset == "vanilla" || preset == "enhanced" || preset == "smooth")
     {
@@ -234,7 +235,7 @@ void ApplyPresetOption(Options& o, std::span<const char* const> a)
 
 void ApplyDifficultyOption(Options& o, std::span<const char* const> a)
 {
-    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string mode = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     if (mode != "off" && mode != "balanced" && mode != "dynamic" && mode != "challenge" &&
         mode != "overdrive")
     {
@@ -257,18 +258,18 @@ void ApplyDragonTierOption(Options& o, std::span<const char* const> a)
 
 void ApplyFpsOption(Options& o, std::span<const char* const> a)
 {
-    const std::string val = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string val = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     if (val == "uncapped")
     {
-        o.frame_limit_override = core::kFrameLimitUnlimited;
+        o.frame_limit_override = core::clock::kFrameLimitUnlimited;
         o.set_overrides.emplace_back("video.frame_limit=unlimited");
         return;
     }
     if (val == "30" || val == "60" || val == "90" || val == "120" || val == "144" || val == "240")
     {
         int fps = 0;
-        (void)ParseStrictInt(val, core::kMinExplicitFrameLimitFps, core::kMaxExplicitFrameLimitFps,
-                             fps);
+        (void)ParseStrictInt(val, core::clock::kMinExplicitFrameLimitFps,
+                             core::clock::kMaxExplicitFrameLimitFps, fps);
         o.frame_limit_override = fps;
         o.set_overrides.push_back(std::format("video.frame_limit={}", val));
         return;
@@ -283,7 +284,7 @@ void ApplyFpsOption(Options& o, std::span<const char* const> a)
 
 void ApplyVsyncOption(Options& o, std::span<const char* const> a)
 {
-    const std::string mode = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string mode = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     std::string_view canonical;
     if (mode == "off" || mode == "mailbox")
     {
@@ -307,7 +308,7 @@ void ApplyVsyncOption(Options& o, std::span<const char* const> a)
 
 void ApplyScaleOption(Options& o, std::span<const char* const> a)
 {
-    const std::string val = core::LowerAscii(core::TrimAscii(a[0]));
+    const std::string val = core::string::LowerAscii(core::string::TrimAscii(a[0]));
     unsigned res = 0U;
     if (val == "auto")
     {
@@ -366,7 +367,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Select update channel for this run: stable, beta, or dev", 1,
      [](Options& o, std::span<const char* const> a)
      {
-         const std::string ch = core::LowerAscii(core::TrimAscii(a[0]));
+         const std::string ch = core::string::LowerAscii(core::string::TrimAscii(a[0]));
          if (ch != "stable" && ch != "beta" && ch != "dev")
          {
              o.parse_error = "--update-channel must be one of: stable, beta, dev";
@@ -545,7 +546,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Save a screenshot at these VBlanks; V may be image:NAME+N or display:K+N", 1,
      [](Options& o, std::span<const char* const> a)
      {
-         auto anchors = core::ParseAnchorListStrict(a[0]);
+         auto anchors = core::clock::ParseAnchorListStrict(a[0]);
          if (!anchors)
          {
              o.parse_error = std::format(R"(invalid anchor list "{}" for --shot)", a[0]);
@@ -577,7 +578,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Write the VRAM at these VBlanks (as --shot; {} in FILE becomes each V), then exit", 2,
      [](Options& o, std::span<const char* const> a)
      {
-         auto anchors = core::ParseAnchorListStrict(a[0]);
+         auto anchors = core::clock::ParseAnchorListStrict(a[0]);
          if (!anchors)
          {
              o.parse_error = std::format(R"(invalid anchor list "{}" for --dump-vram)", a[0]);
@@ -1008,7 +1009,7 @@ Options ParseOptions(int argc, char** argv)
 
 std::optional<bool> ParseBoolText(std::string_view text)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(text));
+    const std::string lower = core::string::LowerAscii(core::string::TrimAscii(text));
     if (lower == "true" || lower == "1" || lower == "yes" || lower == "on")
     {
         return true;

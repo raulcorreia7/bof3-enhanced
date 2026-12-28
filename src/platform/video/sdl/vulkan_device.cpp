@@ -1,6 +1,7 @@
 #include "platform/video/sdl/vulkan_device.h"
 
 #include "base/log/log.h"
+#include "base/os/os.h"
 #include "platform/api/video_types.h"
 #include "platform/video/sdl/gpu_policy.h"
 #include "platform/window/host.h"
@@ -277,14 +278,14 @@ bool IsLowPowerIgpuAdapter(const char* name, const char* driver) noexcept
 
 bool IsHandheldGpuHost(const char* name, const char* driver) noexcept
 {
-    return IsHandheldApuAdapter(name, driver) || core::EnvFlagTruthy("SteamDeck");
+    return IsHandheldApuAdapter(name, driver) || core::os::EnvFlagTruthy("SteamDeck");
 }
 
 bool IsGamescopeOrHandheldSession() noexcept
 {
-    return core::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
-           core::EnvFlagTruthy("STEAM_GAMEPADUI") || core::EnvFlagTruthy("SteamDeck") ||
-           core::EnvFlagTruthy("SteamOS");
+    return core::os::EnvFlagTruthy("GAMESCOPE_WAYLAND_DISPLAY") ||
+           core::os::EnvFlagTruthy("STEAM_GAMEPADUI") || core::os::EnvFlagTruthy("SteamDeck") ||
+           core::os::EnvFlagTruthy("SteamOS");
 }
 
 } // namespace platform::gfx

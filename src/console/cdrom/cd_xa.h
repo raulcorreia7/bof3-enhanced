@@ -1,13 +1,13 @@
 #pragma once
 
-#include "console/cdrom/xa_decoder.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
 namespace psx
 {
+
+struct XaVolume;
 
 void XaReset();
 void XaPlay(const std::uint8_t* raw_sector, std::span<const std::uint8_t> pcm = {});

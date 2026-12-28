@@ -4449,7 +4449,7 @@ void TestShaderHotReloadAtomicSwap()
 struct SimdTier
 {
     bool supported;
-    core::CPUFeatureSet features;
+    core::os::CPUFeatureSet features;
     const char* vram_name;
     const char* yuv_name;
     const char* tex_name;
@@ -4569,7 +4569,7 @@ void CheckDecodeRegionSimdTierParity(const SimdParityInputs& in)
 
 void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
 {
-    core::SetCPUFeatures(tier.features);
+    core::os::SetCPUFeatures(tier.features);
     CHECK(std::strcmp(platform::gfx::detail::ActiveVRAMSimdName(), tier.vram_name) == 0);
 #if defined(BOF3_HAS_MPEG1)
     CHECK(std::strcmp(platform::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
@@ -4614,7 +4614,7 @@ void CheckSimdTierParity(const SimdTier& tier, const SimdParityInputs& in)
 
 void TestRuntimeSimdParity()
 {
-    const core::CPUFeatureSet saved = core::CPUFeatures();
+    const core::os::CPUFeatureSet saved = core::os::CPUFeatures();
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     const std::array<SimdTier, 4> tiers = {{
         {true, {}, "scalar", "scalar", "scalar"},
@@ -4644,7 +4644,7 @@ void TestRuntimeSimdParity()
             CheckSimdTierParity(tier, in);
         }
     }
-    core::SetCPUFeatures(saved);
+    core::os::SetCPUFeatures(saved);
 }
 
 } // namespace psx::test

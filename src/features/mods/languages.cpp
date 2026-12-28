@@ -1,10 +1,10 @@
+#include "api/runtime/mod_ui.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/text/strings.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include "platform/api/host_os.h"
-#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <array>
@@ -38,13 +38,13 @@ int MatchLocale(const std::vector<ModPack>& packs, const platform::LocaleInfo& l
     {
         return kAutomatic;
     }
-    std::string prefix = "locale-" + core::LowerAscii(locale.language);
+    std::string prefix = "locale-" + core::string::LowerAscii(locale.language);
     if (prefix == "locale-en")
     {
         return kEnglish;
     }
     prefix += '-';
-    std::string region = core::LowerAscii(locale.country);
+    std::string region = core::string::LowerAscii(locale.country);
     if (prefix == "locale-zh-" && (region == "hk" || region == "mo"))
     {
         region = "tw";
@@ -82,8 +82,8 @@ void MergeLanguageDir(const std::filesystem::path& dir, std::vector<ModPack>& la
     for (auto& pack : DiscoverMods(dir))
     {
         if (!pack.id.starts_with("locale-") || pack.id == "locale-en" ||
-            !ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex,
-                                                  pack.localization_tables))
+            !runtime::ValidateModCatalogUi(pack.localization, pack.font_hex,
+                                           pack.localization_tables))
         {
             continue;
         }
@@ -101,7 +101,7 @@ void MergeLanguageDir(const std::filesystem::path& dir, std::vector<ModPack>& la
 
 int LoadSavedLanguageIndex(const std::filesystem::path& file, const std::vector<ModPack>& languages)
 {
-    const auto stream = core::OpenFile(file, "rb");
+    const auto stream = core::fs::OpenFile(file, "rb");
     if (!stream)
     {
         return kAutomatic;
@@ -168,7 +168,7 @@ bool ModManager::ApplyLanguage(int index)
     if (m_localization != nullptr &&
         !m_localization->ApplyLanguage(
             pack.localization, pack.font_hex, tables, pack.localization_tables,
-            ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf}))
+            runtime::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf}))
     {
         return false;
     }
@@ -191,8 +191,8 @@ bool ModManager::SelectLanguage(int index)
             id = m_languages[static_cast<std::size_t>(index - kFirstLanguage)].id;
         }
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(id.data());
-        if (!core::EnsureParentDir(m_language_file) ||
-            !core::WriteFileAtomic(m_language_file, {bytes, id.size()}))
+        if (!core::fs::EnsureParentDir(m_language_file) ||
+            !core::fs::WriteFileAtomic(m_language_file, {bytes, id.size()}))
         {
             core::Log::Warn("language",
                             "Could not save menu language. Selection applies to this run only.");

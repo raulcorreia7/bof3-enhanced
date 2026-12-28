@@ -3,6 +3,7 @@
 #include "base/log/log.h"
 #include "base/math/math.h"
 #include "base/text/strings.h"
+#include "base/toml/toml_table.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -21,7 +22,6 @@
 #include <format>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -77,7 +77,7 @@ std::optional<std::int64_t> ParseStrictInt64(std::string_view text) noexcept
 
 int ChoiceValueFromString(const SettingSpec& spec, std::string_view raw)
 {
-    const std::string trimmed = core::LowerAscii(core::TrimAscii(raw));
+    const std::string trimmed = core::string::LowerAscii(core::string::TrimAscii(raw));
     if (const int matched = MatchChoiceString(trimmed, spec); matched >= 0)
     {
         return matched;
@@ -113,7 +113,7 @@ int NormalizedIntValue(std::int64_t raw, const SettingSpec& spec)
         return spec.normalize_int(raw);
     }
     return static_cast<int>(
-        core::Clamp<std::int64_t>(raw, SettingHardIntMin(spec), SettingHardIntMax(spec)));
+        core::math::Clamp<std::int64_t>(raw, SettingHardIntMin(spec), SettingHardIntMax(spec)));
 }
 
 std::string DottedPath(std::string_view section, std::string_view key)
@@ -706,7 +706,7 @@ void WriteScalarSettingToTOML(toml::table& section, const SettingSpec& spec,
         if (spec.get_float != nullptr)
         {
             const float value =
-                core::Clamp(spec.get_float(settings), spec.float_min, spec.float_max);
+                core::math::Clamp(spec.get_float(settings), spec.float_min, spec.float_max);
             section.insert_or_assign(SettingConfigKey(spec), static_cast<double>(value));
         }
         break;
@@ -853,9 +853,7 @@ toml::table BuildCanonicalDefaultTable()
 
 std::string SerializeTable(const toml::table& table)
 {
-    std::ostringstream out;
-    out << table << '\n';
-    return out.str();
+    return core::toml::SerializeTable(table, core::toml::StringQuoteStyle::PreferLiteral);
 }
 
 bool WriteTableFile(const std::filesystem::path& file, const toml::table& table)
@@ -864,7 +862,7 @@ bool WriteTableFile(const std::filesystem::path& file, const toml::table& table)
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size());
     std::string error;
-    if (core::WriteFileAtomic(file, bytes, &error))
+    if (core::fs::WriteFileAtomic(file, bytes, &error))
     {
         return true;
     }
@@ -948,7 +946,7 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
                        std::string* error_out)
 {
     // A numeric choice name such as the 1080p movie tier can differ from its stored ID.
-    const int value = MatchChoiceString(core::LowerAscii(trimmed), spec);
+    const int value = MatchChoiceString(core::string::LowerAscii(trimmed), spec);
     if (value >= 0)
     {
         spec.set_int(settings, value);
@@ -966,13 +964,13 @@ bool AssignFloatValue(const SettingSpec& spec, std::string_view trimmed, Setting
                       std::string* error_out)
 {
     const auto val =
-        spec.set_float != nullptr ? core::ParseFiniteFloat<float>(trimmed) : std::nullopt;
+        spec.set_float != nullptr ? core::string::ParseFiniteFloat<float>(trimmed) : std::nullopt;
     if (!val)
     {
         return SetAssignmentError(
             error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
     }
-    spec.set_float(settings, core::Clamp(*val, spec.float_min, spec.float_max));
+    spec.set_float(settings, core::math::Clamp(*val, spec.float_min, spec.float_max));
     return true;
 }
 
@@ -1126,7 +1124,7 @@ bool SaveSortOrders(const std::filesystem::path& file, std::span<const int> orde
 
 int MatchSettingChoiceToken(const SettingSpec& spec, std::string_view text)
 {
-    return MatchChoiceString(core::LowerAscii(core::TrimAscii(text)), spec);
+    return MatchChoiceString(core::string::LowerAscii(core::string::TrimAscii(text)), spec);
 }
 
 int MatchSettingChoiceIntValue(const SettingSpec& spec, std::int64_t raw)
@@ -1139,7 +1137,7 @@ bool SaveSettings(const std::filesystem::path& file, const Settings& settings,
 {
     Settings normalized = settings;
     constexpr int kMaxHUDMode = 2;
-    normalized.metrics_hud_mode = core::Clamp(normalized.metrics_hud_mode, 0, kMaxHUDMode);
+    normalized.metrics_hud_mode = core::math::Clamp(normalized.metrics_hud_mode, 0, kMaxHUDMode);
     return UpdateSettingsFile(file,
                               [&](toml::table& table)
                               {
@@ -1192,13 +1190,13 @@ bool ApplySettingAssignment(Settings& settings, std::string_view assignment, std
         return SetAssignmentError(error_out,
                                   std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
     }
-    const std::string_view key = core::TrimAscii(assignment.substr(0U, eq));
+    const std::string_view key = core::string::TrimAscii(assignment.substr(0U, eq));
     if (IsRetiredSettingKey(key))
     {
         return true;
     }
     const std::string_view raw_val = assignment.substr(eq + 1U);
-    const std::string_view trimmed = core::TrimAscii(raw_val);
+    const std::string_view trimmed = core::string::TrimAscii(raw_val);
     const SettingSpec* spec = FindSetting(key);
     if (spec == nullptr)
     {
@@ -1252,9 +1250,8 @@ bool FormatTomlLeafAssignment(const toml::node& node, std::string& out)
     }
     if (const auto* arr = node.as_array())
     {
-        std::ostringstream ss;
-        ss << *arr;
-        out = ss.str();
+        out.clear();
+        core::toml::AppendArray(out, *arr, core::toml::StringQuoteStyle::PreferLiteral);
         return true;
     }
     return false;
@@ -1400,7 +1397,7 @@ bool LoadPresetFile(const std::filesystem::path& file, Settings& settings, std::
                                   std::format(R"(preset file "{}" not found)", file.string()));
     }
     std::string error;
-    const auto bytes = core::ReadFileBytes(file, &error);
+    const auto bytes = core::fs::ReadFileBytes(file, &error);
     if (!bytes)
     {
         return SetAssignmentError(

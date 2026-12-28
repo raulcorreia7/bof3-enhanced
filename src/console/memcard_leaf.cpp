@@ -65,7 +65,7 @@ std::uint8_t* LeafSlotFrame(std::span<std::uint8_t> card, int slot) noexcept
 
 bool ValidFrameChecksum(const std::uint8_t* frame) noexcept
 {
-    return frame[kFrameChecksumOffset] == core::XorChecksum({frame, kFrameChecksumOffset});
+    return frame[kFrameChecksumOffset] == core::math::XorChecksum({frame, kFrameChecksumOffset});
 }
 
 constexpr bool IsValidChainState(std::uint32_t state, bool is_first) noexcept
@@ -133,14 +133,14 @@ std::size_t TraceSlotChain(std::span<const std::uint8_t> card, int first_slot,
         {
             break;
         }
-        const std::uint32_t state = core::ReadLe32(frame);
+        const std::uint32_t state = core::endian::ReadLe32(frame);
         if (!IsValidChainState(state, count == 0U))
         {
             break;
         }
         visited |= bit;
         out[count++] = slot;
-        const std::uint16_t next = core::ReadLe16(frame + kDirNextOffset);
+        const std::uint16_t next = core::endian::ReadLe16(frame + kDirNextOffset);
         if (next == kNextBlockEnd || state == kBlockStateInUseLast)
         {
             break;
@@ -158,7 +158,7 @@ bool CanReuseSlot(std::span<const std::uint8_t> card, int slot, std::uint32_t ow
         return true;
     }
     const std::uint8_t* frame = LeafSlotFrame(card, slot);
-    return frame != nullptr && (core::ReadLe32(frame) & kBlockStateMask) == kBlockStateFree;
+    return frame != nullptr && (core::endian::ReadLe32(frame) & kBlockStateMask) == kBlockStateFree;
 }
 
 std::size_t CollectWritableSlots(std::span<const std::uint8_t> card, int first_slot,
@@ -195,8 +195,9 @@ std::uint32_t SlotMaskOf(std::span<const int> slots) noexcept
 
 bool IsMemCardExtension(std::string_view ext) noexcept
 {
-    return core::EqualsIgnoreCaseAscii(ext, ".mcr") || core::EqualsIgnoreCaseAscii(ext, ".mcd") ||
-           core::EqualsIgnoreCaseAscii(ext, ".srm");
+    return core::string::EqualsIgnoreCaseAscii(ext, ".mcr") ||
+           core::string::EqualsIgnoreCaseAscii(ext, ".mcd") ||
+           core::string::EqualsIgnoreCaseAscii(ext, ".srm");
 }
 
 bool IsMemCardPath(const std::filesystem::path& path)
@@ -206,7 +207,7 @@ bool IsMemCardPath(const std::filesystem::path& path)
 
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame)
 {
-    return core::XorChecksum(frame.first<kFrameChecksumOffset>());
+    return core::math::XorChecksum(frame.first<kFrameChecksumOffset>());
 }
 
 bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept
@@ -261,7 +262,7 @@ void FormatBlankMemCard(std::vector<std::uint8_t>& card)
 bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept
 {
     const std::uint8_t* frame = LeafSlotFrame(card, slot);
-    return frame != nullptr && core::ReadLe32(frame) == kBlockStateInUseFirst;
+    return frame != nullptr && core::endian::ReadLe32(frame) == kBlockStateInUseFirst;
 }
 
 bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept
@@ -271,10 +272,10 @@ bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexc
     {
         return false;
     }
-    const std::uint32_t state = core::ReadLe32(frame);
+    const std::uint32_t state = core::endian::ReadLe32(frame);
     const bool free_state = (state & kBlockStateMask) == kBlockStateFree;
-    const bool single_block =
-        state == kBlockStateInUseFirst && core::ReadLe16(frame + kDirNextOffset) == kNextBlockEnd;
+    const bool single_block = state == kBlockStateInUseFirst &&
+                              core::endian::ReadLe16(frame + kDirNextOffset) == kNextBlockEnd;
     return free_state || single_block;
 }
 

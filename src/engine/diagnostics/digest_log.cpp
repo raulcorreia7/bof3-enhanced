@@ -42,7 +42,7 @@ bool DigestLogger::Open(const std::filesystem::path& file)
         std::error_code ec;
         std::filesystem::create_directories(parent, ec);
     }
-    m_log = core::OpenFile(file, "w");
+    m_log = core::fs::OpenFile(file, "w");
     if (!m_log)
     {
         core::Log::Error("digest", "cannot write the digest log \"{}\"", file.string());

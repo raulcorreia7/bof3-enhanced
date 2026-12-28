@@ -119,7 +119,7 @@
 
 #define CORE_ALIGN_N(n) alignas(n)
 
-namespace core
+namespace core::os
 {
 
 using CrashHandlerFn = void (*)(const char* reason, std::span<const std::uintptr_t> stack);
@@ -235,7 +235,7 @@ struct SymbolizeResult
                                                          std::uintptr_t module_base,
                                                          std::span<const std::uintptr_t> addresses);
 
-} // namespace core
+} // namespace core::os
 
 namespace platform::memory
 {
@@ -261,7 +261,7 @@ void VirtualRelease(void* ptr, std::size_t bytes) noexcept;
 
 } // namespace platform::memory
 
-namespace core
+namespace core::os
 {
 
 [[nodiscard]] std::string_view SharedLibraryExtension() noexcept;
@@ -275,26 +275,17 @@ namespace core
     return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
 }
 
-/// Resolve lexical path elements and remove trailing directory separators so sibling paths such
-/// as INSTALL_DIR.update-staging never land inside INSTALL_DIR when a base path includes one.
 [[nodiscard]] std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& path);
-
-/// True when child names the same directory as parent or lies inside it.
 [[nodiscard]] bool PathIsSameOrInside(const std::filesystem::path& parent,
                                       const std::filesystem::path& child) noexcept;
-
-/// Create the directory if needed and verify a regular file can be written inside it.
 [[nodiscard]] bool EnsureDirectoryWritable(const std::filesystem::path& directory,
                                            std::string* error_out = nullptr);
-
-/// Create a fresh unique directory under parent. Parent must already exist or be creatable.
 [[nodiscard]] bool CreateUniqueDirectory(const std::filesystem::path& parent,
                                          std::string_view prefix, std::filesystem::path& out,
                                          std::string* error_out = nullptr);
 
 void RemoveDirectoryQuietly(const std::filesystem::path& path) noexcept;
 
-/// Internal CLI flag emitted when the game binary runs as its own out-of-process update helper.
 inline constexpr std::string_view kUpdateHelperFlag = "--bof3-update-helper";
 
 struct SelfUpdateRequest
@@ -309,80 +300,81 @@ struct SelfUpdateRequest
     std::vector<std::string> relaunch_args;
 };
 
-/// Copy the running executable into a writable temp folder and launch it detached in helper mode.
-/// The helper waits for this process to exit, backs up the install, swaps the prepared directory,
-/// rolls back on failure, cleans stale directories, and relaunches the updated executable.
 [[nodiscard]] bool ScheduleSelfUpdate(const SelfUpdateRequest& request,
                                       std::string* error_out = nullptr);
-
-/// True when argv selects the out-of-process update helper mode.
-/// Start a replacement process without waiting for it. `args` excludes argv[0].
 [[nodiscard]] bool LaunchProcessDetached(const std::filesystem::path& executable,
                                          const std::vector<std::string>& args,
                                          std::string* error_out = nullptr);
-
 [[nodiscard]] bool IsUpdateHelperInvocation(int argc, char** argv) noexcept;
-
-/// Run the self-invoked update helper; call before loading game modules or initializing SDL.
 [[nodiscard]] int RunUpdateHelper(int argc, char** argv) noexcept;
 
 using MainLoopStepFn = bool (*)(void* user_data);
 
-/// Drive a frame callback until it returns false (yields to requestAnimationFrame on WebAssembly).
 void RunMainLoopPlatform(MainLoopStepFn step, void* user_data);
-
-/// Mount persistent save storage (IDBFS on WebAssembly; no-op on native platforms).
 void MountPersistentSavesPlatform(std::string_view mount_path);
-
-/// Flush buffered persistent saves (IDBFS syncfs on WebAssembly; no-op on native platforms).
 void FlushPersistentSavesPlatform();
-
-/// Configure the current thread for low-jitter interactive frame pacing (zero privilege).
 void ConfigureCurrentThreadForPacing() noexcept;
-
-/// Configure the current thread for low-power background work (timer coalescing / E-core QoS).
 void ConfigureCurrentThreadForBackground() noexcept;
-
-/// Adaptive coarse-sleep + short spin-tail for sub-100us frame pacing without constant busy-wait.
 void SleepPreciseNs(std::int64_t sleep_ns) noexcept;
-
-/// Logical hardware threads available to this process (honoring Linux affinity and cgroup quotas).
 [[nodiscard]] unsigned int AvailableHardwareThreads() noexcept;
-
-/// Open a file read-only as a raw OS file descriptor (-1 on failure).
 [[nodiscard]] int OpenReadFileRaw(const std::filesystem::path& path) noexcept;
-
-/// Read bytes from a raw OS file descriptor (-1 on error, 0 on EOF).
 [[nodiscard]] std::ptrdiff_t ReadBytesRaw(int fd, std::span<std::uint8_t> out) noexcept;
-
-/// Seek a raw OS file descriptor back to byte offset 0.
 void RewindFdRaw(int fd) noexcept;
-
-/// Duplicate a raw OS file descriptor (-1 on failure).
 [[nodiscard]] int DupFdRaw(int fd) noexcept;
-
-/// Set executable permission bits on a regular file (no-op on Windows/Wasm).
 void MarkFileExecutable(const std::filesystem::path& path) noexcept;
-
-/// Block until a raw OS file descriptor is readable (returns false if polling is unsupported).
 [[nodiscard]] bool WaitFdReadable(int fd) noexcept;
-
-/// Return the directory containing the shared object/module that owns `address` (empty if unknown).
 [[nodiscard]] std::filesystem::path ModuleDirectoryForAddress(const void* address);
-
-/// Read raw Linux `/proc/self/fdinfo/*` texts for open `/dev/dri/*` descriptors (empty on
-/// non-Linux).
 [[nodiscard]] std::vector<std::string> ReadDrmFdinfoTexts();
-
-/// Side-effect-free OS user data directory for `app_name` (does not create directories).
 [[nodiscard]] std::filesystem::path UserDataDirectory(std::string_view app_name);
-
-/// Side-effect-free OS local cache/temp directory for `app_name` (does not create directories).
 [[nodiscard]] std::filesystem::path LocalCacheDirectory(std::string_view app_name);
-
-/// Resolve a bundled shared library next to `executable_path` (or bare Android SONAME).
 [[nodiscard]] std::filesystem::path
 ResolveBundledSharedLibraryPath(const std::filesystem::path& executable_path,
                                 std::string_view stem);
 
-}
+} // namespace core::os
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using os::AvailableHardwareThreads;
+using os::ConfigureCurrentThreadForBackground;
+using os::ConfigureCurrentThreadForPacing;
+using os::CreateUniqueDirectory;
+using os::EnsureDirectoryWritable;
+using os::EnvFlagTruthy;
+using os::FlushPersistentSavesPlatform;
+using os::GetEnv;
+using os::InstallCrashHandlers;
+using os::IsStderrTty;
+using os::IsUpdateHelperInvocation;
+using os::LaunchProcessDetached;
+using os::LocalCacheDirectory;
+using os::LocalTimePlatform;
+using os::MainExecutablePath;
+using os::MountPersistentSavesPlatform;
+using os::NormalizeDirectoryPath;
+using os::OpenFilePlatform;
+using os::OpenPrivateWriteFilePlatform;
+using os::PathIsSameOrInside;
+using os::ProcessBinaryInfo;
+using os::ReadBinaryBuildID;
+using os::ReadDrmFdinfoTexts;
+using os::ReadProcessBinaryInfo;
+using os::ReadProcessCountersPlatform;
+using os::ReadRegularFileStamp;
+using os::RecordObservedThread;
+using os::RemoveDirectoryQuietly;
+using os::ReplaceFileAtomicPlatform;
+using os::ResolveBundledSharedLibraryPath;
+using os::RunMainLoopPlatform;
+using os::RunUpdateHelper;
+using os::ScheduleSelfUpdate;
+using os::SeekFilePlatform;
+using os::SelfUpdateRequest;
+using os::SharedLibraryExtension;
+using os::SharedLibraryFilename;
+using os::SleepPreciseNs;
+using os::UninstallCrashHandlers;
+using os::UserDataDirectory;
+using os::WallClockSecondsPlatform;
+} // namespace core

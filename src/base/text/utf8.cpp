@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace core
+namespace core::string
 {
 namespace
 {
@@ -151,4 +151,4 @@ void RemoveLastUTF8Codepoint(std::string_view& text) noexcept
     text.remove_suffix(text.size() - idx);
 }
 
-} // namespace core
+} // namespace core::string

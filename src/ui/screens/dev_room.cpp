@@ -1,6 +1,7 @@
 #include "ui/screens/dev_room.h"
 
 #include "base/math/geometry.h"
+#include "base/math/math.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "platform/api/events.h"
@@ -216,8 +217,9 @@ float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& 
     DrawUIText(c, {warn_x, y + (title_size - font * 0.9F) * 0.55F}, font * 0.9F, ui_theme.danger,
                1.0F, warning, ui_theme);
     y += font * 1.75F;
-    const int room_idx = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
-    const int tab_idx = std::clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1);
+    const int room_idx =
+        core::math::Clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
+    const int tab_idx = core::math::Clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1);
     if (!st.InMapView())
     {
         const std::string crumb = std::format(
@@ -268,7 +270,7 @@ void DrawTabStrip(const Canvas& c, const DevRoomState& st, const Rect& area,
 {
     const float tab_font = font * 0.95F;
     const float radius = font * 0.35F;
-    const int room = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
+    const int room = core::math::Clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const auto tabs = TabsForRoom(room);
     const int count = CountRoomTabs(tabs);
     if (count <= 0)
@@ -578,7 +580,7 @@ void DrawMapInfoPanel(const Canvas& c, const DevRoomState& st, const Rect& info_
     float ty = info_rect.y0 + pad;
     const float tx = info_rect.x0 + pad;
     const float max_w = info_rect.W() - pad * 2.0F;
-    const int room = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
+    const int room = core::math::Clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const RoomInfo& info = kRoomInfo[static_cast<std::size_t>(room)];
     const Rect label_pill{tx, ty - font * 0.1F,
                           tx + MeasureUIText(c, "HALL", font * 0.75F, ui_theme).x + font * 0.9F,
@@ -733,7 +735,7 @@ void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left,
     const float list_top = search_rect.y1 + pad * 0.6F;
     const float list_bottom = left.y1 - pad * 0.6F;
     const float row_h = std::max(font * 1.42F, (list_bottom - list_top) / kDevRoomVisibleRows);
-    const int start = std::clamp(
+    const int start = core::math::Clamp(
         st.list_scroll, 0, std::max(0, static_cast<int>(st.visible.size()) - kDevRoomVisibleRows));
     for (int i = 0; i < kDevRoomVisibleRows; ++i)
     {
@@ -946,7 +948,8 @@ void DevRoomScroll(DevRoomState& st, const runtime::DevRoom& svc, int delta)
     {
         return;
     }
-    st.list_cursor = std::clamp(st.list_cursor + delta, 0, static_cast<int>(st.visible.size()) - 1);
+    st.list_cursor =
+        core::math::Clamp(st.list_cursor + delta, 0, static_cast<int>(st.visible.size()) - 1);
     KeepCursorVisible(st);
     RefreshSelection(st, svc);
 }
@@ -1083,7 +1086,8 @@ void HandleActionCursorMove(DevRoomState& st, NavMask nav, OverlayState& ov)
     }
     else
     {
-        next = std::clamp(st.action_cursor + VerticalNavDelta(nav, kDevRoomPageStep), 0, last);
+        next =
+            core::math::Clamp(st.action_cursor + VerticalNavDelta(nav, kDevRoomPageStep), 0, last);
     }
     if (next != st.action_cursor)
     {
@@ -1144,7 +1148,8 @@ bool UpdateDevRoomActionFocus(DevRoomState& st, NavMask nav, bool back, bool con
     {
         return false;
     }
-    st.action_cursor = std::clamp(st.action_cursor, 0, static_cast<int>(st.actions.size()) - 1);
+    st.action_cursor =
+        core::math::Clamp(st.action_cursor, 0, static_cast<int>(st.actions.size()) - 1);
     const int prev_cursor = st.action_cursor;
     HandleActionCursorMove(st, nav, ov);
     constexpr NavMask kVerticalMask = Bit(NavKey::Up) | Bit(NavKey::Down) |
@@ -1210,7 +1215,8 @@ void UpdateDevRoomListNav(DevRoomState& st, NavMask nav, bool confirm, const run
     }
     else
     {
-        target = std::clamp(st.list_cursor + VerticalNavDelta(nav, kDevRoomVisibleRows), 0, last);
+        target =
+            core::math::Clamp(st.list_cursor + VerticalNavDelta(nav, kDevRoomVisibleRows), 0, last);
     }
     if (target != st.list_cursor)
     {

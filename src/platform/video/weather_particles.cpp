@@ -1001,7 +1001,7 @@ constexpr auto kKindAliases = std::to_array<KindAlias>({
 
 std::optional<WeatherPreset> FindWeatherPreset(std::string_view name) noexcept
 {
-    const std::string lower = core::LowerAscii(name);
+    const std::string lower = core::string::LowerAscii(name);
     if (lower == "petals")
     {
         return WeatherPreset::Leaves;
@@ -1048,7 +1048,7 @@ std::string_view WeatherPresetName(WeatherPreset preset) noexcept
 
 std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept
 {
-    const std::string lower = core::LowerAscii(name);
+    const std::string lower = core::string::LowerAscii(name);
     for (const auto& entry : kKindAliases)
     {
         if (lower == entry.name)

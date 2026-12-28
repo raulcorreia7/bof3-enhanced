@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,15 +15,11 @@
 
 namespace runtime
 {
+class IModCanvas;
+class IModLocalization;
 struct DevRoomExtension;
 struct DevRoomWorldExtension;
 } // namespace runtime
-
-namespace ui
-{
-class Canvas;
-class LocalizationLayers;
-} // namespace ui
 
 namespace modding
 {
@@ -112,7 +109,7 @@ class ScriptSession final
 {
 public:
     explicit ScriptSession(const modding::ScriptBridge& bridge,
-                           std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
+                           std::shared_ptr<runtime::IModLocalization> localization = nullptr);
     ~ScriptSession();
     ScriptSession(const ScriptSession&) = delete;
     ScriptSession& operator=(const ScriptSession&) = delete;
@@ -123,8 +120,10 @@ public:
     void Load(ModManager& manager, std::uint32_t seed);
     void Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed);
     void Action(std::string_view id, std::size_t setting);
-    void Render(const ui::Canvas& canvas) const;
+    void Render(const runtime::IModCanvas& canvas) const;
     void SaveStorage();
+    [[nodiscard]] std::vector<std::byte> SerializeModStorage() const;
+    bool RestoreModStorage(std::span<const std::byte> blob);
 
     [[nodiscard]] bool Visible() const;
     [[nodiscard]] std::uint16_t ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept;

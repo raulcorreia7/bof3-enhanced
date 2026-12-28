@@ -47,7 +47,7 @@ struct MemCardEntry
 
 struct CachedCardFile
 {
-    core::RegularFileStamp stamp{};
+    core::os::RegularFileStamp stamp{};
     int used_blocks = 0;
     std::uint64_t seen_gen = 0U;
 };
@@ -86,7 +86,7 @@ int CountUsedCardBlocks(const std::filesystem::path& path, std::uintmax_t file_s
     {
         return 0;
     }
-    const core::memory::UniqueFile file = core::OpenFile(path, "rb");
+    const core::memory::UniqueFile file = core::fs::OpenFile(path, "rb");
     if (!file)
     {
         return 0;
@@ -104,7 +104,7 @@ int CountUsedCardBlocks(const std::filesystem::path& path, std::uintmax_t file_s
     for (std::size_t slot = 1U; slot <= psx::kMemCardSlotCount; ++slot)
     {
         const std::uint8_t* frame = header.data() + (slot * psx::kMemCardFrameSize);
-        used += core::ReadLe32(frame) == kMemCardBlockInUseFirst ? 1 : 0;
+        used += core::endian::ReadLe32(frame) == kMemCardBlockInUseFirst ? 1 : 0;
     }
     return used;
 }
@@ -154,7 +154,7 @@ ListMemoryCardImages(OverlayState& ov, const std::filesystem::path& dir, const S
     const std::uint64_t gen = ++cache.generation;
     std::size_t seen_count = 0U;
     std::error_code ec;
-    if (!dir.empty() && std::filesystem::is_directory(dir, ec) && !ec)
+    if (!dir.empty() && core::fs::IsDirectory(dir))
     {
         std::filesystem::directory_iterator it(dir, ec);
         const std::filesystem::directory_iterator end;
@@ -165,8 +165,8 @@ ListMemoryCardImages(OverlayState& ov, const std::filesystem::path& dir, const S
             {
                 continue;
             }
-            core::RegularFileStamp stamp{};
-            if (!core::ReadRegularFileStamp(entry.path(), stamp))
+            core::os::RegularFileStamp stamp{};
+            if (!core::os::ReadRegularFileStamp(entry.path(), stamp))
             {
                 continue;
             }
@@ -205,12 +205,10 @@ ListMemoryCardImages(OverlayState& ov, const std::filesystem::path& dir, const S
 std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view stem,
                              std::string_view slot1 = {}, std::string_view slot2 = {})
 {
-    std::error_code ec;
     for (std::uint64_t i = 1U;; ++i)
     {
         const std::string cand = std::format("{}{}.mcr", stem, i);
-        if (cand != slot1 && cand != slot2 &&
-            (dir.empty() || !std::filesystem::exists(dir / cand, ec)))
+        if (cand != slot1 && cand != slot2 && (dir.empty() || !core::fs::Exists(dir / cand)))
         {
             return cand;
         }
@@ -221,7 +219,7 @@ void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const st
                     std::span<const std::uint8_t> data, const std::string& ok_msg,
                     const std::string& fail_msg)
 {
-    const bool ok = core::WriteFileAtomic(dir / name, data);
+    const bool ok = core::fs::WriteFileAtomic(dir / name, data);
     if (ok)
     {
         InvalidateCardListCache(ov);
@@ -254,7 +252,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
     const std::string safe_src = psx::DiskCardStore::NormalizeCardName(0, src_name);
     dst_name =
         NextFreeCardName(dir, std::filesystem::path(safe_src).stem().generic_string() + "_copy");
-    if (const auto bytes = core::ReadFileBytes(dir / safe_src, nullptr, psx::kMemCardSize))
+    if (const auto bytes = core::fs::ReadFileBytes(dir / safe_src, nullptr, psx::kMemCardSize))
     {
         if (!psx::IsMemCardImage(*bytes))
         {
@@ -456,7 +454,7 @@ void RunSaveStateGridAction(OverlayState& ov, int card_index, int action)
                                                                          DoDeleteSlot};
     const int slot = card_index + 1;
     ov.active_slot = slot;
-    kOps[static_cast<std::size_t>(core::Clamp(action, 0, 2))](ov, slot);
+    kOps[static_cast<std::size_t>(core::math::Clamp(action, 0, 2))](ov, slot);
 }
 
 void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context)

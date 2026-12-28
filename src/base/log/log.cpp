@@ -94,11 +94,11 @@ struct LogSlot
 
 bool ColorWanted()
 {
-    if (!IsStderrTty())
+    if (!core::os::IsStderrTty())
     {
         return false;
     }
-    const char* no_color = core::GetEnv("NO_COLOR");
+    const char* no_color = core::os::GetEnv("NO_COLOR");
     return no_color == nullptr || *no_color == '\0';
 }
 
@@ -113,7 +113,7 @@ std::string FormatStamp(std::int64_t epoch_ms)
     const auto seconds = static_cast<std::time_t>(epoch_ms / kMillisecondsPerSecond);
     const int millis = static_cast<int>(epoch_ms % kMillisecondsPerSecond);
     std::tm local{};
-    if (!LocalTimePlatform(seconds, local))
+    if (!core::os::LocalTimePlatform(seconds, local))
     {
         return "00:00:00.000";
     }
@@ -480,13 +480,13 @@ bool ApplySingleChannelToken(std::string_view token, std::string* error_out)
     LogLevel lvl = LogLevel::Debug;
     if (token.starts_with('-'))
     {
-        ch = TrimAscii(token.substr(1U));
+        ch = string::TrimAscii(token.substr(1U));
         lvl = LogLevel::Off;
     }
     else if (const std::size_t sep = token.find_first_of("=:"); sep != std::string_view::npos)
     {
-        ch = TrimAscii(token.substr(0U, sep));
-        const std::string rhs = LowerAscii(TrimAscii(token.substr(sep + 1U)));
+        ch = string::TrimAscii(token.substr(0U, sep));
+        const std::string rhs = string::LowerAscii(string::TrimAscii(token.substr(sep + 1U)));
         if (rhs == "default" || rhs == "reset")
         {
             Log::ClearChannelLevel(ch);
@@ -511,7 +511,7 @@ bool ApplySingleChannelToken(std::string_view token, std::string* error_out)
 
 std::optional<Log::Level> Log::ParseLevel(std::string_view name)
 {
-    const std::string lower = LowerAscii(TrimAscii(name));
+    const std::string lower = string::LowerAscii(string::TrimAscii(name));
     for (std::size_t i = 0U; i < kNames.size(); ++i)
     {
         if (lower == kNames[i])
@@ -524,7 +524,7 @@ std::optional<Log::Level> Log::ParseLevel(std::string_view name)
 
 std::optional<Log::Level> Log::ParseChannelLevel(std::string_view name)
 {
-    const std::string lower = LowerAscii(TrimAscii(name));
+    const std::string lower = string::LowerAscii(string::TrimAscii(name));
     if (lower == "off" || lower == "none")
     {
         return Level::Off;
@@ -536,8 +536,8 @@ Log::Level Log::Shift(Level level, int steps)
 {
     const int min_lvl = static_cast<int>(Level::Error);
     const int max_lvl = static_cast<int>(Level::Trace);
-    const int base = core::Clamp(static_cast<int>(level), min_lvl, max_lvl);
-    return static_cast<Level>(core::Clamp(base + steps, min_lvl, max_lvl));
+    const int base = core::math::Clamp(static_cast<int>(level), min_lvl, max_lvl);
+    return static_cast<Level>(core::math::Clamp(base + steps, min_lvl, max_lvl));
 }
 
 void Log::SetLevel(Level level)
@@ -556,7 +556,7 @@ void Log::SetChannelLevel(std::string_view channel, Level level)
     {
         return;
     }
-    const std::string lower = LowerAscii(channel);
+    const std::string lower = string::LowerAscii(channel);
     const std::scoped_lock guard(s_channels.lock);
     const int idx = FindChannelLocked(lower);
     if (idx >= 0)
@@ -582,7 +582,7 @@ void Log::SetChannelLevel(std::string_view channel, Level level)
 
 void Log::ClearChannelLevel(std::string_view channel)
 {
-    const std::string lower = LowerAscii(channel);
+    const std::string lower = string::LowerAscii(channel);
     const std::scoped_lock guard(s_channels.lock);
     const int idx = FindChannelLocked(lower);
     if (idx >= 0)
@@ -607,9 +607,9 @@ void Log::ClearChannelLevels()
 bool Log::ApplyChannelSpec(std::string_view spec, std::string* error_out)
 {
     bool ok = true;
-    for (const std::string_view chunk : SplitTrimmed(spec, ','))
+    for (const std::string_view chunk : string::SplitTrimmed(spec, ','))
     {
-        for (const std::string_view token : SplitTrimmed(chunk, ';'))
+        for (const std::string_view token : string::SplitTrimmed(chunk, ';'))
         {
             if (!ApplySingleChannelToken(token, error_out))
             {
@@ -631,7 +631,7 @@ Log::Level Log::EffectiveChannelLevel(std::string_view channel) noexcept
     for (std::size_t i = 0U; i < n; ++i)
     {
         const ChannelOverride& e = s_channels.entries[i];
-        if (EqualsIgnoreCaseAscii(std::string_view(e.name.data(), e.len), channel))
+        if (string::EqualsIgnoreCaseAscii(std::string_view(e.name.data(), e.len), channel))
         {
             const int ov = e.level.load(std::memory_order_relaxed);
             if (ov != kInheritGlobalLevel)

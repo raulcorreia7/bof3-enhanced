@@ -28,14 +28,14 @@ bool NeedsExtraction(const std::filesystem::path& stamp_file, std::string_view e
     {
         return true;
     }
-    const auto existing = core::ReadFileBytes(stamp_file, nullptr, kMaxStampBytes);
+    const auto existing = core::fs::ReadFileBytes(stamp_file, nullptr, kMaxStampBytes);
     if (!existing)
     {
         return true;
     }
     const std::string_view current(reinterpret_cast<const char*>(existing->data()),
                                    existing->size());
-    return core::TrimAscii(current) != core::TrimAscii(expected_stamp);
+    return core::string::TrimAscii(current) != core::string::TrimAscii(expected_stamp);
 }
 
 bool WriteStamp(const std::filesystem::path& stamp_file, std::string_view stamp)
@@ -45,8 +45,9 @@ bool WriteStamp(const std::filesystem::path& stamp_file, std::string_view stamp)
         return true;
     }
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(stamp.data());
-    return core::EnsureParentDir(stamp_file) &&
-           core::WriteFileAtomic(stamp_file, std::span<const std::uint8_t>(bytes, stamp.size()));
+    return core::fs::EnsureParentDir(stamp_file) &&
+           core::fs::WriteFileAtomic(stamp_file,
+                                     std::span<const std::uint8_t>(bytes, stamp.size()));
 }
 
 std::set<std::string> CollectBundledNames(std::string_view asset_prefix,
@@ -56,7 +57,7 @@ std::set<std::string> CollectBundledNames(std::string_view asset_prefix,
     std::set<std::string> bundled;
     for (const std::string& entry : manifest_entries)
     {
-        const std::string_view trimmed = core::TrimAscii(entry);
+        const std::string_view trimmed = core::string::TrimAscii(entry);
         if (!trimmed.starts_with(asset_prefix))
         {
             continue;
@@ -100,7 +101,7 @@ void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view 
         CollectBundledNames(asset_prefix, is_pack, manifest_entries);
     const std::filesystem::path directory = files_dir / local_dir_name;
     std::error_code ec;
-    if (!std::filesystem::is_directory(directory, ec))
+    if (!core::fs::IsDirectory(directory))
     {
         if (bundled.empty())
         {
@@ -119,7 +120,7 @@ void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view 
     {
         const std::string asset_path = std::string(asset_prefix) + name;
         const auto bytes = source.read_pack(asset_path);
-        if (!bytes || !core::WriteFileAtomic(directory / name, *bytes))
+        if (!bytes || !core::fs::WriteFileAtomic(directory / name, *bytes))
         {
             core::Log::Warn("platform", "failed to sync bundled pack {}", asset_path);
         }

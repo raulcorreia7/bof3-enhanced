@@ -30,7 +30,7 @@ namespace
 constexpr std::uint32_t kDefaultDevFrames = 512U;
 constexpr int kMinLatencyTargetMs = 5;
 constexpr int kMaxLatencyTargetMs = 250;
-constexpr auto kPalVBlankFrames = static_cast<std::uint32_t>(core::CeilDiv(
+constexpr auto kPalVBlankFrames = static_cast<std::uint32_t>(core::math::CeilDiv(
     static_cast<std::uint64_t>(AudioRingResampler::kSourceRate) * kPalRateDen, kPalRateNum));
 constexpr std::uint32_t kMaxSafeTargetFill =
     AudioRingResampler::kRingFrames - AudioRingResampler::kHighWaterHeadroom - 1U;
@@ -117,8 +117,8 @@ double KaiserWindow(double x, double beta, double i0_beta) noexcept
 
 std::int16_t ClampSample(float v)
 {
-    const float clamped = core::Clamp(v, kMinSample16, kMaxSample16);
-    return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
+    const float clamped = core::math::Clamp(v, kMinSample16, kMaxSample16);
+    return static_cast<std::int16_t>(core::math::RoundAwayFromZero(clamped));
 }
 
 void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame, bool float_mode)
@@ -131,8 +131,8 @@ void WriteStereoFrame(std::int16_t* dst, const std::array<float, 2>& frame, bool
 void WriteStereoFrame(float* dst, const std::array<float, 2>& frame, bool float_mode)
 {
     const float scale = float_mode ? 1.0F : kInvSample16Scale;
-    dst[0] = core::Clamp(frame[0] * scale, -1.0F, 1.0F);
-    dst[1] = core::Clamp(frame[1] * scale, -1.0F, 1.0F);
+    dst[0] = core::math::Clamp(frame[0] * scale, -1.0F, 1.0F);
+    dst[1] = core::math::Clamp(frame[1] * scale, -1.0F, 1.0F);
 }
 
 using ResampleFirDotFn = std::array<float, 2> (*)(const float* samples, const float* c0,
@@ -265,7 +265,7 @@ struct ResampleSimdKernels
     ResampleFirDotFn fir_dot = &ResampleFirDotScalar;
 };
 
-constexpr std::array<ResampleSimdKernels, core::kSimdIsaCount> kResampleSimdTable = {{
+constexpr std::array<ResampleSimdKernels, core::math::kSimdIsaCount> kResampleSimdTable = {{
     {&ResampleFirDotScalar},
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
     defined(__SSE2__)
@@ -305,13 +305,13 @@ void AudioRingResampler::Configure(std::uint32_t dev_freq, std::uint32_t dev_fra
     BuildResampleFilter(cutoff);
 
     const auto period_at_source_rate = static_cast<std::uint32_t>(
-        core::CeilDiv(static_cast<std::uint64_t>(m_dev_frames) * kSourceRate, m_dev_freq));
-    const auto min_safe = static_cast<std::uint32_t>(core::Clamp<std::uint64_t>(
+        core::math::CeilDiv(static_cast<std::uint64_t>(m_dev_frames) * kSourceRate, m_dev_freq));
+    const auto min_safe = static_cast<std::uint32_t>(core::math::Clamp<std::uint64_t>(
         static_cast<std::uint64_t>(period_at_source_rate) + kPalVBlankFrames +
             static_cast<std::uint32_t>(kRateDeadbandFrames) + kSafetyFillFrames,
         1U, static_cast<std::uint64_t>(kMaxSafeTargetFill)));
     m_min_safe_fill = min_safe;
-    const auto target = static_cast<std::uint32_t>(core::Clamp<std::uint64_t>(
+    const auto target = static_cast<std::uint32_t>(core::math::Clamp<std::uint64_t>(
         [&]()
         {
             const double ring_ms = std::max(0.0, static_cast<double>(m_requested_latency_ms) -
@@ -435,7 +435,7 @@ void AudioRingResampler::StartCalibration() noexcept
 {
     m_center_valid = false;
     m_cal_ema_valid = false;
-    m_calibration_remaining = static_cast<std::uint32_t>(core::Clamp<std::uint64_t>(
+    m_calibration_remaining = static_cast<std::uint32_t>(core::math::Clamp<std::uint64_t>(
         static_cast<std::uint64_t>(
             std::ceil(kCalibrationSeconds / std::max(kMinCallbackSeconds, m_callback_seconds))),
         kMinCalibrationCallbacks, kMaxCalibrationCallbacks));
@@ -505,12 +505,12 @@ void AudioRingResampler::BuildDecimFilter(std::uint32_t factor) noexcept
 
 void AudioRingResampler::SetLatencyTargetMs(int target_ms)
 {
-    m_requested_latency_ms = core::Clamp(target_ms, kMinLatencyTargetMs, kMaxLatencyTargetMs);
+    m_requested_latency_ms = core::math::Clamp(target_ms, kMinLatencyTargetMs, kMaxLatencyTargetMs);
     const double ring_ms = std::max(0.0, static_cast<double>(m_requested_latency_ms) -
                                              static_cast<double>(m_hardware_period_ms));
     const auto desired =
         static_cast<std::uint64_t>((ring_ms * static_cast<double>(kSourceRate)) / 1000.0);
-    const auto target = static_cast<std::uint32_t>(core::Clamp<std::uint64_t>(
+    const auto target = static_cast<std::uint32_t>(core::math::Clamp<std::uint64_t>(
         std::max<std::uint64_t>(desired, m_min_safe_fill), m_min_safe_fill,
         static_cast<std::uint64_t>(kMaxSafeTargetFill)));
     m_target_fill.store(target, std::memory_order_relaxed);
@@ -770,8 +770,8 @@ void AudioRingResampler::BuildPitchFilter(double factor) noexcept
     constexpr std::uint32_t kMinPitchHalf = 16U;
     const double cutoff = kPitchCutoffScale / factor;
     const auto half =
-        core::Clamp(static_cast<std::uint32_t>(std::ceil(kPitchHalfPerFactor * factor)),
-                    kMinPitchHalf, kPitchMaxHalf);
+        core::math::Clamp(static_cast<std::uint32_t>(std::ceil(kPitchHalfPerFactor * factor)),
+                          kMinPitchHalf, kPitchMaxHalf);
     const std::uint32_t taps = (2U * half) + 1U;
     const double i0_beta = BesselI0(kKaiserDecimBeta);
     const double inv_half = 1.0 / static_cast<double>(half + 1U);
@@ -1054,7 +1054,7 @@ AudioRingResampler::Frame AudioRingResampler::NextGainScaled(float left, float r
 {
     if (m_cur_gain != target_gain) [[unlikely]]
     {
-        m_cur_gain = core::MoveTowards(m_cur_gain, target_gain, kGainStep);
+        m_cur_gain = core::math::MoveTowards(m_cur_gain, target_gain, kGainStep);
     }
     m_last_sample[0] = left;
     m_last_sample[1] = right;
@@ -1180,7 +1180,7 @@ float AudioRingResampler::BoundaryGain(std::uint32_t pos, double frac, double st
         }
         break;
     }
-    return static_cast<float>(core::Clamp(ApplyBoundaryFadeIn(gain), 0.0, 1.0));
+    return static_cast<float>(core::math::Clamp(ApplyBoundaryFadeIn(gain), 0.0, 1.0));
 }
 
 void AudioRingResampler::ResetRateServo() noexcept
@@ -1238,11 +1238,11 @@ double AudioRingResampler::UpdateRateStep(std::uint32_t avail, bool active) noex
     {
         const double adjusted =
             diff > 0.0 ? (diff - kRateDeadbandFrames) : (diff + kRateDeadbandFrames);
-        const double error = core::Clamp(adjusted / std::max(1.0, m_center_fill), -1.0, 1.0);
-        raw_skew = core::Clamp(kPiKp * error, -kMaxRateSkew, kMaxRateSkew);
+        const double error = core::math::Clamp(adjusted / std::max(1.0, m_center_fill), -1.0, 1.0);
+        raw_skew = core::math::Clamp(kPiKp * error, -kMaxRateSkew, kMaxRateSkew);
     }
     const double max_delta = kMaxSkewDeltaPerSecond * m_callback_seconds;
-    m_smoothed_skew = core::MoveTowards(m_smoothed_skew, raw_skew, max_delta);
+    m_smoothed_skew = core::math::MoveTowards(m_smoothed_skew, raw_skew, max_delta);
     m_last_drc_ratio.store(static_cast<float>(1.0 + m_smoothed_skew), std::memory_order_relaxed);
     return m_base_step * (1.0 + m_smoothed_skew);
 }
@@ -1530,7 +1530,7 @@ void AudioRingResampler::PullImpl(SampleT* dst, std::uint32_t out_frames, bool p
     }
     else
     {
-        const ResampleFirDotFn fir_dot = core::ActiveSimdKernel(kResampleSimdTable).fir_dot;
+        const ResampleFirDotFn fir_dot = core::math::ActiveSimdKernel(kResampleSimdTable).fir_dot;
         for (std::uint32_t produced = 0U; produced < out_frames; ++produced)
         {
             WriteStereoFrame(

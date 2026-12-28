@@ -3,6 +3,7 @@
 #include "base/json/json.h"
 #include "base/math/endian.h"
 #include "base/text/strings.h"
+#include "base/toml/toml.h"
 #include "runtime/save_codec.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -61,41 +61,48 @@ SaveSlotFields ExtractFields(std::span<const std::uint8_t> block, int slot,
     SaveSlotFields f{};
     f.slot = slot;
     f.filename = std::string(filename);
-    f.raw_hex = core::HexEncode(block);
+    f.raw_hex = core::string::HexEncode(block);
     if (block.size() < kMinSaveBlockSize)
     {
         return f;
     }
-    f.checksum = core::ReadLe16(block.data() + kChecksumOffset);
+    f.checksum = core::endian::ReadLe16(block.data() + kChecksumOffset);
     f.checksum_valid = VerifySaveChecksum(block);
     f.area = block[kAreaOffset];
-    f.zenny = core::ReadLe32(block.data() + kZennyOffset);
+    f.zenny = core::endian::ReadLe32(block.data() + kZennyOffset);
     f.level = block[kLevelOffset];
-    f.exp = core::ReadLe32(block.data() + kExpOffset);
+    f.exp = core::endian::ReadLe32(block.data() + kExpOffset);
     f.play_time_hours = block[kTimeHourOffset];
     f.play_time_minutes = block[kTimeMinOffset];
     f.play_time_seconds = block[kTimeSecOffset];
     return f;
 }
 
+void AppendTomlString(std::string& out, std::string_view value)
+{
+    core::toml::AppendString(out, value);
+}
+
 std::string SerializeTOML(const SaveSlotFields& f)
 {
-    toml::table tbl;
-    tbl.insert("slot", static_cast<std::int64_t>(f.slot));
-    tbl.insert("filename", f.filename);
-    tbl.insert("checksum", static_cast<std::int64_t>(f.checksum));
-    tbl.insert("checksum_valid", f.checksum_valid);
-    tbl.insert("area", static_cast<std::int64_t>(f.area.value_or(0U)));
-    tbl.insert("zenny", static_cast<std::int64_t>(f.zenny.value_or(0U)));
-    tbl.insert("level", static_cast<std::int64_t>(f.level.value_or(0U)));
-    tbl.insert("exp", static_cast<std::int64_t>(f.exp.value_or(0U)));
-    tbl.insert("play_time_hours", static_cast<std::int64_t>(f.play_time_hours.value_or(0U)));
-    tbl.insert("play_time_minutes", static_cast<std::int64_t>(f.play_time_minutes.value_or(0U)));
-    tbl.insert("play_time_seconds", static_cast<std::int64_t>(f.play_time_seconds.value_or(0U)));
-    tbl.insert("raw_hex", f.raw_hex);
-    std::ostringstream oss;
-    oss << tbl << '\n';
-    return oss.str();
+    std::string out;
+    out.reserve(f.raw_hex.size() + 256U);
+    out.append(std::format(
+        "area = {}\nchecksum = {}\nchecksum_valid = {}\nexp = {}\nfilename = ",
+        static_cast<std::int64_t>(f.area.value_or(0U)), static_cast<std::int64_t>(f.checksum),
+        f.checksum_valid ? "true" : "false", static_cast<std::int64_t>(f.exp.value_or(0U))));
+    AppendTomlString(out, f.filename);
+    out.append(std::format(
+        "\nlevel = {}\nplay_time_hours = {}\nplay_time_minutes = {}\nplay_time_seconds = "
+        "{}\nraw_hex = ",
+        static_cast<std::int64_t>(f.level.value_or(0U)),
+        static_cast<std::int64_t>(f.play_time_hours.value_or(0U)),
+        static_cast<std::int64_t>(f.play_time_minutes.value_or(0U)),
+        static_cast<std::int64_t>(f.play_time_seconds.value_or(0U))));
+    AppendTomlString(out, f.raw_hex);
+    out.append(std::format("\nslot = {}\nzenny = {}\n", static_cast<std::int64_t>(f.slot),
+                           static_cast<std::int64_t>(f.zenny.value_or(0U))));
+    return out;
 }
 
 std::string SerializeJSON(const SaveSlotFields& f)
@@ -257,7 +264,7 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     }
     if (f.zenny)
     {
-        core::WriteLe32(block.data() + kZennyOffset, *f.zenny);
+        core::endian::WriteLe32(block.data() + kZennyOffset, *f.zenny);
     }
     if (f.level)
     {
@@ -265,7 +272,7 @@ bool ApplyFieldOverrides(const SaveSlotFields& f, std::span<std::uint8_t> block,
     }
     if (f.exp)
     {
-        core::WriteLe32(block.data() + kExpOffset, *f.exp);
+        core::endian::WriteLe32(block.data() + kExpOffset, *f.exp);
     }
     if (f.play_time_hours)
     {
@@ -327,7 +334,7 @@ public:
         io_filename = fields.filename;
         if (!fields.raw_hex.empty())
         {
-            const auto decoded = core::HexDecode(fields.raw_hex);
+            const auto decoded = core::string::HexDecode(fields.raw_hex);
             if (!decoded || decoded->size() != block.size())
             {
                 error_out = "raw_hex must be exactly 16384 hex characters (8192 bytes)";
@@ -371,7 +378,7 @@ bool VerifySaveChecksum(std::span<const std::uint8_t> block)
     {
         return false;
     }
-    const std::uint16_t stored = core::ReadLe16(block.data() + kChecksumOffset);
+    const std::uint16_t stored = core::endian::ReadLe16(block.data() + kChecksumOffset);
     return stored == ComputeSaveChecksum(block);
 }
 
@@ -381,7 +388,7 @@ void UpdateSaveChecksum(std::span<std::uint8_t> block)
     {
         return;
     }
-    core::WriteLe16(block.data() + kChecksumOffset, ComputeSaveChecksum(block));
+    core::endian::WriteLe16(block.data() + kChecksumOffset, ComputeSaveChecksum(block));
 }
 
 const runtime::ISaveSlotCodec& SaveSlotCodec() noexcept

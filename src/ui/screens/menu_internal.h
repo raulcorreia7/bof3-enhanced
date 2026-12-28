@@ -111,14 +111,14 @@ template <typename ModelT> [[nodiscard]] auto& ActiveRows(ModelT& model, const M
     if (model.in_subpage && model.page_layout == PageLayoutKind::Grid)
     {
         const int count = static_cast<int>(model.grid.cards.size());
-        return count <= 0 ? 0 : core::Clamp(frame.focus_index, 0, count - 1);
+        return count <= 0 ? 0 : core::math::Clamp(frame.focus_index, 0, count - 1);
     }
     const std::span<const Row> rows = ActiveRows(model, st);
     if (rows.empty())
     {
         return 0;
     }
-    const int clamped = core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
+    const int clamped = core::math::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
     return rows[static_cast<std::size_t>(clamped)].Focusable() ? clamped : FirstFocusable(rows);
 }
 

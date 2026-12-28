@@ -2,6 +2,7 @@
 
 #include "base/log/log.h"
 #include "base/math/endian.h"
+#include "base/math/math.h"
 #include "base/text/utf8.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/fonts.h"
@@ -153,7 +154,7 @@ bool StepSmallToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        st.CopyMatch(static_cast<std::size_t>(core::ReadBe16(p) - kMedBase) + 1U,
+        st.CopyMatch(static_cast<std::size_t>(core::endian::ReadBe16(p) - kMedBase) + 1U,
                      static_cast<std::size_t>(p[2]) + 1U);
         st.in_pos += kTokLen3;
         return true;
@@ -184,7 +185,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p) - kBase24A) + 1U,
+        st.CopyMatch(static_cast<std::size_t>(core::endian::ReadBe24(p) - kBase24A) + 1U,
                      static_cast<std::size_t>(p[kByteIdx3]) + 1U);
         st.in_pos += kTokLen4;
         return true;
@@ -196,8 +197,8 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p) - kBase24B) + 1U,
-                     static_cast<std::size_t>(core::ReadBe16(p + kByteIdx3)) + 1U);
+        st.CopyMatch(static_cast<std::size_t>(core::endian::ReadBe24(p) - kBase24B) + 1U,
+                     static_cast<std::size_t>(core::endian::ReadBe16(p + kByteIdx3)) + 1U);
         st.in_pos += kTokLen5;
         return true;
     }
@@ -208,7 +209,8 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p) - kBaseLitMed) + 1U;
+        const std::size_t len =
+            static_cast<std::size_t>(core::endian::ReadBe16(p) - kBaseLitMed) + 1U;
         st.CopyLit(st.in_pos + 2U, len);
         st.in_pos += 2U + len;
         return true;
@@ -220,7 +222,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p + 1)) + 1U;
+        const std::size_t len = static_cast<std::size_t>(core::endian::ReadBe16(p + 1)) + 1U;
         st.CopyLit(st.in_pos + kTokLen3, len);
         st.in_pos += kTokLen3 + len;
         return true;
@@ -234,9 +236,10 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
             st.error = true;
             return false;
         }
-        const std::size_t len =
-            (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : core::ReadBe16(p + kByteIdx4)) + 1U;
-        st.CopyMatch(static_cast<std::size_t>(core::ReadBe24(p + 1)) + 1U, len);
+        const std::size_t len = (is_a ? static_cast<std::size_t>(p[kByteIdx4])
+                                      : core::endian::ReadBe16(p + kByteIdx4)) +
+                                1U;
+        st.CopyMatch(static_cast<std::size_t>(core::endian::ReadBe24(p + 1)) + 1U, len);
         st.in_pos += is_a ? kTokLen5 : kTokLen6;
         return true;
     }
@@ -246,12 +249,12 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
 std::vector<std::uint8_t> DecodeCompressedBase85(const char* b85)
 {
     const std::vector<std::uint8_t> comp = DecodeBase85(b85);
-    if (comp.size() < kStbHeaderBytes || core::ReadBe32(comp.data()) != kStbMagic ||
-        core::ReadBe32(comp.data() + kStbHeaderReservedOff) != 0U)
+    if (comp.size() < kStbHeaderBytes || core::endian::ReadBe32(comp.data()) != kStbMagic ||
+        core::endian::ReadBe32(comp.data() + kStbHeaderReservedOff) != 0U)
     {
         return {};
     }
-    const std::uint32_t out_len = core::ReadBe32(comp.data() + kStbHeaderSizeOff);
+    const std::uint32_t out_len = core::endian::ReadBe32(comp.data() + kStbHeaderSizeOff);
     StbDecompState st{
         .in = comp, .in_pos = kStbHeaderBytes, .out = std::vector<std::uint8_t>(out_len)};
     constexpr std::uint8_t kSmallThreshold = 0x20U;
@@ -622,10 +625,10 @@ void FontAtlas::Impl::MarkDirtyRect(int x, int y, int w, int h) noexcept
     {
         return;
     }
-    const int x0 = std::clamp(x, 0, width);
-    const int y0 = std::clamp(y, 0, height);
-    const int x1 = std::clamp(x + w, 0, width);
-    const int y1 = std::clamp(y + h, 0, height);
+    const int x0 = core::math::Clamp(x, 0, width);
+    const int y0 = core::math::Clamp(y, 0, height);
+    const int x1 = core::math::Clamp(x + w, 0, width);
+    const int y1 = core::math::Clamp(y + h, 0, height);
     if (x1 <= x0 || y1 <= y0)
     {
         return;
@@ -712,9 +715,10 @@ FontAtlas::Impl::GlyphSource FontAtlas::Impl::ResolveGlyphSource(char32_t cp,
                                                                  bool bold) const noexcept
 {
     GlyphSource source = PickGlyphSource(cp, bold);
-    if (source.font == nullptr && source.bitmap == nullptr && cp != core::kReplacementCodepoint)
+    if (source.font == nullptr && source.bitmap == nullptr &&
+        cp != core::string::kReplacementCodepoint)
     {
-        source = PickGlyphSource(core::kReplacementCodepoint, bold);
+        source = PickGlyphSource(core::string::kReplacementCodepoint, bold);
     }
     if (source.font == nullptr && source.bitmap == nullptr)
     {
@@ -816,7 +820,7 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
     std::size_t pos = 0U;
     while (pos < text.size())
     {
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -857,7 +861,7 @@ std::string FontAtlas::FitText(std::string_view text, float size, float max_w, b
         {
             best_prefix = pos;
         }
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, pos);
         if (cp == U'\n')
         {
             prev_max_w = std::max(prev_max_w, line_w);
@@ -1109,7 +1113,7 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
         if (layout == FontLayout::Game && !source.icon && g.visible)
         {
             const float glyph_h = std::min(g.y1 - g.y0, baked_size);
-            g.y0 = std::clamp(g.y0, 0.0F, baked_size - glyph_h);
+            g.y0 = core::math::Clamp(g.y0, 0.0F, baked_size - glyph_h);
             g.y1 = g.y0 + glyph_h;
         }
     }

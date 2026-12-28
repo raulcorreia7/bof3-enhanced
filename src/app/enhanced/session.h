@@ -1,13 +1,11 @@
 #pragma once
 
-#include "app/enhanced/game_main.h"
 #include "app/enhanced/session_mods.h"
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
 
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
-#include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
@@ -56,6 +54,7 @@ namespace runtime
 {
 class AssetSource;
 class BoundedByteLruCache;
+class DigestLogger;
 struct Game;
 class GameModuleSlot;
 class Machine;
@@ -112,16 +111,21 @@ private:
 class DigestLogSystem final : public IFeature
 {
 public:
+    DigestLogSystem() = default;
+    ~DigestLogSystem() override;
+
+    DigestLogSystem(const DigestLogSystem&) = delete;
+    DigestLogSystem& operator=(const DigestLogSystem&) = delete;
+    DigestLogSystem(DigestLogSystem&&) = delete;
+    DigestLogSystem& operator=(DigestLogSystem&&) = delete;
+
     void SetPath(std::filesystem::path path) { m_path = std::move(path); }
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "digest_log"; }
 
     [[nodiscard]] bool VanillaDisabled() const noexcept override { return false; }
 
-    [[nodiscard]] bool IsEnabled() const noexcept override
-    {
-        return m_logger != nullptr && m_logger->IsOpen();
-    }
+    [[nodiscard]] bool IsEnabled() const noexcept override;
 
     void Enable() override;
 
@@ -133,10 +137,7 @@ public:
 
     void Disable() override;
 
-    [[nodiscard]] std::size_t HeapBytes() const noexcept override
-    {
-        return m_logger ? sizeof(DigestLogger) : 0U;
-    }
+    [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
     [[nodiscard]] DigestLogger* Logger() noexcept { return m_logger.get(); }
 

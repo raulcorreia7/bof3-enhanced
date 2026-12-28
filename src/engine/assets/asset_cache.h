@@ -36,7 +36,7 @@ struct AssetCacheConfig
     {
         constexpr std::size_t kBaseBytes = 4UZ * 1024UZ * 1024UZ;
         constexpr std::size_t kBaseEntries = 64UZ;
-        const std::size_t scale = core::SystemRamCacheTierScale(system_ram_mib);
+        const std::size_t scale = core::math::SystemRamCacheTierScale(system_ram_mib);
         return scale == 0UZ ? AssetCacheConfig{}
                             : AssetCacheConfig{.max_bytes = kBaseBytes * scale,
                                                .max_entries = kBaseEntries * scale};

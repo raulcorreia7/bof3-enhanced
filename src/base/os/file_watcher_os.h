@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 
 struct RawFileSignature
@@ -63,4 +63,4 @@ private:
     std::unique_ptr<Impl, ImplDeleter> m_impl;
 };
 
-} // namespace core
+} // namespace core::os

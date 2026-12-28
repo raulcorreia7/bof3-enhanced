@@ -50,6 +50,8 @@ extern "C"
 
 namespace psx
 {
+static_assert(CdDrive::kRawSectorBytes == kRawSectorSize);
+
 namespace
 {
 constexpr std::uint32_t kWordBytes = 4U;

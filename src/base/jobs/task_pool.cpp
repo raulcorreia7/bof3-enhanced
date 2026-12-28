@@ -311,7 +311,7 @@ struct TaskPool::Impl
         }
         if (worker_count == 0U)
         {
-            const unsigned int hardware = core::AvailableHardwareThreads();
+            const unsigned int hardware = core::os::AvailableHardwareThreads();
             const std::size_t available =
                 hardware > 1U ? static_cast<std::size_t>(hardware - 1U) : 1U;
             worker_count = std::clamp<std::size_t>(available > 2U ? available - 1U : 1U, 1U,
@@ -487,7 +487,7 @@ struct TaskPool::Impl
 
     void WorkerLoop(std::size_t worker_index)
     {
-        core::ConfigureCurrentThreadForBackground();
+        core::os::ConfigureCurrentThreadForBackground();
         WorkerSlot& slot = CurrentSlot();
         slot.pool = this;
         slot.index = worker_index;

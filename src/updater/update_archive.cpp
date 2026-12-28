@@ -1,4 +1,5 @@
 #include "base/fs/fs.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "updater/update.h"
@@ -18,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <zconf.h>
@@ -101,13 +101,15 @@ bool IsWindowsReservedName(std::string_view part) noexcept
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
     };
     if (std::ranges::any_of(kReserved, [stem](std::string_view name)
-                            { return core::EqualsIgnoreCaseAscii(stem, name); }))
+                            { return core::string::EqualsIgnoreCaseAscii(stem, name); }))
     {
         return true;
     }
     return stem.size() == kReservedDeviceStemLength &&
-           (core::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength), "COM") ||
-            core::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength), "LPT")) &&
+           (core::string::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength),
+                                                "COM") ||
+            core::string::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength),
+                                                "LPT")) &&
            stem[kReservedDevicePrefixLength] >= '1' && stem[kReservedDevicePrefixLength] <= '9';
 }
 
@@ -280,7 +282,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
             return false;
         }
     }
-    core::memory::UniqueFile out = core::OpenFile(full_path, "wb");
+    core::memory::UniqueFile out = core::fs::OpenFile(full_path, "wb");
     if (!out)
     {
         zip_fclose(file);
@@ -335,7 +337,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
 bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
                 std::string& error)
 {
-    const std::string text = core::PathUTF8(archive_path);
+    const std::string text = core::fs::PathUTF8(archive_path);
     zip_error_t zip_error;
     zip_error_init(&zip_error);
     zip_source_t* source = zip_source_file_create(text.c_str(), 0, -1, &zip_error);
@@ -654,7 +656,7 @@ public:
                 if (std::fwrite(data.data(), 1U, take, m_current_file.get()) != take)
                 {
                     error = std::format("could not write extracted file {}",
-                                        core::PathUTF8(m_current_path));
+                                        core::fs::PathUTF8(m_current_path));
                     Abort();
                     return false;
                 }
@@ -895,11 +897,11 @@ private:
         m_seen_files.insert(*safe);
         m_state.total += size;
         const std::filesystem::path target = m_dest / std::filesystem::path(*safe);
-        if (!core::EnsureParentDir(target, &error))
+        if (!core::fs::EnsureParentDir(target, &error))
         {
             return false;
         }
-        m_current_file = core::OpenFile(target, "wb");
+        m_current_file = core::fs::OpenFile(target, "wb");
         if (!m_current_file)
         {
             error = std::format("could not write extracted file {}", *safe);
@@ -926,8 +928,8 @@ private:
         const bool close_ok = std::fclose(m_current_file.release()) == 0;
         if (!flush_ok || !close_ok)
         {
-            error =
-                std::format("could not write extracted file {}", core::PathUTF8(m_current_path));
+            error = std::format("could not write extracted file {}",
+                                core::fs::PathUTF8(m_current_path));
             return false;
         }
         if (m_current_exec)
@@ -953,8 +955,8 @@ private:
     std::filesystem::path m_current_path;
     bool m_current_exec = false;
     TarState m_state;
-    std::unordered_set<std::string> m_seen_files;
-    std::unordered_set<std::string> m_seen_dirs;
+    core::memory::StringSet m_seen_files;
+    core::memory::StringSet m_seen_dirs;
 };
 
 bool ExtractTarGzip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
@@ -964,7 +966,7 @@ bool ExtractTarGzip(const std::filesystem::path& archive_path, const std::filesy
     {
         return false;
     }
-    core::memory::UniqueFile file = core::OpenFile(archive_path, "rb");
+    core::memory::UniqueFile file = core::fs::OpenFile(archive_path, "rb");
     if (!file)
     {
         error = "could not read update archive";
@@ -1104,7 +1106,7 @@ enum class ArchiveFormat : std::uint8_t
 
 [[nodiscard]] ArchiveFormat DetectArchiveFormat(const std::filesystem::path& archive_path)
 {
-    const std::string lower_name = core::LowerAscii(archive_path.filename().string());
+    const std::string lower_name = core::string::LowerAscii(archive_path.filename().string());
     if (lower_name.ends_with(".zip"))
     {
         return ArchiveFormat::Zip;
@@ -1135,7 +1137,7 @@ void RemoveExtractionDirectory(const std::filesystem::path& dest_dir)
 
 [[nodiscard]] bool IsForbiddenBundledMoviePath(std::string_view relative_path) noexcept
 {
-    std::string normalized = core::LowerAscii(relative_path);
+    std::string normalized = core::string::LowerAscii(relative_path);
     std::ranges::replace(normalized, '\\', '/');
     if (normalized.empty())
     {

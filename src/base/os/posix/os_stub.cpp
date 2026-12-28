@@ -14,7 +14,7 @@
 #include <time.h> // NOLINT(modernize-deprecated-headers)
 #include <vector>
 
-namespace core
+namespace core::os
 {
 
 void RecordObservedThread() {}
@@ -27,28 +27,6 @@ std::span<const std::uintptr_t> SampleObservedThreadStack()
 std::size_t CaptureCurrentStack(std::span<std::uintptr_t> /*out*/) noexcept
 {
     return 0U;
-}
-
-bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
-{
-    if (path.empty())
-    {
-        return false;
-    }
-    struct stat sb{};
-    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
-    {
-        return false;
-    }
-    out = RegularFileStamp{};
-    out.size = static_cast<std::uint64_t>(sb.st_size);
-    out.dev = static_cast<std::uint64_t>(sb.st_dev);
-    out.ino = static_cast<std::uint64_t>(sb.st_ino);
-    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtim.tv_sec);
-    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtim.tv_nsec);
-    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctim.tv_sec);
-    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctim.tv_nsec);
-    return true;
 }
 
 RawProcessCounters ReadProcessCountersPlatform() noexcept
@@ -99,19 +77,7 @@ std::vector<std::string> ReadDrmFdinfoTexts()
 
 std::filesystem::path UserDataDirectory(std::string_view app_name)
 {
-    if (app_name.empty())
-    {
-        return {};
-    }
-    if (const char* xdg = GetEnv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0')
-    {
-        return std::filesystem::path(xdg) / app_name;
-    }
-    if (const char* home = GetEnv("HOME"); home != nullptr && home[0] != '\0')
-    {
-        return std::filesystem::path(home) / ".local" / "share" / app_name;
-    }
-    return {};
+    return detail::XdgUserDataDirectory(app_name);
 }
 
 std::filesystem::path LocalCacheDirectory(std::string_view app_name)
@@ -176,4 +142,4 @@ std::uint64_t StatMtimeNs(const struct stat& st) noexcept
 }
 
 } // namespace detail
-} // namespace core
+} // namespace core::os

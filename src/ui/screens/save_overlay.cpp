@@ -10,6 +10,7 @@
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/saves/saves.h"
+#include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
 #include "platform/audio/null_audio.h"
@@ -263,7 +264,7 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
 void WriteScreenshotPNG(const std::filesystem::path& path, int width, int height,
                         std::vector<std::uint8_t> pixels)
 {
-    const bool ok = core::EnsureParentDir(path) &&
+    const bool ok = core::fs::EnsureParentDir(path) &&
                     platform::SaveRgb24PNG(path, pixels, width, 0, 0, width, height);
     if (ok)
     {
@@ -447,7 +448,7 @@ namespace
 SlotResult SaveSlotNow(OverlayState& ov, int slot)
 {
     std::vector<std::uint8_t> thumb = CaptureSaveThumbnail();
-    const std::int64_t now_sec = core::WallClockSecondsPlatform();
+    const std::int64_t now_sec = core::os::WallClockSecondsPlatform();
     SnapshotSlotMeta meta{
         .frame = static_cast<std::uint32_t>(ov.cfg.host.machine->FrameCount()),
         .timestamp_sec = now_sec,
@@ -501,7 +502,7 @@ std::optional<std::vector<std::uint8_t>> ReadSlotForLoad(OverlayState& ov,
     }
     FlushDiskWorker(ov);
     std::string err;
-    auto file = core::ReadFileBytes(path, &err);
+    auto file = core::fs::ReadFileBytes(path, &err);
     if (!file)
     {
         PushToast(
@@ -856,9 +857,9 @@ void DoScreenshot(OverlayState& ov)
     const std::size_t byte_count =
         static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kRgbBpp;
     std::vector<std::uint8_t> pixels(rgb.get(), rgb.get() + byte_count);
-    const auto now = static_cast<std::time_t>(core::WallClockSecondsPlatform());
+    const auto now = static_cast<std::time_t>(core::os::WallClockSecondsPlatform());
     std::tm tm_val{};
-    (void)core::LocalTimePlatform(now, tm_val);
+    (void)core::os::LocalTimePlatform(now, tm_val);
     const std::string_view prefix =
         (ov.cfg.host.game != nullptr && !ov.cfg.host.game->config_name.empty())
             ? ov.cfg.host.game->config_name

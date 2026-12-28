@@ -159,7 +159,7 @@ void WritePressLineRaw(int fd, const RoutePress& press) noexcept
     std::array<char, kSpanLineBufSize> buf{};
     FixedWriter out{.data = buf.data(), .cap = buf.size(), .len = 0U};
     out.PutPress(press);
-    core::WriteTextRaw(fd, out.View());
+    core::os::WriteTextRaw(fd, out.View());
 }
 
 void JoinPathRaw(std::span<char> out, std::string_view dir, std::string_view file) noexcept
@@ -458,7 +458,7 @@ void CrashReporter::ResetState() noexcept
 
 void CrashReporter::InitBinaryIdentity() noexcept
 {
-    const core::ProcessBinaryInfo bin = core::ReadProcessBinaryInfo();
+    const core::os::ProcessBinaryInfo bin = core::os::ReadProcessBinaryInfo();
     CopyTruncated(m_impl->m_build_id, bin.build_id);
     CopyTruncated(m_impl->m_binary_path, bin.executable_path.empty()
                                              ? std::string_view(m_impl->m_executable.data())
@@ -497,10 +497,10 @@ void CrashReporter::Start(const CrashReporterConfig& config)
     InitBinaryIdentity();
     ProcessPendingCrashBundles(config, m_impl->m_build_id.data(), m_impl->m_binary_path.data());
     s_active_recorder.store(this, std::memory_order_release);
-    core::RecordObservedThread();
+    core::os::RecordObservedThread();
     if (config.install_handlers)
     {
-        core::InstallCrashHandlers(&CrashReporter::HandleCrashSignal);
+        core::os::InstallCrashHandlers(&CrashReporter::HandleCrashSignal);
         m_impl->m_handlers_installed = true;
     }
     if (m_impl->m_hang_timeout_seconds > 0)
@@ -530,7 +530,7 @@ void CrashReporter::Stop()
     }
     if (m_impl->m_handlers_installed)
     {
-        core::UninstallCrashHandlers();
+        core::os::UninstallCrashHandlers();
         m_impl->m_handlers_installed = false;
     }
     CrashReporter* expected = this;
@@ -732,11 +732,11 @@ std::string CrashReporter::FormatInputScript() const
 
 bool CrashReporter::WriteInputScript(const std::filesystem::path& path) const
 {
-    if (!core::EnsureParentDir(path))
+    if (!core::fs::EnsureParentDir(path))
     {
         return false;
     }
-    const core::memory::UniqueFile out = core::OpenFile(path, "wb");
+    const core::memory::UniqueFile out = core::fs::OpenFile(path, "wb");
     if (!out)
     {
         return false;
@@ -772,7 +772,7 @@ void CrashReporter::WatchdogLoop()
         seen = now;
         if (still_polls >= limit_polls)
         {
-            const auto stack = core::SampleObservedThreadStack();
+            const auto stack = core::os::SampleObservedThreadStack();
             (void)DumpFault("hang", stack);
             if (m_impl->m_on_hang_exit != nullptr)
             {
@@ -792,11 +792,11 @@ template <typename Fn> void WithRawFile(const char* dir, const char* name, Fn&& 
 {
     std::array<char, kJoinPathBufSize> path{};
     JoinPathRaw(path, dir, name);
-    const int fd = core::OpenWriteFileRaw(path.data());
+    const int fd = core::os::OpenWriteFileRaw(path.data());
     if (fd >= 0)
     {
         write(fd);
-        core::CloseFileRaw(fd);
+        core::os::CloseFileRaw(fd);
     }
 }
 } // namespace
@@ -806,7 +806,7 @@ void CrashReporter::WriteInputFileRaw(const char* dir) const noexcept
     WithRawFile(dir, "input.txt",
                 [this](int fd)
                 {
-                    core::WriteTextRaw(fd, m_impl->m_replay_header);
+                    core::os::WriteTextRaw(fd, m_impl->m_replay_header);
                     VisitRecordedSpans(
                         m_impl->m_spans, m_impl->m_span_write_index.load(std::memory_order_acquire),
                         m_impl->m_open_span_bufs,
@@ -831,7 +831,7 @@ void CrashReporter::WriteSnapshotFileRaw(const char* dir) const noexcept
         dir, "snapshot.bin",
         [&buf](int fd)
         {
-            core::WriteBytesRaw(
+            core::os::WriteBytesRaw(
                 fd, std::span<const char>(reinterpret_cast<const char*>(buf.data()), buf.size()));
         });
 }
@@ -842,8 +842,8 @@ void CrashReporter::WriteLogFileRaw(const char* dir) noexcept
                 [this](int fd)
                 {
                     const std::size_t bytes = core::Log::CopyTailUnsafe(m_impl->m_log_scratch);
-                    core::WriteBytesRaw(fd,
-                                        std::span<const char>(m_impl->m_log_scratch.data(), bytes));
+                    core::os::WriteBytesRaw(
+                        fd, std::span<const char>(m_impl->m_log_scratch.data(), bytes));
                 });
 }
 
@@ -926,12 +926,12 @@ void CrashReporter::WriteBacktraceFileRaw(const char* dir, const char* reason,
             std::array<char, kBacktraceHeaderBufSize> hdr{};
             std::size_t hdr_len = 0U;
             FormatBacktraceHeaderRaw(hdr.data(), hdr.size(), reason, hdr_len);
-            core::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
+            core::os::WriteTextRaw(fd, std::string_view(hdr.data(), hdr_len));
             const auto& imgs =
                 m_impl->m_images_bufs[static_cast<std::size_t>(m_impl->m_images_active.load())];
-            core::WriteTextRaw(fd, std::string_view(imgs.data()));
-            core::WriteTextRaw(fd, "\n\nStack:\n");
-            core::WriteStackTraceRaw(fd, stack);
+            core::os::WriteTextRaw(fd, std::string_view(imgs.data()));
+            core::os::WriteTextRaw(fd, "\n\nStack:\n");
+            core::os::WriteStackTraceRaw(fd, stack);
         });
 }
 
@@ -965,13 +965,13 @@ void CrashReporter::WriteReplayFileRaw(const char* dir, std::string_view cmd) co
     WithRawFile(dir, "replay.txt",
                 [this, cmd](int fd)
                 {
-                    core::WriteTextRaw(fd, cmd);
-                    core::WriteTextRaw(fd, "\n");
+                    core::os::WriteTextRaw(fd, cmd);
+                    core::os::WriteTextRaw(fd, "\n");
                     if (m_impl->m_backup_state[0] != '\0')
                     {
-                        core::WriteTextRaw(fd, "backup_state: ");
-                        core::WriteTextRaw(fd, std::string_view(m_impl->m_backup_state.data()));
-                        core::WriteTextRaw(fd, "\n");
+                        core::os::WriteTextRaw(fd, "backup_state: ");
+                        core::os::WriteTextRaw(fd, std::string_view(m_impl->m_backup_state.data()));
+                        core::os::WriteTextRaw(fd, "\n");
                     }
                 });
 }
@@ -987,7 +987,7 @@ void CrashReporter::AnnounceFaultRaw(const char* reason, std::string_view dir,
     w.PutField(")\n[flight-recorder] bundle: ", dir);
     w.PutField("\n[flight-recorder] replay: ", cmd);
     w.Put("\n");
-    core::WriteStderrRaw(w.View());
+    core::os::WriteStderrRaw(w.View());
 }
 
 std::string_view CrashReporter::DumpFault(const char* reason,
@@ -1002,7 +1002,7 @@ std::string_view CrashReporter::DumpFault(const char* reason,
     FormatBundleDirRaw(m_impl->m_bundle_dir, root, why,
                        m_impl->m_last_frame.load(std::memory_order_acquire),
                        m_impl->m_last_vsync.load(std::memory_order_acquire));
-    (void)core::MakeDirectoryRaw(m_impl->m_bundle_dir.data());
+    (void)core::os::MakeDirectoryRaw(m_impl->m_bundle_dir.data());
     WriteInputFileRaw(m_impl->m_bundle_dir.data());
     WriteSnapshotFileRaw(m_impl->m_bundle_dir.data());
     WriteLogFileRaw(m_impl->m_bundle_dir.data());

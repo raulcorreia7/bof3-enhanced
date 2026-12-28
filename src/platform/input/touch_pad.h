@@ -49,8 +49,8 @@ enum class TouchVisibilityState : std::uint8_t
 
 struct TouchLayoutInput
 {
-    core::Vec2 size{};
-    core::Insets safe{};
+    core::math::Vec2 size{};
+    core::math::Insets safe{};
     float units_per_point = 1.0F;
     bool shortcuts = false;
     float scale = 1.0F;
@@ -59,12 +59,12 @@ struct TouchLayoutInput
 
 struct TouchLayout
 {
-    std::array<core::Rect, kTouchControlCount> rects{};
+    std::array<core::math::Rect, kTouchControlCount> rects{};
     float size = 0.0F;
 
     [[nodiscard]] static TouchLayout Place(const TouchLayoutInput& in) noexcept;
 
-    [[nodiscard]] const core::Rect& Rect(TouchControl control) const noexcept
+    [[nodiscard]] const core::math::Rect& Rect(TouchControl control) const noexcept
     {
         return rects[static_cast<std::size_t>(control)];
     }
@@ -72,7 +72,7 @@ struct TouchLayout
 
 struct TouchPointer
 {
-    core::Vec2 position{};
+    core::math::Vec2 position{};
     bool down = false;
     bool released = false;
 };
@@ -84,8 +84,8 @@ public:
     static constexpr float kDefaultOpacity = 0.42F;
 
     void Configure(const TouchLayoutInput& in) noexcept;
-    [[nodiscard]] bool FingerDown(std::uint64_t id, core::Vec2 position) noexcept;
-    void FingerMove(std::uint64_t id, core::Vec2 position) noexcept;
+    [[nodiscard]] bool FingerDown(std::uint64_t id, core::math::Vec2 position) noexcept;
+    void FingerMove(std::uint64_t id, core::math::Vec2 position) noexcept;
     void FingerUp(std::uint64_t id) noexcept;
     void ReleaseAll() noexcept;
     void Latch() noexcept;
@@ -122,7 +122,7 @@ public:
 
     [[nodiscard]] TouchVisibilityState VisibilityState() const noexcept { return m_visibility; }
 
-    [[nodiscard]] core::Vec2 StickOffset() const noexcept { return m_stick_offset; }
+    [[nodiscard]] core::math::Vec2 StickOffset() const noexcept { return m_stick_offset; }
 
     [[nodiscard]] bool TakeTactilePulse() noexcept;
 
@@ -147,10 +147,10 @@ private:
     {
         std::uint64_t id = 0U;
         TouchControl control = TouchControl::Count;
-        core::Vec2 position{};
+        core::math::Vec2 position{};
     };
 
-    [[nodiscard]] bool TakeFinger(std::uint64_t id, core::Vec2 position) noexcept;
+    [[nodiscard]] bool TakeFinger(std::uint64_t id, core::math::Vec2 position) noexcept;
     void SyncVisibilityState() noexcept;
     void ReleaseControls() noexcept;
     void Rebuild() noexcept;
@@ -164,7 +164,7 @@ private:
     TouchPointer m_latched{};
     psx::PadDeviceState m_state{};
     psx::PadDeviceState m_held{};
-    core::Vec2 m_stick_offset{};
+    core::math::Vec2 m_stick_offset{};
     TouchStickMode m_stick_mode = TouchStickMode::DPad;
     float m_base_opacity = kDefaultOpacity;
     float m_pad_fade = 1.0F;

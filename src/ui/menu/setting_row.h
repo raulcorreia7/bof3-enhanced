@@ -1,16 +1,24 @@
 #pragma once
 
-#include "engine/settings/settings_meta.h"
-#include "engine/settings/settings_table.h"
-#include "ui/screens/menu.h"
-
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
+
+namespace runtime
+{
+class DynamicChoicesRegistry;
+struct SettingConditionContext;
+struct SettingPreset;
+struct SettingSpec;
+struct Settings;
+} // namespace runtime
 
 namespace ui
 {
 class Localization;
+struct Row;
 
 struct SettingRowFlags
 {

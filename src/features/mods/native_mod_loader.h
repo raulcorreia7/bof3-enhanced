@@ -1,8 +1,7 @@
 #pragma once
 
-#include "features/mods/script/manifest.h"
+#include "api/runtime/module_abi.h"
 #include "runtime/game.h"
-#include "runtime/game_module_loader.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +12,8 @@
 
 namespace modding
 {
+
+struct NativePluginSpec;
 
 inline constexpr std::uint32_t kNativeModMagic = 0x424F4E4DU; // "BONM"
 inline constexpr std::uint32_t kNativeModABIVersion = 1U;

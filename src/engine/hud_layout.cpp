@@ -171,7 +171,7 @@ ResolvedHUDLayout InterpolateProfiles(const HUDLayoutProfile& a, const HUDLayout
 
 bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
 {
-    const auto val = core::ParseFiniteFloat<float>(token);
+    const auto val = core::string::ParseFiniteFloat<float>(token);
     if (!val || *val <= 0.0F)
     {
         return false;

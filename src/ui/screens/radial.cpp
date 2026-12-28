@@ -173,7 +173,7 @@ void ToggleMenuCommand(OverlayState& ov)
 
 void StepActiveSlot(OverlayState& ov, int delta)
 {
-    ov.active_slot = core::PosMod(ov.active_slot - 1 + delta, kSaveStateSlotCount) + 1;
+    ov.active_slot = core::math::PosMod(ov.active_slot - 1 + delta, kSaveStateSlotCount) + 1;
     PushToast(ov, std::format("Quick Slot {}", ov.active_slot), ActiveTheme(ov).accent);
 }
 
@@ -488,7 +488,7 @@ RadialSlot CommandSlot(const OverlayCommandInfo& info) noexcept
 
 RadialSlot ResolveRadialSlot(const OverlayState& ov, int index) noexcept
 {
-    const auto idx = static_cast<std::size_t>(core::Clamp(index, 0, kRadialCount - 1));
+    const auto idx = static_cast<std::size_t>(core::math::Clamp(index, 0, kRadialCount - 1));
     if (ov.cfg.host.settings != nullptr)
     {
         constexpr std::string_view kSettingPrefix = "setting:";
@@ -882,10 +882,11 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
     const std::int64_t step = std::max<std::int64_t>(1, row.step);
     const std::int64_t next64 =
         row.slider
-            ? core::Clamp<std::int64_t>(static_cast<std::int64_t>(current) +
-                                            (static_cast<std::int64_t>(direction) * step),
-                                        min_v, max_v)
-            : min_v + core::PosMod(static_cast<std::int64_t>(current) - min_v + direction, steps);
+            ? core::math::Clamp<std::int64_t>(static_cast<std::int64_t>(current) +
+                                                  (static_cast<std::int64_t>(direction) * step),
+                                              min_v, max_v)
+            : min_v +
+                  core::math::PosMod(static_cast<std::int64_t>(current) - min_v + direction, steps);
     const int next = static_cast<int>(next64);
     if (next == current)
     {
@@ -929,7 +930,7 @@ void StepRadialAdjustment(OverlayState& ov, int dir)
     }
     if (UsesSaveSlot(slot) && !RadialSlotDisabled(ov, slot))
     {
-        ov.active_slot = core::PosMod(ov.active_slot - 1 + dir, kSaveStateSlotCount) + 1;
+        ov.active_slot = core::math::PosMod(ov.active_slot - 1 + dir, kSaveStateSlotCount) + 1;
         PlayUISfx(ov, runtime::SkinSfxID::Toggle);
     }
 }
@@ -949,7 +950,7 @@ void StepRadialDirection(OverlayState& ov)
     const bool left = (ov.nav_fired & ui::Bit(ui::NavKey::Left)) != 0U;
     const int fallback = left ? kRadialCount : -1;
     const int base = ov.radial.hovered < 0 ? fallback : ov.radial.hovered;
-    ov.radial.hovered = core::PosMod(base + (left ? kRadialCount - 1 : 1), kRadialCount);
+    ov.radial.hovered = core::math::PosMod(base + (left ? kRadialCount - 1 : 1), kRadialCount);
     PlayUISfx(ov, runtime::SkinSfxID::Move);
 }
 

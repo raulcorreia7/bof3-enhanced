@@ -79,14 +79,14 @@ std::vector<std::uint8_t> MakeSyntheticFirstEmi()
     constexpr std::uint32_t kFrameSecs = 16U;
     constexpr std::uint32_t kTotalSecs = 1U + kFontSecs + kFrameSecs + 2U;
     std::vector<std::uint8_t> buf(static_cast<std::size_t>(kTotalSecs) * kSec, 0U);
-    core::WriteInt<std::uint32_t, false>(buf.data(), 4U);
+    core::endian::WriteInt<std::uint32_t, false>(buf.data(), 4U);
     std::memcpy(buf.data() + 8U, "MATH_TBL", 8U);
     auto write_toc = [&](std::size_t idx, std::uint32_t sz, std::uint32_t arg, std::uint16_t type)
     {
         std::uint8_t* p = buf.data() + (idx * 16U);
-        core::WriteInt<std::uint32_t, false>(p, sz);
-        core::WriteInt<std::uint32_t, false>(p + 4U, arg);
-        core::WriteInt<std::uint16_t, false>(p + 12U, type);
+        core::endian::WriteInt<std::uint32_t, false>(p, sz);
+        core::endian::WriteInt<std::uint32_t, false>(p + 4U, arg);
+        core::endian::WriteInt<std::uint16_t, false>(p + 12U, type);
     };
     write_toc(1U, kFontSecs * kSec, 0x1E000200U, 3U);
     write_toc(2U, kFrameSecs * kSec, 0x1C080200U, 3U);
@@ -97,8 +97,9 @@ std::vector<std::uint8_t> MakeSyntheticFirstEmi()
     const std::size_t clut_off = static_cast<std::size_t>(1U + kFontSecs + kFrameSecs) * kSec;
     for (std::size_t i = 0U; i < 256U; ++i)
     {
-        core::WriteInt<std::uint16_t, false>(buf.data() + clut_off + (i * 2U), 0x7FFFU);
-        core::WriteInt<std::uint16_t, false>(buf.data() + clut_off + kSec + (i * 2U), 0x421FU);
+        core::endian::WriteInt<std::uint16_t, false>(buf.data() + clut_off + (i * 2U), 0x7FFFU);
+        core::endian::WriteInt<std::uint16_t, false>(buf.data() + clut_off + kSec + (i * 2U),
+                                                     0x421FU);
     }
     return buf;
 }
@@ -216,8 +217,8 @@ void TestEmiAssets()
     emi[kBody + kType] = 7;
     std::memcpy(emi.data() + offset + size, "pBAV", 4);
     CHECK((!resolve(2) && !resolve(3)));
-    core::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
-    core::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
+    core::endian::WriteInt<std::uint32_t, false>(emi.data() + kHeader + kBank, 0U);
+    core::endian::WriteInt<std::uint32_t, false>(emi.data() + kBody + kBank, 0U);
     CHECK((resolve(3) && size == 512U));
 
     TestSequenceAsset(emi, offset, kBody + kType);
@@ -258,11 +259,11 @@ void TestEmiRanges()
 
     constexpr std::size_t kFirstSize = 16U;
     constexpr std::uint32_t kNextSector = 3U;
-    core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize, psx::kSectorSize + 1U);
+    core::endian::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize, psx::kSectorSize + 1U);
     CHECK(bof3::ParseEmiToc(emi, entries));
     CHECK((entries.size() > 1U && entries[1].data_offset == kNextSector * psx::kSectorSize));
-    core::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize,
-                                         std::numeric_limits<std::uint32_t>::max());
+    core::endian::WriteInt<std::uint32_t, false>(emi.data() + kFirstSize,
+                                                 std::numeric_limits<std::uint32_t>::max());
     CHECK((!bof3::ParseEmiToc(emi, entries) && entries.empty()));
 }
 
@@ -339,7 +340,7 @@ void TestFontCorners()
     auto emi = MakeSyntheticFirstEmi();
     constexpr std::size_t kFirstDigit = (5U * psx::kSectorSize) + (8U * 64U);
     constexpr std::size_t kPalette = 33UZ * psx::kSectorSize;
-    core::WriteLe16(emi.data() + kPalette, 0U);
+    core::endian::WriteLe16(emi.data() + kPalette, 0U);
     emi[kFirstDigit] = 0x01;
     emi[kFirstDigit + 64U] = 0x10;
     runtime::BakedUISkin skin;

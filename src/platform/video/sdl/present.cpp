@@ -215,7 +215,7 @@ void UnpackRgb24RowNeon(const std::uint8_t* src, std::uint8_t* dst, std::size_t 
 
 using UnpackRgb24Fn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
 
-constexpr std::array<UnpackRgb24Fn, core::kSimdIsaCount> kRgb24UnpackTable = {{
+constexpr std::array<UnpackRgb24Fn, core::math::kSimdIsaCount> kRgb24UnpackTable = {{
     &UnpackRgb24RowScalar,
     &UnpackRgb24RowScalar,
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
@@ -268,12 +268,14 @@ PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
     if (win_aspect > aspect)
     {
         r.h = win_h;
-        r.w = core::Clamp(core::RoundAwayFromZero(static_cast<float>(win_h) * aspect), 1, win_w);
+        r.w = core::math::Clamp(core::math::RoundAwayFromZero(static_cast<float>(win_h) * aspect),
+                                1, win_w);
     }
     else
     {
         r.w = win_w;
-        r.h = core::Clamp(core::RoundAwayFromZero(static_cast<float>(win_w) / aspect), 1, win_h);
+        r.h = core::math::Clamp(core::math::RoundAwayFromZero(static_cast<float>(win_w) / aspect),
+                                1, win_h);
     }
     r.x = (win_w - r.w) / 2;
     r.y = (win_h - r.h) / 2;
@@ -311,7 +313,7 @@ PresentLayout ZoomFillLayout(int win_w, int win_h, PresentRect full_src,
         full_src.h > 0)
     {
         const float keep = display_aspect / win_aspect;
-        const int crop_h = core::Clamp(
+        const int crop_h = core::math::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.h) * keep)), 1, full_src.h);
         src.y = full_src.y + ((full_src.h - crop_h) / 2);
         src.h = crop_h;
@@ -319,7 +321,7 @@ PresentLayout ZoomFillLayout(int win_w, int win_h, PresentRect full_src,
     else if (std::isfinite(display_aspect) && display_aspect > win_aspect && full_src.w > 0)
     {
         const float keep = win_aspect / display_aspect;
-        const int crop_w = core::Clamp(
+        const int crop_w = core::math::Clamp(
             static_cast<int>(std::lround(static_cast<float>(full_src.w) * keep)), 1, full_src.w);
         src.x = full_src.x + ((full_src.w - crop_w) / 2);
         src.w = crop_w;
@@ -383,7 +385,7 @@ void UnpackRgb24ShadowToRgba(std::uint8_t* dst)
     const std::size_t row_bytes =
         std::min(static_cast<std::size_t>(words) * 2U, width_u * kRgb24BytesPerPixel);
     const std::size_t pixels = row_bytes / kRgb24BytesPerPixel;
-    const auto unpack_row = core::ActiveSimdKernel(kRgb24UnpackTable);
+    const auto unpack_row = core::math::ActiveSimdKernel(kRgb24UnpackTable);
     for (int row = first; row < last; ++row)
     {
         const auto* src_words = ActiveGPU().targets.rgb24_shadow.data() +
@@ -1122,7 +1124,7 @@ SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
         const float src_w_f = static_cast<float>(std::max(1, src_rect.w));
         const int src_shift_x = static_cast<int>(std::lround(-shake_dx * (src_w_f / disp_w_f)));
         const int max_src_x = static_cast<int>(src.tex_w) - src_rect.w;
-        const int shifted_src_x = core::Clamp(src_rect.x + src_shift_x, 0, max_src_x);
+        const int shifted_src_x = core::math::Clamp(src_rect.x + src_shift_x, 0, max_src_x);
         const float consumed_dx =
             static_cast<float>(shifted_src_x - src_rect.x) * (disp_w_f / src_w_f);
         src_rect.x = shifted_src_x;

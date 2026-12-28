@@ -14,6 +14,7 @@
 #include "base/log/log.h"
 #include "base/log/metrics.h"
 #include "base/math/math.h"
+#include "base/math/rng.h"
 #include "base/os/cpu.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
@@ -568,7 +569,7 @@ bool AsyncCardStore::Write(int port, std::span<const std::uint8_t> data)
             [&committed, &target, data]
             {
                 std::string error;
-                const bool written = core::WriteFileAtomic(target, data, &error);
+                const bool written = core::fs::WriteFileAtomic(target, data, &error);
                 if (!written)
                 {
                     core::Log::Warn("memcard", "{}", error);
@@ -624,7 +625,7 @@ bool LoadInputScript(Session& app)
     {
         return true;
     }
-    const auto bytes = core::ReadFileBytes(app.options.input_script);
+    const auto bytes = core::fs::ReadFileBytes(app.options.input_script);
     if (!bytes)
     {
         core::Log::Error("input", R"(cannot read the input script "{}")",
@@ -690,7 +691,7 @@ static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::pa
         std::error_code write_ec;
         std::filesystem::create_directories(lock_dir, write_ec);
         constexpr std::string_view kBootLockPayload = "boot\n";
-        (void)core::WriteFileAtomic(
+        (void)core::fs::WriteFileAtomic(
             app.boot.boot_lock_path,
             std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t*>(kBootLockPayload.data()),
@@ -811,7 +812,7 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
         if (perf.asset_cache)
         {
             const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
-            core::SetSystemRamMiB(hw.system_ram_mib);
+            core::os::SetSystemRamMiB(hw.system_ram_mib);
             app.asset_cache = std::make_shared<BoundedByteLruCache>(
                 AssetCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
             vfs->SetCache(app.asset_cache);
@@ -912,7 +913,7 @@ std::string DetectCrashSourceKind(const psx::IDiscSource& disc,
         return !disc_path.empty() && std::filesystem::is_directory(disc_path, ec) ? "dir"
                                                                                   : "unknown";
     }
-    const std::string ext = core::LowerAscii(cue.extension().string());
+    const std::string ext = core::string::LowerAscii(cue.extension().string());
     if (ext == ".cue")
     {
         return "cue";
@@ -974,7 +975,7 @@ std::uint32_t InteractiveLaunchRngSeed() noexcept
     const auto mono =
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     const std::uint64_t z =
-        core::SplitMix64Mix(wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter));
+        core::rng::SplitMix64Mix(wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter));
     const auto seed = static_cast<std::uint32_t>(z ^ (z >> kHighShift));
     return seed != 0U ? seed : 1U;
 }
@@ -1150,7 +1151,7 @@ bool TryApplyPendingFromRoot(Session& app, const std::filesystem::path& install_
     {
         core::Log::Info("updater", "{}", result.message);
         std::string launch_err;
-        if (core::LaunchProcessDetached(app.executable, app.launch_args, &launch_err))
+        if (core::os::LaunchProcessDetached(app.executable, app.launch_args, &launch_err))
         {
             app.update_relaunch_pending = true;
         }
@@ -1219,7 +1220,7 @@ void ConfigurePostHostPerformance(Session& app)
     psx::SetAssetCacheEnabled(perf.asset_cache);
     psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
     const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
-    core::SetSystemRamMiB(hw.system_ram_mib);
+    core::os::SetSystemRamMiB(hw.system_ram_mib);
     platform::gfx::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
     if (!Windowed(app.options))

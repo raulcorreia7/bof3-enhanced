@@ -1,11 +1,14 @@
 #pragma once
 
-#include "console/pad_bits.h"
-
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string_view>
+
+namespace psx
+{
+struct PadDeviceState;
+} // namespace psx
 
 namespace platform
 {

@@ -33,7 +33,7 @@ struct PacedPlan
     bool driver_vsync = false;
     // Whether idle interpolated presents are enabled between simulation VBlanks.
     bool idle_present = false;
-    core::StepPlan clock_plan{};
+    core::clock::StepPlan clock_plan{};
     std::int64_t present_interval_ns = 0;
     std::chrono::steady_clock::time_point sim_start{};
     std::chrono::steady_clock::time_point input_done{};
@@ -62,9 +62,9 @@ public:
     [[nodiscard]] double VBlankHz() const noexcept
     {
         const std::int64_t duration_ns = m_clock.VBlankDurationNs();
-        return duration_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
+        return duration_ns > 0 ? static_cast<double>(core::clock::FrameClock::kNsPerSecond) /
                                      static_cast<double>(duration_ns)
-                               : core::kDefaultDisplayRefreshHz;
+                               : core::clock::kDefaultDisplayRefreshHz;
     }
 
     void ResetClock() noexcept;
@@ -91,7 +91,7 @@ private:
     PacedPlan PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult, std::int64_t dt_ns,
                              bool allow_idle_present);
 
-    core::FrameClock m_clock;
+    core::clock::FrameClock m_clock;
     bool m_first_frame = true;
     std::chrono::steady_clock::time_point m_prev_clock_tp{};
     std::chrono::steady_clock::time_point m_prev_frame_tp{};

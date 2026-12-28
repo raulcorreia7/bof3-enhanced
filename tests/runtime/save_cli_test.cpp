@@ -47,9 +47,9 @@ std::vector<std::uint8_t> BuildSampleCard()
     auto block = std::span(card).subspan(2U * psx::kMemCardBlockSize, psx::kMemCardBlockSize);
     block[0] = 'S';
     block[1] = 'C';
-    core::WriteLe32(block.data() + kZennyOffset, kInitialZenny);
+    core::endian::WriteLe32(block.data() + kZennyOffset, kInitialZenny);
     block[kLevelOffset] = kInitialLevel;
-    core::WriteLe32(block.data() + kExpOffset, kInitialExp);
+    core::endian::WriteLe32(block.data() + kExpOffset, kInitialExp);
     bof3::UpdateSaveChecksum(block);
     return card;
 }
@@ -86,10 +86,10 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
 
     const auto& codec = bof3::SaveSlotCodec();
     std::string err;
-    CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
+    CHECK(core::fs::WriteFileAtomic(mcr, BuildSampleCard(), &err));
     CHECK(ExportMcrSlot(codec, mcr, exported, spec.export_slot, spec.format, err));
 
-    auto raw = core::ReadFileBytes(exported, &err);
+    auto raw = core::fs::ReadFileBytes(exported, &err);
     CHECK(raw.has_value());
     if (!raw)
     {
@@ -104,14 +104,14 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
         CHECK(text.find(spec.find_level) != std::string::npos);
         ReplaceOnce(text, spec.find_level, spec.replace_level);
     }
-    CHECK(
-        core::WriteFileAtomic(exported,
-                              std::span<const std::uint8_t>(
-                                  reinterpret_cast<const std::uint8_t*>(text.data()), text.size()),
-                              &err));
+    CHECK(core::fs::WriteFileAtomic(
+        exported,
+        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()),
+                                      text.size()),
+        &err));
 
     CHECK(ImportMcrSlot(codec, out_mcr, exported, spec.import_slot, spec.format, err));
-    const auto updated = core::ReadFileBytes(out_mcr, &err);
+    const auto updated = core::fs::ReadFileBytes(out_mcr, &err);
     CHECK(updated.has_value());
     if (updated)
     {
@@ -119,11 +119,11 @@ void TestFormatRoundTrip(const RoundTripSpec& spec)
         const auto block = std::span(*updated).subspan(static_cast<std::size_t>(spec.import_slot) *
                                                            psx::kMemCardBlockSize,
                                                        psx::kMemCardBlockSize);
-        CHECK(core::ReadLe32(block.data() + kZennyOffset) == kEditedZenny);
+        CHECK(core::endian::ReadLe32(block.data() + kZennyOffset) == kEditedZenny);
         if (spec.check_level_and_exp)
         {
             CHECK(block[kLevelOffset] == kEditedLevel);
-            CHECK(core::ReadLe32(block.data() + kExpOffset) == kInitialExp);
+            CHECK(core::endian::ReadLe32(block.data() + kExpOffset) == kInitialExp);
         }
         CHECK(bof3::VerifySaveChecksum(block));
     }
@@ -190,7 +190,7 @@ TEST_CASE("save_cli: codec and multi-block hardening")
     const fs::path dir = test_util::MakeTempDir("bof3-save-cli-multiblock");
     const fs::path mcr = dir / "multi.mcr";
     const fs::path exported = dir / "slot2.toml";
-    CHECK(core::WriteFileAtomic(mcr, BuildSampleCard(), &err));
+    CHECK(core::fs::WriteFileAtomic(mcr, BuildSampleCard(), &err));
     CHECK(ExportMcrSlot(codec, mcr, exported, 2, runtime::SaveFormat::TOML, err));
 
     psx::ConfigureMemCards(dir);
@@ -203,12 +203,12 @@ TEST_CASE("save_cli: codec and multi-block hardening")
         psx::MemCardFrameChecksum(std::span<const std::uint8_t, psx::kMemCardFrameSize>(
             multi_card.data() + psx::kMemCardFrameSize, psx::kMemCardFrameSize));
     std::array<std::uint8_t, psx::kMemCardFrameSize> cont{};
-    core::WriteLe32(cont.data(), 0x53U);
+    core::endian::WriteLe32(cont.data(), 0x53U);
     cont[8] = 0xFFU;
     cont[9] = 0xFFU;
     cont[127] = psx::MemCardFrameChecksum(cont);
     std::ranges::copy(cont, multi_card.begin() + (2 * psx::kMemCardFrameSize));
-    CHECK(core::WriteFileAtomic(mcr, multi_card, &err));
+    CHECK(core::fs::WriteFileAtomic(mcr, multi_card, &err));
     CHECK(!ImportMcrSlot(codec, mcr, exported, 1, runtime::SaveFormat::TOML, err));
     CHECK(!ImportMcrSlot(codec, mcr, exported, 2, runtime::SaveFormat::TOML, err));
     psx::ConfigureMemCards({});
@@ -310,7 +310,7 @@ TEST_CASE("save_store: classic PS1 memcard parity across .mcr, .mcd, and .srm")
         VerifyClassicStoreFile(dir / filename, block);
     }
     const fs::path corrupt = dir / "corrupt.mcr";
-    CHECK(core::WriteFileAtomic(corrupt, std::vector<std::uint8_t>(64U, 0U)));
+    CHECK(core::fs::WriteFileAtomic(corrupt, std::vector<std::uint8_t>(64U, 0U)));
     const runtime::ClassicMemCardSaveStore bad_store(corrupt);
     const auto bad_list = bad_store.ListSlots();
     CHECK_FALSE(bad_list.has_value());
@@ -399,7 +399,7 @@ TEST_CASE("save_store: modern checksum, truncation, and lossless memcard interop
     const std::vector<std::uint8_t> save2(psx::kMemCardBlockSize + 100U, 0x34U);
     CHECK(psx::WriteMemCardSlotPayload(card, 1, "BASLUS-00422BOF301", save1));
     CHECK(psx::WriteMemCardSlotPayload(card, 2, "BASLUS-00422MULTI", save2));
-    CHECK(core::WriteFileAtomic(src_mcr, card));
+    CHECK(core::fs::WriteFileAtomic(src_mcr, card));
 
     runtime::ModernSaveStore modern(dir / "modern");
     const auto imported = runtime::ImportMemCardToStore(src_mcr, modern, "mcr-");
@@ -435,7 +435,7 @@ TEST_CASE("save_store: modern checksum, truncation, and lossless memcard interop
         }
     }
 
-    CHECK(core::WriteFileAtomic(dst_mcr, card));
+    CHECK(core::fs::WriteFileAtomic(dst_mcr, card));
     CHECK(runtime::ExportRetailSliceToMemCard(modern, "mcr-1", dst_mcr, 4).has_value());
     const runtime::ClassicMemCardSaveStore exported_store(dst_mcr);
     const auto exported = exported_store.LoadSlot("4");
@@ -601,7 +601,7 @@ TEST_CASE("save_store: copy, move, swap with rollback, and delete with backup")
     CHECK_FALSE(store_b.LoadSlot("slot-b").has_value());
     if (bak_path)
     {
-        const auto bak_bytes = core::ReadFileBytes(*bak_path);
+        const auto bak_bytes = core::fs::ReadFileBytes(*bak_path);
         CHECK(bak_bytes.has_value());
         if (bak_bytes)
         {
@@ -669,13 +669,13 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
         }
     }
     CHECK_FALSE(bad_hash_path.empty());
-    auto tampered = core::ReadFileBytes(bad_hash_path);
+    auto tampered = core::fs::ReadFileBytes(bad_hash_path);
     CHECK(tampered.has_value());
     if (tampered)
     {
         // Flip a retail payload byte (before the trailing 8-byte section_count).
         (*tampered)[tampered->size() - 16U] ^= 0xFFU;
-        CHECK(core::WriteFileAtomic(bad_hash_path, *tampered));
+        CHECK(core::fs::WriteFileAtomic(bad_hash_path, *tampered));
     }
     const auto loaded_bad = store.LoadSlot("bad-hash");
     CHECK_FALSE(loaded_bad.has_value());
@@ -692,16 +692,17 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
     CHECK(store.SaveSlot(long_meta).has_value());
 
     // Corrupt header, truncated file, and out-of-bounds retail_len must be skipped.
-    CHECK(core::WriteFileAtomic(store_dir / "bad_magic.bof3save",
-                                std::vector<std::uint8_t>(64U, 0xAAU)));
-    CHECK(core::WriteFileAtomic(store_dir / "tiny.bof3save", std::vector<std::uint8_t>(8U, 0U)));
+    CHECK(core::fs::WriteFileAtomic(store_dir / "bad_magic.bof3save",
+                                    std::vector<std::uint8_t>(64U, 0xAAU)));
+    CHECK(
+        core::fs::WriteFileAtomic(store_dir / "tiny.bof3save", std::vector<std::uint8_t>(8U, 0U)));
     auto bad_len = runtime::SerializeModernSave(large);
     CHECK(bad_len.has_value());
     if (bad_len)
     {
         // Truncate right after metadata + retail_len + 4 bytes so section_count cannot fit.
         bad_len->resize(1024U);
-        CHECK(core::WriteFileAtomic(store_dir / "truncated_payload.bof3save", *bad_len));
+        CHECK(core::fs::WriteFileAtomic(store_dir / "truncated_payload.bof3save", *bad_len));
     }
 
     const auto listed = store.ListSlots();
@@ -727,12 +728,12 @@ TEST_CASE("save_store: ListSlots reads header only and NextBackupPath tracks max
     // Sparse backup indices plus malformed and unrelated names must advance past max numeric index.
     const std::string stem = "slot_6c61726765"; // hex("large")
     const std::vector<std::uint8_t> stub = {0U};
-    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.1.bof3save"), stub));
-    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.1000.bof3save"), stub));
-    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.01.bof3save"), stub));
-    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.09999.bof3save"), stub));
-    CHECK(core::WriteFileAtomic(bak_dir / (stem + ".bak.abc.bof3save"), stub));
-    CHECK(core::WriteFileAtomic(bak_dir / "slot_6f74686572.bak.5000.bof3save", stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.1.bof3save"), stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.1000.bof3save"), stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.01.bof3save"), stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.09999.bof3save"), stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / (stem + ".bak.abc.bof3save"), stub));
+    CHECK(core::fs::WriteFileAtomic(bak_dir / "slot_6f74686572.bak.5000.bof3save", stub));
 
     const auto bak_path = runtime::BackupSaveSlot(store, "large", {.backup_dir = bak_dir});
     CHECK(bak_path.has_value());

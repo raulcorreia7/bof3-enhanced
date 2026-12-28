@@ -4,6 +4,7 @@
 
 #include "base/fs/fs.h"
 #include "base/text/strings.h"
+#include "base/toml/toml.h"
 #include "engine/settings/options.h"
 
 #include <algorithm>
@@ -12,8 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -144,7 +145,7 @@ constexpr std::array<TokenEntry, kPadTokenCount - 1> kPadTokens = {{
 std::vector<std::string> SplitCsvOwned(std::string_view text)
 {
     std::vector<std::string> out;
-    for (const std::string_view part : core::SplitTrimmed(text, ','))
+    for (const std::string_view part : core::string::SplitTrimmed(text, ','))
     {
         out.emplace_back(part);
     }
@@ -644,7 +645,7 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
 
 std::vector<std::string_view> SplitChordSpec(std::string_view spec)
 {
-    return core::SplitTrimmed(spec, '+', false);
+    return core::string::SplitTrimmed(spec, '+', false);
 }
 
 InputLayer InputRouter::Layer() const noexcept
@@ -698,7 +699,7 @@ std::string_view InputActionName(InputAction action)
 
 PadToken ParsePadToken(std::string_view name)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(name));
+    const std::string lower = core::string::LowerAscii(core::string::TrimAscii(name));
     for (const TokenEntry& entry : kPadTokens)
     {
         if (entry.name == lower)
@@ -760,39 +761,39 @@ bool ParseKeybindings(std::string_view toml_text, Keybindings& out, std::string&
 
 bool LoadKeybindingsFile(const std::filesystem::path& file, Keybindings& out, std::string& error)
 {
-    std::error_code ec;
-    if (file.empty() || !std::filesystem::exists(file, ec))
+    if (file.empty() || !core::fs::Exists(file))
     {
         out = DefaultKeybindings();
         return true;
     }
-    const auto bytes = core::ReadFileBytes(file);
-    if (!bytes)
+    const auto text = core::fs::ReadTextFile(file);
+    if (!text)
     {
         error = "cannot read the file";
         return false;
     }
-    const std::string text(bytes->begin(), bytes->end());
-    return ParseKeybindings(text, out, error);
+    return ParseKeybindings(*text, out, error);
 }
 
 namespace
 {
-void WriteBindingList(toml::table& dst, std::string_view key, const std::vector<std::string>& list)
+constexpr std::size_t kKeybindingsTomlReserve = 2048U;
+
+void AppendBindingLine(std::string& out, std::string_view key, const std::vector<std::string>& list)
 {
+    out.append(key);
+    out.append(" = ");
     if (list.size() == 1U)
     {
-        dst.insert_or_assign(key, list[0]);
-        return;
+        core::toml::AppendString(out, list[0]);
     }
-    toml::array arr;
-    for (const std::string& item : list)
+    else
     {
-        arr.push_back(item);
+        out.append(core::toml::FormatStringList(list));
     }
-    dst.insert_or_assign(key, std::move(arr));
+    out.push_back('\n');
 }
-}
+} // namespace
 
 bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& bindings)
 {
@@ -800,27 +801,27 @@ bool SaveKeybindingsFile(const std::filesystem::path& file, const Keybindings& b
     {
         return false;
     }
-    toml::table input;
-    input.insert_or_assign("left_deadzone", static_cast<double>(bindings.sticks.left_deadzone));
-    input.insert_or_assign("left_diagonal", static_cast<double>(bindings.sticks.left_diagonal));
-    input.insert_or_assign("right_deadzone", static_cast<double>(bindings.sticks.right_deadzone));
-    input.insert_or_assign("trigger_threshold",
-                           static_cast<double>(bindings.sticks.trigger_threshold));
-
-    toml::table keys_tbl;
-    toml::table pad_tbl;
+    std::string out;
+    out.reserve(kKeybindingsTomlReserve);
+    out.append("left_deadzone = ");
+    core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.left_deadzone));
+    out.append("\nleft_diagonal = ");
+    core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.left_diagonal));
+    out.append("\nright_deadzone = ");
+    core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.right_deadzone));
+    out.append("\ntrigger_threshold = ");
+    core::toml::AppendFloat(out, static_cast<double>(bindings.sticks.trigger_threshold));
+    out.append("\n\n[keys]\n");
     for (const ActionSpec& spec : kActionSpecs)
     {
-        const auto idx = static_cast<std::size_t>(spec.action);
-        WriteBindingList(keys_tbl, spec.name, bindings.keys[idx]);
-        WriteBindingList(pad_tbl, spec.name, bindings.pad[idx]);
+        AppendBindingLine(out, spec.name, bindings.keys[static_cast<std::size_t>(spec.action)]);
     }
-    input.insert_or_assign("keys", std::move(keys_tbl));
-    input.insert_or_assign("pad", std::move(pad_tbl));
-
-    std::ostringstream out;
-    out << input << '\n';
-    return UpdateConfigSection(file, "input", out.str());
+    out.append("\n[pad]\n");
+    for (const ActionSpec& spec : kActionSpecs)
+    {
+        AppendBindingLine(out, spec.name, bindings.pad[static_cast<std::size_t>(spec.action)]);
+    }
+    return UpdateConfigSection(file, "input", out);
 }
 
 }

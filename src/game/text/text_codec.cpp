@@ -147,7 +147,7 @@ std::optional<std::string> DecodeTitle(std::span<const std::uint8_t> bytes)
     std::string out;
     while (bytes.size() >= 2)
     {
-        if (!AppendTitleGlyph(out, core::ReadInt<std::uint16_t, true>(bytes.data())))
+        if (!AppendTitleGlyph(out, core::endian::ReadInt<std::uint16_t, true>(bytes.data())))
         {
             return std::nullopt;
         }

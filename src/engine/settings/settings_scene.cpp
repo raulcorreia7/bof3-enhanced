@@ -18,18 +18,19 @@ namespace
 int NormalizeHUDOpacity(std::int64_t raw)
 {
     constexpr std::int64_t kMaxHUDOpacity = 100;
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHUDOpacity));
+    return static_cast<int>(core::math::Clamp<std::int64_t>(raw, 0, kMaxHUDOpacity));
 }
 
 int NormalizeUIScalePercent(std::int64_t raw)
 {
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMinUIScalePercent, kMaxUIScalePercent));
+    return static_cast<int>(
+        core::math::Clamp<std::int64_t>(raw, kMinUIScalePercent, kMaxUIScalePercent));
 }
 
 int NormalizeUIAxisScalePercent(std::int64_t raw)
 {
-    return static_cast<int>(
-        core::Clamp<std::int64_t>(raw, kHardMinUIAxisScalePercent, kHardMaxUIAxisScalePercent));
+    return static_cast<int>(core::math::Clamp<std::int64_t>(raw, kHardMinUIAxisScalePercent,
+                                                            kHardMaxUIAxisScalePercent));
 }
 
 void SetLegacyUIScalePercent(Settings& s, int value)

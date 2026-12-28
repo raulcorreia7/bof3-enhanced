@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace core
+namespace core::fs
 {
 
 inline constexpr std::uint32_t kDefaultWatchDebounceMs = 150U;
@@ -62,4 +62,12 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+} // namespace core::fs
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using fs::FileWatcher;
+using fs::kDefaultWatchDebounceMs;
+using fs::WatchEntry;
 } // namespace core

@@ -210,25 +210,35 @@ int LuaPartyLevelLocked(lua_State* state)
     return 1;
 }
 
-int LuaPartySetLevelLocked(lua_State* state)
+template <typename ActionFn>
+int LuaStageIndexedBoolWrite(lua_State* state, const char* capability, const char* error_msg,
+                             ActionFn&& action)
 {
     auto& self = VmImpl::Self(state);
-    if (!self.HasCapability("party.write"))
+    if (!self.HasCapability(capability))
     {
-        luaL_error(state, "party.set_level_locked requires party.write capability");
+        luaL_error(state, "%s", error_msg);
     }
-    const int character = VmImpl::Integer(state, kMinArgIdx);
+    const int id = VmImpl::Integer(state, kMinArgIdx);
     luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
-    const bool locked = lua_toboolean(state, kSecondArgIdx) != 0;
+    const bool value = lua_toboolean(state, kSecondArgIdx) != 0;
     self.Stage(
-        [&self, character, locked]
+        [&self, id, value, fn = std::forward<ActionFn>(action)]
         {
             if (self.m_actions != nullptr)
             {
-                self.m_actions->SetLevelLocked(character, locked);
+                fn(*self.m_actions, id, value);
             }
         });
     return 0;
+}
+
+int LuaPartySetLevelLocked(lua_State* state)
+{
+    return LuaStageIndexedBoolWrite(state, "party.write",
+                                    "party.set_level_locked requires party.write capability",
+                                    [](IModActions& actions, int character, bool locked)
+                                    { actions.SetLevelLocked(character, locked); });
 }
 
 int LuaPartyRestore(lua_State* state)
@@ -304,23 +314,9 @@ int LuaGameCue(lua_State* state)
 
 int LuaGameSetFlag(lua_State* state)
 {
-    auto& self = VmImpl::Self(state);
-    if (!self.HasCapability("party.write"))
-    {
-        luaL_error(state, "game.set_flag requires party.write capability");
-    }
-    const int flag = VmImpl::Integer(state, kMinArgIdx);
-    luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
-    const bool value = lua_toboolean(state, kSecondArgIdx) != 0;
-    self.Stage(
-        [&self, flag, value]
-        {
-            if (self.m_actions != nullptr)
-            {
-                self.m_actions->SetFlag(flag, value);
-            }
-        });
-    return 0;
+    return LuaStageIndexedBoolWrite(
+        state, "party.write", "game.set_flag requires party.write capability",
+        [](IModActions& actions, int flag, bool value) { actions.SetFlag(flag, value); });
 }
 
 int LuaGameVictory(lua_State* state)
@@ -420,42 +416,38 @@ void VmImpl::PushSettingsTable(lua_State* state) const
 
 namespace
 {
-int LuaInputSuppress(lua_State* state)
+template <typename ActionFn>
+int LuaStageInputMask(lua_State* state, const char* error_msg, ActionFn&& action)
 {
     auto& self = VmImpl::Self(state);
     if (!self.HasCapability("input.write"))
     {
-        luaL_error(state, "input.suppress requires input.write capability");
+        luaL_error(state, "%s", error_msg);
     }
     const auto mask = static_cast<std::uint16_t>(VmImpl::Integer(state, kMinArgIdx, 0, UINT16_MAX));
     self.Stage(
-        [&self, mask]
+        [&self, mask, fn = std::forward<ActionFn>(action)]
         {
             if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
             {
-                self.m_actions->SuppressInput(mask);
+                fn(*self.m_actions, mask);
             }
         });
     return 0;
 }
 
+int LuaInputSuppress(lua_State* state)
+{
+    return LuaStageInputMask(state, "input.suppress requires input.write capability",
+                             [](IModActions& actions, std::uint16_t mask)
+                             { actions.SuppressInput(mask); });
+}
+
 int LuaInputInject(lua_State* state)
 {
-    auto& self = VmImpl::Self(state);
-    if (!self.HasCapability("input.write"))
-    {
-        luaL_error(state, "input.inject requires input.write capability");
-    }
-    const auto mask = static_cast<std::uint16_t>(VmImpl::Integer(state, kMinArgIdx, 0, UINT16_MAX));
-    self.Stage(
-        [&self, mask]
-        {
-            if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
-            {
-                self.m_actions->InjectInput(mask);
-            }
-        });
-    return 0;
+    return LuaStageInputMask(state, "input.inject requires input.write capability",
+                             [](IModActions& actions, std::uint16_t mask)
+                             { actions.InjectInput(mask); });
 }
 
 int LuaUIViewport(lua_State* state)
@@ -881,16 +873,23 @@ void PushEntityTable(lua_State* state, const ExtendedEntitySnapshot& e, const Ex
     lua_setfield(state, -2, "attrs");
 }
 
-int LuaGameLimitsGet(lua_State* state)
+template <typename T>
+int LuaExtendedLookupNumber(lua_State* state, T (*ExtendedSdkOps::*getter)(std::string_view, T))
 {
     const auto* ops = RequireExtended(state, VmImpl::Self(state));
     const std::string_view key = ViewText(state, 1);
-    const auto def = lua_gettop(state) >= 2 && lua_isnumber(state, 2) != 0
-                         ? static_cast<std::int64_t>(lua_tonumber(state, 2))
-                         : 0;
-    const std::int64_t val = ops->get_limit != nullptr ? ops->get_limit(key, def) : def;
+    const T def = lua_gettop(state) >= 2 && lua_isnumber(state, 2) != 0
+                      ? static_cast<T>(lua_tonumber(state, 2))
+                      : T{0};
+    const auto fn = ops->*getter;
+    const T val = fn != nullptr ? fn(key, def) : def;
     lua_pushnumber(state, static_cast<double>(val));
     return 1;
+}
+
+int LuaGameLimitsGet(lua_State* state)
+{
+    return LuaExtendedLookupNumber<std::int64_t>(state, &ExtendedSdkOps::get_limit);
 }
 
 int LuaGameLimitsSet(lua_State* state)
@@ -938,14 +937,7 @@ int LuaGameLimitsAll(lua_State* state)
 
 int LuaGameTablesCount(lua_State* state)
 {
-    const auto* ops = RequireExtended(state, VmImpl::Self(state));
-    const std::string_view key = ViewText(state, 1);
-    const auto def = lua_gettop(state) >= 2 && lua_isnumber(state, 2) != 0
-                         ? static_cast<std::uint32_t>(lua_tonumber(state, 2))
-                         : 0U;
-    const std::uint32_t val = ops->table_count != nullptr ? ops->table_count(key, def) : def;
-    lua_pushnumber(state, static_cast<double>(val));
-    return 1;
+    return LuaExtendedLookupNumber<std::uint32_t>(state, &ExtendedSdkOps::table_count);
 }
 
 int LuaGameTablesSetCount(lua_State* state)

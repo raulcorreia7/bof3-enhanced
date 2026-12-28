@@ -21,7 +21,7 @@ using runtime::PackSet;
 namespace
 {
 constexpr std::size_t kMaxSettingsBytes = 1024UZ * 1024;
-constexpr std::size_t kMaxPacks = 256;
+constexpr std::size_t kMaxPacks = 1024;
 constexpr std::string_view kPrefix = "pack:";
 
 bool ReadEntry(const PackSet& files, const std::filesystem::path& path, std::size_t limit,

@@ -273,7 +273,7 @@ bool Resolve(const runtime::Game& game, psx::IDiscSource& disc, const AssetRepla
         error = "unsupported payload change";
         return false;
     }
-    if (core::Sha256::Hex(original) != entry.sha256)
+    if (core::hash::Sha256::Hex(original) != entry.sha256)
     {
         error = "original entry SHA-256 mismatch";
         return false;
@@ -392,14 +392,14 @@ bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& d
         native.insert(native.end(), result.native.begin(), result.native.end());
         ranges.push_back({index, result.offset, 0});
         identity +=
-            std::format("{}:{}:{}\n", key.first, key.second, core::Sha256::Hex(entry.bytes));
+            std::format("{}:{}:{}\n", key.first, key.second, core::hash::Sha256::Hex(entry.bytes));
     }
     if (!BindRanges(*disc, entries, ranges))
     {
         error = "overlapping or invalid asset ranges";
         return false;
     }
-    fingerprint = core::Sha256::Hex(identity);
+    fingerprint = core::hash::Sha256::Hex(identity);
     disc = std::make_unique<ArchiveView>(std::move(disc), std::move(entries), std::move(ranges),
                                          std::move(native));
     return true;

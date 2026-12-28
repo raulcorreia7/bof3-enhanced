@@ -35,7 +35,7 @@ template <typename T> void AppendLe(std::vector<std::uint8_t>& buf, T v)
 {
     const std::size_t off = buf.size();
     buf.resize(off + sizeof(T));
-    core::WriteInt<T, false>(buf.data() + off, v);
+    core::endian::WriteInt<T, false>(buf.data() + off, v);
 }
 
 void AppendU32(std::vector<std::uint8_t>& buf, std::uint32_t v)
@@ -117,7 +117,7 @@ void AppendSfxClips(std::vector<std::uint8_t>& buf,
 
 struct Reader
 {
-    core::ByteReader cursor;
+    core::endian::ByteReader cursor;
 
     explicit Reader(std::span<const std::uint8_t> bytes) noexcept : cursor(bytes) {}
 
@@ -245,7 +245,7 @@ bool SaveSkinCache(const std::filesystem::path& path, const runtime::BakedUISkin
     }
     AppendSfxClips(buf, skin.sfx);
     buf.insert(buf.end(), skin.rgba.begin(), skin.rgba.end());
-    return core::WriteFileAtomic(path, buf);
+    return core::fs::WriteFileAtomic(path, buf);
 }
 
 template <std::size_t N>
@@ -294,7 +294,7 @@ bool ReadSkinMetadata(Reader& rd, runtime::BakedUISkin& tmp)
 bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash,
                    runtime::BakedUISkin& out)
 {
-    const auto bytes = core::ReadFileBytes(path);
+    const auto bytes = core::fs::ReadFileBytes(path);
     if (!bytes)
     {
         return false;
@@ -440,7 +440,8 @@ void SkinAtlas::PlaySfx(platform::audio::IAudioOutput* audio, runtime::SkinSfxID
         return;
     }
     const runtime::SkinSfxClip& clip = m_sfx[idx];
-    audio->PlayUISfx(clip.pcm, static_cast<int>(clip.sample_rate), core::Clamp(gain, 0.0F, 1.0F));
+    audio->PlayUISfx(clip.pcm, static_cast<int>(clip.sample_rate),
+                     core::math::Clamp(gain, 0.0F, 1.0F));
 }
 
 void SkinAtlas::Release(Backend* backend)

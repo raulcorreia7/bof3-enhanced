@@ -177,8 +177,8 @@ Result AdjustRow(Row& r, int dir, runtime::SkinSfxID* sfx_out, int mult = 1)
     const std::int64_t effective_mult = r.options.empty() ? std::max(1, mult) : 1;
     const std::int64_t step = std::max(1, r.step);
     const std::int64_t delta = static_cast<std::int64_t>(dir) * step * effective_mult;
-    const auto next64 =
-        core::Clamp<std::int64_t>(static_cast<std::int64_t>(cur) + delta, r.HardMin(), r.HardMax());
+    const auto next64 = core::math::Clamp<std::int64_t>(static_cast<std::int64_t>(cur) + delta,
+                                                        r.HardMin(), r.HardMax());
     const auto next = static_cast<int>(next64);
     if (next == cur)
     {
@@ -204,9 +204,9 @@ void ClampFocus(MenuState& st, const Model& model)
     {
         const int cards = static_cast<int>(model.grid.cards.size());
         PageFrame& frame = st.CurrentFrame();
-        frame.focus_index = cards <= 0 ? 0 : core::Clamp(frame.focus_index, 0, cards - 1);
+        frame.focus_index = cards <= 0 ? 0 : core::math::Clamp(frame.focus_index, 0, cards - 1);
         const int actions = static_cast<int>(model.grid.actions.size());
-        st.grid_action = actions <= 0 ? 0 : core::Clamp(st.grid_action, 0, actions - 1);
+        st.grid_action = actions <= 0 ? 0 : core::math::Clamp(st.grid_action, 0, actions - 1);
         return;
     }
     const std::span<const Row> rows = ActiveRows(model, st);
@@ -216,7 +216,7 @@ void ClampFocus(MenuState& st, const Model& model)
         focus = 0;
         return;
     }
-    focus = core::Clamp(focus, 0, static_cast<int>(rows.size()) - 1);
+    focus = core::math::Clamp(focus, 0, static_cast<int>(rows.size()) - 1);
     if (!rows[static_cast<std::size_t>(focus)].Focusable())
     {
         focus = FirstFocusable(rows);
@@ -230,8 +230,8 @@ void SyncFocusKey(const Model& model, MenuState& st)
     {
         if (!model.grid.cards.empty())
         {
-            const auto index = static_cast<std::size_t>(
-                core::Clamp(frame.focus_index, 0, static_cast<int>(model.grid.cards.size()) - 1));
+            const auto index = static_cast<std::size_t>(core::math::Clamp(
+                frame.focus_index, 0, static_cast<int>(model.grid.cards.size()) - 1));
             frame.focus_key = model.grid.cards[index].id;
         }
         return;
@@ -243,7 +243,7 @@ void SyncFocusKey(const Model& model, MenuState& st)
         return;
     }
     const auto index = static_cast<std::size_t>(
-        core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1));
+        core::math::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1));
     if (rows[index].Focusable())
     {
         frame.focus_key = std::string(rows[index].StableID());
@@ -261,7 +261,7 @@ bool SwitchTab(MenuState& st, const Model& model, int to)
         return false;
     }
     const int max_tab = model.tab_count - 1;
-    const int next = core::Clamp(to, 0, max_tab);
+    const int next = core::math::Clamp(to, 0, max_tab);
     const Tab& tab = model[static_cast<std::size_t>(next)];
     if (tab.id == st.tab_id)
     {
@@ -341,8 +341,8 @@ Result NavigateDialog(MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
 int ResolveGridActionIndex(const GridModel& grid, const MenuState& st, int action_override) noexcept
 {
     const int max_action = static_cast<int>(grid.actions.size()) - 1;
-    return action_override >= 0 ? core::Clamp(action_override, 0, max_action)
-                                : core::Clamp(st.grid_action, 0, max_action);
+    return action_override >= 0 ? core::math::Clamp(action_override, 0, max_action)
+                                : core::math::Clamp(st.grid_action, 0, max_action);
 }
 
 bool TryOpenGridConfirm(const GridModel& grid, MenuState& st, const GridCard& card, int card_index,
@@ -380,8 +380,8 @@ Result RunGridAction(const Model& model, MenuState& st, runtime::SkinSfxID* sfx_
         return Result::None;
     }
     const int action_index = ResolveGridActionIndex(grid, st, action_override);
-    const int card_index =
-        core::Clamp(st.CurrentFrame().focus_index, 0, static_cast<int>(grid.cards.size()) - 1);
+    const int card_index = core::math::Clamp(st.CurrentFrame().focus_index, 0,
+                                             static_cast<int>(grid.cards.size()) - 1);
     const GridCard& card = grid.cards[static_cast<std::size_t>(card_index)];
     const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
     if (action.enabled && !action.enabled(card))
@@ -415,11 +415,11 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, runtime::S
     const int prev_col = prev % cols;
     const int prev_row = prev / cols;
     const int next_col =
-        core::Clamp(prev_col + NavDelta(fired, NavKey::Left, NavKey::Right), 0, cols - 1);
+        core::math::Clamp(prev_col + NavDelta(fired, NavKey::Left, NavKey::Right), 0, cols - 1);
     const int next_row =
-        core::Clamp(prev_row + NavDelta(fired, NavKey::Up, NavKey::Down), 0, rows - 1);
+        core::math::Clamp(prev_row + NavDelta(fired, NavKey::Up, NavKey::Down), 0, rows - 1);
     const int candidate = (next_row * cols) + next_col;
-    st.CurrentFrame().focus_index = core::Clamp(candidate, 0, count - 1);
+    st.CurrentFrame().focus_index = core::math::Clamp(candidate, 0, count - 1);
     if (st.CurrentFrame().focus_index != prev)
     {
         EmitSfx(sfx_out, runtime::SkinSfxID::Move);
@@ -429,7 +429,7 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, runtime::S
         const int actions = static_cast<int>(grid.actions.size());
         if (actions > 0)
         {
-            const int next_act = core::PosMod(st.grid_action + act_dir, actions);
+            const int next_act = core::math::PosMod(st.grid_action + act_dir, actions);
             if (next_act != st.grid_action)
             {
                 st.grid_action = next_act;
@@ -622,7 +622,7 @@ Result NavigateListPage(Model& model, MenuState& st, MenuInteraction interaction
         if (const int tab_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
         {
             const int tab_count = std::max(1, model.tab_count);
-            const int next_tab = core::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
+            const int next_tab = core::math::PosMod(ActiveTabIndex(model, st) + tab_dir, tab_count);
             if (SwitchTab(st, model, next_tab))
             {
                 EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
@@ -674,7 +674,7 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
     }
     if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
     {
-        const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
+        const float t = core::math::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
         const std::int64_t span =
             static_cast<std::int64_t>(row.max) - static_cast<std::int64_t>(row.min);
         const std::int64_t step = std::max<std::int64_t>(1, row.step);
@@ -683,7 +683,7 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
             static_cast<std::int64_t>(row.min) +
             (std::llround(static_cast<double>(t) * static_cast<double>(steps)) * step);
         const int v =
-            static_cast<int>(core::Clamp<std::int64_t>(v64, row.HardMin(), row.HardMax()));
+            static_cast<int>(core::math::Clamp<std::int64_t>(v64, row.HardMin(), row.HardMax()));
         if (v == row.get())
         {
             return Result::None;
@@ -727,7 +727,7 @@ bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
     if (!m.clicked && m.wheel != 0.0F && lay.panel.Contains(m.pos))
     {
         const int step = m.wheel > 0.0F ? -1 : 1;
-        st.grid_action = core::PosMod(st.grid_action + step, static_cast<int>(action_count));
+        st.grid_action = core::math::PosMod(st.grid_action + step, static_cast<int>(action_count));
         EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return true;
     }
@@ -869,7 +869,7 @@ void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, M
     const float stride =
         static_cast<float>(kWheelScrollRows) * (game_style ? std::ceil(row_h) : row_h);
     float& scroll = ActiveScrollRef(st);
-    scroll = core::Clamp(scroll - (wheel * stride), 0.0F, max_scroll);
+    scroll = core::math::Clamp(scroll - (wheel * stride), 0.0F, max_scroll);
 
     const Layout scrolled = ComputeLayout(c, model, st, ui_theme);
     if (scrolled.rows.empty())
@@ -880,7 +880,7 @@ void ScrollRowsByWheel(const Canvas& c, const Layout& lay, const Model& model, M
     int& focus = ActiveFocusRef(st);
     const int first = scrolled.rows.front().index;
     const int last = scrolled.rows.back().index;
-    const int visible = core::Clamp(focus, first, last);
+    const int visible = core::math::Clamp(focus, first, last);
     if (visible != focus)
     {
         const int dir = focus < first ? 1 : -1;
@@ -962,19 +962,19 @@ bool SameRect(const Rect& a, const Rect& b) noexcept
 
 void MixHashInt(std::uint64_t& h, std::uint64_t v) noexcept
 {
-    h = core::Fnv1a64UpdateLe64(h, v);
+    h = core::hash::Fnv1a64UpdateLe64(h, v);
 }
 
 void MixHashString(std::uint64_t& h, std::string_view s) noexcept
 {
     MixHashInt(h, s.size());
-    h = core::Fnv1a64Update(h, s);
+    h = core::hash::Fnv1a64Update(h, s);
 }
 
 std::uint64_t ComputeLayoutContentHash(const Model& model, const MenuState& st,
                                        const Layout& lay) noexcept
 {
-    std::uint64_t h = core::kFnv1a64OffsetBasis;
+    std::uint64_t h = core::hash::kFnv1a64OffsetBasis;
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     for (int i = 0; i < count; ++i)
     {
@@ -1179,7 +1179,7 @@ std::string Row::ValueText(int v) const
     if (!options.empty())
     {
         return options[static_cast<std::size_t>(
-            core::Clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
+            core::math::Clamp(v - min, 0, static_cast<int>(options.size()) - 1))];
     }
     return fmt ? fmt(v) : std::to_string(v);
 }

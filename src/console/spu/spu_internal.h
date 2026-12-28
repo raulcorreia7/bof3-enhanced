@@ -10,7 +10,6 @@
 
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -228,7 +227,7 @@ inline void WriteRamLe16(std::uint8_t* ram, std::uint32_t addr, std::int16_t val
     }
     else
     {
-        core::WriteLe16(&ram[addr], static_cast<std::uint16_t>(value));
+        core::endian::WriteLe16(&ram[addr], static_cast<std::uint16_t>(value));
     }
 }
 
@@ -242,20 +241,20 @@ inline void WriteRamLe16(std::uint8_t* ram, std::uint32_t addr, std::int16_t val
     }
     else
     {
-        return static_cast<std::int16_t>(core::ReadLe16(ptr));
+        return static_cast<std::int16_t>(core::endian::ReadLe16(ptr));
     }
 }
 
 inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
 {
-    const std::int16_t clamped = core::Clamp16(value);
+    const std::int16_t clamped = core::math::Clamp16(value);
     if constexpr (std::endian::native == std::endian::little)
     {
         std::memcpy(ptr, &clamped, sizeof(clamped));
     }
     else
     {
-        core::WriteLe16(ptr, static_cast<std::uint16_t>(clamped));
+        core::endian::WriteLe16(ptr, static_cast<std::uint16_t>(clamped));
     }
 }
 
@@ -307,8 +306,8 @@ struct SpuSimdOps
 
 [[nodiscard]] inline std::int16_t FloatToS16(float value) noexcept
 {
-    const float clamped = core::Clamp(value, -32768.0F, 32767.0F);
-    return static_cast<std::int16_t>(core::RoundAwayFromZero(clamped));
+    const float clamped = core::math::Clamp(value, -32768.0F, 32767.0F);
+    return static_cast<std::int16_t>(core::math::RoundAwayFromZero(clamped));
 }
 
 void WarmSpuVoiceTables() noexcept;

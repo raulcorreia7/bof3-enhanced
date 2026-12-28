@@ -2,8 +2,10 @@
 
 #include "base/fs/fs.h"
 #include "base/math/sha256.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
+#include "base/toml/toml.h"
 #include "updater/content_internal.h"
 #include "updater/update.h"
 
@@ -16,12 +18,9 @@
 #include <optional>
 #include <ranges>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -58,28 +57,28 @@ bool HashFile(const std::filesystem::path& path, std::uint64_t& size_out, std::s
     size_out = static_cast<std::uint64_t>(raw_size);
     if (size_out == 0U)
     {
-        hash_out = core::Sha256::Hex(std::string_view{});
+        hash_out = core::hash::Sha256::Hex(std::string_view{});
         return !hash_out.empty();
     }
-    core::MappedFile mapped = core::MappedFile::Open(path, true);
+    core::fs::MappedFile mapped = core::fs::MappedFile::Open(path, true);
     if (!mapped.IsOpen() || mapped.Size() != size_out)
     {
         return false;
     }
     const std::span<const std::uint8_t> view(reinterpret_cast<const std::uint8_t*>(mapped.Data()),
                                              mapped.Size());
-    hash_out = core::Sha256::Hex(view);
+    hash_out = core::hash::Sha256::Hex(view);
     return !hash_out.empty();
 }
 
 bool SafeRelativePath(std::string_view path) noexcept
 {
-    return core::IsSafeRelativePath(path, kContentMaxPathChars);
+    return core::fs::IsSafeRelativePath(path, kContentMaxPathChars);
 }
 
 bool IsProtectedContentPath(std::string_view path) noexcept
 {
-    const std::string lower = core::LowerAscii(path);
+    const std::string lower = core::string::LowerAscii(path);
     const std::size_t slash = lower.find('/');
     const std::string_view first = std::string_view(lower).substr(0U, slash);
     constexpr std::array<std::string_view, 4> kContentProtectedDirs = {"saves", "states", "crashes",
@@ -129,7 +128,7 @@ std::string RootName(ContentRoot root)
 
 std::string NormalizeSha(std::string_view sha)
 {
-    return core::LowerAscii(core::TrimAscii(sha));
+    return core::string::LowerAscii(core::string::TrimAscii(sha));
 }
 
 std::string SourceDigest(const ContentEntry& entry)
@@ -156,7 +155,7 @@ std::string SourceDigest(const ContentEntry& entry)
         canonical += NormalizeSha(file->sha256);
         canonical.push_back('\n');
     }
-    return core::Sha256::Hex(canonical);
+    return core::hash::Sha256::Hex(canonical);
 }
 } // namespace detail
 
@@ -208,7 +207,7 @@ bool ValidChannel(std::string_view channel) noexcept
 
 std::optional<ContentRoot> ParseRoot(std::string_view text)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(text));
+    const std::string lower = core::string::LowerAscii(core::string::TrimAscii(text));
     if (lower == "install")
     {
         return ContentRoot::Install;
@@ -222,7 +221,7 @@ std::optional<ContentRoot> ParseRoot(std::string_view text)
 
 std::optional<ContentType> ParseType(std::string_view text)
 {
-    const std::string lower = core::LowerAscii(core::TrimAscii(text));
+    const std::string lower = core::string::LowerAscii(core::string::TrimAscii(text));
     if (lower == "archive")
     {
         return ContentType::Archive;
@@ -293,7 +292,7 @@ bool ParseFileSource(const toml::table& table, ContentFileSource& source, std::s
         error = std::format("registered content file URL must be HTTPS: {}", *url);
         return false;
     }
-    if (!core::IsHexDigest(*sha, kContentSHA256HexChars, true))
+    if (!core::string::IsHexDigest(*sha, kContentSHA256HexChars, true))
     {
         error = std::format("registered content file {} has an invalid sha256", *path);
         return false;
@@ -340,7 +339,7 @@ bool ParseEntryChannelRoot(const toml::table& table, ContentEntry& entry, std::s
 {
     if (const auto channel = TOMLString(table, "channel"); channel)
     {
-        entry.channel = core::LowerAscii(core::TrimAscii(*channel));
+        entry.channel = core::string::LowerAscii(core::string::TrimAscii(*channel));
         if (!ValidChannel(entry.channel))
         {
             error = std::format("content entry {} has invalid channel {}", entry.id, *channel);
@@ -380,7 +379,7 @@ bool ParseEntryFiles(const toml::table& table, ContentEntry& entry, std::string&
         error = std::format("content entry {} needs a files array", entry.id);
         return false;
     }
-    std::unordered_set<std::string> seen;
+    core::memory::StringSet seen;
     for (const auto& node : *files)
     {
         const auto* file_table = node.as_table();
@@ -426,7 +425,7 @@ bool ParseEntrySource(const toml::table& table, ContentEntry& entry, std::string
         error = std::format("content entry {} URL must be HTTPS", entry.id);
         return false;
     }
-    if (!core::IsHexDigest(*sha, kContentSHA256HexChars, true))
+    if (!core::string::IsHexDigest(*sha, kContentSHA256HexChars, true))
     {
         error = std::format("content entry {} has an invalid sha256", entry.id);
         return false;
@@ -474,7 +473,7 @@ bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
     for (const auto& file : entry.files)
     {
         if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-            !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
+            !core::string::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
         {
             return false;
         }
@@ -490,14 +489,15 @@ bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
 }
 
 bool ParseStateFileRecord(const toml::table& file_table, const std::string& entry_id,
-                          ContentInstalledEntry& entry, std::unordered_set<std::string>& seen,
+                          ContentInstalledEntry& entry, core::memory::StringSet& seen,
                           std::string& error)
 {
     const auto path = TOMLString(file_table, "path");
     const auto size = TOMLSize(file_table, "size");
     const auto sha = TOMLString(file_table, "sha256");
     if (!path || !size || !sha || !SafeRelativePath(*path) || IsProtectedContentPath(*path) ||
-        !core::IsHexDigest(*sha, kContentSHA256HexChars, true) || !seen.insert(*path).second)
+        !core::string::IsHexDigest(*sha, kContentSHA256HexChars, true) ||
+        !seen.insert(*path).second)
     {
         error = std::format("content state entry {} has invalid file record", entry_id);
         return false;
@@ -516,7 +516,7 @@ bool ParseStateFiles(const toml::table& table, const std::string& entry_id,
         error = std::format("content state entry {} has invalid files", entry_id);
         return false;
     }
-    std::unordered_set<std::string> seen;
+    core::memory::StringSet seen;
     for (const auto& node : *files)
     {
         const auto* file_table = node.as_table();
@@ -555,7 +555,7 @@ bool ParseStateEntry(const toml::table& table, ContentInstalledEntry& entry, std
     entry.root = *parsed_root;
     entry.source_digest = digest ? NormalizeSha(*digest) : std::string{};
     if (!entry.source_digest.empty() &&
-        !core::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true))
+        !core::string::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true))
     {
         error = std::format("content state entry {} has invalid source digest", *id);
         return false;
@@ -563,50 +563,63 @@ bool ParseStateEntry(const toml::table& table, ContentInstalledEntry& entry, std
     return ParseStateFiles(table, entry.id, entry, error);
 }
 
+void AppendTomlString(std::string& out, std::string_view value)
+{
+    core::toml::AppendString(out, value);
+}
+
 bool SerializeState(const ContentState& state, std::string& output, std::string& error)
 {
-    toml::table root;
-    root.insert_or_assign("version", 1);
-    toml::array entries;
     std::vector<ContentInstalledEntry> sorted = state.entries;
     std::ranges::sort(sorted, [](const ContentInstalledEntry& lhs, const ContentInstalledEntry& rhs)
                       { return lhs.id < rhs.id; });
+    std::string out;
+    out.append("version = 1\n");
+    if (sorted.empty())
+    {
+        out.append("entries = []\n");
+        output = std::move(out);
+        return true;
+    }
     for (const auto& entry : sorted)
     {
         if (!ValidID(entry.id) || !ValidRevision(entry.revision) ||
             (!entry.source_digest.empty() &&
-             !core::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true)))
+             !core::string::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true)))
         {
             error = "cannot write invalid content state entry";
             return false;
         }
-        toml::table item;
-        item.insert_or_assign("id", entry.id);
-        item.insert_or_assign("revision", entry.revision);
-        item.insert_or_assign("source_digest", entry.source_digest);
-        item.insert_or_assign("root", RootName(entry.root));
-        toml::array files;
+        out.append("\n[[entries]]\nid = ");
+        AppendTomlString(out, entry.id);
+        out.append("\nrevision = ");
+        AppendTomlString(out, entry.revision);
+        out.append("\nroot = ");
+        AppendTomlString(out, RootName(entry.root));
+        out.append("\nsource_digest = ");
+        AppendTomlString(out, entry.source_digest);
+        out.push_back('\n');
+        if (entry.files.empty())
+        {
+            out.append("files = []\n");
+            continue;
+        }
         for (const auto& file : entry.files)
         {
             if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-                !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
+                !core::string::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
             {
                 error = "cannot write invalid content state file record";
                 return false;
             }
-            toml::table file_table;
-            file_table.insert_or_assign("path", file.path);
-            file_table.insert_or_assign("size", static_cast<std::int64_t>(file.size));
-            file_table.insert_or_assign("sha256", file.sha256);
-            files.push_back(std::move(file_table));
+            out.append("\n[[entries.files]]\npath = ");
+            AppendTomlString(out, file.path);
+            out.append("\nsha256 = ");
+            AppendTomlString(out, file.sha256);
+            out.append(std::format("\nsize = {}\n", static_cast<std::int64_t>(file.size)));
         }
-        item.insert_or_assign("files", std::move(files));
-        entries.push_back(std::move(item));
     }
-    root.insert_or_assign("entries", std::move(entries));
-    std::ostringstream stream;
-    stream << root << '\n';
-    output = stream.str();
+    output = std::move(out);
     return true;
 }
 
@@ -643,7 +656,7 @@ bool ResolveLocalManifest(const ContentSourceConfig& config,
 bool ResolveManifestURL(const ContentSourceConfig& config, ResolvedContentSource& out,
                         std::string& error)
 {
-    const std::string url(core::TrimAscii(config.manifest_url));
+    const std::string url(core::string::TrimAscii(config.manifest_url));
     if (!ValidContentURL(url, config.allow_custom))
     {
         error = config.allow_custom
@@ -699,8 +712,8 @@ bool ResolveContentSource(const ContentSourceConfig& config,
     return true;
 }
 
-bool RecordRegistryEntry(const ContentEntry& entry, std::unordered_set<std::string>& ids,
-                         std::unordered_set<std::string>& targets, std::string& error)
+bool RecordRegistryEntry(const ContentEntry& entry, core::memory::StringSet& ids,
+                         core::memory::StringSet& targets, std::string& error)
 {
     if (!ids.insert(entry.id).second)
     {
@@ -733,8 +746,8 @@ bool ParseRegistryEntries(const toml::table& root, ContentRegistry& out, std::st
         error = "content manifest has too many entries";
         return false;
     }
-    std::unordered_set<std::string> ids;
-    std::unordered_set<std::string> targets;
+    core::memory::StringSet ids;
+    core::memory::StringSet targets;
     for (const auto& node : *entries)
     {
         const auto* table = node.as_table();
@@ -782,7 +795,7 @@ bool ParseContentRegistry(std::string_view toml, ContentRegistry& out, std::stri
 bool ReadLocalManifestText(const std::filesystem::path& path, std::string& text, std::string& error)
 {
     std::string read_error;
-    const auto bytes = core::ReadFileBytes(path, &read_error, kMaxContentManifestBytes);
+    const auto bytes = core::fs::ReadFileBytes(path, &read_error, kMaxContentManifestBytes);
     if (!bytes)
     {
         error = read_error.empty() ? "cannot read content manifest" : read_error;
@@ -907,7 +920,7 @@ bool LoadContentState(const std::filesystem::path& state_file, ContentState& out
         return false;
     }
     std::string read_error;
-    const auto bytes = core::ReadFileBytes(state_file, &read_error, kMaxStateBytes);
+    const auto bytes = core::fs::ReadFileBytes(state_file, &read_error, kMaxStateBytes);
     if (!bytes)
     {
         error = read_error.empty() ? "cannot read content state" : read_error;
@@ -928,7 +941,7 @@ bool SaveContentState(const std::filesystem::path& state_file, const ContentStat
     }
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-    if (!core::WriteFileAtomic(state_file, bytes, &error))
+    if (!core::fs::WriteFileAtomic(state_file, bytes, &error))
     {
         if (error.empty())
         {
@@ -981,8 +994,8 @@ bool ValidateRegistrySources(const ContentRegistry& registry, bool custom_source
 }
 
 bool CollectInstalledState(const ContentState& state,
-                           std::unordered_map<std::string, const ContentInstalledEntry*>& installed,
-                           std::unordered_set<std::string>& state_paths, std::string& error)
+                           core::memory::StringMap<const ContentInstalledEntry*>& installed,
+                           core::memory::StringSet& state_paths, std::string& error)
 {
     for (const auto& entry : state.entries)
     {
@@ -1008,12 +1021,12 @@ bool CollectInstalledState(const ContentState& state,
     return true;
 }
 
-void PlanRegistryEntry(
-    const ContentEntry& entry,
-    const std::unordered_map<std::string, const ContentInstalledEntry*>& installed,
-    const std::filesystem::path& install_dir, const std::filesystem::path& data_dir,
-    const std::string& channel_text, std::unordered_set<std::string>& registry_ids,
-    std::unordered_set<std::string>& selected_ids, ContentPlan& plan)
+void PlanRegistryEntry(const ContentEntry& entry,
+                       const core::memory::StringMap<const ContentInstalledEntry*>& installed,
+                       const std::filesystem::path& install_dir,
+                       const std::filesystem::path& data_dir, const std::string& channel_text,
+                       core::memory::StringSet& registry_ids, core::memory::StringSet& selected_ids,
+                       ContentPlan& plan)
 {
     registry_ids.insert(entry.id);
     const bool selected =
@@ -1047,9 +1060,8 @@ void PlanRegistryEntry(
     }
 }
 
-void CollectRemovedEntries(const ContentState& state,
-                           const std::unordered_set<std::string>& registry_ids,
-                           const std::unordered_set<std::string>& selected_ids, ContentPlan& plan)
+void CollectRemovedEntries(const ContentState& state, const core::memory::StringSet& registry_ids,
+                           const core::memory::StringSet& selected_ids, ContentPlan& plan)
 {
     for (const auto& entry : state.entries)
     {
@@ -1064,8 +1076,8 @@ void CollectRemovedEntries(const ContentState& state,
     }
 }
 
-bool InsertDesiredPath(std::unordered_set<std::string>& desired, ContentRoot root,
-                       std::string_view path, std::string& error)
+bool InsertDesiredPath(core::memory::StringSet& desired, ContentRoot root, std::string_view path,
+                       std::string& error)
 {
     const std::string key = RootName(root) + "|" + std::string(path);
     if (!desired.insert(key).second)
@@ -1076,7 +1088,7 @@ bool InsertDesiredPath(std::unordered_set<std::string>& desired, ContentRoot roo
     return true;
 }
 
-bool CollectUpdatePaths(const ContentUpdate& update, std::unordered_set<std::string>& desired,
+bool CollectUpdatePaths(const ContentUpdate& update, core::memory::StringSet& desired,
                         std::string& error)
 {
     const ContentEntry& entry = update.entry;
@@ -1101,7 +1113,7 @@ bool CollectUpdatePaths(const ContentUpdate& update, std::unordered_set<std::str
 
 bool CheckDesiredPaths(ContentPlan& plan)
 {
-    std::unordered_set<std::string> desired_paths;
+    core::memory::StringSet desired_paths;
     for (const auto& entry : plan.unchanged)
     {
         for (const auto& file : entry.files)
@@ -1127,19 +1139,19 @@ ContentPlan PlanContentUpdates(const ContentRegistry& registry, const ContentSta
     ContentPlan plan;
     plan.custom = custom_source;
     plan.error.clear();
-    const std::string channel_text = core::LowerAscii(core::TrimAscii(channel));
+    const std::string channel_text = core::string::LowerAscii(core::string::TrimAscii(channel));
     if (!ValidateRegistrySources(registry, custom_source, plan.error))
     {
         return plan;
     }
-    std::unordered_map<std::string, const ContentInstalledEntry*> installed;
-    std::unordered_set<std::string> state_paths;
+    core::memory::StringMap<const ContentInstalledEntry*> installed;
+    core::memory::StringSet state_paths;
     if (!CollectInstalledState(state, installed, state_paths, plan.error))
     {
         return plan;
     }
-    std::unordered_set<std::string> registry_ids;
-    std::unordered_set<std::string> selected_ids;
+    core::memory::StringSet registry_ids;
+    core::memory::StringSet selected_ids;
     for (const ContentEntry& entry : registry.entries)
     {
         PlanRegistryEntry(entry, installed, install_dir, data_dir, channel_text, registry_ids,

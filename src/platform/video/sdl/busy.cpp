@@ -1,3 +1,4 @@
+#include "base/math/math.h"
 #include "internal.h"
 #include "platform/video/gpu_busy_probe.h"
 #include "platform/video/video.h"
@@ -5,7 +6,6 @@
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_timer.h>
 
-#include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -30,7 +30,7 @@ std::string_view FdinfoValue(std::string_view text, std::string_view key) noexce
 {
     for (std::size_t at = 0U; at < text.size();)
     {
-        const std::size_t end = std::min(text.find('\n', at), text.size());
+        const std::size_t end = core::math::Min(text.find('\n', at), text.size());
         std::string_view line = text.substr(at, end - at);
         at = end + 1U;
         if (!line.starts_with(key) || line.size() <= key.size() || line[key.size()] != ':')
@@ -38,7 +38,7 @@ std::string_view FdinfoValue(std::string_view text, std::string_view key) noexce
             continue;
         }
         line.remove_prefix(key.size() + 1U);
-        line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+        line.remove_prefix(core::math::Min(line.find_first_not_of(" \t"), line.size()));
         return line;
     }
     return {};
@@ -122,9 +122,9 @@ std::optional<float> DrmBusyPercent(const DrmBusyTotals& before, const DrmBusyTo
     {
         return std::nullopt;
     }
-    return std::min(static_cast<float>(busy - last->second) / static_cast<float>(wall_ns) *
-                        kFullPercent,
-                    kFullPercent);
+    return core::math::Min(static_cast<float>(busy - last->second) / static_cast<float>(wall_ns) *
+                               kFullPercent,
+                           kFullPercent);
 }
 
 void ResetGPUBusy()

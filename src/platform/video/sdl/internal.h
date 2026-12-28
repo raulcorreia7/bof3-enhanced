@@ -65,12 +65,12 @@ void ResetGPUBusy();
 
 inline std::uint8_t Color5To8(unsigned c5)
 {
-    return static_cast<std::uint8_t>(core::DivRoundNearest(c5 * kChannel8Max, kChannel5Max));
+    return static_cast<std::uint8_t>(core::math::DivRoundNearest(c5 * kChannel8Max, kChannel5Max));
 }
 
 inline unsigned Color8To5(unsigned c8)
 {
-    return core::DivRoundNearest(c8 * kChannel5Max, kChannel8Max);
+    return core::math::DivRoundNearest(c8 * kChannel5Max, kChannel8Max);
 }
 
 inline std::uint8_t To15BitChannel(std::uint8_t c)
@@ -103,19 +103,19 @@ inline SDL_Rect UnionRect(const SDL_Rect& a, const SDL_Rect& b)
 
 inline SDL_Rect ClampToVRAM(const SDL_Rect& r)
 {
-    const int x0 = core::Clamp(r.x, 0, kVRAMWidth);
-    const int y0 = core::Clamp(r.y, 0, kVRAMHeight);
+    const int x0 = core::math::Clamp(r.x, 0, kVRAMWidth);
+    const int y0 = core::math::Clamp(r.y, 0, kVRAMHeight);
     const int rx1 = r.x + r.w;
     const int ry1 = r.y + r.h;
-    const int x1 = core::Clamp(rx1, x0, kVRAMWidth);
-    const int y1 = core::Clamp(ry1, y0, kVRAMHeight);
+    const int x1 = core::math::Clamp(rx1, x0, kVRAMWidth);
+    const int y1 = core::math::Clamp(ry1, y0, kVRAMHeight);
     return {x0, y0, x1 - x0, y1 - y0};
 }
 
 inline std::uint64_t VRAMTileRowMask(int x0, int x1) noexcept
 {
-    const int t0 = core::Clamp(x0 >> kVRAMTileShift, 0, kVRAMTileCols - 1);
-    const int t1 = core::Clamp((x1 - 1) >> kVRAMTileShift, t0, kVRAMTileCols - 1);
+    const int t0 = core::math::Clamp(x0 >> kVRAMTileShift, 0, kVRAMTileCols - 1);
+    const int t1 = core::math::Clamp((x1 - 1) >> kVRAMTileShift, t0, kVRAMTileCols - 1);
     const int count = t1 - t0 + 1;
     if (count >= kVRAMTileCols)
     {

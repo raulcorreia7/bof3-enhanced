@@ -435,9 +435,9 @@ void DrawSimpleHUD(const ui::Canvas& c, const HUDScene& s, const HUD& h, ui::Pla
 
 float Fade(const OsdToast& t) noexcept
 {
-    const float out = core::Clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
+    const float out = core::math::Clamp(t.remaining_sec / kToastFadeSec, 0.0F, 1.0F);
     const float in =
-        core::Clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
+        core::math::Clamp((t.total_sec - t.remaining_sec) / (kToastFadeSec * kHalf), 0.0F, 1.0F);
     return std::min(in, out);
 }
 
@@ -533,7 +533,7 @@ void HandleRewindTrackInput(RewindBarViewData& d, const Rect& track, float f,
     if ((in.mouse_left_clicked || in.mouse_left_down) && hit.Contains(in.mouse_pos) &&
         track.W() > 0.0F)
     {
-        const float u = core::Clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
+        const float u = core::math::Clamp((in.mouse_pos.x - track.x0) / track.W(), 0.0F, 1.0F);
         next = static_cast<std::size_t>(std::lround(u * static_cast<float>(max_idx)));
     }
     else if (in.mouse_wheel != 0.0F)
@@ -652,8 +652,10 @@ void DrawMetricsHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
                                   fr.game.H() * hud_layout.safe_inset_y));
     const float fh = std::max(c.Px(kMetricsFontPx), kHUDMinFontPx * fr.dpi);
     const HUD h{fh, BoxInset(c, ui_theme) + (fh * kHUDPadEm),
-                core::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F), &ui_theme};
-    const ui::Anchor anchor = kHUDCorners[static_cast<std::size_t>(core::Clamp(s.corner, 0, 3))];
+                core::math::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F),
+                &ui_theme};
+    const ui::Anchor anchor =
+        kHUDCorners[static_cast<std::size_t>(core::math::Clamp(s.corner, 0, 3))];
     const float zone_y = fr.game.y0 + (fr.game.H() * kGameAvoidTopFrac);
     const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
     const std::span<const Rect> avoid =
@@ -1015,7 +1017,7 @@ void DrawAnalogStickWell(const ui::Canvas& c, const platform::input::TouchPadCon
     c.Line({center.x + tick_inner, center.y}, {center.x + tick_outer, center.y}, tick_col,
            kTouchLinePx);
 
-    const core::Vec2 stick = pad.StickOffset();
+    const core::math::Vec2 stick = pad.StickOffset();
     const float travel = radius * kTouchStickTravelFrac;
     const ui::Vec2 puck_c{center.x + (stick.x * travel), center.y + (stick.y * travel)};
     const float puck_r = radius * kTouchStickPuckFrac;
@@ -1881,7 +1883,7 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
     {
         return;
     }
-    const int tier = std::clamp(s.dragon_tier, 1, scaling::kWorldTierMax);
+    const int tier = core::math::Clamp(s.dragon_tier, 1, scaling::kWorldTierMax);
     const ui::Color4 tint = (tier >= 20)   ? ui::Color4{0.62F, 0.94F, 1.00F, 1.0F}
                             : (tier >= 15) ? ui::Color4{0.78F, 0.56F, 1.00F, 1.0F}
                             : (tier >= 10) ? ui::Color4{0.96F, 0.42F, 0.34F, 1.0F}
@@ -1910,7 +1912,7 @@ void DrawDragonTierBadge(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
         return;
     }
     const float radius = bf * kSmallRadiusEm;
-    const float pulse = std::clamp(s.dragon_tier_pulse, 0.0F, 1.0F);
+    const float pulse = core::math::Clamp(s.dragon_tier_pulse, 0.0F, 1.0F);
     DrawHUDChrome(c, r, ResolveTheme(s), kHUDBg, 0.88F, 0.90F, radius);
     if (pulse > 0.0F)
     {
@@ -1961,9 +1963,10 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
     DrawDragonTierBadge(c, s, placer, f, margin);
     if (s.rewind != nullptr)
     {
-        const float w = std::min(fr.Safe().W() - (margin * kDouble),
-                                 core::Clamp(fr.Safe().W() * kRewindWidthFrac,
-                                             c.Px(kRewindMinWidthPx), c.Px(kRewindMaxWidthPx)));
+        const float w =
+            std::min(fr.Safe().W() - (margin * kDouble),
+                     core::math::Clamp(fr.Safe().W() * kRewindWidthFrac, c.Px(kRewindMinWidthPx),
+                                       c.Px(kRewindMaxWidthPx)));
         if (const Rect r = placer.Place(ui::Anchor::BottomCenter,
                                         {w, (pad * kDouble) + (f * kRewindHeightEm)}, margin);
             !r.Empty())

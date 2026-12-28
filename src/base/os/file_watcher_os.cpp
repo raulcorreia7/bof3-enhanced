@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -104,4 +104,4 @@ NativeScanResult NativeFileWatch::ScanDirectory(const std::filesystem::path& dir
     return detail::ScanDirectoryOs(dir, extensions, recursive);
 }
 
-} // namespace core
+} // namespace core::os

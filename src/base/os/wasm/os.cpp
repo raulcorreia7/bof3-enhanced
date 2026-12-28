@@ -21,7 +21,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -330,7 +330,7 @@ std::filesystem::path LocalCacheDirectory(std::string_view app_name)
     return std::filesystem::path("/tmp") / app_name;
 }
 
-} // namespace core
+} // namespace core::os
 
 namespace platform::memory
 {
@@ -424,7 +424,7 @@ void VirtualRelease(void* /*ptr*/, std::size_t /*bytes*/) noexcept {}
 
 } // namespace platform::memory
 
-namespace core
+namespace core::os
 {
 
 std::string_view SharedLibraryExtension() noexcept
@@ -520,4 +520,4 @@ std::uint64_t StatMtimeNs(const struct stat& st) noexcept
 }
 
 } // namespace detail
-} // namespace core
+} // namespace core::os

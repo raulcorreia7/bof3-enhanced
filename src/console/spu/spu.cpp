@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -312,8 +313,8 @@ namespace
 {
 std::int32_t VolumeToQ8(float volume) noexcept
 {
-    const float clamped = core::Clamp(volume, 0.0F, 1.0F);
-    return core::RoundAwayFromZero(clamped * static_cast<float>(kMixGainUnityQ8));
+    const float clamped = core::math::Clamp(volume, 0.0F, 1.0F);
+    return core::math::RoundAwayFromZero(clamped * static_cast<float>(kMixGainUnityQ8));
 }
 } // namespace
 
@@ -378,7 +379,7 @@ void SPU::SetMixQuality(MixQuality quality) noexcept
 
 void SPU::SetStereoWidth(float width) noexcept
 {
-    m_stereo_width = core::Clamp(width, kStereoWidthMin, kStereoWidthMax);
+    m_stereo_width = core::math::Clamp(width, kStereoWidthMin, kStereoWidthMax);
 }
 
 struct SPU::MixBlockParams
@@ -422,16 +423,17 @@ void SPU::MixOneFrame(std::int16_t* out, std::size_t idx, const MixBlockParams& 
             rr += cm_r;
         }
     }
-    const auto [ro_l, ro_r] =
-        p.reverb_active ? ReverbTick(core::Clamp16(rl), core::Clamp16(rr), rp) : std::pair{0, 0};
+    const auto [ro_l, ro_r] = p.reverb_active
+                                  ? ReverbTick(core::math::Clamp16(rl), core::math::Clamp16(rr), rp)
+                                  : std::pair{0, 0};
     const std::int32_t ml_cur =
         StepSweepAndCurrent(m_main_vol_l, p.reg_main_l, p.fixed_ml, p.fixed_ml_val);
     const std::int32_t mr_cur =
         StepSweepAndCurrent(m_main_vol_r, p.reg_main_r, p.fixed_mr, p.fixed_mr_val);
-    out[idx * 2U] =
-        core::Clamp16(((core::Clamp16(dl) * ml_cur) >> kFractionBits) + Mul15(ro_l, p.reg_rev_l));
-    out[(idx * 2U) + 1U] =
-        core::Clamp16(((core::Clamp16(dr) * mr_cur) >> kFractionBits) + Mul15(ro_r, p.reg_rev_r));
+    out[idx * 2U] = core::math::Clamp16(((core::math::Clamp16(dl) * ml_cur) >> kFractionBits) +
+                                        Mul15(ro_l, p.reg_rev_l));
+    out[(idx * 2U) + 1U] = core::math::Clamp16(
+        ((core::math::Clamp16(dr) * mr_cur) >> kFractionBits) + Mul15(ro_r, p.reg_rev_r));
     WriteCapture(0U, cd_l);
     WriteCapture(1U, cd_r);
     WriteCapture(2U, cap_v1);
@@ -502,8 +504,8 @@ void SPU::MixBlockPrepareReverbInputs(int block, const MixBlockParams& params,
         }
         mix_dl[idx] = dl;
         mix_dr[idx] = dr;
-        rev_in_l[idx] = core::Clamp16(rl);
-        rev_in_r[idx] = core::Clamp16(rr);
+        rev_in_l[idx] = core::math::Clamp16(rl);
+        rev_in_r[idx] = core::math::Clamp16(rr);
     }
 }
 
@@ -530,11 +532,12 @@ void SPU::MixBlockWithReverb(std::int16_t* out, int block, const MixBlockParams&
                                                         params.fixed_ml, params.fixed_ml_val);
         const std::int32_t mr_cur = StepSweepAndCurrent(m_main_vol_r, params.reg_main_r,
                                                         params.fixed_mr, params.fixed_mr_val);
-        out[idx * 2U] = core::Clamp16(((core::Clamp16(mix_dl[idx]) * ml_cur) >> kFractionBits) +
-                                      Mul15(rev_out_l[idx], params.reg_rev_l));
+        out[idx * 2U] =
+            core::math::Clamp16(((core::math::Clamp16(mix_dl[idx]) * ml_cur) >> kFractionBits) +
+                                Mul15(rev_out_l[idx], params.reg_rev_l));
         out[(idx * 2U) + 1U] =
-            core::Clamp16(((core::Clamp16(mix_dr[idx]) * mr_cur) >> kFractionBits) +
-                          Mul15(rev_out_r[idx], params.reg_rev_r));
+            core::math::Clamp16(((core::math::Clamp16(mix_dr[idx]) * mr_cur) >> kFractionBits) +
+                                Mul15(rev_out_r[idx], params.reg_rev_r));
         WriteCapture(0U, cd_pcm[idx * 2U]);
         WriteCapture(1U, cd_pcm[(idx * 2U) + 1U]);
         WriteCapture(2U, cap_v1[idx]);
@@ -649,23 +652,19 @@ void SPU::RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r
                                                         {.v1 = cap_v1, .v3 = cap_v3});
 }
 
-void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
+template <typename OutSample>
+void SPU::RenderBlockImpl(OutSample* out, int block, SPUCdPullFn cd_pull)
 {
+    constexpr bool kIsFloat = std::same_as<OutSample, float>;
+    using WorkSample = std::conditional_t<kIsFloat, float, std::int32_t>;
     const auto block_u = static_cast<std::size_t>(block);
-    std::array<std::int32_t, kBlockMaxFrames> dry_l;
-    std::array<std::int32_t, kBlockMaxFrames> dry_r;
-    std::array<std::int32_t, kBlockMaxFrames> rev_l;
-    std::array<std::int32_t, kBlockMaxFrames> rev_r;
-    std::array<std::int16_t, kBlockMaxFrames> cap_v1;
-    std::array<std::int16_t, kBlockMaxFrames> cap_v3;
-    std::array<std::int16_t, kBlockMaxFrames * 2U> cd_pcm;
-
-    core::memory::MemorySet(dry_l.data(), 0, block_u * sizeof(std::int32_t));
-    core::memory::MemorySet(dry_r.data(), 0, block_u * sizeof(std::int32_t));
-    core::memory::MemorySet(rev_l.data(), 0, block_u * sizeof(std::int32_t));
-    core::memory::MemorySet(rev_r.data(), 0, block_u * sizeof(std::int32_t));
-    core::memory::MemorySet(cap_v1.data(), 0, block_u * sizeof(std::int16_t));
-    core::memory::MemorySet(cap_v3.data(), 0, block_u * sizeof(std::int16_t));
+    std::array<WorkSample, kBlockMaxFrames> dry_l{};
+    std::array<WorkSample, kBlockMaxFrames> dry_r{};
+    std::array<WorkSample, kBlockMaxFrames> rev_l{};
+    std::array<WorkSample, kBlockMaxFrames> rev_r{};
+    std::array<std::int16_t, kBlockMaxFrames> cap_v1{};
+    std::array<std::int16_t, kBlockMaxFrames> cap_v3{};
+    std::array<std::int16_t, kBlockMaxFrames * 2U> cd_pcm{};
 
     const std::size_t cd_got = (cd_pull != nullptr) ? cd_pull(cd_pcm.data(), block_u) : 0U;
     if (cd_got < block_u)
@@ -673,10 +672,25 @@ void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
         core::memory::MemorySet(&cd_pcm[cd_got * 2U], 0,
                                 (block_u - cd_got) * 2U * sizeof(std::int16_t));
     }
-    RenderActiveVoices(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(), cap_v1.data(),
-                       cap_v3.data());
-    MixBlockOutput(out, block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
-                   cd_pcm.data(), cap_v1.data(), cap_v3.data());
+    if constexpr (kIsFloat)
+    {
+        RenderActiveVoicesFloat(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
+                                cap_v1.data(), cap_v3.data());
+        MixBlockOutputFloat(out, block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
+                            cd_pcm.data(), cap_v1.data(), cap_v3.data());
+    }
+    else
+    {
+        RenderActiveVoices(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
+                           cap_v1.data(), cap_v3.data());
+        MixBlockOutput(out, block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
+                       cd_pcm.data(), cap_v1.data(), cap_v3.data());
+    }
+}
+
+void SPU::RenderBlock(std::int16_t* out, int block, SPUCdPullFn cd_pull)
+{
+    RenderBlockImpl(out, block, cd_pull);
 }
 
 void SPU::RenderActiveVoicesFloat(int block, float* dry_l, float* dry_r, float* rev_l, float* rev_r,
@@ -821,28 +835,11 @@ void SPU::MixBlockOutputFloat(float* out, int block, const float* dry_l, const f
 
 void SPU::RenderBlockFloat(float* out, int block, SPUCdPullFn cd_pull)
 {
-    const auto block_u = static_cast<std::size_t>(block);
-    std::array<float, kBlockMaxFrames> dry_l{};
-    std::array<float, kBlockMaxFrames> dry_r{};
-    std::array<float, kBlockMaxFrames> rev_l{};
-    std::array<float, kBlockMaxFrames> rev_r{};
-    std::array<std::int16_t, kBlockMaxFrames> cap_v1{};
-    std::array<std::int16_t, kBlockMaxFrames> cap_v3{};
-    std::array<std::int16_t, kBlockMaxFrames * 2U> cd_pcm{};
-
-    const std::size_t cd_got = (cd_pull != nullptr) ? cd_pull(cd_pcm.data(), block_u) : 0U;
-    if (cd_got < block_u)
-    {
-        core::memory::MemorySet(&cd_pcm[cd_got * 2U], 0,
-                                (block_u - cd_got) * 2U * sizeof(std::int16_t));
-    }
-    RenderActiveVoicesFloat(block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
-                            cap_v1.data(), cap_v3.data());
-    MixBlockOutputFloat(out, block, dry_l.data(), dry_r.data(), rev_l.data(), rev_r.data(),
-                        cd_pcm.data(), cap_v1.data(), cap_v3.data());
+    RenderBlockImpl(out, block, cd_pull);
 }
 
-void SPU::PullSamples(std::int16_t* out, int frames, SPUCdPullFn cd_pull)
+template <typename OutSample>
+void SPU::PullSamplesImpl(OutSample* out, int frames, SPUCdPullFn cd_pull)
 {
     if (frames <= 0)
     {
@@ -850,73 +847,54 @@ void SPU::PullSamples(std::int16_t* out, int frames, SPUCdPullFn cd_pull)
     }
     if (!m_initialized)
     {
-        core::memory::MemorySet(out, 0,
-                                static_cast<std::size_t>(frames) * 2U * sizeof(std::int16_t));
+        std::fill_n(out, static_cast<std::size_t>(frames) * 2U, OutSample{0});
         return;
     }
-    if (m_mix_quality == MixQuality::StudioFloat32)
-    {
-        std::array<float, kBlockMaxFrames * 2U> scratch{};
-        int done = 0;
-        while (done < frames)
-        {
-            const int block = std::min(frames - done, static_cast<int>(kBlockMaxFrames));
-            RenderBlockFloat(scratch.data(), block, cd_pull);
-            const auto base = static_cast<std::size_t>(done) * 2U;
-            const auto count = static_cast<std::size_t>(block) * 2U;
-            for (std::size_t i = 0U; i < count; ++i)
-            {
-                out[base + i] = FloatToS16(scratch[i] * kInt16ScaleF);
-            }
-            done += block;
-        }
-        return;
-    }
-    int done = 0;
-    while (done < frames)
-    {
-        const int block = std::min(frames - done, static_cast<int>(kBlockMaxFrames));
-        RenderBlock(out + (static_cast<std::size_t>(done) * 2U), block, cd_pull);
-        done += block;
-    }
-}
-
-void SPU::PullSamplesFloat(float* out, int frames, SPUCdPullFn cd_pull)
-{
-    if (frames <= 0)
-    {
-        return;
-    }
-    if (!m_initialized)
-    {
-        std::fill_n(out, static_cast<std::size_t>(frames) * 2U, 0.0F);
-        return;
-    }
-    if (m_mix_quality == MixQuality::StudioFloat32)
+    constexpr bool kIsFloatOut = std::same_as<OutSample, float>;
+    const bool want_float_path = (m_mix_quality == MixQuality::StudioFloat32);
+    if (want_float_path == kIsFloatOut)
     {
         int done = 0;
         while (done < frames)
         {
             const int block = std::min(frames - done, static_cast<int>(kBlockMaxFrames));
-            RenderBlockFloat(out + (static_cast<std::size_t>(done) * 2U), block, cd_pull);
+            RenderBlockImpl(out + (static_cast<std::size_t>(done) * 2U), block, cd_pull);
             done += block;
         }
         return;
     }
-    std::array<std::int16_t, kBlockMaxFrames * 2U> scratch{};
+    using ScratchSample = std::conditional_t<kIsFloatOut, std::int16_t, float>;
+    std::array<ScratchSample, kBlockMaxFrames * 2U> scratch{};
     int done = 0;
     while (done < frames)
     {
         const int block = std::min(frames - done, static_cast<int>(kBlockMaxFrames));
-        RenderBlock(scratch.data(), block, cd_pull);
+        RenderBlockImpl(scratch.data(), block, cd_pull);
         const auto base = static_cast<std::size_t>(done) * 2U;
         const auto count = static_cast<std::size_t>(block) * 2U;
         for (std::size_t i = 0U; i < count; ++i)
         {
-            out[base + i] = static_cast<float>(scratch[i]) * kInvInt16F;
+            if constexpr (kIsFloatOut)
+            {
+                out[base + i] = static_cast<float>(scratch[i]) * kInvInt16F;
+            }
+            else
+            {
+                out[base + i] = FloatToS16(scratch[i] * kInt16ScaleF);
+            }
         }
         done += block;
     }
+}
+
+void SPU::PullSamples(std::int16_t* out, int frames, SPUCdPullFn cd_pull)
+{
+    PullSamplesImpl(out, frames, cd_pull);
+}
+
+void SPU::PullSamplesFloat(float* out, int frames, SPUCdPullFn cd_pull)
+{
+    PullSamplesImpl(out, frames, cd_pull);
 }
 
 std::uint32_t SPU::ActiveVoiceCount() const
@@ -1157,7 +1135,7 @@ extern "C"
                 if (!sector.Bytes().empty())
                 {
                     psx::GlobalSPU().MemWrite(offset, sector.Bytes().data(),
-                                              core::AlignUp(size, psx::kDmaBlockBytes));
+                                              core::math::AlignUp(size, psx::kDmaBlockBytes));
                     return;
                 }
             }

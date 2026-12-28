@@ -98,7 +98,7 @@ bool UnpackVRAMEntry(std::span<const std::uint8_t> archive, const bof3::EmiTocEn
     constexpr unsigned kColsShift = 8U;
     constexpr std::uint32_t kColsMask = 0x3FU;
     const auto cols = static_cast<std::size_t>((entry.load_arg >> kColsShift) & kColsMask);
-    const std::size_t sectors = core::CeilDiv(entry.size, psx::kSectorSize);
+    const std::size_t sectors = core::math::CeilDiv(entry.size, psx::kSectorSize);
     if (cols == 0U || sectors == 0U || (sectors % cols) != 0U)
     {
         return false;
@@ -141,7 +141,7 @@ bool ReadClutRow(std::span<const std::uint8_t> archive, const bof3::EmiTocEntry&
     const std::uint8_t* p = archive.data() + entry.data_offset;
     for (std::size_t i = 0U; i < kClutColorsPerRow; ++i)
     {
-        out[i] = core::ReadLe16(p + (i * 2U));
+        out[i] = core::endian::ReadLe16(p + (i * 2U));
     }
     return true;
 }
@@ -397,8 +397,8 @@ runtime::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
     g.bearing_x = static_cast<std::int8_t>(narrow ? std::max(0, min_x - 1) : min_x);
     const int min_adv = static_cast<int>(narrow ? kPunctMinAdv : kMinAdv);
     const int pad = narrow ? 2 : 1;
-    g.advance =
-        static_cast<std::uint8_t>(core::Clamp(ink_w + pad, min_adv, static_cast<int>(kMaxAdv)));
+    g.advance = static_cast<std::uint8_t>(
+        core::math::Clamp(ink_w + pad, min_adv, static_cast<int>(kMaxAdv)));
     return g;
 }
 
@@ -455,7 +455,7 @@ void ScaleLetter(std::vector<std::uint8_t>& atlas, int dx, int dy)
         for (int x = 0; x < kLetterWidth; ++x)
         {
             source[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)] =
-                core::ReadLe32(atlas.data() + GlyphPixelOffset(dx + x, dy + y));
+                core::endian::ReadLe32(atlas.data() + GlyphPixelOffset(dx + x, dy + y));
         }
     }
     const auto pixel = [&](int x, int y)
@@ -479,10 +479,10 @@ void ScaleLetter(std::vector<std::uint8_t>& atlas, int dx, int dy)
             auto* top =
                 atlas.data() + GlyphPixelOffset(dx + (x * kLetterScale), dy + (y * kLetterScale));
             auto* bottom = top + (kSkinAtlasW * kRgbaBytes);
-            core::WriteLe32(top, corner(above, left));
-            core::WriteLe32(top + kRgbaBytes, corner(above, right));
-            core::WriteLe32(bottom, corner(below, left));
-            core::WriteLe32(bottom + kRgbaBytes, corner(below, right));
+            core::endian::WriteLe32(top, corner(above, left));
+            core::endian::WriteLe32(top + kRgbaBytes, corner(above, right));
+            core::endian::WriteLe32(bottom, corner(below, left));
+            core::endian::WriteLe32(bottom + kRgbaBytes, corner(below, right));
         }
     }
 }
@@ -772,7 +772,7 @@ void MixVabToneLayer(const VabBankView& bank, std::size_t prog, std::size_t tone
     {
         return;
     }
-    const std::size_t vag = core::ReadLe16(bank.vh.data() + toff + kOffVag);
+    const std::size_t vag = core::endian::ReadLe16(bank.vh.data() + toff + kOffVag);
     if (vag >= bank.vag_offsets.size() || bank.vag_sizes[vag] < psx::kAdpcmBlockBytes ||
         bank.vag_offsets[vag] + bank.vag_sizes[vag] > bank.vb.size())
     {
@@ -824,8 +824,8 @@ bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
     bank.vh = first_emi.subspan(vh_e->data_offset, vh_e->size);
     bank.se = first_emi.subspan(se_e->data_offset, se_e->size);
     bank.vb = first_emi.subspan(vb_e->data_offset, vb_e->size);
-    const std::size_t progs = core::ReadLe16(bank.vh.data() + kVabOffProgs);
-    const std::size_t vags = core::ReadLe16(bank.vh.data() + kVabOffVags);
+    const std::size_t progs = core::endian::ReadLe16(bank.vh.data() + kVabOffProgs);
+    const std::size_t vags = core::endian::ReadLe16(bank.vh.data() + kVabOffVags);
     const std::size_t vag_table_off = kVabHeaderMin + (progs * kVabProgStride);
     if (vag_table_off + (kVabVagTableEntries * 2U) > bank.vh.size())
     {
@@ -836,9 +836,9 @@ bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
     std::size_t cur = 0U;
     for (std::size_t i = 0U; i < kVabVagTableEntries; ++i)
     {
-        bank.vag_sizes[i] =
-            static_cast<std::size_t>(core::ReadLe16(bank.vh.data() + vag_table_off + (i * 2U)))
-            << kVabVagSizeShift;
+        bank.vag_sizes[i] = static_cast<std::size_t>(
+                                core::endian::ReadLe16(bank.vh.data() + vag_table_off + (i * 2U)))
+                            << kVabVagSizeShift;
         if (i <= vags)
         {
             bank.vag_offsets[i] = cur;
@@ -890,7 +890,7 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, runtime::Skin
     clip.pcm.resize(mix.size());
     for (std::size_t s = 0U; s < mix.size(); ++s)
     {
-        clip.pcm[s] = core::Clamp16(static_cast<int>(std::lround(mix[s])));
+        clip.pcm[s] = core::math::Clamp16(static_cast<int>(std::lround(mix[s])));
     }
 }
 
@@ -916,7 +916,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
     {
         return first_hash;
     }
-    return core::HashCombine64(first_hash, core::Fnv1a64(start_emi));
+    return core::hash::HashCombine64(first_hash, core::hash::Fnv1a64(start_emi));
 }
 
 class UISkinProviderImpl final : public runtime::IUISkinProvider
@@ -932,7 +932,7 @@ public:
         const auto start = disc.ReadFile(kStartEmiPath);
         const std::span<const std::uint8_t> start_span =
             start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return CombineSkinHashes(core::Fnv1a64(*first), start_span);
+        return CombineSkinHashes(core::hash::Fnv1a64(*first), start_span);
     }
 
     [[nodiscard]] bool Bake(psx::IDiscSource& disc, runtime::BakedUISkin& out) const override
@@ -994,7 +994,7 @@ bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::ui
     out = {};
     out.width = kSkinAtlasW;
     out.height = kSkinAtlasH;
-    out.source_hash = CombineSkinHashes(core::Fnv1a64(first_emi), start_emi);
+    out.source_hash = CombineSkinHashes(core::hash::Fnv1a64(first_emi), start_emi);
     out.rgba.assign(static_cast<std::size_t>(kSkinAtlasW) * static_cast<std::size_t>(kSkinAtlasH) *
                         kRgbaBytes,
                     0U);

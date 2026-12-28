@@ -55,6 +55,7 @@ bof3_add_library(
         memory/scratch_arena.cpp
         text/strings.cpp
         text/utf8.cpp
+        toml/toml.cpp
     HEADERS
         clock.h
         feature_flags.h
@@ -73,6 +74,7 @@ bof3_add_library(
         math/geometry.h
         math/hash.h
         math/math.h
+        math/rng.h
         math/sha256.h
         memory/arena.h
         memory/cache_pool.h
@@ -85,6 +87,8 @@ bof3_add_library(
         state_machine.h
         text/strings.h
         text/utf8.h
+        toml/toml.h
+        toml/toml_table.h
     PUBLIC_LIBS platform ankerl::unordered_dense
     PRIVATE_LIBS yyjson::yyjson wuffs::wuffs
 )

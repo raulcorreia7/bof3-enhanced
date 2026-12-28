@@ -5,6 +5,7 @@
 #include "engine/settings/settings_table.h"
 #include "ui/menu/setting_row.h"
 #include "ui/screens/menu.h"
+#include "ui/toolkit/localization.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -37,7 +38,7 @@ std::string Localize(const MenuContext& context, std::string_view key, std::stri
 
 std::string Lower(std::string_view text)
 {
-    return core::LowerAscii(text);
+    return core::string::LowerAscii(text);
 }
 
 bool TabVisible(const TabSpec& tab, const MenuContext& context)
@@ -849,7 +850,7 @@ template <typename CachedEntry> CachedEntry MakeCachedSearchEntry(SearchEntry&& 
 std::vector<std::string_view> QueryTokenViews(std::string_view query_lower)
 {
     std::vector<std::string_view> tokens;
-    for (const std::string_view word : core::SplitTrimmed(query_lower, ' '))
+    for (const std::string_view word : core::string::SplitTrimmed(query_lower, ' '))
     {
         if (!word.empty())
         {

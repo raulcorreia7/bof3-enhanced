@@ -173,7 +173,7 @@ public:
 
     [[nodiscard]] int ResolveKeyScancode(std::string_view name) const override
     {
-        const std::string lower = core::LowerAscii(core::TrimAscii(name));
+        const std::string lower = core::string::LowerAscii(core::string::TrimAscii(name));
         if (lower.empty() || lower == "none" || lower == "unbound")
         {
             return static_cast<int>(SDL_SCANCODE_UNKNOWN);
@@ -202,7 +202,7 @@ public:
                 return static_cast<int>(entry.code);
             }
         }
-        const std::string owned(core::TrimAscii(name));
+        const std::string owned(core::string::TrimAscii(name));
         return static_cast<int>(SDL_GetScancodeFromName(owned.c_str()));
     }
 

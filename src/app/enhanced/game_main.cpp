@@ -83,10 +83,9 @@ int RunDecodeCrashCli(const std::filesystem::path& path, const std::string& comm
                      path.string().c_str(), status.c_str());
         return 1;
     }
-    std::error_code ec;
     const std::filesystem::path bt_path =
-        std::filesystem::is_directory(path, ec) ? (path / "backtrace.txt") : path;
-    if (const auto bytes = core::ReadFileBytes(bt_path, &status))
+        core::fs::IsDirectory(path) ? (path / "backtrace.txt") : path;
+    if (const auto bytes = core::fs::ReadFileBytes(bt_path, &status))
     {
         std::fwrite(bytes->data(), 1U, bytes->size(), stdout);
     }
@@ -107,7 +106,7 @@ std::filesystem::path SessionSettingsDir(const Session& app)
     }
     if (app.options.headless)
     {
-        if (const char* path = core::GetEnv("BOF3_REPLAY_CONFIG_DIR");
+        if (const char* path = core::os::GetEnv("BOF3_REPLAY_CONFIG_DIR");
             path != nullptr && path[0] != '\0')
         {
             return {path};
@@ -363,7 +362,7 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
 #ifdef BOF3_DYNAMIC_UI_MODULE
 std::filesystem::path ResolveModuleDir(const std::filesystem::path& fallback_exe)
 {
-    const std::filesystem::path main_exe = core::MainExecutablePath();
+    const std::filesystem::path main_exe = core::os::MainExecutablePath();
     std::error_code exe_ec;
     const std::filesystem::path resolved_exe =
         !main_exe.empty() ? std::filesystem::canonical(main_exe, exe_ec) : std::filesystem::path{};
@@ -433,7 +432,7 @@ bool InitEngineModules(const std::filesystem::path& executable,
     };
     std::string load_err;
     owned_ui_slot = UIModuleSlot::Create(
-        exe_dir / core::SharedLibraryFilename(ui::kDefaultUIModuleStem), "ui-reload",
+        exe_dir / core::os::SharedLibraryFilename(ui::kDefaultUIModuleStem), "ui-reload",
         ui::kUIModuleEntrySymbol, ui::UIModuleHost{}, ops, ValidateUIModuleDescriptor, load_err);
     if (!owned_ui_slot)
     {
@@ -444,7 +443,7 @@ bool InitEngineModules(const std::filesystem::path& executable,
         .register_impl = &platform::gfx::RegisterTextureUpscalerImpl,
     };
     owned_upscaler_slot = UpscalerModuleSlot::Create(
-        exe_dir / core::SharedLibraryFilename(platform::gfx::kDefaultUpscalerModuleStem),
+        exe_dir / core::os::SharedLibraryFilename(platform::gfx::kDefaultUpscalerModuleStem),
         "upscaler-reload", platform::gfx::kUpscalerModuleEntrySymbol, up_host, ops,
         ValidateUpscalerModuleDescriptor, load_err);
     if (!owned_upscaler_slot)
@@ -477,6 +476,63 @@ std::vector<std::string> CollectLaunchArgs(int argc, char** argv)
     return args;
 }
 
+std::filesystem::path ResolveLaunchExecutable(int argc, char** argv)
+{
+    if (argc > 0 && argv != nullptr && argv[0] != nullptr)
+    {
+        return std::filesystem::path(argv[0]);
+    }
+    return std::filesystem::path(core::kEnhancedCommand);
+}
+
+bool AttachSessionModules(Session& app, std::unique_ptr<UIModuleSlot>& owned_ui_slot,
+                          std::unique_ptr<UpscalerModuleSlot>& owned_upscaler_slot)
+{
+    if (!InitEngineModules(app.executable, owned_ui_slot, owned_upscaler_slot))
+    {
+        return false;
+    }
+    app.ui_module_slot = owned_ui_slot.get();
+    app.upscaler_module_slot = owned_upscaler_slot.get();
+    (void)app.overlay.Bind(&app.ui_module_slot->Active());
+    return true;
+}
+
+std::optional<int> PrepareLaunchOptions(Session& app, int argc, char** argv,
+                                        const runtime::Game& game, TextExporter export_text)
+{
+    const std::string command = app.CommandName();
+#ifdef ENHANCED_PK4
+    modding::RegisterPackLoader();
+#endif
+    app.options = ParseOptions(argc, argv);
+    if (!app.options.parse_error.empty())
+    {
+        const std::string msg = std::format("{}: {}\n", command, app.options.parse_error);
+        std::fputs(msg.c_str(), stderr);
+        return kUsageExitCode;
+    }
+    return RunInformationalCli(app, command, game, export_text);
+}
+
+void ApplyLaunchEnvironment(Session& app, int argc, char** argv)
+{
+    if (!app.options.update_dir.empty())
+    {
+        platform::SetUpdateDirOverride(app.options.update_dir);
+    }
+    if (!app.options.trace_file.empty())
+    {
+        (void)core::Trace::Get().Open(app.options.trace_file);
+    }
+    if (app.options.gpu_debug)
+    {
+        platform::gfx::SetGpuDebugEnabled(true);
+    }
+    app.launch_args = CollectLaunchArgs(argc, argv);
+    app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
+}
+
 int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExporter export_text,
                     runtime::GameModuleSlot* slot)
 {
@@ -488,45 +544,16 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
     auto app = std::make_unique<Session>();
     app->game = &game;
     app->game_module_slot = slot;
-    app->executable = (argc > 0 && argv != nullptr && argv[0] != nullptr)
-                          ? std::filesystem::path(argv[0])
-                          : std::filesystem::path(core::kEnhancedCommand);
-    if (!InitEngineModules(app->executable, owned_ui_slot, owned_upscaler_slot))
+    app->executable = ResolveLaunchExecutable(argc, argv);
+    if (!AttachSessionModules(*app, owned_ui_slot, owned_upscaler_slot))
     {
-        return 2;
-    }
-    app->ui_module_slot = owned_ui_slot.get();
-    app->upscaler_module_slot = owned_upscaler_slot.get();
-    (void)app->overlay.Bind(&app->ui_module_slot->Active());
-    const std::string command = app->CommandName();
-#ifdef ENHANCED_PK4
-    modding::RegisterPackLoader();
-#endif
-    app->options = ParseOptions(argc, argv);
-    if (!app->options.parse_error.empty())
-    {
-        const std::string msg = std::format("{}: {}\n", command, app->options.parse_error);
-        std::fputs(msg.c_str(), stderr);
         return kUsageExitCode;
     }
-    if (const auto early = RunInformationalCli(*app, command, game, export_text))
+    if (const auto early = PrepareLaunchOptions(*app, argc, argv, game, export_text))
     {
         return *early;
     }
-    if (!app->options.update_dir.empty())
-    {
-        platform::SetUpdateDirOverride(app->options.update_dir);
-    }
-    if (!app->options.trace_file.empty())
-    {
-        (void)core::Trace::Get().Open(app->options.trace_file);
-    }
-    if (app->options.gpu_debug)
-    {
-        platform::gfx::SetGpuDebugEnabled(true);
-    }
-    app->launch_args = CollectLaunchArgs(argc, argv);
-    app->soak_state = static_cast<std::uint32_t>(app->options.soak_seed);
+    ApplyLaunchEnvironment(*app, argc, argv);
     if (!LoadInputScript(*app))
     {
         return kUsageExitCode;

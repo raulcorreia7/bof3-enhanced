@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace core
+namespace core::fs
 {
 namespace
 {
@@ -35,7 +35,7 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
         {
             continue;
         }
-        std::string lower = LowerAscii(ext);
+        std::string lower = string::LowerAscii(ext);
         if (lower.front() != '.')
         {
             lower.insert(lower.begin(), '.');
@@ -47,12 +47,12 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
 
 [[nodiscard]] std::uint64_t HashByte(std::uint64_t hash, std::uint8_t byte) noexcept
 {
-    return Fnv1a64UpdateByte(hash, byte);
+    return hash::Fnv1a64UpdateByte(hash, byte);
 }
 
 [[nodiscard]] std::uint64_t HashU64(std::uint64_t hash, std::uint64_t value) noexcept
 {
-    return Fnv1a64UpdateLe64(hash, value);
+    return hash::Fnv1a64UpdateLe64(hash, value);
 }
 
 [[nodiscard]] std::uint64_t HashText(std::uint64_t hash, std::string_view text) noexcept
@@ -61,7 +61,7 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
     {
         return hash;
     }
-    return Fnv1a64Update(hash, text);
+    return hash::Fnv1a64Update(hash, text);
 }
 
 struct ProbeResult
@@ -70,7 +70,8 @@ struct ProbeResult
     bool missing = true;
 };
 
-[[nodiscard]] std::uint64_t HashSignature(std::uint64_t hash, const RawFileSignature& sig) noexcept
+[[nodiscard]] std::uint64_t HashSignature(std::uint64_t hash,
+                                          const core::os::RawFileSignature& sig) noexcept
 {
     hash = HashText(hash, sig.rel_path);
     hash = HashByte(hash, kFieldSeparator);
@@ -80,7 +81,7 @@ struct ProbeResult
     return HashByte(hash, kRecordSeparator);
 }
 
-[[nodiscard]] ProbeResult DigestScan(NativeScanResult& scan, bool sort_entries)
+[[nodiscard]] ProbeResult DigestScan(core::os::NativeScanResult& scan, bool sort_entries)
 {
     if (scan.missing)
     {
@@ -88,11 +89,12 @@ struct ProbeResult
     }
     if (sort_entries)
     {
-        std::ranges::sort(scan.files, [](const RawFileSignature& a, const RawFileSignature& b)
-                          { return a.rel_path < b.rel_path; });
+        std::ranges::sort(
+            scan.files, [](const core::os::RawFileSignature& a, const core::os::RawFileSignature& b)
+            { return a.rel_path < b.rel_path; });
     }
-    std::uint64_t hash = kFnv1a64OffsetBasis;
-    for (const RawFileSignature& sig : scan.files)
+    std::uint64_t hash = hash::kFnv1a64OffsetBasis;
+    for (const core::os::RawFileSignature& sig : scan.files)
     {
         hash = HashSignature(hash, sig);
     }
@@ -116,7 +118,7 @@ struct FileWatcher::Impl
     struct InternalEntry
     {
         WatchEntry entry;
-        NativeFileWatch native;
+        core::os::NativeFileWatch native;
         std::uint64_t pending_since_ms = 0U;
         bool is_directory = false;
         bool forced = false;
@@ -143,7 +145,7 @@ std::uint64_t FileWatcher::AddFile(std::string label, std::filesystem::path path
     item.entry.path = std::move(path);
     item.entry.debounce_ms = debounce_ms;
     item.is_directory = false;
-    NativeScanResult scan = item.native.AttachAndScanFile(item.entry.path);
+    core::os::NativeScanResult scan = item.native.AttachAndScanFile(item.entry.path);
     const ProbeResult initial = DigestScan(scan, false);
     item.entry.fingerprint = initial.fingerprint;
     item.entry.missing = initial.missing;
@@ -164,7 +166,7 @@ std::uint64_t FileWatcher::AddDirectory(std::string label, std::filesystem::path
     item.entry.recursive = recursive;
     item.entry.debounce_ms = debounce_ms;
     item.is_directory = true;
-    NativeScanResult scan =
+    core::os::NativeScanResult scan =
         item.native.AttachAndScanDirectory(item.entry.path, item.entry.extensions, recursive);
     const ProbeResult initial = DigestScan(scan, true);
     item.entry.fingerprint = initial.fingerprint;
@@ -217,7 +219,7 @@ std::vector<std::uint64_t> FileWatcher::Poll(std::uint64_t now_ms)
         ProbeResult probe{.fingerprint = item.entry.fingerprint, .missing = item.entry.missing};
         if (dirty || item.forced)
         {
-            NativeScanResult scan;
+            core::os::NativeScanResult scan;
             if (needs_rewatch)
             {
                 scan = item.is_directory ? item.native.AttachAndScanDirectory(item.entry.path,
@@ -282,4 +284,4 @@ std::size_t FileWatcher::Count() const noexcept
     return m_impl->entries.size();
 }
 
-} // namespace core
+} // namespace core::fs

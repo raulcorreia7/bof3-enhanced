@@ -181,7 +181,7 @@ public:
             {
                 return 0U;
             }
-            m_cached_file = core::OpenFile(found->second.path, "rb");
+            m_cached_file = core::fs::OpenFile(found->second.path, "rb");
             if (!m_cached_file)
             {
                 m_cached_path.clear();
@@ -191,7 +191,7 @@ public:
             m_next_offset = 0U;
         }
         if (m_next_offset != offset &&
-            !core::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
+            !core::fs::SeekFile(m_cached_file.get(), static_cast<std::int64_t>(offset)))
         {
             m_next_offset.reset();
             return 0U;

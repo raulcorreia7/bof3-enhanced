@@ -240,7 +240,7 @@ FixtureArchive MakeZipFixture()
         AddZipEntry(archive, root + "/README.md", "release notes");
         CHECK(zip_close(archive) == 0);
     }
-    const auto bytes = core::ReadFileBytes(archive_path);
+    const auto bytes = core::fs::ReadFileBytes(archive_path);
     FixtureArchive out;
     if (bytes)
     {
@@ -473,7 +473,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
     const std::filesystem::path work = MakeTempDir("tar");
     const std::string exe(runtime::ReleaseExecutableName());
     const auto archive = work / "update.tar.gz";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
                                       fixture.bytes.size())));
@@ -481,7 +481,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
         runtime::ExtractUpdateArchive(archive, work / "out");
     CHECK(extracted.ok);
     CHECK(std::filesystem::exists(extracted.payload_dir / exe));
-    const auto readme = core::ReadFileBytes(extracted.payload_dir / "README.md");
+    const auto readme = core::fs::ReadFileBytes(extracted.payload_dir / "README.md");
     CHECK(readme.has_value());
     if (readme)
     {
@@ -493,7 +493,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
     AppendTarEntry(evil_tar, exe, '0', kModeExec, "bin");
     const std::vector<std::byte> evil_bytes = GzipCompress(evil_tar);
     const auto evil_archive = work / "evil.tar.gz";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         evil_archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(evil_bytes.data()),
                                       evil_bytes.size())));
@@ -513,7 +513,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
         AppendTarEntry(unsafe_tar, exe, '0', kModeExec, "bin");
         const std::vector<std::byte> unsafe_bytes = GzipCompress(unsafe_tar);
         const auto unsafe_archive = work / std::format("unsafe_{}.tar.gz", i);
-        CHECK(core::WriteFileAtomic(
+        CHECK(core::fs::WriteFileAtomic(
             unsafe_archive,
             std::span<const std::uint8_t>(
                 reinterpret_cast<const std::uint8_t*>(unsafe_bytes.data()), unsafe_bytes.size())));
@@ -526,7 +526,7 @@ TEST_CASE("update_pipeline: tar extraction and path safety")
     AppendTarEntry(symlink_tar, exe, '2', kModeExec, "target");
     const std::vector<std::byte> symlink_bytes = GzipCompress(symlink_tar);
     const auto symlink_archive = work / "symlink.tar.gz";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         symlink_archive,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(symlink_bytes.data()),
                                       symlink_bytes.size())));
@@ -540,7 +540,7 @@ TEST_CASE("update_pipeline: streaming tar.gz multi-chunk, limits, and corruption
     const std::string exe(runtime::ReleaseExecutableName());
     const auto write_bytes = [&](const std::filesystem::path& path, std::span<const std::byte> data)
     {
-        CHECK(core::WriteFileAtomic(
+        CHECK(core::fs::WriteFileAtomic(
             path, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(data.data()),
                                                 data.size())));
     };
@@ -584,13 +584,13 @@ TEST_CASE("update_pipeline: streaming tar.gz multi-chunk, limits, and corruption
     const runtime::UpdateExtractResult multi_res =
         runtime::ExtractUpdateArchive(multi_path, multi_out);
     CHECK(multi_res.ok);
-    const auto got_large = core::ReadFileBytes(multi_res.payload_dir / "assets/large.bin");
+    const auto got_large = core::fs::ReadFileBytes(multi_res.payload_dir / "assets/large.bin");
     CHECK(got_large.has_value());
     if (got_large)
     {
         CHECK(TextU8(*got_large) == large);
     }
-    const auto got_empty = core::ReadFileBytes(multi_res.payload_dir / "empty.txt");
+    const auto got_empty = core::fs::ReadFileBytes(multi_res.payload_dir / "empty.txt");
     CHECK(got_empty.has_value());
     if (got_empty)
     {
@@ -721,7 +721,7 @@ TEST_CASE("update_pipeline: streaming tar.gz multi-chunk, limits, and corruption
     for (std::size_t i = 0U; i < kBoundarySizes.size(); ++i)
     {
         const auto name = std::format("nested/sub/b_{}.bin", kBoundarySizes[i]);
-        const auto got = core::ReadFileBytes(edge_res.payload_dir / name);
+        const auto got = core::fs::ReadFileBytes(edge_res.payload_dir / name);
         CHECK(got.has_value());
         if (got)
         {
@@ -861,7 +861,7 @@ TEST_CASE("update_pipeline: zip extraction")
         runtime::ExtractUpdateArchive(archive_path, work / "out");
     CHECK(extracted.ok);
     CHECK(extracted.payload_dir == work / "out");
-    const auto binary = core::ReadFileBytes(work / "out" / name);
+    const auto binary = core::fs::ReadFileBytes(work / "out" / name);
     CHECK(binary.has_value());
     if (binary)
     {
@@ -884,7 +884,7 @@ TEST_CASE("update_pipeline: zip extraction")
 
     const FixtureArchive fixture = MakeZipFixture();
     const auto nested = work / "nested.zip";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         nested,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fixture.bytes.data()),
                                       fixture.bytes.size())));
@@ -986,14 +986,14 @@ TEST_CASE("update_pipeline: stage update")
 void WriteFile(const std::filesystem::path& path, std::string_view text)
 {
     const auto bytes = Bytes(text);
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         path, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(bytes.data()),
                                             bytes.size())));
 }
 
 std::string ReadText(const std::filesystem::path& path)
 {
-    const auto bytes = core::ReadFileBytes(path);
+    const auto bytes = core::fs::ReadFileBytes(path);
     return bytes ? TextU8(*bytes) : std::string{};
 }
 
@@ -1024,6 +1024,7 @@ void CheckAppliedInstall(const std::filesystem::path& install, const std::filesy
     CHECK(ReadText(install / "game.so") == "new-module");
     CHECK(ReadText(install / "README.md") == "new-readme");
     CHECK(ReadText(install / "saves/slot.sav") == "keep-save");
+    CHECK(ReadText(install / "saves/post_stage.sav") == "written-after-staging");
     CHECK(ReadText(install / "mods/custom.pk4") == "keep-mod");
     CHECK(ReadText(install / "guides/local.md") == "keep-guide");
     CHECK(ReadText(install / "languages/custom.pk4") == "keep-language");
@@ -1075,7 +1076,8 @@ TEST_CASE("update_pipeline: apply preserves files and rolls back")
     CHECK(ReadText(install / exe) == "old-binary");
     CHECK(std::filesystem::is_directory(prepared.new_dir));
     CHECK(ReadText(prepared.new_dir / exe) == "new-binary");
-    CHECK(ReadText(prepared.new_dir / "saves/slot.sav") == "keep-save");
+    CHECK_FALSE(std::filesystem::exists(prepared.new_dir / "saves"));
+    WriteFile(install / "saves/post_stage.sav", "written-after-staging");
     const auto committed =
         runtime::CommitPreparedUpdate(install, prepared.new_dir, prepared.backup_dir);
     CHECK(committed.ok);
@@ -1244,8 +1246,8 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
     CHECK(dirs.staging_dir == base / "game.update-staging");
     CHECK(dirs.backup_dir == base / "game.previous");
     CHECK(dirs.staging_dir.parent_path() == install.parent_path());
-    CHECK_FALSE(core::PathIsSameOrInside(dirs.install_dir, dirs.staging_dir));
-    CHECK_FALSE(core::PathIsSameOrInside(dirs.install_dir, dirs.backup_dir));
+    CHECK_FALSE(core::os::PathIsSameOrInside(dirs.install_dir, dirs.staging_dir));
+    CHECK_FALSE(core::os::PathIsSameOrInside(dirs.install_dir, dirs.backup_dir));
 
     std::filesystem::create_directories(install / ".update-new");
     WriteFile(install / ".update-new" / "old.txt", "stale nested");
@@ -1258,7 +1260,8 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
     CHECK(first.ok);
     CHECK(ReadText(install / exe) == "old-binary");
     CHECK(ReadText(dirs.staging_dir / exe) == "new-binary");
-    CHECK(ReadText(dirs.staging_dir / "saves/slot.sav") == "keep-save");
+    CHECK_FALSE(std::filesystem::exists(dirs.staging_dir / "saves/slot.sav"));
+    CHECK(ReadText(install / "saves/slot.sav") == "keep-save");
     CHECK_FALSE(std::filesystem::exists(install / ".update-new"));
     CHECK_FALSE(std::filesystem::exists(base / "game.update-new"));
 
@@ -1271,7 +1274,7 @@ TEST_CASE("update_pipeline: trailing separator layout never nests .update-new")
             nested_legacy = true;
         }
         if (it->is_directory() && it->path().filename() == ".update-staging" &&
-            core::PathIsSameOrInside(dirs.staging_dir, it->path()) &&
+            core::os::PathIsSameOrInside(dirs.staging_dir, it->path()) &&
             it->path() != dirs.staging_dir)
         {
             nested_staging = true;
@@ -1311,15 +1314,15 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
 {
     const std::filesystem::path root = MakeTempDir("temp_helpers");
     std::string error;
-    CHECK(core::EnsureDirectoryWritable(root, &error));
+    CHECK(core::os::EnsureDirectoryWritable(root, &error));
     std::filesystem::path first;
     std::filesystem::path second;
-    CHECK(core::CreateUniqueDirectory(root, "bof3-test-", first, &error));
-    CHECK(core::CreateUniqueDirectory(root, "bof3-test-", second, &error));
+    CHECK(core::os::CreateUniqueDirectory(root, "bof3-test-", first, &error));
+    CHECK(core::os::CreateUniqueDirectory(root, "bof3-test-", second, &error));
     CHECK(first != second);
     CHECK(std::filesystem::is_directory(first));
-    core::RemoveDirectoryQuietly(first);
-    core::RemoveDirectoryQuietly(second);
+    core::os::RemoveDirectoryQuietly(first);
+    core::os::RemoveDirectoryQuietly(second);
     CHECK_FALSE(std::filesystem::exists(first));
 
     const std::filesystem::path data_dir = MakeTempDir("temp_data");
@@ -1331,7 +1334,7 @@ TEST_CASE("update_pipeline: writable temp folders, read-only parent and cleanup"
     const std::filesystem::path writable_root =
         platform::ResolveWritableUpdateTempRoot(data_dir, &temp_error);
     CHECK_FALSE(writable_root.empty());
-    CHECK(core::EnsureDirectoryWritable(writable_root, &temp_error));
+    CHECK(core::os::EnsureDirectoryWritable(writable_root, &temp_error));
 
     const std::filesystem::path stale = MakeTempDir("stale_temp");
     const std::filesystem::path old_update = stale / "bof3-update-old";
@@ -1398,7 +1401,7 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
         std::filesystem::exists("/usr/bin/true") ? "/usr/bin/true" : "/bin/true";
     CHECK(std::filesystem::exists(relaunch));
     std::vector<std::string> args = {"helper",
-                                     std::string(core::kUpdateHelperFlag),
+                                     std::string(core::os::kUpdateHelperFlag),
                                      "0",
                                      install.string(),
                                      staging.string(),
@@ -1412,8 +1415,8 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
         argv.push_back(arg.data());
     }
     argv.push_back(nullptr);
-    CHECK(core::IsUpdateHelperInvocation(static_cast<int>(args.size()), argv.data()));
-    CHECK(core::RunUpdateHelper(static_cast<int>(args.size()), argv.data()) == 0);
+    CHECK(core::os::IsUpdateHelperInvocation(static_cast<int>(args.size()), argv.data()));
+    CHECK(core::os::RunUpdateHelper(static_cast<int>(args.size()), argv.data()) == 0);
     CHECK(ReadText(install / exe) == "new-binary");
     CHECK(ReadText(install / "README.md") == "new-readme");
     CHECK(ReadText(backup / exe) == "old-binary");
@@ -1426,7 +1429,7 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
     const std::filesystem::path failed_backup = failed_base / "game.previous";
     WriteFile(failed_install / exe, "old-binary");
     std::vector<std::string> bad_args = {"helper",
-                                         std::string(core::kUpdateHelperFlag),
+                                         std::string(core::os::kUpdateHelperFlag),
                                          "0",
                                          failed_install.string(),
                                          missing_staging.string(),
@@ -1440,7 +1443,7 @@ TEST_CASE("update_pipeline: out-of-process helper swap and cleanup")
         bad_argv.push_back(arg.data());
     }
     bad_argv.push_back(nullptr);
-    CHECK(core::RunUpdateHelper(static_cast<int>(bad_args.size()), bad_argv.data()) == 1);
+    CHECK(core::os::RunUpdateHelper(static_cast<int>(bad_args.size()), bad_argv.data()) == 1);
     CHECK(ReadText(failed_install / exe) == "old-binary");
     CHECK_FALSE(std::filesystem::exists(failed_backup));
     std::filesystem::remove_all(base);

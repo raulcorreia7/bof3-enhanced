@@ -1,8 +1,5 @@
 #pragma once
 
-#include "console/bus/event_sink.h"
-#include "console/cdrom/disc.h"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +8,8 @@
 
 namespace psx
 {
+class IDiscSource;
+class IEventSink;
 class XaDecoder;
 
 struct CdLocation
@@ -33,6 +32,7 @@ class CdDrive
 {
 public:
     static constexpr std::size_t kResultBytes = 8U;
+    static constexpr std::size_t kRawSectorBytes = 2352U;
     // Retail EMI streaming uses a 23-slot ring (indices 1..0x17); exceeding 22 sectors
     // per VBlank overwrites unconsumed slots in CD_OnReady and triggers retry storms.
     static constexpr std::size_t kFastLoadSectorsPerFrame = 22U;
@@ -176,7 +176,7 @@ private:
     XaDecoder* m_xa = nullptr;
     IEventSink* m_event_sink = nullptr;
 
-    std::array<std::uint8_t, kRawSectorSize> m_raw{};
+    std::array<std::uint8_t, kRawSectorBytes> m_raw{};
     std::array<std::uint8_t, kResultBytes> m_last_result{};
     std::array<std::uint8_t, kResultBytes> m_pending_result{};
     std::size_t m_last_result_size = 0;

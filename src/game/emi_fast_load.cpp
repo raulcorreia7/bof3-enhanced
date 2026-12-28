@@ -69,7 +69,7 @@ struct CacheBudget
 
 [[nodiscard]] CacheBudget CurrentCacheBudget() noexcept
 {
-    const std::size_t scale = core::SystemRamCacheTierScale(core::SystemRamMiB());
+    const std::size_t scale = core::math::SystemRamCacheTierScale(core::os::SystemRamMiB());
     if (scale == 1U)
     {
         return {kMaxCacheBytesLow, kMaxCacheEntriesLow};
@@ -320,7 +320,7 @@ bool ParseAndValidateToc(std::span<const std::uint8_t> toc_sector, std::uint32_t
     {
         return false;
     }
-    const std::uint32_t count = core::ReadLe32(toc_sector.data());
+    const std::uint32_t count = core::endian::ReadLe32(toc_sector.data());
     if (count == 0U || count >= EMI_ARCHIVE_SLOT_COUNT)
     {
         return false;
@@ -332,10 +332,10 @@ bool ParseAndValidateToc(std::span<const std::uint8_t> toc_sector, std::uint32_t
         const std::uint8_t* row =
             toc_sector.data() + (static_cast<std::size_t>(i) * kEmiTocRowBytes);
         ParsedEntry entry{};
-        entry.size = core::ReadLe32(row);
-        entry.load_arg = core::ReadLe32(row + kEmiOffLoadArg);
-        entry.first_word = core::ReadLe32(row + kEmiOffFirstWord);
-        entry.type = core::ReadLe16(row + kEmiOffType);
+        entry.size = core::endian::ReadLe32(row);
+        entry.load_arg = core::endian::ReadLe32(row + kEmiOffLoadArg);
+        entry.first_word = core::endian::ReadLe32(row + kEmiOffFirstWord);
+        entry.type = core::endian::ReadLe16(row + kEmiOffType);
         entry.start_lba = next_lba;
         constexpr std::uint32_t kMaxEmiEntryBytes = 4U * 1024U * 1024U;
         if (!IsKnownEntryType(entry.type) || entry.size > kMaxEmiEntryBytes)
@@ -382,7 +382,7 @@ bool IsValidEntryDestination(const ParsedEntry& entry) noexcept
 bool HasValidLz77Header(std::span<const std::uint8_t> bytes) noexcept
 {
     return bytes.size() >= LZ77_HEADER_SIZE &&
-           core::ReadLe16(bytes.data() + LZ77_MARKER_OFFSET) == LZ77_MARKER;
+           core::endian::ReadLe16(bytes.data() + LZ77_MARKER_OFFSET) == LZ77_MARKER;
 }
 
 bool PrefetchAndValidateEntries(psx::IDiscSource& disc, std::span<const ParsedEntry> entries,
@@ -452,7 +452,7 @@ bool ApplyPackedEntry(const ParsedEntry& entry, std::uint32_t archive_lba, std::
     CacheKey key{};
     if (use_cache)
     {
-        key = CacheKey{archive_lba, slot, entry.size, core::Fnv1a64(payload), epoch};
+        key = CacheKey{archive_lba, slot, entry.size, core::hash::Fnv1a64(payload), epoch};
         if (const std::vector<std::uint8_t>* hit = s_cache.Find(key))
         {
             if (hit->size() > cap)
@@ -819,7 +819,8 @@ PredecodePackedPayloads(std::uint32_t archive_lba, std::span<const ParsedEntry> 
         if (use_cache)
         {
             const auto slot = static_cast<std::uint32_t>(i + 1U);
-            const CacheKey key{archive_lba, slot, entry.size, core::Fnv1a64(payloads[i]), epoch};
+            const CacheKey key{archive_lba, slot, entry.size, core::hash::Fnv1a64(payloads[i]),
+                               epoch};
             if (s_cache.Find(key) != nullptr)
             {
                 continue;
@@ -892,7 +893,7 @@ bool DecodeEmiLz77(std::span<const std::uint8_t> packed, std::uint8_t* dest, std
                    std::size_t* out_written) noexcept
 {
     if (dest == nullptr || packed.size() < LZ77_HEADER_SIZE ||
-        core::ReadLe16(packed.data() + LZ77_MARKER_OFFSET) != LZ77_MARKER)
+        core::endian::ReadLe16(packed.data() + LZ77_MARKER_OFFSET) != LZ77_MARKER)
     {
         return false;
     }

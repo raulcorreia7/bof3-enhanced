@@ -1,9 +1,7 @@
 #pragma once
 
-#include "base/os/os.h"
 #include "platform/api/handles.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -39,11 +37,7 @@ struct AndroidPlatformContext
     void* activity = nullptr;
 };
 
-[[nodiscard]] inline bool EnvFlagTruthy(const char* name) noexcept
-{
-    const char* value = core::GetEnv(name);
-    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
-}
+[[nodiscard]] bool EnvFlagTruthy(const char* name) noexcept;
 
 [[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
 [[nodiscard]] AndroidPlatformContext GetAndroidPlatformContext() noexcept;
@@ -127,22 +121,25 @@ struct AdaptiveSleepMargin
 
     [[nodiscard]] constexpr std::int64_t EffectiveMarginNs(bool low_power) const noexcept
     {
-        const std::int64_t cap = low_power ? std::min(max_ns, kLowPowerCapNs) : max_ns;
-        return std::clamp(margin_ns, std::min(min_ns, cap), cap);
+        const std::int64_t cap = (low_power && kLowPowerCapNs < max_ns) ? kLowPowerCapNs : max_ns;
+        const std::int64_t lo = min_ns < cap ? min_ns : cap;
+        return margin_ns < lo ? lo : (margin_ns > cap ? cap : margin_ns);
     }
 
     constexpr void ObserveOversleep(std::int64_t oversleep_ns) noexcept
     {
+        const auto clamp_margin = [this](std::int64_t v) constexpr noexcept
+        { return v < min_ns ? min_ns : (v > max_ns ? max_ns : v); };
         if (oversleep_ns > margin_ns)
         {
             const std::int64_t boost = (oversleep_ns - margin_ns) / 4;
-            margin_ns = std::clamp(oversleep_ns + boost, min_ns, max_ns);
+            margin_ns = clamp_margin(oversleep_ns + boost);
         }
         else if (oversleep_ns >= 0)
         {
             constexpr std::int64_t kCushionNs = 25'000;
-            const std::int64_t target = std::clamp(oversleep_ns + kCushionNs, min_ns, max_ns);
-            margin_ns = std::clamp(margin_ns - ((margin_ns - target) / 16), min_ns, max_ns);
+            const std::int64_t target = clamp_margin(oversleep_ns + kCushionNs);
+            margin_ns = clamp_margin(margin_ns - ((margin_ns - target) / 16));
         }
     }
 };

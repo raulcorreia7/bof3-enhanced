@@ -29,19 +29,9 @@ constexpr std::string_view kHTTPPrefix = "http://";
 constexpr std::string_view kSftpPrefix = "sftp://";
 constexpr std::string_view kFilePrefix = "file://";
 
-[[nodiscard]] bool TransportHasForbiddenChars(std::string_view text) noexcept
-{
-    return detail::HasForbiddenURLChars(text);
-}
-
-[[nodiscard]] bool TransportHasEncodedTraversal(std::string_view path) noexcept
-{
-    return detail::HasEncodedPathTraversal(path);
-}
-
 [[nodiscard]] bool HasTraversalSegment(std::string_view path) noexcept
 {
-    return path.contains("..") || TransportHasEncodedTraversal(path);
+    return path.contains("..") || detail::HasEncodedPathTraversal(path);
 }
 
 [[nodiscard]] std::string PercentEncodePath(std::string_view path)
@@ -77,7 +67,7 @@ constexpr std::string_view kFilePrefix = "file://";
     {
         return false;
     }
-    const auto bytes = core::HexDecode(encoded.substr(index + 1U, 2U));
+    const auto bytes = core::string::HexDecode(encoded.substr(index + 1U, 2U));
     if (!bytes || bytes->size() != 1U)
     {
         return false;
@@ -147,7 +137,7 @@ public:
                         std::format("Local source is not a regular file: {}", resolved->string())};
         }
         std::string read_error;
-        const auto bytes = core::ReadFileBytes(*resolved, &read_error, max_bytes);
+        const auto bytes = core::fs::ReadFileBytes(*resolved, &read_error, max_bytes);
         if (!bytes)
         {
             return {.ok = false,
@@ -205,44 +195,60 @@ private:
 
 TransportScheme DetectScheme(std::string_view uri) noexcept
 {
-    if (core::StartsWithIgnoreCaseAscii(uri, kTransportHttpsPrefix))
+    if (core::string::StartsWithIgnoreCaseAscii(uri, kTransportHttpsPrefix))
     {
         return TransportScheme::Https;
     }
-    if (core::StartsWithIgnoreCaseAscii(uri, kHTTPPrefix))
+    if (core::string::StartsWithIgnoreCaseAscii(uri, kHTTPPrefix))
     {
         return TransportScheme::HTTP;
     }
-    if (core::StartsWithIgnoreCaseAscii(uri, kSftpPrefix))
+    if (core::string::StartsWithIgnoreCaseAscii(uri, kSftpPrefix))
     {
         return TransportScheme::Sftp;
     }
-    if (core::StartsWithIgnoreCaseAscii(uri, kFilePrefix))
+    if (core::string::StartsWithIgnoreCaseAscii(uri, kFilePrefix))
     {
         return TransportScheme::File;
     }
     return TransportScheme::Unknown;
 }
 
-bool IsLoopbackHTTPURL(std::string_view uri) noexcept
+struct UriParts
 {
-    if (!uri.starts_with(kHTTPPrefix) || TransportHasForbiddenChars(uri))
+    std::string_view authority;
+    std::string_view raw_path;
+};
+
+[[nodiscard]] bool SplitUriAuthorityAndPath(std::string_view uri, std::string_view prefix,
+                                            UriParts& out) noexcept
+{
+    if (!uri.starts_with(prefix) || detail::HasForbiddenURLChars(uri))
     {
         return false;
     }
-    const std::string_view rest = uri.substr(kHTTPPrefix.size());
+    const std::string_view rest = uri.substr(prefix.size());
     const std::size_t slash = rest.find('/');
     if (slash == std::string_view::npos || slash == 0U)
     {
         return false;
     }
-    const std::string_view authority = rest.substr(0U, slash);
-    const std::string_view raw_path = rest.substr(slash);
-    const std::size_t query = raw_path.find('?');
-    const std::string_view path_only = raw_path.substr(0U, query);
+    out = {.authority = rest.substr(0U, slash), .raw_path = rest.substr(slash)};
+    return true;
+}
+
+bool IsLoopbackHTTPURL(std::string_view uri) noexcept
+{
+    UriParts parts{};
+    if (!SplitUriAuthorityAndPath(uri, kHTTPPrefix, parts))
+    {
+        return false;
+    }
+    const std::size_t query = parts.raw_path.find('?');
+    const std::string_view path_only = parts.raw_path.substr(0U, query);
     std::string_view host;
-    if (authority.contains('@') || !detail::SplitHostAndPort(authority, host) ||
-        raw_path.contains('#') || HasTraversalSegment(path_only))
+    if (parts.authority.contains('@') || !detail::SplitHostAndPort(parts.authority, host) ||
+        parts.raw_path.contains('#') || HasTraversalSegment(path_only))
     {
         return false;
     }
@@ -273,31 +279,25 @@ bool IsLoopbackHTTPURL(std::string_view uri) noexcept
 
 bool IsAllowedSftpURL(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kSftpPrefix) || TransportHasForbiddenChars(uri))
+    UriParts parts{};
+    if (!SplitUriAuthorityAndPath(uri, kSftpPrefix, parts))
     {
         return false;
     }
-    const std::string_view rest = uri.substr(kSftpPrefix.size());
-    const std::size_t slash = rest.find('/');
-    if (slash == std::string_view::npos || slash == 0U)
-    {
-        return false;
-    }
-    const std::string_view authority = rest.substr(0U, slash);
-    const std::string_view path = rest.substr(slash);
-    if (path.contains('#') || path.contains('?') || HasTraversalSegment(path))
+    if (parts.raw_path.contains('#') || parts.raw_path.contains('?') ||
+        HasTraversalSegment(parts.raw_path))
     {
         return false;
     }
     std::string_view hostport;
     std::string_view host;
-    return StripOptionalSftpUser(authority, hostport) && detail::SplitHostAndPort(hostport, host) &&
-           !host.empty();
+    return StripOptionalSftpUser(parts.authority, hostport) &&
+           detail::SplitHostAndPort(hostport, host) && !host.empty();
 }
 
 bool IsAllowedFileUri(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kFilePrefix) || TransportHasForbiddenChars(uri))
+    if (!uri.starts_with(kFilePrefix) || detail::HasForbiddenURLChars(uri))
     {
         return false;
     }
@@ -336,9 +336,9 @@ std::string NormalizeSourceUri(std::string_view raw)
         }
         return "file:///" + PercentEncodePath(generic);
     }
-    std::error_code ec;
-    if (std::filesystem::exists(candidate, ec))
+    if (core::fs::Exists(candidate))
     {
+        std::error_code ec;
         const std::filesystem::path abs = std::filesystem::absolute(candidate, ec);
         if (!ec)
         {

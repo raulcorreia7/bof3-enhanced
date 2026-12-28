@@ -83,15 +83,15 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
         return {};
     }
     std::size_t end = 0;
-    const auto cp = core::NextUTF8Codepoint(text, end);
-    if (cp < U' ' || cp == core::kReplacementCodepoint)
+    const auto cp = core::string::NextUTF8Codepoint(text, end);
+    if (cp < U' ' || cp == core::string::kReplacementCodepoint)
     {
         return {};
     }
     while (end < text.size())
     {
         auto after = end;
-        const auto mark = core::NextUTF8Codepoint(text, after);
+        const auto mark = core::string::NextUTF8Codepoint(text, after);
         if (mark < U'\u0300' || mark > U'\u036f')
         {
             break;

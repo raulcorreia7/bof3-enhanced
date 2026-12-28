@@ -1,8 +1,6 @@
 #ifndef GAME_FORMULAS_CALC_ABILITIES_H
 #define GAME_FORMULAS_CALC_ABILITIES_H
 
-#include "calc_rules.h"
-
 #include <stdbool.h>
 #include <stdint.h>
 

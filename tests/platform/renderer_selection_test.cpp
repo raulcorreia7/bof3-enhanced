@@ -555,7 +555,7 @@ TEST_CASE("vram: UpdateRgb24ShadowFill fills merged and partial rects cleanly")
     auto& targets = ActiveGPU().targets;
     const auto saved_shadow = targets.rgb24_shadow;
     const bool saved_valid = targets.rgb24_shadow_valid;
-    const auto saved_cpu = core::CPUFeatures();
+    const auto saved_cpu = core::os::CPUFeatures();
 
     constexpr std::uint16_t kSentinel = 0x5A5AU;
     targets.rgb24_shadow.assign(kVRAMPixels, kSentinel);
@@ -605,9 +605,9 @@ TEST_CASE("vram: UpdateRgb24ShadowFill fills merged and partial rects cleanly")
     verify_fill({10, 10, 0, 5}, 0x1234U);
 
     // Explicitly exercise scalar fallback dispatch too.
-    core::SetCPUFeatures({});
+    core::os::SetCPUFeatures({});
     verify_fill({3, 5, 137, 7}, 0x1234U);
-    core::SetCPUFeatures(saved_cpu);
+    core::os::SetCPUFeatures(saved_cpu);
 
     targets.rgb24_shadow = saved_shadow;
     targets.rgb24_shadow_valid = saved_valid;
@@ -1128,8 +1128,8 @@ TEST_CASE("video: HeadlessVideo guards null/empty transfers and preserves top-to
     v->StoreImage({0, 1, 4, 2}, out.data());
     CHECK((out[0] == 0x22221111U && out[1] == 0x44443333U));
     CHECK((out[2] == 0x22221111U && out[3] == 0x44443333U));
-    core::SleepPreciseNs(0);
-    core::SleepPreciseNs(-100);
+    core::os::SleepPreciseNs(0);
+    core::os::SleepPreciseNs(-100);
 }
 
 TEST_CASE("video: projected fixtures cast one local shadow without adding diffuse energy twice")

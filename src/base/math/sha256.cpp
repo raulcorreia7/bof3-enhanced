@@ -35,7 +35,7 @@
   #pragma GCC diagnostic pop
 #endif
 
-namespace core
+namespace core::hash
 {
 namespace
 {
@@ -219,4 +219,4 @@ std::string_view Sha256::BackendName() noexcept
     return "wuffs";
 }
 
-} // namespace core
+} // namespace core::hash

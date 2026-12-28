@@ -1,17 +1,24 @@
 #pragma once
 
-#include "launcher/flow.h"
 #include "launcher/state.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/components.h"
-#include "ui/toolkit/theme.h"
+#include "ui/toolkit/draw_backend.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
+namespace ui
+{
+class Canvas;
+enum class StatusTone : std::uint8_t;
+struct UIFrame;
+struct UITheme;
+}
+
 namespace runtime
 {
+struct SessionSnapshot;
 
 struct Strings
 {

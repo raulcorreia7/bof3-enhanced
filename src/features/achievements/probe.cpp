@@ -1,6 +1,8 @@
 #include "features/achievements/probe.h"
 
-#include "console/cdrom/disc.h"
+#ifdef ENHANCED_RETROACHIEVEMENTS
+  #include "console/cdrom/disc.h"
+#endif
 
 #include "base/fs/fs.h"
 #include "base/log/log.h"
@@ -343,7 +345,7 @@ std::optional<Credentials> LoadCredentials(const std::filesystem::path& path)
     {
         return std::nullopt;
     }
-    const auto bytes = core::ReadFileBytes(path, nullptr, kMaxCredFileBytes);
+    const auto bytes = core::fs::ReadFileBytes(path, nullptr, kMaxCredFileBytes);
     if (!bytes || bytes->empty())
     {
         return std::nullopt;
@@ -391,7 +393,7 @@ bool SaveCredentials(const std::filesystem::path& path, const Credentials& creds
     payload.push_back('\n');
     const std::span<const std::uint8_t> data(reinterpret_cast<const std::uint8_t*>(payload.data()),
                                              payload.size());
-    return core::WriteFilePrivateAtomic(path, data, error_out);
+    return core::fs::WriteFilePrivateAtomic(path, data, error_out);
 }
 
 bool ClearCredentials(const std::filesystem::path& path)
@@ -648,7 +650,7 @@ Transport Probe::MakeAsyncTransport()
 void Probe::Start(psx::IDiscSource& disc, AreaReader read)
 {
     m_impl->area_reader = read;
-    const char* probe_env = core::GetEnv("ACHIEVEMENTS_RA_PROBE");
+    const char* probe_env = core::os::GetEnv("ACHIEVEMENTS_RA_PROBE");
     const bool probe_mode = probe_env != nullptr && std::string_view(probe_env) == "1";
     if (!m_impl->config.enabled && !probe_mode)
     {

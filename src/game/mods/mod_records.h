@@ -1,11 +1,13 @@
 #pragma once
 
-#include "features/mods/script/records.h"
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
+    typedef struct ModRecord ModRecord;
     void ModReset(void);
     int ModOriginal(int id, const int64_t* args);
     int ModLesson(int master, int skill);

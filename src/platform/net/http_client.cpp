@@ -2,6 +2,7 @@
 
 #include "base/build_info.h"
 #include "platform/net/http_internal.h"
+#include "platform/net/transport.h"
 
 #include <algorithm>
 #include <array>
@@ -116,6 +117,26 @@ bool IsRedirectStatus(int status) noexcept
            status == kHTTPRedirectSeeOther || status == kHTTPRedirectTemp ||
            status == kHTTPRedirectPerm;
 }
+
+HTTPResult HTTPGetBackend(std::string_view url, std::size_t max_bytes, URLPolicy policy)
+{
+    std::string current(url);
+    for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
+    {
+        if (!IsAllowedURL(current, policy))
+        {
+            return HTTPResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
+        }
+        std::string next_url;
+        HTTPResult res = HTTPGetHop(current, max_bytes, next_url);
+        if (res.ok || next_url.empty())
+        {
+            return res;
+        }
+        current = ResolveRelativeUri(current, next_url);
+    }
+    return HTTPResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+}
 } // namespace detail
 
 namespace
@@ -135,16 +156,6 @@ constexpr std::array<std::string_view, 3> kRedirectHosts = {
     "release-assets.githubusercontent.com",
     "github-releases.githubusercontent.com",
 };
-
-[[nodiscard]] bool HasForbiddenChars(std::string_view text) noexcept
-{
-    return detail::HasForbiddenURLChars(text);
-}
-
-[[nodiscard]] bool HasEncodedTraversal(std::string_view path) noexcept
-{
-    return detail::HasEncodedPathTraversal(path);
-}
 
 [[nodiscard]] bool IsAllowedRepoPath(std::string_view path, std::string_view suffix,
                                      bool require_end) noexcept
@@ -214,7 +225,7 @@ struct ParsedHttpsURL
 [[nodiscard]] std::optional<ParsedHttpsURL> ParseHttpsURL(std::string_view url,
                                                           bool allow_port_and_ipv6) noexcept
 {
-    if (!url.starts_with(kHttpsPrefix) || HasForbiddenChars(url))
+    if (!url.starts_with(kHttpsPrefix) || detail::HasForbiddenURLChars(url))
     {
         return std::nullopt;
     }
@@ -229,7 +240,7 @@ struct ParsedHttpsURL
     const std::size_t query = raw_path.find('?');
     const std::string_view path_only = raw_path.substr(0U, query);
     if (authority.contains('@') || path_only.contains("..") || raw_path.contains('#') ||
-        HasEncodedTraversal(path_only))
+        detail::HasEncodedPathTraversal(path_only))
     {
         return std::nullopt;
     }

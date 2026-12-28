@@ -15,16 +15,12 @@
 
 namespace runtime
 {
+class IModLocalization;
 struct LaunchOverrides;
 struct NativeHookSeamOps;
 struct Options;
 struct Settings;
 } // namespace runtime
-
-namespace ui
-{
-class LocalizationLayers;
-} // namespace ui
 
 namespace modding
 {
@@ -48,7 +44,7 @@ public:
     ModManager(ModManager&&) = delete;
     ModManager& operator=(ModManager&&) = delete;
 
-    void SetLocalization(std::shared_ptr<ui::LocalizationLayers> localization) noexcept
+    void SetLocalization(std::shared_ptr<runtime::IModLocalization> localization) noexcept
     {
         m_localization = std::move(localization);
     }
@@ -141,7 +137,7 @@ private:
                 runtime::LaunchOverrides& overrides);
     bool SaveSelection() const;
 
-    std::shared_ptr<ui::LocalizationLayers> m_localization;
+    std::shared_ptr<runtime::IModLocalization> m_localization;
     std::vector<ModPack> m_languages;
     std::filesystem::path m_language_file;
     int m_language_index = 0;

@@ -3,6 +3,7 @@
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/cd_xa.h"
+#include "console/cdrom/xa_decoder.h"
 #include "console/kernel/vsync.h"
 #include "console/memcard.h"
 #include "console/spu/spu.h"

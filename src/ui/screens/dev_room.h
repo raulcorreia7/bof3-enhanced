@@ -1,7 +1,6 @@
 #pragma once
 
 #include "runtime/dev_room.h"
-#include "ui/toolkit/prompts.h"
 
 #include <cstdint>
 #include <string>
@@ -15,7 +14,9 @@ struct Keybindings;
 namespace ui
 {
 class Canvas;
+enum class Device : std::uint8_t;
 class Localization;
+using NavMask = std::uint16_t;
 struct OverlayState;
 struct TextInputEvent;
 struct UITheme;

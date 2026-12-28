@@ -18,6 +18,7 @@
 #include "platform/window/host.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -34,7 +35,6 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -69,7 +69,7 @@ static_assert(CoveredSample(UINT32_MAX, kStp, kVisible - 1U) == 0U);
 static_assert(CoveredSample(UINT32_MAX, 0U, kVisible) == kRgb);
 static_assert(CoveredSample(UINT32_MAX, BrightmapAlpha(kStp, UINT8_MAX), kVisible) == UINT32_MAX);
 
-using OffsetTable = std::unordered_map<std::uint64_t, psx::SpriteOffset>;
+using OffsetTable = ankerl::unordered_dense::map<std::uint64_t, psx::SpriteOffset>;
 
 OffsetTable ReadOffsets(const PackArchive& pack)
 {
@@ -86,7 +86,7 @@ OffsetTable ReadOffsets(const PackArchive& pack)
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes->data());
     for (std::size_t pos = 0; pos < bytes->size(); pos += kRow)
     {
-        const auto key = core::ReadLe64(data + pos);
+        const auto key = core::endian::ReadLe64(data + pos);
         const psx::SpriteOffset point{
             std::bit_cast<std::int8_t>(data[pos + kKeyBytes]),
             std::bit_cast<std::int8_t>(data[pos + kKeyBytes + 1]),
@@ -100,8 +100,7 @@ OffsetTable ReadOffsets(const PackArchive& pack)
     return offsets;
 }
 
-// Fixed-depth namespaces queried by the renderer. Canonical path views stay
-// valid for the lifetime of the selected immutable archives.
+// m_files string_views alias immutable PackArchive storage held in m_archives.
 class TextureIndex
 {
 public:
@@ -249,8 +248,7 @@ private:
         }
     }
 
-    // Preserve PackSet shadowing. A later directory at an image path hides
-    // earlier images, as does a file replacing an ancestor directory.
+    // Later directories or files shadow earlier PackSet entries.
     void Claim(std::string_view file, std::size_t start, const PackArchive* archive)
     {
         const auto split = file.find('/', start);
@@ -264,8 +262,17 @@ private:
 
     void Hide(std::string_view prefix)
     {
-        std::erase_if(m_files,
-                      [prefix](const auto& entry) { return entry.first.starts_with(prefix); });
+        for (auto it = m_files.begin(); it != m_files.end();)
+        {
+            if (it->first.starts_with(prefix))
+            {
+                it = m_files.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
         if (!IsHidden(prefix))
         {
             m_hidden.emplace_back(prefix);
@@ -273,7 +280,7 @@ private:
     }
 
     std::vector<std::shared_ptr<const PackArchive>> m_archives;
-    std::unordered_map<std::string_view, const PackArchive*> m_files;
+    ankerl::unordered_dense::map<std::string_view, const PackArchive*> m_files;
     std::vector<std::string> m_hidden;
     std::optional<const PackArchive*> m_render_toml;
     bool m_raw = false;
@@ -296,8 +303,6 @@ public:
             m_decode_cache = std::make_shared<platform::media::TextureDecodeCache>(
                 platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
         }
-        // Motion is an explicit --pack opt-in. Texture mods do not declare
-        // motion in their manifest or include it in their texture digest.
         if (options.pack_files)
         {
             for (const auto& archive : options.pack_files->Archives())
@@ -380,7 +385,6 @@ public:
                 m_mods.Mount(std::move(archive));
             }
         }
-        // Pack priority can change the bytes behind an unchanged render key.
         if (m_decode_cache)
         {
             m_decode_cache->Clear();
@@ -464,9 +468,6 @@ public:
                       std::string_view id, std::string_view raw_id,
                       std::string_view chosen_id) const
     {
-        // Legacy brightmaps stay paired with the albedo archive so mixed packs keep
-        // exact ownership and PackSet hiding. New companion maps (emissive/normals/orm)
-        // layer across packs or standalone over vanilla VRAM.
         const bool want_mask = (info.authored_brightmap != nullptr) || !has_albedo;
         platform::media::TextureDecodeCache::ImagePtr mask;
         if (has_albedo && info.authored_brightmap != nullptr)
@@ -606,7 +607,7 @@ public:
         }
         const std::span<const std::uint8_t> data(
             reinterpret_cast<const std::uint8_t*>(original.data()), original.size_bytes());
-        const auto id = std::format("{}x{}-{:016x}", width, height, core::Fnv1a64(data));
+        const auto id = std::format("{}x{}-{:016x}", width, height, core::hash::Fnv1a64(data));
         Capture(id, data, width, height, info);
         if (m_base.Empty() && m_mods.Empty())
         {
@@ -938,7 +939,6 @@ private:
                             height, max_w, max_h);
             return {};
         }
-        // Downsample 4x companion brightmaps to native texel grid for RestoreCoverage().
         constexpr std::size_t kRgbaChannels = 4U;
         auto down = std::make_shared<platform::media::DecodedImage>();
         down->width = width;
@@ -1052,7 +1052,7 @@ private:
         }
         const auto file = m_dump / std::format("{}.bin", id);
         std::error_code ec;
-        if (!std::filesystem::exists(file, ec) && !ec && core::WriteFileAtomic(file, data))
+        if (!std::filesystem::exists(file, ec) && !ec && core::fs::WriteFileAtomic(file, data))
         {
             m_remaining -= data.size();
             const std::string sidecar =
@@ -1061,7 +1061,7 @@ private:
                     id, width, height, info.page_x, info.page_y, info.bpp, info.clut) +
                 "\n";
             const auto meta = m_dump / std::format("{}.json", id);
-            (void)core::WriteFileAtomic(
+            (void)core::fs::WriteFileAtomic(
                 meta, std::span<const std::uint8_t>(
                           reinterpret_cast<const std::uint8_t*>(sidecar.data()), sidecar.size()));
         }

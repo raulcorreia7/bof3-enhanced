@@ -1361,8 +1361,8 @@ public:
 
     void SetOffset(int x, int y) override
     {
-        m_gpu.draw_offset_x = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
-        m_gpu.draw_offset_y = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
+        m_gpu.draw_offset_x = core::math::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
+        m_gpu.draw_offset_y = core::math::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
     }
 
     void SetMask(int set, int check) override
@@ -1401,7 +1401,7 @@ public:
         {
             for (std::size_t i = 0; i < m_vram.size(); ++i)
             {
-                core::WriteLe16(vram_out.data() + (i * sizeof(Pixel)), m_vram[i]);
+                core::endian::WriteLe16(vram_out.data() + (i * sizeof(Pixel)), m_vram[i]);
             }
         }
         return true;
@@ -1422,7 +1422,7 @@ public:
         {
             return false;
         }
-        core::CopyLe16ToNative(vram_in, m_vram);
+        core::endian::CopyLe16ToNative(vram_in, m_vram);
         m_gpu = *registers;
         Sync();
         return true;
@@ -1670,7 +1670,7 @@ void SoftwareVideo::LoadImage(const psx::VideoRect& rect, const Word* pixels)
     {
         for (int x = 0; x < rect.w; ++x, bytes += 2)
         {
-            Write(rect.x + x, rect.y + y, core::ReadLe16(bytes));
+            Write(rect.x + x, rect.y + y, core::endian::ReadLe16(bytes));
         }
     }
 }
@@ -1702,7 +1702,7 @@ void SoftwareVideo::StoreImage(const psx::VideoRect& rect, Word* pixels)
     {
         for (int x = 0; x < rect.w; ++x, bytes += 2)
         {
-            core::WriteLe16(bytes, m_vram[Address(rect.x + x, rect.y + y)]);
+            core::endian::WriteLe16(bytes, m_vram[Address(rect.x + x, rect.y + y)]);
         }
     }
 }
@@ -1938,8 +1938,8 @@ int SoftwareVideo::ReadVertices(const Word* packets, const Command& cmd, std::sp
             m_gpu.cur_tpage = static_cast<std::uint16_t>((uv >> kHalfShift) & kTexpageBits);
         }
         out[i] = {
-            core::SignExtend<kCoordBits>(xy) + m_gpu.draw_offset_x,
-            core::SignExtend<kCoordBits>(xy >> kHalfShift) + m_gpu.draw_offset_y,
+            core::math::SignExtend<kCoordBits>(xy) + m_gpu.draw_offset_x,
+            core::math::SignExtend<kCoordBits>(xy >> kHalfShift) + m_gpu.draw_offset_y,
             {static_cast<int>(rgb & kByteMask), static_cast<int>((rgb >> kByteBits) & kByteMask),
              static_cast<int>((rgb >> kHalfShift) & kByteMask), static_cast<int>(uv & kByteMask),
              static_cast<int>((uv >> kByteBits) & kByteMask)}};
@@ -2401,7 +2401,7 @@ void DrawTouchFallbackControl(SDL_Renderer* renderer,
     {
         return;
     }
-    const core::Rect& r = pad.Layout().Rect(control);
+    const core::math::Rect& r = pad.Layout().Rect(control);
     const SDL_FRect dst{r.x0 * sx, r.y0 * sy, r.W() * sx, r.H() * sy};
     const bool pressed = pad.Pressed(control);
     const float fill_scale = pressed ? kPressedFillScale : kIdleFillScale;

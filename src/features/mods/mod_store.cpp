@@ -186,14 +186,14 @@ void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
                                          ? std::string(*raw_url)
                                          : platform::net::ResolveRelativeUri(base_uri, *raw_url);
     const std::string_view desc = tbl["description"].value<std::string_view>().value_or("");
-    const std::string sha_lower = core::LowerAscii(*sha);
+    const std::string sha_lower = core::string::LowerAscii(*sha);
     const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
                                       : platform::net::TransferPolicy::ReleaseOnly;
     const bool valid = IsValidStorePackID(*id) && ValidModLabel(*name) &&
                        ValidStoreDescription(desc) &&
                        platform::net::IsAllowedTransferUri(resolved_url, policy) &&
-                       core::IsHexDigest(sha_lower, kSHA256HexLength, false) && *bytes > 0 &&
-                       !std::cmp_greater(*bytes, kMaxModPackBytes);
+                       core::string::IsHexDigest(sha_lower, kSHA256HexLength, false) &&
+                       *bytes > 0 && !std::cmp_greater(*bytes, kMaxModPackBytes);
     if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
         return false;
@@ -397,7 +397,7 @@ ModUpdateStatus CheckModUpdateStatus(const StorePackEntry& entry,
                    : ModUpdateStatus{.state = ModUpdateState::UpToDate};
     }
     if (!installed_sha256.empty() && !entry.sha256.empty() &&
-        core::LowerAscii(installed_sha256) != core::LowerAscii(entry.sha256))
+        core::string::LowerAscii(installed_sha256) != core::string::LowerAscii(entry.sha256))
     {
         return {.state = ModUpdateState::UpdateAvailable, .badge = "Update Available"};
     }
@@ -467,7 +467,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
-    if (core::Sha256::Hex(data) != core::LowerAscii(entry.sha256))
+    if (core::hash::Sha256::Hex(data) != core::string::LowerAscii(entry.sha256))
     {
         return {.ok = false, .message = "SHA-256 verification failed"};
     }
@@ -481,7 +481,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     const std::filesystem::path dst_path = mods_dir / std::format("{}.pk4", entry.id);
     const std::span<const std::uint8_t> raw_bytes(
         reinterpret_cast<const std::uint8_t*>(data.data()), data.size());
-    if (!core::WriteFileAtomic(tmp_path, raw_bytes))
+    if (!core::fs::WriteFileAtomic(tmp_path, raw_bytes))
     {
         std::filesystem::remove(tmp_path, ec);
         return {.ok = false, .message = "Failed to write temporary pack file"};
@@ -496,7 +496,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
         progress(PackTransferPhase::Installing);
     }
     std::string replace_err;
-    if (!core::ReplaceFileAtomicPlatform(tmp_path, dst_path, &replace_err))
+    if (!core::os::ReplaceFileAtomicPlatform(tmp_path, dst_path, &replace_err))
     {
         std::filesystem::remove(tmp_path, ec);
         return {.ok = false, .message = "Failed to install pack into mods directory"};

@@ -116,8 +116,8 @@ std::uint32_t SampleSrc(std::span<const std::uint32_t> src, int w, int h,
         sx = static_cast<int>((gu & twin.mask_x) | twin.off_x) - twin.origin_u;
         sy = static_cast<int>((gv & twin.mask_y) | twin.off_y) - twin.origin_v;
     }
-    sx = core::Clamp(sx, 0, w - 1);
-    sy = core::Clamp(sy, 0, h - 1);
+    sx = core::math::Clamp(sx, 0, w - 1);
+    sy = core::math::Clamp(sy, 0, h - 1);
     return src[(static_cast<std::size_t>(sy) * static_cast<std::size_t>(w)) +
                static_cast<std::size_t>(sx)];
 }
@@ -811,18 +811,18 @@ void DecodePsx8bppFast(std::span<const std::uint16_t> vram_shadow, int page_x, i
 
 TexDecodeIsa ActiveTexDecodeIsa() noexcept
 {
-    switch (core::ActiveSimdIsa())
+    switch (core::math::ActiveSimdIsa())
     {
-    case core::SimdIsa::Avx2Fma:
-    case core::SimdIsa::Avx2:
+    case core::math::SimdIsa::Avx2Fma:
+    case core::math::SimdIsa::Avx2:
         return TexDecodeIsa::Avx2;
-    case core::SimdIsa::Ssse3:
+    case core::math::SimdIsa::Ssse3:
         return TexDecodeIsa::Sse41;
-    case core::SimdIsa::Sse2:
+    case core::math::SimdIsa::Sse2:
         return TexDecodeIsa::Sse2;
-    case core::SimdIsa::Neon:
+    case core::math::SimdIsa::Neon:
         return TexDecodeIsa::Neon;
-    case core::SimdIsa::Scalar:
+    case core::math::SimdIsa::Scalar:
     default:
         return TexDecodeIsa::Scalar;
     }

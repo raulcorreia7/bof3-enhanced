@@ -56,18 +56,19 @@ void AudioRecorder::WriteHeader(std::uint32_t data_bytes)
 {
     std::array<std::uint8_t, kHeaderSize> header = {'R', 'I', 'F', 'F', 0,   0,   0,   0,
                                                     'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
-    core::WriteLe32(header.data() + kRiffSizeOffset, kHeaderSize - kRiffHeaderBytes + data_bytes);
-    core::WriteLe32(header.data() + kFmtSizeOffset, kFmtChunkSize);
-    core::WriteLe16(header.data() + kAudioFormatOffset, kPcmAudioFormat);
-    core::WriteLe16(header.data() + kChannelsOffset, kChannels);
-    core::WriteLe32(header.data() + kSampleRateOffset, kSampleRate);
-    core::WriteLe32(header.data() + kByteRateOffset, kSampleRate * kBlockAlign);
-    core::WriteLe16(header.data() + kBlockAlignOffset, kBlockAlign);
-    core::WriteLe16(header.data() + kBitsPerSampleOffset, kBitsPerSample);
+    core::endian::WriteLe32(header.data() + kRiffSizeOffset,
+                            kHeaderSize - kRiffHeaderBytes + data_bytes);
+    core::endian::WriteLe32(header.data() + kFmtSizeOffset, kFmtChunkSize);
+    core::endian::WriteLe16(header.data() + kAudioFormatOffset, kPcmAudioFormat);
+    core::endian::WriteLe16(header.data() + kChannelsOffset, kChannels);
+    core::endian::WriteLe32(header.data() + kSampleRateOffset, kSampleRate);
+    core::endian::WriteLe32(header.data() + kByteRateOffset, kSampleRate * kBlockAlign);
+    core::endian::WriteLe16(header.data() + kBlockAlignOffset, kBlockAlign);
+    core::endian::WriteLe16(header.data() + kBitsPerSampleOffset, kBitsPerSample);
     constexpr std::array<std::uint8_t, 4> kDataTag = {'d', 'a', 't', 'a'};
     std::ranges::copy(kDataTag, header.begin() + kDataTagOffset);
-    core::WriteLe32(header.data() + kDataSizeOffset, data_bytes);
-    (void)core::SeekFile(m_file.get(), 0);
+    core::endian::WriteLe32(header.data() + kDataSizeOffset, data_bytes);
+    (void)core::fs::SeekFile(m_file.get(), 0);
     (void)std::fwrite(header.data(), 1U, header.size(), m_file.get());
 }
 
@@ -94,13 +95,13 @@ bool AudioRecorder::Open(const std::filesystem::path& wav)
 {
     Close();
     std::string error;
-    if (!core::EnsureParentDir(wav, &error))
+    if (!core::fs::EnsureParentDir(wav, &error))
     {
         core::Log::Error("audio", "cannot write \"{}\": {}; no sound is recorded", wav.string(),
                          error);
         return false;
     }
-    core::memory::UniqueFile file = core::OpenFile(wav, "wb");
+    core::memory::UniqueFile file = core::fs::OpenFile(wav, "wb");
     if (!file)
     {
         core::Log::Error("audio", "cannot write \"{}\": open failed; no sound is recorded",

@@ -7,8 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <iomanip>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -496,46 +494,46 @@ ParseNamedSubtables(const toml::table& parent,
     return true;
 }
 
-template <typename T> void WriteTomlValue(std::ostringstream& os, const T& val)
+template <typename T> void AppendTomlValue(std::string& out, const T& val)
 {
     if constexpr (std::is_floating_point_v<T>)
     {
-        std::ostringstream tmp;
-        tmp << std::setprecision(15) << val;
-        std::string s = tmp.str();
+        std::string s = std::format("{:.15g}", val);
         if (s.find('.') == std::string::npos && s.find('e') == std::string::npos &&
             s.find('E') == std::string::npos)
         {
             s += ".0";
         }
-        os << s;
+        out += s;
     }
     else
     {
-        os << val;
+        out += std::to_string(val);
     }
 }
 
 template <typename Struct, typename Tuple, std::size_t... Is>
-void WriteTableFieldsImpl(std::ostringstream& os, const Struct& src, const Tuple& specs,
+void WriteTableFieldsImpl(std::string& out, const Struct& src, const Tuple& specs,
                           std::index_sequence<Is...>)
 {
     auto write_one = [&](const auto& spec)
     {
-        os << spec.key << " = ";
-        WriteTomlValue(os, src.*(spec.member));
-        os << '\n';
+        out.append(spec.key);
+        out.append(" = ");
+        AppendTomlValue(out, src.*(spec.member));
+        out.push_back('\n');
     };
     (write_one(std::get<Is>(specs)), ...);
 }
 
 template <typename Struct, typename Tuple>
-void WriteSection(std::ostringstream& os, std::string_view header, const Struct& src,
-                  const Tuple& specs)
+void WriteSection(std::string& out, std::string_view header, const Struct& src, const Tuple& specs)
 {
-    os << '[' << header << "]\n";
-    WriteTableFieldsImpl(os, src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
-    os << '\n';
+    out.push_back('[');
+    out.append(header);
+    out.append("]\n");
+    WriteTableFieldsImpl(out, src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
+    out.push_back('\n');
 }
 
 template <typename Struct, typename Tuple>
@@ -687,26 +685,28 @@ void ApplyParsedScalingBundle(const ParsedScalingBundle& bundle,
 
 std::string SerializeScalingConfigTOML(const ScalingConfig& config)
 {
-    std::ostringstream os;
-    os << "# Generated scaling configuration\n\n";
-    WriteSection(os, "dragon_tier", config.dragon_tier, kDragonTierFields);
+    constexpr std::size_t kSerializedConfigReserve = 4096U;
+    std::string out;
+    out.reserve(kSerializedConfigReserve);
+    out.append("# Generated scaling configuration\n\n");
+    WriteSection(out, "dragon_tier", config.dragon_tier, kDragonTierFields);
     for (const auto& [name, idx] : kCurveNames)
     {
-        WriteSection(os, "curves." + std::string(name), config.curves[idx], kScaleCurveFields);
+        WriteSection(out, "curves." + std::string(name), config.curves[idx], kScaleCurveFields);
     }
     for (const auto& [name, idx] : kTierNames)
     {
-        WriteSection(os, "enemy_tiers." + std::string(name), config.enemy_tiers[idx],
+        WriteSection(out, "enemy_tiers." + std::string(name), config.enemy_tiers[idx],
                      kEnemyTierFields);
     }
-    WriteSection(os, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
-    WriteSection(os, "combat", config.combat, kCombatBoundsFields);
+    WriteSection(out, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
+    WriteSection(out, "combat", config.combat, kCombatBoundsFields);
     for (const auto& [name, idx] : kDirectorNames)
     {
-        WriteSection(os, "director." + std::string(name), config.director[idx],
+        WriteSection(out, "director." + std::string(name), config.director[idx],
                      kDirectorModeFields);
     }
-    return os.str();
+    return out;
 }
 
 } // namespace scaling

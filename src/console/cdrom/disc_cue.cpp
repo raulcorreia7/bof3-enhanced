@@ -52,8 +52,8 @@ using RawSector = std::array<std::uint8_t, kRawSectorSize>;
 std::optional<DiscFile> RecordExtent(const std::uint8_t* record,
                                      std::uint32_t total_sectors) noexcept
 {
-    const DiscFile file{.lba = core::ReadLe32(record + kRecordLba),
-                        .size = core::ReadLe32(record + kRecordSize)};
+    const DiscFile file{.lba = core::endian::ReadLe32(record + kRecordLba),
+                        .size = core::endian::ReadLe32(record + kRecordSize)};
     if (file.lba >= total_sectors ||
         file.size > std::uint64_t{total_sectors - file.lba} * kSectorSize)
     {
@@ -78,7 +78,7 @@ std::string_view RecordNameInto(const std::uint8_t* record, core::memory::Arena&
 class CueDiscImage final : public IDiscSource
 {
 public:
-    CueDiscImage(std::filesystem::path image, core::MappedFile mapped, File track,
+    CueDiscImage(std::filesystem::path image, core::fs::MappedFile mapped, File track,
                  std::uint32_t total_sectors, std::uint32_t stride, DiscCatalog catalog)
         : m_image(std::move(image)), m_mapped(std::move(mapped)), m_track(std::move(track)),
           m_total_sectors(total_sectors), m_stride(stride)
@@ -129,9 +129,13 @@ public:
     std::optional<DiscFile> Find(std::string_view path) override
     {
         core::memory::StackArena<kPathScratchBytes> path_arena;
-        const std::string_view normalized = NormalizeDiscPathInto(path, path_arena.Get());
-        const std::string key = (!normalized.empty() || path.empty()) ? std::string(normalized)
-                                                                      : NormalizeDiscPath(path);
+        std::string fallback;
+        std::string_view key = NormalizeDiscPathInto(path, path_arena.Get());
+        if (key.empty() && !path.empty())
+        {
+            fallback = NormalizeDiscPath(path);
+            key = fallback;
+        }
         if (m_stride == kSectorSize && (key.ends_with(".STR") || key.ends_with(".XA")))
         {
             return std::nullopt;
@@ -151,7 +155,7 @@ public:
         }
         if (m_find_cache.size() < kMaxFindCacheEntries)
         {
-            m_find_cache.emplace(key, at);
+            m_find_cache.emplace(fallback.empty() ? std::string(key) : std::move(fallback), at);
         }
         return at;
     }
@@ -182,7 +186,7 @@ public:
             ComposeSector(lba, data, scratch.data());
             return scratch;
         }
-        if (!core::SeekFile(m_track.get(), static_cast<std::int64_t>(offset)))
+        if (!core::fs::SeekFile(m_track.get(), static_cast<std::int64_t>(offset)))
         {
             return {};
         }
@@ -262,7 +266,7 @@ private:
     }
 
     std::filesystem::path m_image;
-    core::MappedFile m_mapped;
+    core::fs::MappedFile m_mapped;
     File m_track;
 
     struct Extent
@@ -298,15 +302,15 @@ std::optional<std::filesystem::path> FirstTrackFile(const std::filesystem::path&
     {
         return std::nullopt;
     }
-    const auto bytes = core::ReadFileBytes(cue);
+    const auto bytes = core::fs::ReadFileBytes(cue);
     if (!bytes || std::ranges::find(*bytes, 0U) != bytes->end())
     {
         return std::nullopt;
     }
     const std::string text(bytes->begin(), bytes->end());
-    for (const std::string_view line : core::SplitTrimmed(text, '\n'))
+    for (const std::string_view line : core::string::SplitTrimmed(text, '\n'))
     {
-        if (!core::StartsWithIgnoreCaseAscii(line, kFilePrefix))
+        if (!core::string::StartsWithIgnoreCaseAscii(line, kFilePrefix))
         {
             continue;
         }
@@ -336,7 +340,7 @@ std::unique_ptr<IDiscSource> OpenTrack(const std::filesystem::path& image,
         return nullptr;
     }
 
-    core::MappedFile mapped = core::MappedFile::Open(bin, /*sequential=*/true);
+    core::fs::MappedFile mapped = core::fs::MappedFile::Open(bin, /*sequential=*/true);
     File track;
     if (mapped.IsOpen() && mapped.Size() != bytes)
     {
@@ -344,7 +348,7 @@ std::unique_ptr<IDiscSource> OpenTrack(const std::filesystem::path& image,
     }
     if (!mapped.IsOpen())
     {
-        track = core::OpenFile(bin, "rb");
+        track = core::fs::OpenFile(bin, "rb");
         if (!track)
         {
             return nullptr;

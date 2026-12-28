@@ -23,7 +23,7 @@ std::filesystem::path ResolveFallbackLibraryPath(const std::filesystem::path& pa
         return {};
     }
     const std::filesystem::path dir =
-        core::ModuleDirectoryForAddress(reinterpret_cast<const void*>(&OpenSharedLibrary));
+        core::os::ModuleDirectoryForAddress(reinterpret_cast<const void*>(&OpenSharedLibrary));
     return dir.empty() ? std::filesystem::path{} : (dir / path);
 }
 
@@ -33,7 +33,8 @@ void ReportStartupError(std::string_view title, std::string_view message)
 {
     const std::string title_str(title);
     const std::string message_str(message);
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bof3-enhanced: %s", message_str.c_str());
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s: %s",
+                 title_str.empty() ? "enhanced" : title_str.c_str(), message_str.c_str());
     (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title_str.c_str(), message_str.c_str(),
                                    nullptr);
 }

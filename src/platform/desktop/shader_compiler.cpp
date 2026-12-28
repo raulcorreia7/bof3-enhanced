@@ -38,7 +38,7 @@ std::string_view ExtractStage(std::string_view stem) noexcept
 
 std::filesystem::path FindExecutableOnPath(std::string_view name)
 {
-    const char* raw_path = core::GetEnv("PATH");
+    const char* raw_path = core::os::GetEnv("PATH");
     if (raw_path == nullptr || raw_path[0] == '\0')
     {
         return {};
@@ -53,7 +53,7 @@ std::filesystem::path FindExecutableOnPath(std::string_view name)
                                            ? path_env.substr(start)
                                            : path_env.substr(start, sep - start);
         const std::filesystem::path candidate = std::filesystem::path(entry) / filename;
-        if (!entry.empty() && core::IsExecutableFile(candidate))
+        if (!entry.empty() && core::os::IsExecutableFile(candidate))
         {
             return candidate;
         }
@@ -85,11 +85,11 @@ std::string_view MapSlangStage(std::string_view stage_ext) noexcept
 
 std::filesystem::path FindSlangCompiler()
 {
-    if (const char* env_slangc = core::GetEnv("SLANGC");
+    if (const char* env_slangc = core::os::GetEnv("SLANGC");
         env_slangc != nullptr && env_slangc[0] != '\0')
     {
         const std::filesystem::path env_path(env_slangc);
-        if (core::IsExecutableFile(env_path))
+        if (core::os::IsExecutableFile(env_path))
         {
             return env_path;
         }
@@ -177,7 +177,7 @@ std::vector<std::string> BuildCompilerArgs(const std::filesystem::path& slangc_p
                                            const std::filesystem::path& slang_path,
                                            const std::filesystem::path& spv_out)
 {
-    return {core::PathUTF8(slangc_path),
+    return {core::fs::PathUTF8(slangc_path),
             "-std",
             "2026",
             "-target",
@@ -191,10 +191,10 @@ std::vector<std::string> BuildCompilerArgs(const std::filesystem::path& slangc_p
             "-stage",
             std::string(slang_stage),
             "-I",
-            core::PathUTF8(slang_path.parent_path()),
-            core::PathUTF8(slang_path),
+            core::fs::PathUTF8(slang_path.parent_path()),
+            core::fs::PathUTF8(slang_path),
             "-o",
-            core::PathUTF8(spv_out)};
+            core::fs::PathUTF8(spv_out)};
 }
 
 } // namespace
@@ -235,7 +235,7 @@ bool CompileSlangToSpvBytes(std::string_view stem, const std::filesystem::path& 
         error_out = slang_stage.empty()
                         ? std::format(R"(cannot infer shader stage from "{}")", stem)
                         : std::format(R"(cannot compile "{}": slangc not found on PATH)",
-                                      core::PathUTF8(slang_path));
+                                      core::fs::PathUTF8(slang_path));
         return false;
     }
     std::error_code ec;
@@ -259,7 +259,7 @@ bool CompileSlangToSpvBytes(std::string_view stem, const std::filesystem::path& 
     if (exit_code != 0)
     {
         error_out =
-            std::format(R"(failed to compile "{}": {})", core::PathUTF8(slang_path), output);
+            std::format(R"(failed to compile "{}": {})", core::fs::PathUTF8(slang_path), output);
         std::filesystem::remove(temp_spv, ec);
         return false;
     }

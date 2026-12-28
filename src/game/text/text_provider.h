@@ -1,10 +1,5 @@
 #pragma once
 
-#include "game/text/text_inventory.h"
-#include "game/text/text_table.h"
-
-#include "runtime/text_output.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -12,8 +7,15 @@
 #include <string>
 #include <vector>
 
+namespace runtime
+{
+class TextOutput;
+} // namespace runtime
+
 namespace bof3
 {
+struct DiscTextTable;
+
 struct TextCell
 {
     std::string text;

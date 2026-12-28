@@ -8,6 +8,7 @@ ignores:
   - "src/base/feature_flags.h"
   - "src/base/os/os.h"
   - "src/base/os/linux/os.cpp"
+  - "src/base/os/posix/os.cpp"
   - "src/base/os/win32/os.cpp"
   - "src/console/psyq/**"
   - "src/console/kernel/kernel.cpp"

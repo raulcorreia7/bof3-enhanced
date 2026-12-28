@@ -244,7 +244,7 @@ void CheckCustomPresetAndHardcoreLocks()
     Settings preset_out{};
     std::string err;
     const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 7\n";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         tmp / "presets" / "turbo.toml",
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
                                       pbody.size())));
@@ -271,7 +271,7 @@ hp_base = 1.12
 id = 10
 hp_mult = 1.5
 )";
-    CHECK(core::WriteFileAtomic(
+    CHECK(core::fs::WriteFileAtomic(
         tmp / "data" / "data_scaling.toml",
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(base_toml.data()),
                                       base_toml.size())));

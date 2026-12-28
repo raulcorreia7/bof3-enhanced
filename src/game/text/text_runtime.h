@@ -1,10 +1,7 @@
 #pragma once
 
-#include "console/gpu/video.h"
-#include "game/hooks.h"
 #include "game/text/text_provider.h"
-
-#include "runtime/text_output.h"
+#include "game/text_presentation.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,12 +10,19 @@
 #include <string_view>
 #include <vector>
 
+namespace runtime
+{
+class TextOutput;
+} // namespace runtime
+
 namespace bof3
 {
 class TextRuntime final : public TextPresentation
 {
 public:
-    explicit TextRuntime(runtime::TextOutput& output, int right = psx::kRetailViewportWidth)
+    static constexpr int kDefaultViewportWidth = 320;
+
+    explicit TextRuntime(runtime::TextOutput& output, int right = kDefaultViewportWidth)
         : m_output(output), m_right(right)
     {
     }

@@ -2,6 +2,7 @@
 
 #include "console/pad_bits.h"
 
+#include "base/math/math.h"
 #include "platform/api/events.h"
 #include "platform/api/handles.h"
 #include "platform/api/host_os.h"
@@ -14,7 +15,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -62,7 +62,7 @@ public:
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             m_sink.OnGamepadAxis(static_cast<std::uint32_t>(event.gaxis.which), event.gaxis.axis,
                                  event.gaxis.value);
-            if (std::abs(static_cast<int>(event.gaxis.value)) > kRumbleActivityThreshold)
+            if (core::math::Abs(static_cast<int>(event.gaxis.value)) > kRumbleActivityThreshold)
             {
                 m_sink.OnGamepadActivity(static_cast<std::uint32_t>(event.gaxis.which));
             }

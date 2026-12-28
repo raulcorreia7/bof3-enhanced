@@ -4,7 +4,6 @@
 #include "platform/net/http_internal.h"
 #include "platform/net/transport.h"
 #include <SDL3/SDL_error.h>
-#include <SDL3/SDL_process.h>
 
 #include <array>
 #include <charconv>
@@ -22,8 +21,6 @@ namespace platform::net::detail
 {
 namespace
 {
-
-constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
 
 [[nodiscard]] int ParseHTTPStatusLine(std::string_view line) noexcept
 {
@@ -55,10 +52,10 @@ constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
         {
             line.remove_suffix(1U);
         }
-        if (core::StartsWithIgnoreCaseAscii(line, kLocationPrefix))
+        if (core::string::StartsWithIgnoreCaseAscii(line, kLocationPrefix))
         {
             line.remove_prefix(kLocationPrefix.size());
-            return std::string(core::TrimAscii(line));
+            return std::string(core::string::TrimAscii(line));
         }
         pos = end == std::string_view::npos ? headers.size() : end + 1U;
     }
@@ -136,48 +133,6 @@ constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
     return argv;
 }
 
-[[nodiscard]] HTTPResult HTTPGetPosixHop(std::string_view url, std::size_t max_bytes,
-                                         std::string& redirect_out)
-{
-    constexpr std::size_t kLargeDownloadBytes = 16UZ * 1024UZ * 1024UZ;
-    const std::string max_size_str = std::to_string(max_bytes);
-    const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
-    const std::string user_agent = DefaultUserAgent();
-    const bool github_api = IsGitHubApiUrl(url);
-    const std::string url_str(url);
-    std::string last_error = "curl was not found; install curl or set BOF3_CURL";
-    for (const std::string& curl_exe : CurlCandidates())
-    {
-        const std::vector<const char*> argv =
-            MakeCurlArgv(curl_exe, max_time_str, max_size_str, user_agent, github_api, url_str);
-        auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(argv));
-        if (proc == nullptr)
-        {
-            last_error =
-                std::format("could not start curl executable \"{}\": {}", curl_exe, SDL_GetError());
-            continue;
-        }
-        const std::size_t pipe_cap =
-            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHTTPHeaderBytes
-                ? std::numeric_limits<std::size_t>::max()
-                : max_bytes + kMaxHTTPHeaderBytes;
-        HTTPResult result{};
-        result.ok =
-            ReadProcessPipeRaw(SDL_GetProcessOutput(proc), pipe_cap, result.body, result.error);
-        if (!result.ok)
-        {
-            (void)SDL_KillProcess(proc, true);
-        }
-        int exit_code = -1;
-        const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-        SDL_DestroyProcess(proc);
-        return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
-    }
-    return {.ok = false,
-            .body = {},
-            .error = std::format("{}; install curl or download with the installer", last_error)};
-}
-
 [[nodiscard]] TransferResult ExecuteCurlAttempt(const std::string& exe, const std::string& uri,
                                                 const std::string& proto_arg,
                                                 std::string_view proto, const std::string& max_time,
@@ -201,7 +156,7 @@ constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
         uri.c_str(),
         nullptr,
     });
-    auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(full_argv));
+    void* const proc = SpawnCurlProcessRaw(full_argv);
     if (proc == nullptr)
     {
         last_error = std::format("could not start curl \"{}\": {}", exe, SDL_GetError());
@@ -209,16 +164,9 @@ constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
     }
     std::vector<std::byte> body;
     std::string read_error;
-    const bool ok_read =
-        ReadProcessPipeRaw(SDL_GetProcessOutput(proc), max_bytes, body, read_error);
-    if (!ok_read)
-    {
-        (void)SDL_KillProcess(proc, true);
-    }
+    bool exited = false;
     int exit_code = -1;
-    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-    SDL_DestroyProcess(proc);
-    if (!ok_read)
+    if (!ReadAndWaitCurlProcess(proc, max_bytes, body, read_error, exited, exit_code))
     {
         return {.ok = false, .body = {}, .error = std::move(read_error)};
     }
@@ -272,11 +220,7 @@ public:
         }
         if (scheme == TransportScheme::Https)
         {
-            const URLPolicy url_policy = policy == TransferPolicy::UserConfigured
-                                             ? URLPolicy::UserConfigured
-                                             : URLPolicy::ReleaseOnly;
-            HTTPResult res = HTTPGet(uri, max_bytes, url_policy);
-            return {.ok = res.ok, .body = std::move(res.body), .error = std::move(res.error)};
+            return FetchHttpsViaHTTPGet(uri, max_bytes, policy);
         }
         if (scheme == TransportScheme::HTTP)
         {
@@ -328,24 +272,36 @@ bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes, i
     }
 }
 
-HTTPResult HTTPGetBackend(std::string_view url, std::size_t max_bytes, URLPolicy policy)
+HTTPResult HTTPGetHop(std::string_view url, std::size_t max_bytes, std::string& redirect_out)
 {
-    std::string current(url);
-    for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
+    constexpr std::size_t kLargeDownloadBytes = 16UZ * 1024UZ * 1024UZ;
+    const std::string max_size_str = std::to_string(max_bytes);
+    const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
+    const std::string user_agent = DefaultUserAgent();
+    const bool github_api = IsGitHubApiUrl(url);
+    const std::string url_str(url);
+    std::string last_error = "curl was not found; install curl or set BOF3_CURL";
+    for (const std::string& curl_exe : CurlCandidates())
     {
-        if (!IsAllowedURL(current, policy))
+        const std::vector<const char*> argv =
+            MakeCurlArgv(curl_exe, max_time_str, max_size_str, user_agent, github_api, url_str);
+        void* const proc = SpawnCurlProcessRaw(argv);
+        if (proc == nullptr)
         {
-            return HTTPResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
+            last_error =
+                std::format("could not start curl executable \"{}\": {}", curl_exe, SDL_GetError());
+            continue;
         }
-        std::string next_url;
-        HTTPResult res = HTTPGetPosixHop(current, max_bytes, next_url);
-        if (res.ok || next_url.empty())
-        {
-            return res;
-        }
-        current = std::move(next_url);
+        HTTPResult result{};
+        bool exited = false;
+        int exit_code = -1;
+        result.ok = ReadAndWaitCurlProcess(proc, PipeCapBytes(max_bytes), result.body, result.error,
+                                           exited, exit_code);
+        return FinalizeCurlHop(std::move(result), exited, exit_code, max_bytes, redirect_out);
     }
-    return HTTPResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+    return {.ok = false,
+            .body = {},
+            .error = std::format("{}; install curl or download with the installer", last_error)};
 }
 
 std::shared_ptr<const ITransport> MakePlatformFallbackTransport()

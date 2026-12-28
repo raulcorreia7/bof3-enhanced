@@ -19,8 +19,8 @@ std::atomic<int> s_widescreen_visible_extra_cols{0};
 
 void SetWidescreenHostExtraCols(int extra_cols) noexcept
 {
-    s_widescreen_host_extra_cols.store(core::Clamp(extra_cols, 0, kMaxWidescreenRenderExtraCols),
-                                       std::memory_order_relaxed);
+    s_widescreen_host_extra_cols.store(
+        core::math::Clamp(extra_cols, 0, kMaxWidescreenRenderExtraCols), std::memory_order_relaxed);
 }
 
 int WidescreenHostExtraCols() noexcept
@@ -30,7 +30,7 @@ int WidescreenHostExtraCols() noexcept
 
 void SetWidescreenVisibleExtraCols(int extra_cols) noexcept
 {
-    s_widescreen_visible_extra_cols.store(core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols),
+    s_widescreen_visible_extra_cols.store(core::math::Clamp(extra_cols, 0, kMaxWidescreenExtraCols),
                                           std::memory_order_relaxed);
 }
 

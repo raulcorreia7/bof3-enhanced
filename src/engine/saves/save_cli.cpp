@@ -64,7 +64,8 @@ int ResolveExportSlot(std::span<const std::uint8_t> card, int requested_slot,
 
 std::optional<runtime::SaveFormat> ResolveFormat(const Options& options)
 {
-    const std::string explicit_fmt = core::LowerAscii(core::TrimAscii(options.save_format));
+    const std::string explicit_fmt =
+        core::string::LowerAscii(core::string::TrimAscii(options.save_format));
     if (explicit_fmt == "json")
     {
         return runtime::SaveFormat::JSON;
@@ -77,20 +78,19 @@ std::optional<runtime::SaveFormat> ResolveFormat(const Options& options)
     {
         return std::nullopt;
     }
-    const std::string ext = core::LowerAscii(options.save_io.extension().string());
+    const std::string ext = core::string::LowerAscii(options.save_io.extension().string());
     return ext == ".json" ? runtime::SaveFormat::JSON : runtime::SaveFormat::TOML;
 }
 
 bool LoadOrFormatCard(const std::filesystem::path& mcr_path, std::vector<std::uint8_t>& card,
                       std::string& error_out)
 {
-    std::error_code ec;
-    if (!std::filesystem::exists(mcr_path, ec))
+    if (!core::fs::Exists(mcr_path))
     {
         psx::FormatBlankMemCard(card);
         return true;
     }
-    const auto existing = core::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
+    const auto existing = core::fs::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
     if (!existing || !psx::IsMemCardImage(*existing))
     {
         if (error_out.empty())
@@ -114,7 +114,7 @@ bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
         error_out = "save slot must be between 0 (auto) and 15";
         return false;
     }
-    const auto card = core::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
+    const auto card = core::fs::ReadFileBytes(mcr_path, &error_out, psx::kMemCardSize);
     if (!card || !psx::IsMemCardImage(*card))
     {
         if (error_out.empty())
@@ -135,7 +135,7 @@ bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
     const std::string text = codec.ExportBlock(block, target_slot, filename, format);
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
                                               text.size());
-    return core::WriteFileAtomic(out_path, bytes, &error_out);
+    return core::fs::WriteFileAtomic(out_path, bytes, &error_out);
 }
 
 bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::path& mcr_path,
@@ -147,7 +147,7 @@ bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
         error_out = "save slot must be between 0 (auto) and 15";
         return false;
     }
-    const auto in_bytes = core::ReadFileBytes(in_path, &error_out, kMaxSaveTextBytes);
+    const auto in_bytes = core::fs::ReadFileBytes(in_path, &error_out, kMaxSaveTextBytes);
     if (!in_bytes)
     {
         return false;
@@ -180,13 +180,13 @@ bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec, const std::filesystem::
     const std::string_view effective =
         filename.empty() ? codec.DefaultSlotFilename() : std::string_view(filename);
     psx::WriteMemCardSlotEntry(card, target_slot, effective);
-    return core::WriteFileAtomic(mcr_path, card, &error_out);
+    return core::fs::WriteFileAtomic(mcr_path, card, &error_out);
 }
 
 int RunSaveCli(const Options& options, const runtime::ISaveSlotCodec* codec,
                const std::string& command)
 {
-    const std::string cmd = core::LowerAscii(options.save_cmd);
+    const std::string cmd = core::string::LowerAscii(options.save_cmd);
     if ((cmd != "export" && cmd != "import") || options.save_mcr.empty() || options.save_io.empty())
     {
         std::fprintf(stderr,

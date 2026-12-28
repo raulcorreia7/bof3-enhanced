@@ -134,7 +134,7 @@ struct PresetRatio
     const double raw_extra = (ratio - 1.0) * (static_cast<double>(kWidescreenBaseWidth) * kHalf);
     const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
     const bool aspect_clamped = raw_extra > limit;
-    out.extra_cols = static_cast<int>(std::lround(core::Clamp(raw_extra, 0.0, limit)));
+    out.extra_cols = static_cast<int>(std::lround(core::math::Clamp(raw_extra, 0.0, limit)));
     out.logical_width = kWidescreenBaseWidth + (2 * out.extra_cols);
     out.motion_travel_scale = WidescreenMotionTravelScale(out.logical_width);
     const double rendered_aspect =

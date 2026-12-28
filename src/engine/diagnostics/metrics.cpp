@@ -42,7 +42,8 @@ void FillPercentiles(std::array<float, MetricsTracker::kHistorySize>& totals, st
     std::nth_element(totals.data(), totals.data() + p99_idx, end_it);
     out.p99_ms = totals[p99_idx];
 
-    const std::size_t slow_count = std::max<std::size_t>(1U, core::CeilDiv(count, kPercentDivisor));
+    const std::size_t slow_count =
+        std::max<std::size_t>(1U, core::math::CeilDiv(count, kPercentDivisor));
     const std::size_t slow_start = count - slow_count;
     std::nth_element(totals.data(), totals.data() + slow_start, end_it);
     double slow_sum = 0.0;
@@ -244,7 +245,7 @@ double FrametimeRing::Percentile(double fraction) const noexcept
     {
         scratch[i] = SampleAt(i);
     }
-    const auto clamped = core::Clamp(fraction, 0.0, 1.0);
+    const auto clamped = core::math::Clamp(fraction, 0.0, 1.0);
     const auto at = static_cast<std::size_t>(clamped * static_cast<double>(m_count - 1U));
     auto* const end_it = scratch.data() + m_count;
     std::nth_element(scratch.data(), scratch.data() + at, end_it);

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "features/mods/script/records.h"
 #include "features/mods/script/vm.h"
 
+#include <ankerl/unordered_dense.h>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -11,7 +13,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace modding
@@ -22,6 +23,7 @@ struct ModLoadRequest
     std::string id{};
     std::string version{};
     std::string control_source{};
+    std::string settings_source{};
     std::string data_source{};
     std::string data_updates_source{};
     std::string data_final_fixes_source{};
@@ -104,6 +106,7 @@ public:
 
     std::expected<void, std::string> AddMod(ModLoadRequest request);
     std::expected<void, std::string> ReloadMod(ModLoadRequest request);
+    [[nodiscard]] bool NeedsFullReload(const ModLoadRequest& request) const;
     std::vector<ModLoadError> LoadAll(std::vector<ModLoadRequest> requests);
     bool RemoveMod(std::string_view id);
     void Clear();
@@ -140,6 +143,8 @@ public:
     [[nodiscard]] std::expected<std::string, std::string>
     CallModExport(std::string_view target_id, std::string_view name,
                   std::string_view encoded_args) const;
+    [[nodiscard]] bool HasModExport(std::string_view target_id, std::string_view name) const;
+    [[nodiscard]] std::vector<std::string> ListModExports(std::string_view target_id) const;
 
     [[nodiscard]] const DataStageState& DataStage() const { return *m_data_stage; }
 
@@ -151,6 +156,10 @@ private:
     {
         std::string id;
         std::string version;
+        std::string settings_source;
+        std::string data_source;
+        std::string data_updates_source;
+        std::string data_final_fixes_source;
         std::unique_ptr<Vm> vm;
     };
 
@@ -163,21 +172,16 @@ private:
         std::vector<Vm*> func_post;
     };
 
-    struct TransparentStringHash
+    struct StringHash : ankerl::unordered_dense::hash<std::string_view>
     {
         using is_transparent = void;
-
-        [[nodiscard]] std::size_t operator()(std::string_view sv) const noexcept
-        {
-            return std::hash<std::string_view>{}(sv);
-        }
     };
 
     struct DispatchSnapshot
     {
         std::vector<HookDispatchSlot> by_id;
-        std::unordered_map<std::string, int, TransparentStringHash, std::equal_to<>> api_to_id;
-        std::unordered_map<int, std::vector<Vm*>> script_opcodes;
+        ankerl::unordered_dense::map<std::string, int, StringHash, std::equal_to<>> api_to_id;
+        ankerl::unordered_dense::map<int, std::vector<Vm*>> script_opcodes;
     };
 
     static FuncCallResult RunFuncPre(const HookDispatchSlot& slot, std::string_view api,
@@ -199,7 +203,7 @@ private:
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
-    std::unordered_map<std::string, int, TransparentStringHash, std::equal_to<>> m_registered_ids;
+    ankerl::unordered_dense::map<std::string, int, StringHash, std::equal_to<>> m_registered_ids;
     std::vector<std::uint8_t> m_in_func;
     std::shared_ptr<const DispatchSnapshot> m_snapshot = std::make_shared<DispatchSnapshot>();
     std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();

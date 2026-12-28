@@ -28,7 +28,7 @@ ProcessSystemStats SampleProcessSystemStats() noexcept
         return s_cached;
     }
 
-    const RawProcessCounters raw = ReadProcessCountersPlatform();
+    const core::os::RawProcessCounters raw = core::os::ReadProcessCountersPlatform();
     s_cached.rss_bytes = raw.rss_bytes;
     if (s_initialized)
     {

@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace core
+namespace core::hash
 {
 
 inline constexpr std::size_t kSha256DigestBytes = 32U;
@@ -58,4 +58,4 @@ private:
     bool m_finalized = false;
 };
 
-} // namespace core
+} // namespace core::hash

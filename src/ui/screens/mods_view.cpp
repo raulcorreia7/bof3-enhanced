@@ -91,6 +91,16 @@ std::map<const OverlayState*, StoreView>& StoreViews()
     return s_models;
 }
 
+} // namespace
+
+void ReleaseModStoreView(const OverlayState& ov) noexcept
+{
+    StoreViews().erase(&ov);
+}
+
+namespace
+{
+
 bool IsStoreBusy(const OverlayState& ov) noexcept
 {
     return ov.cfg.mods.store_busy && ov.cfg.mods.store_busy();
@@ -179,30 +189,30 @@ const PackState& PackFor(const StoreView& vm, const ModStoreItem& item)
 
 PackCategory ClassifyCategory(std::string_view raw_category) noexcept
 {
-    if (core::EqualsIgnoreCaseAscii(raw_category, "language") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "languages") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "localization") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "translation") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "l10n"))
+    if (core::string::EqualsIgnoreCaseAscii(raw_category, "language") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "languages") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "localization") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "translation") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "l10n"))
     {
         return PackCategory::Languages;
     }
-    if (core::EqualsIgnoreCaseAscii(raw_category, "movie") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "media"))
+    if (core::string::EqualsIgnoreCaseAscii(raw_category, "movie") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "media"))
     {
         return PackCategory::OptionalMedia;
     }
-    if (core::EqualsIgnoreCaseAscii(raw_category, "visual") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "visuals") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "ui") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "hud") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "theme") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "themes") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "texture") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "textures") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "graphics") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "font") ||
-        core::EqualsIgnoreCaseAscii(raw_category, "fonts"))
+    if (core::string::EqualsIgnoreCaseAscii(raw_category, "visual") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "visuals") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "ui") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "hud") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "theme") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "themes") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "texture") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "textures") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "graphics") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "font") ||
+        core::string::EqualsIgnoreCaseAscii(raw_category, "fonts"))
     {
         return PackCategory::VisualsUI;
     }

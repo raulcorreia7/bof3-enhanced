@@ -47,7 +47,7 @@ void TestCoreArenasAndLoop()
     CHECK(counter.load(std::memory_order_relaxed) > 0);
 
     int ticks = 0;
-    core::RunMainLoopPlatform(
+    core::os::RunMainLoopPlatform(
         [](void* ctx) -> bool
         {
             auto* count = static_cast<int*>(ctx);
@@ -57,9 +57,9 @@ void TestCoreArenasAndLoop()
         &ticks);
     CHECK(ticks == 3);
 
-    core::MountPersistentSavesPlatform("/tmp/bof3-wasm-saves");
-    core::FlushPersistentSavesPlatform();
-    CHECK(!core::SharedLibraryExtension().empty());
+    core::os::MountPersistentSavesPlatform("/tmp/bof3-wasm-saves");
+    core::os::FlushPersistentSavesPlatform();
+    CHECK(!core::os::SharedLibraryExtension().empty());
 }
 
 void TestFileAndMapIO(const std::filesystem::path& temp_dir)
@@ -67,7 +67,7 @@ void TestFileAndMapIO(const std::filesystem::path& temp_dir)
     const std::filesystem::path test_file = temp_dir / "sample.bin";
     const std::string payload = "bof3-wasm-mmap-roundtrip";
     {
-        std::FILE* fp = core::OpenFilePlatform(test_file, "wb");
+        std::FILE* fp = core::os::OpenFilePlatform(test_file, "wb");
         CHECK(fp != nullptr);
         if (fp != nullptr)
         {

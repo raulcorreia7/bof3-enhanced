@@ -4,8 +4,10 @@
 #include "console/gpu/scene.h"
 
 #include "base/build_info.h"
+#include "base/clock.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
+#include "base/math/math.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/media/opening.h"
@@ -27,6 +29,7 @@
 #include "runtime/game.h"
 #include "session.h"
 #include "ui/screens/overlay.h"
+#include "ui/toolkit/canvas.h"
 
 #include <algorithm>
 #include <array>
@@ -229,22 +232,23 @@ public:
 
     [[nodiscard]] std::uint32_t UpsertLight(const modding::RenderDynamicLightSpec& spec) override
     {
-        if (Vanilla())
-        {
-            return 0U;
-        }
-        return platform::gfx::UpsertRenderDynamicLight({
-            .id = spec.id,
-            .space = static_cast<platform::gfx::LightSpace>(std::clamp(spec.space, 0, 2)),
-            .x = spec.x,
-            .y = spec.y,
-            .radius = spec.radius,
-            .intensity = spec.intensity,
-            .color_rgb = spec.color_rgb,
-            .flicker_amp = spec.flicker_amp,
-            .flicker_hz = spec.flicker_hz,
-            .enabled = spec.enabled,
-        });
+        return IfEnhancedId(
+            [&]
+            {
+                return platform::gfx::UpsertRenderDynamicLight({
+                    .id = spec.id,
+                    .space =
+                        static_cast<platform::gfx::LightSpace>(core::math::Clamp(spec.space, 0, 2)),
+                    .x = spec.x,
+                    .y = spec.y,
+                    .radius = spec.radius,
+                    .intensity = spec.intensity,
+                    .color_rgb = spec.color_rgb,
+                    .flicker_amp = spec.flicker_amp,
+                    .flicker_hz = spec.flicker_hz,
+                    .enabled = spec.enabled,
+                });
+            });
     }
 
     [[nodiscard]] bool RemoveLight(std::uint32_t id) override
@@ -263,24 +267,24 @@ public:
     [[nodiscard]] std::uint32_t
     AddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& spec) override
     {
-        if (Vanilla())
-        {
-            return 0U;
-        }
-        return platform::gfx::AddRenderVRAMLightRule({
-            .id = spec.id,
-            .page = spec.page,
-            .clut = spec.clut,
-            .u0 = spec.u0,
-            .v0 = spec.v0,
-            .u1 = spec.u1,
-            .v1 = spec.v1,
-            .color_rgb = spec.color_rgb,
-            .gain = spec.gain,
-            .threshold = spec.threshold,
-            .battle_only = spec.battle_only,
-            .field_only = spec.field_only,
-        });
+        return IfEnhancedId(
+            [&]
+            {
+                return platform::gfx::AddRenderVRAMLightRule({
+                    .id = spec.id,
+                    .page = spec.page,
+                    .clut = spec.clut,
+                    .u0 = spec.u0,
+                    .v0 = spec.v0,
+                    .u1 = spec.u1,
+                    .v1 = spec.v1,
+                    .color_rgb = spec.color_rgb,
+                    .gain = spec.gain,
+                    .threshold = spec.threshold,
+                    .battle_only = spec.battle_only,
+                    .field_only = spec.field_only,
+                });
+            });
     }
 
     void ClearVRAMLightRules() override
@@ -437,6 +441,11 @@ private:
         return m_app == nullptr || m_app->options.vanilla;
     }
 
+    template <typename Fn> [[nodiscard]] std::uint32_t IfEnhancedId(Fn&& fn) const
+    {
+        return Vanilla() ? 0U : std::forward<Fn>(fn)();
+    }
+
     const Session* m_app = nullptr;
 };
 
@@ -512,10 +521,7 @@ void WireRumbleAndInfoCallbacks(Session& app, ScriptHostCallbacks& cb)
         if (Windowed(app.options) && app.options.input_script.empty() &&
             app.options.soak_seed == 0 && platform::IsWindowFocused() && !SessionAssistsLocked(app))
         {
-            const auto now_ms =
-                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                               std::chrono::steady_clock::now().time_since_epoch())
-                                               .count());
+            const auto now_ms = static_cast<std::uint64_t>(core::clock::NowNs() / 1'000'000);
             (void)app.feedback.TriggerModRumble(low, high, ms, now_ms);
         }
     };
@@ -591,23 +597,19 @@ std::filesystem::path FindInstalledPackPath(const ModManager& mods,
 {
     for (const InstalledMod& item : mods.Items())
     {
-        if (item.pack.id == id && !item.pack.source_path.empty())
+        if (item.pack.id == id && !item.pack.source_path.empty() &&
+            core::fs::Exists(item.pack.source_path))
         {
-            std::error_code ec;
-            if (std::filesystem::exists(item.pack.source_path, ec) && !ec)
-            {
-                return item.pack.source_path;
-            }
+            return item.pack.source_path;
         }
     }
-    std::error_code ec;
     std::filesystem::path primary = dir / std::format("{}.pk4", id);
-    if (std::filesystem::exists(primary, ec) && !ec)
+    if (core::fs::Exists(primary))
     {
         return primary;
     }
     std::filesystem::path prefixed = dir / std::format("bof3-{}.pk4", id);
-    if (std::filesystem::exists(prefixed, ec) && !ec)
+    if (core::fs::Exists(prefixed))
     {
         return prefixed;
     }
@@ -620,7 +622,7 @@ std::string ReadInstalledPackSha(const std::filesystem::path& pk4, bool exists)
     {
         return {};
     }
-    const auto bytes = core::ReadFileBytes(pk4, nullptr);
+    const auto bytes = core::fs::ReadFileBytes(pk4, nullptr);
     if (!bytes)
     {
         return {};
@@ -858,7 +860,7 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
     }
     ModManager& mgr = app.mods->manager;
     const std::filesystem::path pk4 = mgr.Directory() / std::format("{}.pk4", result.id);
-    const auto bytes = core::ReadFileBytes(pk4);
+    const auto bytes = core::fs::ReadFileBytes(pk4);
     if (!bytes)
     {
         update.ok = false;
@@ -904,7 +906,7 @@ void EmitCatalogIfChanged(const Session& app, const ModStoreWorker& worker,
     const std::uint64_t current_rev = worker.Revision();
     if (!updates.empty() || current_rev <= last_revision)
     {
-        last_revision = std::max(last_revision, current_rev);
+        last_revision = core::math::Max(last_revision, current_rev);
         return;
     }
     const auto catalog = worker.Entries();
@@ -928,7 +930,7 @@ std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& wo
     for (const ModStoreResult& result : worker.Poll())
     {
         updates.push_back(HandleStoreResult(app, worker, result));
-        last_revision = std::max(last_revision, result.revision);
+        last_revision = core::math::Max(last_revision, result.revision);
     }
     EmitCatalogIfChanged(app, worker, last_revision, updates);
     return updates;

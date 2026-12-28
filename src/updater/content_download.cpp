@@ -19,7 +19,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -42,7 +41,7 @@ constexpr std::size_t kMaxBackupState = 16UZ * 1024UZ * 1024UZ;
 std::string ArchiveExtensionForURL(std::string_view url)
 {
     const std::size_t end = url.find_first_of("?#");
-    const std::string lower = core::LowerAscii(url.substr(0U, end));
+    const std::string lower = core::string::LowerAscii(url.substr(0U, end));
     if (lower.ends_with(".tar.gz"))
     {
         return ".tar.gz";
@@ -170,7 +169,7 @@ struct StageFileTarget
     const ContentEntry* entry = nullptr;
     ContentStagedEntry* staged_entry = nullptr;
     const std::filesystem::path* stage_root = nullptr;
-    std::unordered_set<std::string>* desired = nullptr;
+    core::memory::StringSet* desired = nullptr;
 };
 
 struct StageSession
@@ -182,7 +181,7 @@ struct StageSession
     {
         if (!staged.work_dir.empty())
         {
-            core::RemoveDirectoryQuietly(staged.work_dir);
+            core::os::RemoveDirectoryQuietly(staged.work_dir);
             staged.work_dir.clear();
         }
         if (progress != nullptr && *progress)
@@ -210,7 +209,7 @@ void CollectStageRemovals(const ContentPlan& plan, std::vector<ContentInstalledE
 bool InitializeStage(const std::filesystem::path& work_root, ContentStaged& staged,
                      std::string& error)
 {
-    if (!core::CreateUniqueDirectory(work_root, "bof3-update-", staged.work_dir, &error))
+    if (!core::os::CreateUniqueDirectory(work_root, "bof3-update-", staged.work_dir, &error))
     {
         if (error.empty())
         {
@@ -239,7 +238,7 @@ bool AppendFileJobs(const ContentEntry& entry, bool custom_source,
     for (const auto& file : entry.files)
     {
         if (!ValidContentURL(file.url, custom_source) || file.size > kMaxContentDownloadBytes ||
-            !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
+            !core::string::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
         {
             error = std::format("content entry {} has an invalid source", entry.id);
             return false;
@@ -259,7 +258,7 @@ bool AppendSingleJob(const ContentEntry& entry, bool custom_source,
                      std::string& error)
 {
     if (!ValidContentURL(entry.url, custom_source) || entry.size > kMaxContentDownloadBytes ||
-        !core::IsHexDigest(entry.sha256, kContentSHA256HexChars, true) || entry.size == 0U)
+        !core::string::IsHexDigest(entry.sha256, kContentSHA256HexChars, true) || entry.size == 0U)
     {
         error = std::format("content entry {} has an invalid source", entry.id);
         return false;
@@ -326,7 +325,7 @@ bool DownloadJob(const StageJob& job, const UpdateFetchFn& fetch, std::string& e
     const auto bytes = std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(response.body.data()), response.body.size());
     std::string write_error;
-    if (!core::WriteFileAtomic(job.download_path, bytes, &write_error))
+    if (!core::fs::WriteFileAtomic(job.download_path, bytes, &write_error))
     {
         error = write_error.empty() ? "cannot write downloaded content" : write_error;
         return false;
@@ -381,7 +380,7 @@ bool RunDownloadAndVerify(const std::vector<StageJob>& jobs, const UpdateFetchFn
 }
 
 void CollectDesiredPaths(const std::vector<ContentInstalledEntry>& unchanged,
-                         std::unordered_set<std::string>& desired)
+                         core::memory::StringSet& desired)
 {
     for (const auto& entry : unchanged)
     {
@@ -576,9 +575,8 @@ bool StageArchiveEntry(const ContentEntry& entry, const StageJob& job,
 
 bool StageUpdatedEntry(const ContentEntry& entry, const std::vector<StageJob>& jobs,
                        std::size_t& job_index, const std::filesystem::path& work_dir,
-                       const std::filesystem::path& stage_root,
-                       std::unordered_set<std::string>& desired, ArchiveTotals& totals,
-                       ContentStagedEntry& staged_entry, std::string& error)
+                       const std::filesystem::path& stage_root, core::memory::StringSet& desired,
+                       ArchiveTotals& totals, ContentStagedEntry& staged_entry, std::string& error)
 {
     staged_entry.installed.id = entry.id;
     staged_entry.installed.revision = entry.revision;
@@ -599,7 +597,7 @@ bool StageUpdatedEntry(const ContentEntry& entry, const std::vector<StageJob>& j
 }
 
 bool StageAllUpdates(const ContentPlan& plan, const std::vector<StageJob>& jobs,
-                     ContentStaged& staged, std::unordered_set<std::string>& desired,
+                     ContentStaged& staged, core::memory::StringSet& desired,
                      std::size_t& job_index, ArchiveTotals& totals, std::string& error)
 {
     for (const auto& update : plan.updates)
@@ -637,7 +635,7 @@ bool StagePlan(const ContentPlan& plan, const std::filesystem::path& work_root,
     {
         progress(UpdatePhase::Extracting);
     }
-    std::unordered_set<std::string> desired;
+    core::memory::StringSet desired;
     CollectDesiredPaths(plan.unchanged, desired);
     std::size_t job_index = 0U;
     ArchiveTotals totals;
@@ -976,7 +974,7 @@ bool ReadExistingState(const std::filesystem::path& state_file, bool& state_exis
         return true;
     }
     std::string read_error;
-    const auto bytes = core::ReadFileBytes(state_file, &read_error, kMaxBackupState);
+    const auto bytes = core::fs::ReadFileBytes(state_file, &read_error, kMaxBackupState);
     if (!bytes)
     {
         error = read_error.empty() ? "cannot read existing content state" : read_error;
@@ -1167,7 +1165,7 @@ bool RestoreRollbackState(const std::filesystem::path& state_file, bool state_ex
     {
         const auto bytes = std::span<const std::uint8_t>(old_state.data(), old_state.size());
         std::string state_error;
-        if (!core::WriteFileAtomic(state_file, bytes, &state_error))
+        if (!core::fs::WriteFileAtomic(state_file, bytes, &state_error))
         {
             if (error.empty())
             {
@@ -1309,8 +1307,8 @@ bool ContentTransaction::Apply(const ContentStaged& staged,
     {
         return false;
     }
-    const std::filesystem::path install_root = core::NormalizeDirectoryPath(install_dir);
-    const std::filesystem::path data_root = core::NormalizeDirectoryPath(data_dir);
+    const std::filesystem::path install_root = core::os::NormalizeDirectoryPath(install_dir);
+    const std::filesystem::path data_root = core::os::NormalizeDirectoryPath(data_dir);
     m_impl->active = true;
     if (!ApplyTransactionFiles(staged, state_file, backup_dir, install_root, data_root, m_impl->ops,
                                error))
@@ -1346,7 +1344,7 @@ bool ContentTransaction::Rollback(std::string& error)
     m_impl->active = false;
     if (!m_impl->backup_dir.empty())
     {
-        core::RemoveDirectoryQuietly(m_impl->backup_dir);
+        core::os::RemoveDirectoryQuietly(m_impl->backup_dir);
     }
     return ok;
 }
@@ -1358,7 +1356,7 @@ void ContentTransaction::Finalize() noexcept
     m_impl->old_state.clear();
     if (!m_impl->backup_dir.empty())
     {
-        core::RemoveDirectoryQuietly(m_impl->backup_dir);
+        core::os::RemoveDirectoryQuietly(m_impl->backup_dir);
     }
 }
 

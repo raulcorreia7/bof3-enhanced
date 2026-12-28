@@ -1,6 +1,7 @@
 #include "base/os/os.h"
 
 #include "base/feature_flags.h"
+#include "base/memory/raii.h"
 #include "base/os/os_internal.h"
 
 #include <array>
@@ -9,12 +10,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <span>
 #include <string>
 #include <string_view>
@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -379,36 +379,58 @@ bool PathIsSameOrInside(const std::filesystem::path& parent,
     return p == p_end;
 }
 
-bool EnsureDirectoryWritable(const std::filesystem::path& directory, std::string* error_out)
+namespace
 {
-    const std::filesystem::path target = NormalizeDirectoryPath(directory);
-    if (target.empty())
+
+bool EnsureCleanDirectory(const std::filesystem::path& directory, std::string_view empty_error,
+                          std::filesystem::path& out, std::string* error_out)
+{
+    out = NormalizeDirectoryPath(directory);
+    if (out.empty())
     {
-        detail::SetProcessError(error_out, "no temporary folder path was provided");
+        detail::SetProcessError(error_out, empty_error);
         return false;
     }
     std::error_code ec;
-    std::filesystem::create_directories(target, ec);
+    std::filesystem::create_directories(out, ec);
     if (ec)
     {
         detail::SetProcessError(error_out, std::format("cannot create directory \"{}\": {}",
-                                                       target.string(), ec.message()));
+                                                       out.string(), ec.message()));
         return false;
     }
+    return true;
+}
+
+std::filesystem::path NextUniquePath(const std::filesystem::path& directory,
+                                     std::string_view prefix)
+{
     const std::uint64_t seq = s_unique_dir_seq.fetch_add(1U, std::memory_order_relaxed);
-    const std::filesystem::path probe =
-        target / std::format(".bof3-write-test-{}-{}", detail::ProcessIDForNames(), seq);
+    return directory / std::format("{}{}-{}", prefix, detail::ProcessIDForNames(), seq);
+}
+
+} // namespace
+
+bool EnsureDirectoryWritable(const std::filesystem::path& directory, std::string* error_out)
+{
+    std::filesystem::path target;
+    if (!EnsureCleanDirectory(directory, "no temporary folder path was provided", target,
+                              error_out))
     {
-        std::ofstream file(probe, std::ios::binary | std::ios::trunc);
+        return false;
+    }
+    const std::filesystem::path probe = NextUniquePath(target, ".bof3-write-test-");
+    {
+        memory::UniqueFile file(OpenFilePlatform(probe, "wb"));
         if (!file)
         {
             detail::SetProcessError(
                 error_out, std::format("directory \"{}\" is not writable", target.string()));
             return false;
         }
-        file.put('x');
-        file.close();
-        if (!file)
+        const bool write_ok = std::fputc('x', file.get()) != EOF;
+        const bool close_ok = std::fclose(file.release()) == 0;
+        if (!write_ok || !close_ok)
         {
             std::error_code remove_ec;
             std::filesystem::remove(probe, remove_ec);
@@ -417,6 +439,7 @@ bool EnsureDirectoryWritable(const std::filesystem::path& directory, std::string
             return false;
         }
     }
+    std::error_code ec;
     std::filesystem::remove(probe, ec);
     return true;
 }
@@ -425,25 +448,15 @@ bool CreateUniqueDirectory(const std::filesystem::path& parent, std::string_view
                            std::filesystem::path& out, std::string* error_out)
 {
     out.clear();
-    const std::filesystem::path clean_parent = NormalizeDirectoryPath(parent);
-    if (clean_parent.empty())
+    std::filesystem::path clean_parent;
+    if (!EnsureCleanDirectory(parent, "no parent folder for a temporary directory", clean_parent,
+                              error_out))
     {
-        detail::SetProcessError(error_out, "no parent folder for a temporary directory");
-        return false;
-    }
-    std::error_code ec;
-    std::filesystem::create_directories(clean_parent, ec);
-    if (ec)
-    {
-        detail::SetProcessError(error_out, std::format("cannot create directory \"{}\": {}",
-                                                       clean_parent.string(), ec.message()));
         return false;
     }
     for (int attempt = 0; attempt < kUniqueDirectoryAttempts; ++attempt)
     {
-        const std::uint64_t seq = s_unique_dir_seq.fetch_add(1U, std::memory_order_relaxed);
-        const std::filesystem::path candidate =
-            clean_parent / std::format("{}{}-{}", prefix, detail::ProcessIDForNames(), seq);
+        const std::filesystem::path candidate = NextUniquePath(clean_parent, prefix);
         std::error_code create_ec;
         if (std::filesystem::create_directory(candidate, create_ec))
         {
@@ -566,4 +579,4 @@ std::filesystem::path ResolveBundledSharedLibraryPath(const std::filesystem::pat
         return std::filesystem::path(filename);
     }
 }
-} // namespace core
+} // namespace core::os

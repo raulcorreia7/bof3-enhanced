@@ -1,7 +1,9 @@
 #include "ui/screens/update_prompt.h"
 
 #include "base/math/geometry.h"
+#include "base/math/math.h"
 #include "base/text/utf8.h"
+#include "engine/settings/options.h"
 #include "platform/api/events.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
@@ -98,7 +100,7 @@ constexpr float kDouble = 2.0F;
     while (pos < raw.size())
     {
         const std::size_t cp_start = pos;
-        const char32_t cp = core::NextUTF8Codepoint(raw, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(raw, pos);
         if (cp == 0U)
         {
             break;
@@ -143,7 +145,7 @@ constexpr float kDouble = 2.0F;
     std::size_t scan = 0U;
     while (scan < text.size())
     {
-        const char32_t cp = core::NextUTF8Codepoint(text, scan);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, scan);
         if (cp == 0U)
         {
             break;
@@ -202,8 +204,8 @@ constexpr float kDouble = 2.0F;
     return lines;
 }
 
-[[nodiscard]] core::Rect ComputeBannerRect(const core::Rect& safe,
-                                           std::size_t summary_lines) noexcept
+[[nodiscard]] core::math::Rect ComputeBannerRect(const core::math::Rect& safe,
+                                                 std::size_t summary_lines) noexcept
 {
     const float max_w = std::max(kBannerMinWidthPx, safe.W() - (kBannerMarginPx * kDouble));
     const float width = std::min(kBannerWidthPx, max_w);
@@ -219,7 +221,7 @@ constexpr float kDouble = 2.0F;
     return {x1 - width, y0, x1, y0 + height};
 }
 
-void PopulateButtonRects(UpdatePromptState& state, const core::Rect& card, float start_y)
+void PopulateButtonRects(UpdatePromptState& state, const core::math::Rect& card, float start_y)
 {
     state.button_rects.clear();
     const float inner_w = card.W() - (kBannerPadPx * kDouble);
@@ -270,7 +272,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
 
 [[nodiscard]] bool HandlePromptKeyEvent(OverlayState& ov, platform::KeyCode key)
 {
-    UpdatePromptState& state = ov.update_prompt;
+    UpdatePromptState& state = *ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
     switch (key)
     {
@@ -292,7 +294,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     case platform::KeyCode::Space:
     {
         const auto idx = static_cast<std::size_t>(
-            std::clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
+            core::math::Clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
         (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
         return true;
     }
@@ -306,7 +308,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
 
 [[nodiscard]] bool HandlePromptGamepadEvent(OverlayState& ov, platform::GamepadButton button)
 {
-    UpdatePromptState& state = ov.update_prompt;
+    UpdatePromptState& state = *ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
     switch (button)
     {
@@ -325,7 +327,7 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     case platform::GamepadButton::South:
     {
         const auto idx = static_cast<std::size_t>(
-            std::clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
+            core::math::Clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
         (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
         return true;
     }
@@ -384,14 +386,14 @@ void DispatchChoiceCallback(OverlayState& ov, UpdatePromptChoice choice)
     case UpdatePromptChoice::SkipVersion:
         if (ov.cfg.updater.skip_version)
         {
-            ov.cfg.updater.skip_version(ov.update_prompt.info.latest_version);
+            ov.cfg.updater.skip_version(ov.update_prompt->info.latest_version);
         }
         else if (ov.cfg.host.settings != nullptr)
         {
-            ov.cfg.host.settings->update_skip_version = ov.update_prompt.info.latest_version;
+            ov.cfg.host.settings->update_skip_version = ov.update_prompt->info.latest_version;
             SaveCurrentSettings(ov);
         }
-        PushToast(ov, std::format("Skipped version {}", ov.update_prompt.info.latest_version),
+        PushToast(ov, std::format("Skipped version {}", ov.update_prompt->info.latest_version),
                   ActiveTheme(ov).text_secondary);
         break;
     case UpdatePromptChoice::Later:
@@ -424,7 +426,7 @@ std::string_view UpdatePromptChoiceLabel(UpdatePromptChoice choice) noexcept
 
 void FocusUpdatePrompt(OverlayState& ov) noexcept
 {
-    if (ov.update_prompt.IsVisible())
+    if (ov.update_prompt->IsVisible())
     {
         ov.focus_owner = OverlayFocusOwner::UpdateBanner;
     }
@@ -446,7 +448,7 @@ UpdatePromptChoice ApplyUpdatePromptChoice(OverlayState& ov, UpdatePromptChoice 
         return UpdatePromptChoice::None;
     }
     DispatchChoiceCallback(ov, choice);
-    ov.update_prompt.Dismiss();
+    ov.update_prompt->Dismiss();
     ReleaseUpdatePromptFocus(ov);
     SyncOverlayInputLayer(ov);
     return choice;
@@ -460,9 +462,9 @@ void PollUpdatePrompt(OverlayState& ov)
     }
     if (auto polled = ov.cfg.updater.poll())
     {
-        if (ov.update_prompt.ShouldPresent(*polled))
+        if (ov.update_prompt->ShouldPresent(*polled))
         {
-            ov.update_prompt.Show(std::move(*polled));
+            ov.update_prompt->Show(std::move(*polled));
             if (ov.mode == OverlayMode::Hidden)
             {
                 FocusUpdatePrompt(ov);
@@ -472,8 +474,9 @@ void PollUpdatePrompt(OverlayState& ov)
     }
 }
 
-void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state, const core::Rect& card,
-                              float inner_w, const std::vector<std::string>& summary_lines,
+void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
+                              const core::math::Rect& card, float inner_w,
+                              const std::vector<std::string>& summary_lines,
                               const ui::UITheme& theme)
 {
     const float x = card.x0 + kBannerPadPx;
@@ -511,7 +514,7 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state, con
 
 void DrawUpdatePromptBanner(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& theme)
 {
-    UpdatePromptState& state = ov.update_prompt;
+    UpdatePromptState& state = *ov.update_prompt;
     if (!state.IsVisible() || ov.active_backend == nullptr)
     {
         return;
@@ -523,7 +526,7 @@ void DrawUpdatePromptBanner(OverlayState& ov, const ui::UIFrame& frame, const ui
     const float inner_w = std::min(kBannerWidthPx, max_w) - (kBannerPadPx * kDouble);
     const std::vector<std::string> summary_lines =
         WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
-    const core::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
+    const core::math::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
     state.card_rect = card;
     state.display_w = frame.size.x;
     state.display_h = frame.size.y;
@@ -571,7 +574,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 
 [[nodiscard]] bool HandlePromptMouseDown(OverlayState& ov, float x, float y)
 {
-    const int hit = HitTestPromptButton(ov.update_prompt, x, y);
+    const int hit = HitTestPromptButton(*ov.update_prompt, x, y);
     if (hit < 0)
     {
         return false;
@@ -599,7 +602,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 [[nodiscard]] bool HandlePromptFingerUp(OverlayState& ov, std::uint64_t finger_id, float px,
                                         float py)
 {
-    UpdatePromptState& state = ov.update_prompt;
+    UpdatePromptState& state = *ov.update_prompt;
     if (state.active_finger != finger_id)
     {
         return false;
@@ -617,7 +620,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 
 [[nodiscard]] bool HandlePromptFingerEvent(OverlayState& ov, const platform::HostEvent& event)
 {
-    UpdatePromptState& state = ov.update_prompt;
+    UpdatePromptState& state = *ov.update_prompt;
     const auto& finger = event.touch;
     const auto finger_id = finger.finger_id;
     if (event.type == platform::HostEventType::FingerCanceled)
@@ -645,7 +648,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     {
         if (!event.pointer.from_touch)
         {
-            HandlePromptMouseMotion(ov.update_prompt, event.pointer.x, event.pointer.y);
+            HandlePromptMouseMotion(*ov.update_prompt, event.pointer.x, event.pointer.y);
         }
         return false;
     }
@@ -659,7 +662,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 
 bool HandleUpdatePromptEvent(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (!ov.update_prompt.IsVisible())
+    if (!ov.update_prompt->IsVisible())
     {
         return false;
     }

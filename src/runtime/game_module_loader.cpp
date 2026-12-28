@@ -25,7 +25,7 @@ std::expected<void, GameModuleError> ValidateDescriptor(const std::filesystem::p
                                                         const GameModuleHost& host,
                                                         const GameModuleDescriptor& descriptor)
 {
-    const std::string display_path = core::PathUTF8(module_path);
+    const std::string display_path = core::fs::PathUTF8(module_path);
     if (descriptor.magic != kGameModuleMagic)
     {
         return std::unexpected(GameModuleError{
@@ -90,38 +90,8 @@ std::string FormatGameModuleErrorMessage(std::string msg)
 
 GameModuleError MapModuleError(const ModuleError& err)
 {
-    GameModuleErrorCode code = GameModuleErrorCode::OpenFailed;
-    switch (err.code)
-    {
-    case ModuleErrorCode::InvalidArgument:
-        code = GameModuleErrorCode::InvalidArgument;
-        break;
-    case ModuleErrorCode::OpenFailed:
-    case ModuleErrorCode::InitFailed:
-        code = GameModuleErrorCode::OpenFailed;
-        break;
-    case ModuleErrorCode::MissingEntrySymbol:
-        code = GameModuleErrorCode::MissingEntrySymbol;
-        break;
-    case ModuleErrorCode::HostABIRejected:
-        code = GameModuleErrorCode::HostABIRejected;
-        break;
-    case ModuleErrorCode::MagicMismatch:
-        code = GameModuleErrorCode::MagicMismatch;
-        break;
-    case ModuleErrorCode::ABIVersionMismatch:
-        code = GameModuleErrorCode::ABIVersionMismatch;
-        break;
-    case ModuleErrorCode::EditionMismatch:
-        code = GameModuleErrorCode::EditionMismatch;
-        break;
-    case ModuleErrorCode::StructSizeMismatch:
-        code = GameModuleErrorCode::StructSizeMismatch;
-        break;
-    case ModuleErrorCode::InvalidDescriptor:
-        code = GameModuleErrorCode::InvalidDescriptor;
-        break;
-    }
+    const GameModuleErrorCode code =
+        err.code == ModuleErrorCode::InitFailed ? GameModuleErrorCode::OpenFailed : err.code;
     return {.code = code, .message = FormatGameModuleErrorMessage(err.message)};
 }
 
@@ -132,7 +102,7 @@ std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::pa
 {
     std::string loader_error;
     const auto init_fn = lib.FindSymbol<GameModuleInitFn>(kGameModuleEntrySymbol, loader_error);
-    const std::string display_path = core::PathUTF8(module_path);
+    const std::string display_path = core::fs::PathUTF8(module_path);
     if (init_fn == nullptr)
     {
         return std::unexpected(GameModuleError{
@@ -174,7 +144,7 @@ LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
 
 std::string DefaultGameModuleFilename(bool android_soname)
 {
-    const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
+    const std::string filename = core::os::SharedLibraryFilename(kDefaultGameModuleStem);
     return android_soname ? ("lib" + filename) : filename;
 }
 
@@ -190,13 +160,13 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
     {
         return cli_override;
     }
-    const char* override_path = core::GetEnv("GAME_MODULE_PATH");
+    const char* override_path = core::os::GetEnv("GAME_MODULE_PATH");
     if (override_path != nullptr && override_path[0] != '\0')
     {
         return {override_path};
     }
 
-    return core::ResolveBundledSharedLibraryPath(executable_path, kDefaultGameModuleStem);
+    return core::os::ResolveBundledSharedLibraryPath(executable_path, kDefaultGameModuleStem);
 }
 
 std::expected<LoadedGameModule, GameModuleError>
@@ -302,28 +272,7 @@ namespace
 {
 ModuleErrorCode ToModuleErrorCode(GameModuleErrorCode code) noexcept
 {
-    switch (code)
-    {
-    case GameModuleErrorCode::InvalidArgument:
-        return ModuleErrorCode::InvalidArgument;
-    case GameModuleErrorCode::OpenFailed:
-        return ModuleErrorCode::OpenFailed;
-    case GameModuleErrorCode::MissingEntrySymbol:
-        return ModuleErrorCode::MissingEntrySymbol;
-    case GameModuleErrorCode::HostABIRejected:
-        return ModuleErrorCode::HostABIRejected;
-    case GameModuleErrorCode::MagicMismatch:
-        return ModuleErrorCode::MagicMismatch;
-    case GameModuleErrorCode::ABIVersionMismatch:
-        return ModuleErrorCode::ABIVersionMismatch;
-    case GameModuleErrorCode::EditionMismatch:
-        return ModuleErrorCode::EditionMismatch;
-    case GameModuleErrorCode::StructSizeMismatch:
-        return ModuleErrorCode::StructSizeMismatch;
-    case GameModuleErrorCode::InvalidDescriptor:
-        return ModuleErrorCode::InvalidDescriptor;
-    }
-    return ModuleErrorCode::OpenFailed;
+    return code;
 }
 
 std::expected<void, ModuleError> ValidateGameDescriptor(const std::filesystem::path& module_path,

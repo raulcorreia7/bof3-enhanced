@@ -37,7 +37,15 @@ void AppendSearchControlRows(ui::PageBuilder& builder, ui::MenuContext& context,
 {
     ui::Row edit = ui::Action(
         LocalizedText(context, "search.edit", "Edit Search"),
-        [&ov] { ov.menu.search_typing = true; },
+        [&ov]
+        {
+            const bool was_typing = ov.menu.search_typing;
+            ov.menu.search_typing = true;
+            if (!was_typing && ov.active_backend != nullptr)
+            {
+                ov.active_backend->SetTextInputActive(true);
+            }
+        },
         [&ov]
         {
             return ov.menu.SearchQuery().empty()
@@ -54,6 +62,10 @@ void AppendSearchControlRows(ui::PageBuilder& builder, ui::MenuContext& context,
                                {
                                    ov.menu.SearchQuery().clear();
                                    ov.menu.search_typing = false;
+                                   if (ov.active_backend != nullptr)
+                                   {
+                                       ov.active_backend->SetTextInputActive(false);
+                                   }
                                });
     clear.id = "search.clear";
     builder.Add(std::move(clear));
@@ -126,8 +138,8 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     while (pos < input.text.size())
     {
         const auto start = pos;
-        const auto cp = core::NextUTF8Codepoint(input.text, pos);
-        if (cp >= U' ' && cp != core::kReplacementCodepoint &&
+        const auto cp = core::string::NextUTF8Codepoint(input.text, pos);
+        if (cp >= U' ' && cp != core::string::kReplacementCodepoint &&
             query.size() + pos - start <= kMaxSearchBytes)
         {
             query.append(input.text, start, pos - start);
@@ -136,7 +148,7 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     if (input.backspace && !query.empty())
     {
         std::string_view text = query;
-        core::RemoveLastUTF8Codepoint(text);
+        core::string::RemoveLastUTF8Codepoint(text);
         query.resize(text.size());
     }
     const auto pad = ov.last_input_gamepad ? ov.nav_fired : 0U;

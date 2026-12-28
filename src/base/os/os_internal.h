@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace core
+namespace core::os
 {
 namespace detail
 {
@@ -45,6 +45,23 @@ void InstallSanitizerDeathHandler() noexcept;
 [[nodiscard]] std::int64_t InitialSleepMarginNs() noexcept;
 void CoarseSleepNs(std::int64_t coarse_ns) noexcept;
 
+[[nodiscard]] inline std::filesystem::path XdgUserDataDirectory(std::string_view app_name)
+{
+    if (app_name.empty())
+    {
+        return {};
+    }
+    if (const char* xdg = GetEnv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0')
+    {
+        return std::filesystem::path(xdg) / app_name;
+    }
+    if (const char* home = GetEnv("HOME"); home != nullptr && home[0] != '\0')
+    {
+        return std::filesystem::path(home) / ".local" / "share" / app_name;
+    }
+    return {};
+}
+
 [[nodiscard]] inline std::string FormatHexLowerBytes(std::span<const std::uint8_t> bytes)
 {
     constexpr unsigned kHexShiftBits = 4U;
@@ -61,4 +78,4 @@ void CoarseSleepNs(std::int64_t coarse_ns) noexcept;
     return out;
 }
 } // namespace detail
-} // namespace core
+} // namespace core::os

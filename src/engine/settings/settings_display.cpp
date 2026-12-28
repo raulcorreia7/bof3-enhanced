@@ -18,12 +18,13 @@ namespace
 int NormalizeInternalRes(std::int64_t raw)
 {
     return static_cast<int>(
-        core::Clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
+        core::math::Clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
 }
 
 int NormalizeHUDMode(std::int64_t raw)
 {
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMetricsHUDOff, kMetricsHUDDetailed));
+    return static_cast<int>(
+        core::math::Clamp<std::int64_t>(raw, kMetricsHUDOff, kMetricsHUDDetailed));
 }
 
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
@@ -129,12 +130,12 @@ constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
 constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
     {"vsync", "Follow VSync", kFrameLimitFollowVsync},
     {"adaptive", "Adaptive", kFrameLimitAdaptive},
-    {"30", "30 FPS", core::kFrameLimitFps30},
-    {"60", "60 FPS", core::kFrameLimitFps60},
-    {"90", "90 FPS", core::kFrameLimitFps90},
-    {"120", "120 FPS", core::kFrameLimitFps120},
-    {"144", "144 FPS", core::kFrameLimitFps144},
-    {"240", "240 FPS", core::kFrameLimitFps240},
+    {"30", "30 FPS", core::clock::kFrameLimitFps30},
+    {"60", "60 FPS", core::clock::kFrameLimitFps60},
+    {"90", "90 FPS", core::clock::kFrameLimitFps90},
+    {"120", "120 FPS", core::clock::kFrameLimitFps120},
+    {"144", "144 FPS", core::clock::kFrameLimitFps144},
+    {"240", "240 FPS", core::clock::kFrameLimitFps240},
     {"unlimited", "Unlimited", kFrameLimitUnlimited},
 }};
 
@@ -353,7 +354,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
                 "same.",
         .menu_help = "Limits how many frames per second are shown on screen without speeding up "
                      "or slowing down gameplay.",
-        .default_int = core::kFrameLimitFollowVsync,
+        .default_int = core::clock::kFrameLimitFollowVsync,
         .choices = kFrameLimitChoices,
         .get_int = &GetIntField<&Settings::frame_limit>,
         .set_int = &SetIntField<&Settings::frame_limit>,

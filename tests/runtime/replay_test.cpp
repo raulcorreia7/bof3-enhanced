@@ -61,7 +61,7 @@ enum class Schedule : std::uint8_t
 struct Pacer
 {
     Schedule schedule;
-    core::FrameClock clock;
+    core::clock::FrameClock clock;
     Clock::time_point deadline = Clock::now();
     std::size_t polls = 0;
 
@@ -114,13 +114,13 @@ bool Observe(const runtime::Machine& machine, runtime::VBlankStep step, Observat
                   static_cast<std::uint64_t>(step.frame),
                   step.presented,
                   console.events.RandSeed(),
-                  core::FastHash64(kernel),
-                  core::FastHash64(cd),
-                  core::FastHash64(images.SerializeImagesChunk()),
+                  core::hash::FastHash64(kernel),
+                  core::hash::FastHash64(cd),
+                  core::hash::FastHash64(images.SerializeImagesChunk()),
                   images.PendingTransferImage().value_or(runtime::OverlayRegistry::kNoExecImage),
-                  core::FastHash64(ram),
-                  core::FastHash64({console.spu.Ram(), psx::kSPURamSize}),
-                  core::Fnv1a64Le16(machine.Audio())};
+                  core::hash::FastHash64(ram),
+                  core::hash::FastHash64({console.spu.Ram(), psx::kSPURamSize}),
+                  core::hash::Fnv1a64Le16(machine.Audio())};
     return true;
 }
 
@@ -134,8 +134,9 @@ bool Replay(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& vide
     }
     machine->SetSkipLogo(true);
     psx::SetFastCdLoad(true);
-    const auto standard = game.is_pal ? core::VideoStandard::Pal : core::VideoStandard::Ntsc;
-    Pacer pace{schedule, core::FrameClock(standard)};
+    const auto standard =
+        game.is_pal ? core::clock::VideoStandard::Pal : core::clock::VideoStandard::Ntsc;
+    Pacer pace{schedule, core::clock::FrameClock(standard)};
     pace.clock.SetPaused(schedule == Schedule::Stepped);
     const auto start = pace.deadline;
     trace.clear();

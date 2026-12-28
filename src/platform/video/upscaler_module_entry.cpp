@@ -1,4 +1,5 @@
 #include "base/os/os.h"
+#include "platform/video/tex_upscale.h"
 #include "platform/video/upscaler_module_abi.h"
 
 #ifndef ENHANCED_VERSION

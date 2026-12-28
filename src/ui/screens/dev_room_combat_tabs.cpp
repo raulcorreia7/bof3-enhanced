@@ -1056,7 +1056,8 @@ void InvokeActiveNpcChoice(OverlayState& ov, const runtime::DevRoom& svc)
     }
 }
 
-void DrawJrpgDialogFrame(const ui::Canvas& c, const core::Rect& box, const ui::UITheme& ui_theme)
+void DrawJrpgDialogFrame(const ui::Canvas& c, const core::math::Rect& box,
+                         const ui::UITheme& ui_theme)
 {
     if (ui_theme.HasGameStyle())
     {
@@ -1078,7 +1079,7 @@ void DrawJrpgDialogFrame(const ui::Canvas& c, const core::Rect& box, const ui::U
              ui::Color(kNpcBorderBevel, 1.0F), c.Px(1.0F), 0.0F);
 }
 
-void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
+void DrawNpcNameplate(const ui::Canvas& c, const core::math::Rect& box,
                       const runtime::DevRoomNpcDialog& dlg, const ui::UITheme& ui_theme)
 {
     const std::string plate_text =
@@ -1090,8 +1091,8 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
         ui::MeasureUIText(c, plate_text, font, ui_theme, true).x + (pad_x * kNpcDouble);
     const float x0 = box.x0 + c.Px(kNpcBoxPadPx);
     const float y0 = box.y0 - c.Px(kNpcNameplateOffsetYPx);
-    const core::Rect plate{x0, y0, std::min(x0 + plate_w, box.x1 - c.Px(kNpcBoxPadPx)),
-                           y0 + plate_h};
+    const core::math::Rect plate{x0, y0, std::min(x0 + plate_w, box.x1 - c.Px(kNpcBoxPadPx)),
+                                 y0 + plate_h};
     if (ui_theme.HasGameStyle())
     {
         ui::DrawGameSubBox(c, plate, ui_theme, 1.0F, false, true);
@@ -1188,7 +1189,7 @@ bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& ev
 
 namespace
 {
-void DrawDevRoomNpcChoiceHighlight(const ui::Canvas& c, const core::Rect& hl, float inner_x,
+void DrawDevRoomNpcChoiceHighlight(const ui::Canvas& c, const core::math::Rect& hl, float inner_x,
                                    float cy, float row_h, float choice_font,
                                    const ui::UITheme& ui_theme)
 {
@@ -1208,8 +1209,8 @@ void DrawDevRoomNpcChoiceHighlight(const ui::Canvas& c, const core::Rect& hl, fl
 }
 
 void DrawDevRoomNpcChoices(const ui::Canvas& c, const ui::DevRoomNpcDialogState& st,
-                           const core::Rect& box, float pad, float inner_x, float row_h, int rows,
-                           const ui::UITheme& ui_theme)
+                           const core::math::Rect& box, float pad, float inner_x, float row_h,
+                           int rows, const ui::UITheme& ui_theme)
 {
     const bool gs = ui_theme.HasGameStyle();
     const float choice_font = c.Px(kNpcChoiceFontPx);
@@ -1222,7 +1223,7 @@ void DrawDevRoomNpcChoices(const ui::Canvas& c, const ui::DevRoomNpcDialogState&
         const bool active = i == st.cursor;
         if (active)
         {
-            const core::Rect hl{inner_x - inset, cy, box.x1 - pad + inset, cy + row_h};
+            const core::math::Rect hl{inner_x - inset, cy, box.x1 - pad + inset, cy + row_h};
             DrawDevRoomNpcChoiceHighlight(c, hl, inner_x, cy, row_h, choice_font, ui_theme);
         }
         const std::string_view prefix = active ? "> " : "  ";
@@ -1244,7 +1245,7 @@ void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::
         return;
     }
     const ui::Canvas c(ov.active_backend, frame);
-    const core::Rect safe = frame.Safe();
+    const core::math::Rect safe = frame.Safe();
     const float pad = c.Px(kNpcBoxPadPx);
     const float margin = c.Px(kNpcBoxMarginPx);
     const float row_h = c.Px(kNpcRowHeightPx);
@@ -1256,7 +1257,7 @@ void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::
                          (static_cast<float>(rows) * row_h);
     const float x0 = safe.x0 + ((safe.W() - width) * kHalf);
     const float y1 = safe.y1 - margin;
-    const core::Rect box{x0, y1 - height, x0 + width, y1};
+    const core::math::Rect box{x0, y1 - height, x0 + width, y1};
     DrawJrpgDialogFrame(c, box, ui_theme);
     DrawNpcNameplate(c, box, st.dialog, ui_theme);
     const float inner_x = box.x0 + pad;

@@ -1,5 +1,6 @@
 #include "base/text/strings.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/options.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -72,7 +73,7 @@ std::string BindingDisplayName(const ActionSpec& spec)
     std::ranges::replace(label, '_', ' ');
     if (!label.empty())
     {
-        label[0] = core::ToUpperAsciiChar(label[0]);
+        label[0] = core::string::ToUpperAsciiChar(label[0]);
     }
     return label;
 }
@@ -91,7 +92,7 @@ std::string FormatPadBinding(const OverlayState& ov, std::string_view spec)
 {
     const ui::Device device = ControllerDevice(ov);
     std::string out;
-    for (const std::string_view part : core::SplitTrimmed(spec, '+', false))
+    for (const std::string_view part : core::string::SplitTrimmed(spec, '+', false))
     {
         if (!out.empty())
         {

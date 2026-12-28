@@ -1,5 +1,6 @@
 #include "features/mods/mod_manager.h"
 
+#include "api/runtime/mod_ui.h"
 #include "base/fs/fs.h"
 #include "base/log/log.h"
 #include "base/math/hash.h"
@@ -17,8 +18,6 @@
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
-#include "ui/toolkit/localization.h"
-#include "ui/toolkit/mod_theme.h"
 
 #include <algorithm>
 #include <array>
@@ -134,7 +133,7 @@ std::string SelectionKey(const ModPack& pack)
         combined.push_back('\0');
         combined.append(pack.scaling_rules);
     }
-    const std::string digest = core::Sha256::Hex(combined);
+    const std::string digest = core::hash::Sha256::Hex(combined);
     return std::format("{} {} {}", pack.id, kind, digest);
 }
 
@@ -147,7 +146,7 @@ std::set<std::string> ReadSelection(const std::filesystem::path& file,
     {
         return keys;
     }
-    const auto bytes = core::ReadFileBytes(file, nullptr, kMaxSelectionBytes);
+    const auto bytes = core::fs::ReadFileBytes(file, nullptr, kMaxSelectionBytes);
     if (!bytes)
     {
         return keys;
@@ -179,19 +178,20 @@ bool IsDefaultAutoEnableEligible(const ModPack& pack) noexcept
 
 bool ValidDisplayPayload(const ModPack& pack)
 {
-    return (pack.theme.empty() || ui::ValidateModTheme(pack.theme)) &&
+    return (pack.theme.empty() || runtime::ValidateModThemeUi(pack.theme)) &&
            (pack.ui_layout.empty() || runtime::ValidateWidescreenHUDLayout(pack.ui_layout)) &&
            (pack.scaling_rules.empty() ||
             runtime::data::ValidateScalingConfigTOML(pack.scaling_rules)) &&
            (pack.brightmaps.empty() ||
             ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
-            ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex));
+            runtime::ValidateModCatalogUi(pack.localization, pack.font_hex));
 }
 
 bool WriteLines(const std::filesystem::path& file, std::string_view contents)
 {
-    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, core::AsBytes(contents));
+    return core::fs::EnsureParentDir(file) &&
+           core::fs::WriteFileAtomic(file, core::hash::AsBytes(contents));
 }
 
 std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
@@ -772,7 +772,7 @@ ModManager::~ModManager()
     if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.theme.empty(); }))
     {
-        (void)ui::ApplyModTheme({});
+        (void)runtime::ApplyModThemeUi({});
     }
     if (std::ranges::any_of(m_impl->items, [](const auto& item)
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
@@ -919,7 +919,7 @@ bool CommitStagedPack(const std::filesystem::path& temp, const std::filesystem::
     if (replacing)
     {
         std::string replace_err;
-        return core::ReplaceFileAtomicPlatform(temp, file, &replace_err);
+        return core::os::ReplaceFileAtomicPlatform(temp, file, &replace_err);
     }
     std::error_code ec;
     std::filesystem::create_hard_link(temp, file, ec);
@@ -934,8 +934,8 @@ std::optional<ModPack> StageAndCommitPack(const std::filesystem::path& directory
 {
     const auto stage = directory / std::format(".bof3-{}.install", id);
     std::error_code ec;
-    if (!core::EnsureParentDir(file) ||
-        !std::filesystem::is_directory(core::LinkStatus(directory, ec)) ||
+    if (!core::fs::EnsureParentDir(file) ||
+        !std::filesystem::is_directory(core::os::LinkStatus(directory, ec)) ||
         (!replacing && !CanAddMod(directory, id)))
     {
         return std::nullopt;
@@ -946,7 +946,7 @@ std::optional<ModPack> StageAndCommitPack(const std::filesystem::path& directory
         return std::nullopt;
     }
     const auto temp = stage / file.filename();
-    auto pack = core::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
+    auto pack = core::fs::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
     // A previous installation may still be selected on disk. Never reactivate it silently.
     const bool valid =
         pack && pack->id == id && !pack->native.has_value() && ValidDisplayPayload(*pack) &&
@@ -1518,17 +1518,16 @@ std::vector<std::size_t> ActivePayloadOrder(const std::vector<InstalledMod>& ite
     return order;
 }
 
-bool ApplyLayeredVisualAndLocalization(const std::vector<InstalledMod>& items,
-                                       const std::vector<std::size_t>& order,
-                                       const std::shared_ptr<ui::LocalizationLayers>& localization,
-                                       bool allow_scaling)
+bool ApplyLayeredVisualAndLocalization(
+    const std::vector<InstalledMod>& items, const std::vector<std::size_t>& order,
+    const std::shared_ptr<runtime::IModLocalization>& localization, bool allow_scaling)
 {
     const ModPack* active_theme = nullptr;
     const ModPack* active_ui_layout = nullptr;
     const ModPack* active_scaling = nullptr;
     const ModPack* active_brightmaps = nullptr;
     const ModPack* active_loc = nullptr;
-    ui::OutlineFontSet outline_fonts{};
+    runtime::OutlineFontSet outline_fonts{};
     for (const std::size_t idx : order)
     {
         const auto& pack = items[idx].pack;
@@ -1561,8 +1560,8 @@ bool ApplyLayeredVisualAndLocalization(const std::vector<InstalledMod>& items,
             outline_fonts.bold = pack.font_ui_bold_ttf;
         }
     }
-    if (!ui::ApplyModTheme(active_theme != nullptr ? std::string_view(active_theme->theme)
-                                                   : std::string_view{}))
+    if (!runtime::ApplyModThemeUi(active_theme != nullptr ? std::string_view(active_theme->theme)
+                                                          : std::string_view{}))
     {
         return false;
     }
@@ -1736,7 +1735,7 @@ std::string ModManager::ActiveModSetToken() const
             payload += std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
         }
     }
-    const std::uint64_t hash = core::Fnv1a64(payload);
+    const std::uint64_t hash = core::hash::Fnv1a64(payload);
     return std::format("{}#{:016x}", summary, hash);
 }
 

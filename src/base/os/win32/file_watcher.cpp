@@ -18,7 +18,7 @@
 #endif
 #include <windows.h>
 
-namespace core
+namespace core::os
 {
 namespace
 {
@@ -431,4 +431,4 @@ bool NativeFileWatch::CheckDirty(const std::filesystem::path& path,
     return m_impl->CheckDirty(path, extensions, is_directory, recursive, needs_rewatch);
 }
 
-} // namespace core
+} // namespace core::os

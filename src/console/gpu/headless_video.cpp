@@ -125,8 +125,8 @@ public:
 
     void SetOffset(int x, int y) override
     {
-        m_gpu.draw_offset_x = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
-        m_gpu.draw_offset_y = core::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
+        m_gpu.draw_offset_x = core::math::SignExtend<kCoordBits>(static_cast<std::uint32_t>(x));
+        m_gpu.draw_offset_y = core::math::SignExtend<kCoordBits>(static_cast<std::uint32_t>(y));
     }
 
     void SetMask(int set_mask, int check_mask) override
@@ -247,7 +247,7 @@ public:
         {
             for (std::size_t i = 0; i < m_vram.size(); ++i)
             {
-                core::WriteLe16(vram_out.data() + (i * sizeof(std::uint16_t)), m_vram[i]);
+                core::endian::WriteLe16(vram_out.data() + (i * sizeof(std::uint16_t)), m_vram[i]);
             }
         }
         return true;
@@ -268,7 +268,7 @@ public:
         {
             return false;
         }
-        core::CopyLe16ToNative(vram_in, m_vram);
+        core::endian::CopyLe16ToNative(vram_in, m_vram);
         m_gpu = *registers;
         return true;
     }
@@ -281,9 +281,9 @@ private:
     void DrawPixel(std::uint32_t command, std::uint32_t position)
     {
         constexpr unsigned kHalfWordShift = 16U;
-        const int x = core::SignExtend<kCoordBits>(position) + m_gpu.draw_offset_x;
+        const int x = core::math::SignExtend<kCoordBits>(position) + m_gpu.draw_offset_x;
         const int y =
-            core::SignExtend<kCoordBits>(position >> kHalfWordShift) + m_gpu.draw_offset_y;
+            core::math::SignExtend<kCoordBits>(position >> kHalfWordShift) + m_gpu.draw_offset_y;
         if (x < m_gpu.area_start_x || x > m_gpu.area_end_x || y < m_gpu.area_start_y ||
             y > m_gpu.area_end_y || x < 0 || y < 0 || x >= kVRAMWidth || y >= kVRAMHeight)
         {

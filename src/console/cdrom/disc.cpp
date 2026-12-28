@@ -75,7 +75,7 @@ std::unique_ptr<IDiscSource> OpenBinFolder(const std::filesystem::path& candidat
 {
     const auto dir = candidate.has_filename() ? candidate : candidate.parent_path();
     if ((!allow_bin && catalog.files.empty()) ||
-        !core::EqualsIgnoreCaseAscii(dir.filename().string(), "BIN"))
+        !core::string::EqualsIgnoreCaseAscii(dir.filename().string(), "BIN"))
     {
         return nullptr;
     }
@@ -217,7 +217,7 @@ std::string_view NormalizeDiscPathInto(std::string_view path, core::memory::Aren
     for (std::size_t i = 0; i < path.size(); ++i)
     {
         const char c = path[i];
-        dst[i] = c == '\\' ? '/' : core::ToUpperAsciiChar(c);
+        dst[i] = c == '\\' ? '/' : core::string::ToUpperAsciiChar(c);
     }
     dst[path.size()] = '\0';
     return {dst, path.size()};
@@ -241,7 +241,7 @@ std::string NormalizeDiscPath(std::string_view path)
     out.reserve(path.size());
     for (const char c : path)
     {
-        out += c == '\\' ? '/' : core::ToUpperAsciiChar(c);
+        out += c == '\\' ? '/' : core::string::ToUpperAsciiChar(c);
     }
 
     out.erase(0, out.find_first_not_of('/'));
@@ -255,11 +255,11 @@ bool MatchesSerialChar(char ch, char pattern) noexcept
 {
     if (pattern == 'A')
     {
-        return core::IsAsciiAlpha(ch);
+        return core::string::IsAsciiAlpha(ch);
     }
     if (pattern == '0')
     {
-        return core::IsAsciiDigit(ch);
+        return core::string::IsAsciiDigit(ch);
     }
     return ch == pattern;
 }

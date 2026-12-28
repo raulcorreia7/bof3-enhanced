@@ -23,7 +23,7 @@ Trace& Trace::Get() noexcept
 
 Trace::Trace()
 {
-    const char* path = core::GetEnv("CORE_TRACE");
+    const char* path = core::os::GetEnv("CORE_TRACE");
     if (path != nullptr && *path != '\0')
     {
         (void)Open(path);
@@ -38,7 +38,7 @@ bool Trace::Open(const std::filesystem::path& path)
     {
         return false;
     }
-    s_trace_file = core::OpenFile(path, "wb");
+    s_trace_file = core::fs::OpenFile(path, "wb");
     m_enabled = static_cast<bool>(s_trace_file);
     return m_enabled;
 }

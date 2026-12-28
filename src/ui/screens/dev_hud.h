@@ -1,8 +1,5 @@
 #pragma once
 
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/theme.h"
-
 #include <cstdint>
 
 namespace runtime
@@ -12,6 +9,8 @@ struct InspectorSnapshot;
 
 namespace ui
 {
+class Canvas;
+struct UITheme;
 
 using NavMask = std::uint16_t;
 

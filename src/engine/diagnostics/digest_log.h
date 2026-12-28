@@ -29,14 +29,14 @@ ComputeVBlankDigests(std::uint64_t vblank, std::span<const std::uint8_t> ram,
                      std::span<const std::int16_t> audio_pcm) noexcept
 {
     const auto hash_or_zero = [](std::span<const std::uint8_t> data) noexcept -> std::uint64_t
-    { return data.empty() ? 0ULL : core::Fnv1a64(data); };
+    { return data.empty() ? 0ULL : core::hash::Fnv1a64(data); };
     return VBlankDigests{
         .vblank = vblank,
         .ram = hash_or_zero(ram),
         .scratchpad = hash_or_zero(scratchpad),
         .vram = hash_or_zero(vram),
         .spu_ram = hash_or_zero(spu_ram),
-        .audio_pcm = core::Fnv1a64Le16(audio_pcm),
+        .audio_pcm = core::hash::Fnv1a64Le16(audio_pcm),
     };
 }
 

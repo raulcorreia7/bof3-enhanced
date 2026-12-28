@@ -1,5 +1,6 @@
 #include "ui/toolkit/mod_theme.h"
 
+#include "api/runtime/mod_ui.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/theme.h"
 
@@ -436,4 +437,15 @@ std::shared_ptr<const UITheme> ActiveModTheme()
     const std::scoped_lock lock(s_theme_mutex);
     return s_mod_theme;
 }
+
+namespace
+{
+const bool kRegisterModThemeOps = []() noexcept
+{
+    auto& ops = runtime::ActiveModUiOps();
+    ops.validate_mod_theme = &ValidateModTheme;
+    ops.apply_mod_theme = &ApplyModTheme;
+    return true;
+}();
+} // namespace
 } // namespace ui

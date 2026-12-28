@@ -14,10 +14,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <dlfcn.h>
 #include <elf.h>
+#include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <link.h>
 #include <pthread.h>
@@ -47,7 +46,7 @@ extern "C" void __sanitizer_set_death_callback(void (*callback)()) __attribute__
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)
 #endif
 
-namespace core
+namespace core::os
 {
 // NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
 extern "C" const char __executable_start;
@@ -197,23 +196,6 @@ void OnSanitizerDeath()
 }
 #endif
 
-std::uint64_t ReadLinuxRssBytes() noexcept
-{
-    std::ifstream statm("/proc/self/statm");
-    std::uint64_t total_pages = 0U;
-    std::uint64_t rss_pages = 0U;
-    if (!(statm >> total_pages >> rss_pages))
-    {
-        return 0U;
-    }
-    const long page_size = sysconf(_SC_PAGESIZE);
-    if (page_size <= 0)
-    {
-        return 0U;
-    }
-    return rss_pages * static_cast<std::uint64_t>(page_size);
-}
-
 std::string_view NextSpaceToken(std::string_view& rest) noexcept
 {
     while (!rest.empty() && rest.front() == ' ')
@@ -242,20 +224,81 @@ bool ParseU64Token(std::string_view field, std::uint64_t& out) noexcept
     return ec == std::errc{} && end == field.data() + field.size();
 }
 
+std::size_t ReadProcFile(const char* path, std::span<char> buf) noexcept
+{
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+    {
+        return 0U;
+    }
+    std::size_t total = 0U;
+    while (total < buf.size())
+    {
+        const ssize_t n = read(fd, buf.data() + total, buf.size() - total);
+        if (n > 0)
+        {
+            total += static_cast<std::size_t>(n);
+        }
+        else if (n < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    (void)close(fd);
+    return total;
+}
+
+std::uint64_t ReadLinuxRssBytes() noexcept
+{
+    std::array<char, 256U> buf{};
+    const std::size_t len = ReadProcFile("/proc/self/statm", buf);
+    if (len == 0U)
+    {
+        return 0U;
+    }
+    std::string_view rest(buf.data(), len);
+    while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r' || rest.back() == ' '))
+    {
+        rest.remove_suffix(1U);
+    }
+    std::uint64_t total_pages = 0U;
+    std::uint64_t rss_pages = 0U;
+    if (!ParseU64Token(NextSpaceToken(rest), total_pages) ||
+        !ParseU64Token(NextSpaceToken(rest), rss_pages))
+    {
+        return 0U;
+    }
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0)
+    {
+        return 0U;
+    }
+    return rss_pages * static_cast<std::uint64_t>(page_size);
+}
+
 double ReadLinuxCPUSeconds() noexcept
 {
-    std::ifstream stat_file("/proc/self/stat");
-    std::string line;
-    if (!std::getline(stat_file, line))
+    std::array<char, 1024U> buf{};
+    const std::size_t len = ReadProcFile("/proc/self/stat", buf);
+    if (len == 0U)
     {
         return 0.0;
+    }
+    std::string_view line(buf.data(), len);
+    if (const std::size_t nl = line.find('\n'); nl != std::string_view::npos)
+    {
+        line = line.substr(0U, nl);
     }
     const std::size_t rparen = line.rfind(')');
-    if (rparen == std::string::npos || rparen + 2U >= line.size())
+    if (rparen == std::string_view::npos || rparen + 2U >= line.size())
     {
         return 0.0;
     }
-    std::string_view rest(line.data() + rparen + 2U, line.size() - (rparen + 2U));
+    std::string_view rest = line.substr(rparen + 2U);
     constexpr int kUtimeToken = 11;
     for (int token = 0; token < kUtimeToken; ++token)
     {
@@ -481,28 +524,6 @@ std::size_t CaptureCurrentStack(std::span<std::uintptr_t> out) noexcept
 #endif
 }
 
-bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
-{
-    if (path.empty())
-    {
-        return false;
-    }
-    struct stat sb{};
-    if (::stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || sb.st_size < 0)
-    {
-        return false;
-    }
-    out = RegularFileStamp{};
-    out.size = static_cast<std::uint64_t>(sb.st_size);
-    out.dev = static_cast<std::uint64_t>(sb.st_dev);
-    out.ino = static_cast<std::uint64_t>(sb.st_ino);
-    out.mtime_sec = static_cast<std::int64_t>(sb.st_mtim.tv_sec);
-    out.mtime_nsec = static_cast<std::int64_t>(sb.st_mtim.tv_nsec);
-    out.ctime_sec = static_cast<std::int64_t>(sb.st_ctim.tv_sec);
-    out.ctime_nsec = static_cast<std::int64_t>(sb.st_ctim.tv_nsec);
-    return true;
-}
-
 RawProcessCounters ReadProcessCountersPlatform() noexcept
 {
     return RawProcessCounters{
@@ -578,23 +599,6 @@ unsigned int AvailableHardwareThreads() noexcept
     return count;
 }
 
-std::filesystem::path ModuleDirectoryForAddress(const void* address)
-{
-    if (address == nullptr)
-    {
-        return {};
-    }
-    Dl_info info{};
-    if (::dladdr(address, &info) == 0 || info.dli_fname == nullptr || info.dli_fname[0] == '\0')
-    {
-        return {};
-    }
-    std::error_code ec;
-    const std::filesystem::path raw(info.dli_fname);
-    const std::filesystem::path canonical = std::filesystem::canonical(raw, ec);
-    return (ec ? raw : canonical).parent_path();
-}
-
 std::vector<std::string> ReadDrmFdinfoTexts()
 {
     constexpr std::size_t kFdinfoBytes = 4096U;
@@ -629,19 +633,7 @@ std::vector<std::string> ReadDrmFdinfoTexts()
 
 std::filesystem::path UserDataDirectory(std::string_view app_name)
 {
-    if (app_name.empty())
-    {
-        return {};
-    }
-    if (const char* xdg = GetEnv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0')
-    {
-        return std::filesystem::path(xdg) / app_name;
-    }
-    if (const char* home = GetEnv("HOME"); home != nullptr && home[0] != '\0')
-    {
-        return std::filesystem::path(home) / ".local" / "share" / app_name;
-    }
-    return {};
+    return detail::XdgUserDataDirectory(app_name);
 }
 
 std::filesystem::path LocalCacheDirectory(std::string_view app_name)
@@ -753,4 +745,4 @@ std::uint64_t StatMtimeNs(const struct stat& st) noexcept
 }
 
 } // namespace detail
-} // namespace core
+} // namespace core::os

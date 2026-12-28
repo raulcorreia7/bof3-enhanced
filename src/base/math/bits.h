@@ -2,14 +2,13 @@
 
 #include "base/math/math.h"
 
-#include <algorithm>
 #include <bit>
 #include <concepts>
 #include <cstdint>
 #include <limits>
 #include <span>
 
-namespace core
+namespace core::math
 {
 
 template <std::unsigned_integral T>
@@ -82,4 +81,15 @@ template <unsigned Bits>
     return static_cast<std::int32_t>(d + ((d >= 0.0) ? kHalf : -kHalf));
 }
 
-}
+} // namespace core::math
+
+namespace core
+{
+// Compat forwards for untouched t3x8-reserved TUs.
+using math::AlignDown;
+using math::AlignUp;
+using math::Clamp16;
+using math::RoundAwayFromZero;
+using math::SignExtend;
+using math::XorChecksum;
+} // namespace core

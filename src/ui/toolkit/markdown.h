@@ -1,9 +1,6 @@
 #pragma once
 
 #include "base/math/geometry.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/theme.h"
 
 #include <cstdint>
 #include <string>
@@ -12,6 +9,8 @@
 
 namespace ui
 {
+class Canvas;
+struct UITheme;
 
 enum class MdBlockKind : std::uint8_t
 {
@@ -224,7 +223,7 @@ private:
 [[nodiscard]] std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout,
                                                    std::string_view query);
 
-void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
+void DrawMarkdown(const ui::Canvas& canvas, const core::math::Rect& area, float scroll_y,
                   const MarkdownLayout& layout, const ui::UITheme& theme,
                   std::string_view search_query = {}, int active_match_line = -1);
 

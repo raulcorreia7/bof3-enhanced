@@ -48,12 +48,12 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
         return static_cast<int>(kUncappedFastForwardSpeed);
     }
     return static_cast<int>(
-        core::Clamp<std::int64_t>(value, kMinFastForwardSpeed, kMaxFastForwardSpeed));
+        core::math::Clamp<std::int64_t>(value, kMinFastForwardSpeed, kMaxFastForwardSpeed));
 }
 
 template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
 {
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, Min, Max));
+    return static_cast<int>(core::math::Clamp<std::int64_t>(raw, Min, Max));
 }
 
 constexpr int kCombatScalingMin = scaling::kCombatScalingUIMinPercent;
@@ -158,7 +158,8 @@ void SetMonsterLevelTarget(Settings& s, int v)
 
 void SetFieldStepRegen(Settings& s, int v)
 {
-    const int clamped = core::Clamp(v, runtime::kFieldStepRegenOff, runtime::kFieldStepRegenCustom);
+    const int clamped =
+        core::math::Clamp(v, runtime::kFieldStepRegenOff, runtime::kFieldStepRegenCustom);
     s.cheats.field_step_regen = clamped;
     bool matched = false;
     const int preset_percent = scaling::FieldRegenPresetPercent(clamped, matched);
@@ -170,8 +171,8 @@ void SetFieldStepRegen(Settings& s, int v)
 
 void SetFieldStepRegenPercent(Settings& s, int v)
 {
-    const int clamped =
-        core::Clamp(v, runtime::kFieldStepRegenPercentMin, runtime::kFieldStepRegenPercentMax);
+    const int clamped = core::math::Clamp(v, runtime::kFieldStepRegenPercentMin,
+                                          runtime::kFieldStepRegenPercentMax);
     s.cheats.field_step_regen_percent = clamped;
     s.cheats.field_step_regen = scaling::FieldRegenModeForPercent(clamped);
 }

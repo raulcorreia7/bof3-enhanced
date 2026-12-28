@@ -1,13 +1,19 @@
 #pragma once
 
 #include "platform/api/window_host.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/draw_backend.h"
 
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+
+namespace ui
+{
+class Backend;
+class Canvas;
+struct UIFrame;
+}
 
 namespace runtime
 {

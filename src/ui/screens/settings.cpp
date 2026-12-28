@@ -210,7 +210,7 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
         return;
     }
     ov.skin_atlas.PlaySfx(ov.cfg.host.audio, id,
-                          st != nullptr ? core::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
+                          st != nullptr ? core::math::Clamp(st->volume * st->sfx_volume, 0.0F, 1.0F)
                                         : 1.0F);
 }
 
@@ -269,7 +269,7 @@ void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)
             }
         }
     }
-    int index = core::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
+    int index = core::math::Clamp(frame.focus_index, 0, static_cast<int>(rows.size()) - 1);
     if (!rows[static_cast<std::size_t>(index)].Focusable())
     {
         const auto first =
@@ -305,7 +305,8 @@ void ResolveGridFocus(ui::PageFrame& frame, const ui::GridModel& grid)
             }
         }
     }
-    frame.focus_index = core::Clamp(frame.focus_index, 0, static_cast<int>(grid.cards.size()) - 1);
+    frame.focus_index =
+        core::math::Clamp(frame.focus_index, 0, static_cast<int>(grid.cards.size()) - 1);
     frame.focus_key = grid.cards[static_cast<std::size_t>(frame.focus_index)].id;
 }
 
@@ -534,8 +535,9 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     Settings& st = ov.cfg.host.settings != nullptr ? *ov.cfg.host.settings : s_fallback;
     EnsureMenuHost(ov);
     ui::MenuContext ctx = MakeMenuContext(ov, st);
-    std::uint64_t reg_key = core::kFnv1a64OffsetBasis;
-    auto mix = [&](std::uint64_t v) noexcept { reg_key = (reg_key ^ v) * core::kFnv1a64Prime; };
+    std::uint64_t reg_key = core::hash::kFnv1a64OffsetBasis;
+    auto mix = [&](std::uint64_t v) noexcept
+    { reg_key = (reg_key ^ v) * core::hash::kFnv1a64Prime; };
     mix(static_cast<std::uint64_t>(ctx.conditions.vanilla));
     mix(static_cast<std::uint64_t>(ctx.conditions.developer));
     mix(static_cast<std::uint64_t>(ctx.conditions.mods_manageable));
@@ -585,8 +587,13 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     PopulateSubpage(ov, model, registry, ctx, ov.menu.CurrentFrame(), model.in_subpage);
     model.open_search = [&ov]()
     {
+        const bool was_typing = ov.menu.search_typing;
         NavigateMenuPage(ov, kSearchPageID);
         ov.menu.search_typing = !ov.last_input_gamepad;
+        if (!was_typing && ov.menu.search_typing && ov.active_backend != nullptr)
+        {
+            ov.active_backend->SetTextInputActive(true);
+        }
     };
 }
 
@@ -806,12 +813,12 @@ void OpenPocketGuide(OverlayState& ov)
     {
         bookmarks = data_dir / "guide_bookmarks.toml";
     }
-    ov.pocket_guide.Open(std::move(dirs), std::move(bookmarks));
+    ov.pocket_guide->Open(std::move(dirs), std::move(bookmarks));
     SetMode(ov, OverlayMode::PocketGuide);
     if (ov.active_backend != nullptr)
     {
-        ov.pocket_guide.last_mouse = ov.active_backend->Input().mouse_pos;
-        ov.active_backend->SetTextInputActive(ov.pocket_guide.search_active);
+        ov.pocket_guide->last_mouse = ov.active_backend->Input().mouse_pos;
+        ov.active_backend->SetTextInputActive(ov.pocket_guide->search_active);
     }
 }
 
@@ -829,7 +836,7 @@ void DrawPocketGuideMode(OverlayState& ov)
                           in.mouse_wheel, in.mouse_press_pos};
     runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
     const bool close =
-        ui::UpdatePocketGuide(canvas, ov.pocket_guide, ov.active_backend->ConsumeTextInput(),
+        ui::UpdatePocketGuide(canvas, *ov.pocket_guide, ov.active_backend->ConsumeTextInput(),
                               ov.nav_fired, mouse, ui_theme, &sfx);
     if (sfx != runtime::SkinSfxID::Count)
     {
@@ -840,8 +847,8 @@ void DrawPocketGuideMode(OverlayState& ov)
         CloseAllMenus(ov);
         return;
     }
-    ov.active_backend->SetTextInputActive(ov.pocket_guide.search_active);
-    ui::DrawPocketGuide(canvas, ov.pocket_guide, ActiveDevice(ov), ov.bindings, ui_theme);
+    ov.active_backend->SetTextInputActive(ov.pocket_guide->search_active);
+    ui::DrawPocketGuide(canvas, *ov.pocket_guide, ActiveDevice(ov), ov.bindings, ui_theme);
 }
 
 static void PlayMenuResultSfx(OverlayState& ov, runtime::SkinSfxID sfx, ui::Result result,

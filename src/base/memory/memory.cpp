@@ -57,6 +57,28 @@ void* MemorySet(void* dst, int c, std::size_t n)
     return std::memset(dst, c, n);
 }
 
+void* Zero(void* dst, std::size_t n)
+{
+    return MemorySet(dst, 0, n);
+}
+
+int Compare(const void* a, const void* b, std::size_t n)
+{
+    if (n == 0 || a == b)
+    {
+        return 0;
+    }
+    if (a == nullptr)
+    {
+        return -1;
+    }
+    if (b == nullptr)
+    {
+        return 1;
+    }
+    return std::memcmp(a, b, n);
+}
+
 } // namespace core::memory
 
 extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)

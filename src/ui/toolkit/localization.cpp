@@ -43,12 +43,12 @@ constexpr int kBitsPerHexDigit = 4;
 
 void HashBytes(std::uint64_t& hash, std::string_view bytes) noexcept
 {
-    hash = core::Fnv1a64Update(hash, bytes);
+    hash = core::hash::Fnv1a64Update(hash, bytes);
 }
 
 void HashU64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    hash = core::Fnv1a64UpdateLe64(hash, value);
+    hash = core::hash::Fnv1a64UpdateLe64(hash, value);
 }
 
 void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
@@ -73,7 +73,7 @@ std::vector<std::filesystem::path> SortedTOMLFiles(const std::filesystem::path& 
 {
     constexpr int kMaxSubdirDepth = 4;
     std::vector<std::filesystem::path> files;
-    if (directory.empty() || !std::filesystem::exists(directory, error) || error)
+    if (directory.empty() || !core::fs::Exists(directory))
     {
         return files;
     }
@@ -105,7 +105,7 @@ std::vector<std::filesystem::path> SortedTOMLFiles(const std::filesystem::path& 
 
 std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
 {
-    std::uint64_t hash = core::kFnv1a64OffsetBasis;
+    std::uint64_t hash = core::hash::kFnv1a64OffsetBasis;
     std::error_code ec;
     const auto files = SortedTOMLFiles(directory, ec);
     HashU64(hash, static_cast<std::uint64_t>(files.size()));
@@ -118,7 +118,7 @@ std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
 
 std::uint64_t ComputeLocalDirFingerprint(const std::filesystem::path& directory)
 {
-    std::uint64_t hash = core::kFnv1a64OffsetBasis;
+    std::uint64_t hash = core::hash::kFnv1a64OffsetBasis;
     HashFileStat(hash, directory / "localization.toml");
     HashFileStat(hash, directory / "localization.hex");
     HashFileStat(hash, directory / "localization/fonts/ui.ttf");
@@ -143,7 +143,7 @@ std::vector<std::uint8_t> ReadBoundedBinaryFile(const std::filesystem::path& pat
     {
         return {};
     }
-    auto bytes = core::ReadFileBytes(path);
+    auto bytes = core::fs::ReadFileBytes(path);
     if (!bytes || bytes->empty() || bytes->size() > limit)
     {
         return {};
@@ -242,12 +242,12 @@ bool ValidTranslation(std::string_view text)
     while (pos < text.size())
     {
         const std::size_t start = pos;
-        const char32_t cp = core::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::string::NextUTF8Codepoint(text, pos);
         constexpr auto kDelete = 0x7FU;
         constexpr auto kLastControl = 0x9FU;
         if (!IsScalar(static_cast<std::uint32_t>(cp)) || cp < U' ' ||
             (cp >= kDelete && cp <= kLastControl) ||
-            (cp == core::kReplacementCodepoint && pos - start == 1U))
+            (cp == core::string::kReplacementCodepoint && pos - start == 1U))
         {
             return false;
         }
@@ -269,7 +269,7 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
         core::Log::Warn("localization", "Cannot read {} as a bounded regular file", path.string());
         return std::nullopt;
     }
-    const auto file = core::OpenFile(path, "rb");
+    const auto file = core::fs::OpenFile(path, "rb");
     if (!file)
     {
         core::Log::Warn("localization", "Cannot open {}", path.string());
@@ -1064,5 +1064,16 @@ std::span<const std::uint8_t> Localization::ResolveOutlineFontBold() const noexc
     return m_layers ? std::span<const std::uint8_t>(m_layers->LanguageOutlineFonts().bold)
                     : std::span<const std::uint8_t>{};
 }
+
+namespace
+{
+const bool kRegisterModLocalizationOps = []() noexcept
+{
+    auto& ops = runtime::ActiveModUiOps();
+    ops.validate_mod_catalog = &Localization::ValidateModCatalog;
+    ops.valid_localization_entry = &Localization::ValidEntry;
+    return true;
+}();
+} // namespace
 
 } // namespace ui

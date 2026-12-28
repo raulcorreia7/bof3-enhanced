@@ -1,5 +1,6 @@
 #include "console/pad_bits.h"
 
+#include "engine/settings/options.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/video.h"
 #include "runtime/game.h"

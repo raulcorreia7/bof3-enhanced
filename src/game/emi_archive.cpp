@@ -73,7 +73,7 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
     {
         return false;
     }
-    const std::uint32_t count = core::ReadLe32(archive.data());
+    const std::uint32_t count = core::endian::ReadLe32(archive.data());
     constexpr std::uint32_t kMaxEntries = (psx::kSectorSize / kEmiTocEntryBytes) - 1U;
     if (count == 0U || count > kMaxEntries)
     {
@@ -86,10 +86,10 @@ bool ParseEmiToc(std::span<const std::uint8_t> archive, std::vector<EmiTocEntry>
         const std::uint8_t* row =
             archive.data() + (static_cast<std::size_t>(i) * kEmiTocEntryBytes);
         EmiTocEntry e{};
-        e.size = core::ReadLe32(row);
-        e.load_arg = core::ReadLe32(row + kEmiOffLoadArg);
-        e.first_word = core::ReadLe32(row + kEmiOffFirstWord);
-        e.type = core::ReadLe16(row + kEmiOffType);
+        e.size = core::endian::ReadLe32(row);
+        e.load_arg = core::endian::ReadLe32(row + kEmiOffLoadArg);
+        e.first_word = core::endian::ReadLe32(row + kEmiOffFirstWord);
+        e.type = core::endian::ReadLe16(row + kEmiOffType);
         const std::uint64_t data_offset = sector * psx::kSectorSize;
         const std::uint64_t nsecs =
             (static_cast<std::uint64_t>(e.size) + kEmiSectorRoundMask) / psx::kSectorSize;
@@ -131,13 +131,15 @@ bool ValidateSequenceSlot(std::span<const std::uint8_t> original,
                           std::span<const std::uint8_t> replacement, std::size_t slot,
                           std::size_t& pos)
 {
-    if (original.size() - pos < kSeqHeader || core::ReadBe16(original.data() + pos) != slot ||
+    if (original.size() - pos < kSeqHeader ||
+        core::endian::ReadBe16(original.data() + pos) != slot ||
         !std::ranges::equal(original.subspan(pos, kTempoOffset),
                             replacement.subspan(pos, kTempoOffset)))
     {
         return false;
     }
-    const auto size = core::ReadBe32(original.data() + pos + kSeqHeader - sizeof(std::uint32_t));
+    const auto size =
+        core::endian::ReadBe32(original.data() + pos + kSeqHeader - sizeof(std::uint32_t));
     if (size > original.size() - pos - kSeqHeader)
     {
         return false;
@@ -147,7 +149,7 @@ bool ValidateSequenceSlot(std::span<const std::uint8_t> original,
     if (!std::ranges::equal(original.subspan(pos, kTempoBytes),
                             replacement.subspan(pos, kTempoBytes)))
     {
-        const auto tempo = core::ReadBe32(replacement.data() + pos) >> 8U;
+        const auto tempo = core::endian::ReadBe32(replacement.data() + pos) >> 8U;
         if (tempo < kMinuteUs / kMaxBpm || tempo > kMinuteUs / kMinBpm)
         {
             return false;
@@ -177,7 +179,8 @@ bool ValidateEmiAsset(std::span<const std::uint8_t> original,
     {
         return true;
     }
-    if (original.size() < kSepHeader || core::ReadBe16(original.data() + kSepMagic.size()) != 0 ||
+    if (original.size() < kSepHeader ||
+        core::endian::ReadBe16(original.data() + kSepMagic.size()) != 0 ||
         !std::ranges::equal(original.first(kSepHeader), replacement.first(kSepHeader)))
     {
         return false;
@@ -297,18 +300,18 @@ bool PackVirtualEmi(std::span<const EmiTocEntry> toc,
     }
 
     out_archive.assign(total_bytes, 0U);
-    core::WriteInt<std::uint32_t, false>(out_archive.data(),
-                                         static_cast<std::uint32_t>(toc.size()));
+    core::endian::WriteInt<std::uint32_t, false>(out_archive.data(),
+                                                 static_cast<std::uint32_t>(toc.size()));
     std::ranges::copy(kHeaderTag, reinterpret_cast<char*>(out_archive.data() + kOffFirstWord));
 
     std::size_t write_offset = psx::kSectorSize;
     for (std::size_t i = 0U; i < toc.size(); ++i)
     {
         std::uint8_t* const row = out_archive.data() + ((i + 1U) * kTocEntryBytes);
-        core::WriteInt<std::uint32_t, false>(row, toc[i].size);
-        core::WriteInt<std::uint32_t, false>(row + kOffLoadArg, toc[i].load_arg);
-        core::WriteInt<std::uint32_t, false>(row + kOffFirstWord, toc[i].first_word);
-        core::WriteInt<std::uint16_t, false>(row + kOffType, toc[i].type);
+        core::endian::WriteInt<std::uint32_t, false>(row, toc[i].size);
+        core::endian::WriteInt<std::uint32_t, false>(row + kOffLoadArg, toc[i].load_arg);
+        core::endian::WriteInt<std::uint32_t, false>(row + kOffFirstWord, toc[i].first_word);
+        core::endian::WriteInt<std::uint16_t, false>(row + kOffType, toc[i].type);
 
         if (!payloads[i].empty())
         {

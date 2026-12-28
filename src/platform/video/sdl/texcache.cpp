@@ -36,7 +36,7 @@ std::size_t TexScaleKeyHash::operator()(const TexScaleKey& k) const noexcept
     std::memcpy(buf.data() + kOffTwin, &k.twin, sizeof(k.twin));
     std::memcpy(buf.data() + kOffW, &k.tex_w, sizeof(k.tex_w));
     std::memcpy(buf.data() + kOffH, &k.tex_h, sizeof(k.tex_h));
-    std::uint64_t h = core::FastHash64(buf);
+    std::uint64_t h = core::hash::FastHash64(buf);
     constexpr unsigned kMixShift = 13U;
     constexpr unsigned kAlgoShift = 21U;
     constexpr unsigned kItemShift = 29U;
@@ -96,7 +96,8 @@ SDL_Rect IntersectRect(const SDL_Rect& a, const SDL_Rect& b) noexcept
 std::uint64_t MixRectIntoHash(std::uint64_t base_hash, int rx, int ry, int rw, int rh) noexcept
 {
     const std::array<std::int32_t, 4> dims{rx, ry, rw, rh};
-    return core::Fnv1a64Update(base_hash, core::AsBytes(std::span<const std::int32_t>(dims)));
+    return core::hash::Fnv1a64Update(base_hash,
+                                     core::hash::AsBytes(std::span<const std::int32_t>(dims)));
 }
 
 std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
@@ -121,17 +122,17 @@ std::uint64_t HashShadowRect(const SDL_Rect& r) noexcept
             shadow.data() + (static_cast<std::size_t>(r.y) * kVRAMWidth) +
                 static_cast<std::size_t>(r.x),
             width);
-        return core::FastHash64(core::AsBytes(row_span));
+        return core::hash::FastHash64(core::hash::AsBytes(row_span));
     }
-    std::uint64_t h = core::kFnv1a64OffsetBasis;
+    std::uint64_t h = core::hash::kFnv1a64OffsetBasis;
     for (int row = 0; row < r.h; ++row)
     {
         const std::span<const std::uint16_t> row_span(
             shadow.data() + (static_cast<std::size_t>(r.y + row) * kVRAMWidth) +
                 static_cast<std::size_t>(r.x),
             width);
-        h ^= core::FastHash64(core::AsBytes(row_span));
-        h *= core::kFnv1a64Prime;
+        h ^= core::hash::FastHash64(core::hash::AsBytes(row_span));
+        h *= core::hash::kFnv1a64Prime;
     }
     return h;
 }
@@ -192,7 +193,7 @@ bool ComputeClutHash(int bpp, std::uint16_t clut, std::uint64_t& out_hash) noexc
     std::memcpy(words.data(), row + cx, static_cast<std::size_t>(first_w) * sizeof(std::uint16_t));
     std::memcpy(words.data() + first_w, row,
                 static_cast<std::size_t>(count - first_w) * sizeof(std::uint16_t));
-    out_hash = core::FastHash64(core::AsBytes(
+    out_hash = core::hash::FastHash64(core::hash::AsBytes(
         std::span<const std::uint16_t>(words.data(), static_cast<std::size_t>(count))));
     return true;
 }

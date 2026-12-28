@@ -1,7 +1,6 @@
 #pragma once
 
 #include "features/mods/script/manifest.h"
-#include "features/mods/script/records.h"
 
 #include <array>
 #include <cstddef>
@@ -17,6 +16,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+struct ModRecords;
 
 namespace modding
 {
@@ -716,6 +717,7 @@ public:
     std::expected<void, std::string> RunStageChunk(std::string_view chunk, std::string_view source,
                                                    std::string_view stage);
     void ClearDataOverrides();
+    void CopyDataOverridesFrom(const Vm& other);
     [[nodiscard]] const DataStageState& DataStage() const;
 
     std::expected<std::int64_t, std::string> Filter(std::string_view api, std::int64_t value,
@@ -753,6 +755,8 @@ public:
                                                                  std::string_view arg_line);
     [[nodiscard]] std::expected<std::string, std::string> CallExport(std::string_view name,
                                                                      std::string_view encoded_args);
+    [[nodiscard]] bool HasExport(std::string_view name) const;
+    [[nodiscard]] std::vector<std::string> ListExports() const;
 
     using HooksChangedCallback = std::function<void()>;
     void SetHooksChangedCallback(HooksChangedCallback callback);
@@ -764,6 +768,10 @@ public:
         std::string_view, std::string_view, std::string_view)>;
     void SetExportCallCallback(ExportCallCallback callback);
 
+    using ExportQueryCallback = std::function<bool(std::string_view, std::string_view)>;
+    using ExportListCallback = std::function<std::vector<std::string>(std::string_view)>;
+    void SetExportQueryCallback(ExportQueryCallback callback);
+    void SetExportListCallback(ExportListCallback callback);
     [[nodiscard]] std::uint64_t RngState() const;
     void SetRngState(std::uint64_t state);
     [[nodiscard]] std::string SerializeStorage() const;

@@ -27,7 +27,7 @@ deny hooks_abi -> app
 deny hooks_abi -> third_party
 layer modding     = src/features/mods/script/
 layer platform    = src/base/os/ src/base/feature_flags.h src/base/memory/raii.h
-layer core        = src/base/build_info.cpp src/base/build_info.h src/base/clock.cpp src/base/clock.h src/base/fs/ src/base/jobs/ src/base/json/ src/base/log/ src/base/math/ src/base/memory/ src/base/state_machine.h src/base/text/
+layer core        = src/base/build_info.cpp src/base/build_info.h src/base/clock.cpp src/base/clock.h src/base/fs/ src/base/jobs/ src/base/json/ src/base/log/ src/base/math/ src/base/memory/ src/base/state_machine.h src/base/text/ src/base/toml/
 layer rewind      = src/features/rewind/
 layer psyq        = src/console/psyq/
 layer psx         = src/console/backend.h src/console/bus/ src/console/cdrom/ src/console/gpu/ src/console/kernel/ src/console/memcard.cpp src/console/memcard.h src/console/memcard_internal.h src/console/memcard_leaf.cpp src/console/pad_bits.h src/console/snapshot.cpp src/console/snapshot.h src/console/spu/
@@ -105,10 +105,11 @@ deny ui_toolkit -> video_sdl
 deny ui_toolkit -> features
 deny ui_toolkit -> ui_screens
 deny ui_toolkit -> app_session
+deny features -> ui_toolkit
 deny features -> ui_screens
 deny features -> app_session
 deny ui_screens -> app_session
-deny path ^src/launcher/ -> ^(?:src/features/|src/ui/screens/|src/app/enhanced/|src/console/bus/|src/console/cdrom/|src/console/gpu/|src/console/kernel/|src/console/spu/|src/console/memcard|src/console/snapshot)
+deny path ^src/launcher/ -> ^(?:src/engine/|src/features/|src/ui/screens/|src/app/enhanced/|src/console/bus/|src/console/cdrom/|src/console/gpu/|src/console/kernel/|src/console/spu/|src/console/memcard|src/console/snapshot)
 
 # The optional client observes host state without a game, UI or scripting dependency.
 deny achievements -> game

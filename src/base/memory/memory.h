@@ -10,6 +10,8 @@ namespace core::memory
 int AbsInt(int x);
 void* MemoryCopy(void* dst, const void* src, std::size_t n);
 void* MemorySet(void* dst, int c, std::size_t n);
+void* Zero(void* dst, std::size_t n);
+int Compare(const void* a, const void* b, std::size_t n);
 } // namespace core::memory
 
 extern "C"

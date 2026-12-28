@@ -1,6 +1,7 @@
 #include "app/enhanced/session_updater.h"
 
 #include "base/feature_flags.h"
+#include "base/fs/fs.h"
 
 #include <filesystem>
 #include <optional>
@@ -22,9 +23,8 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
 {
     if (!install_dir.empty())
     {
-        std::error_code ec;
         const std::filesystem::path launcher = install_dir / kLauncherExeName;
-        if (std::filesystem::is_regular_file(launcher, ec) && !ec)
+        if (core::fs::IsRegularFile(launcher))
         {
             return launcher;
         }

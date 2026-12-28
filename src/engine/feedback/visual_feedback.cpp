@@ -36,7 +36,6 @@ constexpr std::uint16_t kStatusPoisoned = 1U << 7U;
 constexpr std::uint16_t kStatusPetrified = 1U << 8U;
 constexpr std::uint16_t kStatusEgg = 1U << 11U;
 
-// Shared limits and decoding helpers.
 constexpr std::size_t kMaxBurstCount = 10U;
 constexpr std::uint32_t kByteMask = 0xFFU;
 constexpr std::uint32_t kGeneIdShift = 16U;
@@ -52,7 +51,6 @@ constexpr std::uint16_t kRevivePresetId = 76U;
 constexpr std::uint16_t kStatusRecoverPresetId = 75U;
 constexpr std::uint32_t kPresetImpulseRgb = 0xFFE4A8U;
 
-// One emitter shape; per-event fields (origin, count) are bound by MakeEmit.
 struct BurstTuning
 {
     platform::gfx::ParticleKind kind;
@@ -110,7 +108,6 @@ struct MoteTuning
     float emissive;
 };
 
-// Basic hit and combo-step bursts.
 constexpr BurstTuning kBasicHitBurst{platform::gfx::ParticleKind::ShimmerGlint,
                                      platform::gfx::ParticleLayer::Effect,
                                      0.020F,
@@ -162,7 +159,6 @@ constexpr BasicHitExtras kBasicComboExtras{{0xFFD888U, 40.0F, 0.16F, 0.16F}, 0.3
 constexpr float kBasicExtrasCascadeEmissive = 0.72F;
 constexpr int kBasicGlimmerCap = 4;
 
-// Parry flash.
 constexpr BurstTuning kParryBurst{platform::gfx::ParticleKind::FrostShard,
                                   platform::gfx::ParticleLayer::EffectFront,
                                   0.018F,
@@ -186,7 +182,6 @@ constexpr std::uint8_t kParryLeftSlotLimit = 3U;
 constexpr std::size_t kParryMinCount = 3U;
 constexpr int kParryCountPerLevel = 3;
 
-// Dragon shift and revert bursts.
 constexpr BurstTuning kDragonShiftBurst{platform::gfx::ParticleKind::AuraMote,
                                         platform::gfx::ParticleLayer::EffectFront,
                                         0.055F,
@@ -227,7 +222,6 @@ constexpr float kDragonWaveIntensity = 0.90F;
 constexpr float kDragonWaveRadius = 64.0F;
 constexpr float kDragonWaveSec = 0.34F;
 
-// Sustained status flash.
 constexpr float kStatusBurstSpreadX = 0.038F;
 constexpr float kStatusBurstSpreadY = 0.032F;
 constexpr float kStatusBurstSpeed = 0.14F;
@@ -235,7 +229,6 @@ constexpr float kStatusBurstSize = 0.72F;
 constexpr float kStatusBurstLifeScale = 0.75F;
 constexpr float kStatusBurstDrag = 2.0F;
 
-// Field cues: chest, camp, door, floor damage, fishing.
 constexpr BurstTuning kChestBurst{platform::gfx::ParticleKind::ChrysmSparkle,
                                   platform::gfx::ParticleLayer::EffectFront,
                                   0.035F,
@@ -337,7 +330,6 @@ constexpr float kFishCountMul = 3.0F;
 constexpr std::size_t kFishStarBonus = 3U;
 constexpr PillarTuning kFishRecordPillar{{0xFFF2B8U, 0x78E0FFU}, 1U, 0.36F, 0.62F, true};
 
-// Pillar and glimmer celebrations.
 constexpr PillarTuning kUISavePillar{{0xFFF4C4U, 0x74DCFFU}, 2U, 0.35F, 0.55F, false};
 constexpr PillarTuning kUILearnPillar{{0xFFF4C4U, 0x74DCFFU}, 1U, 0.35F, 0.55F, false};
 constexpr PillarTuning kFieldRewardPillar{{0xFFF6C0U, 0xFFD060U}, 0U, 0.0F, 0.56F, true};
@@ -356,7 +348,6 @@ constexpr PillarTuning kHeartbeatPillar{{0xFFF0A8U, 0xF07828U}, 2U, 0.42F, 0.72F
 constexpr ImpulseTuning kHeartbeatImpulse{0xFFD070U, 46.0F, 0.22F, 0.28F};
 constexpr PillarTuning kStancePillar{{0xFFF8C8U, 0x6CE4FFU}, 1U, 0.32F, 0.56F, false};
 
-// Heal, heartbeat, party KO and defeat bursts.
 constexpr BurstTuning kHealStatusBurst{platform::gfx::ParticleKind::ArcaneSpark,
                                        platform::gfx::ParticleLayer::Effect,
                                        0.036F,
@@ -451,7 +442,6 @@ constexpr float kBossRoarWaveRadius = 72.0F;
 constexpr float kBossRoarWaveSec = 0.36F;
 constexpr std::uint32_t kBossRoarWaveRgb = 0xFFB870U;
 
-// Wave limits and ability profile burst tuning.
 constexpr float kDefaultWaveSec = 0.28F;
 constexpr float kWaveMaxIntensity = 0.50F;
 constexpr float kDrainCone = 0.52F;
@@ -480,7 +470,6 @@ constexpr float kEmissiveSubtle = 0.35F;
 constexpr float kEmissiveElemental = 0.68F;
 constexpr float kEmissiveRadiant = 0.90F;
 
-// Secondary particle layer of an ability burst.
 constexpr std::size_t kSecondaryMinCount = 4U;
 constexpr std::size_t kSecondaryCountDiv = 3U;
 constexpr float kSecondarySpreadX = 0.04F;
@@ -493,7 +482,6 @@ constexpr float kSecondaryAlphaMul = 0.78F;
 constexpr float kSecondaryGravityMul = 0.8F;
 constexpr float kSecondaryDragMul = 0.9F;
 
-// Experimental spell cascade and impact wave of an ability burst.
 constexpr int kCascadeBeamCap = 4;
 constexpr int kCascadeGlimmerBase = 2;
 constexpr int kCascadeGlimmerCap = 5;
@@ -507,7 +495,6 @@ constexpr float kProfileWave = 0.42F;
 constexpr float kProfileWaveRadiusHigh = 62.0F;
 constexpr float kProfileWaveRadiusLow = 46.0F;
 
-// Sustained aura cadence and motes.
 constexpr int kAuraAnchorLiftPx = 14;
 constexpr std::uint32_t kDragonCadenceFloor = 32U;
 constexpr std::uint64_t kDragonAuraStagger = 19U;
@@ -1584,7 +1571,6 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
     constexpr float kPassiveRegenMaxIntensity = 0.65F;
     if (ev.cue == FeedbackCueID::Heal && ev.intensity <= kPassiveRegenMaxIntensity)
     {
-        // Passive turn regen uses a soft, shimmer-free rising glow instead of a full burst.
         EmitGentleRegenPulse(target, gates);
         return;
     }
@@ -1644,7 +1630,6 @@ void DispatchHitCue(const FeedbackEvent& ev, const NormPos& target, const NormPo
     (void)exp_spell_aura_mode;
     if (ev.spell_id != 0U)
     {
-        // Spell impacts emit their own single profile burst via SpellImpact.
         return;
     }
     HandleBasicHitBurst(ev, target, plevel, false, battle_modern_fx_level, gates);
@@ -1658,7 +1643,6 @@ void DispatchCritCue(const FeedbackEvent& ev, const NormPos& target, const NormP
     (void)exp_spell_aura_mode;
     if (ev.spell_id != 0U && ev.cue != FeedbackCueID::SuperComboStep)
     {
-        // Spell crit bursts are emitted once via SpellImpact carrying the severe/crit flag.
         return;
     }
     HandleBasicHitBurst(ev, target, plevel, true, battle_modern_fx_level, gates);

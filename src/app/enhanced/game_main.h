@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include <filesystem>
 #include <string>

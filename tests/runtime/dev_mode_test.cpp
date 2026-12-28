@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 void WriteText(const fs::path& path, std::string_view content)
 {
     const std::vector<std::uint8_t> bytes(content.begin(), content.end());
-    CHECK(core::WriteFileAtomic(path, bytes));
+    CHECK(core::fs::WriteFileAtomic(path, bytes));
 }
 
 [[nodiscard]] bool ContainsView(const std::vector<std::string_view>& values,

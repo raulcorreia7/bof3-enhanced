@@ -1,3 +1,4 @@
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "platform/android/disc_import_abi.h"
@@ -6,6 +7,7 @@
 #include "zip.h"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -25,7 +27,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <zipconf.h>
@@ -37,7 +38,7 @@ namespace
 
 std::ptrdiff_t ReadChars(int fd, std::span<char> dst) noexcept
 {
-    return core::ReadBytesRaw(
+    return core::os::ReadBytesRaw(
         fd, std::span<std::uint8_t>(reinterpret_cast<std::uint8_t*>(dst.data()), dst.size()));
 }
 
@@ -147,7 +148,7 @@ public:
     {
         if (m_owns && m_fd >= 0)
         {
-            core::CloseFileRaw(m_fd);
+            core::os::CloseFileRaw(m_fd);
         }
         m_fd = -1;
         m_owns = false;
@@ -204,17 +205,17 @@ void CopyCString(char* dst, std::size_t cap, std::string_view src) noexcept
 
 std::string ToLowerAscii(std::string_view input)
 {
-    return core::LowerAscii(input);
+    return core::string::LowerAscii(input);
 }
 
 std::string_view TrimAscii(std::string_view s) noexcept
 {
-    return core::TrimAscii(s);
+    return core::string::TrimAscii(s);
 }
 
 bool EndsWithIgnoreCase(std::string_view name, std::string_view suffix) noexcept
 {
-    return core::EndsWithIgnoreCaseAscii(name, suffix);
+    return core::string::EndsWithIgnoreCaseAscii(name, suffix);
 }
 
 bool IsCueFile(std::string_view name) noexcept
@@ -338,7 +339,7 @@ std::optional<std::string> ExtractCueFileToken(std::string_view line)
 {
     constexpr std::size_t kFileKeywordLen = 4UZ;
     if (line.size() <= kFileKeywordLen ||
-        !core::EqualsIgnoreCaseAscii(line.substr(0UZ, kFileKeywordLen), "FILE"))
+        !core::string::EqualsIgnoreCaseAscii(line.substr(0UZ, kFileKeywordLen), "FILE"))
     {
         return std::nullopt;
     }
@@ -431,9 +432,9 @@ std::optional<std::string> ReadFileBounded(const fs::path& path, std::size_t max
     return data;
 }
 
-std::unordered_map<std::string, fs::path> IndexDirectoryFiles(const fs::path& dir)
+core::memory::StringMap<fs::path> IndexDirectoryFiles(const fs::path& dir)
 {
-    std::unordered_map<std::string, fs::path> result;
+    core::memory::StringMap<fs::path> result;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
     {
@@ -452,7 +453,7 @@ std::optional<fs::path> PickPreferredCue(std::vector<fs::path>& cues)
         { return ToLowerAscii(a.filename().string()) < ToLowerAscii(b.filename().string()); });
     for (const fs::path& cue : cues)
     {
-        if (core::EqualsIgnoreCaseAscii(cue.filename().string(), s_active_tracks[0].name))
+        if (core::string::EqualsIgnoreCaseAscii(cue.filename().string(), s_active_tracks[0].name))
         {
             return cue;
         }
@@ -818,14 +819,15 @@ bool CheckTrackDigest(const platform::RedumpTrackSpec& track, int fd, std::uint6
         return false;
     }
     std::uint8_t extra = 0U;
-    if (core::ReadBytesRaw(fd, std::span<std::uint8_t>(&extra, 1UZ)) > 0)
+    if (core::os::ReadBytesRaw(fd, std::span<std::uint8_t>(&extra, 1UZ)) > 0)
     {
         err.Fail("Wrong size for " + track_name + " (file is larger than expected " +
                  std::to_string(track.size) + " bytes).");
         return false;
     }
     const std::string digest = sha1.final();
-    if (digest.size() != kHexSha1Len || !core::EqualsIgnoreCaseAscii(digest, track.sha1_hex))
+    if (digest.size() != kHexSha1Len ||
+        !core::string::EqualsIgnoreCaseAscii(digest, track.sha1_hex))
     {
         err.Fail("Checksum mismatch for " + track_name +
                  ". Please select the Redump US disc image.");
@@ -867,7 +869,7 @@ bool VerifyFdAgainstTrack(const platform::RedumpTrackSpec& track, int fd, std::o
         err.Fail("Missing " + std::string(track.name));
         return false;
     }
-    core::RewindFdRaw(fd);
+    core::os::RewindFdRaw(fd);
     SHA1 sha1;
     std::vector<char> buffer(kCopyBufferBytes);
     std::uint64_t read_total = 0ULL;
@@ -949,7 +951,7 @@ bool CopyFdNonEmpty(int fd, const fs::path& dest, int32_t idx, int32_t count,
         err.Fail("Cannot open " + label);
         return false;
     }
-    core::RewindFdRaw(fd);
+    core::os::RewindFdRaw(fd);
     std::ofstream out(dest, std::ios::binary | std::ios::trunc);
     if (!out.is_open())
     {
@@ -984,7 +986,7 @@ std::optional<std::string> ReadFdBounded(int fd, std::size_t max_bytes, const st
         err.Fail("Cannot open " + label);
         return std::nullopt;
     }
-    core::RewindFdRaw(fd);
+    core::os::RewindFdRaw(fd);
     std::string out;
     std::array<char, kReadChunkBytes> buf{};
     while (true)
@@ -1009,7 +1011,7 @@ std::optional<std::string> ReadFdBounded(int fd, std::size_t max_bytes, const st
     }
 }
 
-using RedumpMatchMap = std::unordered_map<std::string_view, std::size_t>;
+using RedumpMatchMap = ankerl::unordered_dense::map<std::string_view, std::size_t>;
 
 RedumpMatchMap MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
                                 std::span<const std::size_t> indices)
@@ -1024,7 +1026,7 @@ RedumpMatchMap MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
             {
                 exact.try_emplace(track.name, idx);
             }
-            else if (core::EqualsIgnoreCaseAscii(entries[idx].name, track.name))
+            else if (core::string::EqualsIgnoreCaseAscii(entries[idx].name, track.name))
             {
                 lower.try_emplace(track.name, idx);
             }
@@ -1039,7 +1041,7 @@ RedumpMatchMap MatchRedumpGroup(const std::vector<OwnedEntry>& entries,
 
 RedumpMatchMap MatchRedumpEntries(const std::vector<OwnedEntry>& entries)
 {
-    std::unordered_map<std::string_view, std::vector<std::size_t>> by_parent;
+    ankerl::unordered_dense::map<std::string_view, std::vector<std::size_t>> by_parent;
     std::vector<std::string_view> parent_order;
     std::vector<std::size_t> all;
     all.reserve(entries.size());
@@ -1138,8 +1140,8 @@ std::optional<std::vector<PlannedCueTrack>> ResolveCueTracks(const OwnedEntry& c
                                                              const std::vector<std::string>& refs,
                                                              const std::vector<OwnedEntry>& all)
 {
-    std::unordered_map<std::string, std::size_t> same_dir;
-    std::unordered_map<std::string, std::size_t> anywhere;
+    core::memory::StringMap<std::size_t> same_dir;
+    core::memory::StringMap<std::size_t> anywhere;
     for (std::size_t i = 0UZ; i < all.size(); ++i)
     {
         const std::string lower = ToLowerAscii(all[i].name);
@@ -1460,8 +1462,8 @@ struct ZipFileCloser
 
 zip_t* OpenZipDupFd(int fd, ErrorOut& err)
 {
-    core::RewindFdRaw(fd);
-    const int open_fd = core::DupFdRaw(fd);
+    core::os::RewindFdRaw(fd);
+    const int open_fd = core::os::DupFdRaw(fd);
     if (open_fd < 0)
     {
         err.Fail("Cannot open zip archive descriptor.");
@@ -1472,7 +1474,7 @@ zip_t* OpenZipDupFd(int fd, ErrorOut& err)
     if (archive == nullptr)
     {
         // zip_fdopen does NOT close open_fd on failure.
-        core::CloseFileRaw(open_fd);
+        core::os::CloseFileRaw(open_fd);
         err.Fail("Cannot read zip archive.");
         return nullptr;
     }
@@ -1587,7 +1589,7 @@ bool RecordExtractedEntry(const fs::path& dest, std::string_view safe_rel, const
     {
         return true;
     }
-    const int file_fd = core::OpenReadFileRaw(dest);
+    const int file_fd = core::os::OpenReadFileRaw(dest);
     if (file_fd < 0)
     {
         err.Fail("Cannot reopen extracted file: " + leaf);
@@ -1831,7 +1833,7 @@ bool VerifyRedumpTracks(const fs::path& dir, const ProgressCtx& progress, ErrorO
         }
         const auto& track = s_active_tracks[i];
         const fs::path path = dir / track.name;
-        const FdGuard fd(core::OpenReadFileRaw(path), true);
+        const FdGuard fd(core::os::OpenReadFileRaw(path), true);
         if (fd.Get() < 0)
         {
             err.Fail("Missing " + std::string(track.name));
@@ -2112,17 +2114,17 @@ extern "C"
             return "auto";
         }
         const std::string_view norm = TrimAscii(mode);
-        if (core::EqualsIgnoreCaseAscii(norm, "vulkan"))
+        if (core::string::EqualsIgnoreCaseAscii(norm, "vulkan"))
         {
             return "vulkan";
         }
-        if (core::EqualsIgnoreCaseAscii(norm, "opengles") ||
-            core::EqualsIgnoreCaseAscii(norm, "gles") ||
-            core::EqualsIgnoreCaseAscii(norm, "opengl"))
+        if (core::string::EqualsIgnoreCaseAscii(norm, "opengles") ||
+            core::string::EqualsIgnoreCaseAscii(norm, "gles") ||
+            core::string::EqualsIgnoreCaseAscii(norm, "opengl"))
         {
             return "opengles";
         }
-        if (core::EqualsIgnoreCaseAscii(norm, "software"))
+        if (core::string::EqualsIgnoreCaseAscii(norm, "software"))
         {
             return "software";
         }
@@ -2147,7 +2149,7 @@ extern "C"
         }
         const bool is_redump =
             std::ranges::any_of(s_active_tracks, [&](const auto& track)
-                                { return core::EqualsIgnoreCaseAscii(sv, track.name); });
+                                { return core::string::EqualsIgnoreCaseAscii(sv, track.name); });
         return is_redump ? 1 : 0;
     }
 

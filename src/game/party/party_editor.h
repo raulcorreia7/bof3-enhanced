@@ -1,14 +1,14 @@
 #ifndef GAME_PARTY_EDITOR_H
 #define GAME_PARTY_EDITOR_H
 
-#include "game/formulas/calc_rules.h"
-
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
+
+    typedef struct CalcRules CalcRules;
 
     typedef struct PartyEditorSnapshot
     {

@@ -353,7 +353,7 @@ void ComputeHsvAndLuma(std::uint8_t r, std::uint8_t g, std::uint8_t b, float& ou
 [[nodiscard]] bool ContainsAsciiIgnoreCase(std::string_view haystack,
                                            std::string_view needle) noexcept
 {
-    return !needle.empty() && core::ContainsIgnoreCaseAscii(haystack, needle);
+    return !needle.empty() && core::string::ContainsIgnoreCaseAscii(haystack, needle);
 }
 
 void PopulateManifestMetadata(const toml::table& root, BrightmapRuleSet& out)

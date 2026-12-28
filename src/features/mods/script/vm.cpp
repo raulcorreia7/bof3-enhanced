@@ -481,8 +481,8 @@ VmImpl::LoadHelperModules(const std::map<std::string, std::string>* scripts)
     constexpr std::string_view kSuffix = ".luau";
     for (const auto& [file, source] : *scripts)
     {
-        if (file == "control.luau" || file == "mod.luau" || file == "data.luau" ||
-            file == "data-updates.luau" || file == "data-final-fixes.luau" ||
+        if (file == "control.luau" || file == "mod.luau" || file == "settings.luau" ||
+            file == "data.luau" || file == "data-updates.luau" || file == "data-final-fixes.luau" ||
             !file.ends_with(kSuffix))
         {
             continue;
@@ -606,6 +606,11 @@ std::expected<void, std::string> Vm::RunStageChunk(std::string_view chunk, std::
 void Vm::ClearDataOverrides()
 {
     m_impl->m_data_overrides.clear();
+}
+
+void Vm::CopyDataOverridesFrom(const Vm& other)
+{
+    m_impl->m_data_overrides = other.m_impl->m_data_overrides;
 }
 
 const DataStageState& Vm::DataStage() const
@@ -1235,6 +1240,24 @@ std::expected<std::string, std::string> Vm::CallExport(std::string_view name,
     return ctx.result;
 }
 
+bool Vm::HasExport(std::string_view name) const
+{
+    return m_impl->m_exports.contains(name);
+}
+
+std::vector<std::string> Vm::ListExports() const
+{
+    std::vector<std::string> names;
+    names.reserve(m_impl->m_exports.size());
+    for (const auto& [name, ref] : m_impl->m_exports)
+    {
+        (void)ref;
+        names.push_back(name);
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
 void Vm::SetHooksChangedCallback(HooksChangedCallback callback)
 {
     m_impl->m_hooks_changed = std::move(callback);
@@ -1248,6 +1271,16 @@ void Vm::SetRuntimeQueriesCallback(RuntimeQueriesCallback callback)
 void Vm::SetExportCallCallback(ExportCallCallback callback)
 {
     m_impl->m_export_call = std::move(callback);
+}
+
+void Vm::SetExportQueryCallback(ExportQueryCallback callback)
+{
+    m_impl->m_export_query = std::move(callback);
+}
+
+void Vm::SetExportListCallback(ExportListCallback callback)
+{
+    m_impl->m_export_list = std::move(callback);
 }
 
 const Vm::Catalog& Vm::Translations() const

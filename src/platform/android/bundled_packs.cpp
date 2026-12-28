@@ -73,7 +73,7 @@ void SyncAndroidBundledPacks(const std::filesystem::path& files_dir)
             const std::string_view text(reinterpret_cast<const char*>(bytes->data()),
                                         bytes->size());
             std::vector<std::string> lines;
-            for (const std::string_view line : core::SplitTrimmed(text, '\n'))
+            for (const std::string_view line : core::string::SplitTrimmed(text, '\n'))
             {
                 lines.emplace_back(line);
             }

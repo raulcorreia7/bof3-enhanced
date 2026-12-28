@@ -9,7 +9,15 @@
 namespace ui
 {
 
-using core::Vec2;
+using core::math::Vec2;
+
+enum class Device : std::uint8_t
+{
+    Keyboard,
+    PlayStation,
+    Xbox,
+    Switch,
+};
 
 struct Color4
 {
@@ -66,7 +74,7 @@ struct TextInputEvent
     bool page_down = false;
 };
 
-using core::Rect;
+using core::math::Rect;
 
 enum class Layer : std::uint8_t
 {

@@ -902,7 +902,7 @@ void CheckWalkRouteHelper()
 
 void CheckDecoupledHostLoopMetrics()
 {
-    core::FrameClock clock(core::VideoStandard::Ntsc);
+    core::clock::FrameClock clock(core::clock::VideoStandard::Ntsc);
     MetricsTracker tracker;
     constexpr std::int64_t kHostStepNs = 6'944'444;
     constexpr float kHostStepMs = 6.944444F;
@@ -912,7 +912,7 @@ void CheckDecoupledHostLoopMetrics()
 
     for (std::size_t i = 0U; i < MetricsTracker::kHistorySize; ++i)
     {
-        const core::StepPlan plan = clock.Advance(kHostStepNs);
+        const core::clock::StepPlan plan = clock.Advance(kHostStepNs);
         if (plan.vblanks == 0U)
         {
             ++host_only_frames;
@@ -1118,18 +1118,18 @@ void CheckDigestLogStartFailure()
     CHECK(trace == expected);
 }
 
-void CheckClockDrift(core::VideoStandard std, std::int64_t hz, std::int64_t frames,
+void CheckClockDrift(core::clock::VideoStandard std, std::int64_t hz, std::int64_t frames,
                      std::uint64_t want)
 {
     constexpr std::int64_t kSec = 1'000'000'000;
-    core::FrameClock clock(std);
+    core::clock::FrameClock clock(std);
     std::int64_t prev_ns = 0;
     std::uint64_t sum = 0;
     bool ok = true;
     for (std::int64_t i = 0; i < frames; ++i)
     {
         const std::int64_t next_ns = ((i + 1) * kSec) / hz;
-        const core::StepPlan p = clock.Advance(next_ns - prev_ns);
+        const core::clock::StepPlan p = clock.Advance(next_ns - prev_ns);
         prev_ns = next_ns;
         sum += p.vblanks;
         ok = ok && p.vblanks <= 1U && !p.clamped && p.alpha >= 0.0 && p.alpha < 1.0 &&
@@ -1142,17 +1142,17 @@ void CheckFrameClockCadenceAndPause()
 {
     constexpr std::int64_t kMs = 1'000'000;
     constexpr std::int64_t kSec = 1'000'000'000;
-    CheckClockDrift(core::VideoStandard::Ntsc, 60, 30000, 29913U);
-    CheckClockDrift(core::VideoStandard::Ntsc, 120, 60000, 29913U);
-    CheckClockDrift(core::VideoStandard::Pal, 60, 6000, 5000U);
+    CheckClockDrift(core::clock::VideoStandard::Ntsc, 60, 30000, 29913U);
+    CheckClockDrift(core::clock::VideoStandard::Ntsc, 120, 60000, 29913U);
+    CheckClockDrift(core::clock::VideoStandard::Pal, 60, 6000, 5000U);
 
-    core::FrameClock clock(core::VideoStandard::Pal);
-    const core::StepPlan half = clock.Advance(10 * kMs);
+    core::clock::FrameClock clock(core::clock::VideoStandard::Pal);
+    const core::clock::StepPlan half = clock.Advance(10 * kMs);
     CHECK((half.vblanks == 0U && std::abs(half.alpha - 0.5) <= 1e-9 &&
            half.time_to_next_tick_ns == 10 * kMs));
     clock.RequestSingleStep();
     clock.SetPaused(true);
-    const core::StepPlan frozen = clock.Advance(10 * kSec);
+    const core::clock::StepPlan frozen = clock.Advance(10 * kSec);
     CHECK((frozen.vblanks == 0U && !frozen.clamped && std::abs(frozen.alpha - 0.5) <= 1e-9));
     clock.RequestSingleStep();
     CHECK((clock.Advance(0).vblanks == 1U && clock.TotalVBlanks() == 1U));
@@ -1162,27 +1162,28 @@ void CheckFrameClockCadenceAndPause()
     clock.SetSpeedScale(2.0);
     CHECK(clock.Advance(20 * kMs).vblanks == 2U);
     clock.SetSpeedScale(1.0);
-    const core::StepPlan stall = clock.Advance(10 * kSec);
-    CHECK((stall.clamped && stall.vblanks == core::FrameClock::kDefaultMaxCatchupTicks &&
+    const core::clock::StepPlan stall = clock.Advance(10 * kSec);
+    CHECK((stall.clamped && stall.vblanks == core::clock::FrameClock::kDefaultMaxCatchupTicks &&
            stall.alpha >= 0.0 && stall.alpha < 1.0));
     clock.SetTickRate({100'000'000, 1});
-    CHECK(clock.Rate() == core::TickRateFor(core::VideoStandard::Ntsc));
+    CHECK(clock.Rate() == core::clock::TickRateFor(core::clock::VideoStandard::Ntsc));
     clock.SetMaxFrameDtNs(0);
-    const core::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
-    CHECK((overflow.clamped && overflow.vblanks == core::FrameClock::kDefaultMaxCatchupTicks));
+    const core::clock::StepPlan overflow = clock.Advance(std::numeric_limits<std::int64_t>::max());
+    CHECK(
+        (overflow.clamped && overflow.vblanks == core::clock::FrameClock::kDefaultMaxCatchupTicks));
 
     // A PAL tick is 20 ms, so 200 ms is ten ticks of catch-up debt; the configured
     // cap bounds what one Advance repays instead of letting the debt snowball.
     constexpr std::int64_t kTenTickStallNs = 200 * kMs;
-    core::FrameClock capped(core::VideoStandard::Pal);
+    core::clock::FrameClock capped(core::clock::VideoStandard::Pal);
     capped.SetMaxCatchupTicks(1U);
-    const core::StepPlan catchup_one = capped.Advance(kTenTickStallNs);
+    const core::clock::StepPlan catchup_one = capped.Advance(kTenTickStallNs);
     CHECK((catchup_one.clamped && catchup_one.vblanks == 1U));
     capped.SetMaxCatchupTicks(2U);
-    const core::StepPlan catchup_two = capped.Advance(kTenTickStallNs);
+    const core::clock::StepPlan catchup_two = capped.Advance(kTenTickStallNs);
     CHECK((catchup_two.clamped && catchup_two.vblanks == 2U));
     capped.SetMaxCatchupTicks(0U);
-    const core::StepPlan catchup_floor = capped.Advance(kTenTickStallNs);
+    const core::clock::StepPlan catchup_floor = capped.Advance(kTenTickStallNs);
     CHECK((catchup_floor.clamped && catchup_floor.vblanks == 1U));
 }
 
@@ -1191,7 +1192,7 @@ void CheckPacedLoopFrameLimit()
     using platform::PacedLoop;
     {
         PacedLoop loop;
-        loop.SetFrameLimit(core::kFrameLimitFps30);
+        loop.SetFrameLimit(core::clock::kFrameLimitFps30);
         const platform::PacedPlan plan = loop.BeginTick();
         CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333));
         loop.ResetClock();
@@ -1200,7 +1201,7 @@ void CheckPacedLoopFrameLimit()
     }
     {
         PacedLoop loop;
-        loop.SetFrameLimit(core::kFrameLimitUnlimited);
+        loop.SetFrameLimit(core::clock::kFrameLimitUnlimited);
         const platform::PacedPlan plan = loop.BeginTick();
         CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0));
         loop.ResetClock();
@@ -1221,7 +1222,7 @@ void CheckPacedLoopFrameLimit()
     }
     {
         PacedLoop adaptive;
-        adaptive.SetFrameLimit(core::kFrameLimitAdaptive);
+        adaptive.SetFrameLimit(core::clock::kFrameLimitAdaptive);
         const platform::PacedPlan plan = adaptive.BeginTick();
         CHECK((plan.vblanks == 1U && plan.present && plan.present_interval_ns > 0 &&
                plan.present_interval_ns <= 33'333'333));
@@ -1312,7 +1313,7 @@ void CheckPacedLoopFastForwardSmoothAlpha(platform::gfx::NullHostVideo& video)
     for (const unsigned speed : {2U, 3U, 4U})
     {
         platform::PacedLoop ff_loop;
-        ff_loop.SetFrameLimit(core::kFrameLimitFps60);
+        ff_loop.SetFrameLimit(core::clock::kFrameLimitFps60);
         platform::PacedPlan ff_plan = ff_loop.BeginTick(speed, false, true);
         CHECK((ff_plan.vblanks == speed && ff_plan.present));
         ff_plan.clock_plan.alpha = 0.41;
@@ -1331,7 +1332,7 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     // 60 Hz LCD: idle_present stays false, yet fractional interpolation stays active across
     // jittered and vblanks == 2 catch-up ticks instead of dropping back to Standard mode.
     platform::PacedLoop deck60;
-    deck60.SetFrameLimit(core::kFrameLimitFps60);
+    deck60.SetFrameLimit(core::clock::kFrameLimitFps60);
     const platform::PacedPlan p60 = deck60.BeginTick(1U, false, true);
     CHECK((!p60.idle_present && p60.present && p60.vblanks == 1U));
     platform::PacedPlan catchup60 = p60;
@@ -1345,7 +1346,7 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     // 90 Hz OLED: idle_present is enabled on mid-VBlank ticks and skips gracefully when the next
     // simulation VBlank is imminent or overdue so catch-up is never starved.
     platform::PacedLoop deck90;
-    deck90.SetFrameLimit(core::kFrameLimitFps90);
+    deck90.SetFrameLimit(core::clock::kFrameLimitFps90);
     const platform::PacedPlan first90 = deck90.BeginTick(1U, false, true);
     CHECK((first90.idle_present && first90.present && first90.present_interval_ns == 11'111'111));
     platform::PacedPlan mid90 = first90;
@@ -1387,8 +1388,8 @@ void CheckDecoupledExplicitRates(platform::gfx::NullHostVideo& video)
             loop.SetDecoupledRender(true);
             loop.SetFrameLimit(target_hz);
             const platform::PacedPlan plan = loop.BeginTick(1U, false, true);
-            const std::int64_t expected_ns =
-                std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz);
+            const std::int64_t expected_ns = std::llround(
+                static_cast<double>(core::clock::FrameClock::kNsPerSecond) / target_hz);
             const std::int64_t diff_ns = plan.present_interval_ns >= expected_ns
                                              ? plan.present_interval_ns - expected_ns
                                              : expected_ns - plan.present_interval_ns;
@@ -1419,7 +1420,7 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
         static_cast<int>(platform::gfx::MotionInterpolationMode::Off));
     platform::PacedLoop unlimited;
     unlimited.SetDecoupledRender(true);
-    unlimited.SetFrameLimit(core::kFrameLimitUnlimited);
+    unlimited.SetFrameLimit(core::clock::kFrameLimitUnlimited);
     const platform::PacedPlan first = unlimited.BeginTick(1U, false, true);
     CHECK((first.idle_present && first.present && first.present_interval_ns == 0 && !first.slept));
     (void)unlimited.EndTick(video, first, false, false);
@@ -1456,7 +1457,7 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
         static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
     platform::PacedLoop loop;
     loop.SetDecoupledRender(true);
-    loop.SetFrameLimit(core::kFrameLimitFps90);
+    loop.SetFrameLimit(core::clock::kFrameLimitFps90);
     const platform::PacedPlan first = loop.BeginTick(1U, false, true);
     CHECK((first.vblanks == 1U && first.present && first.idle_present));
     (void)loop.EndTick(video, first, false, false);
@@ -1498,39 +1499,39 @@ void CheckPacedLoopDecoupledRender()
 
 void CheckVsyncLock()
 {
-    core::FrameClock ntsc(core::VideoStandard::Ntsc);
+    core::clock::FrameClock ntsc(core::clock::VideoStandard::Ntsc);
     const std::int64_t vblank_ns = ntsc.VBlankDurationNs();
     const double ntsc_hz =
-        static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+        static_cast<double>(core::clock::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
     constexpr std::int64_t kTick60HzNs = 16'666'667;
     // 600 consecutive 60.00 Hz driver VSync ticks lock 1:1 with NTSC 59.826 Hz (zero sawtooth
     // drops), while mismatched refresh rates, idle interpolation, speed > 1, or stalled dt_ns
     // fall back to normal accumulator catch-up.
     for (int i = 0; i < 600; ++i)
     {
-        CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
-                                            ntsc_hz, kTick60HzNs, vblank_ns));
+        CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFollowVsync,
+                                            60.0, ntsc_hz, kTick60HzNs, vblank_ns));
         ntsc.Reset();
-        const core::StepPlan plan = ntsc.Advance(vblank_ns);
+        const core::clock::StepPlan plan = ntsc.Advance(vblank_ns);
         CHECK(plan.vblanks == 1U);
     }
-    CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitAdaptive, 59.94, ntsc_hz,
-                                        kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(false, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+    CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitAdaptive, 59.94,
+                                        ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(false, false, 1U, core::clock::kFrameLimitFollowVsync,
+                                         60.0, ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, true, 1U, core::clock::kFrameLimitFollowVsync, 60.0,
                                          ntsc_hz, kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, true, 1U, core::kFrameLimitFollowVsync, 60.0,
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 2U, core::clock::kFrameLimitFollowVsync, 60.0,
                                          ntsc_hz, kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 2U, core::kFrameLimitFollowVsync, 60.0,
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFps60, 60.0,
                                          ntsc_hz, kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFps60, 60.0, ntsc_hz,
-                                         kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 50.0,
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFollowVsync, 50.0,
                                          ntsc_hz, kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 120.0,
-                                         ntsc_hz, kTick60HzNs, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFollowVsync,
+                                         120.0, ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFollowVsync, 60.0,
                                          ntsc_hz, vblank_ns * 2, vblank_ns));
-    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::clock::kFrameLimitFollowVsync, 60.0,
                                          ntsc_hz, vblank_ns / 3, vblank_ns));
 
     // Harmonic VSync half-ratio detection for NTSC (60/90/120/150/180/240 Hz) & PAL (50/75/100 Hz).
@@ -1549,7 +1550,7 @@ void CheckVsyncLock()
     // Exact zero-drift rational stepping on 90 Hz (k=3: 2 VBlanks / 3 refreshes) & 120 Hz (k=4).
     for (const int k : {3, 4})
     {
-        core::FrameClock clk(core::VideoStandard::Ntsc);
+        core::clock::FrameClock clk(core::clock::VideoStandard::Ntsc);
         std::int64_t rem = 0;
         std::uint64_t total_vblanks = 0U;
         const int frames = k * 300;
@@ -1642,8 +1643,8 @@ void CheckDigestLogAndFnv()
     constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
     constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
     constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
-    CHECK((core::Fnv1a64(std::span<const std::uint8_t>{}) == kEmptyFnv &&
-           core::Fnv1a64(kFoobar) == kFoobarFnv));
+    CHECK((core::hash::Fnv1a64(std::span<const std::uint8_t>{}) == kEmptyFnv &&
+           core::hash::Fnv1a64(kFoobar) == kFoobarFnv));
 
     std::array<std::uint8_t, 16> ram{};
     std::array<std::uint8_t, 8> scratch{};
@@ -1653,7 +1654,8 @@ void CheckDigestLogAndFnv()
     const runtime::VBlankDigests base =
         runtime::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     const runtime::VBlankDigests empty = runtime::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
-    CHECK((base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis));
+    CHECK((base.ram != 0ULL && empty.ram == 0ULL &&
+           empty.audio_pcm == core::hash::kFnv1a64OffsetBasis));
 
     ram[7] ^= 0x01U;
     const runtime::VBlankDigests mut =
@@ -1866,7 +1868,7 @@ void CheckFriendlyCliFlagsAndHelp()
     CHECK(ApplyCliSettingOverrides(player, s, &err));
     CHECK(s.widescreen_mode == static_cast<int>(WidescreenMode::Aspect21x9));
     CHECK(s.internal_res == 3U);
-    CHECK(s.frame_limit == core::kFrameLimitFps144);
+    CHECK(s.frame_limit == core::clock::kFrameLimitFps144);
     CHECK(s.vsync_mode == platform::gfx::kVsyncAuto);
     CHECK(s.cheats.world_tier == 12);
     CHECK(s.mute_output);
@@ -1927,10 +1929,10 @@ void CheckFriendlyCliFlagsAndHelp()
     CHECK(uncapped.parse_error.empty());
     CHECK(uncapped.vanilla);
     CHECK(uncapped.save_dir == "/tmp/vanilla-saves");
-    CHECK(uncapped.frame_limit_override == core::kFrameLimitUnlimited);
+    CHECK(uncapped.frame_limit_override == core::clock::kFrameLimitUnlimited);
     Settings s3{};
     CHECK(ApplyCliSettingOverrides(uncapped, s3, &err));
-    CHECK(s3.frame_limit == core::kFrameLimitUnlimited);
+    CHECK(s3.frame_limit == core::clock::kFrameLimitUnlimited);
     CHECK(s3.widescreen_mode == static_cast<int>(WidescreenMode::Aspect32x9));
 
     CHECK(psx::ResolveSaveDir("/tmp/cfg", true, "/tmp/cli-saves") == "/tmp/cli-saves");
@@ -2245,10 +2247,10 @@ void CheckResidentImageID()
     CHECK(base_id != 0U);
     CHECK(runtime::Machine::ResidentImageID() == base_id);
 #if CORE_PLATFORM_LINUX
-    const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
+    const core::os::ProcessBinaryInfo bin_info = core::os::ReadProcessBinaryInfo();
     CHECK(bin_info.supported);
     CHECK(!bin_info.build_id.empty());
-    CHECK(core::ReadBinaryBuildID(core::MainExecutablePath()) == bin_info.build_id);
+    CHECK(core::os::ReadBinaryBuildID(core::os::MainExecutablePath()) == bin_info.build_id);
 #endif
     runtime::Machine::SetResidentImagePath("/nonexistent/bof3_missing_module.so");
     CHECK(runtime::Machine::ResidentImageID() == 0U);

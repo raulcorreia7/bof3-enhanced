@@ -62,7 +62,7 @@ constexpr std::array<const char*, kSubsystemCount> kSubsystemNames = {
 
 [[nodiscard]] const char* ReadEnvText(const char* name) noexcept
 {
-    const char* text = core::GetEnv(name);
+    const char* text = core::os::GetEnv(name);
     return text != nullptr && text[0] != '\0' ? text : nullptr;
 }
 
@@ -73,7 +73,7 @@ constexpr std::array<const char*, kSubsystemCount> kSubsystemNames = {
     {
         return fallback;
     }
-    const auto value = core::ParseInt<std::uint64_t>(text);
+    const auto value = core::string::ParseInt<std::uint64_t>(text);
     if (!value || *value == 0ULL)
     {
         return fallback;

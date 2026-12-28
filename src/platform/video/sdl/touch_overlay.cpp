@@ -2,6 +2,7 @@
 
 #include "base/log/log.h"
 #include "base/math/geometry.h"
+#include "base/math/math.h"
 #include "internal.h"
 #include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
@@ -13,7 +14,6 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -67,7 +67,7 @@ struct FragmentUbo
 };
 
 constexpr std::size_t kTriangleCorners = 3U;
-using TrianglePoints = std::array<core::Vec2, kTriangleCorners>;
+using TrianglePoints = std::array<core::math::Vec2, kTriangleCorners>;
 constexpr float kCrossStrokeScale = 2.0F;
 
 constexpr std::uint32_t kWhitePixel = 0xFFFFFFFFU;
@@ -100,7 +100,7 @@ constexpr float kFastHoldHalfWidthShare = 0.5F;
 
 [[nodiscard]] std::uint32_t ScaleColorAlpha(std::uint32_t color, float opacity) noexcept
 {
-    const float clamped = std::clamp(opacity, 0.0F, 1.0F);
+    const float clamped = core::math::Clamp(opacity, 0.0F, 1.0F);
     const auto base_alpha = static_cast<float>((color >> kAlphaByteShift) & kAlphaChannelMask);
     const auto scaled = static_cast<std::uint32_t>(std::lround(base_alpha * clamped));
     return (color & kRgbChannelMask) | (scaled << kAlphaByteShift);
@@ -122,11 +122,11 @@ constexpr float kToggleShare = 0.16F;
 constexpr float kHalf = 0.5F;
 constexpr float kTriangleBaseShare = 0.87F;
 
-core::Vec2 OnCircle(core::Vec2 centre, float radius, int segment)
+core::math::Vec2 OnCircle(core::math::Vec2 centre, float radius, int segment)
 {
     const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(segment) /
                         static_cast<float>(kCircleSegments);
-    return centre + (core::Vec2{std::cos(angle), std::sin(angle)} * radius);
+    return centre + (core::math::Vec2{std::cos(angle), std::sin(angle)} * radius);
 }
 
 bool TokenHeld(const TouchPadController& pad, PadToken token) noexcept
@@ -208,21 +208,21 @@ private:
     [[nodiscard]] bool EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index_bytes);
     void Build();
     void BuildControl(TouchControl control);
-    void Fill(const core::Rect& r, std::uint32_t color);
+    void Fill(const core::math::Rect& r, std::uint32_t color);
     void Triangle(const TrianglePoints& points, std::uint32_t color);
-    void Line(core::Vec2 from, core::Vec2 to, float width, std::uint32_t color);
-    void Disc(core::Vec2 centre, float radius, std::uint32_t color);
-    void Ring(core::Vec2 centre, float radius, float width, std::uint32_t color);
-    void Pill(const core::Rect& r, std::uint32_t color);
-    void Frame(const core::Rect& r, float width, std::uint32_t color);
-    void Face(TouchControl control, const core::Rect& r);
-    void DPad(const core::Rect& r);
-    void Shoulder(TouchControl control, const core::Rect& r);
-    void System(TouchControl control, const core::Rect& r);
-    void Toggle(const core::Rect& r);
-    void Menu(const core::Rect& r);
-    void Wheel(const core::Rect& r);
-    void FastHold(const core::Rect& r);
+    void Line(core::math::Vec2 from, core::math::Vec2 to, float width, std::uint32_t color);
+    void Disc(core::math::Vec2 centre, float radius, std::uint32_t color);
+    void Ring(core::math::Vec2 centre, float radius, float width, std::uint32_t color);
+    void Pill(const core::math::Rect& r, std::uint32_t color);
+    void Frame(const core::math::Rect& r, float width, std::uint32_t color);
+    void Face(TouchControl control, const core::math::Rect& r);
+    void DPad(const core::math::Rect& r);
+    void Shoulder(TouchControl control, const core::math::Rect& r);
+    void System(TouchControl control, const core::math::Rect& r);
+    void Toggle(const core::math::Rect& r);
+    void Menu(const core::math::Rect& r);
+    void Wheel(const core::math::Rect& r);
+    void FastHold(const core::math::Rect& r);
 
     const TouchPadController& m_pad;
     float m_opacity = 1.0F;
@@ -277,7 +277,7 @@ bool TouchOverlay::EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index
     {
         if (bytes > capacity)
         {
-            capacity = std::bit_ceil(std::max(bytes, kMinBufferBytes));
+            capacity = std::bit_ceil(core::math::Max(bytes, kMinBufferBytes));
             const SDL_GPUBufferCreateInfo info{.usage = usage, .size = capacity, .props = 0U};
             buffer.Reset(m_device, SDL_CreateGPUBuffer(m_device, &info));
             m_transfer = {};
@@ -401,7 +401,7 @@ void TouchOverlay::Build()
 {
     m_vertices.clear();
     m_indices.clear();
-    m_opacity = std::clamp(m_pad.EffectiveOpacity(), 0.0F, 1.0F);
+    m_opacity = core::math::Clamp(m_pad.EffectiveOpacity(), 0.0F, 1.0F);
     if (m_opacity <= kMinVisibleAlpha)
     {
         return;
@@ -418,7 +418,7 @@ void TouchOverlay::Build()
 
 void TouchOverlay::BuildControl(TouchControl control)
 {
-    const core::Rect& r = m_pad.Layout().Rect(control);
+    const core::math::Rect& r = m_pad.Layout().Rect(control);
     switch (control)
     {
     case TouchControl::Triangle:
@@ -457,7 +457,7 @@ void TouchOverlay::BuildControl(TouchControl control)
     }
 }
 
-void TouchOverlay::Fill(const core::Rect& r, std::uint32_t color)
+void TouchOverlay::Fill(const core::math::Rect& r, std::uint32_t color)
 {
     const std::uint32_t scaled = ScaleColorAlpha(color, m_opacity);
     const auto base = static_cast<std::uint32_t>(m_vertices.size());
@@ -475,25 +475,26 @@ void TouchOverlay::Triangle(const TrianglePoints& points, std::uint32_t color)
 {
     const std::uint32_t scaled = ScaleColorAlpha(color, m_opacity);
     const auto base = static_cast<std::uint32_t>(m_vertices.size());
-    for (const core::Vec2 p : points)
+    for (const core::math::Vec2 p : points)
     {
         m_vertices.push_back({.x = p.x, .y = p.y, .col = scaled});
     }
     m_indices.insert(m_indices.end(), {base, base + 1U, base + 2U});
 }
 
-void TouchOverlay::Line(core::Vec2 from, core::Vec2 to, float width, std::uint32_t color)
+void TouchOverlay::Line(core::math::Vec2 from, core::math::Vec2 to, float width,
+                        std::uint32_t color)
 {
-    const core::Vec2 along = to - from;
+    const core::math::Vec2 along = to - from;
     const float length = along.Length();
     if (length <= 0.0F)
     {
         return;
     }
     const std::uint32_t scaled = ScaleColorAlpha(color, m_opacity);
-    const core::Vec2 side = core::Vec2{-along.y, along.x} * (width * kHalf / length);
+    const core::math::Vec2 side = core::math::Vec2{-along.y, along.x} * (width * kHalf / length);
     const auto base = static_cast<std::uint32_t>(m_vertices.size());
-    for (const core::Vec2 p : {from + side, to + side, to - side, from - side})
+    for (const core::math::Vec2 p : {from + side, to + side, to - side, from - side})
     {
         m_vertices.push_back({.x = p.x, .y = p.y, .col = scaled});
     }
@@ -503,14 +504,14 @@ void TouchOverlay::Line(core::Vec2 from, core::Vec2 to, float width, std::uint32
     }
 }
 
-void TouchOverlay::Disc(core::Vec2 centre, float radius, std::uint32_t color)
+void TouchOverlay::Disc(core::math::Vec2 centre, float radius, std::uint32_t color)
 {
     const std::uint32_t scaled = ScaleColorAlpha(color, m_opacity);
     const auto hub = static_cast<std::uint32_t>(m_vertices.size());
     m_vertices.push_back({.x = centre.x, .y = centre.y, .col = scaled});
     for (int i = 0; i <= kCircleSegments; ++i)
     {
-        const core::Vec2 p = OnCircle(centre, radius, i);
+        const core::math::Vec2 p = OnCircle(centre, radius, i);
         m_vertices.push_back({.x = p.x, .y = p.y, .col = scaled});
         if (i > 0)
         {
@@ -520,15 +521,15 @@ void TouchOverlay::Disc(core::Vec2 centre, float radius, std::uint32_t color)
     }
 }
 
-void TouchOverlay::Ring(core::Vec2 centre, float radius, float width, std::uint32_t color)
+void TouchOverlay::Ring(core::math::Vec2 centre, float radius, float width, std::uint32_t color)
 {
     const std::uint32_t scaled = ScaleColorAlpha(color, m_opacity);
-    const float inner = std::max(0.0F, radius - width);
+    const float inner = core::math::Max(0.0F, radius - width);
     const auto base = static_cast<std::uint32_t>(m_vertices.size());
     for (int i = 0; i <= kCircleSegments; ++i)
     {
-        const core::Vec2 outer_point = OnCircle(centre, radius, i);
-        const core::Vec2 inner_point = OnCircle(centre, inner, i);
+        const core::math::Vec2 outer_point = OnCircle(centre, radius, i);
+        const core::math::Vec2 inner_point = OnCircle(centre, inner, i);
         m_vertices.push_back({.x = outer_point.x, .y = outer_point.y, .col = scaled});
         m_vertices.push_back({.x = inner_point.x, .y = inner_point.y, .col = scaled});
         if (i > 0)
@@ -539,15 +540,15 @@ void TouchOverlay::Ring(core::Vec2 centre, float radius, float width, std::uint3
     }
 }
 
-void TouchOverlay::Pill(const core::Rect& r, std::uint32_t color)
+void TouchOverlay::Pill(const core::math::Rect& r, std::uint32_t color)
 {
-    const float radius = std::min(r.W(), r.H()) * kHalf;
+    const float radius = core::math::Min(r.W(), r.H()) * kHalf;
     Fill({r.x0 + radius, r.y0, r.x1 - radius, r.y1}, color);
     Disc({r.x0 + radius, r.Centre().y}, radius, color);
     Disc({r.x1 - radius, r.Centre().y}, radius, color);
 }
 
-void TouchOverlay::Frame(const core::Rect& r, float width, std::uint32_t color)
+void TouchOverlay::Frame(const core::math::Rect& r, float width, std::uint32_t color)
 {
     Fill({r.x0, r.y0, r.x1, r.y0 + width}, color);
     Fill({r.x0, r.y1 - width, r.x1, r.y1}, color);
@@ -555,11 +556,11 @@ void TouchOverlay::Frame(const core::Rect& r, float width, std::uint32_t color)
     Fill({r.x1 - width, r.y0 + width, r.x1, r.y1 - width}, color);
 }
 
-void TouchOverlay::Face(TouchControl control, const core::Rect& r)
+void TouchOverlay::Face(TouchControl control, const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(control);
     const float size = r.W();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const float stroke = size * kStrokeShare;
     const float glyph = size * kGlyphShare;
     const std::uint32_t ink = pressed ? kPressedGlyph : kGlyph;
@@ -568,9 +569,9 @@ void TouchOverlay::Face(TouchControl control, const core::Rect& r)
     if (control == TouchControl::Triangle)
     {
         const float half = glyph * kTriangleBaseShare;
-        const core::Vec2 top = c + core::Vec2{0.0F, -glyph};
-        const core::Vec2 right = c + core::Vec2{half, glyph * kHalf};
-        const core::Vec2 left = c + core::Vec2{-half, glyph * kHalf};
+        const core::math::Vec2 top = c + core::math::Vec2{0.0F, -glyph};
+        const core::math::Vec2 right = c + core::math::Vec2{half, glyph * kHalf};
+        const core::math::Vec2 left = c + core::math::Vec2{-half, glyph * kHalf};
         Line(top, right, stroke, ink);
         Line(right, left, stroke, ink);
         Line(left, top, stroke, ink);
@@ -585,23 +586,23 @@ void TouchOverlay::Face(TouchControl control, const core::Rect& r)
     }
     else
     {
-        Line(c + core::Vec2{-glyph, -glyph}, c + core::Vec2{glyph, glyph}, stroke, ink);
-        Line(c + core::Vec2{-glyph, glyph}, c + core::Vec2{glyph, -glyph}, stroke, ink);
+        Line(c + core::math::Vec2{-glyph, -glyph}, c + core::math::Vec2{glyph, glyph}, stroke, ink);
+        Line(c + core::math::Vec2{-glyph, glyph}, c + core::math::Vec2{glyph, -glyph}, stroke, ink);
     }
 }
 
-void TouchOverlay::DPad(const core::Rect& r)
+void TouchOverlay::DPad(const core::math::Rect& r)
 {
     const float arm = r.W() * kArmShare;
     const float tip = arm * kArrowShare;
     const float spread = 2.0F * tip;
-    const core::Rect hub{r.x0 + arm, r.y0 + arm, r.x1 - arm, r.y1 - arm};
-    const core::Vec2 c = r.Centre();
+    const core::math::Rect hub{r.x0 + arm, r.y0 + arm, r.x1 - arm, r.y1 - arm};
+    const core::math::Vec2 c = r.Centre();
 
     struct Arm
     {
         PadToken token;
-        core::Rect rect;
+        core::math::Rect rect;
         TrianglePoints arrow;
     };
 
@@ -629,17 +630,17 @@ void TouchOverlay::DPad(const core::Rect& r)
     }
 }
 
-void TouchOverlay::Shoulder(TouchControl control, const core::Rect& r)
+void TouchOverlay::Shoulder(TouchControl control, const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(control);
     const float size = r.H();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const std::uint32_t ink = pressed ? kPressedGlyph : kGlyph;
     Pill(r, pressed ? kPressedPlate : kPlate);
     const float radius = size * kDotShare;
     if (control == TouchControl::L2 || control == TouchControl::R2)
     {
-        const core::Vec2 apart{size * kDotSpacingShare * kHalf, 0.0F};
+        const core::math::Vec2 apart{size * kDotSpacingShare * kHalf, 0.0F};
         Disc(c - apart, radius, ink);
         Disc(c + apart, radius, ink);
     }
@@ -651,11 +652,11 @@ void TouchOverlay::Shoulder(TouchControl control, const core::Rect& r)
     Line({r.x0 + (size * kHalf), r.y1 - edge}, {r.x1 - (size * kHalf), r.y1 - edge}, edge, kEdge);
 }
 
-void TouchOverlay::System(TouchControl control, const core::Rect& r)
+void TouchOverlay::System(TouchControl control, const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(control);
     const float size = r.H();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const std::uint32_t ink = pressed ? kPressedGlyph : kGlyph;
     Pill(r, pressed ? kPressedPlate : kPlate);
     if (control == TouchControl::Start)
@@ -664,35 +665,37 @@ void TouchOverlay::System(TouchControl control, const core::Rect& r)
         Triangle({{{c.x - half, c.y - half}, {c.x + half, c.y}, {c.x - half, c.y + half}}}, ink);
         return;
     }
-    const core::Vec2 extent{size * kSelectWidthShare, size * kSelectHeightShare * kHalf};
-    const core::Vec2 shift{size * kSelectOffsetShare, size * kSelectOffsetShare};
+    const core::math::Vec2 extent{size * kSelectWidthShare, size * kSelectHeightShare * kHalf};
+    const core::math::Vec2 shift{size * kSelectOffsetShare, size * kSelectOffsetShare};
     const float stroke = size * kEdgeShare;
-    for (const core::Vec2 centre : {c - shift, c + shift})
+    for (const core::math::Vec2 centre : {c - shift, c + shift})
     {
-        const core::Vec2 lo = centre - extent;
-        const core::Vec2 hi = centre + extent;
+        const core::math::Vec2 lo = centre - extent;
+        const core::math::Vec2 hi = centre + extent;
         Frame({lo.x, lo.y, hi.x, hi.y}, stroke, ink);
     }
 }
 
-void TouchOverlay::Toggle(const core::Rect& r)
+void TouchOverlay::Toggle(const core::math::Rect& r)
 {
     const float size = r.H();
     const float half = size * kToggleShare;
     const float stroke = size * kEdgeShare;
     const bool shown = m_pad.Shown();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     Pill(r, shown ? kPlate : kHiddenPlate);
     const std::uint32_t ink = shown ? kGlyph : kHiddenGlyph;
-    Line(c - core::Vec2{half, 0.0F}, c + core::Vec2{half, 0.0F}, stroke * kCrossStrokeScale, ink);
-    Line(c - core::Vec2{0.0F, half}, c + core::Vec2{0.0F, half}, stroke * kCrossStrokeScale, ink);
+    Line(c - core::math::Vec2{half, 0.0F}, c + core::math::Vec2{half, 0.0F},
+         stroke * kCrossStrokeScale, ink);
+    Line(c - core::math::Vec2{0.0F, half}, c + core::math::Vec2{0.0F, half},
+         stroke * kCrossStrokeScale, ink);
 }
 
-void TouchOverlay::Menu(const core::Rect& r)
+void TouchOverlay::Menu(const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(TouchControl::Menu);
     const float size = r.H();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const float stroke = size * kEdgeShare;
     const float bar_half = size * kToggleShare;
     const float bar_gap = size * kMenuBarGapShare;
@@ -704,11 +707,11 @@ void TouchOverlay::Menu(const core::Rect& r)
     }
 }
 
-void TouchOverlay::Wheel(const core::Rect& r)
+void TouchOverlay::Wheel(const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(TouchControl::Wheel);
     const float size = r.H();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const float stroke = size * kEdgeShare;
     Pill(r, pressed ? kPressedPlate : kPlate);
     const std::uint32_t ink = pressed ? kPressedGlyph : kGlyph;
@@ -716,11 +719,11 @@ void TouchOverlay::Wheel(const core::Rect& r)
     Disc(c, stroke, ink);
 }
 
-void TouchOverlay::FastHold(const core::Rect& r)
+void TouchOverlay::FastHold(const core::math::Rect& r)
 {
     const bool pressed = m_pad.Pressed(TouchControl::FastHold);
     const float size = r.H();
-    const core::Vec2 c = r.Centre();
+    const core::math::Vec2 c = r.Centre();
     const float half = size * kStartShare;
     const float shift = half * kFastHoldShiftShare;
     const float tip_half = half * kFastHoldHalfWidthShare;

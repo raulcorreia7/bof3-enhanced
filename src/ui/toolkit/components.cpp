@@ -76,11 +76,11 @@ void DrawStepperSlider(const Canvas& c, const StepperValueSpec& spec, float cy,
     {
         return;
     }
-    const float frac = core::Clamp(spec.slider_fraction, 0.0F, 1.0F);
+    const float frac = core::math::Clamp(spec.slider_fraction, 0.0F, 1.0F);
     DrawSliderTrack(c, spec.track, frac, ui_theme, spec.alpha);
     const float radius = std::min(spec.track.H(), spec.track.W() * kComponentsHalf);
-    const float x = core::Clamp(spec.track.x0 + (spec.track.W() * frac), spec.track.x0 + radius,
-                                spec.track.x1 - radius);
+    const float x = core::math::Clamp(spec.track.x0 + (spec.track.W() * frac),
+                                      spec.track.x0 + radius, spec.track.x1 - radius);
     const Color4 outer = spec.editing || spec.focused ? ui_theme.accent : ui_theme.rail;
     c.CircleFilled({x, cy}, radius, Color(outer, spec.alpha));
     c.CircleFilled({x, cy}, radius * kThumbFillScale, Color(ui_theme.text_primary, spec.alpha));
@@ -447,7 +447,7 @@ void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const ui::UIT
     const float radius = std::min(spec.radius, spec.bar.H() * kCardHalf);
     c.Fill(spec.bar, Color(ui_theme.border, spec.alpha), radius);
     const float fraction =
-        spec.indeterminate ? kIndeterminateFraction : std::clamp(spec.fraction, 0.0F, 1.0F);
+        spec.indeterminate ? kIndeterminateFraction : core::math::Clamp(spec.fraction, 0.0F, 1.0F);
     if (fraction > 0.0F)
     {
         const Rect fill{spec.bar.x0, spec.bar.y0, spec.bar.x0 + (spec.bar.W() * fraction),

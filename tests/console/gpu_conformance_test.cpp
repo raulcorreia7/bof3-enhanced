@@ -68,7 +68,7 @@ TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
     TransferWords readback{};
     video->StoreImage(kRect, readback.data());
     const auto pixels = std::bit_cast<Pixels>(readback);
-    const auto hash = core::Fnv1a64Le16<std::uint16_t>(pixels);
+    const auto hash = core::hash::Fnv1a64Le16<std::uint16_t>(pixels);
     // Player ed18744 GPUREAD after GP0 A0, E3/E4/E5, two 68 packets and C0.
     constexpr Pixels kExpected{1, 0x305F, 3, 4, 5, 6};
     constexpr std::uint64_t kExpectedHash = 0x6B9A29680526A4C7ULL;
@@ -2149,7 +2149,7 @@ int RunGPUConformanceSlice(const char* filter, const char* label)
     platform::gfx::RegisterTextureUpscaler();
     platform::SetHeadlessMode(true);
     const std::optional<platform::RendererMode> prev_renderer = platform::PreferredRenderer();
-    const char* env_renderer = core::GetEnv("BOF3_RENDERER");
+    const char* env_renderer = core::os::GetEnv("BOF3_RENDERER");
     const bool override_renderer =
         !prev_renderer.has_value() && (env_renderer == nullptr || env_renderer[0] == '\0');
     if (override_renderer)

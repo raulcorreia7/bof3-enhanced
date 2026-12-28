@@ -534,7 +534,7 @@ const ConditionField* FindConditionField(const std::array<ConditionField, N>& ta
 
 bool EvaluateTerm(std::string_view term, const SettingConditionContext& context) noexcept
 {
-    term = core::TrimAscii(term);
+    term = core::string::TrimAscii(term);
     if (term.empty())
     {
         return true;
@@ -542,7 +542,7 @@ bool EvaluateTerm(std::string_view term, const SettingConditionContext& context)
     const bool negate = term.front() == '!';
     if (negate)
     {
-        term = core::TrimAscii(term.substr(1U));
+        term = core::string::TrimAscii(term.substr(1U));
     }
     bool value = false;
     if (term == "always")
@@ -820,7 +820,7 @@ const SettingDependencyRule* FindDependencyRule(std::string_view id) noexcept
 bool EvaluateSettingCondition(std::string_view expression,
                               const SettingConditionContext& context) noexcept
 {
-    expression = core::TrimAscii(expression);
+    expression = core::string::TrimAscii(expression);
     if (expression.empty())
     {
         return true;

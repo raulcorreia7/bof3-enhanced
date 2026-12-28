@@ -1,4 +1,5 @@
 #include "base/build_info.h"
+#include "base/math/math.h"
 #include "base/text/strings.h"
 #include "engine/settings/options.h"
 #include "runtime/dev_room.h"
@@ -24,7 +25,7 @@ using namespace runtime;
 
 std::string Lower(std::string_view text)
 {
-    return core::LowerAscii(text);
+    return core::string::LowerAscii(text);
 }
 
 int PaletteBitDepth(int palette_mode)
@@ -210,9 +211,9 @@ void RebuildVisible(DevRoomState& st)
         st.list_scroll = 0;
         return;
     }
-    st.list_cursor = std::clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
+    st.list_cursor = core::math::Clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
     const int max_scroll = std::max(0, static_cast<int>(st.visible.size()) - kDevRoomVisibleRows);
-    st.list_scroll = std::clamp(st.list_scroll, 0, max_scroll);
+    st.list_scroll = core::math::Clamp(st.list_scroll, 0, max_scroll);
 }
 
 void KeepCursorVisible(DevRoomState& st)
@@ -222,7 +223,7 @@ void KeepCursorVisible(DevRoomState& st)
         st.list_scroll = 0;
         return;
     }
-    st.list_cursor = std::clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
+    st.list_cursor = core::math::Clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
     if (st.list_cursor < st.list_scroll)
     {
         st.list_scroll = st.list_cursor;
@@ -232,7 +233,7 @@ void KeepCursorVisible(DevRoomState& st)
         st.list_scroll = st.list_cursor - kDevRoomVisibleRows + 1;
     }
     const int max_scroll = std::max(0, static_cast<int>(st.visible.size()) - kDevRoomVisibleRows);
-    st.list_scroll = std::clamp(st.list_scroll, 0, max_scroll);
+    st.list_scroll = core::math::Clamp(st.list_scroll, 0, max_scroll);
 }
 
 bool ResolveExtension(const runtime::DevRoom& svc, int provider_index, int record_index,
@@ -630,7 +631,7 @@ void SelectFlagRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomR
         st.details.emplace_back(flag.label);
         const int max_kind = static_cast<int>(kFlagKinds.size()) - 1;
         st.details.emplace_back(
-            kFlagKinds[static_cast<std::size_t>(std::clamp(flag.kind, 0, max_kind))]);
+            kFlagKinds[static_cast<std::size_t>(core::math::Clamp(flag.kind, 0, max_kind))]);
         st.details.push_back(std::format("Bit {}  State: {}  (flag {})", flag.bit,
                                          flag.value ? "set" : "clear", row.id));
     }
@@ -1142,7 +1143,7 @@ void RefreshSelection(DevRoomState& st, const runtime::DevRoom& svc)
         st.details.emplace_back(st.search.empty() ? "No entries." : "No matches.");
         return;
     }
-    st.list_cursor = std::clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
+    st.list_cursor = core::math::Clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
     const DevRoomRow& row =
         st.rows[static_cast<std::size_t>(st.visible[static_cast<std::size_t>(st.list_cursor)])];
     if (row.extension >= 0)
@@ -1173,7 +1174,7 @@ void RefreshAll(DevRoomState& st, const runtime::DevRoom& svc)
 
 void ChangeTab(DevRoomState& st, int delta, const runtime::DevRoom& svc)
 {
-    const int room = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
+    const int room = core::math::Clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const auto tabs = TabsForRoom(room);
     const int count = CountRoomTabs(tabs);
     if (count <= 0)
@@ -1244,7 +1245,7 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
     const int action_cursor = st.action_cursor;
     RefreshSelection(st, svc);
     st.action_cursor =
-        std::clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
+        core::math::Clamp(action_cursor, 0, std::max(0, static_cast<int>(st.actions.size()) - 1));
 }
 
 ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const DevRoomRow& row,
@@ -1267,7 +1268,8 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
             "Off", "Silhouette", "Translucent", "Contour", "Watercolor", "Soft Window",
         };
         const int count = static_cast<int>(kRevealLabels.size());
-        const int current = std::clamp(ov.cfg.host.settings->battle_occlusion_reveal, 0, count - 1);
+        const int current =
+            core::math::Clamp(ov.cfg.host.settings->battle_occlusion_reveal, 0, count - 1);
         const int next = (current + 1) % count;
         ov.cfg.host.settings->battle_occlusion_reveal = next;
         st.result = std::format("Battle occlusion reveal: {}",

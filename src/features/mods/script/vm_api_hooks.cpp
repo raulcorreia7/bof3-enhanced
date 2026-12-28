@@ -436,6 +436,34 @@ int LuaModsCall(lua_State* state)
     return 1;
 }
 
+int LuaModsHasExport(lua_State* state)
+{
+    const auto& self = VmImpl::Self(state);
+    const std::string_view target = VmImpl::Text(state, kMinArgIdx);
+    const std::string_view name = VmImpl::Text(state, kSecondArgIdx);
+    const bool found = self.m_export_query && self.m_export_query(target, name);
+    lua_pushboolean(state, found ? 1 : 0);
+    return 1;
+}
+
+int LuaModsListExports(lua_State* state)
+{
+    const auto& self = VmImpl::Self(state);
+    const std::string_view target = VmImpl::Text(state, kMinArgIdx);
+    lua_newtable(state);
+    if (!self.m_export_list)
+    {
+        return 1;
+    }
+    int idx = 1;
+    for (const auto& name : self.m_export_list(target))
+    {
+        lua_pushlstring(state, name.data(), name.size());
+        lua_rawseti(state, -2, idx++);
+    }
+    return 1;
+}
+
 int LuaModsReadAsset(lua_State* state)
 {
     const auto& self = VmImpl::Self(state);
@@ -1219,6 +1247,8 @@ void VmImpl::RegisterModsOnThread(lua_State* thread)
         luaL_Reg{"mods", LuaModsList},
         luaL_Reg{"export", LuaModsExport},
         luaL_Reg{"call", LuaModsCall},
+        luaL_Reg{"has_export", LuaModsHasExport},
+        luaL_Reg{"list_exports", LuaModsListExports},
         luaL_Reg{"read_asset", LuaModsReadAsset},
         luaL_Reg{"list_assets", LuaModsListAssets},
         luaL_Reg{nullptr, nullptr},

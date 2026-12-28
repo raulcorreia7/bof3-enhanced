@@ -5,7 +5,7 @@
 #include <span>
 #include <string>
 
-namespace core
+namespace core::os
 {
 
 struct NativeFileWatch::Impl
@@ -69,4 +69,4 @@ bool NativeFileWatch::CheckDirty(const std::filesystem::path& path,
     return m_impl->CheckDirty(path, extensions, is_directory, recursive, needs_rewatch);
 }
 
-} // namespace core
+} // namespace core::os

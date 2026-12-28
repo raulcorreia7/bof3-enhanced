@@ -155,7 +155,7 @@ bool DiskWorker::EnqueueAtomicWrite(std::filesystem::path path, std::vector<std:
     if (run_sync)
     {
         std::string error;
-        if (!core::WriteFileAtomic(path, bytes, &error))
+        if (!core::fs::WriteFileAtomic(path, bytes, &error))
         {
             core::Log::Warn("disk", "{}", error);
             return false;
@@ -253,7 +253,7 @@ void DiskWorker::Impl::ExecuteJob(const Job& job)
     if (!job.atomic_path.empty())
     {
         std::string error;
-        if (!core::WriteFileAtomic(job.atomic_path, job.atomic_bytes, &error))
+        if (!core::fs::WriteFileAtomic(job.atomic_path, job.atomic_bytes, &error))
         {
             core::Log::Warn("disk", "{}", error);
         }
@@ -295,7 +295,7 @@ bool DiskWorker::Impl::WaitForJobLocked(std::unique_lock<std::mutex>& lock)
 
 void DiskWorker::Impl::WorkerLoop()
 {
-    core::ConfigureCurrentThreadForBackground();
+    core::os::ConfigureCurrentThreadForBackground();
     std::unique_lock lock(mutex);
     while (WaitForJobLocked(lock))
     {

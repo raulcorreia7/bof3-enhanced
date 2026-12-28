@@ -3,6 +3,8 @@
 #include "base/fs/fs.h"
 #include "base/math/math.h"
 #include "base/text/strings.h"
+#include "base/text/utf8.h"
+#include "base/toml/toml.h"
 #include "engine/input/keybindings.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu.h"
@@ -24,7 +26,6 @@
 #include <format>
 #include <set>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -141,12 +142,12 @@ int NavDelta(NavMask fired, NavKey neg, NavKey pos) noexcept
 
 bool IsMarkdownExtension(const std::filesystem::path& p)
 {
-    return core::LowerAscii(p.extension().string()) == ".md";
+    return core::string::LowerAscii(p.extension().string()) == ".md";
 }
 
 bool IsGuideExtension(const std::filesystem::path& p)
 {
-    const std::string ext = core::LowerAscii(p.extension().string());
+    const std::string ext = core::string::LowerAscii(p.extension().string());
     return ext == ".txt" || ext == ".md";
 }
 
@@ -197,7 +198,7 @@ std::vector<std::string> SplitTextToLines(std::string_view text)
 
 std::string LowerCaseCopy(std::string_view s)
 {
-    return core::LowerAscii(s);
+    return core::string::LowerAscii(s);
 }
 
 bool LineMatchesQuery(std::string_view line, std::string_view lower_query)
@@ -214,7 +215,7 @@ std::string ActiveDocKey(const PocketGuideState& st)
     if (st.tab == PocketGuideTab::Codex)
     {
         const int idx =
-            core::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         return std::string("codex:") +
                std::string(kCodexSections[static_cast<std::size_t>(idx)].id);
     }
@@ -222,7 +223,7 @@ std::string ActiveDocKey(const PocketGuideState& st)
     {
         return "local:<empty>";
     }
-    const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
+    const int idx = core::math::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
     return std::string("file:") + st.files[static_cast<std::size_t>(idx)].path.string();
 }
 
@@ -264,7 +265,7 @@ void LoadActiveRawLines(PocketGuideState& st)
     if (st.tab == PocketGuideTab::Codex)
     {
         const int idx =
-            core::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         const auto& sec = kCodexSections[static_cast<std::size_t>(idx)];
         st.raw_lines.reserve(sec.lines.size());
         for (const std::string_view line : sec.lines)
@@ -281,9 +282,9 @@ void LoadActiveRawLines(PocketGuideState& st)
         LoadEmptyLocalGuideHelp(st);
         return;
     }
-    const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
+    const int idx = core::math::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
     const auto& entry = st.files[static_cast<std::size_t>(idx)];
-    const auto bytes = core::ReadFileBytes(entry.path);
+    const auto bytes = core::fs::ReadFileBytes(entry.path);
     if (!bytes)
     {
         st.raw_lines = {"Could not read guide file:", entry.path.string()};
@@ -370,7 +371,7 @@ void RecordBookmarkState(PocketGuideState& st)
     st.bookmarks.last_codex_section = st.codex_section;
     if (!st.files.empty())
     {
-        const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
+        const int idx = core::math::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
         const std::string& name = st.files[static_cast<std::size_t>(idx)].name;
         st.bookmarks.last_file = name;
         SetFileScroll(st.bookmarks.file_scroll, name, st.file_scroll);
@@ -414,7 +415,7 @@ void ScanGuideDirectory(const std::filesystem::path& dir, std::set<std::filesyst
                         std::vector<LocalGuideEntry>& out)
 {
     std::error_code ec;
-    if (dir.empty() || !std::filesystem::is_directory(dir, ec) || ec)
+    if (dir.empty() || !core::fs::IsDirectory(dir))
     {
         return;
     }
@@ -668,7 +669,7 @@ GuideBookmarks LoadGuideBookmarks(const std::filesystem::path& file)
     {
         return out;
     }
-    const auto bytes = core::ReadFileBytes(file);
+    const auto bytes = core::fs::ReadFileBytes(file);
     if (!bytes)
     {
         return out;
@@ -682,12 +683,12 @@ GuideBookmarks LoadGuideBookmarks(const std::filesystem::path& file)
     const toml::table& root = parsed.table();
     if (const auto v = root["last_tab"].value<std::int64_t>())
     {
-        out.last_tab = core::Clamp(static_cast<int>(*v), 0, 1);
+        out.last_tab = core::math::Clamp(static_cast<int>(*v), 0, 1);
     }
     if (const auto v = root["last_codex_section"].value<std::int64_t>())
     {
         out.last_codex_section =
-            core::Clamp(static_cast<int>(*v), 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(static_cast<int>(*v), 0, static_cast<int>(kCodexSections.size()) - 1);
     }
     if (const auto v = root["last_file"].value<std::string>())
     {
@@ -712,21 +713,31 @@ bool SaveGuideBookmarks(const std::filesystem::path& file, const GuideBookmarks&
     {
         return false;
     }
-    toml::table root;
-    root.insert("last_tab", bookmarks.last_tab);
-    root.insert("last_codex_section", bookmarks.last_codex_section);
-    root.insert("last_file", bookmarks.last_file);
-    toml::table marks;
-    for (const auto& [name, line] : bookmarks.file_scroll)
+    constexpr std::size_t kBookmarkHeaderReserve = 128U;
+    constexpr std::size_t kBookmarkEntryReserve = 32U;
+    std::string content;
+    content.reserve(kBookmarkHeaderReserve +
+                    (bookmarks.file_scroll.size() * kBookmarkEntryReserve));
+    content.append("last_codex_section = ");
+    core::string::AppendInt(content, bookmarks.last_codex_section);
+    content.append("\nlast_file = ");
+    core::toml::AppendString(content, bookmarks.last_file);
+    content.append("\nlast_tab = ");
+    core::string::AppendInt(content, bookmarks.last_tab);
+    content.push_back('\n');
+    if (!bookmarks.file_scroll.empty())
     {
-        marks.insert(name, line);
+        content.append("\n[bookmarks]\n");
+        for (const auto& [name, line] : bookmarks.file_scroll)
+        {
+            core::toml::AppendKey(content, name);
+            content.append(" = ");
+            core::string::AppendInt(content, line);
+            content.push_back('\n');
+        }
     }
-    root.insert("bookmarks", std::move(marks));
-    std::ostringstream oss;
-    oss << root << '\n';
-    const std::string content = oss.str();
     const auto* ptr = reinterpret_cast<const std::uint8_t*>(content.data());
-    return core::WriteFileAtomic(file, std::span<const std::uint8_t>(ptr, content.size()));
+    return core::fs::WriteFileAtomic(file, std::span<const std::uint8_t>(ptr, content.size()));
 }
 
 void PocketGuideState::Open(std::vector<std::filesystem::path> dirs,
@@ -738,8 +749,8 @@ void PocketGuideState::Open(std::vector<std::filesystem::path> dirs,
     {
         bookmarks = LoadGuideBookmarks(bookmarks_path);
         tab = bookmarks.last_tab == 1 ? PocketGuideTab::LocalGuides : PocketGuideTab::Codex;
-        codex_section = core::Clamp(bookmarks.last_codex_section, 0,
-                                    static_cast<int>(kCodexSections.size()) - 1);
+        codex_section = core::math::Clamp(bookmarks.last_codex_section, 0,
+                                          static_cast<int>(kCodexSections.size()) - 1);
         initialized = true;
     }
     RescanLocalGuides();
@@ -836,7 +847,7 @@ void PocketGuideState::CloseReader()
 
 void PocketGuideState::SelectCodexSection(int index)
 {
-    const int clamped = core::Clamp(index, 0, static_cast<int>(kCodexSections.size()) - 1);
+    const int clamped = core::math::Clamp(index, 0, static_cast<int>(kCodexSections.size()) - 1);
     if (clamped == codex_section && tab == PocketGuideTab::Codex)
     {
         return;
@@ -858,7 +869,7 @@ void PocketGuideState::SelectFile(int index)
         return;
     }
     RecordBookmarkState(*this);
-    const int clamped = core::Clamp(index, 0, static_cast<int>(files.size()) - 1);
+    const int clamped = core::math::Clamp(index, 0, static_cast<int>(files.size()) - 1);
     file_index = clamped;
     const std::string& name = files[static_cast<std::size_t>(clamped)].name;
     file_scroll = FindFileScroll(bookmarks.file_scroll, name);
@@ -895,7 +906,7 @@ void PocketGuideState::StepSearchMatch(int delta)
     }
     else
     {
-        search_cursor = core::PosMod(search_cursor + delta, count);
+        search_cursor = core::math::PosMod(search_cursor + delta, count);
     }
     SetCurrentScroll(std::max(0, search_matches[static_cast<std::size_t>(search_cursor)] - 2));
 }
@@ -969,16 +980,32 @@ void LayoutPocketGuideHeader(PocketGuideLayout& lay, const PocketGuideState& st,
                        lay.header.y1};
         return;
     }
-    const float back_w = f * kBackWidthEm;
+    const float avail_w = lay.header.W();
+    float back_w = f * kBackWidthEm;
+    float btn_w = f * kMatchBtnEm;
+    const float desired_search_w = std::max(kMinSearchW, avail_w * kSearchFrac);
+    const float min_controls_w = back_w + (btn_w * 2.0F) + (gap * 3.0F);
+    float search_w = desired_search_w;
+    if (min_controls_w + kMinSearchW > avail_w)
+    {
+        const float max_non_search =
+            std::max(0.0F, avail_w - (gap * 3.0F) - std::min(kMinSearchW, avail_w * 0.45F));
+        const float raw_non_search = back_w + (btn_w * 2.0F);
+        if (raw_non_search > 0.0F)
+        {
+            const float scale = std::min(1.0F, max_non_search / raw_non_search);
+            back_w *= scale;
+            btn_w *= scale;
+        }
+        search_w = std::max(1.0F, avail_w - back_w - (btn_w * 2.0F) - (gap * 3.0F));
+    }
     lay.back_btn = {lay.header.x0, lay.header.y0, lay.header.x0 + back_w, lay.header.y1};
-    const float btn_w = f * kMatchBtnEm;
     lay.match_next = {lay.header.x1 - btn_w, lay.header.y0, lay.header.x1, lay.header.y1};
     lay.match_prev = {lay.match_next.x0 - gap - btn_w, lay.header.y0, lay.match_next.x0 - gap,
                       lay.header.y1};
-    const float search_w = std::max(kMinSearchW, lay.header.W() * kSearchFrac);
-    const float search_x0 = std::max(lay.back_btn.x1 + gap, lay.match_prev.x0 - gap - search_w);
-    lay.search_bar = {search_x0, lay.header.y0, std::max(search_x0, lay.match_prev.x0 - gap),
-                      lay.header.y1};
+    const float search_right = std::max(lay.back_btn.x1 + gap, lay.match_prev.x0 - gap);
+    const float search_x0 = std::max(lay.back_btn.x1 + gap, search_right - search_w);
+    lay.search_bar = {search_x0, lay.header.y0, std::max(search_x0, search_right), lay.header.y1};
     lay.breadcrumb = {lay.back_btn.x1 + pad, lay.header.y0,
                       std::max(lay.back_btn.x1 + pad, lay.search_bar.x0 - pad), lay.header.y1};
 }
@@ -994,7 +1021,8 @@ void LayoutPocketGuideSidebarRows(PocketGuideLayout& lay, const PocketGuideState
     const float step_h = row_h + gap;
     const int side_count = SidebarCount(st);
     const int side_vis = std::max(1, static_cast<int>((lay.sidebar.H() + gap) / step_h));
-    const int side_start = core::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
+    const int side_start =
+        core::math::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
     lay.sidebar_rows.reserve(static_cast<std::size_t>(std::min(side_count, side_vis)));
     float ry = lay.sidebar.y0 + kSidebarInsetPx;
     for (int i = side_start; i < side_count && ry + row_h <= lay.sidebar.y1; ++i)
@@ -1023,7 +1051,9 @@ bool ApplySearchEdits(PocketGuideState& st, const TextInputEvent& text_ev)
     bool changed = false;
     if (text_ev.backspace && !st.search_query.empty())
     {
-        st.search_query.pop_back();
+        std::string_view text = st.search_query;
+        core::string::RemoveLastUTF8Codepoint(text);
+        st.search_query.resize(text.size());
         changed = true;
     }
     for (const char ch : text_ev.text)
@@ -1063,7 +1093,7 @@ bool HandlePocketGuideSearchInput(PocketGuideState& st, const PocketGuideLayout&
     {
         st.search_active = false;
     }
-    st.SetCurrentScroll(core::Clamp(st.CurrentScroll(), 0, max_scroll));
+    st.SetCurrentScroll(core::math::Clamp(st.CurrentScroll(), 0, max_scroll));
     return false;
 }
 
@@ -1091,9 +1121,10 @@ void HandleIndexMouseAndWheel(PocketGuideState& st, const PocketGuideLayout& lay
     {
         const int delta =
             static_cast<int>(std::lround(-mouse.wheel * static_cast<float>(kWheelLines)));
-        st.sidebar_scroll = core::Clamp(st.sidebar_scroll + delta, 0, side_count - side_vis);
+        st.sidebar_scroll = core::math::Clamp(st.sidebar_scroll + delta, 0, side_count - side_vis);
     }
-    const int side_start = core::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
+    const int side_start =
+        core::math::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
     for (std::size_t i = 0U; i < lay.sidebar_rows.size(); ++i)
     {
         const int idx = side_start + static_cast<int>(i);
@@ -1116,7 +1147,7 @@ void HandleIndexNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask 
 {
     if (const int tab_dir = NavDelta(nav_fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
     {
-        const int next = core::PosMod(static_cast<int>(st.tab) + tab_dir, 2);
+        const int next = core::math::PosMod(static_cast<int>(st.tab) + tab_dir, 2);
         st.SelectTab(next == 0 ? PocketGuideTab::Codex : PocketGuideTab::LocalGuides);
         EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return;
@@ -1129,10 +1160,10 @@ void HandleIndexNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask 
     const int side_vis = std::max(1, static_cast<int>(lay.sidebar_rows.size()));
     if (const int dir = NavDelta(nav_fired, NavKey::Up, NavKey::Down); dir != 0)
     {
-        const int cur = core::PosMod(SidebarSelectedIndex(st) + dir, side_count);
+        const int cur = core::math::PosMod(SidebarSelectedIndex(st) + dir, side_count);
         SelectSidebarItem(st, cur, lay.wrap_cols);
-        st.sidebar_scroll = core::Clamp(st.sidebar_scroll, std::max(0, cur - side_vis + 1),
-                                        std::min(cur, std::max(0, side_count - side_vis)));
+        st.sidebar_scroll = core::math::Clamp(st.sidebar_scroll, std::max(0, cur - side_vis + 1),
+                                              std::min(cur, std::max(0, side_count - side_vis)));
         EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     else if (HasNav(nav_fired, NavKey::Confirm) || HasNav(nav_fired, NavKey::Right))
@@ -1237,14 +1268,14 @@ std::string ActiveReaderBreadcrumb(const PocketGuideState& st)
     if (st.tab == PocketGuideTab::Codex)
     {
         const int idx =
-            core::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         return std::format("BOF3 Codex > {}", kCodexSections[static_cast<std::size_t>(idx)].title);
     }
     if (st.files.empty())
     {
         return "Local Guides";
     }
-    const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
+    const int idx = core::math::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
     return std::format("Local Guides > {}", st.files[static_cast<std::size_t>(idx)].name);
 }
 
@@ -1307,7 +1338,7 @@ void DrawGuideReaderHeader(const Canvas& c, const PocketGuideState& st,
     if (st.tab == PocketGuideTab::Codex && !kCodexSections.empty())
     {
         const int idx =
-            core::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         const CodexSection& sec = kCodexSections[static_cast<std::size_t>(idx)];
         crumb_color = CodexCategoryColor(sec.category, ui_theme);
         const float mid_y = lay.breadcrumb.y0 + (lay.breadcrumb.H() * kHalf);
@@ -1356,7 +1387,7 @@ BannerInfo ResolveSummaryBannerInfo(const PocketGuideState& st, const ui::UIThem
     if (st.tab == PocketGuideTab::Codex)
     {
         const int idx =
-            core::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
+            core::math::Clamp(st.codex_section, 0, static_cast<int>(kCodexSections.size()) - 1);
         const CodexSection& sec = kCodexSections[static_cast<std::size_t>(idx)];
         info.badge = CodexCategoryLabel(sec.category);
         info.cat_color = CodexCategoryColor(sec.category, ui_theme);
@@ -1366,7 +1397,7 @@ BannerInfo ResolveSummaryBannerInfo(const PocketGuideState& st, const ui::UIThem
     }
     if (!st.files.empty())
     {
-        const int idx = core::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
+        const int idx = core::math::Clamp(st.file_index, 0, static_cast<int>(st.files.size()) - 1);
         const LocalGuideEntry& entry = st.files[static_cast<std::size_t>(idx)];
         info.title = entry.name;
         info.subtitle = entry.path.string();
@@ -1540,7 +1571,8 @@ void DrawPocketGuideIndex(const Canvas& c, const PocketGuideState& st, const Poc
     const int side_count = SidebarCount(st);
     const int side_sel = SidebarSelectedIndex(st);
     const int side_vis = std::max(1, static_cast<int>(lay.sidebar_rows.size()));
-    const int side_start = core::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
+    const int side_start =
+        core::math::Clamp(st.sidebar_scroll, 0, std::max(0, side_count - side_vis));
     c.PushClipRect(lay.sidebar, true);
     if (side_count == 0)
     {
@@ -1647,7 +1679,7 @@ void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const Pocket
     }
     const int md_total = static_cast<int>(md_lay.lines.size());
     const int md_max = st.MaxScroll(lay.visible_lines);
-    const int md_scroll = core::Clamp(scroll, 0, md_max);
+    const int md_scroll = core::math::Clamp(scroll, 0, md_max);
     const float scroll_y = std::cmp_less(md_scroll, md_lay.lines.size())
                                ? md_lay.lines[static_cast<std::size_t>(md_scroll)].y
                                : 0.0F;
@@ -1727,7 +1759,7 @@ bool UpdatePocketGuideReader(PocketGuideState& st, const PocketGuideLayout& lay,
     {
         HandleReaderNav(st, lay, nav_fired, mouse, max_scroll, sfx_out);
     }
-    st.SetCurrentScroll(core::Clamp(st.CurrentScroll(), 0, st.MaxScroll(lay.visible_lines)));
+    st.SetCurrentScroll(core::math::Clamp(st.CurrentScroll(), 0, st.MaxScroll(lay.visible_lines)));
     return false;
 }
 
@@ -1752,7 +1784,7 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
     }
     st.EnsureWrapped(lay.wrap_cols);
     const int max_scroll = st.MaxScroll(lay.visible_lines);
-    const int scroll = core::Clamp(st.CurrentScroll(), 0, max_scroll);
+    const int scroll = core::math::Clamp(st.CurrentScroll(), 0, max_scroll);
     DrawGuideReaderHeader(c, st, lay, pad, radius, ui_theme);
     DrawPocketGuideContent(c, st, lay, scroll, max_scroll, pad, radius, ui_theme);
     const std::size_t normal_count =
