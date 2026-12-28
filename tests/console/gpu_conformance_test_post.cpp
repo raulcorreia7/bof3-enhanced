@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -4281,30 +4282,31 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
 
 // An indoor matte surface sees two lamps through the same neutral cascade field.
 // Only the hidden lamp's channel may dim, even with specular shading disabled.
-void CheckLocalLampOcclusion()
+void CheckLightReceivers()
 {
     namespace gpu = platform::gfx::detail;
     using Pixel = std::array<std::uint8_t, 4>;
     gpu::PostPassResource pass{};
-    auto* out = gpu::EnsurePostTarget(pass, 1U, 1U);
+    auto* out = gpu::EnsurePostTarget(pass, 2U, 2U);
     auto* pipeline = gpu::EnsurePostPipeline(pass, platform::gfx::kLightCompositeSpv,
                                              platform::gfx::kLightCompositeSpvLen,
                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 7U, 2U);
     auto cmd = gpu::AcquireCmd();
-    gpu::GPUTextureHandle wall, mask, gather, partial;
+    gpu::GPUTextureHandle wall, mask, gather, partial, normals;
     auto* scene = gpu::EnsureFallbackTex(cmd, wall, {112, 112, 112, 255});
     auto* floor = gpu::EnsureFallbackTex(cmd, mask, {0, 0, 0, 255});
     auto* clear = gpu::EnsureFallbackTex(cmd, gather, {});
     auto* blocked = gpu::EnsureFallbackTex(cmd, partial, {255, 0, 255, 255});
+    auto* normal = gpu::EnsureFallbackTex(cmd, normals, {128, 128, 255, 1});
     auto* white = gpu::EnsureWhiteFallbackTex(cmd);
-    const bool ready = pipeline && out && scene && floor && clear && blocked && white;
+    const bool ready = pipeline && out && scene && floor && clear && blocked && normal && white;
     CHECK(ready);
     if (!ready)
     {
         return;
     }
 
-    const gpu::PresentUbo ubo{
+    gpu::PresentUbo ubo{
         .src_w = 1, .src_h = 1, .dst_w = 1, .dst_h = 1, .preset = 1, .disp_h = 1, .disp_w = 1};
     gpu::LightCompositeModUbo mod{};
     mod.modern_params[1] = 1;
@@ -4316,22 +4318,23 @@ void CheckLocalLampOcclusion()
     mod.pos_zr[1] = {5, 0, 1, 32};
     mod.linear_rgbi[0] = {1, 0, 0, 1};
     mod.linear_rgbi[1] = {0, 0, 1, 1};
-    const auto sample = [&](SDL_GPUTexture* visibility)
+    const auto render = [&](SDL_GPUTexture* visibility, int side)
     {
         auto* sampler = gpu::ActiveGPU().res.sampler.Get();
         const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{scene, sampler},
                                                                      {floor, sampler},
                                                                      {scene, sampler},
                                                                      {clear, sampler},
-                                                                     {clear, sampler},
+                                                                     {normal, sampler},
                                                                      {white, sampler},
                                                                      {visibility, sampler}}};
-        gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), pipeline, out, true, {0, 0, 1, 1}, inputs,
-                                    &ubo, sizeof(ubo), &mod, sizeof(mod));
-        Pixel result{};
-        CHECK(gpu::DownloadTextureRegion(out, 0, 0, 1, 1, result.data()));
-        return result;
+        gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), pipeline, out, true, {0, 0, side, side},
+                                    inputs, &ubo, sizeof(ubo), &mod, sizeof(mod));
+        std::array<std::uint8_t, 4 * sizeof(Pixel)> result{};
+        CHECK(gpu::DownloadTextureRegion(out, 0, 0, side, side, result.data()));
+        return std::bit_cast<std::array<Pixel, 4>>(result);
     };
+    const auto sample = [&](SDL_GPUTexture* visibility) { return render(visibility, 1)[0]; };
     const auto both = sample(white);
     const auto blue = sample(blocked);
     CHECK((blue[0] > 112 && blue[0] < both[0] && blue[2] == both[2]));
@@ -4343,6 +4346,28 @@ void CheckLocalLampOcclusion()
     mod.local_ctrl[1] = 1;
     mod.pos_zr[0][3] = 2;
     CHECK(sample(blocked) == both);
+
+    // The mask ends halfway through a 2x2 derivative quad. Its covered column
+    // must keep the same highlight as the interior of a flat, glossy surface.
+    mod = {};
+    mod.mat_ground = {0.20F, 0.35F, 0, 0};
+    mod.gain_rim_ao[3] = 1;
+    mod.sun_dir_pad = {0, 0, 1, 0};
+    mod.modern_params = {1, 1, 0, 0};
+    mod.key = {0, 0, -1, 0};
+    ubo.preset = 0;
+    ubo.disp_h = 0;
+    ubo.disp_w = 0;
+    const auto interior = render(white, 2);
+    ubo.dst_w = 2;
+    const auto edge = render(white, 2);
+    CHECK(interior[0][0] > 112);
+    CHECK(edge[0] == interior[0]);
+    CHECK(edge[2] == interior[2]);
+    CHECK(edge[1][0] == 112);
+    CHECK(edge[3][0] == 112);
+    mod.key = {};
+    CHECK(render(white, 2)[0] == edge[1]);
 }
 
 void CheckDioramaLighting()
@@ -4480,7 +4505,7 @@ void CheckModernAtmosphereModes()
     }
     platform::gfx::SetFieldEffects({});
     CheckDioramaLighting();
-    CheckLocalLampOcclusion();
+    CheckLightReceivers();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

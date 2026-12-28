@@ -29,12 +29,15 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
     for (int i = 0; i < 4; ++i)
     {
         float2 q = p + float2(i < 2 ? -2.0 : 2.0, (i & 1) == 0 ? -2.0 : 2.0);
+        // A dark probe has no energy to return, even across a bright material.
+        float3 incidentLin = lightAtSingle(q, radMax, invRadSize);
+        if (all(incidentLin == 0.0))
+            continue;
         float neighbor = surface(q).a;
         if (neighbor < 0.1 || surface((p + q) * 0.5).a < 0.1)
             continue;
         float3 albedo = colorAt(q, maskToSrc);
         float3 albedoLin = albedo * albedo;
-        float3 incidentLin = lightAtSingle(q, radMax, invRadSize);
         float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.35, 0.55);
         reflected += incidentLin * albedoLin * tint;
         if (actor && neighbor > 0.9)
@@ -117,19 +120,16 @@ float receiverWeight(float2 q, float depth)
     return 1.0 - smoothstep(0.008, 0.024, dz);
 }
 
-float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax,
-                     float centerShadow)
+float filteredShadow(float2 p, float baseLuma, float2 maskToSrc, int2 gatherMax,
+                     float centerShadow, float dCenter)
 {
-    float baseLuma = luma709(baseSrgb);
     float darkGate = smoothstep(0.02, 0.08, baseLuma);
     if (darkGate <= 0.001)
         return 0.0;
 
     float soft = clamp(hdrShadowParams.z > 0.0 ? hdrShadowParams.z : 1.0, 0.25, 3.0);
     float invSoft2 = 1.0 / max(soft * soft, 0.0625);
-    bool useDepthWeight = depthWetParams.y > 0.5;
-    float dCenter = useDepthWeight ? sampleViewDepth(p) : 0.0;
-    if (useDepthWeight && viewParams.w > 0.5 && dCenter <= 0.0)
+    if (depthWetParams.y > 0.5 && viewParams.w > 0.5 && dCenter <= 0.0)
         return 0.0;
     bool upsample = srcRect.z > maskRect.z * 1.25;
     if (upsample)

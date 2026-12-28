@@ -298,18 +298,19 @@ float3 localLighting(float2 p, LightReceiver receiver, float3 diffuse, float3 n,
     return light * max(params.z, 0.0);
 }
 
+bool hasDirectImpulse()
+{
+    return directLightColor.w > 0.005 && directLightPos.z > 4.0;
+}
+
 float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litLin,
                           YoshikawaSurfaceInfo surf, float4 pbrProfile, SharedSurfaceData sd,
                           float lumaGate, bool doGi, bool isWater, int expPbr, float3 silhouette,
-                          float3 Lkey, LightReceiver receiver)
+                          float3 Lkey, LightReceiver receiver, float3 pbrN)
 {
     float pbrRough = sd.roughness;
     float pbrMetal = sd.metallic;
     float pbrNormStr = max(pbrProfile.z, 0.72);
-    float3 pbrN = sd.normal;
-    if (!sd.authoredNormal && surf.isSprite)
-        pbrN = safeNormalize(lerp(float3(0.0, 0.0, 1.0), lerp(pbrN, silhouette, 0.55), surf.inkGate),
-                             float3(0.0, 0.0, 1.0));
     if (!sd.authoredOrm && gainRimAo.w < 0.5)
     {
         bool details = modernParams.y > 0.5;
@@ -318,7 +319,7 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, wet, details,
                                surf.isLuminousSpell, pbrRough, pbrMetal);
     }
-    float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
+    float alpha2 = filterGgxAlpha2(pbrRough, sd.normVar);
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
     float3 V = float3(0.0, 0.0, 1.0);
     if ((expPbr == 2 || expPbr == 3) && (surf.chroma > 0.15 || pbrMetal > 0.35))
@@ -338,7 +339,7 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
                               clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2));
     float3 pbrDiffTint = lerp(neutralDiff, yoshikawaPbrDiffuseTint(ndlWrap, pbrStr, pbrNormStr),
                               clamp(pbrStyleMix, 0.0, 1.0));
-    if (receiver.count == 0 && directLightColor.w > 0.005 && directLightPos.z > 4.0)
+    if (receiver.count == 0 && hasDirectImpulse())
     {
         float2 dlv = directLightPos.xy - p;
         float dAtten = 1.0 - smoothstep(0.0, directLightPos.z, length(dlv));
@@ -381,14 +382,11 @@ float4 main(FragmentInput input) : SV_Target0
     if (linearOut)
         result.rgb = sceneLinear(baseSrgb);
     float4 material = surface(p);
-    if (material.a < 0.1)
-        return result;
 
     int2 gatherSize = texSize2D(gather);
     int2 gatherMax = max(gatherSize - int2(1, 1), int2(0, 0));
     float centerGatherA = gather.Load(int3(clamp(int2(p), int2(0, 0), gatherMax), 0)).a;
-    if (centerGatherA > 0.9)
-        return result;
+    bool covered = material.a >= 0.1 && centerGatherA <= 0.9;
 
     int flags = int(params.w);
     bool isWater = eyeCandyTime.y > 0.5;
@@ -399,10 +397,7 @@ float4 main(FragmentInput input) : SV_Target0
     bool ground = surf.isGround && !spell;
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
 
-    float shadow = 0.0;
-    if (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5))
-        shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax, centerGatherA);
-
+    float surfaceZ = covered && depthWetParams.y > 0.5 && !actor && !spell ? sampleViewDepth(p) : 0.0;
     bool isBattle = (flags & 16) != 0 || eyeCandyTime.z > 0.5;
     bool muted = eyeCandyTime.w >= 0.5;
     int expPbr = int(expModeParams.x + 0.5);
@@ -423,6 +418,35 @@ float4 main(FragmentInput input) : SV_Target0
     bool doContact = eyeCandyParams.x > 0.001 && ground;
     int localCount = hasView && !spell && (doPbr || (doGi && useVis))
                          ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
+    bool shadePbr = doPbr && (hasSkyKey() || localCtrl.x > 0.0 || hasDirectImpulse());
+    float2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : float2(0.5, 0.5);
+    float2 invRadSize = doGi ? (1.0 / float2(texSize2D(radiance))) : float2(0.0, 0.0);
+    float4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
+    SharedSurfaceData sd = {};
+    if (covered && (doGi || doPbr))
+        sd = buildSharedSurfaceData(p, matProfile, fragPx, srcMin, srcMax, radMax,
+                                    invRadSize, doGi, doPbr, hasView, surfaceZ, expPbr);
+    float3 silhouette = float3(0.0, 0.0, 1.0);
+    if (covered && actor &&
+        ((shadePbr && !sd.authoredNormal) || doBattleModern || doStatusAura || doPresence))
+        silhouette = sampleSpriteSilhouetteNormal(p, 0.65, 0.52);
+    float3 pbrN = sd.normal;
+    if (shadePbr)
+    {
+        if (actor && !sd.authoredNormal)
+            pbrN = safeNormalize(lerp(float3(0.0, 0.0, 1.0), lerp(pbrN, silhouette, 0.55), surf.inkGate),
+                                 float3(0.0, 0.0, 1.0));
+        // Only uniform light controls may skip the derivative. Masked pixels
+        // supply their coverage before leaving the quad.
+        sd.normVar = normalVariance(pbrN, sd.normVar, covered);
+    }
+    if (!covered)
+        return result;
+
+    float shadow = 0.0;
+    if (ground && (params.y > 0.0 || (flags & 2) != 0 || expModeParams.y > 0.5))
+        shadow = filteredShadow(p, surf.luma, maskToSrc, gatherMax, centerGatherA, surfaceZ);
+
     bool trimPaint = localCtrl.w > 0.0 && coverage == 255 && !any(material.rgb > 0.0);
     if (!trimPaint && shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 &&
@@ -437,10 +461,7 @@ float4 main(FragmentInput input) : SV_Target0
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
     bool hdrActive = hdrHeadroom > 1.01;
     float3 baseLin = (linearOut && !refract) ? result.rgb : sceneLinear(baseSrgb);
-    float2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : float2(0.5, 0.5);
-    float2 invRadSize = doGi ? (1.0 / float2(texSize2D(radiance))) : float2(0.0, 0.0);
     float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, surf.luma);
-    float surfaceZ = depthWetParams.y > 0.5 && !actor && !spell ? sampleViewDepth(p) : 0.0;
     int match = -1;
     if (anchorCount > 0 && ((actor && (doPresence || doStatusAura || localCount > 0)) ||
                             (details && doContact)))
@@ -488,14 +509,6 @@ float4 main(FragmentInput input) : SV_Target0
     if (localCtrl.z < -0.5 && trim > 0.0 && doGi)
         pigment *= 1.0 - trim * float3(1.35, 1.10, 0.42);
     float3 litLin = pigment;
-    float4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
-    SharedSurfaceData sd = {};
-    if (doGi || doPbr)
-        sd = buildSharedSurfaceData(p, matProfile, fragPx, srcMin, srcMax, radMax,
-                                    invRadSize, doGi, doPbr, hasView, surfaceZ, expPbr);
-    float3 silhouette = float3(0.0, 0.0, 1.0);
-    if (actor && ((doPbr && !sd.authoredNormal) || doBattleModern || doStatusAura || doPresence))
-        silhouette = sampleSpriteSilhouetteNormal(p, 0.65, 0.52);
     bool edge = silhouette.z < 0.99;
     float3 key = shadingKey(hasView);
 
@@ -534,9 +547,9 @@ float4 main(FragmentInput input) : SV_Target0
         float glow = smoothstep(0.10, 0.58, max3(sRad)) * (isBattle ? 0.18 : 0.11) * eyeCandyParams.w;
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * sRad * glow * lumaGate;
     }
-    if (doPbr)
+    if (shadePbr)
         litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, matProfile, sd, lumaGate,
-                                    doGi, isWater, expPbr, silhouette, key, receiver);
+                                    doGi, isWater, expPbr, silhouette, key, receiver, pbrN);
     if (actor && match >= 0 && doPresence && surf.applicable)
     {
         float rimGain = (flags & 4) != 0 ? max(gainRimAo.x, 0.0) : 0.0;
