@@ -1,4 +1,4 @@
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/math/geometry.h"
 #include "engine/input/keybindings.h"
 #include "engine/platform/api/events.h"

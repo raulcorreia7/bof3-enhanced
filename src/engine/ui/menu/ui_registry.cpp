@@ -588,24 +588,28 @@ std::string PageRegistry::LocalizedHelp(const PageSpec& page, const MenuContext&
     return Localize(context, page.help_key, page.help);
 }
 
-std::string PageRegistry::LocalizedTabTitle(const TabSpec& tab, const MenuContext& context)
+namespace
+{
+std::string LocalizedTabField(const TabSpec& tab, const MenuContext& context, std::string_view key,
+                              std::string_view legacy_audio_key, std::string_view fallback)
 {
     if (context.localization != nullptr && tab.id == "audio" &&
-        context.localization->Text(tab.label_key, "").empty())
+        context.localization->Text(key, "").empty())
     {
-        return Localize(context, "tab.sound.label", tab.title);
+        return Localize(context, legacy_audio_key, fallback);
     }
-    return Localize(context, tab.label_key, tab.title);
+    return Localize(context, key, fallback);
+}
+} // namespace
+
+std::string PageRegistry::LocalizedTabTitle(const TabSpec& tab, const MenuContext& context)
+{
+    return LocalizedTabField(tab, context, tab.label_key, "tab.sound.label", tab.title);
 }
 
 std::string PageRegistry::LocalizedTabHelp(const TabSpec& tab, const MenuContext& context)
 {
-    if (context.localization != nullptr && tab.id == "audio" &&
-        context.localization->Text(tab.help_key, "").empty())
-    {
-        return Localize(context, "tab.sound.help", tab.help);
-    }
-    return Localize(context, tab.help_key, tab.help);
+    return LocalizedTabField(tab, context, tab.help_key, "tab.sound.help", tab.help);
 }
 
 std::string PageRegistry::Breadcrumb(std::string_view page_id, const MenuContext& context,

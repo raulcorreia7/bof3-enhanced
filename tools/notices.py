@@ -387,8 +387,8 @@ def render_notices(
     if scope != "game":
         sections.extend(
             (
-                "Contributors to the native port include masentow.",
-                "Thanks to Kerok.",
+                "Contributors to the Breath of Fire III decompilation and native port include "
+                "Kevin Kline (kerokline), masentow, and Landon Hobbs (landonhobbs9-bit).",
                 "",
             )
         )

@@ -632,3 +632,87 @@ TEST_CASE("session updater skip and cancel match versions ignoring build metadat
     CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Idle);
     CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
 }
+
+TEST_CASE("session updater auto-cleans stale pending manifest already installed")
+{
+    SessionFixture fx("stale_pending", "0.5.0");
+    runtime::SessionUpdater updater;
+    updater.Configure(fx.MakeConfig("0.4.1"));
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+    const std::filesystem::path pending_path = runtime::PendingUpdatePath(fx.data_dir);
+    const runtime::UpdateDirectories dirs = runtime::ResolveUpdateDirectories(fx.install_dir);
+    CHECK(std::filesystem::exists(pending_path));
+    CHECK(std::filesystem::exists(dirs.staging_dir));
+
+    // Now simulate restarting on v0.5.0: the stale pending manifest should be cleaned up.
+    runtime::SessionUpdater next_session;
+    next_session.Configure(fx.MakeConfig("0.5.0"));
+    next_session.StartStartupCheck();
+    next_session.WaitIdle();
+
+    CHECK_FALSE(std::filesystem::exists(pending_path));
+    CHECK_FALSE(std::filesystem::exists(dirs.staging_dir));
+    CHECK_FALSE(next_session.PollPrompt().has_value());
+    CHECK(next_session.StatusSummary() == "Up to date (v0.5.0)");
+}
+
+TEST_CASE("session updater caches verified check, syncs channel live, and clears skip")
+{
+    SessionFixture fx("cache_and_channel", "0.5.0");
+    int release_feed_hits = 0;
+    std::string last_feed_url;
+    std::string persisted_skip = "0.5.0";
+
+    const auto base_fetch = fx.MakeMockFetch();
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig("0.4.1");
+    cfg.skip_version = persisted_skip;
+    cfg.on_skip_version = [&persisted_skip](std::string_view v) { persisted_skip.assign(v); };
+    cfg.fetch_fn = [&](std::string_view url, std::size_t limit) -> runtime::UpdateFetchResult
+    {
+        if (url.find("/releases") != std::string_view::npos &&
+            url.find("download/") == std::string_view::npos)
+        {
+            ++release_feed_hits;
+            last_feed_url = std::string(url);
+            if (url.find("per_page=10") != std::string_view::npos)
+            {
+                const std::string arr = std::format(
+                    R"([{{"tag_name":"v{}","draft":false,"prerelease":true,"name":"Beta {}","body":"Beta notes","assets":[{{"name":"{}","size":{}}}]}}])",
+                    fx.archive.version, fx.archive.version, fx.archive.asset_name,
+                    fx.archive.bytes.size());
+                return {.ok = true, .body = ToBytes(arr), .error = {}};
+            }
+        }
+        return base_fetch(url, limit);
+    };
+
+    runtime::SessionUpdater updater;
+    updater.Configure(std::move(cfg));
+
+    updater.ClearSkippedVersion();
+    CHECK(persisted_skip.empty());
+
+    updater.CheckAsync();
+    updater.WaitIdle();
+    CHECK(release_feed_hits == 1);
+    const auto prompt = updater.PollPrompt();
+    CHECK(prompt.has_value());
+    if (prompt.has_value())
+    {
+        CHECK(prompt->asset_size == fx.archive.bytes.size());
+    }
+
+    // Staging immediately after CheckAsync reuses the cached check without hitting the feed again.
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+    CHECK(release_feed_hits == 1);
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
+
+    // Switching channel invalidates the cache and queries the new channel's feed immediately.
+    updater.SetChannel("beta");
+    updater.CheckAsync();
+    updater.WaitIdle();
+    CHECK(release_feed_hits == 2);
+    CHECK(last_feed_url.find("releases?per_page=10") != std::string::npos);
+}

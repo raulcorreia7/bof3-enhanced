@@ -7,19 +7,21 @@ and startup movie, checks the release feed, and launches the game immediately wh
 to date or the network is unavailable. Automatic check failures stay quiet and never hold up play.
 
 When a newer release or registered content update is available, the launcher shows a single update
-card over the game artwork with the version, release notes/changelog and content list (or a concise
-content summary when both change):
+card over the game artwork with the version range (`v0.13.0 -> v0.14.0 (27.4 MB)`), cleaned release
+notes (stripped of raw Markdown and commit hashes), and any registered content summary:
 
-- **Update now** downloads, verifies and applies the release and/or registered content, then starts
-  the game.
+- **Update now** downloads, verifies, extracts, and installs the update in four clear steps
+  (`Step 1 of 4: Downloading...` through `Step 4 of 4: Preparing install...`), then starts the game.
+- **Apply on next launch** stages the verified update in the background so it installs automatically
+  the next time you start the game.
+- **Skip this version** ignores automatic prompts for that release until a newer version ships (or
+  you clear it in **System -> Updates**).
 - **Later** starts the current build without changing it.
-- If verification, extraction or installation fails, the card explains the problem in plain language
-  with **Try Again** and **Later**. The current install is left usable and the technical detail
-  appears as secondary text.
+- If verification, extraction, or installation fails, the card explains the problem in plain
+  language with **Try Again** and **Later**. The current install is left usable.
 - If nothing is chosen, the launcher counts down visibly and continues with the current game after
-  `updates.prompt_timeout_seconds` (default 10 seconds; 0 waits forever). Choosing Later skips the
-  wait. Offline or failed automatic checks continue without looping; a failed update card offers
-  Retry/Later and auto-continues after the same timeout.
+  `updates.prompt_timeout_seconds` (default 10 seconds; `0` waits forever). Choosing **Later** skips
+  the wait. Offline or failed automatic checks continue without looping.
 
 The card uses large focusable buttons and works with keyboard (`Left`/`Right` or `Tab`/`Shift+Tab`
 to move, `Enter`/`Space` to confirm, `Escape` to choose Later), controller (D-pad/stick, bottom face
@@ -52,9 +54,18 @@ Steam Deck 1280×800 as well as desktop sizes.
 To restore the saved previous install, use `bash install.sh --rollback` (or `install.ps1 -Rollback`
 on Windows); it restores `INSTALL_DIR.previous`.
 
-### Configurable update source
+### Release channels and versioning
 
-Update behavior is read from `bof3.toml` by the launcher and by System → Updates:
+Releases are compared using **SemVer 2.0.0** precedence (numeric prerelease identifiers compare
+numerically, so `0.14.0-rc.10` is newer than `0.14.0-rc.2`). Non-stable channels scan the recent
+release feed, skip drafts, and pick the highest matching version rather than blindly taking the
+first entry:
+
+- **`stable`** (default): official full releases only.
+- **`beta`** / **`dev`** / **`prerelease`**: includes release candidates and test builds, while
+  still picking a newer stable release if one has already shipped.
+
+Update behavior is read from `bof3.toml` by the launcher and by **System -> Updates**:
 
 ```toml
 [system.updates]
@@ -64,7 +75,7 @@ auto_apply = false              # true: apply available game/content updates wit
 show_changelog = true           # false: hide release notes from the startup card
 prompt_timeout_seconds = 10     # auto-continue countdown; 0 waits forever
 check_frequency_hours = 0       # minimum hours between automatic checks; 0 checks every startup
-channel = "stable"              # stable (latest release) or prerelease (newest release)
+channel = "stable"              # stable, beta, dev, or prerelease
 target = "auto"                 # auto matches the running platform
 repository = "raulcorreia7/bof3-enhanced"
 feed_url = ""                   # custom release JSON URL
@@ -190,9 +201,20 @@ keypair and CI secret, and is intentionally not replaced with a custom crypto sc
 that signing step is wired into the release pipeline, treat SHA-256 and GitHub provenance as the
 current authenticity boundary and follow [Verifying downloads](verifying.md).
 
-In-game, **System → Updates** shows the installed build version and commit and edits the launcher
-update settings. The launcher performs the check, download, verification and install before the game
-starts; it exposes the same flow as `--check-update` and `--download-update`.
+In-game, **System -> Updates** puts everything in one place:
+
+- **Installed Build & Status**: live updater status alongside your Engine version and commit, Game
+  module version/commit/ABI, and pinned Decomp commit.
+- **Update Actions**: **Check for Updates**, **Update Now (Restart)**, **Stage for Next Launch**,
+  and (when a version is currently skipped) **Clear Skipped Version**.
+- **Preferences**: live **Release Channel** switching (takes effect immediately without restarting),
+  automatic check/prompt/apply toggles, and registered content options.
+- **Recovery & Advanced Sources**: **Verify Files**, **Force Reinstall / Repair**, and custom feed
+  or repository overrides.
+
+When an update is found in-game, a compact banner shows the version range and archive size with
+**Update Now**, **Next Launch**, **Skip Version**, and **Later**. The launcher exposes the same
+verified flow from the command line via `--check-update` and `--download-update`.
 
 ## Command-line update tools
 

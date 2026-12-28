@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -65,6 +66,12 @@ constexpr std::size_t kMaxPromptSummaryChars = 160U;
     const std::string formatted = FormatPlayerChangelog(notes, kMaxPromptSummaryChars);
     return formatted.empty() ? std::string(fallback) : formatted;
 }
+
+[[nodiscard]] std::string DisplayVersion(std::string_view version)
+{
+    const std::string formatted = core::FormatDisplayVersion(version);
+    return formatted.empty() ? std::string(version) : formatted;
+}
 } // namespace
 
 struct SessionUpdater::Impl
@@ -85,9 +92,10 @@ struct SessionUpdater::Impl
     std::jthread worker;
 
     SessionUpdaterConfig cfg;
-    std::string status = "Status: Ready";
+    std::string status = "Ready to check for updates";
     core::StateMachine<UpdateLifecyclePhase, CanTransitionUpdateLifecycle> phase{
         UpdateLifecyclePhase::Idle};
+    std::optional<UpdateCheck> cached_check;
     std::optional<ui::UpdatePromptInfo> pending_prompt;
     std::atomic<bool> has_pending_prompt{false};
     std::uint64_t next_prompt_id = 1U;
@@ -296,6 +304,29 @@ struct SessionUpdater::Impl
                                             : snap.current_version;
     }
 
+    [[nodiscard]] std::optional<UpdateCheck> GetCachedCheck(std::string_view current) const
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        if (cached_check && cached_check->ok &&
+            SameReleaseVersion(cached_check->current_version, current))
+        {
+            return cached_check;
+        }
+        return std::nullopt;
+    }
+
+    void StoreCachedCheck(const UpdateCheck& check)
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        cached_check = check;
+    }
+
+    void InvalidateCachedCheck()
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        cached_check.reset();
+    }
+
     [[nodiscard]] bool TrySurfacePendingManifest(const SessionUpdaterConfig& snap,
                                                  const std::string& current)
     {
@@ -310,7 +341,16 @@ struct SessionUpdater::Impl
         {
             return false;
         }
-        SetStatus("Update ready for next launch: v" + pending.version);
+        if (!pending.forced && CompareVersions(pending.version, current) <= 0)
+        {
+            if (!pending.staging_dir.empty())
+            {
+                core::os::RemoveDirectoryQuietly(pending.staging_dir);
+            }
+            (void)ClearPendingUpdate(snap.data_dir);
+            return false;
+        }
+        SetStatus(std::format("Ready to restart: {}", DisplayVersion(pending.version)));
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
@@ -355,31 +395,32 @@ struct SessionUpdater::Impl
             force && CompareVersions(check.latest_version, check.current_version) == 0;
         if (!check.update_available && !allow_current)
         {
-            SetStatus("Already up to date (v" + check.current_version + ")");
+            SetStatus(std::format("Up to date ({})", DisplayVersion(check.current_version)));
             SetPhase(UpdateLifecyclePhase::Idle);
             return false;
         }
         const std::filesystem::path temp_root =
             platform::ResolveWritableUpdateTempRoot(snap.data_dir);
-        const UpdateProgressFn progress = [this, version = check.latest_version](UpdatePhase p)
+        const std::string ver_label = DisplayVersion(check.latest_version);
+        const UpdateProgressFn progress = [this, ver_label](UpdatePhase p)
         {
             switch (p)
             {
             case UpdatePhase::Downloading:
                 SetPhase(UpdateLifecyclePhase::Downloading);
-                SetStatus("Downloading update v" + version + "...");
+                SetStatus(std::format("Downloading update {}...", ver_label));
                 break;
             case UpdatePhase::Verifying:
                 SetPhase(UpdateLifecyclePhase::Verifying);
-                SetStatus("Verifying update v" + version + "...");
+                SetStatus(std::format("Verifying update {}...", ver_label));
                 break;
             case UpdatePhase::Extracting:
                 SetPhase(UpdateLifecyclePhase::Extracting);
-                SetStatus("Extracting update v" + version + "...");
+                SetStatus(std::format("Extracting update {}...", ver_label));
                 break;
             case UpdatePhase::Ready:
                 SetPhase(UpdateLifecyclePhase::Staging);
-                SetStatus("Staging update v" + version + "...");
+                SetStatus(std::format("Staging update {}...", ver_label));
                 break;
             case UpdatePhase::Idle:
             case UpdatePhase::Checking:
@@ -433,7 +474,7 @@ struct SessionUpdater::Impl
         {
             return;
         }
-        SetStatus("Update ready for next launch: v" + staged.version);
+        SetStatus(std::format("Ready to restart: {}", DisplayVersion(staged.version)));
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
@@ -441,6 +482,7 @@ struct SessionUpdater::Impl
             .title = "Update Ready for Next Launch",
             .summary = MakePromptSummary(check.release_notes,
                                          "A verified update will apply on next launch."),
+            .asset_size = check.asset_size,
             .forced = false,
             .pending_ready = true,
         });
@@ -449,7 +491,7 @@ struct SessionUpdater::Impl
     void PresentAvailableUpdate(const SessionUpdaterConfig& snap, const UpdateCheck& check,
                                 const std::string& current, bool startup)
     {
-        SetStatus("Update available: v" + check.latest_version);
+        SetStatus(std::format("Update available: {}", DisplayVersion(check.latest_version)));
         SetPhase(UpdateLifecyclePhase::Idle);
         if (startup && !snap.prompt_enabled)
         {
@@ -464,6 +506,7 @@ struct SessionUpdater::Impl
                 .title = title,
                 .summary = MakePromptSummary(check.release_notes,
                                              "A verified update is ready to download."),
+                .asset_size = check.asset_size,
                 .forced = false,
                 .pending_ready = false,
                 .user_initiated = !startup,
@@ -479,6 +522,7 @@ struct SessionUpdater::Impl
         {
             return;
         }
+        InvalidateCachedCheck();
         SetPhase(UpdateLifecyclePhase::Checking);
         SetStatus("Checking for updates...");
         const UpdateFetchFn fetch = MakeFetcher(snap);
@@ -488,16 +532,17 @@ struct SessionUpdater::Impl
             Fail("Update check failed: " + check.error);
             return;
         }
+        StoreCachedCheck(check);
         if (!check.update_available)
         {
-            SetStatus("Up to date (v" + current + ")");
+            SetStatus(std::format("Up to date ({})", DisplayVersion(current)));
             SetPhase(UpdateLifecyclePhase::Idle);
             return;
         }
         if (!ignore_skip && !snap.skip_version.empty() &&
             SameReleaseVersion(check.latest_version, snap.skip_version))
         {
-            SetStatus("Update v" + check.latest_version + " skipped");
+            SetStatus(std::format("Update {} skipped", DisplayVersion(check.latest_version)));
             SetPhase(UpdateLifecyclePhase::Idle);
             return;
         }
@@ -509,6 +554,22 @@ struct SessionUpdater::Impl
         PresentAvailableUpdate(snap, check, current, startup);
     }
 
+    [[nodiscard]] UpdateCheck ResolveOrFetchCheck(const SessionUpdaterConfig& snap,
+                                                  const UpdateFetchFn& fetch,
+                                                  const std::string& current)
+    {
+        if (auto cached = GetCachedCheck(current))
+        {
+            return std::move(*cached);
+        }
+        UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
+        if (check.ok)
+        {
+            StoreCachedCheck(check);
+        }
+        return check;
+    }
+
     void RunStageJob(bool force)
     {
         const SessionUpdaterConfig snap = SnapshotConfig();
@@ -516,7 +577,7 @@ struct SessionUpdater::Impl
         SetPhase(UpdateLifecyclePhase::Checking);
         SetStatus(force ? "Re-verifying and staging update..." : "Checking update to stage...");
         const UpdateFetchFn fetch = MakeFetcher(snap);
-        const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
+        const UpdateCheck check = ResolveOrFetchCheck(snap, fetch, current);
         if (!check.ok)
         {
             Fail("Update check failed: " + check.error);
@@ -527,13 +588,14 @@ struct SessionUpdater::Impl
         {
             return;
         }
-        SetStatus("Update ready for next launch: v" + staged.version);
+        SetStatus(std::format("Ready to restart: {}", DisplayVersion(staged.version)));
         SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(ui::UpdatePromptInfo{
             .current_version = current,
             .latest_version = staged.version,
             .title = "Update Ready for Next Launch",
             .summary = "A verified update is staged and will apply on next launch.",
+            .asset_size = check.asset_size,
             .forced = force,
             .pending_ready = true,
         });
@@ -561,7 +623,7 @@ struct SessionUpdater::Impl
         const UpdateFetchFn fetch = MakeFetcher(snap);
         SetPhase(UpdateLifecyclePhase::Checking);
         SetStatus("Checking for updates...");
-        const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
+        const UpdateCheck check = ResolveOrFetchCheck(snap, fetch, current);
         PendingUpdateManifest manifest{};
         if (!check.ok)
         {
@@ -571,8 +633,8 @@ struct SessionUpdater::Impl
                 return;
             }
             core::Log::Info("updater",
-                            "Update check failed ({}); applying verified staged update v{}",
-                            check.error, manifest.version);
+                            "Update check failed ({}); applying verified staged update {}",
+                            check.error, DisplayVersion(manifest.version));
         }
         else
         {
@@ -584,7 +646,8 @@ struct SessionUpdater::Impl
             }
         }
         SetPhase(UpdateLifecyclePhase::Applying);
-        SetStatus("Applying update v" + manifest.version + " and restarting...");
+        SetStatus(
+            std::format("Applying update {} and restarting...", DisplayVersion(manifest.version)));
         std::string sched_err;
         if (!InvokeSchedule(snap, manifest, sched_err))
         {
@@ -622,7 +685,8 @@ struct SessionUpdater::Impl
                 Fail("Verify failed: pending update corrupted (" + err + ")");
                 return;
             }
-            SetStatus("Verified install and staged update v" + pending.version);
+            SetStatus(std::format("Verified install and staged update {}",
+                                  DisplayVersion(pending.version)));
             SetPhase(UpdateLifecyclePhase::ReadyToRestart);
             return;
         }
@@ -639,6 +703,7 @@ void SessionUpdater::Configure(SessionUpdaterConfig config)
 {
     const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
     m_impl->cfg = std::move(config);
+    m_impl->cached_check.reset();
     m_quit_requested.store(false, std::memory_order_release);
 }
 
@@ -686,7 +751,7 @@ void SessionUpdater::SkipVersion(std::string_view version)
             m_impl->pending_prompt.reset();
             m_impl->has_pending_prompt.store(false, std::memory_order_release);
         }
-        m_impl->status = "Skipped update v" + std::string(version);
+        m_impl->status = std::format("Skipped update {}", DisplayVersion(version));
         persist_cb = m_impl->cfg.on_skip_version;
     }
     m_impl->CancelStagedVersion(data_dir, version);
@@ -694,6 +759,32 @@ void SessionUpdater::SkipVersion(std::string_view version)
     {
         persist_cb(version);
     }
+}
+
+void SessionUpdater::ClearSkippedVersion()
+{
+    std::function<void(std::string_view)> persist_cb;
+    {
+        const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
+        m_impl->cfg.skip_version.clear();
+        m_impl->status = "Cleared skipped update version";
+        persist_cb = m_impl->cfg.on_skip_version;
+    }
+    if (persist_cb)
+    {
+        persist_cb("");
+    }
+}
+
+void SessionUpdater::SetChannel(std::string_view channel)
+{
+    if (!IsValidUpdateChannel(channel))
+    {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
+    m_impl->cfg.source.channel.assign(channel);
+    m_impl->cached_check.reset();
 }
 
 void SessionUpdater::WaitIdle()

@@ -1,5 +1,5 @@
 #include "compat/psx/cdrom/cd.h"
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/core/build_info.h"
 #include "engine/core/clock.h"
 #include "engine/core/fs/fs.h"

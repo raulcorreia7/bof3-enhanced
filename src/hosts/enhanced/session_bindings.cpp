@@ -1,9 +1,9 @@
 #include "compat/psx/cdrom/cd.h"
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/gpu/precision.h"
-#include "compat/psx/memcard.h"
-#include "compat/psx/snapshot.h"
+#include "compat/psx/memcard/memcard.h"
 #include "compat/psx/spu/audio.h"
+#include "compat/psx/state/snapshot.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
@@ -771,6 +771,8 @@ void ConnectUpdaterOverlay(ui::OverlayConfig& config, Session& app)
     config.updater.verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
     config.updater.apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
     config.updater.skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
+    config.updater.clear_skip_version = [&app]() { app.updater.ClearSkippedVersion(); };
+    config.updater.on_channel_change = [&app](std::string_view ch) { app.updater.SetChannel(ch); };
     config.updater.poll = [&app]() { return app.updater.PollPrompt(); };
 }
 
@@ -1095,6 +1097,7 @@ void ApplySceneLightingFilters(const VideoFilterState& state)
             .rim_lighting = v.rim_lighting,
             .radiance_all_lighting = v.radiance_all_lighting,
             .contact_shadows = v.contact_shadows,
+            .hide_painted_shadows = v.hide_painted_shadows,
             .pbr_micro_relief = v.pbr_micro_relief,
             .spell_impact_fx = v.spell_impact_fx,
             .pbr_shading = v.pbr_shading,

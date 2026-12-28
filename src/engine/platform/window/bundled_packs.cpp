@@ -4,12 +4,11 @@
 #include "engine/core/log/log.h"
 #include "engine/core/text/strings.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,11 +49,13 @@ bool WriteStamp(const std::filesystem::path& stamp_file, std::string_view stamp)
                                      std::span<const std::uint8_t>(bytes, stamp.size()));
 }
 
-std::set<std::string> CollectBundledNames(std::string_view asset_prefix,
-                                          const std::function<bool(std::string_view)>& is_pack,
-                                          const std::vector<std::string>& manifest_entries)
+using PackNamePredicate = bool (*)(std::string_view) noexcept;
+
+std::vector<std::string> CollectBundledNames(std::string_view asset_prefix,
+                                             PackNamePredicate is_pack,
+                                             const std::vector<std::string>& manifest_entries)
 {
-    std::set<std::string> bundled;
+    std::vector<std::string> bundled;
     for (const std::string& entry : manifest_entries)
     {
         const std::string_view trimmed = core::string::TrimAscii(entry);
@@ -65,15 +66,17 @@ std::set<std::string> CollectBundledNames(std::string_view asset_prefix,
         const std::string_view name = trimmed.substr(asset_prefix.size());
         if (!name.empty() && !name.contains('/') && !name.contains('\\') && is_pack(name))
         {
-            bundled.emplace(name);
+            bundled.emplace_back(name);
         }
     }
+    std::ranges::sort(bundled);
+    const auto dup = std::ranges::unique(bundled);
+    bundled.erase(dup.begin(), dup.end());
     return bundled;
 }
 
-void PruneRemovedPacks(const std::filesystem::path& directory,
-                       const std::function<bool(std::string_view)>& is_pack,
-                       const std::set<std::string>& bundled)
+void PruneRemovedPacks(const std::filesystem::path& directory, PackNamePredicate is_pack,
+                       const std::vector<std::string>& bundled)
 {
     std::error_code ec;
     for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end;
@@ -84,7 +87,7 @@ void PruneRemovedPacks(const std::filesystem::path& directory,
             continue;
         }
         const std::string filename = it->path().filename().string();
-        if (is_pack(filename) && !bundled.contains(filename))
+        if (is_pack(filename) && !std::ranges::binary_search(bundled, filename))
         {
             std::filesystem::remove(it->path(), ec);
         }
@@ -92,12 +95,11 @@ void PruneRemovedPacks(const std::filesystem::path& directory,
 }
 
 void SyncPackDirectory(const std::filesystem::path& files_dir, std::string_view asset_prefix,
-                       std::string_view local_dir_name,
-                       const std::function<bool(std::string_view)>& is_pack,
+                       std::string_view local_dir_name, PackNamePredicate is_pack,
                        const std::vector<std::string>& manifest_entries,
                        const BundledPackSource& source)
 {
-    const std::set<std::string> bundled =
+    const std::vector<std::string> bundled =
         CollectBundledNames(asset_prefix, is_pack, manifest_entries);
     const std::filesystem::path directory = files_dir / local_dir_name;
     std::error_code ec;

@@ -1,6 +1,6 @@
 #include "engine/platform/input/pad_input.h"
 
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"

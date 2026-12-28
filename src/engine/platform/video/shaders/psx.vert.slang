@@ -9,6 +9,7 @@ struct PsxVertIn
     [[vk::location(4)]] uint4 twin : TEXCOORD2;
     [[vk::location(5)]] int4 bounds : TEXCOORD3;
     [[vk::location(6)]] float3 projected : TEXCOORD4;
+    [[vk::location(7)]] uint4 hidden : TEXCOORD5;
 };
 
 struct VertexUboData
@@ -98,6 +99,8 @@ PsxVertStageOut main(PsxVertIn input)
     o.v.rawUV = (isPoly || isScaledTarget) ? float2(sampledUV) : (float2(sampledUV) - vertexUbo.halfPixel);
     o.v.rawUV.y += vShift;
     o.v.clut = input.tc.x;
+    // The emulated framebuffer always keeps the original art.
+    o.v.hidden = vertexUbo.canonical != 0u ? uint4(0u, 0u, 0u, 0u) : input.hidden;
     uint spriteFlags = isScaledSpriteQuad
         ? (isClippedSprite ? kTpageClippedSpriteQuad : kTpageScaledSpriteQuad)
         : 0u;

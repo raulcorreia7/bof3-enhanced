@@ -1,4 +1,4 @@
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/core/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"

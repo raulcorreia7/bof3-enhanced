@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "engine/achievements/probe.h"
 #include "engine/cheats/cheats.h"
 #include "engine/dev/hot_reload.h"

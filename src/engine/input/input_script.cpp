@@ -1,4 +1,4 @@
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"

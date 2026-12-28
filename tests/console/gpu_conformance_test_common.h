@@ -548,6 +548,7 @@ void TestPausedWidescreenRetainsGeometry();
 void TestWidescreenHoldsWhileGuestIdle();
 void TestPausedResolutionRedrawsLastFrames();
 void TestTexUpscaleAlgorithm();
+void TestHiddenPaletteSlots();
 void TestPausedItemIcon();
 void TestTextureScalingCacheAndInvariance();
 void TestShadowHashInvalidation();

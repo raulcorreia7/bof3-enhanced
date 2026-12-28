@@ -2,8 +2,8 @@
 
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/kernel/psyq_ext.h"
-#include "compat/psx/memcard.h"
-#include "compat/psx/snapshot.h"
+#include "compat/psx/memcard/memcard.h"
+#include "compat/psx/state/snapshot.h"
 #include "engine/core/build_info.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/fs/fs.h"

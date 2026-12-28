@@ -501,6 +501,7 @@ struct TexScaleKey
     std::uint8_t scale = 0U;
     std::uint8_t algo = 0U;
     std::uint16_t item_key = 0U;
+    psx::HiddenSlots hidden{};
 
     [[nodiscard]] bool operator==(const TexScaleKey&) const noexcept = default;
 };
@@ -711,6 +712,7 @@ struct GPUVertex
     std::int16_t u_max = 0;
     std::int16_t v_max = 0;
     ProjectedPoint projected{};
+    psx::HiddenSlots hidden{};
 };
 
 static_assert(std::is_trivially_copyable_v<GPUVertex>);

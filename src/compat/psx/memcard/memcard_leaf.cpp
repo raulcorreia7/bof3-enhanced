@@ -1,5 +1,5 @@
-#include "compat/psx/memcard.h"
-#include "compat/psx/memcard_internal.h"
+#include "compat/psx/memcard/memcard.h"
+#include "compat/psx/memcard/memcard_internal.h"
 #include "engine/core/math/bits.h"
 #include "engine/core/math/endian.h"
 #include "engine/core/text/strings.h"

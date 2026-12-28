@@ -19,7 +19,7 @@ Common options work directly as CLI flags (no environment variables required) an
 | `--save-dir DIR`                         | Store memory cards (`card1.mcr`, `card2.mcr`) and screenshots in `DIR`           |
 | `--preset NAME`                          | Apply a look preset (`vanilla`, `enhanced`, `smooth`, `steam_deck`, `modern_hd`) |
 | `--difficulty NAME`                      | Apply a gameplay preset (`off`, `balanced`, `dynamic`, `challenge`, `overdrive`) |
-| `--dragon-tier N`                        | Set Dragon Trial tier (`-5` to `16`; `0` = Standard)                             |
+| `--dragon-tier N`                        | Set Dragon Trial tier (`0` to `20`; `0` = Off)                                   |
 | `--widescreen MODE`                      | Set widescreen viewport (`auto`, `16_10`, `16_9`, `21_9`, `32_9`, `off`)         |
 | `--fps MODE`                             | Set presentation frame limit (`vsync`, `adaptive`, `30`-`240`, `unlimited`)      |
 | `--vsync MODE`                           | Set VSync (`auto`, `on`, `off`)                                                  |
@@ -108,6 +108,20 @@ Custom `schema = 1` presets can also live in `presets/<name>.toml` or inline und
   and `fix_item_rollback` (preserves gear when canceling a queued battle item after swapping
   equipment). Both default to `false`.
 - **Party Change Anywhere (`cheats.party_change_anywhere`):** `off`, `joined`, or `all`.
+- **Enemy Action Tickets (`gameplay.enemy_action_tickets`):** Defaults to `auto` (`off`, `auto`,
+  `tactical`, `aggressive`, `custom`). Coordinates oversized random enemy packs (`> 3` living
+  enemies) with per-round action budgets without altering bosses, scripted fights, confused or
+  charging foes, or small packs. Six sub-options tune the behavior:
+  - `enemy_ticket_attackers` (`1`-`8`, default `3`): max offensive tickets per round in `custom`
+    mode.
+  - `enemy_ticket_aoe` (`0`-`3`, default `1`): max AoE offensive skills per round in `custom` mode.
+  - `enemy_ticket_support` (`0`-`4`, default `2`): max heal/buff/debuff tickets per round in
+    `custom` mode.
+  - `enemy_ticket_defend` (`0`-`4`, default `2`): max defend tickets per round in `custom` mode.
+  - `enemy_ticket_anti_dogpile` (default `true`): spreads single-target offensive hits across living
+    party members instead of random focus-fire dogpiles.
+  - `enemy_ticket_allow_examine` (default `true`): lets reserve enemies without tickets observe
+    instead of defending.
 
 ## Controls
 
@@ -210,35 +224,38 @@ Key display controls:
 
 ## Atmosphere and lighting
 
-On Vulkan, open **Display -> Atmosphere & Lighting**. Choose the Look first, then the Scene.
-Applying a Look can reset scene controls. **Vanilla** turns scene effects off. **Crisp HD** adds
-light and contact shadows. **2D HD** adds water, bloom and spell effects. **2D HD+** enables more
-light sources and stronger material effects.
+On Vulkan, open **Display -> Atmosphere & Lighting**. Choose the Look Preset first, then the Scene
+Preset (applying a Look can reset scene controls).
 
-**Diorama** uses High local lighting, Medium ambient occlusion, Subtle bloom and the Filmic Neutral
-grade. **Depth of Field** starts off so the whole scene stays sharp. Turn it on to soften distant
-backgrounds. Actors, menus and areas without reliable distance data stay sharp.
+All scene presets preserve the game's original bright palette by default (`base_light = 100`,
+`color_grade = "off"`, `experimental_shadow_mode = "off"`). Lower **Scenery Brightness**
+(`video.base_light`, `75`-`100%`) or choose a **Color Grade** manually if you want a darker or
+stylized look for lamps and spells.
 
-With **Radiance Cascades** enabled, **Scenery Brightness** (`video.base_light`) adjusts the light
-already painted into floors and walls. At 100% the original brightness is preserved. The starting
-values are 100% in Crisp HD, 96% in 2D HD, 92% in 2D HD+ and 88% in Diorama. Lower values leave more
-room for nearby lamps and spells without dimming the party or menus.
+- **Vanilla:** turns all scene lighting and effects off.
+- **Crisp HD:** subtle in-world lights, Modern Shadows, contact shadows, and low ambient occlusion.
+- **2D HD:** radiance cascades, water effects, subtle bloom, PBR shading, and spell/combat effects.
+- **2D HD+:** high-detail radiance with All Spell Lights, stronger materials, and spell auras.
+- **Diorama:** high radiance, medium ambient occlusion, subtle bloom, and **Diorama Details**
+  enabled at original brightness and color grade. **Depth of Field** starts off so the whole scene
+  stays sharp; turn it on to soften distant backgrounds while keeping actors and menus sharp.
 
-**Diorama Details** is on in Diorama. You can also enable it under the advanced scene controls with
-a non-Vanilla Look. Other scene presets turn it off. Manual changes may show **Custom**. Choose your
-scene before changing time or weather. Try **Drizzle** for light rain, **Blizzard** for driving snow
-or **Changing Skies** for a two-minute cycle of clouds and rain. Enclosed rooms stay sheltered.
+Key shadow and effect toggles:
 
-- Use **Contact Shadows** to ground the party. With **Radiance Cascades** on, nearby light can
-  reflect onto the feet of a character. Choose **Light Beams** under **Shadows and Beams** to catch
-  dust from **Ambient Particles** in that light.
-- Edge smoothing leaves sprite outlines alone. **Sharp Bilinear** keeps larger blocks of color.
-  **Pixel Art AA** softens uneven pixel edges as the picture grows. TV and LCD patterns fade at
-  small sizes to avoid color stripes. Scene brightness adjustments leave menus readable.
-- **Spell Particles** controls casts and impacts. **Combat Particles** controls hits separately.
-  Under **Accessibility**, **Reduced Motion** stops added shake, particles, flicker and impact
-  ripples. It leaves motion smoothing and the original animations alone. **Flash Reduction** softens
-  white flashes and turns off extra spell sparks and light beams.
+- **Modern Shadows (`video.modern_shadows`):** decoupled from Diorama Details and enabled by default
+  in non-Vanilla looks and scene presets. Casts depth-aware 3D projected shadows from actors and
+  scenery without darkening the scene (`shadow_strength` defaults to `55%`).
+- **Hide Painted Shadows (`video.hide_painted_shadows`):** defaults to `false`. Hides the original
+  baked-in PS1 painted ground shadows on field maps when you prefer modern dynamic shadows instead.
+- **Contact Shadows & Light Beams:** use **Contact Shadows** to ground characters on the floor, or
+  choose **Light Beams** under **Shadows and Beams** (`experimental_shadow_mode`) to catch dust from
+  **Ambient Particles**.
+- **Time & Weather:** choose your scene before setting time of day or weather (`Drizzle`,
+  `Blizzard`, `Changing Skies`, etc.). Enclosed rooms stay sheltered.
+- **Spell & Combat Particles:** **Spell Particles** controls casts and impacts; **Combat Particles**
+  controls hits separately. Under **Accessibility**, **Reduced Motion** stops added shake,
+  particles, flicker, and impact ripples without affecting motion smoothing or original animations;
+  **Flash Reduction** softens white flashes and turns off extra spell sparks and light beams.
 
 ```sh
 bof3-enhanced --preset modern_hd --set video.scene_preset=diorama
@@ -355,16 +372,18 @@ surface_sheen = "off"  # off, subtle, balanced, strong
 depth_of_field = "off"  # off, subtle, balanced, strong
 bloom = "off"  # off, subtle, balanced, strong
 radiance_cascades = "off"  # off, low, medium, high, ultra
-base_light = 100  # Scenery Brightness with Radiance Cascades (75 to 100 percent)
+base_light = 100  # Scenery Brightness with Radiance Cascades (75 to 100 percent; 100 preserves original brightness)
 radiance_all_lighting = false  # Let every bright spell, spark and beam light nearby surfaces when Radiance Cascades is on
 contact_shadows = "off"  # off, subtle, balanced, strong
 pbr_micro_relief = "off"  # off, subtle, balanced, strong
 spell_impact_fx = "off"  # off, subtle, balanced, strong
 spell_particles = "off"  # off, subtle, balanced, strong
-soft_shadows = "off"  # off, low, medium, high, ultra
+modern_shadows = true  # Cast depth-aware 3D projected shadows from actors and scenery without darkening the scene
+hide_painted_shadows = false  # Hide baked-in PS1 painted ground shadows on field maps
+soft_shadows = "low"  # off, low, medium, high, ultra
 light_intensity = 65  # Brightness of colored light and shafts
 light_reach = 80  # Distance traveled by light from fires and spells
-shadow_strength = 80  # Darkness of projected sprite shadows
+shadow_strength = 55  # Darkness of projected sprite shadows
 ambient_occlusion = "off"  # off, low, medium, high, ultra
 rim_lighting = "off"  # off, subtle, balanced, strong
 ambient_particles = "off"  # off, subtle, balanced, strong
@@ -425,6 +444,15 @@ title_settings_shortcut = true  # Offer a shortcut to Enhanced settings on the t
 [gameplay.fixes]
 fix_desert_notes = false  # Correct two wrong turns in the written desert route
 fix_item_rollback = false  # Preserve gear when cancelling a queued battle item after changing equipment
+
+[gameplay.enemy_action_tickets]
+enemy_action_tickets = "auto"  # off, auto, tactical, aggressive, custom (coordinates oversized random packs > 3 enemies)
+enemy_ticket_attackers = 3  # Max offensive tickets per round in custom mode (1-8)
+enemy_ticket_aoe = 1  # Max AoE offensive skills per round in custom mode (0-3)
+enemy_ticket_support = 2  # Max heal/buff/debuff support tickets per round in custom mode (0-4)
+enemy_ticket_defend = 2  # Max defend tickets per round in custom mode (0-4)
+enemy_ticket_anti_dogpile = true  # Spread single-target offensive hits across living party members
+enemy_ticket_allow_examine = true  # Let reserve enemies without tickets observe instead of defending
 
 [cheats.rewards]
 leveling_speed = 150  # Global EXP multiplier for all rewards (-10000% to +10000%, default 150%; <=0% = none, 100% is retail)

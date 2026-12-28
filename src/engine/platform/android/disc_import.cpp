@@ -21,7 +21,6 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <set>
 #include <span>
 #include <streambuf>
 #include <string>
@@ -364,7 +363,7 @@ std::optional<std::string> ExtractCueFileToken(std::string_view line)
     return std::string(end_tok == std::string_view::npos ? rest : rest.substr(0UZ, end_tok));
 }
 
-void RecordCueLine(std::string_view line, std::set<std::string>& seen_lower,
+void RecordCueLine(std::string_view line, std::vector<std::string>& seen_lower,
                    std::vector<std::string>& out)
 {
     if (!line.empty() && line.back() == '\r')
@@ -377,8 +376,9 @@ void RecordCueLine(std::string_view line, std::set<std::string>& seen_lower,
         return;
     }
     const auto leaf = SafeCueLeafName(*raw_ref);
-    if (leaf && seen_lower.insert(ToLowerAscii(*leaf)).second)
+    if (leaf && !std::ranges::contains(seen_lower, ToLowerAscii(*leaf)))
     {
+        seen_lower.push_back(ToLowerAscii(*leaf));
         out.push_back(*leaf);
     }
 }
@@ -391,7 +391,7 @@ std::vector<std::string> ParseCueTrackFiles(std::string_view content)
         content.remove_prefix(kUtf8Bom.size());
     }
     std::vector<std::string> out;
-    std::set<std::string> seen_lower;
+    std::vector<std::string> seen_lower;
     while (!content.empty())
     {
         const std::size_t nl = content.find('\n');

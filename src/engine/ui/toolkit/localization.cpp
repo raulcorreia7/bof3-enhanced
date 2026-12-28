@@ -1037,32 +1037,35 @@ bool Localization::HasTranslations() const noexcept
     return (m_local && !m_local->strings.empty()) || (m_layers && m_layers->HasTranslations());
 }
 
+namespace
+{
+std::span<const std::uint8_t>
+ResolveOutlineFontField(const LocalizationLayers* layers, const OutlineFontSet* local_fonts,
+                        std::vector<std::uint8_t> OutlineFontSet::* field) noexcept
+{
+    if (layers != nullptr && !(layers->ModOutlineFonts().*field).empty())
+    {
+        return layers->ModOutlineFonts().*field;
+    }
+    if (local_fonts != nullptr && !(local_fonts->*field).empty())
+    {
+        return local_fonts->*field;
+    }
+    return layers != nullptr ? std::span<const std::uint8_t>(layers->LanguageOutlineFonts().*field)
+                             : std::span<const std::uint8_t>{};
+}
+} // namespace
+
 std::span<const std::uint8_t> Localization::ResolveOutlineFontRegular() const noexcept
 {
-    if (m_layers && !m_layers->ModOutlineFonts().regular.empty())
-    {
-        return m_layers->ModOutlineFonts().regular;
-    }
-    if (m_local && !m_local->outline_fonts.regular.empty())
-    {
-        return m_local->outline_fonts.regular;
-    }
-    return m_layers ? std::span<const std::uint8_t>(m_layers->LanguageOutlineFonts().regular)
-                    : std::span<const std::uint8_t>{};
+    return ResolveOutlineFontField(m_layers.get(), m_local ? &m_local->outline_fonts : nullptr,
+                                   &OutlineFontSet::regular);
 }
 
 std::span<const std::uint8_t> Localization::ResolveOutlineFontBold() const noexcept
 {
-    if (m_layers && !m_layers->ModOutlineFonts().bold.empty())
-    {
-        return m_layers->ModOutlineFonts().bold;
-    }
-    if (m_local && !m_local->outline_fonts.bold.empty())
-    {
-        return m_local->outline_fonts.bold;
-    }
-    return m_layers ? std::span<const std::uint8_t>(m_layers->LanguageOutlineFonts().bold)
-                    : std::span<const std::uint8_t>{};
+    return ResolveOutlineFontField(m_layers.get(), m_local ? &m_local->outline_fonts : nullptr,
+                                   &OutlineFontSet::bold);
 }
 
 namespace

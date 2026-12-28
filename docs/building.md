@@ -33,10 +33,9 @@ validated selectable `.pk4` packs under `mods/` beside the executable; enable th
 
 ## Source layout
 
-Sources are grouped by dependency layer under
-`src/{api,base,console,platform,runtime,engine,features,ui,game,app}` with mirrored tests under
-`tests/<layer>/` and pinned dependencies under `third_party/`. See
-[Architecture](architecture.md#directory-layout-classic--enhanced) for the full one-page map.
+Sources are grouped into five layers under `src/{sdk,engine,compat/psx,games/bof3,hosts}` with
+mirrored tests under `tests/` and pinned dependencies under `third_party/`. See
+[Architecture](architecture.md) for the full map.
 
 ## Quick build
 
@@ -91,6 +90,22 @@ Run the game with your disc ([README](../README.md#quick-start)):
 ```sh
 make run DISC="Breath of Fire III (USA).cue"
 ```
+
+## Cross-platform Docker builds
+
+The root [Dockerfile](../Dockerfile) provides multi-stage BuildKit targets using rolling latest
+compilers (GCC, Clang, MinGW-w64, Android NDK, and Emscripten) with `ccache` mounts and a strict
+`.dockerignore` so no disc images or local caches enter the build context:
+
+```sh
+make docker-build DOCKER_TARGET=linux-gcc       # Linux x64 Release (GCC + mold/lld)
+make docker-build DOCKER_TARGET=linux-clang     # Linux x64 (Clang + lld)
+make docker-build DOCKER_TARGET=windows-mingw   # Windows x64 cross-compile (MinGW-w64)
+make docker-build DOCKER_TARGET=android         # Android arm64-v8a
+make docker-build DOCKER_TARGET=wasm            # WebAssembly Release (Emscripten)
+```
+
+Artifacts export directly to `dist/<target>/`.
 
 ## Build layout and presets
 

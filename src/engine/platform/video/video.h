@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -237,6 +238,7 @@ struct LightControls
     int rim_lighting = 0;
     bool radiance_all_lighting = false;
     int contact_shadows = 0;
+    bool hide_painted_shadows = false;
     int pbr_micro_relief = 0;
     int spell_impact_fx = 0;
     int pbr_shading = 0;

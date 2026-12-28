@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/platform/api/handles.h"
 #include "engine/platform/input/null_input.h"
 #include "engine/platform/input/touch_pad.h"

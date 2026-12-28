@@ -1,6 +1,6 @@
 #include "../suite.h"
 #include "compat/psx/cdrom/disc.h"
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/geometry.h"
 #include "engine/dev/inspector_model.h"

@@ -1,5 +1,6 @@
 #include "engine/ui/screens/update_prompt.h"
 
+#include "engine/core/build_info.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/utf8.h"
@@ -50,21 +51,28 @@ constexpr std::size_t kMaxSummaryChars = 144U;
 constexpr std::size_t kEllipsisLen = 3U;
 constexpr float kDouble = 2.0F;
 
-[[nodiscard]] std::string NormalizeVersionTag(std::string_view raw, std::string_view fallback)
+[[nodiscard]] std::string FormatArchiveSize(std::size_t bytes)
 {
-    if (const std::size_t plus = raw.find('+'); plus != std::string_view::npos)
+    if (bytes == 0U)
     {
-        raw = raw.substr(0U, plus);
+        return {};
     }
-    if (raw.empty())
+    constexpr std::size_t kKiB = 1024UZ;
+    constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+    constexpr std::size_t kGiB = 1024UZ * 1024UZ * 1024UZ;
+    if (bytes >= kGiB)
     {
-        return std::string(fallback);
+        return std::format("{:.2f} GB", static_cast<double>(bytes) / static_cast<double>(kGiB));
     }
-    if (raw.starts_with('v') || raw.starts_with('V'))
+    if (bytes >= kMiB)
     {
-        return std::string(raw);
+        return std::format("{:.1f} MB", static_cast<double>(bytes) / static_cast<double>(kMiB));
     }
-    return "v" + std::string(raw);
+    if (bytes >= kKiB)
+    {
+        return std::format("{} KB", (bytes + (kKiB / 2U)) / kKiB);
+    }
+    return std::format("{} B", bytes);
 }
 
 [[nodiscard]] bool TryAppendSummaryCodepoint(std::string& out, char32_t cp, std::string_view slice)
@@ -502,9 +510,16 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
     DrawBadgeRow(c, x, y, inner_w, state.info.pending_ready, theme);
     y += c.Px(kBadgeHeightPx) + c.Px(kBannerGapPx);
 
-    const std::string heading =
-        std::format("{} -> {}", NormalizeVersionTag(state.info.current_version, "current"),
-                    NormalizeVersionTag(state.info.latest_version, "new"));
+    const std::string cur = state.info.current_version.empty()
+                                ? std::string("current")
+                                : core::FormatDisplayVersion(state.info.current_version);
+    const std::string next = state.info.latest_version.empty()
+                                 ? std::string("new")
+                                 : core::FormatDisplayVersion(state.info.latest_version);
+    const std::string size_str = FormatArchiveSize(state.info.asset_size);
+    const std::string heading = size_str.empty()
+                                    ? std::format("{} -> {}", cur, next)
+                                    : std::format("{} -> {} ({})", cur, next, size_str);
     ui::DrawUIText(c, {x, y}, c.Px(kTitleFontPx), theme.text_primary, 1.0F,
                    ui::FitUIText(c, heading, c.Px(kTitleFontPx), inner_w, theme, true), theme,
                    true);

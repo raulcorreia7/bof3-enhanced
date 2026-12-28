@@ -213,6 +213,29 @@ struct SpriteEdges
     }
 };
 
+// Up to two inclusive ranges of palette entries to leave out of the presented scene. Entry 0 is
+// never opaque in the original art, so a range that starts there is empty.
+struct HiddenSlots
+{
+    std::uint8_t first = 0;
+    std::uint8_t last = 0;
+    std::uint8_t second_first = 0;
+    std::uint8_t second_last = 0;
+
+    [[nodiscard]] constexpr bool Contains(unsigned slot) const noexcept
+    {
+        return (first != 0U && slot >= first && slot <= last) ||
+               (second_first != 0U && slot >= second_first && slot <= second_last);
+    }
+
+    [[nodiscard]] constexpr bool Empty() const noexcept
+    {
+        return first == 0U && second_first == 0U;
+    }
+
+    bool operator==(const HiddenSlots&) const = default;
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
@@ -230,6 +253,7 @@ struct PrimitiveOwner
     SpriteOffset offset{};
     std::uint16_t pose = 0;
     SpriteEdges edges{};
+    HiddenSlots painted_shadow{};
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);

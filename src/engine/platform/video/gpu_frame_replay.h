@@ -105,6 +105,7 @@ struct PrimCommand
     psx::SpriteOffset offset{};
     std::uint16_t pose = 0;
     std::uint16_t item_key = 0;
+    psx::HiddenSlots painted_shadow{};
 };
 
 using ReplayCommand =

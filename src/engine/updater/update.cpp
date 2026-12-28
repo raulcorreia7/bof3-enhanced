@@ -217,13 +217,95 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
            std::span<const std::string_view>(kTargets).end();
 }
 
+[[nodiscard]] bool ParseUint64Strict(std::string_view text, std::uint64_t& out) noexcept
+{
+    if (text.empty())
+    {
+        return false;
+    }
+    if (!std::ranges::all_of(text, [](char c) noexcept { return c >= '0' && c <= '9'; }))
+    {
+        return false;
+    }
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return ec == std::errc{} && ptr == text.data() + text.size();
+}
+
+[[nodiscard]] int CompareAsciiCaseInsensitive(std::string_view lhs, std::string_view rhs) noexcept
+{
+    const std::size_t common = std::min(lhs.size(), rhs.size());
+    for (std::size_t i = 0U; i < common; ++i)
+    {
+        const unsigned char a = static_cast<unsigned char>(core::string::ToLowerAsciiChar(lhs[i]));
+        const unsigned char b = static_cast<unsigned char>(core::string::ToLowerAsciiChar(rhs[i]));
+        if (a != b)
+        {
+            return a < b ? -1 : 1;
+        }
+    }
+    if (lhs.size() != rhs.size())
+    {
+        return lhs.size() < rhs.size() ? -1 : 1;
+    }
+    return 0;
+}
+
+[[nodiscard]] std::string_view NextDotIdentifier(std::string_view& rest) noexcept
+{
+    const std::size_t dot = rest.find('.');
+    if (dot == std::string_view::npos)
+    {
+        const std::string_view id = rest;
+        rest = {};
+        return id;
+    }
+    const std::string_view id = rest.substr(0U, dot);
+    rest.remove_prefix(dot + 1U);
+    return id;
+}
+
+[[nodiscard]] int ComparePrereleaseIdentifier(std::string_view lhs, std::string_view rhs) noexcept
+{
+    std::uint64_t lhs_num = 0U;
+    std::uint64_t rhs_num = 0U;
+    const bool lhs_is_num = ParseUint64Strict(lhs, lhs_num);
+    const bool rhs_is_num = ParseUint64Strict(rhs, rhs_num);
+    if (lhs_is_num && rhs_is_num)
+    {
+        if (lhs_num != rhs_num)
+        {
+            return lhs_num < rhs_num ? -1 : 1;
+        }
+        return 0;
+    }
+    if (lhs_is_num != rhs_is_num)
+    {
+        return lhs_is_num ? -1 : 1;
+    }
+    return CompareAsciiCaseInsensitive(lhs, rhs);
+}
+
+[[nodiscard]] int ComparePrerelease(std::string_view lhs, std::string_view rhs) noexcept
+{
+    while (!lhs.empty() && !rhs.empty())
+    {
+        const std::string_view a = NextDotIdentifier(lhs);
+        const std::string_view b = NextDotIdentifier(rhs);
+        if (const int cmp = ComparePrereleaseIdentifier(a, b); cmp != 0)
+        {
+            return cmp;
+        }
+    }
+    if (lhs.empty() && rhs.empty())
+    {
+        return 0;
+    }
+    return lhs.empty() ? -1 : 1;
+}
+
 [[nodiscard]] std::string DefaultFeedURL(std::string_view repository, std::string_view channel)
 {
-    if (channel == "prerelease")
-    {
-        return std::format("https://api.github.com/repos/{}/releases?per_page=1", repository);
-    }
-    if (channel == "beta" || channel == "dev")
+    if (channel == "prerelease" || channel == "beta" || channel == "dev")
     {
         return std::format("https://api.github.com/repos/{}/releases?per_page=10", repository);
     }
@@ -242,7 +324,8 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
     {
         return nullptr;
     }
-    const core::json::Value* first_non_draft = nullptr;
+    const core::json::Value* best = nullptr;
+    std::string_view best_tag;
     for (const core::json::Value& obj : *arr)
     {
         if (!obj.IsObject() || JSONBoolField(obj, "draft"))
@@ -253,16 +336,18 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         {
             continue;
         }
-        if (first_non_draft == nullptr)
+        const auto tag = JSONStringField(obj, "tag_name");
+        if (!tag || !ValidTag(*tag))
         {
-            first_non_draft = &obj;
+            continue;
         }
-        if (channel == "dev" || (channel == "beta" && JSONBoolField(obj, "prerelease")))
+        if (best == nullptr || CompareVersions(*tag, best_tag) > 0)
         {
-            return &obj;
+            best = &obj;
+            best_tag = *tag;
         }
     }
-    return first_non_draft;
+    return best;
 }
 
 [[nodiscard]] std::string DefaultAtomFeedURL(std::string_view repository)
@@ -371,8 +456,8 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
                                      std::string& tag_out, std::string& title_out)
 {
     constexpr std::size_t kMaxAtomEntries = 64U;
-    std::string fallback_tag;
-    std::string fallback_title;
+    std::string best_tag;
+    std::string best_title;
     std::size_t pos = 0U;
     for (std::size_t count = 0U; count < kMaxAtomEntries; ++count)
     {
@@ -404,25 +489,17 @@ void ParseReleaseMetadata(const core::json::Value& release, UpdateCheck& out)
         {
             continue;
         }
-        const auto raw_title = ExtractXmlElement(entry, "<title>", "</title>");
-        const std::string title = raw_title ? UnescapeBasicXml(*raw_title) : std::string{};
-        if (fallback_tag.empty())
+        if (best_tag.empty() || CompareVersions(*tag, best_tag) > 0)
         {
-            fallback_tag = std::string(*tag);
-            fallback_title = title;
-        }
-        if (channel == "stable" || channel == "dev" || channel == "prerelease" ||
-            (channel == "beta" && is_prerelease))
-        {
-            tag_out = std::string(*tag);
-            title_out = title;
-            return true;
+            const auto raw_title = ExtractXmlElement(entry, "<title>", "</title>");
+            best_tag = std::string(*tag);
+            best_title = raw_title ? UnescapeBasicXml(*raw_title) : std::string{};
         }
     }
-    if (!fallback_tag.empty())
+    if (!best_tag.empty())
     {
-        tag_out = std::move(fallback_tag);
-        title_out = std::move(fallback_title);
+        tag_out = std::move(best_tag);
+        title_out = std::move(best_title);
         return true;
     }
     return false;
@@ -505,7 +582,7 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
     {
         return left->parts < right->parts ? -1 : 1;
     }
-    if (left->prerelease == right->prerelease)
+    if (left->prerelease.empty() && right->prerelease.empty())
     {
         return 0;
     }
@@ -517,7 +594,7 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
     {
         return -1;
     }
-    return left->prerelease < right->prerelease ? -1 : 1;
+    return ComparePrerelease(left->prerelease, right->prerelease);
 }
 
 bool ParseLatestReleaseTag(std::string_view json, std::string& tag_out)
@@ -1276,6 +1353,49 @@ constexpr std::size_t kPrTagAffixLen = 3U;
     return tok;
 }
 
+[[nodiscard]] bool TryStripDelimitedSpan(std::string_view text, std::size_t& pos,
+                                         std::string_view delim, std::string& out)
+{
+    if (!text.substr(pos).starts_with(delim))
+    {
+        return false;
+    }
+    const std::size_t content_start = pos + delim.size();
+    const std::size_t close = text.find(delim, content_start);
+    if (close == std::string_view::npos || close == content_start)
+    {
+        return false;
+    }
+    const std::string_view inner = text.substr(content_start, close - content_start);
+    for (const char ch : inner)
+    {
+        if (ch != '`')
+        {
+            out.push_back(ch);
+        }
+    }
+    pos = close + delim.size();
+    return true;
+}
+
+[[nodiscard]] std::string StripInlineMarkdown(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    std::size_t pos = 0U;
+    while (pos < text.size())
+    {
+        if (TryStripDelimitedSpan(text, pos, "**", out) ||
+            TryStripDelimitedSpan(text, pos, "__", out) ||
+            TryStripDelimitedSpan(text, pos, "`", out))
+        {
+            continue;
+        }
+        out.push_back(text[pos++]);
+    }
+    return out;
+}
+
 [[nodiscard]] std::string CleanChangelogLine(std::string_view line, bool& had_bullet)
 {
     had_bullet = false;
@@ -1285,10 +1405,12 @@ constexpr std::size_t kPrTagAffixLen = 3U;
         had_bullet = true;
         line.remove_prefix(2U);
     }
+    const std::string unstyled = StripInlineMarkdown(line);
+    std::string_view rest(unstyled);
     std::string cleaned;
-    cleaned.reserve(line.size());
-    for (std::string_view tok = NextChangelogToken(line); !tok.empty();
-         tok = NextChangelogToken(line))
+    cleaned.reserve(rest.size());
+    for (std::string_view tok = NextChangelogToken(rest); !tok.empty();
+         tok = NextChangelogToken(rest))
     {
         if (ShouldSkipChangelogToken(tok))
         {
@@ -1402,6 +1524,30 @@ std::string FormatPlayerChangelog(std::string_view raw_notes, std::size_t max_ch
         }
     }
     return out;
+}
+
+std::string FormatUpdateSize(std::size_t bytes)
+{
+    if (bytes == 0U)
+    {
+        return {};
+    }
+    constexpr std::size_t kKiB = 1024UZ;
+    constexpr std::size_t kMiB = 1024UZ * 1024UZ;
+    constexpr std::size_t kGiB = 1024UZ * 1024UZ * 1024UZ;
+    if (bytes >= kGiB)
+    {
+        return std::format("{:.2f} GB", static_cast<double>(bytes) / static_cast<double>(kGiB));
+    }
+    if (bytes >= kMiB)
+    {
+        return std::format("{:.1f} MB", static_cast<double>(bytes) / static_cast<double>(kMiB));
+    }
+    if (bytes >= kKiB)
+    {
+        return std::format("{} KB", (bytes + (kKiB / 2U)) / kKiB);
+    }
+    return std::format("{} B", bytes);
 }
 
 } // namespace runtime

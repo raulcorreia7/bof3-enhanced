@@ -3,7 +3,7 @@
 #include "compat/psx/cdrom/cd.h"
 #include "compat/psx/cdrom/disc.h"
 #include "compat/psx/kernel/vsync.h"
-#include "compat/psx/memcard.h"
+#include "compat/psx/memcard/memcard.h"
 #include "compat/psx/psyq/kernel.h"
 
 #include <array>

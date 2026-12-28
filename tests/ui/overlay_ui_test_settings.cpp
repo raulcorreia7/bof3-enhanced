@@ -1,5 +1,5 @@
 #include "../test_util.h"
-#include "compat/psx/pad_bits.h"
+#include "compat/psx/pad/pad_bits.h"
 #include "engine/cheats/cheats.h"
 #include "engine/core/feature_flags.h"
 #include "engine/core/math/geometry.h"
