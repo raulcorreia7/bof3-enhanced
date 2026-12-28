@@ -11,10 +11,9 @@ All user-visible changes to the port. The format follows
 ### Added
 
 - **Decoupled Modern Shadows & Basic-Tier Lighting Toggles**: Decoupled `video.modern_shadows`
-  (projected sprite shadows, 3D raymarched local shadows, and GTAO) from `diorama_details` so
-  modern shadows run cleanly on bright original PS1 visuals. Exposed Basic-tier Settings UI
-  toggles for every lighting, shadow, darkening, and color grading control (all locked off under
-  `--vanilla`).
+  (projected sprite shadows, 3D raymarched local shadows, and GTAO) from `diorama_details` so modern
+  shadows run cleanly on bright original PS1 visuals. Exposed Basic-tier Settings UI toggles for
+  every lighting, shadow, darkening, and color grading control (all locked off under `--vanilla`).
 - **Enemy Action Ticket Director**: Added a toggleable modern action ticket director
   (`gameplay.enemy_action_tickets` plus 6 sub-toggles for attackers, AoE, support, defend,
   anti-dogpile targeting, and examine/observe) wired to `HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION_POST`
@@ -24,19 +23,18 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
-- **Bright Original Visual Defaults**: Stopped forcing scenery dimming (`base_light = 100`),
-  Filmic Neutral tone mapping (`color_grade = 0`), or Deep Shadows (`experimental_shadow_mode = 0`)
-  in visual presets so the default presentation preserves Breath of Fire III's bright retail look
-  while keeping every enhancement opt-in.
+- **Bright Original Visual Defaults**: Stopped forcing scenery dimming (`base_light = 100`), Filmic
+  Neutral tone mapping (`color_grade = 0`), or Deep Shadows (`experimental_shadow_mode = 0`) in
+  visual presets so the default presentation preserves Breath of Fire III's bright retail look while
+  keeping every enhancement opt-in.
 
 ### Fixed
 
-- **Urkan Tapa, Angel Tower, Steel Beach & Scenario Softlocks**: Synced `third_party/bof3-decomp`
-  to `#4115` and `#4116` (`13bf58181b`), merging split dispatch tables in `scena10` (Urkan Tapa
-  High Priest and Cliff Gaist) and `area075` (Steel Beach `0xDE 8..12`), adding `!MATCHING`
-  dispatch, script, and message bounds guards with single-evaluation `Safety_AreaScriptTest`, and
-  adding `Scene_SetupParty` recovery hooks and missing archive-switch defaults across scenarios
-  and areas.
+- **Urkan Tapa, Angel Tower, Steel Beach & Scenario Softlocks**: Synced `third_party/bof3-decomp` to
+  `#4115` and `#4116` (`13bf58181b`), merging split dispatch tables in `scena10` (Urkan Tapa High
+  Priest and Cliff Gaist) and `area075` (Steel Beach `0xDE 8..12`), adding `!MATCHING` dispatch,
+  script, and message bounds guards with single-evaluation `Safety_AreaScriptTest`, and adding
+  `Scene_SetupParty` recovery hooks and missing archive-switch defaults across scenarios and areas.
 
 ## [0.12.0] - 2026-12-28
 
