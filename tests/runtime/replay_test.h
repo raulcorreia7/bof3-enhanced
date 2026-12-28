@@ -1,9 +1,8 @@
 #pragma once
 
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-
-#include "runtime/game.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
+#include "sdk/runtime/game.h"
 
 namespace runtime::test
 {

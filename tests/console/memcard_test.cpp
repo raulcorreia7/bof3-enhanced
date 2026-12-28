@@ -1,12 +1,11 @@
-#include "console/backend.h"
-#include "console/bus/console.h"
-#include "console/bus/event_sink.h"
-#include "console/memcard.h"
-#include "console/psyq/_abi.h"
-
-#include "base/fs/fs.h"
-#include "base/math/endian.h"
-#include "base/os/os.h"
+#include "compat/psx/backend.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/bus/event_sink.h"
+#include "compat/psx/memcard.h"
+#include "compat/psx/psyq/_abi.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/endian.h"
+#include "engine/platform/os/os.h"
 
 #include <algorithm>
 #include <array>

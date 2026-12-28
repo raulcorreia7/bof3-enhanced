@@ -1,7 +1,7 @@
-#include "features/mods/script/manifest.h"
-#include "features/mods/script/runtime.h"
-#include "features/mods/script/vm.h"
-#include "features/mods/script_session.h"
+#include "engine/modding/script/manifest.h"
+#include "engine/modding/script/runtime.h"
+#include "engine/modding/script/vm.h"
+#include "engine/modding/script_session.h"
 
 #include <array>
 #include <cstddef>

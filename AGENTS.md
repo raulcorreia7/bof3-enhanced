@@ -19,16 +19,16 @@
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
 - For render, lighting, atmosphere, material, and companion PBR pack hooks, start at
-  [src/platform/video/render_overrides.h](src/platform/video/render_overrides.h),
+  [src/engine/platform/video/render_overrides.h](src/engine/platform/video/render_overrides.h),
   [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
-  `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `platform::` in
-  `src/app/enhanced/session_loop.cpp`).
+  `src/engine/modding/script/` STL-only per `arch_rules.txt` (bridge to `platform::` in
+  `src/hosts/enhanced/session_loop.cpp`).
 - For battle behind-occluder reveal (`display.battle_occlusion_reveal`), super-ultrawide (32:9 /
   32:10 / up to 4:1, `kMaxWidescreenExtraCols = 368`), and the 48-px widescreen/rotation overdraw
   guardband (`kWidescreenRenderGuardCols`, `Port_RingInset`), start at
-  [src/platform/video/shaders/battle_reveal.frag.slang](src/platform/video/shaders/battle_reveal.frag.slang),
-  [src/console/gpu/video.h](src/console/gpu/video.h), and
-  [src/game/hooks/hook_camera.cpp](src/game/hooks/hook_camera.cpp).
+  [src/engine/platform/video/shaders/battle_reveal.frag.slang](src/engine/platform/video/shaders/battle_reveal.frag.slang),
+  [src/compat/psx/gpu/video.h](src/compat/psx/gpu/video.h), and
+  [src/games/bof3/hooks/hook_camera.cpp](src/games/bof3/hooks/hook_camera.cpp).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
   [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, decomposition, and
   language/ABI boundary standards.
@@ -44,11 +44,11 @@
   Pack metadata (`version`, `author`, `category`, `min_engine_version`) is supported on all packs.
   See [docs/mod-api.md](docs/mod-api.md) and [docs/packs.md](docs/packs.md).
 - **Single mod API boundary:** `tools/ast-grep/check_boundaries.py` enforces that all mod API
-  surfaces live under `src/features/mods/script/` and `src/api/mod/mod_api.h` (namespace `modding`).
-  Do not introduce a versioned mod API directory or `modding::v1`/`modding::v2` namespace. Run
-  `python3 tools/ast-grep/check_boundaries.py --structure` to verify `arch_rules.txt` layer coverage
-  and ast-grep rule globs; full `python3 tools/ast-grep/check_boundaries.py` also checks the
-  boundary baseline and mod API rule.
+  surfaces live under `src/engine/modding/script/` and `src/sdk/mod/mod_api.h` (namespace
+  `modding`). Do not introduce a versioned mod API directory or `modding::v1`/`modding::v2`
+  namespace. Run `python3 tools/ast-grep/check_boundaries.py --structure` to verify `arch_rules.txt`
+  layer coverage and ast-grep rule globs; full `python3 tools/ast-grep/check_boundaries.py` also
+  checks the boundary baseline and mod API rule.
 - **Language and ABI boundary:** Implement all engine, runtime, renderer, audio/SPU, format, and
   game backends in C++ under `src/` with narrow C ABI headers for external consumers. Reserve Rust
   strictly for application-level consumers (CLIs, editors, packaging/inspection tools, and
@@ -60,21 +60,21 @@
   `python3 tools/check_luau.py` against `sdk/luau/bof3.d.luau`.
 - **Localization and pixel font:** `src/engine/localization.{h,cpp}` supports flat and nested TOML
   catalogs (`[strings]`, `[game]`, `[master]`, `[area]`), `localization/` subfolders, and live
-  hot-reload. `src/game/text/text_aliases.{h,cpp}` maps semantic game keys (`game.item.*`,
-  `game.ability.*`, `game.dialogue.*`, etc.). `src/ui/toolkit/game_font.{h,cpp}` provides the
+  hot-reload. `src/games/bof3/text/text_aliases.{h,cpp}` maps semantic game keys (`game.item.*`,
+  `game.ability.*`, `game.dialogue.*`, etc.). `src/engine/ui/toolkit/game_font.{h,cpp}` provides the
   built-in 8x12 BOF3 pixel font and `UI_TEXT_*` palettes (`[display.hud] ui_font`: `game`, `pixel`,
   `modern`). Validate and package catalogs with `tools/l10n_tool.py`. See
   [docs/localization.md](docs/localization.md).
 - **Updater and 60fps opening movie:** Self-updates and content updates preserve `mod-storage/`
-  (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `src/updater/component_updater.h`
-  adds a transport-agnostic `schema = 1` component updater (`engine`, `game_module` with
-  `LoadedGameModule::Probe` ABI check, `assets`, and `mod`) with SHA-256 verification, atomic
-  backups/rollback, and forbidden bundled opening movie rejection matching
-  `tools/check_release_assets.py`. `src/base/build_info.h` embeds Engine, Game module (version,
-  commit, ABI), and Decomp commits surfaced in `--version`, `--build-info`, `--doctor`, Settings,
-  and Dev Room Diagnostics. `ModManager::Install` and `ModStore` handle in-place pack replacement
-  and stale `bof3-<id>.pk4` cleanup. `display.opening_movie` selects `auto`, `native`, `720`,
-  `1080`, or `1440` when an optional 60fps movie pack is installed.
+  (`src/engine/updater/update_apply.cpp`, `src/engine/updater/content.cpp`).
+  `src/engine/updater/component_updater.h` adds a transport-agnostic `schema = 1` component updater
+  (`engine`, `game_module` with `LoadedGameModule::Probe` ABI check, `assets`, and `mod`) with
+  SHA-256 verification, atomic backups/rollback, and forbidden bundled opening movie rejection
+  matching `tools/check_release_assets.py`. `src/engine/core/build_info.h` embeds Engine, Game
+  module (version, commit, ABI), and Decomp commits surfaced in `--version`, `--build-info`,
+  `--doctor`, Settings, and Dev Room Diagnostics. `ModManager::Install` and `ModStore` handle
+  in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie` selects
+  `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps movie pack is installed.
 - **Android client and touch controls:** Packaging and launcher sources live under `android/` (see
   [Android cross-build](docs/building.md#android-cross-build)). Run `make android-test` after
   changing importer, manifest, resource, or packaging code, and `make android` to build and verify
@@ -85,14 +85,14 @@
   pre-projection 3D world coordinates, `SE(3)` camera SLERP (`FieldCameraSnapshot`), and 3D
   world-anchored billboards with `CameraHistory` discontinuity epochs while keeping
   `SceneLayer::Overlay` HUD locked to integer pixels. See [docs/rendering.md](docs/rendering.md).
-- **Runtime SIMD dispatch:** Use `src/base/math/simd_dispatch.h` with `core::CpuFeatures()` and
-  `core::CpuFeaturesGeneration()` (`src/base/os/cpu.h`), populated once from SDL3's
+- **Runtime SIMD dispatch:** Use `src/engine/core/math/simd_dispatch.h` with `core::CpuFeatures()`
+  and `core::CpuFeaturesGeneration()` (`src/engine/platform/os/cpu.h`), populated once from SDL3's
   `<SDL3/SDL_cpuinfo.h>` at host init, for runtime-dispatched kernels across SPU reverb, VRAM
   RGB5551/RGBA8888 conversion, MPEG-1 YCbCr 4:2:0 conversion, and PSX texture decode. Keep release
   objects free of `x86 ISA needed` notes above baseline `x86-64`.
 - **Key entry points:**
-  - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
-  - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)
+  - Enhanced desktop: `src/hosts/enhanced/main.cpp`, `src/hosts/launcher/main.cpp`
+  - Classic headless runner: `src/hosts/headless.cpp` (desktop Classic lives in `bof3-classic`)
   - Android host: `android/` (see [docs/building.md](docs/building.md#android-cross-build))
   - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `Makefile`
   - Developer tooling docs: [docs/developer-mode.md](docs/developer-mode.md) (hotkeys, hot reload,

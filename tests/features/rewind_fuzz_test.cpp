@@ -1,6 +1,6 @@
-#include "base/memory/scratch_arena.h"
-#include "features/rewind/rewind.h"
-#include "features/rewind/snapshot_codec.h"
+#include "engine/core/memory/scratch_arena.h"
+#include "engine/rewind/rewind.h"
+#include "engine/rewind/snapshot_codec.h"
 
 #include <algorithm>
 #include <array>

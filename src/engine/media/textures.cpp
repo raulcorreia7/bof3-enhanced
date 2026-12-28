@@ -1,21 +1,20 @@
 #include "engine/media/textures.h"
 
-#include "console/gpu/video.h"
-
-#include "base/fs/fs.h"
-#include "base/jobs/task_pool.h"
-#include "base/log/log.h"
-#include "base/math/endian.h"
-#include "base/math/hash.h"
+#include "compat/psx/gpu/video.h"
 #include "engine/assets/pack_archive.h"
 #include "engine/assets/perf_loading.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/jobs/task_pool.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/math/hash.h"
 #include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/texture_source.h"
+#include "engine/platform/window/host.h"
 #include "engine/settings/options.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/texture_source.h"
-#include "platform/window/host.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

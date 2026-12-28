@@ -1,5 +1,5 @@
-#include "platform/video/mpeg1.h"
-#include "platform/video/video.h"
+#include "engine/platform/video/mpeg1.h"
+#include "engine/platform/video/video.h"
 
 #include <array>
 #include <cstddef>

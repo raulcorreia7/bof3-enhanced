@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/jobs/task_pool.h"
-#include "base/math/math.h"
+#include "engine/core/jobs/task_pool.h"
+#include "engine/core/math/math.h"
 #include "engine/media/image_decode.h"
 
 #include <cstddef>

@@ -1,16 +1,15 @@
-#include "console/snapshot.h"
-
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
+#include "compat/psx/snapshot.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
 #include "engine/input/keybindings.h"
+#include "engine/modding/script/manifest.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/script/manifest.h"
 #ifdef ENGINE_MOD_MANAGER
   #include "engine/hud_layout.h"
-  #include "features/mods/mod_manager.h"
-  #include "features/mods/script_session.h"
+  #include "engine/modding/mod_manager.h"
+  #include "engine/modding/script_session.h"
 #endif
 
 #include <array>

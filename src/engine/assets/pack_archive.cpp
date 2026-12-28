@@ -1,9 +1,9 @@
 #include "engine/assets/pack_archive.h"
 
-#include "base/fs/fs.h"
-#include "base/memory/string_map.h"
-#include "base/text/strings.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/memory/string_map.h"
+#include "engine/core/text/strings.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

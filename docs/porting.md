@@ -12,11 +12,11 @@ configuration:
 
 1. **CMake preset.** Add a configure, build, and test preset in `CMakePresets.json` (plus a
    toolchain file if cross-compiling). Check: `cmake --preset <name>` configures.
-1. **OS helpers.** Verify `src/base/os/os.cpp` and `src/base/fs/fs.cpp` for user config paths and
-   filesystem conventions. Check: `make test PRESET=<name>` passes.
-1. **SDL3 and shaders (`src/platform/`).** Confirm SDL3 GPU (Vulkan, Direct3D 12, or Metal) and SDL3
-   audio initialize on the target. Run `BOF3_DISC=GAME.cue make slice PRESET=<name>` on the target
-   to verify boot to the title.
+1. **OS helpers.** Verify `src/engine/platform/os/os.cpp` and `src/engine/core/fs/fs.cpp` for user
+   config paths and filesystem conventions. Check: `make test PRESET=<name>` passes.
+1. **SDL3 and shaders (`src/engine/platform/`).** Confirm SDL3 GPU (Vulkan, Direct3D 12, or Metal)
+   and SDL3 audio initialize on the target. Run `BOF3_DISC=GAME.cue make slice PRESET=<name>` on the
+   target to verify boot to the title.
 1. **Packaging.** Verify `make package PRESET=<name>` produces the verified `bof3-enhanced` archive
    (`bof3-classic` is packaged from its standalone repository).
 
@@ -43,8 +43,8 @@ Look for the first divergence in a reproducible route.
    - A decomp portability defect (`TARGET_PSX` or `BOF3_PORT` seam): submit a PR upstream in
      [Decomp](https://github.com/raulcorreia7/bof3-decomp).
    - A PS1 hardware or PsyQ behavior gap (GPU, SPU, CD, kernel events, memcard): fix in
-     `src/console/` with a unit test.
-   - An engine pacing, snapshot, or loader bug: fix in `src/runtime/` or `src/game/` with a unit
-     test.
+     `src/compat/psx/` with a unit test.
+   - An engine pacing, snapshot, or loader bug: fix in `src/engine/runtime/` or `src/games/bof3/`
+     with a unit test.
 1. **Prove it.** Re-run `lockstep.py` and `make check` to confirm the divergence is gone and no
    regression was introduced.

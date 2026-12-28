@@ -1,9 +1,8 @@
-#include "game/descriptor.h"
-#include "game/hooks.h"
-#include "game/qol/hud.h"
-
+#include "games/bof3/descriptor.h"
+#include "games/bof3/hooks.h"
+#include "games/bof3/qol/hud.h"
 #include "master_lesson_fixture.h"
-#include "runtime/gameplay.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <array>
 #include <cstdarg>

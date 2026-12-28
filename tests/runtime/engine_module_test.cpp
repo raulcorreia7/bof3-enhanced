@@ -1,7 +1,7 @@
 #include "doctest.h"
 #include "engine/dev/hot_reload.h"
-#include "platform/window/shared_library.h"
-#include "runtime/dynamic_module.h"
+#include "engine/platform/window/shared_library.h"
+#include "engine/runtime/dynamic_module.h"
 
 #include <cstddef>
 #include <cstdint>

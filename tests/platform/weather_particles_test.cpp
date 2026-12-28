@@ -1,10 +1,9 @@
-#include "console/gpu/scene.h"
-
-#include "platform/video/quad_geometry.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/video.h"
-#include "platform/video/visual_fx_system.h"
-#include "platform/video/weather_particles.h"
+#include "compat/psx/gpu/scene.h"
+#include "engine/platform/video/quad_geometry.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
 
 #include <array>
 #include <cstddef>

@@ -1,8 +1,7 @@
-#include "game/field/field_camera.h"
-#include "game/hooks.h"
-#include "game/listener.h"
-
-#include "api/hooks/bof3_hook_abi.h"
+#include "games/bof3/field/field_camera.h"
+#include "games/bof3/hooks.h"
+#include "games/bof3/listener.h"
+#include "sdk/hooks/bof3_hook_abi.h"
 
 #include <cstdarg>
 #include <cstdint>

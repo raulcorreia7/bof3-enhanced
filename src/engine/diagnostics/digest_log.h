@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/math/hash.h"
-#include "base/memory/raii.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/memory/raii.h"
 
 #include <cstdint>
 #include <filesystem>

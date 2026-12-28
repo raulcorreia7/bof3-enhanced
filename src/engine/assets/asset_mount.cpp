@@ -1,13 +1,12 @@
 #include "engine/assets/asset_mount.h"
 
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
-#include "base/math/sha256.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/math/sha256.h"
+#include "engine/platform/window/host.h"
 #include "engine/settings/paths.h"
-#include "platform/window/host.h"
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <cstddef>

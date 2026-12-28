@@ -1,19 +1,18 @@
 #include "engine/assets/asset_source.h"
 
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
-#include "base/fs/fs.h"
-#include "base/math/hash.h"
-#include "base/memory/string_map.h"
-#include "base/os/os.h"
-#include "base/text/strings.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_cache.h"
 #include "engine/assets/asset_source_backend.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/memory/string_map.h"
+#include "engine/core/text/strings.h"
+#include "engine/platform/os/os.h"
 #ifdef ENHANCED_PK4
   #include "engine/assets/pack_archive.h"
 #endif
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <cstddef>

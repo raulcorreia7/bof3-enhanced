@@ -1,13 +1,13 @@
 #include "../test_util.h"
-#include "base/build_info.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/os/os.h"
+#include "engine/core/build_info.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
-#include "runtime/gameplay.h"
+#include "sdk/runtime/gameplay.h"
 #ifdef ENHANCED_PK4
   #include "engine/assets/pack_archive.h"
 #endif

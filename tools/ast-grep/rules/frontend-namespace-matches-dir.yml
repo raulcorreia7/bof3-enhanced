@@ -1,12 +1,12 @@
 id: frontend-namespace-matches-dir
 language: cpp
 severity: error
-message: Code in src/platform/ must define symbols in namespace platform, not namespace psx.
+message: Code in src/engine/platform/ must define symbols in namespace platform, not namespace psx.
 files:
-  - "src/platform/audio/**"
-  - "src/platform/input/**"
-  - "src/platform/video/**"
-  - "src/platform/window/**"
+  - "src/engine/platform/audio/**"
+  - "src/engine/platform/input/**"
+  - "src/engine/platform/video/**"
+  - "src/engine/platform/window/**"
 ignores:
 rule:
   kind: namespace_definition

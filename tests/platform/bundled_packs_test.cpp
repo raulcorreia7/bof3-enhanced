@@ -1,6 +1,6 @@
-#include "base/fs/fs.h"
 #include "doctest.h"
-#include "platform/window/bundled_packs.h"
+#include "engine/core/fs/fs.h"
+#include "engine/platform/window/bundled_packs.h"
 
 #include <atomic>
 #include <cstdint>

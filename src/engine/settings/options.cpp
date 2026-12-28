@@ -1,10 +1,10 @@
 #include "engine/settings/options.h"
 
-#include "base/clock.h"
-#include "base/feature_flags.h"
-#include "base/text/strings.h"
+#include "engine/core/clock.h"
+#include "engine/core/feature_flags.h"
+#include "engine/core/text/strings.h"
 #include "engine/settings/settings_table.h"
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <charconv>

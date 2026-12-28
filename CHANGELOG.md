@@ -116,11 +116,11 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **Cross-Platform Release Build Fixes (macOS, Android, Windows)**
-  - Moved internal C++ `MoveImage` helpers in `src/platform/video/sdl/vram.cpp` out of the
+  - Moved internal C++ `MoveImage` helpers in `src/engine/platform/video/sdl/vram.cpp` out of the
     `extern "C"` block to resolve Clang `-Werror,-Wreturn-type-c-linkage` on macOS arm64 and Android
     arm64-v8a release builds.
   - Suppressed GCC 14 `std::optional` `-Wmaybe-uninitialized` false positives in `post_filters`
-    (`src/platform/CMakeLists.txt`) for MinGW Windows `-O3` cross-compilation.
+    (`src/engine/platform/CMakeLists.txt`) for MinGW Windows `-O3` cross-compilation.
 
 ## [0.10.0] - 2026-12-27
 
@@ -148,7 +148,7 @@ All user-visible changes to the port. The format follows
     (`CanSafelyEnterDevRoomFromField`), and Area 190 encounter suppression.
 - **Virtual-Memory Arenas & Scratch Allocator**
   - Added `core::memory::VirtualArena` (reserve/commit VM-backed linear arena) and 2-slot
-    `ScopedScratch` in `src/base/memory/` with cross-platform POSIX/Win32/WASM virtual-memory
+    `ScopedScratch` in `src/engine/core/memory/` with cross-platform POSIX/Win32/WASM virtual-memory
     backing.
 
 ### Changed
@@ -159,8 +159,8 @@ All user-visible changes to the port. The format follows
     Vulkan 1.1+ device negotiation and clean software-renderer fallback on older drivers.
 - **Bit-Exact SPU SIMD Micro-Kernels**
   - Added runtime-dispatched 0-LSB SSE2 and AVX2 Gaussian voice mix-add kernels
-    (`src/console/spu/spu_voice.cpp`) and 4-wide SSE2 Studio HD comb filtering
-    (`src/console/spu/spu_reverb.cpp`).
+    (`src/compat/psx/spu/spu_voice.cpp`) and 4-wide SSE2 Studio HD comb filtering
+    (`src/compat/psx/spu/spu_reverb.cpp`).
 - **Physical-Leading Combat Scaling, Dragon Tier 0-20 & Linear-JRPG Glossary**
   - Extended both-sides Dragon Tier scaling up to `DT 20` with physical-leading damage balance,
     dynamic seeded enemy pack counts (`RollDynamicReinforcementCount`), single-shout AoE spell crit
@@ -169,14 +169,15 @@ All user-visible changes to the port. The format follows
   - Verified 392,810 combat permutations in `balance-sim` with 0 invariant violations and 0 stalls,
     and regenerated all 6 Python balance curve charts in `docs/assets/scaling/`.
 - **Shift-Left Architecture, Monolith Dismantles & Zero-Alloc Hotpaths**
-  - Dismantled 6 monolith source/header files (`src/console/spu/spu.cpp`,
-    `src/platform/video/sdl/internal.h`, `src/ui/screens/dev_room.cpp`, `src/ui/screens/menu.cpp`,
-    `src/app/enhanced/session_boot.cpp`, `src/updater/content.cpp`) and deleted duplicate headers
-    (`src/engine/feature_flags.h`, `src/platform/video/simd_dispatch.h`), shrinking
-    `FILE_SIZE_BASELINE` from 20 to 14 with 0 `ripwire` architecture violations.
-  - Eliminated per-frame HUD heap allocations (`src/ui/screens/hud.cpp`) using fixed stack
+  - Dismantled 6 monolith source/header files (`src/compat/psx/spu/spu.cpp`,
+    `src/engine/platform/video/sdl/internal.h`, `src/engine/ui/screens/dev_room.cpp`,
+    `src/engine/ui/screens/menu.cpp`, `src/hosts/enhanced/session_boot.cpp`,
+    `src/engine/updater/content.cpp`) and deleted duplicate headers (`src/engine/feature_flags.h`,
+    `src/engine/platform/video/simd_dispatch.h`), shrinking `FILE_SIZE_BASELINE` from 20 to 14 with
+    0 `ripwire` architecture violations.
+  - Eliminated per-frame HUD heap allocations (`src/engine/ui/screens/hud.cpp`) using fixed stack
     formatting buffers and skipped per-batch render-override mutex lookups when no overrides are
-    loaded (`src/platform/video/sdl/draw.cpp`).
+    loaded (`src/engine/platform/video/sdl/draw.cpp`).
   - Consolidated documentation into focused guides (`docs/rendering.md`, `docs/overlay.md`,
     `docs/testing.md`, `docs/scaling-balance.md`, `docs/dev-room.md`) with plain player-facing copy.
 
@@ -221,11 +222,11 @@ All user-visible changes to the port. The format follows
 - **Fast CD Loading, GPU VRAM Sync & Dynamic Widescreen**
   - Fixed `--fast-cd-load` EMI ring-buffer overflows during multi-VBlank stalls by gating fast
     bursts on `PendingVBlanks() <= 1` and restoring `CdlModeRT` timing guards for real-time XA/STR
-    streams (`src/console/cdrom/cd.cpp`).
+    streams (`src/compat/psx/cdrom/cd.cpp`).
   - Added `FlushBuffer()` synchronization before `ClearImage` and `MoveImage`
-    (`src/console/gpu/gpu.cpp`), cleared stale VRAM frames across RGB24 movie transitions
-    (`src/console/cdrom/movie.cpp`), and marked dynamic widescreen dirty on display
-    horizontal/vertical range and PAL/NTSC mode changes (`src/platform/video/sdl/draw.cpp`).
+    (`src/compat/psx/gpu/gpu.cpp`), cleared stale VRAM frames across RGB24 movie transitions
+    (`src/compat/psx/cdrom/movie.cpp`), and marked dynamic widescreen dirty on display
+    horizontal/vertical range and PAL/NTSC mode changes (`src/engine/platform/video/sdl/draw.cpp`).
 
 ## [0.9.0] - 2026-12-25
 
@@ -234,9 +235,9 @@ All user-visible changes to the port. The format follows
 - **Memory-Safe Image & JSON Decoders**
   - Added a Wuffs v0.4 image decoder backend (`PNG`, `JPEG`, `BMP`, `GIF`, `TGA`, `WebP`, `QOI`) in
     `src/engine/media/image_decode.cpp` with `stb_image` fallback for unrecognized formats.
-  - Added `core::json` (`src/base/json/`) backed by vendored `yyjson` 0.12.0 behind a private TU
-    boundary, replacing hand-rolled JSON parsing and serialization in `src/updater/update.cpp` and
-    `src/game/save_codec.cpp`.
+  - Added `core::json` (`src/engine/core/json/`) backed by vendored `yyjson` 0.12.0 behind a private
+    TU boundary, replacing hand-rolled JSON parsing and serialization in
+    `src/engine/updater/update.cpp` and `src/games/bof3/save_codec.cpp`.
 
 ### Changed
 
@@ -248,8 +249,8 @@ All user-visible changes to the port. The format follows
     `BoundedLruCache`, `EmiFastLoadCache`, disc path maps, `tex_scale_cache`, render overrides, and
     UI toolkit tables, while encapsulating `FontAtlas`, `UIDataStore`, and `TextureDecodeCache`
     behind `Impl` pointers so public headers stay free of third-party map headers.
-  - Organized `src/base/` into topic folders (`memory/`, `jobs/`, `json/`, `log/`, `fs/`, `math/`,
-    `os/`, `text/`).
+  - Organized `src/engine/core/` into topic folders (`memory/`, `jobs/`, `json/`, `log/`, `fs/`,
+    `math/`, `os/`, `text/`).
 - **Per-Spell Battle VFX**
   - Replaced the generic display-rate spell sparkle stream with per-spell visual profiles and
     `SpellAnchorRole` targeting across Fire, Frost, Thunder, Wind, Earth, Holy, Shadow, Breath,
@@ -364,9 +365,9 @@ All user-visible changes to the port. The format follows
     `data/data_mechanic_catalog.toml`) that fall back to compiled-in defaults when absent or
     invalid.
   - Grouped game and engine subsystems into cohesive folders
-    (`src/game/{dev,field,mods,party,sim}/`, `src/engine/{assets,data}/`), moved cross-layer headers
-    (`snapshot_codec`, `hud_layout`) to their owning layers, tightened `arch_rules.txt`, and banned
-    `using namespace` in headers.
+    (`src/games/bof3/{dev,field,mods,party,sim}/`, `src/engine/{assets,data}/`), moved cross-layer
+    headers (`snapshot_codec`, `hud_layout`) to their owning layers, tightened `arch_rules.txt`, and
+    banned `using namespace` in headers.
   - Flattened high-complexity functions and removed duplicate helpers across app, base, platform,
     audio, UI, updater, and game code.
 
@@ -401,8 +402,8 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **Compiler Warnings & Release Verification**
-  - Fixed a GCC `-Wstringop-overflow=` warning in `src/game/dev_room.cpp` by clamping formation slot
-    bounds.
+  - Fixed a GCC `-Wstringop-overflow=` warning in `src/games/bof3/dev_room.cpp` by clamping
+    formation slot bounds.
   - Fixed a Windows release verifier crash when inspecting PE32+ binaries on hosts without GNU
     `objdump` PE support.
 
@@ -625,8 +626,8 @@ All user-visible changes to the port. The format follows
     `ComputeTouchSafePlayRect`, idle auto-dimming (`gameplay.touch_auto_dim`, default `true`), and
     an explicit `TouchVisibilityState` state machine with keyboard/mouse auto-hide and automatic
     hiding while any overlay or update prompt is open.
-  - Added Android HIDAPI controller parity (including embedded `src/platform/classic/` guard) for
-    broader USB and Bluetooth gamepad support.
+  - Added Android HIDAPI controller parity (including embedded `src/engine/platform/classic/` guard)
+    for broader USB and Bluetooth gamepad support.
   - Added Android 3-tier renderer fallback (`Vulkan` -> hardware `OpenGL ES` -> `Software`) with
     `"auto"` as the default renderer and a 2x2 `opengles` selector pill in `Launcher.java` (keeping
     desktop renderer parsing unchanged), plus subtle touch glyphs on software fallback and
@@ -664,15 +665,15 @@ All user-visible changes to the port. The format follows
     pills, `Page` reset badges, search clear (`Ctrl+U`), FPS budget pills, SHA-256 verification
     badges, and grouped store filters.
 - **For Developers**
-  - Added header-only `ScalingSystem` (`src/api/runtime/scaling_system.h`) with flat value types
+  - Added header-only `ScalingSystem` (`src/sdk/runtime/scaling_system.h`) with flat value types
     (`ScalingContext`, `ScalingPlan`, `ScalingDomain`, `OutcomeKind`, `EnemyScalingDomain`),
     unaliased `economy_curve_mult` and `difficulty_bonus_mult` slots, pure single-pass `double`
     ratios across all `Build*Plan` builders, duplicate-domain guards, and single final
     `ResolveOnce(plan)` rounding.
   - Added `ScopedCopyPass`, `ScopedRenderPass`, and `ScopedComputePass` RAII wrappers in
-    `src/platform/video/sdl/internal.h` covering all GPU pass sites across Enhanced and embedded
-    `src/platform/classic/` (zero unguarded `SDL_BeginGPU*Pass` calls remain in
-    `src/platform/video/`).
+    `src/engine/platform/video/sdl/internal.h` covering all GPU pass sites across Enhanced and
+    embedded `src/engine/platform/classic/` (zero unguarded `SDL_BeginGPU*Pass` calls remain in
+    `src/engine/platform/video/`).
   - Added an atomic `SurfaceLifecycleState` FSM (`Active`, `Backgrounded`, `ResumePending`)
     preventing UI-thread Vulkan races, plus dynamic swapchain format rebuild for `TouchOverlay`,
     `UI2dBatcher`, and `OverlayState`.
@@ -683,7 +684,7 @@ All user-visible changes to the port. The format follows
     `GameplayTurboController` (`kRenderTailVBlanks = 2U`, `kMaxBatchMs = 10`),
     `TickPacingPolicy::IsGameplayTurbo()`, `bof3::QolSystem`, `bof3::HookSystem` with move-only RAII
     (`ScopedHook`, `ScopedHookSlot`, `ScopedHookListener`) and self-maintaining override channels,
-    `src/engine/settings/paths.h`, and standalone `src/game/text_presentation.h`.
+    `src/engine/settings/paths.h`, and standalone `src/games/bof3/text_presentation.h`.
   - Added `tools/sim_scaling.cpp` (`3,180,492` scenarios), vectorized Python
     `tools/sim_scaling_py.py` and `tools/sim_full_catalog_py.py` (73 enemies/bosses, 64 spells, 17
     masters, all 8 dragon forms, single-pass `ScalingSystem::Build*Plan` + `ResolveOnce` parity with
@@ -718,20 +719,21 @@ All user-visible changes to the port. The format follows
     added non-blocking tail-render gameplay turbo so even-multiple fast-forward (`2x`, `4x`, `6x`,
     `8x`, `Uncapped`) keeps 30/20 FPS rendering and input responsive.
 - **For Developers**
-  - Split `src/game/hooks.cpp` (1,507L) into `src/game/hooks/` (`hook_internal.h`,
+  - Split `src/games/bof3/hooks.cpp` (1,507L) into `src/games/bof3/hooks/` (`hook_internal.h`,
     `hook_registry.cpp`, `hook_camera.cpp`, `hook_port_bridge.cpp`), split
-    `src/game/cheats/rewards.cpp` (4,462L) into focused subsystems (`rewards_internal.h`,
+    `src/games/bof3/cheats/rewards.cpp` (4,462L) into focused subsystems (`rewards_internal.h`,
     `rewards.cpp`, `recovery_system.cpp`, `economy_loot_system.cpp`, `combat_scaling_system.cpp`,
-    `encounter_spawn_system.cpp`), moved `src/game/qol_hud.{h,cpp}` to `src/game/qol/hud.{h,cpp}`,
-    and consolidated 21 single-file unit test executables into 4 per-layer doctest suites
-    (`features_test`, `platform_test`, `updater_test`, `game_unit_test`) without dropping
-    assertions.
+    `encounter_spawn_system.cpp`), moved `src/games/bof3/qol_hud.{h,cpp}` to
+    `src/games/bof3/qol/hud.{h,cpp}`, and consolidated 21 single-file unit test executables into 4
+    per-layer doctest suites (`features_test`, `platform_test`, `updater_test`, `game_unit_test`)
+    without dropping assertions.
   - Enforced the explicit 8-stage `RenderPassPlan` pipeline order across live presentation and
     headless capture, improved HDR handoff so FSR1/upscalers never run twice, gated `ScenePostFmt`
     on `HdrActive()` and `supports_hdr_float`, and hardened Android Vulkan compatibility
     (`RGBA8_UNORM` fallback, Vulkan 1.1 no-anisotropy profile and 1.1-to-1.0 ladder, generic SPIR-V
     safe defaults, SDR/VSync defaults, 4096px target cap, 1x non-MSAA OOM retry, deferred shader
-    warming, pipeline invalidation on resume, and embedded `src/platform/classic/` mobile parity).
+    warming, pipeline invalidation on resume, and embedded `src/engine/platform/classic/` mobile
+    parity).
   - Updated `docs/settings.md` against live code (`Monster Level Scaling` default `Off`, `Modern`
     preset `125%` run speed and level scaling `Off`, 9 scaling curves, tiered exponents,
     `4=Adaptive` pack scaling, Dragon Trial `1.10^t` HP / `1.06^t` AP / `1.14^t` EXP, enemy HP/AP
@@ -740,10 +742,10 @@ All user-visible changes to the port. The format follows
     in `README.md`, and collapsed scattered recovery and Dev Room flags into explicit
     `PostBattleRecoveryState` and `DevRoomStateMachine` enums.
   - Renamed widescreen viewport hooks from `DECOMP_WS_*` to `VIEWPORT_*` (including
-    `VIEWPORT_RING_INSET` in `src/game/port.h`, zero `DECOMP_WS_*` references left), and enforced
-    architecture boundaries (`python3 tools/ast-grep/check_boundaries.py` exit `0`) by decoupling
-    `src/app/enhanced/main.cpp` via `platform::ResolveConfigDir`, replacing raw `SDL_Event` in
-    `src/ui/screens/update_prompt.h` with `const platform::HostEvent&`, adding
+    `VIEWPORT_RING_INSET` in `src/games/bof3/port.h`, zero `DECOMP_WS_*` references left), and
+    enforced architecture boundaries (`python3 tools/ast-grep/check_boundaries.py` exit `0`) by
+    decoupling `src/hosts/enhanced/main.cpp` via `platform::ResolveConfigDir`, replacing raw
+    `SDL_Event` in `src/engine/ui/screens/update_prompt.h` with `const platform::HostEvent&`, adding
     `SyncOverlayInputLayer` and `QuerySwapchainFormat`, and removing `EnsureSwapchainPipeline()`
     from `TouchOverlay::OnRender()`.
   - Updated `third_party/bof3-decomp` `enhanced` pin to `80bd55b48f` (including PR `#4065`
@@ -838,8 +840,8 @@ All user-visible changes to the port. The format follows
 
 - **For Developers**
   - Removed unused `kMenuOrderScaling` and `kMenuOrderSeventh` constants in
-    `src/ui/screens/settings_pages.cpp` that broke Clang, Emscripten, macOS, and Android `-Werror`
-    builds.
+    `src/engine/ui/screens/settings_pages.cpp` that broke Clang, Emscripten, macOS, and Android
+    `-Werror` builds.
   - Replaced C++ `nullptr` with `NULL` in `tests/game/message_speed_test.c` for strict C17 GCC
     compilation.
 
@@ -922,9 +924,9 @@ All user-visible changes to the port. The format follows
   - Replaced the Android Java disc and theme stack with a C++23 disc core, C11 ABI, thin JNI bridge,
     and Material XML layouts via `aapt2 link --java` (`#179`, `#182`).
   - Replaced scattered turbo skip booleans with `HostSkipState` (`#187`), quarantined SDL3 GPU
-    backend files under `src/platform/video/sdl/`, added indexed `quad_geometry.h` particles (33.3%
-    less vertex upload), upgraded `core::TaskPool` to Chase-Lev work stealing, added SIMD SPU reverb
-    dispatch, consolidated `tools/build_shaders.py` and `tools/doctor.cmake`, improved Motion
+    backend files under `src/engine/platform/video/sdl/`, added indexed `quad_geometry.h` particles
+    (33.3% less vertex upload), upgraded `core::TaskPool` to Chase-Lev work stealing, added SIMD SPU
+    reverb dispatch, consolidated `tools/build_shaders.py` and `tools/doctor.cmake`, improved Motion
     Smoothing (`SE(3)` SLERP and VRR pacing), upgraded PGXP, polished the virtual touch gamepad, and
     split monolithic test suites (`#145`, `#156`, `#181`).
   - Bumped `third_party/bof3-decomp` through `e8824ebd91` (`#4056`, `#4060`, `#4061`) for

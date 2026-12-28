@@ -1,6 +1,6 @@
 #include "engine/media/image_decode.h"
 
-#include "base/memory/raii.h"
+#include "engine/core/memory/raii.h"
 
 #include <array>
 #include <cstddef>
@@ -30,7 +30,7 @@
     #define WUFFS_IMPLEMENTATION
   #endif
   #define WUFFS_CONFIG__MODULES
-  // WUFFS_CONFIG__MODULE__BASE is defined once in core (src/base/math/sha256.cpp).
+  // WUFFS_CONFIG__MODULE__BASE is defined once in core (src/engine/core/math/sha256.cpp).
   #define WUFFS_CONFIG__MODULE__ADLER32
   #define WUFFS_CONFIG__MODULE__CRC32
   #define WUFFS_CONFIG__MODULE__DEFLATE

@@ -1,10 +1,9 @@
 #include "engine/diagnostics/audio_recorder.h"
 
-#include "console/spu/audio.h"
-
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/endian.h"
+#include "compat/psx/spu/audio.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/endian.h"
 
 #include <algorithm>
 #include <array>

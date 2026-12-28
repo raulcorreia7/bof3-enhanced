@@ -1,5 +1,5 @@
 #include "../suite.h"
-#include "features/mods/mod_catalog.h"
+#include "engine/modding/mod_catalog.h"
 
 #include <cstddef>
 #include <cstdio>

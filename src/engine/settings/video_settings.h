@@ -1,7 +1,7 @@
 #pragma once
 
-#include "base/clock.h"
-#include "platform/api/video_types.h"
+#include "engine/core/clock.h"
+#include "engine/platform/api/video_types.h"
 
 #include <array>
 #include <cstddef>

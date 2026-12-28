@@ -6,7 +6,7 @@ files:
   - "src/**"
   - "tests/**"
 ignores:
-  - "src/platform/window/host.cpp"
+  - "src/engine/platform/window/host.cpp"
 rule:
   kind: call_expression
   has:

@@ -1,9 +1,9 @@
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/os/os.h"
-#include "platform/window/update_process.h"
-#include "updater/content.h"
-#include "updater/update.h"
+#include "engine/core/fs/fs.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/window/update_process.h"
+#include "engine/updater/content.h"
+#include "engine/updater/update.h"
 #include <picosha2.h>
 
 #include <algorithm>

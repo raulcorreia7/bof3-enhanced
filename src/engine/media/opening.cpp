@@ -1,10 +1,10 @@
 #include "engine/media/opening.h"
 
-#include "base/log/log.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/video/mpeg1.h"
+#include "engine/platform/video/video.h"
 #include "engine/settings/cli_options.h"
-#include "platform/video/mpeg1.h"
-#include "platform/video/video.h"
 
 #include <array>
 #include <cstddef>

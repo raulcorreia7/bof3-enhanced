@@ -1,4 +1,4 @@
-#include "game/hooks.h"
+#include "games/bof3/hooks.h"
 
 #include <cstdint>
 

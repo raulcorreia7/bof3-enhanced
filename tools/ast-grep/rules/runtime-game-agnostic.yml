@@ -1,33 +1,33 @@
 id: runtime-game-agnostic
 language: cpp
 severity: error
-message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/game/.
+message: Core, PSX, machine, frontend, and engine runtime code must stay game-agnostic; move BOF3-specific symbols to src/games/bof3/.
 files:
-  - "src/api/runtime/**"
-  - "src/app/enhanced/**"
-  - "src/base/**"
-  - "src/console/**"
+  - "src/sdk/runtime/**"
+  - "src/hosts/enhanced/**"
+  - "src/engine/core/**"
+  - "src/compat/psx/**"
   - "src/engine/**"
-  - "src/features/mods/**"
-  - "src/features/rewind/**"
-  - "src/platform/**"
-  - "src/runtime/**"
-  - "src/ui/**"
-  - "src/features/cheats/cheats.cpp"
-  - "src/features/cheats/cheats.h"
-  - "src/features/registry.cpp"
-  - "src/features/registry.h"
+  - "src/engine/modding/**"
+  - "src/engine/rewind/**"
+  - "src/engine/platform/**"
+  - "src/engine/runtime/**"
+  - "src/engine/ui/**"
+  - "src/engine/cheats/cheats.cpp"
+  - "src/engine/cheats/cheats.h"
+  - "src/engine/registry.cpp"
+  - "src/engine/registry.h"
 ignores:
-  - "src/app/enhanced/main.cpp"
-  - "src/base/os/os.cpp"
-  - "src/base/os/os.h"
-  - "src/base/os/os_internal.h"
-  - "src/base/os/posix/os.cpp"
-  - "src/base/os/win32/os.cpp"
-  - "src/base/os/linux/symbolize.cpp"
-  - "src/features/mods/script/**"
-  - "src/runtime/sim_setup.cpp"
-  - "src/runtime/sim_setup.h"
+  - "src/hosts/enhanced/main.cpp"
+  - "src/engine/platform/os/os.cpp"
+  - "src/engine/platform/os/os.h"
+  - "src/engine/platform/os/os_internal.h"
+  - "src/engine/platform/posix/os.cpp"
+  - "src/engine/platform/win32/os.cpp"
+  - "src/engine/platform/linux/symbolize.cpp"
+  - "src/engine/modding/script/**"
+  - "src/engine/runtime/sim_setup.cpp"
+  - "src/engine/runtime/sim_setup.h"
 rule:
   any:
     - kind: identifier

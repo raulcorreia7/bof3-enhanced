@@ -1,7 +1,6 @@
-#include "game/dev/dev_room_layout.h"
-#include "game/dev/sanctuary_terrain.h"
-
-#include "runtime/dev_room.h"
+#include "games/bof3/dev/dev_room_layout.h"
+#include "games/bof3/dev/sanctuary_terrain.h"
+#include "sdk/runtime/dev_room.h"
 
 #include <array>
 #include <cstddef>

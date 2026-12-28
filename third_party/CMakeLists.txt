@@ -143,7 +143,7 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
         "${PSYZ_ROOT}/../decomp/src/libpress/libpress.c"
         "${PSYZ_ROOT}/src/psyz/mdec.c"
         "${PSYZ_ROOT}/src/psyz/vlc.c"
-        "${PROJECT_SOURCE_DIR}/src/console/spu/libsnd.c"
+        "${PROJECT_SOURCE_DIR}/src/compat/psx/spu/libsnd.c"
         "${PSYZ_ROOT}/src/psyz/libgte_sw_sqrt.c"
     )
 
@@ -173,12 +173,12 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
     )
 
     if(MSVC)
-        target_compile_options(psyz PRIVATE "/FI${PROJECT_SOURCE_DIR}/src/console/kernel/psyz_renames.h")
+        target_compile_options(psyz PRIVATE "/FI${PROJECT_SOURCE_DIR}/src/compat/psx/kernel/psyz_renames.h")
     else()
         target_compile_options(
             psyz
             PRIVATE
-                "SHELL:-include \"${PROJECT_SOURCE_DIR}/src/console/kernel/psyz_renames.h\""
+                "SHELL:-include \"${PROJECT_SOURCE_DIR}/src/compat/psx/kernel/psyz_renames.h\""
                 "-fmacro-prefix-map=${BOF3_PSYZ_DIR}/="
         )
     endif()

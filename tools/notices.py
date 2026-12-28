@@ -197,14 +197,14 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="Inter Font Family",
-        location="embedded in src/ui/toolkit/data_fonts.cpp",
+        location="embedded in src/engine/ui/toolkit/data_fonts.cpp",
         license_name="OFL-1.1",
         license_file="third_party/fonts/OFL-1.1.txt",
         inline_notice="Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)",
     ),
     NoticeComponent(
         name="PromptFont",
-        location="embedded in src/ui/toolkit/data_fonts.cpp",
+        location="embedded in src/engine/ui/toolkit/data_fonts.cpp",
         license_name="OFL-1.1",
         license_file="third_party/fonts/OFL-1.1.txt",
         inline_notice=(
@@ -214,7 +214,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="MMPX Pixel-Art Magnification",
-        location="clean-room implementation in src/platform/video/tex_upscale.cpp",
+        location="clean-room implementation in src/engine/platform/video/tex_upscale.cpp",
         license_name="MIT",
         inline_notice=(
             "Based on Morgan McGuire and Mara Gagiu, 'MMPX Style-Preserving Pixel-Art "
@@ -224,7 +224,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS",
-        location="clean-room GLSL shaders in src/platform/video/shaders/",
+        location="clean-room GLSL shaders in src/engine/platform/video/shaders/",
         license_name="MIT",
         inline_notice=(
             "Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.\n"
@@ -233,7 +233,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="SMAA (Subpixel Morphological Anti-Aliasing)",
-        location="clean-room Slang shaders in src/platform/video/shaders/post_smaa_*.frag.slang",
+        location="clean-room Slang shaders in src/engine/platform/video/shaders/post_smaa_*.frag.slang",
         license_name="MIT",
         inline_notice=(
             "Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,\n"
@@ -243,7 +243,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="CRT-Lottes Beam & Shadow-Mask Formulation",
-        location="clean-room Slang shader in src/platform/video/shaders/post_crt_heavy.frag.slang",
+        location="clean-room Slang shader in src/engine/platform/video/shaders/post_crt_heavy.frag.slang",
         license_name="Public Domain",
         inline_notice=(
             "Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask "
@@ -252,7 +252,7 @@ COMPONENTS: tuple[NoticeComponent, ...] = (
     ),
     NoticeComponent(
         name="BOF3 Player software rasterizer",
-        location="C++ adaptation in src/platform/video/software_video.cpp",
+        location="C++ adaptation in src/engine/platform/video/software_video.cpp",
         license_name="MIT",
         inline_notice=(
             "https://github.com/raulcorreia7/bof3-player/blob/"

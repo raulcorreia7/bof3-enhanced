@@ -1,16 +1,15 @@
-#include "console/cdrom/disc.h"
-#include "game/descriptor.h"
-#include "game/emi.h"
-#include "game/field/camera_history.h"
-#include "game/field/field_camera.h"
-#include "game/native_runtime.h"
-#include "game/ui_skin.h"
-
-#include "base/math/endian.h"
-#include "runtime/game.h"
-#include "runtime/images.h"
-#include "runtime/overlay_registry.h"
-#include "runtime/ui_skin.h"
+#include "compat/psx/cdrom/disc.h"
+#include "engine/core/math/endian.h"
+#include "games/bof3/descriptor.h"
+#include "games/bof3/emi.h"
+#include "games/bof3/field/camera_history.h"
+#include "games/bof3/field/field_camera.h"
+#include "games/bof3/native_runtime.h"
+#include "games/bof3/ui_skin.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <algorithm>
 #include <array>

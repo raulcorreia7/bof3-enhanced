@@ -1,7 +1,7 @@
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/jobs/task_pool.h"
 #include "engine/assets/asset_cache.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/jobs/task_pool.h"
 #include "engine/worker.h"
 
 #include <atomic>

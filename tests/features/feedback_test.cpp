@@ -1,18 +1,17 @@
-#include "api/runtime/encounter_tier_overrides.h"
-#include "api/runtime/feedback.h"
 #include "engine/data/data_loaders.h"
 #include "engine/feedback/feedback.h"
+#include "sdk/runtime/encounter_tier_overrides.h"
+#include "sdk/runtime/feedback.h"
 #if defined(ENGINE_HAS_SDL)
-  #include "console/gpu/scene.h"
-
+  #include "compat/psx/gpu/scene.h"
   #include "engine/feedback/mechanic_catalog.h"
   #include "engine/feedback/visual_feedback.h"
+  #include "engine/platform/video/render_overrides.h"
+  #include "engine/platform/video/video.h"
+  #include "engine/platform/video/visual_fx_system.h"
+  #include "engine/platform/video/weather_particles.h"
+  #include "engine/registry.h"
   #include "engine/settings/options.h"
-  #include "features/registry.h"
-  #include "platform/video/render_overrides.h"
-  #include "platform/video/video.h"
-  #include "platform/video/visual_fx_system.h"
-  #include "platform/video/weather_particles.h"
 #endif
 
 #include <algorithm>

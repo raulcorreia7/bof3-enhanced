@@ -1,10 +1,9 @@
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
-#include "console/bus/console.h"
-#include "console/cdrom/disc.h"
-#include "console/psyq/_backend.h"
-
-#include "base/os/os.h"
+#include "compat/psx/bus/address_space.h"
+#include "compat/psx/bus/arena.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/psyq/_backend.h"
+#include "engine/platform/os/os.h"
 
 #include <algorithm>
 #include <array>

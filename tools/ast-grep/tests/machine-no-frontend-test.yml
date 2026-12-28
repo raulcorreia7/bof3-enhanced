@@ -6,8 +6,8 @@ valid:
   - '#include <cstdint>'
   - 'std::uint64_t ticks = 0;'
 invalid:
-  - '#include "ui/toolkit/canvas.h"'
-  - '#include "platform/video/video.h"'
+  - '#include "engine/ui/toolkit/canvas.h"'
+  - '#include "engine/platform/video/video.h"'
   - '#include <SDL3/SDL.h>'
   - 'auto t = std::chrono::steady_clock::now();'
   - 'auto t = std::chrono::system_clock::now();'

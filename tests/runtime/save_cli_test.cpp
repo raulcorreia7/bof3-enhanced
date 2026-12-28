@@ -1,14 +1,13 @@
-#include "console/memcard.h"
-#include "game/save_codec.h"
-
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/math/endian.h"
+#include "compat/psx/memcard.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/endian.h"
+#include "engine/rewind/snapshot_codec.h"
+#include "engine/runtime/saves/save_store.h"
 #include "engine/saves/save_cli.h"
 #include "engine/settings/options.h"
-#include "features/rewind/snapshot_codec.h"
-#include "runtime/save_codec.h"
-#include "runtime/saves/save_store.h"
+#include "games/bof3/save_codec.h"
+#include "sdk/runtime/save_codec.h"
 
 #include <algorithm>
 #include <array>

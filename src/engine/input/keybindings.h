@@ -1,8 +1,7 @@
 #pragma once
 
-#include "console/pad_bits.h"
-
-#include "base/clock.h"
+#include "compat/psx/pad_bits.h"
+#include "engine/core/clock.h"
 
 #include <array>
 #include <cstddef>

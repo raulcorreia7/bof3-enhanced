@@ -5,7 +5,7 @@ message: Avoid heavy <fstream>/<iostream> includes in headers; prefer core::Uniq
 files:
   - "src/**/*.h"
 ignores:
-  - "src/console/psyq/**"
+  - "src/compat/psx/psyq/**"
 rule:
   kind: preproc_include
   has:

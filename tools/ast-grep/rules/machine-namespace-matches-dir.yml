@@ -1,10 +1,10 @@
 id: machine-namespace-matches-dir
 language: cpp
 severity: error
-message: Code in src/runtime/ must define symbols in namespace runtime, not legacy engine or machine.
+message: Code in src/engine/runtime/ must define symbols in namespace runtime, not legacy engine or machine.
 files:
-  - "src/api/runtime/**"
-  - "src/runtime/**"
+  - "src/sdk/runtime/**"
+  - "src/engine/runtime/**"
 rule:
   kind: namespace_definition
   has:

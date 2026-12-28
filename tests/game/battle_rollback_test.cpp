@@ -1,15 +1,14 @@
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "game/descriptor.h"
-
-#include "base/os/os.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
 #include "engine/diagnostics/observe.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
+#include "engine/runtime/machine.h"
 #include "engine/settings/cli_options.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "runtime/machine.h"
-#include "runtime/overlay_registry.h"
+#include "games/bof3/descriptor.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <array>
 #include <cstdint>

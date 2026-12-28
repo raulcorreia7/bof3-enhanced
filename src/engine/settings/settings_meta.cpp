@@ -1,9 +1,9 @@
 #include "engine/settings/settings_meta.h"
 
-#include "base/text/strings.h"
+#include "engine/core/text/strings.h"
+#include "engine/platform/api/video_types.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "platform/api/video_types.h"
 
 #include <algorithm>
 #include <array>

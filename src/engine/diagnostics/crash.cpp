@@ -1,14 +1,13 @@
 #include "engine/diagnostics/crash.h"
 
-#include "console/pad_bits.h"
-
-#include "base/build_info.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/memory/raii.h"
-#include "base/memory/scratch_arena.h"
-#include "base/os/os.h"
+#include "compat/psx/pad_bits.h"
+#include "engine/core/build_info.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/memory/raii.h"
+#include "engine/core/memory/scratch_arena.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
 
 #include <algorithm>
 #include <array>

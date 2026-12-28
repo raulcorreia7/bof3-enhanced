@@ -1,13 +1,13 @@
-#include "api/runtime/gameplay.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/math.h"
-#include "base/text/strings.h"
-#include "base/toml/toml_table.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/math.h"
+#include "engine/core/text/strings.h"
+#include "engine/core/toml/toml_table.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <algorithm>
 #include <array>

@@ -1,22 +1,19 @@
 id: no-raw-fstream-outside-platform
 language: cpp
 severity: error
-message: Use core::ReadFileBytes / core::WriteFileAtomic / core::OpenFile instead of raw std::ifstream / std::ofstream outside src/platform/.
+message: Use core::ReadFileBytes / core::WriteFileAtomic / core::OpenFile instead of raw std::ifstream / std::ofstream outside src/engine/platform/.
 files:
-  - "src/api/**"
-  - "src/app/enhanced/**"
-  - "src/base/**"
-  - "src/console/**"
+  - "src/sdk/**"
+  - "src/hosts/enhanced/**"
+  - "src/engine/core/**"
+  - "src/compat/psx/**"
   - "src/engine/**"
-  - "src/features/**"
-  - "src/game/**"
-  - "src/runtime/**"
-  - "src/ui/**"
+  - "src/engine/**"
+  - "src/games/bof3/**"
+  - "src/engine/runtime/**"
+  - "src/engine/ui/**"
 ignores:
-  - "src/base/os/os.cpp"
-  - "src/base/os/linux/os.cpp"
-  - "src/base/os/posix/os.cpp"
-  - "src/base/os/linux/symbolize.cpp"
+  - "src/engine/platform/**"
 rule:
   kind: qualified_identifier
   regex: '^std::(ifstream|ofstream|fstream)$'

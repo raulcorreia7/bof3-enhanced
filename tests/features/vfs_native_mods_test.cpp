@@ -1,17 +1,16 @@
-#include "console/cdrom/disc.h"
-#include "console/cdrom/disc_catalog.h"
-
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/hash.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/cdrom/disc_catalog.h"
 #include "engine/assets/asset_source.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/hash.h"
 #include "engine/media/image_decode.h"
+#include "engine/modding/native_mod_loader.h"
+#include "engine/modding/script/manifest.h"
+#include "engine/runtime/game_module_loader.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/native_mod_loader.h"
-#include "features/mods/script/manifest.h"
-#include "runtime/game.h"
-#include "runtime/game_module_loader.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <array>

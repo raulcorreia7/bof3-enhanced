@@ -4,9 +4,8 @@
 
 #if defined(TEST_CPU_VIDEO)
 
-  #include "console/gpu/video.h"
-
-  #include "base/math/hash.h"
+  #include "compat/psx/gpu/video.h"
+  #include "engine/core/math/hash.h"
 
   #include <array>
   #include <bit>
@@ -79,16 +78,15 @@ TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
 
 #else
 
-  #include "console/gpu/precision.h"
-  #include "console/gpu/scene.h"
-  #include "console/psyq/libgpu.h"
-  #include "console/psyq/precision.h"
-
-  #include "base/os/os.h"
+  #include "compat/psx/gpu/precision.h"
+  #include "compat/psx/gpu/scene.h"
+  #include "compat/psx/psyq/libgpu.h"
+  #include "compat/psx/psyq/precision.h"
+  #include "engine/platform/os/os.h"
+  #include "engine/platform/video/sdl/internal.h"
+  #include "engine/platform/video/video.h"
+  #include "engine/platform/window/host.h"
   #include "gpu_conformance_test_common.h"
-  #include "platform/video/sdl/internal.h"
-  #include "platform/video/video.h"
-  #include "platform/window/host.h"
 
   #include <algorithm>
   #include <cstddef>

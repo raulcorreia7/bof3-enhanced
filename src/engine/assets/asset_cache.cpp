@@ -1,8 +1,8 @@
 #include "engine/assets/asset_cache.h"
 
-#include "base/jobs/task_pool.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/lru_cache.h"
+#include "engine/core/jobs/task_pool.h"
 #include "engine/worker.h"
 
 #include <cstddef>

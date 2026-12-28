@@ -1,10 +1,10 @@
-#include "api/runtime/gameplay.h"
-#include "base/math/math.h"
+#include "engine/core/math/math.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
 #include "scaling/formulas.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <algorithm>
 #include <array>

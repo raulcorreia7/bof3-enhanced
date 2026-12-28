@@ -1,19 +1,17 @@
-#include "console/cdrom/disc.h"
-
 #include "../suite.h"
+#include "compat/psx/cdrom/disc.h"
 #include "engine/assets/asset_mount.h"
 #include "engine/assets/asset_source.h"
 #include "engine/assets/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
-  #include "console/gpu/video.h"
-
+  #include "compat/psx/gpu/video.h"
   #include "engine/media/textures.h"
-  #include "platform/video/render_overrides.h"
-  #include "platform/video/texture_source.h"
+  #include "engine/platform/video/render_overrides.h"
+  #include "engine/platform/video/texture_source.h"
 #endif
+#include "engine/modding/mod_manager.h"
 #include "engine/settings/options.h"
-#include "features/mods/mod_manager.h"
-#include "runtime/game.h"
+#include "sdk/runtime/game.h"
 
 #include <algorithm>
 #include <array>

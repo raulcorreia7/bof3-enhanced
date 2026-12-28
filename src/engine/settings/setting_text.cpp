@@ -1,7 +1,7 @@
 #include "engine/settings/setting_text.h"
 
-#include "base/text/strings.h"
-#include "base/toml/toml.h"
+#include "engine/core/text/strings.h"
+#include "engine/core/toml/toml.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 

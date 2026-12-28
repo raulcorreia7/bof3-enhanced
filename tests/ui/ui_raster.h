@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/math/math.h"
-#include "platform/window/host.h"
-#include "ui/toolkit/backend.h"
+#include "engine/core/math/math.h"
+#include "engine/platform/window/host.h"
+#include "engine/ui/toolkit/backend.h"
 
 #include <algorithm>
 #include <cmath>

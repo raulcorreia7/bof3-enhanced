@@ -3,8 +3,8 @@ language: cpp
 severity: error
 message: File-local variables in an anonymous namespace must use the s_ prefix, not g_.
 ignores:
-  - "src/console/psyq/**"
-  - "src/platform/video/shaders/**"
+  - "src/compat/psx/psyq/**"
+  - "src/engine/platform/video/shaders/**"
 rule:
   kind: declaration
   inside:

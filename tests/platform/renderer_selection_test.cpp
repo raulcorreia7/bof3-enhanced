@@ -1,16 +1,15 @@
-#include "console/gpu/video.h"
-
-#include "base/memory/raii.h"
-#include "base/os/cpu.h"
-#include "base/os/os.h"
-#include "platform/video/gpu_adapter.h"
-#include "platform/video/gpu_frame_replay.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/sdl/internal.h"
-#include "platform/video/sdl/scene_lights.h"
-#include "platform/video/video.h"
-#include "platform/video/widescreen.h"
-#include "platform/window/host.h"
+#include "compat/psx/gpu/video.h"
+#include "engine/core/memory/raii.h"
+#include "engine/platform/os/cpu.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/gpu_adapter.h"
+#include "engine/platform/video/gpu_frame_replay.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/sdl/scene_lights.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/widescreen.h"
+#include "engine/platform/window/host.h"
 #include <SDL3/SDL.h>
 
 #include <algorithm>

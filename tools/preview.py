@@ -216,7 +216,7 @@ def samples(catalog):
     ]
     for i, name in enumerate(forms):
         yield sample(name, "Form", "form", i, detail=f"Form {i}")
-    header = source(ROOT / "src/api/runtime/feedback.h")
+    header = source(ROOT / "src/sdk/runtime/feedback.h")
     cues = header.split("enum class FeedbackCueID")[1].split("{")[1].split("Count,")[0]
     for slot, key in enumerate(re.findall(r"^\s*(\w+)\s*(?:= 0)?,", cues, re.M)):
         if key not in {"SpellCast", "SpellImpact"}:

@@ -1,15 +1,14 @@
 #include "engine/saves/saves.h"
 
-#include "console/cdrom/disc.h"
-#include "console/gpu/video.h"
-#include "console/snapshot.h"
-
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/math/endian.h"
-#include "base/math/hash.h"
-#include "base/math/sha256.h"
-#include "base/os/os.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/gpu/video.h"
+#include "compat/psx/snapshot.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/math/hash.h"
+#include "engine/core/math/sha256.h"
+#include "engine/platform/os/os.h"
 #include "engine/worker.h"
 
 #include <algorithm>

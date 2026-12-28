@@ -1,20 +1,20 @@
 id: no-getenv-outside-platform
 language: cpp
 severity: error
-message: Use core::GetEnv from base/os/os.h instead of std::getenv / getenv outside src/platform/.
+message: Use core::GetEnv from base/os/os.h instead of std::getenv / getenv outside src/engine/platform/.
 files:
-  - "src/api/**"
-  - "src/app/enhanced/**"
-  - "src/base/**"
-  - "src/console/**"
+  - "src/sdk/**"
+  - "src/hosts/enhanced/**"
+  - "src/engine/core/**"
+  - "src/compat/psx/**"
   - "src/engine/**"
-  - "src/features/**"
-  - "src/game/**"
-  - "src/platform/**"
-  - "src/runtime/**"
-  - "src/ui/**"
+  - "src/engine/**"
+  - "src/games/bof3/**"
+  - "src/engine/platform/**"
+  - "src/engine/runtime/**"
+  - "src/engine/ui/**"
 ignores:
-  - "src/base/os/os.cpp"
+  - "src/engine/platform/os/os.cpp"
 rule:
   kind: call_expression
   has:

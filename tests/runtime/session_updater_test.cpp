@@ -1,9 +1,8 @@
-#include "app/enhanced/session_updater.h"
-
 #include "../test_util.h"
-#include "base/fs/fs.h"
-#include "base/os/os.h"
-#include "updater/update.h"
+#include "engine/core/fs/fs.h"
+#include "engine/platform/os/os.h"
+#include "engine/updater/update.h"
+#include "hosts/enhanced/session_updater.h"
 #include <picosha2.h>
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-#include "../../src/game/qol/auto_battle.h"
+#include "../../src/games/bof3/qol/auto_battle.h"
 
 #if defined(__GNUC__) || defined(__clang__)
   #pragma GCC diagnostic push

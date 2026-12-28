@@ -1,23 +1,23 @@
 id: no-raw-time-outside-platform
 language: cpp
 severity: error
-message: Use core::WallClockSecondsPlatform / core::LocalTimePlatform from base/os/os.h instead of std::time / localtime / gmtime outside src/platform/.
+message: Use core::WallClockSecondsPlatform / core::LocalTimePlatform from base/os/os.h instead of std::time / localtime / gmtime outside src/engine/platform/.
 files:
-  - "src/api/**"
-  - "src/app/enhanced/**"
-  - "src/base/**"
-  - "src/console/**"
+  - "src/sdk/**"
+  - "src/hosts/enhanced/**"
+  - "src/engine/core/**"
+  - "src/compat/psx/**"
   - "src/engine/**"
-  - "src/features/**"
-  - "src/game/**"
-  - "src/platform/**"
-  - "src/runtime/**"
-  - "src/ui/**"
+  - "src/engine/**"
+  - "src/games/bof3/**"
+  - "src/engine/platform/**"
+  - "src/engine/runtime/**"
+  - "src/engine/ui/**"
 ignores:
-  - "src/base/os/os.cpp"
-  - "src/base/os/posix/os.cpp"
-  - "src/base/os/wasm/os.cpp"
-  - "src/base/os/win32/os.cpp"
+  - "src/engine/platform/os/os.cpp"
+  - "src/engine/platform/posix/os.cpp"
+  - "src/engine/platform/wasm/os.cpp"
+  - "src/engine/platform/win32/os.cpp"
 rule:
   kind: call_expression
   has:

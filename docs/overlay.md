@@ -4,17 +4,17 @@ The in-game overlay uses six top-level tabs and a maximum depth of two levels so
 reachable within one tab switch and at most one submenu drill-down. All TOML configuration keys
 (`video.*`, `cheats.*`, `qol.*`, `audio.*`, `gameplay.*`, `updates.*`) remain backward-compatible;
 only the menu grouping (`src/engine/settings/settings_meta.cpp`) and page registry
-(`src/ui/screens/settings_pages.cpp`) organize them for players.
+(`src/engine/ui/screens/settings_pages.cpp`) organize them for players.
 
 ## Component boundaries
 
-Start in `src/ui/screens/settings.cpp` to change a menu row or its action. Settings pages and tabs
-come from the registry in `src/ui/menu/ui_registry.*` and the page providers in
-`src/ui/screens/settings_pages.cpp`; `menu.cpp` lays out, updates, and draws the menu model.
-Reusable widgets in `src/ui/toolkit/components.*` use `Canvas`, which sends drawing commands to
-`IDrawBackend`. SDL events and GPU resources belong in the adapter. UI navigation input lives in
-`src/ui/toolkit/nav_input.*`: `NavSampler` separates digital buttons/keys from the filtered left
-stick, `NavInput` owns repeat timing, and `MenuInteractionOf` names the active menu interaction
+Start in `src/engine/ui/screens/settings.cpp` to change a menu row or its action. Settings pages and
+tabs come from the registry in `src/engine/ui/menu/ui_registry.*` and the page providers in
+`src/engine/ui/screens/settings_pages.cpp`; `menu.cpp` lays out, updates, and draws the menu model.
+Reusable widgets in `src/engine/ui/toolkit/components.*` use `Canvas`, which sends drawing commands
+to `IDrawBackend`. SDL events and GPU resources belong in the adapter. UI navigation input lives in
+`src/engine/ui/toolkit/nav_input.*`: `NavSampler` separates digital buttons/keys from the filtered
+left stick, `NavInput` owns repeat timing, and `MenuInteractionOf` names the active menu interaction
 state used by navigation dispatch.
 
 ```mermaid
@@ -75,7 +75,9 @@ to draw. The include restrictions in [`arch_rules.txt`](../arch_rules.txt) descr
 
 - `src/engine/settings/settings_meta.cpp`: maps each setting ID to its `menu_group`, `menu_section`,
   and `menu_order`.
-- `src/ui/screens/settings_pages.cpp`: registers the six tabs, root pages, and level-2 child pages.
-- `src/ui/screens/setting_rows.cpp`: implements `ResetSettingsGroup` and `ResetSettingsSection`.
+- `src/engine/ui/screens/settings_pages.cpp`: registers the six tabs, root pages, and level-2 child
+  pages.
+- `src/engine/ui/screens/setting_rows.cpp`: implements `ResetSettingsGroup` and
+  `ResetSettingsSection`.
 - `tests/ui/overlay_ui_test.cpp`: verifies page visibility, navigation, section resets, and the
   max-2-level tree invariant.

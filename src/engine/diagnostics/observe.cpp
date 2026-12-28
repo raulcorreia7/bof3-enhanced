@@ -1,22 +1,21 @@
 #include "observe.h"
 
-#include "console/kernel/psyq_ext.h"
-
-#include "base/clock.h"
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/memory/raii.h"
-#include "base/os/os.h"
+#include "compat/psx/kernel/psyq_ext.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/memory/raii.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
+#include "engine/platform/os/os.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/window/host.h"
 #include "engine/settings/cli_options.h"
-#include "platform/video/video.h"
-#include "platform/window/host.h"
-#include "runtime/images.h"
-#include "runtime/overlay_registry.h"
+#include "sdk/runtime/images.h"
+#include "sdk/runtime/overlay_registry.h"
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +38,7 @@
 #include <vector>
 
 #define TOML_EXCEPTIONS 0
-#include "base/toml/toml_table.h"
+#include "engine/core/toml/toml_table.h"
 #include <toml++/toml.hpp>
 
 namespace runtime

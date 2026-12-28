@@ -1,11 +1,10 @@
-#include "console/cdrom/disc.h"
-#include "game/descriptor.h"
-#include "game/text/text_codec.h"
-#include "game/text/text_inventory.h"
-#include "game/text/text_table.h"
-
 #include "../suite.h"
-#include "base/os/os.h"
+#include "compat/psx/cdrom/disc.h"
+#include "engine/platform/os/os.h"
+#include "games/bof3/descriptor.h"
+#include "games/bof3/text/text_codec.h"
+#include "games/bof3/text/text_inventory.h"
+#include "games/bof3/text/text_table.h"
 #include "menu_help_fixture.h"
 
 #include <array>

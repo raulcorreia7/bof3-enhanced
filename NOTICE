@@ -1988,8 +1988,8 @@ Apache 2 license
 
    END OF TERMS AND CONDITIONS
 
-Inter Font Family (embedded in src/ui/toolkit/data_fonts.cpp) [OFL-1.1]
------------------------------------------------------------------------
+Inter Font Family (embedded in src/engine/ui/toolkit/data_fonts.cpp) [OFL-1.1]
+------------------------------------------------------------------------------
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 -----------------------------------------------------------
@@ -2079,35 +2079,35 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-PromptFont (embedded in src/ui/toolkit/data_fonts.cpp) [OFL-1.1]
-----------------------------------------------------------------
+PromptFont (embedded in src/engine/ui/toolkit/data_fonts.cpp) [OFL-1.1]
+-----------------------------------------------------------------------
 Copyright 2018-2023, Yukari Hafner (https://github.com/shinmera/promptfont)
 Copyright 2011-2016, Severin Meyer
 
-Same text as embedded in src/ui/toolkit/data_fonts.cpp above.
+Same text as embedded in src/engine/ui/toolkit/data_fonts.cpp above.
 
-MMPX Pixel-Art Magnification (clean-room implementation in src/platform/video/tex_upscale.cpp) [MIT]
-----------------------------------------------------------------------------------------------------
+MMPX Pixel-Art Magnification (clean-room implementation in src/engine/platform/video/tex_upscale.cpp) [MIT]
+-----------------------------------------------------------------------------------------------------------
 Based on Morgan McGuire and Mara Gagiu, 'MMPX Style-Preserving Pixel-Art Magnification' (JCGT 2021).
 Reference specification published under the MIT License.
 
-AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS (clean-room GLSL shaders in src/platform/video/shaders/) [MIT]
----------------------------------------------------------------------------------------------------------
+AMD FidelityFX FSR 1.0 (EASU/RCAS) and CAS (clean-room GLSL shaders in src/engine/platform/video/shaders/) [MIT]
+----------------------------------------------------------------------------------------------------------------
 Based on AMD GPUOpen FidelityFX FSR 1.0 (EASU + RCAS) and CAS formulations.
 Original FidelityFX SDK published under the MIT License.
 
-SMAA (Subpixel Morphological Anti-Aliasing) (clean-room Slang shaders in src/platform/video/shaders/post_smaa_*.frag.slang) [MIT]
----------------------------------------------------------------------------------------------------------------------------------
+SMAA (Subpixel Morphological Anti-Aliasing) (clean-room Slang shaders in src/engine/platform/video/shaders/post_smaa_*.frag.slang) [MIT]
+----------------------------------------------------------------------------------------------------------------------------------------
 Based on Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, and Diego Gutierrez,
 'SMAA: Enhanced Subpixel Morphological Antialiasing' (Eurographics 2012).
 Original reference implementation published under the MIT License.
 
-CRT-Lottes Beam & Shadow-Mask Formulation (clean-room Slang shader in src/platform/video/shaders/post_crt_heavy.frag.slang) [Public Domain]
--------------------------------------------------------------------------------------------------------------------------------------------
+CRT-Lottes Beam & Shadow-Mask Formulation (clean-room Slang shader in src/engine/platform/video/shaders/post_crt_heavy.frag.slang) [Public Domain]
+--------------------------------------------------------------------------------------------------------------------------------------------------
 Inspired by Timothy Lottes' public-domain CRT Gaussian scanline and shadow-mask shader formulation.
 
-BOF3 Player software rasterizer (C++ adaptation in src/platform/video/software_video.cpp) [MIT]
------------------------------------------------------------------------------------------------
+BOF3 Player software rasterizer (C++ adaptation in src/engine/platform/video/software_video.cpp) [MIT]
+------------------------------------------------------------------------------------------------------
 https://github.com/raulcorreia7/bof3-player/blob/df6ac88cd4cef01fd581d49c084c19617f1b6381/psx-machine/src/gpu/raster.rs
 
 Copyright (c) 2026 Raúl Correia and BOF3 contributors

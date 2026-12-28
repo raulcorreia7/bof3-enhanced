@@ -1,8 +1,8 @@
 #include "engine/worker.h"
 
-#include "base/fs/fs.h"
-#include "base/log/log.h"
-#include "base/os/os.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/os/os.h"
 
 #include <atomic>
 #include <chrono>

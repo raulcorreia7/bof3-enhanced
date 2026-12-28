@@ -1,10 +1,9 @@
-#include "console/cdrom/disc.h"
-
 #include "../suite.h"
-#include "platform/window/shared_library.h"
-#include "runtime/game.h"
-#include "runtime/game_module.h"
-#include "runtime/game_module_loader.h"
+#include "compat/psx/cdrom/disc.h"
+#include "engine/platform/window/shared_library.h"
+#include "engine/runtime/game_module_loader.h"
+#include "sdk/runtime/game.h"
+#include "sdk/runtime/game_module.h"
 
 #include <cstdio>
 #include <cstring>

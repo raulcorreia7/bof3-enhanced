@@ -1,7 +1,6 @@
-#include "console/gpu/scene.h"
-
-#include "platform/video/render_overrides.h"
-#include "platform/video/sdl/internal.h"
+#include "compat/psx/gpu/scene.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/sdl/internal.h"
 
 #include <algorithm>
 #include <array>

@@ -1,18 +1,18 @@
 id: no-os-ifdef-outside-core
 language: cpp
 severity: error
-message: Use per-OS link-time TUs (src/base/os/{linux,macos,posix,win32,wasm}/, src/platform/{android,desktop,linux,posix,win32,stub}/) for OS APIs or `if constexpr (core::kPlatform*)` for pure data/policy; do not add OS #ifdefs.
+message: Use per-OS link-time TUs (src/engine/platform/os/{linux,macos,posix,win32,wasm}/, src/engine/platform/{android,desktop,linux,posix,win32,stub}/) for OS APIs or `if constexpr (core::kPlatform*)` for pure data/policy; do not add OS #ifdefs.
 files:
   - "src/**"
 ignores:
-  - "src/base/feature_flags.h"
-  - "src/base/os/os.h"
-  - "src/base/os/linux/os.cpp"
-  - "src/base/os/posix/os.cpp"
-  - "src/base/os/win32/os.cpp"
-  - "src/console/psyq/**"
-  - "src/console/kernel/kernel.cpp"
-  - "src/app/enhanced/main.cpp"
+  - "src/engine/core/feature_flags.h"
+  - "src/engine/platform/os/os.h"
+  - "src/engine/platform/linux/os.cpp"
+  - "src/engine/platform/posix/os.cpp"
+  - "src/engine/platform/win32/os.cpp"
+  - "src/compat/psx/psyq/**"
+  - "src/compat/psx/kernel/kernel.cpp"
+  - "src/hosts/enhanced/main.cpp"
 rule:
   any:
     - kind: preproc_ifdef

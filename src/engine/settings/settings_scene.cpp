@@ -1,8 +1,8 @@
-#include "base/math/math.h"
+#include "engine/core/math/math.h"
+#include "engine/platform/api/video_types.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "platform/api/video_types.h"
 
 #include <algorithm>
 #include <array>

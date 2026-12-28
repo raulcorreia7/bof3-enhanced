@@ -1,6 +1,6 @@
 # Inversion-of-Control Hook ABI
 
-`src/api/hooks/bof3_hook_abi.h` is a zero-dependency C11 header defining the two-layer hook contract
+`src/sdk/hooks/bof3_hook_abi.h` is a zero-dependency C11 header defining the two-layer hook contract
 between `bof3-decomp/enhanced` and every consumer (C++ QoL modules, Luau scripts, and native `.pk4`
 plugins in C, C++, or Rust).
 

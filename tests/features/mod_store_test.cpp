@@ -1,10 +1,10 @@
-#include "base/fs/fs.h"
+#include "engine/core/fs/fs.h"
 #include "engine/hud_layout.h"
-#include "features/mods/catalog_provider.h"
-#include "features/mods/mod_catalog.h"
-#include "features/mods/mod_store.h"
-#include "platform/net/http_client.h"
-#include "platform/net/transport.h"
+#include "engine/modding/catalog_provider.h"
+#include "engine/modding/mod_catalog.h"
+#include "engine/modding/mod_store.h"
+#include "engine/platform/net/http_client.h"
+#include "engine/platform/net/transport.h"
 #include <picosha2.h>
 
 #include <atomic>

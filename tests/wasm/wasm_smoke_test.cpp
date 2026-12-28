@@ -1,10 +1,9 @@
-#include "console/memcard.h"
-
-#include "base/jobs/task_pool.h"
-#include "base/memory/arena.h"
-#include "base/memory/scratch_arena.h"
-#include "base/os/os.h"
-#include "runtime/saves/save_store.h"
+#include "compat/psx/memcard.h"
+#include "engine/core/jobs/task_pool.h"
+#include "engine/core/memory/arena.h"
+#include "engine/core/memory/scratch_arena.h"
+#include "engine/platform/os/os.h"
+#include "engine/runtime/saves/save_store.h"
 
 #include <array>
 #include <atomic>

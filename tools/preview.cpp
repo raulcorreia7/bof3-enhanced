@@ -1,16 +1,18 @@
 // Optional desktop probe for tools/preview.py. The app supplies the settings and the particle pass.
-#include "console/psyq/libgpu.h"
+#include "compat/psx/psyq/libgpu.h"
 
-#include "base/json/json.h"
+#include "engine/core/json/json.h"
 #include "engine/feedback/mechanic_catalog.h"
 #include "engine/feedback/visual_feedback.h"
+#include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
-#include "platform/video/video.h"
-#include "platform/video/visual_fx_system.h"
-#include "platform/video/widescreen.h"
-#include "platform/window/host.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/widescreen.h"
+#include "engine/platform/window/host.h"
+#include "sdk/runtime/feedback.h"
 
 #include <algorithm>
 #include <array>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "api/runtime/gameplay.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <array>
 #include <cstddef>

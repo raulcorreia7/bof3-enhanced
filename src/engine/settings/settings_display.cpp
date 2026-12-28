@@ -1,10 +1,10 @@
-#include "base/clock.h"
-#include "base/math/math.h"
+#include "engine/core/clock.h"
+#include "engine/core/math/math.h"
+#include "engine/platform/api/video_types.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
 #include "engine/settings/video_settings.h"
-#include "platform/api/video_types.h"
 
 #include <array>
 #include <cstdint>

@@ -1,10 +1,10 @@
 id: core-no-upper-layer-includes
 valid:
-  - '#include "base/fs/fs.h"'
-  - '#include "base/os/os.h"'
+  - '#include "engine/core/fs/fs.h"'
+  - '#include "engine/platform/os/os.h"'
   - '#include <lz4.h>'
 invalid:
-  - '#include "console/cdrom/disc.h"'
-  - '#include "ui/toolkit/canvas.h"'
-  - '#include "game/port.h"'
+  - '#include "compat/psx/cdrom/disc.h"'
+  - '#include "engine/ui/toolkit/canvas.h"'
+  - '#include "games/bof3/port.h"'
   - '#include <SDL3/SDL.h>'

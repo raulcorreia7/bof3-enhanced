@@ -1,8 +1,8 @@
 # BOF3 mod API (unified base version 1)
 
 All Enhanced modding, manifest, profile, settings, localization, and catalog schemas share a single
-base version: `1`. The runtime lives in one unversioned module (`src/features/mods/script/` and
-`src/api/mod/mod_api.h`, namespace `modding`). A script pack needs a `mod.toml` at its root
+base version: `1`. The runtime lives in one unversioned module (`src/engine/modding/script/` and
+`src/sdk/mod/mod_api.h`, namespace `modding`). A script pack needs a `mod.toml` at its root
 (`schema = 1`, or `api_version = 1` for existing packs) and at least one script entry point:
 `scripts/data.luau`, `scripts/data-updates.luau`, `scripts/data-final-fixes.luau`,
 `scripts/control.luau`, or the compatibility alias `scripts/mod.luau`. All scripts run in one
@@ -459,8 +459,8 @@ scaling_rules = "scaling.toml"
 ```
 
 - **Strict validation and layering:** `scaling_rules` is parsed by `scaling::ParseScalingConfigTOML`
-  (`src/scaling/src/toml_codec.cpp`), which rejects unknown sections, misspelled keys, wrong types,
-  and out-of-range values with a clear diagnostic. Overrides compose cleanly in order:
+  (`src/engine/scaling/src/toml_codec.cpp`), which rejects unknown sections, misspelled keys, wrong
+  types, and out-of-range values with a clear diagnostic. Overrides compose cleanly in order:
   `Default -> data/data_scaling.toml -> mod scaling_rules`. Disabling a mod restores the base
   `data/data_scaling.toml` layer intact. Scaling mods stay blocked in `--vanilla` and Hardcore
   modes.

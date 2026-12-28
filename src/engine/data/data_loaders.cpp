@@ -1,11 +1,11 @@
 #include "engine/data/data_loaders.h"
 
-#include "base/fs/fs.h"
+#include "engine/core/fs/fs.h"
 #if defined(ENGINE_HAS_SDL)
   #include "engine/feedback/mechanic_catalog.h"
 #endif
-#include "runtime/encounter_tier_overrides.h"
 #include "scaling/toml_codec.h"
+#include "sdk/runtime/encounter_tier_overrides.h"
 #include <toml++/toml.hpp>
 
 #include <cstdint>

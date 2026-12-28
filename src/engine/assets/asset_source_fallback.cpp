@@ -1,8 +1,8 @@
-#include "base/fs/fs.h"
-#include "base/math/endian.h"
-#include "base/memory/raii.h"
-#include "base/os/os.h"
 #include "engine/assets/asset_source_backend.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/math/endian.h"
+#include "engine/core/memory/raii.h"
+#include "engine/platform/os/os.h"
 
 #include <algorithm>
 #include <array>

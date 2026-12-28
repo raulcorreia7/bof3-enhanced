@@ -225,7 +225,7 @@ elapses. Manual launcher update commands bypass that cache.
 
 ## Network implementation
 
-There is no libcurl link dependency. `src/platform/net/http_client_os.cpp` uses:
+There is no libcurl link dependency. `src/engine/platform/net/http_client_os.cpp` uses:
 
 - **Linux/macOS:** the SDL3 process API to run the system `curl` binary (`--proto =https`, timeouts,
   size limit, manual redirects).
@@ -282,7 +282,7 @@ swaps the installed game files.
 
 ## Universal component updater
 
-The component updater (`src/updater/component_updater.h`) uses the shared
+The component updater (`src/engine/updater/component_updater.h`) uses the shared
 `platform::net::ITransport` interface to update engine binaries, game modules (`game.so` /
 `game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.pk4` mod packs either
 independently or in one atomic transaction.
@@ -350,6 +350,6 @@ Custom sources support `https://`, loopback `http://`, `sftp://` (without embedd
 
 Builds embed Engine version and commit, Game module version, commit, and ABI version (via
 `runtime::GameModuleDescriptor`), and the pinned Decomp commit (`cmake/BuildCommit.cmake`,
-`src/base/build_info.h`). The active values appear in `--version`, `--build-info`, `--doctor`,
-**System -> Updates -> Installed Build**, **Diagnostics -> Build & Modules**, and the Dev Room
-**Diagnostics -> Build & modules** view.
+`src/engine/core/build_info.h`). The active values appear in `--version`, `--build-info`,
+`--doctor`, **System -> Updates -> Installed Build**, **Diagnostics -> Build & Modules**, and the
+Dev Room **Diagnostics -> Build & modules** view.

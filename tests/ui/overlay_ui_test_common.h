@@ -1,15 +1,15 @@
 #pragma once
 
 #include "engine/input/keybindings.h"
+#include "engine/modding/script/manifest.h"
 #include "engine/settings/options.h"
-#include "features/mods/script/manifest.h"
-#include "runtime/ui_skin.h"
-#include "ui/menu/ui_registry.h"
-#include "ui/screens/menu.h"
-#include "ui/screens/overlay.h"
-#include "ui/toolkit/backend.h"
-#include "ui/toolkit/canvas.h"
-#include "ui/toolkit/nav_input.h"
+#include "engine/ui/menu/ui_registry.h"
+#include "engine/ui/screens/menu.h"
+#include "engine/ui/screens/overlay.h"
+#include "engine/ui/toolkit/backend.h"
+#include "engine/ui/toolkit/canvas.h"
+#include "engine/ui/toolkit/nav_input.h"
+#include "sdk/runtime/ui_skin.h"
 
 #include <array>
 #include <doctest.h>

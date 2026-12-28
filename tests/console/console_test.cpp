@@ -1,11 +1,10 @@
-#include "console/bus/console.h"
-#include "console/cdrom/cd.h"
-#include "console/cdrom/disc.h"
-#include "console/kernel/vsync.h"
-#include "console/memcard.h"
-#include "console/psyq/kernel.h"
-
 #include "../test_util.h"
+#include "compat/psx/bus/console.h"
+#include "compat/psx/cdrom/cd.h"
+#include "compat/psx/cdrom/disc.h"
+#include "compat/psx/kernel/vsync.h"
+#include "compat/psx/memcard.h"
+#include "compat/psx/psyq/kernel.h"
 
 #include <array>
 #include <cstddef>

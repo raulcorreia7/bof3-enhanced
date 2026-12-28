@@ -1,15 +1,15 @@
 id: game-names-stay-in-game
 language: cpp
 severity: error
-message: Only src/game/ may name the game. Other layers use neutral names and reach game facts through the game layer's interface.
+message: Only src/games/bof3/ may name the game. Other layers use neutral names and reach game facts through the game layer's interface.
 files:
   - "src/**"
 ignores:
-  - "src/api/hooks/**"
-  - "src/api/mod/**"
-  - "src/app/enhanced/main.cpp"
-  - "src/app/headless.cpp"
-  - "src/game/**"
+  - "src/sdk/hooks/**"
+  - "src/sdk/mod/**"
+  - "src/hosts/enhanced/main.cpp"
+  - "src/hosts/headless.cpp"
+  - "src/games/bof3/**"
 rule:
   any:
     - kind: identifier

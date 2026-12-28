@@ -1,7 +1,7 @@
-#include "base/fs/fs.h"
-#include "base/os/os.h"
-#include "base/text/strings.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/text/strings.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/platform/os/os.h"
 
 #include <array>
 #ifdef ENHANCED_PK4

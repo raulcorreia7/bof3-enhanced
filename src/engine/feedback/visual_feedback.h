@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/gpu/scene.h"
+#include "compat/psx/gpu/scene.h"
 
 #include <cstdint>
 

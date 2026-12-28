@@ -102,9 +102,9 @@ Enhanced extends horizontal world geometry directly rather than stretching the 4
   super-ultrawide, and up to 4:1 including Console PAR. Fixed ratios (`16_10`, `16_9`, `21_9`,
   `32_9`) hold their extent across displays, and `off` restores retail 4:3 bounds.
 - **Overdraw guardband:** A 48-pixel horizontal render overdraw guardband per side
-  (`kWidescreenRenderGuardCols`, `Port_RingInset` in `src/console/gpu/video.h` and
-  `src/game/hooks/hook_camera.cpp`) prevents tile-ring pop-in during diagonal and vertical camera
-  rotation.
+  (`kWidescreenRenderGuardCols`, `Port_RingInset` in `src/compat/psx/gpu/video.h` and
+  `src/games/bof3/hooks/hook_camera.cpp`) prevents tile-ring pop-in during diagonal and vertical
+  camera rotation.
 - **Scene-phase gating:** Gameplay scenes (field, battle, world map) extend to the full widescreen
   viewport, while FMVs, title screens, and fixed-layout menus keep clean pillarboxed presentation
   with zero aspect flicker during fast-forward or scene transitions.
@@ -129,9 +129,9 @@ interpolation, $\\mathrm{SE}(3)$ camera SLERP, and explicit discontinuity epochs
 1. **Billboard foot-sliding:** Anchoring field sprites in 3D world space and applying a rigid 2D
    screen translation keeps pixel art sharp and planted on the floor while leaving discrete cel
    flips crisp.
-1. **Phase noise:** Monotonic rational accumulation in `core::FrameClock` (`src/base/clock.h`)
-   supplies a continuous $\\alpha \\in \[0, 1)$ on every high-Hz present without mutating console
-   tick timing.
+1. **Phase noise:** Monotonic rational accumulation in `core::FrameClock`
+   (`src/engine/core/clock.h`) supplies a continuous $\\alpha \\in \[0, 1)$ on every high-Hz present
+   without mutating console tick timing.
 
 ### Approach comparison
 
@@ -154,21 +154,22 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
       -> platform/window (PacedLoop high-Hz VRR pacing + Harmonic VSync Lock)
 ```
 
-1. **Pre-projection 3D sideband (`src/console/psyq/precision.h`, `src/console/gpu/precision.cpp`):**
-   `PreciseVertex` carries view-space coordinates (`view_x`, `view_y`, `depth`) and GTE projection
-   intrinsics (`focal`, `cx`, `cy`) captured directly inside `ProjectVec`.
-1. **Camera pose and discontinuity epochs (`src/console/gpu/video.h`, `src/game/camera_history.h`,
-   `src/game/hooks/hook_camera.cpp`):** `Port_OnFieldCamera` records a pure-value
-   `psx::FieldCameraSnapshot` matching `camera_update.c` `RotMatrix` ($R_x R_y R_z$) and view
-   translation. `CameraHistory` increments a monotonic `epoch` counter on every reset, area change,
-   scene change, non-consecutive frame, jump larger than one `0x200` tile refill, or angle jump
-   larger than a sixteenth turn (`4096 / 16`).
-1. **Rigid billboard world anchors (`src/game/native_bindings.cpp`, `src/game/game.cpp`):**
-   `Port_BeginFieldSprite` stores each actor's continuous 3D world coordinates (`world_x`,
-   `world_y`, `world_z`), exposed via `SceneOwnerHooks::sprite_world_pos` without exposing guest
-   memory pointers.
-1. **Pre-projection vertex evaluation (`src/platform/video/sdl/motion.cpp`,
-   `src/platform/video/sdl/vram.cpp`):** When `prev_camera.epoch != cur_camera.epoch`,
+1. **Pre-projection 3D sideband (`src/compat/psx/psyq/precision.h`,
+   `src/compat/psx/gpu/precision.cpp`):** `PreciseVertex` carries view-space coordinates (`view_x`,
+   `view_y`, `depth`) and GTE projection intrinsics (`focal`, `cx`, `cy`) captured directly inside
+   `ProjectVec`.
+1. **Camera pose and discontinuity epochs (`src/compat/psx/gpu/video.h`,
+   `src/games/bof3/camera_history.h`, `src/games/bof3/hooks/hook_camera.cpp`):**
+   `Port_OnFieldCamera` records a pure-value `psx::FieldCameraSnapshot` matching `camera_update.c`
+   `RotMatrix` ($R_x R_y R_z$) and view translation. `CameraHistory` increments a monotonic `epoch`
+   counter on every reset, area change, scene change, non-consecutive frame, jump larger than one
+   `0x200` tile refill, or angle jump larger than a sixteenth turn (`4096 / 16`).
+1. **Rigid billboard world anchors (`src/games/bof3/native_bindings.cpp`,
+   `src/games/bof3/game.cpp`):** `Port_BeginFieldSprite` stores each actor's continuous 3D world
+   coordinates (`world_x`, `world_y`, `world_z`), exposed via `SceneOwnerHooks::sprite_world_pos`
+   without exposing guest memory pointers.
+1. **Pre-projection vertex evaluation (`src/engine/platform/video/sdl/motion.cpp`,
+   `src/engine/platform/video/sdl/vram.cpp`):** When `prev_camera.epoch != cur_camera.epoch`,
    `BeginFieldPage` suppresses interpolation so camera cuts render cleanly with zero cross-cut
    blending. For continuous pairs, `EvaluateMotionPoint` drives both midpoint pre-rendering
    ($\\alpha = 0.5$) and arbitrary fractional replays ($\\alpha \\in [0, 1]$):
@@ -181,8 +182,8 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
    - **Newly visible ring-refill polygons (`Smooth` and `Fluid`):** unproject frame-$t$ view space
      via $M_t^{-1}$ and reproject through $M(\\alpha)$.
    - **2D fallback:** matched 2D surfaces interpolate linearly without altering depth.
-1. **High-Hz VRR pacing and Harmonic VSync Lock (`src/platform/window/host.cpp`):** In `Off` and
-   `Standard` modes, presentation locks to the console VBlank rate (60 Hz NTSC / 50 Hz PAL). In
+1. **High-Hz VRR pacing and Harmonic VSync Lock (`src/engine/platform/window/host.cpp`):** In `Off`
+   and `Standard` modes, presentation locks to the console VBlank rate (60 Hz NTSC / 50 Hz PAL). In
    `Smooth` and `Fluid` modes with hardware VSync active in Follow VSync or Adaptive mode,
    `PacedLoop` engages Harmonic VSync Lock on exact half-integer multiples of the console refresh
    rate (`k` in `{2, 3, 4, 5, 6, 8}`, covering NTSC 60/90/120/150/180/240 Hz and PAL

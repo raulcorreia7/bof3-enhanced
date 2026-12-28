@@ -1,8 +1,8 @@
 #include "../test_util.h"
-#include "features/mods/catalog_provider.h"
-#include "features/mods/mod_store.h"
-#include "platform/net/http_client.h"
-#include "platform/net/transport.h"
+#include "engine/modding/catalog_provider.h"
+#include "engine/modding/mod_store.h"
+#include "engine/platform/net/http_client.h"
+#include "engine/platform/net/transport.h"
 #include <picosha2.h>
 
 #include <atomic>

@@ -1,13 +1,12 @@
 #include "engine/feedback/visual_feedback.h"
 
-#include "console/gpu/scene.h"
-
+#include "compat/psx/gpu/scene.h"
 #include "engine/feedback/mechanic_catalog.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/video.h"
-#include "platform/video/visual_fx_system.h"
-#include "platform/video/weather_particles.h"
-#include "runtime/feedback.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/video.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
+#include "sdk/runtime/feedback.h"
 
 #include <algorithm>
 #include <cmath>

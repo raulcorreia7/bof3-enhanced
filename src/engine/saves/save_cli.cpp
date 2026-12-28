@@ -1,11 +1,10 @@
 #include "engine/saves/save_cli.h"
 
-#include "console/memcard.h"
-
-#include "base/fs/fs.h"
-#include "base/text/strings.h"
+#include "compat/psx/memcard.h"
+#include "engine/core/fs/fs.h"
+#include "engine/core/text/strings.h"
 #include "engine/settings/cli_options.h"
-#include "runtime/save_codec.h"
+#include "sdk/runtime/save_codec.h"
 
 #include <algorithm>
 #include <cstddef>

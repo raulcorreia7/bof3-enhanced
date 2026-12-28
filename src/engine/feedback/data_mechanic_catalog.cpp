@@ -1,8 +1,8 @@
-#include "base/fs/fs.h"
+#include "engine/core/fs/fs.h"
 #include "engine/feedback/mechanic_catalog.h"
-#include "platform/video/render_overrides.h"
-#include "platform/video/visual_fx_system.h"
-#include "platform/video/weather_particles.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/visual_fx_system.h"
+#include "engine/platform/video/weather_particles.h"
 #include <toml++/toml.hpp>
 
 #include <array>

@@ -1,13 +1,13 @@
 #include "engine/settings/settings_table.h"
 
-#include "api/runtime/gameplay.h"
-#include "base/feature_flags.h"
+#include "engine/core/feature_flags.h"
+#include "engine/platform/api/video_types.h"
 #include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
-#include "platform/api/video_types.h"
 #include "scaling/formulas.h"
+#include "sdk/runtime/gameplay.h"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

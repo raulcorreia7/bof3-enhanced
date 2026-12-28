@@ -1,8 +1,8 @@
 #include "engine/dev/hot_reload.h"
 
-#include "base/clock.h"
-#include "base/fs/file_watcher.h"
-#include "base/text/strings.h"
+#include "engine/core/clock.h"
+#include "engine/core/fs/file_watcher.h"
+#include "engine/core/text/strings.h"
 
 #include <ankerl/unordered_dense.h>
 #include <array>

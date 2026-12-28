@@ -1,6 +1,6 @@
 #include "engine/media/brightmap_rules.h"
 
-#include "base/text/strings.h"
+#include "engine/core/text/strings.h"
 
 #include <algorithm>
 #include <charconv>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "platform/video/render_overrides.h"
-#include "platform/video/weather_particles.h"
+#include "engine/platform/video/render_overrides.h"
+#include "engine/platform/video/weather_particles.h"
 
 #include <cstddef>
 #include <cstdint>
