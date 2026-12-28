@@ -34,6 +34,16 @@ void MarkExecutable(const std::filesystem::path& path) noexcept;
                                        std::string& error_out);
 void CleanupUpdateHelperDir(char** argv) noexcept;
 [[nodiscard]] std::string FindLoadedElfBuildID(const std::filesystem::path& binary_path);
+[[nodiscard]] std::string ParseInMemoryElfBuildID(std::span<const std::uint8_t> bytes,
+                                                  std::size_t align);
+[[nodiscard]] ProcessImageRange ComputeMainExecutableImageRange() noexcept;
+
+[[nodiscard]] bool SupportsSignalCrashHandlers() noexcept;
+[[nodiscard]] std::size_t CaptureSignalCrashStack(void* context,
+                                                  std::span<std::uintptr_t> out) noexcept;
+void InstallSanitizerDeathHandler() noexcept;
+[[nodiscard]] std::int64_t InitialSleepMarginNs() noexcept;
+void CoarseSleepNs(std::int64_t coarse_ns) noexcept;
 
 [[nodiscard]] inline std::string FormatHexLowerBytes(std::span<const std::uint8_t> bytes)
 {

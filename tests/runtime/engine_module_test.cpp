@@ -158,23 +158,23 @@ TEST_CASE("HotReloadManager parses and dispatches ui and upscaler module categor
     CHECK(runtime::ReloadCategoryName(runtime::ReloadCategory::UIModule) == "ui");
     CHECK(runtime::ReloadCategoryName(runtime::ReloadCategory::UpscalerModule) == "upscaler");
 
-    runtime::HotReloadManager mgr;
+    auto mgr = runtime::CreateHotReloadManager();
     int ui_hits = 0;
     int upscaler_hits = 0;
-    mgr.RegisterHandler(runtime::ReloadCategory::UIModule,
-                        [&]() -> runtime::ReloadOutcome
-                        {
-                            ++ui_hits;
-                            return {true, "ui ok"};
-                        });
-    mgr.RegisterHandler(runtime::ReloadCategory::UpscalerModule,
-                        [&]() -> runtime::ReloadOutcome
-                        {
-                            ++upscaler_hits;
-                            return {true, "upscaler ok"};
-                        });
-    const auto ui_ev = mgr.Reload(runtime::ReloadCategory::UIModule, 100U);
-    const auto up_ev = mgr.Reload(runtime::ReloadCategory::UpscalerModule, 200U);
+    mgr->RegisterHandler(runtime::ReloadCategory::UIModule,
+                         [&]() -> runtime::ReloadOutcome
+                         {
+                             ++ui_hits;
+                             return {true, "ui ok"};
+                         });
+    mgr->RegisterHandler(runtime::ReloadCategory::UpscalerModule,
+                         [&]() -> runtime::ReloadOutcome
+                         {
+                             ++upscaler_hits;
+                             return {true, "upscaler ok"};
+                         });
+    const auto ui_ev = mgr->Reload(runtime::ReloadCategory::UIModule, 100U);
+    const auto up_ev = mgr->Reload(runtime::ReloadCategory::UpscalerModule, 200U);
     CHECK(ui_ev.ok);
     CHECK(up_ev.ok);
     CHECK(ui_hits == 1);

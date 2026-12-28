@@ -93,20 +93,63 @@ bof3_add_library(
 bof3_add_pch_anchor(stl_pch)
 bof3_enable_stl_pch(core <chrono>)
 
-set(_platform_src os/os_posix.cpp)
+set(_platform_sources
+    os/cpu.cpp
+    os/file_watcher_os.cpp
+    os/os.cpp
+)
 if(EMSCRIPTEN)
-    set(_platform_src os/os_wasm.cpp)
+    list(APPEND _platform_sources
+        os/os_wasm.cpp
+        os/os_symbolize_stub.cpp
+        os/file_watcher_posix_scan.cpp
+        os/file_watcher_poll.cpp
+    )
 elseif(WIN32)
-    set(_platform_src os/os_win32.cpp)
+    list(APPEND _platform_sources
+        os/os_win32.cpp
+        os/os_symbolize_stub.cpp
+        os/file_watcher_win32.cpp
+    )
+elseif(APPLE)
+    list(APPEND _platform_sources
+        os/os_posix.cpp
+        os/os_macos.cpp
+        os/os_symbolize_stub.cpp
+        os/file_watcher_posix_scan.cpp
+        os/file_watcher_macos.cpp
+    )
+elseif(LINUX OR ANDROID)
+    list(APPEND _platform_sources
+        os/os_posix.cpp
+        os/os_linux.cpp
+        os/os_symbolize_linux.cpp
+        os/file_watcher_posix_scan.cpp
+    )
+    if(ANDROID)
+        list(APPEND _platform_sources os/file_watcher_poll.cpp)
+    else()
+        list(APPEND _platform_sources os/file_watcher_linux.cpp)
+    endif()
+else()
+    list(APPEND _platform_sources
+        os/os_posix.cpp
+        os/os_posix_stub.cpp
+        os/os_symbolize_stub.cpp
+        os/file_watcher_posix_scan.cpp
+        os/file_watcher_poll.cpp
+    )
 endif()
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 bof3_add_library(
     platform
-    SOURCES os/file_watcher_os.cpp os/os.cpp os/os_symbolize.cpp "${_platform_src}"
-    HEADERS os/file_watcher_os.h os/os.h
+    SOURCES ${_platform_sources}
+    HEADERS os/os.h
     PUBLIC_LIBS Threads::Threads
 )
 if(WIN32)
     target_link_libraries(platform PRIVATE psapi)
+elseif(LINUX OR ANDROID)
+    target_link_libraries(platform PRIVATE ${CMAKE_DL_LIBS})
 endif()

@@ -1,7 +1,6 @@
 bof3_add_library(
     updater
     SOURCES
-        component_updater.cpp
         content.cpp
         content_download.cpp
         pending_update.cpp
@@ -9,7 +8,6 @@ bof3_add_library(
         update_archive.cpp
         update_apply.cpp
     HEADERS
-        component_updater.h
         content.h
         update.h
     PUBLIC_LIBS core machine net_http

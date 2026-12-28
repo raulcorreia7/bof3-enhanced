@@ -248,6 +248,17 @@ public:
                       : 1.0F;
     }
 
+    [[nodiscard]] int DisplayHeight(WindowHandle window) const noexcept override
+    {
+        if (!window)
+        {
+            return 0;
+        }
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(
+            SDL_GetDisplayForWindow(static_cast<SDL_Window*>(window.value)));
+        return mode != nullptr ? mode->h : 0;
+    }
+
     void SetWindowSize(WindowHandle window, int width, int height) const override
     {
         if (window)

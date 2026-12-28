@@ -70,10 +70,6 @@ public:
     void SetStepStats(float step_us, std::uint32_t active_voices) override;
     [[nodiscard]] psx::AudioStats Stats() const override;
 
-    static bool OnAppEventWatch(void* userdata, void* event_ptr);
-    static void OnPullCallback(void* userdata, void* stream, int additional_amount,
-                               int total_amount);
-
 private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;

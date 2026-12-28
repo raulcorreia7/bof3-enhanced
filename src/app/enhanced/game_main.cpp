@@ -279,7 +279,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
-    app.input.Close();
+    app.input->Close();
     psx::SetMemCardStore(nullptr);
     app.disk_worker.Shutdown();
     core::jobs::DrainSharedTaskPool();

@@ -120,15 +120,24 @@ std::uint32_t PackWindowAddress(core::ProcessImageRange img, const std::uint8_t*
 std::uint8_t* UnpackWindowAddress(core::ProcessImageRange img, const std::uint8_t* anchor,
                                   std::uint32_t base, std::uint32_t address) noexcept
 {
-    if (anchor == nullptr)
+    if (anchor == nullptr || img.begin >= img.end)
     {
         return nullptr;
     }
-    const std::uint8_t* const host =
-        anchor + (static_cast<std::int64_t>(address) - static_cast<std::int64_t>(base));
-    return InImageRange(img, reinterpret_cast<std::uintptr_t>(host))
-               ? const_cast<std::uint8_t*>(host)
-               : nullptr;
+    const auto anchor_addr = reinterpret_cast<std::uintptr_t>(anchor);
+    const std::uint32_t min_addr = base - kStaticWindowHalf;
+    const std::uint32_t rel = address - min_addr;
+    if (rel >= 2U * kStaticWindowHalf)
+    {
+        return nullptr;
+    }
+    const std::uintptr_t target = (anchor_addr - kStaticWindowHalf) + rel;
+    if (target < img.begin || target >= img.end)
+    {
+        return nullptr;
+    }
+    return const_cast<std::uint8_t*>(anchor) +
+           (static_cast<std::ptrdiff_t>(rel) - static_cast<std::ptrdiff_t>(kStaticWindowHalf));
 }
 
 std::uint32_t PackStaticAddress(std::uintptr_t addr) noexcept
@@ -177,7 +186,8 @@ void ClearResidentRegions() noexcept
 
 void RegisterResidentRegion(std::uint8_t* host_base, std::size_t size) noexcept
 {
-    if (host_base == nullptr || size == 0U || s_resident_region_count >= kMaxResidentRegions)
+    if (host_base == nullptr || size == 0U || s_resident_region_count >= kMaxResidentRegions ||
+        size > std::numeric_limits<std::size_t>::max() - (kResidentAlign - 1U))
     {
         return;
     }

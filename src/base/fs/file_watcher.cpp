@@ -6,10 +6,10 @@
 #include "base/text/strings.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,15 +47,12 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
 
 [[nodiscard]] std::uint64_t HashByte(std::uint64_t hash, std::uint8_t byte) noexcept
 {
-    const std::array<std::uint8_t, 1U> buf = {byte};
-    return Fnv1a64Update(hash, buf);
+    return Fnv1a64UpdateByte(hash, byte);
 }
 
 [[nodiscard]] std::uint64_t HashU64(std::uint64_t hash, std::uint64_t value) noexcept
 {
-    std::array<std::uint8_t, sizeof(std::uint64_t)> buf{};
-    WriteInt<std::uint64_t, false>(buf.data(), value);
-    return Fnv1a64Update(hash, buf);
+    return Fnv1a64UpdateLe64(hash, value);
 }
 
 [[nodiscard]] std::uint64_t HashText(std::uint64_t hash, std::string_view text) noexcept
@@ -64,9 +61,7 @@ NormalizeExtensions(const std::vector<std::string>& extensions)
     {
         return hash;
     }
-    const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(text.data()),
-                                              text.size());
-    return Fnv1a64Update(hash, bytes);
+    return Fnv1a64Update(hash, text);
 }
 
 struct ProbeResult
@@ -116,11 +111,34 @@ struct ProbeResult
 
 } // namespace
 
+struct FileWatcher::Impl
+{
+    struct InternalEntry
+    {
+        WatchEntry entry;
+        NativeFileWatch native;
+        std::uint64_t pending_since_ms = 0U;
+        bool is_directory = false;
+        bool forced = false;
+    };
+
+    std::vector<InternalEntry> entries;
+    std::uint64_t next_id = 1U;
+};
+
+FileWatcher::FileWatcher() : m_impl(std::make_unique<Impl>()) {}
+
+FileWatcher::~FileWatcher() = default;
+
+FileWatcher::FileWatcher(FileWatcher&&) noexcept = default;
+
+FileWatcher& FileWatcher::operator=(FileWatcher&&) noexcept = default;
+
 std::uint64_t FileWatcher::AddFile(std::string label, std::filesystem::path path,
                                    std::uint32_t debounce_ms)
 {
-    InternalEntry item{};
-    item.entry.id = m_next_id++;
+    Impl::InternalEntry item{};
+    item.entry.id = m_impl->next_id++;
     item.entry.label = std::move(label);
     item.entry.path = std::move(path);
     item.entry.debounce_ms = debounce_ms;
@@ -130,7 +148,7 @@ std::uint64_t FileWatcher::AddFile(std::string label, std::filesystem::path path
     item.entry.fingerprint = initial.fingerprint;
     item.entry.missing = initial.missing;
     const std::uint64_t id = item.entry.id;
-    m_entries.push_back(std::move(item));
+    m_impl->entries.push_back(std::move(item));
     return id;
 }
 
@@ -138,8 +156,8 @@ std::uint64_t FileWatcher::AddDirectory(std::string label, std::filesystem::path
                                         const std::vector<std::string>& extensions, bool recursive,
                                         std::uint32_t debounce_ms)
 {
-    InternalEntry item{};
-    item.entry.id = m_next_id++;
+    Impl::InternalEntry item{};
+    item.entry.id = m_impl->next_id++;
     item.entry.label = std::move(label);
     item.entry.path = std::move(dir);
     item.entry.extensions = NormalizeExtensions(extensions);
@@ -152,30 +170,30 @@ std::uint64_t FileWatcher::AddDirectory(std::string label, std::filesystem::path
     item.entry.fingerprint = initial.fingerprint;
     item.entry.missing = initial.missing;
     const std::uint64_t id = item.entry.id;
-    m_entries.push_back(std::move(item));
+    m_impl->entries.push_back(std::move(item));
     return id;
 }
 
 bool FileWatcher::Remove(std::uint64_t id)
 {
-    const auto it = std::ranges::find_if(m_entries, [id](const InternalEntry& item)
+    const auto it = std::ranges::find_if(m_impl->entries, [id](const Impl::InternalEntry& item)
                                          { return item.entry.id == id; });
-    if (it == m_entries.end())
+    if (it == m_impl->entries.end())
     {
         return false;
     }
-    m_entries.erase(it);
+    m_impl->entries.erase(it);
     return true;
 }
 
 void FileWatcher::Clear()
 {
-    m_entries.clear();
+    m_impl->entries.clear();
 }
 
 bool FileWatcher::ForceTrigger(std::uint64_t id)
 {
-    for (InternalEntry& item : m_entries)
+    for (Impl::InternalEntry& item : m_impl->entries)
     {
         if (item.entry.id == id)
         {
@@ -190,7 +208,7 @@ bool FileWatcher::ForceTrigger(std::uint64_t id)
 std::vector<std::uint64_t> FileWatcher::Poll(std::uint64_t now_ms)
 {
     std::vector<std::uint64_t> triggered;
-    for (InternalEntry& item : m_entries)
+    for (Impl::InternalEntry& item : m_impl->entries)
     {
         bool needs_rewatch = false;
         const bool dirty =
@@ -251,8 +269,8 @@ std::vector<std::uint64_t> FileWatcher::Poll(std::uint64_t now_ms)
 std::vector<WatchEntry> FileWatcher::Snapshot() const
 {
     std::vector<WatchEntry> out;
-    out.reserve(m_entries.size());
-    for (const InternalEntry& item : m_entries)
+    out.reserve(m_impl->entries.size());
+    for (const Impl::InternalEntry& item : m_impl->entries)
     {
         out.push_back(item.entry);
     }
@@ -261,7 +279,7 @@ std::vector<WatchEntry> FileWatcher::Snapshot() const
 
 std::size_t FileWatcher::Count() const noexcept
 {
-    return m_entries.size();
+    return m_impl->entries.size();
 }
 
 } // namespace core

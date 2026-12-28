@@ -1,15 +1,12 @@
-#include "base/build_info.h"
+#include "base/text/strings.h"
 #include "platform/net/http_client.h"
+#include "platform/net/http_internal.h"
 #include "platform/net/transport.h"
 
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
-#ifdef _WIN32
-  #include <cstdlib>
-#endif
 #include <curl/curl.h>
 #include <curl/curlver.h>
 #include <curl/easy.h>
@@ -46,18 +43,6 @@ constexpr long kHTTPPermRedirect = 308L;
 constexpr long kHTTPForbidden = 403L;
 constexpr long kHTTPTooManyRequests = 429L;
 
-[[nodiscard]] std::string DefaultUserAgent()
-{
-    const std::string_view version = core::GetBuildInfo().version;
-    return version.empty() ? std::string("bof3-enhanced")
-                           : std::format("bof3-enhanced/{}", version);
-}
-
-[[nodiscard]] bool IsGitHubApiUrl(std::string_view url) noexcept
-{
-    return url.starts_with("https://api.github.com/");
-}
-
 struct CurlSlist
 {
     curl_slist* head = nullptr;
@@ -71,33 +56,9 @@ struct CurlSlist
     }
 };
 
-#ifdef _WIN32
-std::atomic<bool> s_process_exiting{false};
-
-void MarkProcessExiting() noexcept
-{
-    s_process_exiting.store(true, std::memory_order_release);
-}
-#endif
-
-[[nodiscard]] bool IsProcessExiting() noexcept
-{
-#ifdef _WIN32
-    return s_process_exiting.load(std::memory_order_acquire);
-#else
-    return false;
-#endif
-}
-
 struct CurlGlobalInit
 {
-    CurlGlobalInit()
-    {
-        curl_global_init(CURL_GLOBAL_DEFAULT);
-#ifdef _WIN32
-        std::atexit(MarkProcessExiting);
-#endif
-    }
+    CurlGlobalInit() { curl_global_init(CURL_GLOBAL_DEFAULT); }
 };
 
 struct CurlShare
@@ -147,8 +108,7 @@ struct CurlShare
 
     ~CurlShare()
     {
-        // On Windows DLL/process teardown, skipping cleanup avoids loader-lock deadlocks.
-        if (ptr != nullptr && !IsProcessExiting())
+        if (ptr != nullptr)
         {
             curl_share_cleanup(ptr);
         }
@@ -196,7 +156,7 @@ struct ThreadCurlHandle
     ~ThreadCurlHandle()
     {
         // We never call curl_global_cleanup(), and share outlives ptr by member order.
-        if (ptr != nullptr && !IsProcessExiting())
+        if (ptr != nullptr)
         {
             curl_easy_cleanup(ptr);
         }
@@ -236,29 +196,9 @@ struct WriteContext
     }
 };
 
-[[nodiscard]] char ToLowerAscii(char ch) noexcept
-{
-    if (ch >= 'A' && ch <= 'Z')
-    {
-        return static_cast<char>(ch - 'A' + 'a');
-    }
-    return ch;
-}
-
 [[nodiscard]] bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
 {
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < a.size(); ++i)
-    {
-        if (ToLowerAscii(a[i]) != ToLowerAscii(b[i]))
-        {
-            return false;
-        }
-    }
-    return true;
+    return core::EqualsIgnoreCaseAscii(a, b);
 }
 
 [[nodiscard]] std::string_view TrimOws(std::string_view text) noexcept
@@ -573,7 +513,7 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
     if (scheme == TransportScheme::Https || scheme == TransportScheme::HTTP)
     {
-        const std::string agent = DefaultUserAgent();
+        const std::string agent = detail::DefaultUserAgent();
         curl_easy_setopt(handle, CURLOPT_USERAGENT, agent.c_str());
     }
     if (scheme == TransportScheme::Https)
@@ -662,7 +602,7 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
         };
         ConfigureCurlHandle(handle, url, proto, scheme, max_bytes, ctx);
         CurlSlist api_headers{};
-        if (is_http && IsGitHubApiUrl(url))
+        if (is_http && detail::IsGitHubApiUrl(url))
         {
             api_headers.head =
                 curl_slist_append(api_headers.head, "Accept: application/vnd.github+json");
@@ -753,10 +693,13 @@ public:
 
 } // namespace
 
-std::shared_ptr<const ITransport> MakeCurlLibraryTransport()
+namespace detail
+{
+std::shared_ptr<const ITransport> TryMakeCurlLibraryTransport()
 {
     return std::make_shared<CurlLibraryTransport>();
 }
+} // namespace detail
 
 namespace
 {
@@ -793,9 +736,11 @@ void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& 
 }
 } // namespace
 
-HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
-                          std::string_view content_type, std::string_view user_agent,
-                          std::size_t max_bytes)
+namespace detail
+{
+HTTPResponse HTTPPostBackend(std::string_view url, std::string_view post_data,
+                             std::string_view content_type, std::string_view user_agent,
+                             std::size_t max_bytes)
 {
     CURL* handle = AcquireThreadCurlHandle();
     if (handle == nullptr)
@@ -831,5 +776,6 @@ HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
             .body = BytesToString(body),
             .error = {}};
 }
+} // namespace detail
 
 } // namespace platform::net

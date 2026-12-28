@@ -2,9 +2,9 @@
 
 #include "base/math/simd_dispatch.h"
 #include "base/os/cpu.h"
+#include "platform/api/host_os.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include <SDL3/SDL.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -765,14 +765,8 @@ private:
 
 int OpeningDisplayHeight()
 {
-    auto* window = static_cast<SDL_Window*>(platform::HostWindowHandle().value);
-    if (window == nullptr)
-    {
-        return kHeight;
-    }
-    const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-    return mode == nullptr ? kHeight
-                           : std::min(mode->h, mode->w * kAspectDenominator / kAspectNumerator);
+    const int height = platform::HostOs().DisplayHeight(platform::HostWindowHandle());
+    return height > 0 ? height : kHeight;
 }
 
 const char* ActiveYuvSimdName() noexcept

@@ -4,10 +4,10 @@
 #include "console/psyq/libgpu.h"
 
 #include "gpu_conformance_test_common.h"
+#include "platform/video/gpu_adapter.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/sdl/internal.h"
-#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"

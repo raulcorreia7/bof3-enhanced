@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 namespace platform::gfx
@@ -135,6 +136,9 @@ enum class BattleOcclusionMode : std::uint8_t
     Off = 0,
     Silhouette = 1,
     Translucent = 2,
+    Contour = 3,
+    Watercolor = 4,
+    SoftWindow = 5,
 };
 
 enum class LayerIsolationDebugMode : std::uint8_t
@@ -183,6 +187,36 @@ struct GPUBusy
 {
     float percent = 0.0F;
     bool whole_device = false;
+};
+
+inline constexpr float kDefaultMaxAnisotropy = 8.0F;
+inline constexpr float kMaxAnisotropyLimit = 16.0F;
+
+struct SamplerAnisotropyState
+{
+    bool enabled = false;
+    float max_anisotropy = 1.0F;
+};
+
+[[nodiscard]] constexpr SamplerAnisotropyState
+ResolveSamplerAnisotropy(bool linear_filter, bool device_anisotropy_supported,
+                         float requested_max = kDefaultMaxAnisotropy) noexcept
+{
+    if (!linear_filter || !device_anisotropy_supported || !(requested_max > 1.0F))
+    {
+        return {};
+    }
+    const float clamped = std::min(requested_max, kMaxAnisotropyLimit);
+    return {.enabled = true, .max_anisotropy = clamped};
+}
+
+enum class GpuAdapterClass : std::uint8_t
+{
+    Desktop,
+    SteamDeck,
+    PerformanceApu,
+    Integrated,
+    Basic,
 };
 
 struct VulkanDeviceFeatures

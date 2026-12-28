@@ -858,6 +858,10 @@ std::expected<DependencyGraph, std::string> BuildDependencyGraph(std::span<const
     for (std::size_t i = 0; i < count; ++i)
     {
         const auto& mod = mods[i];
+        if (!mod.manifest)
+        {
+            return std::unexpected(std::format("Mod {} is missing parsed manifest", mod.id));
+        }
         for (const auto& dependency : mod.manifest->dependencies)
         {
             const auto found = index_by_id.find(dependency.id);
@@ -927,7 +931,9 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
                                      static_cast<std::size_t>(root.contains("version")) +
                                      static_cast<std::size_t>(root.contains("author")) +
                                      static_cast<std::size_t>(root.contains("category")) +
-                                     static_cast<std::size_t>(root.contains("min_engine_version"));
+                                     static_cast<std::size_t>(root.contains("min_engine_version")) +
+                                     static_cast<std::size_t>(root.contains("default_enabled")) +
+                                     static_cast<std::size_t>(root.contains("scripts"));
         return root.size() == expected;
     }
     const bool payload =

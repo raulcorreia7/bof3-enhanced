@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace platform::audio
 {
@@ -51,6 +53,13 @@ struct UIHotReloadSnapshot
     bool console_open = false;
     unsigned ff_steps = 1U;
     bool ff_uncapped = false;
+    std::string active_tab{};
+    std::string active_page{};
+    float scroll = 0.0F;
+    int focus_index = 0;
+    std::string focus_key{};
+    std::string search_query{};
+    std::vector<std::pair<std::string, std::string>> toasts{};
 };
 
 class IOverlayRuntime

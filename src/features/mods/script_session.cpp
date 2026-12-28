@@ -269,6 +269,30 @@ struct ScriptSession::Impl final : public modding::IModActions
         int callback_id = 0;
     };
 
+    struct KeyedToast
+    {
+        std::string key;
+        std::string text;
+        std::uint32_t color = 0xFFFFFFU;
+        std::int64_t until = 0;
+    };
+
+    struct RetainedLayer
+    {
+        std::string mod_id;
+        std::string layer_id;
+        int z_order = 0;
+        std::vector<modding::DrawCommand> commands;
+    };
+
+    struct ModExtensionSnapshot
+    {
+        std::vector<RegisteredDevRecord> records;
+        std::vector<RegisteredDevStation> stations;
+        std::vector<RegisteredConsoleCmd> cmds;
+        std::vector<RetainedLayer> layers;
+    };
+
     explicit Impl(const modding::ScriptBridge& bridge,
                   std::shared_ptr<ui::LocalizationLayers> localization = nullptr);
     ~Impl() override;
@@ -284,7 +308,10 @@ struct ScriptSession::Impl final : public modding::IModActions
     void Render(const ui::Canvas& canvas) const;
     void SaveStorage() override;
 
-    [[nodiscard]] bool Visible() const { return !m_draw.empty() || m_toast_until > m_tick; }
+    [[nodiscard]] bool Visible() const
+    {
+        return !m_draw.empty() || !m_retained_layers.empty() || !m_toasts.empty();
+    }
 
     [[nodiscard]] std::uint16_t ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept;
     [[nodiscard]] std::optional<std::string> ExecuteConsoleCommand(std::string_view name,
@@ -311,6 +338,13 @@ struct ScriptSession::Impl final : public modding::IModActions
     void Rumble(float low, float high, std::uint32_t ms) override;
     void PlaySe(int id) override;
     void Toast(std::string_view text, std::string_view style) override;
+    void UpsertToast(std::string_view key, std::string_view text, std::string_view style,
+                     int duration_ticks) override;
+    void DismissToast(std::string_view key) override;
+    void SetOverlayLayer(std::string_view mod_id, std::string_view layer_id, int z_order,
+                         std::vector<modding::DrawCommand> commands) override;
+    void ClearOverlayLayer(std::string_view mod_id, std::string_view layer_id) override;
+    void ClearOverlayLayers(std::string_view mod_id) override;
     [[nodiscard]] bool AssistsLocked() const override;
     [[nodiscard]] modding::ViewportInfo Viewport() const override;
     [[nodiscard]] std::pair<float, float> MeasureText(std::string_view text, float size,
@@ -370,6 +404,9 @@ struct ScriptSession::Impl final : public modding::IModActions
     static bool DevStationInvoke(void* context, char* result, std::size_t result_cap);
 
     void ClearExtensions();
+    [[nodiscard]] ModExtensionSnapshot TakeModExtensions(std::string_view mod_id);
+    void RestoreModExtensions(ModExtensionSnapshot snapshot);
+    void ClearModExtensions(std::string_view mod_id);
     [[nodiscard]] std::string LoadStoredData(std::string_view id) const;
     void PublishText(const ModManager& manager) const;
     void Changes(ModManager& manager);
@@ -387,6 +424,7 @@ struct ScriptSession::Impl final : public modding::IModActions
     std::vector<RegisteredDevRecord> m_ext_records;
     std::deque<RegisteredDevStation> m_ext_stations;
     std::vector<RegisteredConsoleCmd> m_console_cmds;
+    std::vector<RetainedLayer> m_retained_layers;
     runtime::DevRoomExtension m_dev_ext{};
     runtime::DevRoomWorldExtension m_dev_world_ext{};
     bool m_dev_ext_registered = false;
@@ -394,9 +432,7 @@ struct ScriptSession::Impl final : public modding::IModActions
     std::vector<modding::DrawCommand> m_draw;
     mutable modding::ViewportInfo m_last_viewport{};
     static constexpr std::uint32_t kDefaultToastRgb = 0xFFFFFFU;
-    std::string m_toast;
-    std::uint32_t m_toast_color = kDefaultToastRgb;
-    std::int64_t m_toast_until = 0;
+    std::vector<KeyedToast> m_toasts;
     std::int64_t m_tick = 0;
     std::uint16_t m_buttons = 0;
     std::uint16_t m_suppress_mask = 0;
@@ -459,6 +495,8 @@ void ScriptSession::Impl::ClearExtensions()
     m_ext_records.clear();
     m_ext_stations.clear();
     m_console_cmds.clear();
+    m_retained_layers.clear();
+    m_toasts.clear();
     if (m_callbacks.render_clear_all)
     {
         m_callbacks.render_clear_all();
@@ -467,6 +505,79 @@ void ScriptSession::Impl::ClearExtensions()
     {
         m_callbacks.weather_clear_all();
     }
+}
+
+ScriptSession::Impl::ModExtensionSnapshot
+ScriptSession::Impl::TakeModExtensions(std::string_view mod_id)
+{
+    ModExtensionSnapshot snap;
+    for (auto& rec : m_ext_records)
+    {
+        if (rec.mod_id == mod_id)
+        {
+            snap.records.push_back(std::move(rec));
+        }
+    }
+    std::erase_if(m_ext_records,
+                  [mod_id](const RegisteredDevRecord& rec) { return rec.mod_id == mod_id; });
+
+    for (auto& st : m_ext_stations)
+    {
+        if (st.mod_id == mod_id)
+        {
+            snap.stations.push_back(std::move(st));
+        }
+    }
+    std::erase_if(m_ext_stations,
+                  [mod_id](const RegisteredDevStation& st) { return st.mod_id == mod_id; });
+
+    for (auto& cmd : m_console_cmds)
+    {
+        if (cmd.mod_id == mod_id)
+        {
+            snap.cmds.push_back(std::move(cmd));
+        }
+    }
+    std::erase_if(m_console_cmds,
+                  [mod_id](const RegisteredConsoleCmd& cmd) { return cmd.mod_id == mod_id; });
+
+    for (auto& layer : m_retained_layers)
+    {
+        if (layer.mod_id == mod_id)
+        {
+            snap.layers.push_back(std::move(layer));
+        }
+    }
+    std::erase_if(m_retained_layers,
+                  [mod_id](const RetainedLayer& layer) { return layer.mod_id == mod_id; });
+    return snap;
+}
+
+void ScriptSession::Impl::ClearModExtensions(std::string_view mod_id)
+{
+    (void)TakeModExtensions(mod_id);
+}
+
+void ScriptSession::Impl::RestoreModExtensions(ModExtensionSnapshot snapshot)
+{
+    for (auto& rec : snapshot.records)
+    {
+        m_ext_records.push_back(std::move(rec));
+    }
+    for (auto& st : snapshot.stations)
+    {
+        st.owner = this;
+        m_ext_stations.push_back(std::move(st));
+    }
+    for (auto& cmd : snapshot.cmds)
+    {
+        m_console_cmds.push_back(std::move(cmd));
+    }
+    for (auto& layer : snapshot.layers)
+    {
+        m_retained_layers.push_back(std::move(layer));
+    }
+    std::ranges::stable_sort(m_retained_layers, {}, &RetainedLayer::z_order);
 }
 
 std::string ScriptSession::Impl::LoadStoredData(std::string_view id) const
@@ -508,9 +619,7 @@ void ScriptSession::Impl::SaveStorage()
             continue;
         }
         std::string error;
-        const std::span<const std::uint8_t> bytes(
-            reinterpret_cast<const std::uint8_t*>(encoded.data()), encoded.size());
-        if (!core::WriteFileAtomic(path, bytes, &error))
+        if (!core::WriteFileAtomic(path, core::AsBytes(encoded), &error))
         {
             core::Log::Warn("mods", "pack={} failed to save storage: {}", info.id, error);
         }
@@ -534,9 +643,16 @@ VmConfig MakeModVmConfig(const ModPack& pack, const Manifest& mod, const GrantBa
     constexpr std::size_t kMiB = 1024UZ * 1024;
     const bool unrestricted = allow_internals && HasUnrestrictedCap(mod);
     const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
+    const Limits limits =
+        unrestricted ? Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
+                                         static_cast<std::uint32_t>(mod.interrupts), failure_limit)
+                     : Limits{
+                           .heap_bytes = static_cast<std::size_t>(mod.heap_mb) * kMiB,
+                           .interrupts = static_cast<std::uint32_t>(mod.interrupts),
+                           .max_failures = failure_limit,
+                       };
     return VmConfig{
-        .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                                    static_cast<std::uint32_t>(mod.interrupts), failure_limit),
+        .limits = limits,
         .grants = {stored.grants, !stored.paths.empty() && allow_internals, stored.paths},
         .specs = specs,
         .actions = actions,
@@ -575,12 +691,11 @@ bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::
         .paths = {mod.internals.begin(), mod.internals.end()},
         .storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id),
     };
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
-    const std::uint64_t rng_seed =
-        old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed;
+    const std::uint64_t rng_seed = old != nullptr ? old->RngState() : core::Fnv1a64(pack.id) ^ seed;
     const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
     auto config = MakeModVmConfig(pack, mod, stored, allow_internals, rng_seed, m_specs, this,
                                   m_bridge, m_localization, BindMenu(manager, index));
+    ModExtensionSnapshot prev_extensions = TakeModExtensions(pack.id);
     auto loaded = next.ReloadMod({
         .id = pack.id,
         .version = mod.version.value_or("0"),
@@ -593,6 +708,11 @@ bool ScriptSession::Impl::Add(ModScriptRuntime& next, ModManager& manager, std::
     item.started = loaded.has_value() || next.FindVm(pack.id) != nullptr;
     if (!loaded)
     {
+        ClearModExtensions(pack.id);
+        if (item.started)
+        {
+            RestoreModExtensions(std::move(prev_extensions));
+        }
         mod.settings.resize(mod.declared);
         core::Log::Error("mods", "pack={} {} error={}", pack.id,
                          item.started ? "reload rejected" : "disabled on load", loaded.error());
@@ -649,9 +769,8 @@ void StageLoadRequests(ModManager& manager, const std::vector<std::size_t>& orde
             .paths = {mod.internals.begin(), mod.internals.end()},
             .storage = load_storage(item.pack.id),
         });
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(item.pack.id.data());
         const bool allow_internals = manager.UnrestrictedMods() || !manager.NeedsConsent(index);
-        const auto rng_seed = core::Fnv1a64({bytes, item.pack.id.size()}) ^ seed;
+        const auto rng_seed = core::Fnv1a64(item.pack.id) ^ seed;
         auto config =
             MakeModVmConfig(item.pack, mod, backings.back(), allow_internals, rng_seed, specs,
                             actions, bridge, localization, BindMenu(manager, index));
@@ -766,6 +885,8 @@ void ScriptSession::Impl::Step(ModManager& manager, std::uint16_t buttons, bool 
     m_draw.clear();
     m_suppress_mask = 0U;
     m_inject_mask = 0U;
+    std::erase_if(m_toasts,
+                  [tick = m_tick](const KeyedToast& toast) { return toast.until <= tick; });
     if (AssistsLocked())
     {
         return;
@@ -829,6 +950,19 @@ void ScriptSession::Impl::Render(const ui::Canvas& canvas) const
         .dpi = fr.dpi,
     };
     canvas.PushClipRect(safe);
+    for (const auto& layer : m_retained_layers)
+    {
+        int layer_clip = 0;
+        for (const auto& command : layer.commands)
+        {
+            Paint(canvas, command, layer_clip);
+        }
+        while (layer_clip > 0)
+        {
+            canvas.PopClipRect();
+            --layer_clip;
+        }
+    }
     int clip_depth = 0;
     for (const auto& command : m_draw)
     {
@@ -839,21 +973,28 @@ void ScriptSession::Impl::Render(const ui::Canvas& canvas) const
         canvas.PopClipRect();
         --clip_depth;
     }
-    if (m_toast_until > m_tick)
+    constexpr int kToastX = 40;
+    constexpr int kToastBaseY = 630;
+    constexpr int kToastStepY = 28;
+    constexpr int kToastSize = 22;
+    int toast_slot = 0;
+    for (const auto& toast : m_toasts)
     {
-        constexpr int kX = 40;
-        constexpr int kY = 630;
-        constexpr int kSize = 22;
+        if (toast.until <= m_tick)
+        {
+            continue;
+        }
         int toast_clip = 0;
         Paint(canvas,
-              DrawCommand{.x = kX,
-                          .y = kY,
+              DrawCommand{.x = kToastX,
+                          .y = kToastBaseY - (toast_slot * kToastStepY),
                           .width = 0,
-                          .height = kSize,
-                          .color = m_toast_color,
-                          .text = m_toast,
+                          .height = kToastSize,
+                          .color = toast.color,
+                          .text = toast.text,
                           .kind = DrawKind::Text},
               toast_clip);
+        ++toast_slot;
     }
     canvas.PopClipRect();
 }
@@ -861,9 +1002,7 @@ void ScriptSession::Impl::Render(const ui::Canvas& canvas) const
 void ScriptSession::Impl::Message(std::string_view text)
 {
     constexpr int kToastTicks = 180;
-    m_toast = text;
-    m_toast_color = ui::kWhite;
-    m_toast_until = m_tick + kToastTicks;
+    UpsertToast("__message__", text, "info", kToastTicks);
 }
 
 void ScriptSession::Impl::Rumble(float low, float high, std::uint32_t ms)
@@ -897,9 +1036,91 @@ void ScriptSession::Impl::Toast(std::string_view text, std::string_view style)
         return;
     }
     constexpr int kToastTicks = 180;
-    m_toast = text;
-    m_toast_color = FallbackToastColor(style);
-    m_toast_until = m_tick + kToastTicks;
+    UpsertToast("__toast__", text, style, kToastTicks);
+}
+
+void ScriptSession::Impl::UpsertToast(std::string_view key, std::string_view text,
+                                      std::string_view style, int duration_ticks)
+{
+    if (AssistsLocked() || key.empty())
+    {
+        return;
+    }
+    constexpr int kDefaultToastTicks = 180;
+    constexpr std::size_t kMaxActiveToasts = 8U;
+    const int ttl = duration_ticks > 0 ? duration_ticks : kDefaultToastTicks;
+    const std::uint32_t color = FallbackToastColor(style);
+    const std::int64_t until = m_tick + ttl;
+    for (auto& existing : m_toasts)
+    {
+        if (existing.key == key)
+        {
+            existing.text.assign(text);
+            existing.color = color;
+            existing.until = until;
+            return;
+        }
+    }
+    if (m_toasts.size() >= kMaxActiveToasts)
+    {
+        m_toasts.erase(m_toasts.begin());
+    }
+    m_toasts.push_back(KeyedToast{
+        .key = std::string(key),
+        .text = std::string(text),
+        .color = color,
+        .until = until,
+    });
+}
+
+void ScriptSession::Impl::DismissToast(std::string_view key)
+{
+    std::erase_if(m_toasts, [key](const KeyedToast& toast) { return toast.key == key; });
+}
+
+void ScriptSession::Impl::SetOverlayLayer(std::string_view mod_id, std::string_view layer_id,
+                                          int z_order, std::vector<modding::DrawCommand> commands)
+{
+    if (AssistsLocked() || layer_id.empty())
+    {
+        return;
+    }
+    constexpr std::size_t kMaxLayersPerMod = 16U;
+    for (auto& existing : m_retained_layers)
+    {
+        if (existing.mod_id == mod_id && existing.layer_id == layer_id)
+        {
+            existing.z_order = z_order;
+            existing.commands = std::move(commands);
+            std::ranges::stable_sort(m_retained_layers, {}, &RetainedLayer::z_order);
+            return;
+        }
+    }
+    const auto mod_count = static_cast<std::size_t>(std::ranges::count_if(
+        m_retained_layers, [mod_id](const RetainedLayer& l) { return l.mod_id == mod_id; }));
+    if (mod_count >= kMaxLayersPerMod)
+    {
+        return;
+    }
+    m_retained_layers.push_back(RetainedLayer{
+        .mod_id = std::string(mod_id),
+        .layer_id = std::string(layer_id),
+        .z_order = z_order,
+        .commands = std::move(commands),
+    });
+    std::ranges::stable_sort(m_retained_layers, {}, &RetainedLayer::z_order);
+}
+
+void ScriptSession::Impl::ClearOverlayLayer(std::string_view mod_id, std::string_view layer_id)
+{
+    std::erase_if(m_retained_layers, [mod_id, layer_id](const RetainedLayer& layer)
+                  { return layer.mod_id == mod_id && layer.layer_id == layer_id; });
+}
+
+void ScriptSession::Impl::ClearOverlayLayers(std::string_view mod_id)
+{
+    std::erase_if(m_retained_layers,
+                  [mod_id](const RetainedLayer& layer) { return layer.mod_id == mod_id; });
 }
 
 bool ScriptSession::Impl::AssistsLocked() const

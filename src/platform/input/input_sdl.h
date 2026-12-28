@@ -15,7 +15,7 @@ class IEventListener;
 namespace platform::input
 {
 
-class GamepadPool;
+class IGamepadPool;
 class TouchInput;
 
 class IInputEventSink
@@ -40,7 +40,7 @@ public:
 [[nodiscard]] bool IsKeyScancodeDown(int scancode, std::span<const bool> state) noexcept;
 [[nodiscard]] std::uint64_t InputTicksNs() noexcept;
 
-[[nodiscard]] bool AddGamepadAndMerge(GamepadPool& pool, std::uint32_t id, bool log_events,
+[[nodiscard]] bool AddGamepadAndMerge(IGamepadPool& pool, std::uint32_t id, bool log_events,
                                       psx::PadDeviceState& out);
 
 [[nodiscard]] std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sink,

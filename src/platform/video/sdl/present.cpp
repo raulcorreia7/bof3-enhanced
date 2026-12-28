@@ -536,7 +536,8 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
     color_targets[0].clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color_targets[0].load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     color_targets[0].store_op = SDL_GPU_STOREOP_STORE;
-    color_targets[0].cycle = cycle_target && !clear_target;
+    color_targets[0].cycle =
+        cycle_target && !clear_target && ActiveGPU().res.policy.cycle_transient_targets;
     Uint32 target_count = 1U;
     if (extra_target_tex != nullptr)
     {
@@ -1232,7 +1233,6 @@ bool EnsurePausedSceneTarget(Uint32 sc_w, Uint32 sc_h, SDL_GPUTextureFormat fmt)
                                                        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
                                                            SDL_GPU_TEXTUREUSAGE_SAMPLER));
     t.paused_scene_cached_gen = 0U;
-    t.running_cache_gen = 0U;
     if (!t.paused_scene_tex)
     {
         t.paused_scene_w = 0U;
@@ -1266,15 +1266,9 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTexture* rgb24, PresentMode mode = PresentMode::Running)
 {
     GPUContext& gpu = ActiveGPU();
-    const bool has_running_multipass =
-        mode == PresentMode::Running && swapchain != gpu.targets.composite_tex.Get() &&
-        !gpu.present.debug_show_vram && rgb24 == nullptr &&
-        (gpu.LightingEnabled() || gpu.present.post_aa_mode != PostAaMode::None ||
-         gpu.present.post_effects.Enabled() || gpu.present.display_effect != DisplayEffect::None);
-    if (mode == PresentMode::Running && !has_running_multipass)
+    if (mode == PresentMode::Running)
     {
         ++gpu.targets.paused_scene_gen;
-        gpu.targets.running_cache_gen = 0U;
         if (gpu.targets.paused_scene_tex)
         {
             gpu.targets.paused_scene_tex.Reset();
@@ -1307,54 +1301,8 @@ void PresentToSwapchain(FrameCommands cmd, SDL_GPUTexture* swapchain,
             ResolvePresentedMsaaTarget(cmd, PresentFieldMidpoint(gpu), WidePresentActive());
             BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h, rgb24);
             t.paused_scene_cached_gen = t.paused_scene_gen;
-            t.running_cache_gen = 0U;
         }
         BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
-    }
-    else if (has_running_multipass)
-    {
-        PrepareFractionalMotionForPresent(cmd);
-        const bool midpoint = PresentFieldMidpoint(gpu);
-        const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
-        const auto& field = gpu.present.pages[DisplayPageIndex(page_y)].environment;
-        ActiveBattleImpactPulse impact_pulse{};
-        const bool has_live_anim =
-            HasActiveWeatherParticles(field.area_id) || ActiveRenderLightImpulseCount() > 0U ||
-            QueryPeakBattleImpactPulse(impact_pulse) || gpu.present.flash_damp_alpha > 0.0F ||
-            gpu.present.frame_flash_peak > 0.0F;
-        auto& t = gpu.targets;
-        if (has_live_anim || !EnsurePausedSceneTarget(sc_w, sc_h, target_fmt))
-        {
-            t.running_cache_gen = 0U;
-            ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());
-            BlitDisplayToSwapchain(cmd, swapchain, target_fmt, sc_w, sc_h, nullptr);
-        }
-        else
-        {
-            const bool cache_hit =
-                t.running_cache_gen == t.scene_content_gen &&
-                t.running_cache_upload_clock == t.upload_cache_clock &&
-                t.running_cache_disp_x == gpu.disp_x && t.running_cache_disp_y == gpu.disp_y &&
-                t.running_cache_disp_w == gpu.disp_w && t.running_cache_disp_h == gpu.disp_h &&
-                t.running_cache_midpoint == midpoint &&
-                (!gpu.LightingEnabled() || t.running_cache_field_frame == field.frame);
-            if (!cache_hit)
-            {
-                ResolvePresentedMsaaTarget(cmd, midpoint, WidePresentActive());
-                BlitDisplayToSwapchain(cmd, t.paused_scene_tex.Get(), target_fmt, sc_w, sc_h,
-                                       nullptr);
-                t.paused_scene_cached_gen = 0U;
-                t.running_cache_gen = t.scene_content_gen;
-                t.running_cache_upload_clock = t.upload_cache_clock;
-                t.running_cache_disp_x = gpu.disp_x;
-                t.running_cache_disp_y = gpu.disp_y;
-                t.running_cache_disp_w = gpu.disp_w;
-                t.running_cache_disp_h = gpu.disp_h;
-                t.running_cache_midpoint = midpoint;
-                t.running_cache_field_frame = field.frame;
-            }
-            BlitCachedPausedScene(cmd, t.paused_scene_tex.Get(), swapchain, sc_w, sc_h);
-        }
     }
     else
     {

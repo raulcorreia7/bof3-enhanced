@@ -1,10 +1,13 @@
 #include "app/enhanced/session_updater.h"
 
 #include "base/build_info.h"
+#include "base/feature_flags.h"
 #include "base/log/log.h"
 #include "base/os/os.h"
 #include "base/state_machine.h"
+#include "platform/window/update_process.h"
 #include "ui/screens/overlay.h"
+#include "updater/update.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -22,21 +25,13 @@
 #include <thread>
 #include <utility>
 
-#ifdef BOF3_HAS_UPDATER
-  #include "platform/window/update_process.h"
-  #include "updater/update.h"
-#endif
-
 namespace runtime
 {
 
 namespace
 {
-#if CORE_PLATFORM_WINDOWS
-constexpr std::string_view kLauncherExeName = "bof3-launcher.exe";
-#else
-constexpr std::string_view kLauncherExeName = "bof3-launcher";
-#endif
+constexpr std::string_view kLauncherExeName =
+    core::kPlatformWindows ? "bof3-launcher.exe" : "bof3-launcher";
 } // namespace
 
 std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& install_dir,
@@ -53,8 +48,6 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
     }
     return fallback_exe;
 }
-
-#ifdef BOF3_HAS_UPDATER
 
 namespace
 {
@@ -732,54 +725,5 @@ bool SessionUpdater::QuitRequested() const noexcept
 {
     return m_quit_requested.load(std::memory_order_acquire);
 }
-
-#else
-
-struct SessionUpdater::Impl
-{
-};
-
-SessionUpdater::SessionUpdater() = default;
-SessionUpdater::~SessionUpdater() = default;
-
-void SessionUpdater::Configure(SessionUpdaterConfig) {}
-
-void SessionUpdater::StartStartupCheck() {}
-
-void SessionUpdater::CheckAsync() {}
-
-void SessionUpdater::StageNextLaunchAsync(bool) {}
-
-void SessionUpdater::ApplyNowAsync(bool) {}
-
-void SessionUpdater::ForceReinstallAsync() {}
-
-void SessionUpdater::VerifyFilesAsync() {}
-
-void SessionUpdater::SkipVersion(std::string_view) {}
-
-void SessionUpdater::WaitIdle() {}
-
-std::string SessionUpdater::StatusSummary() const
-{
-    return "Updates unavailable";
-}
-
-std::optional<ui::UpdatePromptInfo> SessionUpdater::PollPrompt()
-{
-    return std::nullopt;
-}
-
-UpdateLifecyclePhase SessionUpdater::LifecyclePhase() const noexcept
-{
-    return UpdateLifecyclePhase::Idle;
-}
-
-bool SessionUpdater::QuitRequested() const noexcept
-{
-    return false;
-}
-
-#endif
 
 } // namespace runtime

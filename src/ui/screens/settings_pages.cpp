@@ -100,15 +100,12 @@ std::vector<const SettingSpec*> GroupSpecs(std::string_view group)
 bool SettingVisibleInGroup(const SettingSpec& spec, std::string_view group,
                            const ui::MenuContext& context)
 {
-    if (spec.menu_page == SettingPage::None || spec.menu_group != group ||
-        !EvaluateSettingCondition(spec.visible_when, context.conditions) ||
-        (context.conditions.vanilla && spec.vanilla_off) ||
-        (spec.cheat && context.conditions.assists_locked))
+    if (spec.menu_page == SettingPage::None || spec.menu_group != group)
     {
         return false;
     }
-    return context.settings == nullptr ||
-           ui::HasRealChoice(spec, *context.settings, context.choices);
+    return ui::EvaluateSettingVisibility(spec, context.settings, context.conditions,
+                                         context.choices);
 }
 
 bool HasVisibleSettingsForGroup(std::string_view group, const ui::MenuContext& context)
@@ -308,6 +305,10 @@ void ApplyWindowResolution(OverlayState& ov, Settings& st,
 
 void AddWindowResolutionRow(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
 {
+    if (st.fullscreen)
+    {
+        return;
+    }
     const std::vector<std::pair<unsigned, unsigned>> dims = CollectWindowResolutions(st);
     std::vector<std::pair<unsigned, unsigned>> available;
     std::vector<std::string> labels;
@@ -749,7 +750,6 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
                                 "Current DSP preset detected from active audio options.");
     }
     AppendSchemaSettings(builder, context, "audio");
-    builder.FlushAdvanced();
     ui::Row reset =
         LocalizeAction(ov.localization, "action.reset_sound",
                        ui::Action(
@@ -1811,7 +1811,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                                 "Rewards, Skills & World", "",
                                 "EXP, Zenny, drops, skills, Masters, encounters, shops and "
                                 "minigames.",
-                                kMenuOrderFourth, false, GroupVisible("gameplay.rewards", true)));
+                                kMenuOrderFourth, true, GroupVisible("gameplay.rewards", true)));
     registry.AddPage(ui::PageSpec{
         .id = "gameplay.party_tools",
         .tab_id = "gameplay",
@@ -1846,11 +1846,6 @@ void BuildRenderingPage(ui::PageBuilder& builder, ui::MenuContext& context)
     std::string_view current_section;
     for (const SettingSpec* spec : specs)
     {
-        if (spec->id == "video.texture_policy" && context.settings != nullptr &&
-            context.settings->texture_scale == 0)
-        {
-            continue;
-        }
         if (spec->menu_section != current_section)
         {
             builder.EndGroup();
@@ -1975,7 +1970,8 @@ void RegisterControlsPages(ui::PageRegistry& registry)
     });
     registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "", "Touch Controls", "",
                                 "Customize virtual touch gamepad layout, stick, and haptics.",
-                                kMenuOrderFifth, false));
+                                kMenuOrderFifth, false, [](const ui::MenuContext& context)
+                                { return context.conditions.touch_first; }));
     RegisterBindingPage(registry, "controls.gamepad", "submenu.gamepad_bindings.label",
                         "Controller", "submenu.gamepad_bindings.help",
                         "Remap controller buttons and chords.", kMenuOrderSecond, true);
@@ -2198,6 +2194,7 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
     context.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
+    context.conditions.touch_first = platform::input::IsTouchFirstPlatform();
     return context;
 }
 
@@ -2266,6 +2263,10 @@ void NavigateMenuPage(OverlayState& ov, std::string_view page_id, std::string_vi
         {
             menu.SetTab(tab->id, tab->root_page);
         }
+    }
+    if (const SettingSpec* target = FindSetting(focus_row); target != nullptr && target->advanced)
+    {
+        menu.expanders[std::string(page_id) + ":advanced"] = true;
     }
     menu.in_tabs = false;
     menu.ClearEdit();

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <format>
 #include <span>
@@ -73,7 +72,7 @@ std::string BindingDisplayName(const ActionSpec& spec)
     std::ranges::replace(label, '_', ' ');
     if (!label.empty())
     {
-        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        label[0] = core::ToUpperAsciiChar(label[0]);
     }
     return label;
 }

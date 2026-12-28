@@ -13,6 +13,8 @@
 namespace runtime
 {
 
+struct SettingConditionContext;
+
 enum class SettingType : std::uint8_t
 {
     Bool,
@@ -90,6 +92,10 @@ struct SettingSpec
     int menu_order = 0;
     std::string_view visible_when{};
     std::string_view enabled_when{};
+    std::string_view parent_id{};
+    bool (*is_visible)(const Settings&, const SettingConditionContext&) noexcept = nullptr;
+    bool (*is_enabled)(const Settings&, const SettingConditionContext&) noexcept = nullptr;
+    std::string_view disabled_reason{};
     bool advanced = false;
     bool restart_required = false;
     bool accessibility = false;

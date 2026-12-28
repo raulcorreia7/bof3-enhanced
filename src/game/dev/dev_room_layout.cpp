@@ -15,7 +15,7 @@ namespace
 // four corner labs linked by outer corridors so every wing is reachable with
 // zero dead ends.
 constexpr std::array<RoomRect, 17> kRoomsData = {{
-    {42, 34, 58, 46, kTileWingBase + 0, 0, "Control Room", kColorControlBlue},
+    {42, 34, 58, 46, kTileWingBase + 0, 0, "Grand Hub", kColorControlBlue},
     {42, 14, 58, 26, kTileWingBase + 1, 1, "World Hall", kColorWorldEmerald},
     {66, 32, 84, 48, kTileWingBase + 2, 2, "Bestiary Hall", kColorCombatRed},
     {16, 32, 34, 48, kTileWingBase + 3, 3, "Inventory Hall", kColorArmoryAmber},
@@ -92,7 +92,7 @@ constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysDa
      {18, 40},
      {20, 40},
      kFacingEast,
-     "Barracks & Armory",
+     "Armory & Shops",
      kColorArmoryAmber,
      false},
     {kRoomSpellVfxLab,
@@ -108,7 +108,7 @@ constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysDa
      {25, 15},
      {25, 17},
      kFacingSouth,
-     "Render & Camera Lab",
+     "Visual & Weather Stage",
      kColorVisualViolet,
      false},
     {kRoomAudioReverbLab,
@@ -142,6 +142,14 @@ constexpr std::array<DoorwaySpec, kBuiltInContentRoomCount> kGrandHallDoorwaysDa
      kFacingWest,
      "Enemy Menagerie",
      kColorMenagerieMagenta,
+     false},
+    {kRoomDojo,
+     4,
+     {55, 66},
+     {55, 64},
+     kFacingNorth,
+     "Master & Dragon Gene Dojo",
+     kColorTrainingAccent,
      false},
 }};
 
@@ -211,7 +219,7 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
      3},
     {kRoomPartyArmoryLab,
      "armory",
-     "Barracks & Armory",
+     "Armory & Shops",
      "Roster, dragon genes, stats, gear & shops",
      3,
      3,
@@ -251,7 +259,7 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
      3},
     {kRoomRenderCameraLab,
      "render",
-     "Render & Camera Lab",
+     "Visual & Weather Stage",
      "HD-2D, bloom, daylight, aspect ratios & PGXP",
      5,
      1,
@@ -369,20 +377,63 @@ constexpr std::array<RoomSpec, kBuiltInContentRoomCount> kContentRoomsData = {{
          {},
      }},
      2},
+    {kRoomDojo,
+     "dojo",
+     "Master & Dragon Gene Dojo",
+     "Apprenticeship, lessons, abilities and dragon forms",
+     4,
+     4,
+     static_cast<int>(runtime::DevRoomTab::Masters),
+     kColorTrainingGreen,
+     kSwatchTraining,
+     false,
+     {{
+         {"dojo_masters", 38, 32, 4, static_cast<int>(runtime::DevRoomTab::Masters), "Masters",
+          "Choose a master and study lessons", kColorTrainingAccent},
+         {"dojo_abilities", 50, 32, 4, static_cast<int>(runtime::DevRoomTab::Abilities),
+          "Abilities", "Teach skills to the party", kColorTrainingAccent},
+         {"dojo_genes", 62, 32, 4, static_cast<int>(runtime::DevRoomTab::Party), "Dragon Genes",
+          "Inspect genes and party builds", kColorTrainingAccent},
+     }},
+     3},
 }};
 
 using Act = runtime::DevRoomNpcAction;
 
-constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
+constexpr DevRoomNpcSpec Exhibit(const char* name, int room, GridPoint pos, std::uint16_t scene,
+                                 int slot, int challenge)
+{
+    const bool boss = room != kRoomEnemyMenagerie;
+    return {name,
+            name,
+            boss ? "Boss Arena" : "Bestiary",
+            "Inspect this opponent or challenge it here.",
+            room,
+            pos.x,
+            pos.y,
+            scene,
+            0,
+            2,
+            static_cast<int>(runtime::DevRoomTab::Enemies),
+            {{{"Inspect stats", Act::InspectStats, 0},
+              {"Inspect drops", Act::InspectDrops, 0},
+              {"Inspect resistances", Act::InspectResistances, 0},
+              {boss ? "Challenge boss" : "Battle formation",
+               boss ? Act::FightBoss : Act::FightAreaFormation, challenge}}},
+            4,
+            slot};
+}
+
+constexpr std::array<DevRoomNpcSpec, 35> kSanctuaryNpcsData = {{
     // Grand Hall (Sanctuary Plaza)
     {"bunyan",
-     "Guide Bunyan",
+     "Sanctuary Guide",
      "Sanctuary Host",
      "Welcome to the Developer Sanctuary! Step back to your adventure anytime.",
      kGrandHallID,
      45,
      36,
-     1U,
+     282U,
      0U,
      0,
      static_cast<int>(runtime::DevRoomTab::Diagnostics),
@@ -394,14 +445,14 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      }},
      4},
     {"momo",
-     "Quartermaster Momo",
+     "Quartermaster",
      "Supplies & Support",
      "Need supplies for testing? I can patch up your party or fill your bag in a snap!",
      kGrandHallID,
      55,
      36,
-     2U,
-     1U,
+     725U,
+     0U,
      3,
      static_cast<int>(runtime::DevRoomTab::Items),
      {{
@@ -412,21 +463,21 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      }},
      4},
     {"garr",
-     "Arena Steward Garr",
+     "Arena Steward",
      "Combat Guide",
      "Walk east for Story Bosses and the Menagerie, south for Superbosses, or west for Barracks!",
      kGrandHallID,
      55,
      43,
-     3U,
-     2U,
+     201U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
          {"Enter Story Boss Coliseum", Act::EnterBossColiseum, 0},
          {"Enter Superboss Sanctum", Act::EnterSubRoom, kRoomSpellVfxLab},
          {"Enter Enemy Menagerie", Act::EnterSubRoom, kRoomEnemyMenagerie},
-         {"Enter Barracks & Armory", Act::EnterBarracks, 0},
+         {"Enter Armory & Shops", Act::EnterBarracks, 0},
      }},
      4},
 
@@ -438,7 +489,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomCombatLab,
      40,
      38,
-     4U,
+     201U,
      0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
@@ -456,8 +507,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomCombatLab,
      46,
      38,
-     5U,
-     1U,
+     202U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
@@ -474,8 +525,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomCombatLab,
      54,
      38,
-     6U,
-     2U,
+     66U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
@@ -492,7 +543,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomCombatLab,
      60,
      38,
-     7U,
+     2U,
      0U,
      0,
      static_cast<int>(runtime::DevRoomTab::Battle),
@@ -512,8 +563,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomSpellVfxLab,
      40,
      38,
-     8U,
-     1U,
+     723U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
@@ -530,8 +581,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomSpellVfxLab,
      46,
      38,
-     9U,
-     2U,
+     723U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
      {{
@@ -548,7 +599,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomSpellVfxLab,
      54,
      38,
-     10U,
+     723U,
      0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Bosses),
@@ -566,8 +617,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomSpellVfxLab,
      60,
      38,
-     11U,
-     2U,
+     723U,
+     0U,
      4,
      static_cast<int>(runtime::DevRoomTab::Party),
      {{
@@ -586,7 +637,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomEnemyMenagerie,
      40,
      38,
-     12U,
+     2U,
      0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Enemies),
@@ -604,8 +655,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomEnemyMenagerie,
      46,
      38,
-     13U,
-     1U,
+     2U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Enemies),
      {{
@@ -622,8 +673,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomEnemyMenagerie,
      54,
      38,
-     14U,
      2U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Enemies),
      {{
@@ -640,8 +691,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomEnemyMenagerie,
      60,
      38,
-     15U,
-     1U,
+     2U,
+     0U,
      2,
      static_cast<int>(runtime::DevRoomTab::Enemies),
      {{
@@ -652,15 +703,15 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      }},
      4},
 
-    // Room 3: Barracks & Armory (kRoomPartyArmoryLab)
+    // Room 3: Armory & Shops (kRoomPartyArmoryLab)
     {"recruiter_rei",
-     "Recruiter Rei",
+     "Recruiter",
      "Test Loadouts",
      "Swap in a test squad anytime. Your original save party stays safely backed up!",
      kRoomPartyArmoryLab,
      42,
      38,
-     8U,
+     202U,
      0U,
      4,
      static_cast<int>(runtime::DevRoomTab::Party),
@@ -678,8 +729,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomPartyArmoryLab,
      50,
      38,
-     9U,
-     1U,
+     58U,
+     0U,
      3,
      static_cast<int>(runtime::DevRoomTab::Items),
      {{
@@ -696,8 +747,8 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomPartyArmoryLab,
      58,
      38,
-     10U,
-     2U,
+     277U,
+     0U,
      4,
      static_cast<int>(runtime::DevRoomTab::Masters),
      {{
@@ -716,13 +767,13 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomSpriteGallery,
      50,
      38,
-     11U,
+     340U,
      0U,
      0,
      static_cast<int>(runtime::DevRoomTab::Sprites),
      {{
          {"Open Sprite Inspector", Act::OpenWorkbench, 0},
-         {"Enter Render & Camera Lab", Act::EnterSubRoom, kRoomRenderCameraLab},
+         {"Enter Visual & Weather Stage", Act::EnterSubRoom, kRoomRenderCameraLab},
          {"Return to Plaza", Act::ReturnToPlaza, 0},
          {"Safe Return to Game", Act::SafeReturn, 0},
      }},
@@ -734,15 +785,15 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomRenderCameraLab,
      50,
      38,
-     11U,
-     1U,
+     326U,
+     0U,
      1,
      static_cast<int>(runtime::DevRoomTab::Diagnostics),
      {{
          {"Open Display Diagnostics", Act::OpenWorkbench, 0},
-         {"Enter Sprite Gallery", Act::EnterSubRoom, kRoomSpriteGallery},
+         {"Change weather", Act::CycleStageWeather, 0},
          {"Return to Plaza", Act::ReturnToPlaza, 0},
-         {"Safe Return to Game", Act::SafeReturn, 0},
+         {"Enter Audio Studio", Act::EnterSubRoom, kRoomAudioReverbLab},
      }},
      4},
     {"sound_engineer",
@@ -752,7 +803,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomAudioReverbLab,
      50,
      38,
-     12U,
+     278U,
      0U,
      1,
      static_cast<int>(runtime::DevRoomTab::Diagnostics),
@@ -770,7 +821,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomLocalizationUILab,
      50,
      38,
-     13U,
+     282U,
      0U,
      0,
      static_cast<int>(runtime::DevRoomTab::Flags),
@@ -788,7 +839,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomRetailPreview,
      50,
      38,
-     14U,
+     725U,
      0U,
      1,
      static_cast<int>(runtime::DevRoomTab::Areas),
@@ -806,7 +857,7 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
      kRoomModderSandbox,
      50,
      38,
-     15U,
+     204U,
      0U,
      1,
      static_cast<int>(runtime::DevRoomTab::Extensions),
@@ -817,6 +868,32 @@ constexpr std::array<DevRoomNpcSpec, 24> kSanctuaryNpcsData = {{
          {"Safe Return to Game", Act::SafeReturn, 0},
      }},
      4},
+    {"dojo_teacher",
+     "Dragon Master",
+     "Training",
+     "Choose a master or practice with a complete set of genes.",
+     kRoomDojo,
+     50,
+     40,
+     277,
+     0,
+     4,
+     static_cast<int>(runtime::DevRoomTab::Masters),
+     {{{"Masters and lessons", Act::OpenWorkbench, 0},
+       {"Unlock Dragon Genes", Act::UnlockGenes, 0},
+       {"Restore AP", Act::RefillAp, 0},
+       {"Enter Superboss Sanctum", Act::EnterSubRoom, kRoomSpellVfxLab}}},
+     4},
+    Exhibit("Eye Goo", kRoomEnemyMenagerie, {39, 46}, 104, 3, EncodeAreaFormationParam(9, 0)),
+    Exhibit("Mage Goo", kRoomEnemyMenagerie, {46, 46}, 105, 4, EncodeAreaFormationParam(9, 1)),
+    Exhibit("Gonghead", kRoomEnemyMenagerie, {54, 46}, 49, 1, EncodeAreaFormationParam(9, 3)),
+    Exhibit("Ripper", kRoomEnemyMenagerie, {61, 46}, 1, 0, EncodeAreaFormationParam(9, 4)),
+    Exhibit("Torast", kRoomCombatLab, {39, 46}, 188, 2, 8),
+    Exhibit("Kassen", kRoomCombatLab, {46, 46}, 189, 3, 9),
+    Exhibit("Galtel", kRoomCombatLab, {54, 46}, 190, 4, 10),
+    Exhibit("Doksen", kRoomCombatLab, {61, 46}, 182, 5, 11),
+    Exhibit("Huge Slug", kRoomSpellVfxLab, {42, 46}, 471, 4, 53),
+    Exhibit("Shroom", kRoomSpellVfxLab, {58, 46}, 467, 5, 54),
 }};
 
 constexpr std::array<DevRoomTestLoadoutSpec, 6> kTestLoadoutsData = {{
@@ -1005,11 +1082,66 @@ int FindNearbyNpc(int room_id, int px, int py, int radius) noexcept
     return best;
 }
 
+// Stations share the field confirm prompt with actors. The interaction index
+// includes the room so a stale dialog cannot activate a different workbench.
+int SanctuaryInteraction(int room_id, int x, int y, DevRoomNpcSpec& out) noexcept
+{
+    const int npc = FindNearbyNpc(room_id, x, y);
+    if (const auto* spec = FindNpcSpec(npc))
+    {
+        out = *spec;
+        return npc;
+    }
+    const int base = static_cast<int>(SanctuaryNpcs().size());
+    if (room_id == kGrandHallID)
+    {
+        const int i = BuiltInStationNear(x, y, kStationPadHalfExtent);
+        if (i < 0)
+        {
+            return -1;
+        }
+        const auto& st = BuiltInStations()[static_cast<std::size_t>(i)];
+        out = {st.id,   st.label, "Workbench", st.detail,
+               room_id, st.x,     st.y,        0,
+               0,       st.room,  -1,          {{{"Open workbench", Act::OpenWorkbench, 0}}},
+               1};
+        return base + i;
+    }
+    if (const auto* room = FindRoomSpec(room_id))
+    {
+        for (int i = 0; i < room->station_count; ++i)
+        {
+            const auto& st = room->stations[static_cast<std::size_t>(i)];
+            if (!RoomStationPadContains(st, x, y))
+            {
+                continue;
+            }
+            out = {st.id,
+                   st.label,
+                   "Workbench",
+                   st.detail,
+                   room_id,
+                   st.x,
+                   st.y,
+                   0,
+                   0,
+                   st.workbench_room,
+                   st.default_tab,
+                   {{{"Open workbench", Act::OpenWorkbench, 0}}},
+                   1};
+            return base + static_cast<int>(BuiltInStations().size()) + room_id * kMaxRoomStations +
+                   i;
+        }
+    }
+    return -1;
+}
+
 GridPoint ClampToWalkableRoomCell(int room_id, int x, int y) noexcept
 {
     if (room_id > kGrandHallID)
     {
-        return {ClampInt(x, kSubRoomX0, kSubRoomX1 - 1), ClampInt(y, kSubRoomY0, kSubRoomY1 - 1)};
+        return {std::clamp(x, kSubRoomX0, kSubRoomX1 - 1),
+                std::clamp(y, kSubRoomY0, kSubRoomY1 - 1)};
     }
     if (RoomAt(x, y) != nullptr)
     {
@@ -1017,8 +1149,8 @@ GridPoint ClampToWalkableRoomCell(int room_id, int x, int y) noexcept
     }
     const auto is_walkable = [](int cx, int cy) noexcept { return RoomAt(cx, cy) != nullptr; };
     const auto is_exit = [](int, int) noexcept { return false; };
-    return SearchSafeRing(ClampInt(x, 0, kMapWidth - 1), ClampInt(y, 0, kMapHeight - 1), kMapWidth,
-                          kMapHeight, false, false, is_walkable, is_exit);
+    return SearchSafeRing(std::clamp(x, 0, kMapWidth - 1), std::clamp(y, 0, kMapHeight - 1),
+                          kMapWidth, kMapHeight, false, false, is_walkable, is_exit);
 }
 
 // ---- Explicit Dev Room state machine -----------------------------------------
@@ -1236,8 +1368,8 @@ bool Fsm::InvariantsHold() const noexcept
 
 bool DevRoomStateMachine::IsEntryAuthorized() const noexcept
 {
-    return menu_transition_armed || fsm.IsInDevRoom() || fsm.phase == Phase::Transitioning ||
-           pending_kind == PendingActionKind::Return;
+    return menu_transition_armed || fsm.IsInDevRoom() || fsm.phase == Phase::BattlePreview ||
+           fsm.phase == Phase::Transitioning || pending_kind == PendingActionKind::Return;
 }
 
 bool DevRoomStateMachine::RollbackPending(bool in_dev_area) noexcept

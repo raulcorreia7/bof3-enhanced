@@ -1,10 +1,9 @@
 #pragma once
 
-#include "base/os/file_watcher_os.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -30,6 +29,14 @@ struct WatchEntry
 class FileWatcher
 {
 public:
+    FileWatcher();
+    ~FileWatcher();
+
+    FileWatcher(const FileWatcher&) = delete;
+    FileWatcher& operator=(const FileWatcher&) = delete;
+    FileWatcher(FileWatcher&&) noexcept;
+    FileWatcher& operator=(FileWatcher&&) noexcept;
+
     std::uint64_t AddFile(std::string label, std::filesystem::path path,
                           std::uint32_t debounce_ms = kDefaultWatchDebounceMs);
 
@@ -51,17 +58,8 @@ public:
     [[nodiscard]] std::size_t Count() const noexcept;
 
 private:
-    struct InternalEntry
-    {
-        WatchEntry entry;
-        NativeFileWatch native;
-        std::uint64_t pending_since_ms = 0U;
-        bool is_directory = false;
-        bool forced = false;
-    };
-
-    std::vector<InternalEntry> m_entries;
-    std::uint64_t m_next_id = 1U;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace core

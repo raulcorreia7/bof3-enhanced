@@ -4,6 +4,7 @@
 
 #include "base/feature_flags.h"
 #include "base/log/trace.h"
+#include "base/math/hash.h"
 #include "base/math/math.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
@@ -538,7 +539,29 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     Settings& st = ov.cfg.host.settings != nullptr ? *ov.cfg.host.settings : s_fallback;
     EnsureMenuHost(ov);
     ui::MenuContext ctx = MakeMenuContext(ov, st);
-    ui::PageRegistry registry = BuildOverlayPageRegistry(ov, ctx);
+    std::uint64_t reg_key = core::kFnv1a64OffsetBasis;
+    auto mix = [&](std::uint64_t v) noexcept { reg_key = (reg_key ^ v) * core::kFnv1a64Prime; };
+    mix(static_cast<std::uint64_t>(ctx.conditions.vanilla));
+    mix(static_cast<std::uint64_t>(ctx.conditions.developer));
+    mix(static_cast<std::uint64_t>(ctx.conditions.mods_manageable));
+    mix(static_cast<std::uint64_t>(ctx.conditions.mod_store));
+    mix(static_cast<std::uint64_t>(ctx.conditions.party_editor));
+    mix(static_cast<std::uint64_t>(ctx.conditions.language));
+    mix(static_cast<std::uint64_t>(ctx.conditions.open_card_save));
+    mix(static_cast<std::uint64_t>(ctx.conditions.touch_first));
+    const std::size_t mod_count = ov.cfg.mods.count ? ov.cfg.mods.count() : 0U;
+    mix(mod_count);
+    for (std::size_t i = 0U; i < mod_count; ++i)
+    {
+        mix(ov.cfg.mods.enabled ? static_cast<std::uint64_t>(ov.cfg.mods.enabled(i)) : 0U);
+        mix(ov.cfg.mods.info ? reinterpret_cast<std::uintptr_t>(ov.cfg.mods.info(i)) : 0U);
+    }
+    if (!ov.cached_registry || ov.cached_registry_key != reg_key)
+    {
+        ov.cached_registry = std::make_shared<ui::PageRegistry>(BuildOverlayPageRegistry(ov, ctx));
+        ov.cached_registry_key = reg_key;
+    }
+    const auto& registry = *static_cast<const ui::PageRegistry*>(ov.cached_registry.get());
     const std::vector<const ui::TabSpec*> tabs = registry.Tabs(ctx);
     if (tabs.empty())
     {
@@ -650,12 +673,16 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
         ov.window ? (ov.cached_window_dpi > 0.0F ? ov.cached_window_dpi
                                                  : platform::HostOs().WindowDisplayScale(ov.window))
                   : 1.0F;
-    const int scale_pct = ov.cfg.host.settings != nullptr ? ov.cfg.host.settings->ui_scale_percent
-                                                          : runtime::kDefaultUIScalePercent;
-    const float ui_scale =
-        static_cast<float>(scale_pct) / static_cast<float>(runtime::kDefaultUIScalePercent);
+    const Settings* st = ov.cfg.host.settings;
+    const auto pct_to_scale = [](int pct) noexcept
+    { return static_cast<float>(pct) / static_cast<float>(runtime::kDefaultUIScalePercent); };
+    const ui::UIScaleParams scales =
+        st != nullptr ? ui::UIScaleParams{.x = pct_to_scale(st->ui_scale_x_percent),
+                                          .y = pct_to_scale(st->ui_scale_y_percent),
+                                          .font = pct_to_scale(st->ui_font_scale_percent)}
+                      : ui::UIScaleParams{};
     return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov),
-                         WindowSafeArea(disp, platform::WindowSafeFraction()), ui_scale);
+                         WindowSafeArea(disp, platform::WindowSafeFraction()), scales);
 }
 
 void ExecuteSoftReset(OverlayState& ov)

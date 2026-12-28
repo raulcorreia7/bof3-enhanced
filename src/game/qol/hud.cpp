@@ -218,7 +218,7 @@ int TeachesSkills(u8 master) noexcept
 bool PollCharacterMasterAlert(u8 index, QolMasterAlert* out)
 {
     const Character* chr = &g_SaveData.characters[index];
-    if (!TeachesSkills(chr->master_id))
+    if (!TeachesSkills(chr->master_id) || chr->level < chr->master_level)
     {
         return false;
     }

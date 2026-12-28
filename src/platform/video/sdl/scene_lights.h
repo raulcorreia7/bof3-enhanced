@@ -3,12 +3,16 @@
 #include "console/gpu/scene.h"
 
 #include "platform/video/render_overrides.h"
-#include "platform/video/sdl/internal.h"
-#include <SDL3/SDL.h>
+#include "platform/video/sdl/sdl_state.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+namespace platform::gfx
+{
+struct GPUContext;
+}
 
 namespace platform::gfx::detail
 {
@@ -31,6 +35,7 @@ struct alignas(16) LightSceneModUbo
     std::array<std::array<float, kVec4Count>, kMaxDynamicLights> pos_radius{};
     std::array<std::array<float, kVec4Count>, kMaxDynamicLights> color_pad{};
     std::array<float, kVec4Count> view{160.0F, 120.0F, 1000.0F, 0.0F};
+    bool operator==(const LightSceneModUbo&) const = default;
 };
 
 struct alignas(16) LightAoModUbo
@@ -45,6 +50,7 @@ struct alignas(16) LightAoModUbo
     std::array<float, kVec4Count> trace{0.0F, 12.0F, 1.0F, 48.0F};
     std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> pos_zr{};
     std::array<std::array<float, kVec4Count>, kMaxLocal3DLights> local_params{};
+    bool operator==(const LightAoModUbo&) const = default;
 };
 
 struct alignas(16) CombatantAnchorRecord
@@ -211,7 +217,13 @@ void ResetLocalLightTracker() noexcept;
 BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field, float sun_phase,
                           float fade, bool has_mat_buf, bool has_depth, bool has_light_vis,
                           const RenderAtmosphereOverride& atmo, const LightView& view);
-[[nodiscard]] bool ShouldCyclePostTarget() noexcept;
+
+SDL_GPUTexture* GatherAoShadow(FrameCommands cmd, const LightView& view, SDL_GPUTexture* src,
+                               SDL_GPUTexture* mask, SDL_GPUTexture* light,
+                               SDL_GPUTexture* depth_tex, const FieldEnvironment& field,
+                               float sun_phase, float fade, const LightAoModUbo& mod_ubo,
+                               bool want_visibility, SDL_GPUTexture*& vis_out);
+bool WantsLightVisibility(const LightView& view, const LightAoModUbo& ao, float fade) noexcept;
 
 struct LightingGatherCacheResult
 {
@@ -220,17 +232,51 @@ struct LightingGatherCacheResult
     SDL_GPUTexture* vis = nullptr;
 };
 
-[[nodiscard]] bool LookupLightingGatherCache(const GPUContext& gpu, const LightView& view,
-                                             const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
-                                             SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex,
-                                             bool midpoint, bool has_depth, bool want_vis,
-                                             std::uint32_t field_frame, float sun_phase, float fade,
-                                             LightingGatherCacheResult& out) noexcept;
-void StoreLightingGatherCache(const GPUContext& gpu, const LightView& view,
-                              const LightAoModUbo& ao_ubo, SDL_GPUTexture* src,
-                              SDL_GPUTexture* mask, SDL_GPUTexture* depth_tex, bool midpoint,
-                              bool has_depth, bool want_vis, std::uint32_t field_frame,
-                              float sun_phase, float fade,
-                              const LightingGatherCacheResult& res) noexcept;
+struct LightingGatherKey
+{
+    std::uint64_t scene_gen;
+    std::uint64_t upload_clock;
+    std::uint64_t clear_epoch;
+    std::size_t shader_gen;
+    std::size_t page;
+    std::uint32_t field_frame;
+    bool midpoint;
+    bool has_depth;
+    bool want_visibility;
+    SDL_GPUTexture* src;
+    SDL_GPUTexture* mask;
+    SDL_GPUTexture* depth;
+    SceneColor color;
+    SDL_GPUTextureFormat scene_format;
+    SDL_GPUTextureFormat cascade_format;
+    SDL_GPUTextureFormat ao_format;
+    SDL_GPUTextureFormat depth_format;
+    int spacing;
+    int levels;
+    float reach;
+    float refine_flag;
+    float sun_phase;
+    float fade;
+    float cam_yaw;
+    PresentUbo ubo;
+    LightSceneModUbo lights;
+    LightAoModUbo ao_ubo;
+
+    bool operator==(const LightingGatherKey&) const = default;
+};
+
+struct LightingGatherCache
+{
+    LightingGatherKey key{};
+    LightingGatherCacheResult result{};
+    std::uint64_t clear_epoch = 0U;
+
+    void Clear() noexcept
+    {
+        key.src = key.mask = key.depth = nullptr;
+        result = {};
+        ++clear_epoch;
+    }
+};
 
 } // namespace platform::gfx::detail

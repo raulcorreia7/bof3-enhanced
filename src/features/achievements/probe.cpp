@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <format>
@@ -70,7 +71,8 @@ bool ResolveRamOffset(std::uint32_t address, std::uint32_t& out_offset) noexcept
 
 bool ValidCredentialField(std::string_view value) noexcept
 {
-    return !value.empty() && value.find_first_of("\r\n\0") == std::string_view::npos;
+    constexpr std::string_view kForbidden("\r\n\0", 3U);
+    return !value.empty() && value.find_first_of(kForbidden) == std::string_view::npos;
 }
 
 std::string_view TrimLine(std::string_view line) noexcept
@@ -121,6 +123,10 @@ public:
         bool has_worker = false;
         {
             std::scoped_lock lock(m_mutex);
+            if (m_closed)
+            {
+                return;
+            }
             if (!m_post)
             {
                 m_completed.push_back({std::move(complete), {}});
@@ -171,23 +177,36 @@ public:
         return m_pending.load(std::memory_order_relaxed);
     }
 
-    void Stop()
+    void Stop(bool permanent = false)
     {
         std::thread worker;
+        std::deque<AsyncJob> dropped_queue;
+        std::vector<CompletedJob> dropped_completed;
         {
             std::scoped_lock lock(m_mutex);
             m_stopping = true;
+            if (permanent)
+            {
+                m_closed = true;
+            }
             worker = std::move(m_worker);
             m_worker_started = false;
-            m_queue.clear();
-            m_completed.clear();
+            dropped_queue.swap(m_queue);
+            dropped_completed.swap(m_completed);
             m_has_completed.store(false, std::memory_order_release);
             m_pending.store(0U, std::memory_order_relaxed);
         }
         m_cv.notify_all();
         if (worker.joinable())
         {
-            worker.join();
+            if (worker.get_id() == std::this_thread::get_id())
+            {
+                worker.detach();
+            }
+            else
+            {
+                worker.join();
+            }
         }
     }
 
@@ -233,6 +252,7 @@ private:
     std::thread m_worker;
     bool m_worker_started = false;
     bool m_stopping = false;
+    bool m_closed = false;
     std::atomic<bool> m_has_completed{false};
     std::atomic<std::size_t> m_pending{0U};
 };
@@ -432,24 +452,30 @@ std::size_t ReadPsxRam(const core::memory::IMemoryView* arenas,
     {
         return 0U;
     }
-    for (std::size_t i = 0U; i < bytes.size(); ++i)
+    if (arenas == nullptr)
     {
-        const std::uint32_t cur_off = offset + static_cast<std::uint32_t>(i);
-        const std::uint32_t guest = kPsxRamBase + cur_off;
-        if (arenas != nullptr)
+        if (offset > main_ram.size() || bytes.size() > main_ram.size() - offset)
         {
-            std::uint8_t byte = 0U;
-            if (arenas->Read(guest, std::span<std::uint8_t>(&byte, 1U)) == 1U)
-            {
-                bytes[i] = byte;
-                continue;
-            }
+            return 0U;
+        }
+        std::memcpy(bytes.data(), main_ram.data() + offset, bytes.size());
+        return bytes.size();
+    }
+    std::size_t done = arenas->Read(kPsxRamBase + offset, bytes);
+    while (done < bytes.size())
+    {
+        const std::uint32_t cur_off = offset + static_cast<std::uint32_t>(done);
+        const std::size_t chunk = arenas->Read(kPsxRamBase + cur_off, bytes.subspan(done));
+        if (chunk > 0U)
+        {
+            done += chunk;
+            continue;
         }
         if (cur_off >= main_ram.size())
         {
             return 0U;
         }
-        bytes[i] = main_ram[cur_off];
+        bytes[done++] = main_ram[cur_off];
     }
     return bytes.size();
 }
@@ -580,7 +606,10 @@ Probe::~Probe()
 {
     if (m_impl)
     {
-        m_impl->dispatcher.Stop();
+        m_impl->dispatcher.Stop(true);
+#ifdef ENHANCED_RETROACHIEVEMENTS
+        m_impl->client.reset();
+#endif
     }
 }
 

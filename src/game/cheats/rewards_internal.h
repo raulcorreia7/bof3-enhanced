@@ -158,6 +158,7 @@ extern int s_current_exp_slot;
 extern sc::DragonTrialDirectorState s_director_state;
 extern int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT];
 extern int s_enemy_effective_level[BATTLE_ENEMY_SLOT_COUNT];
+extern uint16_t s_enemy_slot_id[BATTLE_ENEMY_SLOT_COUNT];
 
 // Coordinator helpers (rewards.cpp).
 void ClearActiveCombatAction() noexcept;

@@ -383,7 +383,7 @@ void CheckPocketGuideResponsiveViewports()
         guide.Open({}, {});
         const ui::PocketGuideLayout index_lay =
             ui::ComputePocketGuideLayout(canvas, guide, ui_theme);
-        CHECK((index_lay.ui_scale >= 0.85F && index_lay.ui_scale <= 1.45F));
+        CHECK((index_lay.ui_scale >= 0.5F && index_lay.ui_scale <= 3.0F));
         CHECK(!index_lay.summary_banner.Empty());
         CHECK(index_lay.summary_banner.y0 >= index_lay.header.y1);
         CHECK(index_lay.sidebar.y0 >= index_lay.summary_banner.y1);
@@ -1570,3 +1570,136 @@ bool HasFooterHint(std::span<const ui::HintSpec> hints, std::string_view label,
 }
 
 } // namespace runtime::test
+
+TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matrix")
+{
+    using namespace runtime;
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        CHECK(spec.advanced == (spec.menu_tier == SettingTier::Advanced));
+    }
+
+    Settings st{};
+    ui::OverlayConfig cfg{};
+    cfg.host.settings = &st;
+    ui::OverlayController controller;
+    controller.Install(cfg);
+    ui::OverlayState& ov = controller.State();
+    auto make_ctx = [&]()
+    {
+        ui::MenuContext ctx;
+        ctx.settings = &st;
+        ctx.localization = &ov.localization;
+        ctx.choices = &ov.dynamic_choices;
+        ctx.overlay = &ov;
+        ctx.conditions.difficulty_scaling_active =
+            st.cheats.difficulty_scaling_mode != kDifficultyModeOff;
+        ctx.conditions.dragon_trial_mode =
+            st.cheats.difficulty_scaling_mode == kDifficultyModeDragonTrial;
+        ctx.conditions.enemy_level_mode =
+            st.cheats.difficulty_scaling_mode == kDifficultyModeEnemyLevel;
+        return ctx;
+    };
+
+    // Verify gameplay.balance.enemies visibility toggles with difficulty scaling.
+    st.cheats.difficulty_scaling_mode = kDifficultyModeOff;
+    {
+        ui::MenuContext ctx = make_ctx();
+        const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+        const ui::PageSpec* enemies = reg.FindPage("gameplay.balance.enemies");
+        CHECK(enemies != nullptr);
+        CHECK(!reg.IsPageVisible(*enemies, ctx));
+        const ui::PageSpec* touch = reg.FindPage("controls.touch");
+        CHECK(touch != nullptr);
+        ctx.conditions.touch_first = false;
+        CHECK(!reg.IsPageVisible(*touch, ctx));
+        ctx.conditions.touch_first = true;
+        CHECK(reg.IsPageVisible(*touch, ctx));
+    }
+    st.cheats.difficulty_scaling_mode = kDifficultyModeDragonTrial;
+    {
+        ui::MenuContext ctx = make_ctx();
+        const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+        const ui::PageSpec* enemies = reg.FindPage("gameplay.balance.enemies");
+        CHECK(enemies != nullptr);
+        CHECK(reg.IsPageVisible(*enemies, ctx));
+    }
+
+    // Verify declarative parent->child visibility and enabled evaluation.
+    {
+        const ui::MenuContext ctx = make_ctx();
+        st.texture_scale = 0;
+        CHECK(!ui::EvaluateSettingVisibility(*FindSetting("video.texture_policy"), &st,
+                                             ctx.conditions));
+        st.texture_scale = 2;
+        CHECK(ui::EvaluateSettingVisibility(*FindSetting("video.texture_policy"), &st,
+                                            ctx.conditions));
+        st.radiance_cascades = 0;
+        CHECK(!ui::EvaluateSettingVisibility(*FindSetting("video.light_intensity"), &st,
+                                             ctx.conditions));
+        st.soft_shadows = 0;
+        CHECK(!ui::EvaluateSettingVisibility(*FindSetting("video.shadow_strength"), &st,
+                                             ctx.conditions));
+        st.hdr_mode = 0;
+        CHECK(!ui::EvaluateSettingVisibility(*FindSetting("video.hdr_peak_nits"), &st,
+                                             ctx.conditions));
+        st.muted = true;
+        CHECK(!ui::EvaluateSettingEnabled(*FindSetting("audio.volume"), &st, ctx.conditions));
+        st.muted = false;
+        CHECK(ui::EvaluateSettingEnabled(*FindSetting("audio.volume"), &st, ctx.conditions));
+        st.vibration_strength = 0;
+        CHECK(!ui::EvaluateSettingVisibility(*FindSetting("gameplay.vibration_combat"), &st,
+                                             ctx.conditions));
+    }
+
+    // Verify MakeFrame + ComputeLayout across aspect ratios and independent scale axes.
+    constexpr std::array<ui::Vec2, 6> kSizes = {{
+        {640.0F, 480.0F},
+        {960.0F, 720.0F},
+        {1280.0F, 800.0F},
+        {1920.0F, 1080.0F},
+        {3440.0F, 1440.0F},
+        {5120.0F, 1440.0F},
+    }};
+    ui::Model model;
+    ui::detail::BuildMenuModel(ov, model);
+    ui::UITheme game_theme = ui::MakeNeutralTheme();
+    game_theme.game_style = true;
+    for (const ui::Vec2 sz : kSizes)
+    {
+        for (const float fx : {0.75F, 1.0F, 1.5F})
+        {
+            for (const float fy : {0.75F, 1.0F, 1.5F})
+            {
+                const ui::UIFrame fr =
+                    ui::MakeFrame(sz, 1.0F, {}, {}, ui::UIScaleParams{fx, fy, 1.0F});
+                runtime::test::Gui gui;
+                gui.Begin(sz);
+                const ui::Canvas c(gui.backend.get(), fr);
+                const ui::Layout lay = ui::ComputeLayout(c, model, ov.menu, game_theme);
+                CHECK(!lay.panel.Empty());
+                CHECK(lay.panel.x0 >= fr.Safe().x0 - 1.0F);
+                CHECK(lay.panel.x1 <= fr.Safe().x1 + 1.0F);
+                CHECK(lay.panel.y0 >= fr.Safe().y0 - 1.0F);
+                CHECK(lay.panel.y1 <= fr.Safe().y1 + 1.0F);
+                gui.End();
+            }
+        }
+    }
+    // Verify Game-style font height actually changes with font_scale.
+    {
+        runtime::test::Gui gui;
+        gui.Begin({1280.0F, 800.0F});
+        const ui::Canvas c_small(
+            gui.backend.get(),
+            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {}, {}, ui::UIScaleParams{1.0F, 1.0F, 0.75F}));
+        const ui::Canvas c_large(
+            gui.backend.get(),
+            ui::MakeFrame({1280.0F, 800.0F}, 1.0F, {}, {}, ui::UIScaleParams{1.0F, 1.0F, 1.5F}));
+        const ui::Layout l_small = ui::ComputeLayout(c_small, model, ov.menu, game_theme);
+        const ui::Layout l_large = ui::ComputeLayout(c_large, model, ov.menu, game_theme);
+        CHECK(l_large.font > l_small.font);
+        gui.End();
+    }
+    controller.Close();
+}

@@ -425,6 +425,30 @@ TEST_CASE("DragonApTurnState and DragonTrialDirectorState FSMs")
         .turns = 6, .avg_party_hp_pct = 55, .avg_party_ap_pct = 15, .ko_count = 0};
     CHECK(sc::EvalDirectorBattleDelta(ap_drain) < 0);
 
+    // Grueling boss win (high turns, no KO, healthy HP) must keep negative delta instead of
+    // inverting into a boss_clean escalation.
+    sc::DragonTrialDirectorState grueling_boss{};
+    grueling_boss.baseline_tier = 2;
+    grueling_boss.active_tier = 2;
+    const sc::DirectorBattleSample boss_grueling{.turns = 20,
+                                                 .avg_party_hp_pct = 75,
+                                                 .avg_party_ap_pct = 50,
+                                                 .ko_count = 0,
+                                                 .is_boss = true};
+    sc::StepDragonTrialDirector(grueling_boss, sc::kDirectorStandard, boss_grueling);
+    CHECK(grueling_boss.tension < 0);
+
+    // EnterDirectorShift must not pass min > max to std::clamp when baseline exceeds max_tier.
+    sc::ScalingConfig tight_cfg = sc::DefaultScalingConfig();
+    tight_cfg.dragon_tier.max_tier = 2;
+    sc::DragonTrialDirectorState clamped{};
+    clamped.baseline_tier = 10;
+    clamped.active_tier = 10;
+    sc::EnterDirectorShift(clamped, sc::kDirectorStandard, -1, sc::DirectorPhase::Relief,
+                           &tight_cfg);
+    CHECK(clamped.active_tier >= sc::kWorldTierMin);
+    CHECK(clamped.active_tier <= sc::kWorldTierMax);
+
     // Chapter change clears streaks/tension and pulls drift 1 step toward baseline.
     jrpg.active_tier = 5;
     jrpg.tension = 40;

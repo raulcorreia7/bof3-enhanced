@@ -52,31 +52,6 @@ constexpr std::array<std::string_view, 8> kRedactedPlaceholders = {
     "<REDACTED>", "<PATH>", "<HOME>", "<USER>", "<DATA>", "<APP>", "<DISC>", "<CRASHES>",
 };
 
-void FlightReplaceAll(std::string& text, std::string_view needle, std::string_view repl)
-{
-    if (needle.empty() || needle == repl)
-    {
-        return;
-    }
-    std::size_t pos = text.find(needle);
-    if (pos == std::string::npos)
-    {
-        return;
-    }
-    std::string out;
-    out.reserve(text.size());
-    std::size_t cursor = 0U;
-    while (pos != std::string::npos)
-    {
-        out.append(text, cursor, pos - cursor);
-        out.append(repl);
-        cursor = pos + needle.size();
-        pos = text.find(needle, cursor);
-    }
-    out.append(text, cursor, text.size() - cursor);
-    text = std::move(out);
-}
-
 bool IsFlightPathTokenChar(char c) noexcept
 {
     return c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '"' && c != '\'' && c != ')' &&
@@ -191,21 +166,32 @@ void RedactInlineAssignments(std::string& text)
 
 bool HasExactSegment(std::string_view lower_key, std::string_view segment) noexcept
 {
-    return lower_key == segment || lower_key.ends_with("." + std::string(segment)) ||
-           lower_key.ends_with("_" + std::string(segment));
+    if (lower_key == segment)
+    {
+        return true;
+    }
+    if (lower_key.size() <= segment.size() || !lower_key.ends_with(segment))
+    {
+        return false;
+    }
+    const char sep = lower_key[lower_key.size() - segment.size() - 1U];
+    return sep == '.' || sep == '_';
 }
 
 void HashText(std::uint64_t& hash, std::string_view text) noexcept
 {
-    const auto* ptr = reinterpret_cast<const std::uint8_t*>(text.data());
-    hash = core::Fnv1a64Update(hash, std::span<const std::uint8_t>(ptr, text.size()));
-    hash = core::Fnv1a64Update(hash, std::span<const std::uint8_t>(&kFieldSep, 1U));
+    hash = core::Fnv1a64Update(hash, text);
+    hash = core::Fnv1a64UpdateByte(hash, kFieldSep);
 }
 
 void HashUint64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    const std::string text = std::format("{}", value);
-    HashText(hash, text);
+    std::array<char, 24> buf{};
+    const auto [ptr, ec] = std::to_chars(buf.data(), buf.data() + buf.size(), value);
+    if (ec == std::errc{})
+    {
+        HashText(hash, std::string_view(buf.data(), static_cast<std::size_t>(ptr - buf.data())));
+    }
 }
 
 std::string FormatHashHex(std::uint64_t value)
@@ -771,7 +757,7 @@ std::string RedactFlightText(std::string_view value, const FlightRedactionContex
     }};
     for (const auto& [needle, repl] : replacements)
     {
-        FlightReplaceAll(out, needle, repl);
+        core::ReplaceAll(out, needle, repl);
     }
     const std::string lower = core::LowerAscii(out);
     if (core::StartsWithIgnoreCaseAscii(out, "bearer ") || ContainsSecretTokenPrefix(lower))

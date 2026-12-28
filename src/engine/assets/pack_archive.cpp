@@ -328,6 +328,7 @@ struct PackSet::IndexState
             std::uint32_t file_index = 0U;
         };
 
+        std::vector<std::shared_ptr<const PackArchive>> packs;
         ankerl::unordered_dense::map<std::string_view, Entry, core::memory::StringHash,
                                      std::equal_to<>>
             map;
@@ -336,8 +337,7 @@ struct PackSet::IndexState
     };
 
     std::mutex mutex;
-    std::unique_ptr<Index> index;
-    std::atomic<bool> ready{false};
+    std::shared_ptr<const Index> index;
 };
 
 PackSet::PackSet() : m_index_state(std::make_unique<IndexState>()) {}
@@ -346,18 +346,15 @@ PackSet::~PackSet() = default;
 
 void PackSet::EnsureIndex() const
 {
-    if (m_index_state->ready.load(std::memory_order_acquire))
-    {
-        return;
-    }
     const std::scoped_lock lock(m_index_state->mutex);
-    if (m_index_state->ready.load(std::memory_order_relaxed))
+    if (m_index_state->index)
     {
         return;
     }
-    auto index = std::make_unique<IndexState::Index>();
+    auto index = std::make_shared<IndexState::Index>();
+    index->packs = m_packs;
     std::size_t total = 0U;
-    for (const auto& pack : m_packs)
+    for (const auto& pack : index->packs)
     {
         if (pack)
         {
@@ -365,9 +362,9 @@ void PackSet::EnsureIndex() const
         }
     }
     index->map.reserve(total);
-    for (std::size_t p = 0U; p < m_packs.size(); ++p)
+    for (std::size_t p = 0U; p < index->packs.size(); ++p)
     {
-        const auto& pack = m_packs[p];
+        const auto& pack = index->packs[p];
         if (!pack)
         {
             continue;
@@ -414,40 +411,42 @@ void PackSet::EnsureIndex() const
         }
     }
     m_index_state->index = std::move(index);
-    m_index_state->ready.store(true, std::memory_order_release);
 }
 
 void PackSet::Add(std::unique_ptr<const PackArchive> pack)
 {
     const std::scoped_lock lock(m_index_state->mutex);
-    m_index_state->ready.store(false, std::memory_order_release);
-    m_index_state->index.reset();
     m_packs.emplace_back(std::move(pack));
+    m_index_state->index.reset();
 }
 
 const PackArchive* PackSet::Resolve(std::string_view path) const
 {
-    if (m_packs.empty())
-    {
-        return nullptr;
-    }
     const auto key = Normalize(path);
     if (!key)
     {
         return nullptr;
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    if (!index.has_file_dir_collision && !index.overflow)
+    std::shared_ptr<const IndexState::Index> snapshot;
     {
-        const auto it = index.map.find(*key);
-        if (it == index.map.end() || it->second.file_index == kDirIndex)
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return nullptr;
+    }
+    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
+    {
+        const auto it = snapshot->map.find(*key);
+        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return nullptr;
         }
-        return m_packs[it->second.pack_index].get();
+        return snapshot->packs[it->second.pack_index].get();
     }
-    for (const auto& pack : m_packs | std::views::reverse)
+    for (const auto& pack : snapshot->packs | std::views::reverse)
     {
         if (!pack)
         {
@@ -469,35 +468,39 @@ const PackArchive* PackSet::Resolve(std::string_view path) const
 
 PackEntry PackSet::Find(std::string_view path) const
 {
-    if (m_packs.empty())
-    {
-        return PackEntry::Missing;
-    }
     const auto key = Normalize(path);
     if (!key)
     {
         return PackEntry::Missing;
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    if (!index.has_file_dir_collision && !index.overflow)
+    std::shared_ptr<const IndexState::Index> snapshot;
     {
-        if (const auto it = index.map.find(*key); it != index.map.end())
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return PackEntry::Missing;
+    }
+    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
+    {
+        if (const auto it = snapshot->map.find(*key); it != snapshot->map.end())
         {
             return it->second.file_index == kDirIndex ? PackEntry::Directory : PackEntry::File;
         }
         for (auto slash = key->find('/'); slash != std::string::npos;
              slash = key->find('/', slash + 1))
         {
-            const auto it = index.map.find(std::string_view(*key).substr(0, slash));
-            if (it != index.map.end() && it->second.file_index != kDirIndex)
+            const auto it = snapshot->map.find(std::string_view(*key).substr(0, slash));
+            if (it != snapshot->map.end() && it->second.file_index != kDirIndex)
             {
                 return PackEntry::Hidden;
             }
         }
         return PackEntry::Missing;
     }
-    for (const auto& pack : m_packs | std::views::reverse)
+    for (const auto& pack : snapshot->packs | std::views::reverse)
     {
         if (!pack)
         {
@@ -514,25 +517,29 @@ PackEntry PackSet::Find(std::string_view path) const
 
 std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
 {
-    if (m_packs.empty())
-    {
-        return std::nullopt;
-    }
     const auto key = Normalize(path);
     if (!key)
     {
         return std::nullopt;
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    if (!index.has_file_dir_collision && !index.overflow)
+    std::shared_ptr<const IndexState::Index> snapshot;
     {
-        const auto it = index.map.find(*key);
-        if (it == index.map.end() || it->second.file_index == kDirIndex)
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return std::nullopt;
+    }
+    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
+    {
+        const auto it = snapshot->map.find(*key);
+        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
-        return m_packs[it->second.pack_index]->m_state->files[it->second.file_index].size;
+        return snapshot->packs[it->second.pack_index]->m_state->files[it->second.file_index].size;
     }
     const PackArchive* pack = Resolve(*key);
     return pack ? pack->FileSize(*key) : std::nullopt;
@@ -541,25 +548,29 @@ std::optional<std::uint64_t> PackSet::FileSize(std::string_view path) const
 std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
                                                        std::size_t limit) const
 {
-    if (m_packs.empty())
-    {
-        return std::nullopt;
-    }
     const auto key = Normalize(path);
     if (!key)
     {
         return std::nullopt;
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    if (!index.has_file_dir_collision && !index.overflow)
+    std::shared_ptr<const IndexState::Index> snapshot;
     {
-        const auto it = index.map.find(*key);
-        if (it == index.map.end() || it->second.file_index == kDirIndex)
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return std::nullopt;
+    }
+    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
+    {
+        const auto it = snapshot->map.find(*key);
+        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
-        const auto& state = *m_packs[it->second.pack_index]->m_state;
+        const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
         return state.ReadAllFile(state.files[it->second.file_index], limit);
     }
     const PackArchive* pack = Resolve(*key);
@@ -569,25 +580,29 @@ std::optional<std::vector<std::byte>> PackSet::ReadAll(std::string_view path,
 std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t offset,
                                          std::span<std::byte> out) const
 {
-    if (m_packs.empty())
-    {
-        return std::nullopt;
-    }
     const auto key = Normalize(path);
     if (!key)
     {
         return std::nullopt;
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    if (!index.has_file_dir_collision && !index.overflow)
+    std::shared_ptr<const IndexState::Index> snapshot;
     {
-        const auto it = index.map.find(*key);
-        if (it == index.map.end() || it->second.file_index == kDirIndex)
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return std::nullopt;
+    }
+    if (!snapshot->has_file_dir_collision && !snapshot->overflow)
+    {
+        const auto it = snapshot->map.find(*key);
+        if (it == snapshot->map.end() || it->second.file_index == kDirIndex)
         {
             return std::nullopt;
         }
-        const auto& state = *m_packs[it->second.pack_index]->m_state;
+        const auto& state = *snapshot->packs[it->second.pack_index]->m_state;
         return state.ReadFile(state.files[it->second.file_index], offset, out);
     }
     const PackArchive* pack = Resolve(*key);
@@ -596,10 +611,6 @@ std::optional<std::size_t> PackSet::Read(std::string_view path, std::uint64_t of
 
 std::vector<std::string> PackSet::Enumerate(std::string_view directory) const
 {
-    if (m_packs.empty())
-    {
-        return {};
-    }
     std::string match_prefix;
     if (!directory.empty())
     {
@@ -616,11 +627,19 @@ std::vector<std::string> PackSet::Enumerate(std::string_view directory) const
         match_prefix = *key + "/";
     }
     EnsureIndex();
-    const auto& index = *m_index_state->index;
-    const bool check_shadow = index.has_file_dir_collision || index.overflow;
+    std::shared_ptr<const IndexState::Index> snapshot;
+    {
+        const std::scoped_lock lock(m_index_state->mutex);
+        snapshot = m_index_state->index;
+    }
+    if (!snapshot || snapshot->packs.empty())
+    {
+        return {};
+    }
+    const bool check_shadow = snapshot->has_file_dir_collision || snapshot->overflow;
     core::memory::StringSet names;
     std::string skip_key;
-    for (const auto& pack : m_packs)
+    for (const auto& pack : snapshot->packs)
     {
         if (!pack)
         {

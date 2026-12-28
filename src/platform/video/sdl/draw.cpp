@@ -188,11 +188,16 @@ void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
     auto* vram = ActiveGPU().targets.vram_sample.Get();
     auto* sampler = ActiveGPU().res.sampler.Get();
     auto* albedo = upscaled_tex != nullptr ? upscaled_tex : vram;
+    const auto& gpu = ActiveGPU();
+    const bool linear = upscaled_tex && gpu.present.scene_layer == psx::SceneLayer::World &&
+                        gpu.present.tex_3d_filter == static_cast<int>(TextureFilter::Bilinear);
+    auto* filtered = gpu.res.linear_aniso_sampler ? gpu.res.linear_aniso_sampler.Get()
+                                                  : gpu.res.linear_sampler.Get();
     // Sample-exact PS1 blending loads the destination by sample index, without a sampler.
     if (multisampled_dst)
     {
         const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {
-            {{vram, sampler}, {albedo, sampler}}};
+            {{vram, sampler}, {albedo, linear ? filtered : sampler}}};
         SDL_BindGPUFragmentSamplers(pass, 0, inputs.data(), static_cast<Uint32>(inputs.size()));
         SDL_BindGPUFragmentStorageTextures(pass, 0, &dst_tex, 1U);
         return;
@@ -200,7 +205,7 @@ void BindFragmentTextures(SDL_GPURenderPass* pass, SDL_GPUTexture* dst_tex,
     const std::array<SDL_GPUTextureSamplerBinding, 3> samplers = {{
         {vram, sampler},
         {dst_tex, sampler},
-        {albedo, sampler},
+        {albedo, linear ? filtered : sampler},
     }};
     SDL_BindGPUFragmentSamplers(pass, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
 }
@@ -1701,11 +1706,6 @@ bool UploadBatchGeometry(FrameCommands cmd, bool needs_dst, bool draw_wide)
         gpu.batch.batch_has_texture &&
         TilesOverlap(gpu.batch.vram_dirty_tiles, gpu.batch.batch_sample_tiles);
     const SDL_Rect dst_box = ClampToVRAM(gpu.batch.pending_box);
-    SDL_Rect copy_1x = sync_vram_tex ? gpu.batch.vram_dirty : SDL_Rect{0, 0, 0, 0};
-    if (needs_dst)
-    {
-        copy_1x = UnionRect(copy_1x, dst_box);
-    }
     const BatchDstCopyPlan plan = PrepareBatchDstCopies(cmd, needs_dst, draw_wide, dst_box);
 
     const ScopedCopyPass copy(cmd);
@@ -1720,8 +1720,8 @@ bool UploadBatchGeometry(FrameCommands cmd, bool needs_dst, bool draw_wide)
                                              staged.xfer_off + staged.vtx_aligned};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), gpu.res.batch_ibuf_offset, staged.idx_bytes};
     SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, staged.ibuf_cycle);
-    CopyTextureRegion(copy.Get(), gpu.targets.vram_1x.Get(), gpu.targets.vram_sample.Get(),
-                      copy_1x);
+    CopySampleRegions(copy.Get(), gpu.targets, sync_vram_tex ? gpu.batch.vram_dirty : SDL_Rect{},
+                      needs_dst ? dst_box : SDL_Rect{});
     if (sync_vram_tex)
     {
         gpu.batch.vram_dirty = {0, 0, 0, 0};
@@ -1736,11 +1736,6 @@ bool UploadBatchGeometry(FrameCommands cmd, bool needs_dst, bool draw_wide)
         CopyTextureRegion(copy.Get(), plan.wide_src, plan.wide_dst, plan.wide_rect);
     }
     return true;
-}
-
-bool HasEmptyScissor()
-{
-    return ActiveGPU().batch.scissor.w <= 0 || ActiveGPU().batch.scissor.h <= 0;
 }
 
 void EmitBatchPassDraws(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -2100,6 +2095,12 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
                     const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key,
                     bool force_passthrough)
 {
+    auto& batch = ActiveGPU().batch;
+    if (batch.vertex_count == 0U)
+    {
+        batch.draw_wide = NeedsSceneTarget() && !ActiveGPU().display_rgb24 &&
+                          IsMainDisplayScissor(batch.scissor) && EnsureWideTarget();
+    }
     TrackFlashPrimitive(verts, n_verts, is_textured, box);
     if (ActiveGPU().motion_state.motion.tracking)
     {
@@ -2304,7 +2305,8 @@ void DispatchMaterialNormal(FrameCommands cmd, PostSlot slot, Uint32 offset, flo
 {
     auto& gpu = ActiveGPU();
     auto* pipe = PostPass(PostSlot::MaterialNormal).pipe.Get();
-    if (!pipe || !IsMainDisplayScissor(gpu.batch.scissor))
+    if (!pipe || IsIsolatedOverlayBucket(gpu.present.draw_bucket) ||
+        !IsMainDisplayScissor(gpu.batch.scissor))
     {
         return;
     }
@@ -2604,17 +2606,7 @@ extern "C"
         auto& gpu = ActiveGPU();
         gpu.motion_state.motion.vertices.clear();
         gpu.motion_state.motion.batch_deltas.clear();
-        auto& b = gpu.batch;
-        b.batch_runs.clear();
-        b.batch_tex_runs.clear();
-        b.battle_actor_runs.clear();
-        b.vertex_count = b.index_count = 0;
-        b.batch_has_texture = b.batch_has_semitrans = b.batch_has_textured_sub = b.batch_needs_dst =
-            false;
-        b.pending_box = b.wide_pending_box = {0, 0, 0, 0};
-        b.batch_sample_tiles.fill(0ULL);
-        b.pending_tiles.fill(0ULL);
-        b.wide_pending_tiles.fill(0ULL);
+        gpu.batch.ResetGeometry();
     }
 
     int Draw_PushPrim(const GPUPacketWord* packets, int max_len, std::uint16_t item_key)
@@ -2813,7 +2805,7 @@ extern "C"
         {
             return;
         }
-        if (HasEmptyScissor())
+        if (RectIsEmpty(ActiveGPU().batch.scissor))
         {
             Draw_ResetBuffer();
             return;
@@ -2824,9 +2816,7 @@ extern "C"
             Draw_ResetBuffer();
             return;
         }
-        const bool draw_wide = NeedsSceneTarget() && !ActiveGPU().display_rgb24 &&
-                               IsMainDisplayScissor(ActiveGPU().batch.scissor) &&
-                               EnsureWideTarget();
+        const bool draw_wide = ActiveGPU().batch.draw_wide && ActiveGPU().targets.wide_target;
         const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
         const bool needs_dst = ActiveGPU().batch.batch_needs_dst;
         if (draw_upscaled)
@@ -2836,6 +2826,7 @@ extern "C"
         const auto cmd = AcquireCmd();
         if (cmd == nullptr)
         {
+            Draw_ResetBuffer();
             return;
         }
         const auto layer_action = ResolveLayerDispatchAction(ActiveGPU(), draw_wide);
@@ -2846,6 +2837,7 @@ extern "C"
         }
         if (!UploadBatchGeometry(cmd, needs_dst, draw_wide))
         {
+            Draw_ResetBuffer();
             return;
         }
         const bool isolated =

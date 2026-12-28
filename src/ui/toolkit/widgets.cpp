@@ -251,19 +251,21 @@ Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const ui:
 
 int GamePixelScale(const Canvas& c) noexcept
 {
-    const int s = static_cast<int>(std::floor(c.Frame().size.y / kGameRefHeightPx));
+    const float base_h = c.Frame().safe.H() > 0.0F ? c.Frame().safe.H() : c.Frame().size.y;
+    const float user_font =
+        base_h > 0.0F ? (c.Frame().font_scale / core::Clamp(base_h / 720.0F, 0.5F, 3.0F)) : 1.0F;
+    const int s = static_cast<int>(std::floor((base_h / kGameRefHeightPx) * user_font));
     return core::Clamp(s, 1, kMaxGamePixelScale);
 }
 
 int GameFontScale(const Canvas& c, float requested_px) noexcept
 {
-    const int base = GamePixelScale(c);
     if (requested_px <= 0.0F)
     {
-        return base;
+        return GamePixelScale(c);
     }
     const int target = static_cast<int>(std::round(requested_px / kGlyphBaseH));
-    return core::Clamp(target, 1, std::max(base, 1));
+    return core::Clamp(target, 1, kMaxGamePixelScale);
 }
 
 float GamePulseWave(float anim_time_sec) noexcept

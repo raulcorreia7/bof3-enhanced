@@ -24,7 +24,7 @@ ignores:
   - "src/base/os/os_internal.h"
   - "src/base/os/os_posix.cpp"
   - "src/base/os/os_win32.cpp"
-  - "src/base/os/os_symbolize.cpp"
+  - "src/base/os/os_symbolize_linux.cpp"
   - "src/features/mods/script/**"
   - "src/runtime/sim_setup.cpp"
   - "src/runtime/sim_setup.h"

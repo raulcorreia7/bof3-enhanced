@@ -916,12 +916,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
     {
         return first_hash;
     }
-    constexpr std::uint64_t kMixPrime = 0x9E3779B97F4A7C15ULL;
-    constexpr unsigned kMixShiftLeft = 6U;
-    constexpr unsigned kMixShiftRight = 2U;
-    const std::uint64_t start_hash = core::Fnv1a64(start_emi);
-    return first_hash ^ (start_hash + kMixPrime + (first_hash << kMixShiftLeft) +
-                         (first_hash >> kMixShiftRight));
+    return core::HashCombine64(first_hash, core::Fnv1a64(start_emi));
 }
 
 class UISkinProviderImpl final : public runtime::IUISkinProvider

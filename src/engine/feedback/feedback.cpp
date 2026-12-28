@@ -1270,10 +1270,6 @@ bool FeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t n
     const bool blocked = IsChannelBlocked(channel, is_impact, event.cue, pattern, now_ms);
     if (blocked || intensity <= 0.0F)
     {
-        const CueRecord rec =
-            NextCueRecord(m_cue_fired[cue_index], m_last_cue_ms[cue_index], !blocked, now_ms);
-        m_cue_fired[cue_index] = rec.fired;
-        m_last_cue_ms[cue_index] = rec.last_ms;
         if (ShouldFlushAdvance(adv.any_advanced, adv.any_expired))
         {
             FlushOutput(now_ms, false);

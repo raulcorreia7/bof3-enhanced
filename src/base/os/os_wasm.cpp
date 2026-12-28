@@ -1,3 +1,4 @@
+#include "base/os/file_watcher_os_internal.h"
 #include "base/os/os.h"
 #include "base/os/os_internal.h"
 
@@ -15,7 +16,9 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <system_error>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace core
 {
@@ -129,6 +132,33 @@ int OpenWriteFileRaw(const char* path) noexcept
     return path != nullptr ? open(path, O_CREAT | O_WRONLY | O_TRUNC, kFileMode) : -1;
 }
 
+int OpenReadFileRaw(const std::filesystem::path& path) noexcept
+{
+    return ::open(path.c_str(), O_RDONLY);
+}
+
+std::ptrdiff_t ReadBytesRaw(int fd, std::span<std::uint8_t> out) noexcept
+{
+    if (fd < 0)
+    {
+        return -1;
+    }
+    return ::read(fd, out.data(), out.size());
+}
+
+void RewindFdRaw(int fd) noexcept
+{
+    if (fd >= 0)
+    {
+        (void)::lseek(fd, 0, SEEK_SET);
+    }
+}
+
+int DupFdRaw(int fd) noexcept
+{
+    return fd >= 0 ? ::dup(fd) : -1;
+}
+
 void WriteBytesRaw(int fd, std::span<const char> data) noexcept
 {
     if (fd < 0)
@@ -160,6 +190,11 @@ void CloseFileRaw(int fd) noexcept
     }
 }
 
+bool WaitFdReadable(int /*fd*/) noexcept
+{
+    return false;
+}
+
 std::filesystem::file_status LinkStatus(const std::filesystem::path& path, std::error_code& ec)
 {
     return std::filesystem::symlink_status(path, ec);
@@ -169,6 +204,8 @@ bool IsExecutableFile(const std::filesystem::path& /*path*/) noexcept
 {
     return false;
 }
+
+void MarkFileExecutable(const std::filesystem::path& /*path*/) noexcept {}
 
 bool ReadRegularFileStamp(const std::filesystem::path& path, RegularFileStamp& out) noexcept
 {
@@ -251,6 +288,45 @@ ProcessBinaryInfo ReadProcessBinaryInfo()
     ProcessBinaryInfo info;
     info.status = "not supported on wasm";
     return info;
+}
+
+ProcessImageRange ImageRangeForAddress(const void* /*address*/) noexcept
+{
+    return MainExecutableImageRange();
+}
+
+std::filesystem::path MainExecutablePath()
+{
+    return {};
+}
+
+unsigned int AvailableHardwareThreads() noexcept
+{
+    return std::thread::hardware_concurrency();
+}
+
+std::filesystem::path ModuleDirectoryForAddress(const void* /*address*/)
+{
+    return {};
+}
+
+std::vector<std::string> ReadDrmFdinfoTexts()
+{
+    return {};
+}
+
+std::filesystem::path UserDataDirectory(std::string_view /*app_name*/)
+{
+    return {};
+}
+
+std::filesystem::path LocalCacheDirectory(std::string_view app_name)
+{
+    if (app_name.empty())
+    {
+        return std::filesystem::path("/tmp");
+    }
+    return std::filesystem::path("/tmp") / app_name;
 }
 
 } // namespace core
@@ -428,6 +504,19 @@ bool LaunchHelperProcess(const std::filesystem::path& /*helper_exe*/,
 }
 
 void CleanupUpdateHelperDir(char** /*argv*/) noexcept {}
+
+ProcessImageRange ComputeMainExecutableImageRange() noexcept
+{
+    return {};
+}
+
+std::uint64_t StatMtimeNs(const struct stat& st) noexcept
+{
+    constexpr std::uint64_t kNsPerSec = 1'000'000'000ULL;
+    const auto sec = static_cast<std::uint64_t>(st.st_mtim.tv_sec);
+    const auto nsec = static_cast<std::uint64_t>(st.st_mtim.tv_nsec);
+    return (sec * kNsPerSec) + nsec;
+}
 
 } // namespace detail
 } // namespace core

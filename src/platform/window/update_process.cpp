@@ -17,31 +17,6 @@ namespace platform
 namespace
 {
 
-std::filesystem::path UserDataDir()
-{
-#if CORE_PLATFORM_WINDOWS
-    if (const char* appdata = core::GetEnv("APPDATA"); appdata != nullptr && appdata[0] != '\0')
-    {
-        return std::filesystem::path(appdata) / "bof3-enhanced";
-    }
-#elif CORE_PLATFORM_MACOS
-    if (const char* home = core::GetEnv("HOME"); home != nullptr && home[0] != '\0')
-    {
-        return std::filesystem::path(home) / "Library" / "Application Support" / "bof3-enhanced";
-    }
-#else
-    if (const char* xdg = core::GetEnv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0')
-    {
-        return std::filesystem::path(xdg) / "bof3-enhanced";
-    }
-    if (const char* home = core::GetEnv("HOME"); home != nullptr && home[0] != '\0')
-    {
-        return std::filesystem::path(home) / ".local" / "share" / "bof3-enhanced";
-    }
-#endif
-    return {};
-}
-
 void AddCandidate(std::vector<std::filesystem::path>& roots, std::filesystem::path candidate)
 {
     candidate = core::NormalizeDirectoryPath(candidate);
@@ -93,7 +68,7 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, override_dir);
     }
-    if (const std::filesystem::path pref = UserDataDir(); !pref.empty())
+    if (const std::filesystem::path pref = core::UserDataDirectory("bof3-enhanced"); !pref.empty())
     {
         AddCandidate(roots, pref / "updates");
     }
@@ -103,14 +78,11 @@ std::vector<std::filesystem::path> UpdateTempRootCandidates(const std::filesyste
     {
         AddCandidate(roots, temp_root / "bof3-enhanced-updates");
     }
-#if CORE_PLATFORM_WINDOWS
-    if (const char* local = core::GetEnv("LOCALAPPDATA"); local != nullptr && local[0] != '\0')
+    if (const std::filesystem::path cache = core::LocalCacheDirectory("bof3-enhanced");
+        !cache.empty())
     {
-        AddCandidate(roots, std::filesystem::path(local) / "bof3-enhanced" / "updates");
+        AddCandidate(roots, cache / "updates");
     }
-#else
-    AddCandidate(roots, "/tmp/bof3-enhanced-updates");
-#endif
     if (!data_dir.empty())
     {
         AddCandidate(roots, data_dir / "updates");

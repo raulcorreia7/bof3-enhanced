@@ -273,20 +273,32 @@ Rect PanelRect(const Canvas& c, bool gs)
 {
     constexpr float kGameSafeMarginPx = 9.0F;
     constexpr float kMaxMarginFrac = 0.12F;
+    constexpr float kRefHeight = 720.0F;
+    constexpr float kMinBase = 0.5F;
+    constexpr float kMaxBase = 3.0F;
+    constexpr float kMinPanelLogicalW = 480.0F;
+    const UIFrame& fr = c.Frame();
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float raw_m = gs ? std::max(std::floor(c.Px(kPanelMarginPx)), sf * kGameSafeMarginPx)
-                           : c.Px(kPanelMarginPx);
-    const Rect safe = c.Frame().Safe();
+    const float raw_mx = gs ? std::max(std::floor(c.PxX(kPanelMarginPx)), sf * kGameSafeMarginPx)
+                            : c.PxX(kPanelMarginPx);
+    const float raw_my = gs ? std::max(std::floor(c.PxY(kPanelMarginPx)), sf * kGameSafeMarginPx)
+                            : c.PxY(kPanelMarginPx);
+    const Rect safe = fr.Safe();
     const float aspect = safe.H() > 0.0F ? (safe.W() / safe.H()) : runtime::kReferenceAspect4x3;
     const runtime::ResolvedHUDLayout hud_layout = ResolveActiveHUDLayout(aspect);
-    const float m = std::min(raw_m, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
-    const float layout_pw = safe.W() * hud_layout.menu_frame_width;
-    const float max_pw = std::max(c.Px(kPanelMaxWidthPx), layout_pw);
-    const float pw = std::max(1.0F, std::min(safe.W() - (kDouble * m), max_pw));
+    const float base = core::Clamp(safe.H() / kRefHeight, kMinBase, kMaxBase);
+    const float user_x = base > 0.0F ? (fr.scale_x / base) : 1.0F;
+    const float mx = std::min(raw_mx, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
+    const float my = std::min(raw_my, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
+    const float avail_w = std::max(1.0F, safe.W() - (kDouble * mx));
+    const float layout_pw = safe.W() * hud_layout.menu_frame_width * user_x;
+    const float min_pw = std::min(avail_w, kMinPanelLogicalW * fr.scale_x);
+    const float max_pw = std::max({c.PxX(kPanelMaxWidthPx), layout_pw, min_pw});
+    const float pw = std::max(1.0F, std::min(avail_w, max_pw));
     const float centered = safe.x0 + ((safe.W() - pw) * kHalf);
     const float px0 = gs ? std::floor(centered) : centered;
-    const float py0 = gs ? std::floor(safe.y0 + m) : (safe.y0 + m);
-    const float py1 = gs ? std::floor(safe.y1 - m) : (safe.y1 - m);
+    const float py0 = gs ? std::floor(safe.y0 + my) : (safe.y0 + my);
+    const float py1 = gs ? std::floor(safe.y1 - my) : (safe.y1 - my);
     return {px0, py0, px0 + pw, std::max(py0 + 1.0F, py1)};
 }
 
@@ -348,8 +360,10 @@ RowBox BuildRowBox(const Canvas& c, const Layout& lay, const Row& r, VisibleRowM
     const bool gs = ui_theme.HasGameStyle();
     const StyleMetrics& sm = MetricsFor(gs);
     const auto sf = static_cast<float>(GamePixelScale(c));
+    constexpr float kIndentEm = 0.85F;
     const float cursor_inset = gs ? GameCursorGutter(ui_theme, sf) : f * sm.cursor_inset;
-    const float left_x = measured.full.x0 + cursor_inset;
+    const float left_x =
+        measured.full.x0 + cursor_inset + (static_cast<float>(r.indent) * f * kIndentEm);
     RowBox b;
     b.index = static_cast<int>(measured.row_idx);
     b.row = ClipRect(measured.full, lay.list);
@@ -1316,7 +1330,8 @@ void LayoutPanels(const Canvas& c, const Model& model, const MenuState& st, Layo
     const bool gs = ui_theme.HasGameStyle();
     const StyleMetrics& sm = MetricsFor(gs);
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float f = gs ? (kGameGlyphBaseH * sf) : c.Px(kFont);
+    const float f =
+        gs ? std::max(kGameGlyphBaseH, c.FontPx(kGameGlyphBaseH * kDouble)) : c.FontPx(kFont);
     lay.font = f;
     lay.panel = PanelRect(c, gs);
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
@@ -1520,7 +1535,6 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     constexpr float kGameOpenCutoff = 0.85F;
     Layout& lay = EnsureCacheBuffer(st);
     const bool cache_hit = CachedLayoutMatches(st.cached_layout, c, model, st, ui_theme);
-    st.cached_layout.Invalidate();
     if (!cache_hit)
     {
         ComputeLayoutInto(c, model, st, ui_theme, lay);

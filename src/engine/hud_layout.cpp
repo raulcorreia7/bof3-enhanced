@@ -1,13 +1,13 @@
 #include "engine/hud_layout.h"
 
+#include "base/text/strings.h"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -171,19 +171,12 @@ ResolvedHUDLayout InterpolateProfiles(const HUDLayoutProfile& a, const HUDLayout
 
 bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
 {
-    if (token.empty() || std::isspace(static_cast<unsigned char>(token.front())) != 0)
+    const auto val = core::ParseFiniteFloat<float>(token);
+    if (!val || *val <= 0.0F)
     {
         return false;
     }
-    const std::string buf(token);
-    char* end = nullptr;
-    errno = 0;
-    const float val = std::strtof(buf.c_str(), &end);
-    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val) || val <= 0.0F)
-    {
-        return false;
-    }
-    out = val;
+    out = *val;
     return true;
 }
 

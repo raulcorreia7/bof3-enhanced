@@ -1263,8 +1263,12 @@ ActionResult ExecuteAction(DevRoomState& st, const runtime::DevRoom& svc, const 
             ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Error);
             return ActionResult::Failed;
         }
-        static constexpr std::array<const char*, 3> kRevealLabels = {"Off", "Silhouette", "Cutout"};
-        const int next = (ov.cfg.host.settings->battle_occlusion_reveal + 1) % 3;
+        static constexpr std::array<const char*, 6> kRevealLabels = {
+            "Off", "Silhouette", "Translucent", "Contour", "Watercolor", "Soft Window",
+        };
+        const int count = static_cast<int>(kRevealLabels.size());
+        const int current = std::clamp(ov.cfg.host.settings->battle_occlusion_reveal, 0, count - 1);
+        const int next = (current + 1) % count;
         ov.cfg.host.settings->battle_occlusion_reveal = next;
         st.result = std::format("Battle occlusion reveal: {}",
                                 kRevealLabels[static_cast<std::size_t>(next)]);

@@ -73,6 +73,10 @@ struct RouteParser
 
     bool Add(RouteStatement statement)
     {
+        if (script.steps.empty())
+        {
+            return Fail("internal error: route statement added before any step");
+        }
         statement.line = line;
         statement.step = script.steps.size() - 1;
         script.statements.push_back(statement);
@@ -360,30 +364,34 @@ void StepEveryFor(RouteCursor& cursor, const RouteStatement& s, std::int64_t vbl
 void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteStatement& s,
                     std::int64_t vblank, std::optional<std::int64_t> at)
 {
-    for (std::int64_t tick = cursor.now; tick <= vblank;)
+    if (s.period <= 0 || vblank < cursor.now)
     {
-        if (at && *at <= tick)
-        {
-            cursor.now = tick;
-            return;
-        }
-        if (s.timeout > 0 && tick - cursor.now >= s.timeout)
-        {
-            FailRoute(script, s,
-                      std::format("the event did not happen within {} VBlanks", s.timeout));
-            break;
-        }
-        if (vblank < SaturatingAdd(tick, kTapVBlanks))
-        {
-            cursor.result = WithMask(cursor, s);
-            return;
-        }
-        const std::int64_t next = SaturatingAdd(tick, s.period);
-        if (next <= tick)
-        {
-            break;
-        }
-        tick = next;
+        cursor.result = cursor.held;
+        return;
+    }
+    const std::int64_t elapsed = vblank - cursor.now;
+    const std::int64_t k_last = elapsed / s.period;
+    const bool has_at = at.has_value() && *at <= vblank;
+    const std::int64_t k_at =
+        (!has_at || *at <= cursor.now) ? 0 : (((*at - cursor.now - 1) / s.period) + 1);
+    const bool has_to = s.timeout > 0 && s.timeout <= elapsed;
+    const std::int64_t k_to = !has_to ? 0 : (((s.timeout - 1) / s.period) + 1);
+    if (has_at && k_at <= k_last && (!has_to || k_at <= k_to))
+    {
+        cursor.now = cursor.now + (k_at * s.period);
+        return;
+    }
+    if (has_to && k_to <= k_last)
+    {
+        FailRoute(script, s, std::format("the event did not happen within {} VBlanks", s.timeout));
+        cursor.result = cursor.held;
+        return;
+    }
+    const std::int64_t last_tick = cursor.now + (k_last * s.period);
+    if (vblank < SaturatingAdd(last_tick, kTapVBlanks))
+    {
+        cursor.result = WithMask(cursor, s);
+        return;
     }
     cursor.result = cursor.held;
 }
@@ -591,12 +599,12 @@ bool ParseInputScript(std::string_view text, InputScript& out, std::string& erro
         std::size_t pos = 0U;
         while (pos < raw.size())
         {
-            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) != 0)
+            while (pos < raw.size() && core::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }
             const std::size_t start = pos;
-            while (pos < raw.size() && std::isspace(static_cast<unsigned char>(raw[pos])) == 0)
+            while (pos < raw.size() && !core::IsAsciiSpace(raw[pos]))
             {
                 ++pos;
             }

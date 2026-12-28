@@ -39,7 +39,6 @@ class EventSubscription
 {
 public:
     EventSubscription() = default;
-    EventSubscription(EventBus* bus, std::size_t type_id, std::uint64_t id) noexcept;
     ~EventSubscription();
 
     EventSubscription(const EventSubscription&) = delete;
@@ -48,12 +47,16 @@ public:
     EventSubscription(EventSubscription&& other) noexcept;
     EventSubscription& operator=(EventSubscription&& other) noexcept;
 
-    [[nodiscard]] bool Active() const noexcept { return m_bus != nullptr && m_id != 0U; }
+    [[nodiscard]] bool Active() const noexcept;
 
     void Reset() noexcept;
 
 private:
-    EventBus* m_bus = nullptr;
+    friend class EventBus;
+    struct State;
+    EventSubscription(std::weak_ptr<State> state, std::size_t type_id, std::uint64_t id) noexcept;
+
+    std::weak_ptr<State> m_state;
     std::size_t m_type_id = 0U;
     std::uint64_t m_id = 0U;
 };
@@ -94,6 +97,7 @@ public:
 
 private:
     struct Channel;
+    friend struct EventSubscription::State;
 
     [[nodiscard]] EventSubscription SubscribeRaw(std::size_t type_id,
                                                  std::function<void(const void*)> fn);
@@ -102,9 +106,8 @@ private:
     Channel& EnsureChannel(std::size_t type_id);
     static void CompactChannel(Channel& channel) noexcept;
 
-    mutable std::vector<std::unique_ptr<Channel>> m_channels;
+    std::shared_ptr<EventSubscription::State> m_state;
     std::vector<std::function<void()>> m_queue;
-    std::uint64_t m_next_sub_id = 1U;
 };
 
 } // namespace core

@@ -192,8 +192,7 @@ bool ValidDisplayPayload(const ModPack& pack)
 
 bool WriteLines(const std::filesystem::path& file, std::string_view contents)
 {
-    const auto* data = reinterpret_cast<const std::uint8_t*>(contents.data());
-    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, {data, contents.size()});
+    return core::EnsureParentDir(file) && core::WriteFileAtomic(file, core::AsBytes(contents));
 }
 
 std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
@@ -1464,80 +1463,27 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     return true;
 }
 
-bool ApplyLocalizationPayload(const std::shared_ptr<ui::LocalizationLayers>& localization,
-                              const ModPack& pack, bool disabling)
-{
-    const bool has_outline_fonts = !pack.font_ui_ttf.empty() || !pack.font_ui_bold_ttf.empty();
-    if (pack.localization.empty())
-    {
-        if (has_outline_fonts && localization != nullptr)
-        {
-            localization->SetModOutlineFonts(
-                disabling ? ui::OutlineFontSet{}
-                          : ui::OutlineFontSet{.regular = pack.font_ui_ttf,
-                                               .bold = pack.font_ui_bold_ttf});
-        }
-        return true;
-    }
-    if (localization == nullptr)
-    {
-        return disabling || ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
-    }
-    if (disabling)
-    {
-        return localization->ApplyModCatalog({});
-    }
-    return localization->ApplyModCatalog(
-        pack.localization, pack.font_hex, {},
-        ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
-}
-
-bool ApplyVisualModPayload(const ModPack& pack, bool disabling)
-{
-    if (!pack.theme.empty() && !ui::ApplyModTheme(disabling ? std::string_view{} : pack.theme))
-    {
-        return false;
-    }
-    if (!pack.ui_layout.empty() &&
-        !runtime::ApplyWidescreenHUDLayout(disabling ? std::string_view{} : pack.ui_layout))
-    {
-        return false;
-    }
-    if (!pack.scaling_rules.empty() && !runtime::data::ApplyModScalingConfigTOML(
-                                           disabling ? std::string_view{} : pack.scaling_rules))
-    {
-        return false;
-    }
-    if (pack.brightmaps.empty())
-    {
-        return true;
-    }
-    return disabling ? ApplyBrightmapRules({})
-                     : ApplyBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping);
-}
-
 bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {
     const auto& pack = item.pack;
-    if (!item.enabled && !pack.scaling_rules.empty() && (m_impl->vanilla || m_impl->hardcore))
-    {
-        return false;
-    }
-    if ((pack.native && !ApplyNativePlugin(item)) || !ApplyVisualModPayload(pack, item.enabled) ||
-        !ApplyLocalizationPayload(m_localization, pack, item.enabled))
-    {
-        return false;
-    }
-    if (pack.profile.empty())
-    {
-        return true;
-    }
     if (!item.enabled)
     {
-        return m_impl->profile.Enable(pack.profile, settings, overrides);
+        if (!pack.scaling_rules.empty() && (m_impl->vanilla || m_impl->hardcore))
+        {
+            return false;
+        }
+        if (!ValidDisplayPayload(pack))
+        {
+            return false;
+        }
     }
-    m_impl->profile.Disable(settings, overrides);
+    if (pack.native && !ApplyNativePlugin(item))
+    {
+        return false;
+    }
+    (void)settings;
+    (void)overrides;
     return true;
 }
 
@@ -1551,6 +1497,111 @@ std::vector<std::filesystem::path> ModManager::TexturePackPaths() const
     return ArchivePaths(m_impl->items, &ModPack::textures);
 }
 
+namespace
+{
+std::vector<std::size_t> ActivePayloadOrder(const std::vector<InstalledMod>& items,
+                                            const std::vector<std::size_t>& script_order)
+{
+    std::vector<std::size_t> order;
+    order.reserve(items.size());
+    for (std::size_t i = 0U; i < items.size(); ++i)
+    {
+        if (items[i].enabled && !items[i].pack.mod)
+        {
+            order.push_back(i);
+        }
+    }
+    for (const std::size_t idx : script_order)
+    {
+        order.push_back(idx);
+    }
+    return order;
+}
+
+bool ApplyLayeredVisualAndLocalization(const std::vector<InstalledMod>& items,
+                                       const std::vector<std::size_t>& order,
+                                       const std::shared_ptr<ui::LocalizationLayers>& localization,
+                                       bool allow_scaling)
+{
+    const ModPack* active_theme = nullptr;
+    const ModPack* active_ui_layout = nullptr;
+    const ModPack* active_scaling = nullptr;
+    const ModPack* active_brightmaps = nullptr;
+    const ModPack* active_loc = nullptr;
+    ui::OutlineFontSet outline_fonts{};
+    for (const std::size_t idx : order)
+    {
+        const auto& pack = items[idx].pack;
+        if (!pack.theme.empty())
+        {
+            active_theme = &pack;
+        }
+        if (!pack.ui_layout.empty())
+        {
+            active_ui_layout = &pack;
+        }
+        if (allow_scaling && !pack.scaling_rules.empty())
+        {
+            active_scaling = &pack;
+        }
+        if (!pack.brightmaps.empty())
+        {
+            active_brightmaps = &pack;
+        }
+        if (!pack.localization.empty())
+        {
+            active_loc = &pack;
+        }
+        if (!pack.font_ui_ttf.empty())
+        {
+            outline_fonts.regular = pack.font_ui_ttf;
+        }
+        if (!pack.font_ui_bold_ttf.empty())
+        {
+            outline_fonts.bold = pack.font_ui_bold_ttf;
+        }
+    }
+    if (!ui::ApplyModTheme(active_theme != nullptr ? std::string_view(active_theme->theme)
+                                                   : std::string_view{}))
+    {
+        return false;
+    }
+    if (!runtime::ApplyWidescreenHUDLayout(active_ui_layout != nullptr
+                                               ? std::string_view(active_ui_layout->ui_layout)
+                                               : std::string_view{}))
+    {
+        return false;
+    }
+    if (!runtime::data::ApplyModScalingConfigTOML(
+            active_scaling != nullptr ? std::string_view(active_scaling->scaling_rules)
+                                      : std::string_view{}))
+    {
+        return false;
+    }
+    const bool brightmaps_ok =
+        active_brightmaps != nullptr
+            ? ApplyBrightmapRules(active_brightmaps->brightmaps, active_brightmaps->brightmap_rules,
+                                  active_brightmaps->mapping)
+            : ApplyBrightmapRules({});
+    if (!brightmaps_ok)
+    {
+        return false;
+    }
+    if (localization == nullptr)
+    {
+        return true;
+    }
+    if (active_loc != nullptr)
+    {
+        return localization->ApplyModCatalog(active_loc->localization, active_loc->font_hex, {},
+                                             outline_fonts);
+    }
+    const bool cleared = localization->ApplyModCatalog({});
+    localization->SetModOutlineFonts(outline_fonts);
+    return cleared;
+}
+} // namespace
+
 bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& overrides)
 {
     auto& item = m_impl->items[index];
@@ -1559,22 +1610,65 @@ bool ModManager::Change(std::size_t index, Settings& settings, LaunchOverrides& 
     {
         return false;
     }
-    bool cleared_other = false;
+    std::vector<std::size_t> displaced;
     if (!item.enabled && HasSlot(pack))
     {
-        for (auto& other : m_impl->items)
+        for (std::size_t i = 0U; i < m_impl->items.size(); ++i)
         {
-            if (other.enabled && SameSlot(pack, other.pack))
+            if (i != index && m_impl->items[i].enabled && SameSlot(pack, m_impl->items[i].pack))
             {
-                other.enabled = false;
-                cleared_other = true;
+                m_impl->items[i].enabled = false;
+                displaced.push_back(i);
             }
         }
     }
-    item.enabled = !item.enabled;
+    const bool prev_enabled = item.enabled;
+    item.enabled = !prev_enabled;
+
+    const auto order = ActivePayloadOrder(m_impl->items, LoadOrder());
+    const bool allow_scaling = !m_impl->vanilla && !m_impl->hardcore;
+    const ModPack* active_profile = nullptr;
+    for (const std::size_t idx : order)
+    {
+        if (!m_impl->items[idx].pack.profile.empty())
+        {
+            active_profile = &m_impl->items[idx].pack;
+        }
+    }
+    bool applied_ok =
+        ApplyLayeredVisualAndLocalization(m_impl->items, order, m_localization, allow_scaling);
+    if (applied_ok)
+    {
+        m_impl->profile.Disable(settings, overrides);
+        if (active_profile != nullptr)
+        {
+            applied_ok = m_impl->profile.Enable(active_profile->profile, settings, overrides);
+        }
+    }
+    if (!applied_ok)
+    {
+        item.enabled = prev_enabled;
+        for (const std::size_t i : displaced)
+        {
+            m_impl->items[i].enabled = true;
+        }
+        const auto rollback_order = ActivePayloadOrder(m_impl->items, LoadOrder());
+        (void)ApplyLayeredVisualAndLocalization(m_impl->items, rollback_order, m_localization,
+                                                allow_scaling);
+        m_impl->profile.Disable(settings, overrides);
+        for (const std::size_t idx : rollback_order)
+        {
+            if (!m_impl->items[idx].pack.profile.empty())
+            {
+                (void)m_impl->profile.Enable(m_impl->items[idx].pack.profile, settings, overrides);
+            }
+        }
+        return false;
+    }
+
     item.started = false;
     m_impl->start_pending = m_impl->start_pending || !pack.scripts.empty();
-    if (item.enabled && !cleared_other)
+    if (item.enabled && displaced.empty())
     {
         m_impl->has_scripts = m_impl->has_scripts || !pack.scripts.empty();
     }
@@ -1642,8 +1736,7 @@ std::string ModManager::ActiveModSetToken() const
             payload += std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
         }
     }
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(payload.data());
-    const std::uint64_t hash = core::Fnv1a64({bytes, payload.size()});
+    const std::uint64_t hash = core::Fnv1a64(payload);
     return std::format("{}#{:016x}", summary, hash);
 }
 

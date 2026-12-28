@@ -29,6 +29,8 @@ struct GameModuleProbeInfo
 
 [[nodiscard]] std::string DefaultGameModuleFilename(bool android_soname);
 
+class GameModuleSlot;
+
 class LoadedGameModule
 {
 public:
@@ -69,73 +71,94 @@ public:
     Probe(const std::filesystem::path& module_path, const GameModuleHost& host,
           const SharedLibraryOps& ops, std::string& error_out);
 
-    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_descriptor.game; }
+    [[nodiscard]] const Game& GameDescriptor() const noexcept { return Inner().descriptor.game; }
 
     [[nodiscard]] GameTextExporter TextExporter() const noexcept
     {
-        return m_descriptor.export_text;
+        return Inner().descriptor.export_text;
     }
 
-    [[nodiscard]] std::uint32_t ABIVersion() const noexcept { return m_descriptor.abi_version; }
+    [[nodiscard]] std::uint32_t ABIVersion() const noexcept
+    {
+        return Inner().descriptor.abi_version;
+    }
 
-    [[nodiscard]] GameModuleEdition Edition() const noexcept { return m_descriptor.edition; }
+    [[nodiscard]] GameModuleEdition Edition() const noexcept { return Inner().descriptor.edition; }
 
-    [[nodiscard]] const char* ModuleID() const noexcept { return m_descriptor.module_id; }
+    [[nodiscard]] const char* ModuleID() const noexcept { return Inner().descriptor.module_id; }
 
-    [[nodiscard]] const char* ModuleVersion() const noexcept { return m_descriptor.module_version; }
+    [[nodiscard]] const char* ModuleVersion() const noexcept
+    {
+        return Inner().descriptor.module_version;
+    }
 
     [[nodiscard]] const char* ModuleGitCommit() const noexcept
     {
-        return m_descriptor.module_git_commit;
+        return Inner().descriptor.module_git_commit;
     }
 
     [[nodiscard]] const char* ModuleGitCommitFull() const noexcept
     {
-        return m_descriptor.module_git_commit_full;
+        return Inner().descriptor.module_git_commit_full;
     }
 
     [[nodiscard]] const char* DecompGitCommit() const noexcept
     {
-        return m_descriptor.decomp_git_commit;
+        return Inner().descriptor.decomp_git_commit;
     }
 
     [[nodiscard]] const char* DecompGitCommitFull() const noexcept
     {
-        return m_descriptor.decomp_git_commit_full;
+        return Inner().descriptor.decomp_git_commit_full;
     }
 
-    [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_library.Path(); }
+    [[nodiscard]] const std::filesystem::path& Path() const noexcept
+    {
+        return Inner().library.Path();
+    }
 
     [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept
     {
-        return m_library.SourcePath();
+        return Inner().library.SourcePath();
     }
 
 private:
-    void Release() noexcept;
+    friend class GameModuleSlot;
+    explicit LoadedGameModule(LoadedDynamicModule<GameModuleDescriptor> inner) noexcept;
+    explicit LoadedGameModule(const LoadedDynamicModule<GameModuleDescriptor>* view) noexcept;
 
-    DynamicLibrary m_library;
-    GameModuleDescriptor m_descriptor{};
+    [[nodiscard]] const LoadedDynamicModule<GameModuleDescriptor>& Inner() const noexcept
+    {
+        return m_view != nullptr ? *m_view : m_inner;
+    }
+
+    LoadedDynamicModule<GameModuleDescriptor> m_inner;
+    const LoadedDynamicModule<GameModuleDescriptor>* m_view = nullptr;
 };
 
 class GameModuleSlot
 {
 public:
+    using InnerSlot = DynamicModuleSlot<GameModuleHost, GameModuleDescriptor>;
+
     [[nodiscard]] static std::unique_ptr<GameModuleSlot>
     Create(std::filesystem::path source_path, GameModuleHost host, SharedLibraryOps ops,
            std::string& error_out, bool shadow_copy = false);
 
     [[nodiscard]] const LoadedGameModule* Active() const noexcept { return m_active.get(); }
 
-    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
+    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept
+    {
+        return m_slot->SourcePath();
+    }
 
-    [[nodiscard]] std::uint64_t Generation() const noexcept { return m_generation; }
+    [[nodiscard]] std::uint64_t Generation() const noexcept { return m_slot->Generation(); }
 
-    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_active->GameDescriptor(); }
+    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_slot->Active().game; }
 
     [[nodiscard]] GameTextExporter TextExporter() const noexcept
     {
-        return m_active->TextExporter();
+        return m_slot->Active().export_text;
     }
 
     [[nodiscard]] std::unique_ptr<LoadedGameModule>
@@ -149,14 +172,10 @@ public:
     [[nodiscard]] bool TryReload(std::string& error_out);
 
 private:
-    GameModuleSlot(std::filesystem::path source_path, GameModuleHost host, SharedLibraryOps ops,
-                   std::unique_ptr<LoadedGameModule> initial, std::uint64_t generation) noexcept;
+    explicit GameModuleSlot(std::unique_ptr<InnerSlot> slot);
 
-    std::filesystem::path m_source_path;
-    GameModuleHost m_host{};
-    SharedLibraryOps m_ops{};
+    std::unique_ptr<InnerSlot> m_slot;
     std::unique_ptr<LoadedGameModule> m_active;
-    std::uint64_t m_generation = 0U;
 };
 
 }

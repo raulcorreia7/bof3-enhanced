@@ -19,7 +19,9 @@
 #include <format>
 #include <initializer_list>
 #include <iterator>
+#include <list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -146,6 +148,96 @@ std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path
     }
     constexpr PackLimits kLimits{.max_entries = 8192, .max_total_size = kArchiveLimit};
     return PackArchive::Open(path, kLimits);
+}
+
+class PackArchiveHandleCache
+{
+public:
+    std::shared_ptr<const PackArchive> GetOrOpen(const std::filesystem::path& path)
+    {
+        std::error_code ec;
+        const auto st = core::LinkStatus(path, ec);
+        if (ec || !std::filesystem::is_regular_file(st))
+        {
+            return nullptr;
+        }
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size > kArchiveLimit)
+        {
+            return nullptr;
+        }
+        const auto mtime = std::filesystem::last_write_time(path, ec);
+        if (ec)
+        {
+            return nullptr;
+        }
+        const std::string key = path.string();
+        {
+            const std::scoped_lock lock(m_mutex);
+            for (auto it = m_lru.begin(); it != m_lru.end(); ++it)
+            {
+                if (it->key == key)
+                {
+                    if (it->size == size && it->mtime == mtime)
+                    {
+                        m_lru.splice(m_lru.begin(), m_lru, it);
+                        return it->archive;
+                    }
+                    m_lru.erase(it);
+                    break;
+                }
+            }
+        }
+        constexpr PackLimits kLimits{.max_entries = 8192, .max_total_size = kArchiveLimit};
+        auto opened = PackArchive::Open(path, kLimits);
+        if (!opened)
+        {
+            return nullptr;
+        }
+        std::shared_ptr<const PackArchive> shared(std::move(opened));
+        {
+            const std::scoped_lock lock(m_mutex);
+            for (auto it = m_lru.begin(); it != m_lru.end(); ++it)
+            {
+                if (it->key == key)
+                {
+                    m_lru.erase(it);
+                    break;
+                }
+            }
+            if (m_lru.size() >= kCapacity)
+            {
+                m_lru.pop_back();
+            }
+            m_lru.push_front(Entry{
+                .key = key,
+                .size = size,
+                .mtime = mtime,
+                .archive = shared,
+            });
+        }
+        return shared;
+    }
+
+private:
+    static constexpr std::size_t kCapacity = 8U;
+
+    struct Entry
+    {
+        std::string key;
+        std::uintmax_t size = 0U;
+        std::filesystem::file_time_type mtime{};
+        std::shared_ptr<const PackArchive> archive;
+    };
+
+    std::mutex m_mutex;
+    std::list<Entry> m_lru;
+};
+
+std::shared_ptr<const PackArchive> OpenCachedArchive(const std::filesystem::path& path)
+{
+    static PackArchiveHandleCache s_cache;
+    return s_cache.GetOrOpen(path);
 }
 
 } // namespace
@@ -1013,7 +1105,7 @@ constexpr std::size_t kMaxListedAssets = 4096U;
 std::optional<std::string> ReadArchivePackAsset(const std::filesystem::path& archive_path,
                                                 std::string_view rel_path, std::size_t max_bytes)
 {
-    const auto archive = OpenArchive(archive_path);
+    const auto archive = OpenCachedArchive(archive_path);
     if (!archive)
     {
         return std::nullopt;
@@ -1066,7 +1158,7 @@ std::vector<std::string> ListArchivePackAssets(const std::filesystem::path& arch
                                                std::string_view prefix)
 {
     std::vector<std::string> out;
-    const auto archive = OpenArchive(archive_path);
+    const auto archive = OpenCachedArchive(archive_path);
     if (!archive)
     {
         return out;

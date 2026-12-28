@@ -5,6 +5,7 @@
 
 #include "base/fs/fs.h"
 #include "base/math/hash.h"
+#include "base/memory/string_map.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
 #include "engine/assets/asset_cache.h"
@@ -118,8 +119,14 @@ public:
             {
                 if (const auto file = m_source->Find(item.path))
                 {
+                    std::string lower_path = core::LowerAscii(item.path);
+                    const std::string dir = "media/xa/" + lower_path;
+                    for (const std::string& entry : m_vfs->Enumerate(dir))
+                    {
+                        m_xa_overrides.emplace(dir + "/" + entry);
+                    }
                     m_streams.push_back(
-                        {file->lba, item.size / psx::kXaSectorSize, core::LowerAscii(item.path)});
+                        {file->lba, item.size / psx::kXaSectorSize, std::move(lower_path)});
                 }
             }
         }
@@ -128,7 +135,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> XaPcm(std::uint32_t lba,
                                                   std::span<const std::uint8_t> raw) const override
     {
-        if (m_streams.empty() || raw.size() != psx::kRawSectorSize)
+        if (m_xa_overrides.empty() || m_streams.empty() || raw.size() != psx::kRawSectorSize)
         {
             return {};
         }
@@ -144,6 +151,10 @@ public:
             const auto key =
                 std::format("media/xa/{}/{:08x}-{:016x}.s16le", stream.path, lba - stream.first,
                             core::Fnv1a64(raw.last(psx::kXaSectorSize)));
+            if (!m_xa_overrides.contains(key))
+            {
+                return {};
+            }
             if (auto bytes = m_vfs->ReadAll(key, kMaxPcmBytes))
             {
                 return std::move(*bytes);
@@ -344,6 +355,7 @@ private:
     std::set<std::string> m_scanned_archives;
     std::vector<OverrideRange> m_ranges;
     std::vector<XaStream> m_streams;
+    core::memory::StringSet m_xa_overrides;
 };
 
 } // namespace
@@ -900,23 +912,20 @@ std::optional<std::vector<std::uint8_t>> AssetSource::FindEmiOverride(std::strin
                                                                       std::size_t entry,
                                                                       std::size_t max_bytes) const
 {
-    const auto key = EmiOverridePath(archive, entry);
-    if (!key)
+    const auto exact_archive = NormalizePath(archive);
+    if (!exact_archive)
     {
         return std::nullopt;
     }
-    if (auto bytes = ReadAll(*key, max_bytes))
+    const std::string lower_key = std::format("emi/{}/{}", core::LowerAscii(*exact_archive), entry);
+    if (auto bytes = ReadAll(lower_key, max_bytes))
     {
         return bytes;
     }
-    const auto exact_archive = NormalizePath(archive);
-    if (exact_archive)
+    const std::string exact_key = std::format("emi/{}/{}", *exact_archive, entry);
+    if (exact_key != lower_key)
     {
-        const std::string exact_key = std::format("emi/{}/{}", *exact_archive, entry);
-        if (exact_key != *key)
-        {
-            return ReadAll(exact_key, max_bytes);
-        }
+        return ReadAll(exact_key, max_bytes);
     }
     return std::nullopt;
 }

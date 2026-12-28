@@ -159,7 +159,7 @@ void ApplyRendererOption(Options& o, std::span<const char* const> a)
         o.renderer = "vulkan";
         return;
     }
-    if (core::kPlatformMobile &&
+    if (core::kSupportsGlesRenderer &&
         (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
          core::EqualsIgnoreCaseAscii(mode, "gles") || core::EqualsIgnoreCaseAscii(mode, "opengl")))
     {
@@ -171,8 +171,9 @@ void ApplyRendererOption(Options& o, std::span<const char* const> a)
         o.renderer = "software";
         return;
     }
-    o.parse_error = core::kPlatformMobile ? "--renderer expects auto, vulkan, opengles, or software"
-                                          : "--renderer expects auto, vulkan, or software";
+    o.parse_error = core::kSupportsGlesRenderer
+                        ? "--renderer expects auto, vulkan, opengles, or software"
+                        : "--renderer expects auto, vulkan, or software";
 }
 
 void ApplyWidescreenOption(Options& o, std::span<const char* const> a)
@@ -506,8 +507,8 @@ constexpr OptionSpec kOptionSpecs[] = {
          }
      }},
     {"--renderer", "", "--renderer MODE", "Settings",
-     core::kPlatformMobile ? "Select renderer backend (auto, vulkan, opengles, or software)"
-                           : "Select renderer backend (auto, vulkan, or software)",
+     core::kSupportsGlesRenderer ? "Select renderer backend (auto, vulkan, opengles, or software)"
+                                 : "Select renderer backend (auto, vulkan, or software)",
      1, ApplyRendererOption},
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (1..100) with the sound sped up to match; ignored with --vanilla", 1,

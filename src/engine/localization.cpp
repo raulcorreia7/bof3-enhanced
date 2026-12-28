@@ -43,15 +43,12 @@ constexpr int kBitsPerHexDigit = 4;
 
 void HashBytes(std::uint64_t& hash, std::string_view bytes) noexcept
 {
-    hash = core::Fnv1a64Update(hash,
-                               {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
+    hash = core::Fnv1a64Update(hash, bytes);
 }
 
 void HashU64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    std::array<std::uint8_t, sizeof(value)> bytes{};
-    core::WriteInt<std::uint64_t, false>(bytes.data(), value);
-    hash = core::Fnv1a64Update(hash, bytes);
+    hash = core::Fnv1a64UpdateLe64(hash, value);
 }
 
 void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
@@ -266,8 +263,8 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
     {
         return std::nullopt;
     }
-    if (err || !std::filesystem::is_regular_file(status) ||
-        std::filesystem::file_size(path, err) > limit || err)
+    const auto file_size = std::filesystem::file_size(path, err);
+    if (err || !std::filesystem::is_regular_file(status) || file_size > limit)
     {
         core::Log::Warn("localization", "Cannot read {} as a bounded regular file", path.string());
         return std::nullopt;
@@ -278,7 +275,7 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
         core::Log::Warn("localization", "Cannot open {}", path.string());
         return std::nullopt;
     }
-    std::string data(limit + 1U, '\0');
+    std::string data(std::min<std::size_t>(static_cast<std::size_t>(file_size), limit) + 1U, '\0');
     const auto bytes = std::fread(data.data(), 1U, data.size(), file.get());
     if (bytes > limit || std::ferror(file.get()) != 0)
     {

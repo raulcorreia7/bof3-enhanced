@@ -2,6 +2,7 @@
 
 #include "base/log/log.h"
 #include "base/os/os.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>
@@ -143,13 +144,12 @@ void FillInteractionDerived(InteractionRecord& record) noexcept
     {
         return fallback;
     }
-    char* end = nullptr;
-    const unsigned long value = std::strtoul(text, &end, 10);
-    if (end == text || *end != '\0' || value == 0UL)
+    const auto value = core::ParseInt<std::uint64_t>(text);
+    if (!value || *value == 0ULL)
     {
         return fallback;
     }
-    return static_cast<std::uint64_t>(value);
+    return *value;
 }
 
 [[nodiscard]] bool EnvFlagOn(const char* name) noexcept

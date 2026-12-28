@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/video/sdl/scene_lights.h"
 #include "platform/video/sdl/sdl_state.h"
 
 namespace platform::gfx
@@ -460,6 +461,7 @@ struct GPUContext : psx::GPURegisters
     GPUTexScaleCache tex_cache;
     GPUPresentConfig present;
     GPUMotionState motion_state;
+    detail::LightingGatherCache lighting_gather;
 
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {

@@ -9,12 +9,12 @@
 #include "base/os/os.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/cli_options.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 

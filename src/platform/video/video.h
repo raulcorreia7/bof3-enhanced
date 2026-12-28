@@ -334,27 +334,6 @@ enum class GpuFeatureTier : std::uint8_t
     Ultra = 3,
 };
 
-inline constexpr float kDefaultMaxAnisotropy = 8.0F;
-inline constexpr float kMaxAnisotropyLimit = 16.0F;
-
-struct SamplerAnisotropyState
-{
-    bool enabled = false;
-    float max_anisotropy = 1.0F;
-};
-
-[[nodiscard]] constexpr SamplerAnisotropyState
-ResolveSamplerAnisotropy(bool linear_filter, bool device_anisotropy_supported,
-                         float requested_max = kDefaultMaxAnisotropy) noexcept
-{
-    if (!linear_filter || !device_anisotropy_supported || !(requested_max > 1.0F))
-    {
-        return {};
-    }
-    const float clamped = requested_max < kMaxAnisotropyLimit ? requested_max : kMaxAnisotropyLimit;
-    return {.enabled = true, .max_anisotropy = clamped};
-}
-
 struct GpuFeatureCapabilities
 {
     GpuFeatureTier tier = GpuFeatureTier::Standard;
@@ -371,6 +350,13 @@ struct GpuFeatureCapabilities
     std::uint32_t vulkan_api_major = 0U;
     std::uint32_t vulkan_api_minor = 0U;
     VulkanDeviceFeatures device_features{};
+    GpuAdapterClass adapter = GpuAdapterClass::Desktop;
+    bool supports_rg8_target = false;
+
+    [[nodiscard]] constexpr bool UsesSharedMemoryPolicy() const noexcept
+    {
+        return is_handheld_apu || is_low_power_igpu || adapter != GpuAdapterClass::Desktop;
+    }
 };
 
 struct RequestedRenderFeatures
@@ -489,7 +475,7 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
     {
         out.aa_mode = AntiAliasMode::Msaa2x;
     }
-    if ((caps.is_handheld_apu || caps.is_low_power_igpu) && out.post_aa_mode != PostAaMode::None &&
+    if (caps.UsesSharedMemoryPolicy() && out.post_aa_mode != PostAaMode::None &&
         out.aa_mode != AntiAliasMode::Off)
     {
         // Avoid redundant 2x per-sample MSAA shading when post-AA is active on low-power GPUs.
@@ -528,7 +514,6 @@ void SetChromaSmoothing(bool enabled);
 void SetAntiAliasMode(int mode);
 [[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
-void SetTexture3DFilter(int mode);
 void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;

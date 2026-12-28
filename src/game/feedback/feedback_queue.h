@@ -192,6 +192,7 @@ extern "C"
     } Bof3FeedbackEvent;
 
     void Bof3FeedbackSetEnabled(uint32_t mask);
+    uint32_t Bof3FeedbackEnabledMask(void);
     void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity);
     void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style);
     void Bof3FeedbackPushRich(const Bof3FeedbackEvent* ev);

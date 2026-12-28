@@ -117,34 +117,15 @@ void AppendSfxClips(std::vector<std::uint8_t>& buf,
 
 struct Reader
 {
-    std::span<const std::uint8_t> data;
-    std::size_t pos = 0U;
+    core::ByteReader cursor;
 
-    template <typename T> bool ReadLe(T& out) noexcept
-    {
-        if (pos + sizeof(T) > data.size())
-        {
-            return false;
-        }
-        out = core::ReadInt<T, false>(data.data() + pos);
-        pos += sizeof(T);
-        return true;
-    }
+    explicit Reader(std::span<const std::uint8_t> bytes) noexcept : cursor(bytes) {}
 
-    bool ReadU32(std::uint32_t& out) noexcept { return ReadLe(out); }
+    bool ReadU32(std::uint32_t& out) noexcept { return cursor.ReadLe(out); }
 
-    bool ReadU64(std::uint64_t& out) noexcept { return ReadLe(out); }
+    bool ReadU64(std::uint64_t& out) noexcept { return cursor.ReadLe(out); }
 
-    bool ReadF32(float& out) noexcept
-    {
-        std::uint32_t bits = 0U;
-        if (!ReadU32(bits))
-        {
-            return false;
-        }
-        out = std::bit_cast<float>(bits);
-        return true;
-    }
+    bool ReadF32(float& out) noexcept { return cursor.ReadF32Le(out); }
 
     bool ReadUvRect(runtime::SkinUvRect& r) noexcept
     {
@@ -161,8 +142,8 @@ struct Reader
     {
         std::uint8_t bx = 0U;
         std::uint8_t pad = 0U;
-        const bool ok =
-            ReadUvRect(g.uv) && ReadLe(bx) && ReadLe(g.advance) && ReadLe(g.ink_w) && ReadLe(pad);
+        const bool ok = ReadUvRect(g.uv) && cursor.ReadLe(bx) && cursor.ReadLe(g.advance) &&
+                        cursor.ReadLe(g.ink_w) && cursor.ReadLe(pad);
         g.bearing_x = static_cast<std::int8_t>(bx);
         return ok;
     }
@@ -194,12 +175,12 @@ struct Reader
             clip.pcm.resize(count);
             for (std::uint32_t i = 0U; i < count; ++i)
             {
-                std::uint16_t raw = 0U;
-                if (!ReadLe(raw))
+                std::int16_t sample = 0;
+                if (!cursor.ReadLe(sample))
                 {
                     return false;
                 }
-                clip.pcm[i] = static_cast<std::int16_t>(raw);
+                clip.pcm[i] = sample;
             }
         }
         return true;
@@ -318,7 +299,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     {
         return false;
     }
-    Reader rd{.data = *bytes};
+    Reader rd(*bytes);
     std::uint32_t magic = 0U;
     std::uint32_t version = 0U;
     std::uint64_t hash = 0U;
@@ -336,12 +317,16 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     tmp.height = static_cast<int>(h);
     tmp.source_hash = hash;
     const auto pixel_bytes = runtime::CheckedSkinRgbaBytes(tmp.width, tmp.height);
-    if (!pixel_bytes || !ReadSkinMetadata(rd, tmp) || *pixel_bytes != bytes->size() - rd.pos)
+    if (!pixel_bytes || !ReadSkinMetadata(rd, tmp) || *pixel_bytes != rd.cursor.Remaining())
     {
         return false;
     }
-    const auto pixels = rd.data.subspan(rd.pos);
-    tmp.rgba = std::vector<std::uint8_t>(pixels.begin(), pixels.end());
+    const auto pixels = rd.cursor.Take(*pixel_bytes);
+    if (!pixels)
+    {
+        return false;
+    }
+    tmp.rgba = std::vector<std::uint8_t>(pixels->begin(), pixels->end());
     if (!tmp.Valid())
     {
         return false;

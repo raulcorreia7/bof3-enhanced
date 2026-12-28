@@ -46,18 +46,34 @@ bof3_add_library(
         input/touch_pad.h
         window/shared_library.h
         window/update_process.h
+        video/gpu_adapter.h
         video/ui2d_sdl3.h
     PUBLIC_LIBS core platform_api
     PRIVATE_LIBS psx_backend_headers SDL3::SDL3
 )
+if(ANDROID)
+    target_sources(
+        host_io
+        PRIVATE
+            window/bundled_packs_android.cpp
+            window/host_os_android.cpp
+            window/shared_library_android.cpp
+    )
+else()
+    target_sources(
+        host_io
+        PRIVATE
+            window/bundled_packs_stub.cpp
+            window/host_os_desktop.cpp
+            window/shared_library_default.cpp
+    )
+endif()
 if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
     bof3_add_library(
         net_http
         SOURCES
-            net/curl_process.cpp
             net/http_client.cpp
-            net/http_client_os.cpp
             net/transport.cpp
         HEADERS
             net/http_client.h
@@ -66,14 +82,21 @@ if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
         PRIVATE_LIBS SDL3::SDL3
     )
     if(WIN32)
+        target_sources(net_http PRIVATE net/http_win32.cpp)
         target_link_libraries(net_http PRIVATE winhttp)
-    endif()
-    if(BOF3_USE_LIBCURL AND NOT ANDROID AND NOT WIN32 AND NOT EMSCRIPTEN)
-        find_package(CURL QUIET)
-        if(CURL_FOUND)
-            target_sources(net_http PRIVATE net/transport_curl.cpp)
-            target_link_libraries(net_http PRIVATE CURL::libcurl)
-            target_compile_definitions(net_http PUBLIC BOF3_HAVE_LIBCURL=1)
+    else()
+        target_sources(net_http PRIVATE net/curl_process_posix.cpp net/http_curl_cli.cpp)
+        set(_bof3_use_libcurl FALSE)
+        if(BOF3_USE_LIBCURL AND NOT ANDROID AND NOT EMSCRIPTEN)
+            find_package(CURL QUIET)
+            if(CURL_FOUND)
+                set(_bof3_use_libcurl TRUE)
+                target_sources(net_http PRIVATE net/transport_curl.cpp)
+                target_link_libraries(net_http PRIVATE CURL::libcurl)
+            endif()
+        endif()
+        if(NOT _bof3_use_libcurl)
+            target_sources(net_http PRIVATE net/http_post_curl_cli.cpp)
         endif()
     endif()
 endif()
@@ -130,6 +153,7 @@ bof3_add_library(
         video/sdl/busy.cpp
         video/sdl/device.cpp
         video/sdl/draw.cpp
+        video/sdl/gpu_caps.cpp
         video/sdl/motion.cpp
         video/sdl/packets.cpp
         video/sdl/present.cpp
@@ -161,6 +185,18 @@ bof3_add_library(
     PUBLIC_LIBS host_io psx
     PRIVATE_LIBS psx_backend_headers psx_spv tomlpp SDL3::SDL3
 )
+if(ANDROID OR IOS OR EMSCRIPTEN)
+    target_sources(video_sdl PRIVATE video/shader_compiler_stub.cpp)
+else()
+    target_sources(video_sdl PRIVATE video/shader_compiler_desktop.cpp)
+endif()
+if(WIN32)
+    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_win32.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_linux.cpp)
+else()
+    target_sources(video_sdl PRIVATE video/sdl/gpu_busy_stub.cpp)
+endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(video_sdl PRIVATE video/mpeg1.cpp)
     target_compile_definitions(video_sdl PUBLIC ENGINE_MOD_STORE_HTTP=1)

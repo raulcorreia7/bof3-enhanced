@@ -63,15 +63,18 @@ struct MemCardListCache
     std::vector<MemCardEntry> entries;
 };
 
-MemCardListCache& CardListCache()
+MemCardListCache& CardListCache(OverlayState& ov)
 {
-    static MemCardListCache s_cache;
-    return s_cache;
+    if (!ov.memcard_cache)
+    {
+        ov.memcard_cache = std::make_shared<MemCardListCache>();
+    }
+    return *static_cast<MemCardListCache*>(ov.memcard_cache.get());
 }
 
-void InvalidateCardListCache() noexcept
+void InvalidateCardListCache(OverlayState& ov) noexcept
 {
-    MemCardListCache& cache = CardListCache();
+    MemCardListCache& cache = CardListCache(ov);
     cache.valid = false;
     cache.files.clear();
     cache.entries.clear();
@@ -135,10 +138,10 @@ void RebuildCardEntries(MemCardListCache& cache, std::string slot1, std::string 
     cache.valid = true;
 }
 
-const std::vector<MemCardEntry>& ListMemoryCardImages(const std::filesystem::path& dir,
-                                                      const Settings& st)
+const std::vector<MemCardEntry>&
+ListMemoryCardImages(OverlayState& ov, const std::filesystem::path& dir, const Settings& st)
 {
-    MemCardListCache& cache = CardListCache();
+    MemCardListCache& cache = CardListCache(ov);
     std::string slot1 = psx::DiskCardStore::NormalizeCardName(0, st.memcard_slot1);
     std::string slot2 = psx::DiskCardStore::NormalizeCardName(1, st.memcard_slot2);
     bool changed = !cache.valid || cache.slot1 != slot1 || cache.slot2 != slot2;
@@ -221,7 +224,7 @@ void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const st
     const bool ok = core::WriteFileAtomic(dir / name, data);
     if (ok)
     {
-        InvalidateCardListCache();
+        InvalidateCardListCache(ov);
     }
     PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : ui::kDanger);
 }
@@ -285,7 +288,7 @@ void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Setting
         }
         return;
     }
-    InvalidateCardListCache();
+    InvalidateCardListCache(ov);
     st.memcard_slot1 = st.memcard_slot1 == name ? "card1.mcr" : st.memcard_slot1;
     st.memcard_slot2 = st.memcard_slot2 == name ? "card2.mcr" : st.memcard_slot2;
     SaveCurrentSettings(ov);
@@ -396,7 +399,7 @@ void BuildMemoryCardsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     const std::filesystem::path dir =
         !ov.cfg.host.save_dir.empty() ? ov.cfg.host.save_dir : OverlayDataDir(ov);
-    const std::vector<MemCardEntry>& cards = ListMemoryCardImages(dir, st);
+    const std::vector<MemCardEntry>& cards = ListMemoryCardImages(ov, dir, st);
     AppendMemoryCardSlotRows(builder, st, cards);
     AppendMemoryCardCreateRows(ov, builder, dir, st);
     AppendMemoryCardDeleteRows(ov, builder, dir, st, cards);

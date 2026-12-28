@@ -203,13 +203,15 @@ private:
     {
         if (const auto existing = m_index.find(key); existing != m_index.end())
         {
-            m_bytes_used -= m_lru.At(existing->second).bytes;
-            m_lru.Erase(existing->second);
+            const std::uint32_t old_slot = existing->second;
+            m_bytes_used -= m_lru.At(old_slot).bytes;
+            m_index.erase(existing);
+            m_lru.Erase(old_slot);
             EvictForLocked(size, 1U);
-            const std::uint32_t slot = m_lru.EmplaceFront(
-                Entry{.key = existing->first, .payload = std::move(payload), .bytes = size});
+            const std::uint32_t slot =
+                m_lru.EmplaceFront(Entry{.key = key, .payload = std::move(payload), .bytes = size});
             m_lru.Touch(slot);
-            existing->second = slot;
+            m_index.emplace(std::move(key), slot);
             m_bytes_used += size;
             return;
         }

@@ -11,6 +11,7 @@
 #include "base/math/hash.h"
 #include "base/os/os.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/digest_log.h"
 #include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
@@ -31,7 +32,6 @@
 #include "platform/window/frame_pacer.h"
 #include "platform/window/host.h"
 #include "platform/window/update_process.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
@@ -1641,7 +1641,8 @@ void CheckDigestLogAndFnv()
     constexpr std::uint64_t kEmptyFnv = 0xcbf29ce484222325ULL;
     constexpr std::uint64_t kFoobarFnv = 0x85944171f73967e8ULL;
     constexpr std::array<std::uint8_t, 6> kFoobar = {'f', 'o', 'o', 'b', 'a', 'r'};
-    CHECK((core::Fnv1a64({}) == kEmptyFnv && core::Fnv1a64(kFoobar) == kFoobarFnv));
+    CHECK((core::Fnv1a64(std::span<const std::uint8_t>{}) == kEmptyFnv &&
+           core::Fnv1a64(kFoobar) == kFoobarFnv));
 
     std::array<std::uint8_t, 16> ram{};
     std::array<std::uint8_t, 8> scratch{};
@@ -2099,21 +2100,37 @@ void CheckUIScaleSettingsRoundTrip()
 
     Settings defaults{};
     CHECK(defaults.ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_scale_x_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_scale_y_percent == kDefaultUIScalePercent);
+    CHECK(defaults.ui_font_scale_percent == kDefaultUIScalePercent);
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 125\n";
-    CHECK(ReadSettings(file).ui_scale_percent == 125);
+    const Settings migrated = ReadSettings(file);
+    CHECK(migrated.ui_scale_percent == 125);
+    CHECK(migrated.ui_scale_x_percent == 125);
+    CHECK(migrated.ui_scale_y_percent == 125);
+    CHECK(migrated.ui_font_scale_percent == 125);
     Settings scaled{};
-    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=135"));
-    CHECK(scaled.ui_scale_percent == 135);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_x=120"));
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_y=90"));
+    CHECK(ApplySettingAssignment(scaled, "video.ui_font_scale=135"));
     CHECK(SaveSettings(file, scaled));
-    CHECK(ReadSettings(file).ui_scale_percent == 135);
+    const Settings reloaded = ReadSettings(file);
+    CHECK(reloaded.ui_scale_x_percent == 120);
+    CHECK(reloaded.ui_scale_y_percent == 90);
+    CHECK(reloaded.ui_font_scale_percent == 135);
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 50\n";
     CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(fs::exists(fs::path(file.string() + ".bak")));
     std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 300\n";
     CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
     CHECK(ApplySettingAssignment(scaled, "video.ui_scale=50"));
     CHECK(scaled.ui_scale_percent == kMinUIScalePercent);
     CHECK(ApplySettingAssignment(scaled, "video.ui_scale=300"));
     CHECK(scaled.ui_scale_percent == kMaxUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_x=25"));
+    CHECK(scaled.ui_scale_x_percent == kHardMinUIAxisScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale_y=250"));
+    CHECK(scaled.ui_scale_y_percent == kHardMaxUIAxisScalePercent);
     fs::remove_all(folder);
 }
 

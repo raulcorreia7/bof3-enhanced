@@ -1195,9 +1195,10 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     const UIFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float f = gs ? (kConsoleGameGlyphBaseH * sf) : c.Px(kFontPx);
-    const float m = c.Px(kConsoleMarginPx);
-    const float pad = gs ? (sf * 10.0F) : c.Px(kPadPx);
+    const float f = gs ? std::max(kConsoleGameGlyphBaseH, c.FontPx(kConsoleGameGlyphBaseH * 2.0F))
+                       : c.FontPx(kFontPx);
+    const float m = c.PxX(kConsoleMarginPx);
+    const float pad = gs ? (sf * 10.0F) : c.PxY(kPadPx);
     const float radius = f * kConsoleRadiusFrac;
     const Rect safe = fr.Safe();
     const float h = std::max(f * kMinConsoleEm, safe.H() * kConsoleHeightFrac);

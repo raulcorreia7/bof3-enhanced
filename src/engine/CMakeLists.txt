@@ -170,6 +170,11 @@ if(ENHANCED_HAS_PHYSFS)
         target_include_directories(engine_core SYSTEM PRIVATE "${PHYSFS_INCLUDE_DIR}")
     endif()
     target_sources(engine_core PRIVATE assets/asset_source_physfs.cpp)
+    if(ANDROID)
+        target_sources(engine_core PRIVATE assets/asset_source_physfs_android.cpp)
+    else()
+        target_sources(engine_core PRIVATE assets/asset_source_physfs_default.cpp)
+    endif()
     target_compile_definitions(engine_core PRIVATE ENGINE_HAS_PHYSFS=1)
 else()
     target_sources(engine_core PRIVATE assets/asset_source_fallback.cpp)
@@ -179,9 +184,14 @@ if(TARGET stb_image)
     target_compile_definitions(engine_core PRIVATE ENGINE_HAS_STB_IMAGE=1)
 endif()
 if(ENHANCED_HAS_SDL)
+    target_sources(
+        engine_core
+        PRIVATE diagnostics/digest_log.cpp
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${PROJECT_SOURCE_DIR}/src" FILES diagnostics/digest_log.h
+    )
     target_link_libraries(
         engine_core
-        PUBLIC video_sdl host_io digest_log
+        PUBLIC video_sdl host_io
         PRIVATE stb post_filters tex_upscale
     )
     target_compile_definitions(engine_core PUBLIC ENGINE_HAS_SDL=1)

@@ -22,6 +22,8 @@ extern "C"
 
     const DataTable* DataTables_Find(uint16_t row);
     int DataTables_Apply(const ModHost* host, const DataTable* table);
+    void DataTables_Restore(const DataTable* table);
+    void DataTables_RestoreAll(void);
 
 #ifdef __cplusplus
 }

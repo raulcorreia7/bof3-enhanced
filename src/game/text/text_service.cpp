@@ -21,7 +21,12 @@ static_assert(bof3::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace bof3
@@ -68,22 +73,71 @@ public:
         {
             return;
         }
-        const auto bytes = m_disc.ReadFile(path);
-        std::vector<EmiTocEntry> toc;
-        if (bytes && ParseEmiToc(*bytes, toc) && item.entry < toc.size() &&
-            toc[item.entry].load_arg == item.base && toc[item.entry].size == item.size)
+        const auto* cached = ReadCachedArchive(path);
+        if (cached != nullptr && item.entry < cached->toc.size() &&
+            cached->toc[item.entry].load_arg == item.base &&
+            cached->toc[item.entry].size == item.size)
         {
-            m_runtime.Load(path, *bytes, item.entry);
+            m_runtime.Load(path, cached->bytes, item.entry);
         }
     }
 
     TextRuntime& Runtime() { return m_runtime; }
 
 private:
+    struct CachedArchive
+    {
+        std::string path;
+        std::vector<std::uint8_t> bytes;
+        std::vector<EmiTocEntry> toc;
+    };
+
+    static constexpr std::size_t kMaxCachedArchives = 8U;
+    static constexpr std::size_t kMaxCachedBytes = 8UZ * 1024UZ * 1024UZ;
+
+    const CachedArchive* ReadCachedArchive(std::string_view path)
+    {
+        if (const auto it = m_cache_index.find(std::string(path)); it != m_cache_index.end())
+        {
+            m_cache_lru.splice(m_cache_lru.begin(), m_cache_lru, it->second);
+            return &(*it->second);
+        }
+        auto bytes = m_disc.ReadFile(path);
+        if (!bytes)
+        {
+            return nullptr;
+        }
+        std::vector<EmiTocEntry> toc;
+        if (!ParseEmiToc(*bytes, toc))
+        {
+            return nullptr;
+        }
+        const std::size_t entry_bytes = bytes->size();
+        while (!m_cache_lru.empty() && (m_cache_lru.size() >= kMaxCachedArchives ||
+                                        m_cached_bytes + entry_bytes > kMaxCachedBytes))
+        {
+            const auto& victim = m_cache_lru.back();
+            m_cached_bytes -= victim.bytes.size();
+            m_cache_index.erase(victim.path);
+            m_cache_lru.pop_back();
+        }
+        m_cache_lru.push_front(CachedArchive{
+            .path = std::string(path),
+            .bytes = std::move(*bytes),
+            .toc = std::move(toc),
+        });
+        m_cached_bytes += m_cache_lru.front().bytes.size();
+        m_cache_index.emplace(m_cache_lru.front().path, m_cache_lru.begin());
+        return &m_cache_lru.front();
+    }
+
     psx::IDiscSource& m_disc;
     psx::DiscCatalog m_catalog;
     runtime::TextOutput& m_output;
     TextRuntime m_runtime;
+    std::list<CachedArchive> m_cache_lru;
+    std::unordered_map<std::string, std::list<CachedArchive>::iterator> m_cache_index;
+    std::size_t m_cached_bytes = 0U;
 };
 
 std::int64_t TextValue(TextPresentation* presentation, int id, std::int64_t fallback,
@@ -190,7 +244,10 @@ bool TryDispatchTextValue(TextPresentation* presentation, int id, std::int64_t f
     {
         return false;
     }
-    out = TextValue(presentation, id, fallback, args);
+    std::va_list copy;
+    va_copy(copy, args);
+    out = TextValue(presentation, id, fallback, copy);
+    va_end(copy);
     return true;
 }
 
@@ -200,7 +257,10 @@ bool TryDispatchTextEvent(TextPresentation* presentation, int id, std::va_list a
     {
         return false;
     }
-    out = TextEvent(presentation, id, args);
+    std::va_list copy;
+    va_copy(copy, args);
+    out = TextEvent(presentation, id, copy);
+    va_end(copy);
     return true;
 }
 }

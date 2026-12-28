@@ -56,6 +56,7 @@ public:
     virtual bool WindowSizeInPixels(WindowHandle window, int& width,
                                     int& height) const noexcept = 0;
     [[nodiscard]] virtual float WindowDisplayScale(WindowHandle window) const noexcept = 0;
+    [[nodiscard]] virtual int DisplayHeight(WindowHandle window) const noexcept = 0;
     virtual void SetWindowSize(WindowHandle window, int width, int height) const = 0;
     [[nodiscard]] virtual TextureFormat
     SwapchainTextureFormat(GpuDeviceHandle device, WindowHandle window) const noexcept = 0;

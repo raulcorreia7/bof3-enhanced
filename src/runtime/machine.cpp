@@ -139,11 +139,8 @@ std::uint64_t& ResidentImageIDCache() noexcept
 std::uint64_t HashBuildID(std::string_view build_id) noexcept
 {
     constexpr std::string_view kBuildIdTag = "build-id:";
-    std::uint64_t hash = core::Fnv1a64Update(
-        core::kFnv1a64OffsetBasis,
-        {reinterpret_cast<const std::uint8_t*>(kBuildIdTag.data()), kBuildIdTag.size()});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(build_id.data()), build_id.size()});
+    std::uint64_t hash = core::Fnv1a64Update(core::kFnv1a64OffsetBasis, kBuildIdTag);
+    hash = core::Fnv1a64Update(hash, build_id);
     return hash != 0U ? hash : 1U;
 }
 
@@ -186,13 +183,9 @@ bool HashBinaryIdentity(const std::filesystem::path& path, std::uint64_t& out) n
         read_count = std::fread(header.data(), 1U, sample_bytes, in.get());
     }
     constexpr std::string_view kMetaTag = "meta-hdr:";
-    std::uint64_t hash = core::Fnv1a64Update(
-        core::kFnv1a64OffsetBasis,
-        {reinterpret_cast<const std::uint8_t*>(kMetaTag.data()), kMetaTag.size()});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(&file_size), sizeof(file_size)});
-    hash = core::Fnv1a64Update(
-        hash, {reinterpret_cast<const std::uint8_t*>(&mtime_ticks), sizeof(mtime_ticks)});
+    std::uint64_t hash = core::Fnv1a64Update(core::kFnv1a64OffsetBasis, kMetaTag);
+    hash = core::Fnv1a64Update(hash, core::AsBytes(file_size));
+    hash = core::Fnv1a64Update(hash, core::AsBytes(mtime_ticks));
     hash = core::Fnv1a64Update(hash, {header.data(), read_count});
     out = hash != 0U ? hash : 1U;
     return true;
@@ -223,8 +216,7 @@ std::uint64_t ResidentImageID() noexcept
         {
             return 0U;
         }
-        id = core::Fnv1a64Update(
-            id, {reinterpret_cast<const std::uint8_t*>(&mod_hash), sizeof(mod_hash)});
+        id = core::Fnv1a64Update(id, core::AsBytes(mod_hash));
         if (id == 0U)
         {
             id = 1U;
@@ -243,26 +235,22 @@ ResidentStateGuard ComputeResidentGuard(std::span<const StateRegion> regions,
         return {};
     }
     const auto ptr_width = static_cast<std::uint64_t>(sizeof(void*));
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&ptr_width), sizeof(ptr_width)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(ptr_width));
     const auto count = static_cast<std::uint64_t>(regions.size());
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&count), sizeof(count)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(count));
     for (const StateRegion& region : regions)
     {
         const auto sz = static_cast<std::uint64_t>(region.ResolvedSize());
-        layout_hash = core::Fnv1a64Update(layout_hash,
-                                          {reinterpret_cast<const std::uint8_t*>(&sz), sizeof(sz)});
+        layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(sz));
     }
     const auto span_count = static_cast<std::uint64_t>(pointers.size());
-    layout_hash = core::Fnv1a64Update(
-        layout_hash, {reinterpret_cast<const std::uint8_t*>(&span_count), sizeof(span_count)});
+    layout_hash = core::Fnv1a64Update(layout_hash, core::AsBytes(span_count));
     for (const StatePointerSpan& span : pointers)
     {
         const std::array<std::uint32_t, 5> fields = {span.region_index, span.base_offset,
                                                      span.stride, span.count, span.gpu_tag};
-        layout_hash = core::Fnv1a64Update(
-            layout_hash, {reinterpret_cast<const std::uint8_t*>(fields.data()), sizeof(fields)});
+        layout_hash =
+            core::Fnv1a64Update(layout_hash, core::AsBytes(std::span<const std::uint32_t>(fields)));
     }
     return ResidentStateGuard{.build_id = layout_hash, .reloc_version = kResidentRelocVersion};
 }
@@ -1282,6 +1270,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::memory::Arena& arena,
                                             std::span<const std::uint8_t>& out_view,
                                             bool skip_crc) const
 {
+    psx::DrainSPUWorker();
     out_view = {};
     if (!CanSnapshot() || (m_impl->game.has_resume_sites && !psx::CurrentResumeSites()))
     {
@@ -1388,6 +1377,7 @@ constexpr RngMode ResolveRestoredRngMode(psx::RngBackend backend, RngMode curren
 
 psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
 {
+    psx::DrainSPUWorker();
     if (!CanSnapshot())
     {
         return psx::SnapshotError::NotAtBoundary;
@@ -1497,14 +1487,34 @@ const core::memory::IMemoryView& LiveMemoryView() noexcept
         [[nodiscard]] std::size_t Read(std::uint32_t address,
                                        std::span<std::uint8_t> out) const noexcept override
         {
-            for (std::size_t i = 0U; i < out.size(); ++i)
+            std::size_t offset = 0U;
+            while (offset < out.size())
             {
-                const std::uint8_t* ptr = ResolveHostByte(address + static_cast<std::uint32_t>(i));
+                const std::uint32_t cur = address + static_cast<std::uint32_t>(offset);
+                const std::uint8_t* ptr = ResolveHostByte(cur);
                 if (ptr == nullptr)
                 {
                     return 0U;
                 }
-                out[i] = *ptr;
+                std::size_t chunk = 1U;
+                const std::size_t remaining = out.size() - offset;
+                if (cur >= psx::kArenaRangeBase && cur < psx::kArenaRangeEnd)
+                {
+                    chunk =
+                        std::min(remaining, static_cast<std::size_t>(psx::kArenaRangeEnd - cur));
+                }
+                else
+                {
+                    constexpr std::uint32_t kGuestRamBase = 0x80000000U;
+                    const std::size_t low_size = psx::ConsoleLowGuestRam().size();
+                    if (cur >= kGuestRamBase && cur - kGuestRamBase < low_size)
+                    {
+                        chunk = std::min(remaining,
+                                         low_size - static_cast<std::size_t>(cur - kGuestRamBase));
+                    }
+                }
+                std::memcpy(out.data() + offset, ptr, chunk);
+                offset += chunk;
             }
             return out.size();
         }

@@ -87,6 +87,8 @@ struct DevRoomRuntime
     Fsm& fsm = state.fsm;
     PendingAction pending{};
     int active_bgm_id = 1;
+    std::size_t scene_script_bytes = 0;
+    bool registry_dirty = false;
 };
 
 struct CatalogEnemy
@@ -165,6 +167,9 @@ void SetDevRoomEnabled(bool enabled);
 
 // ---- World map, NPCs, stations, HUD (dev_room_world.cpp) ---------------------
 
+[[nodiscard]] bool CycleStageWeather(int x, int y, char* result, std::size_t cap);
+[[nodiscard]] bool ChallengeSanctuaryBoss(int encounter, int area);
+[[nodiscard]] bool LaunchSanctuaryGroup(int formation);
 void ClearSpawnedDevRoomNpcs();
 void SyncDevRoomNpcs(int room_id);
 void EnforceDevRoomBounds();
@@ -183,6 +188,9 @@ void BindWorldServices(runtime::DevRoom& services);
 
 [[nodiscard]] std::optional<ScriptedEncounterRef> ScriptedCatalogEntry(int encounter) noexcept;
 [[nodiscard]] bool LoadEncounterBlockIntoRam(int area);
+[[nodiscard]] bool LoadSanctuaryArt(int room);
+[[nodiscard]] bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* result,
+                                         std::size_t cap);
 void ClearCatalogCaches();
 void ResetPartySnapshot();
 void SavePartySnapshotIfNeeded();

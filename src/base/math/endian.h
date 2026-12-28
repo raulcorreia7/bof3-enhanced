@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace core
@@ -91,6 +92,15 @@ template <std::unsigned_integral T, bool BigEndian>
     return ReadInt<std::uint16_t, true>(bytes);
 }
 
+[[nodiscard]] constexpr std::uint32_t ReadBe24(const std::uint8_t* bytes) noexcept
+{
+    constexpr unsigned kShiftHi = 16U;
+    constexpr unsigned kShiftMid = 8U;
+    return (static_cast<std::uint32_t>(bytes[0]) << kShiftHi) |
+           (static_cast<std::uint32_t>(bytes[1]) << kShiftMid) |
+           static_cast<std::uint32_t>(bytes[2]);
+}
+
 [[nodiscard]] constexpr std::uint32_t ReadBe32(const std::uint8_t* bytes) noexcept
 {
     return ReadInt<std::uint32_t, true>(bytes);
@@ -100,6 +110,28 @@ template <std::unsigned_integral T, bool BigEndian>
 TryReadLe32(std::span<const std::uint8_t> bytes, std::size_t offset = 0) noexcept
 {
     return TryReadInt<std::uint32_t, false>(bytes, offset);
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+[[nodiscard]] constexpr T ReadLe(const std::uint8_t* bytes) noexcept
+{
+    using U = std::make_unsigned_t<T>;
+    return std::bit_cast<T>(ReadInt<U, false>(bytes));
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+[[nodiscard]] constexpr std::optional<T> TryReadLe(std::span<const std::uint8_t> bytes,
+                                                   std::size_t offset = 0) noexcept
+{
+    using U = std::make_unsigned_t<T>;
+    const auto raw = TryReadInt<U, false>(bytes, offset);
+    if (!raw)
+    {
+        return std::nullopt;
+    }
+    return std::bit_cast<T>(*raw);
 }
 
 constexpr void WriteLe16(std::uint8_t* out, std::uint16_t value) noexcept
@@ -112,12 +144,132 @@ constexpr void WriteLe32(std::uint8_t* out, std::uint32_t value) noexcept
     WriteInt<std::uint32_t, false>(out, value);
 }
 
-template <std::unsigned_integral T> void AppendLe(std::vector<std::uint8_t>& out, T value)
+constexpr void WriteLe64(std::uint8_t* out, std::uint64_t value) noexcept
+{
+    WriteInt<std::uint64_t, false>(out, value);
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+constexpr void WriteLe(std::uint8_t* out, T value) noexcept
+{
+    using U = std::make_unsigned_t<T>;
+    WriteInt<U, false>(out, std::bit_cast<U>(value));
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+void AppendLe(std::vector<std::uint8_t>& out, T value)
 {
     std::array<std::uint8_t, sizeof(T)> bytes{};
-    WriteInt<T, false>(bytes.data(), value);
+    WriteLe<T>(bytes.data(), value);
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
+
+class ByteReader
+{
+public:
+    constexpr explicit ByteReader(std::span<const std::uint8_t> data) noexcept : m_data(data) {}
+
+    constexpr ByteReader(const std::uint8_t* data, std::size_t size) noexcept : m_data(data, size)
+    {
+    }
+
+    [[nodiscard]] constexpr std::size_t Size() const noexcept { return m_data.size(); }
+
+    [[nodiscard]] constexpr std::size_t Position() const noexcept { return m_pos; }
+
+    [[nodiscard]] constexpr std::size_t Remaining() const noexcept { return m_data.size() - m_pos; }
+
+    [[nodiscard]] constexpr bool Empty() const noexcept { return m_pos >= m_data.size(); }
+
+    [[nodiscard]] constexpr bool Skip(std::size_t count) noexcept
+    {
+        if (Remaining() < count)
+        {
+            return false;
+        }
+        m_pos += count;
+        return true;
+    }
+
+    template <std::integral T>
+        requires(!std::same_as<std::remove_cv_t<T>, bool>)
+    [[nodiscard]] constexpr bool ReadLe(T& out) noexcept
+    {
+        if (Remaining() < sizeof(T))
+        {
+            return false;
+        }
+        out = core::ReadLe<T>(m_data.data() + m_pos);
+        m_pos += sizeof(T);
+        return true;
+    }
+
+    template <std::integral T>
+        requires(!std::same_as<std::remove_cv_t<T>, bool>)
+    [[nodiscard]] constexpr std::optional<T> ReadLe() noexcept
+    {
+        T value{};
+        if (!ReadLe(value))
+        {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+    [[nodiscard]] constexpr bool ReadF32Le(float& out) noexcept
+    {
+        std::uint32_t bits = 0U;
+        if (!ReadLe(bits))
+        {
+            return false;
+        }
+        out = std::bit_cast<float>(bits);
+        return true;
+    }
+
+    [[nodiscard]] constexpr bool ReadF64Le(double& out) noexcept
+    {
+        std::uint64_t bits = 0ULL;
+        if (!ReadLe(bits))
+        {
+            return false;
+        }
+        out = std::bit_cast<double>(bits);
+        return true;
+    }
+
+    [[nodiscard]] bool ReadBytes(void* dst, std::size_t count) noexcept
+    {
+        if (Remaining() < count)
+        {
+            return false;
+        }
+        if (count > 0U)
+        {
+            std::memcpy(dst, m_data.data() + m_pos, count);
+        }
+        m_pos += count;
+        return true;
+    }
+
+    [[nodiscard]] constexpr std::optional<std::span<const std::uint8_t>>
+    Take(std::size_t count) noexcept
+    {
+        if (Remaining() < count)
+        {
+            return std::nullopt;
+        }
+        const std::span<const std::uint8_t> slice = m_data.subspan(m_pos, count);
+        m_pos += count;
+        return slice;
+    }
+
+private:
+    std::span<const std::uint8_t> m_data{};
+    std::size_t m_pos = 0U;
+};
 
 inline void CopyLe16ToNative(std::span<const std::uint8_t> src_le,
                              std::span<std::uint16_t> dst) noexcept

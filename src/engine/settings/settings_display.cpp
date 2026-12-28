@@ -151,11 +151,15 @@ constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
     {"detailed", "Detailed", kMetricsHUDDetailed},
 }};
 
-constexpr std::array<ChoiceOption, 3> kBattleOcclusionChoices = {{
+constexpr std::array<ChoiceOption, 6> kBattleOcclusionChoices = {{
     {"off", "Off", static_cast<int>(platform::gfx::BattleOcclusionMode::Off)},
     {"silhouette", "Silhouette", static_cast<int>(platform::gfx::BattleOcclusionMode::Silhouette)},
     {"translucent", "Translucent",
      static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent)},
+    {"contour", "Contour", static_cast<int>(platform::gfx::BattleOcclusionMode::Contour)},
+    {"watercolor", "Watercolor", static_cast<int>(platform::gfx::BattleOcclusionMode::Watercolor)},
+    {"soft_window", "Soft Window",
+     static_cast<int>(platform::gfx::BattleOcclusionMode::SoftWindow)},
 }};
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -448,7 +452,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .section = "video",
         .key = "pixel_art_smoothing",
         .menu_page = SettingPage::Display,
-        .menu_tier = SettingTier::Advanced,
+        .menu_tier = SettingTier::Basic,
         .label = "Pixel Art Smoothing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
@@ -489,7 +493,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth jagged 3D edges inside the scene (off, msaa_2x, msaa_4x, or ssaa_2x)",
         .menu_help = "Hardware MSAA or SSAA. Heavy on handhelds; prefer Edge Smoothing there.",
-        .default_int = static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x),
+        .default_int = static_cast<int>(platform::gfx::AntiAliasMode::Off),
         .choices = kAaModeChoices,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
@@ -541,9 +545,10 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
-                "(off, silhouette, or translucent).",
+                "(off, silhouette, translucent, contour, watercolor, or soft_window).",
         .menu_help = "Silhouette draws an outline. Translucent makes the hidden character show "
-                     "through obstacles.",
+                     "through obstacles. Contour, Watercolor, and Soft Window offer stylized "
+                     "visibility modes.",
         .default_int = static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,

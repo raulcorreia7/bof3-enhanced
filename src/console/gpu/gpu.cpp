@@ -907,10 +907,6 @@ extern "C"
 
     void SetDispMask(int mask)
     {
-        if (mask == 0)
-        {
-            s_disp_env = {};
-        }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             video->DisplayEnable(mask != 0);
@@ -924,8 +920,8 @@ extern "C"
             return -1;
         }
         RECT clamped = *rect;
-        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVRAMWidth - 1));
-        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVRAMHeight - 1));
+        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVRAMWidth));
+        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVRAMHeight));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
             video->FlushBuffer();
@@ -1159,6 +1155,10 @@ extern "C"
 
     DRAWENV* SetDefDrawEnv(DRAWENV* env, int x, int y, int w, int h)
     {
+        if (env == nullptr)
+        {
+            return nullptr;
+        }
         env->clip = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
                      static_cast<std::int16_t>(w), static_cast<std::int16_t>(h)};
         env->ofs[0] = static_cast<std::int16_t>(x);
@@ -1175,6 +1175,10 @@ extern "C"
 
     DISPENV* SetDefDispEnv(DISPENV* env, int x, int y, int w, int h)
     {
+        if (env == nullptr)
+        {
+            return nullptr;
+        }
         env->disp = {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
                      static_cast<std::int16_t>(w), static_cast<std::int16_t>(h)};
         env->screen = {};

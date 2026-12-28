@@ -55,15 +55,20 @@ const Rect* LastOverlap(const Rect& cand, std::span<const Rect> boxes) noexcept
 }
 } // namespace
 
-UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, float ui_scale)
+UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, UIScaleParams scales)
 {
     constexpr float kRefHeight = 720.0F;
     constexpr float kMinScale = 0.5F;
     constexpr float kMaxScale = 3.0F;
-    constexpr float kMinUserUIScale = 0.75F;
-    constexpr float kMaxUserUIScale = 2.0F;
+    constexpr float kMinAxisUIScale = 0.5F;
+    constexpr float kMaxAxisUIScale = 2.0F;
+    constexpr float kMinFontUIScale = 0.75F;
+    constexpr float kMaxFontUIScale = 2.0F;
     constexpr float kFitHeight = 300.0F;
     constexpr float kFitWidth = 480.0F;
+    constexpr float kFontHeightRows = 14.0F;
+    constexpr float kFontWidthCols = 34.0F;
+    constexpr float kFontBasePx = 16.0F;
     UIFrame f;
     f.size = Vec2(std::max(1.0F, size.x), std::max(1.0F, size.y));
     f.dpi = dpi > 0.0F ? dpi : 1.0F;
@@ -76,11 +81,30 @@ UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, float ui_scale)
     {
         f.safe = window;
     }
-    const float user_scale =
-        std::isfinite(ui_scale) ? core::Clamp(ui_scale, kMinUserUIScale, kMaxUserUIScale) : 1.0F;
-    const float base = core::Clamp((f.safe.H() / kRefHeight) * user_scale, kMinScale, kMaxScale);
-    f.scale = std::min({base, f.safe.H() / kFitHeight, f.safe.W() / kFitWidth});
+    const float base = core::Clamp(f.safe.H() / kRefHeight, kMinScale, kMaxScale);
+    const float ux =
+        std::isfinite(scales.x) ? core::Clamp(scales.x, kMinAxisUIScale, kMaxAxisUIScale) : 1.0F;
+    const float uy =
+        std::isfinite(scales.y) ? core::Clamp(scales.y, kMinAxisUIScale, kMaxAxisUIScale) : 1.0F;
+    const float uf = std::isfinite(scales.font)
+                         ? core::Clamp(scales.font, kMinFontUIScale, kMaxFontUIScale)
+                         : 1.0F;
+    const float raw_x = core::Clamp(base * ux, kMinScale, kMaxScale);
+    const float raw_y = core::Clamp(base * uy, kMinScale, kMaxScale);
+    const float raw_font = core::Clamp(base * uf, kMinScale, kMaxScale);
+    f.scale_x = std::min(raw_x, f.safe.W() / kFitWidth);
+    f.scale_y = std::min(raw_y, f.safe.H() / kFitHeight);
+    f.scale = std::min(f.scale_x, f.scale_y);
+    const float max_font_h = f.safe.H() / (kFontHeightRows * kFontBasePx);
+    const float max_font_w = f.safe.W() / (kFontWidthCols * kFontBasePx);
+    f.font_scale = std::min({raw_font, max_font_h, max_font_w});
     return f;
+}
+
+UIFrame MakeFrame(Vec2 size, float dpi, Rect game, Rect safe, float ui_scale)
+{
+    return MakeFrame(size, dpi, game, safe,
+                     UIScaleParams{.x = ui_scale, .y = ui_scale, .font = ui_scale});
 }
 
 Color32 Color(Color4 c, float alpha)

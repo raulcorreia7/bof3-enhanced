@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/video/sdl/sdl_handles.h"
+#include "platform/video/shader_hot_reload.h"
 
 namespace platform::gfx
 {
@@ -250,6 +251,7 @@ struct ClearUbo
 
 struct PresentUbo
 {
+    bool operator==(const PresentUbo&) const = default;
     float src_x = 0.0F;
     float src_y = 0.0F;
     float src_w = 0.0F;
@@ -357,6 +359,8 @@ enum class DeviceInitState : std::uint8_t
 
 struct GPUDeviceResources
 {
+    detail::GpuExecutionPolicy policy{};
+    std::optional<detail::CompiledShaderCache> shader_overrides;
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;
     platform::gfx::detail::GPUWindowClaimHandle window_claim;
@@ -372,6 +376,7 @@ struct GPUDeviceResources
 
     platform::gfx::detail::GPUSamplerHandle sampler;
     platform::gfx::detail::GPUSamplerHandle linear_sampler;
+    platform::gfx::detail::GPUSamplerHandle linear_aniso_sampler;
     platform::gfx::detail::GPUBufferHandle vbuf;
     platform::gfx::detail::GPUBufferHandle ibuf;
     platform::gfx::detail::GPUBufferHandle clear_vbuf;
@@ -487,14 +492,6 @@ struct GPUVramTargets
     std::uint64_t paused_scene_gen = 1U;
     std::uint64_t paused_scene_cached_gen = 0U;
     std::uint64_t scene_content_gen = 1U;
-    std::uint64_t running_cache_gen = 0U;
-    std::uint64_t running_cache_upload_clock = 0U;
-    int running_cache_disp_x = -1;
-    int running_cache_disp_y = -1;
-    int running_cache_disp_w = 0;
-    int running_cache_disp_h = 0;
-    std::uint32_t running_cache_field_frame = 0U;
-    bool running_cache_midpoint = false;
     bool rgb24_dirty = true;
     std::vector<std::uint16_t> rgb24_shadow;
     bool rgb24_shadow_valid = false;
@@ -524,6 +521,7 @@ struct GPUBatchState
     std::array<std::uint16_t, platform::gfx::detail::kMaxIndices> indices{};
     std::size_t vertex_count = 0;
     std::size_t index_count = 0;
+    bool draw_wide = false;
     bool batch_has_texture = false;
     bool batch_has_semitrans = false;
     bool batch_has_textured_sub = false;
@@ -560,6 +558,20 @@ struct GPUBatchState
     ActiveActorRuns() const noexcept
     {
         return use_run_spans ? active_actor_runs_override : std::span{battle_actor_runs};
+    }
+
+    void ResetGeometry() noexcept
+    {
+        batch_runs.clear();
+        batch_tex_runs.clear();
+        battle_actor_runs.clear();
+        vertex_count = index_count = 0;
+        draw_wide = batch_has_texture = batch_has_semitrans = batch_has_textured_sub =
+            batch_needs_dst = false;
+        pending_box = wide_pending_box = {};
+        batch_sample_tiles.fill(0ULL);
+        pending_tiles.fill(0ULL);
+        wide_pending_tiles.fill(0ULL);
     }
 
     bool clip_to_viewport = false;

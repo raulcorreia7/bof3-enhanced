@@ -1,17 +1,12 @@
 #include "platform/net/transport.h"
 
+#include "base/feature_flags.h"
 #include "base/fs/fs.h"
 #include "base/text/strings.h"
 #include "platform/net/http_client.h"
-
-#ifndef _WIN32
-  #include "platform/net/curl_process.h"
-  #include <SDL3/SDL_error.h>
-  #include <SDL3/SDL_process.h>
-#endif
+#include "platform/net/http_internal.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -26,33 +21,8 @@
 
 namespace platform::net
 {
-#ifdef BOF3_HAVE_LIBCURL
-[[nodiscard]] std::shared_ptr<const ITransport> MakeCurlLibraryTransport();
-#endif
-
-namespace detail
-{
-[[nodiscard]] bool HasForbiddenURLChars(std::string_view text) noexcept;
-[[nodiscard]] bool HasEncodedPathTraversal(std::string_view path) noexcept;
-[[nodiscard]] bool SplitHostAndPort(std::string_view hostport, std::string_view& host_out) noexcept;
-} // namespace detail
-
 namespace
 {
-#ifdef _WIN32
-inline constexpr bool kIsWindows = true;
-#else
-inline constexpr bool kIsWindows = false;
-#endif
-
-[[nodiscard]] std::shared_ptr<const ITransport> TryMakeCurlLibraryTransport()
-{
-#ifdef BOF3_HAVE_LIBCURL
-    return MakeCurlLibraryTransport();
-#else
-    return nullptr;
-#endif
-}
 
 constexpr std::string_view kTransportHttpsPrefix = "https://";
 constexpr std::string_view kHTTPPrefix = "http://";
@@ -192,132 +162,6 @@ public:
             std::memcpy(body.data(), bytes->data(), bytes->size());
         }
         return {.ok = true, .body = std::move(body), .error = {}};
-    }
-};
-
-#ifndef _WIN32
-[[nodiscard]] TransferResult ExecuteCurlAttempt(const std::string& exe, const std::string& uri,
-                                                const std::string& proto_arg,
-                                                std::string_view proto, const std::string& max_time,
-                                                const std::string& max_size, std::size_t max_bytes,
-                                                std::string& last_error)
-{
-    const auto full_argv = std::to_array<const char*>({
-        exe.c_str(),
-        "--silent",
-        "--show-error",
-        "--fail",
-        "--proto",
-        proto_arg.c_str(),
-        "--connect-timeout",
-        "10",
-        "--max-time",
-        max_time.c_str(),
-        "--max-filesize",
-        max_size.c_str(),
-        "--",
-        uri.c_str(),
-        nullptr,
-    });
-    auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(full_argv));
-    if (proc == nullptr)
-    {
-        last_error = std::format("could not start curl \"{}\": {}", exe, SDL_GetError());
-        return {.ok = false, .body = {}, .error = {}};
-    }
-    std::vector<std::byte> body;
-    std::string read_error;
-    const bool ok_read =
-        ReadProcessPipeRaw(SDL_GetProcessOutput(proc), max_bytes, body, read_error);
-    if (!ok_read)
-    {
-        (void)SDL_KillProcess(proc, true);
-    }
-    int exit_code = -1;
-    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-    SDL_DestroyProcess(proc);
-    if (!ok_read)
-    {
-        return {.ok = false, .body = {}, .error = std::move(read_error)};
-    }
-    if (!exited || exit_code != 0)
-    {
-        return {.ok = false,
-                .body = {},
-                .error = std::format("curl failed for {} (exit {})", proto, exit_code)};
-    }
-    return {.ok = true, .body = std::move(body), .error = {}};
-}
-
-[[nodiscard]] TransferResult FetchViaCurlSubprocess(std::string_view uri, std::string_view proto,
-                                                    std::size_t max_bytes)
-{
-    constexpr std::size_t kLargeBytes = 16UZ * 1024UZ * 1024UZ;
-    const std::string max_size = std::to_string(max_bytes);
-    const std::string max_time = max_bytes > kLargeBytes ? "300" : "30";
-    const std::string proto_arg = std::format("={}", proto);
-    const std::string uri_str(uri);
-    std::string last_error = "curl was not found; install curl or set BOF3_CURL";
-    for (const std::string& exe : CurlCandidates())
-    {
-        const std::string prev_err = last_error;
-        TransferResult res = ExecuteCurlAttempt(exe, uri_str, proto_arg, proto, max_time, max_size,
-                                                max_bytes, last_error);
-        if (res.ok || !res.error.empty() || last_error == prev_err)
-        {
-            return res;
-        }
-    }
-    return {.ok = false, .body = {}, .error = last_error};
-}
-#else
-[[nodiscard]] TransferResult FetchViaCurlSubprocess(std::string_view, std::string_view proto,
-                                                    std::size_t)
-{
-    return {.ok = false,
-            .body = {},
-            .error = proto == "sftp" ? "SFTP transport requires libcurl"
-                                     : "Unsupported transport scheme"};
-}
-#endif
-
-class PlatformFallbackTransport final : public ITransport
-{
-public:
-    [[nodiscard]] bool Supports(TransportScheme scheme) const noexcept override
-    {
-        if (scheme == TransportScheme::Https)
-        {
-            return true;
-        }
-        return !kIsWindows && (scheme == TransportScheme::HTTP || scheme == TransportScheme::Sftp);
-    }
-
-    [[nodiscard]] TransferResult Fetch(std::string_view uri, std::size_t max_bytes,
-                                       TransferPolicy policy) const override
-    {
-        const TransportScheme scheme = DetectScheme(uri);
-        if (!IsAllowedTransferUri(uri, policy))
-        {
-            return {.ok = false, .body = {}, .error = "Source URI is not allowed by policy"};
-        }
-        if (scheme == TransportScheme::Https)
-        {
-            const URLPolicy url_policy = policy == TransferPolicy::UserConfigured
-                                             ? URLPolicy::UserConfigured
-                                             : URLPolicy::ReleaseOnly;
-            HTTPResult res = HTTPGet(uri, max_bytes, url_policy);
-            return {.ok = res.ok, .body = std::move(res.body), .error = std::move(res.error)};
-        }
-        if (scheme == TransportScheme::HTTP)
-        {
-            return FetchViaCurlSubprocess(uri, "http", max_bytes);
-        }
-        if (scheme == TransportScheme::Sftp)
-        {
-            return FetchViaCurlSubprocess(uri, "sftp", max_bytes);
-        }
-        return {.ok = false, .body = {}, .error = "Unsupported transport scheme"};
     }
 };
 
@@ -525,7 +369,7 @@ std::optional<std::filesystem::path> ResolveFileUri(std::string_view uri)
     {
         return std::nullopt;
     }
-    if constexpr (kIsWindows)
+    if constexpr (core::kPlatformWindows)
     {
         if (decoded->size() >= 3U && (*decoded)[0] == '/' && (*decoded)[2] == ':')
         {
@@ -574,11 +418,14 @@ std::shared_ptr<const ITransport> MakeDefaultTransport()
 {
     std::vector<std::shared_ptr<const ITransport>> backends;
     backends.push_back(std::make_shared<FileTransport>());
-    if (auto curl = TryMakeCurlLibraryTransport())
+    if (auto curl = detail::TryMakeCurlLibraryTransport())
     {
         backends.push_back(std::move(curl));
     }
-    backends.push_back(std::make_shared<PlatformFallbackTransport>());
+    if (auto fallback = detail::MakePlatformFallbackTransport())
+    {
+        backends.push_back(std::move(fallback));
+    }
     return std::make_shared<CompositeTransport>(std::move(backends));
 }
 

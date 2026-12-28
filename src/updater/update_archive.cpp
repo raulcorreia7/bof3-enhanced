@@ -1,7 +1,6 @@
 #include "base/fs/fs.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
-#include "updater/component_updater.h"
 #include "updater/update.h"
 
 #include <algorithm>
@@ -1132,6 +1131,31 @@ void RemoveExtractionDirectory(const std::filesystem::path& dest_dir)
 {
     std::error_code ec;
     std::filesystem::remove_all(dest_dir, ec);
+}
+
+[[nodiscard]] bool IsForbiddenBundledMoviePath(std::string_view relative_path) noexcept
+{
+    std::string normalized = core::LowerAscii(relative_path);
+    std::ranges::replace(normalized, '\\', '/');
+    if (normalized.empty())
+    {
+        return false;
+    }
+    const std::size_t slash = normalized.rfind('/');
+    const std::string_view name = slash == std::string_view::npos
+                                      ? std::string_view(normalized)
+                                      : std::string_view(normalized).substr(slash + 1U);
+    if ((name.starts_with("opening-60fps") || name.starts_with("bof3-opening-60fps")) &&
+        name.ends_with(".pk4"))
+    {
+        return true;
+    }
+    if (name.starts_with("opening-") && name.ends_with(".mpg"))
+    {
+        return true;
+    }
+    return normalized.find("media/movies/") != std::string_view::npos &&
+           normalized.ends_with(".mpg");
 }
 
 [[nodiscard]] std::optional<std::string> FindForbiddenMovieInTree(const std::filesystem::path& root)

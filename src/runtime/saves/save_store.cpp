@@ -4,7 +4,9 @@
 
 #include "base/fs/fs.h"
 #include "base/math/endian.h"
+#include "base/math/hash.h"
 #include "base/math/sha256.h"
+#include "base/text/strings.h"
 
 #include <algorithm>
 #include <array>
@@ -37,11 +39,7 @@ constexpr std::size_t kStoreHeaderBytes =
 constexpr std::uint32_t kModernSaveFlags = 0U;
 constexpr std::string_view kPortableSlotPrefix = "slot_";
 constexpr std::string_view kModernCardMarkerContents = "BOF3CARD\n";
-constexpr unsigned kNibbleBits = 4U;
-constexpr std::uint8_t kNibbleMask = 0x0FU;
 constexpr int kDecimalBase = 10;
-constexpr std::array<char, 16> kHexDigits = {'0', '1', '2', '3', '4', '5', '6', '7',
-                                             '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
 
 std::unexpected<SaveStoreError> MakeError(SaveStoreErrorCode code, std::string message)
 {
@@ -341,16 +339,7 @@ std::expected<std::vector<SaveSection>, SaveStoreError> ReadSections(BodyReader&
 
 std::string EncodeSlotStem(std::string_view slot_id)
 {
-    std::string out;
-    out.reserve(kPortableSlotPrefix.size() + (slot_id.size() * 2U));
-    out.append(kPortableSlotPrefix);
-    for (const char ch : slot_id)
-    {
-        const auto byte = static_cast<std::uint8_t>(ch);
-        out.push_back(kHexDigits[byte >> kNibbleBits]);
-        out.push_back(kHexDigits[byte & kNibbleMask]);
-    }
-    return out;
+    return std::string(kPortableSlotPrefix) + core::HexEncode(core::AsBytes(slot_id));
 }
 
 std::string EncodeSlotFilename(std::string_view slot_id)

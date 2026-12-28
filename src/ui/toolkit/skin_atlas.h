@@ -1,6 +1,5 @@
 #pragma once
 
-#include "platform/audio/null_audio.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 
@@ -8,6 +7,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+
+namespace platform::audio
+{
+class IAudioOutput;
+} // namespace platform::audio
 
 namespace psx
 {

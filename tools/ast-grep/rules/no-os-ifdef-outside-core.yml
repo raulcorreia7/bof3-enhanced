@@ -1,43 +1,41 @@
 id: no-os-ifdef-outside-core
 language: cpp
 severity: error
-message: Keep OS-specific #ifdefs (_WIN32, __linux__, __APPLE__) isolated in src/base/ (or psyq shims).
+message: Use link-time OS TUs (*_{linux,macos,win32,android,wasm}.cpp) for OS APIs or `if constexpr (core::kPlatform*)` for pure data/policy; do not add OS #ifdefs.
 files:
-  - "src/api/mod/**"
-  - "src/app/enhanced/**"
-  - "src/console/**"
-  - "src/engine/**"
-  - "src/features/**"
-  - "src/game/**"
-  - "src/runtime/**"
-  - "src/ui/**"
+  - "src/**"
 ignores:
-  # Existing platform-boundary shim (ASan ucontext):
+  - "src/base/feature_flags.h"
+  - "src/base/os/os.h"
+  - "src/base/os/os_linux.cpp"
+  - "src/base/os/os_win32.cpp"
+  - "src/console/psyq/**"
   - "src/console/kernel/kernel.cpp"
+  - "src/app/enhanced/main.cpp"
 rule:
   any:
     - kind: preproc_ifdef
       has:
         field: name
         kind: identifier
-        regex: '^(_WIN32|__linux__|__APPLE__)$'
+        regex: '^(_WIN32|WIN32|__linux__|__APPLE__|__MACH__|__ANDROID__|__EMSCRIPTEN__|__unix__|CORE_PLATFORM_\w+|ENHANCED_ANDROID_APP|BOF3_HAVE_LIBCURL)$'
     - kind: preproc_if
       has:
         field: condition
         any:
           - kind: identifier
-            regex: '^(_WIN32|__linux__|__APPLE__)$'
+            regex: '^(_WIN32|WIN32|__linux__|__APPLE__|__MACH__|__ANDROID__|__EMSCRIPTEN__|__unix__|CORE_PLATFORM_\w+|ENHANCED_ANDROID_APP|BOF3_HAVE_LIBCURL)$'
           - has:
               kind: identifier
-              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              regex: '^(_WIN32|WIN32|__linux__|__APPLE__|__MACH__|__ANDROID__|__EMSCRIPTEN__|__unix__|CORE_PLATFORM_\w+|ENHANCED_ANDROID_APP|BOF3_HAVE_LIBCURL)$'
               stopBy: end
     - kind: preproc_elif
       has:
         field: condition
         any:
           - kind: identifier
-            regex: '^(_WIN32|__linux__|__APPLE__)$'
+            regex: '^(_WIN32|WIN32|__linux__|__APPLE__|__MACH__|__ANDROID__|__EMSCRIPTEN__|__unix__|CORE_PLATFORM_\w+|ENHANCED_ANDROID_APP|BOF3_HAVE_LIBCURL)$'
           - has:
               kind: identifier
-              regex: '^(_WIN32|__linux__|__APPLE__)$'
+              regex: '^(_WIN32|WIN32|__linux__|__APPLE__|__MACH__|__ANDROID__|__EMSCRIPTEN__|__unix__|CORE_PLATFORM_\w+|ENHANCED_ANDROID_APP|BOF3_HAVE_LIBCURL)$'
               stopBy: end

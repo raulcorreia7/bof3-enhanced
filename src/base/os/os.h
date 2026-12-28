@@ -276,7 +276,7 @@ namespace core
 }
 
 /// Resolve lexical path elements and remove trailing directory separators so sibling paths such
-/// as INSTALL_DIR.update-staging never land inside INSTALL_DIR when SDL_GetBasePath returns one.
+/// as INSTALL_DIR.update-staging never land inside INSTALL_DIR when a base path includes one.
 [[nodiscard]] std::filesystem::path NormalizeDirectoryPath(const std::filesystem::path& path);
 
 /// True when child names the same directory as parent or lies inside it.
@@ -345,5 +345,44 @@ void ConfigureCurrentThreadForBackground() noexcept;
 
 /// Adaptive coarse-sleep + short spin-tail for sub-100us frame pacing without constant busy-wait.
 void SleepPreciseNs(std::int64_t sleep_ns) noexcept;
+
+/// Logical hardware threads available to this process (honoring Linux affinity and cgroup quotas).
+[[nodiscard]] unsigned int AvailableHardwareThreads() noexcept;
+
+/// Open a file read-only as a raw OS file descriptor (-1 on failure).
+[[nodiscard]] int OpenReadFileRaw(const std::filesystem::path& path) noexcept;
+
+/// Read bytes from a raw OS file descriptor (-1 on error, 0 on EOF).
+[[nodiscard]] std::ptrdiff_t ReadBytesRaw(int fd, std::span<std::uint8_t> out) noexcept;
+
+/// Seek a raw OS file descriptor back to byte offset 0.
+void RewindFdRaw(int fd) noexcept;
+
+/// Duplicate a raw OS file descriptor (-1 on failure).
+[[nodiscard]] int DupFdRaw(int fd) noexcept;
+
+/// Set executable permission bits on a regular file (no-op on Windows/Wasm).
+void MarkFileExecutable(const std::filesystem::path& path) noexcept;
+
+/// Block until a raw OS file descriptor is readable (returns false if polling is unsupported).
+[[nodiscard]] bool WaitFdReadable(int fd) noexcept;
+
+/// Return the directory containing the shared object/module that owns `address` (empty if unknown).
+[[nodiscard]] std::filesystem::path ModuleDirectoryForAddress(const void* address);
+
+/// Read raw Linux `/proc/self/fdinfo/*` texts for open `/dev/dri/*` descriptors (empty on
+/// non-Linux).
+[[nodiscard]] std::vector<std::string> ReadDrmFdinfoTexts();
+
+/// Side-effect-free OS user data directory for `app_name` (does not create directories).
+[[nodiscard]] std::filesystem::path UserDataDirectory(std::string_view app_name);
+
+/// Side-effect-free OS local cache/temp directory for `app_name` (does not create directories).
+[[nodiscard]] std::filesystem::path LocalCacheDirectory(std::string_view app_name);
+
+/// Resolve a bundled shared library next to `executable_path` (or bare Android SONAME).
+[[nodiscard]] std::filesystem::path
+ResolveBundledSharedLibraryPath(const std::filesystem::path& executable_path,
+                                std::string_view stem);
 
 }

@@ -9,6 +9,7 @@
 #include "base/math/geometry.h"
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/video/video.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
@@ -39,11 +40,6 @@ namespace platform::gfx
 {
 namespace
 {
-#if defined(__ANDROID__)
-inline constexpr bool kIsAndroid = true;
-#else
-inline constexpr bool kIsAndroid = false;
-#endif
 constexpr int kWidth = static_cast<int>(psx::kCanonicalVRAMWidth);
 constexpr int kHeight = static_cast<int>(psx::kCanonicalVRAMHeight);
 constexpr int kXMask = kWidth - 1;
@@ -2781,7 +2777,7 @@ bool SoftwareVideo::PresentToWindowSurface()
 
 bool SoftwareVideo::RecoverAndroidPresentFailure(const char* err)
 {
-    if constexpr (!kIsAndroid)
+    if constexpr (!kCurrentGpuPlatformPolicy.recover_software_present_failure)
     {
         (void)err;
         return false;

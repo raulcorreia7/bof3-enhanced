@@ -14,6 +14,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "platform/video/video.h"
+#include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "scaling/constants.h"
@@ -361,33 +362,32 @@ void CheckCompatPreservation(const fs::path& folder)
 void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
 {
     const Settings def{};
-    CHECK((def.internal_res == kAutoInternalRes && def.window_width == 0U &&
-           def.window_height == 0U && def.fullscreen &&
-           def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
-           def.widescreen_mode == static_cast<int>(WidescreenMode::Auto) && !def.linear_filter &&
-           def.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
-           def.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
-           def.pixel_art_smoothing == 2 &&
-           def.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
-           def.dither_mode == static_cast<int>(platform::gfx::DitherMode::Deband) &&
-           def.color_24bit && def.chroma_smooth &&
-           def.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x) &&
-           def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
-           def.display_effect == 0 && !def.flash_reduction &&
-           def.vsync_mode == platform::gfx::kVsyncAuto &&
-           def.frame_limit == core::kFrameLimitFollowVsync && def.decoupled_render &&
-           def.metrics_hud_mode == 0 && def.precise_geometry &&
-           def.motion_interpolation ==
-               static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
-           def.battle_occlusion_reveal ==
-               static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
-           def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
-           !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
-           !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
-           def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward &&
-           !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
-           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
-           def.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
+    CHECK((
+        def.internal_res == kAutoInternalRes && def.window_width == 0U && def.window_height == 0U &&
+        def.fullscreen && def.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit) &&
+        def.widescreen_mode == static_cast<int>(WidescreenMode::Auto) && !def.linear_filter &&
+        def.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA) &&
+        def.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::PixelArtAA) &&
+        def.pixel_art_smoothing == 2 &&
+        def.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
+        def.dither_mode == static_cast<int>(platform::gfx::DitherMode::Deband) && def.color_24bit &&
+        def.chroma_smooth && def.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off) &&
+        def.post_aa_mode == static_cast<int>(platform::gfx::PostAaMode::Cmaa2) &&
+        def.display_effect == 0 && !def.flash_reduction &&
+        def.vsync_mode == platform::gfx::kVsyncAuto &&
+        def.frame_limit == core::kFrameLimitFollowVsync && def.decoupled_render &&
+        def.metrics_hud_mode == 0 && def.precise_geometry &&
+        def.motion_interpolation ==
+            static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth) &&
+        def.battle_occlusion_reveal ==
+            static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent) &&
+        def.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
+        !def.audio_low_pass && !def.mute_on_focus_loss && def.pause_on_focus_loss &&
+        !def.rewind_enabled && def.crash_backup_minutes == 0 && !def.fast_cd_load &&
+        def.message_speed == 1 && !def.intro_fade && !def.battle_fast_forward && !def.skip_logo &&
+        !def.auto_save_area && !def.turbo_confirm && def.cheats == CheatSettings{} &&
+        def.cheats.leveling_speed == 150 &&
+        def.cheats.monster_level_scaling == runtime::kAreaScalingDefault));
     CHECK(DetectLookPreset(def) == static_cast<int>(LookPreset::ModernHd));
     CheckRuntimeVideoDefaults(def);
     CheckCompatPreservation(folder);
@@ -422,7 +422,7 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     CHECK(settings.internal_res == 0U);
     CHECK(settings.aspect_mode == static_cast<int>(platform::gfx::AspectMode::Fit));
     CHECK(settings.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
-    CHECK(settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x));
+    CHECK(settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off));
     CHECK(settings.tex_3d_filter == static_cast<int>(platform::gfx::TextureFilter::Nearest));
     CHECK(settings.present_shader == static_cast<int>(platform::gfx::OutputFilter::PixelArtAA));
     CHECK((settings.texture_scale == 2 &&
@@ -518,7 +518,7 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
     CHECK((settings.internal_res == kAutoInternalRes &&
            settings.texture_scale == static_cast<int>(platform::gfx::TextureScale::Scale4x) &&
-           settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Msaa2x)));
+           settings.aa_mode == static_cast<int>(platform::gfx::AntiAliasMode::Off)));
     CHECK(settings.battle_occlusion_reveal ==
           static_cast<int>(platform::gfx::BattleOcclusionMode::Translucent));
     CHECK((settings.texture_policy == static_cast<int>(platform::gfx::TexturePolicy::Smart) &&
@@ -534,6 +534,9 @@ void CheckHdPresets(const fs::path& folder)
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
+    settings.radiance_cascades = 1;
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
+    settings.radiance_cascades = 0;
     settings.battle_occlusion_reveal = static_cast<int>(platform::gfx::BattleOcclusionMode::Off);
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     settings.battle_occlusion_reveal =

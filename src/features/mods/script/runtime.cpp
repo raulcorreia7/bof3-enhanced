@@ -53,14 +53,18 @@ void HashText(std::uint64_t& hash, std::string_view text)
 
 ModScriptRuntime::ModScriptRuntime(ModScriptRuntime&& other) noexcept
     : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
-      m_merged_rows(std::move(other.m_merged_rows)), m_dispatch(std::move(other.m_dispatch)),
-      m_script_opcodes(std::move(other.m_script_opcodes)),
-      m_data_stage(std::move(other.m_data_stage)), m_emit_depth(other.m_emit_depth),
-      m_dispatch_dirty(other.m_dispatch_dirty)
+      m_merged_rows(std::move(other.m_merged_rows)),
+      m_registered_ids(std::move(other.m_registered_ids)), m_in_func(std::move(other.m_in_func)),
+      m_snapshot(std::move(other.m_snapshot)), m_data_stage(std::move(other.m_data_stage)),
+      m_emit_depth(other.m_emit_depth), m_dispatch_dirty(other.m_dispatch_dirty)
 {
     if (!m_data_stage)
     {
         m_data_stage = std::make_unique<DataStageState>();
+    }
+    if (!m_snapshot)
+    {
+        m_snapshot = std::make_shared<DispatchSnapshot>();
     }
     RebindCustomEmitters();
 }
@@ -72,12 +76,17 @@ ModScriptRuntime& ModScriptRuntime::operator=(ModScriptRuntime&& other) noexcept
         m_mods = std::move(other.m_mods);
         m_table_apis = std::move(other.m_table_apis);
         m_merged_rows = std::move(other.m_merged_rows);
-        m_dispatch = std::move(other.m_dispatch);
-        m_script_opcodes = std::move(other.m_script_opcodes);
+        m_registered_ids = std::move(other.m_registered_ids);
+        m_in_func = std::move(other.m_in_func);
+        m_snapshot = std::move(other.m_snapshot);
         m_data_stage = std::move(other.m_data_stage);
         if (!m_data_stage)
         {
             m_data_stage = std::make_unique<DataStageState>();
+        }
+        if (!m_snapshot)
+        {
+            m_snapshot = std::make_shared<DispatchSnapshot>();
         }
         m_emit_depth = other.m_emit_depth;
         m_dispatch_dirty = other.m_dispatch_dirty;
@@ -446,8 +455,9 @@ void ModScriptRuntime::Clear()
 {
     m_mods.clear();
     m_merged_rows.clear();
-    m_dispatch.clear();
-    m_script_opcodes.clear();
+    m_in_func.clear();
+    m_snapshot = std::make_shared<DispatchSnapshot>();
+    m_dispatch_dirty = false;
     if (!m_data_stage)
     {
         m_data_stage = std::make_unique<DataStageState>();
@@ -458,20 +468,54 @@ void ModScriptRuntime::Clear()
     }
 }
 
-std::int64_t ModScriptRuntime::Filter(std::string_view api, std::int64_t value,
-                                      std::span<const std::int64_t> args, std::int64_t min,
-                                      std::int64_t max)
+int ModScriptRuntime::LookupOrRegisterId(std::string_view api)
+{
+    if (const auto it = m_registered_ids.find(api); it != m_registered_ids.end())
+    {
+        return it->second;
+    }
+    const int id = static_cast<int>(m_registered_ids.size());
+    m_registered_ids.emplace(std::string(api), id);
+    if (m_in_func.size() <= static_cast<std::size_t>(id))
+    {
+        m_in_func.resize(static_cast<std::size_t>(id) + 1U, 0U);
+    }
+    return id;
+}
+
+int ModScriptRuntime::ResolveHookId(std::string_view api)
+{
+    const int id = LookupOrRegisterId(api);
+    if (m_snapshot && static_cast<std::size_t>(id) >= m_snapshot->by_id.size())
+    {
+        m_dispatch_dirty = true;
+    }
+    return id;
+}
+
+std::shared_ptr<const ModScriptRuntime::DispatchSnapshot> ModScriptRuntime::ActiveSnapshot()
 {
     if (m_dispatch_dirty && m_emit_depth == 0U)
     {
         RebuildDispatchTable();
     }
-    const auto it = m_dispatch.find(api);
-    if (it == m_dispatch.end() || it->second.filters.empty())
+    return m_snapshot;
+}
+
+std::int64_t ModScriptRuntime::FilterById(int hook_id, std::string_view api, std::int64_t value,
+                                          std::span<const std::int64_t> args, std::int64_t min,
+                                          std::int64_t max)
+{
+    const auto snap = ActiveSnapshot();
+    if (!snap || hook_id < 0 || static_cast<std::size_t>(hook_id) >= snap->by_id.size())
     {
         return value;
     }
-    const std::vector<Vm*> filters = it->second.filters;
+    const auto& filters = snap->by_id[static_cast<std::size_t>(hook_id)].filters;
+    if (filters.empty())
+    {
+        return value;
+    }
     std::int64_t current = value;
     for (Vm* vm : filters)
     {
@@ -487,19 +531,86 @@ std::int64_t ModScriptRuntime::Filter(std::string_view api, std::int64_t value,
     return current;
 }
 
-bool ModScriptRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
-                              bool allow_cancel)
+std::int64_t ModScriptRuntime::Filter(std::string_view api, std::int64_t value,
+                                      std::span<const std::int64_t> args, std::int64_t min,
+                                      std::int64_t max)
 {
-    if (m_dispatch_dirty && m_emit_depth == 0U)
+    const auto snap = ActiveSnapshot();
+    if (!snap)
     {
-        RebuildDispatchTable();
+        return value;
     }
-    const auto it = m_dispatch.find(api);
-    if (it == m_dispatch.end() || it->second.events.empty())
+    const auto it = snap->api_to_id.find(api);
+    if (it == snap->api_to_id.end())
+    {
+        return value;
+    }
+    const auto& filters = snap->by_id[static_cast<std::size_t>(it->second)].filters;
+    if (filters.empty())
+    {
+        return value;
+    }
+    std::int64_t current = value;
+    for (Vm* vm : filters)
+    {
+        if (vm->Disabled())
+        {
+            continue;
+        }
+        if (auto next = vm->Filter(api, current, args, min, max); next)
+        {
+            current = *next;
+        }
+    }
+    return current;
+}
+
+bool ModScriptRuntime::NotifyById(int hook_id, std::string_view api,
+                                  std::span<const std::int64_t> args, bool allow_cancel)
+{
+    const auto snap = ActiveSnapshot();
+    if (!snap || hook_id < 0 || static_cast<std::size_t>(hook_id) >= snap->by_id.size())
     {
         return false;
     }
-    const std::vector<Vm*> events = it->second.events;
+    const auto& events = snap->by_id[static_cast<std::size_t>(hook_id)].events;
+    if (events.empty())
+    {
+        return false;
+    }
+    bool cancelled = false;
+    for (Vm* vm : events)
+    {
+        if (vm->Disabled())
+        {
+            continue;
+        }
+        if (auto res = vm->Notify(api, args, allow_cancel); res && *res && allow_cancel)
+        {
+            cancelled = true;
+        }
+    }
+    return cancelled;
+}
+
+bool ModScriptRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
+                              bool allow_cancel)
+{
+    const auto snap = ActiveSnapshot();
+    if (!snap)
+    {
+        return false;
+    }
+    const auto it = snap->api_to_id.find(api);
+    if (it == snap->api_to_id.end())
+    {
+        return false;
+    }
+    const auto& events = snap->by_id[static_cast<std::size_t>(it->second)].events;
+    if (events.empty())
+    {
+        return false;
+    }
     bool cancelled = false;
     for (Vm* vm : events)
     {
@@ -532,21 +643,12 @@ FuncCallResult ModScriptRuntime::RunFuncPre(const HookDispatchSlot& slot, std::s
     return {};
 }
 
-std::int64_t CallReplaceOrNext(Vm* vm, std::string_view api, std::span<const std::int64_t> args,
-                               const OriginalFunc& next)
-{
-    if (const auto res = vm->CallFuncReplace(api, args, next); res && res->handled)
-    {
-        return res->value;
-    }
-    return next ? next(args) : 0;
-}
-
 FuncCallResult ModScriptRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
                                                 std::span<const std::int64_t> args,
                                                 const OriginalFunc& original)
 {
     std::vector<Vm*> replacers;
+    replacers.reserve(slot.func_replace.size());
     for (Vm* vm : slot.func_replace)
     {
         if (!vm->Disabled())
@@ -559,21 +661,47 @@ FuncCallResult ModScriptRuntime::RunFuncReplace(const HookDispatchSlot& slot, st
         return original ? FuncCallResult{.handled = true, .value = original(args)}
                         : FuncCallResult{};
     }
-    OriginalFunc chain = original;
+    bool chain_invoked = false;
+    std::int32_t chain_value = 0;
+    OriginalFunc chain =
+        [&original, &chain_invoked, &chain_value](std::span<const std::int64_t> call_args)
+    {
+        if (!original)
+        {
+            return std::int32_t{0};
+        }
+        chain_invoked = true;
+        chain_value = original(call_args);
+        return chain_value;
+    };
     for (std::size_t i = 0; i + 1U < replacers.size(); ++i)
     {
         Vm* prev_vm = replacers[i];
         OriginalFunc next_orig = std::move(chain);
-        chain = [prev_vm, api_copy = std::string(api),
-                 next = std::move(next_orig)](std::span<const std::int64_t> call_args)
-        { return CallReplaceOrNext(prev_vm, api_copy, call_args, next); };
+        chain = [prev_vm, api_copy = std::string(api), next = std::move(next_orig), &chain_invoked,
+                 &chain_value](std::span<const std::int64_t> call_args)
+        {
+            if (const auto res = prev_vm->CallFuncReplace(api_copy, call_args, next);
+                res && res->handled)
+            {
+                chain_invoked = true;
+                chain_value = res->value;
+                return res->value;
+            }
+            return next ? next(call_args) : std::int32_t{0};
+        };
     }
     Vm* outer = replacers.back();
     if (auto rep = outer->CallFuncReplace(api, args, chain); rep && rep->handled)
     {
         return *rep;
     }
-    return {};
+    if (chain_invoked)
+    {
+        return FuncCallResult{.handled = true, .value = chain_value};
+    }
+    const std::int32_t fallback = chain ? chain(args) : std::int32_t{0};
+    return chain_invoked ? FuncCallResult{.handled = true, .value = fallback} : FuncCallResult{};
 }
 
 std::int32_t ModScriptRuntime::RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
@@ -594,34 +722,54 @@ std::int32_t ModScriptRuntime::RunFuncPost(const HookDispatchSlot& slot, std::st
     return current;
 }
 
-bool ModScriptRuntime::HasFunc(std::string_view api) const
+bool ModScriptRuntime::HasFuncById(int hook_id, std::string_view api) const
 {
-    const auto it = m_dispatch.find(api);
-    if (it == m_dispatch.end())
+    (void)api;
+    if (!m_snapshot || hook_id < 0 || static_cast<std::size_t>(hook_id) >= m_snapshot->by_id.size())
     {
         return false;
     }
-    const HookDispatchSlot& slot = it->second;
+    const HookDispatchSlot& slot = m_snapshot->by_id[static_cast<std::size_t>(hook_id)];
     const auto active = [](const std::vector<Vm*>& vms)
     { return std::ranges::any_of(vms, [](const Vm* vm) { return !vm->Disabled(); }); };
     return active(slot.func_pre) || active(slot.func_replace) || active(slot.func_post);
 }
 
-FuncCallResult ModScriptRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,
-                                          const OriginalFunc& original)
+bool ModScriptRuntime::HasFunc(std::string_view api) const
 {
-    const auto it = m_dispatch.find(api);
-    if (it == m_dispatch.end())
+    if (!m_snapshot)
+    {
+        return false;
+    }
+    const auto it = m_snapshot->api_to_id.find(api);
+    if (it == m_snapshot->api_to_id.end())
+    {
+        return false;
+    }
+    return HasFuncById(it->second, api);
+}
+
+FuncCallResult ModScriptRuntime::FuncCallById(int hook_id, std::string_view api,
+                                              std::span<const std::int64_t> args,
+                                              const OriginalFunc& original)
+{
+    const auto snap = ActiveSnapshot();
+    if (!snap || hook_id < 0 || static_cast<std::size_t>(hook_id) >= snap->by_id.size())
     {
         return original ? FuncCallResult{.handled = true, .value = original(args)}
                         : FuncCallResult{};
     }
-    HookDispatchSlot& slot = it->second;
-    if (slot.in_func)
+    const auto idx = static_cast<std::size_t>(hook_id);
+    if (m_in_func.size() <= idx)
+    {
+        m_in_func.resize(idx + 1U, 0U);
+    }
+    if (m_in_func[idx] != 0U)
     {
         return {};
     }
-    slot.in_func = true;
+    m_in_func[idx] = 1U;
+    const HookDispatchSlot& slot = snap->by_id[idx];
     FuncCallResult outcome = RunFuncPre(slot, api, args);
     if (!outcome.handled)
     {
@@ -631,8 +779,26 @@ FuncCallResult ModScriptRuntime::FuncCall(std::string_view api, std::span<const 
     {
         outcome.value = RunFuncPost(slot, api, outcome.value, args);
     }
-    slot.in_func = false;
+    m_in_func[idx] = 0U;
     return outcome;
+}
+
+FuncCallResult ModScriptRuntime::FuncCall(std::string_view api, std::span<const std::int64_t> args,
+                                          const OriginalFunc& original)
+{
+    const auto snap = ActiveSnapshot();
+    if (!snap)
+    {
+        return original ? FuncCallResult{.handled = true, .value = original(args)}
+                        : FuncCallResult{};
+    }
+    const auto it = snap->api_to_id.find(api);
+    if (it == snap->api_to_id.end())
+    {
+        return original ? FuncCallResult{.handled = true, .value = original(args)}
+                        : FuncCallResult{};
+    }
+    return FuncCallById(it->second, api, args, original);
 }
 
 int ModScriptRuntime::Toggle(std::string_view api) const
@@ -671,17 +837,17 @@ std::int64_t ModScriptRuntime::Cap(std::string_view name, std::int64_t default_v
 
 bool ModScriptRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
 {
-    if (m_dispatch_dirty && m_emit_depth == 0U)
-    {
-        RebuildDispatchTable();
-    }
-    const auto it = m_script_opcodes.find(op);
-    if (it == m_script_opcodes.end() || it->second.empty())
+    const auto snap = ActiveSnapshot();
+    if (!snap)
     {
         return false;
     }
-    const std::vector<Vm*> handlers = it->second;
-    for (Vm* vm : handlers)
+    const auto it = snap->script_opcodes.find(op);
+    if (it == snap->script_opcodes.end() || it->second.empty())
+    {
+        return false;
+    }
+    for (Vm* vm : it->second)
     {
         if (vm->Disabled())
         {
@@ -741,14 +907,26 @@ Vm* ModScriptRuntime::FindVm(std::string_view id) const
 void ModScriptRuntime::RebuildDispatchTable()
 {
     m_dispatch_dirty = false;
-    m_dispatch.clear();
-    m_script_opcodes.clear();
-    const auto add = [this](const std::vector<std::string_view>& apis,
-                            std::vector<Vm*> HookDispatchSlot::* slot, Vm* vm)
+    auto next = std::make_shared<DispatchSnapshot>();
+    next->by_id.resize(m_registered_ids.size());
+    next->api_to_id = m_registered_ids;
+    const auto ensure_slot = [this, &next](std::string_view api) -> HookDispatchSlot&
+    {
+        const int id = LookupOrRegisterId(api);
+        const auto idx = static_cast<std::size_t>(id);
+        if (next->by_id.size() <= idx)
+        {
+            next->by_id.resize(idx + 1U);
+        }
+        next->api_to_id.try_emplace(std::string(api), id);
+        return next->by_id[idx];
+    };
+    const auto add = [&](const std::vector<std::string_view>& apis,
+                         std::vector<Vm*> HookDispatchSlot::* slot, Vm* vm)
     {
         for (const std::string_view api : apis)
         {
-            (m_dispatch[std::string(api)].*slot).push_back(vm);
+            (ensure_slot(api).*slot).push_back(vm);
         }
     };
     for (const LoadedMod& mod : m_mods)
@@ -762,9 +940,14 @@ void ModScriptRuntime::RebuildDispatchTable()
         add(hooks.func_post, &HookDispatchSlot::func_post, vm);
         for (const int op : hooks.script_opcodes)
         {
-            m_script_opcodes[op].push_back(vm);
+            next->script_opcodes[op].push_back(vm);
         }
     }
+    if (m_in_func.size() < next->by_id.size())
+    {
+        m_in_func.resize(next->by_id.size(), 0U);
+    }
+    m_snapshot = std::move(next);
 }
 
 void ModScriptRuntime::RebuildTableCache()

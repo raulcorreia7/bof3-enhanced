@@ -8,6 +8,7 @@
 #include "base/memory/cache_pool.h"
 #include "base/memory/raii.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
@@ -16,6 +17,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 
+#include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
@@ -239,9 +241,10 @@ inline constexpr unsigned kSwiftShaderMaxTargetDim = 8192U;
 {
     if (is_android)
     {
-        return kAndroidMaxTextureDim;
+        return ResolveGpuPlatformPolicy(true).max_render_target_dim;
     }
-    return swiftshader ? kSwiftShaderMaxTargetDim : kMaxTextureDim;
+    return swiftshader ? kSwiftShaderMaxTargetDim
+                       : ResolveGpuPlatformPolicy(false).max_render_target_dim;
 }
 
 [[nodiscard]] constexpr unsigned ClampWideTargetScale(unsigned requested_scale, int logical_w,
@@ -403,6 +406,47 @@ struct TextureUploadBatch
 };
 
 inline constexpr std::uint64_t kDefaultTexScaleCacheBudgetBytes = 64ULL * 1024ULL * 1024ULL;
+
+struct GpuExecutionPolicy
+{
+    unsigned auto_res_cap = kAutoInternalResMax;
+    unsigned texture_misses = 2U;
+    std::uint64_t texture_budget = kDefaultTexScaleCacheBudgetBytes;
+    float trace_steps = 8.0F;
+    bool cycle_transient_targets = true;
+    bool compact_post = true;
+    bool low_power_terrain = false;
+    SDL_GPUTextureFormat edge_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+};
+
+[[nodiscard]] constexpr GpuExecutionPolicy
+ResolveGpuExecutionPolicy(const GpuFeatureCapabilities& caps, int ram_mib) noexcept
+{
+    constexpr auto kMiB = 1024ULL * 1024ULL;
+    const bool basic = caps.tier == GpuFeatureTier::Basic || caps.adapter == GpuAdapterClass::Basic;
+    const bool shared = caps.UsesSharedMemoryPolicy();
+    const bool performance_apu = caps.adapter == GpuAdapterClass::PerformanceApu;
+    const bool compact = shared || basic || caps.tier == GpuFeatureTier::Standard;
+    const bool ultra = caps.tier == GpuFeatureTier::Ultra;
+    const unsigned cap = AutoInternalResCap(ram_mib, shared && !performance_apu, caps.is_software);
+    const bool low_ram = ram_mib > 0 && ram_mib <= kLowMemoryMiB;
+    const unsigned max_res = basic ? 1U : (performance_apu ? 4U : kAutoInternalResMax);
+    const bool full_quality = !compact || performance_apu;
+    return {
+        .auto_res_cap = std::min(cap, max_res),
+        .texture_misses = basic ? 1U : (full_quality ? (ultra ? 8U : 4U) : 2U),
+        .texture_budget = basic || low_ram
+                              ? 16U * kMiB
+                              : (shared ? 32U * kMiB : kDefaultTexScaleCacheBudgetBytes),
+        .trace_steps = full_quality ? (ultra ? 16.0F : 12.0F) : 8.0F,
+        .cycle_transient_targets = !shared && !basic && !low_ram,
+        .compact_post = compact,
+        .low_power_terrain = shared && !performance_apu,
+        .edge_format = caps.supports_rg8_target ? SDL_GPU_TEXTUREFORMAT_R8G8_UNORM
+                                                : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+    };
+}
+
 inline constexpr std::size_t kShadowTileRows = 32U;
 using VRAMTileMask = std::array<std::uint64_t, kShadowTileRows>;
 inline constexpr std::size_t kVRAMTileCount =

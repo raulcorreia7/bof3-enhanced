@@ -27,6 +27,7 @@ namespace
 std::mutex s_theme_mutex;
 std::shared_ptr<const ui::UITheme> s_mod_theme;
 std::atomic<bool> s_has_mod_theme{false};
+std::atomic<std::uint64_t> s_theme_revision{1U};
 
 struct PaletteField
 {
@@ -293,9 +294,38 @@ bool ParseOptionalTextures(const toml::table& root, ui::UITheme& out)
 
 bool ParseModernPaletteFields(const toml::table& palette, ui::UITheme& out)
 {
-    if (palette["style"].value<std::string_view>() != "modern" || !ParseEmblem(palette, out))
+    const auto style = palette["style"].value<std::string_view>();
+    if ((style != "modern" && style != "game") || !ParseEmblem(palette, out))
     {
         return false;
+    }
+    if (style == "game")
+    {
+        out.game_style = true;
+    }
+    if (palette.contains("font"))
+    {
+        const auto font = palette["font"].value<std::string_view>();
+        if (font == "game")
+        {
+            out.ui_font = ui::UIFontMode::Game;
+        }
+        else if (font == "pixel")
+        {
+            out.ui_font = ui::UIFontMode::Pixel;
+        }
+        else if (font == "modern")
+        {
+            out.ui_font = ui::UIFontMode::Modern;
+        }
+        else if (font == "game_hq")
+        {
+            out.ui_font = ui::UIFontMode::GameHQ;
+        }
+        else
+        {
+            return false;
+        }
     }
     for (const auto& field : kFields)
     {
@@ -389,7 +419,13 @@ bool ApplyModTheme(std::string_view toml)
     const std::scoped_lock lock(s_theme_mutex);
     s_mod_theme.swap(next);
     s_has_mod_theme.store(s_mod_theme != nullptr, std::memory_order_release);
+    s_theme_revision.fetch_add(1U, std::memory_order_release);
     return true;
+}
+
+std::uint64_t ThemeRevision() noexcept
+{
+    return s_theme_revision.load(std::memory_order_acquire);
 }
 
 namespace

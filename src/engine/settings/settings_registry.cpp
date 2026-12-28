@@ -85,7 +85,12 @@ public:
 
     void NotifyChanged(std::string_view setting_id) const override
     {
-        for (const Observer& obs : m_observers)
+        if (m_observers.empty())
+        {
+            return;
+        }
+        const std::vector<Observer> snapshot = m_observers;
+        for (const Observer& obs : snapshot)
         {
             if (obs.prefix_or_id.empty() || setting_id.starts_with(obs.prefix_or_id))
             {

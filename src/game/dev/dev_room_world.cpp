@@ -1,9 +1,13 @@
-
 #include "game/dev/dev_room_internal.h"
+#include "game/dev/sanctuary_terrain.h"
 
 #include "base/log/log.h"
+#include "base/math/endian.h"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -33,10 +37,15 @@ extern "C"
 #include "engine/party/party/party.h"
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
+#include "gfx/palette.h"
 #include "gfx/prim.h"
+#include "gfx/vram.h"
 #include "match/bss_aliases.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
+#include "slus/actor.h"
+
+#include <libgpu.h>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "slus/data.h"
 // NOLINTNEXTLINE(misc-include-cleaner)
@@ -58,42 +67,12 @@ namespace bof3::detail
 namespace
 {
 namespace layout = bof3::detail;
-using WorldRoomStation = layout::StationSpec;
-
-constexpr int kDevWorldMapWidth = layout::kMapWidth;
-constexpr int kDevWorldMapHeight = layout::kMapHeight;
-constexpr int kDevWorldPadX0 = layout::kPadX0;
-constexpr int kDevWorldPadX1 = layout::kPadX1;
-constexpr int kDevWorldPadY0 = layout::kPadY0;
-constexpr int kDevWorldPadY1 = layout::kPadY1;
-constexpr u16 kDevWorldTileWall = layout::kTileWall;
-constexpr u16 kDevWorldTileCorridor = layout::kTileCorridor;
-constexpr u16 kDevWorldTilePad = layout::kTilePad;
-constexpr u16 kDevWorldTileStation = layout::kTileStation;
 constexpr std::size_t kDevAreaMapOffsetUnitBytes = 4U;
 constexpr std::size_t kDevWorldMapArenaBytes = 0x13000U;
 constexpr std::size_t kDevWorldCornerHeightOffset = 0x30U;
 constexpr std::size_t kDevWorldCornerHeightStride = 4U;
 constexpr std::size_t kDevStationResultCap = 192U;
 constexpr int kDevCustomStationLatchBase = 3000;
-
-constexpr std::array<u32, 9> kDevWorldWingColors = {{
-    layout::kSwatchControl,
-    layout::kSwatchWorld,
-    layout::kSwatchCombat,
-    layout::kSwatchArmory,
-    layout::kSwatchTraining,
-    layout::kSwatchVisual,
-    layout::kSwatchAudio,
-    layout::kSwatchScenario,
-    layout::kSwatchModder,
-}};
-constexpr std::uint32_t kDevWorldTileWallColor = layout::kSwatchWall;
-constexpr std::uint32_t kDevWorldTileCorridorColor = layout::kSwatchCorridor;
-constexpr std::uint32_t kDevWorldTilePadColor = layout::kSwatchPad;
-constexpr std::uint32_t kDevWorldTileStationColor = layout::kSwatchStation;
-constexpr std::uint32_t kDevWorldTileDoorwayColor = layout::kSwatchDoorway;
-constexpr std::uint32_t kDevWorldTileReturnDoorColor = layout::kSwatchPad;
 
 int s_spawned_npc_room = -1;
 std::vector<int> s_spawned_npc_actors;
@@ -107,405 +86,138 @@ void EnsureNpcActorSlots()
     }
 }
 
-void ClearWorldRoomGrid(u8* codes, u16* grid, int cells)
+// One placement list drives painting, proximity labels and activation. Provider
+// strings may be scratch buffers, so only the HUD copies survive enumeration.
+struct SanctuaryStation
 {
-    for (int i = 0; i < cells; ++i)
-    {
-        codes[i] = (u8)AREA_CELL_SOLID;
-        grid[i] = 0;
-    }
-}
-
-void PaintWorldRoomTiles(u32* tiles)
-{
-    tiles[kDevWorldTileWall] = kDevWorldTileWallColor; // light steel panel walls
-    tiles[kDevWorldTileCorridor] = kDevWorldTileCorridorColor; // medium steel corridor grid
-    tiles[kDevWorldTilePad] = kDevWorldTilePadColor; // pale return pad
-    tiles[kDevWorldTileStation] = kDevWorldTileStationColor; // amber station pads
-    tiles[layout::kTileDoorway] = kDevWorldTileDoorwayColor; // doorway threshold tiles
-    tiles[layout::kTileReturnDoorway] = kDevWorldTileReturnDoorColor; // silver return doorway
-    tiles[layout::kTileCarpet] = layout::kSwatchArmory;
-    tiles[layout::kTileWalkway] = layout::kSwatchCorridor;
-    tiles[layout::kTileColumn] = layout::kSwatchWall;
-    tiles[layout::kTileArena] = layout::kSwatchCombat;
-    u32 sub_color = kDevWorldWingColors[0];
-    if (const layout::RoomSpec* spec = layout::FindRoomSpec(ActiveMapRoomID()); spec != nullptr)
-    {
-        sub_color = spec->tile_color;
-    }
-    else if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(ActiveMapRoomID());
-             custom != nullptr)
-    {
-        sub_color = custom->tile_color;
-    }
-    tiles[layout::kTileSubRoomFloor] = sub_color;
-    for (std::size_t i = 0; i < kDevWorldWingColors.size(); ++i)
-    {
-        tiles[layout::kTileWingBase + i] = kDevWorldWingColors[i];
-    }
-}
-
-layout::GridPoint ResolveWorldStationCoords(const runtime::DevRoomWorldStation& row, int& auto_slot)
-{
-    if (row.x >= 0 && row.y >= 0)
-    {
-        return {row.x, row.y};
-    }
-    return layout::ResolveModderSlot(auto_slot++);
-}
-
-void MarkStationCell(const u8* codes, u16* grid, int x, int y)
-{
-    if (!layout::InRect(x, y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
-    {
-        return;
-    }
-    const int index = (y * kDevWorldMapWidth) + x;
-    if (codes[index] == (u8)AREA_CELL_OPEN)
-    {
-        grid[index] = kDevWorldTileStation;
-    }
-}
-
-void MarkExtensionStationCells(const u8* codes, u16* grid,
-                               const runtime::DevRoomWorldExtension& provider, int& auto_slot)
-{
-    if (provider.count == nullptr || provider.station == nullptr)
-    {
-        return;
-    }
-    const int count = std::max(0, provider.count(provider.context));
-    for (int index = 0; index < count; ++index)
-    {
-        runtime::DevRoomWorldStation row{};
-        if (provider.station(provider.context, index, row))
-        {
-            const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
-            MarkStationCell(codes, grid, pt.x, pt.y);
-        }
-    }
-}
-
-void FillWorldRoomLayout(u8* codes, u16* grid)
-{
-    for (int y = 0; y < kDevWorldMapHeight; ++y)
-    {
-        for (int x = 0; x < kDevWorldMapWidth; ++x)
-        {
-            const layout::RoomRect* room = layout::RoomAt(x, y);
-            if (room == nullptr)
-            {
-                continue;
-            }
-            const int index = (y * kDevWorldMapWidth) + x;
-            codes[index] = (u8)AREA_CELL_OPEN;
-            grid[index] = room->tile;
-        }
-    }
-}
-
-void MarkPad3x3(const u8* codes, u16* grid, int cx, int cy, u16 tile)
-{
-    for (int dy = -layout::kStationPadHalfExtent; dy <= layout::kStationPadHalfExtent; ++dy)
-    {
-        for (int dx = -layout::kStationPadHalfExtent; dx <= layout::kStationPadHalfExtent; ++dx)
-        {
-            const int x = cx + dx;
-            const int y = cy + dy;
-            if (!layout::InRect(x, y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
-            {
-                continue;
-            }
-            const int index = (y * kDevWorldMapWidth) + x;
-            if (codes[index] == (u8)AREA_CELL_OPEN)
-            {
-                grid[index] = tile;
-            }
-        }
-    }
-}
-
-void MarkStationPad(const u8* codes, u16* grid, const WorldRoomStation& station)
-{
-    MarkPad3x3(codes, grid, station.x, station.y, kDevWorldTileStation);
-}
-
-layout::GridPoint ResolveCustomStationCoords(const runtime::DevRoomCustomStation& row,
-                                             int& auto_slot, bool is_sub_room)
-{
-    if (row.x >= 0 && row.y >= 0 && row.x < kDevWorldMapWidth && row.y < kDevWorldMapHeight)
-    {
-        return {row.x, row.y};
-    }
-    return is_sub_room ? layout::ResolveSubRoomModderSlot(auto_slot++)
-                       : layout::ResolveModderSlot(auto_slot++);
-}
-
-void MarkGrandHallCustomStations(const u8* codes, u16* grid, int& auto_slot)
-{
-    for (const CustomStationEntry& entry : CustomStations())
-    {
-        if (entry.value.room_id == layout::kGrandHallID)
-        {
-            const layout::GridPoint pt = ResolveCustomStationCoords(entry.value, auto_slot, false);
-            MarkStationCell(codes, grid, pt.x, pt.y);
-        }
-    }
-}
-
-void MarkGrandHallExtensions(const u8* codes, u16* grid, int& auto_slot)
-{
-    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
-    {
-        runtime::DevRoomWorldExtension provider{};
-        if (DevRoomWorldExtensionAt(i, provider))
-        {
-            MarkExtensionStationCells(codes, grid, provider, auto_slot);
-        }
-    }
-}
-
-void PaintArchitecturalFloor(const u8* codes, u16* grid, int x0, int y0, int x1, int y1, u16 tile)
-{
-    for (int y = y0; y < y1; ++y)
-    {
-        for (int x = x0; x < x1; ++x)
-        {
-            if (!layout::InRect(x, y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
-            {
-                continue;
-            }
-            const int idx = (y * kDevWorldMapWidth) + x;
-            if (codes[idx] == (u8)AREA_CELL_OPEN)
-            {
-                grid[idx] = tile;
-            }
-        }
-    }
-}
-
-struct FloorRect
-{
-    int x0 = 0;
-    int y0 = 0;
-    int x1 = 0;
-    int y1 = 0;
+    runtime::DevRoomHUDStation hud;
+    int tab = -1;
+    void* context = nullptr;
+    bool (*invoke)(void*, char*, std::size_t) = nullptr;
+    bool pager = false;
+    std::size_t next_page = 0;
 };
 
-constexpr FloorRect kPlazaWalkwayVert{49, 26, 52, 54};
-constexpr FloorRect kPlazaWalkwayHoriz{34, 39, 66, 42};
-constexpr FloorRect kPlazaCarpet{46, 37, 55, 44};
-constexpr std::array<layout::GridPoint, 4> kPlazaColumns = {
-    {{43, 35}, {56, 35}, {43, 44}, {56, 44}}};
-constexpr FloorRect kSubRoomArena{38, 35, 62, 48};
-constexpr FloorRect kSubRoomWalkway{48, 36, 52, 50};
-constexpr FloorRect kSubRoomCarpet{40, 36, 60, 42};
-constexpr unsigned kFacingCount = 4U;
-constexpr int kMaxEnemyLevel = 255;
+std::vector<SanctuaryStation> s_stations;
+std::vector<runtime::DevRoomHUDDoorway> s_portals;
+std::size_t s_gallery_page = 0;
 
-void PaintArchitecturalRect(const u8* codes, u16* grid, FloorRect rect, u16 tile)
+void BuildModGallery(SanctuaryFloor& floor)
 {
-    PaintArchitecturalFloor(codes, grid, rect.x0, rect.y0, rect.x1, rect.y1, tile);
+    const auto first = s_gallery_page * kGalleryPageSize;
+    for (std::size_t i = first; i < CustomRooms().size() && i < first + kGalleryPageSize; ++i)
+    {
+        const auto& room = CustomRooms()[i].value;
+        const auto pt = GalleryBay(i, true);
+        auto& portal = s_portals.emplace_back();
+        portal.x = pt.x;
+        portal.y = pt.y;
+        portal.target_room_id = room.id;
+        portal.accent_rgba = room.accent_rgba;
+        CopyText(portal.label, sizeof(portal.label), room.name);
+        floor.Gate(pt.x, pt.y);
+    }
+    std::size_t total = 0;
+    for (const auto& entry : Extensions())
+    {
+        const auto& ext = entry.value;
+        const auto count = static_cast<std::size_t>(std::max(0, ext.count(ext.context)));
+        for (auto index = std::max(total, first);
+             index < total + count && index < first + kGalleryPageSize; ++index)
+        {
+            runtime::DevRoomExtensionRecord row{};
+            if (!ext.record(ext.context, static_cast<int>(index - total), row))
+            {
+                continue;
+            }
+            const auto pt = GalleryBay(index, false);
+            auto& station = s_stations.emplace_back();
+            station.tab = row.tab;
+            station.hud = {pt.x, pt.y, 1, true};
+            CopyText(station.hud.label, sizeof(station.hud.label),
+                     row.label ? row.label : ext.name);
+            CopyText(station.hud.detail, sizeof(station.hud.detail),
+                     row.summary ? row.summary : ext.name);
+        }
+        total += count;
+    }
+    if (std::max(total, CustomRooms().size()) > kGalleryPageSize)
+    {
+        auto& pager = s_stations.emplace_back();
+        pager.pager = true;
+        pager.hud = {kGalleryNext.x, kGalleryNext.y,   1,
+                     true,           "Rotate gallery", "Show more custom rooms and exhibits"};
+        pager.next_page = std::max(total, CustomRooms().size()) > first + kGalleryPageSize
+                              ? s_gallery_page + 1
+                              : 0;
+    }
 }
 
-void FillGrandHallCells(u8* codes, u16* grid)
+void BuildSanctuaryStations(int room, SanctuaryFloor& floor)
 {
-    FillWorldRoomLayout(codes, grid);
-    // Cozy Sanctuary Plaza walkways and courtyard carpet.
-    PaintArchitecturalRect(codes, grid, kPlazaWalkwayVert, layout::kTileWalkway);
-    PaintArchitecturalRect(codes, grid, kPlazaWalkwayHoriz, layout::kTileWalkway);
-    PaintArchitecturalRect(codes, grid, kPlazaCarpet, layout::kTileCarpet);
-    for (const layout::GridPoint col : kPlazaColumns)
+    s_stations.clear();
+    s_portals.clear();
+    int slot = 0;
+    const auto place = [&](const runtime::DevRoomCustomStation& row)
     {
-        PaintArchitecturalFloor(codes, grid, col.x, col.y, col.x + 1, col.y + 1,
-                                layout::kTileColumn);
-    }
-    for (int y = kDevWorldPadY0; y < kDevWorldPadY1; ++y)
-    {
-        for (int x = kDevWorldPadX0; x < kDevWorldPadX1; ++x)
+        GridPoint pt{row.x, row.y};
+        if (!InRect(pt.x, pt.y, 0, 0, kMapWidth, kMapHeight))
         {
-            grid[(y * kDevWorldMapWidth) + x] = kDevWorldTilePad;
+            pt =
+                room == kGrandHallID ? ResolveModderSlot(slot++) : ResolveSubRoomModderSlot(slot++);
+        }
+        if (floor[pt.y * kMapWidth + pt.x] <= kTileWall)
+        {
+            return;
+        }
+        auto& station = s_stations.emplace_back();
+        station.hud = {pt.x, pt.y, row.workbench_room, true};
+        CopyText(station.hud.label, sizeof(station.hud.label),
+                 row.label ? row.label : "Mod station");
+        CopyText(station.hud.detail, sizeof(station.hud.detail),
+                 row.detail ? row.detail : "Modder Wing");
+        station.tab = row.default_tab;
+        station.invoke = row.invoke;
+        station.context = row.context;
+    };
+    if (room == kGrandHallID)
+    {
+        for (const auto& entry : WorldExtensions())
+        {
+            const auto& provider = entry.value;
+            const int count = provider.count(provider.context);
+            for (int i = 0; i < count; ++i)
+            {
+                runtime::DevRoomWorldStation row{};
+                if (provider.station(provider.context, i, row))
+                {
+                    place({row.id, room, row.x, row.y, row.room, -1, row.label, row.detail,
+                           kColorModderAccent, row.context, row.invoke});
+                }
+            }
         }
     }
-    for (const WorldRoomStation& station : layout::BuiltInStations())
+    for (const auto& entry : CustomStations())
     {
-        MarkStationPad(codes, grid, station);
-    }
-    for (const layout::DoorwaySpec& doorway : layout::GrandHallDoorways())
-    {
-        const int idx = (doorway.pos.y * kDevWorldMapWidth) + doorway.pos.x;
-        if (codes[idx] == (u8)AREA_CELL_OPEN)
+        if (entry.value.room_id == room)
         {
-            grid[idx] = layout::kTileDoorway;
+            place(entry.value);
         }
     }
-    int auto_slot = 0;
-    MarkGrandHallExtensions(codes, grid, auto_slot);
-    MarkGrandHallCustomStations(codes, grid, auto_slot);
-}
-
-void FillSubRoomCells(int room_id, u8* codes, u16* grid)
-{
-    for (int y = layout::kSubRoomY0; y < layout::kSubRoomY1; ++y)
+    if (room == kRoomModderSandbox)
     {
-        for (int x = layout::kSubRoomX0; x < layout::kSubRoomX1; ++x)
-        {
-            const int idx = (y * kDevWorldMapWidth) + x;
-            codes[idx] = (u8)AREA_CELL_OPEN;
-            grid[idx] = layout::kTileSubRoomFloor;
-        }
-    }
-    MarkPad3x3(codes, grid, layout::kSubRoomReturnX, layout::kSubRoomReturnY,
-               layout::kTileReturnDoorway);
-    if (room_id == layout::kRoomCombatLab || room_id == layout::kRoomSpellVfxLab ||
-        room_id == layout::kRoomEnemyMenagerie)
-    {
-        PaintArchitecturalRect(codes, grid, kSubRoomArena, layout::kTileArena);
+        BuildModGallery(floor);
     }
     else
     {
-        PaintArchitecturalRect(codes, grid, kSubRoomWalkway, layout::kTileWalkway);
-        PaintArchitecturalRect(codes, grid, kSubRoomCarpet, layout::kTileCarpet);
+        s_gallery_page = 0;
     }
-    for (const layout::GridPoint col :
-         std::array<layout::GridPoint, 4>{{{layout::kSubRoomX0 + 2, layout::kSubRoomY0 + 2},
-                                           {layout::kSubRoomX1 - 3, layout::kSubRoomY0 + 2},
-                                           {layout::kSubRoomX0 + 2, layout::kSubRoomY1 - 3},
-                                           {layout::kSubRoomX1 - 3, layout::kSubRoomY1 - 3}}})
+    for (const auto& station : s_stations)
     {
-        PaintArchitecturalFloor(codes, grid, col.x, col.y, col.x + 1, col.y + 1,
-                                layout::kTileColumn);
+        const auto& hud = station.hud;
+        floor.Station(hud.x, hud.y, room == kGrandHallID ? 0 : kStationPadHalfExtent,
+                      station.pager);
     }
-    if (const layout::RoomSpec* spec = layout::FindRoomSpec(room_id); spec != nullptr)
-    {
-        for (int i = 0; i < spec->station_count; ++i)
-        {
-            const layout::RoomStationSpec& st = spec->stations[static_cast<std::size_t>(i)];
-            MarkPad3x3(codes, grid, st.x, st.y, kDevWorldTileStation);
-        }
-    }
-    int auto_slot = 0;
-    for (const CustomStationEntry& entry : CustomStations())
-    {
-        if (entry.value.room_id == room_id)
-        {
-            const layout::GridPoint pt = ResolveCustomStationCoords(entry.value, auto_slot, true);
-            MarkPad3x3(codes, grid, pt.x, pt.y, kDevWorldTileStation);
-        }
-    }
-}
-
-void FillWorldRoomCells(u8* codes, u16* grid)
-{
-    if (ActiveMapPhase() == layout::Phase::SubRoom && ActiveMapRoomID() > layout::kGrandHallID)
-    {
-        FillSubRoomCells(ActiveMapRoomID(), codes, grid);
-        return;
-    }
-    FillGrandHallCells(codes, grid);
-}
-
-bool WorldRoomCellHasOpenNeighbor(const u8* codes, int x, int y)
-{
-    for (int dy = -1; dy <= 1; ++dy)
-    {
-        for (int dx = -1; dx <= 1; ++dx)
-        {
-            const int nx = x + dx;
-            const int ny = y + dy;
-            if (layout::InRect(nx, ny, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight) &&
-                codes[(ny * kDevWorldMapWidth) + nx] == (u8)AREA_CELL_OPEN)
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-void OutlineWorldRoomWalls(const u8* codes, u16* grid)
-{
-    for (int y = 0; y < kDevWorldMapHeight; ++y)
-    {
-        for (int x = 0; x < kDevWorldMapWidth; ++x)
-        {
-            const int index = (y * kDevWorldMapWidth) + x;
-            if (codes[index] != (u8)AREA_CELL_OPEN && WorldRoomCellHasOpenNeighbor(codes, x, y))
-            {
-                grid[index] = kDevWorldTileWall;
-            }
-        }
-    }
-}
-
-void TriggerWorldExtensionStation(const runtime::DevRoomWorldStation& row)
-{
-    if (row.invoke == nullptr)
-    {
-        Runtime().state.workbench_request.Request(row.room);
-        return;
-    }
-    char result[kDevStationResultCap] = {};
-    const bool ok = row.invoke(row.context, result, sizeof(result));
-    const char* detail = ok ? "ok" : "failed";
-    if (ok && result[0] != '\0')
-    {
-        detail = result;
-    }
-    core::Log::Info("dev", "Dev Room station {} {}", row.id != nullptr ? row.id : "?", detail);
-}
-
-int FindProviderWorldStation(const runtime::DevRoomWorldExtension& provider, int px, int py,
-                             int& auto_slot, runtime::DevRoomWorldStation& out)
-{
-    if (provider.count == nullptr || provider.station == nullptr)
-    {
-        return -1;
-    }
-    const int count = std::max(0, provider.count(provider.context));
-    for (int index = 0; index < count; ++index)
-    {
-        runtime::DevRoomWorldStation row{};
-        if (!provider.station(provider.context, index, row))
-        {
-            continue;
-        }
-        const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
-        if (pt.x == px && pt.y == py)
-        {
-            row.x = pt.x;
-            row.y = pt.y;
-            out = row;
-            return index;
-        }
-    }
-    return -1;
-}
-
-bool TryEnterWorldExtensionStation(int px, int py)
-{
-    int auto_slot = 0;
-    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
-    {
-        runtime::DevRoomWorldExtension provider{};
-        if (!DevRoomWorldExtensionAt(i, provider))
-        {
-            continue;
-        }
-        runtime::DevRoomWorldStation row{};
-        const int index = FindProviderWorldStation(provider, px, py, auto_slot, row);
-        if (index < 0)
-        {
-            continue;
-        }
-        const int key = 1000 + ((i * 256) + index);
-        if (Runtime().state.station_latch.Latch(key))
-        {
-            TriggerWorldExtensionStation(row);
-        }
-        return true;
-    }
-    return false;
 }
 
 bool PrepareWorldRoomMapImpl();
@@ -519,69 +231,207 @@ void SetPartyFacing(std::uint8_t facing)
     }
 }
 
+// The weather stage uses one ordinary world-space sprite with a multi-cell
+// frame. Neither the global renderer nor the player's settings need an override.
+struct StageWeather
+{
+    static constexpr u8 kPalette = 12;
+    static constexpr u8 kDrops = 60;
+    std::array<u8, 2> steps{8, 0};
+    u16 frame = sizeof(u16);
+    u8 count = kDrops;
+    std::array<SpriteCell, kDrops> drops{};
+    int slot = -1;
+    bool snow = false;
+    unsigned tick = 0;
+
+    void Update()
+    {
+        if (slot < 0)
+        {
+            return;
+        }
+        ++tick;
+        for (unsigned i = 0; i < kDrops; ++i)
+        {
+            const unsigned speed = snow ? 1U + i % 2 : 6U + i % 4;
+            const unsigned phase = (tick * speed + i * 37U) % 236U;
+            const unsigned drift = (tick + i * 13) % 32;
+            const unsigned sway = snow ? std::min(drift, 32 - drift) : phase / 4;
+            drops[i] = {0, static_cast<u8>((i * 97U + sway) % 250U - 125U),
+                        static_cast<u8>(phase - 120U), static_cast<u8>(snow ? 8 : 0), 0};
+        }
+    }
+};
+
+StageWeather s_weather;
+
+void ReleaseFieldActor(int slot)
+{
+    if (slot >= 0 && slot < ACTOR_COUNT && std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
+    {
+        g_Actors[slot].header.flags &= static_cast<u8>(~ACTOR_FLAG_IN_USE);
+        g_Actors[slot].header.flags |= ACTOR_FLAG_HIDDEN;
+    }
+}
+
 void ClearSpawnedDevRoomNpcsImpl()
 {
     for (int& slot : s_spawned_npc_actors)
     {
-        if (slot >= 0 && slot < ACTOR_COUNT)
-        {
-            g_Actors[slot].header.flags &= static_cast<u8>(~ACTOR_FLAG_IN_USE);
-            g_Actors[slot].header.flags |= ACTOR_FLAG_HIDDEN;
-        }
+        ReleaseFieldActor(slot);
         slot = -1;
     }
+    ReleaseFieldActor(s_weather.slot);
+    s_weather = {};
     s_spawned_npc_room = -1;
 }
 
-constexpr u8 FacingToActorDirection(std::uint8_t facing) noexcept
+// Only complete, looping area animations may enter the retail actor scheduler.
+bool ValidPose(const Actor& actor, u8 record)
 {
-    return static_cast<u8>((facing % kFacingCount) + 1U);
+    const std::span<const u8> data{MEM_PTR(u8, AREA_SCRIPT_TABLE), Runtime().scene_script_bytes};
+    const std::size_t section = actor.script_section * sizeof(u32);
+    if (section + sizeof(u32) > data.size())
+    {
+        return false;
+    }
+    const std::size_t base = core::ReadLe32(data.data() + section);
+    if (base + 2 > data.size() || record * 2 >= core::ReadLe16(data.data() + base) ||
+        base + record * 2 + 2 > data.size())
+    {
+        return false;
+    }
+    const auto offset = base + core::ReadLe16(data.data() + base + record * 2);
+    if (offset + 2 > data.size() || (offset & 1U))
+    {
+        return false;
+    }
+    const auto* steps = data.data() + offset + 2;
+    const auto count = data[offset + 1];
+    const auto table = offset + 2 + count * 2;
+    if (count == 0 || table > data.size())
+    {
+        return false;
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        const auto frame = steps[i * 2 + 1];
+        if (steps[i * 2] >= 128)
+        {
+            if (i == 0 || frame >= count || steps[frame * 2] >= 128)
+            {
+                return false;
+            }
+            continue;
+        }
+        if (table + frame * 2 + 2 > data.size())
+        {
+            return false;
+        }
+        const auto cells = table + core::ReadLe16(data.data() + table + frame * 2);
+        if (cells >= data.size() || cells + 1 + data[cells] * sizeof(SpriteCell) > data.size())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void AnchorFieldActor(Actor& actor, int x, int y)
+{
+    actor.header.mode = ACTOR_MODE_ROUTE_WAIT;
+    actor.vars[0] = ACTOR_MODE_ROUTE_WAIT;
+    actor.option_flags = ACTOR_OPT_ROUTE_LOCKED | ACTOR_OPT_NO_TARGET | ACTOR_OPT_NO_SCRIPT_START;
+    actor.action_index = ACTOR_ACTION_NONE;
+    actor.callback_index = GAME_NONE;
+    actor.draw_layer = GFX_LAYER_FIELD_SCENE;
+    actor.scale.x = actor.scale.y = 1 << kDevPositionFixedShift;
+    actor.walk_dest_x = actor.pos.x.fixed =
+        (x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+    actor.walk_dest_y = actor.pos.y.fixed =
+        (y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+    actor.pos.z.fixed = static_cast<s32>(Area_HeightRead(actor.pos.x.fixed, actor.pos.y.fixed)) *
+                        (1 << kDevPositionFixedShift);
+    actor.header.flags = ACTOR_FLAG_IN_USE;
+}
+
+// The castle uses the next texture pages. Two 8x8 masks occupy the
+// unused top left of page 21, with a separate CLUT for rain and snow.
+void StartStageWeather(int slot, int x, int y)
+{
+    std::array<u32, 32> masks{};
+    auto* pixels = reinterpret_cast<u8*>(masks.data());
+    for (int row = 0; row < 8; ++row)
+    {
+        pixels[row * 16 + row / 4] = 1;
+        if (row >= 2 && row <= 6)
+        {
+            pixels[row * 16 + 12] = 2;
+        }
+    }
+    for (int col = 10; col <= 14; ++col)
+    {
+        pixels[4 * 16 + col] = 2;
+    }
+    RECT rect{320, 256, 8, 8};
+    LoadImage(&rect, masks.data());
+    auto& palette = g_AreaPaletteArena[StageWeather::kPalette];
+    palette[0] = 0;
+    constexpr u16 kRain = 0x7f30;
+    constexpr u16 kSnow = 0x7fff;
+    palette[1] = kRain;
+    palette[2] = kSnow;
+    GFX_PaletteCopy(StageWeather::kPalette);
+    s_weather.slot = slot;
+    s_weather.Update();
+    Actor& actor = g_Actors[slot];
+    actor = {};
+    actor.sheet_page = 21;
+    actor.palette_8bit = PALETTE_TYPE_ROW;
+    actor.clut_select = StageWeather::kPalette;
+    actor.script = s_weather.steps.data();
+    actor.script_step_count = 1;
+    actor.script_pc = 2;
+    actor.anim_delay = s_weather.steps.front();
+    actor.range_54.table = reinterpret_cast<s8*>(&s_weather.frame);
+    actor.frame_cells = s_weather.frame;
+    AnchorFieldActor(actor, x, y);
 }
 
 void SpawnNpcActor(std::size_t npc_index, int slot, const layout::DevRoomNpcSpec& spec)
 {
     Actor& actor = g_Actors[slot];
-    std::memset(&actor, 0, sizeof(actor));
-    actor.header.flags = static_cast<u8>(ACTOR_FLAG_IN_USE);
-    actor.header.mode = 1;
-    actor.sheet_page = 0U;
-    actor.sheet_row = spec.sheet_row;
-    actor.clut_select = spec.clut;
-    actor.draw_layer = static_cast<u8>(GFX_LAYER_FIELD_SCENE);
-    actor.direction = FacingToActorDirection(layout::kFacingSouth);
-    const s32 cx = (spec.x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    const s32 cy = (spec.y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    const s16 hz = Area_HeightRead(cx, cy);
-    actor.pos.x.fixed = cx;
-    actor.pos.y.fixed = cy;
-    actor.pos.z.fixed = static_cast<s32>(hz) * (1 << kDevPositionFixedShift);
+    actor = {};
+    auto* saved = g_Self;
+    g_Self = reinterpret_cast<Self*>(&actor);
+    const bool found = !Area_SceneSelectRecord(spec.scene_id) && ValidPose(actor, spec.animation);
+    if (found)
+    {
+        Script_Select(spec.animation);
+    }
+    g_Self = saved;
+    if (!found)
+    {
+        core::Log::Warn("dev", "Unavailable Sanctuary scene {} for {}", spec.scene_id, spec.name);
+        return;
+    }
+    AnchorFieldActor(actor, spec.x, spec.y);
     s_spawned_npc_actors[npc_index] = slot;
 }
 
-void UpdateNpcFacing(int slot, const layout::DevRoomNpcSpec& spec, int px, int py)
+void UpdateNpcFacing(int slot, const DevRoomNpcSpec& spec, int px, int py)
 {
-    const int dx = px - spec.x;
-    const int dy = py - spec.y;
-    if (dx < -layout::kNpcInteractRadius || dx > layout::kNpcInteractRadius ||
-        dy < -layout::kNpcInteractRadius || dy > layout::kNpcInteractRadius)
+    Actor& actor = g_Actors[slot];
+    const int dx = px - spec.x, dy = py - spec.y;
+    if (std::abs(dx) <= kNpcInteractRadius && std::abs(dy) <= kNpcInteractRadius && dx != dy)
     {
-        return;
+        actor.mirror = dx < dy;
     }
-    std::uint8_t facing = layout::kFacingSouth;
-    if (std::abs(dx) >= std::abs(dy))
-    {
-        facing = dx >= 0 ? layout::kFacingEast : layout::kFacingWest;
-    }
-    else
-    {
-        facing = dy >= 0 ? layout::kFacingSouth : layout::kFacingNorth;
-    }
-    g_Actors[slot].direction = FacingToActorDirection(facing);
 }
 
 void SpawnRoomNpcs(int room_id)
 {
-    EnsureNpcActorSlots();
     ClearSpawnedDevRoomNpcsImpl();
     s_spawned_npc_room = room_id;
     int next_actor = 0;
@@ -590,7 +440,14 @@ void SpawnRoomNpcs(int room_id)
         const layout::DevRoomNpcSpec& spec = layout::SanctuaryNpcs()[i];
         if (spec.room_id == room_id)
         {
-            SpawnNpcActor(i, next_actor++, spec);
+            while (next_actor < ACTOR_COUNT && ACTOR_IN_USE(g_Actors[next_actor]))
+            {
+                ++next_actor;
+            }
+            if (next_actor < ACTOR_COUNT)
+            {
+                SpawnNpcActor(i, next_actor++, spec);
+            }
         }
     }
 }
@@ -601,10 +458,29 @@ void SyncDevRoomNpcsImpl(int room_id)
     {
         return;
     }
+    if (Runtime().state.map_state != MapBuildState::Ready ||
+        ActiveMapPhase() == Phase::BattlePreview)
+    {
+        return;
+    }
+    if (Runtime().registry_dirty && Runtime().fsm.IsInDevRoom())
+    {
+        if (!RoomExists(room_id) && room_id != kGrandHallID)
+        {
+            (void)DevRoomReturnToHall();
+            return;
+        }
+        if (!PrepareWorldRoomMapImpl())
+        {
+            return;
+        }
+        Area_InitMapRenderer();
+    }
     if (s_spawned_npc_room != room_id)
     {
         SpawnRoomNpcs(room_id);
     }
+    s_weather.Update();
     const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
     for (std::size_t i = 0; i < layout::SanctuaryNpcs().size(); ++i)
@@ -727,47 +603,34 @@ bool ReturnToHallInPlaceImpl()
     return true;
 }
 
-void TriggerCustomStation(const runtime::DevRoomCustomStation& row)
+bool TryEnterSanctuaryStation(int px, int py)
 {
-    if (row.invoke == nullptr)
+    const int radius = ActiveMapRoomID() == kGrandHallID ? 0 : kStationPadHalfExtent;
+    for (std::size_t i = 0; i < s_stations.size(); ++i)
     {
-        Runtime().state.workbench_request.Request(row.workbench_room, row.default_tab);
-        return;
-    }
-    char result[kDevStationResultCap] = {};
-    const bool ok = row.invoke(row.context, result, sizeof(result));
-    const char* detail = ok ? "ok" : "failed";
-    if (ok && result[0] != '\0')
-    {
-        detail = result;
-    }
-    core::Log::Info("dev", "Dev Room custom station {} {}", row.id != nullptr ? row.id : "?",
-                    detail);
-}
-
-bool TryEnterCustomStation(int room_id, int px, int py)
-{
-    const bool is_sub = room_id > layout::kGrandHallID;
-    int auto_slot = 0;
-    for (std::size_t i = 0; i < CustomStations().size(); ++i)
-    {
-        const runtime::DevRoomCustomStation& row = CustomStations()[i].value;
-        if (row.room_id != room_id)
+        const auto& station = s_stations[i];
+        if (std::abs(px - station.hud.x) > radius || std::abs(py - station.hud.y) > radius)
         {
             continue;
         }
-        const layout::GridPoint pt = ResolveCustomStationCoords(row, auto_slot, is_sub);
-        const bool hit = is_sub ? (std::abs(px - pt.x) <= layout::kStationPadHalfExtent &&
-                                   std::abs(py - pt.y) <= layout::kStationPadHalfExtent)
-                                : (px == pt.x && py == pt.y);
-        if (!hit)
+        if (!Runtime().state.station_latch.Latch(kDevCustomStationLatchBase + static_cast<int>(i)))
         {
-            continue;
+            return true;
         }
-        const int key = kDevCustomStationLatchBase + static_cast<int>(i);
-        if (Runtime().state.station_latch.Latch(key))
+        if (station.pager)
         {
-            TriggerCustomStation(row);
+            s_gallery_page = station.next_page;
+            Runtime().registry_dirty = true;
+        }
+        else if (station.invoke)
+        {
+            char result[kDevStationResultCap]{};
+            const bool ok = station.invoke(station.context, result, sizeof(result));
+            core::Log::Info("dev", "Sanctuary station {} {}", ok ? "ok" : "failed", result);
+        }
+        else
+        {
+            Runtime().state.workbench_request.Request(station.hud.room, station.tab);
         }
         return true;
     }
@@ -805,8 +668,7 @@ void UpdateGrandHallDoorwaysAndStations(int px, int py)
         Runtime().state.station_latch.Clear();
         return;
     }
-    if (!TryEnterWorldExtensionStation(px, py) &&
-        !TryEnterCustomStation(layout::kGrandHallID, px, py))
+    if (!TryEnterSanctuaryStation(px, py))
     {
         Runtime().state.station_latch.Clear();
     }
@@ -822,13 +684,21 @@ void UpdateSubRoomDoorwaysAndStations(int px, int py)
         }
         return;
     }
+    for (const auto& portal : s_portals)
+    {
+        if (px == portal.x && py == portal.y)
+        {
+            (void)DevRoomEnterRoom(portal.target_room_id);
+            return;
+        }
+    }
     const int room_id = Runtime().fsm.ctx.active_room_id;
     if (layout::FindNearbyNpc(room_id, px, py) >= 0)
     {
         Runtime().state.station_latch.Clear();
         return;
     }
-    if (!TryEnterCustomStation(room_id, px, py))
+    if (!TryEnterSanctuaryStation(px, py))
     {
         Runtime().state.station_latch.Clear();
     }
@@ -838,6 +708,10 @@ void UpdateWorldRoomStationsImpl()
 {
     if (!Runtime().state.enabled || g_GameMode != GAME_MODE_FIELD ||
         g_GameAreaId != kDevRoomAreaID || Runtime().state.map_state != layout::MapBuildState::Ready)
+    {
+        return;
+    }
+    if (Runtime().registry_dirty || Runtime().pending.kind != PendingKind::None)
     {
         return;
     }
@@ -853,68 +727,61 @@ void UpdateWorldRoomStationsImpl()
     }
 }
 
-bool ClearWorldRoomHeights(u8* base, int cells)
-{
-    const std::size_t height_offset =
-        static_cast<std::size_t>(g_AreaMapBundle.height_offset) * kDevAreaMapOffsetUnitBytes;
-    if (height_offset + static_cast<std::size_t>(cells) > kDevWorldMapArenaBytes)
-    {
-        return false;
-    }
-    std::memset(base + height_offset, 0, static_cast<std::size_t>(cells));
-    return true;
-}
-
-bool PaintWorldRoomMap(u8* base, int cells, std::size_t grid_offset, std::size_t code_offset)
-{
-    auto* grid = reinterpret_cast<u16*>(base + grid_offset);
-    u8* codes = g_AreaMap.cell_codes;
-    if (codes == nullptr)
-    {
-        codes = base + code_offset;
-        g_AreaMap.cell_codes = codes;
-    }
-    // Clear stale corner heights, floor codes, and tile indices before painting.
-    std::memset(base + kDevWorldCornerHeightOffset, 0,
-                static_cast<std::size_t>(cells) * kDevWorldCornerHeightStride);
-    ClearWorldRoomGrid(codes, grid, cells);
-    const std::size_t tile_offset =
-        grid_offset + (((static_cast<std::size_t>(cells) + 1U) / 2U) * sizeof(u32));
-    if (tile_offset + ((static_cast<std::size_t>(layout::kTileMaxUsed) + 1U) * sizeof(u32)) >
-        kDevWorldMapArenaBytes)
-    {
-        return false;
-    }
-    PaintWorldRoomTiles(reinterpret_cast<u32*>(base + tile_offset));
-    FillWorldRoomCells(codes, grid);
-    OutlineWorldRoomWalls(codes, grid);
-    return ClearWorldRoomHeights(base, cells);
-}
-
-// The retail area 190 slot is unused. Its 100x80 empty map bundle is repurposed
-// at runtime as a walkable plus-shaped Dev Room with five halls around a hub.
+// Area 190 has only a handful of stock descriptors. The empty object,
+// opcode and cell lists share a zero terminator beyond the new tile faces.
 bool PrepareWorldRoomMapImpl()
 {
-    if (g_AreaMapBundle.width != kDevWorldMapWidth || g_AreaMapBundle.height != kDevWorldMapHeight)
+    auto& bundle = g_AreaMapBundle;
+    constexpr auto codes_offset =
+        kDevWorldCornerHeightOffset + kSanctuaryCells * kDevWorldCornerHeightStride;
+    constexpr auto grid_offset = codes_offset + kSanctuaryCells;
+    constexpr auto tile_offset = grid_offset + kSanctuaryCells * sizeof(u16);
+    constexpr auto terminator = tile_offset + kSanctuaryTileWords * sizeof(u32);
+    constexpr auto heights = terminator + sizeof(u32);
+    static_assert(heights + kSanctuaryCells <= kDevWorldMapArenaBytes);
+    if (bundle.width != kMapWidth || bundle.height != kMapHeight ||
+        bundle.grid_offset * kDevAreaMapOffsetUnitBytes != grid_offset ||
+        bundle.byte_code_offset * kDevAreaMapOffsetUnitBytes != codes_offset)
     {
         return false;
     }
-    auto* const base = reinterpret_cast<u8*>(&g_AreaMapBundle);
-    const int cells = kDevWorldMapWidth * kDevWorldMapHeight;
-    const std::size_t grid_offset =
-        static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes;
-    const std::size_t code_offset =
-        static_cast<std::size_t>(g_AreaMapBundle.byte_code_offset) * kDevAreaMapOffsetUnitBytes;
-    if (grid_offset + static_cast<std::size_t>(cells) * sizeof(u16) > kDevWorldMapArenaBytes ||
-        code_offset + static_cast<std::size_t>(cells) > kDevWorldMapArenaBytes)
+    const int room = ActiveMapRoomID();
+    ClearSpawnedDevRoomNpcsImpl();
+    if (!LoadSanctuaryArt(room))
     {
+        core::Log::Warn("dev", "Missing Sanctuary field art for room {}", room);
         return false;
     }
-    if (!PaintWorldRoomMap(base, cells, grid_offset, code_offset))
+    auto* base = AREA_MAP_BYTES;
+    bundle.object_list_28 = bundle.cell_record_offset = bundle.record_list_offset =
+        bundle.opcode_list_offset = terminator / sizeof(u32);
+    bundle.height_offset = heights / sizeof(u32);
+    std::memset(base + terminator, 0, sizeof(u32) + kSanctuaryCells);
+    auto* grid = AREA_MAP_GRID;
+    auto* codes = base + codes_offset;
+    g_AreaMap.cell_codes = codes;
+    SanctuaryFloor floor(room);
+    BuildSanctuaryStations(room, floor);
+    const auto* custom = FindCustomRoom(room);
+    const auto tiles = SanctuaryTiles(room, custom ? custom->tile_color : 0);
+    for (std::size_t i = 0; i < tiles.size(); ++i)
     {
-        return false;
+        auto* faces = AREA_MAP_TILES + i * kFaceStride;
+        faces[0] = tiles[i].surface;
+        faces[1] = tiles[i].south;
+        faces[2] = tiles[i].east;
+    }
+    for (int i = 0; i < kSanctuaryCells; ++i)
+    {
+        const auto tile = floor[i];
+        const auto height = tiles[tile].height;
+        codes[i] = (tile == 0 || height != 0) ? AREA_CELL_SOLID : AREA_CELL_OPEN;
+        std::memset(base + kDevWorldCornerHeightOffset + i * kDevWorldCornerHeightStride, height,
+                    kDevWorldCornerHeightStride);
+        grid[i] = tile * kFaceStride;
     }
     Runtime().state.map_state = layout::MapBuildState::Ready;
+    Runtime().registry_dirty = false;
     return true;
 }
 
@@ -954,50 +821,6 @@ void RecordNearbyHUDStation(runtime::DevRoomHUDSnapshot& out, const runtime::Dev
         out.nearby_station_index = out.station_count;
         CopyText(out.nearby_label, sizeof(out.nearby_label), dst.label);
         CopyText(out.nearby_detail, sizeof(out.nearby_detail), dst.detail);
-    }
-}
-
-void AppendProviderHUDStations(const runtime::DevRoomWorldExtension& provider,
-                               runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq,
-                               int& auto_slot)
-{
-    const int count = std::max(0, provider.count(provider.context));
-    for (int index = 0; index < count && out.station_count < runtime::kDevRoomMaxHUDStations;
-         ++index)
-    {
-        runtime::DevRoomWorldStation row{};
-        if (!provider.station(provider.context, index, row))
-        {
-            continue;
-        }
-        const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
-        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
-        dst.x = pt.x;
-        dst.y = pt.y;
-        dst.room = row.room;
-        dst.is_modder = true;
-        CopyText(dst.label, sizeof(dst.label), row.label != nullptr ? row.label : "Mod Station");
-        CopyText(dst.detail, sizeof(dst.detail),
-                 row.detail != nullptr ? row.detail : "Modder Wing extension");
-        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
-        ++out.station_count;
-    }
-}
-
-void AppendExtensionHUDStations(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
-{
-    int auto_slot = 0;
-    for (int i = 0;
-         i < DevRoomWorldExtensionCount() && out.station_count < runtime::kDevRoomMaxHUDStations;
-         ++i)
-    {
-        runtime::DevRoomWorldExtension provider{};
-        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
-            provider.station == nullptr)
-        {
-            continue;
-        }
-        AppendProviderHUDStations(provider, out, px, py, best_dist_sq, auto_slot);
     }
 }
 
@@ -1061,11 +884,12 @@ void AppendGrandHallStations(runtime::DevRoomHUDSnapshot& out, int px, int py, i
 
 void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
-    out.return_pad_x = (kDevWorldPadX0 + kDevWorldPadX1) / 2;
-    out.return_pad_y = (kDevWorldPadY0 + kDevWorldPadY1) / 2;
+    out.return_pad_x = (kPadX0 + kPadX1) / 2;
+    out.return_pad_y = (kPadY0 + kPadY1) / 2;
     out.has_return_doorway = false;
-    CopyText(out.room_name, sizeof(out.room_name), "Grand Hall");
-    CopyText(out.room_subtitle, sizeof(out.room_subtitle), "3x3 hub with walk-in content rooms");
+    CopyText(out.room_name, sizeof(out.room_name), "Sanctuary Grand Hub");
+    CopyText(out.room_subtitle, sizeof(out.room_subtitle),
+             "Walk through an arch to enter its wing");
     if (const layout::RoomRect* room = layout::RoomAt(px, py); room != nullptr)
     {
         out.active_wing = room->wing_index;
@@ -1078,7 +902,7 @@ void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, 
         out.wing_color = layout::kColorControlAccent;
     }
     AppendGrandHallStations(out, px, py, best_dist_sq);
-    AppendExtensionHUDStations(out, px, py, best_dist_sq);
+
     AppendGrandHallDoorways(out, px, py, best_dist_sq);
     if (out.nearby_station_index < 0 && out.nearby_label[0] == '\0' &&
         layout::ReturnPadContains(px, py))
@@ -1102,31 +926,6 @@ void AppendSubRoomBuiltInStations(runtime::DevRoomHUDSnapshot& out, const layout
         dst.is_modder = false;
         CopyText(dst.label, sizeof(dst.label), st.label);
         CopyText(dst.detail, sizeof(dst.detail), st.detail);
-        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
-        ++out.station_count;
-    }
-}
-
-void AppendSubRoomCustomStations(runtime::DevRoomHUDSnapshot& out, int room_id, int px, int py,
-                                 int& best_dist_sq)
-{
-    int auto_slot = 0;
-    for (const CustomStationEntry& entry : CustomStations())
-    {
-        if (entry.value.room_id != room_id || out.station_count >= runtime::kDevRoomMaxHUDStations)
-        {
-            continue;
-        }
-        const layout::GridPoint pt = ResolveCustomStationCoords(entry.value, auto_slot, true);
-        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
-        dst.x = pt.x;
-        dst.y = pt.y;
-        dst.room = entry.value.workbench_room;
-        dst.is_modder = true;
-        CopyText(dst.label, sizeof(dst.label),
-                 entry.value.label != nullptr ? entry.value.label : "Custom Station");
-        CopyText(dst.detail, sizeof(dst.detail),
-                 entry.value.detail != nullptr ? entry.value.detail : "Modder station");
         RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
         ++out.station_count;
     }
@@ -1160,7 +959,12 @@ void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, in
         CopyText(out.room_subtitle, sizeof(out.room_subtitle),
                  custom->subtitle != nullptr ? custom->subtitle : "Custom modder content room");
     }
-    AppendSubRoomCustomStations(out, room_id, px, py, best_dist_sq);
+    for (const auto& portal : s_portals)
+    {
+        out.doorways[out.doorway_count++] = portal;
+        RecordNearbyHUDPrompt(out, px, py, portal.x, portal.y, portal.label, "Enter custom room",
+                              -1, best_dist_sq);
+    }
     if (out.doorway_count < runtime::kDevRoomMaxHUDDoorways)
     {
         runtime::DevRoomHUDDoorway& ret = out.doorways[out.doorway_count++];
@@ -1202,11 +1006,20 @@ bool DevRoomHUDSnapshotQueryImpl(runtime::DevRoomHUDSnapshot& out)
     const int room_id = Runtime().fsm.phase == layout::Phase::SubRoom
                             ? Runtime().fsm.ctx.active_room_id
                             : layout::kGrandHallID;
-    const int nearby_npc = layout::FindNearbyNpc(room_id, px, py);
+    for (const auto& station : s_stations)
+    {
+        if (out.station_count >= runtime::kDevRoomMaxHUDStations)
+        {
+            break;
+        }
+        out.stations[out.station_count] = station.hud;
+        RecordNearbyHUDStation(out, station.hud, px, py, best_dist_sq);
+        ++out.station_count;
+    }
+    DevRoomNpcSpec npc{};
+    const int nearby_npc = SanctuaryInteraction(room_id, px, py, npc);
     if (nearby_npc >= 0)
     {
-        const layout::DevRoomNpcSpec& npc =
-            layout::SanctuaryNpcs()[static_cast<std::size_t>(nearby_npc)];
         out.has_nearby_npc = true;
         out.nearby_npc_index = nearby_npc;
         CopyText(out.nearby_npc_name, sizeof(out.nearby_npc_name), npc.name);
@@ -1297,12 +1110,136 @@ bool DevRoomReturnToHallImpl()
 {
     return ReturnToHallInPlaceImpl();
 }
+
+// Starting from a pedestal can leave a moving camera with zero speed.
+// The court gives the combat camera a stationary half-cell origin.
+void StageSanctuaryArena()
+{
+    BookmarkBattlePreviewIfInDevRoom();
+    ClearSpawnedDevRoomNpcsImpl();
+    PlacePartyAtFixedCell(kHubX, kHubY);
+    Area_InitMapRenderer();
+    g_AreaCameraMoving = 0;
+    g_EncounterAverageHeight = 0;
+}
+
 } // namespace
+
+bool CycleStageWeather(int x, int y, char* result, std::size_t cap)
+{
+    if (s_weather.slot < 0)
+    {
+        int slot = ACTOR_COUNT - 1;
+        while (slot >= 0 && ACTOR_IN_USE(g_Actors[slot]))
+        {
+            --slot;
+        }
+        if (slot < 0)
+        {
+            return false;
+        }
+        StartStageWeather(slot, x, y);
+    }
+    else if (!s_weather.snow)
+    {
+        s_weather.snow = true;
+    }
+    else
+    {
+        ReleaseFieldActor(s_weather.slot);
+        s_weather = {};
+    }
+    CopyText(result, cap, s_weather.slot < 0 ? "Clear sky" : s_weather.snow ? "Snow" : "Rain");
+    return true;
+}
+
+// Retail scripted battles promote a field actor tagged with the enemy's
+// formation index. Other encounters use the regular preview route.
+bool ChallengeSanctuaryBoss(int encounter, int area)
+{
+    const auto npcs = SanctuaryNpcs();
+    const auto it =
+        std::ranges::find_if(npcs,
+                             [encounter, area](const auto& npc)
+                             {
+                                 const auto& challenge = npc.choices.back();
+                                 return npc.enemy_slot >= 0 &&
+                                        challenge.action == runtime::DevRoomNpcAction::FightBoss &&
+                                        challenge.param == encounter &&
+                                        SanctuaryActorArea(npc.room_id) == area;
+                             });
+    if (it == npcs.end())
+    {
+        return false;
+    }
+    auto npc = *it;
+    if (npc.room_id != ActiveMapRoomID())
+    {
+        return false;
+    }
+    if (!LoadEncounterBlockIntoRam(area))
+    {
+        return false;
+    }
+    const auto& battle = s_BattleEncounters[encounter];
+    const auto& group = ENCOUNTER_FORMATIONS[battle.enemy_group];
+    const auto index = std::ranges::find(group.enemies, npc.enemy_slot);
+    if (index == std::end(group.enemies))
+    {
+        return false;
+    }
+    const auto delta = s_BattleScrollCellSteps[battle.scroll_dir];
+    npc.x = kHubX + delta.x;
+    npc.y = kHubY + delta.y;
+    StageSanctuaryArena();
+    SpawnNpcActor(static_cast<std::size_t>(it - npcs.begin()), 0, npc);
+    constexpr u8 kBattleEntryType = 7;
+    g_Actors[0].vars[3] = kBattleEntryType;
+    g_Actors[0].fish_row = static_cast<u8>(index - std::begin(group.enemies));
+    const auto& leader = g_Game.members[0].pos;
+    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, encounter);
+    Game_BattleStartScripted(static_cast<u8>(encounter));
+    return true;
+}
+
+bool LaunchSanctuaryGroup(int formation)
+{
+    const auto& group = ENCOUNTER_FORMATIONS[formation];
+    const int count = static_cast<int>(
+        std::ranges::count_if(group.enemies, [](u8 id) { return id < ENCOUNTER_ENEMY_COUNT; }));
+    if (count == 0)
+    {
+        return false;
+    }
+    StageSanctuaryArena();
+    const auto& leader = g_Game.members[0].pos;
+    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, BATTLE_ENC_RANDOM);
+    // The Bestiary shows the entire formation. Random field rolls can drop
+    // the selected creature, so use the retail offsets for the full group.
+    int offset = count * (count - 1) / 2;
+    for (std::size_t i = 0; i < std::size(group.enemies); ++i)
+    {
+        auto& enemy = g_EncounterEnemies[i];
+        enemy.id = group.enemies[i];
+        enemy.active = enemy.id < ENCOUNTER_ENEMY_COUNT;
+        if (enemy.active)
+        {
+            const auto delta = s_EncounterEnemyOffsets[offset++];
+            enemy.pos.x = g_EncounterOriginX + (5 << kDevPositionFixedShift) + delta.x;
+            enemy.pos.y = g_EncounterOriginY + delta.y;
+        }
+    }
+    g_EncounterPlacedEnemyCount = g_EncounterRolledEnemyCount = static_cast<u8>(count);
+    Game_BattleStartScripted(0);
+    return true;
+}
 
 void ClearSpawnedDevRoomNpcs()
 {
-    EnsureNpcActorSlots();
     ClearSpawnedDevRoomNpcsImpl();
+    s_stations.clear();
+    s_portals.clear();
+    s_gallery_page = 0;
 }
 
 void SyncDevRoomNpcs(int room_id)

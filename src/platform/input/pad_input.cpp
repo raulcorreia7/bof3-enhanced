@@ -2,6 +2,7 @@
 
 #include "console/pad_bits.h"
 
+#include "base/feature_flags.h"
 #include "base/log/log.h"
 #include "base/math/geometry.h"
 #include "base/math/math.h"
@@ -11,6 +12,7 @@
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "platform/window/host_events.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_hints.h>
@@ -34,6 +36,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace platform::input
 {
@@ -155,350 +158,388 @@ template <typename Fn> void ForEachGamepadID(Fn&& fn)
     }
 }
 
-void GamepadPool::Deleter::operator()(void* pad) const noexcept
-{
-    SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
-}
-
 void ConfigureGamepadHints()
 {
     // SDL can start device discovery with video, before the first gamepad opens.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-#if defined(__linux__) && !defined(__ANDROID__)
-    for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
-                             SDL_HINT_JOYSTICK_HIDAPI_8BITDO, SDL_HINT_JOYSTICK_HIDAPI})
+    if constexpr (core::kPlatformDesktopLinux)
     {
-        SDL_SetHintWithPriority(hint, "0", SDL_HINT_DEFAULT);
-    }
-    SDL_SetHintWithPriority("SDL_JOYSTICK_DISABLE_UDEV", "1", SDL_HINT_DEFAULT);
-#endif
-}
-
-void GamepadPool::SetEventDriven(bool enabled) noexcept
-{
-    m_event_driven = enabled;
-    MarkDirty();
-}
-
-bool GamepadPool::OpenConnected(bool log_events)
-{
-    ConfigureGamepadHints();
-    const bool ok = SDL_WasInit(SDL_INIT_GAMEPAD) != 0U || SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-    ForEachGamepadID([&](SDL_JoystickID id)
-                     { (void)Add(static_cast<std::uint32_t>(id), log_events); });
-    return ok;
-}
-
-void GamepadPool::Close()
-{
-    StopRumble();
-    m_last_active_id = 0U;
-    m_pads.clear();
-}
-
-bool GamepadPool::HasID(std::uint32_t id) const noexcept
-{
-    return std::ranges::any_of(m_pads, [id](const Slot& s) { return s.id == id; });
-}
-
-GamepadHandle GamepadPool::Add(std::uint32_t id, bool log_events)
-{
-    if (HasID(id))
-    {
-        return {};
-    }
-    if (m_pads.size() >= kMaxGamepads)
-    {
-        if (log_events)
+        for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
+                                 SDL_HINT_JOYSTICK_HIDAPI_8BITDO, SDL_HINT_JOYSTICK_HIDAPI})
         {
-            core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected", id,
-                            kMaxGamepads);
+            SDL_SetHintWithPriority(hint, "0", SDL_HINT_DEFAULT);
         }
-        return {};
-    }
-    SDL_Gamepad* pad = SDL_OpenGamepad(static_cast<SDL_JoystickID>(id));
-    if (pad == nullptr)
-    {
-        if (log_events)
-        {
-            core::Log::Warn("input", "cannot open gamepad {}", id);
-        }
-        return {};
-    }
-    if (log_events)
-    {
-        core::Log::Info("input", "gamepad connected: \"{}\"", PadName(pad));
-    }
-    Slot slot{
-        .id = id,
-        .pad = core::memory::UniqueHandle<void, Deleter>(pad),
-        .kind = DetectPadKind(pad),
-        .state = {},
-        .dirty = false,
-    };
-    MergeGamepadState(GamepadHandle{pad}, slot.state);
-    m_pads.push_back(std::move(slot));
-    return GamepadHandle{pad};
-}
-
-bool GamepadPool::Remove(std::uint32_t id, bool log_events)
-{
-    for (std::size_t i = 0U; i < m_pads.size(); ++i)
-    {
-        if (m_pads[i].id != id)
-        {
-            continue;
-        }
-        if (m_last_active_id == id)
-        {
-            StopRumble();
-            m_last_active_id = 0U;
-        }
-        if (log_events)
-        {
-            core::Log::Info("input", "gamepad disconnected: \"{}\"",
-                            PadName(static_cast<SDL_Gamepad*>(m_pads[i].pad.get())));
-        }
-        m_pads.erase(m_pads.begin() + static_cast<std::ptrdiff_t>(i));
-        return true;
-    }
-    return false;
-}
-
-GamepadHandle GamepadPool::FindConnectedPad(std::uint32_t id) const noexcept
-{
-    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
-    if (slot == m_pads.end() || !slot->pad ||
-        !SDL_GamepadConnected(static_cast<SDL_Gamepad*>(slot->pad.get())))
-    {
-        return {};
-    }
-    return GamepadHandle{slot->pad.get()};
-}
-
-void GamepadPool::OnButtonEvent(std::uint32_t id, std::uint8_t button, bool down) noexcept
-{
-    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
-    if (slot == m_pads.end())
-    {
-        return;
-    }
-    const auto sdl_btn = static_cast<SDL_GamepadButton>(button);
-    for (const PadBtnEntry& e : kGamepadTable)
-    {
-        if (e.sdl == sdl_btn)
-        {
-            slot->state.buttons[static_cast<std::size_t>(e.tok)] = down;
-            break;
-        }
+        SDL_SetHintWithPriority("SDL_JOYSTICK_DISABLE_UDEV", "1", SDL_HINT_DEFAULT);
     }
 }
 
-void GamepadPool::OnAxisEvent(std::uint32_t id, std::uint8_t axis, std::int16_t value) noexcept
+namespace
 {
-    const auto slot = std::ranges::find(m_pads, id, &Slot::id);
-    if (slot == m_pads.end())
-    {
-        return;
-    }
-    const float norm = NormAxis(value);
-    switch (static_cast<SDL_GamepadAxis>(axis))
-    {
-    case SDL_GAMEPAD_AXIS_LEFTX:
-        slot->state.left_x = norm;
-        break;
-    case SDL_GAMEPAD_AXIS_LEFTY:
-        slot->state.left_y = norm;
-        break;
-    case SDL_GAMEPAD_AXIS_RIGHTX:
-        slot->state.right_x = norm;
-        break;
-    case SDL_GAMEPAD_AXIS_RIGHTY:
-        slot->state.right_y = norm;
-        break;
-    case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
-        slot->state.left_trigger = norm;
-        break;
-    case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
-        slot->state.right_trigger = norm;
-        break;
-    default:
-        break;
-    }
-}
 
-void GamepadPool::MarkDirty(std::uint32_t id) noexcept
+struct GamepadDeleter
 {
-    for (Slot& slot : m_pads)
+    void operator()(SDL_Gamepad* pad) const noexcept { SDL_CloseGamepad(pad); }
+};
+
+class GamepadPool final : public IGamepadPool
+{
+public:
+    GamepadPool() = default;
+
+    ~GamepadPool() override { Close(); }
+
+    GamepadPool(const GamepadPool&) = delete;
+    GamepadPool& operator=(const GamepadPool&) = delete;
+
+    void SetEventDriven(bool enabled) noexcept override
     {
-        if (id == 0U || slot.id == id)
+        m_event_driven = enabled;
+        MarkDirty();
+    }
+
+    bool OpenConnected(bool log_events = false) override
+    {
+        ConfigureGamepadHints();
+        const bool ok = SDL_WasInit(SDL_INIT_GAMEPAD) != 0U || SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        ForEachGamepadID([&](SDL_JoystickID id)
+                         { (void)Add(static_cast<std::uint32_t>(id), log_events); });
+        return ok;
+    }
+
+    void Close() override
+    {
+        StopRumble();
+        m_last_active_id = 0U;
+        m_pads.clear();
+    }
+
+    [[nodiscard]] bool HasID(std::uint32_t id) const noexcept override
+    {
+        return std::ranges::any_of(m_pads, [id](const Slot& s) { return s.id == id; });
+    }
+
+    GamepadHandle Add(std::uint32_t id, bool log_events = false) override
+    {
+        if (HasID(id))
         {
-            slot.dirty = true;
-            if (slot.pad)
+            return {};
+        }
+        if (m_pads.size() >= kMaxGamepads)
+        {
+            if (log_events)
             {
-                slot.kind = DetectPadKind(static_cast<SDL_Gamepad*>(slot.pad.get()));
+                core::Log::Warn("input", "ignoring gamepad {}: max {} pads connected", id,
+                                kMaxGamepads);
+            }
+            return {};
+        }
+        SDL_Gamepad* pad = SDL_OpenGamepad(static_cast<SDL_JoystickID>(id));
+        if (pad == nullptr)
+        {
+            if (log_events)
+            {
+                core::Log::Warn("input", "cannot open gamepad {}", id);
+            }
+            return {};
+        }
+        if (log_events)
+        {
+            core::Log::Info("input", "gamepad connected: \"{}\"", PadName(pad));
+        }
+        Slot slot{
+            .id = id,
+            .pad = core::memory::UniqueHandle<SDL_Gamepad, GamepadDeleter>(pad),
+            .kind = DetectPadKind(pad),
+            .state = {},
+            .dirty = false,
+        };
+        MergeGamepadState(GamepadHandle{pad}, slot.state);
+        m_pads.push_back(std::move(slot));
+        return GamepadHandle{pad};
+    }
+
+    bool Remove(std::uint32_t id, bool log_events = false) override
+    {
+        for (std::size_t i = 0U; i < m_pads.size(); ++i)
+        {
+            if (m_pads[i].id != id)
+            {
+                continue;
+            }
+            if (m_last_active_id == id)
+            {
+                StopRumble();
+                m_last_active_id = 0U;
+            }
+            if (log_events)
+            {
+                core::Log::Info("input", "gamepad disconnected: \"{}\"",
+                                PadName(m_pads[i].pad.get()));
+            }
+            m_pads.erase(m_pads.begin() + static_cast<std::ptrdiff_t>(i));
+            return true;
+        }
+        return false;
+    }
+
+    void OnButtonEvent(std::uint32_t id, std::uint8_t button, bool down) noexcept override
+    {
+        const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+        if (slot == m_pads.end())
+        {
+            return;
+        }
+        const auto sdl_btn = static_cast<SDL_GamepadButton>(button);
+        for (const PadBtnEntry& e : kGamepadTable)
+        {
+            if (e.sdl == sdl_btn)
+            {
+                slot->state.buttons[static_cast<std::size_t>(e.tok)] = down;
+                break;
             }
         }
     }
-}
 
-void GamepadPool::ResetCachedStates() noexcept
-{
-    for (Slot& slot : m_pads)
+    void OnAxisEvent(std::uint32_t id, std::uint8_t axis, std::int16_t value) noexcept override
     {
-        slot.state = {};
-    }
-}
-
-void GamepadPool::NoteActivity(std::uint32_t id) noexcept
-{
-    if (id == m_last_active_id || !FindConnectedPad(id))
-    {
-        return;
-    }
-    StopRumble();
-    m_last_active_id = id;
-}
-
-bool GamepadPool::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
-                         std::uint32_t duration_ms) noexcept
-{
-    if ((low_frequency == 0U && high_frequency == 0U) || duration_ms == 0U)
-    {
-        StopRumble();
-        return false;
-    }
-    auto* pad = static_cast<SDL_Gamepad*>(FindConnectedPad(m_last_active_id).value);
-    if (pad == nullptr || !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
-                                                  SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
-    {
-        return false;
-    }
-    const bool started = SDL_RumbleGamepad(pad, low_frequency, high_frequency, duration_ms);
-    m_rumbling = m_rumbling || started;
-    return started;
-}
-
-bool GamepadPool::RumbleTriggers(std::uint16_t left, std::uint16_t right,
-                                 std::uint32_t duration_ms) noexcept
-{
-    if ((left == 0U && right == 0U) || duration_ms == 0U)
-    {
-        if (std::exchange(m_triggers_rumbling, false))
+        const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+        if (slot == m_pads.end())
         {
-            if (auto* pad = static_cast<SDL_Gamepad*>(FindConnectedPad(m_last_active_id).value))
+            return;
+        }
+        const float norm = NormAxis(value);
+        switch (static_cast<SDL_GamepadAxis>(axis))
+        {
+        case SDL_GAMEPAD_AXIS_LEFTX:
+            slot->state.left_x = norm;
+            break;
+        case SDL_GAMEPAD_AXIS_LEFTY:
+            slot->state.left_y = norm;
+            break;
+        case SDL_GAMEPAD_AXIS_RIGHTX:
+            slot->state.right_x = norm;
+            break;
+        case SDL_GAMEPAD_AXIS_RIGHTY:
+            slot->state.right_y = norm;
+            break;
+        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+            slot->state.left_trigger = norm;
+            break;
+        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
+            slot->state.right_trigger = norm;
+            break;
+        default:
+            break;
+        }
+    }
+
+    void MarkDirty(std::uint32_t id = 0U) noexcept override
+    {
+        for (Slot& slot : m_pads)
+        {
+            if (id == 0U || slot.id == id)
+            {
+                slot.dirty = true;
+                if (slot.pad)
+                {
+                    slot.kind = DetectPadKind(slot.pad.get());
+                }
+            }
+        }
+    }
+
+    void ResetCachedStates() noexcept override
+    {
+        for (Slot& slot : m_pads)
+        {
+            slot.state = {};
+        }
+    }
+
+    void NoteActivity(std::uint32_t id) noexcept override
+    {
+        if (id == m_last_active_id || FindConnectedPad(id) == nullptr)
+        {
+            return;
+        }
+        StopRumble();
+        m_last_active_id = id;
+    }
+
+    [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                              std::uint32_t duration_ms) noexcept override
+    {
+        if ((low_frequency == 0U && high_frequency == 0U) || duration_ms == 0U)
+        {
+            StopRumble();
+            return false;
+        }
+        SDL_Gamepad* pad = FindConnectedPad(m_last_active_id);
+        if (pad == nullptr || !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
+                                                      SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
+        {
+            return false;
+        }
+        const bool started = SDL_RumbleGamepad(pad, low_frequency, high_frequency, duration_ms);
+        m_rumbling = m_rumbling || started;
+        return started;
+    }
+
+    [[nodiscard]] bool RumbleTriggers(std::uint16_t left, std::uint16_t right,
+                                      std::uint32_t duration_ms) noexcept override
+    {
+        if ((left == 0U && right == 0U) || duration_ms == 0U)
+        {
+            if (std::exchange(m_triggers_rumbling, false))
+            {
+                if (SDL_Gamepad* pad = FindConnectedPad(m_last_active_id))
+                {
+                    (void)SDL_RumbleGamepadTriggers(pad, 0U, 0U, 0U);
+                }
+            }
+            return false;
+        }
+        SDL_Gamepad* pad = FindConnectedPad(m_last_active_id);
+        if (pad == nullptr ||
+            !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
+                                    SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false))
+        {
+            return false;
+        }
+        const bool started = SDL_RumbleGamepadTriggers(pad, left, right, duration_ms);
+        m_triggers_rumbling = m_triggers_rumbling || started;
+        return started;
+    }
+
+    void StopRumble() noexcept override
+    {
+        const bool stop_motors = std::exchange(m_rumbling, false);
+        const bool stop_triggers = std::exchange(m_triggers_rumbling, false);
+        if (!stop_motors && !stop_triggers)
+        {
+            return;
+        }
+        if (SDL_Gamepad* pad = FindConnectedPad(m_last_active_id))
+        {
+            if (stop_motors)
+            {
+                (void)SDL_RumbleGamepad(pad, 0U, 0U, 0U);
+            }
+            if (stop_triggers)
             {
                 (void)SDL_RumbleGamepadTriggers(pad, 0U, 0U, 0U);
             }
         }
-        return false;
     }
-    auto* pad = static_cast<SDL_Gamepad*>(FindConnectedPad(m_last_active_id).value);
-    if (pad == nullptr ||
-        !SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad),
-                                SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false))
-    {
-        return false;
-    }
-    const bool started = SDL_RumbleGamepadTriggers(pad, left, right, duration_ms);
-    m_triggers_rumbling = m_triggers_rumbling || started;
-    return started;
-}
 
-void GamepadPool::StopRumble() noexcept
-{
-    const bool stop_motors = std::exchange(m_rumbling, false);
-    const bool stop_triggers = std::exchange(m_triggers_rumbling, false);
-    if (!stop_motors && !stop_triggers)
+    [[nodiscard]] std::size_t Size() const noexcept override { return m_pads.size(); }
+
+    [[nodiscard]] int ConnectedCount() const noexcept override
     {
-        return;
+        return static_cast<int>(std::ranges::count_if(
+            m_pads, [](const Slot& s) { return s.pad && SDL_GamepadConnected(s.pad.get()); }));
     }
-    if (auto* pad = static_cast<SDL_Gamepad*>(FindConnectedPad(m_last_active_id).value))
+
+    [[nodiscard]] psx::PadKind ActiveKind() const noexcept override
     {
-        if (stop_motors)
+        SDL_Gamepad* pad = nullptr;
+        if (m_last_active_id != 0U)
         {
-            (void)SDL_RumbleGamepad(pad, 0U, 0U, 0U);
+            pad = FindConnectedPad(m_last_active_id);
         }
-        if (stop_triggers)
+        else if (!m_pads.empty())
         {
-            (void)SDL_RumbleGamepadTriggers(pad, 0U, 0U, 0U);
+            pad = m_pads[0].pad.get();
         }
-    }
-}
-
-int GamepadPool::ConnectedCount() const noexcept
-{
-    return static_cast<int>(std::ranges::count_if(
-        m_pads, [](const Slot& s)
-        { return s.pad && SDL_GamepadConnected(static_cast<SDL_Gamepad*>(s.pad.get())); }));
-}
-
-psx::PadKind GamepadPool::ActiveKind() const noexcept
-{
-    void* pad = nullptr;
-    if (m_last_active_id != 0U)
-    {
-        pad = FindConnectedPad(m_last_active_id).value;
-    }
-    else if (!m_pads.empty())
-    {
-        pad = m_pads[0].pad.get();
-    }
-    if (pad == nullptr)
-    {
+        if (pad == nullptr)
+        {
+            return psx::PadKind::Other;
+        }
+        for (const Slot& slot : m_pads)
+        {
+            if (slot.pad.get() == pad)
+            {
+                return slot.kind;
+            }
+        }
         return psx::PadKind::Other;
     }
-    for (const Slot& slot : m_pads)
-    {
-        if (slot.pad.get() == pad)
-        {
-            return slot.kind;
-        }
-    }
-    return psx::PadKind::Other;
-}
 
-bool GamepadPool::SampleSlot(const Slot& slot, psx::PadDeviceState& out) const
-{
-    if (!slot.pad)
+    int Sample(psx::PadDeviceState& out) const override
     {
-        return false;
+        int connected = 0;
+        for (const Slot& slot : m_pads)
+        {
+            if (SampleSlot(slot, out))
+            {
+                ++connected;
+            }
+        }
+        return connected;
     }
-    auto* sdl_pad = static_cast<SDL_Gamepad*>(slot.pad.get());
-    if (!m_event_driven)
+
+private:
+    struct Slot
     {
-        if (!SDL_GamepadConnected(sdl_pad))
+        std::uint32_t id = 0U;
+        core::memory::UniqueHandle<SDL_Gamepad, GamepadDeleter> pad;
+        psx::PadKind kind = psx::PadKind::Other;
+        mutable psx::PadDeviceState state{};
+        mutable bool dirty = true;
+    };
+
+    [[nodiscard]] SDL_Gamepad* FindConnectedPad(std::uint32_t id) const noexcept
+    {
+        const auto slot = std::ranges::find(m_pads, id, &Slot::id);
+        if (slot == m_pads.end() || !slot->pad || !SDL_GamepadConnected(slot->pad.get()))
+        {
+            return nullptr;
+        }
+        return slot->pad.get();
+    }
+
+    [[nodiscard]] bool SampleSlot(const Slot& slot, psx::PadDeviceState& out) const
+    {
+        if (!slot.pad)
         {
             return false;
         }
-        MergeGamepadState(GamepadHandle{sdl_pad}, out);
+        SDL_Gamepad* sdl_pad = slot.pad.get();
+        if (!m_event_driven)
+        {
+            if (!SDL_GamepadConnected(sdl_pad))
+            {
+                return false;
+            }
+            MergeGamepadState(GamepadHandle{sdl_pad}, out);
+            return true;
+        }
+        if (slot.dirty)
+        {
+            if (!SDL_GamepadConnected(sdl_pad))
+            {
+                return false;
+            }
+            slot.state = {};
+            MergeGamepadState(GamepadHandle{sdl_pad}, slot.state);
+            slot.dirty = false;
+        }
+        MergePadDeviceState(slot.state, out);
         return true;
     }
-    if (slot.dirty)
-    {
-        if (!SDL_GamepadConnected(sdl_pad))
-        {
-            return false;
-        }
-        slot.state = {};
-        MergeGamepadState(GamepadHandle{sdl_pad}, slot.state);
-        slot.dirty = false;
-    }
-    MergePadDeviceState(slot.state, out);
-    return true;
-}
 
-int GamepadPool::Sample(psx::PadDeviceState& out) const
+    std::vector<Slot> m_pads;
+    std::uint32_t m_last_active_id = 0U;
+    bool m_rumbling = false;
+    bool m_event_driven = false;
+    bool m_triggers_rumbling = false;
+};
+
+} // namespace
+
+std::unique_ptr<IGamepadPool> CreateGamepadPool()
 {
-    int connected = 0;
-    for (const Slot& slot : m_pads)
-    {
-        if (SampleSlot(slot, out))
-        {
-            ++connected;
-        }
-    }
-    return connected;
+    return std::make_unique<GamepadPool>();
 }
 
 namespace
@@ -735,7 +776,5 @@ void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t windo
         break;
     }
 }
-
-void SetTouchOverlayFactory(TouchOverlayFactory) noexcept {}
 
 } // namespace platform::input

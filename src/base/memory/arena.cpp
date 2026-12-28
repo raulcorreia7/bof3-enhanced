@@ -1,5 +1,6 @@
 #include "base/memory/arena.h"
 
+#include "base/feature_flags.h"
 #include "base/os/os.h"
 
 #include <algorithm>
@@ -39,16 +40,17 @@ VirtualArena::VirtualArena(std::size_t reserve_bytes, std::size_t commit_granula
         std::max<std::size_t>(platform::memory::VirtualAllocationGranularity(), page_size);
     m_commit_granularity = AlignUp(std::max<std::size_t>(commit_granularity, page_size), page_size);
 
-#if CORE_PTR32 == 0 && CORE_PLATFORM_WASM == 0
-    const std::size_t rounded_reserve = AlignUp(reserve_bytes, gran);
-    if (void* base = platform::memory::VirtualReserve(rounded_reserve); base != nullptr)
+    if constexpr (sizeof(void*) > 4U && !core::kPlatformWasm)
     {
-        m_virtual = true;
-        BindReserved(static_cast<std::byte*>(base), rounded_reserve, 0U,
-                     &VirtualArena::CommitCallback, this);
-        return;
+        const std::size_t rounded_reserve = AlignUp(reserve_bytes, gran);
+        if (void* base = platform::memory::VirtualReserve(rounded_reserve); base != nullptr)
+        {
+            m_virtual = true;
+            BindReserved(static_cast<std::byte*>(base), rounded_reserve, 0U,
+                         &VirtualArena::CommitCallback, this);
+            return;
+        }
     }
-#endif
 
     std::unique_ptr<std::byte[]> heap(new (std::nothrow) std::byte[reserve_bytes]);
     if (!heap)

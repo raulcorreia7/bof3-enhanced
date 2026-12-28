@@ -81,7 +81,7 @@ struct DevRoomExtension
 
 // A provider can place a physical station in the world room. `room` selects the
 // hall (0 Control, 1 World, 2 Bestiary, 3 Inventory, 4 Training); `x` and `y`
-// are cells in the 80x80 Dev Room map. Stepping on the station calls `invoke`;
+// are cells in the 100x80 Dev Room map. Stepping on the station calls `invoke`;
 // without an invoke callback the matching Dev Room hall opens.
 struct DevRoomWorldStation
 {
@@ -374,6 +374,10 @@ enum class DevRoomNpcAction : std::uint8_t
     StopBgm,
     CycleDragonTier,
     EnterSubRoom,
+    InspectStats,
+    InspectDrops,
+    InspectResistances,
+    CycleStageWeather,
 };
 
 struct DevRoomNpcDialog

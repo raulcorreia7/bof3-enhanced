@@ -231,6 +231,12 @@ TEST_CASE("text_hooks_test: archive selection, runtime, and presentation hooks")
     presentation.cell = {};
     CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 1);
     CHECK(presentation.draws == 1);
+    // Vanilla mode bypasses text presentation overrides.
+    presentation.cell = {"界", 12, 12};
+    bof3::HookSystem::SetVanillaMode(true);
+    CHECK(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
+    CHECK(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
+    bof3::HookSystem::SetVanillaMode(false);
     CHECK(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
     CHECK(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
     bof3::HookSystem::SetTextPresentation(nullptr);

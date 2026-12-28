@@ -47,16 +47,6 @@ foreach(_verify_target IN ITEMS core platform build_info rewind machine)
     endif()
 endforeach()
 
-if(ENHANCED_HAS_SDL)
-    bof3_add_library(
-        digest_log
-        SOURCES diagnostics/digest_log.cpp
-        HEADERS diagnostics/digest_log.h
-        PUBLIC_LIBS video_sdl host_io psx core
-    )
-    bof3_reuse_pch(stl_pch digest_log)
-endif()
-
 if(BOF3_SIM)
     bof3_add_library(
         sim

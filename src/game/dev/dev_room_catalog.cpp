@@ -1,5 +1,7 @@
+#include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "game/dev/dev_room_internal.h"
+#include "game/dev/sanctuary_terrain.h"
 #include "game/emi.h"
 #include "game/mods/record_name.h"
 #include "game/party/inventory_edit.h"
@@ -7,6 +9,7 @@
 #include "game/party/party_lineup_sync.h"
 
 #include "base/log/log.h"
+#include "base/math/endian.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +17,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,10 +50,13 @@ extern "C"
 #include "engine/party/party/party.h"
 #include "engine/state/battle/battle.h"
 #include "engine/state/mode/mode.h"
+#include "gfx/palette.h"
 #include "gfx/prim.h"
 #include "match/bss_aliases.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
+
+#include <libgpu.h>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "slus/data.h"
 // NOLINTNEXTLINE(misc-include-cleaner)
@@ -167,19 +175,118 @@ const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocE
 std::optional<std::vector<std::uint8_t>> LoadAreaArchive(int area,
                                                          std::vector<bof3::EmiTocEntry>& toc)
 {
-    if (DiscSource() == nullptr || area < 0 || area >= AREA_COUNT)
+    auto* disc = DiscSource();
+    if (!disc)
+    {
+        disc = psx::AttachedDisc();
+    }
+    if (disc == nullptr || area < 0 || area >= AREA_COUNT)
     {
         return std::nullopt;
     }
     const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
     char path[kDevEmiPathCap] = {};
     std::snprintf(path, sizeof(path), "BIN/WORLD%02d/AREA%03d.EMI", world, area);
-    std::optional<std::vector<std::uint8_t>> archive = DiscSource()->ReadFile(path);
+    std::optional<std::vector<std::uint8_t>> archive = disc->ReadFile(path);
     if (!archive || !bof3::ParseEmiToc(*archive, toc))
     {
         return std::nullopt;
     }
     return archive;
+}
+
+// Area EMI graphics are 32x32 halfword blocks, stored left to right in sector order.
+// Only the two field sheets and their matching palette rows belong to the Sanctuary.
+constexpr u32 kTerrainSheet = 0x0A081000U;
+constexpr u32 kActorSheet = 0x0E001000U;
+constexpr int kBlockSize = 32;
+constexpr int kBlocksPerRow = 16;
+constexpr std::size_t kSheetBytes = 512U * 256U * sizeof(u16);
+constexpr int kActorPaletteRow = 16;
+constexpr int kTerrainPaletteRow = 3;
+
+struct AreaArt
+{
+    std::span<const u8> sheet;
+    std::span<const u8> palette;
+    std::span<const u8> scenes;
+    std::span<const u8> scripts;
+    std::span<const u8> encounter;
+};
+
+void UploadFieldSheet(const AreaArt& art, bool actors)
+{
+    const int first = actors ? kActorPaletteRow : kTerrainPaletteRow;
+    std::memcpy(&g_AreaPaletteArena[first], art.palette.data(), art.palette.size());
+    for (std::size_t i = 0; i < art.palette.size() / AREA_PALETTE_ROW; ++i)
+    {
+        GFX_PaletteCopy(first + static_cast<int>(i));
+    }
+    const u32 descriptor = actors ? kActorSheet : kTerrainSheet;
+    const int left = static_cast<int>(descriptor >> 24U) * kBlockSize;
+    const int top = static_cast<int>((descriptor >> 16U) & 0xFFU) * kBlockSize;
+    std::array<u32, kBlockSize * kBlockSize / 2> block{};
+    for (std::size_t i = 0; i < art.sheet.size() / sizeof(block); ++i)
+    {
+        RECT rect{static_cast<s16>(left + static_cast<int>(i % kBlocksPerRow) * kBlockSize),
+                  static_cast<s16>(top + static_cast<int>(i / kBlocksPerRow) * kBlockSize),
+                  kBlockSize, kBlockSize};
+        std::memcpy(block.data(), art.sheet.data() + i * sizeof(block), sizeof(block));
+        LoadImage(&rect, block.data());
+    }
+}
+
+bool InstallFieldArt(int area, bool actors)
+{
+    std::vector<bof3::EmiTocEntry> toc;
+    const auto archive = LoadAreaArchive(area, toc);
+    if (!archive)
+    {
+        return false;
+    }
+    const auto part = [&](u32 dest, u16 type = 0) -> std::span<const u8>
+    {
+        for (const auto& row : toc)
+        {
+            if (row.load_arg == dest && row.type == type && row.data_offset <= archive->size() &&
+                row.size <= archive->size() - row.data_offset)
+            {
+                return std::span(*archive).subspan(row.data_offset, row.size);
+            }
+        }
+        return {};
+    };
+    const AreaArt art{
+        part(actors ? kActorSheet : kTerrainSheet, 3),
+        part(actors ? AREA_PALETTE_ARENA_ROW(kActorPaletteRow) : AREA_PALETTE_ARENA_33E00),
+        part(PSX_ARENA_SCENES), part(AREA_SCRIPT_TABLE), part(PSX_ARENA_ENCOUNTER)};
+    const std::size_t max_rows = actors ? AREA_PALETTE_BATL_OVR_ROW - kActorPaletteRow
+                                        : kActorPaletteRow - kTerrainPaletteRow;
+    if (art.sheet.size() != kSheetBytes || art.palette.empty() ||
+        art.palette.size() % AREA_PALETTE_ROW || art.palette.size() > max_rows * AREA_PALETTE_ROW)
+    {
+        return false;
+    }
+    if (actors)
+    {
+        if (art.scenes.size() < sizeof(u32) ||
+            art.scenes.size() > PSX_ARENA_ENCOUNTER - PSX_ARENA_SCENES ||
+            (art.scenes.size() - sizeof(u32)) % sizeof(AreaActorDef) != 0 ||
+            core::ReadLe32(art.scenes.data()) !=
+                (art.scenes.size() - sizeof(u32)) / sizeof(AreaActorDef) ||
+            art.scripts.empty() || art.scripts.size() > PSX_ARENA_SCENES - AREA_SCRIPT_TABLE ||
+            art.encounter.size() != kDevEncounterBlockBytes)
+        {
+            return false;
+        }
+        std::memcpy(MEM_PTR(u8, PSX_ARENA_SCENES), art.scenes.data(), art.scenes.size());
+        std::memcpy(MEM_PTR(u8, AREA_SCRIPT_TABLE), art.scripts.data(), art.scripts.size());
+        std::memcpy(MEM_PTR(u8, PSX_ARENA_ENCOUNTER), art.encounter.data(), art.encounter.size());
+        g_Scripts = AREA_SCRIPT_TABLE;
+        Runtime().scene_script_bytes = art.scripts.size();
+    }
+    UploadFieldSheet(art, actors);
+    return true;
 }
 
 bool LoadEncounterBlockIntoRamImpl(int area)
@@ -1311,26 +1418,7 @@ bool BuildAndLaunchFormation0(const std::array<Enemy, ENCOUNTER_ENEMY_COUNT>& st
     {
         ENCOUNTER_FORMATIONS[0].enemies[i] = static_cast<u8>(i);
     }
-    std::array<u8, kDevFormationSlots> saved_weights{};
-    for (int i = 0; i < kDevFormationSlots; ++i)
-    {
-        saved_weights[i] = ENCOUNTER_FORMATIONS[i].weight;
-        ENCOUNTER_FORMATIONS[i].weight = static_cast<u8>(i == 0 ? kDevForcedFormationWeight : 0);
-    }
-    const s32 built = Area_EncounterBuild(4, 0);
-    for (int i = 0; i < kDevFormationSlots; ++i)
-    {
-        ENCOUNTER_FORMATIONS[i].weight = saved_weights[i];
-    }
-    if (built == 0)
-    {
-        return false;
-    }
-    BookmarkBattlePreviewIfInDevRoom();
-    const auto& leader = g_Game.members[0].pos;
-    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, 0);
-    Game_BattleStartScripted(0);
-    return true;
+    return LaunchSanctuaryGroup(0);
 }
 
 bool DevRoomFightCustomSquad(const int* catalog_enemy_indices, int count, int level_override,
@@ -1405,6 +1493,56 @@ std::optional<ScriptedEncounterRef> ScriptedCatalogEntry(int encounter) noexcept
         }
     }
     return std::nullopt;
+}
+
+bool LoadSanctuaryArt(int room)
+{
+    return InstallFieldArt(kCastleArea, false) && InstallFieldArt(SanctuaryActorArea(room), true);
+}
+
+bool InspectSanctuaryEnemy(int slot, runtime::DevRoomNpcAction action, char* result,
+                           std::size_t cap)
+{
+    if (slot < 0 || slot >= kDevEnemyRecordSlots)
+    {
+        return false;
+    }
+    const auto& enemy = ENCOUNTER_ENEMIES[slot];
+    std::string text;
+    switch (action)
+    {
+    case runtime::DevRoomNpcAction::InspectStats:
+        text = std::format("Lv {}  HP {}  AP {}  ATK {}  DEF {}  AGI {}  INT {}", enemy.level,
+                           enemy.hp, enemy.ap, enemy.power, enemy.defense, enemy.agility,
+                           enemy.intelligence);
+        break;
+    case runtime::DevRoomNpcAction::InspectDrops:
+        for (const auto& drop : enemy.drops)
+        {
+            char name[runtime::kDevRoomNameChars]{};
+            DecodeItemName(drop.item >> 8, static_cast<u8>(drop.item), name, sizeof(name));
+            if (name[0])
+            {
+                text += std::format("{}{}", text.empty() ? "" : ", ", name);
+            }
+        }
+        if (text.empty())
+        {
+            text = "No item drops";
+        }
+        break;
+    case runtime::DevRoomNpcAction::InspectResistances:
+    {
+        const auto& r = enemy.resistances;
+        text = std::format("Fire{} Ice{} Bolt{} Earth{} Wind{} Holy{} Psi{} Ail{} KO{}", r[0], r[1],
+                           r[2], r[3], r[4], r[5], r[6], r[7], r[8]);
+        break;
+    }
+    default:
+        return false;
+    }
+    CopyText(result, cap, text.c_str());
+    return true;
 }
 
 bool LoadEncounterBlockIntoRam(int area)

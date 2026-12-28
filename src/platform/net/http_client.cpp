@@ -1,10 +1,15 @@
 #include "platform/net/http_client.h"
 
+#include "base/build_info.h"
+#include "platform/net/http_internal.h"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace platform::net
@@ -91,6 +96,25 @@ namespace detail
     }
     host_out = hostport.substr(0U, colon);
     return ValidPort(hostport.substr(colon + 1U));
+}
+
+std::string DefaultUserAgent()
+{
+    const std::string_view version = core::GetBuildInfo().version;
+    return version.empty() ? std::string("bof3-enhanced")
+                           : std::format("bof3-enhanced/{}", version);
+}
+
+bool IsGitHubApiUrl(std::string_view url) noexcept
+{
+    return url.starts_with("https://api.github.com/");
+}
+
+bool IsRedirectStatus(int status) noexcept
+{
+    return status == kHTTPRedirectMoved || status == kHTTPRedirectFound ||
+           status == kHTTPRedirectSeeOther || status == kHTTPRedirectTemp ||
+           status == kHTTPRedirectPerm;
 }
 } // namespace detail
 
@@ -246,6 +270,38 @@ bool IsAllowedURL(std::string_view url, URLPolicy policy) noexcept
 bool IsAllowedModStoreURL(std::string_view url) noexcept
 {
     return IsAllowedReleaseURL(url);
+}
+
+HTTPResult HTTPGet(std::string_view url, std::size_t max_bytes, URLPolicy policy)
+{
+    if (!IsAllowedURL(url, policy))
+    {
+        return HTTPResult{.ok = false,
+                          .body = {},
+                          .error = policy == URLPolicy::UserConfigured
+                                       ? "URL is not a valid HTTPS source"
+                                       : "URL is not in the GitHub allowlist"};
+    }
+    if (max_bytes == 0U)
+    {
+        return HTTPResult{.ok = false, .body = {}, .error = "Invalid download size limit"};
+    }
+    return detail::HTTPGetBackend(url, max_bytes, policy);
+}
+
+HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
+                      std::string_view content_type, std::string_view user_agent,
+                      std::size_t max_bytes)
+{
+    if (!IsAllowedUserSourceURL(url))
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
+    }
+    if (max_bytes == 0U)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Invalid response size limit"};
+    }
+    return detail::HTTPPostBackend(url, post_data, content_type, user_agent, max_bytes);
 }
 
 }

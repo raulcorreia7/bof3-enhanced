@@ -193,6 +193,7 @@ public:
         const unsigned dx0 = dst_x % kCanonicalVRAMWidth;
         const unsigned dy0 = dst_y % kCanonicalVRAMHeight;
         // Authentic PS1 GPU copies top-to-bottom row-by-row so downward overlaps propagate.
+        std::array<std::uint16_t, kCanonicalVRAMWidth> row_buf{};
         for (int row = 0; row < h; ++row)
         {
             const std::size_t sy = (sy0 + static_cast<unsigned>(row)) % kCanonicalVRAMHeight;
@@ -200,12 +201,12 @@ public:
             for (int col = 0; col < w; ++col)
             {
                 const std::size_t sx = (sx0 + static_cast<unsigned>(col)) % kCanonicalVRAMWidth;
-                m_move[static_cast<std::size_t>(col)] = m_vram[(sy * kCanonicalVRAMWidth) + sx];
+                row_buf[static_cast<std::size_t>(col)] = m_vram[(sy * kCanonicalVRAMWidth) + sx];
             }
             for (int col = 0; col < w; ++col)
             {
                 const std::size_t dx = (dx0 + static_cast<unsigned>(col)) % kCanonicalVRAMWidth;
-                m_vram[(dy * kCanonicalVRAMWidth) + dx] = m_move[static_cast<std::size_t>(col)];
+                m_vram[(dy * kCanonicalVRAMWidth) + dx] = row_buf[static_cast<std::size_t>(col)];
             }
         }
     }
@@ -314,7 +315,6 @@ private:
 
     GPURegisters m_gpu = kReset;
     std::array<std::uint16_t, kCanonicalVRAMWidth * kCanonicalVRAMHeight> m_vram{};
-    std::array<std::uint16_t, kCanonicalVRAMWidth * kCanonicalVRAMHeight> m_move{};
 };
 
 } // namespace

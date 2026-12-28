@@ -304,6 +304,10 @@ struct OverlayState
     int last_effective_dragon_tier = -1;
     int last_baseline_dragon_tier = -1;
     float dragon_tier_pulse_sec = 0.0F;
+    std::shared_ptr<void> memcard_cache;
+    std::shared_ptr<void> hud_cache;
+    std::shared_ptr<void> cached_registry;
+    std::uint64_t cached_registry_key = 0U;
     ui::detail::UpdatePromptState update_prompt;
     OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
 

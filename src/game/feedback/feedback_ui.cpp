@@ -147,7 +147,10 @@ void Bof3FeedbackUIEvent(int id, va_list context)
         Bof3FeedbackPush(FB_CUE_UI_LOAD, FB_CAT_MENU_UI, 1.0f);
         break;
     case HOOK_ITEM_USE:
-        Bof3FeedbackPush(FB_CUE_UI_ITEM_USE, FB_CAT_MENU_UI, 1.0f);
+        if (g_GameMode != GAME_MODE_BATTLE)
+        {
+            Bof3FeedbackPush(FB_CUE_UI_ITEM_USE, FB_CAT_MENU_UI, 1.0f);
+        }
         break;
     case HOOK_EQUIP:
     case HOOK_EQUIP_BOUGHT:

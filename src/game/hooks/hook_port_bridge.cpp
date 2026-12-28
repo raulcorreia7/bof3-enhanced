@@ -238,11 +238,20 @@ extern "C"
 
     std::int64_t Port_HookValue(int id, std::int64_t value, ...)
     {
+        const HookRegistry& hooks = ActiveHookRegistry();
         std::va_list context;
         va_start(context, value);
         std::int64_t text_result = value;
-        if (bof3::TryDispatchTextValue(ActiveTextPresentation(), id, value, context, text_result))
+        if (bof3::TryDispatchTextValue(hooks.vanilla ? nullptr : ActiveTextPresentation(), id,
+                                       value, context, text_result))
         {
+            if (!hooks.vanilla && hooks.HasGeneric())
+            {
+                std::va_list copy;
+                va_copy(copy, context);
+                text_result = DispatchGenericValue(id, text_result, copy);
+                va_end(copy);
+            }
             va_end(context);
             return text_result;
         }
@@ -253,7 +262,6 @@ extern "C"
             current = ApplyExtendedEnemyValueScale(id, current, copy);
             va_end(copy);
         }
-        const HookRegistry& hooks = ActiveHookRegistry();
         const bool run_generic = !hooks.vanilla && hooks.HasGeneric();
         if (hooks.active_value_mask != 0U || run_generic)
         {
@@ -275,15 +283,23 @@ extern "C"
             bof3::HookSystem::ClearBattleSpawn();
             bof3::ActiveExtendedState().ClearPendingSpawns();
         }
+        const HookRegistry& hooks = ActiveHookRegistry();
         std::va_list context;
         va_start(context, id);
         int text_result = 0;
-        if (bof3::TryDispatchTextEvent(ActiveTextPresentation(), id, context, text_result))
+        if (bof3::TryDispatchTextEvent(hooks.vanilla ? nullptr : ActiveTextPresentation(), id,
+                                       context, text_result))
         {
+            if (!hooks.vanilla && hooks.HasGeneric())
+            {
+                std::va_list copy;
+                va_copy(copy, context);
+                text_result |= DispatchGenericEvent(id, copy);
+                va_end(copy);
+            }
             va_end(context);
             return text_result;
         }
-        const HookRegistry& hooks = ActiveHookRegistry();
         const bool run_generic = !hooks.vanilla && hooks.HasGeneric();
         if (hooks.active_event_mask == 0U && !run_generic)
         {

@@ -12,6 +12,7 @@
 #include "engine/saves/saves.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
+#include "platform/audio/null_audio.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"

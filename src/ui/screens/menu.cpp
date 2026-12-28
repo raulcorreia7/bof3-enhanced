@@ -1,9 +1,11 @@
 #include "ui/screens/menu.h"
 
+#include "base/math/hash.h"
 #include "base/math/math.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/menu_internal.h"
 #include "ui/toolkit/canvas.h"
+#include "ui/toolkit/mod_theme.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
@@ -958,36 +960,21 @@ bool SameRect(const Rect& a, const Rect& b) noexcept
     return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1;
 }
 
-void MixHashByte(std::uint64_t& h, std::uint8_t b) noexcept
-{
-    constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-    h ^= b;
-    h *= kFnvPrime;
-}
-
 void MixHashInt(std::uint64_t& h, std::uint64_t v) noexcept
 {
-    for (int i = 0; i < 8; ++i)
-    {
-        MixHashByte(h, static_cast<std::uint8_t>(v));
-        v >>= 8U;
-    }
+    h = core::Fnv1a64UpdateLe64(h, v);
 }
 
 void MixHashString(std::uint64_t& h, std::string_view s) noexcept
 {
     MixHashInt(h, s.size());
-    for (char ch : s)
-    {
-        MixHashByte(h, static_cast<std::uint8_t>(ch));
-    }
+    h = core::Fnv1a64Update(h, s);
 }
 
 std::uint64_t ComputeLayoutContentHash(const Model& model, const MenuState& st,
                                        const Layout& lay) noexcept
 {
-    constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
-    std::uint64_t h = kFnvOffset;
+    std::uint64_t h = core::kFnv1a64OffsetBasis;
     const int count = std::min(model.tab_count, static_cast<int>(kMaxMenuTabs));
     for (int i = 0; i < count; ++i)
     {
@@ -1033,7 +1020,7 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
 {
     MenuState::CachedLayout& cache = st.cached_layout;
     const UIFrame& f = c.Frame();
-    cache.model = &model;
+    cache.theme_revision = ThemeRevision();
     cache.localization = model.localization;
     cache.row_count = ActiveRows(model, st).size();
     cache.tab_count = model.tab_count;
@@ -1048,7 +1035,9 @@ void StoreCachedLayout(const MenuState& st, const Canvas& c, const Model& model,
     cache.window = f.Window();
     cache.safe = f.Safe();
     cache.dpi = f.dpi;
-    cache.ui_scale = f.scale;
+    cache.scale_x = f.scale_x;
+    cache.scale_y = f.scale_y;
+    cache.font_scale = f.font_scale;
     cache.scroll = ActiveMenuScroll(model, st);
     cache.in_subpage = model.in_subpage;
     cache.dialog = st.dialog;
@@ -1081,7 +1070,7 @@ Layout& EnsureCacheBuffer(const MenuState& st)
 bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, const Model& model,
                          const MenuState& st, const ui::UITheme& ui_theme) noexcept
 {
-    if (!cache.valid || !cache.layout || cache.model != &model)
+    if (!cache.valid || !cache.layout || cache.theme_revision != ThemeRevision())
     {
         return false;
     }
@@ -1090,7 +1079,8 @@ bool CachedLayoutMatches(const MenuState::CachedLayout& cache, const Canvas& c, 
     const int cursor_w = static_cast<int>(GameCursorWidth(ui_theme));
     const bool has_emblem = ui_theme.emblem.front() != 0;
     return SameRect(cache.window, f.Window()) && SameRect(cache.safe, f.Safe()) &&
-           cache.dpi == f.dpi && cache.ui_scale == f.scale && cache.game_style == gs &&
+           cache.dpi == f.dpi && cache.scale_x == f.scale_x && cache.scale_y == f.scale_y &&
+           cache.font_scale == f.font_scale && cache.game_style == gs &&
            cache.game_skin == ui_theme.game_skin && cache.ui_font == ui_theme.ui_font &&
            cache.cursor_w == cursor_w && cache.has_emblem == has_emblem &&
            cache.localization == model.localization && cache.tab_count == model.tab_count &&

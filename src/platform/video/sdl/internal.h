@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/video/sdl/gpu_policy.h"
 #include "platform/video/sdl/sdl_handles.h"
 #include "platform/video/sdl/sdl_passes.h"
 #include "platform/video/sdl/sdl_state.h"
@@ -11,14 +12,12 @@ struct RenderDynamicLight;
 namespace detail
 {
 GPUContext& ActiveGPU();
+GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
+std::uint64_t ComputeGPUMemoryBytes() noexcept;
 
 [[nodiscard]] inline unsigned EffectiveMaxTextureDim() noexcept
 {
-#ifdef __ANDROID__
-    return MaxRenderTargetDim(true);
-#else
-    return MaxRenderTargetDim(false, ActiveGPU().res.swiftshader);
-#endif
+    return MaxRenderTargetDim(kCurrentGpuPlatformPolicy.is_android, ActiveGPU().res.swiftshader);
 }
 
 struct LightViewQuery
@@ -117,20 +116,42 @@ inline std::uint64_t VRAMTileRowMask(int x0, int x1) noexcept
     return ((1ULL << static_cast<unsigned>(count)) - 1ULL) << static_cast<unsigned>(t0);
 }
 
-inline void MarkTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+inline void SetTileBits(VRAMTileMask& tiles, const SDL_Rect& c, std::uint64_t mask) noexcept
 {
-    const SDL_Rect c = ClampToVRAM(area);
     if (c.w <= 0 || c.h <= 0)
     {
         return;
     }
-    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
     const int r0 = c.y >> kVRAMTileShift;
     const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
     for (int row = r0; row <= r1; ++row)
     {
         tiles[static_cast<std::size_t>(row)] |= mask;
     }
+}
+
+inline bool AnyTileBitSet(const VRAMTileMask& tiles, const SDL_Rect& c, std::uint64_t mask) noexcept
+{
+    if (c.w <= 0 || c.h <= 0)
+    {
+        return false;
+    }
+    const int r0 = c.y >> kVRAMTileShift;
+    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
+    for (int row = r0; row <= r1; ++row)
+    {
+        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+inline void MarkTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
+{
+    const SDL_Rect c = ClampToVRAM(area);
+    SetTileBits(tiles, c, VRAMTileRowMask(c.x, c.x + c.w));
 }
 
 inline void ClearTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
@@ -172,21 +193,7 @@ inline bool AreTileBitsSet(const VRAMTileMask& tiles, const SDL_Rect& area) noex
 inline bool OverlapsTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToVRAM(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = VRAMTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
-        {
-            return true;
-        }
-    }
-    return false;
+    return AnyTileBitSet(tiles, c, VRAMTileRowMask(c.x, c.x + c.w));
 }
 
 inline constexpr int kWideTileShift = 5;
@@ -216,37 +223,13 @@ inline SDL_Rect ClampToWideCanvas(const SDL_Rect& area) noexcept
 inline void MarkWideTileBits(VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToWideCanvas(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return;
-    }
-    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        tiles[static_cast<std::size_t>(row)] |= mask;
-    }
+    SetTileBits(tiles, c, WideTileRowMask(c.x, c.x + c.w));
 }
 
 inline bool OverlapsWideTileBits(const VRAMTileMask& tiles, const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToWideCanvas(area);
-    if (c.w <= 0 || c.h <= 0)
-    {
-        return false;
-    }
-    const std::uint64_t mask = WideTileRowMask(c.x, c.x + c.w);
-    const int r0 = c.y >> kVRAMTileShift;
-    const int r1 = (c.y + c.h - 1) >> kVRAMTileShift;
-    for (int row = r0; row <= r1; ++row)
-    {
-        if ((tiles[static_cast<std::size_t>(row)] & mask) != 0ULL)
-        {
-            return true;
-        }
-    }
-    return false;
+    return AnyTileBitSet(tiles, c, WideTileRowMask(c.x, c.x + c.w));
 }
 
 inline bool TilesOverlap(const VRAMTileMask& a, const VRAMTileMask& b) noexcept
@@ -314,7 +297,6 @@ inline void InvalidatePausedSceneCache() noexcept
     auto& t = ActiveGPU().targets;
     ++t.paused_scene_gen;
     ++t.scene_content_gen;
-    t.running_cache_gen = 0U;
 }
 
 void ResolveAllActiveMsaaTargets(SDL_GPUCommandBuffer* cmd);
@@ -347,7 +329,8 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 [[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
                                                          GpuFeatureTier tier) noexcept
 {
-    return !is_android && tier != GpuFeatureTier::Basic;
+    return ResolveGpuPlatformPolicy(is_android).warm_deferred_pipelines &&
+           tier != GpuFeatureTier::Basic;
 }
 
 PostPassResource& PostPass(PostSlot slot) noexcept;
@@ -526,6 +509,23 @@ void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, co
                  bool clear, bool linear = false);
 void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTexture* dst_tex,
                        const SDL_Rect& area);
+
+inline void CopySampleRegions(SDL_GPUCopyPass* copy, const GPUVramTargets& targets,
+                              const SDL_Rect& dirty, const SDL_Rect& dst)
+{
+    const auto copy_rect = [&](const SDL_Rect& rect)
+    { CopyTextureRegion(copy, targets.vram_1x.Get(), targets.vram_sample.Get(), rect); };
+    const SDL_Rect merged = UnionRect(dirty, dst);
+    // A distant texture page and blend destination can span almost all VRAM.
+    if (merged.w * merged.h > 2 * (dirty.w * dirty.h + dst.w * dst.h))
+    {
+        copy_rect(dirty);
+        copy_rect(dst);
+        return;
+    }
+    copy_rect(merged);
+}
+
 void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
                         const SDL_Rect& src, int dst_x, int dst_y);
 std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);

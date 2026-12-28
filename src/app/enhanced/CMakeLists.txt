@@ -7,7 +7,6 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
             session_bindings.cpp
             session_boot.cpp
             session_loop.cpp
-            session_updater.cpp
         HEADERS game_main.h
         PUBLIC_LIBS features engine_core ui_toolkit settings achievements
     )
@@ -23,8 +22,11 @@ if(TARGET ui_screens AND ENHANCED_HAS_SDL)
         target_sources(app_session PRIVATE session_mods_stub.cpp)
     endif()
     if(NOT BOF3_ANDROID_APP AND TARGET updater)
+        target_sources(app_session PRIVATE session_updater.cpp)
         target_link_libraries(app_session PRIVATE updater)
         target_compile_definitions(app_session PRIVATE BOF3_HAS_UPDATER=1)
+    else()
+        target_sources(app_session PRIVATE session_updater_stub.cpp)
     endif()
     bof3_reuse_pch(features app_session)
 endif()
@@ -125,7 +127,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
     if(ENHANCED_HOT_RELOAD_MODULES)
         list(APPEND _exported_runtime
             ui_toolkit features engine_core settings image_decode
-            video_sdl post_filters tex_upscale digest_log achievements modding
+            video_sdl post_filters tex_upscale achievements modding
         )
     endif()
     bof3_export_runtime(bof3-enhanced ${_exported_runtime})

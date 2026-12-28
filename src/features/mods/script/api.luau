@@ -310,6 +310,8 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["input.rumble"]=hostInput and hostInput.rumble, ["input.suppress"]=hostInput and hostInput.suppress,
     ["input.inject"]=hostInput and hostInput.inject, ["audio.play_se"]=hostAudio and hostAudio.play_se,
     ["audio.play_bgm"]=native.command, ["ui.toast"]=hostUI and hostUI.toast,
+    ["ui.toast_keyed"]=hostUI and hostUI.toast_upsert,
+    ["ui.overlay_layers"]=hostUI and hostUI.layer_set,
     ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom, ["mod.export"]=mods.export,
     ["mod.call"]=mods.call, ["mod.read_asset"]=mods.read_asset, ["mod.off"]=mods.off,
     ["host.settings"]=host and host.setting_get, ["console.register"]=console and console.register,
@@ -413,9 +415,23 @@ ui = {
         add_record=function(spec,cb) return native.dev_add_record ~= nil and native.dev_add_record(spec,cb) end,
         add_station=function(spec,cb) return native.dev_add_station ~= nil and native.dev_add_station(spec,cb) end,
     },
-    toast=function(message,style)
-        if hostUI and hostUI.toast then hostUI.toast(message,style) else game.message(message) end
+    toast=function(message,style,key,duration)
+        if hostUI and hostUI.toast then hostUI.toast(message,style,key,duration) else game.message(message) end
     end,
+    toast_upsert=function(key,message,style,duration)
+        if hostUI and hostUI.toast_upsert then hostUI.toast_upsert(key,message,style,duration) else game.message(message) end
+    end,
+    toast_dismiss=function(key)
+        if hostUI and hostUI.toast_dismiss then hostUI.toast_dismiss(key) end
+    end,
+    layer={
+        set=function(id,commands,z_order)
+            if hostUI and hostUI.layer_set then hostUI.layer_set(id,commands,z_order) end
+        end,
+        clear=function(id)
+            if hostUI and hostUI.layer_clear then hostUI.layer_clear(id) end
+        end,
+    },
 }
 if host then
     host = {

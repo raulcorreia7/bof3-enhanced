@@ -243,10 +243,9 @@ if(ENHANCED_HAS_SDL)
             feedback/feedback_minigames.cpp feedback/feedback_ui.cpp)
     add_game_object_library(bof3_qol_hud SOURCES qol/hud.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
-    add_game_object_library(bof3_qol_system SOURCES qol/qol_system.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     add_game_object_library(bof3_auto_sort SOURCES party/auto_sort.cpp INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(bof3_gameplay PUBLIC machine PRIVATE bof3_qol_hud bof3_auto_battle
-        bof3_qol_system bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback
+        bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback
         bof3_party_editor bof3_game_cheats project_warnings)
     bof3_reuse_pch(bof3_game_pic_pch bof3_gameplay)
 endif()
@@ -259,7 +258,7 @@ if(BOF3_SIM)
 endif()
 
 add_game_object_library(bof3_native_bindings
-    SOURCES native_bindings.cpp field/field_runtime.cpp emi_fast_load.cpp
+    SOURCES native_bindings.cpp field/field_environment.cpp field/field_owners.cpp field/field_runtime.cpp emi_fast_load.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 target_link_libraries(bof3_native_bindings PRIVATE ankerl::unordered_dense project_hot_opt)
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)

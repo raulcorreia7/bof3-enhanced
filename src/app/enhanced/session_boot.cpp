@@ -13,6 +13,7 @@
 #include "base/jobs/task_pool.h"
 #include "base/log/log.h"
 #include "base/log/metrics.h"
+#include "base/math/math.h"
 #include "base/os/cpu.h"
 #include "base/os/os.h"
 #include "base/text/strings.h"
@@ -61,8 +62,8 @@
   #include "platform/window/update_process.h"
   #include "updater/update.h"
 #endif
+#include "engine/diagnostics/digest_log.h"
 #include "runtime/dev_room.h"
-#include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -969,20 +970,13 @@ std::uint32_t InteractiveLaunchRngSeed() noexcept
 {
     static std::uint64_t s_launch_counter = 0U;
     constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
-    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
-    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
-    constexpr unsigned kShiftA = 30U;
-    constexpr unsigned kShiftB = 27U;
-    constexpr unsigned kShiftC = 31U;
     constexpr unsigned kHighShift = 32U;
     const auto wall =
         static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
     const auto mono =
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    std::uint64_t z = wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter);
-    z = (z ^ (z >> kShiftA)) * kMulA;
-    z = (z ^ (z >> kShiftB)) * kMulB;
-    z ^= z >> kShiftC;
+    const std::uint64_t z =
+        core::SplitMix64Mix(wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter));
     const auto seed = static_cast<std::uint32_t>(z ^ (z >> kHighShift));
     return seed != 0U ? seed : 1U;
 }
@@ -1083,20 +1077,17 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-    if constexpr (core::kPlatformMobile)
+    if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
     {
-        if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
-        {
-            const std::string_view backend = platform::ActiveRendererName();
-            platform::ShowHostInfoDialog(
-                "OpenGL ES compatibility mode",
-                std::format("Running with hardware {} presentation because Vulkan is unavailable "
-                            "or OpenGL ES was selected. Gameplay runs on the GPU, while "
-                            "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
-                            "and motion smoothing) are disabled.",
-                            backend.empty() ? "OpenGL ES" : backend));
-            return true;
-        }
+        const std::string_view backend = platform::ActiveRendererName();
+        platform::ShowHostInfoDialog(
+            "OpenGL ES compatibility mode",
+            std::format("Running with hardware {} presentation because Vulkan is unavailable "
+                        "or OpenGL ES was selected. Gameplay runs on the GPU, while "
+                        "Vulkan-only features (overlay menu, widescreen, upscaling, shaders, "
+                        "and motion smoothing) are disabled.",
+                        backend.empty() ? "OpenGL ES" : backend));
+        return true;
     }
     platform::ShowHostWarningDialog(
         "Software rendering",

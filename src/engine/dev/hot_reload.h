@@ -1,23 +1,21 @@
 #pragma once
 
-#include "base/fs/file_watcher.h"
-
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace runtime
 {
 
 inline constexpr std::size_t kMaxReloadEvents = 32U;
+inline constexpr std::uint32_t kDefaultReloadDebounceMs = 200U;
 
 enum class ReloadCategory : std::uint8_t
 {
@@ -63,58 +61,48 @@ struct ReloadTargetStatus
     std::uint64_t last_timestamp_ms = 0U;
 };
 
-class HotReloadManager
+class IHotReloadManager
 {
 public:
-    void RegisterHandler(ReloadCategory category, std::function<ReloadOutcome()> handler);
+    IHotReloadManager() = default;
+    IHotReloadManager(const IHotReloadManager&) = delete;
+    IHotReloadManager& operator=(const IHotReloadManager&) = delete;
+    virtual ~IHotReloadManager() = default;
 
-    std::uint64_t WatchFile(ReloadCategory category, std::string label, std::filesystem::path path,
-                            std::uint32_t debounce_ms = core::kDefaultWatchDebounceMs);
+    virtual void RegisterHandler(ReloadCategory category,
+                                 std::function<ReloadOutcome()> handler) = 0;
 
-    std::uint64_t WatchDirectory(ReloadCategory category, std::string label,
-                                 std::filesystem::path dir,
-                                 const std::vector<std::string>& extensions = {},
-                                 bool recursive = true,
-                                 std::uint32_t debounce_ms = core::kDefaultWatchDebounceMs);
+    virtual std::uint64_t WatchFile(ReloadCategory category, std::string label,
+                                    std::filesystem::path path,
+                                    std::uint32_t debounce_ms = kDefaultReloadDebounceMs) = 0;
 
-    void ClearWatches(ReloadCategory category);
+    virtual std::uint64_t WatchDirectory(ReloadCategory category, std::string label,
+                                         std::filesystem::path dir,
+                                         const std::vector<std::string>& extensions = {},
+                                         bool recursive = true,
+                                         std::uint32_t debounce_ms = kDefaultReloadDebounceMs) = 0;
 
-    void SetWatchingEnabled(bool enabled) noexcept;
+    virtual void ClearWatches(ReloadCategory category) = 0;
 
-    [[nodiscard]] bool IsWatchingEnabled() const noexcept;
+    virtual void SetWatchingEnabled(bool enabled) noexcept = 0;
 
-    void SetCategoryEnabled(ReloadCategory category, bool enabled) noexcept;
+    [[nodiscard]] virtual bool IsWatchingEnabled() const noexcept = 0;
 
-    [[nodiscard]] bool IsCategoryEnabled(ReloadCategory category) const noexcept;
+    virtual void SetCategoryEnabled(ReloadCategory category, bool enabled) noexcept = 0;
 
-    [[nodiscard]] std::vector<ReloadEvent> Poll(std::uint64_t now_ms);
+    [[nodiscard]] virtual bool IsCategoryEnabled(ReloadCategory category) const noexcept = 0;
 
-    [[nodiscard]] ReloadEvent Reload(ReloadCategory category, std::uint64_t now_ms);
+    [[nodiscard]] virtual std::vector<ReloadEvent> Poll(std::uint64_t now_ms) = 0;
 
-    [[nodiscard]] std::vector<ReloadEvent> ReloadAll(std::uint64_t now_ms);
+    [[nodiscard]] virtual ReloadEvent Reload(ReloadCategory category, std::uint64_t now_ms) = 0;
 
-    [[nodiscard]] std::vector<ReloadTargetStatus> Status() const;
+    [[nodiscard]] virtual std::vector<ReloadEvent> ReloadAll(std::uint64_t now_ms) = 0;
 
-    [[nodiscard]] std::span<const ReloadEvent> RecentEvents() const noexcept;
+    [[nodiscard]] virtual std::vector<ReloadTargetStatus> Status() const = 0;
 
-private:
-    struct CategorySlot
-    {
-        bool enabled = true;
-        std::function<ReloadOutcome()> handler;
-        std::uint64_t reload_count = 0U;
-        bool last_ok = true;
-        std::string last_message;
-        std::uint64_t last_timestamp_ms = 0U;
-    };
-
-    void RecordEvent(const ReloadEvent& event);
-
-    core::FileWatcher m_watcher;
-    std::array<CategorySlot, kReloadCategoryCount> m_slots{};
-    std::unordered_map<std::uint64_t, ReloadCategory> m_watch_categories;
-    std::vector<ReloadEvent> m_events;
-    bool m_watching_enabled = true;
+    [[nodiscard]] virtual std::span<const ReloadEvent> RecentEvents() const noexcept = 0;
 };
+
+[[nodiscard]] std::unique_ptr<IHotReloadManager> CreateHotReloadManager();
 
 } // namespace runtime

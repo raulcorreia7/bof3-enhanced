@@ -1,16 +1,19 @@
 #include "platform/video/sdl/vulkan_device.h"
 
 #include "base/log/log.h"
-#include "base/os/os.h"
 #include "platform/api/video_types.h"
+#include "platform/video/sdl/gpu_policy.h"
+#include "platform/window/host.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_stdinc.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 namespace platform::gfx
@@ -85,6 +88,22 @@ SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
 
 namespace detail
 {
+SDL_GPUSampler* CreateClampedSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter, bool anisotropic)
+{
+    const SamplerAnisotropyState aniso =
+        ResolveSamplerAnisotropy(filter == SDL_GPU_FILTER_LINEAR, anisotropic);
+    SDL_GPUSamplerCreateInfo info{};
+    info.min_filter = filter;
+    info.mag_filter = filter;
+    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    info.enable_anisotropy = aniso.enabled;
+    info.max_anisotropy = aniso.max_anisotropy;
+    return SDL_CreateGPUSampler(dev, &info);
+}
+
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
                                   std::uint32_t uniform_buffers, std::uint32_t storage_textures)
@@ -135,12 +154,8 @@ std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noe
 
 SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
 {
-#ifdef __ANDROID__
-    constexpr bool kIsAndroid = true;
-#else
-    constexpr bool kIsAndroid = false;
-#endif
-    for (const VulkanDeviceProfile& profile : gfx::detail::VulkanFallbackProfiles(kIsAndroid))
+    for (const VulkanDeviceProfile& profile :
+         gfx::detail::VulkanFallbackProfiles(kCurrentGpuPlatformPolicy.is_android))
     {
         if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
         {
@@ -167,82 +182,97 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
     return nullptr;
 }
 
+GpuAdapterClass ClassifyGpuAdapter(const char* name, const char* driver) noexcept
+{
+    const auto has = [&](const char* key)
+    { return (name && SDL_strcasestr(name, key)) || (driver && SDL_strcasestr(driver, key)); };
+    const auto matches = [&](std::initializer_list<const char*> keys)
+    { return std::ranges::any_of(keys, has); };
+    if (matches({"rtx", "gtx", "rx ", "arc(tm) a", "arc(tm) b", "arc a", "arc b", "arc pro"}))
+    {
+        return GpuAdapterClass::Desktop;
+    }
+    if (matches({"vangogh", "van gogh", "0405", "0932", "aerith", "sephiroth"}))
+    {
+        return GpuAdapterClass::SteamDeck;
+    }
+    if (matches({"mendocino", "610m", "v3d", "panfrost", "panvk", "lima", "etnaviv", "videocore"}))
+    {
+        return GpuAdapterClass::Basic;
+    }
+    if (matches({"780m", "680m", "880m", "890m", "z1 extreme"}))
+    {
+        return GpuAdapterClass::PerformanceApu;
+    }
+    if (matches({"hd graphics",
+                 "uhd graphics",
+                 "iris",
+                 "xe graphics",
+                 "jasper lake",
+                 "alder lake",
+                 "meteor lake",
+                 "meteorlake",
+                 "lunar lake",
+                 "lunarlake",
+                 "arrow lake",
+                 "arrowlake",
+                 "arc(tm) graphics",
+                 "arc(tm) integrated",
+                 "arc integrated",
+                 "graphics (mtl",
+                 "graphics (lnl",
+                 "graphics (arl",
+                 "arc graphics",
+                 "140v",
+                 "130v",
+                 "140t",
+                 "130t",
+                 "celeron",
+                 "pentium",
+                 "raphael",
+                 "granite ridge",
+                 "vega 3",
+                 "vega 6",
+                 "vega 8",
+                 "660m",
+                 "740m",
+                 "760m",
+                 "picasso",
+                 "dali",
+                 "renoir",
+                 "lucienne",
+                 "cezanne",
+                 "barcelo",
+                 "geforce gt ",
+                 "geforce mx",
+                 "mali",
+                 "adreno",
+                 "powervr",
+                 "apple m",
+                 "apple a",
+                 "apple gpu",
+                 "agx"}))
+    {
+        return GpuAdapterClass::Integrated;
+    }
+    if (matches({"rembrandt", "phoenix", "hawk point"}))
+    {
+        return GpuAdapterClass::PerformanceApu;
+    }
+    return matches({"radeon(tm) graphics", "radeon graphics"}) ? GpuAdapterClass::Integrated
+                                                               : GpuAdapterClass::Desktop;
+}
+
 bool IsHandheldApuAdapter(const char* name, const char* driver) noexcept
 {
-    constexpr std::array<const char*, 11> kHandheldKeys = {
-        "vangogh", "0405",       "0932", "aerith", "sephiroth",  "rembrandt",
-        "phoenix", "hawk point", "780m", "680m",   "z1 extreme",
-    };
-    for (const char* key : kHandheldKeys)
-    {
-        if ((name != nullptr && SDL_strcasestr(name, key) != nullptr) ||
-            (driver != nullptr && SDL_strcasestr(driver, key) != nullptr))
-        {
-            return true;
-        }
-    }
-    return false;
+    const auto adapter = ClassifyGpuAdapter(name, driver);
+    return adapter == GpuAdapterClass::SteamDeck || adapter == GpuAdapterClass::PerformanceApu;
 }
 
 bool IsLowPowerIgpuAdapter(const char* name, const char* driver) noexcept
 {
-    const auto has = [&](const char* key)
-    {
-        return (name != nullptr && SDL_strcasestr(name, key) != nullptr) ||
-               (driver != nullptr && SDL_strcasestr(driver, key) != nullptr);
-    };
-    constexpr std::array<const char*, 5> kDiscreteExclusions = {
-        "rtx", "gtx", "rx ", "arc(tm) a", "arc(tm) b",
-    };
-    for (const char* ex : kDiscreteExclusions)
-    {
-        if (has(ex))
-        {
-            return false;
-        }
-    }
-    constexpr std::array<const char*, 32> kLowPowerKeys = {
-        "hd graphics",
-        "uhd graphics",
-        "iris",
-        "xe graphics",
-        "jasper lake",
-        "alder lake",
-        "celeron",
-        "pentium",
-        "raphael",
-        "mendocino",
-        "granite",
-        "vega 3",
-        "vega 6",
-        "vega 8",
-        "610m",
-        "660m",
-        "740m",
-        "760m",
-        "picasso",
-        "dali",
-        "renoir",
-        "lucienne",
-        "cezanne",
-        "barcelo",
-        "radeon(tm) graphics",
-        "radeon graphics",
-        "geforce gt ",
-        "geforce mx",
-        "mali",
-        "adreno",
-        "powervr",
-        "videocore",
-    };
-    for (const char* key : kLowPowerKeys)
-    {
-        if (has(key))
-        {
-            return true;
-        }
-    }
-    return has("v3d") || has("panfrost") || has("lima") || has("etnaviv");
+    const auto adapter = ClassifyGpuAdapter(name, driver);
+    return adapter == GpuAdapterClass::Integrated || adapter == GpuAdapterClass::Basic;
 }
 
 bool IsHandheldGpuHost(const char* name, const char* driver) noexcept

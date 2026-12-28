@@ -1,6 +1,9 @@
 #include "game/extended_state.h"
 
+#include "base/math/endian.h"
+
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -19,46 +22,26 @@ namespace
 
 constexpr std::uint32_t kMaxCodecItems = 1048576U;
 constexpr std::uint32_t kMaxCodecStringBytes = 65536U;
-constexpr unsigned kBitsPerByte = 8U;
-constexpr unsigned kBitsPerU32 = 32U;
-constexpr unsigned kBitsPerU64 = 64U;
-constexpr std::size_t kBytesPerU32 = 4U;
-constexpr std::size_t kBytesPerU64 = 8U;
 constexpr std::size_t kCountEntryBytes = 12U;
-constexpr std::uint8_t kByteMask = 0xFFU;
 
 void AppendU16(std::vector<std::uint8_t>& out, std::uint16_t v)
 {
-    out.push_back(static_cast<std::uint8_t>(v & kByteMask));
-    out.push_back(static_cast<std::uint8_t>((v >> kBitsPerByte) & kByteMask));
+    core::AppendLe(out, v);
 }
 
 void AppendU32(std::vector<std::uint8_t>& out, std::uint32_t v)
 {
-    for (unsigned shift = 0U; shift < kBitsPerU32; shift += kBitsPerByte)
-    {
-        out.push_back(static_cast<std::uint8_t>((v >> shift) & kByteMask));
-    }
-}
-
-void AppendU64(std::vector<std::uint8_t>& out, std::uint64_t v)
-{
-    for (unsigned shift = 0U; shift < kBitsPerU64; shift += kBitsPerByte)
-    {
-        out.push_back(static_cast<std::uint8_t>((v >> shift) & kByteMask));
-    }
+    core::AppendLe(out, v);
 }
 
 void AppendI64(std::vector<std::uint8_t>& out, std::int64_t v)
 {
-    AppendU64(out, static_cast<std::uint64_t>(v));
+    core::AppendLe(out, v);
 }
 
 void AppendF64(std::vector<std::uint8_t>& out, double v)
 {
-    std::uint64_t bits = 0U;
-    std::memcpy(&bits, &v, sizeof(bits));
-    AppendU64(out, bits);
+    core::AppendLe(out, std::bit_cast<std::uint64_t>(v));
 }
 
 void AppendString(std::vector<std::uint8_t>& out, std::string_view s)
@@ -72,102 +55,43 @@ void AppendString(std::vector<std::uint8_t>& out, std::string_view s)
 class Reader
 {
 public:
-    explicit Reader(std::span<const std::uint8_t> bytes) noexcept : m_bytes(bytes) {}
+    explicit Reader(std::span<const std::uint8_t> bytes) noexcept : m_reader(bytes) {}
 
-    [[nodiscard]] bool ReadU8(std::uint8_t& out) noexcept
-    {
-        if (Remaining() < 1U)
-        {
-            return false;
-        }
-        out = m_bytes[m_pos++];
-        return true;
-    }
+    [[nodiscard]] bool ReadU8(std::uint8_t& out) noexcept { return m_reader.ReadLe(out); }
 
-    [[nodiscard]] bool ReadU16(std::uint16_t& out) noexcept
-    {
-        if (Remaining() < 2U)
-        {
-            return false;
-        }
-        out = static_cast<std::uint16_t>(
-            static_cast<std::uint16_t>(m_bytes[m_pos]) |
-            (static_cast<std::uint16_t>(m_bytes[m_pos + 1U]) << kBitsPerByte));
-        m_pos += 2U;
-        return true;
-    }
+    [[nodiscard]] bool ReadU16(std::uint16_t& out) noexcept { return m_reader.ReadLe(out); }
 
-    [[nodiscard]] bool ReadU32(std::uint32_t& out) noexcept
-    {
-        if (Remaining() < kBytesPerU32)
-        {
-            return false;
-        }
-        std::uint32_t v = 0U;
-        for (std::size_t i = 0U; i < kBytesPerU32; ++i)
-        {
-            v |= static_cast<std::uint32_t>(m_bytes[m_pos + i]) << (i * kBitsPerByte);
-        }
-        m_pos += kBytesPerU32;
-        out = v;
-        return true;
-    }
+    [[nodiscard]] bool ReadU32(std::uint32_t& out) noexcept { return m_reader.ReadLe(out); }
 
-    [[nodiscard]] bool ReadU64(std::uint64_t& out) noexcept
-    {
-        if (Remaining() < kBytesPerU64)
-        {
-            return false;
-        }
-        std::uint64_t v = 0U;
-        for (std::size_t i = 0U; i < kBytesPerU64; ++i)
-        {
-            v |= static_cast<std::uint64_t>(m_bytes[m_pos + i]) << (i * kBitsPerByte);
-        }
-        m_pos += kBytesPerU64;
-        out = v;
-        return true;
-    }
+    [[nodiscard]] bool ReadU64(std::uint64_t& out) noexcept { return m_reader.ReadLe(out); }
 
-    [[nodiscard]] bool ReadI64(std::int64_t& out) noexcept
-    {
-        std::uint64_t v = 0U;
-        if (!ReadU64(v))
-        {
-            return false;
-        }
-        out = static_cast<std::int64_t>(v);
-        return true;
-    }
+    [[nodiscard]] bool ReadI64(std::int64_t& out) noexcept { return m_reader.ReadLe(out); }
 
     [[nodiscard]] bool ReadF64(double& out) noexcept
     {
-        std::uint64_t bits = 0U;
-        if (!ReadU64(bits))
-        {
-            return false;
-        }
-        std::memcpy(&out, &bits, sizeof(out));
-        return std::isfinite(out);
+        return m_reader.ReadF64Le(out) && std::isfinite(out);
     }
 
     [[nodiscard]] bool ReadString(std::string& out)
     {
         std::uint32_t len = 0U;
-        if (!ReadU32(len) || len > kMaxCodecStringBytes || len > Remaining())
+        if (!ReadU32(len) || len > kMaxCodecStringBytes)
         {
             return false;
         }
-        out.assign(reinterpret_cast<const char*>(m_bytes.data() + m_pos), len);
-        m_pos += len;
+        const auto slice = m_reader.Take(len);
+        if (!slice)
+        {
+            return false;
+        }
+        out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
         return true;
     }
 
-    [[nodiscard]] std::size_t Remaining() const noexcept { return m_bytes.size() - m_pos; }
+    [[nodiscard]] std::size_t Remaining() const noexcept { return m_reader.Remaining(); }
 
 private:
-    std::span<const std::uint8_t> m_bytes;
-    std::size_t m_pos = 0U;
+    core::ByteReader m_reader;
 };
 
 [[nodiscard]] std::int64_t ClampFiniteToI64(double value) noexcept
@@ -386,8 +310,10 @@ void SerializeCounts(std::vector<std::uint8_t>& out, const std::vector<ExtendedC
     {
         return false;
     }
+    constexpr std::size_t kMinAttrBytes = sizeof(std::uint32_t) + sizeof(double);
     std::uint32_t attr_count = 0U;
-    if (!r.ReadU32(attr_count) || attr_count > kMaxCodecItems || attr_count > r.Remaining())
+    if (!r.ReadU32(attr_count) || attr_count > kMaxCodecItems ||
+        attr_count > (r.Remaining() / kMinAttrBytes))
     {
         return false;
     }
@@ -758,8 +684,11 @@ bool ExtendedState::Deserialize(std::span<const std::uint8_t> bytes)
     }
 
     ExtendedState next;
+    constexpr std::size_t kMinEntityBytes =
+        (2U * sizeof(std::uint32_t)) + 1U + (7U * sizeof(std::int64_t)) + sizeof(std::uint32_t);
     std::uint32_t entity_count = 0U;
-    if (!r.ReadU32(entity_count) || entity_count > kMaxCodecItems || entity_count > r.Remaining())
+    if (!r.ReadU32(entity_count) || entity_count > kMaxCodecItems ||
+        entity_count > (r.Remaining() / kMinEntityBytes))
     {
         return false;
     }

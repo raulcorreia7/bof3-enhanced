@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/os/os.h"
 #include "platform/api/handles.h"
 
 #include <algorithm>
@@ -37,6 +38,12 @@ struct AndroidPlatformContext
     void* jni_env = nullptr;
     void* activity = nullptr;
 };
+
+[[nodiscard]] inline bool EnvFlagTruthy(const char* name) noexcept
+{
+    const char* value = core::GetEnv(name);
+    return value != nullptr && value[0] != '\0' && std::string_view(value) != "0";
+}
 
 [[nodiscard]] HostHardwareInfo ProbeHostHardware() noexcept;
 [[nodiscard]] AndroidPlatformContext GetAndroidPlatformContext() noexcept;
@@ -109,6 +116,8 @@ void WaitHostEventsTimeoutMs(int timeout_ms) noexcept;
 
 namespace detail
 {
+[[nodiscard]] const char* HostExecutableBasePath() noexcept;
+
 struct AdaptiveSleepMargin
 {
     static constexpr std::int64_t kLowPowerCapNs = 150'000;

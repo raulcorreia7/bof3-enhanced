@@ -1107,12 +1107,11 @@ std::set<std::string> CollectExpectedVisibleSettingIds(const ui::MenuContext& ct
         {
             continue;
         }
-        if (spec.visible_when == "never" ||
-            !EvaluateSettingCondition(spec.visible_when, ctx.conditions) ||
-            (ctx.conditions.vanilla && spec.vanilla_off) ||
-            (spec.cheat && ctx.conditions.assists_locked) ||
-            (spec.id == "video.texture_policy" && settings.texture_scale == 0) ||
-            !ui::HasRealChoice(spec, settings, ctx.choices))
+        if (spec.menu_group == "controls.touch" && !ctx.conditions.touch_first)
+        {
+            continue;
+        }
+        if (!ui::EvaluateSettingVisibility(spec, &settings, ctx.conditions, ctx.choices))
         {
             continue;
         }

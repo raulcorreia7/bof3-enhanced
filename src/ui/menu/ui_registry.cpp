@@ -133,19 +133,8 @@ bool PageBuilder::Setting(std::string_view setting_id)
     {
         return false;
     }
-    if (!EvaluateSettingCondition(spec->visible_when, m_context.conditions))
-    {
-        return false;
-    }
-    if (m_context.conditions.vanilla && spec->vanilla_off)
-    {
-        return false;
-    }
-    if (spec->cheat && m_context.conditions.assists_locked)
-    {
-        return false;
-    }
-    if (!HasRealChoice(*spec, *m_context.settings, m_context.choices))
+    if (!EvaluateSettingVisibility(*spec, m_context.settings, m_context.conditions,
+                                   m_context.choices))
     {
         return false;
     }
@@ -154,11 +143,12 @@ bool PageBuilder::Setting(std::string_view setting_id)
         return false;
     }
     SettingRowFlags flags;
-    flags.enabled = EvaluateSettingCondition(spec->enabled_when, m_context.conditions);
+    flags.enabled = EvaluateSettingEnabled(*spec, m_context.settings, m_context.conditions);
     flags.assists_locked = m_context.conditions.assists_locked;
+    flags.indent = EvaluateSettingIndent(*spec);
     Row row = MakeSettingRow(*spec, *m_context.settings, m_context.choices, flags);
     row.advanced = spec->advanced;
-    if (m_collapse_advanced && spec->advanced)
+    if (m_collapse_advanced && spec->advanced && !m_context.modified_only)
     {
         m_advanced_rows.push_back(std::move(row));
         return true;
@@ -707,22 +697,11 @@ void AppendPageSearchEntry(const PageSpec& page, const MenuContext& context,
 
 bool SettingIsSearchable(const SettingSpec& spec, const PageSpec& page, const MenuContext& context)
 {
-    const SettingMetadata* meta = FindSettingMetadata(spec.id);
-    if (meta != nullptr && !EvaluateSettingCondition(meta->visible_when, context.conditions))
+    if (spec.menu_page == SettingPage::None || spec.menu_group != page.id)
     {
         return false;
     }
-    if (spec.menu_group != page.id ||
-        !EvaluateSettingCondition(spec.visible_when, context.conditions))
-    {
-        return false;
-    }
-    if ((context.conditions.vanilla && spec.vanilla_off) ||
-        (spec.cheat && context.conditions.assists_locked))
-    {
-        return false;
-    }
-    return context.settings == nullptr || HasRealChoice(spec, *context.settings, context.choices);
+    return EvaluateSettingVisibility(spec, context.settings, context.conditions, context.choices);
 }
 
 void AppendSettingSearchEntries(const PageSpec& page, const MenuContext& context,

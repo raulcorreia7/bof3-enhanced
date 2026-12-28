@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,13 +30,13 @@ struct NativeScanResult
 class NativeFileWatch
 {
 public:
-    NativeFileWatch() = default;
-    ~NativeFileWatch();
+    NativeFileWatch() noexcept = default;
+    ~NativeFileWatch() noexcept = default;
 
     NativeFileWatch(const NativeFileWatch&) = delete;
     NativeFileWatch& operator=(const NativeFileWatch&) = delete;
-    NativeFileWatch(NativeFileWatch&& other) noexcept;
-    NativeFileWatch& operator=(NativeFileWatch&& other) noexcept;
+    NativeFileWatch(NativeFileWatch&& other) noexcept = default;
+    NativeFileWatch& operator=(NativeFileWatch&& other) noexcept = default;
 
     [[nodiscard]] NativeScanResult AttachAndScanFile(const std::filesystem::path& path);
     [[nodiscard]] NativeScanResult AttachAndScanDirectory(const std::filesystem::path& dir,
@@ -53,7 +54,13 @@ public:
 
 private:
     struct Impl;
-    Impl* m_impl = nullptr;
+
+    struct ImplDeleter
+    {
+        void operator()(Impl* ptr) const noexcept;
+    };
+
+    std::unique_ptr<Impl, ImplDeleter> m_impl;
 };
 
 } // namespace core

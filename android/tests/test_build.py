@@ -329,14 +329,14 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("Software renderer unavailable", host_cpp)
 
         loader_cpp = (repo_root / "src/runtime/game_module_loader.cpp").read_text(encoding="utf-8")
-        self.assertIn("DefaultGameModuleFilename(true)", loader_cpp)
-        shared_lib_cpp = (repo_root / "src/platform/window/shared_library.cpp").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("dladdr(", shared_lib_cpp)
+        self.assertIn("ResolveBundledSharedLibraryPath", loader_cpp)
+        shared_lib_android_cpp = (
+            repo_root / "src/platform/window/shared_library_android.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ModuleDirectoryForAddress", shared_lib_android_cpp)
 
         options_cpp = (repo_root / "src/engine/settings/options.cpp").read_text(encoding="utf-8")
-        self.assertIn("core::kPlatformMobile", options_cpp)
+        self.assertIn("core::kSupportsGlesRenderer", options_cpp)
         self.assertIn('"opengles"', options_cpp)
 
         launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")

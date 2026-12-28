@@ -122,5 +122,26 @@ TEST_CASE("task_pool: SharedTaskPool and DrainSharedTaskPool reuse cleanly")
         CHECK(hit->size() == 3U);
     }
 }
+
+TEST_CASE("disk_worker: re-entrant Flush and Shutdown from worker task do not deadlock")
+{
+    DiskWorker worker;
+    worker.Start();
+    std::atomic<bool> finished{false};
+    CHECK(worker.EnqueueTask(
+        [&]()
+        {
+            worker.Flush();
+            worker.Shutdown();
+            finished.store(true, std::memory_order_release);
+        }));
+    // Wait with bounded timeout instead of risking hanging the test suite.
+    for (int i = 0; i < 200 && !finished.load(std::memory_order_acquire); ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(finished.load(std::memory_order_acquire));
+    worker.Shutdown();
+}
 } // namespace
 } // namespace engine::test

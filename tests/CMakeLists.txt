@@ -199,7 +199,7 @@ if(BOF3_ENHANCED AND TARGET engine_core)
         )
         if(BOF3_PK4)
             list(APPEND _feature_cases features/mod_store_test.cpp features/catalog_transport_test.cpp)
-            set(_updater_cases runtime/update_pipeline_test.cpp runtime/component_updater_test.cpp)
+            set(_updater_cases runtime/update_pipeline_test.cpp)
             target_link_libraries(engine_suite PRIVATE updater build_info net_http libzip::zip ZLIB::ZLIB)
             target_compile_definitions(
                 engine_suite PRIVATE "TEST_VALID_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_valid_game_module>\""
@@ -282,7 +282,7 @@ if(ENHANCED_BUILD_GAME)
     bof3_add_suite(game_code_suite)
     set(_code_libs bof3_game bof3_code machine ${_engine_psx_link})
     foreach(_lib IN ITEMS bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_party_lineup_sync bof3_game_cheats
-                          bof3_gameplay features modding digest_log SDL3::SDL3)
+                          bof3_gameplay features modding SDL3::SDL3)
         if(TARGET ${_lib})
             list(APPEND _code_libs ${_lib})
         endif()

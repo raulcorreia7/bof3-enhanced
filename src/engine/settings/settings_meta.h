@@ -7,6 +7,7 @@
 namespace runtime
 {
 
+struct Settings;
 struct SettingSpec;
 
 struct SettingConditionContext
@@ -23,7 +24,10 @@ struct SettingConditionContext
     bool dragon_trial_mode = false;
     bool enemy_level_mode = false;
     bool difficulty_scaling_active = false;
+    bool touch_first = false;
 };
+
+using SettingPredicate = bool (*)(const Settings&, const SettingConditionContext&) noexcept;
 
 /// Outcome of evaluating a schema visibility/enabled condition string.
 [[nodiscard]] bool EvaluateSettingCondition(std::string_view expression,
@@ -39,10 +43,13 @@ struct SettingMetadata
     std::string_view enabled_when;
     std::string_view synonyms;
     std::string_view preset_tags;
-    bool advanced = false;
     bool accessibility = false;
     bool experimental = false;
     bool restart_required = false;
+    std::string_view parent_id{};
+    SettingPredicate is_visible = nullptr;
+    SettingPredicate is_enabled = nullptr;
+    std::string_view disabled_reason{};
 };
 
 [[nodiscard]] const SettingMetadata* FindSettingMetadata(std::string_view id) noexcept;

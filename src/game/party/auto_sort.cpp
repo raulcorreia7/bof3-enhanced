@@ -305,9 +305,10 @@ void AutoSortApply(int list_id, int character_index, int ability_id, const int32
                           orders[HOOK_SORT_LIST_ABILITY_STOCK]);
         return;
     }
-    if (ability_id > 0 && character_index >= 0 && character_index < CHAR_INDEX_COUNT)
+    if (ability_id > 0 && static_cast<std::size_t>(ability_id) < ABILITY_COUNT &&
+        character_index >= 0 && character_index < CHAR_INDEX_COUNT)
     {
-        const auto group = static_cast<u8>(g_Abilities[ability_id & BYTE_MASK].type & 3U);
+        const auto group = static_cast<u8>(g_Abilities[ability_id].type & 3U);
         SortCharacterAbilities(static_cast<u8>(character_index), group,
                                orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
         return;

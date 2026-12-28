@@ -155,8 +155,7 @@ void SPU::InvalidateReverbZero(std::uint32_t offset, std::uint32_t size) noexcep
         return;
     }
     const std::uint32_t pos = offset & kRamMask;
-    const std::uint32_t end = pos + size;
-    if (end > m_reverb_zero_base || end > kSPURamSize)
+    if (size > kSPURamSize - pos || pos + size > m_reverb_zero_base)
     {
         m_reverb_zero_base = static_cast<std::uint32_t>(kSPURamSize);
         m_reverb_ram_scanned = false;

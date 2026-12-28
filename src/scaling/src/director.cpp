@@ -111,11 +111,13 @@ void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta,
 {
     const ScalingConfig& cfg = config != nullptr ? *config : ActiveScalingConfig();
     const int drift = cfg.Director(mode).max_drift;
-    const int max_tier_cap = std::clamp(cfg.dragon_tier.max_tier, 1, kWorldTierMax);
-    const int min_tier =
+    const int max_tier_cap = std::clamp(cfg.dragon_tier.max_tier, kWorldTierMin, kWorldTierMax);
+    const int min_tier_raw =
         drift > 0 ? std::max(kWorldTierMin, state.baseline_tier - drift) : kWorldTierMin;
-    const int max_tier =
+    const int max_tier_raw =
         drift > 0 ? std::min(max_tier_cap, state.baseline_tier + drift) : max_tier_cap;
+    const int min_tier = std::min(min_tier_raw, max_tier_raw);
+    const int max_tier = std::max(min_tier_raw, max_tier_raw);
     state.active_tier = std::clamp(state.active_tier + delta, min_tier, max_tier);
     state.phase = shift_phase;
     state.stomp_streak = 0;
@@ -127,7 +129,7 @@ void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta,
 void EnterDirectorShift(DragonTrialDirectorState& state, int delta,
                         DirectorPhase shift_phase) noexcept
 {
-    EnterDirectorShift(state, kDirectorOff, delta, shift_phase, nullptr);
+    EnterDirectorShift(state, kDirectorStandard, delta, shift_phase, nullptr);
 }
 
 bool IsCleanStompSample(const DirectorBattleSample& sample) noexcept
@@ -204,9 +206,7 @@ void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode,
          (state.dungeon_chain % tuning.chain_step_battles) == 0)
             ? tuning.chain_tension_bonus
             : 0;
-    const int delta = (base_delta < 0 && boss_bonus == 0)
-                          ? base_delta
-                          : (std::max(0, base_delta) + boss_bonus + chain_bonus);
+    const int delta = (base_delta < 0) ? base_delta : (base_delta + boss_bonus + chain_bonus);
     if (delta > 0)
     {
         state.struggle_streak = 0;
