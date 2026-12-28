@@ -461,7 +461,7 @@ void DrawBudgetPill(const Canvas& c, float right_x, float y, float fh, float fra
 }
 
 void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, float fh,
-                  const ui::UITheme& ui_theme)
+                  Device device, bool scrollable, const ui::UITheme& ui_theme)
 {
     constexpr float kTabBgAlpha = 0.95F;
     constexpr float kTabRadiusPx = 3.0F;
@@ -494,13 +494,13 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
     {
         static constexpr std::array<HintSpec, 3> kInspectorHints = {{
             {"Tab", {NavKey::TabPrev, NavKey::TabNext}},
-            {"Scroll", {NavKey::Up, NavKey::Down}},
             {"Close", {NavKey::Count, NavKey::Count}, InputAction::Count, "F11"},
+            {"Scroll", {NavKey::Up, NavKey::Down}},
         }};
         const Keybindings bindings = DefaultKeybindings();
         const Rect hint_area{x + kTabHintGapPx, strip.y0, strip.x1, strip.y1};
-        (void)DrawHints(c, hint_area, fh, kInspectorHints, bindings, Device::Keyboard, true,
-                        &ui_theme);
+        (void)DrawHints(c, hint_area, fh, std::span(kInspectorHints).first(scrollable ? 3U : 2U),
+                        bindings, device, true, &ui_theme);
     }
 }
 
@@ -598,7 +598,8 @@ void DrawDevProfilerHUD(const Canvas& c, const DevHUDState& st, const InspectorS
 }
 
 void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
-                           const InspectorSnapshot& snapshot, const ui::UITheme& ui_theme)
+                           const InspectorSnapshot& snapshot, const ui::UITheme& ui_theme,
+                           Device device)
 {
     if (!st.inspector_visible)
     {
@@ -618,9 +619,10 @@ void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
 
     const float strip_h = line_h + (pad * kHalf);
     const Rect strip{panel.x0 + pad, panel.y0 + pad, panel.x1 - pad, panel.y0 + pad + strip_h};
-    DrawTabStrip(c, strip, st.inspector_tab, fh, ui_theme);
-
     const Rect body{panel.x0 + pad, strip.y1 + pad, panel.x1 - pad, panel.y1 - pad};
+    const bool scrollable = st.inspector_tab == DevInspectorTab::Entities &&
+                            static_cast<float>(snapshot.entities.size()) * line_h > body.H();
+    DrawTabStrip(c, strip, st.inspector_tab, fh, device, scrollable, ui_theme);
     switch (st.inspector_tab)
     {
     case DevInspectorTab::Frame:

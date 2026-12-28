@@ -63,6 +63,7 @@ inline constexpr CmdRowSpec kCardSave{
     "Save to Card", OverlayCommand::CardSave, "",
     "Open the game's save menu while standing still in the field."};
 
+[[nodiscard]] bool HasGameSession(const OverlayState& ov) noexcept;
 [[nodiscard]] ui::MenuContext MakeNavigationContext(OverlayState& ov, runtime::Settings& fallback);
 void ResetBindings(ui::OverlayState& ov);
 void ResetAllSettings(ui::OverlayState& ov);
@@ -82,6 +83,7 @@ void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildPartyEditorPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context);
+void OpenSettingsSearch(OverlayState& ov);
 void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context);
 
 [[nodiscard]] bool HasPartyEditor(const ui::OverlayState& ov) noexcept;

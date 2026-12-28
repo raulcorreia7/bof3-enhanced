@@ -275,6 +275,9 @@ void CheckHardcoreOverlayLockout(Settings& settings, CheatSystem& cheats)
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(ui::detail::AssistsLocked(ov));
+    CHECK(!ui::detail::BindingAvailable(ov, InputAction::QuickSave));
+    CHECK(!ui::detail::BindingAvailable(ov, InputAction::FastForward));
+    CHECK(ui::detail::BindingAvailable(ov, InputAction::Menu));
     CHECK((!HasRowLabel(model[kTabPlay], "Save States") &&
            !HasRowLabel(model[kTabPlay], "Rewind Timeline") &&
            !HasRowLabel(model[kTabPlay], "Mods") && !HasRowLabel(model[kTabPlay], "Pocket Guide")));
@@ -863,6 +866,26 @@ void TestNavigationStateMachines()
     gui.Begin(size);
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
     CheckMenuInteractionStateMachine(canvas);
+    ui::detail::UpdatePromptState prompt;
+    ui::UpdatePromptInfo info{
+        .current_version = "1", .latest_version = "2", .title = {}, .summary = {}};
+    prompt.Show(info);
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.button_rects.size() == 4U);
+    prompt.Dismiss();
+    CHECK(!prompt.ShouldPresent(info));
+    info.pending_ready = true;
+    CHECK(prompt.ShouldPresent(info));
+    prompt.Show(info);
+    CHECK(prompt.button_rects.empty());
+    ui::detail::DrawUpdatePromptBanner(canvas, prompt, ui::MakeNeutralTheme());
+    CHECK(prompt.button_rects.size() == 2U);
+    CHECK((prompt.choices.front() == ui::detail::UpdatePromptChoice::UpdateNow &&
+           prompt.choices.back() == ui::detail::UpdatePromptChoice::Later));
+    const ui::OverlayUpdaterConfig offline;
+    prompt.Show(info, &offline);
+    CHECK((prompt.choices.size() == 1U &&
+           prompt.choices.front() == ui::detail::UpdatePromptChoice::Later));
     gui.End();
 }
 
@@ -1402,6 +1425,14 @@ void TestDevRoomHUDRendersProbes()
         CHECK(nameplate->rect.x1 <= minimap->rect.x0);
     }
 
+    gui.Begin(size);
+    probe.items.clear();
+    scene.device = ui::Device::PlayStation;
+    DrawHUDScene(canvas, scene);
+    gui.End();
+    CHECK(find_probe("dev-room-quickbar") == nullptr);
+    CHECK(find_probe("dev-room-minimap") != nullptr);
+
     // Dragon Tier badge: centered inside inner content rect with accent-bar clearance.
     ui::Probe dt_probe;
     gui.Begin(size);
@@ -1472,6 +1503,9 @@ void TestDevRoomHUDRendersProbes()
     dt_settings.cheats.world_tier = 4;
     s_live_effective_tier = 4;
     ui::detail::PollDragonTierTransition(dt_ov);
+    CHECK(dt_ov.toasts.size() == 2U);
+    ui::detail::PushToast(dt_ov, "  ");
+    ui::detail::PushToast(dt_ov, dt_ov.toasts.front().text);
     CHECK(dt_ov.toasts.size() == 2U);
     if (const char* dir = std::getenv("TEST_UI_SHOTS"))
     {
@@ -1571,19 +1605,6 @@ void TestDevModeConsoleTabAndOverlays()
     controller.Close();
 }
 
-bool HasFooterHint(std::span<const ui::HintSpec> hints, std::string_view label,
-                   const char* literal = nullptr) noexcept
-{
-    return std::ranges::any_of(
-        hints,
-        [label, literal](const ui::HintSpec& h)
-        {
-            return label == h.label &&
-                   (literal == nullptr ||
-                    (h.literal != nullptr && std::string_view(h.literal) == literal));
-        });
-}
-
 } // namespace runtime::test
 
 TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matrix")
@@ -1615,6 +1636,20 @@ TEST_CASE("overlay_ui_test: config tree reactivity and independent UI scale matr
             st.cheats.difficulty_scaling_mode == kDifficultyModeEnemyLevel;
         return ctx;
     };
+
+    Game game{};
+    ov.cfg.host.game = &game;
+    ov.cfg.host.open_card_save = [] { return true; };
+    game.read_scene_state = [] { return SceneState{.phase = ScenePhase::BootOrFrontend}; };
+    ui::Model session;
+    ui::detail::BuildMenuModel(ov, session);
+    CHECK(!test::HasRowLabel(session[test::kTabPlay], "Save to Card"));
+    CHECK(!test::HasRowLabel(session[test::kTabPlay], "Return to Title"));
+    game.read_scene_state = [] { return SceneState{.phase = ScenePhase::Gameplay}; };
+    ui::detail::BuildMenuModel(ov, session);
+    CHECK(test::HasRowLabel(session[test::kTabPlay], "Save to Card"));
+    CHECK(test::HasRowLabel(session[test::kTabPlay], "Return to Title"));
+    ov.cfg.host.game = nullptr;
 
     // Verify gameplay.balance.enemies visibility toggles with difficulty scaling.
     st.cheats.difficulty_scaling_mode = kDifficultyModeOff;

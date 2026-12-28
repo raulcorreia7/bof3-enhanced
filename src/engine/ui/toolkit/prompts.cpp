@@ -34,7 +34,7 @@ constexpr float kKeycapMinWidthFrac = 1.6F;
 constexpr float kKeycapRadiusFrac = 0.25F;
 constexpr float kChipHeightFrac = 1.3F;
 constexpr float kChipSpacingFrac = 0.2F;
-constexpr float kHintGapFrac = 1.4F;
+constexpr float kHintGapFrac = 1.05F;
 constexpr float kHintLabelGapFrac = 0.4F;
 constexpr float kCenterFrac = 0.5F;
 constexpr float kGameChipPadPx = 6.0F;
@@ -458,7 +458,9 @@ struct ChipStack
             }
         }
         const std::string_view label =
-            EqualsAsciiIgnoreCase(name, "return") ? std::string_view("Enter") : name;
+            EqualsAsciiIgnoreCase(name, "return")   ? std::string_view("Enter")
+            : EqualsAsciiIgnoreCase(name, "escape") ? std::string_view("Esc")
+                                                    : name;
         chips[count] = ChipView{label, kNeutral, true, -1, label};
         ++count;
     }
@@ -599,7 +601,9 @@ Chip KeyChip(std::string_view name)
             return Chip{UTF8(a.glyph), kNeutral, true, a.sym, {}};
         }
     }
-    const std::string label = lower == "return" ? std::string("Enter") : std::string(name);
+    const std::string label = lower == "return"   ? std::string("Enter")
+                              : lower == "escape" ? std::string("Esc")
+                                                  : std::string(name);
     return Chip{label, kNeutral, true, -1, label};
 }
 
@@ -704,7 +708,7 @@ Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const Hi
     float x = area.x0;
     const float row_h = size * kChipHeightFrac;
     const float y = area.y0 + ((area.H() - row_h) * kCenterFrac);
-    const Color4 label_col = ui_theme != nullptr ? ui_theme->text_secondary : ui::kTextSecondary;
+    const Color4 label_col = ui_theme != nullptr ? ui_theme->text_primary : ui::kTextSecondary;
     ChipStack stack;
     for (const HintSpec& h : hints)
     {

@@ -613,7 +613,10 @@ void ModMenuContributor::Contribute(MenuContext& context, PageRegistry& registry
         const ModGroups groups = CollectModGroups(registry, index, *info, root_id);
         ContributeModGroups(registry, ov, index, name, help, terms, groups);
     }
-    ContributeNativeSecurity(registry, ov);
+    if (count > 0U || (ov.cfg.host.settings && ov.cfg.host.settings->allow_native_mods))
+    {
+        ContributeNativeSecurity(registry, ov);
+    }
 }
 
 } // namespace ui

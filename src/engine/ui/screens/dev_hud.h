@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/toolkit/draw_backend.h"
+
 #include <cstdint>
 
 namespace runtime
@@ -35,6 +37,7 @@ void UpdateDevInspector(DevHUDState& st, NavMask nav_fired) noexcept;
 void DrawDevProfilerHUD(const Canvas& c, const DevHUDState& st,
                         const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme);
 void DrawDevInspectorPanel(const Canvas& c, const DevHUDState& st,
-                           const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme);
+                           const runtime::InspectorSnapshot& snapshot, const ui::UITheme& ui_theme,
+                           Device device = Device::Keyboard);
 
 } // namespace ui

@@ -673,7 +673,7 @@ MasterGrowthPreview FormatMasterGrowthPreview(const runtime::PartyEditor& pe, in
 
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept
 {
-    return !AssistsLocked(ov) && ov.cfg.host.game != nullptr &&
+    return !AssistsLocked(ov) && HasGameSession(ov) && ov.cfg.host.game != nullptr &&
            ov.cfg.host.game->gameplay.party_editor.character_count != nullptr &&
            ov.cfg.host.game->gameplay.party_editor.read_character != nullptr;
 }

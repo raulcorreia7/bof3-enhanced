@@ -1749,7 +1749,9 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
                          float pad, float margin)
 {
     const ui::UITheme& ui_theme = ResolveTheme(s);
-    const std::string_view hint = "1-9 Rooms    H Hall    R Return    F9 Workbench";
+    const std::string_view hint = s.dev_room_hud->phase == runtime::DevRoomPhase::GrandHall
+                                      ? "1-9 Rooms    R Return    F9 Workbench"
+                                      : "R Return    F9 Workbench";
     const float qf = f * kDevHUDTitleScale;
     const ui::Vec2 sz = ui::MeasureUIText(c, hint, qf, ui_theme, false);
     const Rect box = placer.Place(
@@ -1775,7 +1777,10 @@ void DrawDevRoomHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
     }
     DrawDevRoomMinimap(c, s, placer, f, pad, margin);
     DrawDevRoomNameplate(c, s, placer, f, pad, margin);
-    DrawDevRoomQuickBar(c, s, placer, f, pad, margin);
+    if (s.device == Device::Keyboard && (!s.touch_pad || !s.touch_pad->Shown()))
+    {
+        DrawDevRoomQuickBar(c, s, placer, f, pad, margin);
+    }
 }
 
 namespace
@@ -1783,17 +1788,12 @@ namespace
 void ExpandTouchTopBottomBounds(const platform::input::TouchPadController& pad,
                                 const ui::Rect& safe, float& top_y, float& bottom_y) noexcept
 {
-    constexpr std::array<platform::input::TouchControl, 7> kTopControls = {
-        platform::input::TouchControl::L2,    platform::input::TouchControl::L1,
-        platform::input::TouchControl::Menu,  platform::input::TouchControl::Toggle,
-        platform::input::TouchControl::Wheel, platform::input::TouchControl::R1,
-        platform::input::TouchControl::R2,
+    using Control = platform::input::TouchControl;
+    constexpr std::array<Control, 7> kTopControls = {
+        Control::L2,    Control::L1, Control::Menu, Control::Toggle,
+        Control::Wheel, Control::R1, Control::R2,
     };
-    constexpr std::array<platform::input::TouchControl, 3> kBottomSystem = {
-        platform::input::TouchControl::FastHold,
-        platform::input::TouchControl::Select,
-        platform::input::TouchControl::Start,
-    };
+    constexpr std::array kBottomSystem{Control::FastHold, Control::Select, Control::Start};
     for (const auto ctrl : kTopControls)
     {
         const Rect& r = pad.Layout().Rect(ctrl);
@@ -1815,14 +1815,11 @@ void ExpandTouchTopBottomBounds(const platform::input::TouchPadController& pad,
 void ExpandTouchSideBounds(const platform::input::TouchPadController& pad, const ui::Rect& safe,
                            float& left_x, float& right_x) noexcept
 {
-    constexpr std::array<platform::input::TouchControl, 4> kRightCluster = {
-        platform::input::TouchControl::Triangle,
-        platform::input::TouchControl::Square,
-        platform::input::TouchControl::Circle,
-        platform::input::TouchControl::Cross,
-    };
-    const Rect& dpad = pad.Layout().Rect(platform::input::TouchControl::DPad);
-    if (pad.Visible(platform::input::TouchControl::DPad) && dpad.Overlaps(safe))
+    using Control = platform::input::TouchControl;
+    constexpr std::array kRightCluster{Control::Triangle, Control::Square, Control::Circle,
+                                       Control::Cross};
+    const Rect& dpad = pad.Layout().Rect(Control::DPad);
+    if (pad.Visible(Control::DPad) && dpad.Overlaps(safe))
     {
         left_x = std::max(left_x, dpad.x1);
     }
@@ -1960,7 +1957,7 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
         DrawCardSaveBanner(c, s, placer, f, pad, margin);
     }
     DrawDragonTierBadge(c, s, placer, f, margin);
-    if (s.rewind != nullptr)
+    if (s.rewind != nullptr && s.rewind->frame_count > 0U)
     {
         const float w =
             std::min(fr.Safe().W() - (margin * kDouble),
@@ -1977,7 +1974,7 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
     {
         DrawMetricsHUD(c, s, placer, margin);
     }
-    if (s.input_display)
+    if (s.input_display && (!s.touch_pad || !s.touch_pad->Shown()))
     {
         DrawInputDisplay(c, s, placer, margin);
     }

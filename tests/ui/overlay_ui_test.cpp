@@ -1362,6 +1362,7 @@ void CheckMenuPadChanges(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     // Play tab: Open Save States sub-view, navigate 2x5 grid, cycle action, Back.
     if constexpr (core::kSaveStatesEnabled)
     {
+        ov.slots.front().summary.occupied = true;
         FocusRowByPad(canvas, ov, kTabPlay, "Save States");
         StepMenuPad(canvas, ov, kOk);
         CHECK(OnPage(ov.menu, "play.save_states"));
@@ -1433,6 +1434,15 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.mode == OverlayMode::Hidden);
     CHECK(!ov.menu.IsExpanderOpen("play:advanced"));
 
+    if constexpr (!core::kSaveStatesEnabled)
+    {
+        ui::detail::SetMode(ov, OverlayMode::Radial);
+        ov.radial.hovered = -1;
+        ov.nav_fired = ui::Bit(ui::NavKey::Right);
+        ui::detail::DrawRadialMode(ov);
+        CHECK(ov.radial.hovered == 1);
+        ov.cfg.host.open_card_save = [] { return true; };
+    }
     CheckRadialSelection(ov);
     // Tap to open, then navigate and confirm without holding R3.
     RouterOutput r{};
@@ -1450,7 +1460,13 @@ void CheckRadialPad(OverlayState& ov, Settings& settings)
     CHECK(ov.radial.hovered == 0);
     ov.nav_fired = ui::Bit(ui::NavKey::Right);
     ui::detail::DrawRadialMode(ov);
-    ui::detail::DrawRadialMode(ov);
+    CHECK(ov.radial.hovered == 1);
+    if constexpr (!core::kSaveStatesEnabled)
+    {
+        ui::detail::DrawRadialMode(ov);
+        CHECK(ov.radial.hovered == 2);
+    }
+    // With save states, the empty rewind timeline at position 2 is skipped.
     ui::detail::DrawRadialMode(ov);
     CHECK(ov.radial.hovered == 3);
     ov.nav_fired = kOk;

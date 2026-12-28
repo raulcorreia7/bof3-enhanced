@@ -1,5 +1,6 @@
 #include "engine/ui/menu/setting_row.h"
 
+#include "engine/core/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
@@ -186,6 +187,11 @@ bool EvaluateSettingVisibility(const SettingSpec& spec, const Settings* settings
                                const SettingConditionContext& conditions,
                                const DynamicChoicesRegistry* choices)
 {
+    if ((!core::kRetroAchievementsEnabled && spec.menu_group == "system.achievements") ||
+        (!core::kUpdaterEnabled && spec.menu_group == "system.updates"))
+    {
+        return false;
+    }
     const SettingSpec* cur = &spec;
     for (int depth = 0; depth < 8 && cur != nullptr; ++depth)
     {

@@ -647,20 +647,36 @@ void TestRewindUIScrubHUDAndRouting()
     };
     SetFocus(ov.menu, kEmptySlotIndex);
     ov.menu.grid_action = kLoadAction;
+    std::array<ui::HintSpec, ui::kMaxMenuFooterHints> hints{};
+    const auto empty_count = ui::BuildFooterHints(hints, model, ov.menu, ui::Device::Keyboard);
+    const auto empty_hints = std::span(hints).first(empty_count);
+    CHECK(std::ranges::none_of(
+        empty_hints, [](const auto& hint)
+        { return hint.nav[0] == ui::NavKey::Confirm || hint.nav[0] == ui::NavKey::Secondary; }));
+    CHECK(std::ranges::any_of(empty_hints,
+                              [](const auto& hint) { return hint.nav[0] == ui::NavKey::Search; }));
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::None);
     CHECK((ran_slot == 0 && !ov.menu.dialog));
     // Secondary (West, the Delete key) removes, never saves; Search saves after confirming.
     SetFocus(ov.menu, kFirstSlotIndex);
+    CHECK(ui::BuildFooterHints(hints, model, ov.menu, ui::Device::Xbox) == empty_count + 2U);
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::None);
-    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Delete") != std::string::npos));
+    CHECK((ov.menu.dialog && ov.menu.dialog_text == "Delete Save State Slot 1?"));
     CHECK(ui::Update(canvas, model, ov.menu, kBack, {}) != ui::Result::Changed);
     CHECK((ran_slot == 0 && !ov.menu.dialog));
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Search), {}) == ui::Result::None);
-    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Overwrite") != std::string::npos));
+    CHECK((ov.menu.dialog && ov.menu.dialog_text == "Overwrite Save State Slot 1?"));
     CHECK(ui::Update(canvas, model, ov.menu, kR, {}) == ui::Result::None);
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::Changed);
     CHECK((ran_slot == kFirstSlotIndex && ran_action == kSaveAction && !ov.menu.dialog));
+    ov.slots[kFirstSlotIndex].summary.occupied = false;
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK((model.grid.actions.size() == 1U && model.grid.actions.front().id == "save.save"));
+    model.grid.run = [&](int, int) { ++ran_slot; };
+    CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
+          ui::Result::None);
+    CHECK(ran_slot == kFirstSlotIndex);
 }
 
 void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
@@ -683,6 +699,11 @@ void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::Changed);
     CHECK(ov.bindings.keys[kFirstPadActionIndex].empty());
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(!model.sub_rows[kFirstBindingRow].secondary_run);
+    CHECK(std::ranges::any_of(model.sub_rows,
+                              [](const ui::Row& r) { return r.id == "binding:key:quick_save"; }) ==
+          core::kSaveStatesEnabled);
 
     ui::detail::NavigateMenuPage(ov, "controls.gamepad");
     ui::Model pad_model;
@@ -1327,6 +1348,9 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     CHECK(menu_ov.menu.CurrentPageID() == "play");
     model.open_search();
     CHECK(menu_ov.menu.CurrentPageID() == "ui.search");
+    ui::detail::BuildMenuModel(menu_ov, model);
+    CHECK(std::ranges::none_of(model.sub_rows,
+                               [](const ui::Row& r) { return r.id == "search.clear"; }));
     menu_ov.menu.SearchQuery() = "Output Filter";
     menu_ov.menu.search_typing = false;
     ui::detail::BuildMenuModel(menu_ov, model);
@@ -1345,6 +1369,12 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     CHECK((!model.sub_rows.empty() &&
            model.sub_rows[static_cast<std::size_t>(menu_ov.menu.FocusIndex())].setting_id ==
                "video.present_shader"));
+    CHECK(menu_ov.menu.PopPage());
+    ui::detail::BuildMenuModel(menu_ov, model);
+    CHECK((menu_ov.menu.CurrentPageID() == "ui.search" && menu_ov.menu.tab_id == "play" &&
+           menu_ov.menu.SearchQuery() == "Output Filter"));
+    CHECK(menu_ov.menu.PopPage());
+    CHECK(menu_ov.menu.CurrentPageID() == "play");
 }
 
 void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)

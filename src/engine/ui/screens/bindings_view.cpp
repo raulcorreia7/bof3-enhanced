@@ -107,7 +107,7 @@ std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
 {
     if (ov.rebind.active && ov.rebind.action == action)
     {
-        return "Press a button...";
+        return pad ? "Press a button..." : "Press a key...";
     }
     const auto i = static_cast<std::size_t>(action);
     const std::vector<std::string>& list = pad ? ov.bindings.pad[i] : ov.bindings.keys[i];
@@ -126,14 +126,21 @@ std::string FormatBindings(const OverlayState& ov, InputAction action, bool pad)
 ui::Row MakeBindingRow(OverlayState& ov, bool pad, const ActionSpec& spec, bool ps1_buttons)
 {
     const std::string label = BindingDisplayName(spec);
-    const std::string help =
-        ps1_buttons || spec.source.empty()
-            ? std::string("Confirm to bind, or use Unbind to clear.")
-            : std::format("{} · Confirm to bind, Unbind to clear.", spec.source);
+    const auto index = static_cast<std::size_t>(spec.action);
+    const bool bound = !(pad ? ov.bindings.pad[index] : ov.bindings.keys[index]).empty();
+    std::string help = bound ? "Confirm to bind, or use Unbind to clear." : "Confirm to bind.";
+    if (!ps1_buttons && !spec.source.empty())
+    {
+        help = std::format("{} · {}", spec.source, help);
+    }
     ui::Row row = ui::Action(
         label, [&ov, spec, pad] { ov.rebind.Begin(spec.action, pad); },
         [&ov, action = spec.action, pad] { return FormatBindings(ov, action, pad); }, {}, help);
     row.id = std::format("binding:{}:{}", pad ? "pad" : "key", spec.name);
+    if (!bound)
+    {
+        return row;
+    }
     row.secondary_label = "Unbind";
     row.secondary_run = [&ov, action = spec.action, pad, label]
     {
@@ -154,7 +161,7 @@ void AppendBindingGroup(OverlayState& ov, bool pad, bool ps1_buttons, ui::PageBu
 {
     for (const ActionSpec& spec : ActionRegistry())
     {
-        if (spec.is_pad_button == ps1_buttons)
+        if (spec.is_pad_button == ps1_buttons && (ps1_buttons || BindingAvailable(ov, spec.action)))
         {
             builder.Add(MakeBindingRow(ov, pad, spec, ps1_buttons));
         }

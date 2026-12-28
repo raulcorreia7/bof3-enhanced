@@ -32,14 +32,14 @@ constexpr float kBannerPadPx = 24.0F;
 constexpr float kBannerGapPx = 7.0F;
 constexpr float kBannerRadiusPx = 10.0F;
 constexpr float kBadgeFontPx = 10.5F;
-constexpr float kTitleFontPx = 13.5F;
+constexpr float kTitleFontPx = 18.0F;
 constexpr float kSummaryFontPx = 11.5F;
 constexpr float kTrustFontPx = 10.5F;
-constexpr float kButtonFontPx = 11.0F;
+constexpr float kButtonFontPx = 13.0F;
 constexpr float kButtonHeightPx = 28.0F;
 constexpr float kButtonGapPx = 6.0F;
 constexpr float kBadgeHeightPx = 26.0F;
-constexpr float kLineHeightPx = 16.0F;
+constexpr float kLineHeightPx = 20.0F;
 constexpr float kBannerAlpha = 0.96F;
 constexpr float kSecondaryBtnAlpha = 0.80F;
 constexpr float kButtonRadiusPx = 6.0F;
@@ -203,20 +203,22 @@ constexpr float kDouble = 2.0F;
     return lines;
 }
 
-[[nodiscard]] core::math::Rect ComputeBannerRect(const ui::Canvas& c,
-                                                 std::size_t summary_lines) noexcept
+[[nodiscard]] core::math::Rect ComputeBannerRect(const ui::Canvas& c, std::size_t summary_lines,
+                                                 std::size_t choices) noexcept
 {
     const auto safe = c.Frame().Safe();
     const float summary_h = summary_lines > 0U
                                 ? (kLineHeightPx * static_cast<float>(summary_lines)) + kBannerGapPx
                                 : 0.0F;
     const float trust_h = kLineHeightPx + kBannerGapPx;
-    const float buttons_h = (kButtonHeightPx * kDouble) + kButtonGapPx;
+    const float buttons_h =
+        choices > kButtonsPerRow ? (kButtonHeightPx * kDouble) + kButtonGapPx : kButtonHeightPx;
     const float height = (kBannerPadPx * kDouble) + kBadgeHeightPx + kBannerGapPx + kLineHeightPx +
                          kBannerGapPx + summary_h + trust_h + buttons_h;
     const float x1 = safe.x1 - c.Px(kBannerMarginPx);
     const float y0 = safe.y0 + c.Px(kBannerMarginPx);
-    return {x1 - c.Px(kBannerWidthPx), y0, x1, y0 + c.Px(height)};
+    return {std::max(safe.x0 + c.Px(kBannerMarginPx), x1 - c.Px(kBannerWidthPx)), y0, x1,
+            y0 + c.Px(height)};
 }
 
 void PopulateButtonRects(const ui::Canvas& c, UpdatePromptState& state,
@@ -225,7 +227,7 @@ void PopulateButtonRects(const ui::Canvas& c, UpdatePromptState& state,
     state.button_rects.clear();
     const float inner_w = card.W() - (c.Px(kBannerPadPx) * kDouble);
     const float btn_w = (inner_w - c.Px(kButtonGapPx)) * kHalf;
-    for (std::size_t i = 0U; i < kUpdatePromptChoices.size(); ++i)
+    for (std::size_t i = 0U; i < state.choices.size(); ++i)
     {
         const std::size_t row = i / kButtonsPerRow;
         const std::size_t col = i % kButtonsPerRow;
@@ -233,16 +235,18 @@ void PopulateButtonRects(const ui::Canvas& c, UpdatePromptState& state,
             card.x0 + c.Px(kBannerPadPx) + (static_cast<float>(col) * (btn_w + c.Px(kButtonGapPx)));
         const float y0 =
             start_y + (static_cast<float>(row) * (c.Px(kButtonHeightPx) + c.Px(kButtonGapPx)));
-        state.button_rects.push_back({x0, y0, x0 + btn_w, y0 + c.Px(kButtonHeightPx)});
+        const bool single = col == 0U && i + 1U == state.choices.size();
+        state.button_rects.push_back(
+            {x0, y0, x0 + (single ? inner_w : btn_w), y0 + c.Px(kButtonHeightPx)});
     }
 }
 
 void DrawPromptButtons(const ui::Canvas& c, const UpdatePromptState& state,
                        const ui::UITheme& theme)
 {
-    for (std::size_t i = 0U; i < kUpdatePromptChoices.size() && i < state.button_rects.size(); ++i)
+    for (std::size_t i = 0U; i < state.choices.size() && i < state.button_rects.size(); ++i)
     {
-        const UpdatePromptChoice choice = kUpdatePromptChoices[i];
+        const UpdatePromptChoice choice = state.choices[i];
         const bool primary = choice == UpdatePromptChoice::UpdateNow;
         const bool secondary =
             choice == UpdatePromptChoice::Later || choice == UpdatePromptChoice::SkipVersion;
@@ -251,7 +255,9 @@ void DrawPromptButtons(const ui::Canvas& c, const UpdatePromptState& state,
         const float alpha = (secondary && !focused && !hovered) ? kSecondaryBtnAlpha : 1.0F;
         ui::DrawActionButton(c,
                              {.rect = state.button_rects[i],
-                              .label = std::string(UpdatePromptChoiceLabel(choice)),
+                              .label = primary && state.info.pending_ready
+                                           ? "Restart Now"
+                                           : std::string(UpdatePromptChoiceLabel(choice)),
                               .probe_name = std::format("update-prompt-btn-{}", i),
                               .font = c.Px(kButtonFontPx),
                               .radius = c.Px(kButtonRadiusPx),
@@ -266,8 +272,20 @@ void DrawPromptButtons(const ui::Canvas& c, const UpdatePromptState& state,
 
 void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
 {
-    const int count = static_cast<int>(kUpdatePromptChoices.size());
-    state.focused = (state.focused + delta + count) % count;
+    const int count = static_cast<int>(state.choices.size());
+    constexpr int columns = static_cast<int>(kButtonsPerRow);
+    if (delta == columns || delta == -columns)
+    {
+        if (count > columns)
+        {
+            state.focused = state.focused < columns ? std::min(state.focused + columns, count - 1)
+                                                    : state.focused - columns;
+        }
+    }
+    else if (count > 1)
+    {
+        state.focused = (state.focused + delta + count) % count;
+    }
 }
 
 [[nodiscard]] bool HandlePromptKeyEvent(OverlayState& ov, platform::KeyCode key)
@@ -294,8 +312,8 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     case platform::KeyCode::Space:
     {
         const auto idx = static_cast<std::size_t>(
-            core::math::Clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
-        (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
+            core::math::Clamp(state.focused, 0, static_cast<int>(state.choices.size()) - 1));
+        (void)ApplyUpdatePromptChoice(ov, state.choices[idx]);
         return true;
     }
     case platform::KeyCode::Escape:
@@ -327,8 +345,8 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     case platform::GamepadButton::South:
     {
         const auto idx = static_cast<std::size_t>(
-            core::math::Clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
-        (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
+            core::math::Clamp(state.focused, 0, static_cast<int>(state.choices.size()) - 1));
+        (void)ApplyUpdatePromptChoice(ov, state.choices[idx]);
         return true;
     }
     case platform::GamepadButton::East:
@@ -354,7 +372,7 @@ void DrawBadgeRow(const ui::Canvas& c, float x, float y, float inner_w, bool pen
                             theme);
     const std::string_view verify_text = "Verified";
     const float verify_w = ui::MeasureStatusBadge(c, verify_text, badge_font, theme);
-    if (status_w + c.Px(kBadgeGapPx) + verify_w <= inner_w)
+    if (pending_ready && status_w + c.Px(kBadgeGapPx) + verify_w <= inner_w)
     {
         (void)ui::DrawStatusBadge(c,
                                   {.pos = {x + inner_w - verify_w, y},
@@ -413,9 +431,9 @@ std::string_view UpdatePromptChoiceLabel(UpdatePromptChoice choice) noexcept
     case UpdatePromptChoice::UpdateNow:
         return "Update Now";
     case UpdatePromptChoice::ApplyOnNextLaunch:
-        return "Apply on Next Launch";
+        return "Next Launch";
     case UpdatePromptChoice::SkipVersion:
-        return "Skip This Version";
+        return "Skip Version";
     case UpdatePromptChoice::Later:
         return "Later";
     case UpdatePromptChoice::None:
@@ -464,7 +482,7 @@ void PollUpdatePrompt(OverlayState& ov)
     {
         if (ov.update_prompt->ShouldPresent(*polled))
         {
-            ov.update_prompt->Show(std::move(*polled));
+            ov.update_prompt->Show(std::move(*polled), &ov.cfg.updater);
             if (ov.mode == OverlayMode::Hidden)
             {
                 FocusUpdatePrompt(ov);
@@ -503,8 +521,8 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state,
     }
 
     const std::string_view prompt_question = state.info.pending_ready
-                                                 ? "Update staged. Restart now to apply?"
-                                                 : "A new game update is available. Update now?";
+                                                 ? "The update will apply when you restart."
+                                                 : "Choose when to install the update.";
     ui::DrawUIText(c, {x, y}, c.Px(kTrustFontPx), theme.text_secondary, 1.0F,
                    ui::FitUIText(c, prompt_question, c.Px(kTrustFontPx), inner_w, theme), theme);
     y += c.Px(kLineHeightPx) + c.Px(kBannerGapPx);
@@ -522,10 +540,12 @@ void DrawUpdatePromptBanner(const ui::Canvas& c, UpdatePromptState& state, const
     const auto& frame = c.Frame();
     const std::string summary =
         ConciseSummary(state.info.summary.empty() ? state.info.title : state.info.summary);
-    const float inner_w = c.Px(kBannerWidthPx - kBannerPadPx * kDouble);
+    const float inner_w =
+        std::min(c.Px(kBannerWidthPx), frame.Safe().W() - c.Px(kBannerMarginPx * kDouble)) -
+        c.Px(kBannerPadPx * kDouble);
     const std::vector<std::string> summary_lines =
         WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
-    const core::math::Rect card = ComputeBannerRect(c, summary_lines.size());
+    const core::math::Rect card = ComputeBannerRect(c, summary_lines.size(), state.choices.size());
     state.card_rect = card;
     state.display_w = frame.size.x;
     state.display_h = frame.size.y;
@@ -561,7 +581,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 {
     const ui::Vec2 pt{x, y};
     const auto& rects = state.button_rects;
-    for (std::size_t i = 0U; i < rects.size() && i < kUpdatePromptChoices.size(); ++i)
+    for (std::size_t i = 0U; i < rects.size() && i < state.choices.size(); ++i)
     {
         if (rects[i].Contains(pt))
         {
@@ -578,7 +598,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     {
         return false;
     }
-    (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[static_cast<std::size_t>(hit)]);
+    (void)ApplyUpdatePromptChoice(ov, ov.update_prompt->choices[static_cast<std::size_t>(hit)]);
     return true;
 }
 
@@ -612,7 +632,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     const int hit = HitTestPromptButton(state, px, py);
     if (pressed_btn >= 0 && hit == pressed_btn)
     {
-        (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[static_cast<std::size_t>(hit)]);
+        (void)ApplyUpdatePromptChoice(ov, ov.update_prompt->choices[static_cast<std::size_t>(hit)]);
     }
     return true;
 }
@@ -661,7 +681,8 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 
 bool HandleUpdatePromptEvent(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (!ov.update_prompt->IsVisible())
+    if (ov.mode != OverlayMode::Hidden || !ov.update_prompt->IsVisible() ||
+        ov.update_prompt->choices.empty())
     {
         return false;
     }

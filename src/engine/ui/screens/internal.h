@@ -252,6 +252,7 @@ struct OverlayState
     std::unique_ptr<ui::PocketGuideState> pocket_guide;
     ui::DevRoomState dev_room;
     OverlayMode mode = OverlayMode::Hidden;
+    bool return_to_menu = false;
     TitleSettingsState title_settings;
     ui::MenuState menu;
     std::unique_ptr<ui::IMenuHost> menu_host;
@@ -361,6 +362,7 @@ void SetMode(OverlayState& ov, OverlayMode next);
 void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id);
 void EnsureMenuHost(OverlayState& ov);
 void CloseAllMenus(OverlayState& ov);
+void CloseMenuTool(OverlayState& ov);
 [[nodiscard]] runtime::TitleMenu ReadTitleMenu(const OverlayState& ov);
 void DrawTitleSettings(OverlayState& ov, const UIFrame& frame, bool accept_input = true);
 void ReleaseTitleSettingsTexture(OverlayState& ov);
@@ -440,6 +442,7 @@ struct OverlayCommandInfo
 
 [[nodiscard]] std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept;
 [[nodiscard]] const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept;
+[[nodiscard]] bool BindingAvailable(const OverlayState& ov, runtime::InputAction action) noexcept;
 [[nodiscard]] bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept;
 void DispatchCommand(OverlayState& ov, OverlayCommand cmd);
 

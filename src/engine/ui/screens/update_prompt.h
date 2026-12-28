@@ -34,13 +34,6 @@ enum class UpdatePromptChoice : std::uint8_t
     Later,
 };
 
-inline constexpr std::array<UpdatePromptChoice, 4> kUpdatePromptChoices = {
-    UpdatePromptChoice::UpdateNow,
-    UpdatePromptChoice::ApplyOnNextLaunch,
-    UpdatePromptChoice::SkipVersion,
-    UpdatePromptChoice::Later,
-};
-
 enum class UpdateBannerPhase : std::uint8_t
 {
     Hidden = 0,
@@ -56,6 +49,7 @@ struct UpdatePromptState
     ui::UpdatePromptInfo info;
     ui::Rect card_rect{};
     std::vector<ui::Rect> button_rects;
+    std::vector<UpdatePromptChoice> choices;
     std::optional<std::uint64_t> active_finger;
     int finger_button = -1;
     float display_w = 0.0F;
@@ -74,11 +68,30 @@ struct UpdatePromptState
         {
             return true;
         }
-        return next.user_initiated || next.latest_version != info.latest_version;
+        return next.user_initiated || next.latest_version != info.latest_version ||
+               (next.pending_ready && !info.pending_ready);
     }
 
-    void Show(ui::UpdatePromptInfo next) noexcept
+    void Show(ui::UpdatePromptInfo next, const OverlayUpdaterConfig* updater = nullptr)
     {
+        button_rects.clear();
+        choices.clear();
+        if (!updater || updater->apply_now_async)
+        {
+            choices.push_back(UpdatePromptChoice::UpdateNow);
+        }
+        if (!next.pending_ready)
+        {
+            if (!updater || updater->stage_next_launch_async)
+            {
+                choices.push_back(UpdatePromptChoice::ApplyOnNextLaunch);
+            }
+            if (!next.latest_version.empty() && (!updater || updater->skip_version))
+            {
+                choices.push_back(UpdatePromptChoice::SkipVersion);
+            }
+        }
+        choices.push_back(UpdatePromptChoice::Later);
         info = std::move(next);
         phase = UpdateBannerPhase::Visible;
         focused = 0;

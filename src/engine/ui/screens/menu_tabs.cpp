@@ -1,4 +1,3 @@
-#include "engine/core/build_info.h"
 #include "engine/core/math/math.h"
 #include "engine/core/text/strings.h"
 #include "engine/hud_layout.h"
@@ -260,6 +259,11 @@ void LayoutGamePanelRegions(Layout& lay, const Model& model, const MenuState& st
     lay.rail = {lay.panel.x0, body_y, lay.panel.x0 + rail_w,
                 std::min(body_bottom, body_y + rail_h)};
     lay.list_frame = {lay.rail.x1 + gap, body_y, lay.panel.x1, body_bottom};
+    if (has_sub_header && model.page_layout == PageLayoutKind::List)
+    {
+        const float list_h = std::ceil(std::max(rows_h, tabs_h) + (inner * kDouble));
+        lay.list_frame.y1 = std::min(body_bottom, body_y + list_h);
+    }
     lay.scrollbar = {lay.list_frame.x1 - inner - frame_inset, body_y + inner,
                      lay.list_frame.x1 - inner, lay.list_frame.y1 - inner};
     lay.list = {lay.list_frame.x0 + inner, body_y + inner, lay.list_frame.x1 - inner,
@@ -536,16 +540,30 @@ const char* ValueBrowseConfirmLabel(const Row& row) noexcept
     return row.options.empty() ? "Edit" : "Choose";
 }
 
+const char* GridActionLabel(const Model& model, const MenuState& st, int index)
+{
+    const GridModel& grid = model.grid;
+    if (grid.cards.empty() || index < 0 || !std::cmp_less(index, grid.actions.size()))
+    {
+        return nullptr;
+    }
+    const GridAction& action = grid.actions[static_cast<std::size_t>(index)];
+    const auto& card = grid.cards[static_cast<std::size_t>(ActiveFocusIndex(model, st))];
+    return action.Available(card) && !action.label.empty() ? action.label.c_str() : nullptr;
+}
+
 MenuFocus DescribeGridFocus(const Model& model, const MenuState& st)
 {
-    if (model.grid.actions.empty())
+    if (const char* label = GridActionLabel(model, st, st.grid_action))
     {
-        return {};
+        return {model.grid.actions[static_cast<std::size_t>(st.grid_action)].help, label};
     }
-    const auto action = static_cast<std::size_t>(
-        core::math::Clamp(st.grid_action, 0, static_cast<int>(model.grid.actions.size()) - 1));
-    const GridAction& entry = model.grid.actions[action];
-    return {entry.help, entry.label.empty() ? nullptr : entry.label.c_str()};
+    const auto& grid = model.grid;
+    if (GridActionLabel(model, st, grid.alternate_action))
+    {
+        return {grid.actions[static_cast<std::size_t>(grid.alternate_action)].help};
+    }
+    return {};
 }
 
 const char* RowConfirmLabel(const Row& row, bool editing) noexcept
@@ -574,7 +592,7 @@ MenuFocus DescribeRowFocus(const Model& model, const MenuState& st)
         return {};
     }
     const Row& row = rows[static_cast<std::size_t>(focus)];
-    if (!row.Focusable())
+    if (!row.Focusable() || !row.enabled)
     {
         return {row.help};
     }
@@ -820,7 +838,8 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
                          .alpha = ctx.alpha,
                          .slider_fraction = frac,
                          .has_slider = r.slider,
-                         .show_arrows = static_cast<bool>(r.set) && r.HardMax() > r.HardMin(),
+                         .show_arrows = r.enabled && (editing || hovered) && r.IsEditableValue() &&
+                                        r.HardMax() > r.HardMin(),
                          .at_min = v <= r.HardMin(),
                          .at_max = v >= r.HardMax(),
                          .focused = focused,
@@ -874,6 +893,10 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
         DrawUIText(ctx.canvas, {dx, ctx.CenterTextY(cy, d, font)}, font, col, ctx.alpha, d,
                    ctx.theme, false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
+    }
+    if (!r.enabled)
+    {
+        return;
     }
     if (r.kind == Row::Kind::Expander)
     {
@@ -1078,13 +1101,16 @@ void DrawGrid(const DrawCtx& ctx, const Layout& lay, const Model& model, const M
     {
         const Rect& br = lay.grid_action_btns[i];
         const GridAction& action = model.grid.actions[i];
-        const bool sel = std::cmp_equal(i, st.grid_action);
+        const bool available = GridActionLabel(model, st, static_cast<int>(i)) != nullptr;
+        const bool sel = available && std::cmp_equal(i, st.grid_action);
         DrawUIBox(ctx.canvas, br, ctx.theme, ctx.alpha, ctx.radius, sel);
         const Vec2 ts = MeasureUIText(ctx.canvas, action.label, ctx.font, ctx.theme, true);
         DrawUIText(ctx.canvas,
                    {br.x0 + ((br.W() - ts.x) * kHalf), br.y0 + ((br.H() - ts.y) * kHalf)}, ctx.font,
-                   sel ? ctx.theme.accent : ctx.theme.text_secondary, ctx.alpha, action.label,
-                   ctx.theme, true, gs && sel);
+                   sel         ? ctx.theme.accent
+                   : available ? ctx.theme.text_secondary
+                               : ctx.theme.text_muted,
+                   ctx.alpha, action.label, ctx.theme, true, gs && sel);
     }
     for (std::size_t i = 0U; i < lay.grid_cards.size() && i < model.grid.cards.size(); ++i)
     {
@@ -1219,12 +1245,40 @@ std::size_t SetModalFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, 
         return dialog_hints.size();
     }
     case MenuInteraction::Grid:
-        std::ranges::copy(kGridHints, hints.begin());
-        if (focus.confirm != nullptr)
+    {
+        std::size_t count = 0U;
+        const auto& grid = model.grid;
+        if (focus.confirm)
         {
-            hints.front().label = focus.confirm;
+            hints[count++] = {.label = focus.confirm, .nav = select.nav};
         }
-        return kGridHints.size();
+        hints[count++] = back;
+        const auto shortcut = [&](int index, NavKey key)
+        {
+            const char* label = GridActionLabel(model, st, index);
+            if (label && index != st.grid_action)
+            {
+                hints[count++] = {.label = label, .nav = {key, NavKey::Count}};
+            }
+        };
+        shortcut(grid.alternate_action, NavKey::Search);
+        shortcut(grid.destructive_action, NavKey::Secondary);
+        if (grid.cards.size() > 1U)
+        {
+            hints[count++] = {.label = "Move", .nav = change.nav};
+        }
+        if (!grid.cards.empty())
+        {
+            const auto& card = grid.cards[static_cast<std::size_t>(ActiveFocusIndex(model, st))];
+            const auto available = std::ranges::count_if(grid.actions, [&](const auto& action)
+                                                         { return action.Available(card); });
+            if (available > 1 || (available == 1 && !focus.confirm))
+            {
+                hints[count++] = {.label = "Action", .nav = tabs.nav};
+            }
+        }
+        return count;
+    }
     case MenuInteraction::EditValue:
         return SetEditingFooterHints(hints, model, st, device);
     case MenuInteraction::Tabs:
@@ -1233,7 +1287,8 @@ std::size_t SetModalFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, 
     }
     if (model.IsSearchPage() && st.search_typing)
     {
-        hints[0] = {.label = "Browse", .nav = select.nav};
+        const bool results = std::ranges::any_of(model.sub_rows, &Row::IsLink);
+        hints[0] = {.label = results ? "Browse" : "Done", .nav = select.nav};
         hints[1] = {.label = "Cancel", .nav = back.nav};
         return kSearchTypingHintCount;
     }
@@ -1243,6 +1298,12 @@ std::size_t SetModalFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, 
 std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, const Model& model,
                                const MenuFocus& focus, const MenuState& st, Device device)
 {
+    if (model.capturing_binding)
+    {
+        hints[0] = {.label = "Cancel", .literal = "Esc"};
+        hints[1] = {.label = "Unbind", .literal = "Backspace"};
+        return device == Device::Keyboard ? 2U : 0U;
+    }
     if (const std::size_t modal = SetModalFooterHints(hints, model, focus, st, device); modal != 0U)
     {
         return modal;
@@ -1262,7 +1323,10 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
         hints[count++] = {.label = focus.secondary, .nav = {NavKey::Secondary, NavKey::Count}};
     }
     hints[count++] = back;
-    if (focus.confirm != nullptr || focus.adjustable)
+    const bool can_move = st.in_tabs && !model.in_subpage
+                              ? model.tab_count > 1
+                              : std::ranges::count_if(ActiveRows(model, st), &Row::Focusable) > 1;
+    if (can_move)
     {
         hints[count++] = move;
     }
@@ -1272,7 +1336,7 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
     }
     const HintSpec tab_hint =
         device == Device::Keyboard ? HintSpec{.label = "Tabs", .literal = "Tab"} : tabs;
-    if (count < kMaxMenuFooterHints)
+    if (model.tab_count > 1 && count < kMaxMenuFooterHints)
     {
         hints[count++] = tab_hint;
     }
@@ -1286,19 +1350,18 @@ std::size_t SetMenuFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints, c
 void LocalizeFooterHints(const DrawCtx& ctx, std::span<HintSpec> hints)
 {
     static constexpr auto kLabels = std::to_array<std::pair<std::string_view, std::string_view>>({
-        {"Select", "menu.hint.select"},       {"Toggle", "menu.hint.toggle"},
-        {"Choose", "menu.hint.choose"},       {"Edit", "menu.hint.edit"},
-        {"Expand", "menu.hint.expand"},       {"Collapse", "menu.hint.collapse"},
-        {"Coarse", "menu.hint.coarse"},       {"Accelerate", "menu.hint.accelerate"},
-        {"Back", "menu.hint.back"},           {"Move", "menu.hint.move"},
-        {"Tabs", "menu.hint.tabs"},           {"Change", "menu.hint.change"},
-        {"Open", "menu.hint.open"},           {"Done", "menu.hint.done"},
-        {"Adjust", "menu.hint.adjust"},       {"Browse", "menu.hint.browse"},
-        {"Cancel", "menu.hint.cancel"},       {"Confirm", "menu.hint.confirm"},
-        {"Load", "menu.hint.load"},           {"Save", "menu.hint.save"},
-        {"Delete", "menu.hint.delete"},       {"Action", "menu.hint.action"},
-        {"Load/Save", "menu.hint.load_save"}, {"Search", "menu.hint.search"},
-        {"Unbind", "menu.hint.unbind"},
+        {"Select", "menu.hint.select"}, {"Toggle", "menu.hint.toggle"},
+        {"Choose", "menu.hint.choose"}, {"Edit", "menu.hint.edit"},
+        {"Expand", "menu.hint.expand"}, {"Collapse", "menu.hint.collapse"},
+        {"Coarse", "menu.hint.coarse"}, {"Accelerate", "menu.hint.accelerate"},
+        {"Back", "menu.hint.back"},     {"Move", "menu.hint.move"},
+        {"Tabs", "menu.hint.tabs"},     {"Change", "menu.hint.change"},
+        {"Open", "menu.hint.open"},     {"Done", "menu.hint.done"},
+        {"Adjust", "menu.hint.adjust"}, {"Browse", "menu.hint.browse"},
+        {"Cancel", "menu.hint.cancel"}, {"Confirm", "menu.hint.confirm"},
+        {"Load", "menu.hint.load"},     {"Save", "menu.hint.save"},
+        {"Delete", "menu.hint.delete"}, {"Action", "menu.hint.action"},
+        {"Search", "menu.hint.search"}, {"Unbind", "menu.hint.unbind"},
     });
     const std::span labels(kLabels);
     for (auto& hint : hints)
@@ -1321,10 +1384,12 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
 {
     std::array<HintSpec, kMaxMenuFooterHints> hints{};
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
+    if (count == 0U)
+    {
+        return;
+    }
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
-    const core::BuildInfo& build = core::GetBuildInfo();
-    const std::string version_status = core::FormatDisplayVersion(build.version, build.git_commit);
     DrawFooterHintBar(ctx.canvas,
                       FooterHintBarSpec{
                           .area = lay.footer,
@@ -1334,7 +1399,7 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
                           .alpha = ctx.alpha,
                           .pad = 0.0F,
                           .hints = std::span(hints).first(count),
-                          .status = version_status,
+                          .status = {},
                           .probe_name = "menu-footer",
                           .draw_box = true,
                       },
@@ -1612,7 +1677,10 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     {
         DrawRows(ctx, lay, model, st);
     }
-    DrawHelpBar(ctx, lay);
+    if (!ctx.focus.help.empty() && !st.dialog)
+    {
+        DrawHelpBar(ctx, lay);
+    }
     DrawMenuFooter(ctx, lay, model, st, device, bindings);
     if (st.dialog)
     {

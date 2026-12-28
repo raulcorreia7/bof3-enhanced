@@ -176,6 +176,7 @@ private:
     MenuContext& m_context;
     PageLayoutKind m_layout = PageLayoutKind::List;
     bool m_collapse_advanced = false;
+    bool m_has_modified_setting = false;
     const PageRegistry* m_registry = nullptr;
     std::vector<Row> m_rows;
     std::vector<Row> m_advanced_rows;

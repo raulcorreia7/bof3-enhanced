@@ -114,7 +114,7 @@ private:
 
 void OpenConfigFolder(OverlayState& ov)
 {
-    const std::filesystem::path dir = !ov.cfg.host.settings_file.empty()
+    const std::filesystem::path dir = ov.cfg.host.settings_file.has_parent_path()
                                           ? ov.cfg.host.settings_file.parent_path()
                                           : ov.cfg.host.save_dir;
     if (!dir.empty() && !platform::OpenDirectoryURL(dir))
@@ -496,6 +496,10 @@ void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry&
         if (model.page_layout == ui::PageLayoutKind::Grid)
         {
             ResolveGridFocus(frame, model.grid);
+            if (!std::cmp_less(ov.menu.grid_action, model.grid.actions.size()))
+            {
+                ov.menu.grid_action = 0;
+            }
         }
         else
         {
@@ -529,6 +533,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     mix(static_cast<std::uint64_t>(ctx.conditions.touch_first));
     const std::size_t mod_count = ov.cfg.mods.count ? ov.cfg.mods.count() : 0U;
     mix(mod_count);
+    mix(static_cast<std::uint64_t>(st.allow_native_mods));
     for (std::size_t i = 0U; i < mod_count; ++i)
     {
         mix(ov.cfg.mods.enabled ? static_cast<std::uint64_t>(ov.cfg.mods.enabled(i)) : 0U);
@@ -558,6 +563,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     PopulateRootTabs(ov, model, registry, tabs, ctx);
     model.tab_id = ov.menu.tab_id;
     model.vanilla = ov.cfg.host.vanilla;
+    model.capturing_binding = ov.rebind.active;
     model.localization = &ov.localization;
     model.page_id = std::string(ov.menu.CurrentPageID());
     model.in_subpage = ov.menu.HasSubPage();
@@ -566,16 +572,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     model.sub_rows.clear();
     model.grid = {};
     PopulateSubpage(ov, model, registry, ctx, ov.menu.CurrentFrame(), model.in_subpage);
-    model.open_search = [&ov]()
-    {
-        const bool was_typing = ov.menu.search_typing;
-        NavigateMenuPage(ov, kSearchPageID);
-        ov.menu.search_typing = !ov.last_input_gamepad;
-        if (!was_typing && ov.menu.search_typing && ov.active_backend != nullptr)
-        {
-            ov.active_backend->SetTextInputActive(true);
-        }
-    };
+    model.open_search = [&ov] { OpenSettingsSearch(ov); };
 }
 
 void ApplyMenuChanges(OverlayState& ov)
@@ -729,6 +726,21 @@ void OpenReturnToTitleDialog(OverlayState& ov)
                        [&ov] { DispatchCommand(ov, OverlayCommand::ReturnToTitle); });
 }
 
+void CloseMenuTool(OverlayState& ov)
+{
+    if (!ov.return_to_menu)
+    {
+        CloseAllMenus(ov);
+        return;
+    }
+    if (ov.active_backend)
+    {
+        ov.menu.last_mouse = ov.active_backend->Input().mouse_pos;
+    }
+    SetMode(ov, OverlayMode::MainMenu);
+    ov.menu_alpha = 1.0F;
+}
+
 void OpenConsole(OverlayState& ov)
 {
     EnsureSkinAtlasLoaded(ov);
@@ -755,7 +767,7 @@ void DrawConsoleMode(OverlayState& ov)
     }
     if (ui::UpdateConsole(ov.console, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
     {
-        CloseAllMenus(ov);
+        CloseMenuTool(ov);
         return;
     }
     ui::DrawConsole(ui::Canvas(ov.active_backend, CurrentFrame(ov)), ov.console, ActiveDevice(ov),
@@ -825,7 +837,7 @@ void DrawPocketGuideMode(OverlayState& ov)
     }
     if (close)
     {
-        CloseAllMenus(ov);
+        CloseMenuTool(ov);
         return;
     }
     ov.active_backend->SetTextInputActive(ov.pocket_guide->search_active);
@@ -911,13 +923,19 @@ void DrawMainMenuShell(OverlayState& ov)
         clicked_cancel = lay.back.Contains(canvas.Input().mouse_pos);
     }
     const bool submitted = typing && UpdateSearchText(ov, clicked_cancel);
+    const bool select_result = typing && !clicked_cancel && canvas.Input().mouse_left_clicked;
+    if (select_result)
+    {
+        ov.menu.search_typing = false;
+    }
     BuildMenuModel(ov, model);
     const OverlayMode mode_before = ov.mode;
     if (submitted)
     {
         FocusFirstSearchResult(ov.menu, model);
     }
-    else if (mode_before == OverlayMode::MainMenu && !typing)
+    else if (mode_before == OverlayMode::MainMenu && (!typing || select_result) &&
+             !ov.rebind.active)
     {
         UpdateMenuFromInput(ov, canvas, model, ActiveTheme(ov));
     }

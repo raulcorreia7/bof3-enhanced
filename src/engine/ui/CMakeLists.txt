@@ -83,6 +83,10 @@ set(BOF3_UI_SCREEN_SHARED_SOURCES
 )
 
 add_library(ui_screens_obj OBJECT ${BOF3_UI_SCREEN_SHARED_SOURCES})
+target_compile_definitions(ui_screens_obj PRIVATE $<$<BOOL:${BOF3_RETROACHIEVEMENTS}>:ENHANCED_RETROACHIEVEMENTS=1>)
+if(NOT BOF3_ANDROID_APP AND TARGET updater)
+    target_compile_definitions(ui_screens_obj PRIVATE BOF3_HAS_UPDATER=1)
+endif()
 set_target_properties(ui_screens_obj PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ui_screens_obj PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/sdk")
 target_link_libraries(ui_screens_obj PRIVATE ui_toolkit features engine_core video_sdl tomlpp scaling project_warnings)

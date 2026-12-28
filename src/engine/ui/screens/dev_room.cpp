@@ -206,33 +206,33 @@ float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& 
     const float x = panel.x0 + pad;
     float y = panel.y0 + pad;
     DrawUIText(c, {x, y}, title_size, ui_theme.accent, 1.0F, "DEV ROOM", ui_theme, true);
-    const char* warning = "Live save edits: use a disposable save.";
-    const float warn_w = MeasureUIText(c, warning, font * 0.9F, ui_theme).x;
-    const float pill_pad = font * 0.45F;
-    const float warn_x = std::max(x + MeasureUIText(c, "DEV ROOM", title_size, ui_theme).x + pad,
-                                  panel.x1 - pad - warn_w - pill_pad);
-    const Rect warn_pill{warn_x - pill_pad, y - font * 0.08F, panel.x1 - pad, y + font * 1.38F};
-    c.Fill(warn_pill, Color(ui_theme.danger, 0.14F), font * 0.35F);
-    c.Border(warn_pill, Color(ui_theme.danger, 0.55F), c.Px(1.0F), font * 0.35F);
-    DrawUIText(c, {warn_x, y + (title_size - font * 0.9F) * 0.55F}, font * 0.9F,
-               ui_theme.text_primary, 1.0F,
-               FitUIText(c, warning, font * 0.9F, warn_pill.W() - 2.0F * pill_pad, ui_theme),
-               ui_theme);
+    if (!st.InMapView() && !st.actions.empty())
+    {
+        const char* warning = "Live save edits: use a disposable save.";
+        const float warn_w = MeasureUIText(c, warning, font * 0.9F, ui_theme).x;
+        const float pill_pad = font * 0.45F;
+        const float warn_x =
+            std::max(x + MeasureUIText(c, "DEV ROOM", title_size, ui_theme).x + pad,
+                     panel.x1 - pad - warn_w - pill_pad);
+        const Rect warn_pill{warn_x - pill_pad, y - font * 0.08F, panel.x1 - pad, y + font * 1.38F};
+        c.Fill(warn_pill, Color(ui_theme.danger, 0.14F), font * 0.35F);
+        c.Border(warn_pill, Color(ui_theme.danger, 0.55F), c.Px(1.0F), font * 0.35F);
+        DrawUIText(c, {warn_x, y + (title_size - font * 0.9F) * 0.55F}, font * 0.9F,
+                   ui_theme.text_primary, 1.0F,
+                   FitUIText(c, warning, font * 0.9F, warn_pill.W() - 2.0F * pill_pad, ui_theme),
+                   ui_theme);
+    }
     y += font * 1.75F;
     const int room_idx =
         core::math::Clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const int tab_idx = core::math::Clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1);
     const std::string crumb =
-        st.InMapView() ? "Choose a hall with the arrows or press 1 to 5."
-                       : std::format("Map  /  {}  /  {}   ({} entries)",
-                                     kRoomInfo[static_cast<std::size_t>(room_idx)].title,
-                                     kTabNames[static_cast<std::size_t>(tab_idx)], st.rows.size());
-    const std::string_view quick = st.InMapView() ? "Esc Close" : "Q/E Tab  |  Esc Map";
-    const float qw = MeasureUIText(c, quick, font * 0.82F, ui_theme).x;
-    const float qx = panel.x1 - pad - qw;
+        st.InMapView()
+            ? "Choose a hall."
+            : std::format("Map  /  {}  /  {}", kRoomInfo[static_cast<std::size_t>(room_idx)].title,
+                          kTabNames[static_cast<std::size_t>(tab_idx)]);
     DrawUIText(c, {x, y}, font * 0.92F, ui_theme.text_secondary, 1.0F,
-               FitUIText(c, crumb, font * 0.92F, qx - pad - x, ui_theme), ui_theme);
-    DrawUIText(c, {qx, y}, font * 0.82F, ui_theme.text_secondary, 1.0F, quick, ui_theme);
+               FitUIText(c, crumb, font * 0.92F, panel.x1 - pad - x, ui_theme), ui_theme);
     return panel.y0 + pad + font * 2.85F;
 }
 
@@ -511,17 +511,16 @@ void DrawMapRoomCard(const Canvas& c, const DevRoomState& st, const Rect& rect, 
                           rect.y0 + inset + font * 1.55F};
     c.Fill(glyph_rect, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.85F), font * 0.35F);
     DrawRoomGlyph(c, room, glyph_rect, ui_theme, font);
-    const float tx = glyph_rect.x1 + font * 0.45F;
+    const float tx = glyph_rect.x1 + font * 0.35F;
     float ty = rect.y0 + inset + font * 0.05F;
     std::string_view name = info.title;
     if (name.ends_with(" Hall"))
     {
         name.remove_suffix(std::string_view(" Hall").size());
     }
-    const std::string title_with_key = std::format("[{}] {}", room + 1, name);
+
     DrawUIText(c, {tx, ty}, font * 0.98F, ui_theme.text_primary, 1.0F,
-               FitUIText(c, title_with_key, font * 0.98F, rect.x1 - tx - inset, ui_theme), ui_theme,
-               true);
+               FitUIText(c, name, font * 0.98F, rect.x1 - tx - inset, ui_theme), ui_theme, true);
     ty += font * 1.28F;
     const std::string badge = std::format("{} entries", RoomCatalogCount(st, room));
     const float badge_font = font * 0.72F;
@@ -646,7 +645,9 @@ Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left
     c.Line({search_rect.x0 + font * 1.08F, search_rect.y0 + search_rect.H() * 0.62F},
            {search_rect.x0 + font * 1.32F, search_rect.y0 + search_rect.H() * 0.82F},
            Color(ui_theme.accent, 0.75F), std::max(c.Px(1.2F), font * 0.1F));
-    const std::string count_pill = std::format("{} / {}", st.visible.size(), st.rows.size());
+    const std::string count_pill = st.search.empty()
+                                       ? std::format("{} entries", st.rows.size())
+                                       : std::format("{} / {}", st.visible.size(), st.rows.size());
     const float pill_font = font * 0.76F;
     const float pill_pad_x = font * 0.45F;
     const float pill_w = MeasureUIText(c, count_pill, pill_font, ui_theme).x + (pill_pad_x * 2.0F);
@@ -717,7 +718,13 @@ void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left,
 {
     const float list_top = search_rect.y1 + pad * 0.6F;
     const float list_bottom = left.y1 - pad * 0.6F;
-    const float row_h = std::max(font * 1.42F, (list_bottom - list_top) / kDevRoomVisibleRows);
+    if (st.visible.empty())
+    {
+        DrawUIText(c, {left.x0 + pad, list_top + pad}, font, ui_theme.text_secondary, 1.0F,
+                   st.search.empty() ? "No entries available" : "No matches", ui_theme);
+        return;
+    }
+    const float row_h = (list_bottom - list_top) / kDevRoomVisibleRows;
     const int start = core::math::Clamp(
         st.list_scroll, 0, std::max(0, static_cast<int>(st.visible.size()) - kDevRoomVisibleRows));
     for (int i = 0; i < kDevRoomVisibleRows; ++i)
@@ -735,9 +742,8 @@ void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left,
                         st.InActionPane());
     }
     const Rect track{left.x1 - pad * 0.7F, list_top, left.x1 - pad * 0.45F, list_bottom};
-    DrawGameScrollbar(c, track, static_cast<float>(start), static_cast<float>(kDevRoomVisibleRows),
-                      static_cast<float>(std::max<int>(1, static_cast<int>(st.visible.size()))),
-                      ui_theme, 1.0F);
+    DrawGameScrollbar(c, track, static_cast<float>(start) * row_h, list_bottom - list_top,
+                      static_cast<float>(st.visible.size()) * row_h, ui_theme, 1.0F);
 }
 
 void DrawHallActions(const Canvas& c, const DevRoomState& st, const Rect& right, float actions_top,
@@ -774,14 +780,9 @@ void DrawHallActions(const Canvas& c, const DevRoomState& st, const Rect& right,
             action_font, tone, 1.0F, action_label, ui_theme, selected);
         ay += action_row_h;
     }
-    if (st.actions.empty())
-    {
-        DrawUIText(c, {details_left, actions_top + font * 1.5F}, font * 0.9F, ui_theme.text_muted,
-                   1.0F, "No actions.", ui_theme);
-    }
 }
 
-void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
+void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body, Device device,
                   const ui::UITheme& ui_theme, float font)
 {
     const float pad = font * 0.8F;
@@ -799,17 +800,22 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
     c.Border(active_pane, Color(ui_theme.accent, 0.72F), c.Px(1.5F), font * 0.35F);
     c.Note(ProbeKind::Region, "dev_room_list", left);
     c.Note(ProbeKind::Region, "dev_room_detail", right);
-    const Rect search_rect = DrawHallSearchBox(c, st, left, ui_theme, font, pad);
+    const Rect search_rect = !st.search.empty() || (device == Device::Keyboard &&
+                                                    !st.InActionPane() && st.rows.size() > 1U)
+                                 ? DrawHallSearchBox(c, st, left, ui_theme, font, pad)
+                                 : Rect{left.x0, left.y0, left.x1, left.y0};
     DrawHallList(c, st, left, search_rect, ui_theme, font, pad);
-    const int action_count = std::max<int>(1, static_cast<int>(st.actions.size()));
+    const int action_count = static_cast<int>(st.actions.size());
     const float max_actions_h = right.H() * 0.58F;
     float action_row_h = font * 1.5F;
-    if (font * 1.7F + action_row_h * static_cast<float>(action_count) > max_actions_h)
+    if (action_count > 0 &&
+        font * 1.7F + action_row_h * static_cast<float>(action_count) > max_actions_h)
     {
         action_row_h = std::max(font * 1.05F,
                                 (max_actions_h - font * 1.7F) / static_cast<float>(action_count));
     }
-    const float actions_h = font * 1.7F + action_row_h * static_cast<float>(action_count);
+    const float actions_h =
+        st.actions.empty() ? 0.0F : font * 1.7F + action_row_h * static_cast<float>(action_count);
     const float actions_top = std::max(right.y0 + pad, right.y1 - pad - actions_h);
     const float details_bottom = actions_top - font * 0.6F;
     const float detail_font = font * 0.8F;
@@ -824,7 +830,10 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
         ty = DrawWrappedText(c, line, right.x0 + pad, ty, right.W() - pad * 2.0F, detail_font,
                              line_h, ui_theme.text_primary, 1.0F, ui_theme, 1);
     }
-    DrawHallActions(c, st, right, actions_top, action_row_h, ui_theme, font, pad);
+    if (!st.actions.empty())
+    {
+        DrawHallActions(c, st, right, actions_top, action_row_h, ui_theme, font, pad);
+    }
 }
 
 } // namespace
@@ -1083,6 +1092,10 @@ bool HandleActionHorizontalOrConfirm(DevRoomState& st, NavMask nav, bool confirm
                                      const runtime::DevRoom& svc, OverlayState& ov)
 {
     const DevRoomActionView action = st.actions[static_cast<std::size_t>(st.action_cursor)];
+    if (action.disabled && (action.choice || (nav & Bit(NavKey::Left)) == 0U))
+    {
+        return false;
+    }
     if ((nav & Bit(NavKey::Left)) != 0U)
     {
         if (action.choice)
@@ -1269,17 +1282,43 @@ namespace
 void DrawDevRoomFooter(const Canvas& c, const DevRoomState& st, const Rect& footer, Device device,
                        const Keybindings& bindings, const ui::UITheme& ui_theme, float font)
 {
-    static constexpr std::array<HintSpec, 3> kMapHints = {{
-        {"Navigate", {NavKey::Up, NavKey::Down}},
-        {"Select", {NavKey::Confirm, NavKey::Count}},
-        {"Back", {NavKey::Back, NavKey::Count}},
-    }};
-    static constexpr std::array<HintSpec, 4> kHallHints = {{
-        {"Navigate", {NavKey::Up, NavKey::Down}},
-        {"Select", {NavKey::Confirm, NavKey::Count}},
-        {"Back", {NavKey::Back, NavKey::Count}},
-        {"Switch tab", {NavKey::TabPrev, NavKey::TabNext}},
-    }};
+    std::array<HintSpec, 4> commands{};
+    std::size_t count = 0U;
+    if (st.InMapView() || (st.InActionPane() ? st.actions.size() : st.visible.size()) > 1U)
+    {
+        commands[count++] = {"Navigate", {NavKey::Up, NavKey::Down}};
+    }
+    if (st.InMapView())
+    {
+        commands[count++] = {"Enter hall", {NavKey::Confirm, NavKey::Count}};
+        if (device == Device::Keyboard)
+        {
+            commands[count++] = {.label = "Jump", .literal = "1-5"};
+        }
+    }
+    else
+    {
+        if (st.InActionPane() && st.action_cursor >= 0 &&
+            std::cmp_less(st.action_cursor, st.actions.size()))
+        {
+            const auto& action = st.actions[static_cast<std::size_t>(st.action_cursor)];
+            if (!action.disabled)
+            {
+                commands[count++] = action.choice
+                                        ? HintSpec{"Change", {NavKey::Left, NavKey::Right}}
+                                        : HintSpec{"Select", {NavKey::Confirm, NavKey::Count}};
+            }
+        }
+        else if (!st.visible.empty() && !st.actions.empty())
+        {
+            commands[count++] = {"Actions", {NavKey::Confirm, NavKey::Count}};
+        }
+        commands[count++] = {"Switch tab", {NavKey::TabPrev, NavKey::TabNext}};
+    }
+    commands[count++] = {st.InMapView()      ? "Close"
+                         : st.InActionPane() ? "Back"
+                                             : "Map",
+                         {NavKey::Back, NavKey::Count}};
     Rect hints = footer;
     if (!st.result.empty())
     {
@@ -1292,8 +1331,7 @@ void DrawDevRoomFooter(const Canvas& c, const DevRoomState& st, const Rect& foot
         .status_font = font * 0.88F,
         .alpha = 1.0F,
         .pad = 0.0F,
-        .hints = st.InMapView() ? std::span<const HintSpec>(kMapHints)
-                                : std::span<const HintSpec>(kHallHints),
+        .hints = std::span(commands).first(count),
         .status = {},
         .probe_name = {},
         .draw_box = false,
@@ -1329,7 +1367,7 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
         const Rect tabs{inner.x0, inner.y0, inner.x1, inner.y0 + font * 1.8F};
         DrawTabStrip(c, st, tabs, ui_theme, font);
         const Rect body{inner.x0, tabs.y1 + font * 0.6F, inner.x1, inner.y1};
-        DrawHallView(c, st, body, ui_theme, font);
+        DrawHallView(c, st, body, device, ui_theme, font);
     }
     DrawDevRoomFooter(c, st, footer, device, bindings, ui_theme, font);
 }
@@ -1420,7 +1458,11 @@ void DrawDevRoomMode(OverlayState& ov)
     }
     if (ui::UpdateDevRoom(ov.dev_room, ov.active_backend->ConsumeTextInput(), ov.nav_fired, ov))
     {
-        if (ov.mode != OverlayMode::Hidden)
+        if (ov.dev_room.InMapView())
+        {
+            CloseMenuTool(ov);
+        }
+        else if (ov.mode == OverlayMode::DevRoom)
         {
             CloseAllMenus(ov);
         }

@@ -84,13 +84,11 @@ std::vector<BootButton> BootButtons(const OverlayState& ov)
             out.push_back({"Resume Before Crash",
                            [](OverlayState& s) { s.boot.outcome = BootOutcome::Accepted; }});
         }
-        out.push_back({"Open Crash Folder", [](OverlayState& s)
-                       {
-                           if (!s.boot.crash_folder.empty())
-                           {
-                               (void)platform::OpenDirectoryURL(s.boot.crash_folder);
-                           }
-                       }});
+        if (!ov.boot.crash_folder.empty())
+        {
+            out.push_back({"Open Crash Folder", [](OverlayState& s)
+                           { (void)platform::OpenDirectoryURL(s.boot.crash_folder); }});
+        }
         out.push_back({"Dismiss", DismissBoot});
         return out;
     }
@@ -538,10 +536,14 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const ui::Rect safe = frame.Safe();
     const ui::Rect hints{safe.x0 + margin, safe.y1 - margin - hint_h, safe.x1 - margin,
                          safe.y1 - margin};
-    const std::span<const ui::HintSpec> spec =
-        is_fatal ? std::span<const ui::HintSpec>(ui::kFatalHints)
-                 : std::span<const ui::HintSpec>(ui::kPickerHints);
-    ui::DrawHints(c, hints, f * kFooterHintFontEm, spec, ov.bindings, ActiveDevice(ov));
+    auto spec = ui::kPickerHints;
+    spec[2] = {.label = is_fatal ? "Exit" : "Dismiss",
+               .nav = {ui::NavKey::Back, ui::NavKey::Count}};
+    spec[3] = ui::kPickerHints[2];
+    const auto visible = std::span(spec).first(ov.boot.crash_folder.empty() ? 3U : 4U);
+    ui::DrawHints(c, hints, f * kFooterHintFontEm,
+                  buttons.size() == 1U ? std::span<const ui::HintSpec>(ui::kFatalHints) : visible,
+                  ov.bindings, ActiveDevice(ov));
     c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 

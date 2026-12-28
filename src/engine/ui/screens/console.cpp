@@ -77,8 +77,8 @@ constexpr std::array<const char*, kQuickCmdCount> kQuickCmds = {
 constexpr std::array<HintSpec, 4> kConsoleHints = {{
     {"Run", {NavKey::Confirm, NavKey::Count}},
     {"Close", {NavKey::Back, NavKey::Count}},
-    {"Scroll", {NavKey::Up, NavKey::Down}},
     {"Quick Cmd", {NavKey::Left, NavKey::Right}},
+    {"Scroll", {NavKey::Up, NavKey::Down}},
 }};
 
 void PushEntry(ConsoleState& st, ConsoleSeverity severity, std::string text)
@@ -972,7 +972,7 @@ void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask n
     StepQuickFocus(st, nav_fired, ov);
 }
 
-void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box, float f,
+bool DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box, float f,
                     const ui::UITheme& ui_theme)
 {
     const std::vector<ConsoleLine> lines = CollectLines(st);
@@ -995,6 +995,7 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
         y += step;
     }
     c.PopClipRect();
+    return std::cmp_greater(lines.size(), vis);
 }
 
 float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, float sf,
@@ -1173,16 +1174,18 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
     return false;
 }
 
-void DrawConsoleFooter(const Canvas& c, const Rect& footer, float f, Device device,
-                       const Keybindings& bindings, const ui::UITheme& ui_theme)
+void DrawConsoleFooter(const Canvas& c, const Rect& footer, float f, Device device, bool scrollable,
+                       bool can_run, const Keybindings& bindings, const ui::UITheme& ui_theme)
 {
+    const auto hints = std::span(kConsoleHints)
+                           .first(scrollable ? kConsoleHints.size() : kConsoleHints.size() - 1U);
     const FooterHintBarSpec spec{.area = footer,
                                  .font = f,
                                  .hint_font = f,
                                  .status_font = f,
                                  .alpha = 1.0F,
                                  .pad = 0.0F,
-                                 .hints = kConsoleHints,
+                                 .hints = hints.subspan(can_run ? 0U : 1U),
                                  .status = {},
                                  .probe_name = {},
                                  .draw_box = false};
@@ -1226,10 +1229,11 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     const Rect log_box{panel.x0 + pad, panel.y0 + pad + header_h + (pad * kConsoleHalf),
                        panel.x1 - pad, input_box.y0 - (pad * kConsoleHalf)};
 
-    DrawConsoleLog(c, st, log_box, f, ui_theme);
+    const bool scrollable = DrawConsoleLog(c, st, log_box, f, ui_theme);
     DrawConsoleInputBox(c, st, input_box, f, radius, ui_theme);
     DrawQuickCmdBar(c, st, quick_bar, f, ui_theme);
-    DrawConsoleFooter(c, footer, f, device, bindings, ui_theme);
+    DrawConsoleFooter(c, footer, f, device, scrollable,
+                      device != Device::Keyboard || !st.input.empty(), bindings, ui_theme);
 }
 
 } // namespace ui

@@ -11,6 +11,7 @@
 #include "engine/ui/screens/internal.h"
 #include "engine/ui/screens/menu.h"
 #include "engine/ui/screens/overlay.h"
+#include "engine/ui/screens/settings_internal.h"
 #include "engine/ui/screens/views.h"
 #include "engine/ui/toolkit/backend.h"
 #include "engine/ui/toolkit/canvas.h"
@@ -383,7 +384,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      {
          if (ov.mode == OverlayMode::PocketGuide)
          {
-             CloseAllMenus(ov);
+             CloseMenuTool(ov);
          }
          else
          {
@@ -528,6 +529,17 @@ bool RadialSlotDisabled(const OverlayState& ov, const RadialSlot& slot) noexcept
     if (slot.setting != nullptr)
     {
         return locked && slot.setting->vanilla_off;
+    }
+    if (slot.command == OverlayCommand::CardSave &&
+        (!ov.cfg.host.open_card_save || !HasGameSession(ov)))
+    {
+        return true;
+    }
+    if (slot.command == OverlayCommand::OpenRewind &&
+        (!ov.cfg.host.settings || !ov.cfg.host.settings->rewind_enabled ||
+         RewindFrameCount(ov) == 0U))
+    {
+        return true;
     }
     return slot.command == OverlayCommand::Count ||
            (locked && CommandDisabledInVanilla(slot.command));
@@ -726,15 +738,6 @@ std::size_t RadialCommandIcon16(OverlayCommand cmd) noexcept
     return kDefaultIcon;
 }
 
-ui::Color4 RadialLabelColor(const ui::UITheme& ui_theme, bool disabled, bool lit) noexcept
-{
-    if (disabled)
-    {
-        return ui_theme.text_muted;
-    }
-    return lit ? ui_theme.accent : ui_theme.text_primary;
-}
-
 // Use the same rectangles for drawing and hit testing. Keep space beside the hub
 // for the two side columns even at 4:3 and at integer font scale boundaries.
 ui::Rect GameRadialCard(ui::Vec2 center, float radius, float scale, int index)
@@ -755,41 +758,41 @@ void DrawGameRadialCard(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 ce
 {
     constexpr float kSpokeAlpha = 0.55F;
     constexpr float kCardAlpha = 0.96F;
-    constexpr float kDisabledIconAlpha = 0.45F;
     constexpr float kCursorPadPx = 2.0F;
     constexpr float kGlyphH = 12.0F;
     const RadialSlot wedge = ResolveRadialSlot(ov, index);
-    const bool disabled = RadialSlotDisabled(ov, wedge);
-    const bool lit = hot && !disabled;
+    if (RadialSlotDisabled(ov, wedge))
+    {
+        return;
+    }
     const int px = ui::GamePixelScale(c);
     const auto sf = static_cast<float>(px);
     const float font_px = kGlyphH * sf;
     const ui::Rect card = GameRadialCard(center, radius, sf, index);
     const float mx = (card.x0 + card.x1) * kRadialHalf;
     const float my = (card.y0 + card.y1) * kRadialHalf;
-    c.Line(center, {mx, my}, ui::Color(lit ? ui_theme.accent : ui_theme.border, kSpokeAlpha), sf);
-    ui::DrawGameSubBox(c, card, ui_theme, kCardAlpha, lit, false);
+    c.Line(center, {mx, my}, ui::Color(hot ? ui_theme.accent : ui_theme.border, kSpokeAlpha), sf);
+    ui::DrawGameSubBox(c, card, ui_theme, kCardAlpha, hot, false);
     constexpr float kIcon16Px = 16.0F;
     const float icon_x = card.x0 + (6.0F * sf);
     ui::DrawGameIcon16(c, {icon_x, card.y0 + ((card.H() - (kIcon16Px * sf)) * kRadialHalf)},
-                       RadialCommandIcon16(wedge.command), px, ui_theme,
-                       disabled ? kDisabledIconAlpha : 1.0F);
+                       RadialCommandIcon16(wedge.command), px, ui_theme, 1.0F);
     const float tx = icon_x + (20.0F * sf);
     const float avail_w = std::max(1.0F, card.x1 - tx - (5.0F * sf));
     const std::string label = ui::FitUIText(c, wedge.label, font_px, avail_w, ui_theme, true);
-    const std::string badge = disabled ? std::string{} : RadialBadgeText(ov, index);
+    const std::string badge = RadialBadgeText(ov, index);
     const ui::Vec2 lt = ui::MeasureUIText(c, label, font_px, ui_theme, true);
     const float sub_f = font_px;
     const float ty = card.y0 + ((card.H() - lt.y - (badge.empty() ? 0.0F : sub_f)) * kRadialHalf);
-    ui::DrawUIText(c, {tx, ty}, font_px, RadialLabelColor(ui_theme, disabled, lit), 1.0F, label,
-                   ui_theme, true, lit);
+    ui::DrawUIText(c, {tx, ty}, font_px, hot ? ui_theme.accent : ui_theme.text_primary, 1.0F, label,
+                   ui_theme, true, hot);
     if (!badge.empty())
     {
         ui::DrawUIText(c, {tx, ty + lt.y}, sub_f,
                        badge.starts_with("ON") ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
                        ui::FitUIText(c, badge, sub_f, avail_w, ui_theme), ui_theme);
     }
-    if (lit)
+    if (hot)
     {
         constexpr float kCursorSpace = 25.0F;
         if (card.x0 >= kCursorSpace * sf)
@@ -803,15 +806,11 @@ void DrawGameRadialCard(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 ce
 
 std::pair<std::string, std::string> RadialHubText(const OverlayState& ov, int hovered)
 {
-    if (hovered < 0)
+    const RadialSlot slot = ResolveRadialSlot(ov, hovered);
+    if (hovered < 0 || RadialSlotDisabled(ov, slot))
     {
         return {std::string(ov.localization.Text("menu.hint.select", "Select")),
                 std::string(ov.localization.Text("radial.hint.close", "Close"))};
-    }
-    const RadialSlot slot = ResolveRadialSlot(ov, hovered);
-    if (RadialSlotDisabled(ov, slot))
-    {
-        return {"Unavailable", ""};
     }
     if (slot.command == OverlayCommand::ToggleFastForward)
     {
@@ -937,21 +936,26 @@ void StepRadialAdjustment(OverlayState& ov, int dir)
 
 void StepRadialDirection(OverlayState& ov)
 {
-    if ((ov.nav_fired & (ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Down))) != 0U)
-    {
-        ov.radial.hovered = (ov.nav_fired & ui::Bit(ui::NavKey::Up)) != 0U ? 0 : kRadialCount / 2;
-        PlayUISfx(ov, runtime::SkinSfxID::Move);
-        return;
-    }
-    if ((ov.nav_fired & (ui::Bit(ui::NavKey::Left) | ui::Bit(ui::NavKey::Right))) == 0U)
+    const auto pressed = [&](ui::NavKey key) { return (ov.nav_fired & ui::Bit(key)) != 0U; };
+    const bool vertical = pressed(ui::NavKey::Up) || pressed(ui::NavKey::Down);
+    if (!vertical && !pressed(ui::NavKey::Left) && !pressed(ui::NavKey::Right))
     {
         return;
     }
-    const bool left = (ov.nav_fired & ui::Bit(ui::NavKey::Left)) != 0U;
-    const int fallback = left ? kRadialCount : -1;
-    const int base = ov.radial.hovered < 0 ? fallback : ov.radial.hovered;
-    ov.radial.hovered = core::math::PosMod(base + (left ? kRadialCount - 1 : 1), kRadialCount);
-    PlayUISfx(ov, runtime::SkinSfxID::Move);
+    const int step = pressed(ui::NavKey::Left) ? -1 : 1;
+    int index = vertical ? (pressed(ui::NavKey::Up) ? 0 : kRadialCount / 2)
+                         : (ov.radial.hovered < 0 && step < 0 ? 0 : ov.radial.hovered) + step;
+    for (int i = 0; i < kRadialCount; ++i, index += step)
+    {
+        const int next = core::math::PosMod(index, kRadialCount);
+        if (!RadialSlotDisabled(ov, ResolveRadialSlot(ov, next)))
+        {
+            ov.radial.hovered = next;
+            PlayUISfx(ov, runtime::SkinSfxID::Move);
+            return;
+        }
+    }
+    ov.radial.hovered = -1;
 }
 
 int RadialAdjustmentDirection(const OverlayState& ov, const ui::InputState& in)
@@ -1012,6 +1016,10 @@ void StepRadialInput(OverlayState& ov, ui::Vec2 center, float inner, float outer
     {
         StepRadialDirection(ov);
     }
+    if (ov.radial.hovered >= 0 && RadialSlotDisabled(ov, ResolveRadialSlot(ov, ov.radial.hovered)))
+    {
+        ov.radial.hovered = -1;
+    }
     StepRadialAdjustment(ov, RadialAdjustmentDirection(ov, in));
 }
 
@@ -1046,7 +1054,10 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
                       float outer, int index, bool hot, float font_px, const ui::UITheme& ui_theme)
 {
     const RadialSlot wedge = ResolveRadialSlot(ov, index);
-    const bool disabled = RadialSlotDisabled(ov, wedge);
+    if (RadialSlotDisabled(ov, wedge))
+    {
+        return;
+    }
     const float sector = kTwoPi / static_cast<float>(kRadialCount);
     const float a0 = -kHalfPi - (sector * kRadialHalf) + (static_cast<float>(index) * sector);
     constexpr std::size_t kPolyVerts = (static_cast<std::size_t>(kArcSegments) + 1U) * 2U;
@@ -1059,8 +1070,7 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
         poly[(static_cast<std::size_t>(kArcSegments) * 2U) + 1U - static_cast<std::size_t>(s)] = {
             center.x + (std::cos(a) * inner), center.y + (std::sin(a) * inner)};
     }
-    const bool lit = hot && !disabled;
-    const ui::Color32 fill_col = ui::Color(lit ? ui_theme.card_active : ui_theme.card);
+    const ui::Color32 fill_col = ui::Color(hot ? ui_theme.card_active : ui_theme.card);
     for (std::size_t s = 0U; s < static_cast<std::size_t>(kArcSegments); ++s)
     {
         const ui::Vec2 o0 = poly[s];
@@ -1070,22 +1080,22 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
         c.TriangleFilled(o0, o1, i1, fill_col);
         c.TriangleFilled(o0, i1, i0, fill_col);
     }
-    c.Polyline(poly, ui::Color(lit ? ui_theme.accent : ui_theme.border),
-               lit ? c.Px(kRadialHotBorderPx) : 1.0F, true);
+    c.Polyline(poly, ui::Color(hot ? ui_theme.accent : ui_theme.border),
+               hot ? c.Px(kRadialHotBorderPx) : 1.0F, true);
     const float mid = a0 + (sector * kRadialHalf);
     const float lr = (inner + outer) * kRadialHalf;
     const std::string label =
         c.Fit(wedge.label, font_px, (outer - inner) * kRadialLabelWidthRatio, true);
     const ui::Vec2 t = c.Measure(label, font_px, true);
-    const std::string badge = disabled ? std::string{} : RadialBadgeText(ov, index);
+    const std::string badge = RadialBadgeText(ov, index);
     const float sub_f = font_px * kRadialSubFontRatio;
     const ui::Vec2 p(center.x + (std::cos(mid) * lr) - (t.x * kRadialHalf),
                      center.y + (std::sin(mid) * lr) - (t.y * kRadialHalf) -
                          (badge.empty() ? 0.0F : sub_f * kRadialHalf));
-    c.Text(p, font_px, ui::Color(RadialLabelColor(ui_theme, disabled, lit)), label, true);
+    c.Text(p, font_px, ui::Color(hot ? ui_theme.accent : ui_theme.text_primary), label, true);
     const ui::Rect lbl_rect{p.x, p.y, p.x + t.x, p.y + t.y};
     c.Note(ui::ProbeKind::Label, label, lbl_rect);
-    if (lit)
+    if (hot)
     {
         c.Note(ui::ProbeKind::Region, "focus", lbl_rect);
     }
@@ -1125,20 +1135,34 @@ RadialHints(const OverlayState& ov, std::array<std::string, kRadialHintCount>& l
     const auto slot =
         ov.radial.hovered >= 0 ? ResolveRadialSlot(ov, ov.radial.hovered) : RadialSlot{};
     const bool speed = slot.command == OverlayCommand::ToggleFastForward ||
-                       slot.command == OverlayCommand::ToggleFastStory;
-    if (RadialSlotDisabled(ov, slot) || (!UsesSaveSlot(slot) && !speed && slot.setting == nullptr))
+                       slot.command == OverlayCommand::ToggleFastStory ||
+                       slot.command == OverlayCommand::ToggleFastRun;
+    const bool disabled = ov.radial.hovered < 0 || RadialSlotDisabled(ov, slot);
+    if (disabled || (!UsesSaveSlot(slot) && !speed && !slot.setting))
     {
         hints[1] = hints.back();
         ids[1] = ids.back();
         hints.back() = {};
     }
-    else if (speed || slot.setting != nullptr)
+    else if (speed || slot.setting)
     {
-        hints[1].label = speed ? "Speed / wheel" : "Adjust / wheel";
-        ids[1] = speed ? "radial.hint.speed_wheel" : "radial.hint.adjust_wheel";
+        const bool keyboard = ActiveDevice(ov) == ui::Device::Keyboard;
+        hints[1].label =
+            keyboard ? (speed ? "Speed / wheel" : "Adjust / wheel") : (speed ? "Speed" : "Adjust");
+        ids[1] = keyboard ? (speed ? "radial.hint.speed_wheel" : "radial.hint.adjust_wheel")
+                          : (speed ? "radial.hint.speed" : "menu.hint.adjust");
+    }
+    if (disabled || (slot.command == OverlayCommand::LoadActiveSlot &&
+                     !ov.slots[static_cast<std::size_t>(ov.active_slot - 1)].summary.occupied))
+    {
+        hints[3] = {};
     }
     for (std::size_t i = 0; i < hints.size(); ++i)
     {
+        if (hints[i].label[0] == '\0')
+        {
+            continue;
+        }
         labels[i] = ov.localization.Text(ids[i], hints[i].label);
         hints[i].label = labels[i].c_str();
     }
@@ -1321,6 +1345,18 @@ const OverlayCommandInfo* FindOverlayCommand(std::string_view name) noexcept
         }
     }
     return nullptr;
+}
+
+bool BindingAvailable(const OverlayState& ov, InputAction action) noexcept
+{
+    const auto hotkey = std::ranges::find(kHotkeyCommands, action, &HotkeyCommand::action);
+    if (hotkey != kHotkeyCommands.end())
+    {
+        return CommandAvailable(hotkey->cmd) &&
+               !(AssistsLocked(ov) && CommandDisabledInVanilla(hotkey->cmd));
+    }
+    return !AssistsLocked(ov) ||
+           (action != InputAction::FastForward && action != InputAction::FastForwardHold);
 }
 
 bool CommandDisabledInVanilla(OverlayCommand cmd) noexcept

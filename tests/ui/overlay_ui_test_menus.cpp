@@ -292,6 +292,14 @@ ui::MenuContext ModContributorContext(ModContributorFixture& fx)
 
 void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuContext& ctx)
 {
+    auto& updater = ctx.overlay->cfg.updater;
+    updater = {};
+    const auto unavailable = registry.BuildPage("system.updates", ctx);
+    CHECK(FindRow(unavailable.rows, "action:updates_check") == nullptr);
+    updater.check_async = [] {};
+    updater.stage_next_launch_async = [] {};
+    updater.verify_files_async = [] {};
+    updater.force_reinstall_async = [] {};
     const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
     CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
     CHECK(FindRow(updates.rows, "updates.channel_selector") != nullptr);
@@ -807,9 +815,14 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kOk);
     CHECK(OnPage(ov.menu, "play.memory_cards"));
 
+    ui::Model cards;
+    ui::detail::BuildMenuModel(ov, cards);
+    CHECK(FindRow(cards.sub_rows, "memcard.copy1") == nullptr);
+    CHECK(FindRow(cards.sub_rows, "group:card_images") == nullptr);
     FocusSubRowByPad(canvas, ov, "Create New Card");
     StepMenuPad(canvas, ov, kOk);
     CHECK(std::filesystem::exists(mc_dir / "card3.mcr"));
+    std::filesystem::copy_file(mc_dir / "card3.mcr", mc_dir / "card2.mcr");
 
     FocusSubRowByPad(canvas, ov, "Slot 1 Card");
     StepMenuPad(canvas, ov, kOk);
@@ -824,6 +837,8 @@ void CheckMemoryCardsPad(const ui::Canvas& canvas, OverlayState& ov, Settings& s
     StepMenuPad(canvas, ov, kOk);
     CHECK(!ov.menu.dialog);
     CHECK(std::filesystem::exists(mc_dir / "card2_copy1.mcr"));
+    CHECK(std::filesystem::file_size(mc_dir / "card2_copy1.mcr") ==
+          std::filesystem::file_size(mc_dir / "card2.mcr"));
 
     FocusSubRowByPad(canvas, ov, "Delete card2_copy1.mcr");
     StepMenuPad(canvas, ov, kOk);
@@ -1009,6 +1024,29 @@ void TestSearchInput()
     const auto filter = settings.present_shader;
     CheckSearchInput(gui, ov);
     CHECK(settings.present_shader == filter);
+    ui::detail::OpenMenuOnTab(ov, "system");
+    ui::Model system;
+    ui::detail::BuildMenuModel(ov, system);
+    const auto* guide = FindRow(system[test::kTabSystem].rows, "action.pocket_guide");
+    CHECK((guide && guide->run));
+    if (guide && guide->run)
+    {
+        guide->run();
+    }
+    CHECK(ov.mode == OverlayMode::PocketGuide);
+    ui::detail::CloseMenuTool(ov);
+    CHECK((ov.mode == OverlayMode::MainMenu && ov.menu.tab_id == "system"));
+    ui::detail::NavigateMenuPage(ov, "system.diagnostics", "action:console");
+    ui::detail::BuildMenuModel(ov, system);
+    const int focus = ov.menu.FocusIndex();
+    ui::detail::OpenConsole(ov);
+    ui::detail::CloseMenuTool(ov);
+    CHECK((ov.mode == OverlayMode::MainMenu && ov.menu.CurrentPageID() == "system.diagnostics" &&
+           ov.menu.FocusIndex() == focus && ov.menu.CurrentFrame().focus_key == "action:console"));
+    ui::detail::CloseAllMenus(ov);
+    ui::detail::OpenConsole(ov);
+    ui::detail::CloseMenuTool(ov);
+    CHECK(ov.mode == OverlayMode::Hidden);
     ov.active_backend = nullptr;
     controller.Close();
 }
@@ -1120,7 +1158,12 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     if constexpr (core::kSaveStatesEnabled)
     {
         CHECK(HasRowLabel(model[kTabPlay], "Quick Save"));
+        CHECK(!HasRowLabel(model[kTabPlay], "Quick Load"));
+        auto& slot = ov.slots[static_cast<std::size_t>(ov.active_slot - 1)].summary;
+        slot.occupied = true;
+        ui::detail::BuildMenuModel(ov, model);
         CHECK(HasRowLabel(model[kTabPlay], "Quick Load"));
+        slot.occupied = false;
     }
     CHECK(HasRowLabel(model[kTabPlay], "Soft Reset"));
     CHECK(HasRowLabel(model[kTabPlay], "Return to Title"));
@@ -2132,6 +2175,11 @@ void CheckModsIndexAndCategories()
     const ui::Row* toggle_alpha = FindRow(mods_rows, "mods.store.toggle:p-alpha");
     CHECK((toggle_alpha != nullptr && toggle_alpha->detail && toggle_alpha->detail() == "Enabled"));
 
+    ov.mod_store_loaded = false;
+    const auto idle_rows = build_store();
+    CHECK(FindRow(idle_rows, "store.refresh") != nullptr);
+    CHECK(FindRow(idle_rows, "store.retry") == nullptr);
+    ov.mod_store_loaded = true;
     auto store_rows = build_store();
     const ui::Row* filter = FindRow(store_rows, "store.filter");
     CHECK(filter != nullptr);

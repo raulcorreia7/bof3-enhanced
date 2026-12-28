@@ -303,17 +303,14 @@ HudVisibilityContext ResolveHudVisibilityContext(const OverlayState& ov) noexcep
 
 const platform::input::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
 {
-    if (ov.mode != OverlayMode::Hidden || ov.update_prompt->IsVisible())
-    {
-        return nullptr;
-    }
-    return ov.cfg.host.input != nullptr ? ov.cfg.host.input->TouchPad() : nullptr;
+    const auto* pad = ov.cfg.host.input ? ov.cfg.host.input->TouchPad() : nullptr;
+    return pad && pad->Visible(platform::input::TouchControl::Menu) ? pad : nullptr;
 }
 
 bool ReadDevRoomHUD(const OverlayState& ov, runtime::DevRoomHUDSnapshot& out) noexcept
 {
     out = runtime::DevRoomHUDSnapshot{};
-    if (ov.mode != OverlayMode::Hidden || ov.cfg.host.game == nullptr ||
+    if (!ov.cfg.host.settings || !ov.cfg.host.settings->developer_mode || !ov.cfg.host.game ||
         ov.cfg.host.game->dev_room.hud_snapshot == nullptr)
     {
         return false;
@@ -321,24 +318,15 @@ bool ReadDevRoomHUD(const OverlayState& ov, runtime::DevRoomHUDSnapshot& out) no
     return ov.cfg.host.game->dev_room.hud_snapshot(out) && out.in_dev_room;
 }
 
-int ReadEffectiveDragonTier(const OverlayState& ov, const Settings* st) noexcept
+int ReadEffectiveDragonTier(const OverlayState& ov) noexcept
 {
-    if (st == nullptr || ui::detail::AssistsLocked(ov))
-    {
-        return 0;
-    }
     const auto* game = ov.cfg.host.game;
-    if (game != nullptr && game->gameplay.read_effective_dragon_tier != nullptr)
-    {
-        return game->gameplay.read_effective_dragon_tier();
-    }
-    return 0;
+    const auto read = game ? game->gameplay.read_effective_dragon_tier : nullptr;
+    return read ? read() : 0;
 }
 
 struct OverlayFramePlan
 {
-    HudVisibilityContext context = HudVisibilityContext::Gameplay;
-    bool active_gameplay = false;
     bool boot_overlay = false;
     bool forced_surface = false;
     bool modal_or_fade = false;
@@ -377,36 +365,44 @@ struct OverlayFramePlan
 OverlayFramePlan BuildOverlayFramePlan(const OverlayState& ov) noexcept
 {
     OverlayFramePlan p{};
-    p.context = ResolveHudVisibilityContext(ov);
-    p.active_gameplay = IsActiveGameplay(p.context);
-    p.boot_overlay = p.context == HudVisibilityContext::BootOverlay;
-    p.modal_or_fade = p.context == HudVisibilityContext::ModalCovered;
+    const auto context = ResolveHudVisibilityContext(ov);
+    p.boot_overlay = context == HudVisibilityContext::BootOverlay;
+    p.modal_or_fade = context == HudVisibilityContext::ModalCovered;
     p.forced_surface = !p.boot_overlay && !ov.cfg.host.initial_surface.empty();
     const Settings* st = ov.cfg.host.settings;
     p.flash_damp = !p.boot_overlay && st != nullptr && st->flash_reduction;
     p.intro_fade = !p.boot_overlay && ov.intro_fade_active;
-    p.update_prompt = !p.boot_overlay && ov.update_prompt->IsVisible();
+    p.update_prompt =
+        !p.boot_overlay && ov.mode == OverlayMode::Hidden && ov.update_prompt->IsVisible();
+    if (p.boot_overlay || p.modal_or_fade || p.update_prompt)
+    {
+        return p;
+    }
+    const bool active = IsActiveGameplay(context);
+    const bool playing = active && ov.mode == OverlayMode::Hidden;
+    const bool field = playing && context == HudVisibilityContext::Gameplay;
     p.title_settings =
-        !p.boot_overlay && !p.modal_or_fade && ui::detail::ReadTitleMenu(ov).opacity > 0.0F;
-    p.script_hud = p.active_gameplay && ov.mode == OverlayMode::Hidden &&
-                   ov.cfg.mods.script_hud_visible && ov.cfg.mods.script_hud_visible();
-    p.has_dev_room_hud = p.active_gameplay && ReadDevRoomHUD(ov, p.dev_room_hud);
-    p.dragon_tier = p.active_gameplay ? ReadEffectiveDragonTier(ov, st) : 0;
-    p.has_info_panel = p.active_gameplay && st != nullptr && !ui::detail::AssistsLocked(ov) &&
-                       (st->info_panel || st->cheats.desert_compass);
-    p.has_card_save = p.active_gameplay && !ov.card_save.status_label.empty();
-    p.has_pause_banner = p.active_gameplay && ov.mode == OverlayMode::QuickPause;
-    p.has_rewind_bar = p.active_gameplay && ov.mode == OverlayMode::RewindBar;
-    p.has_metrics_hud =
-        !p.boot_overlay && !p.modal_or_fade && st != nullptr && st->metrics_hud_mode > 0;
-    p.has_input_display = !p.boot_overlay && !p.modal_or_fade && st != nullptr && st->input_display;
-    p.has_toasts = !p.boot_overlay && !p.modal_or_fade && !ov.toasts.empty();
-    p.has_dev_overlays = !p.boot_overlay && !p.modal_or_fade &&
-                         (ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible);
-    p.touch_pad = (!p.boot_overlay && !p.modal_or_fade &&
-                   p.context != HudVisibilityContext::FmvOrBlank && !p.update_prompt)
-                      ? ActiveTouchPad(ov)
-                      : nullptr;
+        ov.mode == OverlayMode::Hidden && ui::detail::ReadTitleMenu(ov).opacity > 0.0F;
+    p.script_hud = playing && ov.cfg.mods.script_hud_visible && ov.cfg.mods.script_hud_visible();
+    p.has_dev_room_hud = playing && ReadDevRoomHUD(ov, p.dev_room_hud);
+    if (field && st && !ui::detail::AssistsLocked(ov) && ov.cfg.host.game)
+    {
+        p.dragon_tier = ReadEffectiveDragonTier(ov);
+        p.has_info_panel = st->info_panel || st->cheats.desert_compass;
+    }
+    p.has_card_save = playing && !ov.card_save.status_label.empty();
+    p.has_pause_banner = active && ov.mode == OverlayMode::QuickPause;
+    p.has_rewind_bar = active && ov.mode == OverlayMode::RewindBar;
+    p.has_metrics_hud = (playing || p.forced_surface) && st && st->metrics_hud_mode > 0;
+    p.has_input_display = (playing || p.forced_surface) && st && st->input_display;
+    p.has_toasts = !ov.toasts.empty();
+    p.has_dev_overlays =
+        st && st->developer_mode && (ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible);
+    if (ov.mode == OverlayMode::Hidden &&
+        (active || context == HudVisibilityContext::TitleOrCredits))
+    {
+        p.touch_pad = ActiveTouchPad(ov);
+    }
     return p;
 }
 
@@ -557,7 +553,7 @@ bool HandleDevOverlayToggleKey(OverlayState& ov, const platform::HostEvent& even
     }
     if (ov.mode == target_mode)
     {
-        ui::detail::CloseAllMenus(ov);
+        ui::detail::CloseMenuTool(ov);
     }
     else if (ov.mode == OverlayMode::Hidden || ov.mode == OverlayMode::MainMenu)
     {
@@ -790,14 +786,20 @@ void DrawFlashDamp(const OverlayState& ov, const ui::UIFrame& frame, const Setti
                                  core::math::Clamp(flash_damp * kFlashDampScale, 0.0F, 1.0F))));
 }
 
-bool FilterDesertCompassLines(runtime::InfoPanel& out) noexcept
+bool ReadInfoPanel(const OverlayState& ov, const Settings* st, runtime::InfoPanel& out)
 {
+    const auto* game = ov.cfg.host.game;
+    if (!game || !game->gameplay.read_info_panel || !game->gameplay.read_info_panel(out))
+    {
+        return false;
+    }
     std::size_t kept = 0U;
     for (std::size_t i = 0U; i < out.line_count && i < runtime::kInfoPanelLines; ++i)
     {
         const std::string_view line(out.lines[i]);
-        if (line.starts_with("Water ") || line.starts_with("Compass:") ||
-            line.starts_with("Route:"))
+        const bool compass = line.starts_with("Water ") || line.starts_with("Compass:") ||
+                             line.starts_with("Route:");
+        if (!line.empty() && line != "Encounter 0/0" && (st->info_panel || compass))
         {
             if (kept != i)
             {
@@ -808,19 +810,6 @@ bool FilterDesertCompassLines(runtime::InfoPanel& out) noexcept
     }
     out.line_count = kept;
     return kept > 0U;
-}
-
-bool ReadInfoPanel(const OverlayState& ov, const Settings* st, runtime::InfoPanel& out)
-{
-    const auto* game = ov.cfg.host.game;
-    const bool want_panel = st != nullptr && (st->info_panel || st->cheats.desert_compass) &&
-                            !ui::detail::AssistsLocked(ov) && game != nullptr &&
-                            game->gameplay.read_info_panel != nullptr;
-    if (!want_panel || !game->gameplay.read_info_panel(out))
-    {
-        return false;
-    }
-    return st->info_panel ? true : FilterDesertCompassLines(out);
 }
 
 void PollGameNotices(OverlayState& ov)
@@ -850,10 +839,6 @@ void DrawScriptHUD(OverlayState& ov, const ui::UIFrame& frame, const OverlayFram
 
 void DrawDevOverlays(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& ui_theme)
 {
-    if (!ov.dev_hud.profiler_visible && !ov.dev_hud.inspector_visible)
-    {
-        return;
-    }
     InspectorSnapshot snap{};
     if (ov.cfg.dev.read_inspector)
     {
@@ -865,7 +850,7 @@ void DrawDevOverlays(OverlayState& ov, const ui::UIFrame& frame, const ui::UIThe
     }
     const ui::Canvas dev_canvas(ov.active_backend, frame);
     ui::DrawDevProfilerHUD(dev_canvas, ov.dev_hud, snap, ui_theme);
-    ui::DrawDevInspectorPanel(dev_canvas, ov.dev_hud, snap, ui_theme);
+    ui::DrawDevInspectorPanel(dev_canvas, ov.dev_hud, snap, ui_theme, ui::detail::ActiveDevice(ov));
 }
 
 HUDScene BuildHUDScene(OverlayState& ov, const OverlayFramePlan& plan, const Settings* st,
@@ -937,6 +922,13 @@ void DrawGameOverlays(OverlayState& ov, const OverlayFramePlan& plan,
         if (plan.has_rewind_bar)
         {
             rewind = ui::detail::RewindView(ov);
+            if (plan.forced_surface && rewind.frame_count == 0U)
+            {
+                rewind = {.frame_count = 60U,
+                          .cursor = 30U,
+                          .buffered_seconds = 6.0F,
+                          .offset_seconds = 3.0F};
+            }
             rewind.accept_input = !suppress_rewind_input;
         }
         runtime::InfoPanel panel;
@@ -1135,14 +1127,15 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
         DrawForcedTouchHUDCapture(ov, s == "touch_hud_analog");
         return true;
     }
-    if (s == "update_prompt")
+    if (s == "update_prompt" || s == "update_ready")
     {
         ui::detail::EnsureSkinAtlasLoaded(ov);
         ui::detail::UpdatePromptState preview;
         preview.Show({.current_version = "0.10.0",
                       .latest_version = "0.10.1",
                       .title = "Update available",
-                      .summary = "A new version is ready to install."});
+                      .summary = "Includes fixes for menus and controller prompts.",
+                      .pending_ready = s == "update_ready"});
         ui::detail::DrawUpdatePromptBanner(
             ui::Canvas(ov.active_backend, ui::detail::CurrentFrame(ov)), preview,
             ui::detail::ActiveTheme(ov));
@@ -1157,7 +1150,7 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
     }
     if (s == "pause" || s == "rewind")
     {
-        auto plan = BuildOverlayFramePlan(ov);
+        OverlayFramePlan plan{.forced_surface = true};
         plan.has_pause_banner = s == "pause";
         plan.has_rewind_bar = s == "rewind";
         DrawGameOverlays(ov, plan, true);
@@ -1169,7 +1162,7 @@ bool TryDrawForcedOverlaySurface(OverlayState& ov, std::string_view s)
     }
     if (ov.toasts.empty())
     {
-        ui::detail::PushToast(ov, "Saved State: Slot 1", ui::detail::ActiveTheme(ov).accent);
+        ui::detail::PushToast(ov, "Screenshot saved", ui::detail::ActiveTheme(ov).accent);
         ov.toasts.back().remaining_sec = ov.toasts.back().total_sec * 0.5F;
     }
     DrawGameOverlays(ov, BuildOverlayFramePlan(ov));
@@ -1538,7 +1531,7 @@ RebindKey ToRebindKey(const platform::KeyEventData& key)
 
 OverlayFocusOwner ResolveOverlayFocusOwner(const OverlayState& ov) noexcept
 {
-    if (ov.focus_owner == OverlayFocusOwner::UpdateBanner && ov.update_prompt->IsVisible())
+    if (ov.mode == OverlayMode::Hidden && ov.update_prompt->IsVisible())
     {
         return OverlayFocusOwner::UpdateBanner;
     }
@@ -1610,6 +1603,11 @@ PadDeviceState ActivePadState(const OverlayState& ov)
 
 void PushToast(OverlayState& ov, std::string text, ui::Color4 accent)
 {
+    if (text.find_first_not_of(" \t\n\r") == std::string::npos)
+    {
+        return;
+    }
+    std::erase_if(ov.toasts, [&](const OsdToast& toast) { return toast.text == text; });
     ov.toasts.push_back(OsdToast{
         .text = std::move(text),
         .accent = accent,
@@ -1626,12 +1624,12 @@ void PollDragonTierTransition(OverlayState& ov)
 {
     const Settings* st = ov.cfg.host.settings;
     if (st == nullptr || ui::detail::AssistsLocked(ov) ||
-        !IsActiveGameplay(ResolveHudVisibilityContext(ov)))
+        ResolveHudVisibilityContext(ov) != HudVisibilityContext::Gameplay)
     {
         return;
     }
     const int baseline_tier = st->cheats.world_tier;
-    const int effective_tier = ReadEffectiveDragonTier(ov, st);
+    const int effective_tier = ReadEffectiveDragonTier(ov);
     if (ov.last_effective_dragon_tier >= 0 &&
         st->cheats.dragon_trial_director > runtime::kDirectorOff &&
         baseline_tier == ov.last_baseline_dragon_tier &&
@@ -1761,6 +1759,9 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     ov.title_settings.clicked = false;
     if (prev != next)
     {
+        ov.return_to_menu = prev == OverlayMode::MainMenu &&
+                            (next == OverlayMode::Console || next == OverlayMode::PocketGuide ||
+                             next == OverlayMode::DevRoom);
         ClearModeTransitionState(ov, next);
     }
     ov.radial.open = next == OverlayMode::Radial;
@@ -1778,7 +1779,7 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     {
         ov.active_backend->SetTextInputActive(false);
     }
-    if (next != OverlayMode::MainMenu)
+    if (next != OverlayMode::MainMenu && !ov.return_to_menu)
     {
         ov.rebind.Cancel();
         ov.menu.ResetTransientOnClose();
@@ -1836,7 +1837,6 @@ void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id)
 
 void CloseAllMenus(OverlayState& ov)
 {
-    ov.menu.ResetTransientOnClose();
     SetMode(ov, OverlayMode::Hidden);
 }
 

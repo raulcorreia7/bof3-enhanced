@@ -101,6 +101,10 @@ void PageBuilder::Add(Row row)
     {
         return;
     }
+    if (row.label == m_pending_group_title)
+    {
+        EndGroup();
+    }
     FlushGroup();
     m_rows.push_back(std::move(row));
 }
@@ -139,9 +143,14 @@ bool PageBuilder::Setting(std::string_view setting_id)
     {
         return false;
     }
-    if (m_context.modified_only && !IsSettingModified(*spec, *m_context.settings))
+    if (m_context.modified_only || !m_has_modified_setting)
     {
-        return false;
+        const bool modified = IsSettingModified(*spec, *m_context.settings);
+        if (m_context.modified_only && !modified)
+        {
+            return false;
+        }
+        m_has_modified_setting |= modified;
     }
     SettingRowFlags flags;
     flags.enabled = EvaluateSettingEnabled(*spec, m_context.settings, m_context.conditions);
@@ -299,6 +308,10 @@ void PageBuilder::Filter(std::string id, std::string label,
 void PageBuilder::ModifiedFilter()
 {
     const bool current = m_context.modified_only;
+    if (!current && !m_has_modified_setting)
+    {
+        return;
+    }
     const auto setter = m_context.set_modified_only;
     Row filter;
     filter.kind = Row::Kind::Value;

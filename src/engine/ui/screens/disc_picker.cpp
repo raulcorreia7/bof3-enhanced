@@ -1067,7 +1067,7 @@ void DrawPickerFooter(const ui::Canvas& c, const ui::Rect& area, OverlayState& o
     const bool editing = ov.boot.IsEditingPath();
     const bool success = ov.boot.validation == BootValidationKind::Success;
     std::span<const ui::HintSpec> hints = ui::kPickerHints;
-    std::string status = PickerText(ov, "boot.footer_status", "Mouse, keyboard or controller");
+    std::string status;
     if (editing)
     {
         hints = ui::kPickerPathHints;
@@ -1497,7 +1497,10 @@ void DrawPickerMainFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
         DrawPickerStatus(c, lay.status, ov, status_lines, ui_theme, f);
     }
     DrawPickerRecents(c, lay, controls, ov, ui_theme, f, pointer_moved);
-    DrawPickerFooter(c, lay.footer, ov, ui_theme, f);
+    if (!ov.boot.drag_over && !ov.boot.IsAccessibilityOpen())
+    {
+        DrawPickerFooter(c, lay.footer, ov, ui_theme, f);
+    }
     if (!ov.boot.drag_over && !ov.boot.IsEditingPath() && in.mouse_left_clicked &&
         lay.dropzone.Contains(in.mouse_pos))
     {

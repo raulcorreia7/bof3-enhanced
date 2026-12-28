@@ -147,6 +147,11 @@ struct GridAction
     std::string help{};
     std::function<bool(const GridCard&)> enabled{};
     std::function<std::string(const GridCard&, int card_index)> confirm{};
+
+    [[nodiscard]] bool Available(const GridCard& card) const
+    {
+        return card.enabled && (!enabled || enabled(card));
+    }
 };
 
 struct GridModel
@@ -185,6 +190,7 @@ struct Model
     std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> custom_draw{};
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
+    bool capturing_binding = false;
 
     [[nodiscard]] bool IsGridPage() const noexcept
     {
@@ -233,6 +239,8 @@ struct MenuState
     std::string tab_id = "play";
     std::vector<TabFrames> histories;
     std::vector<PageFrame> page_memory;
+    TabFrames search_origin{};
+    std::string search_destination;
     bool in_tabs = false;
     bool search_typing = false;
     int editing_row = -1;
@@ -469,6 +477,8 @@ struct MenuState
     {
         histories.clear();
         page_memory.clear();
+        search_origin = {};
+        search_destination.clear();
     }
 
     void PushPage(std::string_view page_id)
@@ -500,6 +510,15 @@ struct MenuState
 
     bool PopPage()
     {
+        if (!search_destination.empty() && CurrentPageID() == search_destination)
+        {
+            RememberPage(CurrentFrame());
+            tab_id = std::move(search_origin.tab_id);
+            FramesFor(tab_id) = std::move(search_origin.frames);
+            search_destination.clear();
+            in_tabs = false;
+            return true;
+        }
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         if (frames.size() <= 1U)
         {
@@ -514,6 +533,8 @@ struct MenuState
 
     void SetTab(std::string_view id, std::string_view root_page)
     {
+        search_origin = {};
+        search_destination.clear();
         if (!histories.empty())
         {
             const std::vector<PageFrame>& prev_frames = FramesFor(tab_id);

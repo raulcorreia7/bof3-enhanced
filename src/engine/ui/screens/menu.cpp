@@ -353,7 +353,7 @@ bool TryOpenGridConfirm(const GridModel& grid, MenuState& st, const GridCard& ca
     {
         return false;
     }
-    std::string prompt = action.confirm(card, card_index + 1);
+    std::string prompt = action.confirm(card, card_index);
     if (prompt.empty())
     {
         return false;
@@ -384,7 +384,7 @@ Result RunGridAction(const Model& model, MenuState& st, runtime::SkinSfxID* sfx_
                                              static_cast<int>(grid.cards.size()) - 1);
     const GridCard& card = grid.cards[static_cast<std::size_t>(card_index)];
     const GridAction& action = grid.actions[static_cast<std::size_t>(action_index)];
-    if (action.enabled && !action.enabled(card))
+    if (!action.Available(card))
     {
         EmitSfx(sfx_out, runtime::SkinSfxID::Error);
         return Result::None;
@@ -399,6 +399,23 @@ Result RunGridAction(const Model& model, MenuState& st, runtime::SkinSfxID* sfx_
         grid.run(card_index, action_index);
     }
     return Result::Changed;
+}
+
+void CycleGridAction(const GridModel& grid, MenuState& st, int step, runtime::SkinSfxID* sfx_out)
+{
+    const int count = static_cast<int>(grid.actions.size());
+    const auto& card = grid.cards[static_cast<std::size_t>(st.CurrentFrame().focus_index)];
+    for (int i = 1; i < count; ++i)
+    {
+        const int next = core::math::PosMod(st.grid_action + i * step, count);
+        const auto& action = grid.actions[static_cast<std::size_t>(next)];
+        if (action.Available(card))
+        {
+            st.grid_action = next;
+            EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
+            return;
+        }
+    }
 }
 
 Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
@@ -426,22 +443,13 @@ Result NavigateGrid(const Model& model, MenuState& st, NavMask fired, runtime::S
     }
     if (const int act_dir = NavDelta(fired, NavKey::TabPrev, NavKey::TabNext); act_dir != 0)
     {
-        const int actions = static_cast<int>(grid.actions.size());
-        if (actions > 0)
-        {
-            const int next_act = core::math::PosMod(st.grid_action + act_dir, actions);
-            if (next_act != st.grid_action)
-            {
-                st.grid_action = next_act;
-                EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
-            }
-        }
+        CycleGridAction(grid, st, act_dir, sfx_out);
     }
-    if (HasNav(fired, NavKey::Secondary))
+    if (HasNav(fired, NavKey::Secondary) && grid.destructive_action >= 0)
     {
         return RunGridAction(model, st, sfx_out, grid.destructive_action);
     }
-    if (HasNav(fired, NavKey::Search))
+    if (HasNav(fired, NavKey::Search) && grid.alternate_action >= 0)
     {
         return RunGridAction(model, st, sfx_out, grid.alternate_action);
     }
@@ -465,12 +473,7 @@ Result HandleBackAction(Model& model, MenuState& st, runtime::SkinSfxID* sfx_out
         st.ClearEdit();
         return Result::Changed;
     }
-    if (model.in_subpage)
-    {
-        st.PopPage();
-        return Result::None;
-    }
-    return Result::Close;
+    return st.PopPage() || model.in_subpage ? Result::None : Result::Close;
 }
 
 void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
@@ -570,7 +573,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, runtime::Skin
         return row != nullptr && row->Focusable() ? ActivateRow(*row, focus, st, sfx_out)
                                                   : Result::None;
     }
-    if (HasNav(fired, NavKey::Secondary) && row != nullptr && row->secondary_run)
+    if (HasNav(fired, NavKey::Secondary) && row != nullptr && row->enabled && row->secondary_run)
     {
         row->secondary_run();
         EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
@@ -716,27 +719,30 @@ Result ClickRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos, runtime::Ski
     return ActivateRow(row, b.index, st, sfx_out);
 }
 
-bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
+bool TryGridActionMouse(const Layout& lay, const GridModel& grid, MenuState& st, const Mouse& m,
                         runtime::SkinSfxID* sfx_out)
 {
-    const std::size_t action_count = lay.grid_action_btns.size();
-    if (action_count == 0U)
+    if (grid.cards.empty())
     {
         return false;
     }
-    if (!m.clicked && m.wheel != 0.0F && lay.panel.Contains(m.pos))
+    for (std::size_t i = 0U; i < lay.grid_action_btns.size() && i < grid.actions.size(); ++i)
     {
-        const int step = m.wheel > 0.0F ? -1 : 1;
-        st.grid_action = core::math::PosMod(st.grid_action + step, static_cast<int>(action_count));
-        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
-        return true;
-    }
-    for (std::size_t i = 0U; i < action_count; ++i)
-    {
-        if (m.ClickedIn(lay.grid_action_btns[i]))
+        const auto& button = lay.grid_action_btns[i];
+        if (!m.clicked && m.wheel != 0.0F && button.Contains(m.pos))
         {
-            st.grid_action = static_cast<int>(i);
-            EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
+            CycleGridAction(grid, st, m.wheel > 0.0F ? -1 : 1, sfx_out);
+            return true;
+        }
+        if (m.ClickedIn(button))
+        {
+            const auto& card = grid.cards[static_cast<std::size_t>(st.CurrentFrame().focus_index)];
+            const auto& action = grid.actions[i];
+            if (action.Available(card))
+            {
+                st.grid_action = static_cast<int>(i);
+                EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
+            }
             return true;
         }
     }
@@ -746,7 +752,7 @@ bool TryGridActionMouse(const Layout& lay, MenuState& st, const Mouse& m,
 Result HandleGridMouse(const Layout& lay, const Model& model, MenuState& st, const Mouse& m,
                        bool moved, runtime::SkinSfxID* sfx_out)
 {
-    if (TryGridActionMouse(lay, st, m, sfx_out))
+    if (TryGridActionMouse(lay, model.grid, st, m, sfx_out))
     {
         return Result::None;
     }
@@ -1420,6 +1426,8 @@ void MenuState::ResetTransientOnClose()
         frames.push_back(PageFrame{});
     }
     in_tabs = false;
+    search_origin = {};
+    search_destination.clear();
     search_typing = false;
     CurrentFrame().search_query.clear();
     ClearEdit();

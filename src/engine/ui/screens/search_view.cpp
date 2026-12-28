@@ -33,6 +33,16 @@ std::string LocalizedText(const ui::MenuContext& context, std::string_view id,
 
 } // namespace
 
+void OpenSettingsSearch(OverlayState& ov)
+{
+    NavigateMenuPage(ov, kSearchPageID);
+    ov.menu.search_typing = !ov.last_input_gamepad;
+    if (ov.menu.search_typing && ov.active_backend)
+    {
+        ov.active_backend->SetTextInputActive(true);
+    }
+}
+
 void AppendSearchControlRows(ui::PageBuilder& builder, ui::MenuContext& context, OverlayState& ov)
 {
     ui::Row edit = ui::Action(
@@ -57,31 +67,54 @@ void AppendSearchControlRows(ui::PageBuilder& builder, ui::MenuContext& context,
                       "Find settings by name, description or configuration key."));
     edit.id = "search.edit";
     builder.Add(std::move(edit));
-    ui::Row clear = ui::Action(LocalizedText(context, "search.clear", "Clear Search"),
-                               [&ov]
-                               {
-                                   ov.menu.SearchQuery().clear();
-                                   ov.menu.search_typing = false;
-                                   if (ov.active_backend != nullptr)
-                                   {
-                                       ov.active_backend->SetTextInputActive(false);
-                                   }
-                               });
+    if (ov.menu.SearchQuery().empty())
+    {
+        return;
+    }
+    ui::Row clear = ui::Action(
+        LocalizedText(context, "search.clear", "Clear Search"),
+        [&ov]
+        {
+            ov.menu.SearchQuery().clear();
+            ov.menu.FocusIndex() = 0;
+            ov.menu.CurrentFrame().focus_key = "search.edit";
+            ov.menu.search_typing = false;
+            if (ov.active_backend != nullptr)
+            {
+                ov.active_backend->SetTextInputActive(false);
+            }
+        },
+        {}, {}, "Show all settings and return to the search field.");
     clear.id = "search.clear";
     builder.Add(std::move(clear));
 }
 
 ui::Row MakeSearchResultRow(const ui::MenuContext& context, const ui::SearchHit& hit)
 {
-    ui::Row row =
-        ui::LinkRow(hit.title, hit.page_id, [path = hit.path]() { return path; }, hit.help);
+    constexpr std::string_view separator = " > ";
+    const auto last = hit.path.rfind(separator);
+    const auto section =
+        last == std::string::npos ? hit.path : hit.path.substr(last + separator.size());
+    ui::Row row = ui::LinkRow(hit.title, hit.page_id, [section] { return section; }, hit.help);
     row.id = "search.result:" + hit.page_id + ":" + hit.row_id;
     ui::IMenuHost* host = context.host;
     const auto navigate = context.navigate_page;
     const std::string target_page = hit.page_id;
     const std::string target_row = hit.row_id;
-    row.run = [host, navigate, target_page, target_row]()
+    row.run = [host, navigate, target_page, target_row, ov = context.overlay]()
     {
+        if (target_page == "system.guides" && ov)
+        {
+            OpenPocketGuide(*ov);
+            return;
+        }
+        // Opening a result can replace the entire tab stack, including the query and scroll.
+        ui::TabFrames origin;
+        if (ov && ov->menu.CurrentPageID() == kSearchPageID)
+        {
+            origin = {ov->menu.tab_id, ov->menu.FramesFor(ov->menu.tab_id)};
+            ov->menu.modified_only = false;
+        }
         if (navigate)
         {
             navigate(target_page, target_row);
@@ -89,6 +122,11 @@ ui::Row MakeSearchResultRow(const ui::MenuContext& context, const ui::SearchHit&
         else if (host != nullptr)
         {
             host->Navigate(target_page, target_row);
+        }
+        if (ov && !origin.frames.empty() && ov->menu.CurrentPageID() == target_page)
+        {
+            ov->menu.search_destination = target_page;
+            ov->menu.search_origin = std::move(origin);
         }
     };
     return row;

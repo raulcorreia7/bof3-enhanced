@@ -1780,15 +1780,21 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
         const int count = SidebarCount(st);
         std::string status = st.tab == PocketGuideTab::Codex ? std::format("{} sections", count)
                                                              : std::format("{} guides", count);
-        return {std::move(status), kGuideIndexHints};
+        return {std::move(status), std::span(kGuideIndexHints).subspan(count == 0 ? 2U : 0U)};
     }
     st.EnsureWrapped(lay.wrap_cols);
     const int max_scroll = st.MaxScroll(lay.visible_lines);
     const int scroll = core::math::Clamp(st.CurrentScroll(), 0, max_scroll);
     DrawGuideReaderHeader(c, st, lay, pad, radius, ui_theme);
     DrawPocketGuideContent(c, st, lay, scroll, max_scroll, pad, radius, ui_theme);
-    const std::size_t normal_count =
-        device == Device::Keyboard ? kGuideHints.size() : (kGuideHints.size() - 1U);
+    if (st.search_active)
+    {
+        return {{}, std::span(kGuideSearchHints).subspan(st.search_matches.empty() ? 2U : 0U)};
+    }
+    if (max_scroll == 0)
+    {
+        return {{}, std::span(kGuideHints).subspan(2U, 2U)};
+    }
     const int line_count = std::max(1, (st.use_markdown && !st.md_cache.Layout().lines.empty())
                                            ? static_cast<int>(st.md_cache.Layout().lines.size())
                                            : static_cast<int>(st.wrapped_lines.size()));
@@ -1799,8 +1805,8 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
             : 100;
     return {
         std::format("Line {}/{} ({}%)", scroll + 1, line_count, progress_pct),
-        st.search_active ? std::span<const HintSpec>(kGuideSearchHints)
-                         : std::span<const HintSpec>(kGuideHints).first(normal_count),
+        std::span(kGuideHints)
+            .first(device == Device::Keyboard ? kGuideHints.size() : kGuideHints.size() - 1U),
     };
 }
 

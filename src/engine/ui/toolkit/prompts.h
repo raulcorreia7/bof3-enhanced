@@ -62,14 +62,6 @@ inline constexpr std::array<HintSpec, 3> kRadialHints = {{
     {"Slot", {NavKey::TabPrev, NavKey::TabNext}},
     {"Step", {NavKey::Left, NavKey::Right}},
 }};
-inline constexpr std::array<HintSpec, 6> kGridHints = {{
-    {"Load/Save", {NavKey::Confirm, NavKey::Count}},
-    {"Back", {NavKey::Back, NavKey::Count}},
-    {"Save", {NavKey::Search, NavKey::Count}},
-    {"Delete", {NavKey::Secondary, NavKey::Count}},
-    {"Move", {NavKey::Left, NavKey::Right}},
-    {"Action", {NavKey::TabPrev, NavKey::TabNext}},
-}};
 inline constexpr std::array<HintSpec, 4> kPickerHints = {{
     {"Move", {NavKey::Left, NavKey::Right}},
     {"Select", {NavKey::Confirm, NavKey::Count}},

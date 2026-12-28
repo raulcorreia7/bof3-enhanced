@@ -43,6 +43,18 @@ namespace ui::detail
 {
 using namespace runtime;
 
+bool HasGameSession(const OverlayState& ov) noexcept
+{
+    const auto* game = ov.cfg.host.game;
+    if (!game || !game->read_scene_state)
+    {
+        return true;
+    }
+    const auto phase = game->read_scene_state().phase;
+    return phase == ScenePhase::Gameplay || phase == ScenePhase::InGameMenu ||
+           phase == ScenePhase::DevRoom;
+}
+
 namespace
 {
 
@@ -217,21 +229,14 @@ void AppendQuickSlotRows(OverlayState& ov, ui::PageBuilder& builder)
                                       {}, "Save immediately to the active quick slot."));
     save.id = "action.quick_save";
     builder.Add(std::move(save));
+    if (!ov.slots[static_cast<std::size_t>(ov.active_slot - 1)].summary.occupied)
+    {
+        return;
+    }
     ui::Row load = LocalizeAction(
         ov.localization, "action.quick_load",
         ui::Action(
-            "Quick Load",
-            [&ov]
-            {
-                const auto idx = static_cast<std::size_t>(ov.active_slot - 1);
-                if (!ov.slots[idx].summary.occupied)
-                {
-                    PushToast(ov, std::format("Slot {} is empty", ov.active_slot),
-                              ActiveTheme(ov).accent);
-                    return;
-                }
-                DoLoadSlot(ov, ov.active_slot);
-            },
+            "Quick Load", [&ov] { DoLoadSlot(ov, ov.active_slot); },
             [&ov] { return SlotDetail(ov, ov.active_slot); }, {},
             "Load the active quick save slot, also one saved in an earlier session of this "
             "build."));
@@ -401,9 +406,13 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
         "Set runtime log verbosity immediately.");
     log_level.id = "log.level";
     builder.Add(std::move(log_level));
-    static constexpr CmdRowSpec kConsole{"Open Console (~)", OverlayCommand::OpenConsole, "",
-                                         "Open the live log and command console."};
-    ui::Row console = MakeCommandRow(ov, kConsole);
+    const CmdRowSpec console_command{
+        ActiveDevice(ov) == ui::Device::Keyboard && ov.cfg.host.settings &&
+                ov.cfg.host.settings->developer_mode
+            ? "Open Console (~)"
+            : "Open Console",
+        OverlayCommand::OpenConsole, "", "Open the live log and command console."};
+    ui::Row console = MakeCommandRow(ov, console_command);
     console.id = "action:console";
     builder.Add(std::move(console));
     ui::Row diagnostics = ui::Action(
@@ -416,6 +425,10 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
         {}, {}, "Open console and print current runtime diagnostic status.");
     diagnostics.id = "action:diagnostics";
     builder.Add(std::move(diagnostics));
+    if (!ov.cfg.host.settings_file.has_parent_path() && ov.cfg.host.save_dir.empty())
+    {
+        return;
+    }
     ui::Row folder = ui::Action(
         "Open Config Folder", [&ov] { OpenConfigFolder(ov); }, {}, {},
         "Open the folder containing bof3.toml and saves.");
@@ -425,52 +438,39 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
 
 void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
 {
-    if constexpr (!core::kSaveStatesEnabled)
+    if (core::kSaveStatesEnabled)
     {
-        if (!ov.cfg.host.open_card_save)
-        {
-            return;
-        }
-        builder.Group("Save", "group:save");
-        ui::Row card =
-            LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave));
-        card.id = "action.card_save";
-        builder.Add(std::move(card));
-        builder.EndGroup();
-        return;
-    }
-    builder.Group("Save & Rewind", "group:save_rewind");
-    AppendQuickSlotRows(ov, builder);
-    if (const ui::PageRegistry* registry = builder.Registry();
-        registry != nullptr && registry->FindPage("play.save_states") != nullptr)
-    {
+        builder.Group("Save & Rewind", "group:save_rewind");
+        AppendQuickSlotRows(ov, builder);
         builder.LinkPage("play.save_states");
+        if (!st.rewind_enabled || RewindFrameCount(ov) > 0U)
+        {
+            ui::Row rewind = MakeRewindRow(ov, st);
+            rewind.id = "action.rewind";
+            builder.Add(std::move(rewind));
+        }
     }
-    if (ov.cfg.host.open_card_save)
+    else
+    {
+        builder.Group("Save", "group:save");
+    }
+    if (ov.cfg.host.open_card_save && HasGameSession(ov))
     {
         ui::Row card =
             LocalizeAction(ov.localization, "action.card_save", MakeCommandRow(ov, kCardSave));
         card.id = "action.card_save";
         builder.Add(std::move(card));
     }
-    ui::Row rewind = MakeRewindRow(ov, st);
-    rewind.id = "action.rewind";
-    builder.Add(std::move(rewind));
     builder.EndGroup();
 }
 
-void AppendPlayExtras(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
+void AppendPlayExtras(Settings& st, ui::PageBuilder& builder)
 {
     builder.Group("Extras", "group:extras");
-    if (const ui::PageRegistry* registry = builder.Registry();
-        registry != nullptr && registry->FindPage("play.memory_cards") != nullptr)
-    {
-        builder.LinkPage(
-            "play.memory_cards", {}, [&st]
-            { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; });
-    }
+    builder.LinkPage(
+        "play.memory_cards", {},
+        [&st] { return st.memcard_slot1.empty() ? std::string("card1.mcr") : st.memcard_slot1; });
     builder.EndGroup();
-    (void)ov;
 }
 
 void AppendLocalizedCommand(ui::PageBuilder& builder, OverlayState& ov, std::string_view action_id,
@@ -507,13 +507,17 @@ void BuildPlayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     if (!AssistsLocked(ov))
     {
         AppendPlaySaveRows(ov, st, builder);
-        AppendPlayExtras(ov, st, builder);
+        AppendPlayExtras(st, builder);
     }
     AppendLocalizedCommand(builder, ov, "action.screenshot", kShot, "action:screenshot");
     ui::Row header = ui::Header("Leave Game");
     header.id = "group:leave_game";
     builder.Add(std::move(header));
-    AppendLocalizedCommand(builder, ov, "action.return_title", kReturnTitle, "action:return_title");
+    if (HasGameSession(ov))
+    {
+        AppendLocalizedCommand(builder, ov, "action.return_title", kReturnTitle,
+                               "action:return_title");
+    }
     AppendLocalizedCommand(builder, ov, "action.soft_reset", kSoftReset, "action:soft_reset");
     AppendLocalizedCommand(builder, ov, "action.exit", kExit, "action:exit");
 }
@@ -1110,9 +1114,25 @@ void BuildPartyToolsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Level Lock", "group:level_lock");
     BuildCheatsLevelLockPage(builder, context);
     builder.EndGroup();
-    builder.Group("Quick Party Actions", "group:party_actions");
-    BuildCheatsPartyActionsPage(builder, context);
-    builder.EndGroup();
+    if (HasGameSession(*context.overlay))
+    {
+        builder.Group("Quick Party Actions", "group:party_actions");
+        BuildCheatsPartyActionsPage(builder, context);
+        builder.EndGroup();
+    }
+}
+
+void BuildGuidesPage(ui::PageBuilder& builder, ui::MenuContext& context)
+{
+    if (context.overlay && !context.conditions.vanilla)
+    {
+        AppendLocalizedCommand(
+            builder, *context.overlay, "action.pocket_guide",
+            {context.page_id == "system.guides" ? "Open Pocket Guide" : "Guides & Pocket Guide",
+             OverlayCommand::TogglePocketGuide, "",
+             "Read the Pocket Codex or a local guide from the guides folder."},
+            "action.pocket_guide");
+    }
 }
 
 void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1120,16 +1140,27 @@ void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.Group("Accessibility & Guides", "group:accessibility_guides");
     LinkIfVisible(builder, context, "system.accessibility");
     LinkIfVisible(builder, context, "system.languages");
-    LinkIfVisible(builder, context, "system.guides");
-    LinkIfVisible(builder, context, kSearchPageID, "Search Settings",
-                  [] { return std::string("Find any option"); });
+    BuildGuidesPage(builder, context);
+    if (auto* ov = context.overlay)
+    {
+        ui::Row search = ui::Action(
+            std::string(ov->localization.Text("search.title", "Search Settings")),
+            [ov] { OpenSettingsSearch(*ov); }, {}, {}, "Find a setting by name or keyword.");
+        search.id = "action:search";
+        builder.Add(std::move(search));
+    }
     builder.EndGroup();
     builder.Group("Mods & Community", "group:mods_community");
-    LinkIfVisible(builder, context, "system.mods");
+    const auto* ov = context.overlay;
+    if (!context.conditions.mod_store || (ov && ov->cfg.mods.count && ov->cfg.mods.count() > 0U) ||
+        (context.settings && context.settings->allow_native_mods))
+    {
+        LinkIfVisible(builder, context, "system.mods");
+    }
     LinkIfVisible(builder, context, "system.mod_store");
     LinkIfVisible(builder, context, "system.achievements");
     builder.EndGroup();
-    builder.Group("Updates & Tools", "group:updates_tools");
+    builder.Group(core::kUpdaterEnabled ? "Updates & Tools" : "Tools", "group:updates_tools");
     LinkWithModifiedSummary(builder, context, "system.updates");
     LinkWithModifiedSummary(builder, context, "system.diagnostics");
     LinkWithModifiedSummary(builder, context, "system.developer");
@@ -1222,42 +1253,32 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    builder.Group("Status", "group:achievements_status");
-    const std::string status = ov.cfg.host.achievements_status ? ov.cfg.host.achievements_status()
-                                                               : std::string("Disabled");
-    ui::Row summary = ui::Header(std::format("Status: {}", status));
-    summary.id = "achievements.status";
-    summary.help = "Current RetroAchievements session state, mode, and loaded set.";
-    builder.Add(std::move(summary));
-    if (ov.cfg.host.achievements_logout)
-    {
-        ui::Row sign_out = ui::Action(
-            "Sign Out",
-            [&ov]
-            {
-                if (ov.cfg.host.achievements_logout)
-                {
-                    ov.cfg.host.achievements_logout();
-                }
-            },
-            {}, {}, "Clear the saved token from the private local credentials file and sign out.");
-        sign_out.id = "action:achievements_logout";
-        builder.Add(std::move(sign_out));
-    }
-    builder.EndGroup();
     builder.Group("RetroAchievements", "group:achievements");
     (void)builder.Setting("achievements.enabled");
     (void)builder.Setting("achievements.hardcore");
     (void)builder.Setting("achievements.notifications");
     (void)builder.Setting("achievements.username");
     builder.EndGroup();
-    builder.Group("Privacy", "group:achievements_privacy");
-    ui::Row note = ui::Header("Tokens stay in retroachievements.cred");
-    note.id = "achievements.token_note";
-    note.help = "Token files use mode 0600 on POSIX. Passwords and tokens stay out of settings, "
-                "logs, and crash reports.";
-    builder.Add(std::move(note));
-    builder.EndGroup();
+    if (!context.settings || !context.settings->achievements_enabled)
+    {
+        return;
+    }
+    const std::string status =
+        ov.cfg.host.achievements_status ? ov.cfg.host.achievements_status() : std::string{};
+    if (!status.empty())
+    {
+        builder.Header(std::format("Status: {}", status), "achievements.status");
+    }
+    if (ov.cfg.host.achievements_logout &&
+        (status.starts_with("Active") || status.starts_with("Ready")))
+    {
+        ui::Row sign_out = ui::Action(
+            "Sign Out", ov.cfg.host.achievements_logout, {}, {},
+            "Clear the saved token from the private local credentials file and sign out.");
+        sign_out.id = "action:achievements_logout";
+        builder.Add(std::move(sign_out));
+    }
+    builder.Header("Tokens stay in retroachievements.cred", "achievements.token_note");
 }
 
 void AppendCompactBuildRows(ui::PageBuilder& builder, std::string_view prefix)
@@ -1285,7 +1306,8 @@ void AppendInstalledBuildGroup(ui::PageBuilder& builder, OverlayState& ov)
 {
     builder.Group("Status & Installed Build", "group:installed_build");
     ui::Row status_row =
-        ui::Header(ov.cfg.updater.status ? ov.cfg.updater.status() : std::string("Status: Ready"));
+        ui::Header(ov.cfg.updater.status ? ov.cfg.updater.status()
+                                         : std::string("Use the launcher to update."));
     status_row.id = "updates.status";
     status_row.help = "Current updater state and any pending update staged for next launch.";
     builder.Add(std::move(status_row));
@@ -1336,25 +1358,19 @@ void AppendUpdateActionRow(ui::PageBuilder& builder, OverlayState& ov, std::stri
                            std::string label, std::string help, std::function<void()> callback,
                            std::string toast_msg, std::string confirm = {})
 {
-    ui::Row row;
-    row.kind = ui::Row::Kind::Action;
-    row.id = std::move(id);
-    row.label = std::move(label);
-    row.help = std::move(help);
-    row.confirm = std::move(confirm);
-    row.enabled = static_cast<bool>(callback);
-    row.run = [&ov, fn = std::move(callback), msg = std::move(toast_msg)]
+    if (!callback)
     {
-        if (fn)
+        return;
+    }
+    ui::Row row = ui::Action(
+        std::move(label),
+        [&ov, fn = std::move(callback), msg = std::move(toast_msg)]
         {
             fn();
             PushToast(ov, msg, ActiveTheme(ov).accent);
-        }
-        else
-        {
-            PushToast(ov, "Use bof3-launcher to run updates.", ActiveTheme(ov).text_secondary);
-        }
-    };
+        },
+        {}, std::move(confirm), std::move(help));
+    row.id = std::move(id);
     builder.Add(std::move(row));
 }
 
@@ -1436,33 +1452,7 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         "Place override tables under localization/ or import regional story dialogue with "
         "tools/l10n_tool.py import.";
     builder.Add(std::move(game_status));
-    ui::Row packs = ui::Header("Language Packs");
-    packs.id = "languages.packs";
-    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable. "
-                 "Modular override tables load from localization/ and story dialogue can be "
-                 "imported from regional discs via tools/l10n_tool.py import.";
-    builder.Add(std::move(packs));
     builder.EndGroup();
-}
-
-void BuildGuidesPage(ui::PageBuilder& builder, ui::MenuContext& context)
-{
-    if (context.overlay == nullptr)
-    {
-        return;
-    }
-    OverlayState& ov = *context.overlay;
-    static constexpr CmdRowSpec kGuide{
-        "Pocket Guide", OverlayCommand::TogglePocketGuide, "",
-        "Open the built-in BOF3 Pocket Codex and local guides reader."};
-    ui::Row open =
-        LocalizeAction(ov.localization, "action.pocket_guide", MakeCommandRow(ov, kGuide));
-    open.id = "action.pocket_guide";
-    builder.Add(std::move(open));
-    ui::Row included = ui::Header("Included Guides");
-    included.id = "guides.included";
-    included.help = "Browse the built-in Pocket Codex and local .txt or .md guides in the reader.";
-    builder.Add(std::move(included));
 }
 
 void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1531,9 +1521,7 @@ void AddDevRoomWarpRow(ui::PageBuilder& builder, OverlayState& ov, const runtime
             }
             OpenDevRoom(ov);
         },
-        {}, {},
-        "Warp directly into the physical Dev Room hall (opens the workbench if outside the "
-        "field).");
+        {}, {}, "Visit the Dev Room hall. If travel is blocked, open the workbench.");
     enter_room.id = "action:dev_room";
     builder.Add(std::move(enter_room));
 }
@@ -1542,11 +1530,6 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
 {
     if (AssistsLocked(ov))
     {
-        ui::Row locked = ui::Header(ov.cfg.host.vanilla ? "Dev Room unavailable in vanilla mode"
-                                                        : "Dev Room disabled in Hardcore mode");
-        locked.id = "action:dev_room_locked";
-        locked.help = "Disable Hardcore mode to use Dev Room tools.";
-        builder.Add(std::move(locked));
         return;
     }
     const runtime::DevRoom* svc =
@@ -1554,9 +1537,18 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
     runtime::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
                                svc->diagnostics(diag) && diag.in_world_room;
-    AddDevRoomWarpRow(builder, ov, svc, in_world_room);
+    if (svc == nullptr || !svc->area_count)
+    {
+        return;
+    }
+    if (in_world_room ? svc->exit_world_room != nullptr
+                      : svc->enter_world_room != nullptr && HasGameSession(ov))
+    {
+        AddDevRoomWarpRow(builder, ov, svc, in_world_room);
+    }
     ui::Row workbench = ui::Action(
-        "Open Workbench (F9)", [&ov] { OpenDevRoom(ov); }, {}, {},
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Open Workbench (F9)" : "Open Workbench",
+        [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
     workbench.id = "action:dev_room_overlay";
     builder.Add(std::move(workbench));
@@ -1565,22 +1557,13 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
 void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
 {
     ui::Row console = ui::Action(
-        "Toggle Dev Console (~)",
-        [&ov]
-        {
-            if (ov.mode == OverlayMode::Console)
-            {
-                CloseAllMenus(ov);
-                return;
-            }
-            OpenConsole(ov);
-        },
-        [&ov] { return std::string(ov.mode == OverlayMode::Console ? "Open" : "Closed"); }, {},
-        "Open or close the live command and log console.");
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Open Console (~)" : "Open Console",
+        [&ov] { OpenConsole(ov); }, {}, {}, "Inspect the live log and run commands.");
     console.id = "action:dev_console_toggle";
     builder.Add(std::move(console));
     ui::Row profiler = ui::Action(
-        "Toggle Profiler HUD (F10)",
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Profiler HUD (F10)"
+                                                 : "Toggle Profiler HUD",
         [&ov]
         {
             ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
@@ -1593,7 +1576,8 @@ void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
     profiler.id = "action:dev_profiler_toggle";
     builder.Add(std::move(profiler));
     ui::Row inspector = ui::Action(
-        "Toggle Live Inspector (F11)",
+        ActiveDevice(ov) == ui::Device::Keyboard ? "Toggle Live Inspector (F11)"
+                                                 : "Toggle Live Inspector",
         [&ov]
         {
             ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
@@ -1701,7 +1685,7 @@ std::function<bool(const ui::MenuContext&)> GroupVisible(const char* group, bool
 void RegisterTabs(ui::PageRegistry& registry)
 {
     AddTab(registry, "play", "tab.play.label", "Play", "tab.play.help",
-           "Resume, quick save/load, rewind, soft reset and exit.", kTabIconPlay, kTabOrderPlay);
+           "Resume, take a screenshot, reset or exit.", kTabIconPlay, kTabOrderPlay);
     AddTab(registry, "gameplay", "tab.game.label", "Gameplay", "tab.game.help",
            "Pacing, saves, balance, scaling, rewards and party tools.", kTabIconGameplay,
            kTabOrderGameplay);
@@ -1799,7 +1783,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                    kMenuOrderFirst, true, GroupVisible("gameplay.pacing", true)));
     registry.AddPage(
         SchemaPage("gameplay.recovery", "gameplay", "gameplay", "submenu.recovery.label",
-                   "Saves & Rewind", "submenu.recovery.help",
+                   "Saves & Recovery", "submenu.recovery.help",
                    "Automatic saves, suspend and rewind history.", kMenuOrderSecond, true,
                    [](const ui::MenuContext& context)
                    {
@@ -2106,7 +2090,12 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .help = "Configure RetroAchievements account status, Hardcore integrity, and toasts.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderThird - kAchievementsOrderOffset,
-        .visible = [](const ui::MenuContext& context) { return !context.conditions.vanilla; },
+        .visible =
+            [](const ui::MenuContext& context)
+        {
+            return core::kRetroAchievementsEnabled && !context.conditions.vanilla &&
+                   context.overlay && context.overlay->cfg.host.achievements_status;
+        },
         .build = BuildAchievementsPage,
     });
     registry.AddPage(ui::PageSpec{
@@ -2117,6 +2106,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .help = "Show the installed version and configure verified launcher updates.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderThird,
+        .visible = [](const ui::MenuContext&) { return core::kUpdaterEnabled; },
         .build = BuildUpdatesPage,
     });
     registry.AddPage(ui::PageSpec{
@@ -2189,7 +2179,7 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.party_editor = HasPartyEditor(ov);
     context.conditions.language = !ov.cfg.host.vanilla && !ov.cfg.host.languages.empty() &&
                                   ov.cfg.host.language_index && ov.cfg.host.select_language;
-    context.conditions.open_card_save = static_cast<bool>(ov.cfg.host.open_card_save);
+    context.conditions.open_card_save = ov.cfg.host.open_card_save && HasGameSession(ov);
     const int dmode = context.settings->cheats.difficulty_scaling_mode;
     context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
     context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;

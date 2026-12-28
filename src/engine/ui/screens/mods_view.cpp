@@ -968,54 +968,17 @@ bool CanManageMods(const OverlayState& ov) noexcept
 namespace
 {
 
-void AppendModStoreRetryAction(OverlayState& ov, ui::PageBuilder& builder, std::string label,
-                               std::string help)
-{
-    ui::Row retry = ui::Action(
-        std::move(label), [&ov] { RefreshModStoreCatalog(ov); }, {}, "", std::move(help));
-    retry.id = "store.retry";
-    builder.Add(std::move(retry));
-}
-
-void AppendModStoreIdleRow(OverlayState& ov, ui::PageBuilder& builder, ::ui::ViewState state,
-                           const std::string& state_badge)
-{
-    ui::Row hint = ui::Header(state == ::ui::ViewState::Loading ? "Fetching catalog..."
-                                                                : "Offline until requested");
-    hint.help = "Select Refresh Catalog to fetch official and custom packs.";
-    hint.badges.push_back(state_badge);
-    hint.id = "store.hint";
-    builder.Add(std::move(hint));
-    if (state == ::ui::ViewState::Idle)
-    {
-        AppendModStoreRetryAction(
-            ov, builder, "Load Official Catalog",
-            "Connect to the catalog to browse, verify, and install mod packs.");
-    }
-}
-
 bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
 {
-    ui::Row refresh = ui::Action(
-        "Refresh Catalog", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
-        "Fetch the official bof3-mods catalog and any configured custom HTTPS catalogs.");
-    refresh.id = "store.refresh";
-    builder.Add(std::move(refresh));
     const ::ui::ViewState state = ResolveModStoreState(ov);
     const std::string state_badge(::ui::ViewStateName(state));
     if (state == ::ui::ViewState::Loading)
     {
         ui::Row working = ui::Header("Working in background...");
-        working.help = "Downloads continue while you use the game; results appear when ready.";
         working.badges.push_back(state_badge);
         working.id = "store.working";
         builder.Add(std::move(working));
-    }
-    if (state == ::ui::ViewState::Idle ||
-        ((!ov.mod_store_loaded || ov.mod_store_items.empty()) && state == ::ui::ViewState::Loading))
-    {
-        AppendModStoreIdleRow(ov, builder, state, state_badge);
-        return true;
+        return !ov.mod_store_loaded || ov.mod_store_items.empty();
     }
     if (state == ::ui::ViewState::Error)
     {
@@ -1024,8 +987,21 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
         err.badges.push_back(state_badge);
         err.id = "store.error";
         builder.Add(std::move(err));
-        AppendModStoreRetryAction(ov, builder, "Retry Catalog Refresh",
-                                  "Reconnect and try loading the mod catalog again.");
+        ui::Row retry = ui::Action(
+            "Retry Catalog Refresh", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
+            "Reconnect and try loading the mod catalog again.");
+        retry.id = "store.retry";
+        builder.Add(std::move(retry));
+        return true;
+    }
+    const bool idle = state == ::ui::ViewState::Idle;
+    ui::Row refresh = ui::Action(
+        idle ? "Load Catalog" : "Refresh Catalog", [&ov] { RefreshModStoreCatalog(ov); }, {}, "",
+        "Fetch the official bof3-mods catalog and any configured custom HTTPS catalogs.");
+    refresh.id = "store.refresh";
+    builder.Add(std::move(refresh));
+    if (idle)
+    {
         return true;
     }
     if (state == ::ui::ViewState::Empty)
@@ -1277,7 +1253,7 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     RebuildModIndex(ov, vm.mod_index);
     std::size_t installed_updates = 0U;
     const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
-    if (HasModStore(ov) || !installed_store.empty())
+    if ((HasModStore(ov) && vm.mod_index.total > 0U) || !installed_store.empty())
     {
         AppendModsHeroHeader(builder, vm, installed_store, installed_updates);
         AppendModStoreBrowseRow(builder, ov);
@@ -1285,9 +1261,8 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
     if (vm.mod_index.total == 0U && installed_store.empty())
     {
-        builder.Empty(
-            "No mods installed",
-            "Place .pk4 files in the mods folder next to the executable, or browse the catalog.");
+        builder.Empty("No mods installed",
+                      "Place .pk4 files in the mods folder next to the executable.");
         if (HasModStore(ov))
         {
             builder.Link("Browse Official Catalog", "system.mod_store", {},
