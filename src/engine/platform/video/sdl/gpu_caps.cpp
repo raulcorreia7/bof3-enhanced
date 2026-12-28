@@ -48,8 +48,6 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
                     EffectiveMaxTextureDim());
     constexpr SDL_GPUTextureUsageFlags kColorSampler =
         SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    constexpr SDL_GPUTextureUsageFlags kComputeSampler =
-        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     caps.supports_rg8_target = SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
                                                             SDL_GPU_TEXTURETYPE_2D, kColorSampler);
     caps.supports_hdr_float = SDL_GPUTextureSupportsFormat(
@@ -63,8 +61,9 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
                                      SDL_GPU_TEXTURETYPE_2D, kColorSampler) ||
         SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
                                      kColorSampler);
-    caps.supports_compute = SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                                         SDL_GPU_TEXTURETYPE_2D, kComputeSampler);
+    caps.supports_compute =
+        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                     SDL_GPU_TEXTURETYPE_2D, TextureComputePipeline::kUsage);
     caps.supports_msaa_4x = SDL_GPUTextureSupportsSampleCount(
         dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
     caps.tier = ClassifyGpuTier(caps, headless);
@@ -113,6 +112,7 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
     add(t.depth_fallback_tex, 1U, 1U);
     add(t.normal_fallback_tex, 1U, 1U);
     add(t.white_fallback_tex, 1U, 1U);
+    add(t.light_occupancy, 2U, 2U);
     add(t.present_tex, t.present_tex_w, t.present_tex_h);
     add(t.rgb24_tex, t.rgb24_tex_w, t.rgb24_tex_h);
     add(t.composite_tex, t.composite_tex_w, t.composite_tex_h, t.composite_tex_format);
@@ -121,12 +121,9 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
     {
         add(slot.target, slot.target_w, slot.target_h, slot.target_format);
     }
-    add(cache.tex_scale_compute_src, cache.tex_scale_compute_src_w, cache.tex_scale_compute_src_h);
-    add(cache.tex_scale_compute_out, cache.tex_scale_compute_out_w, cache.tex_scale_compute_out_h);
-    for (std::size_t i = 0; i < cache.tex_scale_compute_mid.size(); ++i)
+    for (const auto* image : {&cache.compute_src, &cache.compute_mid, &cache.compute_out})
     {
-        add(cache.tex_scale_compute_mid[i], cache.tex_scale_compute_mid_w[i],
-            cache.tex_scale_compute_mid_h[i]);
+        add(image->texture, image->width, image->height);
     }
     constexpr auto kWeatherBytes =
         kMaxWeatherParticles * kVerticesPerWeatherParticle * sizeof(WeatherParticleVertex);

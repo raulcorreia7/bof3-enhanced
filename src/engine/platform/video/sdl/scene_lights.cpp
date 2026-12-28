@@ -421,18 +421,26 @@ struct LocalSelection
 // Ground spread follows the measured mount in camera space. Screen distance
 // alone shortens the shaft as the camera tilts toward the floor.
 std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
-                                              const ProjectedFixture& lamp, const LightView& view,
-                                              int margin, RenderDynamicLight& light)
+                                              std::uint32_t post_owner, ProjectedPoint foot,
+                                              const LightView& view, int margin,
+                                              RenderDynamicLight& light)
 {
-    auto foot = lamp.foot;
-    if (lamp.post_owner != 0U)
+    if (post_owner != 0U)
     {
         const auto posts = std::span{page.posts}.first(page.post_count);
-        const auto post =
-            std::ranges::find(posts, lamp.post_owner, &DisplayPageState::LampPost::id);
+        const auto post = std::ranges::find(posts, post_owner, &DisplayPageState::LampPost::id);
         if (post != posts.end())
         {
             foot = post->foot;
+            if (view.interpolated)
+            {
+                const auto pose =
+                    SampleFixture(page, ActiveGPU().motion_state.motion, post->motion);
+                if (pose.foot.depth > 0.0F)
+                {
+                    foot = pose.foot;
+                }
+            }
         }
     }
     if (!(foot.depth > 0.0F) || !(light.view_z > 0.0F))
@@ -441,11 +449,8 @@ std::array<float, kVec4Count> ProjectLampFoot(const DisplayPageState& page,
     }
     const auto xy = ProjectScreenToLightView(foot.x, foot.y, margin, view.ubo);
     const auto& camera = view.lights.view;
-    const float relative = foot.depth / light.view_z;
-    const float dx = light.x - camera[0] - (xy.x - camera[0]) * relative;
-    const float dy = light.y - camera[1] - (xy.y - camera[1]) * relative;
-    const float dz = camera[2] * (1.0F - relative);
-    const float height = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const float height = LampHeightPx({light.x, light.y, light.view_z}, {xy.x, xy.y, foot.depth},
+                                      camera[0], camera[1], camera[2]);
     if (!(height >= 4.0F && height <= view.ubo.dst_h))
     {
         return {};
@@ -923,6 +928,47 @@ SDL_GPUTexture* EnsureNormalFallbackTex(FrameCommands cmd)
     return EnsureFallbackTex(cmd, ActiveGPU().targets.normal_fallback_tex, kNeutral);
 }
 
+SDL_GPUComputePipeline* EnsureLightOccupancyPipeline()
+{
+    return ActiveGPU().res.light_occupancy_pipe.Resolve(
+        "light_occupancy.comp", {kLightOccupancySpv, kLightOccupancySpvLen}, 16U, 8U, 0U);
+}
+
+SDL_GPUTexture* FindRadianceTiles(FrameCommands cmd, SDL_GPUTexture* scene)
+{
+    // White enables every tile, including when a device cannot run this optional pass.
+    auto* pipeline = EnsureLightOccupancyPipeline();
+    if (!pipeline)
+    {
+        return EnsureWhiteFallbackTex(cmd);
+    }
+    auto& gpu = ActiveGPU();
+    auto& tiles = gpu.targets.light_occupancy;
+    if (!tiles)
+    {
+        auto* dev = gpu.res.device.get();
+        tiles.Reset(dev,
+                    CreateFrameTexture2D(dev, 2U, 2U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                         SDL_GPU_SAMPLECOUNT_1, TextureComputePipeline::kUsage));
+        if (!tiles)
+        {
+            return EnsureWhiteFallbackTex(cmd);
+        }
+    }
+    SDL_GPUStorageTextureReadWriteBinding dst{};
+    dst.texture = tiles.Get();
+    const ScopedComputePass pass(cmd, &dst, 1U);
+    if (!pass)
+    {
+        return EnsureWhiteFallbackTex(cmd);
+    }
+    SDL_BindGPUComputePipeline(pass.Get(), pipeline);
+    const SDL_GPUTextureSamplerBinding src{scene, gpu.res.sampler.Get()};
+    SDL_BindGPUComputeSamplers(pass.Get(), 0U, &src, 1U);
+    SDL_DispatchGPUCompute(pass.Get(), 2U, 2U, 1U);
+    return tiles.Get();
+}
+
 SDL_GPUTexture* EnsureWhiteFallbackTex(FrameCommands cmd)
 {
     constexpr std::array<std::uint8_t, 4> kWhite{255U, 255U, 255U, 255U};
@@ -1049,12 +1095,19 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
             auto next = count;
             for (const auto& lamp : std::span{fixtures.lights}.first(fixtures.count))
             {
+                auto pose = view.interpolated ? SampleFixture(present.pages[page],
+                                                              gpu.motion_state.motion, lamp.motion)
+                                              : FixturePose{};
+                if (!(pose.source.depth > 0.0F))
+                {
+                    pose = {{lamp.x, lamp.y, lamp.view_z}, lamp.foot, lamp.radius};
+                }
                 auto& l = lights[next];
                 l = {.id = lamp.id,
-                     .x = lamp.x,
-                     .y = lamp.y,
-                     .view_z = lamp.view_z,
-                     .radius = lamp.radius,
+                     .x = pose.source.x,
+                     .y = pose.source.y,
+                     .view_z = pose.source.depth,
+                     .radius = pose.radius,
                      .intensity = lamp.strength,
                      .color_rgb = lamp.color};
                 if (query.Project(l))
@@ -1068,8 +1121,8 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
                     l.intensity *= t * t * (3.0F - 2.0F * t);
                     if (l.intensity > kFlickerEpsilon)
                     {
-                        supports[next - count] =
-                            ProjectLampFoot(present.pages[page], lamp, view, margin, l);
+                        supports[next - count] = ProjectLampFoot(
+                            present.pages[page], lamp.post_owner, pose.foot, view, margin, l);
                         selection.Consider(l, next, tracker);
                         ++next;
                     }
@@ -1078,9 +1131,13 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         }
     }
     auto selected = std::span{selection.indices}.first(selection.count);
-    std::ranges::sort(
-        selected, [&](std::size_t a, std::size_t b)
-        { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; });
+    // Three shadow channels need a stable light order even when their scores cross.
+    const auto by_id = [&](std::size_t a, std::size_t b)
+    { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; };
+    for (auto rest = selected; rest.size() > 1; rest = rest.subspan(1))
+    {
+        std::ranges::iter_swap(rest.begin(), std::ranges::min_element(rest, by_id));
+    }
     // Material lamps already emit into the radiance mask. Only dynamic lights
     // occupy the LightScene emitter array and its depth-aware prefix.
     std::array<std::size_t, kMaxDynamicLights> order{};
@@ -1326,9 +1383,10 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details, atmo, atmo_prof);
     const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
     constexpr float kUnitPercent = 0.01F;
+    const bool gallery = lc.diorama_details && field.light_atlas == SceneAtlasSanctuary;
+    const float ground_profile = field.region == SceneMap ? 1.0F : (gallery ? -1.0F : 0.0F);
     ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
-                      field.region == SceneMap ? 1.0F : 0.0F,
-                      static_cast<float>(100 - retained) * kUnitPercent};
+                      ground_profile, static_cast<float>(100 - retained) * kUnitPercent};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];

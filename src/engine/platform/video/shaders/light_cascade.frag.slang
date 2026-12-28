@@ -8,6 +8,7 @@ struct FragmentInput
 
 [[vk::binding(0, 2)]] Sampler2D field;
 [[vk::binding(1, 2)]] Sampler2D farther;
+[[vk::binding(2, 2)]] Sampler2D occupancy;
 
 [[vk::binding(0, 3)]]
 cbuffer CascadeUbo
@@ -130,14 +131,39 @@ float3 sampleFarCorner(float2 size, float2 q, int dir)
     return farther.Load(int3(int(size.x * float(dir) + q.x), int(q.y), 0)).rgb;
 }
 
+// Fetch the four emission rows together. Texture gather returns the
+// bottom pair first, followed by the top pair in reverse order.
+uint emitterTiles()
+{
+    uint4 rows = uint4(round(occupancy.GatherRed(float2(0.5, 0.5)) * 255.0));
+    return rows.w | (rows.z << 8u) | (rows.x << 16u) | (rows.y << 24u);
+}
+
+// A bilinear tap can reach a source just outside the projected interval.
+// Include both neighboring far probes and the rounding of the 4 row edges.
+bool nearEmission(float2 probe, float2 invFieldSize, uint tiles)
+{
+    float radius = params.y + 2.0 * grid.z + 2.0;
+    float2 scale = float2(8.0, 4.0) * invFieldSize;
+    uint2 lo = uint2(clamp((probe - radius) * scale, 0.0, float2(7.0, 3.0)));
+    uint2 hi = uint2(clamp((probe + radius) * scale, 0.0, float2(7.0, 3.0)));
+    uint columns = (255u << lo.x) & (255u >> (7u - hi.x));
+    columns |= columns << 8u;
+    columns |= columns << 16u;
+    uint rows = (~0u << (lo.y * 8u)) & (~0u >> ((3u - hi.y) * 8u));
+    return (columns & rows & tiles) != 0;
+}
+
 float3 mergeRay(float2 probe, int direction, float invCount,
                 float2 invFieldSize, float2 invFarSize, float decayRate,
-                float2 farSize, float farStride)
+                float2 farSize, float farStride, bool hasSource)
 {
     float angle = (float(direction) + 0.5) * invCount;
     float2 axis = float2(cos(angle), sin(angle));
     float2 start = axis * params.x;
     float2 offset = axis * (params.y - params.x);
+    if (params.z == 0.0 && !hasSource)
+        return 0.0;
     if (params.z == 0.0)
         return march(probe, start, offset, float3(0.0, 0.0, 0.0), invFieldSize, decayRate);
 
@@ -150,6 +176,8 @@ float3 mergeRay(float2 probe, int direction, float invCount,
         float3 farLight = sampleFarBilinear(farSize, next, direction, invFarSize);
         if (max3(farLight) <= 0.0)
         {
+            if (!hasSource)
+                return 0.0;
             float2 delta = ((next + 0.5) * farStride - probe) + offset;
             return march(probe, start, delta, farLight, invFieldSize, decayRate);
         }
@@ -168,6 +196,8 @@ float3 mergeRay(float2 probe, int direction, float invCount,
             continue;
         float2 q = min(baseQ + corner, farSize - 1.0);
         float3 farLight = sampleFarCorner(farSize, q, direction);
+        if (!hasSource && max3(farLight) <= 0.0)
+            continue;
         float2 delta = ((q + 0.5) * farStride - probe) + offset;
         sum += w * march(probe, start, delta, farLight, invFieldSize, decayRate);
     }
@@ -176,11 +206,13 @@ float3 mergeRay(float2 probe, int direction, float invCount,
 
 // Cache the 4 far-probe corners once per C0 direction and march both angular sub-rays against them.
 float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldSize,
-                   float decayRate, float2 farSize, float farStride)
+                   float decayRate, float2 farSize, float farStride, bool hasSource)
 {
     static const float kJitters[2] = { -0.25, 0.25 };
     if (params.z == 0.0)
     {
+        if (!hasSource)
+            return 0.0;
         // A standalone first cascade has no far atlas to sample.
         float3 pair = 0.0;
         for (int j = 0; j < 2; ++j)
@@ -214,6 +246,8 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
         farPeak = max(farPeak, max3(farLights[i]));
         cornerOffsets[i] = (q + 0.5) * farStride - probe;
     }
+    if (!hasSource && farPeak == 0.0)
+        return 0.0;
     // C0 can still contain a small emitter, so one near ray carries the pair.
     if (farPeak == 0.0 && params.w < 1.0)
     {
@@ -244,6 +278,9 @@ float3 mergeC0Pair(float2 probe, int direction, float invCount, float2 invFieldS
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target0
 {
+    uint tiles = emitterTiles();
+    if (tiles == 0u)
+        return float4(0.0, 0.0, 0.0, 1.0);
     int tile = int(input.fragCoord.x / grid.x);
     float2 probe = (input.fragCoord.xy - float2(float(tile) * grid.x, 0.0)) * grid.z;
     bool isC0 = grid.w == 1.0;
@@ -254,6 +291,7 @@ float4 main(FragmentInput input) : SV_Target0
     float2 invFarSize = 1.0 / float2(texSize2D(farther));
     float2 farSize = ceil(grid.xy * 0.5);
     float farStride = grid.z * 2.0;
+    bool hasSource = nearEmission(probe, invFieldSize, tiles);
     // Quality changes probe spacing, never absorption per logical pixel.
     static const float decayRate = 0.020;
 
@@ -268,14 +306,14 @@ float4 main(FragmentInput input) : SV_Target0
         // Two angular sub-samples per C1 cone remove discrete 8-ray penumbra striping at C0.
         for (int i = 0; i < rays; ++i)
         {
-            sum += mergeC0Pair(probe, i, invCount, invFieldSize, decayRate, farSize, farStride);
+            sum += mergeC0Pair(probe, i, invCount, invFieldSize, decayRate, farSize, farStride, hasSource);
         }
         return float4(sum / float(rays * 2), 1.0);
     }
     for (int i = 0; i < rays; ++i)
     {
         sum += mergeRay(probe, tile * rays + i, invCount, invFieldSize, invFarSize,
-                        decayRate, farSize, farStride);
+                        decayRate, farSize, farStride, hasSource);
     }
     return float4(sum / float(rays), 1.0);
 }

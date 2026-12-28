@@ -22,6 +22,7 @@ struct DisplayPageState
     {
         std::uint32_t id = 0;
         detail::ProjectedPoint foot{};
+        FixtureMotion motion{};
     };
 
     std::array<LampPost, FixtureList::kCapacity> posts{};
@@ -436,6 +437,7 @@ struct GPUPresentConfig
     int win_w = platform::gfx::detail::kDefaultWindowWidth;
     int win_h = platform::gfx::detail::kDefaultWindowHeight;
     bool headless_drawable = false;
+    bool continuous_offscreen = false;
     VsyncMode vsync_mode = VsyncMode::Auto;
     std::optional<VsyncMode> pending_vsync_mode;
 

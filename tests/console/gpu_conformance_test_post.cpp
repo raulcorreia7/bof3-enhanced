@@ -10,7 +10,9 @@
 #include "engine/platform/video/mpeg1.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/shader_hot_reload.h"
+#include "engine/platform/video/shaders/psx_spv.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
@@ -20,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1241,7 +1244,7 @@ psx::FieldCameraSnapshot MakeTestFieldCamera(std::int16_t yaw, std::uint64_t epo
 
 void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, float half,
                          const psx::FieldCameraSnapshot& cam, std::uint8_t r, std::uint8_t g,
-                         std::uint8_t b)
+                         std::uint8_t b, float packet_bias = 0.0F)
 {
     // Matches PsyQ RotMatrix where angle.vz is yaw (Z-axis rotation).
     constexpr double kAngleToRad = (2.0 * std::numbers::pi) / 4096.0;
@@ -1267,8 +1270,8 @@ void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, floa
         const double vz = wz + 4500.0;
         const auto px = static_cast<float>(cam.cx + (vx * cam.focal / vz));
         const auto py = static_cast<float>(cam.cy + (vy * cam.focal / vz));
-        xs[i] = static_cast<std::int16_t>(std::lround(px));
-        ys[i] = static_cast<std::int16_t>(std::lround(py));
+        xs[i] = static_cast<std::int16_t>(std::lround(px + packet_bias));
+        ys[i] = static_cast<std::int16_t>(std::lround(py + packet_bias));
         const auto packed =
             static_cast<std::uint16_t>(xs[i]) | (static_cast<std::uint32_t>(ys[i]) << 16U);
         entry.verts[i] = {px,
@@ -1380,6 +1383,70 @@ void TestFluidCameraRotationBackfill()
         CHECK(q25[(GridIdx((259 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 255U);
         CHECK(q25[(GridIdx((259 * kScale) + 2, (145 * kScale) + 2, w) * 3U) + 1U] == 0U);
     }
+    // The logical lighting mask uses integer XY. Its reciprocal depth must
+    // describe the same rotated corners even when the color target is scaled.
+    const auto check_mask = []()
+    {
+        const auto& frame = platform::gfx::detail::ActiveGPU().motion_state.motion.fractional;
+        CHECK(frame.scratch_vertices.size() == frame.deltas.size());
+        if (frame.scratch_vertices.size() != frame.deltas.size())
+        {
+            return;
+        }
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < frame.deltas.size(); ++i)
+        {
+            if (!frame.deltas[i].to_preproj.valid)
+            {
+                continue;
+            }
+            const auto& vertex = frame.scratch_vertices[i];
+            CHECK(vertex.projected.depth > 0.0F);
+            CHECK(std::abs(vertex.projected.x - static_cast<float>(vertex.x)) <= 0.5F);
+            CHECK(std::abs(vertex.projected.y - static_cast<float>(vertex.y)) <= 0.5F);
+            ++count;
+        }
+        CHECK(count >= 4U);
+    };
+    check_mask();
+    s_rot_entries.clear();
+    BeginCanvas(1U);
+    EmitFluidCameraRotationScene(kPageHeight, kYaw);
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    CHECK(!CaptureFrameVec(w, h).empty());
+    check_mask();
+    s_rot_entries.clear();
+
+    // Register truncation can put a stationary corner on the other side of a
+    // half-pixel from the continuous projection. A held wall must stay still.
+    BeginCanvas(1U);
+    const auto fixed = MakeTestFieldCamera(0, 3U);
+    for (int page : {0, kPageHeight})
+    {
+        BeginMotionCameraPage(page, kPageHeight, page != 0, fixed);
+        EmitCameraWorldQuad(5U, 0.25F, 0.25F, -2000.0F, 30.0F, fixed, 200U, 0U, 0U, -0.25F);
+        EmitCameraWorldQuad(6U, page == 0 ? 80.0F : 90.0F, 0.0F, -2000.0F, 20.0F, fixed, 0U, 255U,
+                            0U);
+    }
+    ConsumeOneVBlank();
+    platform::gfx::SetMotionInterpolationAlpha(0.5F, true);
+    CHECK(!CaptureFrameVec(w, h).empty());
+    const auto& fixed_frame = platform::gfx::detail::ActiveGPU().motion_state.motion.fractional;
+    std::size_t wall_count = 0;
+    CHECK(fixed_frame.vertices.size() == fixed_frame.scratch_vertices.size());
+    for (std::size_t i = 0;
+         i < std::min(fixed_frame.vertices.size(), fixed_frame.scratch_vertices.size()); ++i)
+    {
+        if (fixed_frame.vertices[i].g != 0U)
+        {
+            continue;
+        }
+        ++wall_count;
+        CHECK(fixed_frame.vertices[i].x == fixed_frame.scratch_vertices[i].x);
+        CHECK(fixed_frame.vertices[i].y == fixed_frame.scratch_vertices[i].y);
+    }
+    CHECK(wall_count == 4U);
     s_rot_entries.clear();
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});
@@ -3584,6 +3651,33 @@ void CheckMultiRatioLayerIsolationAndRecovery()
         (void)RenderZLayerScene(LayerIsolationDebugMode::Composite, "zlayer_ratio");
         gpu.present.hdr.tonemap = TonemapMode::None;
         const auto neutral = CapturePresentVec(tc.out_w, tc.out_h);
+        // Offscreen timing must exercise every pass and retain the same
+        // SDR colour as an explicit final-frame capture at this aspect.
+        gpu.targets.composite_tex.Reset();
+        CHECK(StartOffscreenPresentation(tc.out_w, tc.out_h));
+        detail::GPUNotifyWindowResized(320, 240);
+        PresentDisplay(false);
+        CHECK_FALSE(IsDriverVsyncActive());
+        auto* surface = gpu.targets.composite_tex.Get();
+        CHECK(surface != nullptr);
+        if (!surface || gpu.targets.composite_tex_w != static_cast<unsigned>(tc.out_w) ||
+            gpu.targets.composite_tex_h != static_cast<unsigned>(tc.out_h))
+        {
+            CHECK_MESSAGE(false, "Offscreen target size must follow the virtual drawable");
+            continue;
+        }
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(tc.out_w * tc.out_h) * 4U);
+        CHECK(detail::DownloadTextureRegion(surface, 0, 0, tc.out_w, tc.out_h, pixels.data()));
+        CHECK(neutral.size() == pixels.size() / 4U * 3U);
+        std::size_t mismatches = 0;
+        for (std::size_t i = 0; i < std::min(neutral.size(), pixels.size() / 4U * 3U); ++i)
+        {
+            mismatches += neutral[i] != pixels[i / 3U * 4U + i % 3U] ? 1U : 0U;
+        }
+        CHECK(mismatches == 0U);
+        PresentDisplay(false);
+        CHECK(gpu.targets.composite_tex.Get() == surface);
+        SetHeadlessPresentationSize(tc.out_w, tc.out_h);
         const DisplayViewport vp = GetDisplayViewport();
         CHECK((!neutral.empty() && vp.w > 0 && vp.h > 0 && vp.src_w > 0.0F && vp.src_h > 0.0F));
         // Centered guest X=160 must map inside the presented game viewport on every ratio.
@@ -4186,6 +4280,194 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
           doctest::Approx(std::pow(static_cast<float>(blue) / 255.0F, 2.2F)).epsilon(0.002));
 }
 
+// The last sample in a four-cell interval can be the only real blocker.
+// Three rejected candidates must not hide a thin wall. A depth gap ends the ray.
+void CheckThinWallVisibility(SDL_GPUTexture* clear)
+{
+    namespace gpu = platform::gfx::detail;
+    constexpr int kWidth = 32;
+    constexpr int kHeight = 16;
+    constexpr int kWall = 11;
+    constexpr int kReceiver = kWall + 12;
+    constexpr int kRow = kHeight / 2;
+    constexpr std::uint8_t kActor = 145;
+    constexpr std::uint8_t kSpell = 253;
+    constexpr std::uint8_t kFloor = 255;
+    constexpr std::uint8_t kRaised = 250;
+
+    gpu::PostPassResource masks{}, depths{};
+    auto* mask = gpu::EnsurePostTarget(masks, kWidth, kHeight);
+    auto* depth = gpu::EnsurePostTarget(depths, kWidth, kHeight);
+    CHECK((mask && depth));
+    if (!mask || !depth)
+    {
+        return;
+    }
+    gpu::LightView view{};
+    view.rect = {0, 0, kWidth, kHeight};
+    view.ubo = {.src_w = kWidth,
+                .src_h = kHeight,
+                .dst_w = kWidth,
+                .dst_h = kHeight,
+                .preset = 1,
+                .disp_h = 1,
+                .disp_w = 1};
+    gpu::LightAoModUbo mod{};
+    mod.shadow_params[3] = 1;
+    mod.shadow_map_params = {256, 1, 0, 0};
+    mod.view = {kWidth / 2, kRow, 256, 1};
+    mod.key = {};
+    mod.trace = {1, 8, 0.55F, 56};
+    mod.pos_zr[0] = {3.5F, kRow + 0.5F, 1, 80};
+    mod.local_params[0] = {1, 0.12F, 0, 0};
+
+    const auto visibility = [&](std::uint8_t tag, std::uint8_t strip_z, bool wall, int columns = 3)
+    {
+        // Depth is normalized to the flat receiver. Store it in red so the
+        // small fixture can use the same upload format on all adapters.
+        constexpr Uint32 kBytes = kWidth * kHeight * gpu::kRgbaBytesPerPixel;
+        Uint32 offset = 0;
+        auto* data = gpu::MapUploadTransfer(2U * kBytes, offset);
+        if (!data)
+        {
+            return -1;
+        }
+        std::fill_n(data, 2U * kBytes, 0);
+        for (int y = 0; y < kHeight; ++y)
+        {
+            for (int x = 0; x < kWidth; ++x)
+            {
+                const bool strip = x > kWall && x <= kWall + columns;
+                const auto i = GridIdx(x, y, kWidth) * gpu::kRgbaBytesPerPixel;
+                data[i + 3] = strip ? tag : kFloor;
+                data[kBytes + i] = strip ? strip_z : kFloor;
+            }
+            if (wall)
+            {
+                data[kBytes + GridIdx(kWall, y, kWidth) * gpu::kRgbaBytesPerPixel] = kRaised;
+            }
+        }
+        auto& res = gpu::ActiveGPU().res;
+        SDL_UnmapGPUTransferBuffer(res.device.get(), res.upload_transfer.Get());
+        if (!gpu::UploadTransferToTexture(mask, offset, kWidth, view.rect) ||
+            !gpu::UploadTransferToTexture(depth, offset + kBytes, kWidth, view.rect))
+        {
+            return -1;
+        }
+        SDL_GPUTexture* vis = nullptr;
+        gpu::GatherAoShadow(gpu::AcquireCmd(), view, clear, mask, clear, depth, {}, 0.0F, 1.0F, mod,
+                            true, vis);
+        std::array<std::uint8_t, 4> pixel{};
+        return vis && gpu::DownloadTextureRegion(vis, kReceiver, kRow, 1, 1, pixel.data())
+                   ? static_cast<int>(pixel[1])
+                   : -1;
+    };
+    const int blocked = visibility(kFloor, kFloor, true);
+    CHECK(blocked == 0);
+    for (const auto tag : {kSpell, kActor})
+    {
+        // The narrow strip shares a four-cell test with the wall. The wider
+        // strip spans the whole eight-step refinement budget.
+        for (const int columns : {3, 8})
+        {
+            CHECK(visibility(tag, kRaised, true, columns) == blocked);
+            CHECK(visibility(tag, kRaised, false, columns) == 255);
+        }
+    }
+    CHECK(visibility(0, 0, true) == 255);
+}
+
+// An indoor matte surface sees two lamps through the same neutral cascade field.
+// Only the hidden lamp's channel may dim, even with specular shading disabled.
+void CheckLightReceivers()
+{
+    namespace gpu = platform::gfx::detail;
+    using Pixel = std::array<std::uint8_t, 4>;
+    gpu::PostPassResource pass{};
+    auto* out = gpu::EnsurePostTarget(pass, 2U, 2U);
+    auto* pipeline = gpu::EnsurePostPipeline(pass, platform::gfx::kLightCompositeSpv,
+                                             platform::gfx::kLightCompositeSpvLen,
+                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 7U, 2U);
+    auto cmd = gpu::AcquireCmd();
+    gpu::GPUTextureHandle wall, mask, gather, partial, normals;
+    auto* scene = gpu::EnsureFallbackTex(cmd, wall, {112, 112, 112, 255});
+    auto* floor = gpu::EnsureFallbackTex(cmd, mask, {0, 0, 0, 255});
+    auto* clear = gpu::EnsureFallbackTex(cmd, gather, {});
+    auto* blocked = gpu::EnsureFallbackTex(cmd, partial, {255, 0, 255, 255});
+    auto* normal = gpu::EnsureFallbackTex(cmd, normals, {128, 128, 255, 1});
+    auto* white = gpu::EnsureWhiteFallbackTex(cmd);
+    const bool ready = pipeline && out && scene && floor && clear && blocked && normal && white;
+    CHECK(ready);
+    if (!ready)
+    {
+        return;
+    }
+
+    gpu::PresentUbo ubo{
+        .src_w = 1, .src_h = 1, .dst_w = 1, .dst_h = 1, .preset = 1, .disp_h = 1, .disp_w = 1};
+    gpu::LightCompositeModUbo mod{};
+    mod.modern_params[1] = 1;
+    mod.depth_wet_params = {0, 1, 1, 1};
+    mod.view = {0.5F, 0.5F, 1, 1};
+    mod.key = {};
+    mod.local_ctrl = {2, 1, 0, 0};
+    mod.pos_zr[0] = {-4, 0, 1, 32};
+    mod.pos_zr[1] = {5, 0, 1, 32};
+    mod.linear_rgbi[0] = {1, 0, 0, 1};
+    mod.linear_rgbi[1] = {0, 0, 1, 1};
+    const auto render = [&](SDL_GPUTexture* visibility, int side)
+    {
+        auto* sampler = gpu::ActiveGPU().res.sampler.Get();
+        const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{scene, sampler},
+                                                                     {floor, sampler},
+                                                                     {scene, sampler},
+                                                                     {clear, sampler},
+                                                                     {normal, sampler},
+                                                                     {white, sampler},
+                                                                     {visibility, sampler}}};
+        gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), pipeline, out, true, {0, 0, side, side},
+                                    inputs, &ubo, sizeof(ubo), &mod, sizeof(mod));
+        std::array<std::uint8_t, 4 * sizeof(Pixel)> result{};
+        CHECK(gpu::DownloadTextureRegion(out, 0, 0, side, side, result.data()));
+        return std::bit_cast<std::array<Pixel, 4>>(result);
+    };
+    const auto sample = [&](SDL_GPUTexture* visibility) { return render(visibility, 1)[0]; };
+    const auto both = sample(white);
+    const auto blue = sample(blocked);
+    CHECK((blue[0] > 112 && blue[0] < both[0] && blue[2] == both[2]));
+    std::swap(mod.linear_rgbi[0], mod.linear_rgbi[1]);
+    const auto red = sample(blocked);
+    CHECK((red[2] > 112 && red[2] < both[2] && red[0] == both[0]));
+    mod.local_ctrl[1] = 0;
+    CHECK(sample(blocked) == both);
+    mod.local_ctrl[1] = 1;
+    mod.pos_zr[0][3] = 2;
+    CHECK(sample(blocked) == both);
+
+    // The mask ends halfway through a 2x2 derivative quad. Its covered column
+    // must keep the same highlight as the interior of a flat, glossy surface.
+    mod = {};
+    mod.mat_ground = {0.20F, 0.35F, 0, 0};
+    mod.gain_rim_ao[3] = 1;
+    mod.sun_dir_pad = {0, 0, 1, 0};
+    mod.modern_params = {1, 1, 0, 0};
+    mod.key = {0, 0, -1, 0};
+    ubo.preset = 0;
+    ubo.disp_h = 0;
+    ubo.disp_w = 0;
+    const auto interior = render(white, 2);
+    ubo.dst_w = 2;
+    const auto edge = render(white, 2);
+    CHECK(interior[0][0] > 112);
+    CHECK(edge[0] == interior[0]);
+    CHECK(edge[2] == interior[2]);
+    CHECK(edge[1][0] == 112);
+    CHECK(edge[3][0] == 112);
+    mod.key = {};
+    CHECK(render(white, 2)[0] == edge[1]);
+    CheckThinWallVisibility(clear);
+}
+
 void CheckDioramaLighting()
 {
     using namespace platform::gfx;
@@ -4321,6 +4603,7 @@ void CheckModernAtmosphereModes()
     }
     platform::gfx::SetFieldEffects({});
     CheckDioramaLighting();
+    CheckLightReceivers();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

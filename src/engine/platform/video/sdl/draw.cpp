@@ -145,7 +145,7 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, bool can
                      (run && run->generated ? kGeneratedTextureBit : 0U) | DioramaFragFlagBits());
     const std::uint32_t shader_flags =
         base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
-        AuthoredMaskFlags(run && run->authored_brightmap, canonical, dither_scale);
+        AuthoredMaskFlags(run && !run->emission.empty(), canonical, dither_scale);
     const FragUbo fubo{
         .set_mask = ActiveGPU().set_mask ? 1U : 0U,
         .check_mask = ActiveGPU().check_mask ? 1U : 0U,
@@ -263,7 +263,7 @@ void BindBlendPipeline(SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, P
 bool SameSamplerUniforms(const BatchTexRun* previous, const BatchTexRun& run) noexcept
 {
     return previous && previous->scale == run.scale &&
-           previous->authored_brightmap == run.authored_brightmap &&
+           previous->emission.data() == run.emission.data() &&
            previous->generated == run.generated &&
            SDL_RectsEqual(&previous->texel_rect, &run.texel_rect);
 }
@@ -487,7 +487,7 @@ Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* 
     Uint32 first = 0;
     for (const auto& run : gpu.batch.ActiveTexRuns())
     {
-        if (run.authored_brightmap)
+        if (!run.emission.empty())
         {
             gpu.present.pages[page].light_sources = true;
             EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
@@ -1202,12 +1202,11 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
         return;
     }
     // Keep tags within the semi-transparent range shared with the colour pass.
-    constexpr auto kRaisedEffect = kSemiAlpha + 1;
     constexpr auto kLightGradient = kSemiAlpha + 2;
     RecordLightSource();
     if (raised)
     {
-        SetLightTag(vertices, kRaisedEffect);
+        SetLightTag(vertices, RaisedEffectTag(ActiveGPU(), vertices.front()));
     }
     else if (IsLightGradient(vertices))
     {
@@ -1331,7 +1330,8 @@ void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, c
         gpu.present.scene_layer == psx::SceneLayer::World &&
         (is_semi || verts.front().a == kLightLampAlpha ||
          (verts.front().a == kLightRaisedAlpha &&
-          (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut))))
+          (verts.front().clut == kFlameClut || verts.front().clut == kBeaconClut ||
+           verts.front().clut == kEnamelClut))))
     {
         QueueFixture(gpu, verts, verts.front().a == kLightLampAlpha);
     }
@@ -2578,6 +2578,7 @@ extern "C"
         auto& motion = ActiveGPU().motion_state.motion;
         motion.sources = {};
         motion.pending_preproj = {};
+        motion.pending_sprite_depth = 0.0F;
         motion.owner_part = 0;
         const auto code = static_cast<std::uint8_t>((packets[0] >> kTopByteShift) & kByteMask);
         if ((code & kPrimLineFlag) == 0 && (code & kPrimTriangle) != 0)

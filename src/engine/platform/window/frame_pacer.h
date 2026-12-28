@@ -81,7 +81,6 @@ private:
                        std::int64_t vblank_ns) const noexcept;
     void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                           std::int64_t vblank_ns);
-    void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
     std::chrono::steady_clock::time_point
     PresentFrame(gfx::IHostVideo& video, const PacedPlan& plan, bool flush,
                  std::chrono::steady_clock::time_point present_start);

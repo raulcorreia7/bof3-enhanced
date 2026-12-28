@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -434,13 +435,59 @@ void StartStageWeather(int slot, int x, int y)
     AnchorFieldActor(actor, x, y);
 }
 
-void SpawnNpcActor(std::size_t npc_index, int slot, const layout::DevRoomNpcSpec& spec)
+// Scripted opponents inherit their scene and palette from a type 7 field
+// actor at the formation position. Wild enemies carry their own scene ID.
+std::optional<u8> ExhibitRole(const DevRoomNpcSpec& spec)
 {
-    Actor& actor = g_Actors[slot];
-    actor = {};
+    const auto& choice = spec.choices.back();
+    if (choice.action != runtime::DevRoomNpcAction::FightBoss || choice.param < 1 ||
+        choice.param >= BATTLE_ENC_COUNT)
+    {
+        return {};
+    }
+    const auto group = s_BattleEncounters[choice.param].enemy_group;
+    if (group >= kDevFormationSlots)
+    {
+        return {};
+    }
+    const auto& enemies = ENCOUNTER_FORMATIONS[group].enemies;
+    const auto found = std::ranges::find(enemies, spec.enemy_slot);
+    if (found == std::end(enemies))
+    {
+        return {};
+    }
+    return static_cast<u8>(found - std::begin(enemies));
+}
+
+u16 SanctuaryScene(const DevRoomNpcSpec& spec)
+{
+    if (spec.enemy_slot < 0)
+    {
+        return spec.scene_id;
+    }
+    if (spec.enemy_slot >= ENCOUNTER_ENEMY_COUNT)
+    {
+        return 0;
+    }
+    if (const auto role = ExhibitRole(spec))
+    {
+        const auto scene = Runtime().chamber_cast[*role].scene;
+        if (scene != 0)
+        {
+            return scene;
+        }
+    }
+    const auto scene = ENCOUNTER_ENEMIES[spec.enemy_slot].scene_id;
+    return scene == std::numeric_limits<u16>::max() ? 0 : scene;
+}
+
+bool SelectNpcPose(Actor& actor, const layout::DevRoomNpcSpec& spec)
+{
     auto* saved = g_Self;
     g_Self = reinterpret_cast<Self*>(&actor);
-    const bool found = !Area_SceneSelectRecord(spec.scene_id) && ValidPose(actor, spec.animation);
+    const auto scene = SanctuaryScene(spec);
+    const bool found =
+        scene != 0 && !Area_SceneSelectRecord(scene) && ValidPose(actor, spec.animation);
     if (found)
     {
         Script_Select(spec.animation);
@@ -448,10 +495,16 @@ void SpawnNpcActor(std::size_t npc_index, int slot, const layout::DevRoomNpcSpec
     g_Self = saved;
     if (!found)
     {
-        core::Log::Warn("dev", "Unavailable Sanctuary scene {} for {}", spec.scene_id, spec.name);
-        return;
+        core::Log::Warn("dev", "Unavailable Sanctuary scene {} for {}", scene, spec.name);
+        return false;
     }
-    AnchorFieldActor(actor, spec.x, spec.y);
+    return true;
+}
+
+void InstallNpc(std::size_t npc_index, int slot, const DevRoomNpcSpec& spec, const Actor& actor)
+{
+    g_Actors[slot] = actor;
+    AnchorFieldActor(g_Actors[slot], spec.x, spec.y);
     s_spawned_npc_actors[npc_index] = slot;
 }
 
@@ -459,9 +512,24 @@ void UpdateNpcFacing(int slot, const DevRoomNpcSpec& spec, int px, int py)
 {
     Actor& actor = g_Actors[slot];
     const int dx = px - spec.x, dy = py - spec.y;
-    if (std::abs(dx) <= kNpcInteractRadius && std::abs(dy) <= kNpcInteractRadius && dx != dy)
+    if (spec.enemy_slot >= 0)
+    {
+        // A gallery pose faces the doorway. It must not flip as a visitor passes the plinth.
+        actor.mirror = spec.x > kHubX;
+        return;
+    }
+    const bool near = std::abs(dx) <= kNpcInteractRadius && std::abs(dy) <= kNpcInteractRadius;
+    if (near && dx != dy)
     {
         actor.mirror = dx < dy;
+    }
+    const auto pose = near && spec.greeting_pose ? spec.greeting_pose : spec.animation;
+    if (actor.script_record != pose && ValidPose(actor, pose))
+    {
+        auto* saved = g_Self;
+        g_Self = reinterpret_cast<Self*>(&actor);
+        Script_Select(pose);
+        g_Self = saved;
     }
 }
 
@@ -473,15 +541,16 @@ void SpawnRoomNpcs(int room_id)
     for (std::size_t i = 0; i < layout::SanctuaryNpcs().size() && next_actor < ACTOR_COUNT; ++i)
     {
         const layout::DevRoomNpcSpec& spec = layout::SanctuaryNpcs()[i];
-        if (spec.room_id == room_id)
+        if (spec.room_id == room_id && !IsLectern(spec))
         {
             while (next_actor < ACTOR_COUNT && ACTOR_IN_USE(g_Actors[next_actor]))
             {
                 ++next_actor;
             }
-            if (next_actor < ACTOR_COUNT)
+            Actor actor{};
+            if (next_actor < ACTOR_COUNT && SelectNpcPose(actor, spec))
             {
-                SpawnNpcActor(i, next_actor++, spec);
+                InstallNpc(i, next_actor++, spec, actor);
             }
         }
     }
@@ -592,8 +661,8 @@ bool EnterSubRoomInPlaceImpl(int room_id, int wing_index, layout::GridPoint retu
     {
         return false;
     }
-    if (!RebuildActiveWorldRoomMapImpl(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY,
-                                       layout::kFacingNorth))
+    const auto entry = layout::SanctuaryArrival(room_id);
+    if (!RebuildActiveWorldRoomMapImpl(entry.x, entry.y, layout::kFacingNorth))
     {
         ResetWorldRoomState();
         return false;
@@ -766,6 +835,25 @@ void UpdateWorldRoomStationsImpl()
 
 // Area 190 has only a handful of stock descriptors. The empty object,
 // opcode and cell lists share a zero terminator beyond the new tile faces.
+// The Sanctuary owns this field bank only while its custom cell map is
+// installed. Use ordinary indexed terrain so palette fades, rotation, saves
+// and replacement packs follow the same path as the disc tiles.
+static void InstallSanctuaryTrim(int room)
+{
+    constexpr auto slot = 3 + kGlassPalette;
+    constexpr int kPageLeft = 448;
+    constexpr int kPageTop = 256;
+    static_assert(slot < StageWeather::kPalette && kEnamels.size() <= AREA_PALETTE_COLORS);
+    std::ranges::fill(g_AreaPaletteArena[slot], 0);
+    std::ranges::copy(kEnamels, g_AreaPaletteArena[slot]);
+    GFX_PaletteCopy(slot);
+    const auto pixels = MakeTrimSheet(RoomGlass(room));
+    std::array<u32, sizeof(pixels) / sizeof(u32)> words{};
+    std::memcpy(words.data(), pixels.data(), sizeof(pixels));
+    RECT rect{kPageLeft, kPageTop + kLampCell, kTrimWidth / 2, kTrimHeight};
+    LoadImage(&rect, words.data());
+}
+
 bool PrepareWorldRoomMapImpl()
 {
     auto& bundle = g_AreaMapBundle;
@@ -789,6 +877,7 @@ bool PrepareWorldRoomMapImpl()
         core::Log::Warn("dev", "Missing Sanctuary field art for room {}", room);
         return false;
     }
+    InstallSanctuaryTrim(room);
     auto* base = AREA_MAP_BYTES;
     bundle.object_list_28 = bundle.cell_record_offset = bundle.record_list_offset =
         bundle.opcode_list_offset = terminator / sizeof(u32);
@@ -815,7 +904,11 @@ bool PrepareWorldRoomMapImpl()
         codes[i] = (tile == 0 || height != 0) ? AREA_CELL_SOLID : AREA_CELL_OPEN;
         std::memset(base + kDevWorldCornerHeightOffset + i * kDevWorldCornerHeightStride, height,
                     kDevWorldCornerHeightStride);
-        grid[i] = tile * kFaceStride;
+        // The unoccupied cells frame the diorama even in very wide views.
+        // They remain solid at ground level, outside the room and station graph.
+        const bool stud = (i % kMapWidth) % 4 == 0 && (i / kMapWidth) % 4 == 0;
+        const auto surface = tile != 0 ? tile : (stud ? kTileStud : kTileVault);
+        grid[i] = surface * kFaceStride;
     }
     Runtime().state.map_state = layout::MapBuildState::Ready;
     Runtime().registry_dirty = false;
@@ -893,8 +986,8 @@ void AppendGrandHallDoorways(runtime::DevRoomHUDSnapshot& out, int px, int py, i
         dst.is_return = false;
         dst.is_retail_preview = dw.is_retail_preview;
         CopyText(dst.label, sizeof(dst.label), dw.label);
-        const char* detail = dw.is_retail_preview ? "Step in for retail warp preview"
-                                                  : "Step in to enter content room";
+        const auto* room = layout::FindRoomSpec(dw.target_room_id);
+        const char* detail = room ? room->subtitle : "Step through the door";
         RecordNearbyHUDPrompt(out, px, py, dw.pos.x, dw.pos.y, dw.label, detail, -1, best_dist_sq);
     }
 }
@@ -986,6 +1079,37 @@ void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, in
         CopyText(out.room_name, sizeof(out.room_name), spec->name);
         CopyText(out.room_subtitle, sizeof(out.room_subtitle), spec->subtitle);
         AppendSubRoomBuiltInStations(out, *spec, px, py, best_dist_sq);
+        for (const auto& npc : SanctuaryNpcs())
+        {
+            if (npc.room_id != room_id)
+            {
+                continue;
+            }
+            if (IsLectern(npc) && out.station_count < runtime::kDevRoomMaxHUDStations)
+            {
+                auto& marker = out.stations[out.station_count];
+                marker.x = npc.x;
+                marker.y = npc.y;
+                marker.room = npc.workbench_room;
+                CopyText(marker.label, sizeof(marker.label), npc.name);
+                CopyText(marker.detail, sizeof(marker.detail), npc.greeting);
+                RecordNearbyHUDStation(out, marker, px, py, best_dist_sq);
+                ++out.station_count;
+            }
+            if (npc.enemy_slot < 0 || out.doorway_count >= runtime::kDevRoomMaxHUDDoorways)
+            {
+                continue;
+            }
+            const auto entrance = ChamberDoor(npc);
+            auto& marker = out.doorways[out.doorway_count++];
+            marker.x = entrance.x;
+            marker.y = entrance.y;
+            marker.target_room_id = room_id;
+            marker.accent_rgba = spec->accent_rgba;
+            CopyText(marker.label, sizeof(marker.label), npc.name);
+            RecordNearbyHUDPrompt(out, px, py, entrance.x, entrance.y, npc.name,
+                                  "Walk in to inspect or challenge", -1, best_dist_sq);
+        }
     }
     else if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(room_id); custom != nullptr)
     {
@@ -1219,9 +1343,10 @@ bool ChallengeSanctuaryBoss(int encounter, int area)
         return false;
     }
     const auto& battle = s_BattleEncounters[encounter];
-    const auto& group = ENCOUNTER_FORMATIONS[battle.enemy_group];
-    const auto index = std::ranges::find(group.enemies, npc.enemy_slot);
-    if (index == std::end(group.enemies))
+    const auto role = ExhibitRole(npc);
+    // A missing disc pose must leave the party and room intact for the regular preview route.
+    Actor actor{};
+    if (!role || !SelectNpcPose(actor, npc))
     {
         return false;
     }
@@ -1229,10 +1354,10 @@ bool ChallengeSanctuaryBoss(int encounter, int area)
     npc.x = kHubX + delta.x;
     npc.y = kHubY + delta.y;
     StageSanctuaryArena();
-    SpawnNpcActor(static_cast<std::size_t>(it - npcs.begin()), 0, npc);
+    InstallNpc(static_cast<std::size_t>(it - npcs.begin()), 0, npc, actor);
     constexpr u8 kBattleEntryType = 7;
     g_Actors[0].vars[3] = kBattleEntryType;
-    g_Actors[0].fish_row = static_cast<u8>(index - std::begin(group.enemies));
+    g_Actors[0].fish_row = *role;
     const auto& leader = g_Game.members[0].pos;
     Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, encounter);
     Game_BattleStartScripted(static_cast<u8>(encounter));

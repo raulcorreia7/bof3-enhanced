@@ -88,6 +88,15 @@ namespace layout = bof3::detail;
 static_assert(
     []
     {
+        int previous = -1;
+        for (const auto& view : kFieldViews)
+        {
+            if (view.area <= previous || view.area >= AREA_COUNT || view.x < 0 || view.y < 0)
+            {
+                return false;
+            }
+            previous = view.area;
+        }
         int index = 1;
         for (const auto& fight : kDevScriptedEncounters)
         {
@@ -302,6 +311,8 @@ bool InstallFieldArt(int area, bool actors, std::size_t min_rows = 1)
         std::memcpy(MEM_PTR(u8, PSX_ARENA_ENCOUNTER), art.encounter.data(), art.encounter.size());
         g_Scripts = AREA_SCRIPT_TABLE;
         Runtime().scene_script_bytes = art.scripts.size();
+        Runtime().chamber_cast =
+            FieldBattleEntries(*FieldDisc(), static_cast<unsigned>(area), part(kFieldSetupProgram));
     }
     UploadFieldSheet(art, actors);
     return true;
@@ -1624,78 +1635,12 @@ void PrepareScriptedActors(int encounter, const BattleEntries& entries)
     core::Log::Info("dev", "Staged {} actor(s) for scripted encounter {}", created, encounter);
 }
 
-struct FieldView
-{
-    int area;
-    int x;
-    int y;
-    bool scene = false;
-};
-
-// One archive often holds unrelated interiors or a cinematic backdrop.
-// Prefer the story entrance or a nearby clearing with an unobstructed view of the party.
-constexpr FieldView kFieldViews[]{
-    {AREA_ID_DAUNA_MINE_INTRO, 62, 5, true},
-    {AREA_ID_CEDAR_WOODS_HOUSE, 81, 8},
-    {AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE, 79, 5},
-    {AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER, 81, 8},
-    {AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER, 34, 17},
-    {AREA_ID_FARM, 36, 33},
-    {AREA_ID_FARM_BEFORE_NUE, 15, 31},
-    {AREA_ID_NO_TEXT_25, 11, 90, true},
-    {AREA_ID_MCNEIL_MANOR, 34, 38},
-    {AREA_ID_MCNEIL_MANOR_ROOF, 56, 7},
-    {AREA_ID_TITLE_INTRO, 4, 36, true},
-    {AREA_ID_NO_SCRIPT_36, 20, 24},
-    {AREA_ID_WYNDIA_LOWER, 45, 40},
-    {AREA_ID_MOMO_TOWER_OUTSIDE, 30, 36},
-    {AREA_ID_MOMO_TOWER_TOP, 71, 43},
-    {AREA_ID_WYNDIA_HONEY_BALCONY, 113, 9},
-    {AREA_ID_PLANT, 68, 33},
-    {AREA_ID_MOUNT_MYRNEG, 23, 31},
-    {AREA_ID_CAMP_BEFORE_ANGEL_TOWER, 21, 22},
-    {AREA_ID_WYNDIAN_CATACOMBS, 23, 27},
-    {AREA_ID_DURANDAL, 24, 19},
-    {AREA_ID_BANDIT_HIDEOUT, 30, 20},
-    {AREA_ID_STEEL_BEACH, 25, 24},
-    {AREA_ID_CHECKPOINT_BRIDGE, 47, 83},
-    {AREA_ID_CONTEST_FIRST_FIGHT, 195, 14},
-    {AREA_ID_CONTEST_GARR_FIGHT, 198, 15},
-    {AREA_ID_CONTEST_EMITAI_FIGHT, 197, 14},
-    {AREA_ID_ANGEL_TOWER_LOWER, 13, 60},
-    // The sea is traversable by boat, so the grid center is not a walking entrance.
-    {AREA_ID_RHAPALA_WORLD_MAP, 49, 46},
-    {AREA_ID_URKAN_TAPA_WORLD_MAP, 53, 35},
-    {AREA_ID_CAMP_ANGEL_TOWER, 21, 22},
-    {AREA_ID_SCRAMASAX_WOODS, 29, 37},
-    {AREA_ID_BEFORE_MOUNT_GLAUS, 43, 36},
-    {AREA_ID_BEFORE_MOUNT_GLAUS_BEFORE_NUE, 43, 36},
-    {AREA_ID_MOUNT_ZUBLO_EARLY, 41, 78},
-    {AREA_ID_TIDAL_CAVES_INNER_TIDAL, 26, 39},
-    {AREA_ID_YGGDRASIL_KOMBINAT, 33, 17},
-    {AREA_ID_PARCH, 18, 34},
-    {AREA_ID_BOAT_FROM_JUNK_TOWN, 83, 27},
-    {AREA_ID_BOAT_AFTER_BLACK_SHIP, 36, 30},
-    {AREA_ID_BLACK_SHIP_NO_TEXT, 130, 11},
-    {AREA_ID_FACTORY_OUTSIDE_SECOND, 30, 18},
-    {AREA_ID_FACTORY_BLOCK_ROOM, 80, 24},
-    {AREA_ID_COLONY_OUTSIDE, 63, 94},
-    {AREA_ID_OASIS, 59, 54},
-    {AREA_ID_CAER_XHAN_HONEY_ROOM, 75, 33},
-    {AREA_ID_CAER_XHAN_LIFT_AREA, 10, 25},
-    {AREA_ID_KOMBINAT, 42, 46},
-    {AREA_ID_BOSS_LOOKALIKE_SAMPLE_7, 34, 12},
-    {AREA_ID_MYRIA_STATION_MAIN_HALL, 50, 16},
-    {AREA_ID_MYRIA_STATION_WORKERS, 40, 99},
-    {AREA_ID_LOOP_ELEVATOR, 4, 10, true},
-    {AREA_ID_MYRIA_STATION_MYRIA_FIGHT, 22, 18},
-};
-
 } // namespace
 
-void PlacePreviewParty()
+void PlacePartyForWarp()
 {
-    if (g_GameAreaId == AREA_ID_ZIG_BOAT_ARRIVAL)
+    const bool staged = Runtime().pending.stage_preview;
+    if (staged && g_GameAreaId == AREA_ID_ZIG_BOAT_ARRIVAL)
     {
         // The script supplies the ship and passenger positions.
         return;
@@ -1704,7 +1649,7 @@ void PlacePreviewParty()
     const int height = g_AreaMapBundle.height;
     const auto* view = std::ranges::find(kFieldViews, g_GameAreaId, &FieldView::area);
     GridPoint anchor{width / 2, height / 2};
-    if (view != std::end(kFieldViews))
+    if (view != std::end(kFieldViews) && (staged || !view->scene))
     {
         anchor = {view->x, view->y};
     }
@@ -1722,7 +1667,7 @@ void PlacePreviewParty()
         return Area_HeightRead(center(x), center(y));
     };
     const int count = std::clamp<int>(g_Game.party_size, 1, PARTY_SLOT_COUNT);
-    const bool cinematic = view != std::end(kFieldViews) && view->scene;
+    const bool cinematic = staged && view != std::end(kFieldViews) && view->scene;
     const auto line =
         cinematic ? FieldLine{} : ResolveFieldLine(anchor, width, height, count, floor);
     if (line.lead.x >= 0)

@@ -40,6 +40,19 @@ public float effectGain(PsxVertOut v, uint page, int tag, int activeLuminous, in
     }
     if (!battle)
     {
+        // Six tiles form the rotating prism in the Plant. The glass itself
+        // supplies the variation, so a second oscillation would beat against it.
+        if (tag == 129 && (fragUbo.fragCtrl.z & 16u) != 0u &&
+            fragUbo.texScaleRect.x == kPlantAtlas && page == 0xb5u && v.clut == 0x79c0u)
+        {
+            int2 cell = v.uvBounds.xy;
+            if (all(v.uvBounds.zw == cell + 15) && all((cell & 15) == 0) &&
+                cell.x >= 0 && cell.x <= 32 && cell.y >= 224 && cell.y <= 240)
+            {
+                color *= float3(0.82, 0.65, 1.0);
+                return 0.28 * smoothstep(0.12, 0.58, peak);
+            }
+        }
         // Plant sparks share a palette with the crystal but use a single radial cell.
         if (page == 0x3bu && v.clut == 0x78c5u && all(v.uvBounds == int4(224, 48, 255, 79)))
             return 0.72 * smoothstep(0.12, 0.48, peak);
@@ -110,6 +123,9 @@ static const int kMarketAtlas = 9;
 static const int kLockAtlas = 10;
 static const int kBridgeAtlas = 11;
 static const int kTidalAtlas = 12;
+static const int kSanctuaryAtlas = 13;
+static const int kPlantAtlas = 14;
+static const int kWyndiaAtlas = 15;
 
 float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
 {
@@ -130,7 +146,25 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
         if (heat > 0.01)
             return float3(1.0, 0.38, 0.08) * (threshold + (volcano ? 0.09 : 0.14) * heat);
     }
-    if (atlas == kStationAtlas)
+    // Only the four glass ramps reach full intensity. Brass, carved
+    // borders and full-colour character cells must never become lamps.
+    if (atlas == kSanctuaryAtlas && page == 0x97u && v.clut == 0x7ac0u &&
+        all(b.zw - b.xy == 15) && ((b.y == 192 && b.x < 192) || (b.y == 208 && b.x < 144)))
+    {
+        float peak = max(pigment.r, max(pigment.g, pigment.b));
+        float hot = smoothstep(0.885, 0.97, peak);
+        if (hot > 0.01)
+        {
+            bool pillar = b.y == 192 && b.x < 64;
+            // Each return seal is one continuous source. A glint per tile
+            // would leave seams across its nine ground cells.
+            float glow = (pillar ? 0.22 : 0.095) * hot;
+            if (pillar)
+                glow *= 0.97 + 0.03 * sin(float(fragUbo.fragCtrl.w) * 0.073);
+            return pigment * ((threshold + glow) / peak);
+        }
+    }
+    if (atlas == kStationAtlas || atlas == kSanctuaryAtlas)
     {
         bool rail = page == 0x97u && v.clut == 0x79c0u && all(b == int4(0, 112, 15, 127));
         bool column = page == 0x99u && v.clut == 0x7a80u && b.x == 64 &&
@@ -232,6 +266,17 @@ public void applyFieldSources(PsxVertOut v, uint pageKey, float tag, bool transi
         // frame overwrites the mask and only exposed panes reach the room.
         additive = true;
         color = float3(0.77, 0.65, 0.46);
+        return;
+    }
+    if (details && fragUbo.texScaleRect.y == 0 && fragUbo.texScaleRect.x == kWyndiaAtlas &&
+        pageKey == 0x9bu && v.clut == 0x7b00u && int(round(tag)) == 128 &&
+        all(v.uvBounds == int4(128, 232, 143, 255)))
+    {
+        // Only the wick is hot. Keep the gold base and the tabletop as receivers.
+        float tip = 1.0 - smoothstep(239.0, 243.0, float(resolved.y));
+        float hot = smoothstep(0.66, 0.94, pigment.r) * smoothstep(0.22, 0.52, pigment.g);
+        additive = true;
+        color = wickLight(pigment, hot, float3(1.0, 0.55, 0.21), 0.95 * tip);
         return;
     }
     // The camp lantern uses an averaged sprite, with the flame on a dedicated atlas cell.

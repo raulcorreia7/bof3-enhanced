@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -147,7 +148,7 @@ extern "C"
         u8 buffer;
         u16 pose;
         u16 decal_slot;
-        psx::DecalScroll scroll;
+        psx::FieldProjection projection;
         unsigned first_part;
         unsigned part_count;
         SpriteSample sample;
@@ -538,14 +539,42 @@ extern "C"
     constexpr u32 kDecalOwner = 2U;
     static_assert(DECOMP_CELL_STORAGE <= UINT16_MAX);
 
-    static u32 OwnerPlacement(const FieldOwner& owner)
+    // Unanchored billboards use the placement word for the original view depth.
+    constexpr u32 kMapSpriteOwner = 4U;
+
+    static bool MapCommandAddress(u32 address)
+    {
+        return address >= PSX_ARENA_MAP_BUNDLE && address <= PSX_ARENA_AREA_PANEL - sizeof(u32);
+    }
+
+    static bool ValidSpriteDepth(float depth)
+    {
+        return depth > 0.0F && depth <= static_cast<float>(UINT16_MAX);
+    }
+
+    struct OwnerPlacement
+    {
+        u32 value;
+        u32 flags;
+    };
+
+    static OwnerPlacement EncodePlacement(const FieldOwner& owner)
     {
         if (owner.decal_slot)
         {
-            return owner.decal_slot | (static_cast<u32>(owner.scroll.phase) << kHalfWordBits) |
-                   (static_cast<u32>(owner.scroll.step) << (kHalfWordBits + BYTE_WIDTH));
+            const u32 phase = static_cast<u32>(owner.projection.phase) << kHalfWordBits;
+            const u32 step = static_cast<u32>(owner.projection.step)
+                             << (kHalfWordBits + BYTE_WIDTH);
+            return {owner.decal_slot | phase | step, kDecalOwner};
         }
-        return (u16)owner.anchor[0] | ((u32)(u16)owner.anchor[1] << kHalfWordBits);
+        if (owner.projection.sprite_depth > 0.0F)
+        {
+            return {std::bit_cast<u32>(owner.projection.sprite_depth), kMapSpriteOwner};
+        }
+        const u32 anchor = static_cast<u16>(owner.anchor[0]) |
+                           (static_cast<u32>(owner.anchor[1]) << kHalfWordBits);
+        const u32 edges = owner.anchored ? owner.part_count << BYTE_WIDTH : 0U;
+        return {anchor, owner.anchored | edges | (static_cast<u32>(owner.pose) << kHalfWordBits)};
     }
 
     size_t CaptureOwners(u8* out)
@@ -562,16 +591,13 @@ extern "C"
             for (unsigned i = 0; i < s_field_owner_count; ++i)
             {
                 const FieldOwner* owner = &s_field_owners[i];
+                const auto placement = EncodePlacement(*owner);
                 const u32 words[kOwnerWords] = {
                     (u32)((uintptr_t)owner->begin - base),
                     (u32)((uintptr_t)owner->end - base),
                     owner->address,
-                    OwnerPlacement(*owner),
-                    owner->decal_slot
-                        ? kDecalOwner
-                        : owner->anchored |
-                              (owner->anchored ? owner->part_count << BYTE_WIDTH : 0U) |
-                              (static_cast<u32>(owner->pose) << kHalfWordBits),
+                    placement.value,
+                    placement.flags,
                 };
                 memcpy(out + sizeof(header) + (static_cast<size_t>(i) * kOwnerBytes), words,
                        sizeof(words));
@@ -606,6 +632,14 @@ extern "C"
                 const auto slot = static_cast<u16>(words[kOwnerAnchorWord]);
                 if (words[2] || slot == 0U || slot >= DECOMP_CELL_STORAGE ||
                     words[1] - words[0] != sizeof(POLY_FT4))
+                {
+                    return false;
+                }
+            }
+            else if (flags == kMapSpriteOwner)
+            {
+                if (!MapCommandAddress(words[2]) || words[1] - words[0] != sizeof(POLY_FT4) ||
+                    !ValidSpriteDepth(std::bit_cast<float>(words[kOwnerAnchorWord])))
                 {
                     return false;
                 }
@@ -716,6 +750,16 @@ extern "C"
             memcpy(words, data + static_cast<size_t>(i) * kOwnerBytes, sizeof(words));
             const auto placement = words[kOwnerAnchorWord];
             const bool decal = words[kOwnerFlagsWord] == kDecalOwner;
+            psx::FieldProjection projection{};
+            if (decal)
+            {
+                projection.phase = static_cast<u8>(placement >> kHalfWordBits);
+                projection.step = static_cast<u8>(placement >> (kHalfWordBits + BYTE_WIDTH));
+            }
+            else if (words[kOwnerFlagsWord] == kMapSpriteOwner)
+            {
+                projection.sprite_depth = std::bit_cast<float>(placement);
+            }
             s_field_owners[i] = (FieldOwner){
                 .begin = base + words[0],
                 .end = base + words[1],
@@ -732,8 +776,7 @@ extern "C"
                 .buffer = (u8)(words[0] / kPrimPageBytes),
                 .pose = static_cast<u16>(words[kOwnerFlagsWord] >> kHalfWordBits),
                 .decal_slot = static_cast<u16>(decal ? placement : 0U),
-                .scroll = {static_cast<u8>(placement >> kHalfWordBits),
-                           static_cast<u8>(placement >> (kHalfWordBits + BYTE_WIDTH))},
+                .projection = projection,
                 .first_part = s_edge_count,
                 .part_count = OwnerEdges(words[kOwnerFlagsWord]),
                 .sample = {},
@@ -807,7 +850,7 @@ extern "C"
         entry->anchored = (u8)anchored;
         entry->pose = 0;
         entry->decal_slot = 0;
-        entry->scroll = {};
+        entry->projection = {};
         entry->buffer = g_GfxBufferIndex;
         entry->first_part = s_part_count;
         entry->part_count = 0;
@@ -982,8 +1025,8 @@ extern "C"
         }
         auto& owner = s_field_owners[s_field_owner_count];
         owner.decal_slot = static_cast<u16>(slot);
-        owner.scroll = {static_cast<u8>(scroll >> BYTE_WIDTH),
-                        static_cast<u8>(drift >> BYTE_WIDTH)};
+        owner.projection = {static_cast<u8>(scroll >> BYTE_WIDTH),
+                            static_cast<u8>(drift >> BYTE_WIDTH)};
     }
 
     // The automatic scale depends on view depth and is only final after
@@ -1023,6 +1066,30 @@ extern "C"
     }
 
     // NOLINTNEXTLINE(readability-identifier-naming)
+    // Area_SceneDrawSprite writes one camera-space point to the scratchpad.
+    // The guest expands it to a screen rectangle. Retain the depth for lights
+    // without classifying the sprite as a perspective-mapped terrain polygon.
+    static void CaptureMapSprite(FieldOwner& owner)
+    {
+        if (owner.part_count != 0 || owner.end - owner.begin != sizeof(POLY_FT4) ||
+            !MapCommandAddress(owner.address))
+        {
+            return;
+        }
+        const auto handler = MEM_PTR(u8, owner.address)[3];
+        if (handler >= AREA_CELL_DRAW_HANDLER_COUNT ||
+            g_AreaCellDrawHandlers[handler] != Area_SceneDrawSprite)
+        {
+            return;
+        }
+        const void* screen = &g_ScratchPad.screen;
+        PreciseVertex center{};
+        if (psx::FindProjectedVertices(&screen, 1, &center) && ValidSpriteDepth(center.depth))
+        {
+            owner.projection.sprite_depth = center.depth;
+        }
+    }
+
     void Port_EndFieldDraw(void)
     {
         if (!s_field_owner_open)
@@ -1033,6 +1100,7 @@ extern "C"
         if (owner.begin != g_GfxPrimCursor)
         {
             owner.end = g_GfxPrimCursor;
+            CaptureMapSprite(owner);
             if (s_scaled_actor)
             {
                 CaptureScaledCells(owner, *s_scaled_actor);
@@ -1256,15 +1324,20 @@ extern "C"
         return result;
     }
 
-    static const PreciseVertex* LookupDecal(const void* packet, psx::DecalScroll& scroll)
+    static const PreciseVertex* LookupFieldProjection(const void* packet,
+                                                      psx::FieldProjection& projection)
     {
         const auto* owner = FindFieldOwner(static_cast<const u8*>(packet));
-        if (!owner || !owner->decal_slot || owner->begin + offsetof(POLY_FT4, r0) != packet ||
+        if (!owner || owner->begin + offsetof(POLY_FT4, r0) != packet ||
             owner->end - owner->begin != sizeof(POLY_FT4))
         {
             return nullptr;
         }
-        scroll = owner->scroll;
+        projection = owner->projection;
+        if (!owner->decal_slot)
+        {
+            return nullptr;
+        }
         return s_surfaces[owner->decal_slot][owner->buffer].corners;
     }
 
@@ -1450,7 +1523,7 @@ extern "C"
 
 void bof3::RegisterFieldOwners() noexcept
 {
-    psx::SetProjectionHooks({&RecordSurface, &LookupSurface, &LookupDecal});
+    psx::SetProjectionHooks({&RecordSurface, &LookupSurface, &LookupFieldProjection});
     const psx::SceneOwnerHooks owners{
         .raised = &RaisedSurface,
         .battle_role = &BattleCombatantRole,

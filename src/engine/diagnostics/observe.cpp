@@ -228,7 +228,7 @@ void OpenFrametimeLog(core::memory::UniqueFile& stream, const std::filesystem::p
     }
     std::fputs("vblank,presented,vblanks,total_ms,present_interval_ms,sim_ms,input_step_ms,"
                "draw_ms,present_ms,pace_ms,audio_fill_ms,audio_underruns,audio_overflows,"
-               "batches,triangles,hazards\n",
+               "batches,triangles,hazards,host_presented\n",
                stream.get());
 }
 
@@ -239,14 +239,14 @@ void WriteFrametimeRow(std::FILE* stream, std::int64_t vblank, bool presented,
     {
         return;
     }
-    std::fprintf(stream, "%lld,%d,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%u,%u,%u\n",
+    std::fprintf(stream, "%lld,%d,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u,%u,%u,%u,%u,%d\n",
                  static_cast<long long>(vblank), presented ? 1 : 0, sample.vblanks,
                  static_cast<double>(sample.total_ms), present_interval_ms,
                  static_cast<double>(sample.sim_ms), static_cast<double>(sample.input_step_ms),
                  static_cast<double>(sample.gpu_ms), static_cast<double>(sample.present_ms),
                  static_cast<double>(sample.pace_ms), static_cast<double>(sample.audio_fill_ms),
                  sample.audio_underruns, sample.audio_overflows, sample.gpu_batches,
-                 sample.gpu_tris, sample.gpu_hazards);
+                 sample.gpu_tris, sample.gpu_hazards, sample.presented ? 1 : 0);
 }
 } // namespace
 
@@ -439,12 +439,10 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
 
 void SessionObserver::OnTick(const FrameSample& sample, bool presented)
 {
-    if (!m_impl || m_impl->frametime == nullptr || sample.vblanks == 0U)
+    if (!m_impl || m_impl->frametime == nullptr)
     {
         return;
     }
-    ++m_impl->frametime->vblanks_per_tick[sample.vblanks];
-    m_impl->frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
     double present_interval_ms = 0.0;
     if (sample.presented)
     {
@@ -453,6 +451,18 @@ void SessionObserver::OnTick(const FrameSample& sample, bool presented)
         ++m_impl->frametime->host_presents;
         m_impl->frametime->host_wall_ms += sample.total_ms;
     }
+    // Display-only interpolation contributes wall time but advances no guest counters.
+    if (sample.vblanks == 0U)
+    {
+        if (sample.presented)
+        {
+            WriteFrametimeRow(m_impl->frametime_stream.get(), m_impl->vblank.load(), false, sample,
+                              0.0);
+        }
+        return;
+    }
+    ++m_impl->frametime->vblanks_per_tick[sample.vblanks];
+    m_impl->frametime->sim_ms_per_vblank.Push(sample.sim_ms / static_cast<double>(sample.vblanks));
     auto& audio = *m_impl->frametime;
     audio.audio_fill_min_ms = audio.audio_fill_min_ms < 0.0F
                                   ? sample.audio_fill_ms

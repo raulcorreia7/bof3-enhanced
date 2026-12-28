@@ -577,6 +577,8 @@ unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
 /// Set the virtual drawable before the first headless frame. A zero size selects raw capture.
 void SetHeadlessPresentationSize(int width, int height);
+/// Request the final SDR image on every offscreen present. Fails without a GPU target.
+[[nodiscard]] bool StartOffscreenPresentation(int width, int height);
 unsigned char* AllocCapturedPresentFrame(int width, int height);
 
 void SetOverlayHooks(IOverlayHooks* hooks);

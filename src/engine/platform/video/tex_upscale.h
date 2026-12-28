@@ -2,6 +2,7 @@
 
 #include "engine/platform/api/video_types.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -19,6 +20,33 @@ struct TexWindowParams
     int origin_v = 0;
     bool active = false;
 };
+
+namespace detail
+{
+// Every MMPX pass doubles both axes. With an odd number of passes left the destination
+// holds the result, so one half-size scratch image suffices for both backends.
+template <class Pass>
+[[nodiscard]] bool RunMmpxPasses(int width, int height, int scale, TexWindowParams window,
+                                 Pass pass)
+{
+    if (scale < 2 || !std::has_single_bit(static_cast<unsigned>(scale)))
+    {
+        return false;
+    }
+    for (int level = std::countr_zero(static_cast<unsigned>(scale)); level > 0; --level)
+    {
+        if (!pass(width, height, window, (level & 1) != 0))
+        {
+            return false;
+        }
+        // Only native texels use the PlayStation texture window.
+        window = {};
+        width *= 2;
+        height *= 2;
+    }
+    return true;
+}
+} // namespace detail
 
 enum class UpscalerComputeKind : std::uint8_t
 {

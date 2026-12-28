@@ -5,13 +5,22 @@ import color_space;
 // Pure PBR BRDF, surface material classification, and micro-relief helpers.
 // Zero uniform dependencies.
 
-// Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
-public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
+// Derivatives require a complete pixel quad. A missing neighbor has no surface
+// normal and cannot widen the specular lobe of the visible receiver.
+public float normalVariance(float3 normal, float extraVar, bool covered)
 {
-    // Emit SPIR-V 1.0 OpDPdx/OpDPdy directly (Slang's built-in ddx/ddy bumps output to SPIR-V 1.4).
-    float3 dNdx = spirv_asm { result:$$float3 = OpDPdx $N; };
-    float3 dNdy = spirv_asm { result:$$float3 = OpDPdy $N; };
-    float variance = dot(dNdx, dNdx) + dot(dNdy, dNdy) + extraVar;
+    float4 tagged = covered ? float4(normal, 1.0) : float4(0.0, 0.0, 0.0, 0.0);
+    // The Slang float4 overload promotes this module to SPIR-V 1.4.
+    float4 dx = spirv_asm { result:$$float4 = OpDPdx $tagged; };
+    float4 dy = spirv_asm { result:$$float4 = OpDPdy $tagged; };
+    float vx = dx.w == 0.0 ? dot(dx.xyz, dx.xyz) : 0.0;
+    float vy = dy.w == 0.0 ? dot(dy.xyz, dy.xyz) : 0.0;
+    return vx + vy + extraVar;
+}
+
+// Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
+public float filterGgxAlpha2(float roughness, float variance)
+{
     float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
     float proj = a2 / max(1.0 - a2, 1e-4);
     float filtered = proj + min(2.0 * variance, 0.25);

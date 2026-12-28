@@ -93,6 +93,7 @@ extern "C"
 #define HOOK_TEXT_DRAW_BEGIN(x, y, text)                                                           \
     Port_HookTextDrawBegin((int16_t)(x), (int16_t)(y), (const uint8_t*)(text))
     void Port_BeginFieldDecal(const void* cell, unsigned scroll, unsigned drift);
+    void Port_BeginFieldModel(const void* owner);
     void Port_EndFieldDraw(void);
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
   #include "field/field_camera.h"
@@ -102,7 +103,6 @@ extern "C"
                                            (dy), (dz)})
   #define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
     void Port_BeginFieldSprite(const void* actor);
-    void Port_BeginFieldModel(const void* owner);
     void Port_OnPanorama(void);
   #define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
   #define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)

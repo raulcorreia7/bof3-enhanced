@@ -1510,6 +1510,7 @@ void PresentToVisibleSwapchain(FrameCommands cmd, SDL_GPUTexture* rgb24, Present
 static void PresentFrame(bool flush_pending, PresentMode mode)
 {
     ActiveGPU().present.acquire_wait_ticks = 0;
+    ActiveGPU().present.stats.using_driver_vsync = false;
     if (!ActiveGPU().res.device && !InitPlatform())
     {
         return;
@@ -1520,8 +1521,12 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         return;
     }
     ConsumePendingSurfaceResume();
-    const bool visible = HasVisibleSwapchain();
-    SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible, mode);
+    // Some offscreen drivers can expose a nominal headless swapchain.
+    // Honour the requested drawable and never wait for its synthetic VSync.
+    const bool offscreen = ActiveGPU().present.continuous_offscreen;
+    const bool visible = !offscreen && HasVisibleSwapchain();
+    SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible || offscreen, mode);
+    ActiveGPU().present.stats.using_driver_vsync = visible && ActiveGPU().present.use_driver_vsync;
     if (ActiveGPU().present.frame_batches > 0U || ActiveGPU().present.frame_triangles > 0U ||
         ActiveGPU().present.frame_flash_peak > 0.0F || ActiveGPU().present.flash_damp_alpha > 0.0F)
     {
@@ -1536,6 +1541,20 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         }
         PresentToVisibleSwapchain(cmd, rgb24, mode);
     }
+    else if (offscreen)
+    {
+        // Match the visible SDR pass chain without a swapchain, per-frame
+        // readback or a CPU wait. SubmitFrame bounds the GPU queue.
+        const auto w = static_cast<Uint32>(ActiveGPU().present.win_w);
+        const auto h = static_cast<Uint32>(ActiveGPU().present.win_h);
+        constexpr auto kFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        auto* target = EnsureCompositeTexture(w, h, kFormat);
+        const auto cmd = AcquireCmd();
+        if (target && cmd)
+        {
+            PresentToSwapchain(cmd, target, kFormat, w, h, rgb24, mode);
+        }
+    }
     UpdateFlashDamping();
     if (ActiveGPU().present.frame_batches > 0U || ActiveGPU().present.frame_triangles > 0U)
     {
@@ -1547,7 +1566,6 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
     ActiveGPU().present.frame_triangles = 0;
     ActiveGPU().present.frame_hazard_flushes = 0;
     ActiveGPU().present.finish_time = SDL_GetPerformanceCounter();
-    // Only submit if a visible swapchain or GPU draw batches actually acquired a command buffer.
     if (ActiveGPU().res.cmd != nullptr)
     {
         SubmitFrame();
@@ -1600,7 +1618,6 @@ static void PresentWithTiming(bool flush_pending, PresentMode mode)
         to_us(0U, draw_ticks - std::min(draw_ticks, ActiveGPU().present.acquire_wait_ticks));
     ActiveGPU().present.stats.target_frame_time_us = ActiveGPU().present.target_frame_us;
     ++ActiveGPU().present.stats.total_frames;
-    ActiveGPU().present.stats.using_driver_vsync = ActiveGPU().present.use_driver_vsync;
     ActiveGPU().present.last_frame_time = end;
 }
 
@@ -1772,6 +1789,30 @@ unsigned char* AllocCapturedFrame(int& width, int& height)
                                              : ActiveGPU().targets.vram_1x.Get();
     return AllocRgb888Region(src, ActiveGPU().disp_x * static_cast<int>(n),
                              ActiveGPU().disp_y * static_cast<int>(n), width, height);
+}
+
+void SetHeadlessPresentationSize(int width, int height)
+{
+    auto& p = ActiveGPU().present;
+    p.headless_drawable = width > 0 && height > 0;
+    p.continuous_offscreen = false;
+    GPUNotifyWindowResized(p.headless_drawable ? width : kDefaultWindowWidth,
+                           p.headless_drawable ? height : kDefaultWindowHeight);
+}
+
+bool StartOffscreenPresentation(int width, int height)
+{
+    if (width <= 0 || height <= 0 ||
+        !EnsureCompositeTexture(static_cast<unsigned>(width), static_cast<unsigned>(height),
+                                SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
+    {
+        detail::SetHostInitError("Offscreen presentation needs a GPU render target. Use the Vulkan "
+                                 "renderer or omit --shot-present.");
+        return false;
+    }
+    SetHeadlessPresentationSize(width, height);
+    ActiveGPU().present.continuous_offscreen = true;
+    return true;
 }
 
 namespace

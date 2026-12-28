@@ -436,7 +436,7 @@ float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shad
 // A depth buffer measures the front surface only. Bound its thickness to keep a
 // foreground ledge from extending indefinitely behind a ray through another floor.
 float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickness,
-                    float receiverFoot, float planeInvZ)
+                    float receiverFoot, float planeInvZ, inout int budget)
 {
     if (int(tag * 255.0 + 0.5) == 253)
         return 0.0;
@@ -463,6 +463,9 @@ float shadowBlocker(float2 q, float tag, float rayZ, float pixelZ, float thickne
     // incline, especially near the viewport boundary where fitting stops.
     if (z <= 0.0 || dz <= bias || dz >= thickness || z * planeInvZ >= 0.999)
         return 0.0;
+    // Only the continuous surface fit spends a refinement. A spell or a
+    // rejected candidate must leave the wall behind it testable.
+    --budget;
     dz = rayZ - continuousDepth(q, z);
     return smoothstep(bias, bias + 0.75 * pixelZ, dz) *
            (1.0 - smoothstep(thickness * 0.75, thickness, dz));
@@ -489,65 +492,128 @@ struct LightRay
     float emitterDistance;
 };
 
+static const uint kEndOfRay = 1u << 4u;
+
+// Four adjacent depth cells form one broad-phase test. March along the dominant
+// image axis so a narrow wall cannot fall between equally spaced ray centres.
+// A depth candidate still needs the mask, slope and penumbra checks below.
+uint solidStepMask(float2 p, LightRay ray, float invZ, float planeSlope, float first, float stride)
+{
+    float4 t = first + stride * float4(0.0, 1.0, 2.0, 3.0);
+    float4 x = p.x + t * ray.axis.x;
+    float4 y = p.y + t * ray.axis.y;
+    float4 z = float4(sampleViewDepth(float2(x.x, y.x)), sampleViewDepth(float2(x.y, y.y)),
+                      sampleViewDepth(float2(x.z, y.z)), sampleViewDepth(float2(x.w, y.w)));
+    float4 rayInvZ = invZ + ray.invZSlope * t;
+    float4 testInvZ = max(rayInvZ, invZ + planeSlope * t);
+    float4 dz = (1.0 - z * testInvZ) * rayInvZ;
+    float4 bias = testInvZ * max(traceParams.z / viewParams.z, 0.001);
+    float4 limit = testInvZ * 0.06;
+    if (all(z > 0.0) && all((dz <= bias) | (dz >= limit)))
+        return t.w >= ray.lengthPx ? kEndOfRay : 0u;
+    uint4 hits = select((t < ray.lengthPx) & (z > 0.0) & (dz > bias) & (dz < limit),
+                        uint4(1, 2, 4, 8), uint4(0));
+    uint mask = hits.x | hits.y | hits.z | hits.w;
+    if (any(z <= 0.0))
+    {
+        [unroll]
+        for (int j = 0; j < 4; ++j)
+        {
+            if (z[j] <= 0.0 && t[j] < ray.lengthPx)
+            {
+                if (surface(float2(x[j], y[j])).a < 0.1)
+                    return (mask & ((1u << uint(j)) - 1u)) | kEndOfRay;
+            }
+        }
+    }
+    return t.w >= ray.lengthPx ? (mask | kEndOfRay) : mask;
+}
+
 float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRay ray, int budget,
                     bool solidReceiver, bool water)
 {
     if (ray.lengthPx < 1.0)
         return 0.0;
-    int steps = min(budget, int(ceil(ray.lengthPx)));
+    float major = max(abs(ray.axis.x), abs(ray.axis.y));
+    float cell = 1.0 / major;
+    // At most three four-cell intervals per detailed test cover the longest
+    // supported ray. A flat stretch of ground consumes no refinement budget.
+    int steps = solidReceiver ? min(3 * budget, int(ceil(ray.lengthPx * major * 0.25)))
+                              : min(budget, int(ceil(ray.lengthPx)));
     float stride = ray.lengthPx / float(steps);
     float invZ = 1.0 / z;
     float invFocal = 1.0 / viewParams.z;
     // The camera-facing half-space of the receiver bounds the depth comparison.
     // A ray entering the back of a wall must not turn that entire wall into a
     // blocker. Reciprocal depth is affine across a projected planar surface.
-    // A one-sided derivative can carry a full R16_FLOAT step of error.
-    float quantization = min(1.0 / 1024.0, max(abs(slope.x), abs(slope.y)) * 0.5);
+    // Two R16_FLOAT samples can round apart by one unit across the four-pixel
+    // baseline. A viewport edge shortens one side. Include both projected axes.
+    float2 edge = min(p, maskRect.zw - p);
+    float2 span = select(edge < 2.0, float2(2.0), float2(4.0));
+    float quantization = dot(abs(ray.axis), 1.0 / span) * (1.0 / 1024.0);
     float planeSlope = (quantization - dot(slope, ray.axis)) * invZ;
     float previous = z;
     for (int i = 0; i < steps; ++i)
     {
-        float travel = (float(i) + 0.75) * stride;
-        float2 q = p + ray.axis * travel;
-        float invRayZ = invZ + ray.invZSlope * travel;
-        if (any(q < 0.5) || any(q > maskRect.zw - 0.5) || invRayZ <= 0.0)
-            break;
-        float rayZ = 1.0 / invRayZ;
-        float pixelZ = rayZ * invFocal;
-        float thickness = min(rayZ * 0.06, max(12.0 * pixelZ, abs(rayZ - previous) + 3.0 * pixelZ));
-        previous = rayZ;
-        float tag = surface(q).a;
-        if (tag < 0.1)
-            break;
-        if (tag < 0.9 && solidReceiver)
-            continue;
-        // Once the ray leaves this silhouette, another actor at the same
-        // screen Y can still occlude it.
-        if (tag >= 0.9)
-            receiverFoot = -1000.0;
-        float compareZ = tag < 0.9 ? rayZ : 1.0 / max(invRayZ, invZ + planeSlope * travel);
-        float nearestPlane = invZ * (1.0 - dot(slope, floor(q) + 0.5 - p) + quantization * travel);
-        float hit = shadowBlocker(q, tag, compareZ, pixelZ, thickness, receiverFoot, nearestPlane);
-        if (hit <= 0.0)
-            continue;
-        if (water && waveBlocker(q, tag))
-            continue;
+        uint mask = 1u;
+        float base = (float(i) + 0.75) * stride;
+        if (solidReceiver)
+        {
+            if (budget <= 0)
+                break;
+            base = (float(i * 4) + 1.0) * cell;
+            mask = solidStepMask(p, ray, invZ, planeSlope, base, cell);
+        }
+        // Visit candidates in ray order. A gap terminates the search after
+        // all valid samples on the near side have been considered.
+        while (mask != 0u)
+        {
+            if (mask == kEndOfRay || (solidReceiver && budget <= 0))
+                return 0.0;
+            uint j = uint(firstbitlow(mask));
+            mask &= mask - 1u;
+            float travel = solidReceiver ? base + float(j) * cell : base;
+            float2 q = p + ray.axis * travel;
+            float invRayZ = invZ + ray.invZSlope * travel;
+            if (any(q < 0.5) || any(q > maskRect.zw - 0.5) || invRayZ <= 0.0)
+                return 0.0;
+            float rayZ = 1.0 / invRayZ;
+            float pixelZ = rayZ * invFocal;
+            float thickness = min(rayZ * 0.06, max(12.0 * pixelZ, abs(rayZ - previous) + 3.0 * pixelZ));
+            previous = rayZ;
+            float tag = surface(q).a;
+            if (tag < 0.1)
+                return 0.0;
+            if (tag < 0.9 && solidReceiver)
+                continue;
+            // Once the ray leaves this silhouette, another actor at the same
+            // screen Y can still occlude it.
+            if (tag >= 0.9)
+                receiverFoot = -1000.0;
+            float compareZ = tag < 0.9 ? rayZ : 1.0 / max(invRayZ, invZ + planeSlope * travel);
+            float nearestPlane = invZ * (1.0 - dot(slope, floor(q) + 0.5 - p) + quantization * travel);
+            float hit = shadowBlocker(q, tag, compareZ, pixelZ, thickness, receiverFoot, nearestPlane, budget);
+            if (hit <= 0.0)
+                continue;
+            if (water && waveBlocker(q, tag))
+                continue;
 
-        // Projected blocker search. The local radius grows with receiver-to-blocker
-        // distance divided by blocker-to-light distance. The sun uses its angular size.
-        float width = ray.emitterDistance > 0.0
-                          ? ray.spread * travel / max(ray.emitterDistance - travel, 0.5)
-                          : ray.spread * travel * rayZ * invZ;
-        float radius = min(width * clamp(shadowParams.y, 0.25, 3.0), 5.0);
-        float fade = lightViewFade(q, 3.0) *
-                     (1.0 - smoothstep(0.78 * ray.lengthPx, ray.lengthPx, travel));
-        if (radius < 0.5)
-            return hit * fade;
-        float2 side = float2(-ray.axis.y, ray.axis.x) * radius;
-        float foot = floor(q.y) + actorHeight(tag);
-        float flank = shadowCoverage(q + side, tag, foot, compareZ, pixelZ, thickness) +
-                      shadowCoverage(q - side, tag, foot, compareZ, pixelZ, thickness);
-        return lerp(hit, hit * 0.40 + flank * 0.30, smoothstep(0.5, 1.5, radius)) * fade;
+            // Projected blocker search. The local radius grows with receiver-to-blocker
+            // distance divided by blocker-to-light distance. The sun uses its angular size.
+            float width = ray.emitterDistance > 0.0
+                              ? ray.spread * travel / max(ray.emitterDistance - travel, 0.5)
+                              : ray.spread * travel * rayZ * invZ;
+            float radius = min(width * clamp(shadowParams.y, 0.25, 3.0), 5.0);
+            float fade = lightViewFade(q, 3.0) *
+                         (1.0 - smoothstep(0.78 * ray.lengthPx, ray.lengthPx, travel));
+            if (radius < 0.5)
+                return hit * fade;
+            float2 side = float2(-ray.axis.y, ray.axis.x) * radius;
+            float foot = floor(q.y) + actorHeight(tag);
+            float flank = shadowCoverage(q + side, tag, foot, compareZ, pixelZ, thickness) +
+                          shadowCoverage(q - side, tag, foot, compareZ, pixelZ, thickness);
+            return lerp(hit, hit * 0.40 + flank * 0.30, smoothstep(0.5, 1.5, radius)) * fade;
+        }
     }
     return 0.0;
 }
@@ -573,7 +639,7 @@ float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast
         reach = min(reach, 16.0);
         cast *= 0.58;
     }
-    float2 slope = tag < 0.9 ? float2(0.0, 0.0) : planeGradient(p, z);
+    float2 slope = tag < 0.9 ? float2(0.0, 0.0) : planeGradient(p, z, 2.0);
     // For a unit view-space direction D, screen displacement is
     // (f * D.xy - (p - principal) * D.z) * travelView / Z(travelView).
     float2 projected = viewParams.z * keyDirRadius.xy - (p - viewParams.xy) * keyDirRadius.z;

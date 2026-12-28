@@ -184,6 +184,7 @@ struct FieldMotion
     unsigned scale = 0;
     std::array<std::uint64_t, kQuadVertices> sources{};
     std::array<PreProjVertex, kQuadVertices> pending_preproj{};
+    float pending_sprite_depth = 0.0F;
     psx::PrimitiveOwner owner;
     std::uint32_t owner_part = 0;
     Page previous;
@@ -365,6 +366,7 @@ enum class DeviceInitState : std::uint8_t
 struct GPUDeviceResources
 {
     detail::GpuExecutionPolicy policy{};
+    detail::TextureComputePipeline light_occupancy_pipe;
     std::optional<detail::CompiledShaderCache> shader_overrides;
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;
@@ -469,6 +471,7 @@ struct GPUVramTargets
     bool scene_depth_mrt_supported = false;
     platform::gfx::detail::GPUTextureHandle normal_fallback_tex;
     platform::gfx::detail::GPUTextureHandle white_fallback_tex;
+    platform::gfx::detail::GPUTextureHandle light_occupancy;
     platform::gfx::detail::GPUTextureHandle wide_msaa_target;
     platform::gfx::detail::GPUTextureHandle wide_msaa_dst;
     SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
@@ -523,6 +526,20 @@ struct GPUVramTargets
     platform::gfx::detail::VRAMTileMask shadow_valid_tiles{};
 };
 
+// Midpoints are available as soon as the batch is recorded. Fractional
+// frames keep indices into the same vertex stream as the depth mask.
+struct FixtureMotion
+{
+    detail::FixturePose midpoint{};
+    std::uint64_t draw_tick = 0;
+    std::uint32_t first_vertex = 0;
+    std::uint16_t count = 0;
+    detail::FixtureKind kind = detail::FixtureKind::None;
+    float sprite_depth = 0.0F;
+    int offset_x = 0;
+    int offset_y = 0;
+};
+
 // Only fixture geometry carrying a verified camera-space depth can cast local shadows.
 // A lit panel may also supply a measured lower seam for bounced ground light.
 struct ProjectedFixture
@@ -535,8 +552,11 @@ struct ProjectedFixture
     float radius = 0;
     float strength = 0;
     std::uint32_t color = 0;
+    // Original fixture family for grouping nearby facets before material overrides.
+    std::uint32_t native_color = 0;
     detail::ProjectedPoint foot{};
     std::uint32_t post_owner = 0U;
+    FixtureMotion motion{};
 };
 
 struct FixtureList
@@ -625,19 +645,10 @@ struct GPUTexScaleCache
     std::uint64_t tex_scale_evictions = 0U;
     std::uint64_t tex_scale_generation = 0U;
     double tex_scale_upload_us = 0.0;
-    std::array<platform::gfx::detail::GPUComputePipelineHandle,
-               platform::gfx::detail::kUpscaleComputePipeCount>
-        upscale_compute_pipes{};
-    std::array<bool, platform::gfx::detail::kUpscaleComputePipeCount> upscale_compute_pipe_failed{};
-    platform::gfx::detail::GPUTextureHandle tex_scale_compute_src;
-    unsigned tex_scale_compute_src_w = 0U;
-    unsigned tex_scale_compute_src_h = 0U;
-    std::array<platform::gfx::detail::GPUTextureHandle, 2> tex_scale_compute_mid{};
-    std::array<unsigned, 2> tex_scale_compute_mid_w{};
-    std::array<unsigned, 2> tex_scale_compute_mid_h{};
-    platform::gfx::detail::GPUTextureHandle tex_scale_compute_out;
-    unsigned tex_scale_compute_out_w = 0U;
-    unsigned tex_scale_compute_out_h = 0U;
+    detail::TextureComputePipeline upscale_compute_pipe;
+    platform::gfx::detail::UpscaleScratch compute_src;
+    platform::gfx::detail::UpscaleScratch compute_mid;
+    platform::gfx::detail::UpscaleScratch compute_out;
     platform::gfx::detail::GPUTransferBufferHandle tex_scale_transfer;
     platform::gfx::detail::TextureUploadBatch upload_batch;
     Uint32 tex_scale_transfer_bytes = 0U;

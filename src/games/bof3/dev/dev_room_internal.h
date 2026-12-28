@@ -3,6 +3,7 @@
 // Private internal header shared across dev_room.cpp, dev_room_world.cpp, and dev_room_catalog.cpp.
 
 #include "games/bof3/dev/dev_room_layout.h"
+#include "games/bof3/field/field_assets.h"
 #include "sdk/runtime/dev_room.h"
 
 #include <cstddef>
@@ -88,6 +89,7 @@ struct DevRoomRuntime
     PendingAction pending{};
     int active_bgm_id = 1;
     std::size_t scene_script_bytes = 0;
+    BattleEntries chamber_cast{};
     bool registry_dirty = false;
 };
 
@@ -155,7 +157,7 @@ void PlacePartyAtFixedCell(int x, int y);
 [[nodiscard]] bool FieldIdle() noexcept;
 [[nodiscard]] bool SafeCellPassable(int x, int y, int width, int height) noexcept;
 void PlacePartyOnSafeCell();
-void PlacePreviewParty();
+void PlacePartyForWarp();
 void BookmarkBattlePreviewIfInDevRoom();
 [[nodiscard]] bool LaunchInArenaEncounter(int encounter, int area);
 [[nodiscard]] bool LaunchInArenaFormation(int area, int formation);

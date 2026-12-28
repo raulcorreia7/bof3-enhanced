@@ -360,11 +360,8 @@ void ResetLazyPipelinesAfterReload()
         slot.pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
         slot.pipe_spv = nullptr;
     }
-    for (GPUComputePipelineHandle& pipe : ActiveGPU().tex_cache.upscale_compute_pipes)
-    {
-        pipe.Reset();
-    }
-    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
+    ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().tex_cache.upscale_compute_pipe = {};
 }
 
 bool CreatePipelines()
@@ -490,12 +487,10 @@ void ReleasePostAndPresentTargets()
     ActiveGPU().targets.depth_fallback_tex.Reset();
     ActiveGPU().res.clear_depth_pipe.Reset();
     ActiveGPU().targets.normal_fallback_tex.Reset();
+    ActiveGPU().targets.light_occupancy.Reset();
     ActiveGPU().targets.white_fallback_tex.Reset();
-    for (GPUComputePipelineHandle& pipe : ActiveGPU().tex_cache.upscale_compute_pipes)
-    {
-        pipe.Reset();
-    }
-    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
+    ActiveGPU().res.light_occupancy_pipe = {};
+    ActiveGPU().tex_cache.upscale_compute_pipe = {};
     ActiveGPU().targets.present_tex.Reset();
     ActiveGPU().targets.present_tex_w = 0;
     ActiveGPU().targets.present_tex_h = 0;
@@ -596,7 +591,7 @@ bool ClaimWindowSurface()
         SetHostInitError(std::format("Vulkan presentation failed ({}).", SDL_GetError()));
         return false;
     }
-    core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
+    core::Log::Warn("psyz", "no swapchain, window presentation disabled: {}", SDL_GetError());
     return true;
 }
 
@@ -754,7 +749,10 @@ void SubmitFrame()
     {
         return;
     }
-    if (ActiveGPU().res.window_claim)
+    // A hidden SDL surface can be claimed without acquiring swapchain
+    // images. Continuous offscreen rendering needs the same frame limit
+    // as a headless target, including on drivers with headless surfaces.
+    if (ActiveGPU().res.window_claim && !ActiveGPU().present.continuous_offscreen)
     {
         SubmitCmd();
         return;
@@ -876,7 +874,6 @@ void WarmDeferredPipelines()
     constexpr std::uint32_t kLightAoSamplers = 4U;
     constexpr std::uint32_t kLightCompositeSamplers = 7U;
     constexpr std::uint32_t kFieldEffectsSamplers = 3U;
-    constexpr std::uint32_t kLightCascadeSamplers = 2U;
     constexpr std::uint32_t kModUbos = 2U;
     const SDL_GPUTextureFormat light_fmt = LinearLightFormat();
     if (high_tier || lighting_enabled)
@@ -1119,6 +1116,10 @@ SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 void ReleaseUnusedPostPasses()
 {
     const std::uint64_t want = ComputeWantedPostSlotMask(ActiveGPU());
+    if ((want & (std::uint64_t{1U} << static_cast<unsigned>(PostSlot::LightScene))) == 0U)
+    {
+        ActiveGPU().targets.light_occupancy.Reset();
+    }
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {
         if ((want & (std::uint64_t{1U} << i)) == 0U && ActiveGPU().res.post_passes[i].target)
@@ -1363,6 +1364,10 @@ void ResetGPUState()
 void GPUNotifyWindowResized(int width, int height)
 {
     GPUContext& gpu = ActiveGPU();
+    if (gpu.present.continuous_offscreen)
+    {
+        return;
+    }
     gpu.present.win_w = width;
     gpu.present.win_h = height;
     gpu.present.display_target_dirty = true;
@@ -1455,7 +1460,7 @@ void ConsumePendingSurfaceResume()
         return;
     }
     GPUPrepareForSurfaceChange();
-    if (gpu.res.window != nullptr)
+    if (!gpu.present.headless_drawable && gpu.res.window != nullptr)
     {
         int w = 0;
         int h = 0;
@@ -1498,7 +1503,7 @@ PresentRect DrawableSafeArea(int width, int height) noexcept
 {
     const GPUContext& gpu = ActiveGPU();
     const PresentRect full{0, 0, width, height};
-    if (gpu.res.window == nullptr)
+    if (gpu.present.headless_drawable || gpu.res.window == nullptr)
     {
         return full;
     }
@@ -2223,7 +2228,8 @@ void ApplyPendingWidescreen()
         return;
     }
     gpu.present.widescreen.dirty = false;
-    if (gpu.present.widescreen.IsAuto() && !gpu.res.headless_mode && gpu.res.window != nullptr)
+    if (gpu.present.widescreen.IsAuto() && !gpu.res.headless_mode &&
+        !gpu.present.headless_drawable && gpu.res.window != nullptr)
     {
         int px_w = 0;
         int px_h = 0;
@@ -2391,14 +2397,6 @@ void SetWidescreenPresetMode(int mode)
         .dirty = true,
     };
     InvalidatePausedSceneCache();
-}
-
-void SetHeadlessPresentationSize(int width, int height)
-{
-    auto& p = ActiveGPU().present;
-    p.headless_drawable = width > 0 && height > 0;
-    GPUNotifyWindowResized(p.headless_drawable ? width : kDefaultWindowWidth,
-                           p.headless_drawable ? height : kDefaultWindowHeight);
 }
 
 void SetWidescreenExtraCols(int extra_cols)

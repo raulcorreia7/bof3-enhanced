@@ -116,7 +116,10 @@ bool TextureLayers()
 bool CompanionPbrAndRenderTOML()
 {
     using Paths = std::array<std::filesystem::path, 1>;
-    auto mod_only = runtime::CreateTextureSource({}, false, Paths{"companion.pk4"});
+    runtime::Options capture{};
+    capture.texture_dump = "texture-captures";
+    std::filesystem::create_directories(capture.texture_dump);
+    auto mod_only = runtime::CreateTextureSource(capture, false, Paths{"companion.pk4"});
     constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
     std::array<std::uint32_t, 16> output{};
     std::vector<std::uint32_t> normals;

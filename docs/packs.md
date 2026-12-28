@@ -193,7 +193,8 @@ Emission masks can also use `_e.png`, `_brightmap.png` or `_emissive.png` after 
 still need a matching replacement in the same pack.
 
 For palette-animated textures whose RGBA hash changes per frame, name any albedo or companion file
-with the CLUT-independent raw VRAM hash key `tex-<width>x<height>-<raw_hash>`. Packs may also ship
+with the palette-independent key `tex-<width>x<height>-<raw_hash>`. Each new `--dump-textures` JSON
+file lists this key as `raw_id` when available, alongside the usual `id`. Packs may also ship
 `media/materials/render.toml` (up to 256 KiB with optional `schema = 1`) to supply declarative
 defaults under `[atmosphere]`, `[area.<id>]`, `[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and
 `[materials.<class>]`. Script calls from the
@@ -206,9 +207,11 @@ white pixels preserve the usual response. For pixels with authored occlusion the
 occlusion, roughness and metallic values into the existing material buffer at about five bits per
 channel. White occlusion keeps the original precision.
 
-A normal or ORM map alone keeps the original lamp. An emission mask takes over the light on its
-draw, including an all-black mask that turns it off. Supply a separate light if the replacement
-should also cast local shadows.
+Normal and ORM maps keep the original lamps. An emission mask takes priority over automatic light
+and texture rules. On a recognized lamp, the lit part of the mask sets the light's color and
+strength. It keeps the lamp's position and can cast local shadows. A black mask turns the lamp off.
+Other glowing surfaces contribute indirect light. Add a light to give a new prop its own cast
+shadow.
 
 With **Diorama Details** on, a `[[vram_rules]]` rectangle selects individual visible texture pixels.
 Use a small rectangle for a lantern pane or a crystal vein. A partial rectangle or brightness

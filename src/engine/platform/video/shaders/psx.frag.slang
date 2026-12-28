@@ -48,10 +48,11 @@ TexelBounds makeTexelBounds(PsxVertOut v, int2 nearest, int scale)
 float4 fetchUpscaledClamped(PsxVertOut v, int2 clamped, int scale, int shift, int2 maxTex,
                             bool brightmap, out float3 emissive, bool lookupKey = true)
 {
-    int2 coarse = clamped >> shift;
-    int2 sub = clamped & (scale - 1);
-    int2 resolved = int2(((uint2(coarse) & 255u) & v.texWindow.xy) | v.texWindow.zw);
-    int2 pos = clamp((resolved - fragUbo.texScaleRect.xy) * scale + sub, int2(0, 0), maxTex);
+    // The texture window acts on whole PSX texels. Retain the low bits
+    // of the scaled coordinate unchanged inside each texel.
+    uint2 keep = ((v.texWindow.xy & 255u) << shift) | uint(scale - 1);
+    uint2 windowed = (uint2(clamped) & keep) | (v.texWindow.zw << shift);
+    int2 pos = clamp(int2(windowed) - fragUbo.texScaleRect.xy * scale, int2(0, 0), maxTex);
     float4 color = texUpscaled.Load(int3(pos, 0));
     emissive = float3(0.0, 0.0, 0.0);
     if ((fragUbo.fragCtrl.z & 65536u) != 0u)
@@ -206,17 +207,32 @@ bool sampleVramBilinear(PsxVertOut v, float2 uv, int2 refCoord,
     return true;
 }
 
-bool sampleUpscaledBilinear(PsxVertOut v, float2 upUv, TexelBounds ub, int upScale, int upShift,
-                            bool brightmap, bool lookupKey, out float4 outColor,
-                            out float3 outEmissive, out float outCov)
+// Without a texture window or a filtered emission mask, each tap needs
+// only a clamped position. The general path resolves each PSX texel.
+float4 terrainTap<let direct : bool>(PsxVertOut v, TexelBounds ub, int2 uv, int2 origin,
+                                     int scale, int shift, bool brightmap, out float3 emission,
+                                     bool lookupKey = true)
+{
+    int2 clamped = clamp(uv, ub.pageMin, ub.pageMax);
+    if (direct)
+    {
+        emission = 0.0;
+        return texUpscaled.Load(int3(clamped - origin, 0));
+    }
+    return fetchUpscaledClamped(v, clamped, scale, shift, ub.maxTex, brightmap, emission, lookupKey);
+}
+
+bool sampleUpscaledBilinear<let direct : bool>(
+    PsxVertOut v, float2 upUv, TexelBounds ub, int2 origin, int upScale, int upShift,
+    bool brightmap, bool lookupKey, out float4 outColor, out float3 outEmissive, out float outCov)
 {
     int2 baseUp = int2(floor(upUv));
     float2 f = clamp(upUv - float2(baseUp), float2(0.0, 0.0), float2(1.0, 1.0));
     float3 e00, e10, e01, e11;
-    float4 c00 = fetchUpscaledClamped(v, clamp(baseUp, ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e00, lookupKey);
-    float4 c10 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e10, lookupKey);
-    float4 c01 = fetchUpscaledClamped(v, clamp(baseUp + int2(0, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e01, lookupKey);
-    float4 c11 = fetchUpscaledClamped(v, clamp(baseUp + int2(1, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, brightmap, e11, lookupKey);
+    float4 c00 = terrainTap<direct>(v, ub, baseUp, origin, upScale, upShift, brightmap, e00, lookupKey);
+    float4 c10 = terrainTap<direct>(v, ub, baseUp + int2(1, 0), origin, upScale, upShift, brightmap, e10, lookupKey);
+    float4 c01 = terrainTap<direct>(v, ub, baseUp + int2(0, 1), origin, upScale, upShift, brightmap, e01, lookupKey);
+    float4 c11 = terrainTap<direct>(v, ub, baseUp + int2(1, 1), origin, upScale, upShift, brightmap, e11, lookupKey);
     float4 w = maskedBilinearWeights(c00, c10, c01, c11, f, false, false);
     float totalOpaqueW = dot(w, float4(1.0, 1.0, 1.0, 1.0));
     if (totalOpaqueW <= 1e-4)
@@ -232,6 +248,56 @@ bool sampleUpscaledBilinear(PsxVertOut v, float2 upUv, TexelBounds ub, int upSca
     outColor = float4(rgb, stp);
     outEmissive = brightmap ? ((e00 * w.x + e10 * w.y + e01 * w.z + e11 * w.w) / outCov) : float3(0.0, 0.0, 0.0);
     return true;
+}
+
+float4 scaledTerrain<let direct : bool>(
+    PsxVertOut v, TexelBounds ub, int upScale, int upShift, float2 upUv, float2 major,
+    int taps, bool details, bool filterEmission, float4 texColor, inout float3 emissive)
+{
+    // Page clipping in makeTexelBounds keeps every tap in the center's page.
+    // Clamp both endpoints separately in case the atlas covers only part of it.
+    int2 origin = (ub.center & ~(256 * upScale - 1)) + fragUbo.texScaleRect.xy * upScale;
+    if (direct)
+    {
+        ub.pageMin = clamp(ub.pageMin, origin, ub.maxTex + origin);
+        ub.pageMax = clamp(ub.pageMax, origin, ub.maxTex + origin);
+    }
+    float3 accum = float3(0.0, 0.0, 0.0);
+    float3 emAccum = float3(0.0, 0.0, 0.0);
+    float stpAccum = 0.0;
+    float covSum = 0.0;
+    float invTaps = 1.0 / float(taps);
+    for (int i = 0; i < taps; ++i)
+    {
+        float tFrac = (float(i) + 0.5) * invTaps - 0.5;
+        float4 tapCol;
+        float3 tapEm;
+        float tapCov;
+        if (sampleUpscaledBilinear<direct>(v, upUv + major * tFrac, ub, origin, upScale, upShift,
+                                           filterEmission, !details, tapCol, tapEm, tapCov))
+        {
+            accum += tapCol.rgb * tapCov;
+            emAccum += tapEm * tapCov;
+            stpAccum += tapCol.a * tapCov;
+            covSum += tapCov;
+        }
+    }
+    if (covSum < 0.5 * float(taps))
+    {
+        discard;
+    }
+    float3 filtered = accum / covSum;
+    float outAlpha = !isTexelOpaque(texColor)
+                         ? (stpAccum / covSum >= 0.5 ? 1.0 : 0.0)
+                         : texColor.a;
+    if (filterEmission)
+        emissive = emAccum / covSum;
+    float3 dummy;
+    float4 b = terrainTap<direct>(v, ub, ub.center + int2(0, -1), origin, upScale, upShift, false, dummy);
+    float4 d = terrainTap<direct>(v, ub, ub.center + int2(-1, 0), origin, upScale, upShift, false, dummy);
+    float4 f = terrainTap<direct>(v, ub, ub.center + int2(1, 0), origin, upScale, upShift, false, dummy);
+    float4 h = terrainTap<direct>(v, ub, ub.center + int2(0, 1), origin, upScale, upShift, false, dummy);
+    return float4(applySmartCas(filtered, b, d, f, h), outAlpha);
 }
 
 void computeAnisoAxis(float2 dx, float2 dy, float maxFootprint, bool bounded,
@@ -454,6 +520,7 @@ float4 main(
     uint texFilter = (fragUbo.fragCtrl.z >> 1u) & 3u;
     uint texScaleShift = (fragUbo.fragCtrl.z >> 3u) & 7u;
     uint ditherOverride = (fragUbo.fragCtrl.z >> 6u) & 3u;
+    bool generated = (fragUbo.fragCtrl.z & (1u << 23u)) != 0u;
     bool useMsaa = (fragUbo.fragCtrl.z & 256u) != 0u;
     int ditherOffX = int((fragUbo.fragCtrl.z >> 9u) & 3u);
     uint texPolicy = (fragUbo.fragCtrl.z >> 11u) & 3u;
@@ -522,7 +589,6 @@ float4 main(
         // A cell has no knowledge of the ink on the other side of a join.
         // Generated pixels and filtered CLUT taps must agree with nearest
         // coverage on that outer texel. Replacement artwork owns its edges.
-        bool generated = (fragUbo.fragCtrl.z & (1u << 23u)) != 0u;
         bool sprite = !polygon && !isOverlay && !isFontPage && !panel && all(v.texWindow.xy == 255u);
         bool nativeBorder = false;
         if (details && sprite && (generated || texScaleShift == 0u))
@@ -566,43 +632,13 @@ float4 main(
                 int taps;
                 computeAnisoAxis(uvDx * upScaleF, uvDy * upScaleF, 8.0 * upScaleF,
                                  details, major, taps);
-                float3 accum = float3(0.0, 0.0, 0.0);
-                float3 emAccum = float3(0.0, 0.0, 0.0);
-                float stpAccum = 0.0;
-                float covSum = 0.0;
-                float invTaps = 1.0 / float(taps);
-                for (int i = 0; i < taps; ++i)
-                {
-                    float tFrac = (float(i) + 0.5) * invTaps - 0.5;
-                    float4 tapCol;
-                    float3 tapEm;
-                    float tapCov;
-                    if (sampleUpscaledBilinear(v, upUv + major * tFrac, ub, upScale, upShift,
-                                               filterEmission, !details, tapCol, tapEm, tapCov))
-                    {
-                        accum += tapCol.rgb * tapCov;
-                        emAccum += tapEm * tapCov;
-                        stpAccum += tapCol.a * tapCov;
-                        covSum += tapCov;
-                    }
-                }
-                if (covSum < 0.5 * float(taps))
-                {
-                    discard;
-                }
-                float3 filtered = accum / covSum;
-                float outAlpha = !isTexelOpaque(texColor)
-                                     ? (stpAccum / covSum >= 0.5 ? 1.0 : 0.0)
-                                     : texColor.a;
-                float3 dummy;
-                float4 b = fetchUpscaledClamped(v, clamp(refUp + int2(0, -1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
-                float4 d = fetchUpscaledClamped(v, clamp(refUp + int2(-1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
-                float4 f = fetchUpscaledClamped(v, clamp(refUp + int2(1, 0), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
-                float4 h = fetchUpscaledClamped(v, clamp(refUp + int2(0, 1), ub.pageMin, ub.pageMax), upScale, upShift, ub.maxTex, false, dummy);
-                texColor = float4(applySmartCas(filtered, b, d, f, h), outAlpha);
-                if (filterEmission)
-                    emissive = emAccum / covSum;
-                else if (centerEmission)
+                if (!filterEmission && !packedMask && all(v.texWindow == uint4(255, 255, 0, 0)))
+                    texColor = scaledTerrain<true>(
+                        v, ub, upScale, upShift, upUv, major, taps, details, false, texColor, emissive);
+                else
+                    texColor = scaledTerrain<false>(
+                        v, ub, upScale, upShift, upUv, major, taps, details, filterEmission, texColor, emissive);
+                if (centerEmission)
                     emissive = min(emissive, texColor.rgb);
             }
             else if (usePixelSmooth)
@@ -787,6 +823,17 @@ float4 main(
     const uint reducedFlash = 1u << 22u;
     bool texStp = (v.textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((v.textureMode == 0u) || texStp);
+    // Two flame quads share the bright center. Preserve the lower
+    // intensities at the edges and reserve additive headroom for the overlap.
+    if (doBlend && (fragUbo.fragCtrl.z & diorama) != 0u &&
+        (generated || texScaleShift == 0u) && int(round(v.vertexColor.a * 255.0)) == kLightFlameAlpha)
+    {
+        float peak = float(max(rgb8.r, max(rgb8.g, rgb8.b))) / 255.0;
+        float3 gain = rcp(1.0 + float3(0.82, 1.34, 1.86) * peak);
+        if ((fragUbo.fragCtrl.z & reducedFlash) != 0u)
+            gain *= 0.76;
+        rgb8 = int3(floor(float3(rgb8) * gain + 0.5));
+    }
     if ((v.tpage & (spellWash | spriteQuad)) == spellWash && (fragUbo.fragCtrl.z & diorama) != 0u && doBlend)
     {
         bool reduced = (fragUbo.fragCtrl.z & reducedFlash) != 0u;

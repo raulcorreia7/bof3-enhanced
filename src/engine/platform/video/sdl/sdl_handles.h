@@ -96,6 +96,20 @@ using GPUFenceHandle = core::memory::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SD
 using GPUWindowClaimHandle =
     core::memory::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
+// Both texture kernels read a sampled image and write an RGBA8 storage image.
+// An unavailable pipeline keeps its CPU or full-ray fallback until shader reload.
+struct TextureComputePipeline
+{
+    static constexpr SDL_GPUTextureUsageFlags kUsage =
+        SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    GPUComputePipelineHandle pipeline;
+    bool attempted = false;
+
+    [[nodiscard]] SDL_GPUComputePipeline* Resolve(std::string_view stem,
+                                                  std::span<const std::uint8_t> shader,
+                                                  Uint32 group_x, Uint32 group_y, Uint32 uniforms);
+};
+
 class ScopedCopyPass
 {
 public:
@@ -361,7 +375,6 @@ inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::CoolSha
 inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::Smart);
 inline constexpr int kMotionInterpolationModeMax = static_cast<int>(MotionInterpolationMode::Fluid);
 inline constexpr int kTextureScaleAlgoMax = static_cast<int>(TextureScaleAlgo::Mmpx);
-inline constexpr std::size_t kUpscaleComputePipeCount = 1U;
 inline constexpr int kAntiAliasModeMax = static_cast<int>(AntiAliasMode::Ssaa2x);
 inline constexpr int kDitherModeMax = static_cast<int>(DitherMode::Deband);
 inline constexpr std::size_t kVRAMUploadCacheSlots = 256U;
@@ -497,6 +510,13 @@ struct TexScaleKeyHash
     [[nodiscard]] std::size_t operator()(const TexScaleKey& k) const noexcept;
 };
 
+struct UpscaleScratch
+{
+    GPUTextureHandle texture;
+    unsigned width = 0U;
+    unsigned height = 0U;
+};
+
 struct TexScaleEntry
 {
     GPUTextureHandle texture;
@@ -505,7 +525,9 @@ struct TexScaleEntry
     std::uint64_t bytes = 0U;
     std::uint64_t last_used = 0U;
     std::uint32_t lru_slot = core::cache::CachePool<TexScaleKey>::kInvalid;
-    bool authored_brightmap = false;
+    // One texel at each native UV, matching the light mask's center sample.
+    // The pinned allocation stays valid when the flat cache relocates its entries.
+    std::vector<std::uint32_t> emission;
     bool generated = false;
 };
 
@@ -519,7 +541,7 @@ struct BatchTexRun
     SDL_Rect texel_rect{0, 0, 0, 0};
     int scale = 0;
     PsxBlendMode blend = PsxBlendMode::Opaque;
-    bool authored_brightmap = false;
+    std::span<const std::uint32_t> emission{};
     bool generated = false;
 };
 
@@ -644,6 +666,31 @@ struct ProjectedPoint
     float x = 0;
     float y = 0;
     float depth = 0;
+};
+
+enum class FixtureKind : std::uint8_t
+{
+    None,
+    Wick,
+    Post,
+    Lamp,
+    Camp,
+    Brazier,
+    Campfire,
+    Hearth,
+    Sconce,
+    SplitSconce,
+    Beacon,
+    Lantern,
+    Chrysm,
+    Shard,
+};
+
+struct FixturePose
+{
+    ProjectedPoint source{};
+    ProjectedPoint foot{};
+    float radius = 0.0F;
 };
 
 struct GPUVertex

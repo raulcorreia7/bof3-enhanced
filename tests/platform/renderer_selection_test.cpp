@@ -1175,18 +1175,78 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         vertex.v_max = 15;
         vertex.projected = {96.0F, 66.0F, 3100.0F};
     }
-    local->batch.batch_tex_runs.push_back({.index_count = 6U, .authored_brightmap = true});
-    QueueFixture(*local, quad, true);
-    CollectFixtures(*local);
-    CHECK(draw_page.fixtures.count == 0U);
-    local->batch.batch_tex_runs.front().authored_brightmap = false;
+    // Two neighboring wicks share a replacement. Only the exact native
+    // window under this face may feed its projected light.
+    constexpr std::uint32_t kBlueMask = 0x7FFF0000U;
+    constexpr std::uint32_t kRedMask = 0x400000FFU;
+    constexpr std::uint32_t kStpWhite = 0x80FFFFFFU;
+    constexpr std::uint32_t kBlack = 0x7F000000U;
+    constexpr std::uint32_t kBlue = 0x0000FFU;
+    constexpr std::uint32_t kRed = 0xFF0000U;
+    std::array<std::uint32_t, 16 * 8> mask{};
+    mask[0] = kStpWhite;
+    mask[1] = kBlack;
+    mask[8] = kBlueMask;
+    local->batch.batch_tex_runs.push_back(
+        {.index_count = 6U, .texel_rect = {240, 8, 16, 8}, .emission = mask});
+    local->batch.vertices[0] = quad.front();
+    local->batch.indices[0] = 0U;
     std::array rules{RenderVRAMLightRule{.page = kWickPage, .clut = kWickPalette, .gain = 0.0F}};
+    const auto sample_wick = [&]()
+    {
+        local->batch.index_count = 0U;
+        QueueFixture(*local, quad, true);
+        local->batch.index_count = 6U;
+        CollectFixtures(*local, rules);
+    };
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 0U);
+    mask[7 * 16 + 7] = kRedMask;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    const auto red_wick = draw_page.fixtures.lights[0];
+    CHECK(red_wick.color == kRed);
+    CHECK(red_wick.strength > 0.0F);
+    constexpr std::uint32_t kMirrorOffset = 0x0008FFF7U;
+    local->batch.vertices[0].twin = kMirrorOffset;
+    // Different paint on the two halves of one wick must not spend two shadow slots.
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    const auto blue_wick = draw_page.fixtures.lights[0];
+    CHECK(blue_wick.color == kBlue);
+    CHECK(blue_wick.view_z == red_wick.view_z);
+    CHECK(blue_wick.strength == doctest::Approx(red_wick.strength * (127.0 / 64.0)));
+    local->batch.vertices[0].twin = kDefaultTwin;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].color == kBlue);
+    for (auto& vertex : quad)
+    {
+        vertex.projected.depth += 300.0F;
+    }
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 2U);
+    for (auto& vertex : quad)
+    {
+        vertex.projected.depth -= 300.0F;
+    }
+    local->batch.batch_tex_runs.front().emission = {};
+    draw_page.fixtures.count = 0U;
+    local->batch.index_count = 0U;
     local->batch.vertices[0] = quad.front();
     local->batch.indices[0] = 0U;
     QueueFixture(*local, quad, true);
     local->batch.index_count = 6U;
     CollectFixtures(*local, rules);
     CHECK(draw_page.fixtures.count == 0U);
+    rules.front().color_rgb = kBlue;
+    rules.front().gain = 0.5F;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].color == kBlue);
+    CHECK(draw_page.fixtures.lights[0].strength == doctest::Approx(blue_wick.strength * 0.5F));
+    draw_page.fixtures.count = 0U;
+    rules.front().gain = 0.0F;
     local->batch.index_count = 0U;
     rules.front().battle_only = true;
     QueueFixture(*local, quad, true);
@@ -1291,17 +1351,71 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     quad.front().u_max = 95;
     quad.front().v_min = 80;
     quad.front().v_max = 111;
+    // The full-size flames cross at the firepit. A raised brazier uses the
+    // same atlas but the bottom of its flame sits on a stand, above the floor.
+    for (std::size_t n = 0; n < quad.size(); ++n)
+    {
+        auto& vertex = quad[n];
+        vertex.u = n % 2 == 0 ? 64 : 95;
+        vertex.v = n < 2 ? 80 : 111;
+        vertex.projected = {n % 2 == 0 ? 60.0F : 116.0F, n < 2 ? 40.0F : 96.0F, 4100.0F};
+    }
     draw_page.environment.region = SceneBattle;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 0U);
     draw_page.environment.region = SceneCamp;
+    local->present.light_controls.diorama_details = false;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    local->present.light_controls.diorama_details = true;
+    ++quad.front().u_min;
+    CHECK(RaisedEffectTag(*local, quad.front()) == quad.front().a);
+    --quad.front().u_min;
+    quad.front().a = RaisedEffectTag(*local, quad.front());
+    CHECK(quad.front().a == kLightFlameAlpha);
+    auto& motion = local->motion_state.motion;
+    motion.rendering = true;
+    motion.vertices.assign(quad.begin(), quad.end());
+    for (auto& vertex : motion.vertices)
+    {
+        // Halfway into a battle zoom the midpoint stores half-pixel XY,
+        // with ordinary camera depth. The mask and light must agree on both.
+        vertex.projected = {(vertex.projected.x + 4.0F) * 2.0F, (vertex.projected.y - 6.0F) * 2.0F,
+                            3972.0F};
+    }
+    motion.fractional.valid = true;
+    motion.fractional.vertices.resize(4);
     QueueFixture(*local, quad, false);
+    motion.rendering = false;
     CHECK(local->batch.fixtures.count == 1U);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
+    const auto fire = draw_page.fixtures.lights[2];
+    CHECK(fire.foot.x == 96.0F);
+    CHECK(fire.foot.y == 98.0F);
+    CHECK(fire.foot.depth == 4100.0F);
+    auto& scratch = motion.fractional.scratch_vertices;
+    scratch.resize(motion.fractional.vertices.size());
+    CHECK(SampleFixture(draw_page, motion, fire.motion).source.depth == 0.0F);
+    for (auto vertex : quad)
+    {
+        vertex.projected.x += 8.0F;
+        vertex.projected.y -= 3.0F;
+        vertex.projected.depth = 3844.0F;
+        scratch.push_back(vertex);
+    }
+    const auto moved = SampleFixture(draw_page, motion, fire.motion);
+    CHECK(moved.source.x == 104.0F);
+    CHECK(moved.foot.y == 95.0F);
+    CHECK(moved.foot.depth == 3844.0F);
+    CHECK(moved.radius == 112.0F);
+    ++motion.draw_tick;
+    CHECK(SampleFixture(draw_page, motion, fire.motion).source.depth == 0.0F);
+    --motion.draw_tick;
     draw_page.environment.region = SceneMine;
     QueueFixture(*local, quad, false);
     CHECK(local->batch.fixtures.count == 1U);
+    CHECK(local->batch.fixtures.lights[0].foot.depth == 0.0F);
     CollectFixtures(*local);
     CHECK(draw_page.fixtures.count == 3U);
 
@@ -1342,6 +1456,62 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     QueueFixture(*local, quad, true);
     CHECK(local->batch.fixtures.count == 0U);
 
+    // Only the two crossing central facets locate the Plant crystal. Both
+    // faces share one shadow ray. The decorative shell can be several tiles wide.
+    constexpr auto kPlantPage = 0xB5U;
+    for (auto& vertex : quad)
+    {
+        vertex.a = kSemiAlpha + 1U;
+        vertex.tpage = kPlantPage;
+        vertex.u_min = 0;
+        vertex.u_max = 15;
+        vertex.v_min = 240;
+        vertex.v_max = 255;
+    }
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    draw_page.ClearLightAndReveal();
+    draw_page.environment.light_atlas = SceneAtlasPlant;
+    QueueFixture(*local, quad, false);
+    QueueFixture(*local, quad, false);
+    CollectFixtures(*local);
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].view_z == 3100.0F);
+    quad.front().v_min = 224;
+    quad.front().v_max = 239;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+
+    constexpr auto kCandlePage = 0x9BU;
+    constexpr auto kCandleClut = 0x7B00U;
+    for (std::size_t n = 0; n < quad.size(); ++n)
+    {
+        auto& vertex = quad[n];
+        vertex.a = kSemiAlpha;
+        vertex.tpage = kCandlePage;
+        vertex.clut = kCandleClut;
+        vertex.x = (n & 1U) != 0U ? 75 : 57;
+        vertex.y = n >= 2U ? 182 : 155;
+        vertex.u_min = 128;
+        vertex.u_max = 143;
+        vertex.v_min = 232;
+        vertex.v_max = 255;
+        vertex.u = (n & 1U) != 0U ? vertex.u_max : vertex.u_min;
+        vertex.v = n >= 2U ? vertex.v_max : vertex.v_min;
+        vertex.projected = {};
+    }
+    draw_page.environment.light_atlas = SceneAtlasWyndia;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 0U);
+    local->motion_state.motion.pending_sprite_depth = 3903.5F;
+    QueueFixture(*local, quad, false);
+    CHECK(local->batch.fixtures.count == 1U);
+    const auto& candle = local->batch.fixtures.lights[0];
+    CHECK(candle.view_z == doctest::Approx(3903.5F));
+    CHECK(candle.x == doctest::Approx(74.0F));
+    CHECK(candle.foot.y == doctest::Approx(184.0F));
+    local->motion_state.motion.pending_sprite_depth = 0.0F;
+
     gpu.present.radiance_cascades = 2;
     gpu.present.light_controls.diorama_details = true;
     gpu.res.headless_mode = false;
@@ -1373,6 +1543,35 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
     field.region = SceneMine;
     CHECK_FALSE(PrepareLightEmitters(view, field, true, false));
     CHECK(view.lights.ground[0].source[3] == 0.0F);
+
+    const auto lantern = page.fixtures;
+    page.fixtures.lights[0] = fire;
+    page.fixtures.count = 1U;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d_count == 1U);
+    CHECK(view.local_3d[0].range_px == 112.0F);
+    CHECK(view.lights.ground[0].foot[2] == fire.foot.depth);
+    CHECK(view.lights.ground[0].foot[3] > 0.0F);
+    CHECK(view.lights.header[0] == 0.0F);
+    // The full sample is also what a restored display page retains.
+    CHECK(fire.radius == 112.0F);
+    const auto old_midpoint = gpu.motion_state.motion.target_is_midpoint;
+    const auto old_tick = gpu.motion_state.motion.draw_tick;
+    gpu.motion_state.motion.draw_tick = motion.draw_tick;
+    gpu.motion_state.motion.target_is_midpoint = true;
+    view.interpolated = true;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[0].view_z == 3972.0F);
+    CHECK(view.local_3d[0].x == 100.0F + static_cast<float>((WideLogicalWidth() - 320) / 2));
+    CHECK(view.local_3d[0].y == 60.0F);
+    CHECK(view.lights.ground[0].foot[1] == 88.0F);
+    CHECK(view.lights.ground[0].foot[2] == 3972.0F);
+    gpu.motion_state.motion.target_is_midpoint = old_midpoint;
+    gpu.motion_state.motion.draw_tick = old_tick;
+    view.interpolated = false;
+    CHECK_FALSE(PrepareLightEmitters(view, field, true, true));
+    CHECK(view.local_3d[0].view_z == 4100.0F);
+    page.fixtures = lantern;
 
     // A real actor anchor, an unrelated 2D light and an impact share the same
     // scene. Only the actor and impact belong in the 3D dynamic-light prefix.

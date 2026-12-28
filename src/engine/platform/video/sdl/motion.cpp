@@ -653,20 +653,25 @@ std::int16_t MidpointCoord(std::int16_t from, std::int16_t to, bool snap) noexce
     return static_cast<std::int16_t>(snap ? 2 * std::midpoint(from, to) : from + to);
 }
 
-void ApplyPreProjMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
-                          float mx, float my, float mz, bool snap) noexcept
+// The lighting and reveal masks use integer XY at logical resolution.
+// Keep both representations on one camera pose, with depth even at 1x.
+void StoreMotionPoint(GPUVertex& vertex, const GPUVertex& current, float x, float y, float depth,
+                      bool snap, float units) noexcept
 {
-    if (snap)
+    const auto pixel = [&](float v, float projected, std::int16_t original)
     {
-        vertex.x = static_cast<std::int16_t>(2 * SnapMotionPixel(mx));
-        vertex.y = static_cast<std::int16_t>(2 * SnapMotionPixel(my));
-        vertex.projected = {};
-        return;
-    }
-    vertex.x = MidpointCoord(origin.x, current.x, false);
-    vertex.y = MidpointCoord(origin.y, current.y, false);
-    vertex.projected =
-        ProjectedPoint{mx * kHalfPixelScale, my * kHalfPixelScale, mz > 0.0F ? mz : -1.0F};
+        // A stationary plane keeps the GTE's integer rounding through a camera round trip.
+        constexpr float kProjectionTolerance = 1.0F / 1024.0F;
+        if (current.projected.depth > 0.0F && std::abs(v - projected) < kProjectionTolerance)
+        {
+            return static_cast<std::int16_t>(units * static_cast<float>(original));
+        }
+        return snap ? static_cast<std::int16_t>(units * static_cast<float>(SnapMotionPixel(v)))
+                    : SnapMotionPixel(v * units);
+    };
+    vertex.x = pixel(x, current.projected.x, current.x);
+    vertex.y = pixel(y, current.projected.y, current.y);
+    vertex.projected = {x * units, y * units, depth > 0.0F ? depth : (snap ? 0.0F : -1.0F)};
 }
 
 void ApplyFallbackMidpoint(GPUVertex& vertex, const GPUVertex& origin, const GPUVertex& current,
@@ -714,7 +719,7 @@ bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GPUVertex
     if (use_preproj &&
         EvaluatePreProjPoint(delta, kMidpointAlpha, cam, !corner_matched, mx, my, mz))
     {
-        ApplyPreProjMidpoint(vertex, origin, current, mx, my, mz, snap);
+        StoreMotionPoint(vertex, current, mx, my, mz, snap, kHalfPixelScale);
     }
     else if (corner_matched)
     {
@@ -923,21 +928,15 @@ void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_d
 {
     auto& vertex = motion.vertices[idx];
     const bool has_world = prev_anchor.has_world_pos && cur_owner.has_world_pos;
-    if (snap)
+    if (!snap && vertex.projected.depth == 0.0F)
     {
-        vertex.x = static_cast<std::int16_t>(vertex.x - dx);
-        vertex.y = static_cast<std::int16_t>(vertex.y - dy);
+        vertex.projected = {static_cast<float>(vertex.x), static_cast<float>(vertex.y), -1.0F};
     }
-    else if (vertex.projected.depth != 0.0F)
-    {
-        vertex.projected.x -= shift_x;
-        vertex.projected.y -= shift_y;
-    }
-    else
-    {
-        vertex.projected = {static_cast<float>(vertex.x) - shift_x,
-                            static_cast<float>(vertex.y) - shift_y, -1.0F};
-    }
+    // A stitched sprite uses projected edges even at logical resolution.
+    vertex.projected.x -= snap ? static_cast<float>(dx) : shift_x;
+    vertex.projected.y -= snap ? static_cast<float>(dy) : shift_y;
+    vertex.x = static_cast<std::int16_t>(vertex.x - dx);
+    vertex.y = static_cast<std::int16_t>(vertex.y - dy);
     if (record_frac)
     {
         WriteAnchoredDelta(motion, idx, raw_dx, raw_dy, prev_anchor, cur_owner, has_world);
@@ -982,8 +981,9 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     float shift_x = raw_dx;
     float shift_y = raw_dy;
     ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
-    const int dx = snap ? static_cast<int>(std::lround(shift_x)) / 2 * 2 : 0;
-    const int dy = snap ? static_cast<int>(std::lround(shift_y)) / 2 * 2 : 0;
+    const int unit = snap ? 2 : 1;
+    const int dx = static_cast<int>(std::lround(shift_x)) / unit * unit;
+    const int dy = static_cast<int>(std::lround(shift_y)) / unit * unit;
     for (std::size_t i = 0; i < count; ++i)
     {
         ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y, snap,
@@ -1167,7 +1167,7 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> ver
         if (allow_reproj && cam.valid && pre.valid &&
             EvaluatePreProjPoint(static_delta, kMidpointAlpha, cam, true, mx, my, mz))
         {
-            ApplyPreProjMidpoint(vertex, source, source, mx, my, mz, snap);
+            StoreMotionPoint(vertex, source, mx, my, mz, snap, kHalfPixelScale);
         }
         else
         {
@@ -1494,14 +1494,7 @@ void InterpolateSingleVertex(GPUVertex& v, const FieldMotion::MotionDelta& d, fl
     {
         return;
     }
-    if (snap)
-    {
-        v.x = SnapMotionPixel(ix);
-        v.y = SnapMotionPixel(iy);
-        v.projected = {};
-        return;
-    }
-    v.projected = ProjectedPoint{ix, iy, depth > 0.0F ? depth : -1.0F};
+    StoreMotionPoint(v, v, ix, iy, depth, snap, 1.0F);
 }
 
 CameraTransform FromCachedXform(const FieldMotion::FractionalCameraXform& c) noexcept

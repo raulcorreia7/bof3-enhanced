@@ -116,6 +116,8 @@ LightMaskOut main(PsxVertOut v)
         color = min(texel.rgb * color * (255.0 / 128.0), float3(1.0, 1.0, 1.0));
     }
     float tag = v.vertexColor.a * 255.0;
+    if (int(round(tag)) == kLightFlameAlpha)
+        tag = 129.0;
     bool allLighting = (fragUbo.fragCtrl.z & 4u) != 0u;
     bool details = (fragUbo.fragCtrl.z & 16u) != 0u;
     float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
@@ -142,6 +144,47 @@ LightMaskOut main(PsxVertOut v)
         if (semi && !any(keyedLight > float3(0.0, 0.0, 0.0)))
             discard;
         return makeOutput(float4(keyedLight, authoredCoverage(tag, coverage)), invZ);
+    }
+    // Explicit edits precede automatic flames, spell tints and brightness cutoffs.
+    // The threshold uses the original texel, including for additive draws.
+    float outAlpha = transient ? (253.0 / 255.0) : coverage;
+    float rulePeak = max3(color);
+    if (lightMaskModUbo.ruleHeader.x > 0)
+    {
+        for (int i = 0; i < lightMaskModUbo.ruleHeader.x && i < 16; ++i)
+        {
+            int4 rm = lightMaskModUbo.ruleMatch[i];
+            if (uint(rm.x) != pageKey)
+                continue;
+            if (rm.y >= 0 && uint(rm.y) != v.clut)
+                continue;
+            int u0 = rm.z & 0xffff;
+            int v0 = (rm.z >> 16) & 0xffff;
+            int u1 = rm.w & 0xffff;
+            int v1 = (rm.w >> 16) & 0xffff;
+            float4 re = lightMaskModUbo.ruleExtra[i];
+            if (re.y > 0.5 && !battle)
+                continue;
+            if (re.z > 0.5 && battle)
+                continue;
+            if (rulePeak < re.x)
+                continue;
+            if (re.w > 0.5)
+            {
+                // Match the exact texel after page wrapping and the PS1 texture window.
+                if (v.textureMode == 0u || any(resolved < int2(u0, v0)) || any(resolved > int2(u1, v1)))
+                    continue;
+                float4 lamp = lightMaskModUbo.ruleEmit[i];
+                float3 source = saturate(lamp.rgb * pow(lamp.a, 1.0 / 2.2));
+                if (semi && max3(source) <= 0.0)
+                    discard;
+                return makeOutput(float4(source, authoredCoverage(tag, coverage)), invZ);
+            }
+            if (v.uvBounds.x > u1 || v.uvBounds.z < u0 || v.uvBounds.y > v1 || v.uvBounds.w < v0)
+                continue;
+            float3 source = saturate(lightMaskModUbo.ruleEmit[i].rgb * lightMaskModUbo.ruleEmit[i].a);
+            return makeOutput(float4(source, outAlpha), invZ);
+        }
     }
     bool keyed = any(keyedLight > float3(0.0, 0.0, 0.0));
     bool hasSpellMod = battle && lightMaskModUbo.ruleHeader.y != 0;
@@ -213,9 +256,6 @@ LightMaskOut main(PsxVertOut v)
             }
         }
     }
-    // VRAM thresholds refer to the visible texel before any source tint or flicker.
-    float rulePeak = max3(color);
-    bool ruleMatched = false;
     if (keyed)
     {
         additive = true;
@@ -225,60 +265,20 @@ LightMaskOut main(PsxVertOut v)
         additive = false;
     else
         applyFieldSources(v, pageKey, tag, transient, resolved, additive, color);
-    if (lightMaskModUbo.ruleHeader.x > 0)
-    {
-        for (int i = 0; i < lightMaskModUbo.ruleHeader.x && i < 16; ++i)
-        {
-            int4 rm = lightMaskModUbo.ruleMatch[i];
-            if (uint(rm.x) != pageKey)
-                continue;
-            if (rm.y >= 0 && uint(rm.y) != v.clut)
-                continue;
-            int u0 = rm.z & 0xffff;
-            int v0 = (rm.z >> 16) & 0xffff;
-            int u1 = rm.w & 0xffff;
-            int v1 = (rm.w >> 16) & 0xffff;
-            float4 re = lightMaskModUbo.ruleExtra[i];
-            if (re.y > 0.5 && !battle)
-                continue;
-            if (re.z > 0.5 && battle)
-                continue;
-            if (rulePeak < re.x)
-                continue;
-            if (re.w > 0.5)
-            {
-                // Match the exact texel after page wrapping and the PS1 texture window.
-                if (v.textureMode == 0u || any(resolved < int2(u0, v0)) || any(resolved > int2(u1, v1)))
-                    continue;
-                float4 lamp = lightMaskModUbo.ruleEmit[i];
-                float3 source = saturate(lamp.rgb * pow(lamp.a, 1.0 / 2.2));
-                if (semi && max3(source) <= 0.0)
-                    discard;
-                return makeOutput(float4(source, authoredCoverage(tag, coverage)), invZ);
-            }
-            if (v.uvBounds.x > u1 || v.uvBounds.z < u0 || v.uvBounds.y > v1 || v.uvBounds.w < v0)
-                continue;
-            additive = true;
-            color = clamp(lightMaskModUbo.ruleEmit[i].rgb * lightMaskModUbo.ruleEmit[i].a,
-                          float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
-            ruleMatched = true;
-            break;
-        }
-    }
     // Explicit palette entries, like grayscale masks, are sources even below
     // the automatic brightness threshold. An active spell must not recolor them.
-    if (details && keyed && !ruleMatched)
+    if (details && keyed)
         return makeOutput(float4(keyedLight, authoredCoverage(tag, coverage)), invZ);
-    if (hasSpellMod && additive && !ruleMatched && (!details || transient))
+    if (hasSpellMod && additive && (!details || transient))
     {
         color = clamp(color * lightMaskModUbo.spellMod.rgb * lightMaskModUbo.spellMod.a,
                       float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
     }
     // Non-emitting translucent overlays must preserve the underlying height tag.
     float emitThreshold = fragUbo.texScaleRect.y != 0 ? 0.72 : 0.62;
-    if (semi && (!additive || (!ruleMatched && max3(color) < emitThreshold)))
+    if (semi && (!additive || max3(color) < emitThreshold))
         discard;
-    if (semi && additive && !ruleMatched)
+    if (semi && additive)
     {
         float peak = max3(color);
         float softGain = smoothstep(emitThreshold, 0.96, peak);
@@ -286,6 +286,5 @@ LightMaskOut main(PsxVertOut v)
             discard;
         return makeOutput(float4(color * pow(softGain, 1.0 / 2.2), 253.0 / 255.0), 0.0);
     }
-    float outAlpha = transient ? (253.0 / 255.0) : coverage;
     return makeOutput(float4(additive ? color : float3(0.0, 0.0, 0.0), outAlpha), invZ);
 }

@@ -161,6 +161,7 @@ struct LightView
     std::size_t dominant = 0U;
     std::size_t local_3d_count = 0U;
     std::array<SelectedLocal3DLight, kMaxLocal3DLights> local_3d{};
+    bool interpolated = false;
 };
 
 struct LinearRgb
@@ -207,6 +208,8 @@ ResolveAtmosphereLightingProfile(float sun_phase, int clock_mode, int weather_mo
                                                 const std::array<std::uint8_t, 4>& pixel);
 [[nodiscard]] SDL_GPUTexture* EnsureNormalFallbackTex(FrameCommands cmd);
 [[nodiscard]] SDL_GPUTexture* EnsureWhiteFallbackTex(FrameCommands cmd);
+[[nodiscard]] SDL_GPUComputePipeline* EnsureLightOccupancyPipeline();
+[[nodiscard]] SDL_GPUTexture* FindRadianceTiles(FrameCommands cmd, SDL_GPUTexture* scene);
 [[nodiscard]] SDL_GPUTexture* EnsureLivePostTarget(PostSlot canonical_slot,
                                                    SDL_GPUTexture* current_src_tex, unsigned w,
                                                    unsigned h, SDL_GPUTextureFormat fmt);

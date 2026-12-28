@@ -403,14 +403,14 @@ bool PrecisionEnabled() noexcept
     return s_enabled;
 }
 
-const PreciseVertex* FindProjection(const void* packet, DecalScroll* decal) noexcept
+const PreciseVertex* FindProjection(const void* packet, FieldProjection* field) noexcept
 {
-    if (decal)
+    if (field)
     {
-        *decal = {};
-        if (s_tracking && s_hooks.decal)
+        *field = {};
+        if (s_tracking && s_hooks.field)
         {
-            if (const auto* corners = s_hooks.decal(packet, *decal))
+            if (const auto* corners = s_hooks.field(packet, *field))
             {
                 return corners;
             }

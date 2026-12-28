@@ -555,7 +555,7 @@ constexpr OptionSpec kOptionSpecs[] = {
          o.shots = std::move(*anchors);
      }},
     {"--shot-present", "", "--shot-present WIDTHxHEIGHT", "Developer",
-     "Capture --shot through the final display filters at 1..4096 pixels per axis", 1,
+     "Filter --shot or every --offscreen frame at 1..4096 pixels per axis", 1,
      [](Options& o, std::span<const char* const> a)
      {
          const std::string_view value = a[0];
@@ -985,9 +985,10 @@ Options ParseOptions(int argc, char** argv)
         }
     }
     ApplyDefaults(options);
-    if (options.parse_error.empty() && options.shot_present && options.shots.empty())
+    if (options.parse_error.empty() && options.shot_present && options.shots.empty() &&
+        !(options.offscreen && !options.headless))
     {
-        options.parse_error = "--shot-present requires --shot";
+        options.parse_error = "--shot-present requires --shot or --offscreen";
     }
     if (!options.parse_error.empty() || options.vanilla)
     {

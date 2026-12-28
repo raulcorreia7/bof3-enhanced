@@ -30,16 +30,12 @@ never triggers random encounters.
 
 ## Physical Sanctuary and talking characters
 
-The physical 100x80 Sanctuary (unused retail area slot 190) is a connected 3x3 grand hall loop with
-zero dead ends, plus 12 walk-in content rooms. Walking across floor pads does not auto-open the
-full-screen Workbench menu; instead, talk to the visible in-world characters standing in each room
-(press Confirm when nearby) to fight bosses and enemy formations in-arena, heal, swap loadouts,
-grant items, cycle BGM, or adjust Dragon Tier. The Workbench remains optional via `F9` or explicit
-character choices.
+Sanctuary Plaza connects 12 rooms. Walk up to the tablet beside a door to see its destination, then
+step through. Press **Confirm** near a guide, an open book or an exhibit to see its choices. The
+Workbench is available with **F9** or from a guide.
 
-The party spawns on the pale return pad in **Sanctuary Plaza**; stepping off it and back on (or
-talking to Guide Bunyan, or pressing `R` from any room) safely returns to the exact saved retail
-area, position, facing, and prior `last_area_id` context.
+The middle of the plaza is the return pad. Step away and back onto it, talk to the Sanctuary Guide
+or press **R** to return to the field at the position and facing you left.
 
 ### Explicit state machine
 
@@ -60,8 +56,8 @@ guaranteed **Return Doorway** at `(50, 53)` back to the Grand Hall:
 
 | ID  | Wing           | Content Room                    | Visible Characters & Focus                                        |
 | --- | -------------- | ------------------------------- | ----------------------------------------------------------------- |
-| 1   | Bestiary Hall  | **Story Boss Coliseum**         | 4 challengers: Early, Mid-Game, Tower & Sea bosses + Arena Nurse  |
-| 2   | Training Hall  | **Endgame & Superboss Sanctum** | 4 challengers: Guardians, Lab/Beast, Final bosses + Trialmaster   |
+| 1   | Bestiary Hall  | **Story Boss Coliseum**         | Three challengers, the Arena Nurse and four McNeil spirits        |
+| 2   | Training Hall  | **Endgame & Superboss Sanctum** | Dragon Trialmaster, challenge books, Huge Slug and Shroom         |
 | 3   | Inventory Hall | **Armory & Shops**              | Recruiter Rei (loadouts), Armorer (all gear), Master Tutor        |
 | 4   | Control Room   | **Sprite & Animation Gallery**  | Stage Director: sprite sheets, actors, HFR & PBR diagnostics      |
 | 5   | Visual Lab     | **Visual & Weather Stage**      | Stage Director, lighting, bloom, aspect ratios and weather        |
@@ -69,21 +65,30 @@ guaranteed **Return Doorway** at `(50, 53)` back to the Grand Hall:
 | 7   | Scenario Lab   | **Localization & UI Lab**       | Scribe: text flags, fonts, Dragon Tier & locale reload            |
 | 8   | Modder Wing    | **Modder Sandbox**              | Mod Steward: custom room & station registry sandbox               |
 | 9   | World Hall     | **Retail Area Preview**         | Cartographer: optional retail map warp with saved return bookmark |
-| 10  | Bestiary Hall  | **Enemy Menagerie**             | 4 handlers: Early, Mid, Late, and Rare formations in-arena        |
+| 10  | Bestiary Hall  | **Enemy Menagerie**             | Field guides, a handler and four creature exhibits                |
 | 11  | Training Hall  | **Master & Dragon Gene Dojo**   | Dragon Master, lessons, abilities and dragon forms                |
 | 12  | Visual Lab     | **Dark Lab**                    | Lab Technician, sprite colors, camera and disc assets             |
+
+### Visit the exhibits
+
+In the Story Boss Coliseum, Endgame Sanctum or Enemy Menagerie, follow the central aisle to the
+tablets beside the chamber doors. Each tablet names the creature inside. Stand on the star in the
+chamber and press **Confirm** to inspect its stats, drops and resistances or start a fight.
+
+The books in the Sanctum and Menagerie list more encounters. Select a guide or a book to see the
+choices. The Workbench's Bosses tab has the full list of story fights.
 
 ### Visit the Dark Lab
 
 Take the second doorway in the Visual Lab at `(30, 15)`, next to the Visual & Weather Stage. From
 inside the Sanctuary, you can also enter `devroom room 12` in the console.
 
-Follow the blue rails onto the steel floor. With the Diorama scene selected, walk between the two
-blue lights and rotate the camera to check the light on the grating and the shadows at the party's
-feet. The room uses floor panels, rails and lamps from Myria Station on your mounted disc. It stays
-in the Sanctuary, so the story events at Myria Station never run. Talk to the Lab Technician to
-check the camera or visit the Sprite Gallery or Visual & Weather Stage. The south doorway at
-`(50, 53)` returns you to the Grand Hall.
+Follow the blue rails onto the steel floor. With the Diorama scene selected, walk between the blue
+lamps and turn the camera to check the light on the grating and the shadows at the party's feet. The
+room uses floor panels, rails and lamps from Myria Station on your mounted disc. It stays in the
+Sanctuary, so the story events at Myria Station never run. Talk to the Lab Technician to check the
+camera or visit the Sprite Gallery or Visual & Weather Stage. The south doorway at `(50, 53)`
+returns you to the Grand Hall.
 
 ### Custom rooms and stations
 

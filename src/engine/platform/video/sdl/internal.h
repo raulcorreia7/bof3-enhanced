@@ -5,6 +5,8 @@
 #include "engine/platform/video/sdl/sdl_passes.h"
 #include "engine/platform/video/sdl/sdl_state.h"
 
+#include <cmath>
+
 namespace platform::gfx
 {
 struct RenderDynamicLight;
@@ -15,11 +17,27 @@ namespace detail
 GPUContext& ActiveGPU();
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept;
 std::uint64_t ComputeGPUMemoryBytes() noexcept;
+inline constexpr std::uint8_t kLightFlameAlpha = kSemiAlpha + 4U;
 inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 inline constexpr auto kFlameClut = 0x78C7U;
 inline constexpr auto kBeaconClut = 0x7A80U;
+inline constexpr auto kEnamelClut = 0x7AC0U;
 inline constexpr std::uint32_t kWarmFixture = 0xFFBD6AU;
+[[nodiscard]] std::uint8_t RaisedEffectTag(const GPUContext& gpu, const GPUVertex& v) noexcept;
 [[nodiscard]] bool IsLantern(const GPUVertex& v) noexcept;
+[[nodiscard]] FixturePose SampleFixture(const DisplayPageState& page, const FieldMotion& frame,
+                                        const FixtureMotion& binding) noexcept;
+
+[[nodiscard]] inline float LampHeightPx(const ProjectedPoint& source, const ProjectedPoint& foot,
+                                        float cx, float cy, float focal) noexcept
+{
+    const float relative = foot.depth / source.depth;
+    const float dx = source.x - cx - (foot.x - cx) * relative;
+    const float dy = source.y - cy - (foot.y - cy) * relative;
+    const float dz = focal * (1.0F - relative);
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept;
 void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules = {}) noexcept;
 
@@ -317,6 +335,7 @@ void WaitGPUIdle();
 void SubmitFrame();
 SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format);
 inline constexpr std::uint32_t kLightSceneSamplers = 3U;
+inline constexpr std::uint32_t kLightCascadeSamplers = 3U;
 SDL_GPUGraphicsPipeline*
 EnsurePostPipeline(PostPassResource& slot, const std::uint8_t* spv, std::size_t spv_len,
                    SDL_GPUTextureFormat format, std::uint32_t samplers = 1U,

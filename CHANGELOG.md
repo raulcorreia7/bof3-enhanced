@@ -6,6 +6,38 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-28
+
+### Added
+
+- **Sanctuary Dev Room Overhaul & Shared-Map Entrances**: Rebuilt all ten Sanctuary exhibits into
+  individual chambers with doors, explanatory tablets, corrected McNeil exhibit palettes, Dark Lab
+  refinements, and retail shared-map entrance coordinates across Wyndia, Rhapala, Beyd, Emitai,
+  Plant, Black Ship, and Myria Station.
+- **Authored Lighting, Hearth Campfires & Reactive Shadows**: Added positive companion-mask
+  depth-projected local light and shadow support, VRAM light rule precedence under additive flames
+  and battle effects, single-point field projection depth (restoring Wyndia's basement candle and
+  the Plant prism), projected Hearth campfire geometry with preserved additive flame detail, and
+  interpolated motion-geometry fixture attachment (eliminating battle camera wall-shadow drift).
+  Bumped game module ABI to version 3 for the expanded `FieldProjection` hook payload.
+- **Radiance Cascade Culling, Smart Terrain & MMPX Upscaling**: Added conservative 2x2 radiance
+  cascade occupancy culling (`light_occupancy.comp.slang`), a fast Smart terrain shader path without
+  redundant address remapping, a unified CPU/compute MMPX upscaling schedule, and display-deadline
+  software pacing with continuous `--offscreen --shot-present` SDR composition.
+
+### Fixed
+
+- Fixed divergent GGX screen-space derivatives in `pbr_brdf.slang` and `light_composite.frag.slang`
+  with dark-probe pruning, eliminating RADV and SwiftShader masked-edge glints.
+- Fixed shadow-ray thin-wall light leaks in `ao_shadow_maps.slang` by evaluating all four coarse
+  `solidStepMask` candidates within budget and charging the step budget only on continuous-depth
+  refinement, backed by thin-wall GPU conformance regression coverage.
+- Fixed a second MinGW GCC 14 `-O3 -Werror=array-bounds` release build failure in
+  `PrepareLightEmitters` (`scene_lights.cpp`) by replacing `std::ranges::sort` on the 6-slot
+  `LocalSelection` span with selection sort.
+- Synced `third_party/bof3-decomp` to `#4114` (`2e807626cf`), removing 11 `FAKE_REG` pins and 2
+  multi-statement area helper macros.
+
 ## [0.11.1] - 2026-12-28
 
 ### Fixed
@@ -1638,6 +1670,7 @@ All user-visible changes to the port. The format follows
 [0.10.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.0...v0.10.1
 [0.11.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.10.1...v0.11.0
 [0.11.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.0...v0.11.1
+[0.12.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...v0.12.0
 [0.2.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.1.1...v0.2.0
 [0.2.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.0...v0.2.1
 [0.2.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.2.1...v0.2.2
@@ -1660,4 +1693,4 @@ All user-visible changes to the port. The format follows
 [0.8.8]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.7...v0.8.8
 [0.8.9]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.8...v0.8.9
 [0.9.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.9...v0.9.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.11.1...HEAD
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.12.0...HEAD

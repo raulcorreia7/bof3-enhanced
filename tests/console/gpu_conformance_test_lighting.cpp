@@ -1716,6 +1716,18 @@ void TestRadianceCascades()
         platform::gfx::SetSceneLighting(quality, 0);
         DrawLightScene(true);
         const auto lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        auto& gpu = platform::gfx::detail::ActiveGPU();
+        if (gpu.present.feature_caps.supports_compute)
+        {
+            CHECK(gpu.targets.light_occupancy);
+            // White fallback forces all rays through the original cascade on this same scene.
+            auto& kernel = gpu.res.light_occupancy_pipe;
+            auto available = std::move(kernel.pipeline);
+            DrawLightScene(true);
+            const auto full = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+            kernel.pipeline = std::move(available);
+            CHECK(full == lit);
+        }
         CHECK(ReadVRAM(0, 0, kSwapBufferWidth, kSwapBufferHeight) == original);
         CHECK(platform::gfx::GetVideoStats().vram_used_bytes > bytes);
         const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
@@ -1873,6 +1885,12 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasMagma, 576, 0, 488, 16, 96, kWarm},
         Material{SceneAtlasStation, 448, 0, 487, 0, 112, kBlue},
         Material{SceneAtlasStation, 576, 0, 490, 64, 32, kBlue},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 0, 192, kWarm, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 16, 192, kBlue, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 32, 192, kBlue, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 48, 192, kGreen, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 64, 208, kWarm},
+        Material{SceneAtlasSanctuary, 576, 0, 490, 64, 32, kBlue},
         Material{SceneAtlasDream, 448, 0, 485, 224, 96, kBlue},
         Material{SceneAtlasDream, 576, 0, 485, 16, 208, kBlue},
         Material{SceneAtlasVolcano, 320, 0, 484, 96, 160, kWarm},
@@ -2022,6 +2040,26 @@ void TestEffectLighting()
     CHECK(near_strip > base);
     CHECK(near_strip > strip(248));
     CHECK(strip(192) == base);
+    // An additive sprite can already qualify as a light before the mod narrows
+    // its coverage. A rule for another blend mode or atlas cell has no effect.
+    const auto automatic = green(224, 128, 1);
+    CHECK(automatic > base);
+    const auto suppressed = [&](int blend, std::int16_t last)
+    {
+        const auto id = platform::gfx::AddRenderVRAMLightRule({
+            .page = GetTPage(0, blend, 704, 256),
+            .clut = GetClut(80, 483),
+            .u1 = last,
+            .gain = 0.0F,
+        });
+        CHECK(id != 0U);
+        const auto value = green(224, 128, 1);
+        platform::gfx::ClearRenderVRAMLightRules();
+        return value;
+    };
+    CHECK(suppressed(0, 255) == automatic);
+    CHECK(suppressed(1, 223) == automatic);
+    CHECK(suppressed(1, 255) == base);
     // A live edit to a pane must win over the pack's default for its whole
     // wall, including when the pack already fills every GPU rule slot.
     platform::gfx::RenderOverrides pack{};
@@ -2040,8 +2078,13 @@ void TestEffectLighting()
     RECT water_palette{96, 483, 16, 1};
     LoadImage(&wave, reinterpret_cast<std::uint32_t*>(words.data()));
     LoadImage(&water_palette, reinterpret_cast<std::uint32_t*>(palette.data()));
+    RECT flame{704 + 24, 256 + 80, 8, 32};
+    RECT flame_palette{240, 483, 16, 1};
+    LoadImage(&flame, reinterpret_cast<std::uint32_t*>(words.data()));
+    LoadImage(&flame_palette, reinterpret_cast<std::uint32_t*>(palette.data()));
     DrawSync(0);
-    const auto reflection = [](SceneEnvironment region, bool raised, int palette_x)
+    const auto raised_cell =
+        [](SceneEnvironment region, bool raised, int palette_x, int top, int blend, int x)
     {
         g_field_environment.region = region;
         auto* sprite = AllocPrim<SPRT>();
@@ -2052,20 +2095,47 @@ void TestEffectLighting()
         sprite->x0 = sprite->y0 = 100;
         sprite->w = sprite->h = 32;
         sprite->u0 = 96;
-        sprite->v0 = 16;
+        sprite->v0 = static_cast<std::uint8_t>(top);
         sprite->clut = GetClut(palette_x, 483);
         g_raised_effect = raised ? &sprite->r0 : nullptr;
-        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, 3, 704, 256)});
+        DrawLightScene(false, 100, 0, {}, {sprite, GetTPage(0, blend, 704, 256)});
         g_raised_effect = nullptr;
         const auto image = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-        return image.at((GridIdx(96, 104, kSwapBufferWidth) * 3U) + 1U);
+        return image.at((GridIdx(x, 104, kSwapBufferWidth) * 3U) + 1U);
     };
     const auto saved = g_field_environment;
+    const auto reflection = [&](SceneEnvironment region, bool raised, int palette_x)
+    { return raised_cell(region, raised, palette_x, 16, 3, 96); };
     CHECK(reflection(SceneRoad, true, 96) == base);
     CHECK(reflection(SceneRoad, false, 96) > base);
     CHECK(reflection(SceneRoad, true, 80) > base);
     CHECK(reflection(SceneBattle, true, 96) > base);
     CHECK(reflection(SceneOutdoorBattle, true, 96) > base);
+
+    // A fire emitting radiance reserves additive headroom. Spell and
+    // unraised cells that reuse the same pixels retain the native blend.
+    const auto core = [&](SceneEnvironment region, bool raised)
+    { return raised_cell(region, raised, 240, 80, 1, 112); };
+    platform::gfx::SetSceneLighting(0, 0);
+    platform::gfx::SetInternalResolution(2U);
+    platform::gfx::PresentDisplay(true);
+    const auto native_core = core(SceneCamp, true);
+    platform::gfx::SetSceneLighting(0, 1, {.diorama_details = true});
+    CHECK(core(SceneCamp, true) == native_core);
+    platform::gfx::SetSceneLighting(2, 0);
+    CHECK(core(SceneCamp, true) == native_core);
+    platform::gfx::SetSceneLighting(2, 0, {.diorama_details = true});
+    CHECK(core(SceneBattle, true) == native_core);
+    CHECK(core(SceneOutdoorBattle, true) == native_core);
+    CHECK(core(SceneCamp, false) == native_core);
+    const auto fire = core(SceneCamp, true);
+    CHECK(fire > base);
+    CHECK(fire < native_core);
+    platform::gfx::SetFlashReduction(true);
+    CHECK(core(SceneCamp, true) < fire);
+    platform::gfx::SetFlashReduction(false);
+    platform::gfx::SetInternalResolution(1U);
+    platform::gfx::PresentDisplay(true);
     g_field_environment = saved;
     // Only the violet bed of the broken chrysm should light neighbouring
     // floor tiles. A shared texture on a different stage remains ordinary paint.
@@ -3794,7 +3864,7 @@ void CheckDecalScroll()
             static std::uint8_t phase;
             phase = amount;
             psx::SetProjectionHooks(
-                {.decal = [](const void*, psx::DecalScroll& scroll) -> const PreciseVertex*
+                {.field = [](const void*, psx::FieldProjection& scroll) -> const PreciseVertex*
                  {
                      scroll = {phase, 80};
                      return corners.data();
@@ -4130,7 +4200,7 @@ void DrawAnchoredPage(int page, int start, int spacing)
     DrawScrollingPage(page, start, true, spacing);
 }
 
-void CheckAnchoredSpriteMotion(int scale, int extra = 0)
+void CheckAnchoredSpriteMotion(int scale, int extra = 0, bool joined = false)
 {
     constexpr int kStep = 6;
     constexpr int kSpacing = 2 * kStep;
@@ -4146,7 +4216,17 @@ void CheckAnchoredSpriteMotion(int scale, int extra = 0)
     UploadTexPage16(std::vector<std::uint16_t>(
         static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
     platform::gfx::SetMotionInterpolationMode(static_cast<int>(mode));
-    psx::SetPrimitiveOwner(&AnchorEveryPrimitive);
+    psx::SceneOwnerHooks hooks{};
+    if (joined)
+    {
+        platform::gfx::SetSceneLighting(0, 0, {.diorama_details = true});
+        hooks.sprite_placement = [](const void*, psx::PrimitiveOwner* actor)
+        {
+            // Fixed-point stitching extends this cell by one pixel to reach its neighbour.
+            actor->edges.right = 1;
+        };
+    }
+    psx::SetPrimitiveOwner(&AnchorEveryPrimitive, hooks);
     DrawAnchoredPage(0, start, kSpacing);
     DrawAnchoredPage(240, start + kStep, kSpacing);
     ConsumeOneVBlank();
@@ -4168,11 +4248,13 @@ void CheckAnchoredSpriteMotion(int scale, int extra = 0)
         for (int x = start * scale; x < (start + kSpacing) * scale; ++x)
         {
             const auto idx = GridIdx(x + extra * scale, 12 * scale, w) * 3U;
-            const bool inside = x >= expected * scale && x < (expected + kTileWidth) * scale;
+            const bool inside =
+                x >= expected * scale && x < (expected + kTileWidth + (joined ? 1 : 0)) * scale;
             CHECK(frame.at(idx) == (inside ? 255U : 0U));
         }
     }
     psx::SetPrimitiveOwner(nullptr);
+    platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetMotionInterpolationMode(0);
     platform::gfx::SetMotionInterpolationAlpha(0.0F, true);
     platform::gfx::SetWidescreenExtraCols(0);
@@ -4185,6 +4267,9 @@ void TestAnchoredSpriteMotion()
         CheckAnchoredSpriteMotion(scale);
     }
     CheckAnchoredSpriteMotion(1, 54);
+    CheckAnchoredSpriteMotion(1, 0, true);
+    CheckAnchoredSpriteMotion(1, 54, true);
+    CheckAnchoredSpriteMotion(2, 0, true);
 }
 
 void TestFieldMotionFallbacks()
@@ -4637,33 +4722,71 @@ void TestGPUComputeUpscalersMatchCPU()
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
-    for (const auto algo : {platform::gfx::TextureScaleAlgo::Mmpx})
+    using namespace platform::gfx;
+    constexpr auto kAlgorithm = TextureScaleAlgo::Mmpx;
+    const auto* impl = FindTextureUpscaler(kAlgorithm);
+    CHECK((impl && impl->ComputeKind() == UpscalerComputeKind::Mmpx));
+    const CCpuOnlyUpscalerAdapter cpu_only(impl);
+    SetTextureScaleAlgo(static_cast<int>(kAlgorithm));
+    const auto pixels = [](int scale)
     {
-        const platform::gfx::ITextureUpscaler* default_impl =
-            platform::gfx::FindTextureUpscaler(algo);
-        CHECK((default_impl != nullptr &&
-               default_impl->ComputeKind() != platform::gfx::UpscalerComputeKind::None));
-        const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
-        platform::gfx::SetTextureScaleAlgo(static_cast<int>(algo));
+        const auto& cache = detail::ActiveGPU().tex_cache.tex_scale_cache;
+        CHECK(cache.size() == 1U);
+        std::vector<std::uint8_t> data;
+        if (cache.size() == 1U)
+        {
+            const auto& [key, entry] = *cache.begin();
+            const int w = key.tex_w * scale;
+            const int h = key.tex_h * scale;
+            data.resize(static_cast<std::size_t>(w * h) * 4U);
+            CHECK(detail::DownloadTextureRegion(entry.texture.Get(), 0, 0, w, h, data.data()));
+        }
+        return data;
+    };
+    for (const bool holes : {false, true})
+    {
+        if (holes)
+        {
+            // The same red with both STP states, transparent holes, and isolated corners.
+            std::array<std::uint16_t, 16> palette{};
+            palette[1] = Rgb5551(31U, 4U, 4U);
+            palette[2] = Rgb5551(4U, 4U, 31U, true);
+            palette[3] = Rgb5551(31U, 4U, 4U, true);
+            RECT row{0, 480, 16, 1};
+            LoadImage(&row, reinterpret_cast<std::uint32_t*>(palette.data()));
+            constexpr std::array<std::uint16_t, 4> kCuts = {0x1220U, 0x3311U, 0x0001U, 0x3010U};
+            auto cuts = kCuts;
+            RECT mark{320, 2, 2, 2};
+            LoadImage(&mark, reinterpret_cast<std::uint32_t*>(cuts.data()));
+        }
         for (const int scale : {2, 4, 8, 16})
         {
-            platform::gfx::SetTextureScale(0);
-            platform::gfx::SetTextureScale(scale);
+            CAPTURE(scale);
+            CAPTURE(holes);
+            SetTextureScale(0);
+            SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
-            int wg = 0;
-            int hg = 0;
+            int wg = 0, hg = 0;
             const auto gpu_rgb = CaptureFrameVec(wg, hg);
-
-            platform::gfx::RegisterTextureUpscalerImpl(algo, &cpu_only);
-            platform::gfx::SetTextureScale(0);
-            platform::gfx::SetTextureScale(scale);
+            const auto gpu_texels = pixels(scale);
+            const auto& cache = detail::ActiveGPU().tex_cache;
+            CHECK(cache.compute_out.texture.Get() != nullptr);
+            CHECK((cache.compute_mid.texture.Get() != nullptr) == (scale > 2));
+            if (scale > 2)
+            {
+                CHECK(cache.compute_mid.width * 2U == cache.compute_out.width);
+                CHECK(cache.compute_mid.height * 2U == cache.compute_out.height);
+            }
+            RegisterTextureUpscalerImpl(kAlgorithm, &cpu_only);
+            SetTextureScale(0);
+            SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
-            int wc = 0;
-            int hc = 0;
+            int wc = 0, hc = 0;
             const auto cpu_rgb = CaptureFrameVec(wc, hc);
-
-            platform::gfx::RegisterTextureUpscalerImpl(algo, nullptr);
+            const auto cpu_texels = pixels(scale);
+            RegisterTextureUpscalerImpl(kAlgorithm, nullptr);
             CHECK((!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb));
+            CHECK((!gpu_texels.empty() && gpu_texels == cpu_texels));
         }
     }
     platform::gfx::SetTextureScale(0);

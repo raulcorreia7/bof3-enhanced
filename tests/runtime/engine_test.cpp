@@ -1231,7 +1231,7 @@ void CheckPacedLoopFrameLimit()
 void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
 {
     // Regression: an elapsed m_next_present_tp under an explicit 60 fps cap must never zero
-    // out SleepExplicitIdle and cause a 0-vblank busy-spin.
+    // out the sleep and cause a 0-vblank busy-spin.
     platform::gfx::NullHostVideo video;
     constexpr int kExplicitCapFps = 60;
     platform::PacedLoop loop;
@@ -1250,6 +1250,26 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
     // Immediate idle tick after present must sleep rather than busy-spinning with slept=false.
     const platform::PacedPlan idle = loop.BeginTick();
     CHECK((idle.vblanks == 0U && !idle.present && idle.slept));
+
+    loop.SetPaused(true);
+    CHECK(loop.BeginTick(4U, true).vblanks == 0U);
+    loop.SetPaused(false);
+    CHECK(loop.BeginTick(4U, true).vblanks == 4U);
+
+    // The game can run at 59.826 Hz while a software-paced display requests 60 Hz.
+    for (const int hz : {60, 90, 120, 144, 240})
+    {
+        platform::PacedLoop grid;
+        grid.SetDecoupledRender(true);
+        grid.SetFrameLimit(hz);
+        const auto first_slot = grid.BeginTick(1U, false, true);
+        CHECK(first_slot.idle_present);
+        (void)grid.EndTick(video, first_slot, false, false);
+        const auto next = grid.BeginTick(1U, false, true);
+        CHECK(next.present);
+        CHECK(!next.slept);
+        CHECK(next.present_interval_ns == first_slot.present_interval_ns);
+    }
 }
 
 void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
@@ -1450,8 +1470,7 @@ void CheckDecoupledUnlimitedAndSmooth(platform::gfx::NullHostVideo& video)
 
 void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
 {
-    // Regression: at 90 Hz with decoupled render, sleeping straight to m_next_present_tp must
-    // skip the intermediate 59.826 Hz VBlank wake so EndTick never sleeps a second time.
+    // A 90 Hz display slot must have a single wait, including slots between game ticks.
     platform::gfx::SetMotionInterpolationMode(
         static_cast<int>(platform::gfx::MotionInterpolationMode::Smooth));
     platform::PacedLoop loop;
@@ -1461,22 +1480,18 @@ void CheckDecoupledSingleSleepPerPresent(platform::gfx::NullHostVideo& video)
     CHECK((first.vblanks == 1U && first.present && first.idle_present));
     (void)loop.EndTick(video, first, false, false);
 
-    // Drive two consecutive 90 Hz presents (~11.1 ms and ~22.2 ms). Each cycle must need at most
-    // one BeginTick sleep to reach present == true, and EndTick must never sleep a second time
-    // (pace_ms < 8.0 ms), even if a loaded CI runner overshoots a real-time sleep past a VBlank.
+    // Simulation starts immediately. The one deadline wait belongs to EndTick.
+    // Waiting a second 11.1 ms period must still trip the 8 ms excess-time limit.
     unsigned total_vblanks = 0U;
     for (int i = 0; i < 2; ++i)
     {
-        platform::PacedPlan plan = loop.BeginTick(1U, false, true);
-        for (int tries = 0; !plan.present && tries < 2; ++tries)
-        {
-            CHECK((plan.vblanks == 0U && plan.slept));
-            plan = loop.BeginTick(1U, false, true);
-        }
-        CHECK(plan.present);
+        const auto plan = loop.BeginTick(1U, false, true);
+        CHECK((plan.present && !plan.slept));
         total_vblanks += plan.vblanks;
-        const platform::PacedTickTiming timing = loop.EndTick(video, plan, false, false);
-        CHECK((timing.presented && timing.pace_ms < 8.0F));
+        const auto timing = loop.EndTick(video, plan, false, false);
+        const float slot_ms = static_cast<float>(plan.present_interval_ns) / 1'000'000.0F;
+        CHECK((timing.presented && timing.pace_ms - slot_ms < 8.0F));
+        CHECK(timing.vblanks == plan.vblanks);
     }
     CHECK(total_vblanks >= 1U);
 }
@@ -1838,6 +1853,9 @@ void CheckHardenedCliValidation()
     CHECK(!Parse({"bof3", "--until", "bad_anchor"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--shot", "image:"}).parse_error.empty());
     CHECK(!Parse({"bof3", "--shot-present", "640x480"}).parse_error.empty());
+    CHECK(Parse({"bof3", "--offscreen", "--shot-present", "1280x720"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--headless", "--offscreen", "--shot-present", "1280x720"})
+               .parse_error.empty());
     for (const char* size : {"0x480", "640x0", "-1x3", "4097x1", "1x4097", "x", "32", "1x2x3",
                              "640x480px", "999999999999x1"})
     {
