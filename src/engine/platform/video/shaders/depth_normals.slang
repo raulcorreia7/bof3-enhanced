@@ -134,24 +134,24 @@ float2 relativeDepthGradient(float2 p, float dC, float radius)
 
 // Reciprocal Z is affine on a projected plane. A steep face can move by
 // more than two percent per pixel and still have two matching slopes.
-float planeDerivative(float lo, float center, float hi)
+float planeDerivative(float lo, float center, float hi, float span)
 {
     float left = center / max(lo, 1e-4) - 1.0;
     float right = 1.0 - center / max(hi, 1e-4);
     if (lo > 0.0 && hi > 0.0 && abs(left - right) < 0.002)
         return (left + right) * 0.5;
     float candidate = abs(left) < abs(right) ? left : right;
-    return abs(candidate) < 0.025 ? candidate : 0.0;
+    return abs(candidate) < 0.025 * span ? candidate : 0.0;
 }
 
-float2 planeGradient(float2 p, float z)
+float2 planeGradient(float2 p, float z, float span = 1.0)
 {
     // A clamped edge tap repeats the centre and invents a flat gradient.
-    float left = p.x >= 1.0 ? sampleViewDepth(p - float2(1.0, 0.0)) : 0.0;
-    float right = p.x + 1.0 < maskRect.z ? sampleViewDepth(p + float2(1.0, 0.0)) : 0.0;
-    float above = p.y >= 1.0 ? sampleViewDepth(p - float2(0.0, 1.0)) : 0.0;
-    float below = p.y + 1.0 < maskRect.w ? sampleViewDepth(p + float2(0.0, 1.0)) : 0.0;
-    return float2(planeDerivative(left, z, right), planeDerivative(above, z, below));
+    float left = p.x >= span ? sampleViewDepth(p - float2(span, 0.0)) : 0.0;
+    float right = p.x + span < maskRect.z ? sampleViewDepth(p + float2(span, 0.0)) : 0.0;
+    float above = p.y >= span ? sampleViewDepth(p - float2(0.0, span)) : 0.0;
+    float below = p.y + span < maskRect.w ? sampleViewDepth(p + float2(0.0, span)) : 0.0;
+    return float2(planeDerivative(left, z, right, span), planeDerivative(above, z, below, span)) / span;
 }
 
 // A boot print can cross a continuous incline but cannot jump a ledge or

@@ -121,12 +121,9 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept
     {
         add(slot.target, slot.target_w, slot.target_h, slot.target_format);
     }
-    add(cache.tex_scale_compute_src, cache.tex_scale_compute_src_w, cache.tex_scale_compute_src_h);
-    add(cache.tex_scale_compute_out, cache.tex_scale_compute_out_w, cache.tex_scale_compute_out_h);
-    for (std::size_t i = 0; i < cache.tex_scale_compute_mid.size(); ++i)
+    for (const auto* image : {&cache.compute_src, &cache.compute_mid, &cache.compute_out})
     {
-        add(cache.tex_scale_compute_mid[i], cache.tex_scale_compute_mid_w[i],
-            cache.tex_scale_compute_mid_h[i]);
+        add(image->texture, image->width, image->height);
     }
     constexpr auto kWeatherBytes =
         kMaxWeatherParticles * kVerticesPerWeatherParticle * sizeof(WeatherParticleVertex);

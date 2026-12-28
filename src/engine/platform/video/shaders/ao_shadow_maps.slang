@@ -489,25 +489,75 @@ struct LightRay
     float emitterDistance;
 };
 
+// Four adjacent depth cells form one broad-phase test. March along the dominant
+// image axis so a narrow wall cannot fall between equally spaced ray centres.
+// A depth candidate still needs the mask, slope and penumbra checks below.
+float solidStep(float2 p, LightRay ray, float invZ, float planeSlope, float first, float stride)
+{
+    float4 t = first + stride * float4(0.0, 1.0, 2.0, 3.0);
+    float4 x = p.x + t * ray.axis.x;
+    float4 y = p.y + t * ray.axis.y;
+    float4 z = float4(sampleViewDepth(float2(x.x, y.x)), sampleViewDepth(float2(x.y, y.y)),
+                      sampleViewDepth(float2(x.z, y.z)), sampleViewDepth(float2(x.w, y.w)));
+    float4 rayInvZ = invZ + ray.invZSlope * t;
+    float4 testInvZ = max(rayInvZ, invZ + planeSlope * t);
+    float4 dz = (1.0 - z * testInvZ) * rayInvZ;
+    float4 bias = testInvZ * max(traceParams.z / viewParams.z, 0.001);
+    float4 limit = testInvZ * 0.06;
+    if (all(z > 0.0) && all((dz <= bias) | (dz >= limit)))
+        return 0.0;
+    [unroll]
+    for (int j = 0; j < 4; ++j)
+    {
+        if (t[j] >= ray.lengthPx)
+            return -1.0;
+        if (z[j] <= 0.0)
+        {
+            if (surface(float2(x[j], y[j])).a < 0.1)
+                return -1.0;
+        }
+        else if (dz[j] > bias[j] && dz[j] < limit[j])
+            return t[j];
+    }
+    return 0.0;
+}
+
 float traceLightRay(float2 p, float z, float receiverFoot, float2 slope, LightRay ray, int budget,
                     bool solidReceiver, bool water)
 {
     if (ray.lengthPx < 1.0)
         return 0.0;
-    int steps = min(budget, int(ceil(ray.lengthPx)));
+    float major = max(abs(ray.axis.x), abs(ray.axis.y));
+    float cell = 1.0 / major;
+    // At most three four-cell intervals per detailed test cover the longest
+    // supported ray. A flat stretch of ground consumes no refinement budget.
+    int steps = solidReceiver ? min(3 * budget, int(ceil(ray.lengthPx * major * 0.25)))
+                              : min(budget, int(ceil(ray.lengthPx)));
     float stride = ray.lengthPx / float(steps);
     float invZ = 1.0 / z;
     float invFocal = 1.0 / viewParams.z;
     // The camera-facing half-space of the receiver bounds the depth comparison.
     // A ray entering the back of a wall must not turn that entire wall into a
     // blocker. Reciprocal depth is affine across a projected planar surface.
-    // A one-sided derivative can carry a full R16_FLOAT step of error.
-    float quantization = min(1.0 / 1024.0, max(abs(slope.x), abs(slope.y)) * 0.5);
+    // Two R16_FLOAT samples can round apart by one unit across the four-pixel
+    // baseline. A viewport edge shortens one side. Include both projected axes.
+    float2 edge = min(p, maskRect.zw - p);
+    float2 span = select(edge < 2.0, float2(2.0), float2(4.0));
+    float quantization = dot(abs(ray.axis), 1.0 / span) * (1.0 / 1024.0);
     float planeSlope = (quantization - dot(slope, ray.axis)) * invZ;
     float previous = z;
     for (int i = 0; i < steps; ++i)
     {
         float travel = (float(i) + 0.75) * stride;
+        if (solidReceiver)
+        {
+            travel = solidStep(p, ray, invZ, planeSlope, (float(i * 4) + 1.0) * cell, cell);
+            if (travel < 0.0 || budget <= 0)
+                break;
+            if (travel == 0.0)
+                continue;
+            --budget;
+        }
         float2 q = p + ray.axis * travel;
         float invRayZ = invZ + ray.invZSlope * travel;
         if (any(q < 0.5) || any(q > maskRect.zw - 0.5) || invRayZ <= 0.0)
@@ -573,7 +623,7 @@ float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast
         reach = min(reach, 16.0);
         cast *= 0.58;
     }
-    float2 slope = tag < 0.9 ? float2(0.0, 0.0) : planeGradient(p, z);
+    float2 slope = tag < 0.9 ? float2(0.0, 0.0) : planeGradient(p, z, 2.0);
     // For a unit view-space direction D, screen displacement is
     // (f * D.xy - (p - principal) * D.z) * travelView / Z(travelView).
     float2 projected = viewParams.z * keyDirRadius.xy - (p - viewParams.xy) * keyDirRadius.z;

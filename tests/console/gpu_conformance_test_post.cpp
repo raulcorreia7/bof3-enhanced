@@ -10,7 +10,9 @@
 #include "engine/platform/video/mpeg1.h"
 #include "engine/platform/video/render_overrides.h"
 #include "engine/platform/video/sdl/internal.h"
+#include "engine/platform/video/sdl/scene_lights.h"
 #include "engine/platform/video/shader_hot_reload.h"
+#include "engine/platform/video/shaders/psx_spv.h"
 #include "engine/platform/video/tex_upscale.h"
 #include "engine/platform/video/texture_source.h"
 #include "engine/platform/video/video.h"
@@ -3584,6 +3586,33 @@ void CheckMultiRatioLayerIsolationAndRecovery()
         (void)RenderZLayerScene(LayerIsolationDebugMode::Composite, "zlayer_ratio");
         gpu.present.hdr.tonemap = TonemapMode::None;
         const auto neutral = CapturePresentVec(tc.out_w, tc.out_h);
+        // Offscreen timing must exercise every pass and retain the same
+        // SDR colour as an explicit final-frame capture at this aspect.
+        gpu.targets.composite_tex.Reset();
+        CHECK(StartOffscreenPresentation(tc.out_w, tc.out_h));
+        detail::GPUNotifyWindowResized(320, 240);
+        PresentDisplay(false);
+        CHECK_FALSE(IsDriverVsyncActive());
+        auto* surface = gpu.targets.composite_tex.Get();
+        CHECK(surface != nullptr);
+        if (!surface || gpu.targets.composite_tex_w != static_cast<unsigned>(tc.out_w) ||
+            gpu.targets.composite_tex_h != static_cast<unsigned>(tc.out_h))
+        {
+            CHECK_MESSAGE(false, "Offscreen target size must follow the virtual drawable");
+            continue;
+        }
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(tc.out_w * tc.out_h) * 4U);
+        CHECK(detail::DownloadTextureRegion(surface, 0, 0, tc.out_w, tc.out_h, pixels.data()));
+        CHECK(neutral.size() == pixels.size() / 4U * 3U);
+        std::size_t mismatches = 0;
+        for (std::size_t i = 0; i < std::min(neutral.size(), pixels.size() / 4U * 3U); ++i)
+        {
+            mismatches += neutral[i] != pixels[i / 3U * 4U + i % 3U] ? 1U : 0U;
+        }
+        CHECK(mismatches == 0U);
+        PresentDisplay(false);
+        CHECK(gpu.targets.composite_tex.Get() == surface);
+        SetHeadlessPresentationSize(tc.out_w, tc.out_h);
         const DisplayViewport vp = GetDisplayViewport();
         CHECK((!neutral.empty() && vp.w > 0 && vp.h > 0 && vp.src_w > 0.0F && vp.src_h > 0.0F));
         // Centered guest X=160 must map inside the presented game viewport on every ratio.
@@ -4186,6 +4215,72 @@ void CheckLinearScenePixel(platform::gfx::detail::PostSlot slot, std::uint8_t bl
           doctest::Approx(std::pow(static_cast<float>(blue) / 255.0F, 2.2F)).epsilon(0.002));
 }
 
+// An indoor matte surface sees two lamps through the same neutral cascade field.
+// Only the hidden lamp's channel may dim, even with specular shading disabled.
+void CheckLocalLampOcclusion()
+{
+    namespace gpu = platform::gfx::detail;
+    using Pixel = std::array<std::uint8_t, 4>;
+    gpu::PostPassResource pass{};
+    auto* out = gpu::EnsurePostTarget(pass, 1U, 1U);
+    auto* pipeline = gpu::EnsurePostPipeline(pass, platform::gfx::kLightCompositeSpv,
+                                             platform::gfx::kLightCompositeSpvLen,
+                                             SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 7U, 2U);
+    auto cmd = gpu::AcquireCmd();
+    gpu::GPUTextureHandle wall, mask, gather, partial;
+    auto* scene = gpu::EnsureFallbackTex(cmd, wall, {112, 112, 112, 255});
+    auto* floor = gpu::EnsureFallbackTex(cmd, mask, {0, 0, 0, 255});
+    auto* clear = gpu::EnsureFallbackTex(cmd, gather, {});
+    auto* blocked = gpu::EnsureFallbackTex(cmd, partial, {255, 0, 255, 255});
+    auto* white = gpu::EnsureWhiteFallbackTex(cmd);
+    const bool ready = pipeline && out && scene && floor && clear && blocked && white;
+    CHECK(ready);
+    if (!ready)
+    {
+        return;
+    }
+
+    const gpu::PresentUbo ubo{
+        .src_w = 1, .src_h = 1, .dst_w = 1, .dst_h = 1, .preset = 1, .disp_h = 1, .disp_w = 1};
+    gpu::LightCompositeModUbo mod{};
+    mod.modern_params[1] = 1;
+    mod.depth_wet_params = {0, 1, 1, 1};
+    mod.view = {0.5F, 0.5F, 1, 1};
+    mod.key = {};
+    mod.local_ctrl = {2, 1, 0, 0};
+    mod.pos_zr[0] = {-4, 0, 1, 32};
+    mod.pos_zr[1] = {5, 0, 1, 32};
+    mod.linear_rgbi[0] = {1, 0, 0, 1};
+    mod.linear_rgbi[1] = {0, 0, 1, 1};
+    const auto sample = [&](SDL_GPUTexture* visibility)
+    {
+        auto* sampler = gpu::ActiveGPU().res.sampler.Get();
+        const std::array<SDL_GPUTextureSamplerBinding, 7> inputs = {{{scene, sampler},
+                                                                     {floor, sampler},
+                                                                     {scene, sampler},
+                                                                     {clear, sampler},
+                                                                     {clear, sampler},
+                                                                     {white, sampler},
+                                                                     {visibility, sampler}}};
+        gpu::DrawFullscreenPassUbos(gpu::AcquireCmd(), pipeline, out, true, {0, 0, 1, 1}, inputs,
+                                    &ubo, sizeof(ubo), &mod, sizeof(mod));
+        Pixel result{};
+        CHECK(gpu::DownloadTextureRegion(out, 0, 0, 1, 1, result.data()));
+        return result;
+    };
+    const auto both = sample(white);
+    const auto blue = sample(blocked);
+    CHECK((blue[0] > 112 && blue[0] < both[0] && blue[2] == both[2]));
+    std::swap(mod.linear_rgbi[0], mod.linear_rgbi[1]);
+    const auto red = sample(blocked);
+    CHECK((red[2] > 112 && red[2] < both[2] && red[0] == both[0]));
+    mod.local_ctrl[1] = 0;
+    CHECK(sample(blocked) == both);
+    mod.local_ctrl[1] = 1;
+    mod.pos_zr[0][3] = 2;
+    CHECK(sample(blocked) == both);
+}
+
 void CheckDioramaLighting()
 {
     using namespace platform::gfx;
@@ -4321,6 +4416,7 @@ void CheckModernAtmosphereModes()
     }
     platform::gfx::SetFieldEffects({});
     CheckDioramaLighting();
+    CheckLocalLampOcclusion();
     platform::gfx::SetSceneLighting(0, 0);
     platform::gfx::SetAspectMode(static_cast<int>(platform::gfx::AspectMode::Fit));
 }

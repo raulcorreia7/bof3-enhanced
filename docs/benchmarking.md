@@ -52,7 +52,7 @@ Outputs land in `--out` (default `build/linux-x64-release/bench`):
 | `summary.json` / `summary.md`         | Aggregated median/min/max per scenario for all runs.               |
 
 `--reps N` runs each scenario N times (default 3) and gates on the median. Frame percentiles and the
-over-budget percentage come from the per-frame CSV, filtered to presented frames at or after the
+over-budget percentage come from the per-frame CSV, filtered to host presentations at or after the
 scenario's warm-up VBlank. `frame_p999_ms` is the 99.9th percentile using nearest-rank order;
 `over_110_count` and `over_110_pct` use a limit of 1.10 × the current video standard's VBlank
 duration (18.39 ms at NTSC 59.826 Hz). That is the working definition of “110% frame time
@@ -64,6 +64,25 @@ The CSV is opt-in through `--frametime-log FILE` (or `CORE_FRAMETIME_LOG=FILE`);
 [Observing runs](testing.md#observing-runs-and-tracing). If the stream is unavailable (for example,
 an older binary), the runner falls back to the report's wall-time percentiles and clearly marks the
 source in the run record.
+
+## Offscreen rendering
+
+To measure the complete SDR renderer without a visible window, set the output size and leave out
+`--shot`. The renderer draws each presentation into a reusable texture. It applies the selected
+aspect ratio and display filters without saving images or waiting for the monitor.
+
+```sh
+SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
+  build/linux-x64/bin/bof3-enhanced --disc GAME.cue --renderer vulkan \
+  --offscreen --shot-present 1280x720 --frames 1200 --fast-cd-load \
+  --input tests/routes/boot-to-title.txt --frametime-log build/display.csv
+```
+
+Look for `Continuous offscreen presentation at 1280x720` at startup. The resolution is independent
+of the internal render scale. The [frame log](testing.md#runtime-tracing-and-profiling) includes
+interpolated frames. Use `total_ms` on rows with `host_presented=1` for display timing. Use
+`present_interval_ms` on rows with `presented=1` for game timing. To assess display sync and input
+latency, repeat the route on the intended hardware with a visible window.
 
 ## Comparing against a baseline
 

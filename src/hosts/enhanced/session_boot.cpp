@@ -1212,7 +1212,7 @@ void ConfigurePreHostRuntime(Session& app)
     }
 }
 
-void ConfigurePostHostPerformance(Session& app)
+bool ConfigurePostHostPerformance(Session& app)
 {
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
     const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
@@ -1222,13 +1222,25 @@ void ConfigurePostHostPerformance(Session& app)
     core::os::SetSystemRamMiB(hw.system_ram_mib);
     platform::gfx::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));
+    const auto size = app.options.shot_present.value_or(ShotPresentSize{});
     if (!Windowed(app.options))
     {
-        const auto size = app.options.shot_present.value_or(ShotPresentSize{});
         platform::gfx::SetHeadlessPresentationSize(size.width, size.height);
+    }
+    else if (app.options.offscreen && app.options.shot_present && app.options.shots.empty())
+    {
+        if (!platform::gfx::StartOffscreenPresentation(size.width, size.height))
+        {
+            core::Log::Error("video", "Cannot start offscreen GPU presentation at {}x{}",
+                             size.width, size.height);
+            return false;
+        }
+        core::Log::Info("video", "Continuous offscreen presentation at {}x{}", size.width,
+                        size.height);
     }
     platform::gfx::SetInternalResolution(EffectiveInternalRes(app.options, app.settings));
     UpdateFlightRuntimeSettings(app);
+    return true;
 }
 
 void BindSessionServices(Session& app)
@@ -1261,8 +1273,7 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
         return false;
     }
     BeginCrashBackupSession(app);
-    ConfigurePostHostPerformance(app);
-    return true;
+    return ConfigurePostHostPerformance(app);
 }
 
 bool PrepareInitialSimOptions(Session& app)

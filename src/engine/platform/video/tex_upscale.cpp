@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -374,52 +375,6 @@ void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWi
         {
             UpscaleMmpx2xRows(src, w, h, twin, dst, static_cast<int>(begin), static_cast<int>(end));
         });
-}
-
-void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
-                 const TexWindowParams& twin, std::span<std::uint32_t> dst,
-                 std::span<std::uint32_t> scratch) noexcept
-{
-    if (scale == kScale2x)
-    {
-        UpscaleMmpx2x(src, w, h, twin, dst);
-        return;
-    }
-    const auto half_scale = static_cast<std::size_t>(scale / kScale2x);
-    const std::size_t need_scratch =
-        static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * half_scale * half_scale;
-    std::span<std::uint32_t> mid;
-    if (scratch.size() >= need_scratch)
-    {
-        mid = scratch.subspan(0U, need_scratch);
-    }
-    else
-    {
-        thread_local std::vector<std::uint32_t> s_mid_scratch;
-        if (s_mid_scratch.size() < need_scratch)
-        {
-            s_mid_scratch.resize(need_scratch);
-        }
-        mid = std::span<std::uint32_t>(s_mid_scratch.data(), need_scratch);
-    }
-    const TexWindowParams no_twin{};
-    if (scale == kScale4x)
-    {
-        UpscaleMmpx2x(src, w, h, twin, mid);
-        UpscaleMmpx2x(mid, w * kScale2x, h * kScale2x, no_twin, dst);
-        return;
-    }
-    if (scale == kScale8x)
-    {
-        UpscaleMmpx2x(src, w, h, twin, dst);
-        UpscaleMmpx2x(dst, w * kScale2x, h * kScale2x, no_twin, mid);
-        UpscaleMmpx2x(mid, w * kScale4x, h * kScale4x, no_twin, dst);
-        return;
-    }
-    UpscaleMmpx2x(src, w, h, twin, mid);
-    UpscaleMmpx2x(mid, w * kScale2x, h * kScale2x, no_twin, dst);
-    UpscaleMmpx2x(dst, w * kScale4x, h * kScale4x, no_twin, mid);
-    UpscaleMmpx2x(mid, w * kScale8x, h * kScale8x, no_twin, dst);
 }
 
 constexpr int kLane3 = 3;
@@ -927,14 +882,15 @@ bool IsValidUpscaleRequest(const TextureUpscaleRequest& req) noexcept
 {
     const bool valid_scale = req.scale == kScale2x || req.scale == kScale4x ||
                              req.scale == kScale8x || req.scale == kScale16x;
-    if (req.width <= 0 || req.height <= 0 || !valid_scale)
+    if (!valid_scale || req.width <= 0 || req.height <= 0 ||
+        std::max(req.width, req.height) > std::numeric_limits<int>::max() / req.scale)
     {
         return false;
     }
-    const auto src_need =
-        static_cast<std::size_t>(req.width) * static_cast<std::size_t>(req.height);
-    const auto scale_u = static_cast<std::size_t>(req.scale);
-    return req.src.size() >= src_need && req.dst.size() >= src_need * scale_u * scale_u;
+    const auto w = static_cast<std::size_t>(req.width);
+    const auto h = static_cast<std::size_t>(req.height);
+    const auto scale = static_cast<std::size_t>(req.scale);
+    return req.src.size() / w >= h && req.dst.size() / (w * scale) >= h * scale;
 }
 
 class MmpxTextureUpscaler final : public ITextureUpscaler
@@ -965,31 +921,43 @@ public:
         {
             return;
         }
-        UpscaleMmpx(req.src, req.width, req.height, req.scale, req.twin, req.dst, req.scratch);
+        auto mid = req.scratch;
+        const auto count = ScratchPixels(req.width, req.height, req.scale);
+        if (mid.size() < count)
+        {
+            thread_local std::vector<std::uint32_t> s_mid_scratch;
+            if (s_mid_scratch.size() < count)
+            {
+                s_mid_scratch.resize(count);
+            }
+            mid = s_mid_scratch;
+        }
+        auto src = req.src;
+        (void)detail::RunMmpxPasses(req.width, req.height, req.scale, req.twin,
+                                    [&](int w, int h, const TexWindowParams& window, bool to_dst)
+                                    {
+                                        auto dst = to_dst ? req.dst : mid;
+                                        UpscaleMmpx2x(src, w, h, window, dst);
+                                        src = dst;
+                                        return true;
+                                    });
     }
 };
 
-constexpr std::size_t kUpscalerSlotCount = 1U;
 const MmpxTextureUpscaler kMmpxUpscaler{};
-const std::array<const ITextureUpscaler*, kUpscalerSlotCount> kDefaultUpscalers = {&kMmpxUpscaler};
-std::array<const ITextureUpscaler*, kUpscalerSlotCount> s_upscalers = kDefaultUpscalers;
-
-std::size_t UpscalerSlot(TextureScaleAlgo /*algo*/) noexcept
-{
-    return 0U;
-}
+// All saved algorithm values now refer to the same replaceable MMPX implementation.
+const ITextureUpscaler* s_upscaler = &kMmpxUpscaler;
 
 } // namespace
 
-const ITextureUpscaler* FindTextureUpscaler(TextureScaleAlgo algo) noexcept
+const ITextureUpscaler* FindTextureUpscaler(TextureScaleAlgo) noexcept
 {
-    return s_upscalers[UpscalerSlot(algo)];
+    return s_upscaler;
 }
 
-void RegisterTextureUpscalerImpl(TextureScaleAlgo algo, const ITextureUpscaler* impl) noexcept
+void RegisterTextureUpscalerImpl(TextureScaleAlgo, const ITextureUpscaler* impl) noexcept
 {
-    const std::size_t slot = UpscalerSlot(algo);
-    s_upscalers[slot] = impl != nullptr ? impl : kDefaultUpscalers[slot];
+    s_upscaler = impl != nullptr ? impl : &kMmpxUpscaler;
 }
 
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,

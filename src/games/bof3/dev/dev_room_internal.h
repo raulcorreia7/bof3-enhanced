@@ -3,6 +3,7 @@
 // Private internal header shared across dev_room.cpp, dev_room_world.cpp, and dev_room_catalog.cpp.
 
 #include "games/bof3/dev/dev_room_layout.h"
+#include "games/bof3/field/field_assets.h"
 #include "sdk/runtime/dev_room.h"
 
 #include <cstddef>
@@ -88,6 +89,7 @@ struct DevRoomRuntime
     PendingAction pending{};
     int active_bgm_id = 1;
     std::size_t scene_script_bytes = 0;
+    BattleEntries chamber_cast{};
     bool registry_dirty = false;
 };
 

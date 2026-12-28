@@ -51,6 +51,23 @@ class HwProfileTests(unittest.TestCase):
         self.assertEqual(isa_v3, "ISA needed: x86-64-v3")
         self.assertTrue(too_high_v3)
 
+    def test_trace_counts_interpolated_presents_without_extra_simulation(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            trace = Path(work) / "host.csv"
+            trace.write_text(
+                "vblank,presented,vblanks,total_ms,present_interval_ms,host_presented\n"
+                "99,1,1,9,27,1\n"
+                "100,1,1,8,32,1\n"
+                "100,0,0,7,0,1\n"
+                "101,0,1,0,0,0\n"
+                "102,1,2,9,24,1\n",
+                encoding="utf-8",
+            )
+            metrics = hw_profile.extract_frame_metrics(trace, {}, 100)
+            self.assertEqual(metrics["samples"], 3)
+            self.assertEqual(metrics["p50_ms"], 8.0)
+            self.assertEqual(metrics["max_ms"], 9.0)
+
     def test_build_game_command_profiles(self) -> None:
         rpi3 = hw_profile.PROFILES["rpi3"]
         deck = hw_profile.PROFILES["steamdeck"]

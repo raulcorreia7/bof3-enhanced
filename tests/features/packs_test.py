@@ -1,6 +1,7 @@
 """Generate disposable PK4s with the standard library, independently of libzip."""
 
 import hashlib
+import json
 import struct
 import subprocess
 import sys
@@ -155,6 +156,12 @@ def main() -> None:
         (root / "damaged.pk4").write_bytes(damaged)
         (root / "profile.toml").write_text("bad")
         subprocess.run(sys.argv[1:], cwd=root, check=True)
+        captures = root / "texture-captures"
+        if captures.exists():
+            [sidecar] = captures.glob("*.json")
+            metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+            assert sidecar.stem == metadata["id"]
+            assert metadata["raw_id"] == "tex-1x1-00000000deadbeef"
 
 
 if __name__ == "__main__":

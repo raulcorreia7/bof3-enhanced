@@ -110,6 +110,7 @@ static const int kMarketAtlas = 9;
 static const int kLockAtlas = 10;
 static const int kBridgeAtlas = 11;
 static const int kTidalAtlas = 12;
+static const int kSanctuaryAtlas = 13;
 
 float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
 {
@@ -130,7 +131,25 @@ float3 paintedEmitter(PsxVertOut v, uint page, float3 pigment)
         if (heat > 0.01)
             return float3(1.0, 0.38, 0.08) * (threshold + (volcano ? 0.09 : 0.14) * heat);
     }
-    if (atlas == kStationAtlas)
+    // Only the four glass ramps reach full intensity. Brass, carved
+    // borders and full-colour character cells must never become lamps.
+    if (atlas == kSanctuaryAtlas && page == 0x97u && v.clut == 0x7ac0u &&
+        all(b.zw - b.xy == 15) && ((b.y == 192 && b.x < 192) || (b.y == 208 && b.x < 144)))
+    {
+        float peak = max(pigment.r, max(pigment.g, pigment.b));
+        float hot = smoothstep(0.885, 0.97, peak);
+        if (hot > 0.01)
+        {
+            bool pillar = b.y == 192 && b.x < 64;
+            // Each return seal is one continuous source. A glint per tile
+            // would leave seams across its nine ground cells.
+            float glow = (pillar ? 0.22 : 0.095) * hot;
+            if (pillar)
+                glow *= 0.97 + 0.03 * sin(float(fragUbo.fragCtrl.w) * 0.073);
+            return pigment * ((threshold + glow) / peak);
+        }
+    }
+    if (atlas == kStationAtlas || atlas == kSanctuaryAtlas)
     {
         bool rail = page == 0x97u && v.clut == 0x79c0u && all(b == int4(0, 112, 15, 127));
         bool column = page == 0x99u && v.clut == 0x7a80u && b.x == 64 &&

@@ -264,6 +264,7 @@ enum class FixtureKind : std::uint8_t
     Sconce,
     SplitSconce,
     Beacon,
+    Lantern,
     Chrysm,
     Shard,
 };
@@ -354,8 +355,16 @@ FixtureKind IdentifyFixture(const GPUVertex& v, const FieldEnvironment& env, boo
     }
     // The top rim of a raised panel has a measured mount. Flat walkway
     // tiles which reuse this material contribute only diffuse radiance.
-    if (env.light_atlas == SceneAtlasStation && v.a == kLightRaisedAlpha && page == kStationPage &&
-        v.clut == kBeaconClut && bounds == Bounds{64, 16, 79, 31})
+    const bool sanctuary = env.light_atlas == SceneAtlasSanctuary;
+    constexpr auto kTrimPage = 0x97U;
+    if (sanctuary && v.a == kLightRaisedAlpha && page == kTrimPage && v.clut == kEnamelClut &&
+        v.v_min == 192 && v.v_max == 207 && v.u_min >= 0 && v.u_min < 64 && v.u_min % 16 == 0 &&
+        v.u_max == v.u_min + 15)
+    {
+        return FixtureKind::Lantern;
+    }
+    if ((sanctuary || env.light_atlas == SceneAtlasStation) && v.a == kLightRaisedAlpha &&
+        page == kStationPage && v.clut == kBeaconClut && bounds == Bounds{64, 16, 79, 31})
     {
         return FixtureKind::Beacon;
     }
@@ -436,6 +445,65 @@ bool PanelIsLit(const GPUContext& gpu, const GPUVertex& v) noexcept
     return false;
 }
 
+// Read exactly the native texels addressed by the light-mask pass. A sheet can
+// hold several lamps and unused bright padding. STP is independent of emission.
+bool ApplyFixtureEmission(ProjectedFixture& source, const GPUVertex& v, const BatchTexRun& run)
+{
+    const auto& rect = run.texel_rect;
+    if (rect.w <= 0 || rect.h <= 0 ||
+        run.emission.size() != static_cast<std::size_t>(rect.w) * static_cast<std::size_t>(rect.h))
+    {
+        return false;
+    }
+    const auto address = [](int coordinate, std::uint32_t window, int origin, int extent)
+    {
+        const auto texel =
+            ((static_cast<unsigned>(coordinate) & window) | (window >> kHalfWordShift)) & kByteMask;
+        return std::clamp(static_cast<int>(texel) - origin, 0, extent - 1);
+    };
+    constexpr unsigned kFullMask = 127U;
+    constexpr unsigned kPeak = kFullMask * kByteMask * kByteMask;
+    unsigned peak = 0;
+    std::array<std::uint64_t, 3> flux{};
+    for (int y = v.v_min; y <= v.v_max; ++y)
+    {
+        const int row = address(y, v.twin >> kByteShift, rect.y, rect.h) * rect.w;
+        for (int x = v.u_min; x <= v.u_max; ++x)
+        {
+            const int column = address(x, v.twin, rect.x, rect.w);
+            const auto rgba = run.emission[static_cast<std::size_t>(row + column)];
+            const auto weight = (rgba >> kTopByteShift) & kFullMask;
+            if (weight == 0U)
+            {
+                continue;
+            }
+            for (unsigned c = 0; c < flux.size(); ++c)
+            {
+                const auto value = (rgba >> (c * kByteShift)) & kByteMask;
+                const auto power = value * value * weight;
+                flux[c] += power;
+                peak = std::max(peak, power);
+            }
+        }
+    }
+    if (peak == 0U)
+    {
+        return false;
+    }
+    // Normalizing the integrated hue keeps a white-hot center from hiding
+    // colored glass. Only the strongest sample sets the shadow ray's weight.
+    const float max_flux = static_cast<float>(std::ranges::max(flux));
+    source.color = 0U;
+    for (const auto energy : flux)
+    {
+        const auto value = std::sqrt(static_cast<float>(energy) / max_flux);
+        source.color = (source.color << kByteShift) |
+                       static_cast<std::uint32_t>(std::lround(value * kByteMask));
+    }
+    source.strength *= static_cast<float>(peak) / static_cast<float>(kPeak);
+    return true;
+}
+
 void AddFixture(FixtureList& list, const ProjectedFixture& candidate) noexcept
 {
     // Two panels of the same lantern and overlapping facets of one crystal
@@ -446,10 +514,13 @@ void AddFixture(FixtureList& list, const ProjectedFixture& candidate) noexcept
     {
         const float dx = f.x - candidate.x;
         const float dy = f.y - candidate.y;
-        if (f.color == candidate.color && dx * dx + dy * dy < kMergeRadius * kMergeRadius &&
-            std::abs(f.view_z - candidate.view_z) < f.view_z * kMergeDepthFraction)
+        if (f.native_color == candidate.native_color &&
+            dx * dx + dy * dy < kMergeRadius * kMergeRadius &&
+            std::abs(f.view_z - candidate.view_z) <
+                std::min(f.view_z, candidate.view_z) * kMergeDepthFraction)
         {
-            if (candidate.strength > f.strength)
+            if (candidate.strength > f.strength ||
+                (candidate.strength == f.strength && candidate.color > f.color))
             {
                 f = candidate;
             }
@@ -505,7 +576,8 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
     const float oy = static_cast<float>(gpu.draw_offset_y - static_cast<int>(page) * kPageHeight);
     // A lantern's two mirrored panels meet at the wick. The atlas edge
     // identifies the seam even when the camera rotates behind the model.
-    const bool beacon = kind == FixtureKind::Beacon;
+    const bool lantern = kind == FixtureKind::Lantern;
+    const bool beacon = kind == FixtureKind::Beacon || lantern;
     const bool panel = kind == FixtureKind::Lamp || kind == FixtureKind::Post || beacon;
     auto seam = v.u_min == 96 || v.u_min == 192 || v.u_min == 248 ? v.u_max : v.u_min;
     if (beacon)
@@ -600,8 +672,11 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
                         std::array<int, 4>{v.u_min, v.v_min, v.u_max, v.v_max} == kStreetWick;
     const bool crystal = kind == FixtureKind::Chrysm || kind == FixtureKind::Shard;
     const bool small = kind == FixtureKind::Wick || kind == FixtureKind::Shard || candle;
-    const bool soft = beacon || candle;
-    const float gain = crystal ? 0.68F : (soft ? 0.44F : 0.84F);
+    const bool soft = (beacon && !lantern) || candle;
+    const float gain = lantern ? 1.10F : (crystal ? 0.68F : (soft ? 0.44F : 0.84F));
+    constexpr std::array kGlassColors{0xFFAA4CU, 0xB38DFFU, 0x5DDBFFU, 0x6CE6B2U};
+    const auto color = lantern ? kGlassColors[static_cast<std::size_t>(v.u_min) / 16U]
+                               : (crystal ? kViolet : (beacon ? kTeal : kWarmFixture));
     const float energy = std::min(1.0F, tint / (weight * static_cast<float>(kNeutralTint)));
     batch.fixtures.lights[batch.fixtures.count++] = {
         .id = id,
@@ -609,9 +684,10 @@ void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wic
         .x = x / weight + ox,
         .y = y / weight + oy,
         .view_z = mounted ? weight : z / weight,
-        .radius = small ? 46.0F : 64.0F,
+        .radius = small ? 46.0F : (lantern ? 122.0F : 64.0F),
         .strength = energy * gain,
-        .color = crystal ? kViolet : (beacon ? kTeal : kWarmFixture),
+        .color = color,
+        .native_color = color,
         .foot = foot,
         .post_owner = street ? owner : 0U,
     };
@@ -624,6 +700,28 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
     const auto runs = batch.ActiveTexRuns();
     for (const auto& source : std::span{batch.fixtures.lights}.first(batch.fixtures.count))
     {
+        // A replacement owns its texels before VRAM rules, just as in light_mask.
+        const auto mask =
+            std::ranges::find_if(runs,
+                                 [&](const BatchTexRun& run)
+                                 {
+                                     return !run.emission.empty() &&
+                                            source.first_index >= run.first_index &&
+                                            source.first_index - run.first_index < run.index_count;
+                                 });
+        if (mask != runs.end())
+        {
+            if (source.first_index < batch.index_count)
+            {
+                auto tinted = source;
+                const auto& vertex = batch.vertices[batch.indices[source.first_index]];
+                if (ApplyFixtureEmission(tinted, vertex, *mask))
+                {
+                    AddFixture(page.fixtures, tinted);
+                }
+            }
+            continue;
+        }
         // A whole-cell rule owns its light, even when it asks for darkness.
         // Partial UV edits and brightness tests apply only to individual texels.
         if (!rules.empty() && source.first_index < batch.index_count)
@@ -645,18 +743,7 @@ void CollectFixtures(GPUContext& gpu, std::span<const RenderVRAMLightRule> rules
                 continue;
             }
         }
-        // An authored emission channel, including an explicit black mask, owns
-        // its own output. A normal-only or ORM-only pack retains the retail lamp.
-        if (!std::ranges::any_of(runs,
-                                 [&](const BatchTexRun& run)
-                                 {
-                                     return run.authored_brightmap &&
-                                            source.first_index >= run.first_index &&
-                                            source.first_index - run.first_index < run.index_count;
-                                 }))
-        {
-            AddFixture(page.fixtures, source);
-        }
+        AddFixture(page.fixtures, source);
     }
     batch.fixtures.count = 0U;
 }

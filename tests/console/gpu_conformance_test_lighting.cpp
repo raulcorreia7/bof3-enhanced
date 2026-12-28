@@ -1873,6 +1873,12 @@ void CheckFieldMaterialSources()
         Material{SceneAtlasMagma, 576, 0, 488, 16, 96, kWarm},
         Material{SceneAtlasStation, 448, 0, 487, 0, 112, kBlue},
         Material{SceneAtlasStation, 576, 0, 490, 64, 32, kBlue},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 0, 192, kWarm, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 16, 192, kBlue, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 32, 192, kBlue, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 48, 192, kGreen, Cell::Wall},
+        Material{SceneAtlasSanctuary, 448, 0, 491, 64, 208, kWarm},
+        Material{SceneAtlasSanctuary, 576, 0, 490, 64, 32, kBlue},
         Material{SceneAtlasDream, 448, 0, 485, 224, 96, kBlue},
         Material{SceneAtlasDream, 576, 0, 485, 16, 208, kBlue},
         Material{SceneAtlasVolcano, 320, 0, 484, 96, 160, kWarm},
@@ -4637,33 +4643,71 @@ void TestGPUComputeUpscalersMatchCPU()
     std::uint16_t clut_a = 0U;
     std::uint16_t clut_b = 0U;
     UploadDiag4bppPageAndCluts(clut_a, clut_b);
-    for (const auto algo : {platform::gfx::TextureScaleAlgo::Mmpx})
+    using namespace platform::gfx;
+    constexpr auto kAlgorithm = TextureScaleAlgo::Mmpx;
+    const auto* impl = FindTextureUpscaler(kAlgorithm);
+    CHECK((impl && impl->ComputeKind() == UpscalerComputeKind::Mmpx));
+    const CCpuOnlyUpscalerAdapter cpu_only(impl);
+    SetTextureScaleAlgo(static_cast<int>(kAlgorithm));
+    const auto pixels = [](int scale)
     {
-        const platform::gfx::ITextureUpscaler* default_impl =
-            platform::gfx::FindTextureUpscaler(algo);
-        CHECK((default_impl != nullptr &&
-               default_impl->ComputeKind() != platform::gfx::UpscalerComputeKind::None));
-        const CCpuOnlyUpscalerAdapter cpu_only(default_impl);
-        platform::gfx::SetTextureScaleAlgo(static_cast<int>(algo));
+        const auto& cache = detail::ActiveGPU().tex_cache.tex_scale_cache;
+        CHECK(cache.size() == 1U);
+        std::vector<std::uint8_t> data;
+        if (cache.size() == 1U)
+        {
+            const auto& [key, entry] = *cache.begin();
+            const int w = key.tex_w * scale;
+            const int h = key.tex_h * scale;
+            data.resize(static_cast<std::size_t>(w * h) * 4U);
+            CHECK(detail::DownloadTextureRegion(entry.texture.Get(), 0, 0, w, h, data.data()));
+        }
+        return data;
+    };
+    for (const bool holes : {false, true})
+    {
+        if (holes)
+        {
+            // The same red with both STP states, transparent holes, and isolated corners.
+            std::array<std::uint16_t, 16> palette{};
+            palette[1] = Rgb5551(31U, 4U, 4U);
+            palette[2] = Rgb5551(4U, 4U, 31U, true);
+            palette[3] = Rgb5551(31U, 4U, 4U, true);
+            RECT row{0, 480, 16, 1};
+            LoadImage(&row, reinterpret_cast<std::uint32_t*>(palette.data()));
+            constexpr std::array<std::uint16_t, 4> kCuts = {0x1220U, 0x3311U, 0x0001U, 0x3010U};
+            auto cuts = kCuts;
+            RECT mark{320, 2, 2, 2};
+            LoadImage(&mark, reinterpret_cast<std::uint32_t*>(cuts.data()));
+        }
         for (const int scale : {2, 4, 8, 16})
         {
-            platform::gfx::SetTextureScale(0);
-            platform::gfx::SetTextureScale(scale);
+            CAPTURE(scale);
+            CAPTURE(holes);
+            SetTextureScale(0);
+            SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
-            int wg = 0;
-            int hg = 0;
+            int wg = 0, hg = 0;
             const auto gpu_rgb = CaptureFrameVec(wg, hg);
-
-            platform::gfx::RegisterTextureUpscalerImpl(algo, &cpu_only);
-            platform::gfx::SetTextureScale(0);
-            platform::gfx::SetTextureScale(scale);
+            const auto gpu_texels = pixels(scale);
+            const auto& cache = detail::ActiveGPU().tex_cache;
+            CHECK(cache.compute_out.texture.Get() != nullptr);
+            CHECK((cache.compute_mid.texture.Get() != nullptr) == (scale > 2));
+            if (scale > 2)
+            {
+                CHECK(cache.compute_mid.width * 2U == cache.compute_out.width);
+                CHECK(cache.compute_mid.height * 2U == cache.compute_out.height);
+            }
+            RegisterTextureUpscalerImpl(kAlgorithm, &cpu_only);
+            SetTextureScale(0);
+            SetTextureScale(scale);
             EmitTexScaleDiagSprite(clut_a);
-            int wc = 0;
-            int hc = 0;
+            int wc = 0, hc = 0;
             const auto cpu_rgb = CaptureFrameVec(wc, hc);
-
-            platform::gfx::RegisterTextureUpscalerImpl(algo, nullptr);
+            const auto cpu_texels = pixels(scale);
+            RegisterTextureUpscalerImpl(kAlgorithm, nullptr);
             CHECK((!gpu_rgb.empty() && wg == wc && hg == hc && gpu_rgb == cpu_rgb));
+            CHECK((!gpu_texels.empty() && gpu_texels == cpu_texels));
         }
     }
     platform::gfx::SetTextureScale(0);

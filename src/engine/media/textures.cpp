@@ -607,7 +607,11 @@ public:
         const std::span<const std::uint8_t> data(
             reinterpret_cast<const std::uint8_t*>(original.data()), original.size_bytes());
         const auto id = std::format("{}x{}-{:016x}", width, height, core::hash::Fnv1a64(data));
-        Capture(id, data, width, height, info);
+        const std::string raw_id =
+            info.raw_vram_hash != 0U
+                ? std::format("tex-{}x{}-{:016x}", width, height, info.raw_vram_hash)
+                : std::string{};
+        Capture(id, raw_id, data, width, height, info);
         if (m_base.Empty() && m_mods.Empty())
         {
             return false;
@@ -618,10 +622,6 @@ public:
         {
             return true;
         }
-        const std::string raw_id =
-            info.raw_vram_hash != 0U
-                ? std::format("tex-{}x{}-{:016x}", width, height, info.raw_vram_hash)
-                : std::string{};
         const auto [pack, path, chosen_id] = FindAlbedoPack(id, raw_id);
         if (!ResolveAlbedo(pack, path, chosen_id, width, height, output) ||
             !ResolveCompanionsAndCoverage(pack, width, height, info, id, raw_id, chosen_id,
@@ -1042,8 +1042,8 @@ private:
         }
     }
 
-    void Capture(std::string_view id, std::span<const std::uint8_t> data, int width, int height,
-                 const platform::gfx::TextureSourceInfo& info)
+    void Capture(std::string_view id, std::string_view raw_id, std::span<const std::uint8_t> data,
+                 int width, int height, const platform::gfx::TextureSourceInfo& info)
     {
         if (m_dump.empty() || data.size() > m_remaining)
         {
@@ -1056,8 +1056,8 @@ private:
             m_remaining -= data.size();
             const std::string sidecar =
                 std::format(
-                    R"({{"id":"{}","width":{},"height":{},"page_x":{},"page_y":{},"bpp":{},"clut":{}}})",
-                    id, width, height, info.page_x, info.page_y, info.bpp, info.clut) +
+                    R"({{"id":"{}","raw_id":"{}","width":{},"height":{},"page_x":{},"page_y":{},"bpp":{},"clut":{}}})",
+                    id, raw_id, width, height, info.page_x, info.page_y, info.bpp, info.clut) +
                 "\n";
             const auto meta = m_dump / std::format("{}.json", id);
             (void)core::fs::WriteFileAtomic(

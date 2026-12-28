@@ -125,7 +125,9 @@ bof3-enhanced --disc GAME.cue --offscreen --unthrottled --frames 930 \
 ```
 
 Add `--shot-present 1600x900` (1 to 4,096 px per axis) with `--shot` to capture the full
-presentation pass with aspect ratio, scaling, and post-processing; omit it for internal frames.
+presentation pass with aspect ratio, scaling, and post-processing. Omit it for internal frames. For
+[continuous offscreen rendering](benchmarking.md#offscreen-rendering), use it with `--offscreen` and
+omit `--shot`.
 
 For clean headless captures independent of player preferences, pass `--replay-config-dir DIR` (an
 empty directory for defaults, or one containing `bof3.toml` and `mods.settings`) and
@@ -159,11 +161,12 @@ input route deadline (`input route timed out`), `3` missing native body, `4` mem
 - **Event trace (`--trace-file PATH`):** Writes a TSV event stream (monotonic nanoseconds, event
   kind, detail) covering tick planning, VBlank steps, audio ring fill/DRC/underruns, mode
   silence/resume, and applied settings. Off unless set; writes only from the main thread.
-- **Per-tick frame CSV (`--frametime-log PATH`):** Writes one row per VBlank-carrying tick
+- **Per-tick frame CSV (`--frametime-log PATH`):** Records game updates and interpolated frames
   (`vblank`, `presented`, `vblanks`, `total_ms`, `present_interval_ms`, `sim_ms`, `input_step_ms`,
   `draw_ms`, `present_ms`, `pace_ms`, `audio_fill_ms`, `audio_underruns`, `audio_overflows`,
-  `batches`, `triangles`, `hazards`). Used by `tools/bench.py` for percentiles and over-budget
-  counts.
+  `batches`, `triangles`, `hazards`, `host_presented`). With `host_presented=1`, `total_ms` is the
+  interval between display submissions. An interpolated frame can have `vblanks=0`. The `presented`
+  and `present_interval_ms` columns still track new game frames.
 - **Tracy profiler:** Configure with `-DBOF3_TRACY=ON` to enable `CORE_ZONE_SCOPED_N` zones for deep
   capture.
 

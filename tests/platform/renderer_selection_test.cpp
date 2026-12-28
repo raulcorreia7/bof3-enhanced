@@ -1175,12 +1175,64 @@ TEST_CASE("video: projected fixtures cast one local shadow without adding diffus
         vertex.v_max = 15;
         vertex.projected = {96.0F, 66.0F, 3100.0F};
     }
-    local->batch.batch_tex_runs.push_back({.index_count = 6U, .authored_brightmap = true});
-    QueueFixture(*local, quad, true);
-    CollectFixtures(*local);
-    CHECK(draw_page.fixtures.count == 0U);
-    local->batch.batch_tex_runs.front().authored_brightmap = false;
+    // Two neighboring wicks share a replacement. Only the exact native
+    // window under this face may feed its projected light.
+    constexpr std::uint32_t kBlueMask = 0x7FFF0000U;
+    constexpr std::uint32_t kRedMask = 0x400000FFU;
+    constexpr std::uint32_t kStpWhite = 0x80FFFFFFU;
+    constexpr std::uint32_t kBlack = 0x7F000000U;
+    constexpr std::uint32_t kBlue = 0x0000FFU;
+    constexpr std::uint32_t kRed = 0xFF0000U;
+    std::array<std::uint32_t, 16 * 8> mask{};
+    mask[0] = kStpWhite;
+    mask[1] = kBlack;
+    mask[8] = kBlueMask;
+    local->batch.batch_tex_runs.push_back(
+        {.index_count = 6U, .texel_rect = {240, 8, 16, 8}, .emission = mask});
+    local->batch.vertices[0] = quad.front();
+    local->batch.indices[0] = 0U;
     std::array rules{RenderVRAMLightRule{.page = kWickPage, .clut = kWickPalette, .gain = 0.0F}};
+    const auto sample_wick = [&]()
+    {
+        local->batch.index_count = 0U;
+        QueueFixture(*local, quad, true);
+        local->batch.index_count = 6U;
+        CollectFixtures(*local, rules);
+    };
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 0U);
+    mask[7 * 16 + 7] = kRedMask;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    const auto red_wick = draw_page.fixtures.lights[0];
+    CHECK(red_wick.color == kRed);
+    CHECK(red_wick.strength > 0.0F);
+    constexpr std::uint32_t kMirrorOffset = 0x0008FFF7U;
+    local->batch.vertices[0].twin = kMirrorOffset;
+    // Different paint on the two halves of one wick must not spend two shadow slots.
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    const auto blue_wick = draw_page.fixtures.lights[0];
+    CHECK(blue_wick.color == kBlue);
+    CHECK(blue_wick.view_z == red_wick.view_z);
+    CHECK(blue_wick.strength == doctest::Approx(red_wick.strength * (127.0 / 64.0)));
+    local->batch.vertices[0].twin = kDefaultTwin;
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 1U);
+    CHECK(draw_page.fixtures.lights[0].color == kBlue);
+    for (auto& vertex : quad)
+    {
+        vertex.projected.depth += 300.0F;
+    }
+    sample_wick();
+    CHECK(draw_page.fixtures.count == 2U);
+    for (auto& vertex : quad)
+    {
+        vertex.projected.depth -= 300.0F;
+    }
+    local->batch.batch_tex_runs.front().emission = {};
+    draw_page.fixtures.count = 0U;
+    local->batch.index_count = 0U;
     local->batch.vertices[0] = quad.front();
     local->batch.indices[0] = 0U;
     QueueFixture(*local, quad, true);

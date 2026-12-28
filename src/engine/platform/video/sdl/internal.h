@@ -18,6 +18,7 @@ std::uint64_t ComputeGPUMemoryBytes() noexcept;
 inline constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 inline constexpr auto kFlameClut = 0x78C7U;
 inline constexpr auto kBeaconClut = 0x7A80U;
+inline constexpr auto kEnamelClut = 0x7AC0U;
 inline constexpr std::uint32_t kWarmFixture = 0xFFBD6AU;
 [[nodiscard]] bool IsLantern(const GPUVertex& v) noexcept;
 void QueueFixture(GPUContext& gpu, std::span<const GPUVertex> vertices, bool wick) noexcept;

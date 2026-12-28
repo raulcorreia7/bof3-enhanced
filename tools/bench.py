@@ -292,13 +292,18 @@ def _read_trace(path: Path | None, warmup_vblanks: int) -> list[float]:
     samples: list[float] = []
     try:
         with path.open(encoding="utf-8", newline="") as handle:
-            for row in csv.DictReader(handle):
-                if row.get("presented") != "1":
+            reader = csv.DictReader(handle)
+            # Old captures only identify new game frames, including multiple display periods.
+            host = "host_presented" in (reader.fieldnames or ())
+            flag = "host_presented" if host else "presented"
+            duration = "total_ms" if host else "present_interval_ms"
+            for row in reader:
+                if row.get(flag) != "1":
                     continue
                 try:
                     vblank = int(row.get("vblank", "0"))
-                    interval = float(row.get("present_interval_ms", "0"))
-                except ValueError:
+                    interval = float(row.get(duration, "0"))
+                except (TypeError, ValueError):
                     continue
                 if warmup_vblanks and vblank < warmup_vblanks:
                     continue

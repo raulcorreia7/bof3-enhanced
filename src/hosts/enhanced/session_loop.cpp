@@ -1170,7 +1170,7 @@ public:
             LogReadyIfFirst(step.presented);
             ClearBootLockIfFirst(app, step.presented);
         }
-        if (sample.presented && sample.vblanks > 0U)
+        if (sample.presented)
         {
             app.observer.OnTick(sample, step.presented);
         }

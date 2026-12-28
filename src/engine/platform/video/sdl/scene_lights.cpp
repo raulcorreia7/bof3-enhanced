@@ -1061,9 +1061,13 @@ bool PrepareLightEmitters(LightView& view, const FieldEnvironment& field, bool i
         }
     }
     auto selected = std::span{selection.indices}.first(selection.count);
-    std::ranges::sort(
-        selected, [&](std::size_t a, std::size_t b)
-        { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; });
+    // Three shadow channels need a stable light order even when their scores cross.
+    const auto by_id = [&](std::size_t a, std::size_t b)
+    { return lights[a].id != lights[b].id ? lights[a].id < lights[b].id : a < b; };
+    for (auto rest = selected; rest.size() > 1; rest = rest.subspan(1))
+    {
+        std::ranges::iter_swap(rest.begin(), std::ranges::min_element(rest, by_id));
+    }
     // Material lamps already emit into the radiance mask. Only dynamic lights
     // occupy the LightScene emitter array and its depth-aware prefix.
     std::array<std::size_t, kMaxDynamicLights> order{};
@@ -1309,9 +1313,10 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     ubo.key = BuildDirectionalKeyVec(sun_phase, field, lc.diorama_details, atmo, atmo_prof);
     const int retained = gpu.present.TrimScenery() ? std::clamp(lc.base_light, 75, 100) : 100;
     constexpr float kUnitPercent = 0.01F;
+    const bool gallery = lc.diorama_details && field.light_atlas == SceneAtlasSanctuary;
+    const float ground_profile = field.region == SceneMap ? 1.0F : (gallery ? -1.0F : 0.0F);
     ubo.local_ctrl = {static_cast<float>(view.local_3d_count), has_light_vis ? 1.0F : 0.0F,
-                      field.region == SceneMap ? 1.0F : 0.0F,
-                      static_cast<float>(100 - retained) * kUnitPercent};
+                      ground_profile, static_cast<float>(100 - retained) * kUnitPercent};
     for (std::size_t i = 0U; i < view.local_3d_count; ++i)
     {
         const auto& l = view.local_3d[i];

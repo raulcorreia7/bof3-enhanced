@@ -213,6 +213,7 @@ struct DevRoomNpcSpec
     std::array<DevRoomNpcChoiceSpec, runtime::kDevRoomMaxNpcChoices> choices;
     int choice_count;
     int enemy_slot = -1;
+    std::uint8_t greeting_pose = 0;
 };
 
 struct DevRoomTestLoadoutSpec

@@ -59,6 +59,7 @@ enum
     SceneAtlasLock = 10,
     SceneAtlasBridge = 11,
     SceneAtlasTidal = 12,
+    SceneAtlasSanctuary = 13,
     SceneAtlasCount
 };
 

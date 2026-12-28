@@ -302,6 +302,8 @@ bool InstallFieldArt(int area, bool actors, std::size_t min_rows = 1)
         std::memcpy(MEM_PTR(u8, PSX_ARENA_ENCOUNTER), art.encounter.data(), art.encounter.size());
         g_Scripts = AREA_SCRIPT_TABLE;
         Runtime().scene_script_bytes = art.scripts.size();
+        Runtime().chamber_cast =
+            FieldBattleEntries(*FieldDisc(), static_cast<unsigned>(area), part(kFieldSetupProgram));
     }
     UploadFieldSheet(art, actors);
     return true;

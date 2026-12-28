@@ -209,8 +209,9 @@ extern "C"
         case AREA_ID_MYRIA_STATION_PLANT_ROOM:
         case AREA_ID_MYRIA_STATION_AFTER_SAMPLES:
         case AREA_ID_MYRIA_STATION_MYRIA_ROOM:
-        case AREA_ID_UNUSED_190:
             return SceneAtlasStation;
+        case AREA_ID_UNUSED_190:
+            return SceneAtlasSanctuary;
         case AREA_ID_RYU_DREAM_FIRST:
         case AREA_ID_RYU_DREAM_LAST:
             return SceneAtlasDream;

@@ -25,11 +25,12 @@ constexpr std::size_t CellIndex(int x, int y) noexcept
            static_cast<std::size_t>(x);
 }
 
-std::array<bool, kGridCells> FloodFillFromSpawn(int room = layout::kGrandHallID)
+std::array<bool, kGridCells> FloodFillFromSpawn(int room = layout::kGrandHallID,
+                                                layout::GridPoint closed = {-1, -1})
 {
     const layout::SanctuaryFloor floor(room);
     const auto tiles = layout::SanctuaryTiles(room);
-    const int spawn_y = room == layout::kGrandHallID ? layout::kHubY : layout::kSubRoomSpawnY;
+    const int spawn_y = layout::SanctuaryArrival(room).y;
     std::array<bool, kGridCells> visited{};
     std::queue<std::pair<int, int>> frontier;
     visited[CellIndex(layout::kHubX, spawn_y)] = true;
@@ -49,7 +50,8 @@ std::array<bool, kGridCells> FloodFillFromSpawn(int room = layout::kGrandHallID)
                 continue;
             }
             const std::size_t idx = CellIndex(nx, ny);
-            if (visited[idx] || floor[idx] == 0 || tiles[floor[idx]].height != 0)
+            if (visited[idx] || floor[idx] == 0 || tiles[floor[idx]].height != 0 ||
+                closed == layout::GridPoint{nx, ny})
             {
                 continue;
             }
@@ -381,9 +383,32 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
                (dy > 0 && dx == 0 && dw->return_facing == layout::kFacingSouth) ||
                (dy < 0 && dx == 0 && dw->return_facing == layout::kFacingNorth)));
         CHECK(hub[CellIndex(dw->pos.x, dw->pos.y)] == layout::kTileDoorway);
+        CHECK(hub[CellIndex(dw->pos.x + (dx == 0), dw->pos.y + (dy == 0))] == layout::kTileTablet);
+        CHECK(std::string_view(spec.subtitle).size() < runtime::kDevRoomNameMax);
+        CHECK(std::string_view(spec.subtitle).size() > 0U);
         const auto reachable = FloodFillFromSpawn(spec.id);
         CHECK(reachable[CellIndex(layout::kSubRoomReturnX, layout::kSubRoomReturnY)]);
-        CheckDoorwayParty(spec.id, {layout::kSubRoomSpawnX, layout::kSubRoomSpawnY}, reachable);
+        CheckDoorwayParty(spec.id, layout::SanctuaryArrival(spec.id), reachable);
+        CHECK(reachable[CellIndex(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY)]);
+        for (const auto& slot : layout::SubRoomCustomSlots())
+        {
+            CHECK(reachable[CellIndex(slot.x, slot.y)]);
+        }
+        const layout::SanctuaryFloor wing(spec.id);
+        const auto materials = layout::SanctuaryTiles(spec.id);
+        for (int row = -1; row <= 1; ++row)
+        {
+            for (int col = -1; col <= 1; ++col)
+            {
+                const auto pos =
+                    CellIndex(layout::kSubRoomReturnX + col, layout::kSubRoomReturnY + row);
+                CHECK(reachable[pos]);
+                const auto cell =
+                    layout::kReturnSeal + static_cast<unsigned>((row + 1) * 3 + col + 1);
+                CHECK(materials[wing[pos]].surface ==
+                      layout::FieldTile(1, layout::kGlassPalette, cell));
+            }
+        }
         CheckDoorwayParty(layout::kGrandHallID, dw->return_pos, visited);
         CHECK(layout::FindDoorwayAt(dw->pos.x, dw->pos.y) == dw);
         CHECK(visited[CellIndex(dw->pos.x, dw->pos.y)]);
@@ -514,6 +539,12 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
         if (npc.room_id == layout::kGrandHallID)
         {
             CHECK(layout::RoomAt(npc.x, npc.y) != nullptr);
+            CHECK(npc.enemy_slot < 0);
+            for (const auto& choice : npc.choices)
+            {
+                CHECK(choice.action != runtime::DevRoomNpcAction::FightBoss);
+                CHECK(choice.action != runtime::DevRoomNpcAction::FightAreaFormation);
+            }
             CHECK(visited[CellIndex(npc.x, npc.y)]);
             CHECK(!layout::ReturnPadContains(npc.x, npc.y));
             CHECK(layout::FindDoorwayAt(npc.x, npc.y) == nullptr);
@@ -558,7 +589,20 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
             const layout::SanctuaryFloor floor(npc.room_id);
             const auto reachable = FloodFillFromSpawn(npc.room_id);
             CHECK(npc.enemy_slot < 8);
+            CHECK(npc.scene_id == 0);
+            CHECK(npc.room_id != layout::kGrandHallID);
+            const auto entrance = layout::ChamberDoor(npc);
+            CHECK(reachable[CellIndex(entrance.x, entrance.y)]);
+            CHECK(floor[CellIndex(entrance.x, entrance.y)] == layout::kTileDoorway);
+            CHECK(floor[CellIndex(entrance.x, entrance.y + 1)] == layout::kTileTablet);
+            const auto closed = FloodFillFromSpawn(npc.room_id, entrance);
+            CHECK_FALSE(closed[CellIndex(npc.x, npc.y + 1)]);
+            CHECK(closed[CellIndex(layout::kSubRoomReturnX, layout::kSubRoomReturnY)]);
             CHECK(floor[CellIndex(npc.x, npc.y)] == layout::kTileDais);
+            const auto view = layout::ViewingTile(npc);
+            CHECK(floor[CellIndex(view.x, view.y)] == layout::kTileStation);
+            CHECK(reachable[CellIndex(view.x, view.y)]);
+            CHECK(layout::FindNearbyNpc(npc.room_id, view.x, view.y) == static_cast<int>(i));
             CHECK_FALSE(reachable[CellIndex(npc.x, npc.y)]);
             CHECK(reachable[CellIndex(npc.x, npc.y + 1)]);
             layout::DevRoomNpcSpec dialog{};
@@ -583,6 +627,18 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
         else if (npc.room_id == layout::kRoomEnemyMenagerie)
         {
             ++handlers;
+        }
+        if (layout::IsLectern(npc))
+        {
+            const layout::SanctuaryFloor floor(npc.room_id);
+            const auto reachable = FloodFillFromSpawn(npc.room_id);
+            CHECK(floor[CellIndex(npc.x, npc.y)] == layout::kTileLectern);
+            CHECK_FALSE(reachable[CellIndex(npc.x, npc.y)]);
+            CHECK(reachable[CellIndex(npc.x, npc.y + 1)]);
+            layout::DevRoomNpcSpec guide{};
+            CHECK(layout::SanctuaryInteraction(npc.room_id, npc.x, npc.y + 1, guide) ==
+                  static_cast<int>(i));
+            CHECK(guide.choice_count == 4);
         }
         CHECK(layout::FindNearbyNpc(npc.room_id, npc.x, npc.y) == static_cast<int>(i));
     }
@@ -860,6 +916,10 @@ TEST_CASE("Sanctuary galleries use textured faces and leave room for registered 
     CHECK(layout::SanctuaryActorArea(layout::kRoomDarkLab) == layout::kCastleArea);
     CHECK(layout::SanctuaryPaletteRows(layout::kGrandHallID) == 5U);
     CHECK(layout::SanctuaryPaletteRows(layout::kRoomDarkLab) == 8U);
+    for (int id = layout::kGrandHallID; id <= layout::kRoomDarkLab; ++id)
+    {
+        CHECK(layout::SanctuaryPaletteRows(id) <= layout::kGlassPalette);
+    }
     const auto lab = layout::SanctuaryTiles(layout::kRoomDarkLab);
     const layout::SanctuaryFloor deck(layout::kRoomDarkLab);
     const auto reachable = FloodFillFromSpawn(layout::kRoomDarkLab);

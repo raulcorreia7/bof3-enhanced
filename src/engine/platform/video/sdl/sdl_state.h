@@ -535,6 +535,8 @@ struct ProjectedFixture
     float radius = 0;
     float strength = 0;
     std::uint32_t color = 0;
+    // Original fixture family for grouping nearby facets before material overrides.
+    std::uint32_t native_color = 0;
     detail::ProjectedPoint foot{};
     std::uint32_t post_owner = 0U;
 };
@@ -625,19 +627,11 @@ struct GPUTexScaleCache
     std::uint64_t tex_scale_evictions = 0U;
     std::uint64_t tex_scale_generation = 0U;
     double tex_scale_upload_us = 0.0;
-    std::array<platform::gfx::detail::GPUComputePipelineHandle,
-               platform::gfx::detail::kUpscaleComputePipeCount>
-        upscale_compute_pipes{};
-    std::array<bool, platform::gfx::detail::kUpscaleComputePipeCount> upscale_compute_pipe_failed{};
-    platform::gfx::detail::GPUTextureHandle tex_scale_compute_src;
-    unsigned tex_scale_compute_src_w = 0U;
-    unsigned tex_scale_compute_src_h = 0U;
-    std::array<platform::gfx::detail::GPUTextureHandle, 2> tex_scale_compute_mid{};
-    std::array<unsigned, 2> tex_scale_compute_mid_w{};
-    std::array<unsigned, 2> tex_scale_compute_mid_h{};
-    platform::gfx::detail::GPUTextureHandle tex_scale_compute_out;
-    unsigned tex_scale_compute_out_w = 0U;
-    unsigned tex_scale_compute_out_h = 0U;
+    platform::gfx::detail::GPUComputePipelineHandle upscale_compute_pipe;
+    bool upscale_compute_pipe_failed = false;
+    platform::gfx::detail::UpscaleScratch compute_src;
+    platform::gfx::detail::UpscaleScratch compute_mid;
+    platform::gfx::detail::UpscaleScratch compute_out;
     platform::gfx::detail::GPUTransferBufferHandle tex_scale_transfer;
     platform::gfx::detail::TextureUploadBatch upload_batch;
     Uint32 tex_scale_transfer_bytes = 0U;
